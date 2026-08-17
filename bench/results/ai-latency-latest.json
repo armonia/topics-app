@@ -1,7 +1,7 @@
 {
   "schema": "bench-ai-latency-v1",
   "bench": "ai-latency",
-  "measured_at": "2026-08-16T22:37:58.864Z",
+  "measured_at": "2026-08-17T13:37:58.575Z",
   "mode": "injected",
   "platform": "darwin arm64",
   "machine": "Apple M2 Max, 12 cores, darwin 25.2.0",
@@ -36,17 +36,17 @@
       "measurable": true,
       "unit": "ms",
       "samples": [
+        1.1,
+        0.9,
+        1.2,
         0.4,
-        0.4,
-        0.4,
-        0.3,
-        0.2,
-        0.2,
-        0.3
+        0.8,
+        0.7,
+        23.7
       ],
-      "medianMs": 0.3,
-      "minMs": 0.2,
-      "maxMs": 0.4
+      "medianMs": 0.9,
+      "minMs": 0.4,
+      "maxMs": 23.7
     },
     "wireToAccepted": {
       "label": "request leaves the client -> the turn exists",
@@ -55,17 +55,17 @@
       "measurable": true,
       "unit": "ms",
       "samples": [
-        11.1,
-        7.1,
-        84.4,
-        10.5,
-        9.2,
-        15.3,
-        8.6
+        56.9,
+        20.5,
+        16.2,
+        14.4,
+        209.2,
+        25.6,
+        114.6
       ],
-      "medianMs": 10.5,
-      "minMs": 7.1,
-      "maxMs": 84.4
+      "medianMs": 25.6,
+      "minMs": 14.4,
+      "maxMs": 209.2
     },
     "firstTokenToInk": {
       "label": "first provider event -> first token readable",
@@ -74,17 +74,17 @@
       "measurable": true,
       "unit": "ms",
       "samples": [
-        32.7,
-        30.6,
-        18.2,
-        13.5,
-        19.1,
-        28.4,
-        24.7
+        14.8,
+        212.3,
+        101.1,
+        31.7,
+        75.9,
+        127.4,
+        80.9
       ],
-      "medianMs": 24.7,
-      "minMs": 13.5,
-      "maxMs": 32.7
+      "medianMs": 80.9,
+      "minMs": 14.8,
+      "maxMs": 212.3
     },
     "midStreamTokenToInk": {
       "label": "mid-stream event -> that token readable",
@@ -93,17 +93,17 @@
       "measurable": true,
       "unit": "ms",
       "samples": [
-        26.7,
-        35.2,
-        25.7,
-        21.3,
-        70.7,
-        38.1,
-        14.9
+        188.8,
+        86,
+        98.2,
+        47.1,
+        24.3,
+        199.9,
+        139.6
       ],
-      "medianMs": 26.7,
-      "minMs": 14.9,
-      "maxMs": 70.7
+      "medianMs": 98.2,
+      "minMs": 24.3,
+      "maxMs": 199.9
     },
     "acceptedToFirstProviderEvent": {
       "label": "accepted -> first provider event",
@@ -114,9 +114,9 @@
     }
   },
   "request_body_chars": {
-    "median": 1403,
+    "median": 1368,
     "min": 599,
-    "max": 2207,
+    "max": 2172,
     "budget": 65536,
     "what": "size of the POST /api/chat body in UTF-16 code units. The whole transcript used to travel on every turn; today it is a BOUNDED tail, so within one run it still grows message by message and then stops. The invariant is the ceiling (REQUEST_TAIL_BUDGET_CHARS in client/src/hooks/chatRequestPayload.ts), not a constant."
   },
