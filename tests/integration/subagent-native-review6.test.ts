@@ -340,7 +340,7 @@ function resumeCtx(): import("../../server/lib/ripresa-boot").CtxRipresa {
     isStreaming: (k) => ctx.activeStreams.has(k),
     providerBusy: () => false,
     bootedAtMs: Date.now() - 1_000,
-    abandonCut: (sk) => { void (async () => { const { abandonCutTurn } = await import("../../server/lib/native-subagents"); abandonCutTurn(sk); })(); },
+    abandonCut: (sk, failure) => { void (async () => { const { abandonCutTurn } = await import("../../server/lib/native-subagents"); abandonCutTurn(sk, failure); })(); },
   };
 }
 
@@ -550,7 +550,7 @@ describe("one result per turn, and only the parent or a person drives a child's 
     expect(userTurns(sk)).toBe(1);
   }, 60_000);
 
-  test("a child stopped while its cut turn waits for the resume: the resume sends it nothing", async () => {
+  test("a child stopped while its cut turn waits for the resume: the Stop's one result, and the resume sends it nothing", async () => {
     const { id, sk } = await restartUnderHold("rv6-c4");
     // The cut is one the resume would send: only the Stop below holds it back.
     const { cutTurnResumable } = await import("../../server/lib/ripresa-boot");
@@ -564,7 +564,7 @@ describe("one result per turn, and only the parent or a person drives a child's 
     expect(busy(sk)).toBe(false);
     expect(userTurns(sk)).toBe(1);
     expect(rowOf(id)?.state).toBe("stopped");
-    expect(reportsFor(id)).toHaveLength(0);
+    expect(statusesOf(id)).toEqual([[1, "stopped", true]]);
   }, 60_000);
 
   test("removing the Topics engine is no shutdown: the child's turn ends `failed`, the engine removed", async () => {
