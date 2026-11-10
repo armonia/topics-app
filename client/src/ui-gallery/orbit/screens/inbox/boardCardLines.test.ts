@@ -1,3 +1,4 @@
+/** @covers GENUI-01 */
 import { describe, expect, test } from 'bun:test';
 import { ORBIT_CARDS } from '../../../../ui/fixtures/orbit-org/cards';
 import { ORBIT_OPS_FLOWS } from '../../../../ui/fixtures/orbit-org/flows';
