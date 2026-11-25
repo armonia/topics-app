@@ -89,6 +89,12 @@ export const PROJECT_WORDS = new Set([
   // ubuntu, aws, pem: product and format names used as test fixture identifiers
   // (`server/lib/machine-security-ssh.test.ts`, `server/lib/secret-redaction.test.ts`).
   "ubuntu", "aws", "pem",
+  // unsubscribe: the name every subscribe/unsubscribe pair in the client stores uses (`client/src/lib/keyedListeners.ts`); the dictionary lacks it.
+  "unsubscribe",
+  // symlink: the filesystem term for a symbolic link (`server/services/worktree-root-gc.ts` tells a linked checkout from a folder); the dictionary lacks it.
+  "symlink",
+  // submodule, submodules: the git term for a nested repository (`server/services/worktree-relocate.ts` refuses to move a checkout that has them initialized).
+  "submodule", "submodules",
   // ufw, netstat, softwareupdate, xprotect, powershell, gocryptfs, autopatch, tcp: the names of the OS tools and
   // services the machine security probes read (`server/lib/machine-security.ts`, `server/lib/machine-exposure.ts`).
   "ufw", "netstat", "softwareupdate", "xprotect", "powershell", "gocryptfs", "autopatch", "tcp",
