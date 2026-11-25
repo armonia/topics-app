@@ -177,7 +177,7 @@ export const ORGANIZATIONS: Organization[] = [
         description: "Per lo smistamento della PEC con bozza di protocollo confermata da una persona servono: un PC o server Windows, la PEC con password per programmi, un utente Halley dedicato all'assistente." }, // allow-italian: scenario data, shown as written
       { status: "in_progress", priority: 3,
         title: "Demo della landing a scenari tipizzati", // allow-italian: scenario data, shown as written
-        description: "La giuntura della demo diventa un caricatore più scenari tipizzati: «acme» resta la landing di oggi, «organizzazioni» mostra Consorzio di Pontesempio, ORBIT, Armonia ed Impianti Modello. Barra: typecheck verde e landing acme identica." }, // allow-italian: scenario data, shown as written
+        description: "La giuntura della demo diventa un caricatore più scenari tipizzati: «acme» resta la landing di oggi, «organizzazioni» mostra Consorzio di Pontesempio, ORBIT, Armonia e l'organizzazione che sta partendo. Barra: typecheck verde e landing acme identica." }, // allow-italian: scenario data, shown as written
       { status: "backlog", priority: 2,
         title: "Organizzazioni nella barra laterale: proposta openspec", // allow-italian: scenario data, shown as written
         description: "Un gruppo per organizzazione come i progetti, una Board unica con filtro per organizzazione. Parte dalla spec accounts-orgs e dalla change sharing-orgs: prima la proposta, poi il codice." }, // allow-italian: scenario data, shown as written
