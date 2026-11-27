@@ -28,7 +28,7 @@
 
 import { newestOfFamily, familyOf } from "../providers/claude-models";
 import { EFFORT_TIERS } from "../../shared/effort";
-import { TASK_WEIGHTS, type TaskWeight } from "../../shared/board";
+import { TASK_WEIGHTS, type TaskWeight, type TaskLocality } from "../../shared/board";
 
 /** Capability tiers the classifier chooses between (cheap → most capable). */
 export const MODEL_TIERS = ["haiku", "sonnet", "opus", "fable"] as const;
@@ -362,6 +362,14 @@ export interface TaskPlan {
   provider?: string;
   effort: EffortTier | null;
   weight: TaskWeight | null;
+  /**
+   * Where the work happens — `generic` (inside the project's repo, runs
+   * anywhere) or `local` (THIS machine's own files outside any repo). Optional:
+   * only the JSON classifier in `task-auto-plan.ts` reads it today; this
+   * one-shot text classifier does not ask for it, and `null`/absent reads as
+   * "never classified" the same way `weight` does.
+   */
+  locality?: TaskLocality | null;
 }
 
 /** Una risposta del giudice, letta. `tier`/`effort` sono ancora GREZZI (senza

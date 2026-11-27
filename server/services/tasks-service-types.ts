@@ -6,7 +6,7 @@ import { type LandingAuditCandidate } from "./landing-candidates";
 import type { ParkedChildrenDecision } from "../../shared/board";
 import { type LabelSource, type TaskFile } from "../../shared/task-labels";
 import { type Neighbour } from "../../shared/task-similarity";
-import type { TaskComment, BoardSettings, TaskWeight, GlobalDispatchCap, GlobalCapPatch, TaskActionOrigin } from "../../shared/board";
+import type { TaskComment, BoardSettings, TaskWeight, TaskLocality, GlobalDispatchCap, GlobalCapPatch, TaskActionOrigin } from "../../shared/board";
 import type { Task, CreateTaskInput, UpdateTaskPatch, ListTasksInput } from "./task-shapes";
 
 export interface ServiceOpts {
@@ -691,6 +691,13 @@ export interface TaskService {
    * fare. `null` cancella (torna a «mai classificato» = leggero).
    */
   setDispatchWeight(args: { taskId: string; weight: TaskWeight | null }): Task;
+  /**
+   * Remembers the locality read by the classifier (migration
+   * 20261127050252): whether the task must touch this machine's own files
+   * outside any repo, or stays inside the project's repo. Same role as
+   * `setDispatchWeight`, read by the overflow gate instead of the claim.
+   */
+  setDispatchLocality(args: { taskId: string; locality: TaskLocality | null }): Task;
   /** Toglie l'anteprima e scrive sulla card PERCHÉ (stato, non messaggio). */
   retirePreview(args: { taskId: string; reason: string }): Task;
   /**

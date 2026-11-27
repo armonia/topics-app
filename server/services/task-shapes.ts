@@ -24,6 +24,7 @@ import type {
   SubtaskWork,
   QueueReason,
   TaskWeight,
+  TaskLocality,
   DispatchMemoryQueueCard,
 } from "../../shared/board";
 
@@ -123,6 +124,15 @@ export interface Task {
    * dispatcher behaved before the weight existed.
    */
   dispatchWeight: TaskWeight | null;
+  /**
+   * Where this task's work actually happens (migration 20261127050252), as the
+   * classifier read it the last time the task was dispatched. Absent/`null` =
+   * never classified; the overflow gate (`dispatch-overflow.ts`) falls back to
+   * the MAC_ONLY_PATH regex in that case. Sparse like `pastDeliveryBranches`:
+   * most cards are never classified, and the key is dropped rather than
+   * carried as `null` on every row of the lean list.
+   */
+  dispatchLocality?: TaskLocality | null;
   /** Parent task (nested subtask, unlimited depth). Set at creation only. */
   parentTaskId: string | null;
   /** Reviewable output (http/https URL) shown in the task's review panel. */

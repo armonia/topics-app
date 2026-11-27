@@ -1712,4 +1712,36 @@ describe("overflow: una card che nomina file di questo Mac non va su un nodo", (
     expect(overflowEligible({ machineId: null, text: "plist in LaunchAgents" }, {}, LOCAL)).toBe(false);
     expect(overflowEligible({ machineId: null, description: "server/services/tasks.ts" }, {}, LOCAL)).toBe(true);
   });
+
+  // 26/11: la regex da sola marcava "solo Mac" ogni card che CITASSE un
+  // percorso ~/ o /Users/, anche solo come esempio di un bug altrove. Il
+  // classificatore (`dispatchLocality`) legge il contesto e vince sulla regex
+  // quando ha risposto; la regex resta il ripiego per le card mai classificate.
+  it("un percorso citato come esempio non tiene qui la card, quando il classificatore ha già risposto 'generic' (6d04b342, 1c29429e)", () => {
+    const citedAsExample = {
+      machineId: null,
+      description: "La cartella di un progetto è stata spostata: prima stava in ~/cloud-sim/a, ora in ~/cloud-sim/b. Il bug è nel codice di topics-app.",
+      dispatchLocality: "generic" as const,
+    };
+    expect(overflowEligible(citedAsExample, {}, LOCAL)).toBe(true);
+  });
+
+  it("un task che deve davvero toccare un plist dei servizi di avvio resta qui, classificato 'local'", () => {
+    const touchesLaunchd = {
+      machineId: null,
+      description: "Aggiorna il plist in ~/Library/LaunchAgents per il nuovo path dell'eseguibile.",
+      dispatchLocality: "local" as const,
+    };
+    expect(overflowEligible(touchesLaunchd, {}, LOCAL)).toBe(false);
+  });
+
+  // La mutazione della barra: senza il campo del classificatore (tornando alla
+  // sola regex) il primo caso diventa rosso, perché il testo cita ~/.
+  it("MUTAZIONE: senza dispatchLocality la regex da sola tiene qui anche il caso dell'esempio (il rosso che la card doveva correggere)", () => {
+    const citedAsExampleNoVerdict = {
+      machineId: null,
+      description: "La cartella di un progetto è stata spostata: prima stava in ~/cloud-sim/a, ora in ~/cloud-sim/b. Il bug è nel codice di topics-app.",
+    };
+    expect(overflowEligible(citedAsExampleNoVerdict, {}, LOCAL)).toBe(false);
+  });
 });

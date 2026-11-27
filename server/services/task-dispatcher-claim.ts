@@ -9,7 +9,7 @@ import { type Task } from "./tasks";
 import { type ResourceFloorKind } from "./dispatch-capacity";
 import { effectiveTopicsRouting } from "../../shared/task-coding-models";
 import { overTaskSpendCap } from "./task-dispatcher-spend-cap";
-import { overflowEligible } from "./dispatch-overflow";
+import { overflowEligible, requiresThisMachine } from "./dispatch-overflow";
 import { effectiveDelegatedSettings } from "./task-dispatcher-delegated";
 import { WAITING_MEMORY, HEAVY_HOLD_MAX_MS, HELD_RESUME_REFRESH_MS, RESUME_WAIT_OPENINGS, CHIP_QUEUED, describeIntruders } from "./task-dispatcher-support";
 import type { DispatcherCtx } from "./task-dispatcher-context";
@@ -67,6 +67,22 @@ export function createClaim(ctx: DispatcherCtx) {
       if (!remoteCard(t) && !manualMemoryStartSelected) {
         const delegated = delegatedPolicy(t) !== undefined;
         const localId = (() => { try { return deps.node?.localMachineId?.() ?? null; } catch { return null; } })();
+        // The one line nobody wrote before 27/11: an overflow-eligible card
+        // that is held HERE for bare "it touches only this machine" never said
+        // why on the card itself, so the hold looked like a stuck queue rather
+        // than a decision. `once: true` writes it a single time per episode;
+        // another status change on the card (the sweep clearing a pin, a
+        // person's own comment) clears the slot and a later re-check writes it
+        // again, same as every other dedupe slot in this file.
+        if (!t.stayLocal && !delegated && requiresThisMachine({ ...t, description: t.description ?? t.descriptionPreview })) {
+          try {
+            deps.svc.addComment({
+              taskId: t.id, author: "system", kind: "service",
+              content: "Resta su questa macchina: il lavoro tocca file suoi, fuori dal repo del progetto (home, servizi di avvio). Niente overflow su un nodo o sul cloud.", // allow-italian: user-facing board comment
+              once: true,
+            });
+          } catch { /* best-effort: the line must never block the claim */ }
+        }
         if (overflowEligible({ ...t, delegated, description: t.description ?? t.descriptionPreview }, settings, localId)
           && ctx.overflow.overflowOriginUnresolved(t.projectId) && ctx.overflow.anyOverflowSeatElsewhere(localId, t.overflowSkipMachines)) {
           try { ctx.queue.emit(deps.svc.setDispatchState({ taskId: t.id, state: CHIP_QUEUED })); } catch { /* best-effort: the chip still reads "to do" */ }

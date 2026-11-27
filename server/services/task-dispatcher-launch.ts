@@ -155,6 +155,7 @@ export function createLaunch(ctx: DispatcherCtx) {
         // metà.)
         if (settings.effort === "auto") chosenEffort = picked.effort ?? DEFAULT_AUTO_EFFORT;
         if (ctx.queue.absorbWeight(task, picked.weight)) return;
+        ctx.queue.absorbLocality(task, picked.locality);
         chosenProvider = picked.provider;
         chosenModel = picked.model ?? undefined;
         // Persist only after topic binding below. Until then a pending setup

@@ -40,6 +40,7 @@
  * cannot reach origin keeps the card here (`overflowBranchReady`).
  */
 import { CLAUDE_CODING_PROVIDERS, taskModelSelection } from "../../shared/task-coding-models";
+import type { TaskLocality } from "../../shared/board";
 
 /**
  * How many overflowed or hand-sent cards a machine runs at once before the
@@ -229,10 +230,36 @@ const MIRROR_KEY_PREFIX = "node-run:";
 /**
  * A card whose text names this Mac's own files (the home folder, launchd): a node has none of them, and the run
  * comes back empty. Measured 10/11: five cards on <harness-home> came back empty from the PC twice in 2-5 min.
+ *
+ * REGEX FALLBACK ONLY. It cannot tell "the task must TOUCH this path" from
+ * "the task QUOTES this path as an example of something else" — measured
+ * 26/11: 3 of 10 "Mac only" cards in the overflow queue only cited a path to
+ * describe a bug elsewhere in the project, and this regex held them here for
+ * no reason. `requiresThisMachine` below prefers the classifier's own read
+ * (`dispatchLocality`, which DOES read the context) and only reaches this
+ * regex when the classifier never answered for that task.
  */
 const MAC_ONLY_PATH = /(^|[\s`'"(])(~\/|\/Users\/)|\bLaunchAgents\b|\blaunchd\b|\blaunchctl\b/;
 export function namesMacOnlyPaths(task: { text?: string | null; description?: string | null }): boolean {
   return MAC_ONLY_PATH.test(`${task.text ?? ""}\n${task.description ?? ""}`);
+}
+
+/**
+ * Whether a card's work is bound to THIS machine's own files outside any
+ * repo. Prefers `dispatchLocality` — the classifier's verdict, read once at
+ * launch and remembered on the row (see `task-model-picker.ts` and migration
+ * 20261127050252) — because it reads the sentence, not just the path inside
+ * it: a card that quotes a path as an example never trips it. Falls back to
+ * the blunt `namesMacOnlyPaths` regex only when the classifier never spoke
+ * for this task (never dispatched on "auto model", or a picker hiccup).
+ */
+export function requiresThisMachine(task: {
+  text?: string | null;
+  description?: string | null;
+  dispatchLocality?: TaskLocality | null;
+}): boolean {
+  if (task.dispatchLocality != null) return task.dispatchLocality === "local";
+  return namesMacOnlyPaths(task);
 }
 
 export function overflowEligible(
@@ -246,13 +273,14 @@ export function overflowEligible(
     planFirst?: boolean;
     text?: string | null;
     description?: string | null;
+    dispatchLocality?: TaskLocality | null;
   },
   board: { dispatchOverflow?: boolean; dispatchStayLocal?: boolean },
   localMachineId: string | null,
 ): boolean {
   if (board.dispatchOverflow === false || board.dispatchStayLocal) return false;
   if (task.stayLocal || task.delegated || task.planFirst) return false;
-  if (namesMacOnlyPaths(task)) return false;
+  if (requiresThisMachine(task)) return false;
   if (task.claudeTaskId?.startsWith(MIRROR_KEY_PREFIX)) return false;
   if ((task.deliveryUncommittedFiles ?? 0) > 0 || (task.priorUncommittedFiles ?? 0) > 0) return false;
   return task.machineId == null || (localMachineId != null && task.machineId === localMachineId);

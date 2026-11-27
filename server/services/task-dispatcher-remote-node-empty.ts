@@ -49,7 +49,7 @@
  * nobody has to go dig the thread for what was actually asked.
  */
 import { HUMAN_AUTHOR, isThreadSpeech, pendingQuestionComment } from "../../shared/board";
-import { namesMacOnlyPaths } from "./dispatch-overflow";
+import { requiresThisMachine } from "./dispatch-overflow";
 import type { Task, TaskService } from "./tasks";
 
 /** The last thing a person said on the card, thread speech only: the rimando's own words. */
@@ -127,7 +127,11 @@ export async function returnEmptyNodeRunToTodo(deps: EmptyRunDeps, task: Task, n
   }
   // A card naming this Mac's own files comes back empty from ANY node, also one a person sent by hand: in review it
   // asked a choice nobody had to make (10/11, five cards twice in 2-5 min). It goes back here, pinned.
-  const macOnly = namesMacOnlyPaths({ text: task.text, description: task.description ?? task.descriptionPreview });
+  const macOnly = requiresThisMachine({
+    text: task.text,
+    description: task.description ?? task.descriptionPreview,
+    dispatchLocality: task.dispatchLocality,
+  });
   if (!task.overflowedAt && !macOnly) return false;
   if (!macOnly && pendingQuestionComment(deps.svc.get(task.id)?.comments ?? [])) return false;
   if (macOnly) {

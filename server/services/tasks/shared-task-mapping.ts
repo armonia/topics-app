@@ -4,7 +4,7 @@
 
 import type { Database } from "bun:sqlite";
 import type { ServiceOpts } from "../tasks";
-import { DISPATCH_CHIP_QUEUED, isAgentWorking, QUEUE_REASON_UNKNOWN, type QueueReason, WAITING_MEMORY_REASON, deriveQueueReason, readTaskWeight } from "../../../shared/board";
+import { DISPATCH_CHIP_QUEUED, isAgentWorking, QUEUE_REASON_UNKNOWN, type QueueReason, WAITING_MEMORY_REASON, deriveQueueReason, readTaskWeight, readTaskLocality } from "../../../shared/board";
 import { readElsewhere } from "../task-elsewhere";
 import { currentDispatchBlock, currentMemoryWait, heldResumeBlock } from "../dispatch-block-signal";
 import { type Task } from "../task-shapes";
@@ -288,6 +288,11 @@ function mapRow(r: any, b: TaskBatch): Task {
       waitReason: r.wait_reason ?? null,
       waitSince: r.wait_since ?? null,
       dispatchWeight: readTaskWeight(r.dispatch_weight),
+      // Sparse like `pastDeliveryBranches` below: most cards are never
+      // classified ("auto model" only), and a `null` key on all of them was
+      // the 21 bytes/task that pushed the lean list over its byte budget
+      // (`tasks.test.ts`, "proiezione magra").
+      ...(r.dispatch_locality ? { dispatchLocality: readTaskLocality(r.dispatch_locality) } : {}),
       parentTaskId: r.parent_task_id ?? null,
       urlProbeStatus: (r.url_probe_status as 'live' | 'dead' | 'unknown' | null) ?? null,
       previewImage: r.preview_image ?? null,

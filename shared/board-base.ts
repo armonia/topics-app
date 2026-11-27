@@ -379,6 +379,29 @@ export function readTaskWeight(raw: unknown): TaskWeight | null {
 }
 
 /**
+ * Where a task's work actually HAPPENS: inside the project's own repo
+ * (`generic`, runs anywhere a checkout exists) or against THIS machine's own
+ * files outside any repo — the home folder, launchd, a sibling project on
+ * this disk (`local`, can only run here). It is a different axis from the
+ * MAC_ONLY_PATH regex it replaces as the primary read: a card can quote a
+ * path as an EXAMPLE of a bug without ever touching that path, and the regex
+ * could not tell the two apart (measured 26/11: 3 of 10 "Mac only" cards in
+ * the overflow queue only cited a path to describe the bug).
+ *
+ * `generic` is the default in every sense: the fallback when the classifier
+ * has not answered, and how a `null` column reads (migration below) — same
+ * shape as `TaskWeight` above, for the same reason.
+ */
+export const TASK_LOCALITY = ['generic', 'local'] as const;
+
+export type TaskLocality = (typeof TASK_LOCALITY)[number];
+
+/** Same contract as `readTaskWeight`: anything unrecognised reads as `null` ("never classified"), not as a guess. */
+export function readTaskLocality(raw: unknown): TaskLocality | null {
+  return (TASK_LOCALITY as readonly unknown[]).includes(raw) ? (raw as TaskLocality) : null;
+}
+
+/**
  * Gli stati di `dispatch_state` in cui un agente sta LAVORANDO il task adesso:
  * è in coda per partire, sta partendo, o è dentro un turno. Fuori da questi tre
  * il task è fermo (`null`, `waiting`, `delivered`, `needs_input`, `exhausted`).

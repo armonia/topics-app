@@ -1,0 +1,22 @@
+-- 20261127050252-task-dispatch-locality.sql
+--
+-- Il prefisso è un timestamp UTC (YYYYMMDDHHMMSS), non un contatore: è quello
+-- che rende impossibile la collisione fra card in parallelo. Non rinominarlo.
+--
+-- La LOCALITÀ di un task: `generic` (il lavoro sta nel repo del progetto, gira
+-- ovunque) o `local` (deve toccare file di QUESTA macchina fuori da ogni repo
+-- — home, launchd, un altro progetto sul disco). Stesso ruolo di
+-- `dispatch_weight` (migration 090): il classificatore parla al LANCIO
+-- (`task-model-picker.ts`), ma la coda deve decidere l'overflow in ogni tick
+-- successivo, quindi il verdetto va ricordato — questa colonna è quel
+-- promemoria.
+--
+-- NULLABLE, nessun UPDATE di massa: NULL vuol dire «mai classificato», e
+-- `dispatch-overflow.ts` legge quel caso con la vecchia regex (MAC_ONLY_PATH)
+-- invece di fermarsi. Una board esistente si comporta come ieri finché un
+-- giudice non risponde per quel task.
+--
+-- Valori: 'generic' | 'local'. Niente CHECK, stessa ragione di 090: l'insieme
+-- vive nell'union TypeScript (`TASK_LOCALITY`, shared/board-base.ts) e
+-- `readTaskLocality` normalizza ogni valore storto a NULL.
+ALTER TABLE tasks ADD COLUMN dispatch_locality TEXT;

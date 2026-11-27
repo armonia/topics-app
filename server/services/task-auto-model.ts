@@ -131,7 +131,7 @@ export async function pickAutomaticTaskModel(
   });
   // Picked from the engine's own catalog: no pin. The topic gate routes the
   // model-only card through the engine, and OFF later resolves the model afresh.
-  if (viaEngine && plan.provider === 'topics') return { model: plan.model, effort: plan.effort, weight: plan.weight };
+  if (viaEngine && plan.provider === 'topics') return { model: plan.model, effort: plan.effort, weight: plan.weight, locality: plan.locality };
   return plan;
 }
 

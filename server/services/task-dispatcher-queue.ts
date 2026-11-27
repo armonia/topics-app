@@ -5,7 +5,7 @@
  * notes (heavy, cap), the weight absorption and the single release-and-emit path.
  */
 import { type Task, type TaskService } from "./tasks";
-import { readTaskWeight } from "../../shared/board";
+import { readTaskWeight, readTaskLocality } from "../../shared/board";
 import { DISPATCH_MEM_FLOOR_GB, DISPATCH_MEM_FLOOR_NATIVE_GB } from "./dispatch-capacity";
 import { isNodeSessionKey } from "./task-dispatcher-remote-node";
 import { createDispatchMemoryQueuePublisher, createDispatchMemoryQueueSnapshot } from "./dispatch-memory-queue";
@@ -271,6 +271,18 @@ export function createQueueSignals(ctx: DispatcherCtx) {
   }
 
   /**
+   * Remembers the locality read by the classifier: a reminder for the
+   * OVERFLOW, not the launch, so unlike the weight there is nothing to stop
+   * here — only the write, best-effort.
+   */
+  function absorbLocality(task: Task, locality: string | null | undefined): void {
+    const read = readTaskLocality(locality);
+    if (read === (task.dispatchLocality ?? null)) return;
+    try { deps.svc.setDispatchLocality({ taskId: task.id, locality: read }); }
+    catch (err) { log(`località non salvata per il task ${task.id}`, err); }
+  }
+
+  /**
    * Rilascia un task e annuncia il fronte, se ce n'è uno.
    *
    * `release()` scrive stato + commento di sistema, e il dispatcher lo
@@ -339,5 +351,5 @@ export function createQueueSignals(ctx: DispatcherCtx) {
     const t = graceTimers.get(taskId);
     if (t) { clearTimeout(t); graceTimers.delete(taskId); }
   }
-  return { absorbWeight, bufferResume, clearGrace, dispatchWork, emit, heavyLoadGate, manualMemoryStart, memoryQueueSnapshot, noteCapHold, noteHeavyHold, noteHold, notifyMemoryQueue, queuedCommentIds, releaseAndEmit };
+  return { absorbWeight, absorbLocality, bufferResume, clearGrace, dispatchWork, emit, heavyLoadGate, manualMemoryStart, memoryQueueSnapshot, noteCapHold, noteHeavyHold, noteHold, notifyMemoryQueue, queuedCommentIds, releaseAndEmit };
 }

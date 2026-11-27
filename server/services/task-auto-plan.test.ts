@@ -38,8 +38,17 @@ describe('Codex task planning', () => {
     test(`invalid response uses a logged available fallback: ${answer}`, async () => {
       const logs: string[] = [];
       const plan = await pickCodingTaskPlan({ text: 'task' }, { models, complete: async () => answer, log: m => logs.push(m) });
-      expect(plan).toMatchObject({ model: 'gpt-5.6-sol', effort: 'medium', weight: null });
+      expect(plan).toMatchObject({ model: 'gpt-5.6-sol', effort: 'medium', weight: null, locality: null });
       expect(logs[0]).toContain('fallback');
+    });
+  }
+
+  for (const [locality, expected] of [['generic', 'generic'], ['local', 'local'], ['nowhere', null], [undefined, null]] as const) {
+    test(`locality ${JSON.stringify(locality)} from the classifier reads as ${expected}`, async () => {
+      const plan = await pickCodingTaskPlan({ text: 'task' }, {
+        models, complete: async () => JSON.stringify({ model: 'gpt-5.6-luna', effort: 'low', weight: 'light', locality }),
+      });
+      expect(plan).toMatchObject({ model: 'gpt-5.6-luna', effort: 'low', weight: 'light', locality: expected });
     });
   }
 
@@ -267,7 +276,7 @@ describe('general automatic catalog and constraints', () => {
     });
     // Sonnet stays pinned to its Claude Code target; the engine adds only what no target covers.
     expect(calls).toEqual([{ judge: 'topics/claude-haiku-4-5-20251001', ballot: ['claude-code/claude-sonnet-5', 'codex/gpt-5.5', 'topics/claude-haiku-4-5-20251001'] }]);
-    expect(plan).toEqual({ model: 'claude-haiku-4-5-20251001', effort: 'low', weight: 'light' });
+    expect(plan).toEqual({ model: 'claude-haiku-4-5-20251001', effort: 'low', weight: 'light', locality: null });
   });
 
   // The production catalogs name Haiku differently: the CLI by its alias, the

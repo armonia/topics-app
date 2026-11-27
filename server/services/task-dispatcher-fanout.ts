@@ -300,6 +300,7 @@ export function createFanOut(ctx: DispatcherCtx) {
         // evitare. Il `finally` restituisce gli slot prenotati.
         if (settings.effort === "auto") chosenEffort = picked.effort ?? DEFAULT_AUTO_EFFORT;
         if (ctx.queue.absorbWeight(task, picked.weight)) return;
+        ctx.queue.absorbLocality(task, picked.locality);
         chosenProvider = picked.provider;
         chosenModel = picked.model ?? undefined;
       }
