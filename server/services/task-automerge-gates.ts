@@ -30,12 +30,15 @@ const UNKNOWN_COMMAND = /unknown command|comando sconosciuto/i;
  *
  * spec-flow 0.8.0's `check-design-system` defaults to `git diff <base>...HEAD`, which a
  * realign worktree cannot answer (no upstream tracking branch, often a shallow or detached
- * checkout). `--changed ""` is the same empty-list form ci.yml uses on pull requests, kept
- * there (and here) until a delivery writes `visual-proof.json` and both switch to `--base`
+ * checkout). `--changed ","` is the same empty-list form ci.yml uses on pull requests: `bun
+ * run` drops a trailing empty argv, so `--changed ""` arrives at spec-flow as a bare
+ * `--changed` and it falls back to the diff anyway. spec-flow splits on commas and drops
+ * blanks, so a lone comma is still the empty list. Keep this (and ci.yml's) until a delivery
+ * writes `visual-proof.json` and both switch to `--base`
  * (see the card named, in ci.yml, "Prova visiva dei file UI toccati: la scrive la consegna, poi si accende in PR"). // allow-italian: exact card title, quoted
  */
 function scriptArgs(script: string): string[] {
-  return script === "lint:design-system" ? [script, "--changed", ""] : [script];
+  return script === "lint:design-system" ? [script, "--changed", ","] : [script];
 }
 
 /**
