@@ -1,4 +1,6 @@
 /**
+ * @covers MACHINE-07
+ *
  * The boot wait of a primary back from being away (track T9): it writes only
  * once EVERY paired node confirmed, through the epoch headers of its answers,
  * that it still recognizes this server as the primary at this epoch. The
