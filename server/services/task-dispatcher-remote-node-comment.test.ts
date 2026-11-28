@@ -2,6 +2,7 @@
  * A person's comment written after a node run was created never reached the node: the brief is cut
  * once, at creation, and a run queued behind a heavy task starts an hour later with the old thread.
  * The run is cancelled and the card goes back to the queue, so the new run's brief carries the comment.
+ * @covers KANBAN-128
  */
 import { describe, it, expect } from "bun:test";
 import { TASK, report, harness, flush, dispatch, poll } from "./task-dispatcher-remote-node-test-support";
