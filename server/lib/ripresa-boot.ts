@@ -414,10 +414,10 @@ export function sessionHasOpenQuestion(db: Pick<Database, "query">, sessionKey: 
 }
 
 /** A chat's last row, as the sweep reads it. */
-interface LastRow { sk: string; id: string; ruolo: string; blocks: unknown; ts: string }
+export interface LastRow { sk: string; id: string; ruolo: string; blocks: unknown; ts: string }
 
 /** The row before a run of background notices: the chat's real last word. */
-function previousConversationRow(db: Database, row: LastRow): LastRow | null {
+export function previousConversationRow(db: Database, row: LastRow): LastRow | null {
   const below = (db.query(`SELECT rowid FROM messages WHERE id = ?`).get(row.id) as { rowid: number } | null)?.rowid;
   for (const r of below == null ? [] : rowsBack(db, row.sk, below)) {
     if (!isBackgroundNoticeRow(r.decoded)) return { sk: row.sk, id: r.id, ruolo: r.role, blocks: r.blocks, ts: r.timestamp };
@@ -733,7 +733,7 @@ const busyLogged = new Map<string, string>();
 /** Whether a board card owns this topic (those chats are the dispatcher's to
  *  resume: it re-sends its own kickoff), whether its work has landed (a card
  *  done or archived, none left on the board), and whether it is in progress. */
-function cardHold(db: Pick<Database, "query">, topicId: string): { bound: boolean; landed: boolean; inProgress: boolean } {
+export function cardHold(db: Pick<Database, "query">, topicId: string): { bound: boolean; landed: boolean; inProgress: boolean } {
   try {
     const cards = db.query(
       `SELECT status, archived FROM tasks WHERE assigned_topic_id = ?

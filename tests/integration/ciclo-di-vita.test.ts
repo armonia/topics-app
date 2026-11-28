@@ -1,0 +1,274 @@
+/**
+ * THE LIFECYCLE LEAVES NOTHING BEHIND: restart, crash, stop and boot after a cut launch,
+ * each followed by the same count (`countLosses`) that the live database is read with.
+ *
+ * Runs the real server (`scripts/start-test-server.sh`) on one data folder under /tmp,
+ * on a free port, with the ai-bridge broker on as production has it, and the fake CLI
+ * that keeps its transcript (`helpers/fake-claude-transcript.ts`). Nothing here talks
+ * to the live server: the port, the sockets, the home and the database are all the
+ * folder's own, and it is removed at the end.
+ *
+ *   1. planned restart (`POST /__daemon/restart-when-idle`) with a chat turn in flight;
+ *   2. crash (SIGKILL) in the middle of a turn, then a boot;
+ *   3. stop (SIGTERM) in the middle of a turn, a pause, a boot;
+ *   4. the state a cut leaves in a launch on a node (a card `starting` with no run, a card
+ *      pinned to this machine with the `queued` chip), planted before the boot: after it
+ *      no card may stay stuck (needs LOSSLESS-02).
+ *
+ * Every step prints one line, `server · <step> · perdite N`, which the bar
+ * (`scripts/prova-ciclo-di-vita`) shows as it is.
+ * @covers LOSSLESS-01
+ * @covers LOSSLESS-02
+ */
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { Database } from "bun:sqlite";
+import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
+import { join, resolve } from "node:path";
+import { countLosses, type Losses } from "../../server/lib/lifecycle-losses";
+import { slackMs } from "../helpers/time-slack";
+
+const REPO = resolve(import.meta.dir, "..", "..");
+// Unix socket paths have a 104-byte cap on macOS: /tmp, not os.tmpdir().
+const DATA = mkdtempSync("/tmp/cdv-");
+const HOME = join(DATA, ".home");
+const TOPICS_HOME = join(DATA, ".topics-home");
+const PROJECT = join(DATA, "project");
+let port = 0;
+let server: ReturnType<typeof Bun.spawn> | null = null;
+let boot = 0;
+let sessionKey = "";
+let sessionId = "";
+
+function freePort(): number {
+  const s = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+  const p = s.port;
+  s.stop(true);
+  return p;
+}
+
+const base = () => `http://127.0.0.1:${port}`;
+const serverLog = () => (existsSync(join(DATA, `server-${boot}.log`)) ? readFileSync(join(DATA, `server-${boot}.log`), "utf8") : "");
+
+async function startServer(): Promise<void> {
+  boot += 1;
+  const logFd = openSync(join(DATA, `server-${boot}.log`), "w");
+  server = Bun.spawn(["bash", join(REPO, "scripts", "start-test-server.sh")], {
+    cwd: REPO,
+    env: {
+      PATH: process.env.PATH ?? "/usr/bin:/bin",
+      TMPDIR: process.env.TMPDIR ?? "/tmp",
+      LANG: "C.UTF-8",
+      BUN_PORT: String(port),
+      DATA_DIR: DATA,
+      TOPICS_AI_BRIDGE: "1",
+      TOPICS_AI_BRIDGE_SOCKET: join(DATA, "ai.sock"),
+      TOPICS_AI_BRIDGE_ORPHAN_GRACE_MS: "60000",
+      TOPICS_PTY_SOCKET: join(DATA, "pty.sock"),
+    },
+    stdout: logFd,
+    stderr: logFd,
+  });
+  closeSync(logFd);
+  const until = Date.now() + slackMs(60_000);
+  while (Date.now() < until) {
+    const r = await fetch(`${base()}/api/topics`).catch(() => null);
+    if (r?.ok) return;
+    await Bun.sleep(250);
+  }
+  throw new Error(`server boot ${boot} did not answer:\n${serverLog()}`);
+}
+
+async function exited(ms: number): Promise<void> {
+  if (!server) return;
+  await Promise.race([server.exited, Bun.sleep(slackMs(ms))]);
+  if (server.exitCode === null) { server.kill("SIGKILL"); await server.exited; }
+  server = null;
+}
+
+/** SIGTERM, as the source watcher sends it, and wait for the exit. */
+async function stopServer(): Promise<void> {
+  server?.kill("SIGTERM");
+  await exited(30_000);
+}
+
+/** SIGKILL: no shutdown handler runs, nothing is marked. */
+async function crashServer(): Promise<void> {
+  server?.kill("SIGKILL");
+  await exited(10_000);
+}
+
+/** POST /api/chat; resolves when the stream ends (a restart ends it early, on purpose). */
+function sendTurn(content: string): Promise<void> {
+  return (async () => {
+    const res = await fetch(`${base()}/api/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionKey, messages: [{ role: "user", content }] }),
+    });
+    if (!res.ok || !res.body) throw new Error(`POST /api/chat answered ${res.status}`);
+    const reader = res.body.getReader();
+    for (;;) if ((await reader.read()).done) break;
+  })().catch(() => { /* a restart cuts the stream on purpose */ });
+}
+
+function readDb<T>(fn: (db: Database) => T): T {
+  const d = new Database(join(DATA, "topics.db"), { readonly: true });
+  try { return fn(d); } finally { d.close(); }
+}
+
+const assistantTexts = (): string[] =>
+  readDb((d) => (d.query("SELECT content FROM messages WHERE session_key = ? AND role = 'assistant' ORDER BY sort_order").all(sessionKey) as { content: string }[]).map((r) => r.content));
+
+async function waitFor(what: string, check: () => boolean, ms = 30_000): Promise<void> {
+  const until = Date.now() + slackMs(ms);
+  while (Date.now() < until) {
+    try { if (check()) return; } catch { /* DB busy: ask again */ }
+    await Bun.sleep(200);
+  }
+  throw new Error(`timed out waiting for ${what}\n--- server log ---\n${serverLog().slice(-4000)}`);
+}
+
+function transcriptPath(): string | null {
+  const root = join(HOME, ".claude", "projects");
+  if (!existsSync(root)) return null;
+  for (const dir of readdirSync(root)) {
+    const p = join(root, dir, `${sessionId}.jsonl`);
+    if (existsSync(p)) return p;
+  }
+  return null;
+}
+
+const userLines = (): number => {
+  const p = transcriptPath();
+  return p ? (readFileSync(p, "utf8").match(/"type":"user"/g) ?? []).length : 0;
+};
+
+/** The same count the live database is read with, on the copy's own database. */
+function losses(staleMin: number): Losses {
+  return readDb((d) => {
+    const local = (d.query("SELECT id FROM machines WHERE hostname = ?").get(hostname()) as { id: string } | null)?.id ?? null;
+    return countLosses(d, Date.now(), { staleMin, localMachineId: local, breakersFile: join(TOPICS_HOME, "node-breakers.json") });
+  });
+}
+
+function expectNoLosses(step: string, staleMin: number): void {
+  const l = losses(staleMin);
+  console.log(`server · ${step} · perdite ${l.total}`);
+  expect(l.cutTurns.ids, `${step}: turns cut and not resumed`).toEqual([]);
+  expect(l.stuckCards.ids, `${step}: cards stuck`).toEqual([]);
+  expect(l.outbox.ids, `${step}: deliveries left in the queue`).toEqual([]);
+  expect(l.idleSeats.ids, `${step}: seats idle on a live machine`).toEqual([]);
+}
+
+/** Ask the running server for a graceful restart through the real route. */
+async function restartWhenIdle(): Promise<void> {
+  const token = (JSON.parse(readFileSync(join(TOPICS_HOME, "daemon-state.json"), "utf8")) as { token: string }).token;
+  const res = await fetch(`${base()}/__daemon/restart-when-idle`, { method: "POST", headers: { authorization: `Bearer ${token}` } });
+  expect(res.status).toBe(202);
+}
+
+beforeAll(() => {
+  port = freePort();
+  mkdirSync(PROJECT, { recursive: true });
+  mkdirSync(join(HOME, ".local", "bin"), { recursive: true });
+  const cli = join(HOME, ".local", "bin", "claude");
+  writeFileSync(cli, `#!/usr/bin/env bash\nexec "${process.execPath}" "${join(import.meta.dir, "helpers", "fake-claude-transcript.ts")}" "$@"\n`);
+  chmodSync(cli, 0o755);
+});
+
+afterAll(async () => {
+  await stopServer();
+  // The broker and the PTY bridge outlive the server by design; they are found by
+  // the data folder in their command line, which only this file uses.
+  const ours = () => Bun.spawnSync(["pgrep", "-f", DATA]).stdout.toString().split("\n").filter(Boolean).map(Number);
+  for (const pid of ours()) { try { process.kill(pid, "SIGTERM"); } catch { /* gone */ } }
+  for (let i = 0; i < 40 && ours().length > 0; i++) await Bun.sleep(250);
+  for (const pid of ours()) { try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } }
+  if (process.env.KEEP_TEST_DATA) return;
+  rmSync(DATA, { recursive: true, force: true });
+  await Bun.sleep(2_000);
+  rmSync(DATA, { recursive: true, force: true });
+});
+
+describe("the lifecycle of a server copy loses nothing", () => {
+  it("starts clean: a chat with one answered turn, zero losses", async () => {
+    await startServer();
+    const created = await fetch(`${base()}/api/topics`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Lifecycle copy", provider: "claude-code", projectPath: PROJECT }),
+    });
+    expect(created.ok).toBe(true);
+    const topic = (await created.json()) as { id: string; sessionKey?: string };
+    sessionKey = topic.sessionKey ?? `topic:${topic.id.slice(0, 8)}`;
+    await sendTurn("first");
+    await waitFor("the first answer", () => assistantTexts().some((t) => t.includes("remembers:0")));
+    sessionId = readDb((d) => (d.query("SELECT claude_session_id AS id FROM claude_code_sessions WHERE session_key = ?").get(sessionKey) as { id: string }).id);
+    expect(sessionId).toBeTruthy();
+    expectNoLosses("avvio", 0);
+  }, slackMs(120_000));
+
+  it("planned restart with a turn in flight", async () => {
+    const turn = sendTurn("second SLOW:6000");
+    await waitFor("the second turn to start", () => userLines() === 2, 15_000);
+    await restartWhenIdle();
+    await exited(90_000);
+    expect(server, "the server did not leave on its own after the planned restart").toBeNull();
+    await startServer();
+    await turn;
+    await waitFor("the second answer after the restart", () => assistantTexts().some((t) => t.includes("remembers:1")), 60_000);
+    expectNoLosses("riavvio pianificato", 0);
+  }, slackMs(240_000));
+
+  it("crash in the middle of a turn, then a boot", async () => {
+    const turn = sendTurn("third SLOW:6000");
+    await waitFor("the third turn to start", () => userLines() === 3, 15_000);
+    await crashServer();
+    await startServer();
+    await turn;
+    await waitFor("the third answer after the crash", () => assistantTexts().some((t) => t.includes("remembers:2")), 60_000);
+    expectNoLosses("crash", 0);
+  }, slackMs(240_000));
+
+  it("stop in the middle of a turn, a pause, a boot", async () => {
+    const turn = sendTurn("fourth SLOW:5000");
+    await waitFor("the fourth turn to start", () => userLines() === 4, 15_000);
+    await stopServer();
+    await Bun.sleep(3_000);
+    await startServer();
+    await turn;
+    await waitFor("the fourth answer after the stop", () => assistantTexts().some((t) => t.includes("remembers:3")), 60_000);
+    expectNoLosses("stop e ripresa", 0);
+  }, slackMs(240_000));
+
+  it("a launch cut on a node leaves no card stuck after the boot", async () => {
+    await stopServer();
+    // What a cut leaves: the claim wrote `starting` and the run was never created, or a
+    // card is pinned to this machine with the `queued` chip. Planted before the boot.
+    const w = new Database(join(DATA, "topics.db"));
+    const hour = new Date(Date.now() - 3_600_000).toISOString();
+    const project = "cdv-project";
+    w.run("INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES (?, 'cdv', 'cdv', ?, ?, ?)", [project, PROJECT, hour, hour]);
+    const local = (w.query("SELECT id FROM machines WHERE hostname = ?").get(hostname()) as { id: string }).id;
+    const now = new Date().toISOString();
+    w.run(
+      `INSERT INTO machines (id, name, hostname, arch, platform, daemon_version, status, base_url, last_heartbeat_at, last_seen_at, created_at, updated_at)
+       VALUES ('cdv-node', 'cdv-node', 'cdv-node', '', '', '1', 'online', 'http://127.0.0.1:9', ?, ?, ?, ?)`,
+      [now, now, now, now],
+    );
+    const card = (id: string, machine: string, chip: string) =>
+      w.run(
+        `INSERT INTO tasks (id, project_id, text, status, dispatch_state, machine_id, in_progress_at, node_run_open, dispatch_attempts, created_at, updated_at)
+         VALUES (?, ?, ?, 'in_progress', ?, ?, ?, 0, 1, ?, ?)`,
+        [id, project, id, chip, machine, hour, hour, hour],
+      );
+    card("cdv-starting", "cdv-node", "starting");
+    card("cdv-pinned", local, "queued");
+    w.close();
+    await startServer();
+    // Two reconcile rounds: the boot one and the first ten-second one.
+    await Bun.sleep(15_000);
+    expectNoLosses("lancio tagliato su un nodo", 1);
+  }, slackMs(240_000));
+});

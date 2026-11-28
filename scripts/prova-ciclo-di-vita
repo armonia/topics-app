@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# prova-ciclo-di-vita: the bar of the change `ciclo-di-vita-lossless`.
+#
+#   scripts/prova-ciclo-di-vita
+#
+# Runs, in order, the proof of every track listed in
+# openspec/changes/ciclo-di-vita-lossless/specs/acceptance.md, each on a COPY
+# (a test server on a free port with its database under /tmp, a fake node, a
+# fake home, a scratch repo): never the live server. One line per piece and
+# step, `piece · step · perdite N`, then the verdict.
+#
+# Exit 1 when any count is above zero or a proof did not run (a missing test
+# file is a red, and the script says which). The tracks of other repos (T6,
+# jarvis-channels) come in through PROVA_CICLO_EXTRA, one command per line;
+# empty means they are NOT launched, and the script says so.
+#
+# PROVA_CICLO_ONLY=<regex> narrows the list to the proofs whose label matches it.
+
+set -uo pipefail
+
+cd "$(dirname "$0")/.."
+
+OUT="$(mktemp -d /tmp/pcdv-XXXXXX)"
+trap 'rm -rf "$OUT"' EXIT
+
+# label | files that must exist | command (the files are the ones it runs)
+PROOFS=(
+  "T0 server · riavvio, crash, stop, lancio tagliato|tests/integration/ciclo-di-vita.test.ts|bun test tests/integration/ciclo-di-vita.test.ts"
+  "T0 contatore · ogni conto, caso positivo e negativo|server/lib/lifecycle-losses.test.ts|bun test server/lib/lifecycle-losses.test.ts"
+  "T1 card · lancio tagliato dal riavvio|server/services/task-dispatcher-remote-node-restart.test.ts|bun test server/services/task-dispatcher-remote-node-restart.test.ts"
+  "T2 nodo · riallineamento a posti pieni|deploy/cloud-node/test_node_pool.py|python3 deploy/cloud-node/test_node_pool.py"
+  "T3 freno · battito fresco, bun|server/services/wake-breaker.test.ts server/services/task-dispatcher-remote-node.test.ts|bun test server/services/wake-breaker.test.ts server/services/task-dispatcher-remote-node.test.ts"
+  "T3 freno · tunnel prima della sveglia, node-prep|deploy/windows-node/test_node_prep.py|python3 deploy/windows-node/test_node_prep.py"
+  "T4 migrazione · nessuna riga persa|server/agents/persona-migrate.test.ts scripts/migrate-principal-soul.test.ts server/lib/no-line-loss.test.ts|bun test server/agents/persona-migrate.test.ts scripts/migrate-principal-soul.test.ts server/lib/no-line-loss.test.ts"
+  "T5 land · cartella viva senza stash|server/services/task-automerge-carry.test.ts|bun test server/services/task-automerge-carry.test.ts"
+)
+
+red=0
+ran=0
+
+for entry in "${PROOFS[@]}"; do
+  IFS='|' read -r label files cmd <<<"$entry"
+  if [ -n "${PROVA_CICLO_ONLY:-}" ] && ! grep -Eq "$PROVA_CICLO_ONLY" <<<"$label"; then continue; fi
+  ran=$((ran + 1))
+  piece="${label%% · *}"
+  step="${label#* · }"
+  missing=""
+  for f in $files; do [ -e "$f" ] || missing="$missing $f"; done
+  if [ -n "$missing" ]; then
+    echo "$piece · $step · perdite MANCA (prova assente:${missing})"
+    red=1
+    continue
+  fi
+  log="$OUT/$(echo "$piece" | tr -c 'A-Za-z0-9' '_').log"
+  bash -c "$cmd" >"$log" 2>&1
+  rc=$?
+  # The server proof prints its own lines, one per step: show them as they are.
+  if grep -q '^server · .* · perdite ' "$log"; then
+    grep '^server · .* · perdite ' "$log"
+  fi
+  fails="$(grep -E '^ *[0-9]+ fail' "$log" | tail -1 | awk '{print $1}')"
+  if [ "$rc" -eq 0 ]; then
+    echo "$piece · $step · perdite 0"
+  else
+    echo "$piece · $step · perdite ${fails:-1} (esce $rc)"
+    tail -n 25 "$log" | sed 's/^/    | /'
+    red=1
+  fi
+done
+
+if [ "$ran" -eq 0 ]; then
+  echo "PROVA_CICLO_ONLY='${PROVA_CICLO_ONLY:-}' non corrisponde a nessuna prova: niente e' stato lanciato"
+  exit 1
+fi
+
+if [ -n "${PROVA_CICLO_EXTRA:-}" ]; then
+  while IFS= read -r extra; do
+    [ -n "$extra" ] || continue
+    if bash -c "$extra" >"$OUT/extra.log" 2>&1; then
+      echo "T6 canali · $extra · perdite 0"
+    else
+      echo "T6 canali · $extra · perdite 1"
+      tail -n 25 "$OUT/extra.log" | sed 's/^/    | /'
+      red=1
+    fi
+  done <<<"$PROVA_CICLO_EXTRA"
+else
+  echo "T6 canali · NON lanciata: PROVA_CICLO_EXTRA e' vuoto (le prove di jarvis-channels stanno nell'altro repo)"
+fi
+
+if [ "$red" -eq 0 ]; then
+  echo "ciclo di vita: nessuna perdita"
+  exit 0
+fi
+echo "ciclo di vita: PERDITE o prove mancanti, vedi sopra"
+exit 1
