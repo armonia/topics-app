@@ -70,6 +70,15 @@ export const LEGACY_PREVIEW_PREFIXES = [
 /** Every opening this slot answers to. */
 export const PREVIEW_NOTE_SLOT = [PREVIEW_NOTE_PREFIX, ...LEGACY_PREVIEW_PREFIXES];
 
+/**
+ * D20 writer note: its OWN slot, separate from `PREVIEW_NOTE_SLOT` above. The
+ * two report on different things (one the card's own thumbnail, this one the
+ * `visual-proof.json` `check-design-system` reads), so one replacing the
+ * other would erase whichever ran second.
+ */
+export const VISUAL_PROOF_NOTE_PREFIX = "Prova visiva D20:";
+export const VISUAL_PROOF_NOTE_SLOT = [VISUAL_PROOF_NOTE_PREFIX];
+
 /** The task's branch worktree — the cwd the preview server runs in. */
 export interface PreviewWorktree {
   id: string;
@@ -212,7 +221,7 @@ export interface PreviewManagerDeps {
    * `check-design-system --base` reads instead of today's `--changed ""`
    * placeholder. Absent ⇒ off (no proof written, as today).
    */
-  writeVisualProof?(args: { wt: PreviewWorktree; url: string }): Promise<void>;
+  writeVisualProof?(args: { taskId: string; wt: PreviewWorktree; url: string }): Promise<{ failure: string } | void>;
   /**
    * Why the last capture produced nothing, in one line. A machine with no
    * browser installed failed mute, and the card reached review with no photo
@@ -909,7 +918,18 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
         // block the rest of the delivery.
         const wt = deps.worktreeOf(taskId);
         if (wt && deps.writeVisualProof) {
-          try { await deps.writeVisualProof({ wt, url }); } catch (err) { log(`[preview] writeVisualProof failed for ${taskId}`, err); }
+          try {
+            const outcome = await deps.writeVisualProof({ taskId, wt, url });
+            if (outcome && "failure" in outcome) {
+              deps.addReviewNote(taskId, {
+                kind: "service",
+                replaces: VISUAL_PROOF_NOTE_SLOT,
+                content: `${VISUAL_PROOF_NOTE_PREFIX} non scritta. ${outcome.failure}.`,
+              });
+            }
+          } catch (err) {
+            log(`[preview] writeVisualProof failed for ${taskId}`, err);
+          }
         }
         // Evidence somebody chose is not replaced: `preview-own-evidence.ts`.
         const isOwnEvidence = holdsOwnEvidence(deps.currentPreviewImage?.(taskId), explain, deps.previewEvidenceExists);
