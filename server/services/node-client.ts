@@ -20,6 +20,7 @@
 import type { ProvidersSnapshot } from "../../shared/types";
 import { CLAUDE_CODING_PROVIDERS } from "../../shared/task-coding-models";
 import { getPrimaryRole, reportStaleAnswer } from "../lib/primary-role";
+import { noteNodeAnswer } from "../lib/primary-boot-hold";
 import type { WorktreePlanEntryPayload } from "../../shared/worktree-plan";
 import type { WorktreePolicy, WorktreeSummary } from "../../shared/worktree-summary";
 export {
@@ -431,6 +432,9 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
     } catch (err) {
       throw new NodeError(reasonFromThrown(err), `${what}: ${messageOf(err)}`);
     }
+    // The epoch the node knows and the primary it recognizes ride on every node answer, errors
+    // included: they are what ends the boot wait of a returning primary (track T9).
+    if (isNodeRouteUrl(url)) noteNodeAnswer(url, res.headers);
     if (!res.ok) throw await nodeErrorFromResponse(res, what, url);
     return res;
   };

@@ -52,8 +52,8 @@ export interface NodeProbeDeps {
 
 /**
  * One probe of every paired node, all at once. Resolves when the last one has answered or failed,
- * with how many nodes gave the expected answer: a call that carried this server's epoch and got
- * past the node's epoch check (track T9 waits for one at boot).
+ * with how many nodes gave the expected answer. Whether a node also confirmed this server as the
+ * primary at its epoch is read from the answer's headers by the node client (`primary-boot-hold.ts`).
  */
 async function probeOnce(deps: NodeProbeDeps): Promise<number> {
   let answered = 0;

@@ -11,7 +11,8 @@
 import { hostname as osHostname } from "node:os";
 import { join } from "node:path";
 import type { AppContext } from "../types";
-import { getPrimaryRole, isBootHoldActive, lastCallFromPrimary, releaseBootHold } from "../lib/primary-role";
+import { getPrimaryRole, lastCallFromPrimary } from "../lib/primary-role";
+import { releaseBootHoldByHand } from "../lib/primary-boot-hold";
 import { receiveChecksFor, restartThisServerSoon } from "../lib/primary-fence";
 import { claimPrimary, claimSettingsFromEnv } from "../lib/primary-claim";
 import { createSecretStore } from "../lib/secret-store";
@@ -52,8 +53,7 @@ export async function handlePrimaryClaim(req: Request, deps: { ctx: Pick<AppCont
 }
 
 export function handlePrimaryRelease(): Response {
-  if (!isBootHoldActive()) return answer({ ok: false, code: "not_waiting", error: "this server is not waiting for its nodes" }, 409);
-  releaseBootHold();
-  console.warn("[primary] the wait for the nodes was ended by hand: this server writes as the primary");
+  // The same way out as the banner's "write anyway": it logs and tells the interface the wait is over.
+  if (!releaseBootHoldByHand()) return answer({ ok: false, code: "not_waiting", error: "this server is not waiting for its nodes" }, 409);
   return answer({ ok: true }, 200);
 }
