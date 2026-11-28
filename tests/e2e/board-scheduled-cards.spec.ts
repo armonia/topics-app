@@ -70,7 +70,11 @@ test.describe("card a calendario", () => {
     const menu = page.getByTestId("scheduled-cards-menu");
     await expect(menu).toBeVisible();
     await menu.getByRole("textbox", { name: "Testo della card" }).fill("Controlla il deploy ogni lunedì");
-    // The default is the browser zone, UTC on the CI runner: this proof is about Rome, so it says so.
+    // A new recurrence follows the user by default; this proof is about Rome, so it picks a fixed zone and says so.
+    const zone = menu.getByTestId("scheduled-card-zone");
+    await expect(zone).toHaveText(/Segue l'utente/);
+    await zone.click();
+    await page.getByRole("listbox").getByRole("option", { name: "Fuso fisso" }).click();
     await menu.getByRole("textbox", { name: "Fuso orario IANA" }).fill("Europe/Rome");
     await menu.getByRole("button", { name: "Crea ricorrenza" }).click();
     await expect(menu.getByTestId("scheduled-card-row")).toContainText("Controlla il deploy ogni lunedì");
