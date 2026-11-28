@@ -12,6 +12,7 @@
 import type { Database } from "bun:sqlite";
 import type { Mailbox } from "../inbox/mailboxes";
 import type { StoredMessage } from "../inbox/store";
+import { domainOf, senderAddressOf } from "../address";
 import { wakeText } from "./wake-text";
 
 export const MAX_WAIT_DAYS = 30;
@@ -67,16 +68,14 @@ export function listOpenWaits(db: Database): MailWait[] {
 
 // ---- the criterion -------------------------------------------------------------------------------------------
 
-/** The address inside `Name <addr@host>`, lowercased. */
-export function addressOf(from: string): string {
-  const angle = /<([^<>]+)>/.exec(from);
-  return (angle ? angle[1]! : from).trim().toLowerCase();
-}
+/** The one address of a From, past comments and quoted names; "" when it names none or several (see `../address`). */
+export const addressOf = senderAddressOf;
 
 /** Does the sender fit the criterion: a whole address, or a domain (with or without the leading `@`)? */
 export function senderFits(criterion: string, from: string): boolean {
   const want = criterion.trim().toLowerCase();
   const got = addressOf(from);
+  if (!got) return false;
   if (want.includes("@") && !want.startsWith("@")) return got === want;
   const domain = want.replace(/^@/, "");
   return !!domain && got.endsWith(`@${domain}`);
@@ -84,15 +83,20 @@ export function senderFits(criterion: string, from: string): boolean {
 
 /**
  * Is the sender vouched for by the mailbox's own provider? The `Authentication-Results` line counts only when its
- * `authserv-id` is the one the mailbox trusts, and only with `dmarc=pass`: a line another server wrote proves nothing.
+ * `authserv-id` is the one the mailbox trusts, and only with `dmarc=pass` for the domain of the sender that matched
+ * (`header.from=`): a line another server wrote proves nothing, and a pass for another domain vouches for that one.
  */
-export function senderVerified(authResults: string | null, trustedAuthserv: string): { ok: boolean; why: string } {
+export function senderVerified(authResults: string | null, trustedAuthserv: string, from: string): { ok: boolean; why: string } {
   if (!trustedAuthserv) return { ok: false, why: "the mailbox names no trusted authserv-id" };
   if (!authResults) return { ok: false, why: "the message carries no Authentication-Results" };
   const parts = authResults.split(";").map((p) => p.trim());
   const served = (parts[0] ?? "").split(/\s+/)[0]?.toLowerCase() ?? "";
   if (served !== trustedAuthserv.trim().toLowerCase()) return { ok: false, why: "the Authentication-Results line is not from the trusted authserv-id" };
-  if (!parts.slice(1).some((p) => /^dmarc=pass(\s|$)/i.test(p))) return { ok: false, why: "dmarc did not pass" };
+  const passes = parts.slice(1).filter((p) => /^dmarc=pass(\s|$)/i.test(p));
+  if (!passes.length) return { ok: false, why: "dmarc did not pass" };
+  const domain = domainOf(addressOf(from));
+  const vouched = passes.some((p) => /(?:^|\s)header\.from=([^\s;()]+)/i.exec(p)?.[1]?.toLowerCase() === domain);
+  if (!domain || !vouched) return { ok: false, why: "dmarc passed for another domain than the sender's" };
   return { ok: true, why: "" };
 }
 
@@ -137,7 +141,7 @@ function matchMessage(db: Database, box: Mailbox, message: Stored, now: Date): n
     const already = db.query("SELECT 1 FROM mail_waits WHERE owner_kind = ? AND owner_id = ? AND matched_message_id = ? LIMIT 1").get(wait.ownerKind, wait.ownerId, message.rowId);
     if (already) continue;
     if (!criterionFits(wait, message)) continue;
-    const verdict = senderVerified(message.authResults, box.trustedAuthserv);
+    const verdict = senderVerified(message.authResults, box.trustedAuthserv, message.from);
     if (!verdict.ok) {
       db.prepare("UPDATE mail_waits SET reject_note = ? WHERE id = ? AND status = 'open'")
         .run(`a message from the sender was not matched: ${verdict.why}`.slice(0, 300), wait.id);
@@ -219,7 +223,7 @@ export function createWait(db: Database, input: NewWait, boxes: Mailbox[], now: 
       if (!criterionFits(wait, message)) continue;
       // Handed to this owner by another of its waits already: one message, one wake per owner.
       if (db.query("SELECT 1 FROM mail_waits WHERE owner_kind = ? AND owner_id = ? AND matched_message_id = ? LIMIT 1").get(wait.ownerKind, wait.ownerId, message.rowId)) continue;
-      const verdict = senderVerified(message.authResults, box.trustedAuthserv);
+      const verdict = senderVerified(message.authResults, box.trustedAuthserv, message.from);
       if (!verdict.ok) {
         db.prepare("UPDATE mail_waits SET reject_note = ? WHERE id = ? AND status = 'open'").run(`a message from the sender was not matched: ${verdict.why}`.slice(0, 300), wait.id);
         continue;
@@ -249,9 +253,20 @@ export function expireDue(db: Database, now: Date): MailWait[] {
   return done;
 }
 
-/** Withdraws an open wait. False when it was not open any more (already completed: the wake owns it). */
-export function cancelWait(db: Database, id: string, now: Date, note = "cancelled"): boolean {
-  return db.prepare("UPDATE mail_waits SET status = 'cancelled', resolved_at = ?, reject_note = ? WHERE id = ? AND status = 'open'").run(now.toISOString(), note.slice(0, 300), id).changes === 1;
+/**
+ * Withdraws an open wait. False when it was not open any more (already completed: the wake owns it). With `release`
+ * a card owner gets a pending wake that puts it back in the queue: the card is parked on this wait, and a withdrawn
+ * wait that left it parked would hold it until the deadline. A chat withdraws its own wait and needs no turn for it.
+ */
+export function cancelWait(db: Database, id: string, now: Date, note = "cancelled", release = false): boolean {
+  const wait = getWait(db, id);
+  if (!wait || wait.status !== "open") return false;
+  const wake = release && wait.ownerKind === "card"
+    ? wakeText({ kind: "cancelled", waitId: wait.id, mailbox: wait.mailbox, from: wait.fromMatch, subject: wait.subjectContains ?? "", receivedAt: wait.expiresAt, messageId: "" })
+    : null;
+  return db.prepare(
+    "UPDATE mail_waits SET status = 'cancelled', resolved_at = ?, reject_note = ?, wake_state = CASE WHEN ? IS NULL THEN wake_state ELSE 'pending' END, wake_text = COALESCE(?, wake_text) WHERE id = ? AND status = 'open'",
+  ).run(now.toISOString(), note.slice(0, 300), wake, wake, id).changes === 1;
 }
 
 export function pendingWakes(db: Database): MailWait[] {
