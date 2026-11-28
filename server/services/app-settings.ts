@@ -152,6 +152,9 @@ export interface AppSettings {
   claudeWorktreeHooks: string | null;
   /** Days a ghost folder moved to `{root}/.quarantine` is kept before it is deleted. NULL = the default, 7. */
   worktreeQuarantineDays: number | null;
+  /** The IANA time zone every time of day shown to the user is written in. NULL =
+   *  the device's own zone (`deviceTimeZone()`), which is the default that matters. */
+  timeZone: string | null;
 }
 
 const EMPTY: AppSettings = {
@@ -195,6 +198,7 @@ const EMPTY: AppSettings = {
   worktreeAbandonDays: null,
   claudeWorktreeHooks: null,
   worktreeQuarantineDays: null,
+  timeZone: null,
 };
 
 interface Row {
@@ -238,6 +242,7 @@ interface Row {
   worktree_abandon_days: number | null;
   claude_worktree_hooks: string | null;
   worktree_quarantine_days: number | null;
+  time_zone: string | null;
 }
 
 function rowToSettings(r: Row): AppSettings {
@@ -288,6 +293,7 @@ function rowToSettings(r: Row): AppSettings {
     worktreeAbandonDays: r.worktree_abandon_days ?? null,
     claudeWorktreeHooks: r.claude_worktree_hooks ?? null,
     worktreeQuarantineDays: r.worktree_quarantine_days ?? null,
+    timeZone: r.time_zone ?? null,
   };
 }
 
@@ -318,7 +324,7 @@ export function readAppSettings(): AppSettings {
                 browser_store_reap_after_days, first_run_done_at, security_alerts_project_id, topics_check_json, scheduled_delivery_json, mailboxes_json,
                 worktree_root, worktree_max_per_project, worktree_disk_floor_gb,
                 cargo_target_mode, gc_foreign, worktree_abandon_days, claude_worktree_hooks,
-                worktree_quarantine_days
+                worktree_quarantine_days, time_zone
            FROM app_settings WHERE id = 1`,
     )
     .get() as Row | null;
@@ -381,6 +387,7 @@ const COLUMNS: Record<keyof AppSettings, string> = {
   worktreeAbandonDays: "worktree_abandon_days",
   claudeWorktreeHooks: "claude_worktree_hooks",
   worktreeQuarantineDays: "worktree_quarantine_days",
+  timeZone: "time_zone",
 };
 
 /**
