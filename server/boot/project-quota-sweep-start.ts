@@ -42,7 +42,7 @@ export function startProjectQuotaSweep(ctx: AppContext, baseUrl: string): void {
             baseUrl,
             nameOf,
             limitOf: (id, points) => projectPauseInfo(ctx.db, id, points).limit,
-            heaviest: topChatsOf,
+            topChats: topChatsOf,
             recordNotice: recordSystemNotice,
             sendAlert: (text) => sendOwnerAlert(parseOwnerAlertCommand(), text),
             sendPush: (p) => { sendPushToAll(p as never).catch((err) => console.warn("[project-pause] push failed:", err?.message || err)); },
