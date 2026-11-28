@@ -1,6 +1,7 @@
 /**
  * `GET /api/machines` names the primary: who commands, since when (as a number) and which
  * machine is this one, so the tray menu never parses a date or guesses. No choice, no `primary`.
+ * @covers MACHINE-08
  */
 
 import { afterEach, describe, expect, test } from "bun:test";
