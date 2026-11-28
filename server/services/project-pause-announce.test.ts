@@ -17,7 +17,7 @@ function fixture(over: Partial<PauseAnnounceDeps> = {}) {
     baseUrl: "http://x",
     nameOf: () => "acme",
     limitOf: () => 10,
-    heaviest: () => [
+    topChats: () => [
       { title: "Landing", surface: "chat", points24h: 6.2, model: "opus" },
       { title: "Fix login", surface: "card", points24h: 3.1, model: null },
       { title: "third", surface: "chat", points24h: 1, model: "sonnet" },
@@ -56,7 +56,7 @@ describe("announcePauseOpened", () => {
   });
 
   test("a failing ranking or a failing channel does not stop the rest", () => {
-    const { out, deps } = fixture({ heaviest: () => { throw new Error("no transcripts"); }, sendAlert: () => { throw new Error("spawn failed"); } });
+    const { out, deps } = fixture({ topChats: () => { throw new Error("no transcripts"); }, sendAlert: () => { throw new Error("spawn failed"); } });
     announcePauseOpened(deps, "acme-1", null);
     expect(out.notices).toHaveLength(1);
     expect(out.pushes).toHaveLength(1);
