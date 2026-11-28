@@ -2,22 +2,35 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.33 — 2026-11-28
+
+### Correzioni
+- **board** · one rerun per run, yes needs a green github-ci row, intent at birth on session and MCP
+- **board** · skipped CI is not green, agents may only send no, tests for the settings guards and the board-door birth
+
 ## 2.5.31 — 2026-11-28
 
 ### Sotto il cofano
+- **board** · suffix the second KANBAN-93 variant
 - Land gates: install ceiling is a total budget, tests follow runBounded, route unmeasured path tested
 - **e2e** · aggiorna durate shard dal nightly del 2026-11-28 [skip ci]
 
 ## 2.5.30 — 2026-11-28
 
+### Correzioni
+- **board** · read red and rerun across every workflow a CI row names; refuse an empty github-ci job
+
 ### Sotto il cofano
 - Land gates: unmeasured is not a conflict in the pre-review realign, install has a ceiling, wiring tested
 - Pane store snapshot: exit flush always writes, dedupe tests, LEAK-03 spec describes the real mechanism
+- **board** · move the workflow-row tests to their own file (bloat ceiling)
 
 ## 2.5.29 — 2026-11-28
 
 ### Novità
 - **usage** · owner guard, live-session refusal, deadline and incremental scan for top sessions
+- **board** · per-check and per-card auto-merge beyond topics-app
+- **board** · a github-ci row can name its workflow file (github-ci:<file>.yml/<job>)
 
 ### Correzioni
 - **usage** · type the transcript line instead of any (any budget)
@@ -27,6 +40,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - **design** · drop App.tsx raw-size drift past the check-design-system baseline
 - **ci** · run check-design-system --changed on pull requests too
 - **usage** · bytes-read counter as a scan argument, not a prod-dead export
+- **db** · move the auto-merge intent migration after the latest one
 - **design-system** · TopSessionsSection uses Button/TextField primitives
 
 ### Sotto il cofano
@@ -45,6 +59,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - RSS growth spec: the bar is the snapshot write count, the RSS slope is informational
 - Send a mail once even if the server restarts
 - Primary switch: launches on their way to any machine are parked before the snapshot, the VAPID keys live in the state folder the switch collects, and nothing a switch leaves in a checkout is seen by git
+- **board** · trace the auto-merge intent spec to KANBAN-127
 - Pane store snapshot: write on every sequence tick but skip identical content (fixes remote updates not persisting)
 - Primary switch: the receiver refuses before the commit a replica it cannot stop or a folder it cannot write, a failed replica stop throws before anything moves, and the sender retires only once the new primary confirms its restore; a failed restore is dropped and the sender stays the primary
 - Pane store snapshot: leave the lastSeq counter out of the content comparison
