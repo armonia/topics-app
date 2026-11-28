@@ -2,7 +2,7 @@
  * @covers KANBAN-23
  */
 import { describe, it, expect } from "bun:test";
-import { createPreviewManager, previewPortRange, isLocalUrl, isEvidencePage, isPlaceholderPage, type PreviewManagerDeps, type PreviewProcess, type PreviewWorktree, PREVIEW_NOTE_PREFIX, PREVIEW_NOTE_SLOT } from "./preview-manager";
+import { createPreviewManager, previewPortRange, isLocalUrl, isEvidencePage, isPlaceholderPage, type PreviewManagerDeps, type PreviewProcess, type PreviewWorktree, PREVIEW_NOTE_PREFIX, PREVIEW_NOTE_SLOT, VISUAL_PROOF_NOTE_PREFIX } from "./preview-manager";
 
 // ── Fakes ────────────────────────────────────────────────────────────────────
 
@@ -681,6 +681,65 @@ describe("uno scatto DENSO ma dell'APP VUOTA non si allega", () => {
     const pm = createPreviewManager(h.deps);
     await pm.prepareForReview("t1");
     expect(h.previewImage).not.toBe("");
+  });
+});
+
+/** @covers KANBAN-127 */
+describe("D20, scrittura della prova visiva al momento della consegna", () => {
+  it("un scatto buono chiama writeVisualProof con il task e il worktree giusti", async () => {
+    const calls: Array<{ taskId: string; url: string }> = [];
+    const h = harness({
+      fetchPage: async () => ({ status: 200, body: "<div id=root></div>" }),
+      screenshot: async () => true,
+      blankShot: () => false,
+      writeVisualProof: async ({ taskId, wt, url }) => { calls.push({ taskId, url }); expect(wt).toBe(WT); },
+    });
+    const pm = createPreviewManager(h.deps);
+    await pm.prepareForReview("t1");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.taskId).toBe("t1");
+  });
+
+  it("uno scatto BIANCO non arriva nemmeno a chiamare writeVisualProof", async () => {
+    let called = false;
+    const h = harness({
+      fetchPage: async () => ({ status: 200, body: "<div id=root></div>" }),
+      screenshot: async () => true,
+      blankShot: () => true,
+      writeVisualProof: async () => { called = true; },
+    });
+    const pm = createPreviewManager(h.deps);
+    await pm.prepareForReview("t1");
+    expect(called).toBe(false);
+  });
+
+  it("un fallimento di writeVisualProof non blocca il resto della consegna", async () => {
+    const h = harness({
+      fetchPage: async () => ({ status: 200, body: "<div id=root></div>" }),
+      screenshot: async () => true,
+      blankShot: () => false,
+      writeVisualProof: async () => { throw new Error("boom"); },
+    });
+    const pm = createPreviewManager(h.deps);
+    await pm.prepareForReview("t1");
+    expect(h.previewImage).not.toBe("");
+    expect(h.reviewNotes.at(-1)!.media?.length).toBe(1);
+  });
+
+  it("una prova visiva senza foto scrive una nota di servizio dedicata, senza toccare quella dell'anteprima", async () => {
+    const h = harness({
+      fetchPage: async () => ({ status: 200, body: "<div id=root></div>" }),
+      screenshot: async () => true,
+      blankShot: () => false,
+      writeVisualProof: async () => ({ failure: "screenshot at 768px failed" }),
+    });
+    const pm = createPreviewManager(h.deps);
+    await pm.prepareForReview("t1");
+    expect(h.previewImage).not.toBe(""); // the card's own preview is unaffected
+    const proofNote = h.reviewNotes.find((n) => n.content.includes(VISUAL_PROOF_NOTE_PREFIX));
+    expect(proofNote?.content).toContain("768px failed");
+    const previewNote = h.reviewNotes.find((n) => n.content.startsWith(PREVIEW_NOTE_PREFIX));
+    expect(previewNote?.media?.length).toBe(1);
   });
 });
 

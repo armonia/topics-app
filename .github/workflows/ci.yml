@@ -594,8 +594,19 @@ jobs:
           # without another edit here.
           if node_modules/.bin/spec-flow --help | grep -q check-design-system; then
             if [ "${{ github.event_name }}" = "pull_request" ]; then
+              # There is no `--base` flag on this script: the base it diffs against
+              # comes ONLY from `designSystem.base` in spec-flow.completeness.json
+              # (default `origin/main`), so a PR against another branch needs that
+              # key pointed at its REAL base, transiently, never committed.
+              node -e "const fs=require('fs');const p='spec-flow.completeness.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));j.designSystem.base='origin/${{ github.base_ref }}';fs.writeFileSync(p,JSON.stringify(j,null,2)+'\n');"
               git fetch --no-tags --depth=300 origin "${{ github.base_ref }}" "${{ github.sha }}"
-              node_modules/.bin/spec-flow check-design-system --base "origin/${{ github.base_ref }}"
+              # A merge-base outside the fetched window makes the script exit 2
+              # with no files to compare: widen the fetch until git can see it,
+              # rather than let a long-lived branch read as "could not measure".
+              if ! git merge-base "origin/${{ github.base_ref }}" HEAD > /dev/null 2>&1; then
+                git fetch --no-tags --deepen=2000 origin "${{ github.base_ref }}" || git fetch --no-tags --unshallow origin "${{ github.base_ref }}"
+              fi
+              node_modules/.bin/spec-flow check-design-system
             else
               node_modules/.bin/spec-flow check-design-system --changed ""
             fi
