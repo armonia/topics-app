@@ -2,7 +2,7 @@
 
 @covers WORKTREE-STD-12 (BundleNeverStays)
 """
-import base64, importlib.machinery, importlib.util, os, shutil, tempfile, unittest
+import base64, importlib.machinery, importlib.util, os, re, shutil, subprocess, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.environ["NODE_POOL_LOG"] = "/tmp/node-pool-test.log"
@@ -12,7 +12,7 @@ loader.exec_module(np)
 
 
 class R:
-    def __init__(self, rc, out=""): self.returncode, self.stdout = rc, out
+    def __init__(self, rc, out="", err=""): self.returncode, self.stdout, self.stderr = rc, out, err
 
 
 class Realign(unittest.TestCase):
@@ -114,6 +114,234 @@ class Realign(unittest.TestCase):
                 zero_since = None
         self.assertEqual(worst, 0)
         self.assertNotIn(0, self.patches)
+
+
+class FakeNode:
+    """A stateful stand-in for the permanent node: the unit's drop-in directory is a real folder, the
+    drop-in script runs in real bash against it (with a fake systemctl), and the repo, the environment of
+    the running server and the unit's KillMode follow what the commands do to them."""
+
+    def __init__(self, root, commits=("old",)):
+        self.dir = os.path.join(root, "topics.service.d")
+        self.bin = os.path.join(root, "bin")
+        self.sysctl_log = os.path.join(root, "systemctl.log")
+        os.makedirs(self.bin)
+        with open(os.path.join(self.bin, "systemctl"), "w") as f:
+            f.write(f'#!/bin/bash\necho "$@" >> {self.sysctl_log}\n')
+        os.chmod(os.path.join(self.bin, "systemctl"), 0o755)
+        self.real_run = subprocess.run   # np.subprocess is this same module: tests patch its run
+        self.commits, self.head = set(commits), commits[0]
+        self.server_has_bridge = False    # the running server was started with TOPICS_AI_BRIDGE=1
+        self.killmode = "control-group"   # as the loaded unit says
+        self.reloads = self.restarts = 0
+        self.checkouts = []               # (commit, exit code)
+        self.bundle_from = None           # what a bundle on the node would bring
+        self.refuse_bundle = False
+        self.dropin_unwritable = False
+
+    def dropin(self):
+        try:
+            with open(os.path.join(self.dir, "lossless.conf")) as f:
+                return f.read()
+        except FileNotFoundError:
+            return None
+
+    def _sysctl_calls(self):
+        if not os.path.exists(self.sysctl_log):
+            return ""
+        with open(self.sysctl_log) as f:
+            return f.read()
+
+    def _restart(self):
+        self.restarts += 1
+        self.server_has_bridge = "TOPICS_AI_BRIDGE=1" in (self.dropin() or "")
+
+    def ssh(self, ip, cmd, timeout=120, inp=None):
+        if "healthz" in cmd:
+            return R(0, '{"losslessRestart":%s}' % ("true" if self.server_has_bridge else "false"))
+        if "show topics.service -p KillMode" in cmd:
+            return R(0, self.killmode + "\n")
+        if "pgrep" in cmd:
+            return R(0, "0\n")
+        if "lossless.conf" in cmd:
+            if self.dropin_unwritable:
+                return R(1, "", "Read-only file system")
+            before = self._sysctl_calls()
+            env = {**os.environ, "PATH": self.bin + ":/usr/bin:/bin"}
+            p = self.real_run(["bash", "-c", cmd.replace("/etc/systemd/system/topics.service.d", self.dir)],
+                              capture_output=True, text=True, env=env)
+            if "daemon-reload" in self._sysctl_calls()[len(before):]:
+                self.reloads += 1
+                self.killmode = "process" if "KillMode=process" in (self.dropin() or "") else "control-group"
+            return R(p.returncode, p.stdout, p.stderr)
+        if ".bundle" in cmd and "git fetch" in cmd:
+            if self.refuse_bundle:
+                return R(1, "", "fatal: bad bundle")
+            self.commits.add(self.bundle_from)
+            return R(0)
+        m = re.search(r"cat-file -e (\w+)", cmd)
+        if m:
+            # origin brings nothing the node does not already have
+            return R(0 if m.group(1) in self.commits else 1)
+        m = re.search(r"git checkout -q (\w+)", cmd)
+        if m:
+            c = m.group(1)
+            rc = 0 if c in self.commits else 128
+            self.checkouts.append((c, rc))
+            if rc:
+                return R(rc, "", "fatal: unable to read tree")
+            self.head = c
+            if "systemctl restart" in cmd:
+                self._restart()
+            return R(0)
+        if "systemctl restart" in cmd:
+            self._restart()
+            return R(0)
+        return R(0)
+
+
+class LosslessRealign(unittest.TestCase):
+    """@covers LOSSLESS-03
+
+    The pool makes the node's restart lossless before trusting it, carries the Mac commit to the node
+    even when it is only on the Mac, and realigns at full seats once the node is lossless."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="np-", dir="/tmp")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.node = FakeNode(self.tmp)
+        self.mac_commit, self.running = "mac1", 0
+        self.patches, self.scp, self.logs, self.bundles_made = [], [], [], []
+        self.saved = {k: getattr(np, k) for k in ("ssh", "mac", "slot_busy", "commit_of_mac", "tunnel_alive", "save_state", "log", "ST", "APP_DIR")}
+        self.saved_run = np.subprocess.run
+        np.ssh = self.node.ssh
+        np.mac = lambda method, path, body=None, timeout=30: self.patches.append(body["slots"])
+        np.slot_busy = lambda m, running_only=False: self.running
+        np.commit_of_mac = lambda: self.mac_commit
+        np.tunnel_alive = lambda sl: True
+        np.save_state = lambda s: None
+        np.log = self.logs.append
+        np.ST = self.tmp
+        np.APP_DIR = "/mac/app"
+        np.subprocess.run = self.fake_run
+        np.known_file = lambda ip: os.path.join(self.tmp, "known")
+        self.slots = np.permanent_slots(0)
+        self.state = {"slots": {"1": {"n": 1, "server_id": 7, "ready": True, "machine_id": "m1", "slots": self.slots, "aligned": "old"}}}
+        self.fx = {"id": 7, "name": "node", "public_net": {"ipv4": {"ip": "1.2.3.4"}}}
+
+    def tearDown(self):
+        for k, v in self.saved.items():
+            setattr(np, k, v)
+        np.subprocess.run = self.saved_run
+
+    def fake_run(self, args, **kwargs):
+        out = ""
+        if args[0] == "git" and "bundle" in args and "create" in args:
+            open(args[args.index("create") + 1], "wb").close()
+            self.bundles_made.append(args[-1])
+        elif args[0] == "git" and "rev-parse" in args:
+            out = self.mac_commit + "\n"
+        elif args[0] == "scp":
+            self.scp.append(args)
+        return type("Done", (), {"returncode": 0, "stdout": out, "stderr": ""})()
+
+    def lap(self):
+        np.ensure_permanent(self.state, self.fx)
+        return self.state["slots"]["1"]
+
+    def test_todays_node_catches_up_to_a_commit_only_the_mac_has_and_then_never_loses_seats(self):
+        """No bridge in the server, control-group unit, 2 turns, the Mac commit not on origin: the 13-hour case."""
+        n, self.running = self.node, 2
+        n.bundle_from = "mac1"
+        self.lap()
+        self.assertEqual(n.head, "old", "turns in flight on a node that is not lossless yet: no restart")
+        self.assertEqual(self.patches, [2], "no new cards, the seats follow the turns")
+        self.running = 1
+        self.lap()
+        self.assertEqual(n.head, "old")
+        self.running = 0
+        sl = self.lap()
+        self.assertEqual(n.head, "mac1", "reaches the Mac commit as soon as the turns of that moment are over")
+        self.assertEqual([rc for _, rc in n.checkouts], [0], "no exit 128: the commit came in a bundle")
+        self.assertEqual(sl["aligned"], "mac1")
+        self.assertEqual(self.patches[-1], self.slots, "full seats back after the restart")
+        self.assertNotIn(0, self.patches)
+        seats_moves = len(self.patches)
+        # from here the node is lossless: a second commit, 2 turns in flight, realigns at once
+        self.mac_commit, n.bundle_from, self.running = "mac2", "mac2", 2
+        self.lap()
+        self.assertEqual(n.head, "mac2")
+        self.assertEqual(len(self.patches), seats_moves, "seats do not move: lossless realign with turns in flight")
+        self.assertEqual(n.restarts, 2)
+        self.assertEqual(n.reloads, 1, "the drop-in was written once")
+
+    def test_dropin_that_is_already_right_is_not_reloaded(self):
+        self.node.server_has_bridge, self.node.bundle_from = True, "mac1"
+        self.lap()
+        self.assertIn("KillMode=process", self.node.dropin())
+        self.assertIn("Environment=TOPICS_AI_BRIDGE=1", self.node.dropin())
+        self.assertEqual(self.node.reloads, 1)
+        self.lap()
+        self.lap()
+        self.assertEqual(self.node.reloads, 1, "no daemon-reload while the file is unchanged")
+
+    def test_commit_missing_on_origin_comes_in_a_bundle_and_the_bundle_goes(self):
+        self.node.bundle_from = "mac1"
+        self.node.server_has_bridge, self.node.killmode = True, "process"
+        self.lap()
+        self.assertEqual(self.node.head, "mac1")
+        self.assertEqual([rc for _, rc in self.node.checkouts], [0])
+        self.assertEqual(len(self.scp), 1)
+        self.assertEqual([f for f in os.listdir(self.tmp) if f.endswith(np.BUNDLE_SUFFIX)], [], "the local bundle is removed")
+
+    def test_commit_already_on_the_node_ships_nothing(self):
+        self.node.commits.add("mac1")
+        self.node.server_has_bridge, self.node.killmode = True, "process"
+        self.lap()
+        self.assertEqual(self.node.head, "mac1")
+        self.assertEqual(self.scp, [])
+
+    def test_a_failure_keeps_the_last_stderr_and_the_time_behind(self):
+        self.node.server_has_bridge, self.node.refuse_bundle = True, True
+        self.state["slots"]["1"]["behind_since"] = 500
+        sl = self.lap()
+        self.assertEqual(sl["align_failed"], "mac1")
+        self.assertIn("bad bundle", sl["align_error"])
+        self.assertEqual(sl["behind_since"], 500, "the node is still behind: the clock is not reset")
+        self.lap()
+        self.assertEqual(self.state["slots"]["1"]["behind_since"], 500)
+
+    def test_a_dropin_that_cannot_be_written_keeps_the_old_cap_and_says_why(self):
+        self.node.dropin_unwritable, self.running = True, 2
+        sl = self.lap()
+        self.assertEqual(self.patches, [], "no early cap: the 6 hours stay the safety net")
+        self.assertEqual(self.node.head, "old")
+        self.assertTrue(any("Read-only file system" in m for m in self.logs), self.logs)
+        self.assertNotIn("capped", sl)
+
+    def test_one_text_for_new_nodes_the_runners_script_and_the_lap(self):
+        text = np.lossless_dropin()
+        self.assertIn(text.rstrip("\n"), np.recipe(), "new nodes get the same drop-in at birth")
+        with open(os.path.join(HERE, "..", "permanent-node", "ci-runners.sh")) as f:
+            self.assertIn("/root/topics-lossless.conf", f.read())
+        self.assertIn("topics-lossless.conf", np.PERMANENT_FILES)
+
+    def test_node_lossless_says_why_it_is_not(self):
+        n = self.node
+        n.server_has_bridge, n.killmode = True, "control-group"
+        self.assertFalse(np.node_lossless("1.2.3.4"))
+        self.assertTrue(any("KillMode" in m for m in self.logs), self.logs)
+        self.logs.clear()
+        n.killmode, n.server_has_bridge = "process", False
+        self.assertFalse(np.node_lossless("1.2.3.4"))
+        self.assertTrue(any("losslessRestart" in m for m in self.logs), self.logs)
+        self.logs.clear()
+        n.server_has_bridge = True
+        self.assertTrue(np.node_lossless("1.2.3.4"))
+        self.assertEqual(self.logs, [])
+        np.ssh = lambda *a, **k: R(255)
+        self.assertFalse(np.node_lossless("1.2.3.4"))
+        self.assertTrue(any("ssh" in m for m in self.logs), self.logs)
 
 
 class DrainIgnoresCardsWithoutATurn(unittest.TestCase):
