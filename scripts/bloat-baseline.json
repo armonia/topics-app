@@ -387,7 +387,7 @@
     "client/src/lib/buildSidebarItems.ts": 1067,
 
     "client/src/lib/i18n-en.ts": {
-      "lines": 3673,
+      "lines": 3859,
       "why": [
         "2026-10-15, first-run (D6a): 3024 measured. Main 2863 -> 2992 since the last record (scheduled cards and the merges before them); this branch +32 on top, the strings of the first-run screen and its provider box.",
         "2026-10-03, commands-ui: +56 on main (2790), the English twin of the same keys.",
@@ -688,7 +688,7 @@
     "server/services/tasks.ts": 910,
 
 
-    "server/services/tasks/status.ts": 1840,
+    "server/services/tasks/status.ts": 1965,
 
     "server/services/voice-call/call.test.ts": 816,
 
@@ -759,6 +759,14 @@
   },
 
   "exceptions": {
+    "client/src/lib/i18n-en.ts": {
+      "why": "Project pause strings (card 36c7b9d6) on top of a file main already sits 9 lines under its ceiling with; clears once this branch is in main and the base ref catches up.",
+      "expires": "2026-12-15"
+    },
+    "server/services/tasks/status.ts": {
+      "why": "Paused-by-project-limit queue reason (card 36c7b9d6) on top of a file main already sits 1 line under its ceiling with; clears once this branch is in main and the base ref catches up.",
+      "expires": "2026-12-15"
+    },
     "server/services/task-automerge.ts": {
       "why": "Land no longer refuses a checkout for any modified file, only an overlap with what the merge changes (card d6b0fdf4); the foreign-ancestry probe moved to a scratch worktree so it never resets a live checkout: raised 1765 -> 1895 across this card's commits; the exception clears once this branch is in main and the base ref catches up.",
       "expires": "2026-12-15"
