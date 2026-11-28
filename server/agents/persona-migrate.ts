@@ -16,6 +16,7 @@
 import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 import { safeWrite } from "./config-files";
+import { findLostLines } from "../lib/no-line-loss";
 import type { Paths } from "../routes/agent-config";
 
 export interface PersonaSplit {
@@ -41,11 +42,27 @@ function appendedUser(home: string, directives: string): string {
   return existing ? `${existing}\n\n${directives.trim()}` : directives.trim();
 }
 
-export function migratePrincipalSoul(paths: Paths, workspace: string, split: PersonaSplit): MigrationResult {
+export interface MigrateOptions {
+  /** Shipped base SOUL: a line it holds is not lost. */
+  baseSoul?: string;
+  /** Lines the operator explicitly accepts to discard. */
+  allowDrop?: string[];
+}
+
+export function migratePrincipalSoul(paths: Paths, workspace: string, split: PersonaSplit, opts: MigrateOptions = {}): MigrationResult {
   const userFile = join(paths.home, "RULES.md");
   const soulFile = join(workspace, "SOUL.md");
 
-  const userBackup = safeWrite(userFile, `${appendedUser(paths.home, split.directives)}\n`, paths.home);
+  // Gate before any write or backup: every line of the old SOUL must land somewhere.
+  const newUser = appendedUser(paths.home, split.directives);
+  const before = existsSync(soulFile) ? readFileSync(soulFile, "utf8") : "";
+  const lost = findLostLines(before, [split.agentAdditions, newUser, opts.baseSoul ?? ""], opts.allowDrop);
+  if (lost.length) {
+    const shown = lost.slice(0, 5).map((l) => `  - ${l}`).join("\n");
+    throw new Error(`migration refused: ${lost.length} line(s) of ${soulFile} would be lost (nothing written):\n${shown}`);
+  }
+
+  const userBackup = safeWrite(userFile, `${newUser}\n`, paths.home);
   const soulBackup = safeWrite(soulFile, `${split.agentAdditions.trim()}\n`, paths.home);
 
   return { userFile, userBackup, soulFile, soulBackup };
