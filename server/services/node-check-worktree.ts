@@ -35,6 +35,32 @@ import { installWorktreeDeps } from "../lib/worktree-install-deps";
 import { scratchDir } from "./worktree-scratch";
 import type { NodeDeliveryCheckout } from "./node-delivery-meter";
 
+/**
+ * What commit a node checkout should pin itself on: `deliveryCommit`, unless
+ * the branch's own tip has already moved past it (a pre-review realign that
+ * landed before a server restart, with the task row never recaptured to
+ * follow). Card 0a3fed8f (28/11): the row stayed on the pre-realign sha, the
+ * meter kept measuring it, and the card never left review.
+ *
+ * `isAncestor(deliveryCommit, tip)` answers `null` when git cannot tell
+ * (unknown ref, unreadable repo): that is not a "yes", so the call keeps the
+ * row's own commit rather than guessing a target that might not even exist.
+ */
+export async function resolveNodeCheckoutTarget(
+  deps: {
+    resolveCommit: (repoPath: string, ref: string) => Promise<string | null>;
+    isAncestor: (repoPath: string, commit: string, ref: string) => Promise<boolean | null>;
+  },
+  repoPath: string,
+  branch: string,
+  deliveryCommit: string,
+): Promise<string> {
+  const tip = await deps.resolveCommit(repoPath, branch).catch(() => null);
+  if (!tip || tip === deliveryCommit) return deliveryCommit;
+  const ahead = await deps.isAncestor(repoPath, deliveryCommit, tip).catch(() => null);
+  return ahead === true ? tip : deliveryCommit;
+}
+
 export interface NodeCheckWorktreeInput {
   git: DiscardGit;
   repoPath: string;

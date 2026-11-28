@@ -241,6 +241,28 @@ describe("il land riallinea il ramo su main da sé", () => {
   }, WITH_REAL_GIT);
 
   /**
+   * The baseline-settle branch of the merge (a conflict ONLY on a generated
+   * baseline, auto-resolved) must report the commit it actually produced, not
+   * a stale or missing one: a node delivery's throwaway checkout reattaches
+   * to exactly this sha (`node-delivery-meter.ts`).
+   */
+  test("realign() su una baseline generata: il commit riportato è quello vero del merge, non vuoto", async () => {
+    const repo = repoWithOldBranch({
+      avanzamentoMain: [["scripts/bloat-baseline.json", '{"server.ts": 5716}\n']],
+      lavoroDelRamo: [["scripts/bloat-baseline.json", '{"server.ts": 5508, "ramo.ts": 900}\n'], ["ramo.txt", "x\n"]],
+    });
+    const res = await landOn(repo, {
+      regenerateBaseline: async (cwd, file) => {
+        writeFileSync(join(cwd, file), '{"server.ts": 5716, "ramo.ts": 900}\n');
+        return { code: 0, stdout: "", stderr: "" };
+      },
+    }).realign("t1");
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.commit).toBe(git(repo, "rev-parse", BRANCH).trim());
+  }, WITH_REAL_GIT);
+
+  /**
    * Two cards each add a migration: `merge=union` keeps both manifest lines,
    * in arrival order. On 2026-09-04 card 230bdc3f spent a turn regenerating
    * the manifest by hand after the realign; now the merge commit carries the
