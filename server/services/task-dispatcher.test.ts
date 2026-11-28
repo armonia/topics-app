@@ -4451,11 +4451,26 @@ describe("l'envelope non parla italiano", () => {
     const { h, kickoff } = await envelopeDiKickoff();
     // I rami che devono essere davvero nel testo: senza questa riga il cancello
     // sotto passerebbe anche su un envelope a cui manca metà.
-    for (const ramo of ["PLAN FIRST", "AUTOMATIC PRIORITY", "open subtask(s)", "PRE-REVIEW CHECKS", "REVIEW EVIDENCE", "THE SEVEN CODE GATES", "THE REPO IS ENGLISH", "A VERSION BUMP IS ONE COMMAND", "Start now."]) {
+    for (const ramo of ["PLAN FIRST", "AUTOMATIC PRIORITY", "open subtask(s)", "PRE-REVIEW CHECKS", "REVIEW EVIDENCE", "THE SEVEN CODE GATES", "THE REPO IS ENGLISH", "A VERSION BUMP IS ONE COMMAND", "THE USER'S CLOCK", "Start now."]) {
       expect(kickoff).toContain(ramo);
     }
     expect(italianRows(kickoff)).toEqual([]);
     h.dispatcher.shutdown();
+  });
+
+  it("il kickoff dice il fuso dell'utente e la sua ora, riletti a ogni dispatch", async () => {
+    const saved = process.env.TZ;
+    try {
+      for (const [zone, tail] of [["Africa/Casablanca", "Africa/Casablanca and it is "], ["America/New_York", "America/New_York and it is "]] as const) {
+        process.env.TZ = zone;
+        const { h, kickoff } = await envelopeDiKickoff();
+        expect(kickoff).toContain(`their time zone is ${tail}`);
+        expect(kickoff).toMatch(/it is \d{4}-\d{2}-\d{2} \d{2}:\d{2} there now/);
+        h.dispatcher.shutdown();
+      }
+    } finally {
+      if (saved === undefined) delete process.env.TZ; else process.env.TZ = saved;
+    }
   });
 
   it("il kickoff di fan-out, che è un contratto diverso e quindi un testo diverso", async () => {

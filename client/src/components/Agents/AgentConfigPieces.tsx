@@ -57,7 +57,7 @@ export function JobEditor({ j, post, close }: { j: Job; post: Post; close: () =>
   const [minutes, setMinutes] = useState(String(s?.minutes ?? 30));
   const [at, setAt] = useState(s?.at ?? '');
   const save = async () => {
-    const schedule = kind === 'cron' ? { kind, expr: expr.trim(), tz: s?.tz ?? 'Europe/Rome' } : kind === 'every' ? { kind, minutes: Number(minutes) } : { kind, at };
+    const schedule = kind === 'cron' ? { kind, expr: expr.trim(), tz: s?.tz ?? (Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC') } : kind === 'every' ? { kind, minutes: Number(minutes) } : { kind, at };
     if (await post('job', { id: j.id, schedule })) close();
   };
   return (
