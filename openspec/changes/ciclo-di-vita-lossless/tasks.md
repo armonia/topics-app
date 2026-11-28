@@ -30,6 +30,7 @@ Regole per tutte:
   1. riavvio pianificato con un turno di chat in volo (`POST /__daemon/restart-when-idle`, la via vera);
   2. crash (SIGKILL) a metà turno, poi avvio;
   3. stop (SIGTERM), pausa, avvio;
+  5. sonno col coperchio chiuso: il gruppo di processi della copia congelato (SIGSTOP) oltre le soglie di inattività, poi SIGCONT; nessun turno marcato interrotto, nessuna card rimessa in coda per il solo salto d'orologio;
   4. stato lasciato da un taglio durante un lancio su nodo (card `starting` senza corsa, card fissata alla macchina locale con chip `queued`), seminato nel DB della copia prima dell'avvio: dopo il boot nessuna card ferma (dipende da T1).
 - `scripts/prova-ciclo-di-vita` (bash): lancia in ordine le prove di tutte le tracce (elenco in `specs/acceptance.md`), stampa `pezzo · passaggio · perdite`, esce non-zero al primo conto sopra 0 ma prima stampa tutto. Prove di altri repo (T6) da `PROVA_CICLO_EXTRA` (comandi separati da a capo): vuoto = non lanciate, e lo dice.
 
@@ -56,6 +57,7 @@ Prende in carico la card 6fe6b6a6. `server/services/wake-breaker.ts`, `server/bo
 - Un veto di `node-prep` mentre il nodo ha un battito fresco non è un fallimento d'accensione: la card si rinvia di 5 minuti con la ragione dell'hook, il freno non si apre.
 - `node-prep`: `wake_and_wait` prova prima il tunnel (la stessa richiesta del passo dopo); la sveglia parte solo se il tunnel non risponde.
 - Al boot una finestra adottata dal file cede subito se il battito è fresco.
+- **In viaggio** (Attilio, 28/11 21:35: «io ora sono in marocco deve essere a prova di questo genere di temi»): una sveglia che esce con «non svegliabile da qui» (winwake exit 3, il Mac è su un'altra rete) non è un guasto della macchina. Non conta come fallimento d'accensione: la card aspetta con quella ragione, il freno non si apre. Prova nella barra: «Mac su un'altra rete, PC acceso con tunnel lento» → nessun posto fermo.
 - Test: (a) due fallimenti, poi battito fresco → freno chiuso, la card va al PC; (b) battito più vecchio del fallimento → freno aperto fino alla scadenza; (c) dopo la cessione un fallimento nuovo raddoppia; (d) riga cloud: il battito non fa cedere; (e) veto con battito fresco → nessun `failure`; (f) `node-prep` con tunnel vivo non lancia la sveglia (test Python o shell su `wake_and_wait` con comandi finti).
 
 ## T4 · Migrazione di un file vivo che non perde righe
