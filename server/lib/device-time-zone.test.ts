@@ -4,8 +4,11 @@
  * What it must prove: it is re-read on every call (the server lives for days and
  * the runtime's own zone is cached), the user's setting beats the device, and
  * every source that is not a real zone name is skipped instead of thrown at a
- * formatter later. Three zones on purpose: the one of home, the one of the trip
- * that started this (28/11/2026, Morocco) and one with a negative offset.
+ * formatter later. Three zones on purpose, all with stable rules because CI runs
+ * on Linux with another ICU table: Rome (customers), New York (negative offset,
+ * its own DST dates) and Kolkata (+05:30, a half hour). A wall clock is checked
+ * against the operating system (`date`), never against the library the code uses:
+ * on 28/11/2026 Node's ICU said Casablanca was +01 while the system said +00.
  *
  * @covers APPSET-01
  */
@@ -15,7 +18,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initDatabase, closeDatabase } from "../db";
 import { updateAppSettings } from "../services/app-settings";
-import { clockHM, dayOf, deviceTimeZone, isValidTimeZone, normalizeTimeZone, systemTimeZone, zonedParts } from "./device-time-zone";
+import { restoreTimeZone, systemClock, systemDay } from "../../tests/helpers/system-clock";
+import {
+  clockHM, dayOf, deviceTimeZone, isValidTimeZone, nextWallClockAfter, normalizeTimeZone, startOfDayMs, systemTimeZone, zonedParts, zonedWallToMs,
+} from "./device-time-zone";
 
 let tmpRoot: string;
 let savedTz: string | undefined;
@@ -42,12 +48,11 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  if (savedTz === undefined) delete process.env.TZ;
-  else process.env.TZ = savedTz;
+  restoreTimeZone(savedTz);
   updateAppSettings({ timeZone: null });
 });
 
-const ZONES = ["Europe/Rome", "Africa/Casablanca", "America/New_York"] as const;
+const ZONES = ["Europe/Rome", "America/New_York", "Asia/Kolkata"] as const;
 
 describe("deviceTimeZone", () => {
   for (const zone of ZONES) {
@@ -70,9 +75,9 @@ describe("deviceTimeZone", () => {
   });
 
   test("a stored name the runtime does not know is skipped, not used", () => {
-    process.env.TZ = "Africa/Casablanca";
+    process.env.TZ = "Asia/Kolkata";
     updateAppSettings({ timeZone: "Mars/Olympus_Mons" });
-    expect(deviceTimeZone()).toBe("Africa/Casablanca");
+    expect(deviceTimeZone()).toBe("Asia/Kolkata");
   });
 
   test("a $TZ that is not a zone falls through to the system link or the runtime, never to a fixed zone", () => {
@@ -103,19 +108,72 @@ describe("the wall clock in the three zones", () => {
 
   test.each([
     ["Europe/Rome", "20:30"],
-    ["Africa/Casablanca", "19:30"],
     ["America/New_York", "14:30"],
-  ] as const)("%s reads %s", (zone, clock) => {
+    ["Asia/Kolkata", "01:00"],
+  ] as const)("%s reads what the system reads (%s)", (zone, clock) => {
     process.env.TZ = zone;
-    expect(clockHM(AT)).toBe(clock);
+    // The expected value is the operating system's, not the library's own.
+    expect(clockHM(AT)).toBe(systemClock(zone, AT));
+    expect(systemClock(zone, AT)).toBe(clock);
     expect(zonedParts(AT).hour).toBe(Number(clock.slice(0, 2)));
   });
 
-  test("the calendar day follows the zone too", () => {
+  test.each([...ZONES])("%s: the calendar day is the system's too", (zone) => {
+    const lateEvening = Date.parse("2026-11-28T23:30:00Z");
+    process.env.TZ = zone;
+    expect(dayOf(lateEvening)).toBe(systemDay(zone, lateEvening));
+  });
+
+  test("the calendar day follows the zone: late in Rome is still yesterday in New York", () => {
     const lateEvening = Date.parse("2026-11-28T23:30:00Z");
     process.env.TZ = "Europe/Rome";
     expect(dayOf(lateEvening)).toBe("2026-11-29");
     process.env.TZ = "America/New_York";
     expect(dayOf(lateEvening)).toBe("2026-11-28");
+  });
+});
+
+describe("wall clock to instant", () => {
+  const DAY = 86_400_000;
+
+  test.each([...ZONES])("%s: the instant found reads the asked wall clock on the system", (zone) => {
+    process.env.TZ = zone;
+    for (const [year, month, day] of [[2026, 1, 15], [2026, 7, 15], [2026, 11, 28]] as const) {
+      const ms = zonedWallToMs({ year, month, day, hour: 9, minute: 30 });
+      expect(systemClock(zone, ms)).toBe("09:30");
+      expect(systemDay(zone, ms)).toBe(`${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`);
+    }
+  });
+
+  test("across the clocks going back, the first of the two passes wins; across a gap, it is pushed ahead", () => {
+    process.env.TZ = "Europe/Rome";
+    // 2026-10-25: 02:30 happens twice (00:30Z and 01:30Z).
+    expect(zonedWallToMs({ year: 2026, month: 10, day: 25, hour: 2, minute: 30 })).toBe(Date.parse("2026-10-25T00:30:00Z"));
+    // 2026-03-29: 02:30 does not exist; the clock jumps from 02:00 to 03:00.
+    expect(systemClock("Europe/Rome", zonedWallToMs({ year: 2026, month: 3, day: 29, hour: 2, minute: 30 }))).toBe("03:30");
+  });
+
+  test.each([...ZONES])("%s: a day is the user's day, not a block of 24 hours", (zone) => {
+    process.env.TZ = zone;
+    // A moment after the clocks went back in New York (2026-11-01): the day lasted 25 hours.
+    const noon = Date.parse("2026-11-01T17:00:00Z");
+    const start = startOfDayMs(noon);
+    expect(systemClock(zone, start)).toBe("00:00");
+    expect(systemDay(zone, start)).toBe(systemDay(zone, noon));
+    const before = startOfDayMs(noon, 1);
+    expect(systemClock(zone, before)).toBe("00:00");
+    expect(start - before).toBeGreaterThanOrEqual(23 * 3_600_000);
+    expect(start - before).toBeLessThanOrEqual(DAY + 3_600_000);
+  });
+
+  test.each([...ZONES])("%s: «until 10:00» is the first 10:00 on the user's wall clock after the start", (zone) => {
+    process.env.TZ = zone;
+    const start = Date.parse("2026-11-28T23:30:00Z");
+    const ends = nextWallClockAfter(start, 10 * 60);
+    expect(systemClock(zone, ends)).toBe("10:00");
+    expect(ends).toBeGreaterThan(start);
+    expect(ends - start).toBeLessThanOrEqual(DAY + 3_600_000);
+    // Started exactly at the end time: the next one is a day later, not now.
+    expect(nextWallClockAfter(ends, 10 * 60)).toBeGreaterThan(ends);
   });
 });

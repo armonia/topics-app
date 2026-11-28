@@ -49,7 +49,7 @@ function fromEnv(): string | null {
 }
 
 /** The zone the OS says it is in, read from the `/etc/localtime` link. */
-function fromLocaltimeLink(): string | null {
+function fromSystemLink(): string | null {
   try {
     const target = readlinkSync("/etc/localtime");
     const at = target.lastIndexOf("zoneinfo/");
@@ -72,7 +72,7 @@ function fromRuntime(): string | null {
 
 /** The device's own zone, ignoring the user's setting. Re-read on every call. */
 export function systemTimeZone(): string {
-  return fromEnv() ?? fromLocaltimeLink() ?? fromRuntime() ?? "UTC";
+  return fromEnv() ?? fromSystemLink() ?? fromRuntime() ?? "UTC";
 }
 
 /** The zone to write times of day in for the user: their setting, else the device's. */
@@ -109,4 +109,50 @@ export function clockHM(ms: number, timeZone?: string): string {
 export function dayOf(ms: number, timeZone?: string): string {
   const { year, month, day } = zonedParts(ms, timeZone);
   return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+/** How far the wall clock of `timeZone` is ahead of UTC at an instant, in ms (minute resolution). */
+function offsetMs(ms: number, timeZone: string): number {
+  const minute = Math.floor(ms / 60_000) * 60_000;
+  const p = zonedParts(minute, timeZone);
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - minute;
+}
+
+/**
+ * The instant at which the wall clock of `timeZone` reads `year-month-day hour:minute`.
+ *
+ * It replaces `Date#setHours`, which works in the zone the process cached at
+ * birth. A time that happens twice (clocks go back) gives the first of the two;
+ * one that does not exist (clocks go forward) is pushed ahead by the length of the gap,
+ * as `Date` does.
+ * `month` is 1-12 and `day` may overflow (day 0 = last day of the previous month).
+ */
+export function zonedWallToMs(
+  wall: { year: number; month: number; day: number; hour?: number; minute?: number },
+  timeZone: string = deviceTimeZone(),
+): number {
+  const asUtc = Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour ?? 0, wall.minute ?? 0);
+  // Around a transition the offset before and after it both give a candidate: keep the ones that read right.
+  const DAY = 86_400_000;
+  const candidates = [...new Set([-DAY, 0, DAY].map((d) => asUtc - offsetMs(asUtc + d, timeZone)))];
+  const real = candidates.filter((c) => c + offsetMs(c, timeZone) === asUtc);
+  return real.length > 0 ? Math.min(...real) : Math.max(...candidates);
+}
+
+/** The start of the user's calendar day that contains `ms`, `daysBack` days earlier. */
+export function startOfDayMs(ms: number, daysBack = 0, timeZone: string = deviceTimeZone()): number {
+  const { year, month, day } = zonedParts(ms, timeZone);
+  return zonedWallToMs({ year, month, day: day - daysBack }, timeZone);
+}
+
+/**
+ * The first instant strictly after `after` at which the wall clock of the zone
+ * reads `minutesOfDay` (0-1439): «until 10:00» counted from a start.
+ */
+export function nextWallClockAfter(after: number, minutesOfDay: number, timeZone: string = deviceTimeZone()): number {
+  const { year, month, day } = zonedParts(after, timeZone);
+  const at = (dayOffset: number) =>
+    zonedWallToMs({ year, month, day: day + dayOffset, hour: Math.floor(minutesOfDay / 60), minute: minutesOfDay % 60 }, timeZone);
+  const today = at(0);
+  return today > after ? today : at(1);
 }
