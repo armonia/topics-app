@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ToggleRow } from './ToggleRow';
+import { TextField } from '../../ui/primitives/Field';
 import { apiFetch } from '../../lib/shell/net';
 import { useT } from '@/hooks/useT';
 
@@ -14,11 +15,12 @@ interface ServerSettings { fallbackEnabled: boolean; model: string }
 export function ReadableViewChoice() {
   const tr = useT();
   const [settings, setSettings] = useState<ServerSettings | null>(null);
+  const [draft, setDraft] = useState('');
   useEffect(() => {
     let live = true;
     apiFetch('/api/readable-view/settings')
       .then((r) => (r.ok ? (r.json() as Promise<ServerSettings>) : null))
-      .then((s) => { if (live && s) setSettings(s); })
+      .then((s) => { if (live && s) { setSettings(s); setDraft(s.model); } })
       .catch(() => undefined);
     return () => { live = false; };
   }, []);
@@ -40,13 +42,14 @@ export function ReadableViewChoice() {
         onChange={(v) => save({ fallbackEnabled: v })}
       />
       {settings.fallbackEnabled && (
-        <input
-          data-testid="readable-view-model"
-          aria-label={tr('settings.readableView.model')}
+        <TextField
+          testId="readable-view-model"
+          ariaLabel={tr('settings.readableView.model')}
           placeholder="claude-haiku-5-5"
-          defaultValue={settings.model}
-          onBlur={(e) => { if (e.target.value.trim() !== settings.model) save({ model: e.target.value.trim() }); }}
-          className="mt-1 w-full rounded border border-app-border bg-transparent px-2 py-1 text-mini font-mono text-app-text"
+          value={draft}
+          onChange={setDraft}
+          onBlur={() => { if (draft.trim() !== settings.model) save({ model: draft.trim() }); }}
+          className="mt-1"
         />
       )}
     </div>

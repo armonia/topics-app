@@ -57,7 +57,7 @@ function FieldFrame({ id, label, hint, error, hintId, className, children }: {
 /** A one-line text field, optionally with a glyph inside on the left. */
 export function TextField({
   label, value, onChange, placeholder, type = 'text', icon: Icon, hint, error, disabled, title, autoFocus, onEnter,
-  size = 'md', className, name, lang,
+  size = 'md', className, name, lang, onBlur, ariaLabel, testId,
 }: {
   label?: string;
   value: string;
@@ -78,6 +78,11 @@ export function TextField({
   name?: string;
   /** Language of the calendar when `type` is `date` (default `it`). */
   lang?: ControlLanguage;
+  /** Called when the field loses focus. */
+  onBlur?: () => void;
+  /** Accessible name when there is no visible `label`. */
+  ariaLabel?: string;
+  testId?: string;
 }) {
   const id = useId();
   const hintId = `${id}-hint`;
@@ -128,13 +133,15 @@ export function TextField({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={onKeyDown}
+          onBlur={onBlur}
+          data-testid={testId}
           placeholder={placeholder}
           disabled={disabled}
           data-tip={title}
           autoFocus={autoFocus}
           aria-invalid={error ? true : undefined}
           aria-describedby={error || hint ? hintId : undefined}
-          aria-label={label ? undefined : placeholder ?? title}
+          aria-label={label ? undefined : ariaLabel ?? placeholder ?? title}
           className={clsx(CONTROL, CONTROL_SIZE[size], error ? BORDER_ERROR : BORDER_OK, Icon && (size === 'sm' ? 'pl-6' : 'pl-8'), type === 'number' && 'tabular-nums')}
         />
       </span>
