@@ -18,6 +18,8 @@ Il 28/11 la capacità è scesa a 3 card in volo e cinque casi veri l'hanno mostr
 4. **Sezione cancellata da una migrazione.** `migratePrincipalSoul` il 23/11 ha riscritto il SOUL.md di Jarvis con le sole sezioni tenute, senza controllare che il motore leggesse il resto: le Direttive di Attilio fuori dai turni per 5 giorni.
 5. **Lavoro fuori git salvo per caso.** Il land nella casa di Jarvis rifiuta file in stage o sovrapposti senza percorso automatico; lo sblocco è stato uno stash a mano di 13 file, rimasto per ore in un solo ref.
 
+**Il viaggio è una condizione normale** (Attilio, 28/11 21:35, dal Marocco): Mac su un'altra rete (la sveglia Wake-on-LAN non può partire, e «non svegliabile da qui» non è un guasto del PC), Mac che dorme col coperchio chiuso (il sonno è un passaggio della barra), fuso del Mac diverso da Roma (i passaggi usano solo epoch e UTC; i fusi mostrati sono di un'altra sessione).
+
 ## Scelte tecniche (le ho prese io)
 - Un contatore unico delle perdite, puro e in sola lettura, usato dalla barra e leggibile sul DB vivo; niente tabella nuova (la Verifica di Topics resta il giro ricorrente).
 - T1: una card `starting` senza corsa aperta e fuori da `launching` è orfana per costruzione (il claim scrive `starting` e il lancio entra in `launching` nello stesso tick, `task-dispatcher-claim.ts` → `task-dispatcher-launch.ts`). Regge anche un SIGKILL, dove nessuno spegnimento marca niente.
