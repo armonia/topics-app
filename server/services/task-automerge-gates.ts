@@ -26,6 +26,19 @@ const TIMEOUT_EXIT_CODE = 124;
 const UNKNOWN_COMMAND = /unknown command|comando sconosciuto/i;
 
 /**
+ * Extra argv for a static gate script, per script: only `lint:design-system` needs one.
+ *
+ * spec-flow 0.8.0's `check-design-system` defaults to `git diff <base>...HEAD`, which a
+ * realign worktree cannot answer (no upstream tracking branch, often a shallow or detached
+ * checkout). `--changed ""` is the same empty-list form ci.yml uses on pull requests, kept
+ * there (and here) until a delivery writes `visual-proof.json` and both switch to `--base`
+ * (see the card named, in ci.yml, "Prova visiva dei file UI toccati: la scrive la consegna, poi si accende in PR"). // allow-italian: exact card title, quoted
+ */
+function scriptArgs(script: string): string[] {
+  return script === "lint:design-system" ? [script, "--changed", ""] : [script];
+}
+
+/**
  * First gate that is not green, or `null` when all are. A temporary realign worktree is
  * born without `node_modules`: the dependencies are installed there first, and when they
  * are not there the answer is `unmeasured`, never green.
@@ -49,7 +62,7 @@ export async function runStaticGates(
     }
   }
   for (const script of scripts) {
-    const r = await runScript(cwd, [script]);
+    const r = await runScript(cwd, scriptArgs(script));
     if (r.code === 0) continue;
     const text = `${r.stderr}\n${r.stdout}`;
     const out = text.split("\n").map((l) => l.trim()).filter(Boolean);
