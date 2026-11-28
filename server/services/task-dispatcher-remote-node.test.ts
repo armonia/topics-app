@@ -511,6 +511,57 @@ describe("l'hook node-run gira prima che la card parta sul nodo", () => {
     } finally { wakeBreaker.success(MACHINE); }
   });
 
+  describe("LOSSLESS-04: il freno cede alla prova di vita (card 6fe6b6a6)", () => {
+    // 28/11: the node-prep veto (winwake failed, tunnel alive) opened the breaker on a PC that was awake.
+    afterEach(() => { wakeBreaker.useLiveness(null); });
+
+    it("veto con il battito del nodo fresco: non è un fallimento d'accensione, il freno non si apre e la card si rinvia di 5 minuti con la ragione dell'hook", async () => {
+      wakeBreaker.success(MACHINE);
+      wakeBreaker.useLiveness(() => Date.now() - 5_000);
+      const hook = hookFake({ ok: false, reason: "winwake fallito, il tunnel risponde" });
+      for (let i = 0; i < 3; i++) {
+        const h = harness({ hooks: hook.runner });
+        h.seed();
+        await dispatch(h);
+        expect(wakeBreaker.isOpen(MACHINE)).toBe(false);
+        const t = h.task();
+        expect(t.status).toBe("todo");
+        expect(t.dispatchError).toBe("node_unreachable");
+        const wait = Date.parse(t.dispatchDeferredUntil!) - Date.now();
+        expect(wait).toBeGreaterThan(4 * 60_000);
+        expect(wait).toBeLessThan(6 * 60_000);
+        expect(h.comments().map((c) => c.content).join("\n")).toContain("winwake fallito, il tunnel risponde");
+      }
+    });
+
+    it("veto senza battito: conta come prima, e due di fila aprono il freno", async () => {
+      wakeBreaker.success(MACHINE);
+      wakeBreaker.useLiveness(() => null);
+      const hook = hookFake({ ok: false, reason: "il PC non si sveglia" });
+      for (let i = 0; i < 2; i++) {
+        const h = harness({ hooks: hook.runner });
+        h.seed();
+        await dispatch(h);
+      }
+      expect(wakeBreaker.isOpen(MACHINE)).toBe(true);
+    });
+
+    it("freno aperto da due fallimenti, poi un battito fresco: la card va al PC al giro dopo (l'hook gira e la corsa nasce)", async () => {
+      wakeBreaker.success(MACHINE);
+      wakeBreaker.failure(MACHINE);
+      wakeBreaker.failure(MACHINE);
+      expect(wakeBreaker.isOpen(MACHINE)).toBe(true);
+      wakeBreaker.useLiveness(() => Date.now() + 1_000);
+      const hook = hookFake({ ok: true });
+      const h = harness({ hooks: hook.runner });
+      h.seed();
+      await dispatch(h);
+      expect(hook.seen).toHaveLength(1);
+      expect(h.calls.filter((c) => c === "create")).toHaveLength(1);
+      expect(h.task().dispatchState).toBe("working");
+    });
+  });
+
   it("l'hook gira prima di ogni chiamata al nodo, anche la cancellazione della corsa vecchia", async () => {
     // A PC that sleeps cannot answer the cancel either: the hook that wakes it
     // has to come first, then the cancel of the buried run, then the new run.
