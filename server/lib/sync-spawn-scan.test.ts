@@ -49,8 +49,6 @@ const ALLOWED: Array<{ file: string; snippet: string; why: string }> = [
   { file: "server/services/visual-proof.ts", snippet: "execFileSync(\"git\", [\"diff\", \"--name-only\", `${baseRef}", why: "D20 visual proof: which .tsx the card's branch touched, once per delivery capture, 5 s timeout. Never on a timer or a per-request path" },
   { file: "server/services/visual-proof.ts", snippet: "execFileSync(\"git\", [\"log\", \"-1\"", why: "D20 visual proof: the last commit that wrote this card's proof directory, to decide the cost-skip, once per delivery capture, 5 s timeout" },
   { file: "server/services/visual-proof.ts", snippet: "execFileSync(\"git\", [\"diff\", \"--name-only\", fromCommit", why: "D20 visual proof: whether the proven files changed since that commit, once per delivery capture, 5 s timeout" },
-  { file: "server/services/visual-proof.ts", snippet: "execFileSync(\"git\", [\"add\"", why: "D20 visual proof: staging only its own directory before its own commit, once per delivery capture, 5 s timeout" },
-  { file: "server/services/visual-proof.ts", snippet: "execFileSync(\"git\", [\"commit\"", why: "D20 visual proof: committing only its own directory, so an agent re-delivering never attaches it by hand, once per delivery capture, 5 s timeout" },
 ];
 
 function walk(dir: string, out: string[]): void {
