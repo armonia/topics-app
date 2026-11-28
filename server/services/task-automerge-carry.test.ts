@@ -20,8 +20,8 @@ const sh = (args: string[], cwd?: string) => {
   if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
   return r.stdout.toString().trim();
 };
-const runGit = async (cwd: string, args: string[], env?: Record<string, string>) => {
-  const r = Bun.spawnSync(["git", ...args], { cwd, env: { ...ENV, ...env } });
+const runGit = async (cwd: string, args: string[], opts?: { env?: Record<string, string> }) => {
+  const r = Bun.spawnSync(["git", ...args], { cwd, env: { ...ENV, ...opts?.env } });
   return { code: r.exitCode ?? 1, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
 };
 const lines = (...l: string[]) => `${l.join("\n")}\n`;
@@ -128,6 +128,21 @@ describe("land into a live checkout with uncommitted work", () => {
     expect(res.status).toBe("merged");
     expect(readFileSync(join(repo, "shared.txt"), "utf8")).toBe(lines("ONE by card", "two", "three", "four", "five", "six", "SEVEN staged"));
     expect(staged()).toEqual(["shared.txt"]);
+  });
+
+  test("file staged and then edited again, on a file the merge changes → dirty-overlap, index and working copy untouched", async () => {
+    const inIndex = SHARED_BASE.replace("seven", "SEVEN staged");
+    const inTree = inIndex.replace("five", "FIVE edited after staging");
+    writeFileSync(join(repo, "shared.txt"), inIndex);
+    sh(["add", "shared.txt"], repo);
+    writeFileSync(join(repo, "shared.txt"), inTree);
+    const headBefore = sh(["rev-parse", "HEAD"], repo);
+    const res = await make().tryMerge("t1", "x");
+    expect(res.status).toBe("skipped");
+    if (res.status === "skipped") expect(res.code).toBe("dirty-overlap");
+    expect(sh(["rev-parse", "HEAD"], repo)).toBe(headBefore);
+    expect(sh(["show", ":shared.txt"], repo)).toBe(inIndex.trim());
+    expect(readFileSync(join(repo, "shared.txt"), "utf8")).toBe(inTree);
   });
 
   test("edit on the same line the card changed → dirty-overlap, live file as before, photo holds it, never 'conflict'", async () => {

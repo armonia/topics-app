@@ -20,9 +20,9 @@ import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-export interface CarryGitResult { code: number; stdout: string; stderr: string }
-/** A git runner; the optional `env` is merged over the environment of the call. */
-export type CarryGit = (cwd: string, args: string[], env?: Record<string, string>) => Promise<CarryGitResult>;
+export interface CarryGitResult { code: number; stdout: string; stderr?: string }
+/** A git runner, same shape as `GitRunner` (own-commits.ts): `opts.env` is merged over the environment of the call. */
+export type CarryGit = (cwd: string, args: string[], opts?: { env?: Record<string, string> }) => Promise<CarryGitResult>;
 
 export const LAND_CARRY_PREFIX = "refs/topics/land-carry/";
 /** How long a photo is kept: the work in it was either landed with its owner or recovered by then. */
@@ -44,9 +44,9 @@ export async function photographWork(git: CarryGit, cwd: string, taskId: string,
     const index = join(dir, "index");
     // A copy keeps the stat cache, so `add -A` only rereads what changed.
     copyFileSync(join(gitDir.stdout.trim(), "index"), index);
-    const env = { GIT_INDEX_FILE: index };
-    if ((await git(cwd, ["add", "-A"], env)).code !== 0) return null;
-    const tree = await git(cwd, ["write-tree"], env);
+    const withIndex = { env: { GIT_INDEX_FILE: index } };
+    if ((await git(cwd, ["add", "-A"], withIndex)).code !== 0) return null;
+    const tree = await git(cwd, ["write-tree"], withIndex);
     if (tree.code !== 0 || !tree.stdout.trim()) return null;
     const commit = await git(cwd, ["commit-tree", tree.stdout.trim(), "-p", "HEAD", "-m", "land carry: uncommitted work before a land"]);
     if (commit.code !== 0 || !commit.stdout.trim()) return null;
@@ -61,7 +61,7 @@ export async function photographWork(git: CarryGit, cwd: string, taskId: string,
 }
 
 export type AdvanceResult =
-  | { ok: true }
+  | { ok: true; kept?: string[] }
   | { ok: false; code: "dirty-overlap" | "untracked-collision" | "dirty-checkout"; files: string[]; detail: string };
 
 /**
@@ -77,6 +77,10 @@ export async function advanceLiveCheckout(git: CarryGit, cwd: string, target: st
   const staged = new Set(names((await git(cwd, ["diff", "--cached", "--name-only", "-z"])).stdout));
   const modified = names((await git(cwd, ["diff", "--name-only", "-z"])).stdout);
   const overlap = [...new Set([...staged, ...modified])].filter((f) => changed.includes(f));
+  // Staged AND edited again: the index holds a version the working tree does not, and resetting
+  // the file to HEAD below would drop it (the photo keeps the working tree only). Not merged blind.
+  const partial = overlap.filter((f) => staged.has(f) && modified.includes(f));
+  if (partial.length > 0) return { ok: false, code: "dirty-overlap", files: partial, detail: "" };
 
   const fastForward = () => git(cwd, ["merge", "--ff-only", target]);
   if (overlap.length === 0) {
@@ -108,6 +112,10 @@ export async function advanceLiveCheckout(git: CarryGit, cwd: string, target: st
       }
     }
     if (conflicts.length > 0) return { ok: false, code: "dirty-overlap", files: conflicts, detail: "" };
+    // The live folder is an agent's home: someone may have written a file since it was read above.
+    // Read again right before resetting it, so no write newer than `mine` is overwritten.
+    const touched = overlap.filter((f) => readFileSync(join(cwd, f), "utf8") !== live.get(f));
+    if (touched.length > 0) return { ok: false, code: "dirty-overlap", files: touched, detail: "il file è cambiato mentre il land lo fondeva" };
 
     // Put the overlapping files back to HEAD so the fast-forward is allowed, then lay the merged text back.
     // The live text is in the photo and in `live`: a failure below restores it.
@@ -126,11 +134,17 @@ export async function advanceLiveCheckout(git: CarryGit, cwd: string, target: st
       await restore();
       return { ok: false, code: "dirty-checkout", files: overlap, detail: (ff.stderr || ff.stdout).trim().slice(-200) };
     }
+    // A file someone wrote during the fast-forward is theirs: it stays, and the merged text of it
+    // is not laid over it. The live text before the land is in the photo either way.
+    const rewritten: string[] = [];
     for (const [f, text] of merged) {
+      const now = await git(cwd, ["show", `${target}:${f}`]);
+      if (now.code !== 0 || readFileSync(join(cwd, f), "utf8") !== now.stdout) { rewritten.push(f); continue; }
       writeFileSync(join(cwd, f), text);
       if (staged.has(f)) await git(cwd, ["add", "--", f]);
     }
-    return { ok: true };
+    // The land itself is done (HEAD moved): `kept` only tells the caller which live edits now live in the photo alone.
+    return rewritten.length > 0 ? { ok: true, kept: rewritten } : { ok: true };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
