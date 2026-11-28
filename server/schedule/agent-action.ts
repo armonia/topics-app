@@ -32,6 +32,11 @@
 import type { Database } from "bun:sqlite";
 import type { ActionExecutor } from "./engine";
 import { parseJob, parseRun, type AgentJobAction, type RunRow, type ScheduledJob, type ScheduledJobRow, type ScheduledRun } from "./store";
+import { sleep } from "../lib/unref-sleep";
+
+const DRAIN_POLL_MS = 500;
+/** How long a stalled stream is read past the chat going free, before giving up on it (mirrors `process-exit-wake.ts`'s `WAKE_END_GRACE_MS`). */
+const DRAIN_GRACE_MS = 20_000;
 
 /**
  * Injected into every job's turn, ahead of its own prompt. No names, no
@@ -106,6 +111,27 @@ export function createAgentAction(db: Database, door: AgentEngineDoor, options: 
   // the same session must not fire a second request alongside it.
   const chains = new Map<string, Promise<void>>();
 
+  /**
+   * The real route writes the turn onto a `TransformStream` (R18's chat
+   * finalize step reaches its checkpoint only once that stream is read to the
+   * end): without a reader the writer blocks on backpressure forever, and the
+   * turn never closes (measured on Bun 1.3.8: 10 writes, 0 complete). Mirrors
+   * `process-exit-wake.ts`'s `drainTurn`, reading `chat.turnOpen` in place of
+   * its `isBusy`.
+   */
+  async function drainTurn(sessionKey: string, reader: ReadableStreamDefaultReader<Uint8Array>): Promise<void> {
+    let read = reader.read();
+    let freeSince: number | null = null;
+    for (;;) {
+      const r = await Promise.race([read, sleep(DRAIN_POLL_MS).then(() => null)]);
+      if (r?.done) return;
+      if (r) read = reader.read();
+      if (chat.turnOpen(sessionKey)) { freeSince = null; continue; }
+      freeSince ??= Date.now();
+      if (Date.now() - freeSince >= DRAIN_GRACE_MS) { void reader.cancel().catch(() => {}); return; }
+    }
+  }
+
   async function sendTurn(sessionKey: string, clientMessageId: string, job: ScheduledJob, run: ScheduledRun): Promise<"sent" | "busy" | "error"> {
     const action = job.action as AgentJobAction;
     const url = new URL("http://localhost/api/chat");
@@ -136,7 +162,9 @@ export function createAgentAction(db: Database, door: AgentEngineDoor, options: 
       if (code === "stream_in_flight") return "busy";
       return "error";
     }
-    return resp?.ok ? "sent" : "error";
+    if (!resp?.ok) return "error";
+    if (resp.body) await drainTurn(sessionKey, resp.body.getReader());
+    return "sent";
   }
 
   /** `AUTOMATION_FAILED` on its first line closes the run in error; everything else is `ok` (R17; what gets delivered is R22's job). */
