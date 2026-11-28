@@ -62,7 +62,7 @@ export interface AutoLandCard {
   autoMergeIntent?: "board" | "yes" | "no";
   checksState: "running" | "pass" | "fail" | "unknown" | null;
   checksCommit: string | null;
-  checks: ReadonlyArray<Pick<CheckRun, "ok"> & Partial<Pick<CheckRun, "cmd">>> | null;
+  checks: ReadonlyArray<Pick<CheckRun, "ok"> & Partial<Pick<CheckRun, "cmd" | "skipped">>> | null;
   deliveryBranch: string | null;
   deliveryCommit: string | null;
   humanAsk?: string | null;
@@ -130,8 +130,8 @@ export function autoLandVerdict(
   const all = card.checks ?? [];
   const runs = all.filter((r) => !(r.cmd ?? "").startsWith(SCHEDULED_REVIEW_PREFIX));
   if (runs.length < board.declaredChecks || !all.every((r) => r.ok)) return no("the bar is not green in full");
-  // A "yes" on a board whose switch is off needs the board's own CI: at least one green `github-ci:` row.
-  if (intent === "yes" && !board.autoMerge && !all.some((r) => isCiEvidenceCheck({ cmd: r.cmd ?? "" }) && r.ok)) {
+  // A "yes" on a board whose switch is off needs the board's own CI: at least one green, measured `github-ci:` row (a skipped row measured nothing).
+  if (intent === "yes" && !board.autoMerge && !all.some((r) => isCiEvidenceCheck({ cmd: r.cmd ?? "" }) && r.ok && !r.skipped)) {
     return no("the board has no green CI row of its own");
   }
   if (!card.deliveryBranch || !card.deliveryCommit) return no("the delivery has no branch and commit of its own");

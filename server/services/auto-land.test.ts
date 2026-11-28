@@ -82,6 +82,8 @@ describe("autoLandVerdict", () => {
       const local = [{ ok: true, cmd: "bun run lint" }];
       expect(verdict(card({ autoMergeIntent: "yes", checks: local }), { autoMerge: false, declaredChecks: 1 }).ok).toBe(false);
       expect(verdict(card({ autoMergeIntent: "yes", checks: [{ ok: true, cmd: "github-ci:build" }] }), { autoMerge: false, declaredChecks: 1 }).ok).toBe(true);
+      // A skipped CI row measured nothing: it is not a green CI.
+      expect(verdict(card({ autoMergeIntent: "yes", checks: [{ ok: true, skipped: true, cmd: "github-ci:build" }] }), { autoMerge: false, declaredChecks: 1 }).ok).toBe(false);
     });
 
     test("'yes' still needs a bar: a board with none does not land", () => {

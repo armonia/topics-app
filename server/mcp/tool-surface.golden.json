@@ -864,10 +864,9 @@
             "auto_merge_intent": {
               "type": "string",
               "enum": [
-                "yes",
                 "no"
               ],
-              "description": "Per-card automatic merge: yes = lands by itself on a green CI even if the board switch is off, no = stays in review even if it is on. Omit to follow the board."
+              "description": "Per-card automatic merge: no = the card stays in review even if the board switch is on. Omit to follow the board. Turning it on (yes) is a person's gesture, not an agent's."
             },
             "allow_duplicate": {
               "type": "boolean",
@@ -3143,10 +3142,9 @@
             "auto_merge_intent": {
               "type": "string",
               "enum": [
-                "yes",
                 "no"
               ],
-              "description": "Per-card automatic merge: yes = lands by itself on a green CI even if the board switch is off, no = stays in review even if it is on. Omit to follow the board."
+              "description": "Per-card automatic merge: no = the card stays in review even if the board switch is on. Omit to follow the board. Turning it on (yes) is a person's gesture, not an agent's."
             },
             "allow_duplicate": {
               "type": "boolean",
@@ -5419,10 +5417,9 @@
             "auto_merge_intent": {
               "type": "string",
               "enum": [
-                "yes",
                 "no"
               ],
-              "description": "Per-card automatic merge: yes = lands by itself on a green CI even if the board switch is off, no = stays in review even if it is on. Omit to follow the board."
+              "description": "Per-card automatic merge: no = the card stays in review even if the board switch is on. Omit to follow the board. Turning it on (yes) is a person's gesture, not an agent's."
             },
             "allow_duplicate": {
               "type": "boolean",
@@ -7396,10 +7393,9 @@
             "auto_merge_intent": {
               "type": "string",
               "enum": [
-                "yes",
                 "no"
               ],
-              "description": "Per-card automatic merge: yes = lands by itself on a green CI even if the board switch is off, no = stays in review even if it is on. Omit to follow the board."
+              "description": "Per-card automatic merge: no = the card stays in review even if the board switch is on. Omit to follow the board. Turning it on (yes) is a person's gesture, not an agent's."
             },
             "allow_duplicate": {
               "type": "boolean",
@@ -9411,10 +9407,9 @@
             "auto_merge_intent": {
               "type": "string",
               "enum": [
-                "yes",
                 "no"
               ],
-              "description": "Per-card automatic merge: yes = lands by itself on a green CI even if the board switch is off, no = stays in review even if it is on. Omit to follow the board."
+              "description": "Per-card automatic merge: no = the card stays in review even if the board switch is on. Omit to follow the board. Turning it on (yes) is a person's gesture, not an agent's."
             },
             "allow_duplicate": {
               "type": "boolean",
@@ -11312,10 +11307,9 @@
             "auto_merge_intent": {
               "type": "string",
               "enum": [
-                "yes",
                 "no"
               ],
-              "description": "Per-card automatic merge: yes = lands by itself on a green CI even if the board switch is off, no = stays in review even if it is on. Omit to follow the board."
+              "description": "Per-card automatic merge: no = the card stays in review even if the board switch is on. Omit to follow the board. Turning it on (yes) is a person's gesture, not an agent's."
             },
             "allow_duplicate": {
               "type": "boolean",
