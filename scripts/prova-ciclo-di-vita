@@ -25,9 +25,9 @@ trap 'rm -rf "$OUT"' EXIT
 
 # label | files that must exist | command (the files are the ones it runs)
 PROOFS=(
-  "T0 server · riavvio, crash, stop, lancio tagliato|tests/integration/ciclo-di-vita.test.ts|bun test tests/integration/ciclo-di-vita.test.ts"
+  "T0 server · riavvio, crash, stop, lancio tagliato, sonno|tests/integration/ciclo-di-vita.test.ts|bun test tests/integration/ciclo-di-vita.test.ts"
   "T0 contatore · ogni conto, caso positivo e negativo|server/lib/lifecycle-losses.test.ts|bun test server/lib/lifecycle-losses.test.ts"
-  "T1 card · lancio tagliato dal riavvio|server/services/task-dispatcher-remote-node-restart.test.ts|bun test server/services/task-dispatcher-remote-node-restart.test.ts"
+  "T1 card · lancio tagliato dal riavvio, chip su card chiusa|server/services/task-dispatcher-remote-node-restart.test.ts server/services/tasks.done-not-claimed.test.ts|bun test server/services/task-dispatcher-remote-node-restart.test.ts server/services/tasks.done-not-claimed.test.ts"
   "T2 nodo · riallineamento a posti pieni|deploy/cloud-node/test_node_pool.py|python3 deploy/cloud-node/test_node_pool.py"
   "T3 freno · battito fresco, bun|server/services/wake-breaker.test.ts server/services/task-dispatcher-remote-node.test.ts|bun test server/services/wake-breaker.test.ts server/services/task-dispatcher-remote-node.test.ts"
   "T3 freno · tunnel prima della sveglia, node-prep|deploy/windows-node/test_node_prep.py|python3 deploy/windows-node/test_node_prep.py"
