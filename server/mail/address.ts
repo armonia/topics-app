@@ -2,8 +2,8 @@
  * THE ADDRESS IN A HEADER, read as RFC 5322 reads it.
  *
  * A display name can hold anything that looks like an address: inside quotes
- * (`"Billing <billing@vendor.test>" <attacker@evil.test>`) or inside a comment
- * (`Billing (<billing@vendor.test>) <attacker@evil.test>`). Comments and quoted
+ * (`"Billing <billing@example.com>" <attacker@example.org>`) or inside a comment
+ * (`Billing (<billing@example.com>) <attacker@example.org>`). Comments and quoted
  * strings are removed first, so only the real address is left to read. A From
  * with more than one address, or with anything that does not parse, gives no
  * address at all: a sender nobody can name matches nothing.
