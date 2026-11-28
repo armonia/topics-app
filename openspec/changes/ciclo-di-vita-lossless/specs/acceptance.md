@@ -19,7 +19,7 @@ Le prove che lancia, una per traccia. Ognuna fallisce sul codice di prima (mutaz
 | T3 freno | `bun test server/services/wake-breaker.test.ts server/services/task-dispatcher-remote-node.test.ts` + `python3 deploy/windows-node/test_node_prep.py` | PC col battito fresco resta a 0 posti |
 | T4 migrazione | `bun test server/agents/persona-migrate.test.ts scripts/migrate-principal-soul.test.ts` | una riga del SOUL sparisce senza errore |
 | T5 land | `bun test server/services/task-automerge-carry.test.ts` | file in stage fermano il land; lo stash condiviso viene usato |
-| T6 canali | in `~/.claude/jarvis/tools/jarvis-channels`: prova di `cutover.sh` e test del ripiego | un binario rotto resta in servizio; le regole in RULES.md non arrivano al ripiego |
+| T6 canali | nel repo di jarvis-channels (`tools/jarvis-channels`): prova di `cutover.sh` e test del ripiego | un binario rotto resta in servizio; le regole in RULES.md non arrivano al ripiego |
 
 Restano verdi (si leggono dalla CI della PR sul commit giusto): `bun run typecheck:server`, `bun run gates:fast`, i test di chi importa i file toccati.
 

@@ -80,7 +80,7 @@ Prende in carico la card 6fe6b6a6. `server/services/wake-breaker.ts`, `server/bo
 - Test (git vero): (1) file in stage non toccato dal merge → land fatto, il file resta in stage col suo contenuto, ref di foto presente; (2) modifica non committata non sovrapposta → fatto, modifica intatta; (3) sovrapposta e fondibile → fatto, il file ha le due modifiche; (4) sovrapposta in conflitto → `dirty-overlap`, file vivo uguale a prima, foto con quel contenuto; (5) non tracciato in collisione → `untracked-collision`; (6) lo stash condiviso non cambia in nessun caso.
 
 ## T6 · jarvis-channels
-Repo `~/.claude/jarvis` (sotto-albero `tools/jarvis-channels`), worktree propria (`WT=mano git … worktree add --detach`), commit locale senza push (repo pubblico: `push-guard`). `CARGO_TARGET_DIR=$HOME/.cache/jarvis-channels-target`, una build alla volta.
+Repo di jarvis-channels (sotto-albero `tools/jarvis-channels`), worktree propria (`WT=mano git … worktree add --detach`), commit locale senza push (repo pubblico: `push-guard`). `CARGO_TARGET_DIR=$HOME/.cache/jarvis-channels-target`, una build alla volta.
 
 - `tools/cutover.sh install`: se il binario nuovo non è in salute, rientra da solo all'ultima copia `.prima-*` con il sottocomando `indietro` ed esce 1 dicendo «rientrato». Il controllo di salute distingue «non parte» da «WhatsApp lento» (processo vivo e stabile + `jc health` senza canali) prima di rientrare.
 - Il ripiego del motore quando la rotta della persona non risponde legge anche `<home>/RULES.md` dopo `SOUL.md` (`engine.rs`, ~righe 149 e 197): ogni strato che una migrazione sposta resta letto da tutti e due i percorsi.
