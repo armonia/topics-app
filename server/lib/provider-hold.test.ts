@@ -273,3 +273,35 @@ describe("an error that declares its own reset", () => {
     expect(holdFromDeclaredReset("503 overloaded", NOW)).toBeNull();
   });
 });
+
+/**
+ * The status line says WHEN a hold ends, and a laptop that crosses a border must
+ * not keep saying it in the zone it left. One fixed instant, three zones: each
+ * must give its own wall clock.
+ */
+describe("holdUntilLabel follows the device zone", () => {
+  const FIXED = Date.parse("2026-11-28T19:30:00Z");
+  let savedTz: string | undefined;
+  beforeEach(() => { savedTz = process.env.TZ; });
+  afterEach(() => {
+    if (savedTz === undefined) delete process.env.TZ;
+    else process.env.TZ = savedTz;
+  });
+
+  test.each([
+    ["Europe/Rome", "20:30"],
+    ["Africa/Casablanca", "19:30"],
+    ["America/New_York", "14:30"],
+  ] as const)("%s: resumes at %s", (zone, clock) => {
+    process.env.TZ = zone;
+    expect(holdUntilLabel({ untilMs: FIXED }, FIXED - 3_600_000)).toBe(clock);
+  });
+
+  test("the day it ends is the user's day: late in Rome is still yesterday in New York", () => {
+    const until = Date.parse("2026-11-29T04:15:00Z");
+    process.env.TZ = "Europe/Rome";
+    expect(holdUntilLabel({ untilMs: until }, FIXED)).toBe("29/11 05:15");
+    process.env.TZ = "America/New_York";
+    expect(holdUntilLabel({ untilMs: until }, FIXED)).toBe("23:15");
+  });
+});

@@ -6,6 +6,7 @@
 import { LAND_ACTION_LABEL, type Task } from "./tasks";
 import { CODE_GATES_RULE, E2E_CI_CHECK, UNIT_CI_CHECK, isCiEvidenceCheck, MAIN_CLAIM_RULE, PLAN_APPROVE_LABEL, PLAN_REVISE_LABEL, OUTBOUND_TOOLS_RULE, PREVIEW_RULE, RECOMMENDED_OPTION_RULE, REVIEW_CARD_RULE, VERSION_BUMP_RULE } from "../../shared/board";
 import { languageDirective } from "../lib/topics-agent-prompt";
+import { deviceTimeZone } from "../lib/device-time-zone";
 import { resolveOutputLanguage } from "./app-settings";
 import { type OutputLanguage } from "../../shared/types";
 import { GENERIC_PRODUCT_RULE, longCommandsRule, boardLanguage } from "./task-dispatcher-support";
@@ -52,6 +53,26 @@ export function createKickoff(ctx: DispatcherCtx) {
       directive
         || "- Write to the human in the LANGUAGE OF THE TASK TEXT above (title, description, thread). These instructions are in English; your board comments and your delivery are not required to be. THE CODE IS ANOTHER MATTER: identifiers, strings and code comments are always English, whatever language you are speaking here.",
     ];
+  }
+
+  /**
+   * The user's clock as one line of the envelope: their time zone and the local
+   * time at which this dispatch starts.
+   *
+   * It is resolved HERE, on the server that dispatches, and written into the
+   * text, because the agent may run on a remote node whose own clock is UTC: left
+   * to itself it would answer "ready by 17:00" in the node's zone. The zone is
+   * the user's setting or, by default, the device's own (`deviceTimeZone()`),
+   * re-read on every dispatch so a laptop that crossed a border is followed the
+   * same day.
+   */
+  function timeLine(now: Date = new Date()): string {
+    const timeZone = deviceTimeZone();
+    const local = new Intl.DateTimeFormat("en-CA", {
+      timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    }).formatToParts(now);
+    const part = (type: string) => local.find((p) => p.type === type)?.value ?? "00";
+    return `- THE USER'S CLOCK: their time zone is ${timeZone} and it is ${part("year")}-${part("month")}-${part("day")} ${part("hour")}:${part("minute")} there now. Every time of day you tell the user (a deadline, a "ready by", a scheduled run) is in THAT zone and names it when it could be misread; a time that belongs to a client or a third party stays in its own zone.`;
   }
 
   /**
@@ -269,6 +290,7 @@ export function createKickoff(ctx: DispatcherCtx) {
         `  2. update_task(task_id="${task.id}", status="review")`,
         "  The board renders the options as buttons: the human answers with one click and you restart with their choice.",
         `  ${RECOMMENDED_OPTION_RULE}`,
+        timeLine(),
         ...languageLine(langFor(task.projectId)),
         "Start now.",
       ].join("\n"),
@@ -346,5 +368,5 @@ export function createKickoff(ctx: DispatcherCtx) {
     );
     return parts.join("\n");
   }
-  return { buildFanoutKickoff, buildKickoff, langFor, lastAgentWords };
+  return { buildFanoutKickoff, buildKickoff, langFor, lastAgentWords, timeLine };
 }

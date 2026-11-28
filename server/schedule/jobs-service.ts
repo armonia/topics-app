@@ -9,6 +9,7 @@
 import type { Database } from "bun:sqlite";
 import { firstOccurrence, nextOccurrence, ScheduleError, validateSchedule, type JobSchedule } from "../../shared/schedule";
 import { normalizeCommandAction } from "./command-spec";
+import { deviceTimeZone } from "../lib/device-time-zone";
 import { parseJob, parseRun, type JobAction, type JobPolicy, type RunRow, type ScheduledJobRow } from "./store";
 
 export class JobsError extends Error {
@@ -112,7 +113,7 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
   }
 
   function parseSchedule(value: unknown, onlyFuture: boolean): JobSchedule {
-    try { return validateSchedule(value, { now: now(), rejectPast: onlyFuture }); }
+    try { return validateSchedule(value, { now: now(), rejectPast: onlyFuture, defaultZone: deviceTimeZone() }); }
     catch (error) { throw error instanceof ScheduleError ? new JobsError(error.message) : error; }
   }
 

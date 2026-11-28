@@ -449,6 +449,17 @@ tabella `machines` o in un adattatore configurabile. Un dato personale serve? Va
 configurazione, con un default vuoto che funziona. Copia umana di `GENERIC_PRODUCT_RULE`
 in `server/services/task-dispatcher.ts`: tenerle allineate.
 
+Regola dell'orologio (non numerata: e' una riga di kickoff, `timeLine` in
+`server/services/task-dispatcher-kickoff.ts`). Il kickoff dice all'agente il fuso
+dell'utente e che ora e' li' adesso. Il fuso e' l'impostazione dell'utente
+(`app_settings.time_zone`) oppure, di default, quello del dispositivo, riletto a
+ogni dispatch (`deviceTimeZone()`): il Mac che viaggia cambia fuso da solo. Si
+risolve sul server dell'utente e si scrive nel testo perche' una card che gira su
+un nodo remoto vede l'orologio del nodo, di solito UTC. La regola per l'agente:
+ogni orario detto all'utente (una scadenza, un «pronto entro», un lancio
+pianificato) e' in quel fuso; gli orari che appartengono a clienti o a terzi
+restano nel loro.
+
 8. **Chi chiude la card lo dice un'ETICHETTA, e l'etichetta la deriva il server.**
    Sulla coda di review dell'11/08/2026 la domanda «chi chiude questa?» si
    rispondeva a mano, card per card, aprendo il diff. Il conto, rifatto con le
