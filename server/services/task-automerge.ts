@@ -35,7 +35,7 @@ import { REALIGN_GATES_INSTRUCTION, runStaticGates, type StaticGateVerdict } fro
 import { worktreeRegistrationLost } from "./worktree-registration";
 import { carriedBranch, isPlainBranchName, UNPLANTED_DELIVERY_COMMIT } from "./branch-on-origin";
 import { findAttributionViolations } from "./land-attribution-gate";
-import { commitIsIn, countOwnCommits, otherLocalBranches } from "./own-commits";
+import { commitIsIn, countOwnCommits, otherLocalBranches, type GitRunEnv } from "./own-commits";
 import { lastLook } from "./landing-last-look";
 import { branchContentIsOnMain, branchContentWasOnMain, commitStatusFromRepo } from "./branch-status";
 import { landedMergeRange } from "./task-diff-range";
@@ -454,7 +454,7 @@ export interface AutoMergeDeps {
   /** The branches of this card's previous attempts: its own history, never "another session" (see own-commits.ts `ownRefs`). */
   ownBranches?: (taskId: string) => string[];
   /** Injected for tests. Default: real `git` via Bun.spawn (never throws — returns the code). */
-  runGit?: (cwd: string, args: string[], env?: Record<string, string>) => Promise<GitRunResult>;
+  runGit?: (cwd: string, args: string[], opts?: GitRunEnv) => Promise<GitRunResult>;
   /**
    * Injected for tests. Default: `bun run build:client` via Bun.spawn with a
    * 5-minute kill switch (a wedged vite must never pin the approve queue).
@@ -494,9 +494,9 @@ export interface BuildOutcome extends GitRunResult {
   artifact?: string | null;
 }
 
-export async function defaultRunGit(cwd: string, args: string[], env?: Record<string, string>): Promise<GitRunResult> {
+export async function defaultRunGit(cwd: string, args: string[], opts?: GitRunEnv): Promise<GitRunResult> {
   // The land CREATES commits, so the signing identity matters (`git-identity.ts`).
-  return runGit(cwd, args, { identity: true, timeoutMs: args[0] === "fetch" ? SPAWN_TIMEOUT.query : SPAWN_TIMEOUT.long, ...(env ? { env } : {}) });
+  return runGit(cwd, args, { identity: true, timeoutMs: args[0] === "fetch" ? SPAWN_TIMEOUT.query : SPAWN_TIMEOUT.long, ...(opts?.env ? { env: opts.env } : {}) });
 }
 
 const BUILD_TIMEOUT_MS = 5 * 60_000;
@@ -1704,6 +1704,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
                   : `il checkout ${cwd} non si è lasciato portare avanti col lavoro non committato${files ? ` (${files})` : ""}: ${moved.detail || "git ha rifiutato"} (lavoro salvato in ${photo})`;
               return { status: "skipped", code: moved.code, reason };
             }
+            if (moved.kept?.length) log(`[automerge] ${taskId}: ${moved.kept.join(", ")} rewritten in ${cwd} during the land; their earlier live edits are in ${photo}`);
             // The merge commit is already neutral: finishing must not amend the live folder.
             return await finishMerged(cwd, live, checkoutBranch, true);
           } finally {

@@ -17,8 +17,8 @@ const sh = (args: string[], cwd?: string) => {
   if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
   return r.stdout.toString().trim();
 };
-const runGit = async (cwd: string, args: string[], env?: Record<string, string>) => {
-  const r = Bun.spawnSync(["git", ...args], { cwd, env: { ...ENV, ...env } });
+const runGit = async (cwd: string, args: string[], opts?: { env?: Record<string, string> }) => {
+  const r = Bun.spawnSync(["git", ...args], { cwd, env: { ...ENV, ...opts?.env } });
   return { code: r.exitCode ?? 1, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
 };
 const commit = (cwd: string, file: string, msg: string) => {
