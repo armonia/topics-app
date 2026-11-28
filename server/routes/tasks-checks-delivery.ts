@@ -458,6 +458,17 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
     // IS the verdict: not a single command runs, and the agent gets the file
     // list instead of a timeout.
     const before = await checkoutRef().catch(() => null);
+    // No `checkout` override and the fallback already answers null: this is a
+    // planted branch with no worktree of its own (`taskCheckoutRef` returns
+    // null for it), and the second `checkoutRef(realignedCommit)` below would
+    // answer null too, since the fallback ignores its argument. Realigning
+    // here would still move the real branch, but the commit it produces has
+    // nowhere to land in THIS call: it is read back from `null`, discarded,
+    // and the delivery row never hears about it (card 0a3fed8f, 28/11:
+    // `checksCommit` stuck on the pre-realign commit while `deliveryCommit`
+    // moved on). Bail out before realigning and let the node meter's own
+    // call, with its `reattach`-carrying checkout, do the whole thing once.
+    if (!checkout && !before) return null;
     // A round the swap brake interrupted restarts as the SAME delivery: realigned
     // again, two `git merge main` in one worktree (a server re-issue and a client
     // leg) race on index.lock and write a failed realign as a red.
