@@ -295,7 +295,7 @@
   "min_clone_lines": 20,
   "duplicated_lines": 290,
   "clone_groups": 11,
-  "max_over_files": 153,
+  "max_over_files": 154,
   "files": {
     "client/src/App.tsx": 1140,
 
@@ -631,7 +631,9 @@
 
     "server/services/external-proxy.ts": 926,
 
-    "server/services/preview-manager.ts": 925,
+    "server/services/preview-manager.test.ts": 982,
+
+    "server/services/preview-manager.ts": 1098,
 
     "server/services/relay-client.ts": 1300,
 
@@ -782,6 +784,16 @@
     "server/providers/native/auth.ts": {
       "why": "Entered main over the threshold before this gate could refuse it (card f3c5a186); to be split in its own card.",
       "expires": "2026-12-31"
+    },
+
+    "server/services/preview-manager.ts": {
+      "why": "D20 visual proof wired into every exit branch (own evidence, placeholder/503, blank shot), not only the happy path (card 2acf8de5): raised 925 -> 1098 in the same commit; the exception clears once this branch is in main and the base ref catches up.",
+      "expires": "2026-12-15"
+    },
+
+    "server/services/preview-manager.test.ts": {
+      "why": "New tests for the three D20 exit branches that used to skip the visual proof silently (card 2acf8de5): new offender at 982 in the same commit; the exception clears once this branch is in main and the base ref catches up.",
+      "expires": "2026-12-15"
     }
   }
 }
