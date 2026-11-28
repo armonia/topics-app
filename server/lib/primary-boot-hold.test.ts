@@ -219,7 +219,7 @@ describe("the wait is visible and has a way out", () => {
 
   test("the interface reads the wait and ends it from this computer only", async () => {
     hold();
-    const local = { requestIp: () => "127.0.0.1", requestIdentity: () => ({ role: "owner" as const, deviceId: null }) };
+    const local = { requestIp: () => "127.0.0.1", requestIdentity: () => ({ role: "owner" as const, deviceId: null as string | null }) };
     const phone = { requestIp: () => "192.168.1.20", requestIdentity: () => ({ role: "owner" as const, deviceId: "d-phone" }) };
     const get = handlePrimaryHold(new Request("http://x/api/machines/primary-hold"), "/api/machines/primary-hold", "GET", local)!;
     expect(await get.json()).toMatchObject({ active: true, epoch: 11, missing: [{ name: "pc" }, { name: "linux" }] });

@@ -17,7 +17,7 @@ import { readHold, releaseOutcome, type ReleaseOutcome } from './primaryHold';
 let hold: PrimaryHoldStatus | null = null;
 let inflight: Promise<void> | null = null;
 const listeners = new Set<() => void>();
-let unsubscribers: Array<() => void> = [];
+let stopListeners: Array<() => void> = [];
 
 function set(next: PrimaryHoldStatus | null): void {
   if (!next) return;
@@ -42,7 +42,7 @@ async function load(): Promise<void> {
 }
 
 function start(): void {
-  unsubscribers = [
+  stopListeners = [
     subscribeFrames((frame) => set(readHold((frame as { hold?: unknown } | null)?.hold)), {
       types: ['primary:hold'],
     }),
@@ -57,8 +57,8 @@ function subscribe(cb: () => void): () => void {
   return () => {
     listeners.delete(cb);
     if (listeners.size === 0) {
-      unsubscribers.forEach((stop) => stop());
-      unsubscribers = [];
+      stopListeners.forEach((stop) => stop());
+      stopListeners = [];
     }
   };
 }
