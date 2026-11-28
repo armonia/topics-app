@@ -1,5 +1,55 @@
 [
   {
+    "version": "2.5.34",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "lint:design-system --changed uses a lone comma, not an empty string",
+          "scope": "land"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.33",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "one rerun per run, yes needs a green github-ci row, intent at birth on session and MCP",
+          "scope": "board"
+        },
+        {
+          "text": "static design-system gate matches ci.yml's --changed \"\" form",
+          "scope": "land"
+        },
+        {
+          "text": "skipped CI is not green, agents may only send no, tests for the settings guards and the board-door birth",
+          "scope": "board"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.30",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "read red and rerun across every workflow a CI row names; refuse an empty github-ci job",
+          "scope": "board"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.29",
     "date": "2026-11-28",
     "sections": {
@@ -7,6 +57,14 @@
         {
           "text": "owner guard, live-session refusal, deadline and incremental scan for top sessions",
           "scope": "usage"
+        },
+        {
+          "text": "per-check and per-card auto-merge beyond topics-app",
+          "scope": "board"
+        },
+        {
+          "text": "a github-ci row can name its workflow file (github-ci:<file>.yml/<job>)",
+          "scope": "board"
         }
       ],
       "fixes": [
@@ -37,6 +95,10 @@
         {
           "text": "bytes-read counter as a scan argument, not a prod-dead export",
           "scope": "usage"
+        },
+        {
+          "text": "move the auto-merge intent migration after the latest one",
+          "scope": "db"
         },
         {
           "text": "TopSessionsSection uses Button/TextField primitives",
