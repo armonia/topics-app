@@ -34,7 +34,7 @@
 import { join } from "path";
 import net from "net";
 import { chatSourceId, createChatPreviews, isChatSource, CHAT_SOURCE_PREFIX } from "./preview-chat";
-import { isDurablePreviewEvidence } from "./preview-own-evidence";
+import { holdsOwnEvidence } from "./preview-own-evidence";
 
 /**
  * Every note about the preview opens with this, and that is what makes them ONE
@@ -755,7 +755,7 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
     const explain = opts?.explain === true;
     try {
       const existing = deps.currentPreviewImage?.(taskId);
-      const keepsOwnEvidence = !explain && isDurablePreviewEvidence(existing, deps.previewEvidenceExists);
+      const keepsOwnEvidence = holdsOwnEvidence(existing, explain, deps.previewEvidenceExists);
       // D20 is a DIFFERENT question than the card's thumbnail, and it must be
       // asked even when the thumbnail question is already settled (own
       // evidence kept) or answers badly (placeholder, blank shot, empty app
