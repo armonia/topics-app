@@ -1,5 +1,5 @@
 /**
- * @covers KANBAN-127
+ * @covers KANBAN-128
  */
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
