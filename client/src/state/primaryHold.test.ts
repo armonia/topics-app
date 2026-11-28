@@ -1,4 +1,6 @@
 /**
+ * @covers MACHINE-07
+ *
  * The pure decisions of the primary-hold banner: which payload is a hold, how
  * the missing nodes are named, and what the release answer means.
  */
