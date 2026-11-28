@@ -106,6 +106,18 @@ function reservedKeyRejection(body: { idempotency_key?: unknown } | null): { err
   return null;
 }
 
+/** The per-card auto-merge intent a creator picks at birth: "yes" or "no"; anything else follows the board. */
+function birthAutoMergeIntent(body: unknown): "no" | undefined {
+  const b = body as { autoMergeIntent?: unknown; auto_merge_intent?: unknown } | null;
+  return (b?.autoMergeIntent ?? b?.auto_merge_intent) === "no" ? "no" : undefined;
+}
+
+/** "yes" is a person's gesture (drawer or board door): an agent door refuses it instead of ignoring it. */
+function agentAutoMergeYes(body: unknown): boolean {
+  const b = body as { autoMergeIntent?: unknown; auto_merge_intent?: unknown } | null;
+  return (b?.autoMergeIntent ?? b?.auto_merge_intent) === "yes";
+}
+
 // These moved to sibling modules; this path stays their public home.
 /**
  * Scheduled or waiting work an agent opens (a cron, "recheck after 02:00", an
@@ -1193,6 +1205,9 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         const body = (await readJSON(req)) as any;
         const reservedKey = reservedKeyRejection(body);
         if (reservedKey) return json(reservedKey, 400);
+        if (agentAutoMergeYes(body)) {
+          return json({ error: "an agent cannot turn automatic merge on for a card: only a person can set it to yes (drawer or board). Use \"no\" or omit it.", code: "auto_merge_yes_is_human" }, 400);
+        }
         // Il cancello contro la 321esima card. In 24h gli agenti ne hanno
         // aperte 320 contro le 45 dell'umano, e il modo in cui il backlog
         // cresce non è che qualcuno chiuda male: è che nessuno CERCA prima di
@@ -1270,6 +1285,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
             createdSource: resolveCreatedSource(req, body) ?? `session:${sk}`,
             originTopicId: sess.topicId,
             bar: typeof body?.bar === "string" ? body.bar : null,
+            autoMergeIntent: birthAutoMergeIntent(body),
             // A future step is a card with a real `blockedByTaskId` link, never a
             // promise in a comment (`buildKickoff`, docs/board-protocol.md). The
             // MCP `create_task` tool already sends this field; it was silently
