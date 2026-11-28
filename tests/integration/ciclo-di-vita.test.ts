@@ -12,8 +12,9 @@
  *   2. crash (SIGKILL) in the middle of a turn, then a boot;
  *   3. stop (SIGTERM) in the middle of a turn, a pause, a boot;
  *   4. the state a cut leaves in a launch on a node (a card `starting` with no run, a card
- *      pinned to this machine with the `queued` chip), planted before the boot: after it
- *      no card may stay stuck (needs LOSSLESS-02);
+ *      pinned to this machine with the `queued` chip, a mail `pending` its yes), planted
+ *      before the boot: after it no card may stay stuck (needs LOSSLESS-02);
+ *   4b. a send cut by a stop (`delivering`): OPEN LOSS, marked `failing` (see the step);
  *   5. sleep (lid closed): server, broker and CLI frozen together with SIGSTOP past
  *      every silence window of the bridge, then SIGCONT; the turn must end, nothing lost.
  *      Harsher than a real sleep: there the monotonic clock stops too, here every timer
@@ -84,23 +85,29 @@ async function startServer(extraEnv: Record<string, string> = {}): Promise<void>
   throw new Error(`server boot ${boot} did not answer:\n${serverLog()}`);
 }
 
-async function exited(ms: number): Promise<void> {
-  if (!server) return;
-  await Promise.race([server.exited, Bun.sleep(slackMs(ms))]);
-  if (server.exitCode === null) { server.kill("SIGKILL"); await server.exited; }
+/**
+ * Waits for the server to leave. True when it left on its own inside `ms`; false when it
+ * had to be killed (it is gone either way, so the next step starts clean, but the caller
+ * must not read a forced kill as a clean exit).
+ */
+async function exited(ms: number): Promise<boolean> {
+  if (!server) return true;
+  const left = await Promise.race([server.exited.then(() => true), Bun.sleep(slackMs(ms)).then(() => false)]);
+  if (!left) { server.kill("SIGKILL"); await server.exited; }
   server = null;
+  return left;
 }
 
-/** SIGTERM, as the source watcher sends it, and wait for the exit. */
-async function stopServer(): Promise<void> {
+/** SIGTERM, as the source watcher sends it, and wait for the exit: true when it left on its own. */
+async function stopServer(): Promise<boolean> {
   server?.kill("SIGTERM");
-  await exited(30_000);
+  return exited(30_000);
 }
 
 /** SIGKILL: no shutdown handler runs, nothing is marked. */
-async function crashServer(): Promise<void> {
+async function crashServer(): Promise<boolean> {
   server?.kill("SIGKILL");
-  await exited(10_000);
+  return exited(10_000);
 }
 
 /** Every process of this copy: the ones naming the data folder (server, broker, PTY bridge) and their descendants (the CLI). */
@@ -162,6 +169,16 @@ function transcriptPath(): string | null {
   return null;
 }
 
+const CUT_SEND = "cdv-cut-send";
+const WAITING_MAIL = "mail:cdv-waiting-mail";
+/** Plants a deliveries row as a cut or a wait leaves it, an hour old. */
+function planDelivery(w: Database, key: string, kind: string, state: string, payload: string | null): void {
+  const hour = new Date(Date.now() - 3_600_000).toISOString();
+  w.run("INSERT INTO deliveries (key, kind, state, attempts, payload_json, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?, ?)", [key, kind, state, payload, hour, hour]);
+}
+const deliveryState = (key: string): string | null =>
+  readDb((d) => (d.query("SELECT state FROM deliveries WHERE key = ?").get(key) as { state: string } | null)?.state ?? null);
+
 const userLines = (): number => {
   const p = transcriptPath();
   return p ? (readFileSync(p, "utf8").match(/"type":"user"/g) ?? []).length : 0;
@@ -201,6 +218,7 @@ beforeAll(() => {
 });
 
 afterAll(async () => {
+  // Cleanup, not a step: a server that has to be killed here is already reported by the step that stopped it.
   await stopServer();
   // The broker and the PTY bridge outlive the server by design; they are found by
   // the data folder in their command line, which only this file uses.
@@ -236,8 +254,7 @@ describe("the lifecycle of a server copy loses nothing", () => {
     const turn = sendTurn("second SLOW:6000");
     await waitFor("the second turn to start", () => userLines() === 2, 15_000);
     await restartWhenIdle();
-    await exited(90_000);
-    expect(server, "the server did not leave on its own after the planned restart").toBeNull();
+    expect(await exited(90_000), "the server did not leave on its own after the planned restart (it had to be killed)").toBe(true);
     await startServer();
     await turn;
     await waitFor("the second answer after the restart", () => assistantTexts().some((t) => t.includes("remembers:1")), 60_000);
@@ -247,7 +264,7 @@ describe("the lifecycle of a server copy loses nothing", () => {
   it("crash in the middle of a turn, then a boot", async () => {
     const turn = sendTurn("third SLOW:6000");
     await waitFor("the third turn to start", () => userLines() === 3, 15_000);
-    await crashServer();
+    expect(await crashServer(), "the crashed server did not die").toBe(true);
     await startServer();
     await turn;
     await waitFor("the third answer after the crash", () => assistantTexts().some((t) => t.includes("remembers:2")), 60_000);
@@ -257,7 +274,7 @@ describe("the lifecycle of a server copy loses nothing", () => {
   it("stop in the middle of a turn, a pause, a boot", async () => {
     const turn = sendTurn("fourth SLOW:5000");
     await waitFor("the fourth turn to start", () => userLines() === 4, 15_000);
-    await stopServer();
+    expect(await stopServer(), "the server ignored SIGTERM and had to be killed").toBe(true);
     await Bun.sleep(3_000);
     await startServer();
     await turn;
@@ -266,7 +283,7 @@ describe("the lifecycle of a server copy loses nothing", () => {
   }, slackMs(240_000));
 
   it("a launch cut on a node leaves no card stuck after the boot", async () => {
-    await stopServer();
+    expect(await stopServer(), "the server ignored SIGTERM and had to be killed").toBe(true);
     // What a cut leaves: the claim wrote `starting` and the run was never created, or a
     // card is pinned to this machine with the `queued` chip. Planted before the boot.
     const w = new Database(join(DATA, "topics.db"));
@@ -288,15 +305,43 @@ describe("the lifecycle of a server copy loses nothing", () => {
       );
     card("cdv-starting", "cdv-node", "starting");
     card("cdv-pinned", local, "queued");
+    // A mail waiting for the person's yes (`pending`) is a plain wait and never a loss.
+    planDelivery(w, WAITING_MAIL, "mail", "pending", JSON.stringify({ sessionKey, account: "x", to: "a@example.com", subject: "s", body: "b", frozen: { dir: "", files: [] } }));
     w.close();
     await startServer();
     // Two reconcile rounds: the boot one and the first ten-second one.
     await Bun.sleep(15_000);
+    expect(deliveryState(WAITING_MAIL), "a mail waiting for its yes must survive the boot as it was").toBe("pending");
     expectNoLosses("lancio tagliato su un nodo", 1);
   }, slackMs(240_000));
 
+  // OPEN LOSS, waiting on a decision that is not technical: retrying could send a message
+  // twice to a real person. Today a send cut by a stop is judged `unknown` at boot and
+  // nothing retries or surfaces it. `failing` keeps the suite green while the loss is open;
+  // the bar reads the printed count and stays red. Once the loss is cured this test passes,
+  // `failing` turns that into a failure, and the test must become a plain `it`.
+  it.failing("a send cut by a stop is retried or settled after the boot (open loss)", async () => {
+    expect(await stopServer(), "the server ignored SIGTERM and had to be killed").toBe(true);
+    // `delivering` is written before the adapter is called: a server that dies mid-send leaves this row.
+    const w = new Database(join(DATA, "topics.db"));
+    planDelivery(w, CUT_SEND, "job", "delivering", null);
+    w.close();
+    await startServer();
+    await Bun.sleep(15_000);
+    try {
+      // No grace: the boot stamps `unknown` with the current time, so any grace would hide it.
+      const outbox = losses(0).outbox;
+      console.log(`server · invio tagliato · perdite ${outbox.count}`);
+      expect(outbox.ids, "a send the stop cut stays `unknown` and nothing retries it").toEqual([]);
+    } finally {
+      // The planted row is settled by hand, so the next step measures its own losses only.
+      const s = new Database(join(DATA, "topics.db"));
+      try { s.run("PRAGMA busy_timeout = 5000"); s.run("UPDATE deliveries SET state = 'not_delivered' WHERE key = ?", [CUT_SEND]); } finally { s.close(); }
+    }
+  }, slackMs(240_000));
+
   it("sleep with a turn in flight: everything frozen past the silence windows, then woken", async () => {
-    await stopServer();
+    expect(await stopServer(), "the server ignored SIGTERM and had to be killed").toBe(true);
     // The bridge's silence windows shrunk to seconds (test-only overrides, ai-bridge-client.ts),
     // so a freeze of 10 s is past every one of them.
     await startServer({ TOPICS_AI_BRIDGE_WATCHDOG_MS: "1000", TOPICS_AI_BRIDGE_PONG_MS: "3000", TOPICS_AI_BRIDGE_ACK_MS: "2000" });

@@ -137,3 +137,30 @@ describe("findLostLines, the gate before any write (LOSSLESS-05)", () => {
     expect(findLostLines(GATE_SOUL, [after], [])).toEqual(["Le decisioni arrivano nel Punto."]);
   });
 });
+
+// A `# ` line that is not the document's title is content (review finding 16).
+describe("a `# ` line below the title is content, not a title", () => {
+  const FENCE = "```";
+  const base = ["# Base", "", "## Tools", "Run it like this:", FENCE + "bash", "# start the server", "bun run dev", FENCE, ""].join("\n");
+
+  it("a section that differs from the base only by a `# comment` in a code block is moved, not dropped", () => {
+    const soul = ["# Soul", "", "## Tools", "Run it like this:", FENCE + "bash", "# start the server (edited)", "bun run dev", FENCE, ""].join("\n");
+    const plan = planSoulSplit(soul, base, []);
+    expect(plan.dropped.map((s) => s.heading)).toEqual([""]); // only the bare title preamble
+    expect(plan.moved.map((s) => s.heading)).toEqual(["tools"]);
+  });
+
+  it("the same section as the base is still dropped, the title notwithstanding", () => {
+    expect(planSoulSplit(["# Soul", "", base.split("\n").slice(2).join("\n")].join("\n"), base, []).dropped.map((s) => s.heading)).toEqual(["", "tools"]);
+  });
+
+  it("the gate reports a shell comment inside a code block, and an H1 in the body, when they vanish", () => {
+    const before = ["# Soul", "", "## Tools", FENCE + "bash", "# start the server", "bun run dev", FENCE, "", "# Second heading", "text"].join("\n");
+    const after = ["## Tools", FENCE + "bash", "bun run dev", FENCE, "text"].join("\n");
+    expect(findLostLines(before, [after])).toEqual(["# start the server", "# Second heading"]);
+  });
+
+  it("the document's first level-1 line is the title and never counts, fenced or not after it", () => {
+    expect(findLostLines("\n# Soul\nrule", ["rule"])).toEqual([]);
+  });
+});

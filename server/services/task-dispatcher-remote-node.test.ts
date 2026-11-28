@@ -41,7 +41,7 @@ import { createDeliveryCapture, type DeliveryCapture, type DeliveryRef } from ".
 import type { TaskFile } from "../../shared/task-labels";
 import { NodeError, type NodeRunReport } from "./node-client";
 
-import { wakeBreaker } from "./wake-breaker";
+import { wakeBreaker, nodeBlocked } from "./wake-breaker";
 import { RED_BOUNCE_NOTE, SCHEDULED_BOUNCE_NOTE, REVIEWER_ANSWER_NOTE } from "./red-bounce";
 import { hangBreaker } from "./task-dispatcher-remote-node";
 import { PID, TASK, MACHINE, BASE_URL, report, delegatedPolicy, harness, flush, poll, dispatch } from "./task-dispatcher-remote-node-test-support";
@@ -515,23 +515,52 @@ describe("l'hook node-run gira prima che la card parta sul nodo", () => {
     // 28/11: the node-prep veto (winwake failed, tunnel alive) opened the breaker on a PC that was awake.
     afterEach(() => { wakeBreaker.useLiveness(null); });
 
-    it("veto con il battito del nodo fresco: non è un fallimento d'accensione, il freno non si apre e la card si rinvia di 5 minuti con la ragione dell'hook", async () => {
+    it("veto con il battito del nodo fresco: non è un fallimento d'accensione (freno d'accensione intatto), conta come rifiuto di un nodo vivo, e la card si rinvia di 5 minuti con la ragione dell'hook", async () => {
       wakeBreaker.success(MACHINE);
+      hangBreaker.success(MACHINE);
       wakeBreaker.useLiveness(() => Date.now() - 5_000);
       const hook = hookFake({ ok: false, reason: "winwake fallito, il tunnel risponde" });
-      for (let i = 0; i < 3; i++) {
+      const h = harness({ hooks: hook.runner });
+      h.seed();
+      await dispatch(h);
+      // No WAKE failure: a second one would have to open the wake breaker, and the first one never counted.
+      expect(wakeBreaker.isOpen(MACHINE)).toBe(false);
+      wakeBreaker.useLiveness(null);
+      wakeBreaker.failure(MACHINE);
+      expect(wakeBreaker.isOpen(MACHINE), "the veto left the wake count at zero: one failure does not open it").toBe(false);
+      wakeBreaker.success(MACHINE);
+      // ONE hang failure: below the threshold, the node is not blocked yet.
+      expect(nodeBlocked(MACHINE)).toBe(false);
+      hangBreaker.failure(MACHINE);
+      expect(hangBreaker.isOpen(MACHINE), "the veto counted exactly one hang failure: one more opens it").toBe(true);
+      const t = h.task();
+      expect(t.status).toBe("todo");
+      expect(t.dispatchError).toBe("node_unreachable");
+      const wait = Date.parse(t.dispatchDeferredUntil!) - Date.now();
+      expect(wait).toBeGreaterThan(4 * 60_000);
+      expect(wait).toBeLessThan(6 * 60_000);
+      expect(h.comments().map((c) => c.content).join("\n")).toContain("winwake fallito, il tunnel risponde");
+    });
+
+    it("veto con il battito fresco su una card di overflow, due volte di fila: al secondo la card lascia la macchina e il nodo risulta bloccato", async () => {
+      wakeBreaker.success(MACHINE);
+      hangBreaker.success(MACHINE);
+      wakeBreaker.useLiveness(() => Date.now() - 5_000);
+      const hook = hookFake({ ok: false, reason: "scp fallito" });
+      const run = async (): Promise<ReturnType<typeof harness>> => {
         const h = harness({ hooks: hook.runner });
         h.seed();
+        h.db.run("UPDATE tasks SET overflowed_at = ? WHERE id = ?", [new Date().toISOString(), TASK]);
         await dispatch(h);
-        expect(wakeBreaker.isOpen(MACHINE)).toBe(false);
-        const t = h.task();
-        expect(t.status).toBe("todo");
-        expect(t.dispatchError).toBe("node_unreachable");
-        const wait = Date.parse(t.dispatchDeferredUntil!) - Date.now();
-        expect(wait).toBeGreaterThan(4 * 60_000);
-        expect(wait).toBeLessThan(6 * 60_000);
-        expect(h.comments().map((c) => c.content).join("\n")).toContain("winwake fallito, il tunnel risponde");
-      }
+        return h;
+      };
+      const first = await run();
+      expect(first.task().machineId, "one veto: the card waits on its node").not.toBeNull();
+      expect(nodeBlocked(MACHINE)).toBe(false);
+      const second = await run();
+      expect(second.task()).toMatchObject({ status: "todo", machineId: null, dispatchDeferredUntil: null });
+      expect(nodeBlocked(MACHINE)).toBe(true);
+      expect(wakeBreaker.isOpen(MACHINE), "the wake breaker was never touched").toBe(false);
     });
 
     it("veto senza battito: conta come prima, e due di fila aprono il freno", async () => {

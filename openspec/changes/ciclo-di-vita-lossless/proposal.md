@@ -1,7 +1,9 @@
 # Ciclo di vita senza perdite: aggiornare, riavviare, fermare, riprendere, migrare
 
 ## Da decidere
-Niente: tutte scelte tecniche (prese da me, elencate sotto). Spesa nuova: 0 €.
+1. **Un invio tagliato da un riavvio** (stato `delivering` quando il server muore) al boot diventa `unknown`, e nessuno lo ritenta né lo mostra: è una perdita vera, che la barra ora vede (passaggio «invio tagliato», segnato `failing` nel test finché resta aperta). Consigliata: **mostrarlo** (una riga nel Punto e sulla card, «questo invio è stato tagliato da un riavvio: è partito?», con «rimanda» e «era partito»). Ritentare da soli rischia un messaggio doppio a una persona vera, perché l'adattatore può aver già spedito prima del taglio.
+
+Il resto sono scelte tecniche (prese da me, elencate sotto). Spesa nuova: 0 €.
 
 ## Affilato
 - **GOAL.** Ogni passaggio del ciclo di vita di ogni pezzo finisce senza perdite e senza un passo umano. Passaggi: aggiornamento a un commit nuovo, riavvio, stop, ripresa, migrazione (dati, case degli agenti, repo). Pezzi: server Topics sul Mac (:3333), nodo permanente (Nodo cloud 1, `deploy/cloud-node/node-pool`), PC Windows (`deploy/windows-node/node-prep`), jarvis-channels. «Senza perdite» = zero turni tagliati, zero card ferme, zero messaggi non partiti, zero file persi, zero capacità ferma.

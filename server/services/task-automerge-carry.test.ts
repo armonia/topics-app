@@ -8,10 +8,11 @@
  * @covers LOSSLESS-06
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pruneLandCarryRefs } from "./land-carry";
+import { pruneLandCarryRefs, restoreLiveFiles } from "./land-carry";
+import type { LandViaPrResult } from "./land-via-pull-request";
 import { createTaskAutoMerge } from "./task-automerge";
 
 const ENV = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
@@ -196,5 +197,95 @@ describe("land into a live checkout with uncommitted work", () => {
     await make().tryMerge("t1", "x");
     expect(sh(["worktree", "list", "--porcelain"], repo).split("\n").filter((l) => l.startsWith("worktree "))).toHaveLength(1);
     expect(stashList()).toBe("");
+  });
+});
+
+/**
+ * The live-checkout checks run BEFORE the pull request is merged on GitHub: a refusal after it would
+ * leave the card's code on origin/main with the land reported as skipped (a retry then finds nothing
+ * ahead). The spy stands for GitHub: it merges locally, and counts the calls.
+ */
+describe("the live checkout is judged before any merge or pull request", () => {
+  const withSpy = () => {
+    const calls: string[] = [];
+    const am = createTaskAutoMerge({
+      resolveTaskMerge: () => ({ repoPath: repo, branch: "topics/card", defaultBranch: "main" }) as never,
+      runGit,
+      landViaPullRequest: async (input): Promise<LandViaPrResult> => {
+        calls.push(input.expectedHead);
+        sh(["merge", "--no-ff", "--no-verify", "-m", input.mergeMessage, input.expectedHead], input.cwd);
+        return { status: "merged", commit: sh(["rev-parse", "HEAD"], input.cwd) };
+      },
+    });
+    return { am, calls };
+  };
+  const expectRefused = (res: { status: string; code?: string }, code: string, calls: string[], headBefore: string) => {
+    expect(res.status).toBe("skipped");
+    expect(res.code).toBe(code);
+    expect(calls).toEqual([]);
+    expect(sh(["rev-parse", "HEAD"], repo)).toBe(headBefore);
+  };
+
+  test("untracked file where the card adds one → untracked-collision, the pull request is never merged", async () => {
+    writeFileSync(join(repo, "card.txt"), "mine, not tracked\n");
+    const headBefore = sh(["rev-parse", "HEAD"], repo);
+    const { am, calls } = withSpy();
+    expectRefused((await am.tryMerge("t1", "x")) as never, "untracked-collision", calls, headBefore);
+  });
+
+  test("file staged and edited again on a file the card changes → dirty-overlap, the pull request is never merged", async () => {
+    const inIndex = SHARED_BASE.replace("seven", "SEVEN staged");
+    writeFileSync(join(repo, "shared.txt"), inIndex);
+    sh(["add", "shared.txt"], repo);
+    writeFileSync(join(repo, "shared.txt"), inIndex.replace("five", "FIVE edited after staging"));
+    const headBefore = sh(["rev-parse", "HEAD"], repo);
+    const { am, calls } = withSpy();
+    expectRefused((await am.tryMerge("t1", "x")) as never, "dirty-overlap", calls, headBefore);
+  });
+
+  test("edit on the same line the card changed → dirty-overlap, the pull request is never merged", async () => {
+    writeFileSync(join(repo, "shared.txt"), SHARED_BASE.replace("one", "ONE by me"));
+    const headBefore = sh(["rev-parse", "HEAD"], repo);
+    const { am, calls } = withSpy();
+    expectRefused((await am.tryMerge("t1", "x")) as never, "dirty-overlap", calls, headBefore);
+    expect(readFileSync(join(repo, "shared.txt"), "utf8")).toBe(SHARED_BASE.replace("one", "ONE by me"));
+  });
+
+  test("chmod +x on a file the card edits (unstaged) → dirty-overlap, the mode is not dropped, no pull request", async () => {
+    chmodSync(join(repo, "shared.txt"), 0o755);
+    const headBefore = sh(["rev-parse", "HEAD"], repo);
+    const { am, calls } = withSpy();
+    expectRefused((await am.tryMerge("t1", "x")) as never, "dirty-overlap", calls, headBefore);
+  });
+
+  test("chmod +x on a file the card edits (staged) → dirty-overlap, no pull request", async () => {
+    chmodSync(join(repo, "shared.txt"), 0o755);
+    sh(["add", "shared.txt"], repo);
+    const headBefore = sh(["rev-parse", "HEAD"], repo);
+    const { am, calls } = withSpy();
+    expectRefused((await am.tryMerge("t1", "x")) as never, "dirty-overlap", calls, headBefore);
+  });
+
+  test("a mergeable overlap still goes through the pull request", async () => {
+    writeFileSync(join(repo, "shared.txt"), SHARED_BASE.replace("seven", "SEVEN live"));
+    const { am, calls } = withSpy();
+    const res = await am.tryMerge("t1", "x");
+    expect(res.status).toBe("merged");
+    expect(calls.length).toBe(1);
+    expect(readFileSync(join(repo, "shared.txt"), "utf8")).toBe(lines("ONE by card", "two", "three", "four", "five", "six", "SEVEN live"));
+  });
+});
+
+describe("restoreLiveFiles", () => {
+  test("puts the live text back over HEAD's, but leaves a file someone wrote meanwhile", async () => {
+    const live = new Map([["a.txt", "live a\n"], ["b.txt", "live b\n"], ["c.txt", "live c\n"]]);
+    // a.txt is at HEAD's version, b.txt holds a newer write, c.txt already holds the live text.
+    writeFileSync(join(repo, "b.txt"), "written by someone else\n");
+    writeFileSync(join(repo, "c.txt"), "live c\n");
+    const skipped = await restoreLiveFiles(runGit, repo, live, new Set());
+    expect(skipped).toEqual(["b.txt"]);
+    expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("live a\n");
+    expect(readFileSync(join(repo, "b.txt"), "utf8")).toBe("written by someone else\n");
+    expect(readFileSync(join(repo, "c.txt"), "utf8")).toBe("live c\n");
   });
 });

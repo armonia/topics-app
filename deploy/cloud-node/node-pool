@@ -659,10 +659,11 @@ def ensure_permanent(state, fx):
         except Exception as e:
             log(f"posto {key}: slots del nodo permanente non impostati: {e}")
     # make the restart lossless BEFORE trusting it: the drop-in is idempotent and never restarts anything
-    dropin = ensure_lossless_dropin(ip)
+    dropin = ensure_lossless_dropin(ip, pending=bool(sl.get("lossless_pending")))
     if dropin == "written":
         sl["lossless_pending"] = True   # the running server was started without it
-    align_permanent(sl, ip, key, commit_of_mac(), ci_busy, dropin=dropin is not None)
+    # persist: a hold on the seats is written to the state before the seats move, so a crash between laps finds it
+    align_permanent(sl, ip, key, commit_of_mac(), ci_busy, dropin=dropin is not None, persist=lambda: save_state(state))
     save_state(state)
     return sl
 
@@ -714,9 +715,11 @@ else install -m 644 $n $f; systemctl daemon-reload; echo written; fi
 """
 
 
-def ensure_lossless_dropin(ip):
-    """Makes the node's unit lossless for its NEXT restart. Returns `written`, `unchanged`, or None
-    (with the reason in the log) when it cannot be written: then the old safety net applies."""
+def ensure_lossless_dropin(ip, pending=False):
+    """Makes the node's unit lossless for its NEXT restart. Returns `written` (the file was written or
+    reloaded: the running server predates it), `unchanged`, or None (with the reason in the log) when it
+    cannot be written: then the old safety net applies. `pending`: the node is already marked as waiting
+    for the restart that adopts the drop-in (nothing more to load, no probe)."""
     try:
         r = ssh(ip, dropin_script(lossless_dropin()), timeout=60)
     except Exception as e:
@@ -728,7 +731,24 @@ def ensure_lossless_dropin(ip):
         return None
     if out[-1] == "written":
         log("drop-in lossless scritto sul nodo permanente (vale dal prossimo riavvio del server)")
-    return out[-1]
+        return "written"
+    # the file is on disk as it should be, but a file that was never loaded (daemon-reload lost, node
+    # rebuilt from a snapshot) does not change what the unit does: if the node is not lossless, load it now
+    if pending:
+        return "unchanged"
+    ok, why = lossless_check(ip)
+    if ok:
+        return "unchanged"
+    try:
+        r = ssh(ip, "systemctl daemon-reload", timeout=60)
+    except Exception as e:
+        log(f"daemon-reload del drop-in lossless non riuscito: {e}")
+        return "unchanged"
+    if r.returncode != 0:
+        log(f"daemon-reload del drop-in lossless non riuscito (exit {r.returncode})")
+        return "unchanged"
+    log(f"drop-in lossless già sul nodo ma non attivo ({why}): ricaricato systemd, vale dal prossimo riavvio")
+    return "written"
 
 
 def lossless_check(ip):
@@ -796,35 +816,54 @@ def ensure_commit_on_node(ip, c):
     return True, ""
 
 
-def hold_seats(sl, key, running):
-    """No new cards: the seats follow the turns in flight, so the node frees up and realigns."""
+def hold_seats(sl, key, running, persist=None):
+    """No new cards while the node waits for a restart that would cut the turns: seats go to 0 (the
+    server's meaning: no new cards, the running turns finish). Following the running count down is not
+    enough: a seat freed between two laps is refilled by the dispatcher's 10 s poll while a queue waits,
+    so the node never drains. `capped` is written to the state BEFORE the seats move (`persist`): a
+    crash of the pool between laps finds the hold and either goes on or gives the seats back.
+    True when the seats are closed."""
+    if not sl.get("machine_id"):
+        return True   # no machine row, no cards to keep out
     if not sl.get("capped"):
         log(f"posto {key}: nodo non ancora lossless, niente card nuove ({running} in corso)")
     sl["capped"] = True
-    if sl.get("slots") != running:
-        set_slots(sl, key, running)
+    if persist:
+        persist()
+    if sl.get("slots") == 0:
+        return True
+    return set_slots(sl, key, 0)
 
 
-def adopt_lossless(sl, ip, key):
+def adopt_lossless(sl, ip, key, ci_busy=0, persist=None):
     """The drop-in is there but the running server started without it: restart as soon as no turn is in
-    flight, so from then on every restart is lossless. True while it still waits for the turns."""
+    flight, so from then on every restart is lossless. True while it still waits for the turns.
+    With no turn in flight the seats are closed first and the turns counted again right before the
+    restart: a card that starts in between would be cut by it."""
     if node_lossless(ip):
         sl.pop("lossless_pending", None)
         return False
     running = slot_busy(sl.get("machine_id"), running_only=True)
     if running:
-        hold_seats(sl, key, running)
+        hold_seats(sl, key, running, persist)
         return True
-    r = ssh(ip, "systemctl restart topics.service", timeout=300)
+    if not hold_seats(sl, key, 0, persist):
+        return True
+    if slot_busy(sl.get("machine_id"), running_only=True):
+        return True   # a card slipped in: keep holding until it ends
+    r = ssh(ip, "systemctl restart topics.service", timeout=600)
     if r.returncode != 0:
         log(f"posto {key}: riavvio per il broker fallito (exit {r.returncode})")
+        # do not leave the node closed behind a restart that keeps failing
+        if sl.pop("capped", None):
+            set_slots(sl, key, permanent_slots(ci_busy))
         return True
     log(f"posto {key}: server del nodo permanente riavviato col broker")
     sl.pop("lossless_pending", None)
     return False
 
 
-def align_permanent(sl, ip, key, c, ci_busy, now=None, dropin=False):
+def align_permanent(sl, ip, key, c, ci_busy, now=None, dropin=False, persist=None):
     """Realign the node to the Mac commit WITHOUT ever taking slots away: a drain left the node at
     0 slots for hours behind long cards (measured 24-25/11: 7 drains, ~22 h in 27). Realign as soon as
     no turn is in flight; if the node's server restarts losslessly, also with turns in flight.
@@ -835,8 +874,11 @@ def align_permanent(sl, ip, key, c, ci_busy, now=None, dropin=False):
     # «aligned», not HEAD: a checkout that worked with a failed `bun install` moves HEAD
     # while the running node is still the old one
     if not c or sl.get("aligned") == c or sl.get("align_failed") == c:
-        if dropin and sl.get("lossless_pending"):
-            if adopt_lossless(sl, ip, key):
+        # the last realign of this commit failed partway: the checkout may be at `c` with a failed
+        # `bun install`, and a restart would start that half-installed code. The realign retry does it.
+        failed_here = sl.get("align_failed") == c and sl.get("aligned") != c
+        if dropin and sl.get("lossless_pending") and not failed_here:
+            if adopt_lossless(sl, ip, key, ci_busy, persist):
                 return
         # a failed commit leaves the node behind: the clock of «behind since» keeps running
         if not c or sl.get("aligned") == c:
@@ -858,24 +900,40 @@ def align_permanent(sl, ip, key, c, ci_busy, now=None, dropin=False):
         set_slots(sl, key, permanent_slots(ci_busy))
     # cards without a turn in flight (waiting on a person) do not hold the restart
     running = slot_busy(sl.get("machine_id"), running_only=True)
-    if running and not node_lossless(ip):
-        if dropin and sl.get("lossless_pending") and sl.get("machine_id"):
-            hold_seats(sl, key, running)
-        elif now - sl["behind_since"] >= BEHIND_S and sl.get("machine_id"):
-            # no new cards: the slots follow the running ones down, so the node frees up and realigns
-            if not sl.get("capped"):
-                log(f"posto {key}: nodo indietro da {int((now - sl['behind_since']) / 60)} min, niente card nuove ({running} in corso)")
-            sl["capped"] = True
-            if sl.get("slots") != running:
-                set_slots(sl, key, running)
-        return
+    lossless = None
+    if running:
+        lossless = node_lossless(ip)
+        if not lossless:
+            if dropin and sl.get("lossless_pending") and sl.get("machine_id"):
+                hold_seats(sl, key, running, persist)
+            elif now - sl["behind_since"] >= BEHIND_S and sl.get("machine_id"):
+                # no new cards: the slots follow the running ones down (never up: a hold at 0 stays), so
+                # the node frees up and realigns
+                if not sl.get("capped"):
+                    log(f"posto {key}: nodo indietro da {int((now - sl['behind_since']) / 60)} min, niente card nuove ({running} in corso)")
+                sl["capped"] = True
+                if sl.get("slots") is None or running < sl["slots"]:
+                    set_slots(sl, key, running)
+            return
+    if lossless is None:
+        lossless = node_lossless(ip)
+    # A restart that is not lossless cuts the turns that start while fetch, checkout and `bun install`
+    # run (up to 10 minutes): seats to 0 BEFORE any of it, the turns counted again right before the restart.
+    closed = not lossless and bool(sl.get("machine_id"))
+    if closed and not hold_seats(sl, key, 0, persist):
+        return   # seats not closed (API down): next lap
     # restart only if the checkout succeeded: a commit of the Mac not yet on origin would
     # otherwise restart Topics every minute; a failed commit is not retried until the next one
     have, err = ensure_commit_on_node(ip, c)
     if have:
         a = ssh(ip, "su - topics -c 'cd topics-app && git checkout -q " + c +
-                " && export PATH=\"$HOME/.topics/bun/$(tr -d \"[:space:]\" < .bun-version):$PATH\" && bun install >/dev/null 2>&1'"
-                " && systemctl restart topics.service", timeout=600)
+                " && export PATH=\"$HOME/.topics/bun/$(tr -d \"[:space:]\" < .bun-version):$PATH\" && bun install >/dev/null 2>&1'",
+                timeout=600)
+        if a.returncode == 0 and closed and slot_busy(sl.get("machine_id"), running_only=True):
+            log(f"posto {key}: una card è partita prima del riavvio, aspetto che finisca")
+            return   # the hold stays: the next lap restarts at zero turns
+        if a.returncode == 0:
+            a = ssh(ip, "systemctl restart topics.service", timeout=600)
         rc, err = a.returncode, (getattr(a, "stderr", "") or "")
     else:
         rc = 1
