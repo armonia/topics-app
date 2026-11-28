@@ -626,6 +626,11 @@ describe("handleMessage", () => {
       "comment_task",
       "send_mail",
       "google_call",
+      "create_scheduled_job",
+      "list_scheduled_jobs",
+      "run_scheduled_job",
+      "pause_scheduled_job",
+      "delete_scheduled_job",
       "ask_user_question",
       "show_view", // GENUI-01: a designed view in the chat
       // Il canale di permesso: pubblicato sempre. Lo designa
@@ -695,7 +700,7 @@ describe("handleMessage", () => {
       // Aspettare la fine di un processo non lo tocca: è una lettura che dura.
       "wait_for_process",
       "list_tasks", "get_task", "get_goal", "read_agent", "list_agents",
-      "list_global_tasks", "get_global_task",
+      "list_global_tasks", "get_global_task", "list_scheduled_jobs",
       "read_chat_messages", "resolve_tab",
       // Chiedere a una persona non cambia niente: è la lettura più pura che ci sia.
       "ask_user_question", "approval_prompt",
@@ -712,6 +717,7 @@ describe("handleMessage", () => {
       // It reloads or navigates the page before it reads it.
       "browser_verify",
       "run_script", "run_command", "stop_process",
+      "create_scheduled_job", "run_scheduled_job", "pause_scheduled_job", "delete_scheduled_job",
       "create_task", "update_task", "close_goal", "set_goal", "update_goal_steps",
       "comment_task", "label_task", "wait_for_condition",
       "create_global_task", "update_global_task", "comment_global_task",
@@ -1705,6 +1711,22 @@ describe("callCreateTask", () => {
       fetchImpl,
     );
     expect(JSON.parse(String(seen.init?.body)).allow_duplicate).toBe(true);
+  });
+
+  test("auto_merge_intent reaches the request body, and only yes or no", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const fetchImpl = stubFetch(async (_url, init) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ id: "t9", status: "backlog" }), { status: 201 });
+    });
+    const args = { baseUrl: "http://x", sessionKey: "s" };
+    await callCreateTask(args, { text: "one card", auto_merge_intent: "no" }, fetchImpl);
+    await callCreateTask(args, { text: "two card", auto_merge_intent: "maybe" }, fetchImpl);
+    expect(bodies[0]!.autoMergeIntent).toBe("no");
+    expect(bodies[1]!.autoMergeIntent).toBeUndefined();
+    // "yes" is a person's gesture: the agent door refuses it and sends nothing.
+    await expect(callCreateTask(args, { text: "three card", auto_merge_intent: "yes" }, fetchImpl)).rejects.toThrow("person");
+    expect(bodies.length).toBe(2);
   });
 
   test("senza allow_duplicate il corpo resta pulito", async () => {

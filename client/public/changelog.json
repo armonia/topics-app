@@ -1,5 +1,1209 @@
 [
   {
+    "version": "2.5.34",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "node-pool: handover gate on Linux, best-effort local machine id write (T5 review)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.33",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "one rerun per run, yes needs a green github-ci row, intent at birth on session and MCP",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        },
+        {
+          "it": "skipped CI is not green, agents may only send no, tests for the settings guards and the board-door birth",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": []
+    }
+  },
+  {
+    "version": "2.5.32",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "node-pool: role from the server's own machine id, no empty-registry primary, tunnel liveness tied to our ssh (T5 review)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.31",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "suffix the second KANBAN-93 variant",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        },
+        {
+          "it": "Land gates: install ceiling is a total budget, tests follow runBounded, route unmeasured path tested",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "aggiorna durate shard dal nightly del 2026-11-28 [skip ci]",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.30",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "read red and rerun across every workflow a CI row names; refuse an empty github-ci job",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Land gates: unmeasured is not a conflict in the pre-review realign, install has a ceiling, wiring tested",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Pane store snapshot: exit flush always writes, dedupe tests, LEAK-03 spec describes the real mechanism",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "node-pool: one writer on the primary, the Mac as a node through its own outbound tunnel (T5)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "move the workflow-row tests to their own file (bloat ceiling)",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.29",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [
+        {
+          "it": "owner guard, live-session refusal, deadline and incremental scan for top sessions",
+          "en": "",
+          "scope": "usage",
+          "breaking": false
+        },
+        {
+          "it": "per-check and per-card auto-merge beyond topics-app",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        },
+        {
+          "it": "a github-ci row can name its workflow file (github-ci:<file>.yml/<job>)",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        }
+      ],
+      "fixes": [
+        {
+          "it": "type the transcript line instead of any (any budget)",
+          "en": "",
+          "scope": "usage",
+          "breaking": false
+        },
+        {
+          "it": "widen the install-call slice for the restored detached checkout",
+          "en": "",
+          "scope": "node-delivery",
+          "breaking": false
+        },
+        {
+          "it": "watchdog test signals the right subshell on macOS sh",
+          "en": "",
+          "scope": "schedule",
+          "breaking": false
+        },
+        {
+          "it": "worker profile inherits model outside board tasks",
+          "en": "",
+          "scope": "subagent",
+          "breaking": false
+        },
+        {
+          "it": "drop App.tsx raw-size drift past the check-design-system baseline",
+          "en": "",
+          "scope": "design",
+          "breaking": false
+        },
+        {
+          "it": "run check-design-system --changed on pull requests too",
+          "en": "",
+          "scope": "ci",
+          "breaking": false
+        },
+        {
+          "it": "bytes-read counter as a scan argument, not a prod-dead export",
+          "en": "",
+          "scope": "usage",
+          "breaking": false
+        },
+        {
+          "it": "move the auto-merge intent migration after the latest one",
+          "en": "",
+          "scope": "db",
+          "breaking": false
+        },
+        {
+          "it": "TopSessionsSection uses Button/TextField primitives",
+          "en": "",
+          "scope": "design-system",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Give PreviewButton its own key: it shared topic.id with ChangedFilesStrip",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "list the detached session resume",
+          "en": "",
+          "scope": "spawn-deadline",
+          "breaking": false
+        },
+        {
+          "it": "Comment in English in the rss growth spec",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Record the land guard's size as a live exception, not a silent bump",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Keep cards reachable when an aliased board id still holds cards",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Rename an identifier the language gate did not know",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "LEAK-03, the pane store is written only when localSeq moves",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "RSS growth spec: keep only the topic-switch loop that CI can drive",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Chat previews: memory admission, cap on live chat previews (default 2), button closes the oldest",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "rename helper",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "fix helper calls",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "spec-flow 0.8.0 turns on check-design-system",
+          "en": "",
+          "scope": "design",
+          "breaking": false
+        },
+        {
+          "it": "RSS growth spec: the bar is the snapshot write count, the RSS slope is informational",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Send a mail once even if the server restarts",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Primary switch: launches on their way to any machine are parked before the snapshot, the VAPID keys live in the state folder the switch collects, and nothing a switch leaves in a checkout is seen by git",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "trace the auto-merge intent spec to KANBAN-127",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        },
+        {
+          "it": "Pane store snapshot: write on every sequence tick but skip identical content (fixes remote updates not persisting)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Primary switch: the receiver refuses before the commit a replica it cannot stop or a folder it cannot write, a failed replica stop throws before anything moves, and the sender retires only once the new primary confirms its restore; a failed restore is dropped and the sender stays the primary",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Pane store snapshot: leave the lastSeq counter out of the content comparison",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "design-baseline: registra TopSessionsSection (debito di un file nuovo di main)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "node-pool: resolve HERE through symlinks, slots from env",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail inbox: declared mailboxes, a receiving round with a cursor, a Gmail reference adapter",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Node delivery meter runs up to 3 checkouts at once; review remeasure count persists on the card",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Primary switch: the receiver asks again after the replica stop and right before the rename whether anyone holds the DB, the CLI prints a switch warning and exits 3, the legacy VAPID keys are copied and left in place, and the owner-only restore test runs on the new flow",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "il selettore del dropdown segue la classe max-h-75",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Sidebar top sessions: use design-system Button and TextField, clearing the red design gate on main",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Review checks: put the repo's pinned Bun first in the child PATH",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Declare what the pinned-bun test covers",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "REVIEW-BUN-01",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "fast static gates on the realign merge before pushing",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Primary switch: the replica and the marker files get modules of their own so the switch stays under the size threshold, the lsof spawn is listed with its reason, the gitignore test runs git in the isolated env, and the CLI test names what it covers",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mark the ui kit exports that the production graph now reaches but does not use",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Remeasure store: fix reserved-word alias, add real-DB test, regenerate manifest, order TASKS_DDL columns",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Record pre-existing design-system debt for TopSessionsSection (main merge)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail inbox tests declare the requirements they cover",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Primary switch: the tests import the replica settings and the restore status file from their own modules, so production keeps no export only a test reads",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Revert \"fix(design-system): TopSessionsSection uses Button/TextField primitives\"",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Land gates: move static gates out of task-automerge, keep bloat under ceiling",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Review sweep: remeasure store is required, tasks.test fixture covers remeasure columns",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail inbox: Gmail reads in chunks, the lease outlasts the longest round, tests catch doubles",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Land gates: install deps in the realign worktree, unmeasured verdict, pre-review gates",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Primary switch: after the rename the copy set aside is asked who holds it, and a replica a supervisor restarted while lsof answered undoes the rename and refuses",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "baseline follows the scores that rose tonight [skip ci]",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.28",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "stop the local pane-store write storm on every tab switch",
+          "en": "",
+          "scope": "client",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Extract chat preview flow into preview-chat.ts",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Lavori programmati 3/8: job: spento dalla porta seen, esito di consegna nel giro, segreti fuori dall'adattatore",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Native child braked only by the real memory floor; refusal counts the parent's live children (card a2459567)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.27",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "make the detached→branch integration test actually bite",
+          "en": "",
+          "scope": "ci-evidence test",
+          "breaking": false
+        },
+        {
+          "it": "watchdog TERM handler kills its sleep via $!, restore 20s test windows",
+          "en": "",
+          "scope": "schedule",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Adatta i test di task-automerge alla guardia del land per sovrapposizione",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Remove on-demand node-pool slots, keep the permanent node only",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Preview seed: correct the proven cause and lock it with tests",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Lavori programmati 3/8: registro di tool e spawn aggiornati per l'adattatore",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Run the foreign-probe of a mixed-ancestry land on an isolated worktree, never on the live checkout",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.25",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Primary switch receiver: replica stopped and started around the DB swap, files before the DB with the role file last, room checked before the commit, one list of instance files (topic memory, waiting items, cloud runs, VAPID keys now travel)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Make the walkFileTree yield test load-independent",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "widen real-command wait windows to stop CI flake",
+          "en": "",
+          "scope": "schedule",
+          "breaking": false
+        },
+        {
+          "it": "Primary switch: context files and agent engine settings travel with the instance list, a no_space refusal leaves the sender the primary (test), the probe resumes by session id and asks the real door",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Dispatcher node lane: the primary switch park and runsOn logic moves to its own module, bringing task-dispatcher-remote-node.ts back under the bloat ceiling",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "merge in an open checkout unless the index is dirty or a modified file overlaps the merge",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Trace the systemd-temp-entries test to GATE-13 so check:untraced-tests passes",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Primary switch: the replica command spawn is listed with its reason, and the secret store file from main is named among the files that never travel",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Preview photo: the announced page is the contract, not the bare home",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.24",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "node-pool: realign the permanent node without draining slots",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "cut-run test falls back to lsof on macOS and always kills the runner group",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Primary switch: a node launch counts as running on its machine from the moment it starts, is waited for or parked, and a run born under the fence is cancelled",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "node-pool: AI bridge on the nodes and a cap on new cards when behind",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.23",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Primary switch: destination runs parked, new primary id on the epoch, newer transcript wins, primary_moved under the fence, attachments travel, retired DB under another name, real-fence probe",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.22",
+    "date": "2026-11-27",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "a null attachment is gone for good, not a hiccup to retry forever",
+          "en": "",
+          "scope": "node-mirror",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "archive tetto-contesto-agenti; CHAT-COMPACT-06 joins the chat spec",
+          "en": "",
+          "scope": "openspec",
+          "breaking": false
+        },
+        {
+          "it": "Catch a land denial with no sha, and reorder a misplaced docblock",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.21",
+    "date": "2026-11-27",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "the agent's ceiling is checked when a turn starts; a lightened argument stays as it was",
+          "en": "",
+          "scope": "native",
+          "breaking": false
+        },
+        {
+          "it": "an agent's ceiling never clips fresh tool results; token-audit bounds the markers too",
+          "en": "",
+          "scope": "native",
+          "breaking": false
+        },
+        {
+          "it": "an agent's ceiling applies only on a turn a person opened; a resume keeps its request",
+          "en": "",
+          "scope": "native",
+          "breaking": false
+        },
+        {
+          "it": "the ceiling skips a continuation, not every turn nobody typed in the composer",
+          "en": "",
+          "scope": "native",
+          "breaking": false
+        },
+        {
+          "it": "a wake is a continuation too; one list of machine marks for continuation and sentByPerson",
+          "en": "",
+          "scope": "native",
+          "breaking": false
+        },
+        {
+          "it": "close the race between retiring the orphan guard and re-arming it",
+          "en": "",
+          "scope": "tests",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Trace the main-claim review check to KANBAN-11, not a card id",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "tetto-contesto-agenti, the ceiling at turn start and its three new scenarios",
+          "en": "",
+          "scope": "openspec",
+          "breaking": false
+        },
+        {
+          "it": "node-pool: repo copy gets the drain fix (needs_input and waiting cards do not count), with a regression test",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Revert \"Revert the detached node-check worktree: CI rows can no longer read a branch\"",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "tetto-contesto-agenti, the ceiling only on a person's turn; T4's bar is the share over 200k",
+          "en": "",
+          "scope": "openspec",
+          "breaking": false
+        },
+        {
+          "it": "Primary switch: the fence turns the live DB read-only; scheduled runs drained and parked",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "tetto-contesto-agenti, the ceiling skips continuations; a Discord message from Jarvis's channel gets it",
+          "en": "",
+          "scope": "openspec",
+          "breaking": false
+        },
+        {
+          "it": "picker keeps projects under ~/.claude, a queued card can move boards, merged parent header shows its name",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Declare coverage of the merged-parent name test",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "tetto-contesto-agenti, wakes are continuations",
+          "en": "",
+          "scope": "openspec",
+          "breaking": false
+        },
+        {
+          "it": "awaitCiEvidence falls back to the planted branch when the checkout has none",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "secret-store: fix three more ways to lose a secret",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "node-pool: permanent node gets ci-governor files again (shared PERMANENT_FILES list), with a test",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Renderer growth bar: name the requirement it covers, and wait for the eviction instead of the clock",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Fix ci-evidence.test.ts type error for the detached-branch fallback test",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.20",
+    "date": "2026-11-27",
+    "sections": {
+      "new": [
+        {
+          "it": "an agent's chats compact at an absolute token ceiling",
+          "en": "",
+          "scope": "native",
+          "breaking": false
+        }
+      ],
+      "fixes": [
+        {
+          "it": "move the spawn allowlist entry to where the install call now lives",
+          "en": "",
+          "scope": "node-delivery",
+          "breaking": false
+        },
+        {
+          "it": "the two-server test's roots outlive a normal run",
+          "en": "",
+          "scope": "tests",
+          "breaking": false
+        },
+        {
+          "it": "retire the orphan guard right after the shared helper's server stops",
+          "en": "",
+          "scope": "tests",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "secret-store: mutex per file, derived recipient, Keychain limit and read-back, no env identity, secrets dir, CI age retry",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Preview seed: make the example topic standalone, not project-bound",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Cloud node: install WebKit so a card there can get a live preview screenshot",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "review-checks brakes: load gets its own budget clock, only the load reason is released by it (card 9fecea98)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "review-checks brakes test: complete the spent clocks literal (card 9fecea98)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "age is a spawned test binary, not dead code",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Renderer heap growth bar: on-demand snapshot hook + e2e guard",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Prove \"already on main\" before writing it, and warn review of a false claim",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Preview seed test: declare the requirement it covers (KANBAN-126)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Exclude systemd PrivateTmp entries from the real-tmp-folder check",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "the ceiling reaches the loop inside the turn's own process",
+          "en": "",
+          "scope": "native",
+          "breaking": false
+        },
+        {
+          "it": "tetto-contesto-agenti, CHAT-COMPACT-06 and its bar; token-audit measures an agent's calls",
+          "en": "",
+          "scope": "openspec",
+          "breaking": false
+        },
+        {
+          "it": "no machine path in the proposal",
+          "en": "",
+          "scope": "openspec",
+          "breaking": false
+        },
+        {
+          "it": "Renderer growth: weigh the churn lap in bytes, and give the footprint curve a verdict",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.19",
+    "date": "2026-11-27",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "record task-dispatcher-remote-node.test.ts growth with a live exception",
+          "en": "",
+          "scope": "gates",
+          "breaking": false
+        },
+        {
+          "it": "drop unused nodeTokenPath re-export flagged by deadcode-prod",
+          "en": "",
+          "scope": "gates",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "the cut-run mutation is caught at the registration contract",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Card legata a un nodo pieno: il pavimento di memoria del Mac non la nasconde al controllo delle card ferme",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Card ferme: per una card legata a un nodo cade solo il pavimento di memoria del Mac, il disco pieno e la spesa restano un motivo (fermano anche la corsia remota)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Revert \"chore(release):",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.18",
+    "date": "2026-11-27",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "declare untraced test coverage, split node-client under bloat threshold",
+          "en": "",
+          "scope": "gates",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Test della scala del bundle: un'identità git sua, il runner della CI non ne ha una globale",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test della scala del bundle: main esplicito, senza config globale init crea master e set-head -a non trova la HEAD",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "primary-role test: drop duplicated worktree opt-out after merge (card 9fecea98)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "name E2E-GATE-15 for the orphan-guard cut-run test",
+          "en": "",
+          "scope": "spec",
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.17",
+    "date": "2026-11-27",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "split node-client.ts under the bloat threshold, name the reason for a declined remote claim",
+          "en": "",
+          "scope": "dispatch",
+          "breaking": false
+        },
+        {
+          "it": "widen the install-call slice after the checkout revert's extra comments",
+          "en": "",
+          "scope": "node-delivery",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Nodo senza origin: il bundle del ramo si allarga quando il nodo dice che gli mancano i commit",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test della scala del bundle: il margine viene prima della storia intera, e «whole» non taglia mai",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.16",
+    "date": "2026-11-27",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "pack refuses to write when the secrets file exists but did not decrypt",
+          "en": "",
+          "scope": "secrets",
+          "breaking": false
+        },
+        {
+          "it": "read and unpack swallow only the decryption failure",
+          "en": "",
+          "scope": "secrets",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "native child ignores card reserve; mutation-killing tests for reservedMemGB",
+          "en": "",
+          "scope": "dispatch",
+          "breaking": false
+        },
+        {
+          "it": "Node reruns: the system's red/conflict send-back reaches the node brief",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "check-bloat: record the overflow test growth of the CI-red bounce cards",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "check-bloat: exception for the overflow test grown by the CI-red bounce cards",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "aggiorna durate shard dal nightly del 2026-11-27 [skip ci]",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "Impianto dei test di overflow in un modulo a parte: main torna sotto il tetto di check:bloat",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Node brief: scheduled-review send-backs and reviewer answers reach the node like the red bounce",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "check-bloat: overflow test ceiling follows main down to 1631",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.15",
+    "date": "2026-11-27",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "DESIGN.md: approvata la prima riga del telefono sotto il titolo",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Il rimbalzo per CI rossa vale solo finché main è rossa; il testo all'agente dice di verificare il passo rosso",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.14",
+    "date": "2026-11-27",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "reserve per card net of its own measured tree, no double count in the memory brake",
+          "en": "",
+          "scope": "dispatch",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Una card rimandata dalla CI rossa su main dopo il land non si chiude come già in main",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.13",
+    "date": "2026-11-27",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "secret-store: timeout sui comandi e voce nell'elenco degli spawn sincroni",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.12",
+    "date": "2026-11-27",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Revert the detached node-check worktree: CI rows can no longer read a branch",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "secret-store test: salta la suite age se i binari mancano",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Revert \"secret-store test: salta la suite age se i binari mancano\"",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "installa age nel job unit per i test del deposito segreti",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.11",
+    "date": "2026-11-27",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "fall back to the planted branch when the delivered commit is not resolvable yet",
+          "en": "",
+          "scope": "node-meter",
+          "breaking": false
+        },
+        {
+          "it": "long timeout for createRun, dedupe the silent remote-claim log line",
+          "en": "",
+          "scope": "dispatch",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Fix queue order drift and false queue notes in the review sweep",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "split the mac-only isMacOnlyDiff coverage into its own file",
+          "en": "",
+          "scope": "review-checks",
+          "breaking": false
+        },
+        {
+          "it": "Drop the queue note and free a node delivery's local slot early",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.10",
     "date": "2026-11-27",
     "sections": {
@@ -9,6 +1213,18 @@
           "it": "block a manual land while the bar is still running",
           "en": "",
           "scope": "land",
+          "breaking": false
+        },
+        {
+          "it": "age store filters unpack/read by the current allowlist",
+          "en": "",
+          "scope": "secrets",
+          "breaking": false
+        },
+        {
+          "it": "age store keeps the whole file map, filters only its outputs, and never rewrites for refused names",
+          "en": "",
+          "scope": "secrets",
           "breaking": false
         },
         {
@@ -25,7 +1241,57 @@
         }
       ],
       "perf": [],
-      "internal": []
+      "internal": [
+        {
+          "it": "the resting-seat tests fit under the file's bloat ceiling",
+          "en": "",
+          "scope": "dispatch",
+          "breaking": false
+        },
+        {
+          "it": "Prioritize human-confirmed lands in the review remeasure sweep",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "rerun the touched-test check after a load-induced relay flake",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "retry tsc file listing once under load before judging the program",
+          "en": "",
+          "scope": "relay",
+          "breaking": false
+        },
+        {
+          "it": "Revert \"test(relay): retry tsc file listing once under load before judging the program\"",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Primary switch: the fence stops internal writers and node polls too",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Primary switch: node runs reattach on the new primary, ignore switch leftovers, finite drain timeout",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Primary switch: declare the requirement the node-run switch test covers",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "rerun the review check",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
     }
   },
   {
@@ -41,9 +1307,21 @@
           "breaking": false
         },
         {
+          "it": "free a node seat a waiting run holds forever, log the silent remote claim, cap node calls with a deadline",
+          "en": "",
+          "scope": "dispatch",
+          "breaking": false
+        },
+        {
           "it": "templateChunks back inside ui-language-scan.ts's 800-line budget",
           "en": "",
           "scope": "gates",
+          "breaking": false
+        },
+        {
+          "it": "resolve the installed playwright-core entry from its own manifest",
+          "en": "",
+          "scope": "browser",
           "breaking": false
         }
       ],
@@ -53,6 +1331,18 @@
           "it": "DESIGN.md: round 3 di tab e sidebar approvato (27/11)",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "cover isMacOnlyDiff and the swap-exhausted mac-only branch",
+          "en": "",
+          "scope": "review-checks",
+          "breaking": false
+        },
+        {
+          "it": "a riposo la prima riga della colonna sta sotto il titolo",
+          "en": "",
+          "scope": null,
+          "breaking": false
         }
       ]
     }
@@ -70,6 +1360,12 @@
         }
       ],
       "fixes": [
+        {
+          "it": "retry failed attachments, test previewImage, extract delivery mainRef wiring",
+          "en": "",
+          "scope": "nodes",
+          "breaking": false
+        },
         {
           "it": "read the clock once per render in the load gauge",
           "en": "",
@@ -91,6 +1387,11 @@
       ],
       "perf": [],
       "internal": [
+        {
+          "it": "Lavori programmati 3/8: correzioni della revisione (pausa R26, timeout adattatore, campanella, ripiego, raffica 24 h, fuso)",
+          "en": "",
+          "scope": null
+        },
         {
           "it": "Revisione del round 3: cancelli statici verdi, colonna che riapre l'isola giusta, semafori dalla sola finestra principale",
           "en": "",
@@ -133,6 +1434,16 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Il deposito dei segreti ha il suo requisito, MACHINE-06, e il test lo dichiara",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Il deposito dei segreti è dichiarato in attesa del suo primo chiamante",
+          "en": "",
+          "scope": null
         }
       ]
     }
@@ -144,15 +1455,39 @@
       "new": [],
       "fixes": [
         {
+          "it": "a card at work with no chip keeps its seat (NULL never matches IN)",
+          "en": "",
+          "scope": "dispatch",
+          "breaking": false
+        },
+        {
           "it": "node deliveries with a null checks_state are measured again, and every mute exit of the meter says why",
           "en": "",
           "scope": "land",
           "breaking": false
         },
         {
+          "it": "give isMacOnlyDiff's git read a deadline and list it",
+          "en": "",
+          "scope": "review-checks",
+          "breaking": false
+        },
+        {
+          "it": "pin playwright-core to the exact locked version, install with integrity and a deadline",
+          "en": "",
+          "scope": "browser",
+          "breaking": false
+        },
+        {
           "it": "ci-impact fixtures no longer read as the file's own @covers",
           "en": "",
           "scope": "gates",
+          "breaking": false
+        },
+        {
+          "it": "say why on the card, and lock the install call with a test",
+          "en": "",
+          "scope": "node-delivery",
           "breaking": false
         }
       ],
@@ -176,6 +1511,12 @@
           "breaking": false
         },
         {
+          "it": "a detached watchdog closes the servers and folders a cut run leaves behind",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "trace the new archive and blockedByTaskId tests to KANBAN-123/124",
           "en": "",
           "scope": null,
@@ -187,7 +1528,17 @@
           "scope": null
         },
         {
+          "it": "Remeasure review cards stuck with a null checks verdict, realigned on main",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Tab di lato: un passo sui quattro lati, isole che chiudono la colonna, riga archiviata che esce",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Fix the moved-aside-copy test: sweep the leftover, don't rely on path reuse",
           "en": "",
           "scope": null
         },
@@ -195,6 +1546,12 @@
           "it": "Board settings: backlog triage row gets its icon like the rows above",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "cover installed-Chromium fallback and frozen lockfile install; silence install output",
+          "en": "",
+          "scope": "browser",
+          "breaking": false
         }
       ]
     }
@@ -204,7 +1561,14 @@
     "date": "2026-11-26",
     "sections": {
       "new": [],
-      "fixes": [],
+      "fixes": [
+        {
+          "it": "a remote run resting on a wait or a question gives its machine seat back",
+          "en": "",
+          "scope": "dispatch",
+          "breaking": false
+        }
+      ],
       "perf": [],
       "internal": [
         {
@@ -253,6 +1617,16 @@
           "en": "",
           "scope": "bloat",
           "breaking": false
+        },
+        {
+          "it": "Lavori programmati 3/8: consegna fuori dall'app con un adattatore, avvisi di guasto e strumenti per gli agenti",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Lavori programmati 3/8: gli elenchi degli strumenti includono quelli dei lavori",
+          "en": "",
+          "scope": null
         }
       ]
     }
@@ -266,10 +1640,51 @@
       "perf": [],
       "internal": [
         {
+          "it": "sibling-worktree merge is not live; tests assert landedNotLive/checkoutBranch/dirty-checkout",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "pty-bridge test: attach the probe's error handler before connecting, so an older Bun does not surface the refusal as uncaught (card 9fecea98)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "primary-role test: let the child server open its tunnel port from a worktree (card 9fecea98)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "late-scan test: give the row 90 s to close, the run takes ~60 s on a loaded Mac (card 9fecea98)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "late-scan test: wider waits for a shard-loaded Mac (card 9fecea98)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "late-scan test: short socket root and a 90 s row wait, so the unit runner's long scratch dir no longer kills the bridge (card 9fecea98)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Re-measure: the two reds of the last run pass alone under the unit runner (card 9fecea98)",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "la nota vocale si ferma solo dopo il primo secondo di registrazione",
           "en": "",
           "scope": "e2e",
           "breaking": false
+        },
+        {
+          "it": "late-scan test: take the short root from the tracked helper so the leak check sees it cleaned (card 9fecea98)",
+          "en": "",
+          "scope": null
         },
         {
           "it": "the owner approved the title tab, the row grammar and the column header",
@@ -327,6 +1742,12 @@
           "breaking": false
         },
         {
+          "it": "drop the unused afterAll import in the swap-exhausted check test",
+          "en": "",
+          "scope": "lint",
+          "breaking": false
+        },
+        {
           "it": "the new board requirements are in the spec, and the person-owned word list carries its language marker",
           "en": "",
           "scope": "board",
@@ -336,6 +1757,30 @@
           "it": "give each run its own checkout folder",
           "en": "",
           "scope": "node-checks",
+          "breaking": false
+        },
+        {
+          "it": "measure node deliveries whose bar mixes CI and local checks",
+          "en": "",
+          "scope": "node-delivery",
+          "breaking": false
+        },
+        {
+          "it": "stop two-server test fully, loopback-only",
+          "en": "",
+          "scope": "tests",
+          "breaking": false
+        },
+        {
+          "it": "carry node attachments to the primary, read delivery commits against origin/main",
+          "en": "",
+          "scope": "nodes",
+          "breaking": false
+        },
+        {
+          "it": "the two-server test's cut-run cleanup never ran under bun test",
+          "en": "",
+          "scope": "tests",
           "breaking": false
         }
       ],
@@ -353,7 +1798,68 @@
           "scope": null
         },
         {
+          "it": "Primary switch: gate fixes",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Primary switch: guard the owner-only mode of the restored DB",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "primary-role-two-servers: boot the children with the worktree opt-out",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Pace the fake CLI of two re-adoption tests with an in-process timer",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "pty-bridge-mjs: attach the probe listeners before connecting",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "late-scan-route-grace: keep the daemon socket under Bun's 104 byte limit",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "the refusal to archive names the card, and stops refusing for a blocker that stays",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Child watch: skip the stale sweep while the database is closed",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "task-diff-file git-hung: give the complete-blob case a long git deadline",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "git-watcher test: widen the wait for a broadcast with the machine's time slack",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "cache-keepalive test: turn the event loop while settling, the token read is real I/O",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "numbered fake CLI: English name for the line end index",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "no new command starts while the Mac load is over 2 per core (card 9fecea98)",
           "en": "",
           "scope": null,
           "breaking": false
@@ -382,6 +1888,12 @@
           "it": "a card stuck without a browser photo is routed to this machine, and only a person-owned question holds the auto-land",
           "en": "",
           "scope": "board",
+          "breaking": false
+        },
+        {
+          "it": "add a single secret-store interface for Mac and Linux",
+          "en": "",
+          "scope": "secrets",
           "breaking": false
         },
         {
@@ -435,6 +1947,24 @@
           "breaking": false
         },
         {
+          "it": "run touched tests after CI is green, fall back to its verdict after 2 swap stops",
+          "en": "",
+          "scope": "review-checks",
+          "breaking": false
+        },
+        {
+          "it": "stdin secrets, in-memory identity, configurable allowlist",
+          "en": "",
+          "scope": "secrets",
+          "breaking": false
+        },
+        {
+          "it": "keychain write uses -X hex, closing the newline injection in -i stdin",
+          "en": "",
+          "scope": "secrets",
+          "breaking": false
+        },
+        {
           "it": "the sidebar's buttons are tabs, and every tab lights under the pointer",
           "en": "",
           "scope": "ui",
@@ -444,6 +1974,12 @@
           "it": "don't let an older comment outrank the newest one when carrying a node's thread",
           "en": "",
           "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "keychain stores printable b64 payload, so read never gets hex back",
+          "en": "",
+          "scope": "secrets",
           "breaking": false
         },
         {
@@ -461,6 +1997,12 @@
       ],
       "perf": [],
       "internal": [
+        {
+          "it": "trace the playwright loader test to BROWSER-NODE-DEPS-01",
+          "en": "",
+          "scope": "spec",
+          "breaking": false
+        },
         {
           "it": "ci-impact: whole-tree guard tests always ride in a reduced unit plan (replay: any-budget was missed)",
           "en": "",
@@ -526,6 +2068,21 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Primary switch: hand the primary to another computer with a drain, nothing lost",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "wip",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "wip2",
+          "en": "",
+          "scope": null
         }
       ]
     }
@@ -535,13 +2092,26 @@
     "date": "2026-11-25",
     "sections": {
       "new": [],
-      "fixes": [],
+      "fixes": [
+        {
+          "it": "fall back to an installed Chromium-family browser when no Playwright Chromium is found",
+          "en": "",
+          "scope": "browser",
+          "breaking": false
+        }
+      ],
       "perf": [],
       "internal": [
         {
           "it": "Land via PR only on the current origin/main base, switch auto-merge off when the state is unreadable, treat any hook failure as a refusal",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "top-sessions e2e captures light and dark shots with realistic names",
+          "en": "",
+          "scope": "usage",
+          "breaking": false
         },
         {
           "it": "ci-impact: untraceable files run the whole tier, a failed estimate leaves no judged mark, replay includes --only-changed",
@@ -594,6 +2164,12 @@
           "breaking": false
         },
         {
+          "it": "arbitrary px/rem utilities onto the Tailwind scale, design baseline 1681 to 1133",
+          "en": "",
+          "scope": "client",
+          "breaking": false
+        },
+        {
           "it": "ci-impact-measure: an unreadable rerun list no longer aborts the replay",
           "en": "",
           "scope": null
@@ -625,6 +2201,12 @@
         }
       ],
       "fixes": [
+        {
+          "it": "install playwright-core on first use when the server cannot resolve it",
+          "en": "",
+          "scope": "browser",
+          "breaking": false
+        },
         {
           "it": "a pop-out window is dressed on the main thread, not on a tokio worker",
           "en": "",
@@ -990,8 +2572,22 @@
     "version": "2.4.103",
     "date": "2026-11-25",
     "sections": {
-      "new": [],
-      "fixes": [],
+      "new": [
+        {
+          "it": "live preview for chats in their own worktree (ensureForChat, idle and archive teardown, POST /api/topics/:id/preview)",
+          "en": "",
+          "scope": "preview",
+          "breaking": false
+        }
+      ],
+      "fixes": [
+        {
+          "it": "use the shared Spinner in the chat preview button",
+          "en": "",
+          "scope": "preview",
+          "breaking": false
+        }
+      ],
       "perf": [],
       "internal": [
         {
@@ -1019,6 +2615,12 @@
           "it": "Split tasks/shared.ts: baselines and unused type exports",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "trace top-sessions tests to USAGE-29, add the requirement to the usage spec",
+          "en": "",
+          "scope": "usage",
+          "breaking": false
         },
         {
           "it": "Land guard: a card's own branches include its spawned children and worktree branch",
@@ -1132,9 +2734,33 @@
           "scope": null
         },
         {
+          "it": "Anteprima button and chat preview tests",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "reword comments for the English-only gate",
+          "en": "",
+          "scope": "preview",
+          "breaking": false
+        },
+        {
+          "it": "declare what the chat preview tests cover",
+          "en": "",
+          "scope": "preview",
+          "breaking": false
+        },
+        {
           "it": "Land refuses an unmeasured delivery on every path, not only the automatic one",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "merge main inside a sibling worktree that already has it open",
+          "en": "",
+          "scope": null,
+          "breaking": false
         },
         {
           "it": "Traccia il test dell'adozione da parte del genitore con il requisito PROCESS-13",
@@ -1175,7 +2801,14 @@
     "date": "2026-11-25",
     "sections": {
       "new": [],
-      "fixes": [],
+      "fixes": [
+        {
+          "it": "read transcripts as a stream, one line at a time, instead of holding them in memory",
+          "en": "",
+          "scope": "usage",
+          "breaking": false
+        }
+      ],
       "perf": [],
       "internal": [
         {
@@ -1228,6 +2861,12 @@
           "it": "red-main cards carry a fixed recipe and run on Sonnet",
           "en": "",
           "scope": "main-ci",
+          "breaking": false
+        },
+        {
+          "it": "who is spending, the heaviest sessions of the last 24 h",
+          "en": "",
+          "scope": "usage",
           "breaking": false
         },
         {

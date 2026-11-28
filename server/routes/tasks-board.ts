@@ -15,6 +15,7 @@ import { findDuplicateGroups } from "../../shared/task-similarity";
 import { landedOnMain } from "./tasks-ci-phase";
 import { parseTaskPatch, unapplicableFieldsBody, type FieldRead } from "./task-patch";
 import { answerRoutedAsk, pendingRoutedAsk, DEAD_QUESTION_LINE, type AskRoutingDeps } from "../services/board-ask-routing";
+import { answerPendingMailFromThread } from "../lib/outbound-mail-ledger";
 import { isLandActionLabel, isPublishActionLabel, projectIdForPath, TaskServiceError, UNASSIGNED_PROJECT_ID, type Task, type TaskService } from "../services/tasks";
 import { interceptBoardAction } from "../services/board-actions";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
@@ -22,6 +23,7 @@ import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { LandingQueue, LandingTicket } from "../services/landing-queue";
 import { checkDispatchMachine } from "../services/board-dispatch-machine";
 import { canonicalProjectIdentity } from "../lib/project-identity";
+import { ciEvidenceNamesAJob } from "../../shared/board";
 import { MAX_CHECKS, STATIC_RAILS_CHECK, parseReviewChecks } from "../services/review-checks";
 import { linkNotes, proposeLink, type LinkKind } from "../services/task-intake";
 import { isTaskLabel } from "../../shared/task-labels";
@@ -406,6 +408,18 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             400,
           );
         }
+        // A `github-ci:` row with no job name would read the e2e jobs instead
+        // of the job the board meant: refuse it rather than save a wrong gate.
+        if (Array.isArray(body?.reviewChecks)) {
+          const emptyJob = body.reviewChecks.some((c: unknown) => {
+            const cmd = typeof c === "string" ? c : (c as { cmd?: unknown } | null)?.cmd;
+            return typeof cmd === "string" && cmd.trim().startsWith("github-ci:")
+              && !ciEvidenceNamesAJob({ cmd: cmd.trim() });
+          });
+          if (emptyJob) {
+            return json({ error: "a github-ci check needs a job name: github-ci:<job> or github-ci:<file>.yml/<job>", code: "review_checks_empty_ci_job" }, 400);
+          }
+        }
         // The default machine is checked BEFORE it is saved: a card born on a
         // board pointing at a machine that cannot run it is parked forever.
         // null or "" clears the rule and needs no check.
@@ -602,6 +616,12 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             // A card born in review: the question for the person.
             humanAsk: typeof body?.human_ask === "string" ? body.human_ask
               : typeof body?.humanAsk === "string" ? body.humanAsk : undefined,
+            // "Follow the board" / "yes" / "no" at birth; anything else = the
+            // default ("board") the service already falls back to.
+            autoMergeIntent: (() => {
+              const v = body?.autoMergeIntent ?? body?.auto_merge_intent;
+              return v === "yes" || v === "no" ? v : undefined;
+            })(),
           });
           // THE BIRTH ATTACHMENTS, BEFORE THE DISPATCH.
           //
@@ -766,6 +786,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
     if (bMove && method === "POST") {
       const body = (await readJSON(req)) as any;
       try {
+        // A card that is only queued drops its queue entry (grace timer, chip) before
+        // leaving; it re-enters todo on the new board below.
+        if (dispatcher && svc.get(bMove.taskId)?.task?.dispatchState === "queued") dispatcher.onLeaveTodo(bMove.taskId);
         const task = svc.moveToProject({
           taskId: bMove.taskId,
           projectId: bMove.projectId,
@@ -1303,6 +1326,12 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           const target = root?.id ?? bComments.taskId;
           const answerTo = typeof body?.answerTo === "string" ? body.answerTo : undefined;
           const open = pendingRoutedAsk(target);
+          // A MAIL WAITING IN THE REGISTER is answered from its row: after a
+          // restart nobody polls for this question any more, and the yes still
+          // belongs to the message it was asked about (lib/outbound-mail-ledger.ts).
+          if (!open && answerPendingMailFromThread(answerTo, typeof body?.content === "string" ? body.content : "")) {
+            return json({ ...comment, delivery: 'answered' });
+          }
           if (!open && answerTo) {
             deadQuestionClick = pressedADeadQuickReply(
               svc.get(bComments.taskId, { projectId: bComments.projectId })?.comments,

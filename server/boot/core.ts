@@ -8,11 +8,14 @@ import { createAppContext } from "../utils";
 import { setUploadRootsProvider } from "../browser-tool-dispatcher";
 import { uploadAllowedRoots, parseExtraRoots } from "../lib/upload-allowlist";
 import { homedir } from "os";
-import { initPrimaryRole } from "../lib/primary-role";
+import { initPrimaryRole, writeLocalMachineId } from "../lib/primary-role";
+import { bootPrimaryChange, holdRetiredRole } from "../lib/primary-fence";
 import type { BaseScope } from "./scope";
 
 export function bootCore(scope: BaseScope) {
   const { rootDir } = scope;
+  // A primary switch finishes here, before the DB is opened: restore a shipped DB or set this one aside.
+  bootPrimaryChange(rootDir);
   // Create app context (initializes SQLite database)
   const ctx = createAppContext(rootDir);
   // Who is the primary, read before any stage that would start work. A non-primary server keeps quiet.
@@ -21,6 +24,10 @@ export function bootCore(scope: BaseScope) {
     stateFile: join(ctx.APP_DATA_DIR, "primary-state.json"),
     localMachineId: () => ctx.machineStore.upsertLocal().id,
   });
+  // node-pool reads this file instead of guessing the id from the hostname: it must be the id the role compares.
+  writeLocalMachineId(ctx.APP_DATA_DIR, ctx.machineStore.upsertLocal().id);
+  // A server that sent its switch commit stays a secondary, whatever its epoch file says.
+  holdRetiredRole(primaryRole);
   if (!primaryRole.isPrimary()) {
     console.log(`[primary] this server is NOT the primary (epoch ${primaryRole.epoch()}): dispatcher, scheduled cards and hub reader stay off`);
   }
