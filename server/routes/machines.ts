@@ -29,6 +29,7 @@ import { createMachineSecurityRoute } from "./machine-security";
 import { createMachineHealthRoute } from "./machine-health";
 import { MACHINES_HEALTH_FILE, sharedToolingDir } from "../boot/machine-health";
 import { join } from "node:path";
+import { getPrimaryRole } from "../lib/primary-role";
 
 const NAME_MAX = 200;
 
@@ -396,7 +397,14 @@ export function createMachinesRouter(ctx: AppContext, opts: { revocations?: Dele
     }
 
     if (method === "GET" && pathname === "/api/machines") {
-      return json({ machines: machineStore.list() });
+      // The chosen primary rides along so a menu can show who commands and since when (null on a single computer),
+      // with the times as numbers: the menu never parses a date.
+      const state = getPrimaryRole()?.state() ?? null;
+      return json({
+        machines: machineStore.list().map((m) => ({ ...m, lastHeartbeatMs: Date.parse(m.lastHeartbeatAt) || null })),
+        primary: state && { ...state, sinceMs: state.since ? Date.parse(state.since) || null : null },
+        localMachineId: machineStore.upsertLocal().id,
+      });
     }
 
     if (method === "POST" && pathname === "/api/machines/pair") {

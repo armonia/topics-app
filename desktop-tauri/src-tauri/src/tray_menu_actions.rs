@@ -21,6 +21,10 @@ pub enum Action {
     OpenProcesses,
     /// A command of a machine (Hetzner: «Spegni tutti»): the dialog says `confirm`, a yes sends the request.
     ConfirmedHttp { label: String, machine: String, confirm: String, method: &'static str, path: String },
+    /// Hand the primary over to `machine` by hand: the dialog asks «Passa a <name>?», a yes sends the command to this computer's daemon.
+    PrimarySwitch { machine: String, name: String, confirm: String },
+    /// Take the primary over when it is silent (the claim command of track T9).
+    PrimaryClaim { confirm: String },
 }
 
 /// Separates the fields of a machine command packed in a menu id (the sentence of the dialog may hold any other sign).
@@ -87,6 +91,14 @@ pub fn action_for(id: &str, procs: &Option<String>) -> Option<Action> {
         let confirm = if confirm.trim().is_empty() { format!("{label}?") } else { confirm.to_string() };
         return path.starts_with("/api/").then(|| Action::ConfirmedHttp { label: label.into(), machine: machine.into(), confirm, method, path: path.into() });
     }
+    if let Some(rest) = id.strip_prefix(crate::tray_menu_primary::SWITCH_PREFIX) {
+        let (machine, name) = crate::tray_menu_primary::parse_switch_id(rest)?;
+        let confirm = format!("Passa a {name}? Le card in corso finiscono o vengono rimesse in coda, poi il lavoro riparte lì.");
+        return Some(Action::PrimarySwitch { machine, name, confirm });
+    }
+    if id == crate::tray_menu_primary::CLAIM_ID {
+        return Some(Action::PrimaryClaim { confirm: "Prendi tu il ruolo di principale? Il computer che non risponde non scrive più.".into() });
+    }
     if id == "dashboard-open" {
         return Some(Action::OpenUrl(crate::tray_quota::hub_base()));
     }
@@ -98,15 +110,37 @@ pub fn action_for(id: &str, procs: &Option<String>) -> Option<Action> {
 
 /// Sends one request to the service; true on a 2xx answer.
 pub fn http_send(base: &str, method: &str, path: &str, body: Option<&Value>) -> bool {
+    http_send_with(base, method, path, body, None, Duration::from_secs(10))
+}
+
+/// `~/.topics/daemon-state.json`: where this computer's daemon listens and the token its control endpoints want.
+pub(crate) fn daemon_target(state: &str) -> Option<(String, String)> {
+    let v: Value = serde_json::from_str(state).ok()?;
+    let port = v.get("port")?.as_u64().filter(|p| *p > 0 && *p <= 65_535)?;
+    let token = v.get("token")?.as_str().filter(|t| t.len() == 64)?;
+    Some((format!("http://127.0.0.1:{port}"), token.to_string()))
+}
+
+/// A control call to this computer's own daemon (`/__daemon/*`): authenticated with its token, patient because a
+/// handover waits for the cards in flight.
+pub fn daemon_call(path: &str, body: &Value) -> bool {
+    let Some(home) = std::env::var_os("HOME") else { return false };
+    let Some(state) = std::fs::read_to_string(std::path::Path::new(&home).join(".topics/daemon-state.json")).ok() else { return false };
+    let Some((base, token)) = daemon_target(&state) else { return false };
+    http_send_with(&base, "POST", path, Some(body), Some(&token), Duration::from_secs(600))
+}
+
+pub(crate) fn http_send_with(base: &str, method: &str, path: &str, body: Option<&Value>, bearer: Option<&str>, patience: Duration) -> bool {
     let Some(rest) = base.strip_prefix("http://") else { return false };
     let hostport = rest.split('/').next().unwrap_or("");
     let Some(addr) = hostport.to_socket_addrs().ok().and_then(|mut a| a.next()) else { return false };
     let Ok(mut st) = TcpStream::connect_timeout(&addr, Duration::from_secs(2)) else { return false };
-    let _ = st.set_read_timeout(Some(Duration::from_secs(10)));
+    let _ = st.set_read_timeout(Some(patience));
+    let auth = bearer.map(|t| format!("authorization: Bearer {t}\r\n")).unwrap_or_default();
     let payload = body.map(Value::to_string).unwrap_or_default();
     // One write: head and body leave together.
     let req = format!(
-        "{method} {path} HTTP/1.0\r\nHost: {hostport}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nConnection: close\r\n\r\n{payload}",
+        "{method} {path} HTTP/1.0\r\nHost: {hostport}\r\ncontent-type: application/json\r\n{auth}content-length: {}\r\nConnection: close\r\n\r\n{payload}",
         payload.len()
     );
     if st.write_all(req.as_bytes()).is_err() {
