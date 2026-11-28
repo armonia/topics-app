@@ -507,7 +507,7 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
         try { svc.addComment({ taskId, author: "system", kind: "service", content: `Riallineato su main prima dei check: ${re.note}` }); } // allow-italian: board notes are written in Italian like every other service comment
         catch { /* a trace, not the gate */ }
       }
-      realignedCommit = re.commit;
+      realignedCommit = re.ok ? re.commit : undefined;
     }
     const ref = await checkoutRef(realignedCommit).catch(() => null);
     if (!ref) return null;
