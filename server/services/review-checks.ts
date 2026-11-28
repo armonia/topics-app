@@ -190,8 +190,15 @@ export const TAIL_LINES = 40;
  * peak measured on the production server (card 59f8c4a0). Production log
  * samples (`[memsig]`, 25/11 21:17 to 26/11 00:10 UTC, 160 samples) show at
  * most 2 check runs in flight and a check process tree between 0.1 and
- * 0.5 GB (one outlier at 3.7 GB). That cannot add up to 9 GB; the real cause
- * is still open.
+ * 0.5 GB (one outlier at 3.7 GB). That cannot add up to 9 GB.
+ *
+ * The usage refresh's unbounded transcript pass (see
+ * `TRANSCRIPT_PASS_BUDGET_BYTES` in `server/usage/transcript-calls.ts`) was a
+ * confirmed contributor, scaling with the transcript backlog on disk rather
+ * than with what it kept. Whether it alone reached 9.1 GB on the production
+ * Mac, or something else did too, is still open: nobody has correlated a live
+ * `vmmap`/footprint sample against the 22:17-01:10 window from that machine
+ * yet, and this process cannot take one from here.
  */
 export const MAX_CHECK_OUTPUT_BYTES = 2 * 1024 * 1024;
 

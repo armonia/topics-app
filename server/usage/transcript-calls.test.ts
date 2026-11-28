@@ -133,4 +133,58 @@ describe("the bytes one pass may parse", () => {
     startTranscriptPass();
     expect(readTranscript(file).length).toBe(50);
   });
+
+  /**
+   * More calls than the parsed-cache cap holds, so some file must be
+   * forgotten while others are still catching up. Before `evictOverCap`
+   * spared files with pending bytes, the forgotten one restarted from offset
+   * zero on its next pass and burned its share of the budget re-parsing bytes
+   * already counted, and a done file's state was moved to the front of the
+   * recency order on every visit even when nothing new was read, so the SAME
+   * early file (always the first one a refresh asks about) kept being
+   * forgotten again right after each recovery: with enough files over the
+   * cap the pass never converged, the sum stayed stuck under the real total
+   * forever (reported on card 59f8c4a0, with heavier lines than this test's
+   * `corpus`: 12 files, budget 21 MB, sum oscillating between 148k and 171k,
+   * never the true count).
+   *
+   * `filler` pads each line past `transcript-calls.ts`'s per-call heap
+   * estimate (300 bytes) so the retained cost of the corpus below (10 files x
+   * 19,000 calls = 5.7 MB over the 48 MB cap) needs several refreshes to
+   * build up before the cap bites, the same way a real backlog does.
+   */
+  test("a backlog bigger than the cache still converges to the exact total, and stays there under a realistic budget", () => {
+    const dir = mkdtempSync(join(tmpdir(), "tc-")); dirs.push(dir);
+    const filler = "x".repeat(300);
+    const heavyLine = (id: string) => JSON.stringify({ type: "assistant", timestamp: "2026-11-20T10:00:00Z", filler, message: { id, model: "m", usage: { input_tokens: 1, output_tokens: 2 } } });
+    const heavyCorpus = (count: number): string => {
+      let out = "";
+      for (let i = 0; i < count; i++) out += `${heavyLine(`id-${i}`)}\n`;
+      return out;
+    };
+    const callsPerFile = 19_000;
+    const fileCount = 10;
+    const files = Array.from({ length: fileCount }, (_, i) => join(dir, `s${i}.jsonl`));
+    for (const file of files) writeFileSync(file, heavyCorpus(callsPerFile));
+    const budget = 15 * 1024 * 1024;
+    const total = callsPerFile * fileCount;
+
+    const sumAll = () => files.reduce((n, f) => n + readTranscript(f).length, 0);
+
+    let sum = 0;
+    for (let pass = 0; pass < 60 && sum < total; pass++) {
+      startTranscriptPass(budget);
+      sum = sumAll();
+    }
+    expect(sum).toBe(total);
+
+    // The production budget, not the artificially tight one above: a refresh
+    // never runs that tight in practice (it is sized for the heaviest corpus
+    // measured, `scripts/bench/usage-refresh-peak-rss.ts`), so a few more
+    // passes over an already-finished backlog must not drop it again.
+    for (let pass = 0; pass < 5; pass++) {
+      startTranscriptPass();
+      expect(sumAll()).toBe(total);
+    }
+  });
 });

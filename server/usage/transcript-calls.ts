@@ -53,6 +53,22 @@ function forget(path: string): void {
   parsedTranscripts.delete(path);
 }
 
+/**
+ * Drops the least recently used entries until the cache is back under its cap,
+ * but only among files that are fully caught up (`offset === size`). A file
+ * still mid-read that got forgotten here would restart from byte zero on its
+ * next pass, burning its share of the budget on bytes it already parsed
+ * instead of moving forward: with enough files over the cap the pass never
+ * converges, it oscillates below the real total forever.
+ */
+function evictOverCap(): void {
+  for (const [path, st] of parsedTranscripts) {
+    if (parsedCost <= PARSED_TRANSCRIPTS_MAX_BYTES || parsedTranscripts.size <= 1) return;
+    if (st.offset < st.size) continue;
+    forget(path);
+  }
+}
+
 function parseTranscriptLine(line: string, st: ParsedTranscript): void {
   if (!line.includes('"usage"')) return;
   let o: { type?: string; uuid?: string; timestamp?: string; cwd?: string; message?: { id?: string; model?: string; usage?: Record<string, unknown> } };
@@ -82,17 +98,27 @@ export function readTranscript(path: string): TranscriptCall[] {
     let st = parsedTranscripts.get(path);
     // Shrunk or replaced: start over.
     if (st && (stat.size < st.offset || stat.ino !== st.ino)) { forget(path); st = undefined; }
+    const isNew = !st;
     if (!st) st = { size: 0, ino: stat.ino, offset: 0, seen: new Set(), calls: [], cost: 0 };
     const before = st.cost;
+    const offsetBefore = st.offset;
     try {
       catchUp(fd, stat.size, st);
     } finally {
       st.cost = st.calls.length * CALL_COST_BYTES;
-      // Re-insert last: the map order is the recency order.
-      parsedTranscripts.delete(path);
-      parsedTranscripts.set(path, st);
+      // Re-insert last, but only when this call actually moved the offset: a
+      // file visited every pass with nothing new to parse must not look
+      // "freshly touched" just for being asked about, or it would always
+      // outrank, in recency, a file still mid-backlog that is genuinely due
+      // for more bytes - and a fixed walk order (every caller lists its files
+      // the same way each refresh) would then evict the SAME early file over
+      // and over, forever starving whatever comes later in that order.
+      if (isNew || st.offset !== offsetBefore) {
+        parsedTranscripts.delete(path);
+        parsedTranscripts.set(path, st);
+      }
       parsedCost += st.cost - before;
-      while (parsedCost > PARSED_TRANSCRIPTS_MAX_BYTES && parsedTranscripts.size > 1) forget(parsedTranscripts.keys().next().value!);
+      evictOverCap();
     }
     return st.calls;
   } finally {
