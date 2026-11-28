@@ -42,7 +42,7 @@ export function PrimaryHoldBanner() {
         data-testid="primary-hold-banner"
         role="status"
         aria-live="polite"
-        className="fixed left-1/2 top-[max(8px,var(--sat))] z-50 w-[min(40rem,calc(100vw-2rem))] -translate-x-1/2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-amber-700 shadow-lg dark:border-amber-800/40 dark:bg-amber-900/20 dark:text-amber-400"
+        className="fixed left-1/2 top-[max(0.5rem,var(--sat))] z-50 w-[min(40rem,calc(100vw-2rem))] -translate-x-1/2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-amber-700 shadow-lg dark:border-amber-800/40 dark:bg-amber-900/20 dark:text-amber-400"
       >
         <div className="flex items-start gap-2">
           <ServerCog size={14} aria-hidden="true" className="mt-px flex-shrink-0 text-amber-600 dark:text-amber-500" />
