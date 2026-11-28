@@ -49,6 +49,26 @@ describe("card a calendario", () => {
     expect(scheduled.list(PID)[0]?.lastResult).toBe("created");
   });
 
+  // With no zone given the recurrence FOLLOWS the user: it is saved as "local" and the next run is
+  // recounted in the zone of right now, not in the one of the day it was written.
+  test("senza fuso si salva «local» e il prossimo giro segue la zona di adesso", () => {
+    let zone = "Europe/Rome";
+    scheduled = createScheduledCardsService(db, () => current, () => zone);
+    const card = scheduled.create({ projectId: PID, text: "Controlla", status: "backlog", labels: [], cron: "0 9 * * *" });
+    expect(card.timeZone).toBe("local");
+    expect(card.nextRunAt).toBe("2026-10-19T07:00:00.000Z");
+    zone = "Asia/Kolkata";
+    scheduled.setEnabled(card.id, PID, false);
+    expect(scheduled.setEnabled(card.id, PID, true).nextRunAt).toBe("2026-10-20T03:30:00.000Z"); // 09:00 in Kolkata (03:30Z) had already passed today
+  });
+
+  test("un fuso dato resta fisso anche quando l'utente viaggia", () => {
+    scheduled = createScheduledCardsService(db, () => current, () => "Asia/Kolkata");
+    const card = scheduled.create({ projectId: PID, text: "Controlla", status: "backlog", labels: [], cron: "0 9 * * *", timeZone: "Europe/Rome" });
+    expect(card.timeZone).toBe("Europe/Rome");
+    expect(card.nextRunAt).toBe("2026-10-19T07:00:00.000Z");
+  });
+
   test("salta la successiva se la precedente è aperta e salva il motivo", () => {
     monday();
     current = new Date("2026-10-19T07:00:00.000Z");

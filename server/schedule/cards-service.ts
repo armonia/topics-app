@@ -42,7 +42,7 @@ function mapRow(row: ScheduledJobRow, last: RunRow | null): ScheduledCard {
   };
 }
 
-export function createScheduledCardsService(db: Database, now: () => Date = () => new Date()): ScheduledCardsService {
+export function createScheduledCardsService(db: Database, now: () => Date = () => new Date(), resolveLocal: () => string = deviceTimeZone): ScheduledCardsService {
   const read = (id: string) => db.query(`SELECT * FROM scheduled_jobs WHERE id = ? AND ${CARD_JOBS}`).get(id) as ScheduledJobRow | null;
   const lastRun = (id: string) => db.query("SELECT * FROM scheduled_job_runs WHERE job_id = ? AND status NOT IN ('missed') ORDER BY created_at DESC, rowid DESC LIMIT 1").get(id) as RunRow | null;
   const view = (id: string) => { const row = read(id)!; return mapRow(row, lastRun(id)); };
@@ -60,10 +60,11 @@ export function createScheduledCardsService(db: Database, now: () => Date = () =
     if (!["backlog", "todo", "in_progress", "review"].includes(input.status)) throw new ScheduledCardsError("Colonna non valida.");
     const labels = normalizeLabels(Array.isArray(input.labels) ? input.labels.filter(isTaskLabel) : []);
     let schedule;
-    try { schedule = validateSchedule({ kind: "cron", expr: input.cron, tz: input.timeZone?.trim() || undefined }, { now: now(), defaultZone: deviceTimeZone() }); }
+    // No zone given: validateSchedule saves "local", so the card follows the user across borders.
+    try { schedule = validateSchedule({ kind: "cron", expr: input.cron, tz: input.timeZone?.trim() || undefined }, { now: now(), resolveLocal }); }
     catch (error) { throw error instanceof ScheduleError ? new ScheduledCardsError(error.message) : error; }
     if (schedule.kind !== "cron") throw new ScheduledCardsError("La regola deve essere un cron.");
-    const next = nextCronOccurrence(schedule.expr, schedule.tz, now());
+    const next = nextCronOccurrence(schedule.expr, schedule.tz, now(), resolveLocal);
     return { text, status: input.status as ScheduledStatus, labels, schedule, next };
   }
 
@@ -87,7 +88,7 @@ export function createScheduledCardsService(db: Database, now: () => Date = () =
     setEnabled(id, projectId, enabled) {
       const current = live(id, projectId);
       const schedule = JSON.parse(current.schedule_json) as { expr: string; tz: string };
-      const next = enabled ? nextCronOccurrence(schedule.expr, schedule.tz, now()).toISOString() : current.next_run_at;
+      const next = enabled ? nextCronOccurrence(schedule.expr, schedule.tz, now(), resolveLocal).toISOString() : current.next_run_at;
       db.prepare("UPDATE scheduled_jobs SET enabled=?, next_run_at=?, updated_at=? WHERE id=? AND project_id=?")
         .run(enabled ? 1 : 0, next, now().toISOString(), id, projectId);
       return view(id);

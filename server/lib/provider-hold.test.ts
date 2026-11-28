@@ -9,6 +9,7 @@ import { mkdtempSync, existsSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { providerHold, isProviderHeld, setProviderHold, clearProviderHold, onProviderHold, holdUntilLabel, holdAsksAPerson, HOLD_ASKS_A_PERSON_MS, configureProviderHoldStore, resetProviderHoldStore, planUsage, recordPlanUsage, onPlanUsage, clearPlanUsage, holdForApiDown, liftApiDownHold, API_DOWN_HOLD_MS, holdFromDeclaredReset } from "./provider-hold";
+import { restoreTimeZone, systemClock } from "../../tests/helpers/system-clock";
 import { PLAN_DISPATCH_HOLD_AT, PLAN_USAGE_WARN_AT, readDeclaredReset } from "../../shared/provider-hold";
 
 const NOW = 1_800_000_000_000;
@@ -283,18 +284,18 @@ describe("holdUntilLabel follows the device zone", () => {
   const FIXED = Date.parse("2026-11-28T19:30:00Z");
   let savedTz: string | undefined;
   beforeEach(() => { savedTz = process.env.TZ; });
-  afterEach(() => {
-    if (savedTz === undefined) delete process.env.TZ;
-    else process.env.TZ = savedTz;
-  });
+  afterEach(() => restoreTimeZone(savedTz));
 
+  // Zones with stable rules (CI's Linux ICU can differ on the others); the expected clock is the system's.
   test.each([
     ["Europe/Rome", "20:30"],
-    ["Africa/Casablanca", "19:30"],
     ["America/New_York", "14:30"],
+    ["Asia/Kolkata", "01:00"],
   ] as const)("%s: resumes at %s", (zone, clock) => {
     process.env.TZ = zone;
-    expect(holdUntilLabel({ untilMs: FIXED }, FIXED - 3_600_000)).toBe(clock);
+    const label = holdUntilLabel({ untilMs: FIXED }, FIXED - 3_600_000);
+    expect(label.slice(-5)).toBe(systemClock(zone, FIXED));
+    expect(label.slice(-5)).toBe(clock);
   });
 
   test("the day it ends is the user's day: late in Rome is still yesterday in New York", () => {

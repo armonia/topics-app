@@ -13,6 +13,7 @@ import { Fragment, useState } from 'react';
 import { Bot, CalendarClock, Pencil, Sparkles } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { Select } from '../Shared/Select';
+import { fallbackTimeZone, isLocalZone, LOCAL_TIME_ZONE } from '../../../../shared/schedule';
 import { modelName } from './displayNames';
 
 import type { Registry } from '../../state/agentRegistry';
@@ -56,8 +57,10 @@ export function JobEditor({ j, post, close }: { j: Job; post: Post; close: () =>
   const [expr, setExpr] = useState(s?.expr ?? '0 9 * * *');
   const [minutes, setMinutes] = useState(String(s?.minutes ?? 30));
   const [at, setAt] = useState(s?.at ?? '');
+  // A new cron follows the user ("local"); one that already names a zone keeps it.
+  const zone = s?.tz ?? LOCAL_TIME_ZONE;
   const save = async () => {
-    const schedule = kind === 'cron' ? { kind, expr: expr.trim(), tz: s?.tz ?? (Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC') } : kind === 'every' ? { kind, minutes: Number(minutes) } : { kind, at };
+    const schedule = kind === 'cron' ? { kind, expr: expr.trim(), tz: zone } : kind === 'every' ? { kind, minutes: Number(minutes) } : { kind, at };
     if (await post('job', { id: j.id, schedule })) close();
   };
   return (
@@ -69,6 +72,7 @@ export function JobEditor({ j, post, close }: { j: Job; post: Post; close: () =>
         options={[{ value: 'cron', label: tr('agentConfig.when.cron') }, { value: 'every', label: tr('agentConfig.when.every') }, { value: 'at', label: tr('agentConfig.when.at') }]}
       />
       {kind === 'cron' && <input data-testid="agent-job-cron" value={expr} onChange={(e) => setExpr(e.target.value)} className={`w-40 font-mono ${FIELD}`} />}
+      {kind === 'cron' && <span data-testid="agent-job-zone" className="text-mini text-app-text-muted">{isLocalZone(zone) ? tr('board.scheduled.zoneLocal', { zone: fallbackTimeZone() }) : zone}</span>}
       {kind === 'every' && <input type="number" min={1} value={minutes} onChange={(e) => setMinutes(e.target.value)} className={`w-20 ${FIELD}`} />}
       {kind === 'every' && <span className="text-mini text-app-text-muted">{tr('agentConfig.when.minutes')}</span>}
       {kind === 'at' && <input value={at} onChange={(e) => setAt(e.target.value)} placeholder="2026-11-12T09:00" className={`w-48 ${FIELD}`} />}

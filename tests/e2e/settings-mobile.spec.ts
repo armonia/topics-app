@@ -258,6 +258,39 @@ test("nessun <select> di sistema in pagina, e la lingua si cambia col menu dell'
     .click();
 });
 
+test("il fuso orario si sceglie nel menu dell'app, si salva sul server e torna dopo il reload", async ({ page }) => {
+  test.info().annotations.push({ type: "spec", description: "SETMOB-01" });
+  // The row sits next to the language one, with the same components: the app's combobox button, never a <select>.
+  await openUserMenuLevel(page, "appearance");
+  const trigger = page.getByTestId("settings-time-zone");
+  await expect(trigger).toBeVisible();
+  expect(await trigger.evaluate((el) => el.tagName)).toBe("BUTTON");
+  await expect(trigger).toHaveAttribute("role", "combobox");
+  // It starts on the device's zone, the default (NULL on the server).
+  await expect(trigger).toHaveText(/dispositivo|device/i);
+  const onServer = async () => ((await (await page.request.get("/api/app-settings")).json()) as { settings: { timeZone: string | null } }).settings.timeZone;
+  expect(await onServer()).toBeNull();
+
+  // Asia/Kolkata is +05:30 with no daylight saving: a stable rule on every ICU table.
+  await trigger.click();
+  await page.getByRole("listbox").getByRole("option", { name: "Asia/Kolkata", exact: true }).click();
+  await expect(trigger).toHaveText("Asia/Kolkata");
+  await expect.poll(onServer).toBe("Asia/Kolkata");
+
+  // THE CHOICE SURVIVES A RELOAD: it comes from the server, not from localStorage.
+  await page.reload();
+  await theFingerIsReal(page);
+  await expect(page.getByTestId("sidebar-topics-menu")).toBeVisible({ timeout: 15_000 });
+  await openUserMenuLevel(page, "appearance");
+  await expect(page.getByTestId("settings-time-zone")).toHaveText("Asia/Kolkata");
+
+  // Put back as it was: the first entry is the device's zone and saves NULL.
+  await page.getByTestId("settings-time-zone").click();
+  await page.getByRole("listbox").getByRole("option").first().click();
+  await expect(page.getByTestId("settings-time-zone")).toHaveText(/dispositivo|device/i);
+  await expect.poll(onServer).toBeNull();
+});
+
 test("i comandi sui pannelli non compaiono dove non ci sono pannelli", async ({ page }) => {
   test.info().annotations.push({ type: "spec", description: "SETMOB-01" });
   const menu = page.getByTestId("sidebar-topics-menu");

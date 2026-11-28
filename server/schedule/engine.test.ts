@@ -107,6 +107,24 @@ describe("two engines on one file", () => {
   });
 });
 
+describe("a schedule in the zone «local»", () => {
+  test("the next occurrence after a run is counted in the zone the user is in at that moment", () => {
+    let zone = "Europe/Rome";
+    const { executor } = fakeCommand();
+    const engine = createScheduleEngine(db, { executors: { command: executor }, now: () => clock, resolveLocal: () => zone });
+    addJob("j", { kind: "cron", expr: "0 9 * * *", tz: "local" }, COMMAND, "2026-11-28T08:00:00.000Z");
+    setClock("2026-11-28T08:00:10.000Z");
+    // The user flew to India after the job was planned: the following 09:00 is theirs, not Rome's.
+    zone = "Asia/Kolkata";
+    engine.tick();
+    const [run] = (db.query("SELECT id FROM scheduled_job_runs WHERE status = 'running'").all() as { id: string }[]);
+    engine.finishRun(run!.id, "ok");
+    setClock("2026-11-29T03:30:10.000Z");
+    engine.tick();
+    expect(runs("j").map(r => r.scheduled_for)).toEqual(["2026-11-28T08:00:00.000Z", "2026-11-29T03:30:00.000Z"]);
+  });
+});
+
 describe("states", () => {
   test("a launch that fails is failed_to_start and the next occurrence runs anyway", () => {
     const bad = fakeCommand("fail");
