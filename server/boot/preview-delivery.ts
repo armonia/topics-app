@@ -213,12 +213,18 @@ export function bootPreviewDelivery(scope: AfterQuiescence) {
     screenshot: (url, outPath, opts) => previewBrowser.screenshot(url, outPath, opts),
     screenshotFailure: () => previewBrowser.lastFailure(),
     // D20, visual proof: the same evidence capture also writes the
-    // `visual-proof.json` entries check-design-system --base needs, for
-    // whatever `.tsx` the task's own branch touched. See visual-proof.ts.
-    writeVisualProof: ({ wt, url }) => writeVisualProof(
-      { diffNames: gitDiffNames, screenshot: (u, outPath, opts) => previewBrowser.screenshot(u, outPath, opts), log: (msg, err) => console.error(msg, err ?? "") },
-      { cwd: wt.absPath, baseRef: "origin/main", url, branchName: wt.branchName },
-    ).then(() => undefined),
+    // `visual-proof.json` entries check-design-system reads, for whatever
+    // `.tsx` the task's own branch touched. See visual-proof.ts. The base is
+    // the task's OWN base branch, not a fixed "main": a card born off another
+    // branch diffs against that one, same as `designSystem.base` in CI.
+    writeVisualProof: async ({ taskId, wt, url }) => {
+      const baseBranch = dispatcherSvc.get(taskId)?.task.baseBranch || "main";
+      const outcome = await writeVisualProof(
+        { diffNames: gitDiffNames, screenshot: (u, outPath, opts) => previewBrowser.screenshot(u, outPath, opts), log: (msg, err) => console.error(msg, err ?? "") },
+        { cwd: wt.absPath, baseRef: `origin/${baseBranch}`, url, branchName: wt.branchName },
+      );
+      return outcome && "failure" in outcome ? outcome : undefined;
+    },
     currentOutputUrl: (taskId) => dispatcherSvc.get(taskId)?.task.outputUrl ?? null,
     currentPreviewImage: (taskId) => dispatcherSvc.get(taskId)?.task.previewImage ?? null,
     setOutputUrl: (taskId, url) => {
