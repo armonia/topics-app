@@ -44,9 +44,17 @@ interface CandidateRow {
   status: string;
 }
 
+const PRIOR_ONLY =
+  "(status = 'done' AND landing_state IS NULL AND COALESCE(delivery_branch, '') = '' AND COALESCE(prior_branch, '') <> '')";
+
 export function listLandingAuditCandidates(db: Database, nowIso: string): LandingAuditCandidate[] {
   return db.prepare<CandidateRow, [string]>(
-    `SELECT id, project_id, delivery_branch, delivery_commit, status
+    `SELECT id, project_id,
+            -- A closed card with no delivery of its own but a branch kept as prior_branch (a round trip
+            -- through the queue emptied the delivery, then an approve closed it: card 92d91e67) is asked
+            -- about that branch, so the unlanded work still shows.
+            COALESCE(NULLIF(delivery_branch, ''), CASE WHEN ${PRIOR_ONLY} THEN prior_branch END) AS delivery_branch,
+            delivery_commit, status
        FROM tasks
       WHERE archived = 0
         -- A BRANCH IS A DELIVERY, no less than a commit is. debtVerdict
@@ -70,6 +78,7 @@ export function listLandingAuditCandidates(db: Database, nowIso: string): Landin
         AND (
           delivery_commit IS NOT NULL
           OR (delivery_branch IS NOT NULL AND delivery_branch <> '')
+          OR ${PRIOR_ONLY}
           OR landing_state = 'unlanded'
         )
         AND status IN ('review', 'done')

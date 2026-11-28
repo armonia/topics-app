@@ -623,3 +623,13 @@ describe("uscita da done: la traccia sulla card e chi può riaprirla", () => {
     expect(after.deliveryCommit).not.toBeNull();
   });
 });
+
+describe("audit candidates: a done card holding only a prior branch", () => {
+  test("counts a done card with prior_branch, no delivery and no landing verdict", () => {
+    const db = freshDb(); const svc = createTaskService(db);
+    const t = svc.create({ projectId: "pX", text: "x" });
+    db.prepare("UPDATE tasks SET status = 'done', delivery_branch = NULL, delivery_commit = NULL, landing_state = NULL, prior_branch = 'topics/smooth-specter' WHERE id = ?").run(t.id);
+    const c = svc.listLandingAuditCandidates().find((x) => x.id === t.id);
+    expect(c?.deliveryBranch).toBe("topics/smooth-specter");
+  });
+});
