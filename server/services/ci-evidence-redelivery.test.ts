@@ -3,7 +3,7 @@
  * already measuring it, instead of opening a second draft and closing the
  * first one mid-run.
  *
- * @covers KANBAN 62be09ff
+ * @covers KANBAN-115
  */
 import { describe, expect, test } from "bun:test";
 import { UNIT_CI_CHECK } from "../../shared/board";
