@@ -20,7 +20,8 @@
  *   - stuckCards cards that no process owns: `starting` with no run and not
  *                launching, a card pinned to this machine with a chip and no
  *                turn, a done or review card still wearing `working`;
- *   - outbox     deliveries parked in a queue and not emptied;
+ *   - outbox     a queued delivery nobody drains, and a send a restart cut
+ *                (`unknown`) that nobody will retry;
  *   - idleSeats  a machine that is alive (fresh heartbeat) and yet gets no
  *                card: zero seats, or a breaker window still open. A wake
  *                window closed by the node's own beat is not one: the
@@ -37,7 +38,8 @@ import { join } from "node:path";
 import { decodeCol } from "../../shared/message-blob";
 import type { ContentBlock } from "../types";
 import {
-  LAST_RECENT_MESSAGES_SQL, answersPersonsMessage, cardHold, previousConversationRow, resumeVerdict, type LastRow,
+  answersPersonsMessage, cardHold, compactionCarriedOut, durableStopSince, lastRecentMessages, previousConversationRow,
+  resumeVerdict, sessionHasOpenQuestion,
 } from "./ripresa-boot";
 import { isBackgroundNoticeRow } from "./background-notice";
 import { isCloudBaseUrl } from "../providers/claude-cloud/node";
@@ -95,11 +97,12 @@ function cutTurnsOf(db: Database, nowMs: number, opts: LossOptions): string[] {
     topics.set(t.sk, { id: t.id, archived: t.archived });
   }
   const lost: string[] = [];
-  for (const found of db.query(LAST_RECENT_MESSAGES_SQL).all() as LastRow[]) {
+  // The window is cut on the caller's clock, the same one `olderThan` reads.
+  for (const found of lastRecentMessages(db, nowMs)) {
     // The row the sweep judges: a background notice is not the chat's last word.
     let blocks = parseBlocks(found.blocks);
     const row = isBackgroundNoticeRow(blocks) ? previousConversationRow(db, found) : found;
-    if (!row || row.ruolo !== "assistant") continue;
+    if (!row || (row.ruolo !== "assistant" && row.ruolo !== "user")) continue;
     if (row !== found) blocks = parseBlocks(row.blocks);
     const topic = topics.get(row.sk);
     if (!topic || topic.archived) continue;
@@ -111,8 +114,17 @@ function cutTurnsOf(db: Database, nowMs: number, opts: LossOptions): string[] {
       sessionKey: row.sk, ruolo: row.ruolo, blocks, timestampMs: Date.parse(row.ts), attempts: 0,
       boundToCard: card.bound, cardLanded: card.landed, cardInProgress: card.inProgress,
       answersMessage: answersPersonsMessage(db, row.sk, row.id),
+      // What the sweep also reads for the person's own message: their Stop, a
+      // /compact the CLI carried out. Without a live process to ask, the
+      // durable traces are all there is.
+      ...(row.ruolo === "user"
+        ? { lastTurnEnd: durableStopSince(db, row.sk, row.ts) ?? null, compacted: compactionCarriedOut(db, row.sk, row.id) }
+        : {}),
+      openQuestion: sessionHasOpenQuestion(db, row.sk),
     }, nowMs);
-    if (verdict === "resend") lost.push(row.sk);
+    // `unanswered` is the person's message the boot found with no answer at all:
+    // it writes a notice and resends. Still standing here means it did not.
+    if (verdict === "resend" || verdict === "unanswered") lost.push(row.sk);
   }
   return lost;
 }
@@ -168,7 +180,15 @@ function outboxOf(db: Database, nowMs: number, opts: LossOptions): string[] {
     }
   }
   if (tableExists(db, "deliveries")) {
-    for (const r of db.query("SELECT key, created_at, updated_at FROM deliveries WHERE state IN ('pending', 'delivering')").all() as Array<{ key: string; created_at: string; updated_at: string | null }>) {
+    // THE ROWS A RESTART CUT AND NOBODY WILL RETRY. The register (`schedule/deliver/registry.ts`)
+    // writes `delivering` before the adapter is called, and the boot rewrites every `delivering`
+    // row to `unknown` ("it may have gone out"): nothing starts it again by itself and no code
+    // moves it on, only a person decides. That is the row a cut send leaves, and the one
+    // counted here. `pending` is NOT a loss: it is a mail waiting for the person's yes,
+    // kept across restarts on purpose and answered through its question. `delivering` is a
+    // send in flight (the boot has not judged it yet, or it is running now), and the
+    // finished states went out or were refused with a reason.
+    for (const r of db.query("SELECT key, created_at, updated_at FROM deliveries WHERE state = 'unknown'").all() as Array<{ key: string; created_at: string; updated_at: string | null }>) {
       if (olderThan(r.updated_at ?? r.created_at, nowMs, opts.staleMin)) ids.push(`delivery:${r.key}`);
     }
   }

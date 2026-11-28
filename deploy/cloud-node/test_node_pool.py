@@ -47,7 +47,7 @@ class Realign(unittest.TestCase):
         self.run_at(1000)
         self.assertEqual(len(self.restarts()), 1)
         self.assertEqual(self.sl["aligned"], "new")
-        self.assertEqual(self.patches, [])
+        self.assertEqual(self.patches, [0, np.PERMANENT_SLOTS_IDLE], "closed for the realign, open again after the restart")
 
     def test_lossless_restarts_with_turns_in_flight(self):
         self.lossless = True
@@ -98,8 +98,16 @@ class Realign(unittest.TestCase):
                 realigned_at = t - 1000
         self.assertIsNotNone(realigned_at, "never realigned")
         self.assertLessEqual(realigned_at, np.BEHIND_S + 7 * 3600)
-        self.assertNotIn(0, self.patches)
+        self.assertZeroOnlyInsideARealign()
         self.assertIn(1, self.patches)
+
+    def assertZeroOnlyInsideARealign(self):
+        """Seats at 0 exist only while a restart that is not lossless is prepared: each 0 is followed by the seats back."""
+        for i, n in enumerate(self.patches):
+            if n == 0:
+                self.assertLess(i + 1, len(self.patches), "the lap ended with the node closed")
+                self.assertGreater(self.patches[i + 1], 0)
+        self.assertNotEqual(self.patches[-1], 0)
 
     def test_main_moves_every_30_min_and_a_4h_card_never_zeroes_the_node(self):
         """Bar case: slots stay up through 8 h of a moving main and a card that runs 4 h."""
@@ -115,7 +123,7 @@ class Realign(unittest.TestCase):
             else:
                 zero_since = None
         self.assertEqual(worst, 0)
-        self.assertNotIn(0, self.patches)
+        self.assertZeroOnlyInsideARealign()
 
 
 class FakeNode:
@@ -165,6 +173,10 @@ class FakeNode:
             return R(0, self.killmode + "\n")
         if "pgrep" in cmd:
             return R(0, "0\n")
+        if cmd == "systemctl daemon-reload":
+            self.reloads += 1
+            self.killmode = "process" if "KillMode=process" in (self.dropin() or "") else "control-group"
+            return R(0)
         if "lossless.conf" in cmd:
             if self.dropin_unwritable:
                 return R(1, "", "Read-only file system")
@@ -257,7 +269,7 @@ class LosslessRealign(unittest.TestCase):
         n.bundle_from = "mac1"
         self.lap()
         self.assertEqual(n.head, "old", "turns in flight on a node that is not lossless yet: no restart")
-        self.assertEqual(self.patches, [2], "no new cards, the seats follow the turns")
+        self.assertEqual(self.patches, [0], "no new cards: seats closed, the turns in flight finish")
         self.running = 1
         self.lap()
         self.assertEqual(n.head, "old")
@@ -266,8 +278,7 @@ class LosslessRealign(unittest.TestCase):
         self.assertEqual(n.head, "mac1", "reaches the Mac commit as soon as the turns of that moment are over")
         self.assertEqual([rc for _, rc in n.checkouts], [0], "no exit 128: the commit came in a bundle")
         self.assertEqual(sl["aligned"], "mac1")
-        self.assertEqual(self.patches[-1], self.slots, "full seats back after the restart")
-        self.assertNotIn(0, self.patches)
+        self.assertEqual(self.patches, [0, self.slots], "closed while waiting, full seats back right after the restart")
         seats_moves = len(self.patches)
         # from here the node is lossless: a second commit, 2 turns in flight, realigns at once
         self.mac_commit, n.bundle_from, self.running = "mac2", "mac2", 2
@@ -344,6 +355,178 @@ class LosslessRealign(unittest.TestCase):
         np.ssh = lambda *a, **k: R(255)
         self.assertFalse(np.node_lossless("1.2.3.4"))
         self.assertTrue(any("ssh" in m for m in self.logs), self.logs)
+
+    def test_a_drop_in_on_disk_but_never_loaded_is_reloaded_and_marks_the_node_pending(self):
+        """#9: the file is already right, systemd never read it: no `written`, yet the node is not lossless."""
+        n, self.running = self.node, 2
+        os.makedirs(n.dir)
+        with open(os.path.join(n.dir, "lossless.conf"), "w") as f:
+            f.write(np.lossless_dropin())
+        self.assertEqual(n.killmode, "control-group")
+        sl = self.lap()
+        self.assertEqual(n.reloads, 1, "daemon-reload although the file is unchanged")
+        self.assertEqual(n.killmode, "process")
+        self.assertTrue(sl.get("lossless_pending"), "the running server predates the unit change")
+        self.assertEqual(self.patches, [0], "and the seats close for the restart")
+        self.lap()
+        self.assertEqual(n.reloads, 1, "loaded now: the next lap does not reload again")
+
+    def test_a_restart_that_is_not_lossless_closes_the_seats_before_the_checkout_and_looks_again(self):
+        """#8: free node, seats closed BEFORE fetch/checkout/bun install; a card that slips in stops the restart."""
+        n, events = self.node, []
+        n.server_has_bridge = False   # not lossless: the running server has no broker
+        n.commits.add("mac1")
+        np.mac = lambda method, path, body=None, timeout=30: (self.patches.append(body["slots"]), events.append(("seats", body["slots"])))
+        inner = n.ssh
+
+        def ssh(ip, cmd, timeout=120, inp=None):
+            if "checkout -q" in cmd:
+                events.append(("checkout",))
+                if self.slip_in:
+                    self.running = 1   # a card started while the checkout ran
+            elif "systemctl restart" in cmd:
+                events.append(("restart",))
+            return inner(ip, cmd, timeout, inp)
+
+        np.ssh = ssh
+        self.slip_in = True
+        sl = self.lap()
+        self.assertEqual([e for e in events if e[0] != "restart"], [("seats", 0), ("checkout",)], "closed first")
+        self.assertNotIn(("restart",), events, "no restart with a card in flight")
+        self.assertEqual(n.restarts, 0)
+        self.assertTrue(sl.get("capped"))
+        self.assertEqual(sl["slots"], 0, "the hold stays")
+        self.assertNotEqual(sl.get("aligned"), "mac1")
+        events.clear()
+        self.slip_in, self.running = False, 0
+        sl = self.lap()
+        names = [e[0] for e in events if e[0] != "checkout"]
+        self.assertEqual(names, ["restart", "seats"], "restart at zero turns, seats back after it")
+        self.assertEqual(events[-1], ("seats", self.slots))
+        self.assertEqual(n.restarts, 1)
+        self.assertEqual(sl["aligned"], "mac1")
+
+    def test_a_lossless_node_does_not_close_the_seats_for_a_realign(self):
+        n, self.running = self.node, 2
+        n.server_has_bridge, n.killmode = True, "process"
+        n.commits.add("mac1")
+        self.lap()
+        self.assertEqual(self.patches, [])
+        self.assertEqual(n.restarts, 1)
+
+    def test_a_hold_is_on_disk_before_the_seats_move(self):
+        """A crash of the pool between laps finds `capped` in the state, never seats at 0 with no memory of it."""
+        order = []
+        np.save_state = lambda s: order.append(("saved", bool(s["slots"]["1"].get("capped"))))
+        np.mac = lambda method, path, body=None, timeout=30: order.append(("seats", body["slots"]))
+        self.running = 2
+        self.lap()
+        self.assertEqual(order[:2], [("saved", True), ("seats", 0)])
+
+    def test_a_queue_does_not_keep_the_node_from_draining(self):
+        """#7: a seat freed between laps is refilled by the dispatcher while a queue waits. Seats at 0: the node drains."""
+        n, state = self.node, {"seats": self.slots, "queue": 20}
+        self.running = 2
+
+        def mac(method, path, body=None, timeout=30):
+            state["seats"] = body["slots"]
+            self.patches.append(body["slots"])
+        np.mac = mac
+        n.commits.add("mac1")
+        laps = 0
+        for laps in range(1, 7):
+            self.lap()
+            if n.restarts:
+                break
+            self.running -= 1   # a card ends between two laps
+            while self.running < state["seats"] and state["queue"]:   # the dispatcher poll refills the free seat
+                self.running += 1
+                state["queue"] -= 1
+        self.assertEqual(n.restarts, 1, "the node drained and restarted")
+        self.assertLessEqual(laps, 3)
+        self.assertEqual(state["seats"], self.slots, "the seats are back after the restart")
+        self.assertGreater(state["queue"], 0, "the queue was still waiting: it never held the node")
+
+    def test_a_failed_realign_of_this_commit_does_not_restart_the_server(self):
+        """#5: align_failed == commit: the checkout may be there with a failed bun install; no adoption restart."""
+        n = self.node
+        n.commits.add("mac1")
+        self.running = 1
+        self.lap()   # writes the drop-in and holds (pending), no restart yet
+        self.assertEqual(n.restarts, 0)
+        sl = self.state["slots"]["1"]
+        self.assertTrue(sl.get("lossless_pending"))
+        sl.update({"aligned": "old", "align_failed": "mac1"})
+        self.running = 0
+        self.lap()
+        self.assertEqual(n.restarts, 0, "no restart on a commit whose realign failed")
+        self.assertTrue(sl.get("lossless_pending"), "left to the realign retry")
+
+
+class StartProdWaitsForItsServer(unittest.TestCase):
+    """#6: under KillMode=process the unit is stopped when scripts/start-prod.sh exits, so its cleanup must
+    not return before the server child has finished its graceful shutdown (bounded), and after the bound it
+    kills only that child, never the detached broker. The real cleanup() is run in bash with the fake children."""
+
+    SCRIPT = os.path.join(HERE, "..", "..", "scripts", "start-prod.sh")
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="sp-", dir="/tmp")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        with open(self.SCRIPT) as f:
+            m = re.search(r"^cleanup\(\) \{\n.*?^\}\n", f.read(), re.S | re.M)
+        self.assertIsNotNone(m, "cleanup() not found in start-prod.sh")
+        self.cleanup_fn = m.group(0)
+
+    def run_cleanup(self, child, wait_s):
+        marker, pidfile = os.path.join(self.tmp, "marker"), os.path.join(self.tmp, "child.pid")
+        broker = subprocess.Popen(["sleep", "30"], start_new_session=True)   # the detached broker: not our child
+        self.addCleanup(lambda: (broker.kill(), broker.wait()))
+        harness = f"""
+LOCKFILE={self.tmp}/lock; SERVER_PIDFILE={self.tmp}/server.pid; SHUTTING_DOWN=0; WATCH_SUPERVISOR_PID=""
+pkill() {{ :; }}   # never touch the real fswatch of the machine running this bench
+{self.cleanup_fn}
+bash -c "$CHILD" &
+SERVER_PID=$!
+echo $SERVER_PID > {pidfile}
+sleep 0.5   # the child installs its trap
+cleanup
+"""
+        env = {**os.environ, "TOPICS_STOP_WAIT_S": str(wait_s), "MARKER": marker, "CHILD": child}
+        p = subprocess.Popen(["bash", "-c", harness], env=env)
+        p.wait(timeout=30)
+        with open(pidfile) as f:
+            pid = int(f.read())
+        self.addCleanup(self.kill_quietly, pid)   # a broken cleanup() would leave the fake server running
+        return marker, pid, broker
+
+    @staticmethod
+    def kill_quietly(pid):
+        try:
+            os.kill(pid, 9)
+        except OSError:
+            pass
+
+    def alive(self, pid):
+        try:
+            os.kill(pid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+
+    def test_cleanup_returns_only_after_the_server_has_shut_down(self):
+        # a server that needs ~1 s to shut down after SIGTERM
+        child = 'trap \'sleep 1; echo done > "$MARKER"; exit 0\' TERM; while :; do sleep 0.1; done'
+        marker, pid, broker = self.run_cleanup(child, 20)
+        self.assertTrue(os.path.exists(marker), "cleanup returned while the server was still shutting down")
+        self.assertFalse(self.alive(pid))
+        self.assertIsNone(broker.poll(), "the broker survives")
+
+    def test_a_server_that_ignores_sigterm_is_killed_after_the_bound_and_only_it(self):
+        child = 'trap "" TERM; while :; do sleep 0.1; done'
+        marker, pid, broker = self.run_cleanup(child, 1)
+        self.assertFalse(self.alive(pid), "the stuck server child is killed after the bound")
+        self.assertIsNone(broker.poll(), "the broker survives")
 
 
 class DrainIgnoresCardsWithoutATurn(unittest.TestCase):

@@ -12,9 +12,11 @@
 # Exit 1 when any count is above zero or a proof did not run (a missing test
 # file is a red, and the script says which). The tracks of other repos (T6,
 # jarvis-channels) come in through PROVA_CICLO_EXTRA, one command per line;
-# empty means they are NOT launched, and the script says so.
+# empty means they were NOT launched: the script says so and exits 1, because
+# a proof that did not start is not a green one.
 #
 # PROVA_CICLO_ONLY=<regex> narrows the list to the proofs whose label matches it.
+# A narrowed run is a chosen subset, so T6 missing does not turn it red.
 
 set -uo pipefail
 
@@ -59,7 +61,12 @@ for entry in "${PROOFS[@]}"; do
     grep '^server · .* · perdite ' "$log"
   fi
   fails="$(grep -E '^ *[0-9]+ fail' "$log" | tail -1 | awk '{print $1}')"
-  if [ "$rc" -eq 0 ]; then
+  # A step the suite keeps green on purpose (an open loss marked `failing`) still prints its count: that count decides.
+  printed="$(grep -E '^server · .* · perdite [1-9]' "$log" | wc -l | tr -d ' ')"
+  if [ "$rc" -eq 0 ] && [ "$printed" -gt 0 ]; then
+    echo "$piece · $step · perdite $printed (perdita aperta, vedi le righe sopra)"
+    red=1
+  elif [ "$rc" -eq 0 ]; then
     echo "$piece · $step · perdite 0"
   else
     echo "$piece · $step · perdite ${fails:-1} (esce $rc)"
@@ -85,7 +92,12 @@ if [ -n "${PROVA_CICLO_EXTRA:-}" ]; then
     fi
   done <<<"$PROVA_CICLO_EXTRA"
 else
-  echo "T6 canali · NON lanciata: PROVA_CICLO_EXTRA e' vuoto (le prove di jarvis-channels stanno nell'altro repo)"
+  if [ -n "${PROVA_CICLO_ONLY:-}" ]; then
+    echo "T6 canali · NON lanciata: PROVA_CICLO_ONLY restringe la lista (prova scelta, non un rosso)"
+  else
+    echo "T6 canali · NON lanciata: PROVA_CICLO_EXTRA e' vuoto, la prova non e' partita (le prove di jarvis-channels stanno nell'altro repo). Per lanciarla: PROVA_CICLO_EXTRA=\"<un comando per riga>\" scripts/prova-ciclo-di-vita"
+    red=1
+  fi
 fi
 
 if [ "$red" -eq 0 ]; then
