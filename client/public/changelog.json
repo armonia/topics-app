@@ -1,5 +1,21 @@
 [
   {
+    "version": "2.5.34",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "node-pool: handover gate on Linux, best-effort local machine id write (T5 review)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.33",
     "date": "2026-11-28",
     "sections": {
@@ -20,6 +36,22 @@
       ],
       "perf": [],
       "internal": []
+    }
+  },
+  {
+    "version": "2.5.32",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "node-pool: role from the server's own machine id, no empty-registry primary, tunnel liveness tied to our ssh (T5 review)",
+          "en": "",
+          "scope": null
+        }
+      ]
     }
   },
   {
@@ -72,6 +104,11 @@
         },
         {
           "it": "Pane store snapshot: exit flush always writes, dedupe tests, LEAK-03 spec describes the real mechanism",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "node-pool: one writer on the primary, the Mac as a node through its own outbound tunnel (T5)",
           "en": "",
           "scope": null
         },
