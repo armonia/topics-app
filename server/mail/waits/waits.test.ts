@@ -1,6 +1,6 @@
 /**
  * The waits for a mail (mail-for-agents change, track E2: rules P3, P4, P5).
- * @covers MAILWAIT-01
+ * @covers MAIL-03 MAIL-04 MAIL-05
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
