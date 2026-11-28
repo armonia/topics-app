@@ -79,6 +79,35 @@ describe("state read from the chat, not kept locally (R18)", () => {
     expect(runsOf(db, "j1")[0].status).toBe("ok");
   });
 
+  test("the SSE body is drained before the turn counts as sent, so the writer never blocks on backpressure forever", async () => {
+    const chat = fakeChatDoor();
+    const realRoute = chat.door.route;
+    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+    const writer = writable.getWriter();
+    chat.door.route = (async (req, url, pathname, method) => {
+      const resp = await realRoute(req, url, pathname, method);
+      if (!resp) return resp;
+      return new Response(readable, { status: resp.status });
+    }) as typeof chat.door.route;
+    let turnOpenCalls = 0;
+    const realTurnOpen = chat.door.turnOpen;
+    chat.door.turnOpen = (sessionKey) => { turnOpenCalls++; return realTurnOpen(sessionKey); };
+
+    const { engine, action } = buildAgentEngine(db, chat.door, clock);
+    addAgentJob(db, clock, "j1");
+    engine.tick();
+    const idle = action.idle();
+    // Enough real time for the route's own JSON parsing to settle onto the drain, before the body is closed.
+    await new Promise((r) => setTimeout(r, 20));
+    expect(chat.sent).toHaveLength(1);
+    expect(turnOpenCalls).toBe(0); // sendTurn has not resolved yet: still draining the body
+
+    await writer.close();
+    await idle;
+    expect(turnOpenCalls).toBeGreaterThan(0); // drained, sendTurn resolved "sent", pump went on to check the chat
+    expect(runsOf(db, "j1")[0].status).toBe("running"); // chat.answer was never called: the turn itself is still open
+  });
+
   test("409 stream_in_flight is not a fault: the next sweep sends it once the chat is free", async () => {
     const chat = fakeChatDoor();
     const { engine, action } = buildAgentEngine(db, chat.door, clock);
