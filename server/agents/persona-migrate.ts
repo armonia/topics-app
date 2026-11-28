@@ -16,8 +16,20 @@
 import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 import { safeWrite } from "./config-files";
-import { findLostLines } from "../lib/no-line-loss";
+import { contentLines, normalizeLine } from "../lib/no-line-loss";
 import type { Paths } from "../routes/agent-config";
+
+/**
+ * The gate run before any write: lines of `before` found in none of `afters` nor in
+ * `allowed` (order kept). No non-empty line may vanish unless a destination holds it
+ * or the caller allowed the drop (22-23/11: the split erased "Direttive di Attilio").
+ */
+export function findLostLines(before: string, afters: string[], allowed: string[] = []): string[] {
+  const kept = new Set<string>();
+  for (const a of afters) for (const l of a.split("\n")) kept.add(normalizeLine(l));
+  for (const l of allowed) kept.add(normalizeLine(l));
+  return contentLines(before).filter((l) => !kept.has(l));
+}
 
 export interface PersonaSplit {
   /** What moves to the user layer — the directives that apply to every agent. */

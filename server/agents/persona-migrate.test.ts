@@ -1,10 +1,10 @@
 // @covers AGENTS-PERSONA-01
-import { describe, test, expect, afterEach } from "bun:test";
+import { describe, test, it, expect, afterEach } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync, readdirSync } from "fs";
 import { createHash } from "crypto";
 import { tmpdir } from "os";
 import { join } from "path";
-import { migratePrincipalSoul } from "./persona-migrate";
+import { findLostLines, migratePrincipalSoul } from "./persona-migrate";
 import { planSoulSplit } from "./soul-sections";
 import { toPersonaSplit } from "../../scripts/migrate-principal-soul";
 
@@ -102,5 +102,38 @@ describe("migratePrincipalSoul never loses a line (LOSSLESS-05)", () => {
     writeFileSync(join(ws, "SOUL.md"), "# S\nold line\nkeep me\n");
     migratePrincipalSoul({ home, expand: (p) => p }, ws, { directives: "", agentAdditions: "keep me" }, { allowDrop: ["- old  line"] });
     expect(readFileSync(join(ws, "SOUL.md"), "utf8").trim()).toBe("keep me");
+  });
+});
+
+// The gate alone, on the shape of case 4 of 28/11.
+const GATE_SOUL = [
+  "# SOUL",
+  "",
+  "## Direttive di Attilio",
+  "- Le decisioni arrivano nel Punto.",
+  "- Mai mail senza conferma.",
+  "",
+  "## Stile",
+  "Diretto e conciso.",
+].join("\n");
+
+describe("findLostLines, the gate before any write (LOSSLESS-05)", () => {
+  it("a line that reaches no destination is lost, in its order", () => {
+    const after = ["## Stile", "Diretto e conciso."].join("\n");
+    expect(findLostLines(GATE_SOUL, [after])).toEqual([
+      "## Direttive di Attilio", "Le decisioni arrivano nel Punto.", "Mai mail senza conferma.",
+    ]);
+  });
+
+  it("a line moved to any destination, with another bullet or spacing, is kept; the level-1 title never counts", () => {
+    const user = ["## Direttive di Attilio", "* Le decisioni  arrivano nel Punto.", "1. Mai mail senza conferma."].join("\n");
+    const soul = ["## Stile", "Diretto e conciso."].join("\n");
+    expect(findLostLines(GATE_SOUL, [soul, user])).toEqual([]);
+  });
+
+  it("a drop the caller allowed by name is not a loss, and only that one", () => {
+    const after = ["## Stile", "Diretto e conciso.", "## Direttive di Attilio", "- Mai mail senza conferma."].join("\n");
+    expect(findLostLines(GATE_SOUL, [after], ["Le decisioni arrivano nel Punto."])).toEqual([]);
+    expect(findLostLines(GATE_SOUL, [after], [])).toEqual(["Le decisioni arrivano nel Punto."]);
   });
 });

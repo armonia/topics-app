@@ -17,7 +17,7 @@ Le prove che lancia, una per traccia. Ognuna fallisce sul codice di prima (mutaz
 | T1 card | `bun test server/services/task-dispatcher-remote-node-restart.test.ts` | card `starting` resta ferma dopo il boot; card del Mac resta `queued` |
 | T2 nodo | `python3 deploy/cloud-node/test_node_pool.py` | il nodo di oggi resta indietro o scende a 1 posto |
 | T3 freno | `bun test server/services/wake-breaker.test.ts server/services/task-dispatcher-remote-node.test.ts` + `python3 deploy/windows-node/test_node_prep.py` | PC col battito fresco resta a 0 posti |
-| T4 migrazione | `bun test server/agents/persona-migrate.test.ts scripts/migrate-principal-soul.test.ts server/lib/no-line-loss.test.ts` | una riga del SOUL sparisce senza errore |
+| T4 migrazione | `bun test server/agents/persona-migrate.test.ts scripts/migrate-principal-soul.test.ts` | una riga del SOUL sparisce senza errore |
 | T5 land | `bun test server/services/task-automerge-carry.test.ts` | file in stage fermano il land; lo stash condiviso viene usato |
 | T6 canali | in `~/.claude/jarvis/tools/jarvis-channels`: prova di `cutover.sh` e test del ripiego | un binario rotto resta in servizio; le regole in RULES.md non arrivano al ripiego |
 
