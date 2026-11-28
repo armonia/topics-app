@@ -6156,7 +6156,7 @@ leaving it in review with no photo and no explanation.
 - **GIVEN** a launch that answers that the browser executable does not exist
 - **THEN** the browser SHALL be downloaded once, and a failed download SHALL leave a one-line reason for the card
 
-### Requirement: KANBAN-127 — «Rimanda a <data>» snoozes a card to backlog and it wakes itself back to todo
+### Requirement: KANBAN-128 — «Rimanda a <data>» snoozes a card to backlog and it wakes itself back to todo
 
 A card's menu SHALL offer «Rimanda a <data>» (snooze to a date): picking a date
 and time SHALL move the card to `backlog`, store it as `wakeAt`, and show a
@@ -6176,3 +6176,11 @@ changing status.
 - **GIVEN** a card in any status
 - **WHEN** the person picks «Rimanda a <data>» and a date from the card's menu
 - **THEN** the card SHALL show in `backlog` with a chip carrying that date, readable at 375px and at 1440px
+
+### Requirement: KANBAN-127 — Auto-merge can be set per card: follow the board, yes, no
+
+A card SHALL carry an auto-merge intent of `board` (default), `yes` or `no`, changed only by a person (card creation, API, drawer), never by the agent on its own card. `yes` lands a technical card on green CI even when the board switch is off; `no` keeps it in review even when the switch is on. Labels and `classifyDelivery` rules always win over `yes`.
+
+#### Scenario: the drawer shows the three choices
+- **GIVEN** an open task drawer
+- **THEN** the three choices SHALL sit next to the "Mac only" switch at phone and desktop widths
