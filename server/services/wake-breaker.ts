@@ -57,6 +57,15 @@ export function nodeOwnBeat(
   return Number.isFinite(at) ? at : null;
 }
 
+/**
+ * An open window yields to a proof of life: a beat of the machine itself that came AFTER
+ * the last failure and is still fresh. The one rule, also read by the loss counter
+ * (`server/lib/lifecycle-losses.ts`), so the bar and the dispatcher agree on "idle".
+ */
+export function beatClosesWindow(lastFailureAt: number, beat: number | null, now: number): boolean {
+  return beat !== null && beat > lastFailureAt && now - beat < WAKE_BEAT_FRESH_MS;
+}
+
 /** What the file holds: one section per breaker, machine id -> state. Read as untrusted. */
 type BreakerFile = Record<string, Record<string, Partial<BreakerState> | null> | null>;
 
@@ -97,8 +106,7 @@ export function createWakeBreaker(
     const s = state.get(machineId);
     const now = clock();
     if (!s || s.openUntil <= now) return null;
-    const beat = liveness?.(machineId) ?? null;
-    if (beat !== null && beat > s.lastFailureAt && now - beat < WAKE_BEAT_FRESH_MS) return null;
+    if (beatClosesWindow(s.lastFailureAt, liveness?.(machineId) ?? null, now)) return null;
     return s.openUntil;
   }
   return {

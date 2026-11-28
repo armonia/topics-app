@@ -26,5 +26,5 @@ Restano verdi (si leggono dalla CI della PR sul commit giusto): `bun run typeche
 Misura in sola lettura sul DB vivo, prima e dopo il land (nel resoconto):
 
 ```bash
-bun scripts/perdite.ts --db data/topics.db --breakers ~/.topics/node-breakers.json
+bun scripts/perdite.ts --db data/topics.db
 ```

@@ -114,6 +114,11 @@ def wake_and_wait():
             r = run(shlex.split(WAKE_CMD), timeout=180)
         except subprocess.TimeoutExpired:
             fail("node-prep: the PC did not wake up in 180 s (TOPICS_NODE_WAKE_CMD)")
+        # Exit 3 = this Mac is not on the PC's network (winwake: «sulla_lan» false), e.g. abroad.
+        # Not a broken machine: the wake cannot travel from here, and the dispatcher sends cards
+        # again as soon as the PC beats on its own (wake breaker, beatClosesWindow).
+        if r.returncode == 3:
+            fail("node-prep: the PC cannot be woken from here (this Mac is on another network): cards go to it as soon as it answers on its own")
         if r.returncode != 0:
             fail(f"node-prep: the PC does not wake up (wake command exit {r.returncode}): {r.stdout.strip()[-200:]}")
     deadline = time.time() + 90

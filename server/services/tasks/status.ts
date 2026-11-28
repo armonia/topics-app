@@ -1767,6 +1767,10 @@ resolveParkedChildren(this: TaskService, { taskId, decision, by }): { task: Task
 setDispatchState({ taskId, state, error }): Task {
       const row = getTaskRow(taskId);
       if (!row) throw new TaskServiceError("not_found", `task ${taskId} not found`);
+      // A DONE CARD WEARS NO WORK CHIP. 17436204, 12/11: closed at 12:55:40, a run path
+      // wrote `working` 1.3 s later, and the card read as running for 16 days. Closing
+      // clears the chip (`patch.status === "done"`); a later write must not bring it back.
+      if (row.status === "done" && (ACTIVE_DISPATCH_STATES as readonly string[]).includes(state ?? "")) return rowToTask(row);
       db.prepare("UPDATE tasks SET dispatch_state = ?, dispatch_error = ?, updated_at = ? WHERE id = ?")
         .run(state, error ?? null, now(), taskId);
       return rowToTask(getTaskRow(taskId));
