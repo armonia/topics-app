@@ -466,3 +466,86 @@ fn the_models_quotas_hide_a_stale_reading_and_say_what_they_are() {
     assert!(show(false).contains("Quote per modello") && show(false).contains("a@x · Fable 26% della sua quota"), "{}", show(false));
     assert!(!show(true).contains("Fable") && !show(true).contains("bonus"), "an old reading is not shown: {}", show(true));
 }
+
+// --- «Nodo principale» (track T8) ---
+
+const NOW_SECS: i64 = 1_800_000_000;
+
+/// `/api/machines` as the service answers it: `primary_id` commands, the heartbeats are `beat_ago` seconds old.
+fn machines_body(primary_id: &str, local_id: &str, beat_ago: i64, status: &str) -> Option<String> {
+    let beat = (NOW_SECS - beat_ago) * 1000;
+    Some(format!(
+        r#"{{"machines":[
+          {{"id":"mac","name":"Portatile","status":"{p_status}","lastHeartbeatMs":{p_beat}}},
+          {{"id":"srv","name":"Server","status":"{s_status}","lastHeartbeatMs":{s_beat}}},
+          {{"id":"off","name":"Spento","status":"offline","lastHeartbeatMs":{old}}}],
+          "primary":{{"primaryMachineId":"{primary_id}","epoch":3,"since":"x","sinceMs":{since}}},"localMachineId":"{local_id}"}}"#,
+        p_status = if primary_id == "mac" { status } else { "online" },
+        p_beat = if primary_id == "mac" { beat } else { NOW_SECS * 1000 },
+        s_status = if primary_id == "srv" { status } else { "online" },
+        s_beat = if primary_id == "srv" { beat } else { NOW_SECS * 1000 },
+        old = (NOW_SECS - 99_999) * 1000,
+        since = (NOW_SECS - 7_200) * 1000,
+    ))
+}
+
+#[test]
+fn tray_primary_up_shows_who_commands_since_when_and_who_it_can_hand_over_to() {
+    let text = dump_text(&crate::tray_menu_primary::primary_nodes(&machines_body("mac", "mac", 5, "online"), NOW_SECS));
+    assert!(text.contains("Nodo principale · Portatile\n"), "{text}");
+    assert!(text.contains("Portatile: principale da 2 h"), "{text}");
+    assert!(text.contains("Passa a Server") && text.contains("Spento: spento"), "{text}");
+    assert!(!text.contains("Non risponde") && !text.contains("Prendi tu"), "{text}");
+    assert!(!text.contains("Passa a Spento"), "an off machine cannot receive: {text}");
+}
+
+#[test]
+fn tray_primary_down_says_for_how_long_and_offers_to_take_over() {
+    let text = dump_text(&crate::tray_menu_primary::primary_nodes(&machines_body("srv", "mac", 7 * 60, "offline"), NOW_SECS));
+    assert!(text.contains("Nodo principale · Server · non risponde"), "{text}");
+    assert!(text.contains("Non risponde da 7 min") && text.contains("Prendi tu"), "{text}");
+    assert!(!text.contains("Passa a"), "the handover is the primary's own act, not offered from a secondary: {text}");
+}
+
+#[test]
+fn tray_primary_a_late_heartbeat_on_an_online_row_counts_as_silent() {
+    let late = dump_text(&crate::tray_menu_primary::primary_nodes(&machines_body("srv", "mac", 5 * 60, "online"), NOW_SECS));
+    let fresh = dump_text(&crate::tray_menu_primary::primary_nodes(&machines_body("srv", "mac", 30, "online"), NOW_SECS));
+    assert!(late.contains("Non risponde da 5 min"), "{late}");
+    assert!(!fresh.contains("Non risponde") && !fresh.contains("Prendi tu"), "{fresh}");
+}
+
+#[test]
+fn tray_primary_no_choice_no_row() {
+    assert!(crate::tray_menu_primary::primary_nodes(&None, NOW_SECS).is_empty());
+    assert!(crate::tray_menu_primary::primary_nodes(&Some(r#"{"machines":[],"primary":null}"#.into()), NOW_SECS).is_empty());
+    assert!(crate::tray_menu_primary::primary_nodes(&Some(r#"[{"id":"a"}]"#.into()), NOW_SECS).is_empty(), "the hub's plain list names no primary");
+}
+
+#[test]
+fn tray_primary_chosen_asks_before_it_hands_over() {
+    let id = crate::tray_menu_primary::switch_id("srv", "Server");
+    let Some(Action::PrimarySwitch { machine, name, confirm }) = action_for(&id, &None) else { panic!("not a handover: {id}") };
+    assert_eq!((machine.as_str(), name.as_str()), ("srv", "Server"));
+    assert!(confirm.starts_with("Passa a Server?"), "{confirm}");
+    assert!(matches!(action_for(crate::tray_menu_primary::CLAIM_ID, &None), Some(Action::PrimaryClaim { .. })));
+    assert!(action_for("primary-switch:", &None).is_none(), "no machine, no handover");
+}
+
+#[test]
+fn tray_daemon_target_needs_a_port_and_a_full_token() {
+    let token = "a".repeat(64);
+    let ok = format!(r#"{{"pid":1,"port":3333,"token":"{token}"}}"#);
+    assert_eq!(daemon_target(&ok), Some(("http://127.0.0.1:3333".to_string(), token.clone())));
+    assert!(daemon_target(&format!(r#"{{"port":0,"token":"{token}"}}"#)).is_none());
+    assert!(daemon_target(r#"{"port":3333,"token":"short"}"#).is_none());
+}
+
+#[test]
+fn tray_daemon_call_carries_the_token_as_a_bearer() {
+    let (base, rx) = fake("200 OK");
+    let token = "b".repeat(64);
+    assert!(http_send_with(&base, "POST", "/__daemon/primary-switch", Some(&json!({"machine": "srv"})), Some(&token), Duration::from_secs(5)));
+    let req = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(req.contains(&format!("authorization: Bearer {token}\r\n")) && req.contains(r#"{"machine":"srv"}"#), "{req}");
+}
