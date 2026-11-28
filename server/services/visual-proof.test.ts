@@ -7,7 +7,8 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { worktreeRealDirt } from "./task-automerge";
-import { writeVisualProof, type VisualProofDeps } from "./visual-proof";
+import { resetGitIdentityCache } from "../lib/git-identity";
+import { hasTouchedUiFiles, proofBaseRef, writeVisualProof, type VisualProofDeps } from "./visual-proof";
 
 function git(cwd: string, ...args: string[]): string {
   const r = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "pipe", env: gitEnv() });
@@ -43,13 +44,43 @@ function makeRepo(configOverrides?: Record<string, unknown>): string {
   return cwd;
 }
 
-function fakeDeps(opts?: { screenshotOk?: boolean }): VisualProofDeps & { calls: string[] } {
+/**
+ * Same as `withoutIdentity()` in `git-identity.test.ts`: `user.useConfigOnly`
+ * turns off git's system-name fallback, so this is the runner's real
+ * condition (the identity is configured, or it does not exist at all), not
+ * just a missing `~/.gitconfig`.
+ */
+function withoutAmbientIdentity(): void {
+  const dir = mkdtempSync(join(tmpdir(), "git-identity-"));
+  const cfg = join(dir, "gitconfig");
+  writeFileSync(cfg, "[user]\n\tuseConfigOnly = true\n");
+  process.env.GIT_CONFIG_GLOBAL = cfg;
+  process.env.GIT_CONFIG_SYSTEM = "/dev/null";
+  for (const k of ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"]) delete process.env[k];
+  resetGitIdentityCache();
+}
+
+/** The repo itself never sets `user.name`/`user.email`: only the ambient (or fallback) identity can sign the commit. */
+function makeRepoNoLocalIdentity(): string {
+  const cwd = makeCwd();
+  git(cwd, "init", "-q", "-b", "main");
+  mkdirSync(join(cwd, "client/src/components"), { recursive: true });
+  writeFileSync(join(cwd, "client/src/components/Foo.tsx"), "export const Foo = () => null;\n");
+  git(cwd, "-c", "user.email=t@t", "-c", "user.name=t", "add", "-A");
+  git(cwd, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "init");
+  return cwd;
+}
+
+function fakeDeps(opts?: { screenshotOk?: boolean }): VisualProofDeps & { calls: string[]; shotOpts: Array<{ width: number; format?: string; quality?: number }> } {
   const calls: string[] = [];
+  const shotOpts: Array<{ width: number; format?: string; quality?: number }> = [];
   return {
     calls,
+    shotOpts,
     diffNames: () => [],
-    screenshot: async (_url, outPath) => {
+    screenshot: async (_url, outPath, shotOptsArg) => {
       calls.push(outPath);
+      shotOpts.push(shotOptsArg);
       if (opts?.screenshotOk === false) return false;
       writeFileSync(outPath, "fake-jpeg");
       return true;
@@ -76,6 +107,24 @@ describe("writeVisualProof", () => {
     expect(entries[0].reference).toBe(entries[0].widths["1440"]);
     for (const img of Object.values(entries[0].widths) as string[]) {
       expect(existsSync(join(cwd, dir, img))).toBe(true);
+    }
+    rmSync(cwd, { recursive: true, force: true });
+  });
+
+  // A 3440px PNG never leaves the repo's history once committed: the capture
+  // must ask for the lossy format at every width, not just 1440px.
+  test("asks for a JPEG at quality 70, for every one of the four widths", async () => {
+    const cwd = makeCwd();
+    const deps = fakeDeps();
+    deps.diffNames = () => ["client/src/components/Foo.tsx"];
+
+    await writeVisualProof(deps, { cwd, baseRef: "origin/main", url: "http://127.0.0.1:3400", branchName: "topics/steadfast-dragon" });
+
+    expect(deps.shotOpts).toHaveLength(4);
+    expect(deps.shotOpts.map((o) => o.width).sort((a, b) => a - b)).toEqual([375, 768, 1440, 3440]);
+    for (const opts of deps.shotOpts) {
+      expect(opts.format).toBe("jpeg");
+      expect(opts.quality).toBe(70);
     }
     rmSync(cwd, { recursive: true, force: true });
   });
@@ -178,6 +227,26 @@ describe("writeVisualProof", () => {
     rmSync(cwd, { recursive: true, force: true });
   });
 
+  test("a node with no git identity of its own still commits the proof, with the service fallback", async () => {
+    withoutAmbientIdentity();
+    const cwd = makeRepoNoLocalIdentity();
+    try {
+      const deps = fakeDeps();
+      deps.diffNames = () => ["client/src/components/Foo.tsx"];
+
+      const result = await writeVisualProof(deps, { cwd, baseRef: "origin/main", url: "http://127.0.0.1:3400", branchName: "any" });
+
+      expect(result && "dir" in result).toBe(true);
+      expect(git(cwd, "status", "--porcelain")).toBe(""); // not left as uncommitted dirt
+      expect(git(cwd, "log", "-1", "--format=%an <%ae>")).toBe("Topics App <topics@localhost>");
+    } finally {
+      delete process.env.GIT_CONFIG_GLOBAL;
+      delete process.env.GIT_CONFIG_SYSTEM;
+      resetGitIdentityCache();
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
   test("worktreeRealDirt sees no dirt after the commit: the structural review gate never blocks on the proof's own photos", async () => {
     const cwd = makeRepo();
     const deps = fakeDeps();
@@ -232,5 +301,64 @@ describe("writeVisualProof", () => {
     expect(second).toBeNull();
     expect(deps.calls.length).toBe(callsAfterFirst); // no new shots taken
     rmSync(cwd, { recursive: true, force: true });
+  });
+
+  test("url null with .tsx touched: no screenshot attempted, failure names the given reason", async () => {
+    const cwd = makeCwd();
+    const deps = fakeDeps();
+    deps.diffNames = () => ["client/src/components/Foo.tsx"];
+
+    const result = await writeVisualProof(deps, {
+      cwd, baseRef: "origin/main", url: null, branchName: "any",
+      unavailableReason: "nessuna anteprima disponibile per questo worktree",
+    });
+
+    expect(result).toEqual({ failure: "nessuna anteprima disponibile per questo worktree" });
+    expect(deps.calls).toHaveLength(0);
+    rmSync(cwd, { recursive: true, force: true });
+  });
+
+  test("url null senza .tsx touched: null, come se D20 non fosse configurato", async () => {
+    const cwd = makeCwd();
+    const deps = fakeDeps();
+    deps.diffNames = () => ["README.md"];
+
+    const result = await writeVisualProof(deps, { cwd, baseRef: "origin/main", url: null, branchName: "any" });
+
+    expect(result).toBeNull();
+    expect(deps.calls).toHaveLength(0);
+    rmSync(cwd, { recursive: true, force: true });
+  });
+});
+
+describe("hasTouchedUiFiles", () => {
+  test("true when the diff touches a .tsx under the declared UI roots", () => {
+    const cwd = makeCwd();
+    const result = hasTouchedUiFiles(
+      { diffNames: () => ["client/src/components/Foo.tsx", "README.md"] },
+      { cwd, baseRef: "origin/main" },
+    );
+    expect(result).toBe(true);
+    rmSync(cwd, { recursive: true, force: true });
+  });
+
+  test("false when nothing UI is touched, or D20 isn't configured", () => {
+    const cwd = makeCwd();
+    expect(hasTouchedUiFiles({ diffNames: () => ["README.md"] }, { cwd, baseRef: "origin/main" })).toBe(false);
+    const noConfigCwd = makeCwd(null as unknown as Record<string, unknown>);
+    expect(hasTouchedUiFiles({ diffNames: () => ["client/src/components/Foo.tsx"] }, { cwd: noConfigCwd, baseRef: "origin/main" })).toBe(false);
+    rmSync(cwd, { recursive: true, force: true });
+    rmSync(noConfigCwd, { recursive: true, force: true });
+  });
+});
+
+describe("proofBaseRef", () => {
+  test("uses the task's own base branch, not a fixed main", () => {
+    expect(proofBaseRef("develop")).toBe("origin/develop");
+  });
+  test("falls back to main when the base branch is missing", () => {
+    expect(proofBaseRef(null)).toBe("origin/main");
+    expect(proofBaseRef(undefined)).toBe("origin/main");
+    expect(proofBaseRef("")).toBe("origin/main");
   });
 });

@@ -20,6 +20,8 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
+import { runGit } from "../lib/run-git";
+import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 
 export const PROOF_WIDTHS = [375, 768, 1440, 3440] as const;
 /** The width whose shot also serves as the before/after reference. */
@@ -125,29 +127,64 @@ function unchangedSince(cwd: string, fromCommit: string, files: string[]): boole
  * re-delivery that lands with a `review_needs_commit` 409 must never pick up
  * these photos as if the agent had authored them, and a half-staged tree must
  * never block the worktree's dirt check (`worktreeRealDirt`). Best-effort:
- * nothing to commit (identical bytes) is not an error.
+ * nothing to commit (identical bytes) is not an error. `identity: true`
+ * (`runGit`) falls back to a service git identity when the node has none of
+ * its own, the same ripiego the land uses — without it, a node whose
+ * environment never set `user.name`/`user.email` fails the commit silently
+ * and leaves the proof as uncommitted dirt (`worktreeRealDirt`).
  */
-function commitProofDir(cwd: string, dirRel: string, fileCount: number, log?: VisualProofDeps["log"]): void {
-  try {
-    execFileSync("git", ["add", "--", dirRel], { cwd, timeout: 5000 });
-    execFileSync("git", ["commit", "-m", `chore: write D20 visual proof for ${fileCount} file(s)`, "--", dirRel], { cwd, stdio: "pipe", timeout: 5000 });
-  } catch (err) {
-    log?.(`[visual-proof] commit of ${dirRel} failed (often just "nothing to commit")`, err);
+async function commitProofDir(cwd: string, dirRel: string, fileCount: number, log?: VisualProofDeps["log"]): Promise<void> {
+  const add = await runGit(cwd, ["add", "--", dirRel], { timeoutMs: SPAWN_TIMEOUT.write });
+  if (add.code !== 0) {
+    log?.(`[visual-proof] git add ${dirRel} failed`, add.stderr);
+    return;
+  }
+  const commit = await runGit(
+    cwd,
+    ["commit", "-m", `chore: write D20 visual proof for ${fileCount} file(s)`, "--", dirRel],
+    { timeoutMs: SPAWN_TIMEOUT.commit, identity: true },
+  );
+  if (commit.code !== 0) {
+    log?.(`[visual-proof] commit of ${dirRel} failed (often just "nothing to commit")`, commit.stderr);
   }
 }
 
 /**
- * Captures the four widths off `url` (best-effort, abandons the round rather
- * than write a half proof) and writes/updates the entries for every touched
- * `.tsx` under the consumer's declared UI roots, then commits that one
+ * Cheap precheck, no screenshot involved: does `cwd`'s diff against `baseRef`
+ * touch any `.tsx` under the consumer's declared UI roots? Lets a caller
+ * decide whether chasing a live URL (a boot, a fetch) is worth it at all
+ * BEFORE spending it — the question `writeVisualProof` answers for itself once
+ * it already has a `url` or has given up looking for one.
+ */
+export function hasTouchedUiFiles(deps: Pick<VisualProofDeps, "diffNames">, args: { cwd: string; baseRef: string }): boolean {
+  const cfg = readConfig(args.cwd);
+  if (!cfg) return false;
+  return touchedUiFiles(deps.diffNames(args.cwd, args.baseRef), cfg).length > 0;
+}
+
+/**
+ * The D20 base ref is the task's OWN base branch, never a fixed `main`: a
+ * card born off another branch diffs against that one, same as
+ * `designSystem.base` in CI (`.github/workflows/ci.yml`).
+ */
+export function proofBaseRef(baseBranch: string | null | undefined): string {
+  return `origin/${baseBranch || "main"}`;
+}
+
+/**
+ * Captures the four widths off `args.url` (best-effort, abandons the round
+ * rather than write a half proof) and writes/updates the entries for every
+ * touched `.tsx` under the consumer's declared UI roots, then commits that one
  * directory on its own. Returns `null` when there is nothing to do (D20 isn't
- * configured, nothing UI was touched, or the touched files are unchanged
- * since the last proof commit); returns `{ failure }` when a capture broke,
- * for the caller to tell a human.
+ * configured, nothing UI was touched, or the touched files are unchanged since
+ * the last proof commit); returns `{ failure }` when there is something to
+ * prove but either no page was reachable to photograph (`args.url` is `null`,
+ * `args.unavailableReason` says why) or a capture broke, for the caller to
+ * tell a human.
  */
 export async function writeVisualProof(
   deps: VisualProofDeps,
-  args: { cwd: string; baseRef: string; url: string; branchName: string | null },
+  args: { cwd: string; baseRef: string; url: string | null; branchName: string | null; unavailableReason?: string },
 ): Promise<WriteVisualProofResult> {
   const cfg = readConfig(args.cwd);
   if (!cfg) return null;
@@ -155,6 +192,10 @@ export async function writeVisualProof(
   const touched = deps.diffNames(args.cwd, args.baseRef);
   const uiFiles = touchedUiFiles(touched, cfg);
   if (!uiFiles.length) return null;
+
+  if (!args.url) {
+    return { failure: args.unavailableReason ?? "nessuna pagina utile da fotografare" };
+  }
 
   const branchSlug = (args.branchName ?? "worktree").replace(/[^a-z0-9-]+/gi, "-").replace(/^-+|-+$/g, "") || "worktree";
   const dirRel = proofDirFor(touched, branchSlug);
@@ -224,7 +265,7 @@ export async function writeVisualProof(
   const fresh: ProofEntry[] = uiFiles.map((component) => ({ component, widths, reference: reference! }));
   writeFileSync(proofPath, `${JSON.stringify([...kept, ...fresh], null, 2)}\n`);
 
-  commitProofDir(args.cwd, dirRel, uiFiles.length, deps.log);
+  await commitProofDir(args.cwd, dirRel, uiFiles.length, deps.log);
 
   return { dir: dirRel, written: uiFiles };
 }
