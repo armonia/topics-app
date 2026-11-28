@@ -721,7 +721,9 @@ def ensure_commit_on_node(ip, c):
         return False, f"il commit {c[:10]} non è su origin e non è più la testa del Mac"
     bundle = os.path.join(ST, f"node-{c[:10]}-{os.getpid()}{BUNDLE_SUFFIX}")
     try:
-        b = subprocess.run(["git", "-C", APP_DIR, "bundle", "create", bundle, "HEAD"], capture_output=True, text=True, timeout=300)
+        # only what origin lacks: the node has just fetched origin, and the whole history is hundreds of MB
+        b = subprocess.run(["git", "-C", APP_DIR, "bundle", "create", bundle, "--not", "--remotes=origin", "--not", "HEAD"],
+                           capture_output=True, text=True, timeout=300)
         if b.returncode != 0:
             return False, f"git bundle: {(b.stderr or '')[-200:]}"
         known = known_file(ip)
