@@ -11,11 +11,24 @@ export type JobSchedule =
   | { kind: 'at'; at: string };
 
 /**
- * Zone used when a cron schedule names none, in code that runs in the browser
- * or anywhere without access to the user's settings: the zone this runtime
- * resolves, or UTC. The server does not use this: it passes its own
- * `deviceTimeZone()` as `defaultZone`, which is re-read on every call and so
- * follows the machine across a border (the runtime's own answer is cached).
+ * The zone value that means "wherever the user is": it is stored as the word
+ * `local` and turned into a real zone name at EVERY calculation, never once at
+ * creation. A recurrence saved as a fixed name freezes the zone of the day it
+ * was written, and a laptop that crosses a border would keep running it on the
+ * old wall clock. A fixed name stays possible, for work that belongs to a
+ * customer's calendar.
+ */
+export const LOCAL_TIME_ZONE = 'local';
+
+/** Turns "the user's zone" into a zone name, now. The server injects `deviceTimeZone()`. */
+export type ZoneResolver = () => string;
+
+/**
+ * Resolver for code that runs in the browser or anywhere without access to the
+ * user's settings: the zone this runtime resolves, or UTC. The server does not
+ * use this: it injects its own `deviceTimeZone()`, which is re-read on every
+ * call and so follows the machine across a border (the runtime's own answer is
+ * cached for the life of the process).
  */
 export function fallbackTimeZone(): string {
   try {
@@ -23,6 +36,16 @@ export function fallbackTimeZone(): string {
   } catch {
     return 'UTC';
   }
+}
+
+/** True for the "follows the user" value, whatever its case or padding. */
+export function isLocalZone(tz: string): boolean {
+  return tz.trim().toLowerCase() === LOCAL_TIME_ZONE;
+}
+
+/** The real zone name behind a schedule's `tz`: `local` goes through the resolver, a name is kept. */
+export function resolveZone(tz: string, resolveLocal: ZoneResolver = fallbackTimeZone): string {
+  return isLocalZone(tz) ? resolveLocal() : tz;
 }
 
 /** First run of a new `every` job: creation + min(N, this). */
@@ -76,13 +99,16 @@ function clockFormatFor(timeZone: string): Intl.DateTimeFormat {
   });
 }
 
-/** First minute strictly after `after` that matches a 5-field cron in `timeZone`. */
-export function nextCronOccurrence(expression: string, timeZone: string, after: Date): Date {
+/**
+ * First minute strictly after `after` that matches a 5-field cron in `timeZone`.
+ * `timeZone` may be `local`: it is resolved by `resolveLocal` on this very call.
+ */
+export function nextCronOccurrence(expression: string, timeZone: string, after: Date, resolveLocal?: ZoneResolver): Date {
   let parsed: Set<number>[];
   let clockFormat: Intl.DateTimeFormat;
   try {
     parsed = parseCron(expression);
-    clockFormat = clockFormatFor(timeZone);
+    clockFormat = clockFormatFor(resolveZone(timeZone, resolveLocal));
   } catch (error) {
     if (error instanceof ScheduleError) throw error;
     throw new ScheduleError('Invalid time zone or cron rule.');
@@ -131,8 +157,8 @@ export function nextCronOccurrence(expression: string, timeZone: string, after: 
  * passes are different keys; this explicit check is what keeps a daily job at
  * 02:30 from running twice on the night the hour repeats (R5).
  */
-export function isRepeatedWallTime(timeZone: string, instant: Date): boolean {
-  const clockFormat = clockFormatFor(timeZone);
+export function isRepeatedWallTime(timeZone: string, instant: Date, resolveLocal?: ZoneResolver): boolean {
+  const clockFormat = clockFormatFor(resolveZone(timeZone, resolveLocal));
   const wall = (date: Date) => {
     const p = zonedDateParts(date, clockFormat);
     return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
@@ -142,16 +168,18 @@ export function isRepeatedWallTime(timeZone: string, instant: Date): boolean {
 }
 
 /** Throws a ScheduleError when the schedule cannot run; `at` in the past only when `rejectPast`. */
-export function validateSchedule(value: unknown, options: { now?: Date; rejectPast?: boolean; requireZone?: boolean; defaultZone?: string } = {}): JobSchedule {
+export function validateSchedule(value: unknown, options: { now?: Date; rejectPast?: boolean; requireZone?: boolean; resolveLocal?: ZoneResolver } = {}): JobSchedule {
   if (!value || typeof value !== 'object') throw new ScheduleError('Schedule missing.');
   const s = value as Record<string, unknown>;
   if (s.kind === 'cron') {
     if (typeof s.expr !== 'string') throw new ScheduleError('The cron rule is required.');
     if (s.tz !== undefined && typeof s.tz !== 'string') throw new ScheduleError('Invalid time zone.');
     if (options.requireZone && !s.tz) throw new ScheduleError('Invalid time zone.');
-    const tz = (s.tz as string | undefined)?.trim() || options.defaultZone || fallbackTimeZone();
+    // No zone given means "follows the user": it is stored as `local`, not as the name of today's zone.
+    const given = (s.tz as string | undefined)?.trim();
+    const tz = !given || isLocalZone(given) ? LOCAL_TIME_ZONE : given;
     const cronText = s.expr.trim();
-    nextCronOccurrence(cronText, tz, options.now ?? new Date());
+    nextCronOccurrence(cronText, tz, options.now ?? new Date(), options.resolveLocal);
     return { kind: 'cron', expr: cronText, tz };
   }
   if (s.kind === 'every') {
@@ -168,16 +196,16 @@ export function validateSchedule(value: unknown, options: { now?: Date; rejectPa
 }
 
 /** The occurrence after `after` (`every` counts from `after`; a spent `at` has none). */
-export function nextOccurrence(schedule: JobSchedule, after: Date): Date | null {
-  if (schedule.kind === 'cron') return nextCronOccurrence(schedule.expr, schedule.tz, after);
+export function nextOccurrence(schedule: JobSchedule, after: Date, resolveLocal?: ZoneResolver): Date | null {
+  if (schedule.kind === 'cron') return nextCronOccurrence(schedule.expr, schedule.tz, after, resolveLocal);
   if (schedule.kind === 'every') return new Date(after.getTime() + schedule.minutes * 60_000);
   const at = new Date(schedule.at);
   return at.getTime() > after.getTime() ? at : null;
 }
 
 /** When a brand new job first runs. */
-export function firstOccurrence(schedule: JobSchedule, now: Date): Date | null {
+export function firstOccurrence(schedule: JobSchedule, now: Date, resolveLocal?: ZoneResolver): Date | null {
   if (schedule.kind === 'every') return new Date(now.getTime() + Math.min(schedule.minutes, EVERY_FIRST_RUN_CAP_MINUTES) * 60_000);
-  return nextOccurrence(schedule, now);
+  return nextOccurrence(schedule, now, resolveLocal);
 }
 

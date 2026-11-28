@@ -11,6 +11,7 @@
  */
 import type { Database } from "bun:sqlite";
 import { isRepeatedWallTime, nextOccurrence, type JobSchedule } from "../../shared/schedule";
+import { deviceTimeZone } from "../lib/device-time-zone";
 import { parseJob, parseRun, type ScheduledJobRow, type RunRow, type ScheduledJob, type ScheduledRun, type RunStatus, type MissedCause, type JobAction } from "./store";
 
 export const TICK_INTERVAL_MS = 15_000;
@@ -51,6 +52,8 @@ export interface TickResult { created: string[]; skipped: string[]; started: str
 export interface EngineOptions {
   executors: Executors;
   now?: () => Date;
+  /** The user's zone right now, for schedules saved as `local`. Default: `deviceTimeZone()`. */
+  resolveLocal?: () => string;
   /** Cap on command and agent runs open at once (R10). */
   maxConcurrent?: () => number;
   /** Called at the end of every tick: delivery of finished runs and failure alerts hang here (R22 to R24). */
@@ -59,6 +62,7 @@ export interface EngineOptions {
 
 export function createScheduleEngine(db: Database, options: EngineOptions) {
   const now = options.now ?? (() => new Date());
+  const resolveLocal = options.resolveLocal ?? deviceTimeZone;
   const maxConcurrent = options.maxConcurrent ?? (() => DEFAULT_MAX_CONCURRENT);
   let startsPaused = false;
   let timer: ReturnType<typeof setInterval> | null = null;
@@ -158,8 +162,8 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
     }
     let cursor: Date | null = first;
     while (cursor && cursor.getTime() <= instant.getTime() && list.length < MAX_COUNTED_OCCURRENCES) {
-      if (!isRepeatedWallTime(schedule.tz, cursor)) list.push(cursor);
-      cursor = nextOccurrence(schedule, cursor);
+      if (!isRepeatedWallTime(schedule.tz, cursor, resolveLocal)) list.push(cursor);
+      cursor = nextOccurrence(schedule, cursor, resolveLocal);
     }
     return { list, truncated: cursor !== null && cursor.getTime() <= instant.getTime() };
   }
@@ -170,7 +174,7 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
       const step = schedule.minutes * 60_000;
       return new Date(scheduledFor.getTime() + step * (Math.floor((instant.getTime() - scheduledFor.getTime()) / step) + 1));
     }
-    return nextOccurrence(schedule, instant);
+    return nextOccurrence(schedule, instant, resolveLocal);
   }
 
   function processDue(jobId: string, instant: Date, previousTick: Date | null, out: TickResult) {
