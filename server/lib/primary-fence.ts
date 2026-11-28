@@ -17,6 +17,8 @@ import {
   type ReceiveChecks, type ReplicaCommands, type RetiredState,
 } from "./primary-switch";
 import { fenceInternalWrites, isBootHoldActive, type PrimaryRole } from "./primary-role";
+import { bootHoldStatus } from "./primary-boot-hold";
+import { PRIMARY_HOLD_RELEASE_PATH } from "../../shared/primary-hold";
 import { setDatabaseReadOnly, selectRetiredDatabaseFile } from "../db";
 
 let fence: RetiredState | null = null;
@@ -50,17 +52,31 @@ export function gatedRefusal(accessGate: () => Response | null, pathname: string
 export const BOOT_HOLD_CODE = "primary_waiting_for_nodes";
 
 /**
- * While a primary back from being away waits for its nodes (`holdInternalWritesUntilNodesAnswer`,
- * track T9), a write from the interface is refused too: a node may have claimed the primary
- * meanwhile, and what this server wrote first would be lost with its DB. Reads, the node routes
- * and the login stay open, as on a server that handed the primary over.
+ * The writes the boot wait lets through: pairing a node again, which is how a
+ * primary takes back a channel another server holds (the node then answers at
+ * this epoch and confirms), and the release by hand. Everything else waits.
+ */
+function isOpenDuringBootHold(pathname: string, method: string): boolean {
+  if (method.toUpperCase() !== "POST") return false;
+  return pathname === "/api/machines/pair" || pathname === PRIMARY_HOLD_RELEASE_PATH;
+}
+
+/**
+ * While a primary back from being away waits for its nodes (`primary-boot-hold.ts`, track T9),
+ * a write from the interface is refused too: a node may have claimed the primary meanwhile, and
+ * what this server wrote first would be lost with its DB. Reads, the node routes, the login and
+ * the pairing stay open. The body says which nodes are still missing, as the banner does.
+ * The WebSocket stays open: it is how the interface learns the wait is over.
  */
 export function bootHoldRefusal(pathname: string, method: string): Response | null {
   if (!isBootHoldActive() || pathname === "/ws" || pathname.startsWith("/ws/")) return null;
-  if (!isRefusedWhenRetired(pathname, method, "set-aside")) return null;
+  if (!isRefusedWhenRetired(pathname, method, "set-aside") || isOpenDuringBootHold(pathname, method)) return null;
+  const hold = bootHoldStatus();
+  const missing = hold.missing.map((n) => n.name).join(", ");
   return new Response(JSON.stringify({
     code: BOOT_HOLD_CODE,
-    error: "This computer is waiting for its nodes to confirm it is still the primary: retry in a moment",
+    error: `This computer is waiting for its nodes to confirm it is still the primary${missing ? ` (missing: ${missing})` : ""}: it writes nothing until they answer`,
+    hold,
   }), { status: 503, headers: { "content-type": "application/json", "cache-control": "no-store", "retry-after": "30" } });
 }
 

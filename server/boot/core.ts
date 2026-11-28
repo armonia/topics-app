@@ -8,7 +8,8 @@ import { createAppContext } from "../utils";
 import { setUploadRootsProvider } from "../browser-tool-dispatcher";
 import { uploadAllowedRoots, parseExtraRoots } from "../lib/upload-allowlist";
 import { homedir } from "os";
-import { holdInternalWritesUntilNodesAnswer, initPrimaryRole, writeLocalMachineId } from "../lib/primary-role";
+import { initPrimaryRole, writeLocalMachineId } from "../lib/primary-role";
+import { startBootHold } from "../lib/primary-boot-hold";
 import { bootPrimaryChange, holdRetiredRole, restartThisServerSoon } from "../lib/primary-fence";
 import { nodeForUrl, wireReplacedPrimary } from "../lib/primary-replaced";
 import { replicaCommandsFromEnv, runReplicaCommand } from "../lib/primary-replica";
@@ -34,8 +35,8 @@ export function bootCore(scope: BaseScope) {
   holdRetiredRole(primaryRole);
   // A node that claimed the primary while this server was off answers its calls with a newer epoch:
   // from that answer on this server writes nothing more (track T9). Only a node it paired and holds
-  // a token for is believed. Until one of them answered at this epoch, writes wait, so a primary
-  // back from a trip does not write first.
+  // a token for is believed. Until every one of them confirmed this epoch, writes wait, so a primary
+  // back from a trip does not write first (`primary-boot-hold.ts`).
   const pairedNodes = () => ctx.machineStore.list().filter((m): m is typeof m & { baseUrl: string } =>
     !!m.baseUrl && !isCloudBaseUrl(m.baseUrl) && readNodeToken(ctx.STATE_DIR, m.id) !== null);
   wireReplacedPrimary({
@@ -49,8 +50,16 @@ export function bootCore(scope: BaseScope) {
     restart: restartThisServerSoon,
   });
   if (primaryRole.isPrimary() && primaryRole.epoch() > 0 && pairedNodes().length > 0) {
-    holdInternalWritesUntilNodesAnswer();
-    console.log("[primary] waiting for a paired node to answer at this epoch before writing (bun run primary release ends the wait by hand)");
+    startBootHold({
+      role: primaryRole,
+      pairedNodes,
+      nodeFor: (url) => nodeForUrl(pairedNodes(), url),
+      onChange: (hold) => {
+        // At boot no socket is open yet: the interface reads the state with a GET when it connects.
+        try { ctx.broadcastToAll({ type: "primary:hold", hold, payload_version: 1 }); } catch { /* no socket yet */ }
+      },
+    });
+    console.log("[primary] waiting for every paired node to confirm this epoch before writing (the banner, POST /api/machines/primary-hold/release or bun run primary release end the wait by hand)");
   }
   if (!primaryRole.isPrimary()) {
     console.log(`[primary] this server is NOT the primary (epoch ${primaryRole.epoch()}): dispatcher, scheduled cards and hub reader stay off`);
