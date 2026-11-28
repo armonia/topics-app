@@ -72,9 +72,12 @@ export async function releaseHeld(projectId: string): Promise<number> {
   const m = held.get(projectId);
   if (!m) return 0;
   held.delete(projectId);
+  // Start them together: a held chat streams until its turn ends, so awaiting one by one would queue the rest behind it.
+  const results = await Promise.allSettled([...m.values()].map(async (run) => { await run(); }));
   let n = 0;
-  for (const run of m.values()) {
-    try { await run(); n++; } catch (err) { console.warn(`[turn-gate] held run failed: ${(err as Error).message}`); }
+  for (const r of results) {
+    if (r.status === "fulfilled") n++;
+    else console.warn(`[turn-gate] held run failed: ${(r.reason as Error)?.message ?? r.reason}`);
   }
   return n;
 }

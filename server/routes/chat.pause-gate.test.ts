@@ -56,9 +56,9 @@ afterAll(async () => {
 beforeEach(() => { resetHeldForTests(); turnsStarted = 0; });
 
 /** A chat inside its own project; `paused` opens the pause like the sweep does. */
-function chatInProject(paused: boolean): { sessionKey: string; projectId: string } {
+function chatInProject(paused: boolean, sharedFolder?: string): { sessionKey: string; projectId: string; folder: string } {
   const name = `c${++seq}`;
-  const folder = `${ROOT}/proj-${name}`;
+  const folder = sharedFolder ?? `${ROOT}/proj-${name}`;
   const now = new Date().toISOString();
   const sessionKey = `topic:${name}`;
   ctx.saveSingleTopic({
@@ -67,7 +67,7 @@ function chatInProject(paused: boolean): { sessionKey: string; projectId: string
   } as Topic);
   const projectId = projectIdOfFolder(ctx.db as never, folder);
   if (paused) openPauseWithLimit(ctx.db as never, projectId, 999);
-  return { sessionKey, projectId };
+  return { sessionKey, projectId, folder };
 }
 
 async function post(sessionKey: string, content: string, extra: Record<string, unknown> = {}): Promise<Response> {
@@ -159,5 +159,21 @@ describe("what was held is not lost", () => {
     expect(turnsStarted).toBe(1);
     expect(userRows(sessionKey).map((m) => m.content)).toEqual(["do the thing"]);
     expect(heldCount(projectId)).toBe(0);
+  });
+});
+
+describe("Continua releases every held chat at once", () => {
+  test("two held chats of one project both start, the first one's turn never ending", async () => {
+    const first = chatInProject(true);
+    const second = chatInProject(true, first.folder);
+    await post(first.sessionKey, "first job", { fromAgent: true });
+    await post(second.sessionKey, "second job", { fromAgent: true });
+    expect(heldCount(first.projectId)).toBe(2);
+
+    continueProject(ctx.db as never, first.projectId, 999);
+    fireProjectResumed(first.projectId);
+    // sendChat never resolves: the first turn does not finish, the second must not wait for it.
+    for (let i = 0; i < 100 && turnsStarted < 2; i++) await Bun.sleep(50);
+    expect(turnsStarted).toBe(2);
   });
 });
