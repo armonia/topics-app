@@ -45,7 +45,7 @@ import { runGit } from "../lib/run-git";
 import { githubPort } from "./ci-evidence";
 import { landViaPullRequest } from "./land-via-pull-request";
 import { discardWorktree } from "../lib/worktree-discard";
-import { advanceLiveCheckout, photographWork } from "./land-carry";
+import { advanceLiveCheckout, photographWork, precheckLiveCheckout, type AdvanceResult } from "./land-carry";
 import { mergeMessageRefused, neutralizeRefusedMergeMessage } from "./land-prepush-message";
 import { missingPackageManager, runScriptArgv } from "../lib/project-scripts";
 import { MIGRATIONS_DIR, findNumberCollisions } from "../../shared/migration-numbers";
@@ -1649,6 +1649,17 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           return { ok: false };
         }
 
+        /** The skipped result for a live checkout that cannot take the card now (the refusals of `land-carry.ts`). */
+        function skippedByLiveWork(cwd: string, refusal: Extract<AdvanceResult, { ok: false }>, photo: string): AutoMergeResult {
+          const files = refusal.files.slice(0, 5).join(", ");
+          const reason = refusal.code === "untracked-collision"
+            ? `il checkout ${cwd} ha un file non tracciato (${files}) dove la card ne aggiunge uno: spostalo o toglilo, poi riprova (il lavoro non committato è salvato in ${photo})`
+            : refusal.code === "dirty-overlap"
+              ? `il checkout ${cwd} ha modifiche non committate (${files}) a file che il land cambia e che non si fondono con la card. Il lavoro è salvato in ${photo}; non è un conflitto del ramo: fai commit di quei file, o lasciali, poi riprova${refusal.detail ? ` (${refusal.detail})` : ""}`
+              : `il checkout ${cwd} non si è lasciato portare avanti col lavoro non committato${files ? ` (${files})` : ""}: ${refusal.detail || "git ha rifiutato"} (lavoro salvato in ${photo})`;
+          return { status: "skipped", code: refusal.code, reason };
+        }
+
         /**
          * Land in a live checkout that holds work the merge must not fold in (staged
          * files, an edit to a file the merge changes, an untracked file in its way),
@@ -1683,6 +1694,10 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
             }
             const stopped = await lookBeforeMerge(wtPath);
             if (stopped) return stopped;
+            // BEFORE any merge: `mergeBranchHere` may merge a pull request on GitHub, which cannot be undone,
+            // and the live folder refusing afterwards would leave the card's code on main with the land "skipped".
+            const precheck = await precheckLiveCheckout(runGit, cwd, mergeRef());
+            if (!precheck.ok) return skippedByLiveWork(cwd, precheck, photo);
             const merged = await mergeBranchHere(wtPath);
             if (!merged.ok) {
               if (merged.reason) return { status: "skipped", code: merged.waiting ? "pull-request-waiting-ci" : "pull-request-land-failed", reason: merged.reason };
@@ -1695,15 +1710,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
               return { status: "skipped", code: "dirty-checkout", reason: `git non ha saputo dire il commit del merge; il lavoro non committato di ${cwd} è salvato in ${photo}` };
             }
             const moved = await advanceLiveCheckout(runGit, cwd, tip.stdout.trim());
-            if (!moved.ok) {
-              const files = moved.files.slice(0, 5).join(", ");
-              const reason = moved.code === "untracked-collision"
-                ? `il checkout ${cwd} ha un file non tracciato (${files}) dove la card ne aggiunge uno: spostalo o toglilo, poi riprova (il lavoro non committato è salvato in ${photo})`
-                : moved.code === "dirty-overlap"
-                  ? `il checkout ${cwd} ha modifiche non committate (${files}) a file che il land cambia e che non si fondono con la card. Il lavoro è salvato in ${photo}; non è un conflitto del ramo: fai commit di quei file, o lasciali, poi riprova`
-                  : `il checkout ${cwd} non si è lasciato portare avanti col lavoro non committato${files ? ` (${files})` : ""}: ${moved.detail || "git ha rifiutato"} (lavoro salvato in ${photo})`;
-              return { status: "skipped", code: moved.code, reason };
-            }
+            if (!moved.ok) return skippedByLiveWork(cwd, moved, photo);
             if (moved.kept?.length) log(`[automerge] ${taskId}: ${moved.kept.join(", ")} rewritten in ${cwd} during the land; their earlier live edits are in ${photo}`);
             // The merge commit is already neutral: finishing must not amend the live folder.
             return await finishMerged(cwd, live, checkoutBranch, true);

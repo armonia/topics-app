@@ -14,9 +14,12 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { EMBEDDED_MIGRATIONS } from "../db/migrations-embedded";
 import { LAND_CARRY_PREFIX } from "../services/land-carry";
+import { USER_ABORT_LOG_TITLE } from "./cancelled-notice";
+import { LAST_RECENT_MESSAGES_AT_SQL, lastRecentMessages } from "./ripresa-boot";
 import { countLosses, lostUncommitted, snapshotUncommitted } from "./lifecycle-losses";
 
-const NOW = Date.parse("2026-11-28T12:00:00.000Z");
+// Far from the wall clock on purpose: the count reads the clock it is given and never SQLite's own `now`.
+const NOW = Date.parse("2020-03-10T12:00:00.000Z");
 const iso = (agoMin: number) => new Date(NOW - agoMin * 60_000).toISOString();
 const opts = { staleMin: 10, localMachineId: "local" };
 
@@ -85,11 +88,50 @@ describe("cutTurns", () => {
     cutChat("cut4", 30, 1);
     expect(countLosses(db, NOW, opts).cutTurns.count).toBe(0);
   });
+  it("counts a person's message the restart left unanswered and the boot did not pick up", () => {
+    const sk = topic("un1");
+    message(sk, "user", 30, null);
+    expect(countLosses(db, NOW, opts).cutTurns.ids).toEqual([sk]);
+  });
+  it("does not count a person's message sent seconds ago, nor one the person stopped, nor one in a card's chat", () => {
+    const fresh = topic("un2");
+    message(fresh, "user", 0.5, null);
+    const stopped = topic("un3");
+    message(stopped, "user", 30, null);
+    db.run("INSERT INTO activity_log (id, session_key, category, title, timestamp) VALUES ('a1', ?, 'stream', ?, ?)", [stopped, USER_ABORT_LOG_TITLE, iso(29)]);
+    const carded = topic("un4");
+    message(carded, "user", 30, null);
+    task("c-un4", { status: "in_progress", assigned_topic_id: "un4", dispatch_state: "working", in_progress_at: iso(40) });
+    expect(countLosses(db, NOW, { staleMin: 0, localMachineId: null }).cutTurns.ids).toEqual([]);
+  });
+  it("does not count a person's message older than the resume window", () => {
+    const sk = topic("un5");
+    message(sk, "user", 25 * 60 + 30, null);
+    expect(countLosses(db, NOW, opts).cutTurns.count).toBe(0);
+  });
   it("does not count a turn the person stopped (no verdict of ours on it)", () => {
     const sk = topic("cut5");
     const u = message(sk, "user", 35, null);
     message(sk, "assistant", 30, [{ kind: "text", text: "parziale" }, tool], { parent: u });
     expect(countLosses(db, NOW, opts).cutTurns.count).toBe(0);
+  });
+});
+
+describe("the recent-rows window", () => {
+  it("is cut on the clock it is given: same rows as SQLite's own clock when that is the wall clock, none outside 25 hours", () => {
+    const sk = topic("win1");
+    const wall = Date.now();
+    const at = (agoMin: number) => new Date(wall - agoMin * 60_000).toISOString();
+    db.run("INSERT INTO messages (id, session_key, role, content, timestamp, sort_order) VALUES ('w-in', ?, 'user', 'x', ?, 1)", [sk, at(24 * 60)]);
+    const old = topic("win2");
+    db.run("INSERT INTO messages (id, session_key, role, content, timestamp, sort_order) VALUES ('w-out', ?, 'user', 'x', ?, 2)", [old, at(26 * 60)]);
+    const ids = (rows: Array<{ id: string }>) => rows.map((r) => r.id);
+    expect(ids(lastRecentMessages(db, wall))).toEqual(["w-in"]);
+    // The same rows SQLite's own clock gives (the cut the sweep used before it took a clock).
+    const onSqliteClock = LAST_RECENT_MESSAGES_AT_SQL.replace("?", "strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-25 hours')");
+    expect(ids(db.query(onSqliteClock).all() as Array<{ id: string }>)).toEqual(["w-in"]);
+    // Seen from two days later, the same rows are out of the window: the cut follows the given clock.
+    expect(lastRecentMessages(db, wall + 48 * 3_600_000)).toEqual([]);
   });
 });
 
@@ -127,14 +169,22 @@ describe("stuckCards", () => {
 
 describe("outbox", () => {
   const sqlNow = (agoMin: number) => new Date(NOW - agoMin * 60_000).toISOString().slice(0, 19).replace("T", " ");
-  it("counts a delivery left in the queue, and one left `delivering`", () => {
+  const delivery = (key: string, state: string, agoMin: number) =>
+    db.run("INSERT INTO deliveries (key, kind, state, created_at, updated_at) VALUES (?, 'job', ?, ?, ?)", [key, state, iso(agoMin), iso(agoMin)]);
+  it("counts a queued delivery and a send the restart cut (`unknown`: nobody retries it)", () => {
     db.run("INSERT INTO pending_deliveries (task_id, pathname, body_json, created_at) VALUES ('t1', '/p', '{}', ?)", [sqlNow(60)]);
-    db.run("INSERT INTO deliveries (key, kind, state, created_at, updated_at) VALUES ('job-1', 'job', 'delivering', ?, ?)", [iso(60), iso(60)]);
+    delivery("job-1", "unknown", 60);
     expect(countLosses(db, NOW, opts).outbox.ids.sort()).toEqual(["delivery:job-1", "pending:t1"]);
   });
-  it("does not count a young row, nor a delivery that went out", () => {
+  it("does not count a mail waiting for the person's yes (`pending`), nor a send in flight (`delivering`)", () => {
+    delivery("mail:waiting-1", "pending", 600);
+    delivery("job-live", "delivering", 60);
+    expect(countLosses(db, NOW, opts).outbox.count).toBe(0);
+  });
+  it("does not count a young row, nor a delivery that went out or was refused with a reason", () => {
     db.run("INSERT INTO pending_deliveries (task_id, pathname, body_json, created_at) VALUES ('t2', '/p', '{}', ?)", [sqlNow(1)]);
-    db.run("INSERT INTO deliveries (key, kind, state, created_at, updated_at) VALUES ('job-2', 'job', 'delivered', ?, ?)", [iso(60), iso(60)]);
+    delivery("job-young", "unknown", 1);
+    for (const state of ["delivered", "delivery_failed", "not_delivered", "empty"]) delivery(`job-${state}`, state, 60);
     expect(countLosses(db, NOW, opts).outbox.count).toBe(0);
   });
 });

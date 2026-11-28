@@ -447,7 +447,7 @@ export function answersPersonsMessage(db: Pick<Database, "query">, sessionKey: s
 
 /** The person's message is a /compact the CLI carried out: its `manual`
  *  compaction marker is anchored on it, and it outlives a reload. */
-function compactionCarriedOut(db: Pick<Database, "query">, sessionKey: string, messageId: string): boolean {
+export function compactionCarriedOut(db: Pick<Database, "query">, sessionKey: string, messageId: string): boolean {
   return !!db.query(
     `SELECT 1 FROM compaction_markers WHERE session_key = ? AND after_message_id = ? AND trigger = 'manual' LIMIT 1`,
   ).get(sessionKey, messageId);
@@ -695,7 +695,7 @@ function lastInterruption(blocks: ContentBlock[] | null): { cause?: unknown; tex
  * message would be resent as "unanswered" (topic c5d57a41, 24/09). A database
  * without `activity_log` is no evidence, not an error.
  */
-function durableStopSince(db: Pick<Database, "query">, sessionKey: string, sinceIso: string): RecordedTurnEnd | undefined {
+export function durableStopSince(db: Pick<Database, "query">, sessionKey: string, sinceIso: string): RecordedTurnEnd | undefined {
   try {
     const row = db.query(
       `SELECT timestamp FROM activity_log
@@ -952,13 +952,23 @@ export async function cutTurnResumable(ctx: CtxRipresa, sessionKey: string): Pro
  * in `idx_messages_session`. Same rows: a chat whose last row is recent has a
  * recent row. No INDEXED BY: the only usable constraint is the timestamp range,
  * and a database without that index still answers (db-sweep-plans.test.ts
- * checks the plan and the rows).
+ * checks the plan and the rows). The window's cut is a bound parameter taken from the
+ * caller's clock (`lastRecentMessages`): the sweep passes its own now, the counter its own.
  */
-export const LAST_RECENT_MESSAGES_SQL = `SELECT m.session_key AS sk, m.id AS id, m.role AS ruolo, m.blocks AS blocks, m.timestamp AS ts
+export const LAST_RECENT_MESSAGES_AT_SQL = `SELECT m.session_key AS sk, m.id AS id, m.role AS ruolo, m.blocks AS blocks, m.timestamp AS ts
   FROM messages m
- WHERE m.timestamp >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-25 hours')
+ WHERE m.timestamp >= ?
    AND m.rowid = (SELECT MAX(rowid) FROM messages WHERE session_key = m.session_key
                     AND ${NOT_STEERED_ROW})`;
+
+/** How far back a chat's last row can still be one a resume concerns. */
+export const RECENT_MESSAGES_WINDOW_MS = 25 * 60 * 60 * 1000;
+
+/** Last row of every chat written in the window that ends at `nowMs`. */
+export function lastRecentMessages(db: Pick<Database, "query">, nowMs: number): LastRow[] {
+  const cutoff = new Date(nowMs - RECENT_MESSAGES_WINDOW_MS).toISOString();
+  return db.query(LAST_RECENT_MESSAGES_AT_SQL).all(cutoff) as LastRow[];
+}
 
 /**
  * I TURNI CHE ABBIAMO UCCISO NOI, RIPRESI DA NOI.
@@ -993,8 +1003,8 @@ export async function riprendiTurniInterrotti(
   try {
     // L'ULTIMO messaggio di ogni chat, che è l'unico che possa essere
     // «interrotto»: più indietro è storia, e l'utente ci ha già parlato sopra.
-    const righe = ctx.db.query(LAST_RECENT_MESSAGES_SQL).all() as LastRow[];
     const ora = Date.now();
+    const righe = lastRecentMessages(ctx.db, ora);
     const bootedAtMs = ctx.bootedAtMs ?? ora - process.uptime() * 1000;
     for (const found of righe) {
       const assessed = await assessLastRow(ctx, found, ora);
