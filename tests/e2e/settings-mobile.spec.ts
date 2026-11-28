@@ -271,18 +271,19 @@ test("il fuso orario si sceglie nel menu dell'app, si salva sul server e torna d
   const onServer = async () => ((await (await page.request.get("/api/app-settings")).json()) as { settings: { timeZone: string | null } }).settings.timeZone;
   expect(await onServer()).toBeNull();
 
-  // Asia/Kolkata is +05:30 with no daylight saving: a stable rule on every ICU table.
+  // Asia/Tokyo: no daylight saving and the same name in every engine. Not Asia/Kolkata:
+  // Chromium's Intl.supportedValuesOf lists it as «Asia/Calcutta» (red on CI, 28/11).
   await trigger.click();
-  await page.getByRole("listbox").getByRole("option", { name: "Asia/Kolkata", exact: true }).click();
-  await expect(trigger).toHaveText("Asia/Kolkata");
-  await expect.poll(onServer).toBe("Asia/Kolkata");
+  await page.getByRole("listbox").getByRole("option", { name: "Asia/Tokyo", exact: true }).click();
+  await expect(trigger).toHaveText("Asia/Tokyo");
+  await expect.poll(onServer).toBe("Asia/Tokyo");
 
   // THE CHOICE SURVIVES A RELOAD: it comes from the server, not from localStorage.
   await page.reload();
   await theFingerIsReal(page);
   await expect(page.getByTestId("sidebar-topics-menu")).toBeVisible({ timeout: 15_000 });
   await openUserMenuLevel(page, "appearance");
-  await expect(page.getByTestId("settings-time-zone")).toHaveText("Asia/Kolkata");
+  await expect(page.getByTestId("settings-time-zone")).toHaveText("Asia/Tokyo");
 
   // Put back as it was: the first entry is the device's zone and saves NULL.
   await page.getByTestId("settings-time-zone").click();
