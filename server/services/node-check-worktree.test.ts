@@ -187,6 +187,29 @@ describe("the measure is pinned to the delivered commit, not to the branch tip",
   }, WITH_REAL_GIT);
 });
 
+describe("a reattached node check checkout follows the realign", () => {
+  test("opened on A, reattached on B: head() is B", async () => {
+    const { repo, checks } = repoWithNodeBranch();
+    const commitA = git(repo, "rev-parse", BRANCH).trim();
+    const lease = await openNodeCheckWorktree({
+      git: realGit, repoPath: repo, commit: commitA, root: checks, taskId: "reattach-test",
+      resolveHead: async (cwd) => git(cwd, "rev-parse", "HEAD").trim(),
+    });
+    expect(lease).not.toBeNull();
+    // The pre-check realign merges main into the card branch: B is that merge.
+    git(repo, "switch", "-q", BRANCH);
+    git(repo, "merge", "-q", "--no-edit", "main");
+    git(repo, "switch", "-q", "main");
+    const commitB = git(repo, "rev-parse", BRANCH).trim();
+    expect(commitB).not.toBe(commitA);
+    expect(await lease!.head()).toBe(commitA);
+
+    expect(await lease!.reattach!(commitB)).toBe(true);
+    expect(await lease!.head()).toBe(commitB);
+    await lease!.release();
+  }, WITH_REAL_GIT);
+});
+
 describe("the meter recreates the checkout from the planted branch when the commit itself is unresolvable", () => {
   test("a commit this checkout cannot resolve falls back to the branch tip (90cd0fcd)", async () => {
     const { repo, checks } = repoWithNodeBranch();
