@@ -34,7 +34,7 @@
 import { join } from "path";
 import net from "net";
 import { chatSourceId, createChatPreviews, isChatSource, CHAT_SOURCE_PREFIX } from "./preview-chat";
-import { holdsOwnEvidence, isDurablePreviewEvidence } from "./preview-own-evidence";
+import { isDurablePreviewEvidence } from "./preview-own-evidence";
 
 /**
  * Every note about the preview opens with this, and that is what makes them ONE
@@ -215,13 +215,25 @@ export interface PreviewManagerDeps {
   /** Render a PNG of `url` at `width` px to `outPath`. Best-effort → boolean. */
   screenshot(url: string, outPath: string, opts: { width: number }): Promise<boolean>;
   /**
-   * D20, visual proof: once the evidence shot is good, best-effort writes the
-   * `visual-proof.json` entry (375/768/1440/3440 px) for every `.tsx` the task's
-   * branch touches under the consumer's declared UI roots — the file
-   * `check-design-system --base` reads instead of today's `--changed ""`
-   * placeholder. Absent ⇒ off (no proof written, as today).
+   * D20, visual proof: best-effort writes the `visual-proof.json` entry
+   * (375/768/1440/3440 px) for every `.tsx` the task's branch touches under
+   * the consumer's declared UI roots — the file `check-design-system --base`
+   * reads instead of the old `--changed ""` placeholder. Called whenever
+   * `needsVisualProof` says there is something to prove, even when the
+   * thumbnail question is answered separately (own evidence kept, placeholder
+   * page, blank shot): `url` is `null` when no page worth photographing was
+   * reachable, and `unavailableReason` says why, for the caller to leave a
+   * note instead of silently doing nothing. Absent ⇒ off (no proof written).
    */
-  writeVisualProof?(args: { taskId: string; wt: PreviewWorktree; url: string }): Promise<{ failure: string } | void>;
+  writeVisualProof?(args: { taskId: string; wt: PreviewWorktree; url: string | null; unavailableReason?: string }): Promise<{ failure: string } | void>;
+  /**
+   * Cheap precheck (no boot, no screenshot): does this worktree touch any
+   * `.tsx` under the D20 UI roots since its base branch? Decides whether a
+   * card with its own durable evidence, or one whose live page never came up
+   * usefully, still needs a `url` resolved JUST to feed `writeVisualProof`.
+   * Absent ⇒ never (no behaviour change for a host that doesn't wire D20).
+   */
+  needsVisualProof?(taskId: string, wt: PreviewWorktree): boolean;
   /**
    * Why the last capture produced nothing, in one line. A machine with no
    * browser installed failed mute, and the card reached review with no photo
@@ -743,7 +755,33 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
     const explain = opts?.explain === true;
     try {
       const existing = deps.currentPreviewImage?.(taskId);
-      if (!explain && isDurablePreviewEvidence(existing, deps.previewEvidenceExists)) { log(`[preview] preserving durable evidence for ${taskId}; live capture not needed`); return; }
+      const keepsOwnEvidence = !explain && isDurablePreviewEvidence(existing, deps.previewEvidenceExists);
+      // D20 is a DIFFERENT question than the card's thumbnail, and it must be
+      // asked even when the thumbnail question is already settled (own
+      // evidence kept) or answers badly (placeholder, blank shot, empty app
+      // shell): those three cases used to skip `writeVisualProof` entirely, so
+      // a `.tsx` behind an agent's own evidence, or behind a worktree that
+      // never served a useful page, never got proven. `needsProof` decides
+      // ONCE whether it is worth resolving a `url` at all for a card that has
+      // nothing to prove — the common case, where nothing below changes.
+      const wt = deps.worktreeOf(taskId);
+      const needsProof = Boolean(wt && deps.needsVisualProof?.(taskId, wt));
+      async function tryWriteProof(url: string | null, unavailableReason: string | null): Promise<void> {
+        if (!wt || !needsProof || !deps.writeVisualProof) return;
+        try {
+          const outcome = await deps.writeVisualProof({ taskId, wt, url, unavailableReason: unavailableReason ?? undefined });
+          if (outcome && "failure" in outcome) {
+            deps.addReviewNote(taskId, {
+              kind: "service",
+              replaces: VISUAL_PROOF_NOTE_SLOT,
+              content: `${VISUAL_PROOF_NOTE_PREFIX} non scritta. ${outcome.failure}.`,
+            });
+          }
+        } catch (err) {
+          log(`[preview] writeVisualProof failed for ${taskId}`, err);
+        }
+      }
+      if (keepsOwnEvidence && !needsProof) { log(`[preview] preserving durable evidence for ${taskId}; live capture not needed`); return; }
       const cur = deps.currentOutputUrl(taskId);
 
       // If the agent already left a LIVE local server (its own run_script dev
@@ -816,6 +854,7 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
             content: `${PREVIEW_NOTE_PREFIX} non avviata. ${bootFailure}.`,
           });
         }
+        await tryWriteProof(null, bootFailure ?? "nessuna anteprima disponibile per questo worktree");
         return;
       }
 
@@ -855,6 +894,20 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
             : `${PREVIEW_NOTE_PREFIX} ⚠️ nessuna evidenza allegata. ${url} ${why}. ` +
               "Un'evidenza falsa è peggio di nessuna evidenza. Se il worktree serve un bundle, costruiscilo (`cd client && bun run build`) e allega tu l'anteprima.",
         });
+        await tryWriteProof(null, `l'anteprima viva ${why}`);
+        return;
+      }
+
+      // D20 wants its own shot even when the thumbnail question is already
+      // settled by the card's own evidence: run the proof capture off the
+      // real `url`, then stop before touching the thumbnail at all.
+      if (keepsOwnEvidence) {
+        await tryWriteProof(url, null);
+        log(`[preview] preserving durable evidence for ${taskId}; proof captured separately`);
+        deps.addReviewNote(taskId, {
+          content: `${PREVIEW_NOTE_PREFIX} viva su ${url}, ma la card ha già un'evidenza propria: non la sostituisco.`,
+          replaces: PREVIEW_NOTE_SLOT,
+        });
         return;
       }
 
@@ -890,6 +943,7 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
           replaces: PREVIEW_NOTE_SLOT,
           content: `${PREVIEW_NOTE_PREFIX} ritirata. ${url} ha risposto e la foto e' venuta, ma e' una pagina bianca: un'evidenza falsa e' peggio di nessuna evidenza.`,
         });
+        await tryWriteProof(null, "lo scatto e' una pagina bianca, non il lavoro della card");
         return;
       }
 
@@ -908,45 +962,21 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
           replaces: PREVIEW_NOTE_SLOT,
           content: `${PREVIEW_NOTE_PREFIX} ritirata. ${url} ha risposto e la foto e' venuta, ma mostra la schermata vuota dell'app: un'evidenza falsa e' peggio di nessuna evidenza.`,
         });
+        await tryWriteProof(null, "lo scatto mostra l'app vuota (nessun topic aperto), non il lavoro della card");
         return;
       }
 
       if (shot) {
-        // The D20 gate is a different question than the card's thumbnail: even
-        // when the card's own evidence is kept as-is below, the touched `.tsx`
-        // files still want their visual-proof.json entry. Best-effort, must not
-        // block the rest of the delivery.
-        const wt = deps.worktreeOf(taskId);
-        if (wt && deps.writeVisualProof) {
-          try {
-            const outcome = await deps.writeVisualProof({ taskId, wt, url });
-            if (outcome && "failure" in outcome) {
-              deps.addReviewNote(taskId, {
-                kind: "service",
-                replaces: VISUAL_PROOF_NOTE_SLOT,
-                content: `${VISUAL_PROOF_NOTE_PREFIX} non scritta. ${outcome.failure}.`,
-              });
-            }
-          } catch (err) {
-            log(`[preview] writeVisualProof failed for ${taskId}`, err);
-          }
-        }
-        // Evidence somebody chose is not replaced: `preview-own-evidence.ts`.
-        const isOwnEvidence = holdsOwnEvidence(deps.currentPreviewImage?.(taskId), explain, deps.previewEvidenceExists);
-        if (isOwnEvidence) {
-          log(`[preview] not overwriting ${taskId}'s own evidence with the auto-capture`);
-          deps.addReviewNote(taskId, {
-            content: `${PREVIEW_NOTE_PREFIX} viva su ${url}, ma la card ha già un'evidenza propria: non la sostituisco.`,
-            replaces: PREVIEW_NOTE_SLOT,
-          });
-        } else {
-          try { deps.setPreviewImage(taskId, outPath); } catch (err) { log(`[preview] setPreviewImage failed for ${taskId}`, err); }
-          deps.addReviewNote(taskId, {
-            content: `${PREVIEW_NOTE_PREFIX} viva e pronta su ${url}`,
-            media: [outPath],
-            replaces: PREVIEW_NOTE_SLOT,
-          });
-        }
+        // `keepsOwnEvidence` already handled above and returned: by the time we
+        // get here there is no own evidence left to protect, so the capture
+        // always becomes the card's evidence.
+        await tryWriteProof(url, null);
+        try { deps.setPreviewImage(taskId, outPath); } catch (err) { log(`[preview] setPreviewImage failed for ${taskId}`, err); }
+        deps.addReviewNote(taskId, {
+          content: `${PREVIEW_NOTE_PREFIX} viva e pronta su ${url}`,
+          media: [outPath],
+          replaces: PREVIEW_NOTE_SLOT,
+        });
       } else {
         const why = deps.screenshotFailure?.() ?? null;
         deps.addReviewNote(taskId, {
