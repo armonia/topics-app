@@ -75,7 +75,7 @@ export interface AlertTextInput {
   limit: number | null;
   link: string;
   /** The two heaviest chats or cards, with their model. */
-  heaviest?: TopChatEntry[];
+  topChats?: TopChatEntry[];
 }
 
 /** "chat «title» (model) 4.2": the two heaviest, joined, empty when there are none. */
@@ -90,7 +90,7 @@ export function topChatsSummary(entries: TopChatEntry[] | undefined): string {
 export function pauseAlertText(i: AlertTextInput): string {
   const points = i.points24h !== null ? i.points24h.toFixed(1) : "?";
   const limit = i.limit !== null ? i.limit : "?";
-  const heavy = topChatsSummary(i.heaviest);
+  const heavy = topChatsSummary(i.topChats);
   const weigh = heavy ? ` Pesano di più: ${heavy}.` : ""; // allow-italian: outbound message text, product default language
   return `${i.projectName}: in pausa, ${points} punti sul limite di ${limit} nelle 24 ore.${weigh} ${i.link}`; // allow-italian: outbound message text, product default language
 }
