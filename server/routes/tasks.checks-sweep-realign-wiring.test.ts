@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTasksRouter } from "./tasks";
 import { freshDb, makeCtx, call } from "./tasks-test-support";
+import { resolveNodeCheckoutTarget } from "../services/node-check-worktree";
 
 describe("sweep remeasure of a node delivery (taskCheckoutRef null for a planted branch)", () => {
   let db: Database;
@@ -52,5 +53,58 @@ describe("sweep remeasure of a node delivery (taskCheckoutRef null for a planted
     }
 
     expect(reattached).toEqual(["bbbbbbb2"]);
+    const row = db.query("SELECT checks_commit AS c FROM tasks WHERE id = ?").get(task.id) as { c: string | null };
+    expect(row.c).toBe("bbbbbbb2");
+  });
+
+  /**
+   * Card 0a3fed8f (28/11), the other half of the bug: a restart between a
+   * realign that already ran and `recapture` leaves the row on the
+   * pre-realign commit, with nothing left for THIS realign to report (the
+   * branch is already where it should be). `nodeDeliveryCheckout` must still
+   * open on the branch's actual tip, not on the row's stale `deliveryCommit`,
+   * or the card measures the old commit forever.
+   */
+  test("restart between the realign and recapture: the checkout still follows the branch tip", async () => {
+    const reattached: string[] = [];
+    const branchTip = "bbbbbbb2";
+    let head = "aaaaaaa1";
+    let sweep: (() => Promise<number>) | null = null;
+    const router = createTasksRouter(makeCtx(db, []), undefined, {
+      taskCheckoutRef: async () => null,
+      // Nothing to realign this round: a previous attempt already did it and never recaptured.
+      realignForChecks: async () => ({ ok: true, note: null }),
+      nodeDeliveryCheckout: async (taskId: string) => {
+        const row = db.query("SELECT delivery_commit AS c FROM tasks WHERE id = ?").get(taskId) as { c: string };
+        const lease = {
+          cwd,
+          head: async () => head,
+          reattach: async (c: string) => { reattached.push(c); head = c; return true; },
+          release: async () => {},
+        };
+        const target = await resolveNodeCheckoutTarget(
+          { resolveCommit: async () => branchTip, isAncestor: async () => true },
+          cwd, "topics/node", row.c,
+        );
+        if (target !== row.c) await lease.reattach(target);
+        return lease;
+      },
+      onAutoLand: (api: { sweepAutoLand: () => Promise<number> }) => { sweep = api.sweepAutoLand; },
+    } as unknown as Parameters<typeof createTasksRouter>[2]);
+    const task = await (await call(router, "POST", "/api/sessions/s1/tasks", { text: "consegna nodo" }))!.json();
+    await call(router, "PATCH", `/api/boards/${task.projectId}/settings`, { reviewChecks: [{ name: "bar", cmd: "exit 0" }] });
+    db.run("UPDATE tasks SET status = 'review', delivery_branch = 'topics/node', delivery_commit = 'aaaaaaa1' WHERE id = ?", [task.id]);
+
+    await sweep!();
+
+    for (let i = 0; i < 100; i++) {
+      const row = db.query("SELECT checks_state AS s FROM tasks WHERE id = ?").get(task.id) as { s: string | null };
+      if (row.s) break;
+      await Bun.sleep(100);
+    }
+
+    expect(reattached).toEqual(["bbbbbbb2"]);
+    const row = db.query("SELECT checks_commit AS c FROM tasks WHERE id = ?").get(task.id) as { c: string | null };
+    expect(row.c).toBe("bbbbbbb2");
   });
 });

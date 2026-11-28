@@ -28,7 +28,7 @@ import { execFileSync } from "child_process";
 import { existsSync, mkdirSync, readdirSync, mkdtempSync, renameSync, rmSync, unlinkSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { basename, join } from "path";
-import { createNodeCheckWorktrees, nodeCheckRoot, openNodeCheckWorktree } from "./node-check-worktree";
+import { createNodeCheckWorktrees, nodeCheckRoot, openNodeCheckWorktree, resolveNodeCheckoutTarget } from "./node-check-worktree";
 import { createTaskAutoMerge } from "./task-automerge";
 import { awaitCiEvidence, githubPort } from "./ci-evidence";
 import { fakeClock, fakePort, run } from "./ci-evidence.testkit";
@@ -480,4 +480,53 @@ describe("no node check checkout outlives the server that opened it", () => {
     expect(listed(repo)).toHaveLength(2);
     await lease!.release();
   }, WITH_REAL_GIT);
+});
+
+/**
+ * Card 0a3fed8f (28/11): a server restart between a pre-review realign and
+ * `recapture` leaves `deliveryCommit` on the row stale — the branch tip moved
+ * on, the row did not. The checkout must follow the tip when it is actually
+ * ahead of the row's commit, and stay on the row's commit for every other
+ * case (nothing moved, git cannot tell, or the row is somehow ahead).
+ */
+describe("resolveNodeCheckoutTarget: which commit a node checkout opens on", () => {
+  test("the branch tip moved past deliveryCommit: follow it", async () => {
+    const target = await resolveNodeCheckoutTarget(
+      { resolveCommit: async () => "bbbbbbb2", isAncestor: async () => true },
+      "/repo", "topics/x", "aaaaaaa1",
+    );
+    expect(target).toBe("bbbbbbb2");
+  });
+
+  test("tip equals the delivered commit: nothing to follow", async () => {
+    const target = await resolveNodeCheckoutTarget(
+      { resolveCommit: async () => "aaaaaaa1", isAncestor: async () => { throw new Error("must not be asked"); } },
+      "/repo", "topics/x", "aaaaaaa1",
+    );
+    expect(target).toBe("aaaaaaa1");
+  });
+
+  test("git cannot tell ancestry (null): stay on the row's commit, never guess", async () => {
+    const target = await resolveNodeCheckoutTarget(
+      { resolveCommit: async () => "bbbbbbb2", isAncestor: async () => null },
+      "/repo", "topics/x", "aaaaaaa1",
+    );
+    expect(target).toBe("aaaaaaa1");
+  });
+
+  test("the tip is NOT an ancestor's descendant (a reset, a different history): stay on the row's commit", async () => {
+    const target = await resolveNodeCheckoutTarget(
+      { resolveCommit: async () => "ccccccc3", isAncestor: async () => false },
+      "/repo", "topics/x", "aaaaaaa1",
+    );
+    expect(target).toBe("aaaaaaa1");
+  });
+
+  test("resolving the tip fails: stay on the row's commit", async () => {
+    const target = await resolveNodeCheckoutTarget(
+      { resolveCommit: async () => { throw new Error("git unreachable"); }, isAncestor: async () => true },
+      "/repo", "topics/x", "aaaaaaa1",
+    );
+    expect(target).toBe("aaaaaaa1");
+  });
 });
