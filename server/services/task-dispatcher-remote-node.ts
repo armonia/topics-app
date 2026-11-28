@@ -656,9 +656,19 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         host.endRun(task.id, runNo);
         // A veto while the node itself is beating is not a failed wake: the machine is up and the
         // hook could not prove it (28/11: winwake failed with the tunnel alive, four seats shut for
-        // hours). The card retries in 5 minutes with the hook's own words; no failure is counted.
+        // hours), so the WAKE breaker stays untouched. It is still a refusal by a live node, counted
+        // on the hang breaker (timer only, no liveness): a node that is up and refuses every card
+        // (scp, disk, bundle) must still close, or an overflowed card never leaves it.
         if (wakeBreaker.alive(machineId)) {
-          deferForSilentNode(task, `il nodo «${name}» non è pronto: ${verdict.reason}`);
+          hangBreaker.failure(machineId);
+          const refusedUntil = hangBreaker.openUntil(machineId);
+          if (refusedUntil && !task.overflowedAt) {
+            try {
+              svc.addComment({ taskId: task.id, author: "system", kind: "service",
+                content: `«${name}» è attivo ma rifiuta le card da più tentativi: fino alle ${hourLabel(refusedUntil)} non gli mando altre card.` });
+            } catch { /* the note never blocks the deferral */ }
+          }
+          deferForSilentNode(task, `il nodo «${name}» non è pronto: ${verdict.reason}`, refusedUntil);
           return;
         }
         wakeBreaker.failure(machineId);
