@@ -7,6 +7,7 @@
  * @covers USAGE-30
  */
 import { describe, expect, test } from "bun:test";
+import { EventEmitter } from "node:events";
 import {
   CONTINUE_GRACE_PCT, continueProject, nextLocalMidnight, openPauseIfNeeded, pauseUntilTomorrow, readProjectQuotaRow,
 } from "./project-pause";
@@ -29,30 +30,48 @@ describe("parseOwnerAlertCommand", () => {
   });
 });
 
+/** A fake child process: records stdin, closes with `code` on the next tick. */
+function fakeSpawn(calls: Array<{ exe: string; args: string[]; input: string }>, code: number, stderr = "") {
+  return ((exe: string, args: string[]) => {
+    const child = new EventEmitter() as EventEmitter & { stdin: unknown; stderr: EventEmitter };
+    child.stderr = new EventEmitter();
+    child.stdin = { on() {}, end(input: string) { calls.push({ exe, args, input }); } };
+    setTimeout(() => { if (stderr) child.stderr.emit("data", Buffer.from(stderr)); child.emit("close", code); }, 0);
+    return child;
+  }) as never;
+}
+
 describe("sendOwnerAlert", () => {
-  test("null argv (command empty/unset): spawns nothing", () => {
+  test("null argv (command empty/unset): spawns nothing", async () => {
     let called = 0;
-    sendOwnerAlert(null, "text", { spawn: (() => { called++; return {} as never; }) as never });
+    await sendOwnerAlert(null, "text", { spawn: (() => { called++; return {} as never; }) as never });
     expect(called).toBe(0);
   });
 
-  test("runs the resolved executable with the rest as argv, and the text on stdin", () => {
+  test("runs the resolved executable with the rest as argv, and the text on stdin", async () => {
     const calls: Array<{ exe: string; args: string[]; input: string }> = [];
-    sendOwnerAlert(["mycmd", "send-to", "whatsapp"], "ciao", { // allow-italian: test fixture text
+    await sendOwnerAlert(["mycmd", "send-to", "whatsapp"], "ciao", { // allow-italian: test fixture text
       resolve: (name) => `/resolved/${name}`,
-      spawn: ((exe: string, args: string[], opts: { input: string }) => {
-        calls.push({ exe, args, input: opts.input });
-        return { status: 0, error: undefined, stderr: Buffer.from("") } as never;
-      }) as never,
+      spawn: fakeSpawn(calls, 0),
     });
     expect(calls).toEqual([{ exe: "/resolved/mycmd", args: ["send-to", "whatsapp"], input: "ciao" }]); // allow-italian: test fixture text
   });
 
-  test("a failed spawn only warns, never throws", () => {
-    expect(() => sendOwnerAlert(["mycmd"], "x", {
-      resolve: (name) => name,
-      spawn: (() => ({ status: 1, error: undefined, stderr: Buffer.from("boom") })) as never,
-    })).not.toThrow();
+  test("does not block: returns a pending promise before the child is gone", () => {
+    const calls: Array<{ exe: string; args: string[]; input: string }> = [];
+    const p = sendOwnerAlert(["mycmd"], "x", { resolve: (n) => n, spawn: fakeSpawn(calls, 0) });
+    expect(calls.length).toBe(1);
+    expect(p).toBeInstanceOf(Promise);
+    return p;
+  });
+
+  test("a failed child only warns, never rejects", async () => {
+    const calls: Array<{ exe: string; args: string[]; input: string }> = [];
+    await sendOwnerAlert(["mycmd"], "x", { resolve: (n) => n, spawn: fakeSpawn(calls, 1, "boom") });
+  });
+
+  test("a spawn that throws only warns", async () => {
+    await sendOwnerAlert(["mycmd"], "x", { resolve: (n) => n, spawn: (() => { throw new Error("ENOENT"); }) as never });
   });
 });
 
