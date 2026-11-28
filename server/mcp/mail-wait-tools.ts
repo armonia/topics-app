@@ -1,8 +1,8 @@
 /**
- * THE TWO MAIL-WAIT TOOLS (track E2 of change posta-per-gli-agenti), kept out of
+ * THE TWO MAIL-WAIT TOOLS (track E2 of the mail-for-agents change), kept out of
  * `tool-catalog.ts` because `check:bloat` counts its lines.
  */
-const MODIFICA = {
+const WRITE_HINTS = {
   readOnlyHint: false,
   destructiveHint: false,
   idempotentHint: false,
@@ -29,12 +29,12 @@ export const MAIL_WAIT_TOOLS = [
     },
     required: ["mailbox", "from"],
   },
-  annotations: MODIFICA,
+  annotations: WRITE_HINTS,
 },
 {
   name: "cancel_mail_wait",
   description: "Withdraw a wait made with wait_for_mail while it is still open: no wake follows. A wait that already completed cannot be withdrawn.",
   inputSchema: { type: "object", properties: { wait_id: { type: "string", description: "The id wait_for_mail returned." } }, required: ["wait_id"] },
-  annotations: MODIFICA,
+  annotations: WRITE_HINTS,
 },
 ] as const;
