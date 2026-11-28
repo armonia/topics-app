@@ -10,7 +10,7 @@
  * the launch.
  */
 import type { Database } from "bun:sqlite";
-import { isRepeatedWallTime, nextOccurrence, type JobSchedule } from "../../shared/schedule";
+import { isRepeatedWallTime, nextOccurrence, zoneUsedBy, type JobSchedule } from "../../shared/schedule";
 import { deviceTimeZone } from "../lib/device-time-zone";
 import { parseJob, parseRun, type ScheduledJobRow, type RunRow, type ScheduledJob, type ScheduledRun, type RunStatus, type MissedCause, type JobAction } from "./store";
 
@@ -221,9 +221,37 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
         }
       }
       const next = job.schedule.kind === "at" ? null : slotAfter(job.schedule, first, instant);
-      db.prepare("UPDATE scheduled_jobs SET next_run_at = ?, enabled = ?, updated_at = ? WHERE id = ?")
-        .run(next ? next.toISOString() : null, job.schedule.kind === "at" ? 0 : job.enabled ? 1 : 0, instant.toISOString(), job.id);
+      db.prepare("UPDATE scheduled_jobs SET next_run_at = ?, next_run_zone = ?, enabled = ?, updated_at = ? WHERE id = ?")
+        .run(next ? next.toISOString() : null, zoneUsedBy(job.schedule, resolveLocal), job.schedule.kind === "at" ? 0 : job.enabled ? 1 : 0, instant.toISOString(), job.id);
     }).immediate();
+  }
+
+  /**
+   * A `local` cron follows the user, but `next_run_at` is an instant fixed when it
+   * was calculated. When the zone resolved now differs from the one saved next to
+   * it (the user changed zone, or the device did), the occurrence is calculated
+   * again from now in the new zone: otherwise the first run after a trip still
+   * fires at the old wall clock. A job already due is left alone: it fires, and
+   * the occurrence after it is counted in the new zone. A row with no saved zone
+   * (written before the column) just adopts the current one.
+   */
+  function recalculateLocalCrons(instant: Date) {
+    const rows = db.query(`SELECT id, schedule_json, next_run_zone FROM scheduled_jobs
+      WHERE enabled = 1 AND deleted_at IS NULL AND next_run_at > ? AND json_extract(schedule_json, '$.kind') = 'cron'`)
+      .all(instant.toISOString()) as { id: string; schedule_json: string; next_run_zone: string | null }[];
+    for (const row of rows) {
+      try {
+        const schedule = JSON.parse(row.schedule_json) as JobSchedule;
+        const zone = zoneUsedBy(schedule, resolveLocal);
+        if (!zone || zone === row.next_run_zone) continue;
+        // Not the zone it was calculated in, and not known: only the label moves.
+        const next = row.next_run_zone === null ? null : nextOccurrence(schedule, instant, resolveLocal);
+        db.prepare("UPDATE scheduled_jobs SET next_run_at = COALESCE(?, next_run_at), next_run_zone = ?, updated_at = ? WHERE id = ?")
+          .run(next ? next.toISOString() : null, zone, instant.toISOString(), row.id);
+      } catch (error) {
+        console.warn("[schedule] could not recalculate a local schedule", row.id, error);
+      }
+    }
   }
 
   /** `starting` rows that never got a process or a turn within the grace do not block the next occurrences. */
@@ -276,6 +304,7 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
     failStaleStarting(instant);
     sweepExecutors(instant);
     pruneHistory(instant);
+    recalculateLocalCrons(instant);
     const due = db.query("SELECT id FROM scheduled_jobs WHERE enabled = 1 AND deleted_at IS NULL AND next_run_at <= ? ORDER BY next_run_at, id")
       .all(instant.toISOString()) as { id: string }[];
     for (const { id } of due) {
