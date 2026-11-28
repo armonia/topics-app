@@ -5,7 +5,7 @@
  * it: a node 13 hours behind, cards stuck in `starting`, a PC read as off with
  * its heartbeat arriving, a migration that erased a section, work outside git
  * saved by chance. Each had been found by a person reading the board. This is
- * the same reading as a function, so that the bar (`scripts/prova-ciclo-di-vita`)
+ * the same reading as a function, so that the bar (`scripts/prova-ciclo-di-vita`) allow-italian: script name
  * and the measure on the live database (`scripts/perdite.ts`) cannot disagree:
  * both call `countLosses`.
  *
@@ -22,7 +22,9 @@
  *                turn, a done or review card still wearing `working`;
  *   - outbox     deliveries parked in a queue and not emptied;
  *   - idleSeats  a machine that is alive (fresh heartbeat) and yet gets no
- *                card: zero seats, or an open wake breaker.
+ *                card: zero seats, or a breaker window still open. A wake
+ *                window closed by the node's own beat is not one: the
+ *                dispatcher sends cards there (`beatClosesWindow`).
  *
  * Besides the counts, `snapshotUncommitted` and `lostUncommitted` answer the
  * question of the land: after a step, is every uncommitted file of a folder
@@ -38,12 +40,12 @@ import {
   LAST_RECENT_MESSAGES_SQL, answersPersonsMessage, cardHold, previousConversationRow, resumeVerdict, type LastRow,
 } from "./ripresa-boot";
 import { isBackgroundNoticeRow } from "./background-notice";
+import { isCloudBaseUrl } from "../providers/claude-cloud/node";
+import { LAND_CARRY_PREFIX } from "../services/land-carry";
+import { beatClosesWindow, nodeOwnBeat } from "../services/wake-breaker";
 
 /** A machine whose heartbeat is younger than this is alive. */
 export const ALIVE_HEARTBEAT_MS = 2 * 60_000;
-
-/** The ref family where a land keeps the photo of a folder's uncommitted work. */
-export const LAND_CARRY_REF_PREFIX = "refs/topics/land-carry/";
 
 export interface LossCount {
   count: number;
@@ -173,27 +175,42 @@ function outboxOf(db: Database, nowMs: number, opts: LossOptions): string[] {
   return ids;
 }
 
-/** Machine ids with a wake or hang breaker window still open, from the breakers file. */
-function openBreakers(file: string | undefined, nowMs: number): Set<string> {
+interface MachineRow { id: string; slots: number | null; last_heartbeat_at: string; base_url: string | null }
+
+/**
+ * Machine ids with a breaker window still open, from the breakers file. The wake
+ * section yields to the node's own beat exactly as the dispatcher's breaker does;
+ * the hang section answers to its timer only (no liveness is wired to it).
+ */
+function openBreakers(file: string | undefined, nowMs: number, machines: Map<string, MachineRow>): Set<string> {
   const open = new Set<string>();
   if (!file || !existsSync(file)) return open;
   let parsed: unknown;
   try { parsed = JSON.parse(readFileSync(file, "utf8")); } catch { return open; }
   if (!parsed || typeof parsed !== "object") return open;
-  for (const section of Object.values(parsed as Record<string, unknown>)) {
+  for (const [name, section] of Object.entries(parsed as Record<string, unknown>)) {
     if (!section || typeof section !== "object") continue;
-    for (const [machineId, state] of Object.entries(section as Record<string, unknown>)) {
-      const until = (state as { openUntil?: unknown } | null)?.openUntil;
-      if (typeof until === "number" && until > nowMs) open.add(machineId);
+    for (const [machineId, raw] of Object.entries(section as Record<string, unknown>)) {
+      const state = raw as { openUntil?: unknown; lastFailureAt?: unknown } | null;
+      if (typeof state?.openUntil !== "number" || state.openUntil <= nowMs) continue;
+      const row = machines.get(machineId);
+      if (name === "wake" && row) {
+        const beat = nodeOwnBeat({ baseUrl: row.base_url, lastHeartbeatAt: row.last_heartbeat_at }, isCloudBaseUrl);
+        // Same default as the breaker's own file read: no `lastFailureAt` reads as 0.
+        const lastFailureAt = typeof state.lastFailureAt === "number" ? state.lastFailureAt : 0;
+        if (beatClosesWindow(lastFailureAt, beat, nowMs)) continue;
+      }
+      open.add(machineId);
     }
   }
   return open;
 }
 
 function idleSeatsOf(db: Database, nowMs: number, opts: LossOptions): string[] {
-  const breakers = openBreakers(opts.breakersFile, nowMs);
+  const online = db.query("SELECT id, slots, last_heartbeat_at, base_url FROM machines WHERE status = 'online'").all() as MachineRow[];
+  const breakers = openBreakers(opts.breakersFile, nowMs, new Map(online.map((m) => [m.id, m])));
   const ids: string[] = [];
-  for (const m of db.query("SELECT id, slots, last_heartbeat_at FROM machines WHERE status = 'online'").all() as Array<{ id: string; slots: number | null; last_heartbeat_at: string }>) {
+  for (const m of online) {
     const beat = parseDbTime(m.last_heartbeat_at);
     if (!Number.isFinite(beat) || nowMs - beat > ALIVE_HEARTBEAT_MS) continue;
     if (m.slots === 0 || breakers.has(m.id)) ids.push(m.id);
@@ -253,7 +270,7 @@ export function snapshotUncommitted(dir: string): Map<string, string> {
 export function lostUncommitted(snapshot: Map<string, string>, dir: string): string[] {
   const now = hashesOf(dir, [...snapshot.keys()]);
   const refs = ["HEAD"];
-  for (const prefix of ["refs/heads", "refs/remotes", "refs/tags", LAND_CARRY_REF_PREFIX.replace(/\/$/, "")]) {
+  for (const prefix of ["refs/heads", "refs/remotes", "refs/tags", LAND_CARRY_PREFIX.replace(/\/$/, "")]) {
     for (const ref of git(dir, ["for-each-ref", "--format=%(refname)", prefix]).out.split("\n").filter(Boolean)) refs.push(ref);
   }
   const lost: string[] = [];

@@ -13,10 +13,14 @@
  *   3. stop (SIGTERM) in the middle of a turn, a pause, a boot;
  *   4. the state a cut leaves in a launch on a node (a card `starting` with no run, a card
  *      pinned to this machine with the `queued` chip), planted before the boot: after it
- *      no card may stay stuck (needs LOSSLESS-02).
+ *      no card may stay stuck (needs LOSSLESS-02);
+ *   5. sleep (lid closed): server, broker and CLI frozen together with SIGSTOP past
+ *      every silence window of the bridge, then SIGCONT; the turn must end, nothing lost.
+ *      Harsher than a real sleep: there the monotonic clock stops too, here every timer
+ *      wakes up late at once.
  *
  * Every step prints one line, `server · <step> · perdite N`, which the bar
- * (`scripts/prova-ciclo-di-vita`) shows as it is.
+ * (`scripts/prova-ciclo-di-vita`) shows as it is. allow-italian: script name
  * @covers LOSSLESS-01
  * @covers LOSSLESS-02
  */
@@ -50,7 +54,7 @@ function freePort(): number {
 const base = () => `http://127.0.0.1:${port}`;
 const serverLog = () => (existsSync(join(DATA, `server-${boot}.log`)) ? readFileSync(join(DATA, `server-${boot}.log`), "utf8") : "");
 
-async function startServer(): Promise<void> {
+async function startServer(extraEnv: Record<string, string> = {}): Promise<void> {
   boot += 1;
   const logFd = openSync(join(DATA, `server-${boot}.log`), "w");
   server = Bun.spawn(["bash", join(REPO, "scripts", "start-test-server.sh")], {
@@ -65,6 +69,7 @@ async function startServer(): Promise<void> {
       TOPICS_AI_BRIDGE_SOCKET: join(DATA, "ai.sock"),
       TOPICS_AI_BRIDGE_ORPHAN_GRACE_MS: "60000",
       TOPICS_PTY_SOCKET: join(DATA, "pty.sock"),
+      ...extraEnv,
     },
     stdout: logFd,
     stderr: logFd,
@@ -96,6 +101,24 @@ async function stopServer(): Promise<void> {
 async function crashServer(): Promise<void> {
   server?.kill("SIGKILL");
   await exited(10_000);
+}
+
+/** Every process of this copy: the ones naming the data folder (server, broker, PTY bridge) and their descendants (the CLI). */
+function copyProcesses(): number[] {
+  const seen = new Set<number>();
+  const pids = (args: string[]) => Bun.spawnSync(["pgrep", ...args]).stdout.toString().split("\n").filter(Boolean).map(Number);
+  const queue = [...pids(["-f", DATA]), ...(server?.pid ? [server.pid] : [])];
+  while (queue.length > 0) {
+    const pid = queue.pop()!;
+    if (seen.has(pid) || pid === process.pid) continue;
+    seen.add(pid);
+    queue.push(...pids(["-P", String(pid)]));
+  }
+  return [...seen];
+}
+
+function signalAll(pids: number[], signal: "SIGSTOP" | "SIGCONT"): void {
+  for (const pid of pids) { try { process.kill(pid, signal); } catch { /* gone */ } }
 }
 
 /** POST /api/chat; resolves when the stream ends (a restart ends it early, on purpose). */
@@ -148,7 +171,7 @@ const userLines = (): number => {
 function losses(staleMin: number): Losses {
   return readDb((d) => {
     const local = (d.query("SELECT id FROM machines WHERE hostname = ?").get(hostname()) as { id: string } | null)?.id ?? null;
-    return countLosses(d, Date.now(), { staleMin, localMachineId: local, breakersFile: join(TOPICS_HOME, "node-breakers.json") });
+    return countLosses(d, Date.now(), { staleMin, localMachineId: local, breakersFile: join(DATA, "node-breakers.json") });
   });
 }
 
@@ -270,5 +293,22 @@ describe("the lifecycle of a server copy loses nothing", () => {
     // Two reconcile rounds: the boot one and the first ten-second one.
     await Bun.sleep(15_000);
     expectNoLosses("lancio tagliato su un nodo", 1);
+  }, slackMs(240_000));
+
+  it("sleep with a turn in flight: everything frozen past the silence windows, then woken", async () => {
+    await stopServer();
+    // The bridge's silence windows shrunk to seconds (test-only overrides, ai-bridge-client.ts),
+    // so a freeze of 10 s is past every one of them.
+    await startServer({ TOPICS_AI_BRIDGE_WATCHDOG_MS: "1000", TOPICS_AI_BRIDGE_PONG_MS: "3000", TOPICS_AI_BRIDGE_ACK_MS: "2000" });
+    const turn = sendTurn("fifth SLOW:6000");
+    await waitFor("the fifth turn to start", () => userLines() === 5, 15_000);
+    const frozen = copyProcesses();
+    expect(frozen.length, "no process of the copy found to freeze").toBeGreaterThan(0);
+    signalAll(frozen, "SIGSTOP");
+    await Bun.sleep(10_000);
+    signalAll(frozen, "SIGCONT");
+    await turn;
+    await waitFor("the fifth answer after the sleep", () => assistantTexts().some((t) => t.includes("remembers:4")), 60_000);
+    expectNoLosses("sonno", 0);
   }, slackMs(240_000));
 });
