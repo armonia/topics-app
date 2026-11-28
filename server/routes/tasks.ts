@@ -106,10 +106,15 @@ function reservedKeyRejection(body: { idempotency_key?: unknown } | null): { err
 }
 
 /** The per-card auto-merge intent a creator picks at birth: "yes" or "no"; anything else follows the board. */
-function birthAutoMergeIntent(body: unknown): "yes" | "no" | undefined {
+function birthAutoMergeIntent(body: unknown): "no" | undefined {
   const b = body as { autoMergeIntent?: unknown; auto_merge_intent?: unknown } | null;
-  const v = b?.autoMergeIntent ?? b?.auto_merge_intent;
-  return v === "yes" || v === "no" ? v : undefined;
+  return (b?.autoMergeIntent ?? b?.auto_merge_intent) === "no" ? "no" : undefined;
+}
+
+/** "yes" is a person's gesture (drawer or board door): an agent door refuses it instead of ignoring it. */
+function agentAutoMergeYes(body: unknown): boolean {
+  const b = body as { autoMergeIntent?: unknown; auto_merge_intent?: unknown } | null;
+  return (b?.autoMergeIntent ?? b?.auto_merge_intent) === "yes";
 }
 
 // These moved to sibling modules; this path stays their public home.
@@ -1199,6 +1204,9 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         const body = (await readJSON(req)) as any;
         const reservedKey = reservedKeyRejection(body);
         if (reservedKey) return json(reservedKey, 400);
+        if (agentAutoMergeYes(body)) {
+          return json({ error: "an agent cannot turn automatic merge on for a card: only a person can set it to yes (drawer or board). Use \"no\" or omit it.", code: "auto_merge_yes_is_human" }, 400);
+        }
         // Il cancello contro la 321esima card. In 24h gli agenti ne hanno
         // aperte 320 contro le 45 dell'umano, e il modo in cui il backlog
         // cresce non è che qualcuno chiuda male: è che nessuno CERCA prima di

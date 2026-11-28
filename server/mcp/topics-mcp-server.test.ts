@@ -1720,10 +1720,13 @@ describe("callCreateTask", () => {
       return new Response(JSON.stringify({ id: "t9", status: "backlog" }), { status: 201 });
     });
     const args = { baseUrl: "http://x", sessionKey: "s" };
-    await callCreateTask(args, { text: "one card", auto_merge_intent: "yes" }, fetchImpl);
+    await callCreateTask(args, { text: "one card", auto_merge_intent: "no" }, fetchImpl);
     await callCreateTask(args, { text: "two card", auto_merge_intent: "maybe" }, fetchImpl);
-    expect(bodies[0]!.autoMergeIntent).toBe("yes");
+    expect(bodies[0]!.autoMergeIntent).toBe("no");
     expect(bodies[1]!.autoMergeIntent).toBeUndefined();
+    // "yes" is a person's gesture: the agent door refuses it and sends nothing.
+    await expect(callCreateTask(args, { text: "three card", auto_merge_intent: "yes" }, fetchImpl)).rejects.toThrow("person");
+    expect(bodies.length).toBe(2);
   });
 
   test("senza allow_duplicate il corpo resta pulito", async () => {
