@@ -390,6 +390,22 @@ class Role(unittest.TestCase):
         self.write("primary-state.json", "{not json")
         self.assertEqual(np.local_role(), "unknown")
 
+    def test_node_paired_before_channel_was_recorded_is_not_an_explicit_primary(self):
+        # posto 1's own shape (review T5): paired long before the 18/11 channel column existed, so
+        # local_role() falls back to "primary" (no channel on record) but the systemd gate must not.
+        self.assertEqual(np.local_role(), "primary")
+        self.assertFalse(np.explicit_primary())
+        self.assertEqual(np.handover_check(), 1)
+
+    def test_real_handover_is_an_explicit_primary(self):
+        self.write("primary-state.json", '{"primaryMachineId": "here", "epoch": 3}')
+        self.assertTrue(np.explicit_primary())
+        self.assertEqual(np.handover_check(), 0)
+
+    def test_chosen_elsewhere_is_not_an_explicit_primary_here(self):
+        self.write("primary-state.json", '{"primaryMachineId": "node", "epoch": 3}')
+        self.assertFalse(np.explicit_primary())
+
 
 class GiroOneWriter(unittest.TestCase):
     """A secondary (or a computer that cannot tell) never touches Hetzner nor a node: one writer for the pool."""

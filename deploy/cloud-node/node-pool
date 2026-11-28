@@ -13,11 +13,23 @@ guardiano fa sì che quel nodo esista quando serve e non costi quando non serve.
   node-pool spegni      cancella subito ogni server del pool
   node-pool permanent-ci    installa o riallinea i runner della CI sul nodo permanente (deploy/permanent-node/ci-runners.sh)
   node-pool uplink      only the uplink half of giro: on a secondary, tunnel to the primary up and paired as a node
+  node-pool handover-check  exit 0 only once a real handover named this host primary (ExecStartPre, see below)
   node-pool --selftest  le decisioni pure, senza rete
 
 Runs on the primary, whichever computer it is: launchd on macOS, the systemd timer next to this file on
 Linux (node-pool-giro.timer). On a secondary the giro manages no node, it only keeps this computer
 paired to the primary through its own outbound tunnel (UPLINK_CONF, see "this computer as a node").
+
+`local_role()` reads "nothing chosen yet" as primary unless this host already has a channel to another
+primary (the single-computer default, by design: see openspec/changes/nodo-principale-a-mano T5). That
+channel is only recorded from 18/11 on (migration 20261119100000-node-devices.sql): a node paired before
+that date has none, so it reads "primary" there too. `local_role()` keeps that fallback on purpose — it
+is what lets a freshly booted Mac stay primary before any switch ever ran — but the Linux timer must
+never be fooled by it: installing it on an already-paired host (the permanent CI node, or any host before
+its real handover) would give the pool two writers. That is why `node-pool-giro.service` gates on
+`handover-check`/`explicit_primary()`, a stricter question than `local_role()`: it is "primary" only when
+`primary-state.json` NAMES this host, never on the "nothing chosen" fallback. Install the timer only
+after `primary switch` (T4) has run on this host.
 
 Memorie e regole degli agenti (harness-sync, accanto a questo file): a ogni giro lancia, staccato, `harness-sync run`
 con i nodi pronti; dopo un riallineamento del codice lo forza. Cosa e dove sta in ~/.topics/harness-sync.config.json
@@ -885,6 +897,31 @@ def local_role():
     return "primary" if chosen == here else "secondary"
 
 
+def explicit_primary():
+    """True only when primary-state.json exists and names THIS machine by choice: a real handover (T10)
+    ran and called `adopt()`. Unlike `local_role()`, this never falls back to "nothing chosen = primary":
+    a node paired before the channel was recorded (18/11, migration 20261118110000) has no channel and no
+    primary-state.json either, and would read as "primary" there too (see the module docstring and
+    openspec/changes/nodo-principale-a-mano T5 review). The pool giro must not be fooled by that case, so
+    it asks this stricter question instead of `local_role() == "primary"`."""
+    try:
+        with open(os.path.join(APP_DATA, "primary-state.json")) as f:
+            chosen = (json.load(f) or {}).get("primaryMachineId")
+    except Exception:
+        return False
+    here = local_machine_id()
+    return bool(chosen and here and chosen == here)
+
+
+def handover_check():
+    """ExecStartPre for the Linux timer: exits 1 until a real handover named this host primary, so the
+    giro never manages the pool from a host that merely has no channel on record."""
+    if explicit_primary():
+        return 0
+    print("node-pool: no handover named this host primary yet (primary-state.json), giro stays off", file=sys.stderr)
+    return 1
+
+
 def is_this_host(server):
     """The Hetzner server is the machine running this script (its hostname is the server name)."""
     import socket
@@ -1321,4 +1358,5 @@ def spegni():
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "stato"
     sys.exit({"giro": giro, "hook": hook, "snapshot": snapshot, "stato": stato, "spegni": spegni, "permanent-ci": permanent_ci,
-              "uplink": lambda: uplink_giro(local_role()), "--selftest": selftest}.get(cmd, stato)() or 0)
+              "uplink": lambda: uplink_giro(local_role()), "handover-check": handover_check,
+              "--selftest": selftest}.get(cmd, stato)() or 0)

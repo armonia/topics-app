@@ -161,10 +161,18 @@ function staleResponse(current: number, presented: number): Response {
 /** File next to primary-state.json that carries this server's own machine id, for tools outside the server (node-pool). */
 export const LOCAL_MACHINE_ID_FILE = "primary-local-id.json";
 
-/** The id the server itself compares against primaryMachineId, so no outside reader has to guess it from the hostname. */
-export function writeLocalMachineId(dir: string, machineId: string): void {
-  mkdirSync(dir, { recursive: true });
-  writeFileAtomic(`${dir}/${LOCAL_MACHINE_ID_FILE}`, JSON.stringify({ machineId }));
+/**
+ * The id the server itself compares against primaryMachineId, so no outside reader has to guess it from
+ * the hostname. Best effort, like the state file above: a full disk or a read-only folder must never stop
+ * the server, only leave node-pool unable to read the role until the next successful boot.
+ */
+export function writeLocalMachineId(dir: string, machineId: string, log: (line: string) => void = console.warn): void {
+  try {
+    mkdirSync(dir, { recursive: true });
+    writeFileAtomic(`${dir}/${LOCAL_MACHINE_ID_FILE}`, JSON.stringify({ machineId }));
+  } catch (err) {
+    log(`[primary] could not write ${LOCAL_MACHINE_ID_FILE}, booting without it: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 export function createPrimaryRole(deps: PrimaryRoleDeps): PrimaryRole {

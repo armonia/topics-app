@@ -31,6 +31,17 @@ describe("primary role", () => {
     f.done();
   });
 
+  test("a write failure (full disk, read-only folder) never throws: the server must still boot", () => {
+    const f = fixture();
+    // A file in place of the directory makes mkdirSync/writeFileAtomic fail reliably on every OS.
+    writeFileSync(f.dir + "-not-a-dir", "x");
+    const lines: string[] = [];
+    expect(() => writeLocalMachineId(f.dir + "-not-a-dir", "m-local", (l) => lines.push(l))).not.toThrow();
+    expect(lines[0]).toContain("could not write");
+    rmSync(f.dir + "-not-a-dir", { force: true });
+    f.done();
+  });
+
   test("nobody chosen: this install is its own primary at epoch 0", () => {
     const f = fixture();
     const role = f.make();
