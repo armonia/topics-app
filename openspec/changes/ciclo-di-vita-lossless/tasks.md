@@ -8,12 +8,12 @@ Regole per tutte:
 - Codice e commenti nuovi in inglese (`check:comment-language`), testi per le persone in italiano come il resto. Nessun nome, host, IP o percorso di una persona nel codice (regola zero).
 - In locale solo i test dei file toccati e di chi li importa, un comando pesante alla volta.
 
-- [ ] T0 · Barra e contatore delle perdite (dipende da: niente)
-- [ ] T1 · Card ferme dopo un riavvio (caso 2)
-- [ ] T2 · Nodo che si riallinea a posti pieni (caso 1)
-- [ ] T3 · Freno delle accensioni che cede alla prova di vita (caso 3)
-- [ ] T4 · Migrazione di un file vivo che non perde righe (caso 4)
-- [ ] T5 · Land nella cartella viva senza stash a mano (caso 5)
+- [x] T0 · Barra e contatore delle perdite (dipende da: niente)
+- [x] T1 · Card ferme dopo un riavvio (caso 2)
+- [x] T2 · Nodo che si riallinea a posti pieni (caso 1)
+- [x] T3 · Freno delle accensioni che cede alla prova di vita (caso 3)
+- [x] T4 · Migrazione di un file vivo che non perde righe (caso 4)
+- [x] T5 · Land nella cartella viva senza stash a mano (caso 5)
 - [ ] T6 · jarvis-channels: aggiornamento che rientra da solo e ripiego che legge le regole
 
 ## T0 · Barra e contatore delle perdite
@@ -40,6 +40,7 @@ Regole per tutte:
 - Senza corsa aperta, una card con `dispatch_state = 'starting'` fuori da `launching` è orfana di un lancio tagliato: torna in coda con `rollbackAttempt` e la nota del riavvio, anche se `interrupted_at` manca o è più vecchio di `in_progress_at`. Il claim scrive `starting` e il lancio entra in `launching` senza `await` in mezzo (`task-dispatcher-claim.ts` → `task-dispatcher-launch.ts:39` → `remoteLaunch`), quindi nel giro da 10 s non c'è finestra di falso orfano: il test lo prova.
 - Una card con `machine_id` uguale alla macchina locale non è una card di nodo: `queueAfterRestart` restituisce `null` e la card passa dal ramo locale del reconcile (ripresa sulla stessa sessione).
 - Casi del test: (a) claim su nodo, `launching` vuoto come dopo un boot, nessun `markInterrupted` → reconcile boot → `todo`, tentativo rimborsato, nota; (b) la sequenza di 62be09ff: taglio, boot, nuovo claim, secondo taglio con `interrupted_at` del primo → torna in coda; (c) card trascinata a mano in `in_progress` (chip nullo) resta com'è; (d) card fissata alla macchina locale con chip `queued` → ramo locale; (e) card in `launching` del processo vivo non viene toccata.
+- Una card chiusa non riprende un chip di lavoro (`setDispatchState` in `server/services/tasks/status.ts`): 17436204, chiusa il 12/11 alle 12:55:40, ha ricevuto `working` 1,3 s dopo ed è rimasta «in corso» 16 giorni. Test in `server/services/tasks.done-not-claimed.test.ts`. La riga già sporca in produzione resta finché qualcuno non la richiude: la guardia impedisce le prossime.
 
 ## T2 · Nodo che si riallinea a posti pieni
 `deploy/cloud-node/node-pool`, `deploy/cloud-node/user-data.sh.tmpl`, `deploy/permanent-node/ci-runners.sh`, test in `deploy/cloud-node/test_node_pool.py`. La card af67140e sta cambiando lo stesso file (ramo `topics/smooth-specter`): toccare solo `ensure_permanent`, `node_lossless`, `align_permanent` e il loro intorno, e aggiungere i test in una classe nuova dopo `Realign`.
