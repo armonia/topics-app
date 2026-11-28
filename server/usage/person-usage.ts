@@ -26,7 +26,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { findClaudeTranscript } from "../lib/claude-transcript-path";
-import { readTranscript } from "./transcript-calls";
+import { readTranscript, startTranscriptPass } from "./transcript-calls";
 import { channelOnlyPeople } from "../lib/person-identities";
 import type { PeopleUsage, PeopleUsageMeta, PersonRequestRow, PersonUsageDetail, PersonUsageRow } from "../../shared/person-usage";
 
@@ -150,6 +150,9 @@ export interface CollectOptions {
 export function collectCalls(db: Database, o: CollectOptions): Call[] {
   const iso = (ms: number) => new Date(ms).toISOString();
   const readTranscript = o.readTranscript ?? readTranscriptCalls;
+  // This collection is one pass over the transcripts, with one budget of bytes
+  // for all of them (see `startTranscriptPass`).
+  startTranscriptPass();
 
   // Author lines per session: also before the window, a long session works for whoever wrote yesterday.
   const lines = new Map<string, AuthorMark[]>();

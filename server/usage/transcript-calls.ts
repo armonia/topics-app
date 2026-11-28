@@ -22,6 +22,30 @@ let parsedCost = 0;
 const TRANSCRIPT_READ_CHUNK = 4 * 1024 * 1024;
 const LINE_FEED = 0x0a;
 
+/**
+ * Bytes of transcript ONE refresh may move through the heap, across all the
+ * files it walks. The per-read chunk bounds a single buffer, but nothing
+ * bounded the pass: a refresh that has a whole backlog to catch up on parsed
+ * every byte of it in one synchronous pass, and the heap grows for the garbage
+ * that pass makes, not for what it keeps. Measured with
+ * `scripts/bench/usage-refresh-peak-rss.ts`: peak RSS tracked the corpus at
+ * roughly a fifth of its size (0.7 GB of transcripts -> 221 MB, 2.8 GB ->
+ * 553 MB, 5.6 GB -> 923 MB) while what the pass RETAINED stayed under 100 MB.
+ * With a budget the backlog is caught up over several refreshes instead
+ * (offsets are kept per file, so the next pass resumes where this one
+ * stopped), and the peak stops scaling with the bytes on disk. The usage
+ * numbers lag by a few cycles the first time a big backlog is read, which is
+ * the price: a meter is allowed to be a minute late, a server is not allowed
+ * to take the machine into swap.
+ */
+export const TRANSCRIPT_PASS_BUDGET_BYTES = 256 * 1024 * 1024;
+let passBytesLeft = TRANSCRIPT_PASS_BUDGET_BYTES;
+
+/** Opens one refresh's pass over the transcripts: everything it parses shares `budget` bytes. */
+export function startTranscriptPass(budget: number = TRANSCRIPT_PASS_BUDGET_BYTES): void {
+  passBytesLeft = budget > 0 ? budget : 0;
+}
+
 function forget(path: string): void {
   const st = parsedTranscripts.get(path);
   if (!st) return;
@@ -80,13 +104,14 @@ export function readTranscript(path: string): TranscriptCall[] {
 function catchUp(fd: number, size: number, st: ParsedTranscript): void {
   st.size = size;
   let pos = st.offset;
-  if (size === pos) return;
+  if (size === pos || passBytesLeft <= 0) return;
   const chunk = Buffer.alloc(Math.min(TRANSCRIPT_READ_CHUNK, size - pos));
   let pending: Buffer = Buffer.alloc(0);
-  while (pos < size) {
-    const got = readSync(fd, chunk, 0, Math.min(chunk.length, size - pos), pos);
+  while (pos < size && passBytesLeft > 0) {
+    const got = readSync(fd, chunk, 0, Math.min(chunk.length, size - pos, passBytesLeft), pos);
     if (got <= 0) break;
     pos += got;
+    passBytesLeft -= got;
     pending = Buffer.concat([pending, chunk.subarray(0, got)]);
     const lastNl = pending.lastIndexOf(LINE_FEED);
     if (lastNl < 0) continue;

@@ -22,7 +22,7 @@
  */
 import type { Database } from "bun:sqlite";
 import { readdirSync, statSync } from "node:fs";
-import { readTranscript } from "./transcript-calls";
+import { readTranscript, startTranscriptPass } from "./transcript-calls";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { modelPrice } from "../../shared/model-pricing";
@@ -65,6 +65,13 @@ export interface CollectOptions {
   untilMs: number;
   /** Injected for tests: every transcript file under `~/.claude/projects`. */
   listTranscripts?: () => TranscriptFile[];
+  /**
+   * Transcript bytes this collection may parse, shared by every file it walks
+   * (default `TRANSCRIPT_PASS_BUDGET_BYTES`). A one-shot caller that wants the
+   * complete answer in one go, and can afford the heap for it, passes
+   * `Infinity`; the server never does.
+   */
+  transcriptPassBudgetBytes?: number;
 }
 
 const MAX_DEPTH = 8;
@@ -163,6 +170,9 @@ function collectNative(db: Database, owners: Owners, o: CollectOptions, push: Pu
 
 /** Claude Code transcripts: the chat's own, its subagents' (nested files), and sessions Topics never opened. */
 function collectTranscripts(owners: Owners, o: CollectOptions, push: Push, chatSurface: ChatSurface): void {
+  // One refresh, one budget of transcript bytes: a backlog is caught up over
+  // several refreshes instead of moving gigabytes through the heap at once.
+  startTranscriptPass(o.transcriptPassBudgetBytes);
   for (const file of (o.listTranscripts ?? (() => listTranscripts()))()) {
     // A file untouched since the window opened holds no call inside it.
     if (file.mtimeMs < o.sinceMs || file.mtimeMs > o.untilMs + HOUR_MS) continue;

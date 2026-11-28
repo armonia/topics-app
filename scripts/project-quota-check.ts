@@ -59,7 +59,7 @@ async function main(): Promise<void> {
     process.exit(2);
   }
   const db = new Database(dbPath, { readonly: true });
-  console.log(formatReport(projectQuota(db, { now: nowMs })));
+  console.log(formatReport(projectQuota(db, { now: nowMs, transcriptPassBudgetBytes: Infinity })));
 }
 
 if (import.meta.main) {

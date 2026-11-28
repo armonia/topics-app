@@ -30,6 +30,8 @@ export interface ProjectQuotaOptions {
   listTranscripts?: () => TranscriptFile[];
   /** Where the worktree manager keeps worktrees; the server's own root by default. */
   worktreesRoot?: string;
+  /** Transcript bytes one call may parse; `Infinity` for a one-shot report that wants it all (see `CollectOptions`). */
+  transcriptPassBudgetBytes?: number;
 }
 
 const TOP_CHATS = 5;
@@ -54,7 +56,7 @@ export function projectQuota(db: Database, o: ProjectQuotaOptions = {}): Project
   const sinceMs = untilMs - 7 * 24 * HOUR_MS;
   const since24hMs = untilMs - 24 * HOUR_MS;
   const folders = buildFolderResolver(db, o.worktreesRoot);
-  const calls = collectProjectCalls(db, folders, { sinceMs, untilMs, listTranscripts: o.listTranscripts });
+  const calls = collectProjectCalls(db, folders, { sinceMs, untilMs, listTranscripts: o.listTranscripts, transcriptPassBudgetBytes: o.transcriptPassBudgetBytes });
   const history = readHistory(o.historyFile ?? usageHistoryFile());
   const quotaHistory = !!history;
   if (history) splitPoints(calls, pointsPerHour(history, sinceMs, untilMs));
