@@ -48,6 +48,15 @@ export function resolveZone(tz: string, resolveLocal: ZoneResolver = fallbackTim
   return isLocalZone(tz) ? resolveLocal() : tz;
 }
 
+/**
+ * The zone a schedule's next occurrence is calculated in, to be saved next to
+ * `next_run_at`: the resolved zone for a `local` cron, `null` for anything the
+ * zone cannot change (a fixed name, `every`, `at`).
+ */
+export function zoneUsedBy(schedule: JobSchedule, resolveLocal: ZoneResolver = fallbackTimeZone): string | null {
+  return schedule.kind === 'cron' && isLocalZone(schedule.tz) ? resolveLocal() : null;
+}
+
 /** First run of a new `every` job: creation + min(N, this). */
 export const EVERY_FIRST_RUN_CAP_MINUTES = 5;
 

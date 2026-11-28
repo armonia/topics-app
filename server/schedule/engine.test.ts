@@ -18,7 +18,7 @@ import { freshDb, PID } from "../services/tasks-test-db";
 
 const MIGRATIONS = join(import.meta.dir, "../db/migrations");
 const migrate = (db: Database) => {
-  for (const file of ["20261014225051-scheduled-cards.sql", "20261121105631-scheduled-jobs.sql", "20261126180000-scheduled-delivery-guards.sql"]) db.run(readFileSync(join(MIGRATIONS, file), "utf8"));
+  for (const file of ["20261014225051-scheduled-cards.sql", "20261121105631-scheduled-jobs.sql", "20261126180000-scheduled-delivery-guards.sql", "20261128222054-scheduled-jobs-next-run-zone.sql"]) db.run(readFileSync(join(MIGRATIONS, file), "utf8"));
 };
 
 let db: Database;
@@ -81,7 +81,7 @@ describe("two engines on one file", () => {
     try {
       a.run("PRAGMA journal_mode = WAL");
       a.run("CREATE TABLE tasks (id TEXT PRIMARY KEY)");
-      for (const file of ["20261014225051-scheduled-cards.sql", "20261121105631-scheduled-jobs.sql", "20261126180000-scheduled-delivery-guards.sql"]) a.run(readFileSync(join(MIGRATIONS, file), "utf8").replace(/REFERENCES tasks\(id\)[^,\n]*/g, ""));
+      for (const file of ["20261014225051-scheduled-cards.sql", "20261121105631-scheduled-jobs.sql", "20261126180000-scheduled-delivery-guards.sql", "20261128222054-scheduled-jobs-next-run-zone.sql"]) a.run(readFileSync(join(MIGRATIONS, file), "utf8").replace(/REFERENCES tasks\(id\)[^,\n]*/g, ""));
       b.run("PRAGMA busy_timeout = 2000");
       const first = fakeCommand(); const second = fakeCommand();
       const engineB = createScheduleEngine(b, { executors: { command: second.executor }, now: () => clock });
@@ -108,20 +108,78 @@ describe("two engines on one file", () => {
 });
 
 describe("a schedule in the zone «local»", () => {
-  test("the next occurrence after a run is counted in the zone the user is in at that moment", () => {
+  const zoneOf = (jobId: string) => (db.query("SELECT next_run_zone FROM scheduled_jobs WHERE id = ?").get(jobId) as { next_run_zone: string | null }).next_run_zone;
+
+  test("a change of zone before the occurrence moves it to the wall clock of the new zone", () => {
+    let zone = "Europe/Rome";
+    const { executor } = fakeCommand();
+    const engine = createScheduleEngine(db, { executors: { command: executor }, now: () => clock, resolveLocal: () => zone });
+    // 09:00 calculated in Rome: tomorrow 08:00 UTC.
+    addJob("j", { kind: "cron", expr: "0 9 * * *", tz: "local" }, COMMAND, "2026-11-28T08:00:00.000Z");
+    db.prepare("UPDATE scheduled_jobs SET next_run_zone = 'Europe/Rome' WHERE id = 'j'").run();
+    setClock("2026-11-28T06:00:00.000Z");
+    engine.tick();
+    expect(nextRun("j")).toBe("2026-11-28T08:00:00.000Z");
+    // The user lands in India. Nothing is due yet: the occurrence is recalculated, not left at Rome's 09:00.
+    zone = "Asia/Kolkata";
+    setClock("2026-11-28T06:00:15.000Z");
+    engine.tick();
+    expect(nextRun("j")).toBe("2026-11-29T03:30:00.000Z");
+    expect(zoneOf("j")).toBe("Asia/Kolkata");
+    // Rome's 09:00 passes with no run; Kolkata's 09:00 runs.
+    setClock("2026-11-28T08:00:10.000Z");
+    engine.tick();
+    expect(runs("j")).toHaveLength(0);
+    setClock("2026-11-29T03:30:10.000Z");
+    engine.tick();
+    expect(runs("j").map(r => r.scheduled_for)).toEqual(["2026-11-29T03:30:00.000Z"]);
+  });
+
+  test("the zone did not change: the stored occurrence is left alone, a postponed one included", () => {
+    const { executor } = fakeCommand();
+    const engine = createScheduleEngine(db, { executors: { command: executor }, now: () => clock, resolveLocal: () => "Europe/Rome" });
+    addJob("j", { kind: "cron", expr: "0 9 * * *", tz: "local" }, COMMAND, "2026-11-28T08:30:00.000Z");
+    db.prepare("UPDATE scheduled_jobs SET next_run_zone = 'Europe/Rome' WHERE id = 'j'").run();
+    setClock("2026-11-28T06:00:00.000Z");
+    engine.tick();
+    expect(nextRun("j")).toBe("2026-11-28T08:30:00.000Z");
+  });
+
+  test("a job saved before the column adopts the current zone and keeps its occurrence", () => {
+    const { executor } = fakeCommand();
+    const engine = createScheduleEngine(db, { executors: { command: executor }, now: () => clock, resolveLocal: () => "Asia/Kolkata" });
+    addJob("j", { kind: "cron", expr: "0 9 * * *", tz: "local" }, COMMAND, "2026-11-28T08:00:00.000Z");
+    setClock("2026-11-28T06:00:00.000Z");
+    engine.tick();
+    expect(nextRun("j")).toBe("2026-11-28T08:00:00.000Z");
+    expect(zoneOf("j")).toBe("Asia/Kolkata");
+  });
+
+  test("a fixed zone never moves with the user", () => {
+    let zone = "Europe/Rome";
+    const { executor } = fakeCommand();
+    const engine = createScheduleEngine(db, { executors: { command: executor }, now: () => clock, resolveLocal: () => zone });
+    addJob("j", { kind: "cron", expr: "0 9 * * *", tz: "Europe/Rome" }, COMMAND, "2026-11-28T08:00:00.000Z");
+    zone = "Asia/Kolkata";
+    setClock("2026-11-28T06:00:00.000Z");
+    engine.tick();
+    expect(nextRun("j")).toBe("2026-11-28T08:00:00.000Z");
+    expect(zoneOf("j")).toBeNull();
+  });
+
+  test("an occurrence already due still runs, and the one after it is counted in the new zone", () => {
     let zone = "Europe/Rome";
     const { executor } = fakeCommand();
     const engine = createScheduleEngine(db, { executors: { command: executor }, now: () => clock, resolveLocal: () => zone });
     addJob("j", { kind: "cron", expr: "0 9 * * *", tz: "local" }, COMMAND, "2026-11-28T08:00:00.000Z");
-    setClock("2026-11-28T08:00:10.000Z");
-    // The user flew to India after the job was planned: the following 09:00 is theirs, not Rome's.
+    db.prepare("UPDATE scheduled_jobs SET next_run_zone = 'Europe/Rome' WHERE id = 'j'").run();
+    // The server was down over the trip: the owed occurrence is recorded, not silently dropped.
     zone = "Asia/Kolkata";
+    setClock("2026-11-28T08:00:10.000Z");
     engine.tick();
-    const [run] = (db.query("SELECT id FROM scheduled_job_runs WHERE status = 'running'").all() as { id: string }[]);
-    engine.finishRun(run!.id, "ok");
-    setClock("2026-11-29T03:30:10.000Z");
-    engine.tick();
-    expect(runs("j").map(r => r.scheduled_for)).toEqual(["2026-11-28T08:00:00.000Z", "2026-11-29T03:30:00.000Z"]);
+    expect(runs("j").map(r => r.scheduled_for)).toEqual(["2026-11-28T08:00:00.000Z"]);
+    expect(nextRun("j")).toBe("2026-11-29T03:30:00.000Z");
+    expect(zoneOf("j")).toBe("Asia/Kolkata");
   });
 });
 

@@ -7,7 +7,7 @@
  * here archives a recurring job on its own. A job leaves only through `remove`.
  */
 import type { Database } from "bun:sqlite";
-import { firstOccurrence, nextOccurrence, ScheduleError, validateSchedule, type JobSchedule } from "../../shared/schedule";
+import { firstOccurrence, nextOccurrence, ScheduleError, validateSchedule, zoneUsedBy, type JobSchedule } from "../../shared/schedule";
 import { normalizeCommandAction } from "./command-spec";
 import { deviceTimeZone } from "../lib/device-time-zone";
 import { parseJob, parseRun, type JobAction, type JobPolicy, type RunRow, type ScheduledJobRow } from "./store";
@@ -186,10 +186,10 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       const at = now();
       const next = enabled ? firstOccurrence(schedule, at, resolveLocal) : null;
       const deliver = deliverOf(input.deliver);
-      db.prepare(`INSERT INTO scheduled_jobs (id, name, project_id, schedule_json, action_json, deliver_json, deliver_since, policy_json, enabled, awaiting_owner, next_run_at, created_by, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      db.prepare(`INSERT INTO scheduled_jobs (id, name, project_id, schedule_json, action_json, deliver_json, deliver_since, policy_json, enabled, awaiting_owner, next_run_at, next_run_zone, created_by, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(id, name, projectId, JSON.stringify(schedule), JSON.stringify(action), deliver, deliver ? at.toISOString() : null, JSON.stringify(policyOf(input.policy)),
-          enabled ? 1 : 0, pausedByAgent ? 1 : 0, next?.toISOString() ?? null, createdBy, at.toISOString(), at.toISOString());
+          enabled ? 1 : 0, pausedByAgent ? 1 : 0, next?.toISOString() ?? null, next ? zoneUsedBy(schedule, resolveLocal) : null, createdBy, at.toISOString(), at.toISOString());
       if (pausedByAgent) options.onPausedByAgent?.({ id, name });
       return view(read(id)!);
     },
@@ -214,14 +214,18 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       // A one-time job turned on (or moved) while its instant is gone would be accepted and never run.
       if (enabled && schedule.kind === "at" && (scheduleChanged || reEnabled)) parseSchedule(schedule, true);
       let next = row.next_run_at;
-      if (enabled && (scheduleChanged || reEnabled || !next)) next = firstOccurrence(schedule, at, resolveLocal)?.toISOString() ?? null;
+      let nextZone = row.next_run_zone;
+      if (enabled && (scheduleChanged || reEnabled || !next)) {
+        next = firstOccurrence(schedule, at, resolveLocal)?.toISOString() ?? null;
+        nextZone = next ? zoneUsedBy(schedule, resolveLocal) : null;
+      }
       const deliver = input.deliver === undefined ? row.deliver_json : deliverOf(input.deliver);
       // Only runs that finish after the delivery was added or changed are sent.
       const deliverSince = !deliver ? null : deliver === row.deliver_json ? row.deliver_since : at.toISOString();
       // A person turning the job on is the answer R26 waits for.
       const awaitingOwner = enabled ? 0 : row.awaiting_owner;
-      db.prepare("UPDATE scheduled_jobs SET name=?, project_id=?, schedule_json=?, action_json=?, deliver_json=?, deliver_since=?, policy_json=?, enabled=?, awaiting_owner=?, next_run_at=?, updated_at=? WHERE id=?")
-        .run(name, projectId, JSON.stringify(schedule), JSON.stringify(action), deliver, deliverSince, JSON.stringify(policy), enabled ? 1 : 0, awaitingOwner, next, at.toISOString(), id);
+      db.prepare("UPDATE scheduled_jobs SET name=?, project_id=?, schedule_json=?, action_json=?, deliver_json=?, deliver_since=?, policy_json=?, enabled=?, awaiting_owner=?, next_run_at=?, next_run_zone=?, updated_at=? WHERE id=?")
+        .run(name, projectId, JSON.stringify(schedule), JSON.stringify(action), deliver, deliverSince, JSON.stringify(policy), enabled ? 1 : 0, awaitingOwner, next, nextZone, at.toISOString(), id);
       return view(read(id)!);
     },
 
@@ -261,7 +265,8 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
         if (following && until.getTime() > following.getTime()) throw new JobsError("An occurrence cannot be postponed past the one after it.");
       }
       const schedule = job.schedule.kind === "at" ? { kind: "at" as const, at: until.toISOString() } : job.schedule;
-      db.prepare("UPDATE scheduled_jobs SET next_run_at = ?, schedule_json = ?, updated_at = ? WHERE id = ?").run(until.toISOString(), JSON.stringify(schedule), at.toISOString(), id);
+      db.prepare("UPDATE scheduled_jobs SET next_run_at = ?, next_run_zone = ?, schedule_json = ?, updated_at = ? WHERE id = ?")
+        .run(until.toISOString(), zoneUsedBy(schedule, resolveLocal), JSON.stringify(schedule), at.toISOString(), id);
       return view(read(id)!);
     },
 
