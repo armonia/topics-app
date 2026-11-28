@@ -654,6 +654,13 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       if (!host.ownsRun(task.id, runNo)) return;
       if (!verdict.ok) {
         host.endRun(task.id, runNo);
+        // A veto while the node itself is beating is not a failed wake: the machine is up and the
+        // hook could not prove it (28/11: winwake failed with the tunnel alive, four seats shut for
+        // hours). The card retries in 5 minutes with the hook's own words; no failure is counted.
+        if (wakeBreaker.alive(machineId)) {
+          deferForSilentNode(task, `il nodo «${name}» non è pronto: ${verdict.reason}`);
+          return;
+        }
         wakeBreaker.failure(machineId);
         const until = wakeBreaker.openUntil(machineId);
         // A card that leaves the node says this in its own note (`deferForSilentNode`): one note, not two.
