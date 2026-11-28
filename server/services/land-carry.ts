@@ -136,15 +136,15 @@ export async function advanceLiveCheckout(git: CarryGit, cwd: string, target: st
     }
     // A file someone wrote during the fast-forward is theirs: it stays, and the merged text of it
     // is not laid over it. The live text before the land is in the photo either way.
-    const rewritten: string[] = [];
+    const kept: string[] = [];
     for (const [f, text] of merged) {
       const now = await git(cwd, ["show", `${target}:${f}`]);
-      if (now.code !== 0 || readFileSync(join(cwd, f), "utf8") !== now.stdout) { rewritten.push(f); continue; }
+      if (now.code !== 0 || readFileSync(join(cwd, f), "utf8") !== now.stdout) { kept.push(f); continue; }
       writeFileSync(join(cwd, f), text);
       if (staged.has(f)) await git(cwd, ["add", "--", f]);
     }
     // The land itself is done (HEAD moved): `kept` only tells the caller which live edits now live in the photo alone.
-    return rewritten.length > 0 ? { ok: true, kept: rewritten } : { ok: true };
+    return kept.length > 0 ? { ok: true, kept } : { ok: true };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

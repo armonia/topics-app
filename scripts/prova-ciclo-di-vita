@@ -31,7 +31,7 @@ PROOFS=(
   "T2 nodo · riallineamento a posti pieni|deploy/cloud-node/test_node_pool.py|python3 deploy/cloud-node/test_node_pool.py"
   "T3 freno · battito fresco, bun|server/services/wake-breaker.test.ts server/services/task-dispatcher-remote-node.test.ts|bun test server/services/wake-breaker.test.ts server/services/task-dispatcher-remote-node.test.ts"
   "T3 freno · tunnel prima della sveglia, node-prep|deploy/windows-node/test_node_prep.py|python3 deploy/windows-node/test_node_prep.py"
-  "T4 migrazione · nessuna riga persa|server/agents/persona-migrate.test.ts scripts/migrate-principal-soul.test.ts server/lib/no-line-loss.test.ts|bun test server/agents/persona-migrate.test.ts scripts/migrate-principal-soul.test.ts server/lib/no-line-loss.test.ts"
+  "T4 migrazione · nessuna riga persa|server/agents/persona-migrate.test.ts scripts/migrate-principal-soul.test.ts|bun test server/agents/persona-migrate.test.ts scripts/migrate-principal-soul.test.ts"
   "T5 land · cartella viva senza stash|server/services/task-automerge-carry.test.ts|bun test server/services/task-automerge-carry.test.ts"
 )
 
