@@ -733,6 +733,7 @@ pub fn build_menu(snap: &Snapshot, prefs: Prefs, now: i64, ever_answered: bool) 
         m.extend(quota_nodes(&snap.board, &snap.overview, prefs));
         m.extend(pace_nodes(&snap.heavy));
         m.push(Node::Sep);
+        m.extend(crate::tray_menu_primary::primary_nodes(&snap.machines, now));
         m.push(sub("Processi", procs_nodes(&snap.procs)));
         m.push(sub("Progetti", project_nodes(&snap.live)));
         m.push(Node::Sep);
