@@ -5,7 +5,10 @@
  * the app (silent unless `TOPICS_OWNER_ALERT_COMMAND` is configured).
  */
 import { recordSystemNotice } from "../attention/system-notices";
-import { sendOwnerAlert, parseOwnerAlertCommand, pauseAlertText } from "../services/project-pause-alerts";
+import { sendOwnerAlert, parseOwnerAlertCommand } from "../services/project-pause-alerts";
+import { announcePauseOpened } from "../services/project-pause-announce";
+import { sendPushToAll } from "../push-service";
+import { projectQuota } from "../usage/project-quota";
 import { projectPauseInfo } from "../services/project-pause";
 import { runProjectQuotaPauseSweep } from "../services/project-quota-sweep";
 import { fireProjectResumed } from "../services/turn-gate";
@@ -25,21 +28,25 @@ export function startProjectQuotaSweep(ctx: AppContext, baseUrl: string): void {
     ctx.broadcastToAll({ type: "project:quota", projectId, paused: info.paused, reason: info.reason, limit: info.limit, points24h: info.points24h });
   };
 
+  const topChatsOf = (projectId: string) => {
+    const row = projectQuota(ctx.db).projects.find((p) => p.projectId === projectId);
+    return (row?.topChats ?? []).slice(0, 2).map((c) => ({ title: c.title, surface: c.surface, points24h: c.points24h, model: c.model ?? null }));
+  };
+
   function run(): void {
     try {
       runProjectQuotaPauseSweep(ctx.db, {
         onPauseOpened: (projectId, points24h) => {
           broadcast(projectId, points24h);
-          const info = projectPauseInfo(ctx.db, projectId, points24h);
-          const name = nameOf(projectId);
-          const link = `${baseUrl}/?project=${encodeURIComponent(projectId)}`;
-          recordSystemNotice({
-            key: `project-pause:${projectId}`,
-            cycle: String(Date.now()),
-            title: `${name}: paused at its daily limit`,
-            body: `${points24h !== null ? points24h.toFixed(1) : "?"} points in 24 hours, limit ${info.limit ?? "?"}. Continue or pause until tomorrow from the project.`,
-          });
-          sendOwnerAlert(parseOwnerAlertCommand(), pauseAlertText({ projectName: name, points24h, limit: info.limit, link }));
+          announcePauseOpened({
+            baseUrl,
+            nameOf,
+            limitOf: (id, points) => projectPauseInfo(ctx.db, id, points).limit,
+            heaviest: topChatsOf,
+            recordNotice: recordSystemNotice,
+            sendAlert: (text) => sendOwnerAlert(parseOwnerAlertCommand(), text),
+            sendPush: (p) => { sendPushToAll(p as never).catch((err) => console.warn("[project-pause] push failed:", err?.message || err)); },
+          }, projectId, points24h);
         },
         onPauseClosed: (projectId, points24h) => {
           broadcast(projectId, points24h);

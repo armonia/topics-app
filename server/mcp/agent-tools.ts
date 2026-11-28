@@ -119,7 +119,7 @@ export async function callSendToAgent(
   const res = await httpJson<{ ok?: boolean; dropped?: boolean; resumed?: boolean; wakes?: string; held?: boolean }>(args, "POST", path, { input: toolArgs.input }, fetchImpl);
   // The project is paused (quota brake): the server keeps the message and sends it on "Continua".
   if (res?.held === true) {
-    return `held for ${toolArgs.agent_id}: the project is paused, so the message goes out by itself when it is resumed, do not send it again`;
+    return `held for ${toolArgs.agent_id}: the project is paused, so the message is held in memory and goes out by itself when it is resumed, as long as the server stays up. If it did not go out after the resume, send it again`;
   }
   if (res?.ok === false && res.dropped === true) {
     return `not sent to ${toolArgs.agent_id}: the input contained only Ctrl+Z, so nothing was sent and no reply is expected`;

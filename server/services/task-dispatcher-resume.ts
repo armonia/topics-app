@@ -157,7 +157,8 @@ export function createResume(ctx: DispatcherCtx) {
     // slot-waiting delivery of it comes back through here without the origin.
     if (opts?.origin?.kind === "person") personWrote.add(taskId);
     const t = deps.svc.get(taskId)?.task;
-    if (t && deps.isActive?.() === false && !isMirrorCard(t)) return;
+    // A resume that leaves before it starts or waits leaves no mark behind.
+    if (t && deps.isActive?.() === false && !isMirrorCard(t)) { personWrote.delete(taskId); return; }
     // The caller (reviewDecision reject) has already moved it to in_progress and
     // it must still be bound to its topic. Anything else = nothing to resume.
     // E se quel task stava aspettando uno slot, l'attesa muore qui insieme al
@@ -165,12 +166,14 @@ export function createResume(ctx: DispatcherCtx) {
     // che il registro cura — quella card non verrebbe recuperata MAI più.
     if (!t || !t.assignedTopicId || t.status !== "in_progress") {
       ctx.runs.clearSlotWait(taskId, false);
+      personWrote.delete(taskId);
       if (t) ctx.turnEnd.settleStrandedReviewChip(t);
       return;
     }
     const policy = delegatedPolicy(t);
     if (policy === null) {
       ctx.runs.clearSlotWait(taskId, false);
+      personWrote.delete(taskId);
       await ctx.events.cancelDelegatedTask(t, "delegated_authority_invalid");
       return;
     }

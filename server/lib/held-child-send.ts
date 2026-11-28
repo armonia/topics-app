@@ -3,7 +3,9 @@
  *
  * A message to a child wakes or re-seeds it: a turn that no person typed, so a
  * paused project does not start it (`services/turn-gate.ts`). The message is
- * not dropped: it waits here, under the child, and goes out on "Continua".
+ * not dropped while the server stays up: it waits here, in memory, under the
+ * child, and goes out on "Continua". A restart drops it, so the caller sends
+ * it again if it did not go out.
  *
  * Several messages to the same child while paused are ONE parked send with
  * their texts joined in order: the gate keeps one thunk per key, and a second

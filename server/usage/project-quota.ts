@@ -70,6 +70,7 @@ export function projectQuota(db: Database, o: ProjectQuotaOptions = {}): Project
   for (const p of folders.projects) totalsOf(p.id, p.path);
 
   const chatNames = new Map((db.query("SELECT id, name FROM topics").all() as Array<{ id: string; name: string }>).map((t) => [t.id, t.name]));
+  const chatModels = new Map((db.query("SELECT id, model FROM topics").all() as Array<{ id: string; model: string | null }>).map((t) => [t.id, t.model]));
   for (const c of calls) {
     const e = c.projectId ? totalsOf(c.projectId, c.projectPath) : totalsOf(OUTSIDE, null);
     e.projectPath ??= c.projectPath;
@@ -89,7 +90,7 @@ export function projectQuota(db: Database, o: ProjectQuotaOptions = {}): Project
   const pointsOf = (b: Bucket): QuotaPoints => ({ points24h: quotaHistory ? round1(b.p24) : null, points7d: quotaHistory ? round1(b.p7) : null });
   const rows: ProjectQuotaRow[] = [...byProject].map(([key, e]) => {
     const projectId = key === OUTSIDE ? null : key;
-    const topChats: QuotaChatRow[] = [...e.chats].map(([chatId, b]) => ({ topicId: chatId, title: chatNames.get(chatId) ?? chatId, surface: b.surface, ...pointsOf(b), _rank: quotaHistory ? [b.p24, b.p7] : [b.w24, b.w7] }))
+    const topChats: QuotaChatRow[] = [...e.chats].map(([chatId, b]) => ({ topicId: chatId, title: chatNames.get(chatId) ?? chatId, surface: b.surface, model: chatModels.get(chatId) ?? null, ...pointsOf(b), _rank: quotaHistory ? [b.p24, b.p7] : [b.w24, b.w7] }))
       .sort((a, b) => b._rank[0]! - a._rank[0]! || b._rank[1]! - a._rank[1]!)
       .slice(0, TOP_CHATS).map(({ _rank, ...row }) => row);
     return {

@@ -24,8 +24,8 @@ describe("parseOwnerAlertCommand", () => {
     expect(parseOwnerAlertCommand({ TOPICS_OWNER_ALERT_COMMAND: '"just a string"' })).toBeNull();
   });
   test("a JSON array of strings is the argv", () => {
-    expect(parseOwnerAlertCommand({ TOPICS_OWNER_ALERT_COMMAND: '["jarvis-channels","send-to","whatsapp","main"]' }))
-      .toEqual(["jarvis-channels", "send-to", "whatsapp", "main"]);
+    expect(parseOwnerAlertCommand({ TOPICS_OWNER_ALERT_COMMAND: '["alert-cli","send-to","whatsapp","main"]' }))
+      .toEqual(["alert-cli", "send-to", "whatsapp", "main"]);
   });
 });
 

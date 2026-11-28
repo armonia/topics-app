@@ -30,6 +30,8 @@ function liveDb(): Database {
   const db = new Database(":memory:");
   db.exec(LIVE_TABLE);
   db.run("INSERT INTO project_quota (project_id, limit_24h_pct, updated_at) VALUES ('old', 10, 'x')");
+  // A row written before the column, with a NULL limit: a person's explicit "None".
+  db.run("INSERT INTO project_quota (project_id, limit_24h_pct, updated_at) VALUES ('chosen-none', NULL, 'x')");
   // Every later migration that touches the table, in order; the first one is already applied.
   const later = readdirSync(DIR)
     .filter((f) => f.endsWith(".sql") && f > FIRST && readFileSync(join(DIR, f), "utf8").includes("project_quota"))
@@ -50,4 +52,11 @@ test("the live table gains limit_none and the readers and writers work on it", (
   expect(readProjectLimits(db).get("fresh")).toBe(20);
   setProjectLimit(db, "fresh", null);
   expect(readProjectLimits(db).get("fresh")).toBeNull();
+});
+
+test("a live NULL limit stays a person's choice of None after the migration", () => {
+  const db = liveDb();
+  expect((db.query("SELECT limit_none FROM project_quota WHERE project_id = 'chosen-none'").get() as { limit_none: number }).limit_none).toBe(1);
+  expect((db.query("SELECT limit_none FROM project_quota WHERE project_id = 'old'").get() as { limit_none: number }).limit_none).toBe(0);
+  expect(readProjectLimits(db).get("chosen-none")).toBeNull();
 });
