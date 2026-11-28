@@ -11,7 +11,7 @@ import { Database } from "bun:sqlite";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const SQL = readFileSync(join(import.meta.dir, "../../server/db/migrations/20261128110000-app-settings-time-zone.sql"), "utf8");
+const SQL = readFileSync(join(import.meta.dir, "../../server/db/migrations/20261128222053-app-settings-time-zone.sql"), "utf8");
 
 test("adds time_zone as NULL without touching the existing row", () => {
   const db = new Database(":memory:");
