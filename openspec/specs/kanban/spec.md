@@ -6163,3 +6163,15 @@ A card SHALL carry an auto-merge intent of `board` (default), `yes` or `no`, cha
 #### Scenario: the drawer shows the three choices
 - **GIVEN** an open task drawer
 - **THEN** the three choices SHALL sit next to the "Mac only" switch at phone and desktop widths
+
+### Requirement: KANBAN-128 - A person's comment after a node run was created restarts the run with the new thread
+
+When a person comments on a card whose node run has not delivered yet, the dispatcher SHALL cancel that run and put the card back in the queue, with the attempt refunded, so the next run is born with the thread as it is now. The author `system`, an `agent:*`, the `dispatcher` and a `service` comment SHALL NOT count as a person. The card SHALL carry one service note per run, on a replacement slot, naming the new run.
+
+#### Scenario: a reviewer comments while the run is queued on the node
+- **WHEN** a person comments after the run was created and before it delivered
+- **THEN** the old run SHALL be cancelled and the new run's brief SHALL contain the comment
+
+#### Scenario: a non-person author
+- **WHEN** `system`, an agent, the dispatcher or a service comment is written
+- **THEN** no run SHALL be cancelled
