@@ -65,6 +65,16 @@ describe("runStaticGates", () => {
     expect(verdict?.kind).toBe("red");
   });
 
+  test("lint:design-system runs with the CI's empty --changed, the other two with no extra args", async () => {
+    const calls: string[][] = [];
+    await runStaticGates(tree(ALL, true), async (_c, a) => { calls.push(a); return ok; });
+    expect(calls).toEqual([
+      ["lint:design-system", "--changed", ""],
+      ["check:deadcode-prod"],
+      ["gates:fast"],
+    ]);
+  });
+
   test("a timeout (exit 124) and an unknown command are unmeasured, not red", async () => {
     const slow = await runStaticGates(tree(ALL, true), async () => ({ code: 124, stdout: "", stderr: "" }));
     expect(slow?.kind).toBe("unmeasured");
