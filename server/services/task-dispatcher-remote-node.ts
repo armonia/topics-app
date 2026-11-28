@@ -145,6 +145,8 @@ export interface NodeSlot {
   cancelReason?: "audit_binding_failed";
   /** Polls that saw the run in review with no branch and no reason (see `NODE_BRANCH_GRACE_POLLS`). */
   reviewWithoutBranch?: number;
+  /** When the brief of this run was cut (ISO): a person's comment newer than this never reached the node. */
+  briefedAt?: string;
   /** Rounds in a row in which the old mirror of the previous delivery could not be cancelled. */
   retireFails?: number;
   /** Consecutive polls answered with a cloud account error (see `NODE_SETUP_POLLS`). Reset by any answer. */
@@ -348,7 +350,11 @@ export interface RemoteNodeLane {
   parkRun(taskId: string, note: string): Promise<boolean | null>;
 }
 
+const NODE_COMMENT_NOTE = "Il tuo commento è arrivato alla corsa nuova";
+
 export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
+  /** Cards cancelled because a person commented: their next run writes the service note. */
+  const commentRequeued = new Set<string>();
   const { svc, log, emit, inFlight, releaseAndEmit } = host;
 
   /**
@@ -684,6 +690,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         }
         lastNodeRun.delete(task.id);
       }
+      // Cut just before the thread is read: any person's comment dated after this is not in the brief.
+      const briefedAt = new Date();
       const runInput: Parameters<typeof node.createRun>[0] = {
         baseUrl,
         token,
@@ -803,7 +811,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       }
       const slot = inFlight.get(task.id);
       if (slot) slot.node = {
-        machineId, baseUrl, token, runId, fails: 0, seen: new Set(), primed: false,
+        machineId, baseUrl, token, runId, fails: 0, seen: new Set(), primed: false, briefedAt: briefedAt.toISOString(),
         ...(policy ? { delegation: {
           capabilityId: policy.id,
           subjectPersonId: policy.initiatorPersonId,
@@ -811,6 +819,15 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         } } : {}),
       };
       emit(svc.setDispatchState({ taskId: task.id, state: CHIP_WORKING }));
+      if (commentRequeued.delete(task.id)) {
+        try {
+          svc.addComment({
+            taskId: task.id, author: "system", kind: "service",
+            replaces: NODE_COMMENT_NOTE,
+            content: `${NODE_COMMENT_NOTE} \`${runId.slice(0, 8)}\`.`,
+          });
+        } catch { /* best-effort */ }
+      }
       try {
         svc.addComment({
           taskId: task.id, author: "system", kind: "service",
@@ -1364,6 +1381,36 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     return true;
   }
 
+
+  /** A person's own comment: not the system, the dispatcher, an agent or a service row. */
+  function isPersonComment(c: { author: string; kind?: string }): boolean {
+    return (c.kind ?? "comment") === "comment" && c.author !== "system" && c.author !== "dispatcher" && !isAgentAuthor(c.author);
+  }
+
+  /**
+   * Cancels the run and puts the card back in the queue when a person commented after the brief
+   * was cut. Returns true when the slot was freed (the caller stops handling this run).
+   */
+  async function requeueForNewComment(taskId: string, node: NodeSlot): Promise<boolean> {
+    if (!node.briefedAt) return false;
+    const briefedMs = Date.parse(node.briefedAt);
+    const late = (svc.get(taskId)?.comments ?? []).some((c) => isPersonComment(c) && Date.parse(c.createdAt) > briefedMs);
+    if (!late) return false;
+    try {
+      await host.client!.cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation });
+    } catch (err) {
+      log(`nodo: la corsa ${node.runId} non si è cancellata dopo un commento`, err);
+      return false;
+    }
+    lastNodeRun.delete(taskId);
+    inFlight.delete(taskId);
+    try { releaseAndEmit({ taskId, requeue: true, rollbackAttempt: true }); }
+    catch (err) { log(`nodo: la card ${taskId} non è tornata in coda dopo un commento`, err); return true; }
+    // The note names the NEW run, so it is written when that run exists (see `launchOnNode`).
+    commentRequeued.add(taskId);
+    return true;
+  }
+
   /**
    * ONE POLL PER REMOTE SLOT, every reconcile tick. This is the whole life
    * signal of a remote run: there is no promise to await and no process to
@@ -1483,6 +1530,10 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         await retireDoneRun(taskId, node);
         continue;
       }
+      // A person wrote after the brief was cut and the run has not delivered: the node never saw it.
+      // The node has no road to take a comment into a live run (create, read and cancel only), so
+      // cancel and requeue: the new run's brief is cut from the thread as it is now.
+      if (report.status !== "review" && await requeueForNewComment(taskId, node)) continue;
       node.fails = 0;
       node.setupFails = 0;
       // The node just answered a poll: whatever closed the breaker before, it
