@@ -9,7 +9,7 @@
  * shape. Empty or unset = no process at all, which is this feature's default
  * on a fresh install.
  */
-import { spawnSync } from "node:child_process";
+import { spawn as nodeSpawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -39,26 +39,38 @@ function resolveExecutable(name: string, extraDirs: string[] = EXTRA_BIN_DIRS): 
 
 export interface SendOwnerAlertOptions {
   /** Injected for tests. */
-  spawn?: typeof spawnSync;
+  spawn?: typeof nodeSpawn;
   resolve?: (name: string) => string;
 }
 
 /**
- * Runs the configured command once, with `text` on stdin. Never throws:
- * a failed spawn is a warning, because a pause that cannot be announced
- * must still take effect (fail open belongs to the BRAKE, not the alert).
+ * Runs the configured command once, with `text` on stdin. Never throws and
+ * never blocks: the sweep that opens a pause runs on the server's event loop,
+ * so the child is async and killed after 15 s. A failed spawn is a warning,
+ * because a pause that cannot be announced must still take effect (fail open
+ * belongs to the BRAKE, not the alert). Resolves when the child is gone.
  */
-export function sendOwnerAlert(argv: string[] | null, text: string, opts: SendOwnerAlertOptions = {}): void {
-  if (!argv) return;
-  const spawn = opts.spawn ?? spawnSync;
+export function sendOwnerAlert(argv: string[] | null, text: string, opts: SendOwnerAlertOptions = {}): Promise<void> {
+  if (!argv) return Promise.resolve();
+  const spawn = opts.spawn ?? nodeSpawn;
   const resolve = opts.resolve ?? resolveExecutable;
   const [name, ...rest] = argv;
   const executable = resolve(name!);
-  const result = spawn(executable, rest, { input: text, stdio: ["pipe", "ignore", "pipe"], timeout: 15_000 });
-  if (result.error || (result.status !== null && result.status !== 0)) {
-    const detail = result.error?.message ?? result.stderr?.toString().trim() ?? `exit ${result.status}`;
-    console.warn(`[project-pause-alerts] owner alert failed (${executable}): ${detail}`);
-  }
+  return new Promise<void>((done) => {
+    let stderr = "";
+    const warn = (detail: string) => console.warn(`[project-pause-alerts] owner alert failed (${executable}): ${detail}`);
+    try {
+      const child = spawn(executable, rest, { stdio: ["pipe", "ignore", "pipe"], timeout: 15_000 });
+      child.stderr?.on("data", (d: Buffer) => { stderr += d.toString(); });
+      child.on("error", (err: Error) => { warn(err.message); done(); });
+      child.on("close", (code: number | null) => {
+        if (code !== null && code !== 0) warn(stderr.trim() || `exit ${code}`);
+        done();
+      });
+      child.stdin?.on("error", () => { /* the child exited before reading: reported by close */ });
+      child.stdin?.end(text);
+    } catch (err) { warn((err as Error).message); done(); }
+  });
 }
 
 /** One of the chats or cards that weigh most on the project's last 24 hours. */
