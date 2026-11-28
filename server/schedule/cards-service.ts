@@ -5,7 +5,7 @@
  */
 import type { Database } from "bun:sqlite";
 import { isTaskLabel, normalizeLabels } from "../../shared/task-labels";
-import { nextCronOccurrence, ScheduleError, validateSchedule } from "../../shared/schedule";
+import { nextCronOccurrence, ScheduleError, validateSchedule, zoneUsedBy } from "../../shared/schedule";
 import type { ScheduledCard, ScheduledStatus } from "../../shared/scheduled-cards";
 import type { ScheduledJobRow, RunRow } from "./store";
 import { deviceTimeZone } from "../lib/device-time-zone";
@@ -65,32 +65,33 @@ export function createScheduledCardsService(db: Database, now: () => Date = () =
     catch (error) { throw error instanceof ScheduleError ? new ScheduledCardsError(error.message) : error; }
     if (schedule.kind !== "cron") throw new ScheduledCardsError("La regola deve essere un cron.");
     const next = nextCronOccurrence(schedule.expr, schedule.tz, now(), resolveLocal);
-    return { text, status: input.status as ScheduledStatus, labels, schedule, next };
+    return { text, status: input.status as ScheduledStatus, labels, schedule, next, nextZone: zoneUsedBy(schedule, resolveLocal) };
   }
 
   return {
     create(input) {
       const value = validate(input); const id = crypto.randomUUID(); const stamp = now().toISOString();
-      db.prepare(`INSERT INTO scheduled_jobs (id, name, project_id, schedule_json, action_json, enabled, next_run_at, created_by, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, 1, ?, 'user', ?, ?)`)
+      db.prepare(`INSERT INTO scheduled_jobs (id, name, project_id, schedule_json, action_json, enabled, next_run_at, next_run_zone, created_by, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, 1, ?, ?, 'user', ?, ?)`)
         .run(id, value.text.slice(0, 120), input.projectId, JSON.stringify(value.schedule),
-          JSON.stringify({ kind: "card", text: value.text, status: value.status, labels: value.labels }), value.next.toISOString(), stamp, stamp);
+          JSON.stringify({ kind: "card", text: value.text, status: value.status, labels: value.labels }), value.next.toISOString(), value.nextZone, stamp, stamp);
       return view(id);
     },
     update(id, projectId, input) {
       live(id, projectId);
       const value = validate({ ...input, projectId }); const stamp = now().toISOString();
-      db.prepare("UPDATE scheduled_jobs SET name=?, schedule_json=?, action_json=?, enabled=?, next_run_at=?, updated_at=? WHERE id=? AND project_id=?")
+      db.prepare("UPDATE scheduled_jobs SET name=?, schedule_json=?, action_json=?, enabled=?, next_run_at=?, next_run_zone=?, updated_at=? WHERE id=? AND project_id=?")
         .run(value.text.slice(0, 120), JSON.stringify(value.schedule), JSON.stringify({ kind: "card", text: value.text, status: value.status, labels: value.labels }),
-          input.enabled === false ? 0 : 1, value.next.toISOString(), stamp, id, projectId);
+          input.enabled === false ? 0 : 1, value.next.toISOString(), value.nextZone, stamp, id, projectId);
       return view(id);
     },
     setEnabled(id, projectId, enabled) {
       const current = live(id, projectId);
       const schedule = JSON.parse(current.schedule_json) as { expr: string; tz: string };
       const next = enabled ? nextCronOccurrence(schedule.expr, schedule.tz, now(), resolveLocal).toISOString() : current.next_run_at;
-      db.prepare("UPDATE scheduled_jobs SET enabled=?, next_run_at=?, updated_at=? WHERE id=? AND project_id=?")
-        .run(enabled ? 1 : 0, next, now().toISOString(), id, projectId);
+      const nextZone = enabled ? zoneUsedBy({ kind: "cron", ...schedule }, resolveLocal) : current.next_run_zone;
+      db.prepare("UPDATE scheduled_jobs SET enabled=?, next_run_at=?, next_run_zone=?, updated_at=? WHERE id=? AND project_id=?")
+        .run(enabled ? 1 : 0, next, nextZone, now().toISOString(), id, projectId);
       return view(id);
     },
     remove(id, projectId) {
