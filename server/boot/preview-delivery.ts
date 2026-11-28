@@ -9,7 +9,7 @@ import { createTaskAutoMerge, declaredDeliveryFor, worktreeRealDirt } from "../s
 import { imageShape, isBlankLikeImage } from "../services/image-shape";
 import { createPreviewManager, type PreviewProcess } from "../services/preview-manager";
 import { createPreviewBrowser } from "../services/preview-browser";
-import { gitDiffNames, writeVisualProof } from "../services/visual-proof";
+import { gitDiffNames, hasTouchedUiFiles, proofBaseRef, writeVisualProof } from "../services/visual-proof";
 import { recordServerSpawn } from "../lib/spawn-metrics";
 import { registerPreviewProcess, unregisterPreviewProcess, trackedScriptPidTrees } from "../routes/processes";
 import { killProcessTree } from "../lib/process-tree";
@@ -217,13 +217,17 @@ export function bootPreviewDelivery(scope: AfterQuiescence) {
     // `.tsx` the task's own branch touched. See visual-proof.ts. The base is
     // the task's OWN base branch, not a fixed "main": a card born off another
     // branch diffs against that one, same as `designSystem.base` in CI.
-    writeVisualProof: async ({ taskId, wt, url }) => {
-      const baseBranch = dispatcherSvc.get(taskId)?.task.baseBranch || "main";
+    writeVisualProof: async ({ taskId, wt, url, unavailableReason }) => {
+      const baseRef = proofBaseRef(dispatcherSvc.get(taskId)?.task.baseBranch);
       const outcome = await writeVisualProof(
         { diffNames: gitDiffNames, screenshot: (u, outPath, opts) => previewBrowser.screenshot(u, outPath, opts), log: (msg, err) => console.error(msg, err ?? "") },
-        { cwd: wt.absPath, baseRef: `origin/${baseBranch}`, url, branchName: wt.branchName },
+        { cwd: wt.absPath, baseRef, url, branchName: wt.branchName, unavailableReason },
       );
       return outcome && "failure" in outcome ? outcome : undefined;
+    },
+    needsVisualProof: (taskId, wt) => {
+      const baseRef = proofBaseRef(dispatcherSvc.get(taskId)?.task.baseBranch);
+      return hasTouchedUiFiles({ diffNames: gitDiffNames }, { cwd: wt.absPath, baseRef });
     },
     currentOutputUrl: (taskId) => dispatcherSvc.get(taskId)?.task.outputUrl ?? null,
     currentPreviewImage: (taskId) => dispatcherSvc.get(taskId)?.task.previewImage ?? null,
