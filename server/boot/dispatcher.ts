@@ -1,6 +1,7 @@
 /**
  * The task dispatcher itself.
  */
+import { wakeBeat } from "../services/tasks-wake";
 import { basename, join } from "path";
 import { existsSync, mkdirSync, writeFileSync } from "fs";
 import { countAttachedTerminalSessions } from "../routes/terminal";
@@ -539,10 +540,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
   // call scheduleEngine.tick() a second time, it only adds the backlog -> todo sweep
   // around the one `start()` already runs (card 68c4eb9c — the release never fired
   // past boot, because this beat called `announceTick` straight, skipping it).
-  const scheduledCardsTimer = scheduleEngine.start(isThisServerPrimary, (result) => {
-    releaseWakingCards();
-    announceTick(result);
-  });
+  const scheduledCardsTimer = scheduleEngine.start(isThisServerPrimary, wakeBeat(releaseWakingCards, announceTick));
   // A command that was running when the server stopped is read again now, not 15 s from now (R12).
   if (isThisServerPrimary()) tickScheduledCards();
 

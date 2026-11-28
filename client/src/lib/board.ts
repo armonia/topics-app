@@ -442,7 +442,7 @@ export function dueDateChip(
 
 /**
  * Scheduled chip: the run outside Topics that works this card, as «who · when»
- * in Europe/Rome (e.g. «Jarvis · gio 12/11 10:00»). `null` = no scheduled run.
+ * in the viewer's time zone (e.g. «Jarvis · gio 12/11 10:00»). `null` = no scheduled run.
  * The card is planned work, not queued work: the dispatcher leaves it alone.
  */
 export function scheduledChip(
