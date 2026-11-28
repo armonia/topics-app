@@ -10,8 +10,20 @@ export type JobSchedule =
   | { kind: 'every'; minutes: number }
   | { kind: 'at'; at: string };
 
-/** Zone used when a cron schedule names none. */
-export const DEFAULT_TIME_ZONE = 'Europe/Rome';
+/**
+ * Zone used when a cron schedule names none, in code that runs in the browser
+ * or anywhere without access to the user's settings: the zone this runtime
+ * resolves, or UTC. The server does not use this: it passes its own
+ * `deviceTimeZone()` as `defaultZone`, which is re-read on every call and so
+ * follows the machine across a border (the runtime's own answer is cached).
+ */
+export function fallbackTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+}
 
 /** First run of a new `every` job: creation + min(N, this). */
 export const EVERY_FIRST_RUN_CAP_MINUTES = 5;
@@ -130,14 +142,14 @@ export function isRepeatedWallTime(timeZone: string, instant: Date): boolean {
 }
 
 /** Throws a ScheduleError when the schedule cannot run; `at` in the past only when `rejectPast`. */
-export function validateSchedule(value: unknown, options: { now?: Date; rejectPast?: boolean; requireZone?: boolean } = {}): JobSchedule {
+export function validateSchedule(value: unknown, options: { now?: Date; rejectPast?: boolean; requireZone?: boolean; defaultZone?: string } = {}): JobSchedule {
   if (!value || typeof value !== 'object') throw new ScheduleError('Schedule missing.');
   const s = value as Record<string, unknown>;
   if (s.kind === 'cron') {
     if (typeof s.expr !== 'string') throw new ScheduleError('The cron rule is required.');
     if (s.tz !== undefined && typeof s.tz !== 'string') throw new ScheduleError('Invalid time zone.');
     if (options.requireZone && !s.tz) throw new ScheduleError('Invalid time zone.');
-    const tz = (s.tz as string | undefined)?.trim() || DEFAULT_TIME_ZONE;
+    const tz = (s.tz as string | undefined)?.trim() || options.defaultZone || fallbackTimeZone();
     const cronText = s.expr.trim();
     nextCronOccurrence(cronText, tz, options.now ?? new Date());
     return { kind: 'cron', expr: cronText, tz };

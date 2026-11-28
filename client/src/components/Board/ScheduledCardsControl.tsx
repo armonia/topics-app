@@ -11,8 +11,8 @@ const LABELS: TaskLabel[] = [...CLOSER_LABELS, ...KIND_LABELS];
 const COLUMNS: ScheduledCardInput['status'][] = ['backlog', 'todo', 'in_progress', 'review'];
 type Preset = 'daily' | 'weekly' | 'hourly' | 'custom';
 const PRESETS: Preset[] = ['daily', 'weekly', 'hourly', 'custom'];
-// A new recurrence starts in the zone of whoever writes it; Europe/Rome only when the browser does not say.
-const defaultTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Rome';
+// A new recurrence starts in the zone of whoever writes it; UTC only when the browser does not say.
+const defaultTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
 export function ScheduledCardsControl({ projectId }: { projectId: string }) {
   const tr = useT();

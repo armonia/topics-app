@@ -38,6 +38,7 @@ import { nodeRunDescription, withNodeRunLanguage } from "./node-run-brief";
 import type { OutputLanguage } from "../../shared/types";
 import { createRunWithBundle } from "./node-bundle-ladder";
 import { type LaunchEntry, launchesInFlight, type ParkDeps, parkRun, runsOn } from "./task-dispatcher-remote-node-park";
+import { deviceTimeZone } from "../lib/device-time-zone";
 
 /**
  * THE REMOTE LANE'S HOST CAPABILITY: how this board talks to a paired node, and
@@ -230,7 +231,7 @@ const NODE_RETRY_MINUTES = 5;
 /** The opening of the one note a card leaves when it leaves a blocked node (`deferForSilentNode`). */
 const NODE_LEFT_NOTE = "Tolta dal nodo bloccato";
 /** "22:25": when a breaker closes, as the card's notes say it. */
-const hourLabel = (ms: number): string => new Date(ms).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+const hourLabel = (ms: number): string => new Date(ms).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit", timeZone: deviceTimeZone() });
 /** Longest wait for a node to archive one retired mirror: past it, the next round tries again. */
 export const MIRROR_CANCEL_TIMEOUT_MS = 10_000;
 

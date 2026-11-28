@@ -5,9 +5,10 @@
  */
 import type { Database } from "bun:sqlite";
 import { isTaskLabel, normalizeLabels } from "../../shared/task-labels";
-import { DEFAULT_TIME_ZONE, nextCronOccurrence, ScheduleError, validateSchedule } from "../../shared/schedule";
+import { nextCronOccurrence, ScheduleError, validateSchedule } from "../../shared/schedule";
 import type { ScheduledCard, ScheduledStatus } from "../../shared/scheduled-cards";
 import type { ScheduledJobRow, RunRow } from "./store";
+import { deviceTimeZone } from "../lib/device-time-zone";
 
 export type { ScheduledCard } from "../../shared/scheduled-cards";
 
@@ -59,7 +60,7 @@ export function createScheduledCardsService(db: Database, now: () => Date = () =
     if (!["backlog", "todo", "in_progress", "review"].includes(input.status)) throw new ScheduledCardsError("Colonna non valida.");
     const labels = normalizeLabels(Array.isArray(input.labels) ? input.labels.filter(isTaskLabel) : []);
     let schedule;
-    try { schedule = validateSchedule({ kind: "cron", expr: input.cron, tz: input.timeZone?.trim() || DEFAULT_TIME_ZONE }, { now: now() }); }
+    try { schedule = validateSchedule({ kind: "cron", expr: input.cron, tz: input.timeZone?.trim() || undefined }, { now: now(), defaultZone: deviceTimeZone() }); }
     catch (error) { throw error instanceof ScheduleError ? new ScheduledCardsError(error.message) : error; }
     if (schedule.kind !== "cron") throw new ScheduledCardsError("La regola deve essere un cron.");
     const next = nextCronOccurrence(schedule.expr, schedule.tz, now());
