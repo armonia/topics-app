@@ -69,10 +69,20 @@ describe("runStaticGates", () => {
     const calls: string[][] = [];
     await runStaticGates(tree(ALL, true), async (_c, a) => { calls.push(a); return ok; });
     expect(calls).toEqual([
-      ["lint:design-system", "--changed", ""],
+      ["lint:design-system", "--changed", ","],
       ["check:deadcode-prod"],
       ["gates:fast"],
     ]);
+  });
+
+  test("the empty --changed survives bun run's argv, unlike a bare empty string", async () => {
+    // `bun run <script> --changed ""` drops the trailing empty argv: a fake runScript
+    // that reproduces that drop must still see a non-empty token.
+    const dropTrailingEmptyArgv = (args: string[]) =>
+      args.at(-1) === "" ? args.slice(0, -1) : args;
+    const calls: string[][] = [];
+    await runStaticGates(tree(ALL, true), async (_c, a) => { calls.push(dropTrailingEmptyArgv(a)); return ok; });
+    expect(calls[0]).toEqual(["lint:design-system", "--changed", ","]);
   });
 
   test("a timeout (exit 124) and an unknown command are unmeasured, not red", async () => {
