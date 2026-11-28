@@ -67,6 +67,34 @@ describe("card origin and agent-card contract", () => {
     expect(auto.body.createdMissing).toContain("directory");
   });
 
+  test("a creator can set the per-card auto-merge intent at birth, on the session door", async () => {
+    const yes = await post("/api/sessions/s1/tasks", { text: "from a chat", autoMergeIntent: "yes" });
+    expect(yes.status).toBe(400);
+    expect(yes.body.code).toBe("auto_merge_yes_is_human");
+    const no = await post("/api/sessions/s1/tasks", { text: "other chat card", auto_merge_intent: "no" });
+    expect(no.body.autoMergeIntent).toBe("no");
+    const plain = await post("/api/sessions/s1/tasks", { text: "default one", autoMergeIntent: "bogus" });
+    expect(plain.body.autoMergeIntent).toBe("board");
+  });
+
+  test("the board door takes the per-card intent at birth, yes included", async () => {
+    const yes = await post("/api/boards/pX/tasks", { text: "person card yes", autoMergeIntent: "yes" });
+    expect(yes.body.autoMergeIntent).toBe("yes");
+    const no = await post("/api/boards/pX/tasks", { text: "person card no", auto_merge_intent: "no" });
+    expect(no.body.autoMergeIntent).toBe("no");
+    const bogus = await post("/api/boards/pX/tasks", { text: "person card plain", autoMergeIntent: "maybe" });
+    expect(bogus.body.autoMergeIntent).toBe("board");
+  });
+
+  test("board settings refuse an empty github-ci job and too many checks", async () => {
+    const empty = await call(router, "PATCH", "/api/boards/pX/settings", { reviewChecks: [{ name: "ci", cmd: "github-ci:" }] });
+    expect(empty!.status).toBe(400);
+    expect((await empty!.json()).code).toBe("review_checks_empty_ci_job");
+    const many = await call(router, "PATCH", "/api/boards/pX/settings", { reviewChecks: Array.from({ length: 40 }, (_, i) => ({ name: `c${i}`, cmd: "true" })) });
+    expect(many!.status).toBe(400);
+    expect((await many!.json()).code).toBe("review_checks_too_many");
+  });
+
   test("an incomplete agent card carries a system comment saying what is missing", async () => {
     const t = await post("/api/boards/pX/tasks", { text: "bare" });
     const got = await (await call(router, "GET", `/api/boards/pX/tasks/${t.body.id}`))!.json();
