@@ -96,3 +96,32 @@ describe("the deferred check-in vs a paused project", () => {
     expect(judged + nudges.length).toBeGreaterThan(0);
   });
 });
+
+describe("who resets the check-in budget", () => {
+  // The route marks a message as a person's only when no agent sent it, so a
+  // `fromAgent` message reaches the goal loop with `fromHuman: false`.
+  async function delayAfterOneCheckIn(fromHuman: boolean): Promise<number> {
+    const delays: number[] = [];
+    const fire: Array<() => void> = [];
+    const onTurnEnd = createGoalContinuation({
+      db,
+      setTimer: (fn, ms) => { fire.push(fn); delays.push(ms); return fire.length; },
+      clearTimer: () => {},
+      judge: async () => "continue",
+      resend: async () => {},
+      announce: () => {},
+      broadcast: () => {},
+    });
+    await onTurnEnd({ ...turn, backgroundWork: true });
+    fire.shift()!();
+    await Bun.sleep(30);
+    await onTurnEnd({ ...turn, backgroundWork: true, fromHuman });
+    return delays[delays.length - 1]!;
+  }
+
+  test("a message that is not a person's (an agent's) does not give the check-ins back", async () => {
+    const spent = await delayAfterOneCheckIn(false);
+    const fresh = await delayAfterOneCheckIn(true);
+    expect(spent).toBeGreaterThan(fresh);
+  });
+});
