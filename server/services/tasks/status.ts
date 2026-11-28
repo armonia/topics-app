@@ -268,7 +268,7 @@ function assertParentValid(taskId: string, parentId: string): void {
   return {
 update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, statusReason, messageId, origin, asCoordinator, systemAction }): Task {
       const systemClose = actor === "agent" && !!systemAction?.closeProof?.trim();
-      // A wake release is the person's own «retry later», so it is a fresh mandate like a drag.
+      // A wake release is a fresh mandate, like a human drag.
       const freshMandate = actor === "human" || by === "schedule";
       const row = getTaskRow(taskId);
       // projectId guard: a session may only touch tasks on its own project.
@@ -503,19 +503,16 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
         // Out of the queue: a 'queued' chip on it would promise an agent that never comes.
         if (by && row.dispatch_state === "queued") put("dispatch_state", null);
       }
-      // «Rimanda a»: writing `wakeAt` is the explicit act; any OTHER status
-      // write clears it, so dragging a snoozed card out of backlog by hand
-      // does not leave a stale wake behind it (card 975aba21).
+      // «Rimanda a»: `wakeAt` is the explicit act; any OTHER status write clears it (card 975aba21).
       if (patch.wakeAt !== undefined) {
         const wakeAt = patch.wakeAt?.trim() || null;
         if (wakeAt) {
           const parsed = Date.parse(wakeAt);
           if (Number.isNaN(parsed) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(wakeAt)) throw new TaskServiceError("invalid_input", "wakeAt must be an ISO date");
           if (parsed <= new Date(now()).getTime()) throw new TaskServiceError("invalid_input", "wakeAt must be in the future");
-          // A wake on a card that stays outside backlog would never fire.
           if ((patch.status ?? current) !== "backlog") throw new TaskServiceError("invalid_input", "wakeAt only applies to a backlog card");
         }
-        // Stored as a UTC instant: the release compares `wake_at <= ?` as text.
+        // UTC instant: the release compares as text.
         put("wake_at", wakeAt ? new Date(Date.parse(wakeAt)).toISOString() : null);
       } else if (patch.status !== undefined) {
         put("wake_at", null);
