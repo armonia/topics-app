@@ -260,7 +260,7 @@ export async function callSendChatMessage(
   }
   const read = await postChatReadSSE(args, target.sessionKey, toolArgs.message, fetchImpl, toolArgs.topic_id);
   if (read.held) {
-    return `send_chat_message: the project of topic ${toolArgs.topic_id} is paused, so the message is held and goes out by itself when the project is resumed. Its reply will not come back to this call: do not send it again, see read_chat_messages(topic_id="${toolArgs.topic_id}") later.`;
+    return `send_chat_message: the project of topic ${toolArgs.topic_id} is paused, so the message is held in memory and goes out by itself when the project is resumed, as long as the server stays up. Its reply will not come back to this call. After the project is resumed check read_chat_messages(topic_id="${toolArgs.topic_id}"): if the message is not there, send it again.`;
   }
   if (read.complete && read.end) throw new Error(unfinishedTurn(read.end, read.text, toolArgs.topic_id));
   const reply = read.complete

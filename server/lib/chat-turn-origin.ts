@@ -6,6 +6,9 @@
  * message through and holds everything else, so the route must know which one
  * it is looking at. The rule, in this order:
  *
+ *  0. A continuation the machine sends on its own (goal or turn-end hook
+ *     nudge, a wake): an automation named after its kind, even when the
+ *     request is internal. Only a person's message is exempt from the pause.
  *  1. A request the server built for itself (`internalRequest`): the PERSON
  *     default here. Those callers (board turn, wake, resume, the answer relay,
  *     a new chat's first message) ask the gate at their own door, with their
@@ -27,6 +30,16 @@ import { automation, PERSON, type AutomationSource, type TurnOrigin } from "../s
 
 const DECLARABLE: ReadonlySet<AutomationSource> = new Set<AutomationSource>(["scheduled-job", "channel-turn", "agent-chat"]);
 
+/** The automation a continuation body stands for, null when the body carries none. */
+function continuationSource(body: Record<string, unknown>): AutomationSource | null {
+  if (body.hookNudge) return "hook-nudge";
+  if (body.goalNudge) return "goal-nudge";
+  if (body.processExit) return "process-exit-wake";
+  if (body.subagentResults) return "subagent-wake";
+  if (body.cardOutcome) return "card-outcome-wake";
+  return null;
+}
+
 export function chatTurnOrigin(input: {
   internal: boolean;
   sentByAgent: boolean;
@@ -34,6 +47,8 @@ export function chatTurnOrigin(input: {
   channelSender: boolean;
   body: Record<string, unknown>;
 }): TurnOrigin {
+  const continued = continuationSource(input.body);
+  if (continued) return automation(continued);
   if (input.internal) return PERSON;
   if (input.body.origin === "automation") {
     const named = input.body.originSource as AutomationSource;

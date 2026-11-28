@@ -72,7 +72,7 @@ export function pauseState(row: ProjectQuotaRow | null, points24h: number | null
 /**
  * The cheap check every per-tick gate shares (dispatcher, `spawn_agent`, the
  * goal nudge): reads the row's OWN materialized `pausedAt`/`holdUntil`, set by
- * the periodic opener (`openPauseIfNeeded`, run every 5 minutes at boot) —
+ * the periodic opener (`openPauseIfNeeded`, run every minute at boot) —
  * never recomputes live quota points on this path, so a card claim or a
  * `spawn_agent` call costs one indexed row read, not a transcript scan.
  */

@@ -952,8 +952,8 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         const body = await readJSON(req).catch(() => ({}));
         const input = typeof body.input === "string" ? body.input : (typeof body.text === "string" ? body.text : "");
         // PROJECT QUOTA BRAKE: a message wakes or re-seeds a child, a turn no
-        // person typed. In a paused project it is HELD, not lost: it goes out on
-        // "Continua", through this same route. The project is the caller's.
+        // person typed. In a paused project it is HELD in memory: it goes out on
+        // "Continua", through this same route, unless the server restarted. The project is the caller's.
         // Only a child this caller owns is parked: anything else answers as before.
         if (input) {
           const projectId = launcherProjectId(parentKey);
