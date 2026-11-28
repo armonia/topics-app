@@ -36,7 +36,7 @@ let restarts: number;
 let changes: PrimaryHoldStatus[];
 const extraDatabases: Database[] = [];
 
-type NodeBehaviour =
+type NodeBehavior =
   | { kind: "aware"; epoch: number; primary: string; status?: number }
   | { kind: "old-build"; status?: number }
   | { kind: "down" };
@@ -94,13 +94,13 @@ function nodeRole(epoch: number, primary: string): PrimaryRole {
 }
 
 /** The Mac's client to the fleet: every URL answers as its node is set up. */
-function fleet(behaviour: Record<string, NodeBehaviour>) {
+function fleet(behavior: Record<string, NodeBehavior>) {
   const roles = new Map<string, PrimaryRole>();
   return createNodeClient({
     fetch: async (input, init) => {
       const url = String(input);
       const node = [PC, LINUX].find((n) => url.startsWith(n.baseUrl))!;
-      const b = behaviour[node.id]!;
+      const b = behavior[node.id]!;
       if (b.kind === "down") throw new TypeError("fetch failed");
       if (b.kind === "old-build") return new Response("{}", { status: b.status ?? 404 });
       const r = roles.get(node.id) ?? roles.set(node.id, nodeRole(b.epoch, b.primary)).get(node.id)!;
