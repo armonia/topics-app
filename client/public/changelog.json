@@ -1,5 +1,60 @@
 [
   {
+    "version": "2.5.34",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "node-pool: handover gate on Linux, best-effort local machine id write (T5 review)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.33",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "one rerun per run, yes needs a green github-ci row, intent at birth on session and MCP",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        },
+        {
+          "it": "skipped CI is not green, agents may only send no, tests for the settings guards and the board-door birth",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": []
+    }
+  },
+  {
+    "version": "2.5.32",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "node-pool: role from the server's own machine id, no empty-registry primary, tunnel liveness tied to our ssh (T5 review)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.31",
     "date": "2026-11-28",
     "sections": {
@@ -7,6 +62,12 @@
       "fixes": [],
       "perf": [],
       "internal": [
+        {
+          "it": "suffix the second KANBAN-93 variant",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        },
         {
           "it": "Land gates: install ceiling is a total budget, tests follow runBounded, route unmeasured path tested",
           "en": "",
@@ -26,7 +87,14 @@
     "date": "2026-11-28",
     "sections": {
       "new": [],
-      "fixes": [],
+      "fixes": [
+        {
+          "it": "read red and rerun across every workflow a CI row names; refuse an empty github-ci job",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        }
+      ],
       "perf": [],
       "internal": [
         {
@@ -38,6 +106,17 @@
           "it": "Pane store snapshot: exit flush always writes, dedupe tests, LEAK-03 spec describes the real mechanism",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "node-pool: one writer on the primary, the Mac as a node through its own outbound tunnel (T5)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "move the workflow-row tests to their own file (bloat ceiling)",
+          "en": "",
+          "scope": "board",
+          "breaking": false
         }
       ]
     }
@@ -51,6 +130,18 @@
           "it": "owner guard, live-session refusal, deadline and incremental scan for top sessions",
           "en": "",
           "scope": "usage",
+          "breaking": false
+        },
+        {
+          "it": "per-check and per-card auto-merge beyond topics-app",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        },
+        {
+          "it": "a github-ci row can name its workflow file (github-ci:<file>.yml/<job>)",
+          "en": "",
+          "scope": "board",
           "breaking": false
         }
       ],
@@ -95,6 +186,12 @@
           "it": "bytes-read counter as a scan argument, not a prod-dead export",
           "en": "",
           "scope": "usage",
+          "breaking": false
+        },
+        {
+          "it": "move the auto-merge intent migration after the latest one",
+          "en": "",
+          "scope": "db",
           "breaking": false
         },
         {
@@ -185,6 +282,12 @@
           "it": "Primary switch: launches on their way to any machine are parked before the snapshot, the VAPID keys live in the state folder the switch collects, and nothing a switch leaves in a checkout is seen by git",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "trace the auto-merge intent spec to KANBAN-127",
+          "en": "",
+          "scope": "board",
+          "breaking": false
         },
         {
           "it": "Pane store snapshot: write on every sequence tick but skip identical content (fixes remote updates not persisting)",
