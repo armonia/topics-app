@@ -242,6 +242,7 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
 
 // The three chips this lane writes. Plain literals in the dispatcher too: they
 // are the same three strings the board renders, not a shared enum.
+const CHIP_STARTING = "starting";
 const CHIP_WORKING = "working";
 const CHIP_BLOCKED = "blocked";
 const CHIP_WAITING = "waiting";
@@ -899,6 +900,11 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     }
   }
 
+  /** This server's own machine, `null` when unknown: a card pinned to it is not a node card. */
+  function localMachineId(): string | null {
+    try { return host.client?.localMachineId?.() ?? null; } catch { return null; }
+  }
+
   /**
    * THE REMOTE LANE COMES FIRST, and nothing under it may run for a card that
    * names a node: no worktree, no topic, no turn (KANBAN-76). It is asked
@@ -913,8 +919,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     settings: { effort: string; model?: string; timeoutMin: number },
   ): Promise<void> | null {
     const claimedTask = svc.get(taskId)?.task;
-    const localMachine = (() => { try { return host.client?.localMachineId?.() ?? null; } catch { return null; } })();
-    if (!claimedTask?.machineId || claimedTask.machineId === localMachine) return null;
+    if (!claimedTask?.machineId || claimedTask.machineId === localMachineId()) return null;
     if (!host.client) {
       parkNodeCard(
         claimedTask,
@@ -1558,6 +1563,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
    */
   async function queueAfterRestart(task: Task): Promise<boolean | null> {
     if (!task.machineId || !host.client) return null;
+    // Pinned to THIS machine: not a node card, the local recovery resumes it (same test as `remoteLaunch`).
+    if (task.machineId === localMachineId()) return null;
     // Still being launched by this process: not an orphan of a restart.
     if (launching.has(task.id)) return false;
     // The chip is no sign of an orphan: a remote card's chip is copied from the node by the poll
@@ -1570,8 +1577,14 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       // the cut: `interrupted_at`, written by the shutdown, is later than the entry into
       // in-progress. Left alone, the second stayed in_progress forever with the node slot
       // counted as busy (f4dbe271, 17/11: the token rotation waited two days).
+      //
+      // A chip still at `starting` is the cut itself, whatever the mark says: the claim writes it
+      // and `launching` takes the card in the same synchronous run (nothing awaited in between),
+      // so with no launch of this process holding it, that launch died with the old process. The
+      // mark cannot tell: it is written for in-flight turns only, and a second cut keeps the
+      // first one's older mark (62be09ff).
       const cut = task.interruptedAt, since = task.inProgressAt;
-      if (!cut || !since || cut < since) return false;
+      if (task.dispatchState !== CHIP_STARTING && (!cut || !since || cut < since)) return false;
     }
     if (task.delegatedStartCapabilityId && !host.delegatedPolicyForTask?.(task.id)) {
       try {
