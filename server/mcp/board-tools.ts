@@ -35,7 +35,7 @@ export async function callListTasks(
 
 export async function callUpdateTask(
   args: ParsedArgs,
-  toolArgs: { task_id?: unknown; status?: unknown; priority?: unknown; assignee?: unknown; output_url?: unknown; text?: unknown; description?: unknown; preview_image?: unknown; previewImage?: unknown; summary?: unknown; human_ask?: unknown; bar?: unknown; source?: unknown; blockedByTaskId?: unknown; blocked_by_task_id?: unknown; auto_merge_intent?: unknown },
+  toolArgs: { task_id?: unknown; status?: unknown; priority?: unknown; assignee?: unknown; output_url?: unknown; text?: unknown; description?: unknown; preview_image?: unknown; previewImage?: unknown; summary?: unknown; human_ask?: unknown; bar?: unknown; source?: unknown; blockedByTaskId?: unknown; blocked_by_task_id?: unknown },
   fetchImpl: typeof fetch = fetch,
   /**
    * Le manopole del ciclo a gambe: servono quando la consegna fa girare i check
@@ -208,8 +208,9 @@ export async function callCreateTask(
   // scavalcare un falso positivo è riscrivere il titolo storto finché passa,
   // cioè esattamente il guasto che il cancello doveva impedire.
   if (typeof toolArgs.bar === "string" && toolArgs.bar.trim()) reqBody.bar = toolArgs.bar;
-  // "yes" / "no" per card; absent follows the board. An agent cannot change it later, only set it at birth.
-  if (toolArgs.auto_merge_intent === "yes" || toolArgs.auto_merge_intent === "no") reqBody.autoMergeIntent = toolArgs.auto_merge_intent;
+  // An agent can only opt a card OUT of automatic merge, at birth; "yes" belongs to a person.
+  if (toolArgs.auto_merge_intent === "yes") throw new Error("auto_merge_intent yes is a person's choice: an agent can only send no (or omit it)");
+  if (toolArgs.auto_merge_intent === "no") reqBody.autoMergeIntent = "no";
   if (toolArgs.allow_duplicate === true) reqBody.allow_duplicate = true;
   if (typeof toolArgs.wait_reason === "string" && toolArgs.wait_reason.trim()) reqBody.wait_reason = toolArgs.wait_reason;
   if (typeof toolArgs.wait_minutes === "number") reqBody.wait_minutes = toolArgs.wait_minutes;
