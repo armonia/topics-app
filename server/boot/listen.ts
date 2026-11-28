@@ -11,6 +11,7 @@ import type { WSData } from "../types";
 import { topicsHome, listenWithSquatterFallback, PortTakenError } from "../services/daemon-state";
 import { setLocalFileServing } from "../browser-local-file-url";
 import { markViaTunnel, tunnelPort, httpTunnelPort } from "../lib/tunnel";
+import { nodeStateHeaders, stampNodeState } from "../lib/primary-boot-hold";
 import { compressJson } from "../lib/compress-json";
 import type { AfterFront } from "./scope";
 import { late } from "./late";
@@ -69,7 +70,25 @@ export async function bootListen(scope: AfterFront) {
   }
 
 
-  const fetchCompresso = withHttpLog(withJsonCompression(opzioniServer.fetch));
+  /**
+   * Every `/api/nodes/*` answer to an authenticated device carries the epoch this
+   * server knows and the primary it recognizes (`nodeStateHeaders`, track T9),
+   * a 403 or a 404 included: that is how a primary back from being away learns
+   * its nodes still follow it. Stamped here, once, so no route can forget it;
+   * every port reaches this wrapper only after `rejectStale` let the call
+   * through, so a stale caller never gets them. An anonymous caller gets
+   * nothing: the primary's machine id is not for whoever knocks.
+   */
+  function withNodeState(handler: typeof opzioniServer.fetch): typeof opzioniServer.fetch {
+    return async function (this: unknown, req, srv) {
+      const res = await handler.call(this as never, req, srv);
+      if (!res || !new URL(req.url).pathname.startsWith("/api/nodes/")) return res;
+      if (!ctx.requestIdentity?.(req)?.deviceId) return res;
+      return stampNodeState(res, nodeStateHeaders());
+    } as typeof opzioniServer.fetch;
+  }
+
+  const fetchCompresso = withNodeState(withHttpLog(withJsonCompression(opzioniServer.fetch)));
 
   /**
    * A replaced primary is refused BEFORE authentication on the main port too, as
