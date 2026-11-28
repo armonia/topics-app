@@ -815,15 +815,9 @@ export async function awaitCiEvidence(
   if (!repo.ok) return notMeasured(repo.error);
 
   halt();
-  // A ROUND THAT FINDS THIS SHA ALREADY MEASURED (OR BEING MEASURED) REUSES IT.
-  // A node plants a new worktree, so a new branch, on every delivery, even when
-  // the delivered commit is bit-identical to the one just delivered - pushing it
-  // again and opening a second draft would close the pull request that already
-  // carries this sha's run, taking its CI down with it (KANBAN 62be09ff,
-  // 28/11/2026: the same commit, three branches, three draft pull requests, three
-  // full CI runs in one day). `ci.yml` keys its runs by `head_sha`, so the poll
-  // loop below finds the same run from the reused pull request as it would from
-  // a freshly opened one.
+  // A new worktree means a new branch on every delivery, even when the sha is
+  // bit-identical to the one just delivered. Reuse the pull request already
+  // measuring it (KANBAN-115) instead of pushing again and opening a second one.
   const reused = await reusablePullRequest(port, { cwd, repo: repo.value, taskId: input.taskId, sha });
   if (!reused.ok) return fault("draft-pr", `cannot look up this card's open pull requests: ${reused.error}`, true);
   let pr: Got<PullRequestRef>;
