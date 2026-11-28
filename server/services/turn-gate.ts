@@ -14,9 +14,10 @@
  *
  * FAIL OPEN: a pause that cannot be read blocks nobody.
  *
- * What a gate holds is not lost: `holdUntilResumed` parks a thunk under the
+ * What a gate holds waits in memory: `holdUntilResumed` parks a thunk under the
  * project and `releaseHeld` runs it when "Continua" (or any closing of the
- * pause) comes.
+ * pause) comes. A server restart drops what is parked, so a caller whose
+ * message did not go out after the resume must send it again.
  */
 import type { Database } from "bun:sqlite";
 import { projectIsPaused } from "./project-pause";
@@ -24,7 +25,7 @@ import { projectIdOfFolder } from "../usage/project-folders";
 
 export type AutomationSource =
   | "goal-nudge" | "boot-resume" | "process-exit-wake" | "subagent-wake" | "card-outcome-wake"
-  | "child-send" | "agent-chat" | "agent-new-topic" | "dispatcher-resume" | "channel-turn"
+  | "child-send" | "agent-chat" | "hook-nudge" | "channel-turn"
   | "scheduled-job" | "agent-spawn" | "node-run";
 
 export type TurnOrigin = { kind: "person" } | { kind: "automation"; source: AutomationSource };

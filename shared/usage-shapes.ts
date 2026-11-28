@@ -189,6 +189,8 @@ export interface QuotaChatRow extends QuotaPoints {
   title: string;
   /** `card` when the chat is a board card's agent, `chat` otherwise. */
   surface: 'card' | 'chat';
+  /** The model the chat is set to, `null` when it follows the default. */
+  model?: string | null;
 }
 
 export interface ProjectQuotaRow extends QuotaPoints {

@@ -19,9 +19,13 @@ let db: Database;
 let judged: number;
 let nudges: string[];
 
+let timers: Array<() => void>;
+
 function loop() {
   return createGoalContinuation({
     db,
+    setTimer: (fn) => { timers.push(fn); return timers.length; },
+    clearTimer: () => {},
     judge: async () => { judged++; return "continue"; },
     resend: async ({ text }) => { nudges.push(text); },
     announce: () => {},
@@ -41,6 +45,7 @@ beforeEach(() => {
   setGoal(db, { topicId: PAUSED_TOPIC_ID, content: "finish the thing" });
   judged = 0;
   nudges = [];
+  timers = [];
 });
 
 describe("goal nudge and judge vs a paused project", () => {
@@ -64,5 +69,30 @@ describe("goal nudge and judge vs a paused project", () => {
   test("a project that was never paused is judged as before", async () => {
     expect(await loop()(turn)).toBe("continued");
     expect(judged).toBe(1);
+  });
+});
+
+describe("the deferred check-in vs a paused project", () => {
+  test("paused when the timer fires: no check-in, no judge, no nudge, the timer is re-armed", async () => {
+    const onTurnEnd = loop();
+    await onTurnEnd({ ...turn, backgroundWork: true });
+    expect(timers).toHaveLength(1);
+    pauseFixtureProject(db);
+    timers.shift()!();
+    await Bun.sleep(20);
+    expect(judged).toBe(0);
+    expect(nudges).toHaveLength(0);
+    expect(timers).toHaveLength(1);
+  });
+
+  test("after Continua the re-armed check-in runs", async () => {
+    const onTurnEnd = loop();
+    await onTurnEnd({ ...turn, backgroundWork: true });
+    pauseFixtureProject(db);
+    timers.shift()!();
+    resumeFixtureProject(db);
+    timers.shift()!();
+    await Bun.sleep(20);
+    expect(judged + nudges.length).toBeGreaterThan(0);
   });
 });

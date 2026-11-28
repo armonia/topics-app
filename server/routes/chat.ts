@@ -898,12 +898,14 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       }
 
       // PROJECT QUOTA BRAKE: a turn that is not a person's message does not start
-      // while the project of the chat it lands in is paused. It is parked, not
-      // lost: "Continua" sends it again through this same route. A turn that
+      // while the project of the chat it lands in is paused. It is parked in
+      // memory: "Continua" sends it again through this same route, unless the
+      // server restarted meanwhile (then the sender must send it again). A turn that
       // adopts one already running (reattach, woken) starts nothing.
       if (!adottaTurnoVivo) {
         const origin = chatTurnOrigin({ internal: isInternalRequest(req), sentByAgent, channelSender: senderTrusted && sender?.owner !== true, body });
-        const projectId = projectIdOfTopic(ctx.db as never, matchedTopic?.id);
+        // Only a turn that is not a person's needs the project: a person always passes.
+        const projectId = origin.kind === "person" ? null : projectIdOfTopic(ctx.db as never, matchedTopic?.id);
         if (projectId && !turnGate(ctx.db as never, origin, projectId).allowed) {
           const last = messages[messages.length - 1];
           const replayBody = JSON.stringify({

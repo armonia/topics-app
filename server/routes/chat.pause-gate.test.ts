@@ -97,6 +97,16 @@ describe("a paused project holds every turn that is not a person's message", () 
     expect(heldCount(projectId)).toBe(1);
   });
 
+  for (const marker of ["hookNudge", "goalNudge", "processExit", "subagentResults", "cardOutcome"]) {
+    test(`a ${marker} continuation: held, zero turns`, async () => {
+      const { sessionKey } = chatInProject(true);
+      const resp = await post(sessionKey, "keep going", { [marker]: true });
+      expect(resp.status).toBe(202);
+      await settle();
+      expect(turnsStarted).toBe(0);
+    });
+  }
+
   test("a scheduled job that declares itself an automation: held, zero turns", async () => {
     const { sessionKey } = chatInProject(true);
     const resp = await post(sessionKey, "nightly job", { origin: "automation", originSource: "scheduled-job" });

@@ -61,16 +61,36 @@ export function sendOwnerAlert(argv: string[] | null, text: string, opts: SendOw
   }
 }
 
+/** One of the chats or cards that weigh most on the project's last 24 hours. */
+export interface TopChatEntry {
+  title: string;
+  surface: "card" | "chat";
+  points24h: number | null;
+  model: string | null;
+}
+
 export interface AlertTextInput {
   projectName: string;
   points24h: number | null;
   limit: number | null;
   link: string;
+  /** The two heaviest chats or cards, with their model. */
+  heaviest?: TopChatEntry[];
+}
+
+/** "chat «title» (model) 4.2": the two heaviest, joined, empty when there are none. */
+export function topChatsSummary(entries: TopChatEntry[] | undefined): string {
+  return (entries ?? []).slice(0, 2).map((e) => {
+    const points = e.points24h !== null ? e.points24h.toFixed(1) : "?";
+    return `${e.surface === "card" ? "card" : "chat"} «${e.title}» (${e.model || "default"}) ${points}`; // allow-italian: outbound message text, product default language
+  }).join(", ");
 }
 
 /** The one line the owner's channel gets, once per pause. */
 export function pauseAlertText(i: AlertTextInput): string {
   const points = i.points24h !== null ? i.points24h.toFixed(1) : "?";
   const limit = i.limit !== null ? i.limit : "?";
-  return `${i.projectName}: in pausa, ${points} punti sul limite di ${limit} nelle 24 ore. ${i.link}`; // allow-italian: outbound message text, product default language
+  const heavy = topChatsSummary(i.heaviest);
+  const weigh = heavy ? ` Pesano di più: ${heavy}.` : ""; // allow-italian: outbound message text, product default language
+  return `${i.projectName}: in pausa, ${points} punti sul limite di ${limit} nelle 24 ore.${weigh} ${i.link}`; // allow-italian: outbound message text, product default language
 }
