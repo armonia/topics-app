@@ -40,7 +40,7 @@ export const mailbox = (patch: Partial<Mailbox> = {}): Mailbox => ({
 
 export const message = (id: string, receivedAt: string, patch: Partial<ContractMessage> = {}): ContractMessage => ({
   id, threadId: `t-${id}`, messageId: `<${id}@example.test>`, inReplyTo: null, from: "sender@example.test", to: ["me@example.test"],
-  subject: `Subject ${id}`, snippet: `Snippet ${id}`, authResults: "mx.example.test; dmarc=pass", sentAt: receivedAt, receivedAt, ...patch,
+  subject: `Subject ${id}`, snippet: `Snippet ${id}`, authResults: "mx.example.test; dmarc=pass header.from=example.test", sentAt: receivedAt, receivedAt, ...patch,
 });
 
 /** An adapter that serves the oldest `limit` messages after the cursor (a timestamp in ms) and records every request. */

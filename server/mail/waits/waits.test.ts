@@ -197,8 +197,40 @@ describe("corretto: i criteri", () => {
   });
   test("l'indirizzo dentro «Nome <indirizzo>»", () => { expect(addressOf("A B <X@Example.TEST>")).toBe("x@example.test"); });
   test("senderVerified vuole dmarc=pass dall'authserv-id fidato", () => {
-    expect(senderVerified("mx.example.test; dkim=pass; dmarc=pass header.from=a.test", "mx.example.test").ok).toBe(true);
-    expect(senderVerified("mx.example.test; dmarc=passX", "mx.example.test").ok).toBe(false);
+    expect(senderVerified("mx.example.test; dkim=pass; dmarc=pass header.from=a.test", "mx.example.test", "x@a.test").ok).toBe(true);
+    expect(senderVerified("mx.example.test; dmarc=passX", "mx.example.test", "x@a.test").ok).toBe(false);
+  });
+  // Each From names a vendor address only inside a quoted name or a comment, or names two senders: none may match.
+  const FORGED = [
+    `"Billing <billing@vendor.test>" <attacker@evil.test>`,
+    `Billing (<billing@vendor.test>) <attacker@evil.test>`,
+    `attacker@evil.test, billing@vendor.test`,
+  ];
+  for (const from of FORGED) {
+    test(`From falsificato non abbina, dalla ricezione vera: ${from}`, () => {
+      const db = fileDb().open();
+      createWait(db, wait({ from: "billing@vendor.test" }), [BOX], new Date(T0));
+      // The DMARC pass is the real one of the attacker's domain, as the provider would write it.
+      const forged = message("m1", at(MIN), { from, authResults: "mx.example.test; dmarc=pass header.from=evil.test" });
+      commitRound(db, {
+        mailbox: "box", messages: [forged], cursor: null, now: new Date(at(MIN)), isOwn: () => false,
+        onStored: (rows) => matchWaits(db, BOX, rows, new Date(at(MIN))),
+      });
+      expect(getWait(db, "w1")!.status).toBe("open");
+      expect(run({ from: "vendor.test" }, message("m1", at(MIN), { from, authResults: "mx.example.test; dmarc=pass header.from=vendor.test" })).status).toBe("open");
+    });
+  }
+  test("l'indirizzo vero si legge oltre commenti e nomi fra virgolette", () => {
+    expect(addressOf(`"Doe, John (Billing)" <billing@vendor.test> (office)`)).toBe("billing@vendor.test");
+    expect(addressOf(FORGED[0]!)).toBe("attacker@evil.test");
+    expect(addressOf(FORGED[2]!)).toBe("");
+  });
+  test("dmarc=pass per un altro dominio, o senza header.from: nessun abbinamento", () => {
+    expect(senderVerified("mx.example.test; dmarc=pass header.from=evil.test", "mx.example.test", "billing@vendor.test").ok).toBe(false);
+    expect(senderVerified("mx.example.test; dmarc=pass", "mx.example.test", "billing@vendor.test").ok).toBe(false);
+    const other = run({ from: "billing@vendor.test" }, message("m1", at(MIN), { from: "billing@vendor.test", authResults: "mx.example.test; dmarc=pass header.from=evil.test" }));
+    expect(other.status).toBe("open");
+    expect(other.rejectNote).toContain("another domain");
   });
 });
 
@@ -308,6 +340,46 @@ describe("card", () => {
     // A claim opens the turn; the same wake sent again finds the card no longer parked on this wait.
     expect(s.service.claim({ taskId: s.taskId, cap: 5, maxAttempts: 2 })).not.toBeNull();
     expect(wakeCardFromWait(s.db, s.service, w, new Date(at(3 * MIN))).requeued).toBeNull();
+  });
+
+  /** The real service on the card's own database, with the wake that production wires. */
+  const cardWaits = (s: ReturnType<typeof cardSetup>) => createMailWaits({
+    db: s.db, mailboxes: () => [BOX], now: () => new Date(s.state.t),
+    owners: {
+      isOpen: () => true,
+      wakeCard: (w) => { wakeCardFromWait(s.db, s.service, w, new Date(s.state.t)); return "done"; },
+      wakeChat: async () => "done",
+    },
+  });
+  const notes = (s: ReturnType<typeof cardSetup>) =>
+    (s.db.query("SELECT content FROM task_comments WHERE task_id = ? AND author = 'system'").all(s.taskId) as Array<{ content: string }>).map((r) => r.content);
+
+  for (const outcome of ["expired", "matched"] as const) {
+    test(`claim un secondo dopo la scadenza (${outcome}): la card resta ferma finché la sveglia non ha scritto la sua nota`, async () => {
+      const s = cardSetup();
+      const deadline = 30 * MIN;
+      createWait(s.db, wait({ id: "w1", ownerKind: "card", ownerId: s.taskId, expiresAt: at(deadline) }), [BOX], new Date(T0));
+      park(s, "w1", at(deadline));
+      // The mail lands just before the deadline, or never.
+      if (outcome === "matched") matchWaits(s.db, BOX, fresh(s.db, [message("m1", at(deadline - 1000))], BOX, new Date(at(deadline - 1000))), new Date(at(deadline - 1000)));
+      s.state.t = Date.parse(at(deadline + 1000));
+      expect(s.service.claim({ taskId: s.taskId, cap: 5, maxAttempts: 2 })).toBeNull();
+      await cardWaits(s).sweep();
+      expect(notes(s).some((n) => n.includes(outcome === "matched" ? "arrived" : "did NOT arrive"))).toBe(true);
+      expect(s.service.claim({ taskId: s.taskId, cap: 5, maxAttempts: 2 })).not.toBeNull();
+    });
+  }
+
+  test("l'attesa annullata rilascia subito la card, con una nota", () => {
+    const s = cardSetup();
+    createWait(s.db, wait({ id: "w1", ownerKind: "card", ownerId: s.taskId, expiresAt: at(20 * 24 * HOUR) }), [BOX], new Date(T0));
+    park(s, "w1", at(20 * 24 * HOUR));
+    s.state.t = Date.parse(at(MIN));
+    expect(cardWaits(s).cancel("w1")).toBe(true);
+    expect(getWait(s.db, "w1")!.wakeState).toBe("delivered");
+    expect(notes(s).some((n) => n.includes("withdrawn"))).toBe(true);
+    expect(s.service.get(s.taskId)!.task.dispatchDeferredUntil).toBeNull();
+    expect(s.service.claim({ taskId: s.taskId, cap: 5, maxAttempts: 2 })).not.toBeNull();
   });
 
   test("una card parcheggiata su un'altra attesa non si sveglia per questa", () => {

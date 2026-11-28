@@ -14,6 +14,7 @@ import { UNOWNED_BACKLOG_MS } from "../../../shared/created-by";
 import { readGlobalCap, readSpendCaps, readChecksMemFloorGB } from "../dispatch-capacity";
 import { isNodeChildRun } from "../node-child-run";
 import { checksMemFloorGB } from "../../../shared/checks-memory-floor";
+import { mailWaitHoldSql } from "../../mail/waits/claim-hold";
 
 /**
  * A run that holds no seat on its machine: in progress, and its chip says it
@@ -1030,6 +1031,7 @@ claim({ taskId, cap, maxAttempts, agentId, scope, machineIdle, noCheckExemption,
             AND (dispatch_deferred_until IS NULL OR dispatch_deferred_until <= ?)
             -- A scheduled run outside Topics does this card's work: an agent on top would do it twice.
             AND scheduled_by IS NULL
+            ${mailWaitHoldSql(db)}
             AND (blocked_by_task_id IS NULL OR EXISTS (
                   SELECT 1 FROM tasks bk
                    WHERE bk.id = tasks.blocked_by_task_id AND (bk.status = 'done' OR bk.archived = 1)))`,

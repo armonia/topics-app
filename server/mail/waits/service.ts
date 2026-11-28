@@ -83,7 +83,15 @@ export function createMailWaits(options: MailWaitsOptions) {
     onStored,
     sweep,
     get: (id: string) => getWait(db, id),
-    cancel: (id: string) => cancelWait(db, id, now(), "cancelled by request"),
+    /** Withdraws a wait by request; a card parked on it goes back to the queue now, or at the next round if that fails. */
+    cancel(id: string): boolean {
+      if (!cancelWait(db, id, now(), "cancelled by request", true)) return false;
+      const wait = getWait(db, id);
+      if (wait?.ownerKind === "card" && wait.wakeState === "pending") {
+        try { if (owners.wakeCard(wait) === "done") markWake(db, id, "delivered"); } catch (error) { console.warn(`[mail-wait] release of ${id} failed:`, error); }
+      }
+      return true;
+    },
     nextExpiry: (mailbox: string) => nextExpiry(db, mailbox),
     openCount: (mailbox: string) => countOpen(db, mailbox),
     start(): void {
