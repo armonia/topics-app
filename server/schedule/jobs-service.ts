@@ -29,6 +29,8 @@ export interface JobsEngine {
 export interface JobsServiceOptions {
   engine: JobsEngine;
   now?: () => Date;
+  /** The user's zone right now, for schedules saved as `local`. Default: `deviceTimeZone()`. */
+  resolveLocal?: () => string;
   /** The directory of a project, or null when it does not exist. */
   projectPath: (projectId: string) => string | null;
   /** `ask`: a job an agent creates is born paused. `auto`: only one with a delivery is (R26). Default `ask`. */
@@ -79,6 +81,7 @@ function policyOf(value: unknown): JobPolicy {
 
 export function createJobsService(db: Database, options: JobsServiceOptions) {
   const now = options.now ?? (() => new Date());
+  const resolveLocal = options.resolveLocal ?? deviceTimeZone;
 
   const read = (id: string) => db.query("SELECT * FROM scheduled_jobs WHERE id = ?").get(id) as ScheduledJobRow | null;
   const live = (id: string) => {
@@ -113,7 +116,7 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
   }
 
   function parseSchedule(value: unknown, onlyFuture: boolean): JobSchedule {
-    try { return validateSchedule(value, { now: now(), rejectPast: onlyFuture, defaultZone: deviceTimeZone() }); }
+    try { return validateSchedule(value, { now: now(), rejectPast: onlyFuture, resolveLocal }); }
     catch (error) { throw error instanceof ScheduleError ? new JobsError(error.message) : error; }
   }
 
@@ -181,7 +184,7 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
         if (read(id)) throw new JobsError("A job with this id already exists.", 409);
       } else throw new JobsError("The id is not valid.");
       const at = now();
-      const next = enabled ? firstOccurrence(schedule, at) : null;
+      const next = enabled ? firstOccurrence(schedule, at, resolveLocal) : null;
       const deliver = deliverOf(input.deliver);
       db.prepare(`INSERT INTO scheduled_jobs (id, name, project_id, schedule_json, action_json, deliver_json, deliver_since, policy_json, enabled, awaiting_owner, next_run_at, created_by, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
@@ -211,7 +214,7 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       // A one-time job turned on (or moved) while its instant is gone would be accepted and never run.
       if (enabled && schedule.kind === "at" && (scheduleChanged || reEnabled)) parseSchedule(schedule, true);
       let next = row.next_run_at;
-      if (enabled && (scheduleChanged || reEnabled || !next)) next = firstOccurrence(schedule, at)?.toISOString() ?? null;
+      if (enabled && (scheduleChanged || reEnabled || !next)) next = firstOccurrence(schedule, at, resolveLocal)?.toISOString() ?? null;
       const deliver = input.deliver === undefined ? row.deliver_json : deliverOf(input.deliver);
       // Only runs that finish after the delivery was added or changed are sent.
       const deliverSince = !deliver ? null : deliver === row.deliver_json ? row.deliver_since : at.toISOString();
@@ -254,7 +257,7 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       if (until.getTime() <= at.getTime()) throw new JobsError("The new time is in the past.");
       if (until.getTime() <= job.nextRunAt.getTime()) throw new JobsError("A postponed occurrence moves later, not earlier.");
       if (job.schedule.kind !== "at") {
-        const following = nextOccurrence(job.schedule, job.nextRunAt);
+        const following = nextOccurrence(job.schedule, job.nextRunAt, resolveLocal);
         if (following && until.getTime() > following.getTime()) throw new JobsError("An occurrence cannot be postponed past the one after it.");
       }
       const schedule = job.schedule.kind === "at" ? { kind: "at" as const, at: until.toISOString() } : job.schedule;
