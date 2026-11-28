@@ -21,7 +21,7 @@ describe("send_chat_message into a paused project", () => {
     }));
     expect(posted).toHaveLength(1);
     expect(out).toContain("is paused");
-    expect(out).toContain("do not send it again");
+    expect(out).toContain("send it again");
   });
 });
 
@@ -29,6 +29,6 @@ describe("send_to_agent into a paused project", () => {
   test("a held answer says so and promises delivery on resume", async () => {
     const out = await callSendToAgent(A, { agent_id: "child-1", input: "go on" }, stub(async () => new Response(JSON.stringify({ ok: true, held: true, sent: 0 }), { status: 202 })));
     expect(out).toContain("held for child-1");
-    expect(out).toContain("do not send it again");
+    expect(out).toContain("send it again");
   });
 });

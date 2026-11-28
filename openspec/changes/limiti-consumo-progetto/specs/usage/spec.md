@@ -20,7 +20,7 @@ Il limite (nessuno per un progetto non configurato finché non arriva la formula
 Ogni progetto SHALL poter avere un limite in punti nelle ultime 24 ore (scelto dal suo menu, «Nessuno» per toglierlo); finché la card 64b1f052 non ne fissa il valore di partenza, un progetto non configurato non ha limite. Superato il limite, il progetto SHALL entrare in pausa: il dispatcher NON SHALL avviare card del progetto (restano in Todo con «In pausa: limite del progetto»), `spawn_agent` in una sessione del progetto SHALL rispondere col motivo invece di far nascere un figlio, la spinta d'obiettivo NON SHALL ripartire da sola. Il messaggio scritto da una persona SHALL partire sempre e un turno in corso SHALL finire. Un errore di lettura SHALL lasciar passare (fail-open).
 
 #### Scenario: limite superato
-- **GIVEN** un progetto senza impostazioni a 10,4 punti nelle 24 ore, con una card in Todo e una chat viva
+- **GIVEN** un progetto con una riga a 10 punti di limite e 10,4 punti nelle 24 ore, con una card in Todo e una chat viva
 - **WHEN** gira il dispatcher, la chat chiede `spawn_agent`, e poi la persona scrive nella chat
 - **THEN** la card SHALL restare in Todo col motivo, `spawn_agent` SHALL rispondere con la pausa, e il messaggio della persona SHALL avviare il turno
 
