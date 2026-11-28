@@ -2,11 +2,25 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.34 — 2026-11-28
+
+### Correzioni
+- **land** · lint:design-system --changed uses a lone comma, not an empty string
+
+### Sotto il cofano
+- node-pool: handover gate on Linux, best-effort local machine id write (T5 review)
+
 ## 2.5.33 — 2026-11-28
 
 ### Correzioni
 - **board** · one rerun per run, yes needs a green github-ci row, intent at birth on session and MCP
+- **land** · static design-system gate matches ci.yml's --changed "" form
 - **board** · skipped CI is not green, agents may only send no, tests for the settings guards and the board-door birth
+
+## 2.5.32 — 2026-11-28
+
+### Sotto il cofano
+- node-pool: role from the server's own machine id, no empty-registry primary, tunnel liveness tied to our ssh (T5 review)
 
 ## 2.5.31 — 2026-11-28
 
@@ -23,6 +37,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ### Sotto il cofano
 - Land gates: unmeasured is not a conflict in the pre-review realign, install has a ceiling, wiring tested
 - Pane store snapshot: exit flush always writes, dedupe tests, LEAK-03 spec describes the real mechanism
+- node-pool: one writer on the primary, the Mac as a node through its own outbound tunnel (T5)
 - **board** · move the workflow-row tests to their own file (bloat ceiling)
 
 ## 2.5.29 — 2026-11-28
