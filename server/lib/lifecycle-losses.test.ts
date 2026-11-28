@@ -13,7 +13,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { EMBEDDED_MIGRATIONS } from "../db/migrations-embedded";
-import { countLosses, lostUncommitted, snapshotUncommitted, LAND_CARRY_REF_PREFIX } from "./lifecycle-losses";
+import { LAND_CARRY_PREFIX } from "../services/land-carry";
+import { countLosses, lostUncommitted, snapshotUncommitted } from "./lifecycle-losses";
 
 const NOW = Date.parse("2026-11-28T12:00:00.000Z");
 const iso = (agoMin: number) => new Date(NOW - agoMin * 60_000).toISOString();
@@ -139,10 +140,10 @@ describe("outbox", () => {
 });
 
 describe("idleSeats", () => {
-  function machine(id: string, slots: number | null, beatAgoMin: number): void {
+  function machine(id: string, slots: number | null, beatAgoMin: number, baseUrl: string | null = null): void {
     db.run(
-      "INSERT INTO machines (id, name, hostname, arch, platform, daemon_version, status, slots, last_heartbeat_at, last_seen_at, created_at, updated_at) VALUES (?, ?, ?, '', '', '1', 'online', ?, ?, ?, ?, ?)",
-      [id, id, id, slots, iso(beatAgoMin), iso(beatAgoMin), iso(900), iso(900)],
+      "INSERT INTO machines (id, name, hostname, arch, platform, daemon_version, status, slots, last_heartbeat_at, last_seen_at, created_at, updated_at, base_url) VALUES (?, ?, ?, '', '', '1', 'online', ?, ?, ?, ?, ?, ?)",
+      [id, id, id, slots, iso(beatAgoMin), iso(beatAgoMin), iso(900), iso(900), baseUrl],
     );
   }
   it("counts a live machine with zero seats", () => {
@@ -155,6 +156,31 @@ describe("idleSeats", () => {
     const file = join(scratch, "breakers.json");
     writeFileSync(file, JSON.stringify({ wake: { pc: { fails: 2, openUntil: NOW + 600_000 }, pc2: { fails: 2, openUntil: NOW - 1 } }, hang: {} }));
     expect(countLosses(db, NOW, { ...opts, breakersFile: file }).idleSeats.ids).toEqual(["pc"]);
+  });
+  // Case 3 of 28/11: the wake breaker read a PC as off while its beat was arriving.
+  // The dispatcher's breaker yields to the node's own beat after the failure; the count must agree.
+  it("a wake window closed by the node's own beat after the failure is not an idle seat; one before it is", () => {
+    machine("pc", 4, 0.5, "http://pc.local:3334");
+    machine("pc-stale", 4, 0.5, "http://pc2.local:3334");
+    const file = join(scratch, "breakers.json");
+    writeFileSync(file, JSON.stringify({
+      wake: {
+        pc: { fails: 2, openUntil: NOW + 600_000, lastFailureAt: NOW - 120_000 },
+        "pc-stale": { fails: 2, openUntil: NOW + 600_000, lastFailureAt: NOW - 10_000 },
+      },
+      hang: {},
+    }));
+    expect(countLosses(db, NOW, { ...opts, breakersFile: file }).idleSeats.ids).toEqual(["pc-stale"]);
+  });
+  it("the cloud row's beat proves nothing, and the hang window does not yield to a beat", () => {
+    machine("cloud", 4, 0.5, "claude-cloud://default");
+    machine("hung", 4, 0.5, "http://pc.local:3334");
+    const file = join(scratch, "breakers.json");
+    writeFileSync(file, JSON.stringify({
+      wake: { cloud: { fails: 2, openUntil: NOW + 600_000, lastFailureAt: NOW - 120_000 } },
+      hang: { hung: { fails: 2, openUntil: NOW + 600_000, lastFailureAt: NOW - 120_000 } },
+    }));
+    expect(countLosses(db, NOW, { ...opts, breakersFile: file }).idleSeats.ids.sort()).toEqual(["cloud", "hung"]);
   });
   it("does not count a machine with seats and no breaker, nor a machine that is really silent", () => {
     machine("ok", 4, 0.5);
@@ -242,7 +268,7 @@ describe("snapshotUncommitted / lostUncommitted", () => {
     run(["add", "carried.txt"]);
     const tree = run(["write-tree"]);
     const commit = run(["commit-tree", tree, "-p", "HEAD", "-m", "photo"]);
-    git(dir, "update-ref", `${LAND_CARRY_REF_PREFIX}t-1`, commit);
+    git(dir, "update-ref", `${LAND_CARRY_PREFIX}t-1`, commit);
     git(dir, "stash", "push", "-q", "-u", "-m", "ll-test-stash", "--", "stashed.txt");
     rmSync(join(dir, "carried.txt"), { force: true });
     expect(lostUncommitted(before, dir)).toEqual(["stashed.txt"]);

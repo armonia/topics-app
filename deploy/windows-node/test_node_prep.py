@@ -7,7 +7,7 @@ nothing answers.
 
 @covers LOSSLESS-04
 """
-import importlib.machinery, importlib.util, os, unittest, urllib.error
+import contextlib, importlib.machinery, importlib.util, io, os, unittest, urllib.error
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 loader = importlib.machinery.SourceFileLoader("node_prep", os.path.join(HERE, "node-prep"))
@@ -73,6 +73,21 @@ class WakeAndWait(unittest.TestCase):
             prep.wake_and_wait()
         self.assertEqual(e.exception.code, 2)
         self.assertEqual(self.events, ["probe:down", "wake"])
+
+    def test_wake_exit_3_says_another_network_and_does_not_wait_90_s(self):
+        # 28/11, Attilio abroad: winwake exits 3 when the Mac is not on the PC's LAN.
+        self.tunnel = ["down"]
+        self.wake_rc = 3
+        start = self.now
+        err = io.StringIO()
+        with self.assertRaises(SystemExit) as e, contextlib.redirect_stderr(err):
+            prep.wake_and_wait()
+        self.assertEqual(e.exception.code, 2)
+        self.assertEqual(self.events, ["probe:down", "wake"])
+        self.assertEqual(self.now, start)
+        # The card's note says why, and it is not "the PC does not wake up".
+        self.assertIn("another network", err.getvalue())
+        self.assertNotIn("does not wake up", err.getvalue())
 
     def test_no_wake_command_and_no_tunnel_waits_then_fails_without_waking(self):
         prep.WAKE_CMD = ""
