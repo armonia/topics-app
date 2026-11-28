@@ -64,12 +64,13 @@ export const runClaimCommand: ClaimCommandRunner = (command, extraEnv) => new Pr
     // Output ignored: whatever the command prints is not ours to copy into a log.
     const child = spawn(shell[0]!, shell.slice(1), {
       stdio: "ignore", env: { ...process.env, ...extraEnv },
+      // The deadline is the spawn's own: the child is killed when it passes.
+      timeout: CLAIM_COMMAND_TIMEOUT_MS, killSignal: "SIGKILL",
       // `cmd /c` reads the rest of its line raw: quoting it again as one argument would break the command.
       windowsVerbatimArguments: process.platform === "win32",
     });
-    const timer = setTimeout(() => child.kill("SIGKILL"), CLAIM_COMMAND_TIMEOUT_MS);
-    child.once("error", (err) => { clearTimeout(timer); resolve(err.message); });
-    child.once("exit", (code, signal) => { clearTimeout(timer); resolve(code === 0 ? null : `exit ${code}, signal ${signal}`); });
+    child.once("error", (err) => resolve(err.message));
+    child.once("exit", (code, signal) => resolve(code === 0 ? null : `exit ${code}, signal ${signal}`));
   } catch (err) {
     resolve(err instanceof Error ? err.message : String(err));
   }
