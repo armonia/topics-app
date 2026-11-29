@@ -30,6 +30,28 @@ import { legacyNodeCheckRoot, sweepScratch } from "../services/worktree-scratch"
 import type { AfterPreviewDelivery } from "./scope";
 import { late } from "./late";
 
+type NodeCheckoutDeps = Parameters<typeof openNodeDeliveryCheckout>[0];
+
+/**
+ * The router's `nodeDeliveryCheckout` closure, built from its dependencies so a
+ * test can drive the real wiring: which ref and commit are asked for, and that
+ * `open` / `isAncestor` are the ones handed in.
+ */
+export function nodeDeliveryCheckoutFor(deps: NodeCheckoutDeps & {
+  resolveRef: (taskId: string) => Promise<{ repoPath: string; branch: string } | null>;
+  deliveryCommitOf: (taskId: string) => string | null | undefined;
+}) {
+  return async (taskId: string) => {
+    const ref = await deps.resolveRef(taskId).catch(() => null);
+    const commit = deps.deliveryCommitOf(taskId);
+    if (!ref || !commit) return null;
+    return openNodeDeliveryCheckout(
+      { open: deps.open, resolveCommit: deps.resolveCommit, isAncestor: deps.isAncestor },
+      { repoPath: ref.repoPath, branch: ref.branch, commit, taskId },
+    );
+  };
+}
+
 export function bootTasksRouter(scope: AfterPreviewDelivery) {
   const { DISPATCH_WORKSPACE_DIR, abortHeadlessTurn, activeStreams, auditOneLanding, autoLandTurnCount, browserService, ctx, db, deliveryBranchDeps, dispatchExtraPaths, dispatcherSvc, landingQueue, listKnownDeliveryRepoRoots, listSelectableProjectDirs, memSignal, repoRootForCard, scheduledCards, taskAutoMerge, taskCheckoutRef, taskDeliveryRef, taskDispatcher, worktreeOfTask } = scope;
   // The throwaway checkouts node deliveries are measured on. No measure is in
@@ -171,15 +193,13 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     // Detached on the DELIVERED COMMIT, not on the branch tip: the branch can
     // move (a land, a new delivery) while the measure is running, and a
     // checkout attached to it would follow HEAD without updating its files.
-    nodeDeliveryCheckout: async (taskId) => {
-      const ref = await resolveDeliveryBranch(deliveryBranchDeps(), taskId).catch(() => null);
-      const commit = dispatcherSvc.get(taskId)?.task.deliveryCommit;
-      if (!ref || !commit) return null;
-      return openNodeDeliveryCheckout(
-        { open: nodeChecks.open, resolveCommit, isAncestor: commitIsAncestor },
-        { repoPath: ref.repoPath, branch: ref.branch, commit, taskId },
-      );
-    },
+    nodeDeliveryCheckout: nodeDeliveryCheckoutFor({
+      resolveRef: (taskId) => resolveDeliveryBranch(deliveryBranchDeps(), taskId),
+      deliveryCommitOf: (taskId) => dispatcherSvc.get(taskId)?.task.deliveryCommit,
+      open: nodeChecks.open,
+      resolveCommit,
+      isAncestor: commitIsAncestor,
+    }),
     onAutoLand: (api) => {
       late.misuraConsegnaNodo = api.measureNodeDelivery;
       // A wait for zero turns lives in memory and a reload loses it: the verdict
