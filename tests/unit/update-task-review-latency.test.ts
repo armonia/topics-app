@@ -15,6 +15,7 @@
 import { test, expect, describe, beforeEach } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { createTasksRouter } from "../../server/routes/tasks";
+import { createTasksChecksDelivery } from "../../server/routes/tasks-checks-delivery";
 import { freshDb, makeCtx, call } from "../../server/routes/tasks-test-support";
 
 describe("update_task toward review does not block on the preview boot", () => {
@@ -190,5 +191,38 @@ describe("update_task toward review does not block on the preview boot", () => {
 
     releases[a.id]?.();
     releases[b.id]?.();
+  });
+});
+
+describe("settleDelivery waits for every gate `registerDeliveryGate` added, not only the checks one", () => {
+  // The leg that boots a preview (tasks-guards.ts) registers itself as a gate
+  // `settleDelivery` must also wait on: a round resumed from a BOOT (not from
+  // the leg's own "I just finished" callback) only knows about `checksGate` on
+  // its own, and would reissue the remembered PATCH mid-boot otherwise.
+  test("no reissue while a registered gate still reports running; reissues once it stops", async () => {
+    const db = freshDb();
+    const calls: string[] = [];
+    const core = {
+      ctx: { db }, opts: undefined, dispatcher: undefined, svc: {},
+      attempts: undefined, db, json: undefined, readJSON: undefined, matchRoute: undefined,
+      broadcastToAll: () => {}, broadcastToTopicSubscribers: () => {},
+      getTopicBySessionKey: () => null, isPathAllowed: () => true,
+    } as any;
+    const late = {} as any;
+    late.tasksRouter = async (req: Request) => { calls.push(req.url); return new Response(null, { status: 200 }); };
+    const checksDelivery = createTasksChecksDelivery(core, late);
+
+    const taskId = "t1";
+    checksDelivery.rememberDelivery(taskId, `/api/sessions/s1/tasks/${taskId}`, { status: "review" });
+    let running = true;
+    checksDelivery.registerDeliveryGate(() => running);
+
+    checksDelivery.settleDelivery(taskId);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(calls).toEqual([]); // the gate still says "running": no reissue yet
+
+    running = false;
+    await new Promise((r) => setTimeout(r, 300)); // the next retry tick (every 250ms)
+    expect(calls.length).toBe(1);
   });
 });
