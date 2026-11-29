@@ -21,6 +21,7 @@ import { createScheduleEngine, type TickResult } from "../schedule/engine";
 import { createCommandAction } from "../schedule/command-action";
 import { createAgentAction } from "../schedule/agent-action";
 import { createAgentChatDoor } from "../schedule/agent-chat-door";
+import { getDefaultProviderName } from "../providers";
 import { createRegistryRunner } from "../schedule/command-runner";
 import { createJobsService } from "../schedule/jobs-service";
 import { createScheduleDelivery } from "../schedule/deliver/wiring";
@@ -173,8 +174,11 @@ export function bootDispatchPrep(scope: AfterRouters1) {
           const topic = ctx.getTopicBySessionKey(sessionKey);
           if (topic) retirementConsequences.archiveTopic(topic.id, "scheduled-job");
         },
+        stopTurn: (sessionKey) => activeStreams.get(sessionKey)?.abortController?.abort(),
       }),
       onClosed: queueTickAfterClose,
+      now: scheduleNow,
+      provider: () => getDefaultProviderName() ?? "claude-code",
     });
   } catch (error) {
     console.error("[schedule] the agent action could not be built, agent jobs are off:", error);

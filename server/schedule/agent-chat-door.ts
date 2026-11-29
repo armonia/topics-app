@@ -31,6 +31,8 @@ export interface AgentChatDoorDeps {
   createChat(input: { name: string; projectId: string | null }): string;
   /** Archives the chat with all the consequences a person's archiving has. */
   archiveChat(sessionKey: string): void;
+  /** Aborts the turn streaming on this chat, if any (the duration cap, R19). */
+  stopTurn(sessionKey: string): void;
   now?: () => number;
 }
 
@@ -112,5 +114,11 @@ export function createAgentChatDoor(deps: AgentChatDoorDeps): AgentChatDoor {
     },
     hasOpenQuestions: (sessionKey) => sessionHasOpenQuestion(db, sessionKey),
     archiveChat: (sessionKey) => deps.archiveChat(sessionKey),
+    wasCut(sessionKey, clientMessageId) {
+      const first = userRowOf(sessionKey, clientMessageId);
+      const row = first ? answerAfter(sessionKey, terminalRowOf(sessionKey, first)) : null;
+      return !!row && isCut(row);
+    },
+    stopTurn: (sessionKey) => deps.stopTurn(sessionKey),
   };
 }
