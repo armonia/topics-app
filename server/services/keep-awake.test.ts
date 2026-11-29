@@ -1,3 +1,6 @@
+/**
+ * @covers KEEPAWAKE-01
+ */
 import { describe, expect, test } from "bun:test";
 import { createKeepAwake, helperCommand } from "./keep-awake";
 
