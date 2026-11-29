@@ -120,6 +120,46 @@ describe("approve decoupled from landing", () => {
     expect(note).toContain(label("board.action.land", "it"));
   });
 
+  test("auto-merge OFF: approving does not reach done, the land still has to happen", async () => {
+    // Same switch as the drag-to-done test above, read on the OTHER door into done:
+    // the "/review" approve endpoint used to call `reviewDecision` straight through,
+    // with nothing in between reading `dispatchAutoMerge` at all — card 0378a92b on
+    // a card on an external board with auto-merge off (29/11), approved and closed `done` with its branch never merged.
+    const id = await reviewTask();   // board pX has no settings row: off by default
+    db.prepare("UPDATE tasks SET delivery_branch = 'topics/x', delivery_commit = 'abc1234' WHERE id = ?").run(id);
+    const resp = (await call(router, "POST", `/api/boards/pX/tasks/${id}/review`, { decision: "approve" }))!;
+    expect(resp.status).toBe(202);
+    expect(merges).toEqual([]);
+    const got = createTaskService(db).get(id)!;
+    expect(got.task.status).toBe("review");
+    const note = systemNote(id);
+    expect(note).toContain("Pronta per il land");
+    expect(note).toContain("topics/x");
+    expect(note).toContain(label("board.settings.autoMerge", "it"));
+    expect(note).toContain(label("board.action.land", "it"));
+  });
+
+  test("auto-merge OFF: work already seen on main closes done on approve", async () => {
+    const id = await reviewTask();
+    for (const state of ["unpushed", "landed"]) {
+      const witnessed = 1;
+      db.prepare("UPDATE tasks SET status = 'review' WHERE id = ?").run(id);
+      db.prepare("UPDATE tasks SET delivery_branch = 'topics/x', delivery_commit = 'abc1234', landing_state = ?, landing_witnessed = ? WHERE id = ?").run(state, witnessed, id);
+      const resp = (await call(router, "POST", `/api/boards/pX/tasks/${id}/review`, { decision: "approve" }))!;
+      expect(resp.status).toBe(200);
+      expect(createTaskService(db).get(id)!.task.status).toBe("done");
+    }
+  });
+
+  test("auto-merge OFF: approving with the land button's words queues the land", async () => {
+    const id = await reviewTask();
+    db.prepare("UPDATE tasks SET delivery_branch = 'topics/x', delivery_commit = 'abc1234' WHERE id = ?").run(id);
+    const resp = (await call(router, "POST", `/api/boards/pX/tasks/${id}/review`, { decision: "approve", comment: LAND_ACTION_LABEL }))!;
+    expect(resp.status).toBeLessThan(300);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(merges).toEqual([id]);
+  });
+
   test("the skipped-merge note reaches the LIVE card without waiting for git", async () => {
     // The PATCH broadcasts `task:updated` with the task as it was BEFORE the
     // note, and `addComment` bumps `updated_at` precisely so a live client
