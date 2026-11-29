@@ -2,6 +2,17 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.35 — 2026-11-28
+
+### Correzioni
+- **board** · asse memoria, il padding sinistro cresce con le cifre del massimo
+
+### Sotto il cofano
+- wiring test for the 15 s beat
+- **board** · DISPATCHDASH-06 cerca il grafico dentro il pannello impostazioni
+- **board** · DISPATCHDASH-06 un test per larghezza e massimo, navigazione fresca
+- **board** · DISPATCHDASH-06 accetta il massimo arrotondato dell'asse
+
 ## 2.5.34 — 2026-11-28
 
 ### Correzioni
@@ -17,15 +28,26 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - **land** · static design-system gate matches ci.yml's --changed "" form
 - **board** · skipped CI is not green, agents may only send no, tests for the settings guards and the board-door birth
 
+### Sotto il cofano
+- wake_at migration after the review-remeasure one
+- visual proof for the popover (card-snooze)
+- Regenerate the embedded migrations manifest after the wake_at rename
+- send_mail chat confirmation: end-to-end wiring test, prefer the pending twin, one entry for question and answer, 400 on an empty answer
+- UTC-normalized wake, fresh mandate on release, beat wiring tested, sturdier sweep tests
+- trim status.ts under the bloat ceiling
+
 ## 2.5.32 — 2026-11-28
 
 ### Sotto il cofano
+- viewer-zone chip, primitives in the popover, KANBAN-127
+- send_mail chat confirmation after a restart: the click is bound to the message (digest), not to the chat row
 - node-pool: role from the server's own machine id, no empty-registry primary, tunnel liveness tied to our ssh (T5 review)
 
 ## 2.5.31 — 2026-11-28
 
 ### Sotto il cofano
 - **board** · suffix the second KANBAN-93 variant
+- send_mail chat click on a row the register already settled: answer done, touch nothing (no error painted on a sent mail)
 - Land gates: install ceiling is a total budget, tests follow runBounded, route unmeasured path tested
 - **e2e** · aggiorna durate shard dal nightly del 2026-11-28 [skip ci]
 
@@ -37,6 +59,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ### Sotto il cofano
 - Land gates: unmeasured is not a conflict in the pre-review realign, install has a ceiling, wiring tested
 - Pane store snapshot: exit flush always writes, dedupe tests, LEAK-03 spec describes the real mechanism
+- send_mail confirmation in chat after a restart: the click on the panel sends from the register row
 - node-pool: one writer on the primary, the Mac as a node through its own outbound tunnel (T5)
 - **board** · move the workflow-row tests to their own file (bloat ceiling)
 
@@ -337,15 +360,19 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ## 2.5.8 — 2026-11-27
 
 ### Novità
+- **board** · «Rimanda a <data>» — a backlog card wakes itself to todo
 - **deploy** · Windows node scripts move into deploy/windows-node, single node-tools list, no personal paths
 
 ### Correzioni
+- **server** · wire the wake-at release onto the schedule engine's recurring beat
 - **nodes** · retry failed attachments, test previewImage, extract delivery mainRef wiring
 - **board** · read the clock once per render in the load gauge
 - **board** · close the review's 5 blocking gaps on archive/revoke/dedupe
 - **land** · close a card whose delivery already reached main
 
 ### Sotto il cofano
+- **e2e** · «Rimanda a» menu gesture at 375/1440 -- card parks in backlog with chip
+- **kanban** · add KANBAN-123 for card snooze, point @covers at it
 - Lavori programmati 3/8: correzioni della revisione (pausa R26, timeout adattatore, campanella, ripiego, raffica 24 h, fuso)
 - Revisione del round 3: cancelli statici verdi, colonna che riapre l'isola giusta, semafori dalla sola finestra principale
 - Riga archiviata in due tempi: prima esce, poi le righe sotto risalgono
