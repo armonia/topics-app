@@ -19,7 +19,9 @@
  */
 import type { ProvidersSnapshot } from "../../shared/types";
 import { CLAUDE_CODING_PROVIDERS } from "../../shared/task-coding-models";
-import { getPrimaryRole } from "../lib/primary-role";
+import { stripCtrl } from "../lib/strip-ctrl";
+import { getPrimaryRole, reportStaleAnswer } from "../lib/primary-role";
+import { noteNodeAnswer } from "../lib/primary-boot-hold";
 import type { WorktreePlanEntryPayload } from "../../shared/worktree-plan";
 import type { WorktreePolicy, WorktreeSummary } from "../../shared/worktree-summary";
 export {
@@ -266,9 +268,17 @@ export interface NodeClient {
   worktreeGc(input: { baseUrl: string; token: string; dryRun?: boolean }): Promise<Record<string, unknown>>;
 }
 
+/** A name a node gives itself comes from outside: control characters out, and a DNS-sized ceiling. */
+function cleanReportedName(raw: unknown): string | null {
+  const text = stripCtrl(raw)?.slice(0, 253);
+  return text ? text : null;
+}
+
 export interface NodeVersion {
   version: string | null;
   worktreeStandard: boolean;
+  /** The name the node gives itself; `null` on a node built before it said so. */
+  hostname: string | null;
 }
 
 export interface NodeWorktreeReport {
@@ -369,8 +379,19 @@ async function readErrorBody(res: Response): Promise<{ error?: string; code?: st
  * whenever it is there, because the status alone cannot tell a wrong host
  * from a revoked device (both 403).
  */
-async function nodeErrorFromResponse(res: Response, what: string): Promise<NodeError> {
+function isNodeRouteUrl(url: string): boolean {
+  try {
+    return new URL(url).pathname.startsWith("/api/nodes/");
+  } catch {
+    return false;
+  }
+}
+
+async function nodeErrorFromResponse(res: Response, what: string, url: string): Promise<NodeError> {
   const body = await readErrorBody(res);
+  // A node that took over the primary while this one was away answers `stale_primary_epoch` (track T9).
+  // Only on the node routes: a pairing goes to a URL nobody vouched for yet, and its answer proves nothing.
+  if (res.status === 409 && isNodeRouteUrl(url)) reportStaleAnswer(url, body);
   const detail = body.error ? `: ${body.error}` : "";
   const msg = `${what} answered ${res.status}${detail}`;
   if (body.code === "host_not_allowed" || (res.status === 403 && body.error === "host not allowed")) {
@@ -420,7 +441,10 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
     } catch (err) {
       throw new NodeError(reasonFromThrown(err), `${what}: ${messageOf(err)}`);
     }
-    if (!res.ok) throw await nodeErrorFromResponse(res, what);
+    // The epoch the node knows and the primary it recognizes ride on every node answer, errors
+    // included: they are what ends the boot wait of a returning primary (track T9).
+    if (isNodeRouteUrl(url)) noteNodeAnswer(url, res.headers);
+    if (!res.ok) throw await nodeErrorFromResponse(res, what, url);
     return res;
   };
 
@@ -661,7 +685,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
     },
 
     async readVersion({ baseUrl, token }) {
-      const out = await callJson<{ version?: unknown; worktreeStandard?: unknown }>(
+      const out = await callJson<{ version?: unknown; worktreeStandard?: unknown; hostname?: unknown }>(
         `${baseUrl}/api/version`,
         { method: "GET", headers: headersFor(token) },
         "read version",
@@ -669,6 +693,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
       return {
         version: typeof out.version === "string" && out.version ? out.version : null,
         worktreeStandard: out.worktreeStandard === 1,
+        hostname: cleanReportedName(out.hostname),
       };
     },
 

@@ -28,6 +28,7 @@
  * Pure functions, no network and no clock of their own: the window comes from
  * the caller, which is what makes this testable at a fixed instant.
  */
+import { deviceTimeZone, zonedWallToMs } from '../lib/device-time-zone';
 
 /** A date-time as the feed wrote it: the instant, plus the wall-clock fields
  *  and zone the recurrence has to step in. */
@@ -105,15 +106,16 @@ function zoneFormatFor(zone: string): Intl.DateTimeFormat | null {
     return fmt;
   } catch {
     // An unknown zone name is not a reason to drop the event: it falls back to
-    // the machine's own clock, which is what a floating time already does.
+    // the user's own clock (the device zone, read now), which is what a floating time already does.
     return null;
   }
 }
 
 /** The offset, in ms, that `zone` had at the instant `ms`. */
 function zoneOffsetAt(ms: number, zone: string): number {
-  const fmt = zoneFormatFor(zone);
-  if (!fmt) return -new Date(ms).getTimezoneOffset() * 60_000;
+  // The fallback is the user's zone read now, not `getTimezoneOffset`: that one answers in the zone this process cached at birth.
+  const fmt = zoneFormatFor(zone) ?? zoneFormatFor(deviceTimeZone());
+  if (!fmt) return 0;
   const parts = fmt.formatToParts(new Date(ms));
   const read = (type: string): number => Number(parts.find((p) => p.type === type)?.value ?? '0');
   const asUtc = Date.UTC(
@@ -133,8 +135,8 @@ function zoneOffsetAt(ms: number, zone: string): number {
 export function instantOf(date: Omit<IcsDate, 'ms'>): number {
   const naive = Date.UTC(date.year, date.month - 1, date.day, date.hour, date.minute, date.second);
   if (date.zone === null) {
-    // Floating: the machine's own zone, which `Date`'s local constructor is.
-    return new Date(date.year, date.month - 1, date.day, date.hour, date.minute, date.second).getTime();
+    // Floating: the user's own zone, read now. `Date`'s local constructor would use the zone cached at process start.
+    return zonedWallToMs({ year: date.year, month: date.month, day: date.day, hour: date.hour, minute: date.minute }, deviceTimeZone()) + date.second * 1000;
   }
   if (date.zone === 'UTC') return naive;
   const guess = naive - zoneOffsetAt(naive, date.zone);
@@ -313,6 +315,8 @@ function applyProperty(event: Partial<IcsEvent> & { exdates: number[] }, line: I
   }
 }
 
+// The wall-clock fields of the result are read by nobody: only `ms` of an end is used (duration, overlap), and the
+// recurrence steps from the start's fields. They are not times shown to the user, so they stay on `Date`'s local getters.
 function shiftDate(from: IcsDate, ms: number): IcsDate {
   const moved = new Date(from.ms + ms);
   return {

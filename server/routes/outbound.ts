@@ -88,6 +88,12 @@ export interface OutboundRouterOptions {
   comment?: (args: { taskId: string; projectId: string; content: string; options: string[]; sessionKey?: string; quiet?: boolean }) => string | null;
   /** The register of the sends. Defaults to the app database; a test passes one on a real SQLite file. */
   ledger?: MailLedger;
+  /** Wait before a cut send is checked against the sent folder (see `outbound-mail-send.ts`). */
+  reconcileDelayMs?: number;
+  /** Waits between failed sent-folder checks. */
+  reconcileRetryMs?: number[];
+  /** Timer of the checks, injected so a test does not sleep for minutes. */
+  schedule?: (run: () => void, ms: number) => void;
 }
 
 /**
@@ -330,8 +336,12 @@ export function createOutboundRouter(ctx: AppContext, options: OutboundRouterOpt
     return json({ refused: true, reason });
   };
 
+  // Test-only override of the wait before a cut send is checked (like
+  // TOPICS_AI_BRIDGE_WATCHDOG_MS): an integration test cannot wait 150 s.
+  const reconcileDelayMs = options.reconcileDelayMs ?? (Number(process.env.TOPICS_MAIL_RECONCILE_DELAY_MS) || undefined);
   const { ledger, answerKnown, sendConfirmed } = createMailSend({
     db: ctx.db, ledger: options.ledger, env, searchDirs: options.searchDirs, cliTimeoutMs, trace, json,
+    reconcileDelayMs, reconcileRetryMs: options.reconcileRetryMs, schedule: options.schedule,
   });
 
   return async function outboundRouter(req: Request, _url: URL, pathname: string, method: string): Promise<Response | null> {
@@ -428,10 +438,10 @@ export function createOutboundRouter(ctx: AppContext, options: OutboundRouterOpt
         // THE ROW IS WRITTEN BEFORE ANYBODY IS ASKED, and it holds the message:
         // a restart between now and the answer keeps both the question and what
         // it is about. A key that exists already is this call's own earlier leg.
-        const payload: MailPayload = { sessionKey, account: account.name, to, subject, body: text, ...(cc ? { cc } : {}), frozen };
+        const payload: MailPayload = { sessionKey, account: account.name, to, subject, body: text, ...(cc ? { cc } : {}), frozen, digest };
         if (deliveryKey) {
           const known = ledger.registry.payloadOf<MailPayload>(deliveryKey);
-          if (!ledger.registry.hold(deliveryKey, MAIL_DELIVERY_KIND, payload) && known) payload.askId = known.askId;
+          if (!ledger.registry.hold(deliveryKey, MAIL_DELIVERY_KIND, payload) && known) { payload.askId = known.askId; payload.toolCallId = known.toolCallId; }
         }
 
         let outcome: ConfirmOutcome;
@@ -457,8 +467,12 @@ export function createOutboundRouter(ctx: AppContext, options: OutboundRouterOpt
         if (outcome.state === "pending") {
           // The thread row goes into the register row: it is how a click on it
           // finds this message once nobody is polling any more.
-          if (deliveryKey && outcome.askId && outcome.askId !== payload.askId) {
-            ledger.registry.updatePayload(deliveryKey, { ...payload, askId: outcome.askId });
+          if (deliveryKey && ((outcome.askId && outcome.askId !== payload.askId) || (outcome.toolCallId && outcome.toolCallId !== payload.toolCallId))) {
+            ledger.registry.updatePayload(deliveryKey, {
+              ...payload,
+              ...(outcome.askId ? { askId: outcome.askId } : {}),
+              ...(outcome.toolCallId ? { toolCallId: outcome.toolCallId } : {}),
+            });
           }
           // A click after a restart may have sent it from the row meanwhile.
           if (deliveryKey && ledger.registry.get(deliveryKey)?.state !== "pending") return answerKnown(deliveryKey, holdToken(body?.hold));
