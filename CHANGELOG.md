@@ -2,9 +2,16 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.41 — 2026-11-29
+
+### Sotto il cofano
+- nodes/runs: a backlog copy blocked by a live dependent stays claimable, blocks the resend too
+
 ## 2.5.40 — 2026-11-29
 
 ### Sotto il cofano
+- Mail read: read_mail through the adapter, search_mail over received headers, text in a frame it cannot close
+- Mail read: one MAIL_TOOLS spread keeps tool-catalog under the bloat threshold
 - **e2e** · aggiorna durate shard dal nightly del 2026-11-29 [skip ci]
 
 ## 2.5.38 — 2026-11-29
@@ -33,6 +40,8 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Re-run CI on top of main with the e2e fixes
 - swap-exhausted test: dump the state when the third round does not start (temporary diagnostic)
 - swap-exhausted test: the third round is a third registered run, not a marker file the shell may touch twice
+- nodes/runs: an idle backlog or changed-request copy is replaced by the new run instead of replayed
+- nodes/runs: a queued todo copy whose archive is refused is an error, not a second run
 
 ## 2.5.37 — 2026-11-29
 
