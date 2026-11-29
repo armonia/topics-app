@@ -162,6 +162,42 @@ describe("update_task toward review does not block on the preview boot", () => {
     expect(db.query("SELECT task_id FROM pending_deliveries WHERE task_id = ?").all(t.id).length).toBe(0);
   });
 
+  test("a rejected preview does not poison the next delivery for CHECKS_RESULT_RETAIN_MS", async () => {
+    // Regression found in review: the leg is called with `commit: null`
+    // (the preview is not tied to one commit), so a retained `ok: false`
+    // outcome used to read as "the same delivery, asked again" and answer
+    // every retry with the SAME stale 409 for 5 minutes, even once the agent
+    // redelivered with something the boot could actually show.
+    let calls = 0;
+    let routerRef: any;
+    const router = createTasksRouter(makeCtx(db, broadcasts), undefined, {
+      taskCheckoutRef: async () => ({ cwd: "/wt/of/the/card", commit: "abc1234" }),
+      taskWorktreeDirtProbe: async () => ({ ok: true, paths: [] }),
+      preparePreview: async (taskId: string) => {
+        calls++;
+        if (calls > 1) await call(routerRef, "PATCH", `/api/sessions/s1/tasks/${taskId}`, { previewImage: "/tmp/shot4.png" });
+        // the first boot never writes a preview — nothing to show yet
+      },
+    } as any);
+    routerRef = router;
+
+    const t = await delivered(router);
+    label(t.id, "visibile");
+
+    const deliver = () => call(router, "PATCH", `/api/sessions/s1/tasks/${t.id}`,
+      { status: "review", summary: "delivery summary", legMs: 30 });
+
+    const first = (await deliver())!;
+    expect(first.status).toBe(409);
+
+    const second = (await deliver())!;
+    expect(second.status).toBe(200); // not the same stale 409 — the boot ran again
+    expect(calls).toBe(2); // `preparePreview` really ran twice, not once
+
+    const got = await (await call(router, "GET", `/api/sessions/s1/tasks/${t.id}`))!.json();
+    expect(got.task.status).toBe("review");
+  });
+
   test("two cards' preview boots run at once, not queued behind each other", async () => {
     const started: string[] = [];
     const releases: Record<string, () => void> = {};
@@ -239,27 +275,30 @@ describe("settleDelivery waits on the preview gate wired in tasks-guards.ts, thr
       realLog(...args);
     };
 
-    // The same call `resumeHeldDelivery` makes from outside the leg (e.g. the
-    // stale-checks-light sweep at boot), while the preview is still booting.
-    // `reissueDelivery` hardcodes a 1s leg on the PATCH it re-sends: the
-    // preview is kept running well past that mark on purpose, so an unguarded
-    // `settleDelivery` reissues too early, the re-sent PATCH's own leg times
-    // out (still no preview), it re-remembers the delivery, and the real
-    // completion below reissues it A SECOND TIME — the exact "si riemette due
-    // volte" regression the real `registerDeliveryGate` wiring prevents.
-    settleDelivery!(t.id);
-    await new Promise((r) => setTimeout(r, 1100)); // past the reissued PATCH's own 1s leg, preview still running
-    let got = await (await call(router, "GET", `/api/sessions/s1/tasks/${t.id}`))!.json();
-    expect(got.task.status).not.toBe("review"); // still running: no premature verdict
+    try {
+      // The same call `resumeHeldDelivery` makes from outside the leg (e.g. the
+      // stale-checks-light sweep at boot), while the preview is still booting.
+      // `reissueDelivery` hardcodes a 1s leg on the PATCH it re-sends: the
+      // preview is kept running well past that mark on purpose, so an unguarded
+      // `settleDelivery` reissues too early, the re-sent PATCH's own leg times
+      // out (still no preview), it re-remembers the delivery, and the real
+      // completion below reissues it A SECOND TIME — the exact "si riemette due
+      // volte" regression the real `registerDeliveryGate` wiring prevents.
+      settleDelivery!(t.id);
+      await new Promise((r) => setTimeout(r, 1100)); // past the reissued PATCH's own 1s leg, preview still running
+      let got = await (await call(router, "GET", `/api/sessions/s1/tasks/${t.id}`))!.json();
+      expect(got.task.status).not.toBe("review"); // still running: no premature verdict
+      expect(reissueLines.length).toBe(0); // no reissue at all while the leg is still running
 
-    release!();
-    await new Promise((r) => setTimeout(r, 500)); // settle margin once the preview boot really ends
+      release!();
+      await new Promise((r) => setTimeout(r, 500)); // settle margin once the preview boot really ends
 
-    console.log = realLog;
-
-    got = await (await call(router, "GET", `/api/sessions/s1/tasks/${t.id}`))!.json();
-    expect(got.task.status).toBe("review"); // lands once the preview gate really stops reporting running
-    expect(reissueLines.length).toBe(1); // exactly one reissue — not reissued twice while still running
+      got = await (await call(router, "GET", `/api/sessions/s1/tasks/${t.id}`))!.json();
+      expect(got.task.status).toBe("review"); // lands once the preview gate really stops reporting running
+      expect(reissueLines.length).toBe(1); // exactly one reissue — not reissued twice while still running
+    } finally {
+      console.log = realLog;
+    }
   });
 });
 

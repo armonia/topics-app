@@ -38,8 +38,12 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
    * answering "no preview, memory under the floor"). A single HTTP leg must
    * never hold that: it answers `pending` and the MCP client
    * (`callUpdateTask`) retries, exactly like it already does for the checks
-   * run. The GATE ITSELF IS UNCHANGED — a `visibile` card still needs a real
-   * preview to enter review — only the wait for it got a leg.
+   * run. The REQUIREMENT ITSELF IS UNCHANGED — a `visibile` card still needs a
+   * real preview to enter review — only the wait for it got a leg, PLUS one
+   * more thing a leg needs that a plain `await` did not: a rejection must
+   * `previewGate.forget(taskId)` (just below), or the retained `ok: false`
+   * outcome answers every retry within `CHECKS_RESULT_RETAIN_MS` with the same
+   * stale 409 instead of booting the preview again.
    */
   // SERIALIZING IT WOULD BE A REGRESSION OF ITS OWN: before this gate existed
   // every PATCH booted its own preview inline, so N cards moving to review at
@@ -612,7 +616,13 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
         // went pending first) would survive the 409: a boot after the rejection
         // would reissue the PATCH and reboot the preview of a card the agent
         // never redelivered, exactly like `forgetDeliveryMemo` below does for
-        // the checks gate's own 409 (`review_needs_green_checks`).
+        // the checks gate's own 409 (`review_needs_green_checks`). The preview
+        // gate itself must forget too: `leg()` is called with `commit: null`
+        // above (the preview is not tied to one commit), so a retained `ok:
+        // false` outcome (`CHECKS_RESULT_RETAIN_MS`, 5 min) would otherwise
+        // read as "the same delivery, asked again" and answer every retry
+        // with the SAME stale 409 instead of booting the preview again.
+        previewGate.forget(taskId);
         forgetDeliveryMemo(taskId);
         return json({
           error:
