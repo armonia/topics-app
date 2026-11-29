@@ -790,23 +790,14 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         reason: `il ramo '${target.branch}' era indietro di ${behind} commit su '${defaultBranch}' e ${unmeasured ? "i cancelli statici non hanno potuto misurare la fusione" : "la fusione fa uscire rosso un cancello statico"}: ${verdict.detail}. Non ho spinto niente, il ramo è com'era` };
     }
 
-    /**
-     * Main is already inside the branch (an agent merged it by hand, or an
-     * earlier realign did): a `merge=union` merge may still have left the
-     * manifest out of order, and nothing else would look at it. Regenerate it in
-     * the live clean worktree and commit only if the file changed.
-     */
+    // Main already in the branch (hand merge with `merge=union`): reorder the manifest, commit only if it changed.
     async function repairManifestOrder(): Promise<null> {
       const live = await branchWorktree();
       if (!live || (await worktreeRealDirt(live, runGit)).length > 0) return null;
       const gen = await regenerateManifest(live);
-      if (gen.code !== 0) {
-        log(`[automerge] migrations manifest not regenerated in ${live}: ${(gen.stderr || gen.stdout).trim().slice(-300)}`);
-        return null;
-      }
+      if (gen.code !== 0) return null;
       const changed = await runGit(live, ["status", "--porcelain", "--", MIGRATIONS_MANIFEST]);
-      if (changed.code !== 0 || changed.stdout.trim() === "") return null;
-      await runGit(live, ["add", "--", MIGRATIONS_MANIFEST]);
+      if (changed.stdout.trim() === "") return null;
       await runGit(live, ["commit", "-m", "Reorder the migrations manifest after the merge", "--", MIGRATIONS_MANIFEST]);
       return null;
     }
