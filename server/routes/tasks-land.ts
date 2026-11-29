@@ -286,16 +286,17 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
    * minutes), and it never lands by itself: a clearing verdict becomes a row of the bar and the land is asked of
    * `autoLander`, whose verdict holds everything else (the bar on the commit, a person who spoke, open steps).
    */
-  let scheduledRunning: string | null = null;
+  const scheduledRunning = new Set<string>();
+  const MAX_SCHEDULED_PASSES = 3;
   const MAX_UNMEASURED_PASSES = 3;
   const unmeasuredPasses = new Map<string, { commit: string; count: number }>();
   const scheduledMinutes = (projectId: string): number => {
     try { return readWorkflowRules(db, projectId).scheduledReviewMinutes; } catch { return 0; }
   };
 
-  function startScheduledPass(t: Task): void {
+  function startScheduledPass(t: Task, immediate = false): void {
     const minutes = scheduledMinutes(t.projectId);
-    if (minutes <= 0 || scheduledRunning) return;
+    if (minutes <= 0 || scheduledRunning.size >= MAX_SCHEDULED_PASSES || scheduledRunning.has(t.id)) return;
     const stamp = db.query("SELECT ai_review_reminded_at AS at, archived, prior_commit AS prior FROM tasks WHERE id = ?").get(t.id) as { at?: string | null; archived?: number; prior?: string | null } | null;
     if (stamp?.archived) return;
     const card: ScheduledReviewCard = {
@@ -305,12 +306,14 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       lastPassAt: stamp?.at ?? null, reviewAt: t.reviewAt ?? t.updatedAt ?? null,
       // A send-back clears the delivery and keeps its commit as `prior_commit`: the same commit delivered again asks for more.
       sentBackOnCommit: sameCommit(stamp?.prior ?? null, t.deliveryCommit ?? null),
+      // A row of the bar on this commit is a verdict already written: a held land does not redo the tests.
+      judgedCommit: !!t.deliveryCommit && !!(t.checks ?? svc.get(t.id, { projectId: t.projectId })?.task.checks)?.some((r) => r.ok && r.cmd === scheduledReviewCmd(t.deliveryCommit!)),
     };
-    if (!scheduledReviewDue(card, Date.now(), minutes)) return;
+    if (!scheduledReviewDue(card, Date.now(), minutes, { immediate })) return;
     // A commit that could not be measured MAX_UNMEASURED_PASSES times in a row is left alone until it changes.
     const tries = unmeasuredPasses.get(t.id);
     if (tries && tries.commit === card.deliveryCommit && tries.count >= MAX_UNMEASURED_PASSES) return;
-    scheduledRunning = t.id;
+    scheduledRunning.add(t.id);
     void runScheduledPass(t, card)
       .then((outcome) => {
         if (outcome !== "unmeasured") { unmeasuredPasses.delete(t.id); return; }
@@ -318,7 +321,13 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         unmeasuredPasses.set(t.id, { commit: card.deliveryCommit!, count });
       })
       .catch((err) => console.warn(`[scheduled-review] ${t.id.slice(0, 8)}:`, err))
-      .finally(() => { scheduledRunning = null; });
+      .finally(() => { scheduledRunning.delete(t.id); });
+  }
+
+  /** A bar that just turned green: the pass starts now, not at the next sweep (a delegated landing keeps its own door). */
+  function startScheduledPassOnGreen(t: Task): void {
+    if (t.status !== "review" || t.landIntent === "human") return;
+    startScheduledPass(t, true);
   }
 
   async function runScheduledPass(t: Task, card: ScheduledReviewCard): Promise<ScheduledReviewOutcome> {
@@ -431,7 +440,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     return asked;
   }
   try {
-    opts?.onAutoLand?.({ measureNodeDelivery: (taskId) => nodeMeter.measure(taskId), sweepAutoLand });
+    opts?.onAutoLand?.({ measureNodeDelivery: (taskId) => nodeMeter.measure(taskId), sweepAutoLand, startScheduledPassOnGreen });
   } catch { /* the host wiring is best-effort */ }
 
   /**
@@ -1149,5 +1158,5 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     }
   }
 
-  return { runningAttempts, cardTurnIsLive, cutLiveTurn, landings, enqueueLand, enterCiPhase, landDirect, afterDelivery, autoLander, nodeMeter, sweepAutoLand, enqueueLandOnDone, landProof, explainNothingToLand, landTask } satisfies Partial<TasksLate> & Record<string, unknown>;
+  return { runningAttempts, cardTurnIsLive, cutLiveTurn, landings, enqueueLand, enterCiPhase, landDirect, afterDelivery, autoLander, nodeMeter, sweepAutoLand, startScheduledPassOnGreen, enqueueLandOnDone, landProof, explainNothingToLand, landTask } satisfies Partial<TasksLate> & Record<string, unknown>;
 }
