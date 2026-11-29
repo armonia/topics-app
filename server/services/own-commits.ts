@@ -235,8 +235,26 @@ function rangeArgs(
   // The other refs go through stdin as `^ref` lines: with a thousand branches
   // argv passed Windows' 32,767 character cap. A `--not` placed before `--stdin`
   // does not apply to refs read from stdin, hence the explicit `^`.
-  return { args: [...senzaResidui, range, "--stdin"], stdin: others.map((r) => `^${refName(r)}
-`).join("") };
+  return { args: [...senzaResidui, range, "--stdin"], stdin: excludeStdin(others.map(refName)) };
+}
+
+/** `^ref` lines for `rev-list --stdin`: keeps a thousand refs out of argv. */
+export function excludeStdin(refs: readonly string[]): string {
+  return refs.map((r) => `^${r}\n`).join("");
+}
+
+/** Runs `rev-list` over the branch's own range; `null` when the other branches cannot be listed. */
+async function ownRevList(
+  repoPath: string,
+  branch: string,
+  opts: OwnCommitsOptions,
+  flags: string[] = [],
+): Promise<GitRunResult | null> {
+  const others = await resolveOthers(repoPath, branch, opts);
+  if (others === null) return null;
+  const r = rangeArgs(branch, opts.mainRef ?? "main", others);
+  const run = opts.runGit ?? defaultRunGit;
+  return run(repoPath, ["rev-list", ...flags, ...r.args], r.stdin === undefined ? undefined : { stdin: r.stdin });
 }
 
 /** Gli altri branch: quelli passati da chi chiama, o enumerati adesso. */
@@ -263,12 +281,8 @@ export async function listOwnCommits(
   branch: string,
   opts: OwnCommitsOptions = {},
 ): Promise<string[] | null> {
-  const run = opts.runGit ?? defaultRunGit;
-  const others = await resolveOthers(repoPath, branch, opts);
-  if (others === null) return null;
-  const r = rangeArgs(branch, opts.mainRef ?? "main", others);
-  const res = await run(repoPath, ["rev-list", ...r.args], r.stdin === undefined ? undefined : { stdin: r.stdin });
-  if (res.code !== 0) return null;
+  const res = await ownRevList(repoPath, branch, opts);
+  if (res === null || res.code !== 0) return null;
   return lines(res.stdout);
 }
 
@@ -283,12 +297,8 @@ export async function countOwnCommits(
   branch: string,
   opts: OwnCommitsOptions = {},
 ): Promise<number | null> {
-  const run = opts.runGit ?? defaultRunGit;
-  const others = await resolveOthers(repoPath, branch, opts);
-  if (others === null) return null;
-  const r = rangeArgs(branch, opts.mainRef ?? "main", others);
-  const res = await run(repoPath, ["rev-list", "--count", ...r.args], r.stdin === undefined ? undefined : { stdin: r.stdin });
-  if (res.code !== 0) return null;
+  const res = await ownRevList(repoPath, branch, opts, ["--count"]);
+  if (res === null || res.code !== 0) return null;
   const n = res.stdout.trim();
   return /^\d+$/.test(n) ? Number.parseInt(n, 10) : null;
 }

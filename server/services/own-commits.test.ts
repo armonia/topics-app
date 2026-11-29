@@ -33,6 +33,15 @@ function commit(repo: string, file: string, body: string, msg: string): void {
   git(repo, "commit", "-q", "-m", msg);
 }
 
+function initRepo(prefix: string): string {
+  const repo = mkdtempSync(join(tmpdir(), prefix));
+  git(repo, "init", "-q", "-b", "main");
+  git(repo, "config", "user.email", "t@t.t");
+  git(repo, "config", "user.name", "t");
+  commit(repo, "a.txt", "base\n", "base");
+  return repo;
+}
+
 const subject = (repo: string, sha: string) => git(repo, "log", "-1", "--format=%s", sha);
 
 /**
@@ -661,12 +670,8 @@ describe("resolveMainRef — the base a card's own branch is measured against", 
 
 describe("own-commits: argv limit of Windows", () => {
   test("a thousand other branches do not overflow the command line", async () => {
-    const repo = mkdtempSync(join(tmpdir(), "own-commits-argv-"));
+    const repo = initRepo("own-commits-argv-");
     try {
-      git(repo, "init", "-q", "-b", "main");
-      git(repo, "config", "user.email", "t@example.com");
-      git(repo, "config", "user.name", "t");
-      commit(repo, "a.txt", "base", "base");
       const base = git(repo, "rev-parse", "HEAD");
       git(repo, "checkout", "-q", "-b", "topics/card");
       commit(repo, "m.txt", "m", "card work");

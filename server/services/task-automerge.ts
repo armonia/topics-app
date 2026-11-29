@@ -35,7 +35,7 @@ import { REALIGN_GATES_INSTRUCTION, runStaticGates, type StaticGateVerdict } fro
 import { worktreeRegistrationLost } from "./worktree-registration";
 import { carriedBranch, isPlainBranchName, UNPLANTED_DELIVERY_COMMIT } from "./branch-on-origin";
 import { findAttributionViolations } from "./land-attribution-gate";
-import { commitIsIn, countOwnCommits, otherLocalBranches, type GitRunEnv } from "./own-commits";
+import { commitIsIn, countOwnCommits, excludeStdin, otherLocalBranches, type GitRunEnv } from "./own-commits";
 import { lastLook } from "./landing-last-look";
 import { branchContentIsOnMain, branchContentWasOnMain, commitStatusFromRepo } from "./branch-status";
 import { landedMergeRange } from "./task-diff-range";
@@ -1099,8 +1099,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
       // Exclusions via stdin: a thousand branches overflow argv on Windows.
       const mine = own.others.length
         ? await runGit(cwd, ["rev-list", "--no-merges", `${defaultBranch}..${branch}`, "--stdin"], {
-            stdin: own.others.map((r) => `^${r}
-`).join(""),
+            stdin: excludeStdin(own.others),
           })
         : await runGit(cwd, ["rev-list", "--no-merges", `${defaultBranch}..${branch}`]);
       if (all.code !== 0 || mine.code !== 0) return null;
