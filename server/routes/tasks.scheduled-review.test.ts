@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { createTasksRouter } from "./tasks";
 import { createTaskService, type TaskService } from "../services/tasks";
 import { writeWorkflowRules } from "../services/board-workflow";
+import type { Task } from "../services/task-shapes";
 import type { InspectionReport, SenseVerdict } from "../services/scheduled-review";
 import { freshDb, makeCtx, call } from "./tasks-test-support";
 
@@ -127,5 +128,81 @@ describe("the scheduled review, end to end through the sweep", () => {
     await sweep!(); await Bun.sleep(80);
     expect(merges).toEqual([]);
     expect(d.read().task.status).toBe("review");
+  }, 30_000);
+});
+
+describe("the scheduled review: places, triggers and repeats", () => {
+  let db: Database; let svc: TaskService; let inspected: string[]; let running: number; let peak: number;
+  const cwd = mkdtempSync(join(tmpdir(), "tasks-scheduled-review-lanes-"));
+  afterAll(() => { rmSync(cwd, { recursive: true, force: true }); });
+
+  async function setup(ids: number) {
+    db = freshDb(); svc = createTaskService(db); inspected = []; running = 0; peak = 0;
+    const router = createTasksRouter(makeCtx(db, []), undefined, {
+      taskCheckoutRef: async () => ({ cwd, commit: "abc1234" }),
+      realignForChecks: async () => ({ ok: true, note: null }),
+      taskDeliveryRef: async () => ({ branch: "topics/auto", commit: "abc1234", repoPath: "/repo" }),
+      ownCommitFiles: async () => [{ path: "server/lib/a.ts", added: true }],
+      deliveryFiles: async () => ["server/lib/a.ts"],
+      deliveryReferenced: async () => [],
+      integrationRepo: async () => "/repo",
+      liveTurnCount: () => 0,
+      autoLandPollMs: 5,
+      scheduledReviewDoors: {
+        inspect: async (c: { id: string }) => {
+          inspected.push(c.id); running += 1; peak = Math.max(peak, running);
+          await Bun.sleep(150);
+          running -= 1;
+          return { kind: "green", tested: [] } as InspectionReport;
+        },
+        sense: async () => ({ kind: "ok", note: "fine" }) as SenseVerdict,
+        falseMainClaims: async () => [],
+        onMain: async () => false,
+      },
+      onAutoLand: (api: { sweepAutoLand: () => Promise<number>; startScheduledPassOnGreen: (t: Task) => void }) => {
+        sweep = api.sweepAutoLand;
+        // The router's own service carries this same hook; a second service on the same db stands in for it here.
+        svc = createTaskService(db, { onChecksPass: api.startScheduledPassOnGreen });
+      },
+      autoMerge: { tryMerge: async () => ({ status: "skipped", code: "auto-land-stopped", reason: "held" }), buildClient: async () => ({ code: 0, stderr: "" }) } as never,
+      confirmLandedOnMain: async () => true,
+      stampLanding: async () => undefined,
+    } as Parameters<typeof createTasksRouter>[2]);
+    const cards: string[] = [];
+    for (let i = 0; i < ids; i++) cards.push((await (await call(router, "POST", "/api/sessions/s1/tasks", { text: `card ${i}` }))!.json()).id);
+    const projectId = (svc.get(cards[0]!)!.task).projectId;
+    svc.updateBoardSettings(projectId, { dispatchAutoMerge: true, reviewChecks: [{ name: "ok", cmd: "true" }] });
+    db.run("CREATE TABLE IF NOT EXISTS board_workflow_rules (scope TEXT PRIMARY KEY, ci_phase INTEGER, person_paths TEXT, scheduled_review_minutes INTEGER, reviewer_models TEXT, updated_at TEXT NOT NULL)");
+    writeWorkflowRules(db, "*", { scheduledReviewMinutes: 10 }, new Date().toISOString());
+    return cards;
+  }
+  const bar = JSON.stringify([{ name: "ok", cmd: "true", ok: true, code: 0, ms: 1, timedOut: false }]);
+  const toGreenReview = (id: string, extraBar = bar) => db.prepare("UPDATE tasks SET status = 'review', review_at = ?, delivery_branch = 'topics/auto', delivery_commit = 'abc1234', checks_state = 'pass', checks_commit = 'abc1234', checks_json = ? WHERE id = ?").run(new Date(Date.now() - 3_600_000).toISOString(), extraBar, id);
+
+  test("three green cards in review are passed together", async () => {
+    const ids = await setup(4);
+    for (const id of ids) toGreenReview(id);
+    await sweep!();
+    await Bun.sleep(100);
+    expect(running).toBe(3);
+    expect(peak).toBe(3);
+    await Bun.sleep(400);
+  }, 30_000);
+
+  test("a card whose commit already has its verdict row does not run the tests again; a row of another commit does", async () => {
+    const [same, other] = await setup(2);
+    toGreenReview(same!, JSON.stringify([{ name: "ok", cmd: "true", ok: true, code: 0, ms: 1, timedOut: false }, { name: "Revisione a orario", cmd: "scheduled-review:abc1234", ok: true, code: 0, ms: 0, timedOut: false }]));
+    toGreenReview(other!, JSON.stringify([{ name: "ok", cmd: "true", ok: true, code: 0, ms: 1, timedOut: false }, { name: "Revisione a orario", cmd: "scheduled-review:0badc0de", ok: true, code: 0, ms: 0, timedOut: false }]));
+    await sweep!();
+    await Bun.sleep(500);
+    expect(inspected).toEqual([other!]);
+  }, 30_000);
+
+  test("the bar turning green starts the pass without a sweep", async () => {
+    const [id] = await setup(1);
+    db.prepare("UPDATE tasks SET status = 'review', review_at = ?, delivery_branch = 'topics/auto', delivery_commit = 'abc1234', checks_state = 'running', checks_commit = 'abc1234' WHERE id = ?").run(new Date().toISOString(), id);
+    svc.recordChecks({ taskId: id!, state: "pass", commit: "abc1234", runs: JSON.parse(bar) });
+    await Bun.sleep(100);
+    expect(inspected).toEqual([id!]);
   }, 30_000);
 });
