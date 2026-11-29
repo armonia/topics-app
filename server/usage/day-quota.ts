@@ -80,12 +80,13 @@ export function accountsFromHistory(samples: QuotaHistorySample[], nowMs: number
     }));
 }
 
-let lastWarnAt = 0;
+let lastWarnAt = Number.NEGATIVE_INFINITY;
+/** @internal Test hook: forget the last warning. */
+export function resetDayQuotaWarning(): void { lastWarnAt = Number.NEGATIVE_INFINITY; }
 const WARN_EVERY_MS = 3_600_000;
 
 /** Fail open, but say why (at most once an hour): a percentage limit does not brake while the quota cannot be read. */
-function unreadable(reason: string): null {
-  const now = Date.now();
+function unreadable(reason: string, now: number): null {
   if (now - lastWarnAt > WARN_EVERY_MS) {
     lastWarnAt = now;
     console.warn(`[day-quota] day quota unreadable, percentage limits do not brake: ${reason}`);
@@ -97,8 +98,8 @@ function unreadable(reason: string): null {
 export function readDayQuotaPoints(nowMs: number = Date.now(), file: string = usageHistoryFile()): number | null {
   try {
     const samples = readHistory(file);
-    if (!samples) return unreadable("no usage history");
+    if (!samples) return unreadable("no usage history", nowMs);
     const q = dayQuotaPoints(accountsFromHistory(samples, nowMs), nowMs);
-    return q === null ? unreadable("no account with a known reset") : q;
-  } catch (e) { return unreadable(e instanceof Error ? e.message : String(e)); }
+    return q === null ? unreadable("no account with a known reset", nowMs) : q;
+  } catch (e) { return unreadable(e instanceof Error ? e.message : String(e), nowMs); }
 }

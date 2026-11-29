@@ -2,9 +2,9 @@
  * The day's quota and the limit written as a share of it (card 7195a878).
  * @covers USAGE-29
  */
-import { beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { accountsFromHistory, dayQuotaPoints } from "./day-quota";
+import { accountsFromHistory, dayQuotaPoints, readDayQuotaPoints, resetDayQuotaWarning } from "./day-quota";
 import { readProjectLimitSetting, resetLimitContextForTests, resolveProjectLimit, setProjectLimit } from "./project-limit";
 import { openPauseIfNeeded, pauseState, readProjectQuotaRow } from "../services/project-pause";
 import { PROJECT_QUOTA_SCHEMA } from "../../tests/helpers/project-quota-schema";
@@ -104,5 +104,20 @@ describe("the gate on a percentage", () => {
     const quota50 = { dayQuotaPoints: 50, defaults: { value: 10, unit: "pct" as const } };
     expect(pauseState(null, 45, NOW, quota50).paused).toBe(false);
     expect(openPauseIfNeeded(db, "norow", 45, NOW)).toBe(false);
+  });
+});
+
+describe("the unreadable-quota warning", () => {
+  test("at most one per hour, by the clock it is given", () => {
+    resetDayQuotaWarning();
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const missing = "/nonexistent/usage-history.jsonl";
+      expect(readDayQuotaPoints(NOW, missing)).toBeNull();
+      expect(readDayQuotaPoints(NOW + 60_000, missing)).toBeNull();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(readDayQuotaPoints(NOW + 3_700_000, missing)).toBeNull();
+      expect(warn).toHaveBeenCalledTimes(2);
+    } finally { warn.mockRestore(); resetDayQuotaWarning(); }
   });
 });

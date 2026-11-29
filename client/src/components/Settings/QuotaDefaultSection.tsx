@@ -4,7 +4,7 @@ import { Select } from '../Shared/Select';
 import { appSettingsApi, type AppBehaviorSettings } from '../../lib/api';
 import { QUOTA_LIMIT_CHOICES, QUOTA_LIMIT_UNITS, type QuotaLimitUnit } from '../../../../shared/usage-shapes';
 
-/** What a project nobody configured gets: 10 percent of the day's quota. */
+/** The limit proposed when you set one for a project: 10 percent of the day's quota. */
 const BUILT_IN_VALUE = 10;
 const BUILT_IN_UNIT: QuotaLimitUnit = 'pct';
 
