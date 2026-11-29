@@ -790,11 +790,32 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         reason: `il ramo '${target.branch}' era indietro di ${behind} commit su '${defaultBranch}' e ${unmeasured ? "i cancelli statici non hanno potuto misurare la fusione" : "la fusione fa uscire rosso un cancello statico"}: ${verdict.detail}. Non ho spinto niente, il ramo è com'era` };
     }
 
+    /**
+     * Main is already inside the branch (an agent merged it by hand, or an
+     * earlier realign did): a `merge=union` merge may still have left the
+     * manifest out of order, and nothing else would look at it. Regenerate it in
+     * the live clean worktree and commit only if the file changed.
+     */
+    async function repairManifestOrder(): Promise<null> {
+      const live = await branchWorktree();
+      if (!live || (await worktreeRealDirt(live, runGit)).length > 0) return null;
+      const gen = await regenerateManifest(live);
+      if (gen.code !== 0) {
+        log(`[automerge] migrations manifest not regenerated in ${live}: ${(gen.stderr || gen.stdout).trim().slice(-300)}`);
+        return null;
+      }
+      const changed = await runGit(live, ["status", "--porcelain", "--", MIGRATIONS_MANIFEST]);
+      if (changed.code !== 0 || changed.stdout.trim() === "") return null;
+      await runGit(live, ["add", "--", MIGRATIONS_MANIFEST]);
+      await runGit(live, ["commit", "-m", "Reorder the migrations manifest after the merge", "--", MIGRATIONS_MANIFEST]);
+      return null;
+    }
+
     async function realignOnMain(): Promise<AutoMergeResult | null> {
       // `merge-base --is-ancestor` invece di contare: una domanda sola, e la
       // risposta «main è già dentro» è quella del caso normale.
       const ancestor = await runGit(repoPath, ["merge-base", "--is-ancestor", defaultBranch, target.branch]);
-      if (ancestor.code === 0) return null;
+      if (ancestor.code === 0) return await repairManifestOrder();
       const cnt = await runGit(repoPath, ["rev-list", "--count", `${target.branch}..${defaultBranch}`]);
       const behind = Number.parseInt(cnt.stdout.trim(), 10);
       // Non un numero = git non ha risposto (e non che il ramo sia a posto): si
