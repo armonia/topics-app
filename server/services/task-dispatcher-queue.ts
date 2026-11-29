@@ -6,6 +6,7 @@
  */
 import { type Task, type TaskService } from "./tasks";
 import { readTaskWeight, readTaskLocality } from "../../shared/board";
+import { machineBindingSource, namesMacOnlyPaths, type MachineBindingSource } from "./dispatch-overflow";
 import { DISPATCH_MEM_FLOOR_GB, DISPATCH_MEM_FLOOR_NATIVE_GB } from "./dispatch-capacity";
 import { isNodeSessionKey } from "./task-dispatcher-remote-node";
 import { createDispatchMemoryQueuePublisher, createDispatchMemoryQueueSnapshot } from "./dispatch-memory-queue";
@@ -282,6 +283,74 @@ export function createQueueSignals(ctx: DispatcherCtx) {
     catch (err) { log(`località non salvata per il task ${task.id}`, err); }
   }
 
+  /** Tasks the classifier was asked about, and when: a silent classifier is retried later, not every tick. */
+  const localityAsked = new Map<string, number>();
+  const LOCALITY_RETRY_MS = 10 * 60_000;
+  const LOCALITY_JUDGE_TIMEOUT_MS = 25_000;
+
+  /**
+   * Reads the classifier's locality verdict for a queued card BEFORE the
+   * overflow decision, once, and saves it on the row. Only a card that still
+   * has no verdict and whose text names a path needs it: any other card is
+   * decided by the same rule with or without the call. The call is bounded; a
+   * failure leaves the verdict empty and the regex fallback in charge.
+   */
+  async function judgeLocalityBeforeOverflow(
+    task: Task,
+    settings: { dispatchOverflow?: boolean; dispatchStayLocal?: boolean; effort?: string; topicsRouting?: boolean },
+  ): Promise<void> {
+    if (!deps.pickAutoModel || task.dispatchLocality != null) return;
+    if (settings.dispatchOverflow === false || settings.dispatchStayLocal) return;
+    const text = { text: task.text, description: task.description ?? task.descriptionPreview };
+    if (!namesMacOnlyPaths(text) || machineBindingSource(text) === "hard-name") return;
+    const last = localityAsked.get(task.id);
+    if (last !== undefined && clock() - last < LOCALITY_RETRY_MS) return;
+    localityAsked.set(task.id, clock());
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const picked = await Promise.race([
+        deps.pickAutoModel(task, undefined, { effort: settings.effort, topicsRouting: settings.topicsRouting }),
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("locality judge timed out")), LOCALITY_JUDGE_TIMEOUT_MS); }),
+      ]);
+      const read = readTaskLocality(picked.locality);
+      if (read === null) return;
+      absorbLocality(task, read);
+      task.dispatchLocality = read;
+      localityAsked.delete(task.id);
+    } catch (err) {
+      log(`località non letta per il task ${task.id}`, err);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  /**
+   * One line in the thread, only when the overflow is the thing that would
+   * have moved this card and its binding to this machine is what keeps it:
+   * says which source decided (the classifier's verdict, a hard name, a path in
+   * the text). `once` writes it a single time per episode.
+   */
+  function noteStaysOnThisMachine(
+    task: Task,
+    settings: { dispatchOverflow?: boolean; dispatchStayLocal?: boolean },
+  ): void {
+    if (task.stayLocal || settings.dispatchOverflow === false || settings.dispatchStayLocal) return;
+    const source = machineBindingSource({ text: task.text, description: task.description ?? task.descriptionPreview, dispatchLocality: task.dispatchLocality });
+    if (source === null) return;
+    const why: Record<MachineBindingSource, string> = {
+      verdict: "il classificatore ha letto che deve toccare file di questa macchina fuori dal repo",
+      "hard-name": "il testo nomina un servizio di avvio o un file di configurazione di questa macchina",
+      path: "il testo cita un percorso della home e nessun classificatore l'ha ancora letta",
+    }; // allow-italian: user-facing board comment
+    try {
+      deps.svc.addComment({
+        taskId: task.id, author: "system", kind: "service",
+        content: `Resta su questa macchina: ${why[source]}. Niente overflow su un nodo o sul cloud.`, // allow-italian: user-facing board comment
+        once: true,
+      });
+    } catch { /* best-effort: the line must never block the claim */ }
+  }
+
   /**
    * Rilascia un task e annuncia il fronte, se ce n'è uno.
    *
@@ -351,5 +420,5 @@ export function createQueueSignals(ctx: DispatcherCtx) {
     const t = graceTimers.get(taskId);
     if (t) { clearTimeout(t); graceTimers.delete(taskId); }
   }
-  return { absorbWeight, absorbLocality, bufferResume, clearGrace, dispatchWork, emit, heavyLoadGate, manualMemoryStart, memoryQueueSnapshot, noteCapHold, noteHeavyHold, noteHold, notifyMemoryQueue, queuedCommentIds, releaseAndEmit };
+  return { absorbWeight, absorbLocality, judgeLocalityBeforeOverflow, noteStaysOnThisMachine, bufferResume, clearGrace, dispatchWork, emit, heavyLoadGate, manualMemoryStart, memoryQueueSnapshot, noteCapHold, noteHeavyHold, noteHold, notifyMemoryQueue, queuedCommentIds, releaseAndEmit };
 }

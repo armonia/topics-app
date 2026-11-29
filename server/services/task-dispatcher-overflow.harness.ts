@@ -121,6 +121,8 @@ export function harness(opts: {
   ensure?: (branch: string) => { ok: true } | { ok: false; reason: string };
   /** The `node-run` hook that wakes the PC (default: the lane's own). */
   hooks?: LifecycleHookRunner;
+  /** The Automatic-model classifier, with the verdicts it reads (default: no classifier). */
+  pickAutoModel?: DispatcherDeps["pickAutoModel"];
 } = {}) {
   const db = freshDb();
   const svc: TaskService = createTaskService(db);
@@ -206,6 +208,7 @@ export function harness(opts: {
     ...(opts.realCredit ? {} : { cloudCredit: () => opts.cloudCredit ?? true }),
     // The real policy, read from the real tables (`delegationTables`).
     delegatedPolicyForTask: (taskId) => delegatedPolicyForTask(db, taskId, now, LOCAL),
+    ...(opts.pickAutoModel ? { pickAutoModel: opts.pickAutoModel } : {}),
     now: () => now,
     graceMs: 0,
     retryBackoffMs: 0,
@@ -215,13 +218,13 @@ export function harness(opts: {
   svc.updateBoardSettings(PID, { autoDispatch: true, dispatchUseWorktree: true, dispatchFanOut: 1 });
   svc.setGlobalCap({ auto: false, max: 9 });
 
-  const seed = (id: string, extra: { machineId?: string | null; stayLocal?: boolean; deliveryBranch?: string; model?: string; costCents?: number; baseBranch?: string } = {}) => {
+  const seed = (id: string, extra: { machineId?: string | null; stayLocal?: boolean; deliveryBranch?: string; model?: string; costCents?: number; baseBranch?: string; description?: string } = {}) => {
     const ts = new Date(now).toISOString();
     db.run(
       `INSERT INTO tasks (id, project_id, text, description, status, created_at, updated_at, dispatch_attempts, machine_id, stay_local,
                           delivery_branch, model, agent_cost_cents, base_branch)
-       VALUES (?, ?, 'una card in coda', 'sotto il pavimento', 'todo', ?, ?, 0, ?, ?, ?, ?, ?, ?)`,
-      [id, PID, ts, ts, extra.machineId ?? null, extra.stayLocal ? 1 : 0, extra.deliveryBranch ?? null, extra.model ?? null, extra.costCents ?? 0, extra.baseBranch ?? null],
+       VALUES (?, ?, 'una card in coda', ?, 'todo', ?, ?, 0, ?, ?, ?, ?, ?, ?)`,
+      [id, PID, extra.description ?? 'sotto il pavimento', ts, ts, extra.machineId ?? null, extra.stayLocal ? 1 : 0, extra.deliveryBranch ?? null, extra.model ?? null, extra.costCents ?? 0, extra.baseBranch ?? null],
     );
   };
   /**

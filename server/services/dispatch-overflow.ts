@@ -245,21 +245,39 @@ export function namesMacOnlyPaths(task: { text?: string | null; description?: st
 }
 
 /**
+ * Names that are bound to this machine whatever a classifier says: the OS
+ * service managers, the user library and the server's own env file. A card
+ * that names one of them cannot be moved on a mislabelled "generic" verdict.
+ */
+const HARD_MAC_ONLY = /\bLaunchAgents\b|\blaunchd\b|\blaunchctl\b|~\/Library\b|\.topics\/\.env\b/;
+
+/** Why a card is bound to this machine: `hard-name`, the classifier's `verdict`, the `path` regex fallback, or `null`. */
+export type MachineBindingSource = "hard-name" | "verdict" | "path";
+
+export function machineBindingSource(task: {
+  text?: string | null;
+  description?: string | null;
+  dispatchLocality?: TaskLocality | null;
+}): MachineBindingSource | null {
+  if (HARD_MAC_ONLY.test(`${task.text ?? ""}
+${task.description ?? ""}`)) return "hard-name";
+  if (task.dispatchLocality != null) return task.dispatchLocality === "local" ? "verdict" : null;
+  return namesMacOnlyPaths(task) ? "path" : null;
+}
+
+/**
  * Whether a card's work is bound to THIS machine's own files outside any
- * repo. Prefers `dispatchLocality` — the classifier's verdict, read once at
- * launch and remembered on the row (see `task-model-picker.ts` and migration
- * 20261127050252) — because it reads the sentence, not just the path inside
- * it: a card that quotes a path as an example never trips it. Falls back to
- * the blunt `namesMacOnlyPaths` regex only when the classifier never spoke
- * for this task (never dispatched on "auto model", or a picker hiccup).
+ * repo. A hard name always binds; otherwise the classifier's verdict
+ * (`dispatchLocality`, read once and remembered on the row) wins over the
+ * blunt `namesMacOnlyPaths` regex, which only answers when the classifier
+ * never spoke for this task.
  */
 export function requiresThisMachine(task: {
   text?: string | null;
   description?: string | null;
   dispatchLocality?: TaskLocality | null;
 }): boolean {
-  if (task.dispatchLocality != null) return task.dispatchLocality === "local";
-  return namesMacOnlyPaths(task);
+  return machineBindingSource(task) !== null;
 }
 
 export function overflowEligible(

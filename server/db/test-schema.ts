@@ -217,15 +217,15 @@ export const TASKS_DDL = `CREATE TABLE IF NOT EXISTS tasks (
   for_you_key TEXT,
   -- 20261126190000: per-card override of the board's auto-merge switch.
   auto_merge_intent TEXT NOT NULL DEFAULT 'board' CHECK (auto_merge_intent IN ('board', 'yes', 'no')),
+  -- 20261127050252: 'generic' | 'local', the classifier's read of whether the
+  -- task must touch THIS machine's own files outside any repo.
+  dispatch_locality TEXT,
   -- 20261128090000: the review sweep's measure count, per delivered commit.
   remeasure_commit TEXT,
   remeasure_tries INTEGER NOT NULL DEFAULT 0,
   remeasure_at INTEGER NOT NULL DEFAULT 0,
   -- 20261128110000: card snooze. The backlog card's own wake instant.
-  wake_at TEXT DEFAULT NULL,
-  -- 20261127050252: 'generic' | 'local', the classifier's read of whether the
-  -- task must touch THIS machine's own files outside any repo.
-  dispatch_locality TEXT
+  wake_at TEXT DEFAULT NULL
 )`;
 
 /**
