@@ -430,6 +430,41 @@ describe("land vs consegna — su git vero", () => {
     }
   }, 30_000);
 
+  /**
+   * 28/11, card a9093b8e: a branch realigned twice during review carries
+   * main's own commits (the "Riporta origin/main" merges bring them in), and
+   * a plain `rev-list --count D..branch` counted them as "commits added after
+   * the delivery", a false `deliveryDrift` on six lands that same day. They
+   * are not the card's own work, they are main's: excluded by `^origin/main`.
+   */
+  test("branch realigned twice during review: main's own commits are not counted as drift", async () => {
+    const { root, repo, clone } = remoteCardRepo();
+    try {
+      git(clone, "switch", "-q", "-c", "topics/aligned-twice");
+      const delivered = commit(clone, "card.txt", "card work\n", "the card's own work");
+      git(clone, "push", "-q", "origin", "topics/aligned-twice");
+
+      commit(repo, "main1.txt", "1\n", "main moves while the card is in review");
+      git(repo, "push", "-q", "origin", "main");
+      git(clone, "fetch", "-q", "origin");
+      git(clone, "merge", "-q", "--no-edit", "-m", "Riporta origin/main nel ramo prima del land", "origin/main");
+
+      commit(repo, "main2.txt", "2\n", "main moves again");
+      git(repo, "push", "-q", "origin", "main");
+      git(clone, "fetch", "-q", "origin");
+      git(clone, "merge", "-q", "--no-edit", "-m", "Riporta origin/main nel ramo prima del land", "origin/main");
+      git(clone, "push", "-q", "origin", "topics/aligned-twice");
+
+      const res = await landRemoteCard(repo, { deliveryBranch: "topics/aligned-twice", priorBranch: null }, delivered);
+
+      expect(res.status).toBe("merged");
+      if (res.status !== "merged") return;
+      expect(res.deliveryDrift).toBeNull();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   /** 13/11, card 06bf57c1: "nothing to land" was said about a commit main did not have. */
   test("nothing to bring over while the delivered commit is not on main: refused, never accepted", async () => {
     const { root, repo } = remoteCardRepo();
