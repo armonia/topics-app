@@ -54,6 +54,7 @@ import { DeliveryPanel, DeliveryBanners } from './TaskDeliveryBand';
 import { IdentityCard, TaskTabsBar, TaskTopBar } from './TaskHeader';
 import { TaskHeadStrip } from './TaskHeadStrip';
 import { TaskDetailsPanel } from './TaskMetadata';
+import { MailWaitBanner } from '../MailWaits/MailWaitBanner';
 import { TaskComposer, ThreadRows } from './TaskThread';
 
 /** One shared empty array: a new one per read would loop `useSyncExternalStore`. */
@@ -1319,6 +1320,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
       )}
       <DeliveryBanners busy={busy} deploying={deploying} doDeploy={doDeploy} doLand={doLand} landWord={landWord} landingBanda={landingBanda}
         notice={notice} setNotice={setNotice} task={task} tr={tr} />
+      {task && <MailWaitBanner ownerKind="card" ownerId={task.id} />}
       {/* The conversation owns the single reading scroll. Workspace panes keep
           their defined height outside it; identity and composer stay fixed. */}
       {!task && loadFailedMessage ? (
