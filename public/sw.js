@@ -272,7 +272,10 @@ async function deliverPush(data) {
 // nulla. È l'UNICA regola duplicata di tutta la catena, ed è duplicata apposta:
 // una difesa che sta solo dall'altra parte del filo non difende chi esegue.
 function isBoardActionPath(path) {
-  return typeof path === 'string' && /^\/api\/boards\/[^/]+\/tasks\/[^/]+(\/[a-z-]+)?$/.test(path);
+  return typeof path === 'string' && (
+    /^\/api\/boards\/[^/]+\/tasks\/[^/]+(\/[a-z-]+)?$/.test(path) ||
+    /^\/api\/projects\/[^/]+\/quota\/(continue|hold)$/.test(path)
+  );
 }
 
 /**
