@@ -11,6 +11,8 @@
  * sidecar build script, the Tauri config and manifest, and the `build*` scripts
  * of `package.json`. None may name a top-level `services/` or `harness/` path,
  * and the Tauri manifest declares no workspace that could pull one in.
+ *
+ * @covers MODULES-01
  */
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
