@@ -107,4 +107,19 @@ describe("the provider knows whether the turn only continues work", () => {
     expect((await turn(sk, "Sub-agent results. Carry on with the task.", { subagentResults: true })).options.continuation).toBe(true);
     expect((await turn(sk, "The card you sent to work is done.", { cardOutcome: true })).options.continuation).toBe(true);
   });
+
+  // A scheduled job's turn carries a request of its own (the job's prompt),
+  // unlike the continuations above: it keeps the compaction ceiling (review
+  // of card a776f22f). It is excluded from `sentByPerson` only, and its row
+  // carries the `scheduled-job` mark (`chat-prepare.ts`'s `userRowMarks` call)
+  // so the transcript never shows it as a person's words.
+  test("a scheduled job's turn is not a continuation (keeps the ceiling), and its row is marked", async () => {
+    const sk = topic("ct-scheduled-job");
+    await turn(sk, "Run the job's prompt.", { scheduledJob: { jobId: "j1", runId: "r1" } });
+    expect(sent[sent.length - 1]!.options.continuation).toBeUndefined();
+    const row = ctx.db.query(
+      `SELECT blocks FROM messages WHERE session_key = ? AND role = 'user' ORDER BY rowid DESC LIMIT 1`,
+    ).get(sk) as { blocks: string | null };
+    expect(row.blocks).toContain('"kind":"scheduled-job"');
+  });
 });
