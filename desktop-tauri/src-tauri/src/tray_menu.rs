@@ -163,6 +163,8 @@ pub struct Snapshot {
     pub harness_sync: Option<String>,
     /// `/api/machines`: the history, timeline and spend the machine submenus draw.
     pub machines: Option<String>,
+    /// `/api/machines` from THIS computer's own daemon: the hub on :3360 lacks `primary`/`localMachineId`, «Nodo principale» reads this instead.
+    pub primary_machines: Option<String>,
     /// `/api/mac/trust`: which running things are suspect.
     pub trust: Option<String>,
     /// CPU percent per process id on this computer (100 = one core), for the process table.
@@ -204,6 +206,7 @@ impl Snapshot {
             live,
             gates: http_get(base, "/api/gates"),
             machines: http_get(base, "/api/machines"),
+            primary_machines: crate::tray_menu_actions::daemon_get("/api/machines"),
             trust: http_get(base, "/api/mac/trust"),
             cpu: cpu_by_pid(),
             backup_set: backup.is_some(),
@@ -733,7 +736,7 @@ pub fn build_menu(snap: &Snapshot, prefs: Prefs, now: i64, ever_answered: bool) 
         m.extend(quota_nodes(&snap.board, &snap.overview, prefs));
         m.extend(pace_nodes(&snap.heavy));
         m.push(Node::Sep);
-        m.extend(crate::tray_menu_primary::primary_nodes(&snap.machines, now));
+        m.extend(crate::tray_menu_primary::primary_nodes(&snap.primary_machines, now));
         m.push(sub("Processi", procs_nodes(&snap.procs)));
         m.push(sub("Progetti", project_nodes(&snap.live)));
         m.push(Node::Sep);
