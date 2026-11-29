@@ -3608,6 +3608,8 @@ const EN = {
   'home.tools': 'MCP tools',
   'home.toolsRow': 'Tools',
   'home.calendar': 'Calendar',
+  'home.mailRules': 'Mail rules',
+  'home.palette.mailRules': 'Rules that alert, open a card or prepare a draft when a mail arrives. They never send.',
   'home.machines': 'Machines',
   'home.worktrees': 'Worktrees',
   'home.palette.worktrees': 'Where agents’ worktrees live, how many to keep, and the disk floor',
