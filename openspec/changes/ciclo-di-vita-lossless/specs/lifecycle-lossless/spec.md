@@ -32,6 +32,11 @@ Il giro di `node-pool` SHALL rendere il riavvio del server del nodo senza perdit
 - **WHEN** l'ultimo turno in volo finisce
 - **THEN** nessuna card della coda del nodo SHALL partire prima del riavvio (le sue board sono in pausa sul nodo per la durata dell'attesa, e una card in coda non conta come turno in volo), il riavvio SHALL arrivare al giro dopo, e dopo il riavvio la coda SHALL ripartire da sola, anche se il nodo rifiuta la prima ripresa
 
+#### Scenario: una pausa che nessuno toglie
+- **GIVEN** la coda del nodo in pausa per l'attesa
+- **WHEN** l'attesa finisce in un modo che non è il riavvio riuscito: il riavvio fallisce, il riallineamento fallisce, il pool muore subito dopo una pausa, il server del nodo non risponde ancora dopo il riavvio, oppure riparte da solo durante l'attesa
+- **THEN** ogni board messa in pausa dall'attesa SHALL ripartire senza che nessuno intervenga: al giro stesso, o al primo giro in cui il server del nodo risponde (28/11: la coda spenta dal freno dei consumi è rimasta ferma tre ore e nessuno l'ha vista)
+
 ### Requirement: LOSSLESS-04 — Il freno delle accensioni cede alla prova di vita
 
 Il freno delle accensioni SHALL considerarsi chiuso quando la macchina ha un battito proprio più recente dell'ultimo fallimento e più giovane di 90 s; un veto della preparazione del nodo con battito fresco SHALL non contare come fallimento d'accensione; la preparazione SHALL provare il tunnel prima di lanciare la sveglia.
