@@ -7,7 +7,12 @@
  *  - `delivering` is written BEFORE the adapter is called, so a restart between
  *    the send and its record leaves a trace;
  *  - a row found `delivering` at boot becomes `unknown`: it may have gone out,
- *    so nothing starts it again by itself. Only a person decides about it.
+ *    so nothing starts it again blindly. For a job outcome only a person decides
+ *    about it. A MAIL is amended (decided 28/11: a cut mail resumes by itself):
+ *    the server looks in the sender's sent folder and moves the row on with one
+ *    of two conditional transitions, `unknown -> delivered` (found there) or
+ *    `unknown -> delivering` (proven absent, sent again). Each is true for one
+ *    caller only, so a boot timer, a retry and a second boot never both send.
  *
  * A mail adds one state BEFORE those (agent mail change, rule P8):
  * `pending`, the confirmation as a row that holds the message in
@@ -78,6 +83,20 @@ export function createDeliveryRegistry(db: Database, now: () => Date = () => new
       const at = now().toISOString();
       return db.prepare("INSERT INTO deliveries (key, kind, state, attempts, detail, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?, ?) ON CONFLICT(key) DO NOTHING")
         .run(key, kind, state, detail, at, at).changes === 1;
+    },
+    /**
+     * A cut mail proven NOT sent goes out again: `unknown` to `delivering`, true
+     * for exactly one caller, written before the adapter is called, and never
+     * once the row has had `maxAttempts` sends.
+     */
+    resume(key: string, maxAttempts: number): boolean {
+      return db.prepare("UPDATE deliveries SET state = 'delivering', attempts = attempts + 1, updated_at = ? WHERE key = ? AND state = 'unknown' AND attempts < ?")
+        .run(now().toISOString(), key, maxAttempts).changes === 1;
+    },
+    /** A cut mail found in the sent folder: `unknown` to `delivered`, true for exactly one caller. */
+    settleFound(key: string, detail: string): boolean {
+      return db.prepare("UPDATE deliveries SET state = 'delivered', detail = ?, updated_at = ? WHERE key = ? AND state = 'unknown'")
+        .run(detail, now().toISOString(), key).changes === 1;
     },
     /** Boot: what was mid-send may have left. Returns how many rows became `unknown`. */
     recoverAtBoot(): number {
