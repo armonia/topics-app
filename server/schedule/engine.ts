@@ -19,6 +19,8 @@ export const TICK_INTERVAL_MS = 15_000;
 export const STARTING_GRACE_MS = 60_000;
 const COMMAND_WINDOW_MS = 6 * 3_600_000;
 const AT_WINDOW_MS = 24 * 3_600_000;
+/** An `at` job with an agent held by a brake waits this long for the brake to lift, then is skipped (R8). */
+const AT_AGENT_BRAKE_WAIT_MS = 12 * 3_600_000;
 const DEFAULT_MAX_CONCURRENT = 4;
 /** Longest backlog the engine walks to count lost occurrences. */
 const MAX_COUNTED_OCCURRENCES = 1_000;
@@ -41,6 +43,12 @@ export interface ActionExecutor {
   start(job: ScheduledJob, run: ScheduledRun, now: Date): StartResult;
   /** Stops what the run started. The engine has already written the run's final state (R13, R25). */
   stop?(job: ScheduledJob, run: ScheduledRun): void;
+  /**
+   * A brake is in force for this job right now (R8, R27): why, or null. A recurring
+   * occurrence it stops is `skipped` and the next one starts at its own time; an
+   * `at` occurrence waits up to 12 hours. A person's «run now» never asks.
+   */
+  held?(job: ScheduledJob, now: Date): string | null;
   /** Called at every tick, before the occurrences are taken: reconciles open runs with the real thing and applies limits (R12, R13). */
   sweep?(now: Date): void;
 }
@@ -269,6 +277,16 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
     const cap = maxConcurrent();
     for (const row of pending) {
       const job = readJob(row.job_id);
+      const reason = job && !row.occurrence_key.startsWith("manual:") ? options.executors[job.action.kind]?.held?.(job, instant) ?? null : null;
+      if (job && reason) {
+        // R8: a recurring occurrence is not replayed later (a 7:30 brief does not start at 11); an `at` waits for the brake up to 12 hours.
+        const waited = instant.getTime() - new Date(row.scheduled_for).getTime();
+        if (job.schedule.kind === "at" && waited <= AT_AGENT_BRAKE_WAIT_MS) continue;
+        db.prepare("UPDATE scheduled_job_runs SET status = 'skipped', cause = 'provider', reason = ?, finished_at = ? WHERE id = ? AND status = 'pending'")
+          .run(reason, instant.toISOString(), row.id);
+        out.skipped.push(job.id);
+        continue;
+      }
       if (job && job.action.kind !== "card") {
         if (open >= cap) continue;
         open += 1;
