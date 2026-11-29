@@ -1261,7 +1261,7 @@ const EN = {
   'board.task.landUnverifiableRest': ': the merge exited zero but main could not be read back. Check before calling it landed.',
   'board.task.archivedChip': 'Archived',
   'board.task.archivedBanner': "Archived: off the board. The status it had before is no longer in force: press \"Restore\" to get it back.",
-  'board.task.approveLeavesBranchOut': "The code stays out of main: «{approve}» closes the card without merging it. To merge it use «{land}».",
+  'board.task.approveLeavesBranchOut': "The code stays out of main: «{approve}» neither merges it nor closes the card. To merge it use «{land}».",
   'board.task.deployProposed': "The board proposes deploying: confirm to run it in the main checkout.",
   'board.task.deployNow': 'Deploy now',
   'board.task.deployRunning': 'Deploy running…',
