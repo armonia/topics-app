@@ -821,7 +821,10 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         // count and mistakes a mixed branch for an all-own one (or the other
         // way round when no other local branch exists).
         if (repaired.committed) {
-          onRealigned(`il manifest delle migration era fuori ordine dopo una fusione a mano di '${defaultBranch}' nel ramo: l'ho riordinato con un commit`);
+          // The reorder commit is the new head: the caller pins the delivery on it.
+          const head = await runGit(repoPath, ["rev-parse", target.branch]);
+          const sha = head.code === 0 ? head.stdout.trim() || null : null;
+          onRealigned(`il manifest delle migration era fuori ordine dopo una fusione a mano di '${defaultBranch}' nel ramo: l'ho riordinato con un commit`, sha);
         }
         return null;
       }
