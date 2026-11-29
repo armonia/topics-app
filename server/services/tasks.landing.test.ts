@@ -15,6 +15,7 @@ import { test, expect, describe, beforeEach } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createTaskService, type TaskService } from "./tasks";
 import { SETTLED_LANDING_RECHECK_MS } from "./landing-candidates";
+import { auditLandings } from "./landing-audit";
 import { freshDb, svc, PID } from "./tasks-test-db";
 
 /**
@@ -630,6 +631,42 @@ describe("audit candidates: a done card holding only a prior branch", () => {
     const t = svc.create({ projectId: "pX", text: "x" });
     db.prepare("UPDATE tasks SET status = 'done', delivery_branch = NULL, delivery_commit = NULL, landing_state = NULL, prior_branch = 'topics/smooth-specter' WHERE id = ?").run(t.id);
     const c = svc.listLandingAuditCandidates().find((x) => x.id === t.id);
-    expect(c?.deliveryBranch).toBe("topics/smooth-specter");
+    expect(c).toBeUndefined();
+  });
+
+  const verdictFor = async (priorCommit: string | null, onMain: boolean) => {
+    const db = freshDb(); const svc = createTaskService(db);
+    const t = svc.create({ projectId: "pX", text: "x" });
+    db.prepare("UPDATE tasks SET status = 'done', delivery_branch = NULL, delivery_commit = NULL, landing_state = NULL, prior_branch = 'topics/smooth-specter', prior_commit = ? WHERE id = ?").run(priorCommit, t.id);
+    const recorded: Array<[string, string]> = [];
+    const asked: string[] = [];
+    const summary = await auditLandings({
+      listCandidates: () => svc.listLandingAuditCandidates(),
+      repoPath: () => "/repo",
+      commitStatus: async (_repo, commit) => { asked.push(commit); return onMain ? "merged" : "unmerged"; },
+      previousState: () => null,
+      record: (id, state) => { recorded.push([id, state]); },
+      now: () => new Date().toISOString(),
+      log: () => {},
+    });
+    return { summary, recorded, asked };
+  };
+
+  test("the verdict is unlanded when prior_commit is outside main", async () => {
+    const r = await verdictFor("abc1234", false);
+    expect(r.asked).toEqual(["abc1234"]);
+    expect(r.summary.unlanded).toBe(1);
+  });
+
+  test("the verdict is landed, never a false debt, when prior_commit is on main", async () => {
+    const r = await verdictFor("abc1234", true);
+    expect(r.summary.landed).toBe(1);
+    expect(r.summary.unlanded).toBe(0);
+  });
+
+  test("a prior-only card without prior_commit is skipped, not accused", async () => {
+    const r = await verdictFor(null, false);
+    expect(r.summary.checked).toBe(0);
+    expect(r.recorded).toEqual([]);
   });
 });

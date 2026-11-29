@@ -45,16 +45,18 @@ interface CandidateRow {
 }
 
 const PRIOR_ONLY =
-  "(status = 'done' AND landing_state IS NULL AND COALESCE(delivery_branch, '') = '' AND COALESCE(prior_branch, '') <> '')";
+  "(status = 'done' AND landing_state IS NULL AND COALESCE(delivery_branch, '') = '' AND COALESCE(prior_branch, '') <> '' AND COALESCE(prior_commit, '') <> '')";
 
 export function listLandingAuditCandidates(db: Database, nowIso: string): LandingAuditCandidate[] {
   return db.prepare<CandidateRow, [string]>(
     `SELECT id, project_id,
             -- A closed card with no delivery of its own but a branch kept as prior_branch (a round trip
-            -- through the queue emptied the delivery, then an approve closed it: card 92d91e67) is asked
+            -- through the queue emptied the delivery, then an approve closed it: card af67140e) is asked
             -- about that branch, so the unlanded work still shows.
             COALESCE(NULLIF(delivery_branch, ''), CASE WHEN ${PRIOR_ONLY} THEN prior_branch END) AS delivery_branch,
-            delivery_commit, status
+            -- Its commit is prior_commit too: without a commit the audit skips the card, so a card
+            -- with no prior_commit is not a candidate at all (nothing to check, nothing to claim).
+            COALESCE(NULLIF(delivery_commit, ''), CASE WHEN ${PRIOR_ONLY} THEN prior_commit END) AS delivery_commit, status
        FROM tasks
       WHERE archived = 0
         -- A BRANCH IS A DELIVERY, no less than a commit is. debtVerdict

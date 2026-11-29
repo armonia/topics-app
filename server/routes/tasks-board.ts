@@ -880,7 +880,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         let cur = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task;
         // A card in review with no delivery but a `prior_branch` (sent back to the queue, then returned to
         // review by hand) still holds that work: without the branch the approve skipped the CI phase and
-        // closed `done` with the code off main (card 92d91e67). Put the branch back; the capture below
+        // closed `done` with the code off main (card af67140e). Put the branch back; the capture below
         // reads its commit, and an unreadable branch answers 409.
         if (cur && cur.status === "review" && !cur.deliveryBranch && cur.priorBranch?.trim() && body?.superseded !== true) {
           svc.setDeliveryBranch(bReview.taskId, cur.priorBranch.trim());

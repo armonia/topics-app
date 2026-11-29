@@ -1,7 +1,7 @@
 /**
  * @covers LAND-05
  * A card back in review with only a `prior_branch` must not be approved `done` with the code off
- * main (card 92d91e67): the approve restores the branch and enters the CI phase, or answers 409.
+ * main (card af67140e): the approve restores the branch and enters the CI phase, or answers 409.
  */
 import { describe, expect, test } from "bun:test";
 import { createTasksRouter } from "./tasks";
