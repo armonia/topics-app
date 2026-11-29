@@ -761,13 +761,8 @@
 
   "exceptions": {
     "client/src/lib/i18n-en.ts": {
-<<<<<<< HEAD
-      "why": "Readable tool views (card 7f91c9fd): +6 strings for the Readable/Original switch and the model setting, 3854 -> 3860 against the 3856 ceiling.",
-      "expires": "2026-12-15"
-=======
-      "why": "The English half of the time-zone strings (PR 1903, fuso-del-dispositivo): raised 3673 -> 3860, of which 3854 is main and +6 this branch; --update-baseline refuses on files main grew past 800 lines, so this entry is raised by hand. The exception clears once this branch is in main and the base ref catches up.",
+      "why": "The English half of the time-zone strings (PR 1903) took it 3673 -> 3860 on main; readable tool views (card 7f91c9fd) add +6 strings for the Readable/Original switch and the model setting: 3860 -> 3866. --update-baseline refuses on files main grew past 800 lines, so the entry is raised by hand.",
       "expires": "2026-12-31"
->>>>>>> origin/main
     },
     "server/services/ci-evidence.ts": {
       "why": "A redelivery of the identical commit on a new branch now looks up and reuses the card's own open pull request instead of pushing and opening a draft (KANBAN-115, card 6e51d86e): 1090 -> 1215.",
