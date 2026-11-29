@@ -1621,13 +1621,18 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     commitCount = own.commit ? 1 : 0,
     measureBeforeReview?: (taskId: string) => Promise<string | null | undefined>,
     hostExtra: { measureBeforeReviewCeilingMs?: number } = {},
+    // While `hold.on` is set the cancel of the previous run never answers: a launch stays open with the old run id still on the card.
+    hold: { on: boolean } = { on: false },
   ) {
+    let created = 0;
     let capture: DeliveryCapture | null = null;
     const asked: string[] = [];
     const measured: Array<{ taskId: string; commit: string | null }> = [];
     const h = harness({
       bundle: new Uint8Array([1, 2, 3]),
       planted: { planted: true, commit: "c0ffeec0ffee", commitCount, reason: null },
+      createRun: () => Promise.resolve({ runId: `run-${++created}` }),
+      cancelRun: () => (hold.on ? new Promise<void>(() => {}) : Promise.resolve()),
       readRun: () => Promise.resolve(report({ status: "review", deliveryBranch: BRANCH, deliveryCommit: "deadbeefdeadbeef", baseSha: "abcdef0123456789", ...(dispatchError ? { dispatchError } : {}) })),
     }, {
       captureDelivery: (id) => (capture ? capture(id) : Promise.resolve(false)),
@@ -1717,6 +1722,27 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     finish("gates:fast rosso");
     await flush();
     expect(h.task().status).toBe("review");
+    expect(h.svc.get(TASK)!.comments.length).toBe(before);
+  });
+
+  it("a measure that answers while a new launch of the same card is open is dropped: the launch owns the card", async () => {
+    let finish: (red: string | null) => void = () => {};
+    const slow = new Promise<string | null>((resolve) => { finish = resolve; });
+    const hold = { on: false };
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, () => slow, {}, hold);
+    h.seed();
+    await dispatch(h);
+    await poll(h);
+    // Back to todo and dispatched again: the old run id is still on the card while the new launch retires it.
+    h.db.run("UPDATE tasks SET status = 'todo' WHERE id = ?", [TASK]);
+    hold.on = true;
+    await dispatch(h);
+    expect(h.task().status).toBe("in_progress");
+    const before = h.svc.get(TASK)!.comments.length;
+
+    finish("gates:fast rosso");
+    await flush();
+    expect(h.task().status).toBe("in_progress");
     expect(h.svc.get(TASK)!.comments.length).toBe(before);
   });
 
