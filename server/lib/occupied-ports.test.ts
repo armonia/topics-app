@@ -1,3 +1,4 @@
+// @covers PORTS-IN-USE-01
 import { describe, expect, test } from "bun:test";
 import { formatPortsInUse, ownersFromTrees, ownServerPort, portsInUse, projectLabel } from "./occupied-ports";
 
