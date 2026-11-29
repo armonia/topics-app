@@ -34,3 +34,27 @@ export * from './dispatch-pressure';
 // The controller of that mode (budget, admission, freeze order) is a module of
 // its own and comes out through the same door, for the same reason.
 export * from './machine-budget';
+
+/** What the delivery verdict needs from a card: the same fields on the client and on the server. */
+export interface CodeToLandEvidence {
+  assignedTopicId?: string | null;
+  deliveryBranch?: string | null;
+  deliveryCommit?: string | null;
+  deliveryFilesChanged?: number | null;
+  deliveryUncommittedFiles?: number | null;
+  landingState?: string | null;
+}
+
+/**
+ * Is there code on this card's branch that a land would still bring to main? One answer for the
+ * client (does it draw the land button) and the server (does approve wait for the land), so an
+ * approve never leaves a card in review with a button nobody sees.
+ */
+export function hasCodeToLand(task: CodeToLandEvidence): boolean {
+  if (!task.assignedTopicId || !task.deliveryBranch) return false;
+  if (task.landingState === "landed" || task.landingState === "superseded" || task.landingState === "unpushed") return false;
+  // Outstanding edits block the merge; the card goes back to finish.
+  if ((task.deliveryUncommittedFiles ?? 0) > 0) return false;
+  if (task.deliveryFilesChanged != null) return task.deliveryFilesChanged > 0;
+  return !!task.deliveryCommit;
+}
