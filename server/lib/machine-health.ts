@@ -11,6 +11,7 @@
 import type { Database } from "bun:sqlite";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import { deviceTimeZone, startOfDayMs, zonedParts } from "./device-time-zone";
 import type {
   MachineHealthEntry,
   MachineHistory,
@@ -113,15 +114,18 @@ export function cardRunsToday(db: Database, sinceMs: number): Array<{ machineId:
   return out;
 }
 
-/** Today's cards (the server's local day) per local hour: 24 integers. */
-export function cardsPerHour(createdAt: string[], nowMs: number): number[] {
+/**
+ * Today's cards (the user's day) per hour of the user's clock: 24 integers.
+ * The zone is explicit (default: the user's, re-read now): `Date#setHours` and
+ * `Date#getHours` use the zone this long-lived process cached at birth.
+ */
+export function cardsPerHour(createdAt: string[], nowMs: number, timeZone: string = deviceTimeZone()): number[] {
   const out = new Array<number>(24).fill(0);
-  const midnight = new Date(nowMs);
-  midnight.setHours(0, 0, 0, 0);
+  const midnight = startOfDayMs(nowMs, 0, timeZone);
   for (const iso of createdAt) {
     const t = Date.parse(iso);
-    if (!Number.isFinite(t) || t < midnight.getTime() || t > nowMs) continue;
-    out[new Date(t).getHours()]++;
+    if (!Number.isFinite(t) || t < midnight || t > nowMs) continue;
+    out[zonedParts(t, timeZone).hour]++;
   }
   return out;
 }
@@ -152,6 +156,8 @@ export interface MachineHealthDeps {
   externalSamples?: (target: HealthTarget, sinceS: number) => Promise<Sample[]>;
   /** That machine's security probes; `null` if it does not answer (the last result stays). */
   probe: (target: HealthTarget) => Promise<MachineSecurityReport | null>;
+  /** The user's zone right now (default: `deviceTimeZone`); tests pin it. */
+  timeZone?: () => string;
   /** When each card of today was created, with the machine id written on it (`null` = this computer). */
   attemptsToday: (sinceMs: number) => Array<{ machineId: string | null; createdAt: string }>;
   /** Which machine of the file the id written on the card belongs to; `null` = none (e.g. cloud, not listed). */
@@ -193,10 +199,10 @@ export function createMachineHealth(deps: MachineHealthDeps) {
   function snapshot(targets: HealthTarget[]): MachinesHealthFile {
     const nowMs = deps.now();
     const nowS = Math.floor(nowMs / 1000);
-    const midnight = new Date(nowMs);
-    midnight.setHours(0, 0, 0, 0);
+    const timeZone = (deps.timeZone ?? deviceTimeZone)();
+    const midnight = startOfDayMs(nowMs, 0, timeZone);
     const perMachine = new Map<string, string[]>();
-    for (const a of deps.attemptsToday(midnight.getTime())) {
+    for (const a of deps.attemptsToday(midnight)) {
       const id = deps.attribute(a.machineId);
       if (!id) continue;
       const list = perMachine.get(id) ?? [];
@@ -209,7 +215,7 @@ export function createMachineHealth(deps: MachineHealthDeps) {
       kind: t.kind,
       security: security.get(t.id) ?? emptySecurity(),
       history: buildHistory(samples.get(t.id) ?? [], nowS),
-      cards_today: cardsPerHour(perMachine.get(t.id) ?? [], nowMs),
+      cards_today: cardsPerHour(perMachine.get(t.id) ?? [], nowMs, timeZone),
     }));
     return { at: nowS, machines };
   }

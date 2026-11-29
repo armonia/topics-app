@@ -96,9 +96,11 @@ printf '[Service]\nCPUWeight=100\n' > /etc/systemd/system/topics.service.d/prece
 # The node answers only on loopback (the Mac comes through the ssh tunnel): a server made
 # from an older recipe listened on *:3333, on the public address.
 printf '[Service]\nEnvironment=SERVER_HOST=127.0.0.1\n' > /etc/systemd/system/topics.service.d/locale.conf
-# The AI broker keeps native turns alive across a restart: healthz then says losslessRestart:true
-# and the pool realigns the node without waiting for zero turns.
-printf '[Service]\nEnvironment=TOPICS_AI_BRIDGE=1\n' > /etc/systemd/system/topics.service.d/ai-bridge.conf
+# Lossless restart (broker on, detached turns outlive `systemctl restart`): healthz then says
+# losslessRestart:true and the pool realigns the node without waiting for zero turns. The text is
+# the one node-pool writes every lap and new nodes get at birth (topics-lossless.conf, pushed with this script).
+rm -f /etc/systemd/system/topics.service.d/ai-bridge.conf
+install -m 644 /root/topics-lossless.conf /etc/systemd/system/topics.service.d/lossless.conf
 # Its agent browser and its previews below 3342 too: privileged ports the runners can
 # neither take nor reach. The e2e servers keep CDP 199xx and previews 3400-3450.
 printf '[Service]\nEnvironment=TOPICS_CDP_PORT=3302\nEnvironment=TOPICS_PREVIEW_PORTS=3303-3340\n' > /etc/systemd/system/topics.service.d/porte-nodo.conf

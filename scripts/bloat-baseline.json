@@ -387,8 +387,9 @@
     "client/src/lib/buildSidebarItems.ts": 1067,
 
     "client/src/lib/i18n-en.ts": {
-      "lines": 3673,
+      "lines": 3860,
       "why": [
+        "2026-11-29, fuso-del-dispositivo (PR 1903): 3860 measured after merging main (3854 there, 2 lines under the 3856 ceiling). This branch +6: the Appearance «Time zone» row (label, aria, device option, hint) and the scheduled card's «Follows the user» / «Fixed zone» choice.",
         "2026-10-15, first-run (D6a): 3024 measured. Main 2863 -> 2992 since the last record (scheduled cards and the merges before them); this branch +32 on top, the strings of the first-run screen and its provider box.",
         "2026-10-03, commands-ui: +56 on main (2790), the English twin of the same keys.",
         "2026-10-03, merged with main 5125e396b (tornata 3b): 2863 measured. Main 2790 -> 2806 bought +16 (the model selector, find-in-page and command-run strings); this branch +57 on top (the same commands-ui keys)."
@@ -625,7 +626,7 @@
 
     "server/services/ci-evidence.test.ts": 821,
 
-    "server/services/ci-evidence.ts": 1090,
+    "server/services/ci-evidence.ts": 1215,
 
     "server/services/dispatch-capacity.ts": 1248,
 
@@ -759,6 +760,14 @@
   },
 
   "exceptions": {
+    "client/src/lib/i18n-en.ts": {
+      "why": "The English half of the time-zone strings (PR 1903, fuso-del-dispositivo): raised 3673 -> 3860, of which 3854 is main and +6 this branch; --update-baseline refuses on files main grew past 800 lines, so this entry is raised by hand. The exception clears once this branch is in main and the base ref catches up.",
+      "expires": "2026-12-31"
+    },
+    "server/services/ci-evidence.ts": {
+      "why": "A redelivery of the identical commit on a new branch now looks up and reuses the card's own open pull request instead of pushing and opening a draft (KANBAN-115, card 6e51d86e): 1090 -> 1215.",
+      "expires": "2026-12-31"
+    },
     "server/services/task-automerge.ts": {
       "why": "Land no longer refuses a checkout for any modified file, only an overlap with what the merge changes (card d6b0fdf4); the foreign-ancestry probe moved to a scratch worktree so it never resets a live checkout: raised 1765 -> 1895 across this card's commits; the exception clears once this branch is in main and the base ref catches up.",
       "expires": "2026-12-15"

@@ -17,7 +17,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { closeDatabase, initDatabase } from "./db";
 import { PARTIAL_SESSIONS_SQL } from "./lib/boot-partial-sweep";
-import { LAST_RECENT_MESSAGES_SQL } from "./lib/ripresa-boot";
+import { LAST_RECENT_MESSAGES_AT_SQL, RECENT_MESSAGES_WINDOW_MS } from "./lib/ripresa-boot";
 import {
   CHECKS_RUNNING_SQL,
   OLDEST_WORKING_BOARD_SQL,
@@ -102,13 +102,13 @@ describe("boot sweep", () => {
 
 describe("resume sweep", () => {
   test("starts from the recent messages, never from every chat", () => {
-    const steps = plan(LAST_RECENT_MESSAGES_SQL);
+    const steps = plan(LAST_RECENT_MESSAGES_AT_SQL);
     expect(steps.join(" / ")).toContain("idx_messages_timestamp");
     expect(steps.filter((s) => /^SCAN (messages|m)\b/.test(s))).toEqual([]);
   });
 
   test("returns the same rows as the query it replaced", () => {
-    const now = bySession(db.query(LAST_RECENT_MESSAGES_SQL).all());
+    const now = bySession(db.query(LAST_RECENT_MESSAGES_AT_SQL).all(new Date(Date.now() - RECENT_MESSAGES_WINDOW_MS).toISOString()));
     expect(now).toEqual(bySession(db.query(LAST_MESSAGE_OF_EVERY_CHAT_SQL).all()));
     expect(now).toEqual(["recent-a:a-new", "recent-b:b-new"]);
   });
