@@ -17,7 +17,7 @@
  * `onMotion` hears the length of the animation in the layout phase of the
  * change (a live tool row tells the transcript, `transcriptRowResize.ts`).
  */
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { animateEl, EASE, MOTION } from '../../lib/motion';
 import { prefersReducedMotion } from '../../lib/reducedMotion';
 
@@ -90,44 +90,54 @@ export function DisclosureBody({ open, children, className, id, testId, onMotion
   // gets its output, a card swaps a loading line for its text. Left alone that
   // is a one-frame step of the whole transcript (core:F02, the output of a
   // live tool adding 30 px). The track follows the content with an explicit
-  // height animation from the old height to the new one; the layout is already
-  // final when the observer fires, so nothing paints at the new size first.
+  // height animation from the old height to the new one. It is armed in the
+  // layout phase of the render that changed the content, never from a
+  // ResizeObserver: a frame's script (a probe, a scroll follower) reads the
+  // layout before the observers run, and would see the step for one frame.
+  // The observer stays for a change that no render of this component brought.
   const contentRef = useRef<HTMLDivElement>(null);
   const contentHeightRef = useRef<number | null>(null);
   const followRef = useRef<Animation | null>(null);
-  // Read through a ref: the callback is rarely stable, and an effect that
-  // re-armed on every render would forget the height it last saw.
+  // Read through a ref: the callback is rarely stable, and re-arming the
+  // observer on every render would forget the height it last saw.
   const onMotionRef = useRef(onMotion);
-  useLayoutEffect(() => { onMotionRef.current = onMotion; });
+  const follow = useCallback(() => {
+    const content = contentRef.current;
+    const track = trackRef.current;
+    if (!content || !track) return;
+    const next = content.offsetHeight;
+    const prev = contentHeightRef.current;
+    contentHeightRef.current = next;
+    if (prev === null || Math.abs(next - prev) < 1) return;
+    const mine = followRef.current;
+    // The open/close animation (not ours) already carries the height.
+    if (track.getAnimations().some((a) => a !== mine)) return;
+    // A follow still running restarts from where it is on screen.
+    const from = mine ? track.getBoundingClientRect().height : prev;
+    mine?.cancel();
+    const animation = animateEl(track, [{ height: `${from}px` }, { height: `${next}px` }], { duration: MOTION.base, easing: EASE.standard });
+    followRef.current = animation;
+    if (!animation) return;
+    onMotionRef.current?.(MOTION.base);
+    const clip = track.firstElementChild as HTMLElement | null;
+    if (clip) clip.style.overflow = 'hidden';
+    animation.addEventListener('finish', () => {
+      if (followRef.current === animation) { followRef.current = null; if (clip) clip.style.overflow = ''; }
+    });
+  }, []);
+  useLayoutEffect(() => {
+    onMotionRef.current = onMotion;
+    if (open) follow(); else contentHeightRef.current = null;
+  });
   useEffect(() => {
-    contentHeightRef.current = null;
     const content = contentRef.current;
     const track = trackRef.current;
     if (!open || !content || !track || typeof ResizeObserver === 'undefined') return;
     const clip = track.firstElementChild as HTMLElement | null;
-    const observer = new ResizeObserver(() => {
-      const next = content.offsetHeight;
-      const prev = contentHeightRef.current;
-      contentHeightRef.current = next;
-      if (prev === null || Math.abs(next - prev) < 1) return;
-      const mine = followRef.current;
-      // The open/close animation (not ours) already carries the height.
-      if (track.getAnimations().some((a) => a !== mine)) return;
-      // A follow still running restarts from where it is on screen.
-      const from = mine ? track.getBoundingClientRect().height : prev;
-      mine?.cancel();
-      const animation = animateEl(track, [{ height: `${from}px` }, { height: `${next}px` }], { duration: MOTION.base, easing: EASE.standard });
-      followRef.current = animation;
-      if (!animation) return;
-      onMotionRef.current?.(MOTION.base);
-      if (clip) clip.style.overflow = 'hidden';
-      animation.addEventListener('finish', () => {
-        if (followRef.current === animation) { followRef.current = null; if (clip) clip.style.overflow = ''; }
-      });
-    });
+    const observer = new ResizeObserver(follow);
     observer.observe(content);
     return () => { observer.disconnect(); followRef.current?.cancel(); followRef.current = null; if (clip) clip.style.overflow = ''; };
-  }, [open]);
+  }, [open, follow]);
 
   if (!open && !closing) return null;
   return (
