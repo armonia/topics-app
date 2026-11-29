@@ -36,7 +36,7 @@ export * from './dispatch-pressure';
 export * from './machine-budget';
 
 /** What the delivery verdict needs from a card: the same fields on the client and on the server. */
-export interface LandableEvidence {
+export interface CodeToLandEvidence {
   assignedTopicId?: string | null;
   deliveryBranch?: string | null;
   deliveryCommit?: string | null;
@@ -50,7 +50,7 @@ export interface LandableEvidence {
  * client (does it draw the land button) and the server (does approve wait for the land), so an
  * approve never leaves a card in review with a button nobody sees.
  */
-export function hasCodeToLand(task: LandableEvidence): boolean {
+export function hasCodeToLand(task: CodeToLandEvidence): boolean {
   if (!task.assignedTopicId || !task.deliveryBranch) return false;
   if (task.landingState === "landed" || task.landingState === "superseded" || task.landingState === "unpushed") return false;
   // Outstanding edits block the merge; the card goes back to finish.
