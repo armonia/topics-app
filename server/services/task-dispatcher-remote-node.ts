@@ -24,6 +24,7 @@ import { wakeBreaker, hangBreaker } from "./wake-breaker";
 import { awaitsHuman } from "../../shared/workflow";
 import { NODE_UNREACHABLE_ERROR } from "../../shared/board";
 import type { Task, TaskService } from "./tasks";
+import { MAX_AUTO_BOUNCES, NODE_PRE_REVIEW_RED_NOTE } from "./red-bounce";
 import { returnEmptyNodeRunToTodo } from "./task-dispatcher-remote-node-empty";
 import { isNodeError, type BundleResult, type CreateRunBody, type NodeRunBinding, type NodeRunComment, type NodeRunReport } from "./node-client";
 import type { DelegatedRunPolicy } from "../lib/delegated-agent-start";
@@ -272,6 +273,8 @@ export interface RemoteNodeHost {
   captureDelivery?: (taskId: string) => Promise<boolean>;
   /** Measure the planted branch's bar and offer the card to the automatic land (fire and forget). */
   measureDelivery?: (taskId: string) => Promise<void>;
+  /** The bar measured before the card enters review: the red the agent must read, or null (see `node-delivery-meter.ts`). */
+  measureBeforeReview?: (taskId: string) => Promise<string | null>;
   /**
    * Land one of the node's own attachments under THIS machine's media, and hand
    * back the local path. `null` = could not be saved (fetch failed, nowhere to
@@ -1296,6 +1299,22 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       { svc, releaseAndEmit, emit, log, nameOf: nodeName, deliveryLanded: host.deliveryLanded, repoPathOfTask: host.repoPathOfTask, mainIsRed: host.mainIsRed },
       fresh, name,
     )) return;
+    // The same gate a local delivery passes: a red goes back to the agent inside its run, not into a review round.
+    if (fresh && planted.planted && !report.dispatchError && host.measureBeforeReview) {
+      const red = await host.measureBeforeReview(taskId).catch((err) => { log(`nodo: misura prima della review fallita per ${taskId}`, err); return null; });
+      const bounced = svc.get(taskId)?.comments.filter((c) => c.author === "system" && c.content.startsWith(NODE_PRE_REVIEW_RED_NOTE)).length ?? 0;
+      if (red && bounced < MAX_AUTO_BOUNCES) {
+        try {
+          releaseAndEmit({ taskId, requeue: true, rollbackAttempt: true });
+          svc.addComment({ taskId, author: "system", content: `${NODE_PRE_REVIEW_RED_NOTE} (${bounced + 1} di ${MAX_AUTO_BOUNCES}).
+
+${red}
+
+Sistema il rosso nel tuo ramo e riconsegna.` });
+          return;
+        } catch (err) { log(`nodo: card ${taskId} rossa non tornata all'agente`, err); }
+      }
+    }
     const reason = planted.planted
       ? `Consegnato dal nodo «${name}»: il ramo \`${branch}\` è stato piantato in questo checkout` +
         (planted.commit ? ` su \`${planted.commit.slice(0, 8)}\`.` : ".")

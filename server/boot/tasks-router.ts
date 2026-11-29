@@ -179,6 +179,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     },
     onAutoLand: (api) => {
       late.misuraConsegnaNodo = api.measureNodeDelivery;
+      late.misuraConsegnaNodoPrima = api.measureNodeDeliveryBeforeReview;
       // A wait for zero turns lives in memory and a reload loses it: the verdict
       // is asked again at boot and every ten minutes, so no card is stranded.
       const sweep = () => { void api.sweepAutoLand().catch((err) => console.warn("[auto-land] spazzata fallita", err)); };
