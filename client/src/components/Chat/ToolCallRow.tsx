@@ -323,8 +323,12 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   const autoOpenedAtRef = useRef(0);
   useEffect(() => {
     // The rule itself lives in `toolRowDisclosure.ts`, where a test can reach
-    // it; this effect is only the timer that carries it out.
-    const plan = autoOpenSchedule(isRunning, autoOpen, autoOpenedAtRef.current, Date.now());
+    // it; this effect is only the timer that carries it out. An answered
+    // question that still reads `running` has no live output to preview, only
+    // the model reading the answer: opening its body would swap the one-line
+    // recap for the full card, and a window that was not the one answering
+    // (slower, or in the background) never got to read the choice.
+    const plan = autoOpenSchedule(isRunning && !answer, autoOpen, autoOpenedAtRef.current, Date.now());
     if (!plan) return;
     const t = setTimeout(() => {
       if (plan.action === 'open') {
@@ -335,7 +339,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
       }
     }, plan.delayMs);
     return () => clearTimeout(t);
-  }, [isRunning, autoOpen]);
+  }, [isRunning, answer, autoOpen]);
   const effectiveOpen = bodyIsOpen({
     userToggled,
     open,
