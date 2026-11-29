@@ -148,6 +148,10 @@ class FakeNode:
         self.bundle_from = None           # what a bundle on the node would bring
         self.refuse_bundle = False
         self.dropin_unwritable = False
+        self.queue = []                   # (board, card): cards the node already has and starts by itself
+        self.paused = set()               # boards whose starts the node holds (`dispatchPaused`)
+        self.probe_rc = 0                 # exit of the read of the node's queue
+        self.refuse_pause = self.refuse_resume = False
 
     def dropin(self):
         try:
@@ -167,6 +171,17 @@ class FakeNode:
         self.server_has_bridge = "TOPICS_AI_BRIDGE=1" in (self.dropin() or "")
 
     def ssh(self, ip, cmd, timeout=120, inp=None):
+        if "claude_task_id like" in cmd:
+            if self.probe_rc:
+                return R(self.probe_rc, "", "python3: not found")
+            return R(0, "\n".join(sorted({b for b, _ in self.queue})) + "\n")
+        m = re.search(r"/api/boards/([^/ ]+)/settings", cmd)
+        if m and "dispatchPaused" in cmd:
+            on = re.search(r'dispatchPaused\\":(true|false)', cmd).group(1) == "true"
+            if (on and self.refuse_pause) or (not on and self.refuse_resume):
+                return R(0, '{"error":"unauthorized"}')
+            (self.paused.add if on else self.paused.discard)(m.group(1))
+            return R(0, '{"projectId":"%s","dispatchPaused":%s}' % (m.group(1), "true" if on else "false"))
         if "healthz" in cmd:
             return R(0, '{"losslessRestart":%s}' % ("true" if self.server_has_bridge else "false"))
         if "show topics.service -p KillMode" in cmd:
@@ -462,6 +477,121 @@ class LosslessRealign(unittest.TestCase):
         self.assertEqual(n.restarts, 0, "no restart on a commit whose realign failed")
         self.assertTrue(sl.get("lossless_pending"), "left to the realign retry")
 
+    def settle(self, s):
+        saved = np.QUEUE_SETTLE_S
+        np.QUEUE_SETTLE_S = s
+        self.addCleanup(setattr, np, "QUEUE_SETTLE_S", saved)
+
+    def node_tick(self, seats=2):
+        """The node's own dispatcher: a free seat of its own takes the next queued card of a board not paused."""
+        n = self.node
+        while self.running < seats:
+            nxt = next((x for x in n.queue if x[0] not in n.paused), None)
+            if nxt is None:
+                return
+            n.queue.remove(nxt)
+            self.running += 1
+
+    def test_the_nodes_own_queue_waits_for_the_restart_and_starts_after_it(self):
+        """29/11: the seats at 0 stop the Mac only. The node started a card of its own queue the minute its
+        last turn ended, then the next, and stayed behind the Mac for hours. The hold pauses the boards of
+        that queue: the restart comes at zero turns, and the queue starts after it."""
+        n = self.node
+        n.commits.add("mac1")
+        n.queue = [("b1", "q1"), ("b2", "q2"), ("b1", "q3")]
+        self.settle(0)
+        self.running = 1
+        sl = self.lap()
+        self.assertTrue(sl.get("lossless_pending"))
+        self.assertEqual(n.paused, {"b1", "b2"}, "the boards of the queue are held with the seats")
+        self.running = 0   # the last turn ends between two laps
+        laps = 1
+        while not n.restarts and laps < 6:
+            self.node_tick()
+            sl = self.lap()
+            laps += 1
+        self.assertEqual(n.restarts, 1, "the node drained and restarted")
+        self.assertLessEqual(laps, 2)
+        self.assertEqual(len(n.queue), 3, "no card of its queue started before the restart")
+        self.assertEqual(sl["aligned"], "mac1")
+        self.assertEqual(n.paused, set(), "the queue starts again after the restart")
+        self.assertEqual(sl["slots"], self.slots, "and the seats are back")
+        self.assertNotIn("queue_held", sl)
+        self.node_tick()
+        self.assertEqual(len(n.queue), 1, "the node takes its queue again")
+
+    def test_the_held_boards_are_on_disk_before_the_first_pause(self):
+        """A crash of the pool between laps must still find which boards to resume."""
+        n, order = self.node, []
+        n.queue = [("b1", "q1")]
+        np.save_state = lambda s: order.append(("saved", list(s["slots"]["1"].get("queue_held") or [])))
+        inner = n.ssh
+
+        def ssh(ip, cmd, timeout=120, inp=None):
+            if "dispatchPaused" in cmd:
+                order.append(("pause",))
+            return inner(ip, cmd, timeout, inp)
+        np.ssh = ssh
+        self.running = 1
+        self.lap()
+        self.assertLess(order.index(("saved", ["b1"])), order.index(("pause",)))
+
+    def test_the_restart_waits_for_the_mac_to_see_the_paused_queue(self):
+        """A card that started just before the pause reads `queued` on the Mac until its next poll: the
+        restart trusts the count of turns only once the pause is older than QUEUE_SETTLE_S."""
+        n = self.node
+        n.commits.add("mac1")
+        n.queue = [("b1", "q1")]
+        self.settle(3600)
+        self.running = 0
+        sl = self.lap()
+        self.assertEqual(n.paused, {"b1"})
+        self.assertEqual(n.restarts, 0, "not in the lap of the pause")
+        sl["queue_held_at"] -= 3600
+        sl = self.lap()
+        self.assertEqual(n.restarts, 1)
+        self.assertEqual(n.paused, set())
+
+    def test_a_pause_the_node_refuses_holds_the_restart_and_is_retried(self):
+        n = self.node
+        n.commits.add("mac1")
+        n.queue, n.refuse_pause = [("b1", "q1")], True
+        self.settle(0)
+        self.running = 0
+        sl = self.lap()
+        self.assertEqual(n.restarts, 0, "a queue that can still start keeps the restart back")
+        self.assertTrue(sl.get("capped"))
+        n.refuse_pause = False
+        self.lap()
+        self.assertEqual(n.restarts, 1)
+        self.assertEqual(n.paused, set())
+
+    def test_a_queue_that_cannot_be_read_does_not_keep_the_node_behind(self):
+        n = self.node
+        n.commits.add("mac1")
+        n.probe_rc = 127
+        self.running = 0
+        sl = self.lap()
+        self.assertEqual(n.restarts, 1, "the realign never waits on the probe")
+        self.assertEqual(sl["aligned"], "mac1")
+        self.assertTrue(any("coda del nodo non letta" in m for m in self.logs))
+
+    def test_a_resume_the_node_refuses_is_retried_until_the_queue_runs(self):
+        """The worst end of a hold is a node paused for ever: the resume is retried at every lap."""
+        n = self.node
+        n.commits.add("mac1")
+        n.queue, n.refuse_resume = [("b1", "q1")], True
+        self.settle(0)
+        self.running = 0
+        sl = self.lap()
+        self.assertEqual(n.restarts, 1)
+        self.assertEqual(n.paused, {"b1"}, "refused once")
+        self.assertEqual(sl["slots"], self.slots, "the seats come back anyway")
+        n.refuse_resume = False
+        sl = self.lap()
+        self.assertEqual(n.paused, set())
+        self.assertNotIn("queue_held", sl)
+
 
 class StartProdWaitsForItsServer(unittest.TestCase):
     """#6: under KillMode=process the unit is stopped when scripts/start-prod.sh exits, so its cleanup must
@@ -550,6 +680,72 @@ class DrainIgnoresCardsWithoutATurn(unittest.TestCase):
     def test_waiting_card_does_not_count(self): self.assertEqual(self.count("waiting"), 0)
 
     def test_running_card_counts(self): self.assertEqual(self.count("running"), 1)
+
+    def test_queued_card_does_not_count(self):
+        """29/11: the node's own queue, copied by the poll, counted as turns: the drain never reached zero."""
+        self.assertEqual(self.count("queued"), 0)
+
+
+class NodeQueueCommands(unittest.TestCase):
+    """The two commands of the queue hold, run for real in bash (only `su - topics -c` and `curl` are
+    stand-ins): the quoting crosses three shells, and a wrong quote fails on the node, not in a fake."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="np-q-", dir="/tmp")
+        self.addCleanup(shutil.rmtree, self.home, True)
+        self.saved = {k: getattr(np, k) for k in ("ssh", "log")}
+        self.addCleanup(lambda: [setattr(np, k, v) for k, v in self.saved.items()])
+        np.log = lambda m: None
+
+    def run_as_topics(self, cmd, path=None):
+        self.assertTrue(cmd.startswith("su - topics -c "), cmd[:40])
+        env = {**os.environ, "HOME": self.home, "PATH": (path + ":" if path else "") + "/usr/bin:/bin"}
+        p = subprocess.run(["bash", "-c", "bash -c " + cmd[len("su - topics -c "):]], capture_output=True,
+                           text=True, cwd=self.home, env=env)
+        return R(p.returncode, p.stdout, p.stderr)
+
+    def test_the_probe_names_the_boards_of_unfinished_node_cards_and_skips_the_paused_ones(self):
+        import sqlite3
+        os.makedirs(os.path.join(self.home, "topics-app", "data"))
+        db = sqlite3.connect(os.path.join(self.home, "topics-app", "data", "topics.db"))
+        db.execute("create table tasks (project_id text, status text, claude_task_id text)")
+        db.execute("create table board_settings (project_id text, dispatch_paused integer)")
+        db.executemany("insert into tasks values (?, ?, ?)", [
+            ("b-todo", "todo", "node-run:1"), ("b-run", "in_progress", "node-run:2"), ("b-todo", "todo", "node-run:3"),
+            ("b-done", "done", "node-run:4"), ("b-own", "todo", None), ("b-person", "todo", "node-run:5")])
+        db.execute("insert into board_settings values ('b-person', 1)")
+        db.commit(); db.close()
+        r = self.run_as_topics(np.queue_boards_probe())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.split(), ["b-run", "b-todo"])
+
+    def test_the_pause_reaches_the_node_api_as_json_with_its_token(self):
+        token = "ab" * 32
+        os.makedirs(os.path.join(self.home, ".topics"))
+        with open(os.path.join(self.home, ".topics", "daemon-state.json"), "w") as f:
+            json.dump({"token": token, "port": 3333}, f)
+        bindir, argsfile = os.path.join(self.home, "bin"), os.path.join(self.home, "curl.args")
+        os.makedirs(bindir)
+        with open(os.path.join(bindir, "curl"), "w") as f:
+            f.write(f'#!/bin/bash\nprintf "%s\\n" "$@" > {argsfile}\n'
+                    'body=""; while [ $# -gt 0 ]; do [ "$1" = -d ] && body="$2"; shift; done\n'
+                    'case "$body" in *true*) echo \'{"dispatchPaused":true}\';; *) echo \'{"dispatchPaused":false}\';; esac\n')
+        os.chmod(os.path.join(bindir, "curl"), 0o755)
+        np.ssh = lambda ip, cmd, timeout=120, inp=None: self.run_as_topics(cmd, bindir)
+        self.assertTrue(np.set_node_paused("1.2.3.4", "topics-app-muvn9s", True))
+        with open(argsfile) as f:
+            args = f.read().splitlines()
+        self.assertIn('{"dispatchPaused":true}', args)
+        self.assertIn(f"Authorization: Bearer {token}", args)
+        self.assertEqual(args[args.index("-X") + 1], "PATCH")
+        self.assertEqual(args[-1], "https://127.0.0.1:3333/api/boards/topics-app-muvn9s/settings")
+        self.assertTrue(np.set_node_paused("1.2.3.4", "topics-app-muvn9s", False))
+
+    def test_a_board_name_that_could_break_the_quoting_never_reaches_the_node(self):
+        sent = []
+        np.ssh = lambda ip, cmd, timeout=120, inp=None: sent.append(cmd)
+        self.assertFalse(np.set_node_paused("1.2.3.4", "b'; reboot; '", True))
+        self.assertEqual(sent, [])
 
 
 class PermanentNodeGetsTheGovernor(unittest.TestCase):

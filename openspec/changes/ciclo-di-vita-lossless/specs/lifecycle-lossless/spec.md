@@ -27,6 +27,11 @@ Il giro di `node-pool` SHALL rendere il riavvio del server del nodo senza perdit
 - **WHEN** il giro gira
 - **THEN** il nodo SHALL arrivare al commit del Mac appena i turni di quel momento finiscono, e ogni riallineamento dopo SHALL avvenire subito senza abbassare i posti
 
+#### Scenario: il nodo ha una coda sua
+- **GIVEN** il nodo che aspetta il riavvio a posti 0, con card già consegnate che aspettano nella sua coda (29/11: tre, e una è partita appena finito l'ultimo turno)
+- **WHEN** l'ultimo turno in volo finisce
+- **THEN** nessuna card della coda del nodo SHALL partire prima del riavvio (le sue board sono in pausa sul nodo per la durata dell'attesa, e una card in coda non conta come turno in volo), il riavvio SHALL arrivare al giro dopo, e dopo il riavvio la coda SHALL ripartire da sola, anche se il nodo rifiuta la prima ripresa
+
 ### Requirement: LOSSLESS-04 — Il freno delle accensioni cede alla prova di vita
 
 Il freno delle accensioni SHALL considerarsi chiuso quando la macchina ha un battito proprio più recente dell'ultimo fallimento e più giovane di 90 s; un veto della preparazione del nodo con battito fresco SHALL non contare come fallimento d'accensione; la preparazione SHALL provare il tunnel prima di lanciare la sveglia.
