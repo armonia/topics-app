@@ -1,7 +1,7 @@
 /**
  * A person's land intent stuck behind a bar measured on a DIFFERENT commit
  * says so on the card: `returnToCiPhase` must call `noteStaleChecks` with
- * both shas, not sit mute (card 0a3fed8f, 28/11: `a467677d` sat 47 minutes,
+ * both shas, not sit mute (card a9093b8e, 28/11: `a467677d` sat 47 minutes,
  * `968b6717` 33, neither one saying why). Pinned here so removing that call
  * turns this test red, not just the 27 others left green.
  *

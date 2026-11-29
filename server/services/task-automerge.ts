@@ -663,7 +663,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     if (delCommit) {
       const reachable = await runGit(repoPath, ["merge-base", "--is-ancestor", delCommit, branch]);
       if (reachable.code === 0) {
-        // Main's own commits entered by the realigns are not "added after the delivery" (false alarm, card f8d676eb): not counted. `--no-merges` drops the realign merges themselves.
+        // Main's own commits entered by the realigns are not "added after the delivery" (false alarm, card a9093b8e): not counted. `--no-merges` drops the realign merges themselves.
         const range = `${delCommit}..${branch}`;
         let after = await runGit(repoPath, ["rev-list", "--count", "--no-merges", range, "^origin/main"]);
         if (after.code !== 0) after = await runGit(repoPath, ["rev-list", "--count", "--no-merges", range]);
