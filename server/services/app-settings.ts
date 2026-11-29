@@ -155,7 +155,7 @@ export interface AppSettings {
   /** The IANA time zone every time of day shown to the user is written in. NULL =
    *  the device's own zone (`deviceTimeZone()`), which is the default that matters. */
   timeZone: string | null;
-  /** The limit a project nobody configured gets, written in `quotaDefaultUnit`. NULL = 10. */
+  /** The limit proposed when a person sets one for a project, written in `quotaDefaultUnit`. NULL = 10. */
   quotaDefaultLimit: number | null;
   /** `pct` | `points` | `currency`. NULL = pct (a share of the day's quota). */
   quotaDefaultUnit: string | null;

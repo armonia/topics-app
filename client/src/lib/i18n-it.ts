@@ -3969,7 +3969,7 @@ const IT: Dict = {
   'home.worktrees': 'Worktree',
   'home.quota': 'Limite di consumo',
   'home.palette.quota': "Il limite predefinito dei progetti: una parte della quota di oggi, punti o valuta",
-  'quotaDefault.blurb': "Ogni progetto ferma i turni nuovi quando ha usato la sua parte della quota di oggi. Questa è la parte che un progetto riceve finché non ne imposti una sua dal suo menu.",
+  'quotaDefault.blurb': "Un progetto ferma i turni nuovi quando ha usato il suo limite della quota di oggi, dopo che glielo dai dal suo menu. Finché non lo fai non ha limite. Questo è il limite proposto quando decidi di impostarne uno.",
   'quotaDefault.saveFailed': 'Non sono riuscito a salvare il limite predefinito.',
   'home.palette.worktrees': 'Dove stanno le worktree degli agenti, quante tenerne e il pavimento del disco',
   'worktrees.blurb': 'Ogni card su cui lavora un agente ha il suo checkout, una worktree di git. Stanno tutte sotto una cartella, una sottocartella per progetto.',

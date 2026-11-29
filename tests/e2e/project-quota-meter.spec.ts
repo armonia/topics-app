@@ -42,6 +42,7 @@ function surfaces(day: Partial<Record<QuotaSurface, number>>): ProjectQuotaRow["
 function row(path: string, points24h: number, day: Partial<Record<QuotaSurface, number>>, limit: number | null = 10): ProjectQuotaRow {
   return {
     projectId: projectIdForPath(path), projectPath: path, points24h, points7d: points24h * 3, weighted24h: 1, weighted7d: 3, limit,
+    limitUnit: "points", limitValue: limit, measured24h: points24h, brakePoints24h: points24h, brakeCents24h: 0,
     surfaces: surfaces(day),
     topChats: [{ topicId: "chat-1", title: "Checkout review", surface: "chat", points24h: points24h / 2, points7d: points24h * 1.5 }],
   };

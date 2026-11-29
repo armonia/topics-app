@@ -11,8 +11,8 @@
  * `resolveProjectLimit` turns whatever is stored into the limit in the unit the
  * project is MEASURED in (points for `pct` and `points`, cents for `currency`),
  * so the pause gate, the meter and the menu share one comparison whatever the
- * unit. A project nobody configured gets the default of Settings (10 percent of
- * the day's quota when nothing is set).
+ * unit. A project nobody configured has NO limit: the default of Settings (10
+ * percent of the day's quota when nothing is set) is only proposed to a person.
  *
  * This only STORES and reads the number. Nothing here pauses anything.
  */
@@ -23,7 +23,7 @@ export type LimitUnit = "pct" | "points" | "currency";
 export const LIMIT_UNITS: readonly LimitUnit[] = ["pct", "points", "currency"];
 
 export interface LimitDefaults { value: number; unit: LimitUnit }
-/** What a project nobody configured gets, and what Settings overrides. */
+/** What is proposed when a person sets a limit, and what Settings overrides. */
 export const FALLBACK_LIMIT_DEFAULTS: LimitDefaults = { value: 10, unit: "pct" };
 
 /** What the limit conversion needs from the outside, read once per round. */
