@@ -35,6 +35,15 @@ const NIGHTLY_ONLY_SPECS = [
   // when the machine is busy teaches people to re-run it rather than to read
   // it. Nightly it runs alone, where the number means what it says.
   "pane-return-cls",
+  // Reads the OS-level RSS of every `WebKitWebProcess` via `/proc` (pgrep,
+  // `/proc/<pid>/status`) across several candidate churn loops — a diagnostic
+  // for card "Perdita di memoria nel renderer WebContent di Topics", not a
+  // repeatable contract: the limit is a loose proxy (RSS counts pages the
+  // kernel could still reclaim, `footprint` on macOS does not) and the
+  // measurement itself depends on `/proc` and `pgrep` existing, which is not
+  // guaranteed on every CI runner. Nightly, where a flake reads as a flake
+  // instead of blocking every PR on a Linux-only process census.
+  "renderer-rss-growth",
   "browser-ws-streaming",
   "chat-scroll",
   "browser-agent-control",
@@ -443,6 +452,7 @@ export default defineConfig({
         "**/mobile-chrome-bar.spec.ts",
         "**/mobile-no-tab-strip.spec.ts",
         "**/mobile-list-under-chrome.spec.ts",
+        "**/mobile-sidebar-first-row.spec.ts",
         "**/mobile-screens-under-chrome.spec.ts",
         "**/mobile-bottom-bar-geometry.spec.ts",
         "**/board-mobile-phone.spec.ts",
@@ -679,6 +689,7 @@ export default defineConfig({
         "**/inp-shell.spec.ts",
         // The phone list under the header and the button row: WebKit is what ships.
         "**/mobile-list-under-chrome.spec.ts",
+        "**/mobile-sidebar-first-row.spec.ts",
         "**/mobile-screens-under-chrome.spec.ts",
         "**/mobile-bottom-bar-geometry.spec.ts",
         // The board on a phone: the bar that does not scroll, the 44px search,
@@ -872,6 +883,9 @@ export default defineConfig({
         "**/board-dispatch-dashboard.spec.ts",
         // The drawer's ground in a narrow window: WKWebView is where it was seen.
         "**/board-drawer-opaque-narrow.spec.ts",
+        // Reads the OS RSS of the real `WebKitWebProcess` this project launches:
+        // only exists on this engine, so it can only run here.
+        "**/renderer-rss-growth.spec.ts",
       ],
       use: {
         browserName: "webkit",

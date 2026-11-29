@@ -23,10 +23,15 @@ const SERVER = join(ROOT, "server");
 const SYNC_CALL = /(?<![\w])(Bun\.spawnSync|spawnSync|execSync|execFileSync)\(/;
 
 const ALLOWED: Array<{ file: string; snippet: string; why: string }> = [
+  { file: "server/schedule/deliver/adapter.ts", snippet: "Bun.spawnSync([\"taskkill\"", why: "Windows only: the tree kill of a timed-out delivery adapter, a short local call that runs once, after the time limit" },
+  { file: "server/lib/secret-store.ts", snippet: "Bun.spawnSync([cmd, ...args]", why: "the secret store's `security` calls (Keychain backend): a short local read or write, 15 s timeout, never on a timer or in a request path" },
   { file: "server/lib/live-checkout-branch-guard.ts", snippet: "spawnSync(\"git\"", why: "the live checkout branch guard: a short local git read that must answer before the agent's command is allowed to run" },
   { file: "server/routes/processes-persist.ts", snippet: `Bun.spawnSync(["ps", "-o", "lstart="`, why: "pidStartTime: the identity stamp of a re-adopted row at boot, and of a row at its launch, which must be on disk before the launch answers (a server that exits right after a launch must still re-adopt it: CMDRUN-03). Never on a timer." },
+  { file: "server/lib/primary-replica.ts", snippet: "spawnSync(shell[0]!", why: "the replica stop and start commands around the DB swap of a primary change, at boot before the server listens, 60 s timeout; empty by default, so most installations never run it" },
+  { file: "server/lib/primary-replica.ts", snippet: "spawnSync(\"lsof\"", why: "who holds the live DB open, asked by a primary switch at the commit and at the boot restore (before the server listens), 10 s timeout; never on a timer" },
   { file: "server/utils/path-env.ts", snippet: "execFileSync(shell", why: "the login shell's PATH, read once at boot" },
   { file: "server/lib/nome-installazione.ts", snippet: "execFileSync(\"/usr/sbin/scutil\"", why: "the computer name, memoized after the first read" },
+  { file: "server/lib/lifecycle-losses.ts", snippet: "spawnSync(\"git\", [\"-C\", dir", why: "the loss counter's photo of a folder's uncommitted work (snapshotUncommitted, lostUncommitted): called only by the lifecycle proofs, never by the running server; 120 s timeout" },
   { file: "server/services/discord-ipc.ts", snippet: "execFileSync(\"/usr/bin/getconf\"", why: "the per-user temp dir, macOS only, remembered after the first good read (the presence asks on every connect attempt, every 30 s while Discord is closed)" },
   { file: "server/services/browser-orphan-reap.ts", snippet: "Bun.spawnSync([\"ps\"", why: "the orphan browser sweep, at boot only (reapOrphanBrowsersAtBoot)" },
   { file: "server/browser-chromium-sidecar.ts", snippet: "execFileSync(\"ps\"", why: "the profile's stale browsers, once per sidecar launch" },
@@ -41,6 +46,7 @@ const ALLOWED: Array<{ file: string; snippet: string; why: string }> = [
   { file: "server/lib/live-checkout-branch-guard.ts", snippet: "spawnSync(\"git\"", why: "source text of the PreToolUse hook: it runs in the agent's own short-lived `bun -e`, never in the server" },
   { file: "server/services/external-proxy-ca.ts", snippet: "execFileSync(findOpenssl()", why: "building the local CA and the api.anthropic.com leaf for the external-sessions proxy: at boot, only when the files are missing or near expiry (a few openssl runs of milliseconds, once), 15 s timeout. Never on a request path" },
   { file: "server/providers/native/auth.ts", snippet: "spawnSync(cmd, args", why: "the Keychain, macOS only, for the callers synchronous by contract: `hasCredentials` (the `connected` getter, only when no credential file holds a pair), the plan in a providers snapshot, and the write of a renewal. The turn's path (getAccessToken, recoverAfter401) asks it asynchronously (T16)" },
+  { file: "server/services/review-checks.ts", snippet: "Bun.spawnSync([\"git\", \"diff\", \"--name-only\"", why: "isMacOnlyDiff: a short local git diff read once per exhausted delivery, to decide the swap fallback, 5 s timeout. Never on a timer or a per-request path" },
 ];
 
 function walk(dir: string, out: string[]): void {

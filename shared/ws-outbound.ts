@@ -829,6 +829,12 @@ const gatewayStatusSchema = z.looseObject({
 
 const machineShape = z.looseObject({ id: z.string() });
 
+// The boot wait of a returning primary (track T9): sent when it starts and when it ends.
+const primaryHoldSchema = z.looseObject({
+  type: z.literal('primary:hold'),
+  hold: z.looseObject({ active: z.boolean() }),
+});
+
 const machineUpdatedSchema = z.looseObject({
   type: z.literal('machine:updated'),
   machine: machineShape,
@@ -950,6 +956,12 @@ const taskUpdatedSchema = z.looseObject({
   type: z.literal('task:updated'),
   projectId: z.string(),
   task: taskObjectShape,
+});
+
+/** A wait for a mail was made, withdrawn or answered: the screens that show waits read them again. */
+const mailWaitChangedSchema = z.looseObject({
+  type: z.literal('mail-wait:changed'),
+  waitId: z.string(),
 });
 
 const taskDeletedSchema = z.looseObject({
@@ -1570,6 +1582,7 @@ const OUTBOUND_SCHEMAS = {
   'hub:live': hubLiveSchema,
   'gateway:status': gatewayStatusSchema,
   'machine:updated': machineUpdatedSchema,
+  'primary:hold': primaryHoldSchema,
   'machine:upserted': machineUpsertedSchema,
   'machine:deleted': machineDeletedSchema,
   'memory:updated': memoryUpdatedSchema,
@@ -1586,6 +1599,7 @@ const OUTBOUND_SCHEMAS = {
   'task:created': taskCreatedSchema,
   'task:updated': taskUpdatedSchema,
   'task:deleted': taskDeletedSchema,
+  'mail-wait:changed': mailWaitChangedSchema,
   'task:review-ready': taskReviewReadySchema,
   'task:parked': taskParkedSchema,
   'task:unowned': taskUnownedSchema,
@@ -1668,6 +1682,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'goal:updated': 'global',
   'machine:deleted': 'global',
   'machine:updated': 'global',
+  'primary:hold': 'global',
   'machine:upserted': 'global',
   'memory:updated': 'global',
   'message': 'topic',
@@ -1719,6 +1734,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'task:awaiting-human': 'board',
   'task:created': 'board',
   'task:deleted': 'board',
+  'mail-wait:changed': 'board',
   'task:parked': 'board',
   'task:unowned': 'board',
   'task:review-ready': 'board',

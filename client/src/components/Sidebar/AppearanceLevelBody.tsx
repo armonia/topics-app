@@ -14,6 +14,7 @@ import { Segmented } from '../Shared/Segmented';
 import { Stepper } from '../Shared/Stepper';
 import { Select, type SelectOption } from '../Shared/Select';
 import { PreferenceRow, SwitchRow } from './PreferenceRow';
+import { TimeZoneRow } from './TimeZoneRow';
 import { menuRowClass } from './menuRow';
 import type { MenuPreferences } from './AppearanceLevel';
 
@@ -118,6 +119,7 @@ export function AppearanceLevelBody({ preferences, isMobile, onClose }: {
           value={settings.language ?? 'auto'}
           onChange={(v) => onSettingChange('language', v)}
         />
+        <TimeZoneRow />
       </div>
       {/* The door to the shortcuts, not a copy of them: the one registry is
           `shared/shortcuts.ts`, and a list written here would drift from it. */}
@@ -197,7 +199,7 @@ function LanguageRow({ value, onChange }: {
         onChange={handle}
         ariaLabel="Lingua · Language"
         testId="settings-language"
-        className="w-[124px]"
+        className="w-31"
         options={LANGUAGE_OPTIONS}
       />
     </PreferenceRow>

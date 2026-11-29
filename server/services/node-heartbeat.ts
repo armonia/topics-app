@@ -30,6 +30,8 @@ export interface NodeProbeDeps {
   client: Pick<NodeClient, "readRun"> & Partial<Pick<NodeClient, "readVersion" | "codingModels" | "worktreeSummary">>;
   /** The device token of a node, `null` when this server holds none. */
   tokenOf: (machineId: string) => string | null;
+  /** Gives a node's row the name the node reports for itself; see `MachineStore.setNodeHostname`. */
+  renameHost?: (machineId: string, hostname: string) => Machine | null;
   /** Writes the heartbeat of a node (the row, nothing else) and returns it; `null` when the row is gone. */
   touch: (machineId: string) => Machine | null;
   /**
@@ -50,8 +52,13 @@ export interface NodeProbeDeps {
   log?: (message: string, err?: unknown) => void;
 }
 
-/** One probe of every paired node, all at once. Resolves when the last one has answered or failed. */
-async function probeOnce(deps: NodeProbeDeps): Promise<void> {
+/**
+ * One probe of every paired node, all at once. Resolves when the last one has answered or failed,
+ * with how many nodes gave the expected answer. Whether a node also confirmed this server as the
+ * primary at its epoch is read from the answer's headers by the node client (`primary-boot-hold.ts`).
+ */
+async function probeOnce(deps: NodeProbeDeps): Promise<number> {
+  let answered = 0;
   const nodes = deps.list().filter((m): m is Machine & { baseUrl: string } => !!m.baseUrl && !deps.isCloud(m.baseUrl));
   await Promise.all(nodes.map(async (node) => {
     const token = deps.tokenOf(node.id);
@@ -61,6 +68,7 @@ async function probeOnce(deps: NodeProbeDeps): Promise<void> {
     } catch (err) {
       if (!(isNodeError(err) && err.reason === "not_found")) return;
     }
+    answered += 1;
     try {
       let row = deps.touch(node.id);
       // A node built before these routes answers neither: the row then keeps «unknown», never a guess.
@@ -70,6 +78,10 @@ async function probeOnce(deps: NodeProbeDeps): Promise<void> {
           deps.client.codingModels?.({ baseUrl: node.baseUrl, token }).catch(() => null),
         ]);
         if (version?.version || models) row = deps.recordReported(node.id, { version: version?.version ?? null, models }) ?? row;
+        // Only a row still keyed by its URL host (the tunnel address) is renamed; a real name stays.
+        if (version?.hostname && deps.renameHost && version.hostname !== node.hostname && node.hostname === urlHost(node.baseUrl)) {
+          row = deps.renameHost(node.id, version.hostname) ?? row;
+        }
         if (version) await reportWorktrees(deps, node, token, version.worktreeStandard);
       }
       if (row) deps.onRefreshed(row);
@@ -77,6 +89,15 @@ async function probeOnce(deps: NodeProbeDeps): Promise<void> {
       deps.log?.(`nodo: battito di ${node.name} non scritto`, err);
     }
   }));
+  return answered;
+}
+
+function urlHost(baseUrl: string): string {
+  try {
+    return new URL(baseUrl).host;
+  } catch {
+    return "";
+  }
 }
 
 /** The node's worktree summary into its row; a node without the routes is skipped without a call. */
@@ -98,15 +119,15 @@ async function reportWorktrees(
 
 /**
  * The function the 30-second ticker calls. Rounds never overlap: a tunnel that hangs holds one
- * round, it does not pile one more on top of it every 30 seconds.
+ * round, it does not pile one more on top of it every 30 seconds. The promise settles when the
+ * round it started (or the one already running) ends, so the boot can wait on the first one.
  */
-export function createNodeProbe(deps: NodeProbeDeps): () => void {
-  let running = false;
+export function createNodeProbe(deps: NodeProbeDeps): () => Promise<number> {
+  let round: Promise<number> | null = null;
   return () => {
-    if (running) return;
-    running = true;
-    void probeOnce(deps)
-      .catch((err) => deps.log?.("nodo: sonda dei nodi fallita", err))
-      .finally(() => { running = false; });
+    round ??= probeOnce(deps)
+      .catch((err) => { deps.log?.("nodo: sonda dei nodi fallita", err); return 0; })
+      .finally(() => { round = null; });
+    return round;
   };
 }
