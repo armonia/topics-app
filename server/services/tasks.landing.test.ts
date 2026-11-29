@@ -669,4 +669,36 @@ describe("audit candidates: a done card holding only a prior branch", () => {
     expect(r.summary.checked).toBe(0);
     expect(r.recorded).toEqual([]);
   });
+
+  test("a second pass does not withdraw the debt it just wrote", async () => {
+    // Once marked 'unlanded', the card stopped being PRIOR_ONLY (that read
+    // required `landing_state IS NULL`), so the next pass's query handed the
+    // audit NULL branch/commit again and `auditLandings` collapsed the verdict
+    // to 'unverifiable', quietly retracting an accusation nobody disproved.
+    const db = freshDb(); const svc = createTaskService(db);
+    const t = svc.create({ projectId: "pX", text: "x" });
+    db.prepare(
+      "UPDATE tasks SET status = 'done', delivery_branch = NULL, delivery_commit = NULL, landing_state = NULL, prior_branch = 'topics/smooth-specter', prior_commit = 'abc1234' WHERE id = ?",
+    ).run(t.id);
+    const states = new Map<string, string>();
+    const asked: string[] = [];
+    const pass = () => auditLandings({
+      listCandidates: () => svc.listLandingAuditCandidates(),
+      repoPath: () => "/repo",
+      commitStatus: async (_repo, commit) => { asked.push(commit); return "unmerged"; },
+      previousState: (id) => (states.get(id) as never) ?? null,
+      record: (id, state) => { states.set(id, state); },
+      now: () => new Date().toISOString(),
+      log: () => {},
+    });
+
+    const first = await pass();
+    expect(first.unlanded).toBe(1);
+    expect(states.get(t.id)).toBe("unlanded");
+
+    const second = await pass();
+    expect(asked).toEqual(["abc1234", "abc1234"]);
+    expect(states.get(t.id)).toBe("unlanded");
+    expect(second.unverifiable).toBe(0);
+  });
 });

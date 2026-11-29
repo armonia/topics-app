@@ -246,3 +246,73 @@ describe("a card taken up again after its land", () => {
     expect(b.card.landingState).not.toBe("landed");
   });
 });
+
+describe("a squash with no merge of its own still clears the debt", () => {
+  test("a main commit tagged `(card <id8>)` retires the accusation", async () => {
+    // Card's own branch, pruned after a squash land: nothing shares ancestry with main,
+    // and the squash reformatted the lines, so content indexing alone reads not landed.
+    const id = "card-squash-tag-0001";
+    const base = git(repo, "rev-parse", "main");
+    git(repo, "checkout", "-q", "-b", "topics/squash-tag", base);
+    const own = commit(repo, "squash-tag.ts", [20, 21, 22].map(RIGA).join(""), "il lavoro di questa card");
+    git(repo, "checkout", "-q", "main");
+    commit(repo, "squash-tag-landed.ts", RIGA(220), `board: topics/squash-tag (card ${id.slice(0, 8)}) (#1)`);
+    git(repo, "branch", "-D", "topics/squash-tag");
+
+    const b = banco({ id, deliveryBranch: "topics/squash-tag", deliveryCommit: own });
+    await auditOneLanding(b.wiring, id);
+    expect(b.card.landingState).toBe("landed");
+  });
+
+  test("a main commit naming the branch retires the accusation", async () => {
+    const id = "card-squash-branch-02";
+    const base = git(repo, "rev-parse", "main");
+    git(repo, "checkout", "-q", "-b", "topics/squash-branch-name", base);
+    const own = commit(repo, "squash-branch.ts", [30, 31, 32].map(RIGA).join(""), "il lavoro di questa card");
+    git(repo, "checkout", "-q", "main");
+    commit(repo, "squash-branch-landed.ts", RIGA(230), "board: topics/squash-branch-name (#2)");
+    git(repo, "branch", "-D", "topics/squash-branch-name");
+
+    const b = banco({ id, deliveryBranch: "topics/squash-branch-name", deliveryCommit: own });
+    await auditOneLanding(b.wiring, id);
+    expect(b.card.landingState).toBe("landed");
+  });
+
+  test("the identical patch landed under ANOTHER card's name retires the accusation", async () => {
+    // Two cards did the same work; card A's squash reached main first under its
+    // own name, and card B is asked about its OWN (still-alive) commit.
+    const idA = "card-duplicata-a-01";
+    const idB = "card-duplicata-b-02";
+    const base = git(repo, "rev-parse", "main");
+
+    const sameContent = [40, 41, 42].map(RIGA).join("");
+    git(repo, "checkout", "-q", "-b", "topics/duplicata-b", base);
+    const ownB = commit(repo, "duplicato.ts", sameContent, "il lavoro, fatto una volta");
+
+    git(repo, "checkout", "-q", "main");
+    git(repo, "checkout", "-q", "-b", "topics/duplicata-a", base);
+    commit(repo, "duplicato.ts", sameContent, "lo stesso lavoro, rifatto da un'altra card");
+    git(repo, "checkout", "-q", "main");
+    git(repo, "merge", "--no-ff", "-q", "-m", `merge task ${idA}: il lavoro`, "topics/duplicata-a");
+    // Main moved on past the squash: the file's CURRENT content no longer matches,
+    // so a plain tree-content index would miss it. Only the HISTORY still carries
+    // the matching patch, which is what the fix must go and ask.
+    commit(repo, "duplicato.ts", [43, 44, 45].map(RIGA).join(""), "main continua a evolvere lo stesso file");
+
+    const b = banco({ id: idB, deliveryBranch: "topics/duplicata-b", deliveryCommit: ownB });
+    await auditOneLanding(b.wiring, idB);
+    expect(b.card.landingState).toBe("landed");
+  });
+
+  test("a genuinely unlanded branch is not waved through by coincidence", async () => {
+    const id = "card-davvero-fuori-03";
+    const base = git(repo, "rev-parse", "main");
+    git(repo, "checkout", "-q", "-b", "topics/davvero-fuori", base);
+    const own = commit(repo, "davvero-fuori.ts", [25, 26, 27].map(RIGA).join(""), "questo non e' atterrato da nessuna parte");
+    git(repo, "checkout", "-q", "main");
+
+    const b = banco({ id, deliveryBranch: "topics/davvero-fuori", deliveryCommit: own });
+    await auditOneLanding(b.wiring, id);
+    expect(b.card.landingState).toBe("unlanded");
+  });
+});

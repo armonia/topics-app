@@ -44,8 +44,16 @@ interface CandidateRow {
   status: string;
 }
 
+// No `landing_state IS NULL` here on purpose: the FIRST pass to call this card
+// "unlanded" used to stop being PRIOR_ONLY from the next pass on, so the two
+// fallback columns below went NULL again. `auditLandings` then read "no
+// commit" as "unverifiable" and withdrew its own accusation a pass after
+// making it. The debt is real until something CHANGES it (a new delivery, or
+// `superseded`), both already filtered elsewhere in this query, so a settled
+// 'unlanded' keeps handing out prior_branch/prior_commit exactly like the
+// never-asked card did.
 const PRIOR_ONLY =
-  "(status = 'done' AND landing_state IS NULL AND COALESCE(delivery_branch, '') = '' AND COALESCE(prior_branch, '') <> '' AND COALESCE(prior_commit, '') <> '')";
+  "(status = 'done' AND COALESCE(delivery_branch, '') = '' AND COALESCE(prior_branch, '') <> '' AND COALESCE(prior_commit, '') <> '')";
 
 export function listLandingAuditCandidates(db: Database, nowIso: string): LandingAuditCandidate[] {
   return db.prepare<CandidateRow, [string]>(
