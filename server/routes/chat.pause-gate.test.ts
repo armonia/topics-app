@@ -107,6 +107,14 @@ describe("a paused project holds every turn that is not a person's message", () 
     });
   }
 
+  test("a scheduled job turn as agent-action really sends it (scheduledJob body, no origin): held, zero turns", async () => {
+    const { sessionKey } = chatInProject(true);
+    const resp = await post(sessionKey, "nightly job", { clientMessageId: "job:j1:r1", scheduledJob: { jobId: "j1", runId: "r1" } });
+    expect(resp.status).toBe(202);
+    await settle();
+    expect(turnsStarted).toBe(0);
+  });
+
   test("a scheduled job that declares itself an automation: held, zero turns", async () => {
     const { sessionKey } = chatInProject(true);
     const resp = await post(sessionKey, "nightly job", { origin: "automation", originSource: "scheduled-job" });
