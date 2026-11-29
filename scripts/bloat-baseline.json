@@ -625,7 +625,7 @@
 
     "server/services/ci-evidence.test.ts": 821,
 
-    "server/services/ci-evidence.ts": 1090,
+    "server/services/ci-evidence.ts": 1215,
 
     "server/services/dispatch-capacity.ts": 1248,
 
@@ -759,6 +759,10 @@
   },
 
   "exceptions": {
+    "server/services/ci-evidence.ts": {
+      "why": "A redelivery of the identical commit on a new branch now looks up and reuses the card's own open pull request instead of pushing and opening a draft (KANBAN-115, card 6e51d86e): 1090 -> 1215.",
+      "expires": "2026-12-31"
+    },
     "server/services/task-automerge.ts": {
       "why": "Land no longer refuses a checkout for any modified file, only an overlap with what the merge changes (card d6b0fdf4); the foreign-ancestry probe moved to a scratch worktree so it never resets a live checkout: raised 1765 -> 1895 across this card's commits; the exception clears once this branch is in main and the base ref catches up.",
       "expires": "2026-12-15"
