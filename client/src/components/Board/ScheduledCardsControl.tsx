@@ -3,6 +3,7 @@ import { CalendarClock, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { CLOSER_LABELS, KIND_LABELS, STATUS_LABEL, type TaskLabel } from '../../lib/board';
 import { scheduledCardsApi, type ScheduledCard, type ScheduledCardInput } from '../../lib/scheduledCards';
+import { fallbackTimeZone, isLocalZone, LOCAL_TIME_ZONE, resolveZone } from '../../../../shared/schedule';
 import { Menu } from '../Shared/Menu';
 import { Segmented } from '../Shared/Segmented';
 import { TOOLBAR_CONTROL_H, TOOLBAR_ICON_W } from './constants';
@@ -11,8 +12,10 @@ const LABELS: TaskLabel[] = [...CLOSER_LABELS, ...KIND_LABELS];
 const COLUMNS: ScheduledCardInput['status'][] = ['backlog', 'todo', 'in_progress', 'review'];
 type Preset = 'daily' | 'weekly' | 'hourly' | 'custom';
 const PRESETS: Preset[] = ['daily', 'weekly', 'hourly', 'custom'];
-// A new recurrence starts in the zone of whoever writes it; Europe/Rome only when the browser does not say.
-const defaultTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Rome';
+// A new recurrence follows whoever reads it ("local"): the zone is resolved at every run, so a laptop
+// that crosses a border keeps the same wall clock. A fixed name stays possible, for a customer's calendar.
+const defaultTimeZone = () => LOCAL_TIME_ZONE;
+type ZoneMode = 'local' | 'fixed';
 
 export function ScheduledCardsControl({ projectId }: { projectId: string }) {
   const tr = useT();
@@ -27,6 +30,8 @@ export function ScheduledCardsControl({ projectId }: { projectId: string }) {
   const [presetTime, setPresetTime] = useState('09:00');
   const [labelDraft, setLabelDraft] = useState('');
   const [form, setForm] = useState<ScheduledCardInput>({ text: '', status: 'backlog', labels: [], cron: '0 9 * * 1', timeZone: defaultTimeZone() });
+  const zoneNow = fallbackTimeZone();
+  const zoneLabel = (zone: string) => (isLocalZone(zone) ? tr('board.scheduled.zoneLocal', { zone: zoneNow }) : zone);
 
   const refresh = useCallback(async () => {
     try { setCards(await scheduledCardsApi.list(projectId)); }
@@ -105,8 +110,8 @@ export function ScheduledCardsControl({ projectId }: { projectId: string }) {
                   <input aria-label={tr('board.scheduled.enabled', { text: card.text })} type="checkbox" checked={card.enabled} onChange={() => void toggle(card)} className="mt-1 accent-primary" />
                   <div className="min-w-0 flex-1">
                     <div className="break-words font-medium text-app-text">{card.text}</div>
-                    <div className="text-app-text-muted">{card.cron} · {card.timeZone}</div>
-                    <div className="text-app-text-secondary">{tr('board.scheduled.next', { date: new Date(card.nextRunAt).toLocaleString(locale, { timeZone: card.timeZone }) })}</div>
+                    <div className="text-app-text-muted">{card.cron} · {zoneLabel(card.timeZone)}</div>
+                    <div className="text-app-text-secondary">{tr('board.scheduled.next', { date: new Date(card.nextRunAt).toLocaleString(locale, { timeZone: resolveZone(card.timeZone) }) })}</div>
                     <div className="text-app-text-secondary">{tr('board.scheduled.last', { result: card.lastResult ? tr(`board.scheduled.result.${card.lastResult}`) : tr('board.scheduled.noResult'), reason: card.lastReason ?? '' })}</div>
                   </div>
                   <button type="button" aria-label={tr('board.scheduled.edit')} onClick={() => edit(card)} className="rounded p-1 text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/10"><Pencil className="h-3.5 w-3.5" /></button>
@@ -138,7 +143,14 @@ export function ScheduledCardsControl({ projectId }: { projectId: string }) {
               setForm({ ...form, cron: `${Number(minute)} ${Number(hour)} * * ${preset === 'weekly' ? '1' : '*'}` });
             }} className="rounded border border-white/15 bg-app-bg px-2 py-1.5 text-app-text" />}
             <input required value={form.cron} onChange={event => { setPreset('custom'); setForm({ ...form, cron: event.target.value }); }} aria-label={tr('board.scheduled.cron')} placeholder="0 9 * * 1" className="w-full rounded border border-white/15 bg-black/20 px-2 py-1.5 font-mono text-app-text" />
-            <input required value={form.timeZone} onChange={event => setForm({ ...form, timeZone: event.target.value })} aria-label={tr('board.scheduled.timeZone')} className="w-full rounded border border-white/15 bg-black/20 px-2 py-1.5 text-app-text" />
+            <Segmented<ZoneMode>
+              value={isLocalZone(form.timeZone) ? 'local' : 'fixed'}
+              options={[{ value: 'local', label: tr('board.scheduled.zoneLocal', { zone: zoneNow }) }, { value: 'fixed', label: tr('board.scheduled.zoneFixed') }]}
+              onChange={mode => setForm({ ...form, timeZone: mode === 'local' ? LOCAL_TIME_ZONE : zoneNow })}
+              ariaLabel={tr('board.scheduled.timeZone')}
+              testId="scheduled-card-zone"
+            />
+            {!isLocalZone(form.timeZone) && <input required value={form.timeZone} onChange={event => setForm({ ...form, timeZone: event.target.value })} aria-label={tr('board.scheduled.timeZone')} className="w-full rounded border border-white/15 bg-black/20 px-2 py-1.5 text-app-text" />}
             <input value={labelDraft} onChange={event => setLabelDraft(event.target.value)} aria-label={tr('board.scheduled.labels')} placeholder={tr('board.scheduled.labels')} className="w-full rounded border border-white/15 bg-black/20 px-2 py-1.5 text-app-text" />
             {error && <p role="alert" className="text-rose-800 dark:text-rose-300">{error}</p>}
             <div className="flex justify-end gap-2">
