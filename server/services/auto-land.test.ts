@@ -267,12 +267,15 @@ describe("createAutoLander", () => {
       /** The commit each path read was asked about. */
       fileCommits: [] as string[],
       precheck: null as null | ((commit: string | null) => Promise<string | null>),
+      /** Every `noteStaleChecks` call, with the two commits it was told. */
+      staleNotes: [] as Array<{ taskId: string; checksCommit: string | null; deliveryCommit: string }>,
     };
     const lander = createAutoLander({
       read: () => ({ task: state.card, comments: state.thread }),
       board: () => state.board,
       land: (_p, _t, precheck) => { state.lands += 1; state.precheck = precheck; },
       note: (_t, text) => { state.notes.push(text); },
+      noteStaleChecks: (taskId, checksCommit, deliveryCommit) => { state.staleNotes.push({ taskId, checksCommit, deliveryCommit }); },
       files: async (_taskId, commit) => { state.fileReads += 1; state.fileCommits.push(commit); return state.files; },
       referenced: async () => { state.namedAsks += 1; return state.named; },
       liveTurns: async (how) => { state.turnAsks.push(how); return state.turns; },
@@ -346,6 +349,30 @@ describe("createAutoLander", () => {
     const { state, lander } = base({ files: ["server/push-triggers.ts"], card: delivered(), thread: [approval] });
     expect(await lander.tryLand("p1", "t1")).toBe("refused");
     expect(state.lands).toBe(0);
+  });
+
+  // Card 8d6d6512: a card whose bar measured another commit than the delivery sat in review saying nothing.
+  test("checks on another commit than the delivery write the stale-checks note with both commits; no other refusal does", async () => {
+    const { state, lander } = base({ card: card({ deliveryCommit: "391ec9a1ffff", checksCommit: "e298af8b" }) });
+    expect(await lander.tryLand("p1", "t1")).toBe("refused");
+    expect(state.lands).toBe(0);
+    expect(state.staleNotes).toEqual([{ taskId: "t1", checksCommit: "e298af8b", deliveryCommit: "391ec9a1ffff" }]);
+
+    // Every other refusal stays silent on that note.
+    state.staleNotes = [];
+    state.card = card({ checksCommit: null, checksState: "fail" });
+    expect(await lander.tryLand("p1", "t1")).toBe("refused");
+    state.card = card({ labels: [] });
+    expect(await lander.tryLand("p1", "t1")).toBe("refused");
+    state.card = card({ status: "in_progress" });
+    expect(await lander.tryLand("p1", "t1")).toBe("refused");
+    state.card = card();
+    state.files = ["server/push-triggers.ts"];
+    expect(await lander.tryLand("p1", "t1")).toBe("refused");
+    state.files = ["docs/note.md"];
+    expect(await lander.tryLand("p1", "t1")).toBe("queued");
+    expect(await lander.tryLand("p1", "t1", { quiet: true })).toBe("refused");
+    expect(state.staleNotes).toEqual([]);
   });
 
   test("a commit already offered to the land is not offered again, a new commit is", async () => {
