@@ -34,6 +34,7 @@ import { decodeMemoryQueueRef } from "../services/dispatch-memory-reference";
 import { confirmCardOrigin } from "../services/card-origin-notice";
 import { absorbRepeatedRequest } from "../services/card-dedupe";
 import { logActivity } from "../db/activity-log";
+import { handleMailRead } from "../mail/read/route";
 import { listPickerProjects, loadRegisteredProjects } from "../services/project-display-name";
 
 /**
@@ -83,6 +84,7 @@ import { gitDiffFilePatch, serveDiffBlob } from "../services/task-diff-file";
 import { gitDiffBundle } from "../lib/git-diff-stat";
 import { isTaskLabel, normalizeLabels } from "../../shared/task-labels";
 import { createTasksReap } from "./tasks-reap";
+import { mailWaitScreenRoutes } from "../mail/waits/screen-routes";
 import { createTasksIntake } from "./tasks-intake";
 import { createTasksChecksDelivery } from "./tasks-checks-delivery";
 import { createTasksLand } from "./tasks-land";
@@ -96,6 +98,7 @@ import { emitReviewReadyEdge, requestCardProcessStop } from "./tasks-shared";
 import { matchGuestTaskAction } from "./tasks-guests";
 import { resolveBoardPath } from "../lib/board-alias";
 import { MIRROR_KEY_PREFIX } from "../services/task-dispatcher-support";
+import { WaitRefused } from "../mail/waits/store";
 
 /** The mirror-card sign is reserved: only the node-run handoff may mint it, never a caller-chosen key. */
 function reservedKeyRejection(body: { idempotency_key?: unknown } | null): { error: string; code: string } | null {
@@ -103,6 +106,18 @@ function reservedKeyRejection(body: { idempotency_key?: unknown } | null): { err
     return { error: `idempotency_key may not start with "${MIRROR_KEY_PREFIX}": that prefix is reserved for node runs`, code: "reserved_idempotency_key" };
   }
   return null;
+}
+
+/** The per-card auto-merge intent a creator picks at birth: "yes" or "no"; anything else follows the board. */
+function birthAutoMergeIntent(body: unknown): "no" | undefined {
+  const b = body as { autoMergeIntent?: unknown; auto_merge_intent?: unknown } | null;
+  return (b?.autoMergeIntent ?? b?.auto_merge_intent) === "no" ? "no" : undefined;
+}
+
+/** "yes" is a person's gesture (drawer or board door): an agent door refuses it instead of ignoring it. */
+function agentAutoMergeYes(body: unknown): boolean {
+  const b = body as { autoMergeIntent?: unknown; auto_merge_intent?: unknown } | null;
+  return (b?.autoMergeIntent ?? b?.auto_merge_intent) === "yes";
 }
 
 // These moved to sibling modules; this path stays their public home.
@@ -377,7 +392,8 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
     const isMemoryQueue = pathname === "/api/dispatch/memory-queue";
     const isBrakes = pathname === "/api/dispatch/brakes";
     const isBrakeLift = pathname === "/api/dispatch/brakes/lift";
-    if (!isSession && !isOrchestratorSession && !isBoard && !isAllBoards && !isCapacity && !isMemoryQueue && !isBrakes && !isBrakeLift) return null;
+    const isMailWaits = pathname === "/api/mail-waits" || pathname.startsWith("/api/mail-waits/");
+    if (!isMailWaits && !isSession && !isOrchestratorSession && !isBoard && !isAllBoards && !isCapacity && !isMemoryQueue && !isBrakes && !isBrakeLift) return null;
 
     const brakesBody = () => ({
       brakes: dispatchBrakes(),
@@ -1192,6 +1208,9 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         const body = (await readJSON(req)) as any;
         const reservedKey = reservedKeyRejection(body);
         if (reservedKey) return json(reservedKey, 400);
+        if (agentAutoMergeYes(body)) {
+          return json({ error: "an agent cannot turn automatic merge on for a card: only a person can set it to yes (drawer or board). Use \"no\" or omit it.", code: "auto_merge_yes_is_human" }, 400);
+        }
         // Il cancello contro la 321esima card. In 24h gli agenti ne hanno
         // aperte 320 contro le 45 dell'umano, e il modo in cui il backlog
         // cresce non è che qualcuno chiuda male: è che nessuno CERCA prima di
@@ -1269,6 +1288,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
             createdSource: resolveCreatedSource(req, body) ?? `session:${sk}`,
             originTopicId: sess.topicId,
             bar: typeof body?.bar === "string" ? body.bar : null,
+            autoMergeIntent: birthAutoMergeIntent(body),
             // A future step is a card with a real `blockedByTaskId` link, never a
             // promise in a comment (`buildKickoff`, docs/board-protocol.md). The
             // MCP `create_task` tool already sends this field; it was silently
@@ -1398,6 +1418,74 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         return json(task);
       } catch (e) { return fail(e); }
     }
+
+    // POST /api/sessions/:sessionKey/mail-waits: a card or a chat declares "I resume when this mail arrives, by this
+    // deadline" (change posta-per-gli-agenti, P3). The card is parked on the wait itself until the deadline.
+    const mailWaitRoute = matchRoute(pathname, "/api/sessions/:sessionKey/mail-waits");
+    if (mailWaitRoute && method === "POST") {
+      const sk = decodeURIComponent(mailWaitRoute.sessionKey);
+      const sess = provenSession(req, sk);
+      if (sess instanceof Response) return sess;
+      const waits = opts?.mailWaits?.();
+      if (!waits) return json({ error: "the mail waits are not running", code: "unavailable" }, 503);
+      const body = (await readJSON(req)) as Record<string, unknown> | null;
+      const text = (value: unknown) => (typeof value === "string" ? value : "");
+      const taskId = text(body?.task_id).trim();
+      if (taskId) {
+        const gated = fanOutGate(taskId, "do NOT park the shared task");
+        if (gated) return gated;
+        if (!svc.get(taskId, { projectId: sess.projectId })?.task) return json({ error: "task not found", code: "not_found" }, 404);
+      }
+      const expiresAt = text(body?.expires_at) || (typeof body?.expires_in_minutes === "number" ? new Date(Date.now() + body.expires_in_minutes * 60_000).toISOString() : "");
+      let created: ReturnType<typeof waits.create>;
+      try {
+        created = waits.create({
+          ownerKind: taskId ? "card" : "chat", ownerId: taskId || sk, mailbox: text(body?.mailbox), from: text(body?.from),
+          subjectContains: text(body?.subject_contains) || null, threadId: text(body?.thread_id) || null, inReplyTo: text(body?.in_reply_to) || null,
+          since: text(body?.since) || null, expiresAt,
+        });
+      } catch (e) {
+        if (e instanceof WaitRefused) return json({ error: e.message, code: "wait_refused" }, 400);
+        return fail(e);
+      }
+      const { wait, matched } = created;
+      if (matched) return json({ waitId: wait.id, status: "matched", matchedMessageId: wait.matchedMessageId });
+      if (taskId) {
+        try {
+          const task = dispatcher
+            ? dispatcher.deferWait(taskId, `mail from ${wait.fromMatch} on ${wait.mailbox}`, undefined, "agent", { until: wait.expiresAt, waitId: wait.id })
+            : svc.deferForWait({ taskId, reason: `mail from ${wait.fromMatch} on ${wait.mailbox}`, by: "agent", until: wait.expiresAt, mailWaitId: wait.id });
+          if (!dispatcher) broadcastToAll({ type: "task:updated", projectId: sess.projectId, task });
+        } catch (e) { waits.cancel(wait.id); return fail(e); }
+      }
+      broadcastToAll({ type: "mail-wait:changed", waitId: wait.id });
+      return json({ waitId: wait.id, status: "open", parked: !!taskId, expiresAt: wait.expiresAt });
+    }
+    // POST /api/sessions/:sessionKey/mail/read and /mail/search: the two reading tools (change posta-per-gli-agenti, P7).
+    const mailReadRoute = matchRoute(pathname, "/api/sessions/:sessionKey/mail/:op");
+    if (mailReadRoute && method === "POST" && (mailReadRoute.op === "read" || mailReadRoute.op === "search")) {
+      const sess = provenSession(req, decodeURIComponent(mailReadRoute.sessionKey));
+      if (sess instanceof Response) return sess;
+      return handleMailRead(db, mailReadRoute.op, (await readJSON(req)) as Record<string, unknown> | null, json);
+    }
+    const mailWaitOne = matchRoute(pathname, "/api/sessions/:sessionKey/mail-waits/:waitId");
+    if (mailWaitOne && method === "DELETE") {
+      const sk = decodeURIComponent(mailWaitOne.sessionKey);
+      const sess = provenSession(req, sk);
+      if (sess instanceof Response) return sess;
+      const waits = opts?.mailWaits?.();
+      if (!waits) return json({ error: "the mail waits are not running", code: "unavailable" }, 503);
+      const wait = waits.get(mailWaitOne.waitId);
+      if (!wait) return json({ error: "wait not found", code: "not_found" }, 404);
+      // A wait is withdrawn by its own chat, or from a card of this board.
+      if (wait.ownerKind === "chat" ? wait.ownerId !== sk : !svc.get(wait.ownerId, { projectId: sess.projectId })?.task) return json({ error: "wait not found", code: "not_found" }, 404);
+      const cancelled = waits.cancel(wait.id);
+      if (cancelled) broadcastToAll({ type: "mail-wait:changed", waitId: wait.id });
+      return json({ waitId: wait.id, cancelled });
+    }
+
+    // The screens' side of the waits for a mail: GET /api/mail-waits and DELETE /api/mail-waits/:id (rule P6).
+    if (isMailWaits) return mailWaitScreenRoutes({ req, method, pathname, waits: opts?.mailWaits?.() ?? null, json, matchRoute, broadcastToAll });
 
     // POST /api/sessions/:sessionKey/tasks/:taskId/defer
     // The dispatched agent DECLARES an external-condition wait: release the slot,

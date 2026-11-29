@@ -75,6 +75,13 @@ describe("il battito di un nodo accoppiato", () => {
     expect(s.announced).toEqual([]);
   });
 
+  it("the round resolves with how many nodes gave the expected answer: none when every one failed", async () => {
+    const down = setup([machine({ id: "down" }), machine({ id: "revoked" })], { down: "unreachable", revoked: "unauthorized" });
+    expect(await down.probe()).toBe(0);
+    const one = setup([machine({ id: "down" }), machine({ id: "pc" })], { down: "unreachable" });
+    expect(await one.probe()).toBe(1);
+  });
+
   it("uno che non risponde non ferma gli altri", async () => {
     const s = setup([machine({ id: "giu" }), machine({ id: "pc" })], { giu: "unreachable" });
     s.probe();
@@ -121,7 +128,7 @@ describe("what a node reports about itself", () => {
       list: () => rows,
       client: {
         readRun: async () => { throw new NodeError("not_found", "nf", 404); },
-        readVersion: async ({ baseUrl }) => { if (baseUrl.includes("b.test")) throw new Error("old"); return { version: "1.2.3", worktreeStandard: false }; },
+        readVersion: async ({ baseUrl }) => { if (baseUrl.includes("b.test")) throw new Error("old"); return { version: "1.2.3", worktreeStandard: false, hostname: null }; },
         codingModels: async ({ baseUrl }) => { if (baseUrl.includes("b.test")) throw new Error("old"); return ["claude-sonnet-5-5"]; },
       },
       tokenOf: () => "tok",
