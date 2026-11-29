@@ -324,9 +324,11 @@ test.describe("Sidebar motion contract", () => {
       await page.route(/\/api\/topics(\?.*)?$/, async (route) => {
         if (route.request().method() !== "GET") return route.continue();
         // The latency, not the data: the real response, 900 ms late.
+        // Read the body before waiting: a fetch response left unread is disposed.
         const res = await route.fetch();
+        const body = await res.body();
         await new Promise((ok) => setTimeout(ok, 900));
-        await route.fulfill({ response: res });
+        await route.fulfill({ response: res, body });
         topicsAnsweredAt ||= String(await page.evaluate(() => Math.round(performance.now())).catch(() => -1));
       });
       await page.addInitScript(() => {
