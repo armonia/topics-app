@@ -993,6 +993,18 @@ pub(crate) fn run_hub_action(app: &tauri::AppHandle, id: &str) {
                     let _ = tray_menu::http_send(&tray_quota::hub_base(), method, &path, None);
                 }
             }
+            tray_menu::Action::PrimarySwitch { machine, name, confirm } => {
+                let ok = app.dialog().message(confirm).title("Nodo principale").buttons(MessageDialogButtons::OkCancelCustom(format!("Passa a {name}"), "Annulla".into())).blocking_show();
+                if ok && !tray_menu::daemon_call("/__daemon/primary-switch", &serde_json::json!({ "machine": machine })) {
+                    app.dialog().message(format!("Il passaggio a {name} non è riuscito: il principale resta dov'è.")).title("Nodo principale").blocking_show();
+                }
+            }
+            tray_menu::Action::PrimaryClaim { confirm } => {
+                let ok = app.dialog().message(confirm).title("Nodo principale").buttons(MessageDialogButtons::OkCancelCustom("Prendi tu".into(), "Annulla".into())).blocking_show();
+                if ok && !tray_menu::daemon_call("/__daemon/primary-claim", &serde_json::json!({})) {
+                    app.dialog().message("Non è andata: il principale resta dov'è.").title("Nodo principale").blocking_show();
+                }
+            }
             tray_menu::Action::OpenUrl(url) => {
                 let _ = std::process::Command::new("open").arg(&url).status();
                 return;
