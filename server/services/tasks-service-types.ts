@@ -666,7 +666,9 @@ export interface TaskService {
   /** The run this card last created on a paired node (persisted, survives a restart), or null. */
   nodeRunOf(taskId: string): string | null;
   /** Remember (or forget, with null) the card's run on a paired node. */
-  setNodeRun(taskId: string, runId: string | null): void;
+  setNodeRun(taskId: string, runId: string | null, briefedAt?: string): void;
+  /** When the brief of the card's node run was cut (persisted), or null. */
+  nodeRunBriefedAt(taskId: string): string | null;
   /** True while the card's run on a node is open (created and not yet landed or cancelled). */
   nodeRunIsOpen(taskId: string): boolean;
   /** The run came home (its delivery landed): the id stays for the next cancel, but nothing is running. */
