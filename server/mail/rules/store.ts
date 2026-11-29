@@ -10,7 +10,7 @@ const TEXT_MAX = 200;
 
 const text = (value: unknown, max = TEXT_MAX) => (typeof value === "string" ? value.trim().slice(0, max) : "");
 
-export interface NewRule {
+interface NewRule {
   mailbox: string;
   name: string;
   condition: RuleCondition;
