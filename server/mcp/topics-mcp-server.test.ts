@@ -622,6 +622,10 @@ describe("handleMessage", () => {
       "update_goal_steps",
       "update_task",
       "wait_for_condition",
+      "wait_for_mail",
+      "cancel_mail_wait",
+      "read_mail",
+      "search_mail",
       "label_task",
       "comment_task",
       "send_mail",
@@ -692,6 +696,7 @@ describe("handleMessage", () => {
   // di avere un cancello che fallisce anche su ciò che ancora non esiste.
   test("ogni tool dichiara se è di sola lettura, e nessuno resta senza classificazione", async () => {
     const SOLA_LETTURA = [
+      "read_mail", "search_mail",
       // Leggono la pagina viva, senza toccarla.
       "browser_observe", "browser_extract", "browser_get_text", "browser_screenshot",
       "browser_read_screen", "browser_console", "browser_network", "browser_status",
@@ -719,7 +724,7 @@ describe("handleMessage", () => {
       "run_script", "run_command", "stop_process",
       "create_scheduled_job", "run_scheduled_job", "pause_scheduled_job", "delete_scheduled_job",
       "create_task", "update_task", "close_goal", "set_goal", "update_goal_steps",
-      "comment_task", "label_task", "wait_for_condition",
+      "comment_task", "label_task", "wait_for_condition", "wait_for_mail", "cancel_mail_wait",
       "create_global_task", "update_global_task", "comment_global_task",
       "move_session_to_project", "spawn_agent", "send_to_agent", "stop_agent",
       "switch_topic", "new_topic", "create_project", "open_project",
