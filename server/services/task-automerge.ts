@@ -792,7 +792,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     }
 
     const repairOrder = () => repairManifestOrder({
-      show: () => runGit(repoPath, ["show", `${target.branch}:${MIGRATIONS_MANIFEST}`]), regenerate: regenerateManifest,
+      show: () => runGit(repoPath, ["show", `${target.branch}:${MIGRATIONS_MANIFEST}`]), regenerate: regenerateManifest, log, restore: (cwd) => runGit(cwd, ["checkout", "--", MIGRATIONS_MANIFEST]),
       commit: (cwd) => runGit(cwd, ["commit", "-m", "Reorder the migrations manifest after the merge", "--", MIGRATIONS_MANIFEST]),
       withWorktree: async (run) => {
         const live = await branchWorktree(), wtPath = live ?? join(scratchDir("realign"), scratchId(repoPath, target.branch));
