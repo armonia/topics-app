@@ -1,5 +1,158 @@
 [
   {
+    "version": "2.5.40",
+    "date": "2026-11-29",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "aggiorna durate shard dal nightly del 2026-11-29 [skip ci]",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.38",
+    "date": "2026-11-29",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Node row takes the hostname the node reports, so a primary switch finds a node paired through a tunnel",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "pin spec-flow 0.8.1 and record the native-tag debt",
+          "en": "",
+          "scope": "design",
+          "breaking": false
+        },
+        {
+          "it": "Revert «Merge pull request #1893»: PANE-03b rosso su main solo con questo ramo",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "slow topics list ignores a cancelled GET; undo of a closed tab refocuses it in the store",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Rimette #1893 su main: PANE-03b non era suo",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "fix the 3 review-blocking defects on \"Nodo principale\" (T8)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "e2e F02: the slow tool runs 1200 ms, past the 250 ms anti-flash delay, and the wait names whether the body never opened or never closed",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Re-pairing finds a renamed node by address; credentials-dir identity accepts the ACL mask; reported hostname is cleaned",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Rename new identifiers to English words",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail waits: raise dup baseline 5397 -> 5406 after merging main's drift",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail waits: regenerate migrations manifest in version order after merging main",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Re-run CI for the node hostname and identity fixes",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Re-run CI: e2e chat red unrelated to the node hostname and identity changes",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "a live body follows its content height instead of stepping; swap-exhausted test waits for the round, not a clock",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "the content follower keeps its height across renders",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "keep the callback ref in an effect (lint)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "follow a content change in the layout phase of its render",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "the open/close animation starts from its first painted frame",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "a fold uses a curve that is gentle at the start, so a late first frame does not step",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "the fold clock starts two frames after the fold is made",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Re-run CI on top of main with the e2e fixes",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "swap-exhausted test: dump the state when the third round does not start (temporary diagnostic)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "swap-exhausted test: the third round is a third registered run, not a marker file the shell may touch twice",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.37",
     "date": "2026-11-29",
     "sections": {
@@ -8,7 +161,28 @@
       "perf": [],
       "internal": [
         {
+          "it": "ciclo di vita: una mail tagliata da un riavvio riprende da sola, senza doppioni",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "ciclo di vita: il git sincrono del contatore delle perdite e' dichiarato nell'elenco",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "retirePreviousRun legge node_run_id dal DB; test corsa solo nella colonna",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "la card a calendario sceglie il fuso fisso dal controllo a segmenti",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "check-bloat: i18n-en.ts registrato a 3860 con le stringhe del fuso",
           "en": "",
           "scope": null
         }
@@ -23,6 +197,11 @@
       "fixes": [],
       "perf": [],
       "internal": [
+        {
+          "it": "change ciclo di vita: niente percorsi della cartella privata",
+          "en": "",
+          "scope": null
+        },
         {
           "it": "ci-evidence: reuse the pull request already measuring an identical commit",
           "en": "",
@@ -60,6 +239,32 @@
           "breaking": false
         },
         {
+          "it": "Time zone follows the user: local schedules, long-lived processes, clock line in every envelope, setting in Appearance",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "ciclo di vita: le 14 perdite trovate dalla revisione, e l'invio tagliato resta aperto per Attilio",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Recalculate local cron schedules when the zone changes; read hour histogram and floating iCal times in the user's zone",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "@covers MACHINE-08 on the primary tray test, add the delta spec",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Renumber the time zone migration: 20261128110000 was taken by the card snooze on main, so the live DB would have skipped it",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Fix CI reds: outbound set with primary:hold, deadline on claim command, banner without raw px",
           "en": "",
           "scope": null
@@ -68,6 +273,12 @@
           "it": "ci-evidence: fix review red after merging origin/main",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "fuso con lo stesso nome in ogni motore e card che scelgono il fuso fisso",
+          "en": "",
+          "scope": null,
+          "breaking": false
         }
       ]
     }
@@ -88,7 +299,39 @@
       "perf": [],
       "internal": [
         {
+          "it": "niente fusione su un file in parte in stage, niente scritture sopra un agente",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "wiring test for the 15 s beat",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "node-pool: il bundle porta al nodo solo i commit che origin non ha",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "barra del ciclo di vita: posti fermi come li vede il freno, sonno e Mac in viaggio",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Write every time shown to the user in the device time zone, not a fixed one",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "ciclo di vita: T0-T5 chiuse con la barra verde, T6 resta da applicare nel repo jarvis",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Nodo principale submenu (who commands, since when, silent primary, hand over by hand with confirmation); /api/machines names the primary (T8, 1fd5c33b)",
           "en": "",
           "scope": null,
           "breaking": false
@@ -109,6 +352,12 @@
           "it": "DISPATCHDASH-06 accetta il massimo arrotondato dell'asse",
           "en": "",
           "scope": "board",
+          "breaking": false
+        },
+        {
+          "it": "findLostLines accanto al suo unico utente, perdite.ts dichiarato script a mano",
+          "en": "",
+          "scope": null,
           "breaking": false
         }
       ]
@@ -131,6 +380,65 @@
       "internal": [
         {
           "it": "node-pool: handover gate on Linux, best-effort local machine id write (T5 review)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail waits: realign with origin/main, record status.ts growth and dup baseline after merge",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail waits: use example.* domains in address.ts RFC 5322 comment",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail waits: add wait_for_mail and cancel_mail_wait to TOPICS_BRIDGE_TOOLS",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "ciclo di vita senza perdite, sette tracce e una barra sola",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "il viaggio dentro la barra (altra rete, sonno, fuso)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "migrazione del SOUL: rifiuta di perdere righe prima di scrivere",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "una card lanciata su un nodo non resta ferma dopo un riavvio",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "freno delle accensioni: cede al battito del nodo, il veto a nodo vivo non conta",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "nella cartella viva fotografa il lavoro e non chiede lo stash",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "node-pool: il nodo si riallinea a posti pieni, anche col commit solo sul Mac",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "barra del ciclo di vita: contatore delle perdite e passaggi su una copia",
           "en": "",
           "scope": null
         }
@@ -182,12 +490,27 @@
           "breaking": false
         },
         {
+          "it": "Mail waits: RFC 5322 sender, DMARC bound to the sender's domain, claim held on the wait, cancel releases the card",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail waits: claim hold on the scheduled_by line, English comment and name in mail-wait tools, lower dup baseline",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Regenerate the embedded migrations manifest after the wake_at rename",
           "en": "",
           "scope": null
         },
         {
           "it": "send_mail chat confirmation: end-to-end wiring test, prefer the pending twin, one entry for question and answer, 400 on an empty answer",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail waits: tag the right rules, catalog the two new MCP tools, test the forged-sender parser",
           "en": "",
           "scope": null
         },
@@ -226,6 +549,11 @@
         },
         {
           "it": "Primary claim, review fixes: the claiming node boots as the primary on the restored copy, the claim needs a fresh call from the primary, only a paired node can retire this server, and a returning primary holds every write until a node answers at its epoch",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail waits: split tool defs out of tool-catalog, trim status.ts, refresh golden, English names",
           "en": "",
           "scope": null
         },
@@ -282,6 +610,11 @@
           "en": "",
           "scope": "e2e",
           "breaking": false
+        },
+        {
+          "it": "Mail waits: wait_for_mail writes one row, one wake, one deadline",
+          "en": "",
+          "scope": null
         }
       ]
     }
