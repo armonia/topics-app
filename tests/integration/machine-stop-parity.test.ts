@@ -397,6 +397,23 @@ describe("an empty turn the machine stopped offers no retry, after a reload too"
     expect(rows.flatMap((m) => m.blocks ?? []).some((b) => b.kind === "machine-stop")).toBe(false);
   });
 
+  test("a scheduled job's empty turn stopped by the wall-clock cap: the line is written and the prompt is not resent", async () => {
+    const sk = "topic:empty-scheduled-job";
+    const c = await chatWith(sk);
+    await c.post({
+      messages: [{ role: "user", content: "job prompt EMPTY" }],
+      scheduledJob: { jobId: "j1", runId: "r1" },
+      clientMessageId: "job:j1:occ",
+    });
+
+    await c.abort(internalAbortRequest(sk, "wall-clock"));
+
+    const rows = c.ctx.loadLocalMessages(sk);
+    expect(noticeRows(rows)).toHaveLength(1);
+    expect(retryOffered(rows)).toBe(false);
+    expect(await c.resentAfterRestart()).toEqual([]);
+  });
+
   test("a fan-out attempt's chat is the board's too: the line is written", async () => {
     const sk = "topic:empty-attempt";
     const c = await chatWith(sk);
