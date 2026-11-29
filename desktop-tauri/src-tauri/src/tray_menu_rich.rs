@@ -178,7 +178,7 @@ pub fn build_menu_rich(snap: &Snapshot, prefs: Prefs, now: i64, machines: &[Mach
     if !m.is_empty() {
         m.push(Node::Sep);
     }
-    m.extend(crate::tray_menu_primary::primary_nodes(&snap.machines, now));
+    m.extend(crate::tray_menu_primary::primary_nodes(&snap.primary_machines, now));
     if let Some(panel) = snap.board.as_deref().and_then(|b| draw_quota_panel(&quota_cards(b), p)) {
         m.extend(card("quota", panel, Vec::new()));
     }
