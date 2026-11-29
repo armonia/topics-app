@@ -169,6 +169,28 @@ describe.skipIf(!hasAge)("age secret store", () => {
     expect(await store.read(TEST_NAME)).toBeNull();
   });
 
+  test("an identity under $CREDENTIALS_DIRECTORY with ACL-mask mode 440 is accepted; mode 444 and a loose explicit path are not", async () => {
+    const credentialsFolder = join(dir, "creds");
+    mkdirSync(credentialsFolder);
+    const credentialsFile = join(credentialsFolder, "secret-store-identity");
+    writeFileSync(credentialsFile, identityKey);
+    const before = process.env.CREDENTIALS_DIRECTORY;
+    process.env.CREDENTIALS_DIRECTORY = credentialsFolder;
+    try {
+      chmodSync(credentialsFile, 0o440);
+      const store = createAgeSecretStore({ allowlist: TEST_ALLOWLIST, secretsPath });
+      await store.pack({ [TEST_NAME]: "v" });
+      expect(await store.read(TEST_NAME)).toBe("v");
+      chmodSync(credentialsFile, 0o444);
+      await expect(createAgeSecretStore({ allowlist: TEST_ALLOWLIST, secretsPath }).read(TEST_NAME)).rejects.toThrow(/readable by group or other/);
+    } finally {
+      if (before === undefined) delete process.env.CREDENTIALS_DIRECTORY;
+      else process.env.CREDENTIALS_DIRECTORY = before;
+    }
+    chmodSync(identityPath, 0o440);
+    await expect(createAgeSecretStore({ allowlist: TEST_ALLOWLIST, identityPath, secretsPath }).read(TEST_NAME)).rejects.toThrow(/readable by group or other/);
+  });
+
   test("pack refuses when the identity has not been unlocked", async () => {
     const store = createAgeSecretStore({ allowlist: TEST_ALLOWLIST, identityPath: join(dir, "missing.age-key"), secretsPath });
     await expect(store.pack({ [TEST_NAME]: "x" })).rejects.toThrow();

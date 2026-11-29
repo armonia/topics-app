@@ -1,5 +1,22 @@
 [
   {
+    "version": "2.5.40",
+    "date": "2026-11-29",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "aggiorna durate shard dal nightly del 2026-11-29 [skip ci]",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.38",
     "date": "2026-11-29",
     "sections": {
@@ -7,6 +24,11 @@
       "fixes": [],
       "perf": [],
       "internal": [
+        {
+          "it": "Node row takes the hostname the node reports, so a primary switch finds a node paired through a tunnel",
+          "en": "",
+          "scope": null
+        },
         {
           "it": "pin spec-flow 0.8.1 and record the native-tag debt",
           "en": "",
@@ -30,7 +52,23 @@
           "scope": null
         },
         {
+          "it": "fix the 3 review-blocking defects on \"Nodo principale\" (T8)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "e2e F02: the slow tool runs 1200 ms, past the 250 ms anti-flash delay, and the wait names whether the body never opened or never closed",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Re-pairing finds a renamed node by address; credentials-dir identity accepts the ACL mask; reported hostname is cleaned",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Rename new identifiers to English words",
           "en": "",
           "scope": null
         },
@@ -41,6 +79,16 @@
         },
         {
           "it": "Mail waits: regenerate migrations manifest in version order after merging main",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Re-run CI for the node hostname and identity fixes",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Re-run CI: e2e chat red unrelated to the node hostname and identity changes",
           "en": "",
           "scope": null
         },
@@ -85,6 +133,11 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Re-run CI on top of main with the e2e fixes",
+          "en": "",
+          "scope": null
         },
         {
           "it": "swap-exhausted test: dump the state when the third round does not start (temporary diagnostic)",
@@ -201,6 +254,12 @@
           "scope": null
         },
         {
+          "it": "@covers MACHINE-08 on the primary tray test, add the delta spec",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "Renumber the time zone migration: 20261128110000 was taken by the card snooze on main, so the live DB would have skipped it",
           "en": "",
           "scope": null
@@ -270,6 +329,12 @@
           "it": "ciclo di vita: T0-T5 chiuse con la barra verde, T6 resta da applicare nel repo jarvis",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "Nodo principale submenu (who commands, since when, silent primary, hand over by hand with confirmation); /api/machines names the primary (T8, 1fd5c33b)",
+          "en": "",
+          "scope": null,
+          "breaking": false
         },
         {
           "it": "DISPATCHDASH-06 cerca il grafico dentro il pannello impostazioni",
