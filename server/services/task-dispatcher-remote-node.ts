@@ -370,7 +370,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
    */
   const lastNodeRun = {
     get: (taskId: string): string | null => svc.nodeRunOf(taskId),
-    set: (taskId: string, runId: string): void => svc.setNodeRun(taskId, runId),
+    set: (taskId: string, runId: string, briefedAt?: string): void => svc.setNodeRun(taskId, runId, briefedAt),
     delete: (taskId: string): void => svc.setNodeRun(taskId, null),
   };
   const lateComment = createLateCommentGate(host, lastNodeRun, (a) => isAgentAuthor(a));
@@ -759,7 +759,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         } catch { return false; /* best-effort */ }
       };
       try {
-        lastNodeRun.set(task.id, runId);
+        lastNodeRun.set(task.id, runId, briefedAt.toISOString());
       } catch (err) {
         // The write is refused (the primary fence turns the DB read-only): the run is born over
         // there and nothing here points at it, so it is cancelled now or it works orphaned.
@@ -1760,7 +1760,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     const seen = new Set<string>();
     const mirrorNote = report.comments.find((c) => c.kind === "service" && c.content.startsWith("Card specchiata da "));
     if (mirrorNote) seen.add(mirrorNote.id);
-    slot.node = { machineId, baseUrl, token, runId, fails: 0, seen, primed: true, ...(delegation ? { delegation } : {}) };
+    slot.node = { machineId, baseUrl, token, runId, fails: 0, seen, primed: true, briefedAt: svc.nodeRunBriefedAt(task.id) ?? undefined, ...(delegation ? { delegation } : {}) };
     return "reattached";
   }
 
