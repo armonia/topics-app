@@ -10,7 +10,7 @@ import { type ResourceFloorKind } from "./dispatch-capacity";
 import { daySpendSentence, heldResumeBlock, setHeldResumeBlock, type DispatchBlockKind } from "./dispatch-block-signal";
 import { classifyTurnError, type TurnEndInfo } from "../providers/stop-reason";
 import { runWithDelegatedDeadline } from "./task-dispatcher-delegated";
-import { isMirrorCard, WAITING_MEMORY, RESUME_SLOT_RETRY_MS, HELD_RESUME_REFRESH_MS, holdKey, RESUME_WAIT_OPENINGS, CHIP_QUEUED, CHIP_WORKING } from "./task-dispatcher-support";
+import { isMirrorCard, userClockLine, WAITING_MEMORY, RESUME_SLOT_RETRY_MS, HELD_RESUME_REFRESH_MS, holdKey, RESUME_WAIT_OPENINGS, CHIP_QUEUED, CHIP_WORKING } from "./task-dispatcher-support";
 import { warnIfBusy } from "../lib/sqlite-busy";
 import { onProjectResumed, type TurnOrigin } from "./turn-gate";
 import type { DispatcherCtx } from "./task-dispatcher-context";
@@ -65,6 +65,8 @@ export function createResume(ctx: DispatcherCtx) {
       // `docs/board-protocol.md` names the envelopes and the two `options`
       // descriptions as carriers of one string: the resume is an envelope.
       RECOMMENDED_OPTION_RULE,
+      // The clock of the person NOW: the agent comes back after hours, maybe after a border.
+      userClockLine(),
       `If you committed landable code, offer ONLY options=["${LAND_ACTION_LABEL}"] → the system does the LOCAL merge onto main (no push). You never do a git merge/push. Publishing online is separate, the human does it from the board's "Pubblica" control: do NOT propose it. No option at all if there is no committed code.`,
     ].join("\n");
   }

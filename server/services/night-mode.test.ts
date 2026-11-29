@@ -7,8 +7,16 @@
  *
  * @covers NIGHT-01, NIGHT-02, NIGHT-04
  */
-import { describe, test, expect } from "bun:test";
+import { describe, test, expect, beforeAll, afterAll } from "bun:test";
 import { decideNight, parseHHMM, deadlineFrom } from "./night-mode";
+import { restoreTimeZone, systemClock, systemDay } from "../../tests/helpers/system-clock";
+
+// "Until HH:MM" is the user's wall clock, i.e. `deviceTimeZone()` (here $TZ). The older tests
+// build `new Date("...T10:00:00")`, which reads the process zone: both are pinned on UTC for
+// the file and put back at the end.
+let savedTz: string | undefined;
+beforeAll(() => { savedTz = process.env.TZ; process.env.TZ = "UTC"; });
+afterAll(() => restoreTimeZone(savedTz));
 
 const base = {
   enabled: true,
@@ -56,6 +64,29 @@ describe("deadlineFrom", () => {
 
   test("orario malformato: nessuna scadenza calcolabile", () => {
     expect(deadlineFrom(new Date(), "boh")).toBeNull();
+  });
+
+  // 10:00 is the user's wall clock, in three zones with stable rules. The expected value comes
+  // from the operating system (`date`), not from the library the code uses.
+  test.each(["Europe/Rome", "America/New_York", "Asia/Kolkata"] as const)("%s: fine alle 10:00 sul muro dell'utente", (zone) => {
+    const started = new Date("2026-11-28T23:30:00Z");
+    const d = deadlineFrom(started, "10:00", zone)!;
+    expect(systemClock(zone, d.getTime())).toBe("10:00");
+    expect(d.getTime()).toBeGreaterThan(started.getTime());
+    expect(d.getTime() - started.getTime()).toBeLessThanOrEqual(25 * 3_600_000);
+    expect(systemDay(zone, d.getTime()) >= systemDay(zone, started.getTime())).toBe(true);
+  });
+
+  test("segue il fuso del dispositivo riletto a ogni chiamata, senza riavviare il processo", () => {
+    const started = new Date("2026-11-28T23:30:00Z");
+    process.env.TZ = "Europe/Rome";
+    const rome = deadlineFrom(started, "10:00")!;
+    process.env.TZ = "America/New_York";
+    const newYork = deadlineFrom(started, "10:00")!;
+    expect(systemClock("Europe/Rome", rome.getTime())).toBe("10:00");
+    expect(systemClock("America/New_York", newYork.getTime())).toBe("10:00");
+    expect(newYork.getTime() - rome.getTime()).toBe(6 * 3_600_000);
+    process.env.TZ = "UTC";
   });
 });
 
