@@ -2,14 +2,37 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.38 — 2026-11-29
+
+### Sotto il cofano
+- **design** · pin spec-flow 0.8.1 and record the native-tag debt
+- Revert «Merge pull request #1893»: PANE-03b rosso su main solo con questo ramo
+- slow topics list ignores a cancelled GET; undo of a closed tab refocuses it in the store
+- Rimette #1893 su main: PANE-03b non era suo
+- e2e F02: the slow tool runs 1200 ms, past the 250 ms anti-flash delay, and the wait names whether the body never opened or never closed
+- a live body follows its content height instead of stepping; swap-exhausted test waits for the round, not a clock
+- the content follower keeps its height across renders
+- keep the callback ref in an effect (lint)
+- follow a content change in the layout phase of its render
+- the open/close animation starts from its first painted frame
+- a fold uses a curve that is gentle at the start, so a late first frame does not step
+- the fold clock starts two frames after the fold is made
+- swap-exhausted test: dump the state when the third round does not start (temporary diagnostic)
+- swap-exhausted test: the third round is a third registered run, not a marker file the shell may touch twice
+
 ## 2.5.37 — 2026-11-29
 
 ### Sotto il cofano
+- ciclo di vita: una mail tagliata da un riavvio riprende da sola, senza doppioni
+- ciclo di vita: il git sincrono del contatore delle perdite e' dichiarato nell'elenco
 - retirePreviousRun legge node_run_id dal DB; test corsa solo nella colonna
+- la card a calendario sceglie il fuso fisso dal controllo a segmenti
+- check-bloat: i18n-en.ts registrato a 3860 con le stringhe del fuso
 
 ## 2.5.36 — 2026-11-28
 
 ### Sotto il cofano
+- change ciclo di vita: niente percorsi della cartella privata
 - ci-evidence: reuse the pull request already measuring an identical commit
 - Boot wait of a returning primary: every paired node must confirm the epoch, pairing stays open, and the wait is visible with a way out
 - Name the fake node behavior in American English, as the identifier gate expects
@@ -17,8 +40,13 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Fix the two gate findings of the boot wait: a test typed its fake identity too narrowly, and a store name the identifier gate does not know
 - Name the requirement the boot-wait tests prove, so the spec coverage sees them
 - il pin vale solo per le card in todo
+- Time zone follows the user: local schedules, long-lived processes, clock line in every envelope, setting in Appearance
+- ciclo di vita: le 14 perdite trovate dalla revisione, e l'invio tagliato resta aperto per Attilio
+- Recalculate local cron schedules when the zone changes; read hour histogram and floating iCal times in the user's zone
+- Renumber the time zone migration: 20261128110000 was taken by the card snooze on main, so the live DB would have skipped it
 - Fix CI reds: outbound set with primary:hold, deadline on claim command, banner without raw px
 - ci-evidence: fix review red after merging origin/main
+- fuso con lo stesso nome in ogni motore e card che scelgono il fuso fisso
 
 ## 2.5.35 — 2026-11-28
 
@@ -26,10 +54,16 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - **board** · asse memoria, il padding sinistro cresce con le cifre del massimo
 
 ### Sotto il cofano
+- niente fusione su un file in parte in stage, niente scritture sopra un agente
 - wiring test for the 15 s beat
+- node-pool: il bundle porta al nodo solo i commit che origin non ha
+- barra del ciclo di vita: posti fermi come li vede il freno, sonno e Mac in viaggio
+- Write every time shown to the user in the device time zone, not a fixed one
+- ciclo di vita: T0-T5 chiuse con la barra verde, T6 resta da applicare nel repo jarvis
 - **board** · DISPATCHDASH-06 cerca il grafico dentro il pannello impostazioni
 - **board** · DISPATCHDASH-06 un test per larghezza e massimo, navigazione fresca
 - **board** · DISPATCHDASH-06 accetta il massimo arrotondato dell'asse
+- findLostLines accanto al suo unico utente, perdite.ts dichiarato script a mano
 
 ## 2.5.34 — 2026-11-28
 
@@ -38,6 +72,14 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 
 ### Sotto il cofano
 - node-pool: handover gate on Linux, best-effort local machine id write (T5 review)
+- ciclo di vita senza perdite, sette tracce e una barra sola
+- il viaggio dentro la barra (altra rete, sonno, fuso)
+- migrazione del SOUL: rifiuta di perdere righe prima di scrivere
+- una card lanciata su un nodo non resta ferma dopo un riavvio
+- freno delle accensioni: cede al battito del nodo, il veto a nodo vivo non conta
+- nella cartella viva fotografa il lavoro e non chiede lo stash
+- node-pool: il nodo si riallinea a posti pieni, anche col commit solo sul Mac
+- barra del ciclo di vita: contatore delle perdite e passaggi su una copia
 
 ## 2.5.33 — 2026-11-28
 
