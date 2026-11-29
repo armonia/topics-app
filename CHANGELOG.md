@@ -2,16 +2,26 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.40 — 2026-11-29
+
+### Sotto il cofano
+- **e2e** · aggiorna durate shard dal nightly del 2026-11-29 [skip ci]
+
 ## 2.5.38 — 2026-11-29
 
 ### Sotto il cofano
+- Node row takes the hostname the node reports, so a primary switch finds a node paired through a tunnel
 - **design** · pin spec-flow 0.8.1 and record the native-tag debt
 - Revert «Merge pull request #1893»: PANE-03b rosso su main solo con questo ramo
 - slow topics list ignores a cancelled GET; undo of a closed tab refocuses it in the store
 - Rimette #1893 su main: PANE-03b non era suo
 - e2e F02: the slow tool runs 1200 ms, past the 250 ms anti-flash delay, and the wait names whether the body never opened or never closed
+- Re-pairing finds a renamed node by address; credentials-dir identity accepts the ACL mask; reported hostname is cleaned
+- Rename new identifiers to English words
 - Mail waits: raise dup baseline 5397 -> 5406 after merging main's drift
 - Mail waits: regenerate migrations manifest in version order after merging main
+- Re-run CI for the node hostname and identity fixes
+- Re-run CI: e2e chat red unrelated to the node hostname and identity changes
 - a live body follows its content height instead of stepping; swap-exhausted test waits for the round, not a clock
 - the content follower keeps its height across renders
 - keep the callback ref in an effect (lint)
@@ -19,6 +29,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - the open/close animation starts from its first painted frame
 - a fold uses a curve that is gentle at the start, so a late first frame does not step
 - the fold clock starts two frames after the fold is made
+- Re-run CI on top of main with the e2e fixes
 - swap-exhausted test: dump the state when the third round does not start (temporary diagnostic)
 - swap-exhausted test: the third round is a third registered run, not a marker file the shell may touch twice
 
