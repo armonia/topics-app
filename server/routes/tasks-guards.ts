@@ -13,6 +13,7 @@ import { parseTaskPatch, unapplicableFieldsBody, checkConstraintBody, type Field
 import { getTerminalSessionById } from "./terminal";
 import { AUTO_PROJECT_ID, commentAsksHuman, projectIdForPath, TaskServiceError, UNASSIGNED_PROJECT_ID, type Task } from "../services/tasks";
 import { clampLegMs, createChecksGate } from "../services/checks-gate";
+import { checksLanes } from "./tasks-checks-delivery";
 import { type TaskAttempt } from "../services/task-attempts";
 import { getEligibleGlobalOrchestratorSessionBySessionKey, isGlobalOrchestratorSession } from "../services/global-orchestrator-session";
 import { ERROR_STATUS, emitReviewReadyEdge, requestCardProcessStop } from "./tasks-shared";
@@ -26,6 +27,7 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
   const tellChatAboutChecksWait: TasksLate["tellChatAboutChecksWait"] = (...args) => late.tellChatAboutChecksWait(...args);
   const rememberDelivery: TasksLate["rememberDelivery"] = (...args) => late.rememberDelivery(...args);
   const forgetDeliveryMemo: TasksLate["forgetDeliveryMemo"] = (...args) => late.forgetDeliveryMemo(...args);
+  const settleDelivery: TasksLate["settleDelivery"] = (...args) => late.settleDelivery(...args);
   const captureDelivery: TasksLate["captureDelivery"] = (...args) => late.captureDelivery(...args);
 
   /**
@@ -39,7 +41,19 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
    * run. The GATE ITSELF IS UNCHANGED — a `visibile` card still needs a real
    * preview to enter review — only the wait for it got a leg.
    */
-  const previewGate = createChecksGate();
+  // SERIALIZING IT WOULD BE A REGRESSION OF ITS OWN: before this gate existed
+  // every PATCH booted its own preview inline, so N cards moving to review at
+  // once booted N dev servers at once. `createChecksGate()`'s default
+  // (`maxConcurrent: 1`) is tuned for the CPU-bound test suite below, where a
+  // sixth parallel run saturates the same 12 cores every other run needs; a
+  // preview boot is mostly install/network/readiness wait, not CPU, so there is
+  // no equivalent argument for queuing one 18-minute boot in front of every
+  // other card's. `checksLanes() * 4` keeps the same cores-aware shape without
+  // reintroducing that queue.
+  const previewGate = createChecksGate({ maxConcurrent: checksLanes() * 4 });
+  // So `settleDelivery` (tasks-checks-delivery.ts) knows a remembered PATCH
+  // must wait for THIS gate too, not just the checks one — see its leg below.
+  late.registerDeliveryGate((id) => previewGate.isRunning(id));
 
   /**
    * SECURITY: attachment paths are stored AND later handed to the agent as
@@ -572,6 +586,12 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
           run: async () => {
             try { await opts.preparePreview!(taskId); } catch { /* best-effort */ }
             const shot = (svc.get(taskId, { projectId })?.task.previewImage ?? "").trim();
+            // THE CLIENT MAY ALREADY BE GONE: a remembered PATCH (`rememberDelivery`
+            // above) only gets re-issued by something calling `settleDelivery` once
+            // this leg ends. The checks round below does that for ITSELF; this leg
+            // must too, or a client that stops polling after the first 202 leaves
+            // the card `in_progress` forever once the preview is ready.
+            settleDelivery(taskId);
             return { ok: !!shot, comment: shot };
           },
         }).catch(() => null);
@@ -587,6 +607,13 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
         if (previewLeg && "ok" in previewLeg) preview = previewLeg.comment;
       }
       if (!preview) {
+        // A REJECTED DELIVERY MUST NOT COME BACK BY ITSELF. Without this the
+        // remembered row (`rememberDelivery` above, if the preview leg itself
+        // went pending first) would survive the 409: a boot after the rejection
+        // would reissue the PATCH and reboot the preview of a card the agent
+        // never redelivered, exactly like `forgetDeliveryMemo` below does for
+        // the checks gate's own 409 (`review_needs_green_checks`).
+        forgetDeliveryMemo(taskId);
         return json({
           error:
             "this card is labelled `visibile` (it touches client/src), so the reviewer " +

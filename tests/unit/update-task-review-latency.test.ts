@@ -27,8 +27,8 @@ describe("update_task toward review does not block on the preview boot", () => {
       [taskId, value, new Date().toISOString()]);
   }
 
-  async function delivered(router: any) {
-    const t = await (await call(router, "POST", "/api/sessions/s1/tasks", { text: "x" }))!.json();
+  async function delivered(router: any, text = "x") {
+    const t = await (await call(router, "POST", "/api/sessions/s1/tasks", { text }))!.json();
     await call(router, "POST", `/api/sessions/s1/tasks/${t.id}/comments`, { content: "done, see demo/" });
     return t;
   }
@@ -99,5 +99,96 @@ describe("update_task toward review does not block on the preview boot", () => {
 
     const got = await (await call(router, "GET", `/api/sessions/s1/tasks/${t.id}`))!.json();
     expect(got.task.status).not.toBe("review");
+  });
+
+  test("if the client stops polling after the first 202, the card still lands in review by itself", async () => {
+    let release: (() => void) | null = null;
+    const previewReady = new Promise<void>((resolve) => { release = resolve; });
+    let routerRef: any;
+    const router = createTasksRouter(makeCtx(db, broadcasts), undefined, {
+      taskCheckoutRef: async () => ({ cwd: "/wt/of/the/card", commit: "abc1234" }),
+      taskWorktreeDirtProbe: async () => ({ ok: true, paths: [] }),
+      preparePreview: async (taskId: string) => {
+        await previewReady;
+        await call(routerRef, "PATCH", `/api/sessions/s1/tasks/${taskId}`, { previewImage: "/tmp/shot2.png" });
+      },
+    } as any);
+    routerRef = router;
+
+    const t = await delivered(router);
+    label(t.id, "visibile");
+
+    const pending = (await call(router, "PATCH", `/api/sessions/s1/tasks/${t.id}`,
+      { status: "review", summary: "delivery summary", legMs: 30 }))!;
+    expect(pending.status).toBe(202);
+
+    // The client never calls again: no more PATCH from here on. Only the boot
+    // finishing, which must re-issue the remembered PATCH itself.
+    release!();
+    await new Promise((r) => setTimeout(r, 400));
+
+    const got = await (await call(router, "GET", `/api/sessions/s1/tasks/${t.id}`))!.json();
+    expect(got.task.status).toBe("review");
+    expect(got.task.previewImage).toBe("/tmp/shot2.png");
+  });
+
+  test("a 409 after a pending preview leg forgets the remembered delivery, so a boot does not retry it", async () => {
+    let release: (() => void) | null = null;
+    const previewDone = new Promise<void>((resolve) => { release = resolve; });
+    const router = createTasksRouter(makeCtx(db, broadcasts), undefined, {
+      taskCheckoutRef: async () => ({ cwd: "/wt/of/the/card", commit: "abc1234" }),
+      taskWorktreeDirtProbe: async () => ({ ok: true, paths: [] }),
+      preparePreview: async () => { await previewDone; /* never writes a preview */ },
+    } as any);
+
+    const t = await delivered(router);
+    label(t.id, "visibile");
+
+    const deliver = () => call(router, "PATCH", `/api/sessions/s1/tasks/${t.id}`,
+      { status: "review", summary: "delivery summary", legMs: 30 });
+
+    const pending = (await deliver())!;
+    expect(pending.status).toBe(202);
+    expect(db.query("SELECT task_id FROM pending_deliveries WHERE task_id = ?").all(t.id).length).toBe(1);
+
+    release!();
+    let resp = (await deliver())!;
+    for (let i = 0; i < 20 && resp.status === 202; i++) {
+      await new Promise((r) => setTimeout(r, 5));
+      resp = (await deliver())!;
+    }
+    expect(resp.status).toBe(409);
+    expect(db.query("SELECT task_id FROM pending_deliveries WHERE task_id = ?").all(t.id).length).toBe(0);
+  });
+
+  test("two cards' preview boots run at once, not queued behind each other", async () => {
+    const started: string[] = [];
+    const releases: Record<string, () => void> = {};
+    const router = createTasksRouter(makeCtx(db, broadcasts), undefined, {
+      taskCheckoutRef: async () => ({ cwd: "/wt/of/the/card", commit: "abc1234" }),
+      taskWorktreeDirtProbe: async () => ({ ok: true, paths: [] }),
+      preparePreview: async (taskId: string) => {
+        started.push(taskId);
+        await new Promise<void>((resolve) => { releases[taskId] = resolve; });
+      },
+    } as any);
+
+    const a = await delivered(router, "card a");
+    label(a.id, "visibile");
+    const b = await delivered(router, "card b");
+    label(b.id, "visibile");
+
+    const deliver = (id: string) => call(router, "PATCH", `/api/sessions/s1/tasks/${id}`,
+      { status: "review", summary: "delivery summary", legMs: 30 });
+
+    const [respA, respB] = await Promise.all([deliver(a.id), deliver(b.id)]);
+    expect(respA!.status).toBe(202);
+    expect(respB!.status).toBe(202);
+    // Both booted — a single-lane gate would have left `b` queued, never
+    // calling `preparePreview` for it until `a`'s boot ended.
+    expect(started.sort()).toEqual([a.id, b.id].sort());
+
+    releases[a.id]?.();
+    releases[b.id]?.();
   });
 });
