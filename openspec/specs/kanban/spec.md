@@ -6191,3 +6191,12 @@ A card SHALL carry an auto-merge intent of `board` (default), `yes` or `no`, cha
 #### Scenario: the drawer shows the three choices
 - **GIVEN** an open task drawer
 - **THEN** the three choices SHALL sit next to the "Mac only" switch at phone and desktop widths
+
+### Requirement: KANBAN-LAND-NODE-CHECKOUT-01 — A node delivery is measured on the commit that is really the delivery
+
+When the meter takes a checkout on a node delivery, the router SHALL open it on the row's commit and re-attach it to the realigned tip when the delivery moved past that commit, so the green is written on the commit that is the delivery. A card with a land intent that stays still because its checks sit on another commit SHALL say so on the card, with both shas.
+
+#### Scenario: the router wires the checkout
+- **GIVEN** a node delivery whose commit is an ancestor of the realigned tip
+- **WHEN** the router builds the delivery checkout
+- **THEN** it SHALL open the checkout with the handed-in open on the row commit, ask whether the commit is an ancestor of the tip in that order, and re-attach the checkout to the tip
