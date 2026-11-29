@@ -5,7 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { freshDb, svc, PID } from "../../services/tasks-test-db";
-import { mailbox, message, withFileDbs } from "../inbox/inbox-test-support";
+import { mailbox, message, withFileDatabases } from "../inbox/inbox-test-support";
 import { commitRound } from "../inbox/store";
 import type { InboxAlert } from "../inbox/inbox";
 import type { Mailbox } from "../inbox/mailboxes";
@@ -24,7 +24,7 @@ const NOW = new Date(T0);
 const BOX: Mailbox = mailbox({ rulesEnabled: true, classifier: { argv: ["/bin/model"], env: {} }, adapter: { argv: ["/bin/adapter"], env: {}, canDraft: true } });
 const NO_DRAFT: Mailbox = mailbox({ name: "plain", rulesEnabled: true, adapter: { argv: ["/bin/adapter"], env: {} } });
 
-const fileDb = withFileDbs();
+const fileDb = withFileDatabases();
 
 const receive = (db: Database, engine: { onStored: (box: Mailbox, fresh: never[]) => void }, items: ReturnType<typeof message>[], isOwn = (_from: string) => false) =>
   commitRound(db, { mailbox: "box", messages: items, cursor: null, now: NOW, isOwn, onStored: (rows) => engine.onStored(BOX, rows as never[]) });
