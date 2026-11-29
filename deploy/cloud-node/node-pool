@@ -504,25 +504,61 @@ def pair(sl):
     raise RuntimeError("appaiamento: nessuna risposta")
 
 
+MODEL_ENV_FILE = "/etc/topics/model.env"
+# Runs on the node, reads the payload from stdin so the token never appears in a process argument list
+# (any local user can read /proc/*/cmdline). Files are replaced atomically.
+WIRE_MODEL_REMOTE = r"""
+import json, os, pwd, sys
+p = json.load(sys.stdin)
+def put(path, text, mode, owner=None):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    os.chmod(tmp, mode)
+    if owner:
+        u = pwd.getpwnam(owner)
+        os.chown(tmp, u.pw_uid, u.pw_gid)
+    os.replace(tmp, path)
+put("/etc/topics/model.env", p["envfile"], 0o600)
+put("/etc/systemd/system/topics.service.d/model.conf", p["dropin"], 0o644)
+put("/home/topics/.claude/settings.json", p["settings"], 0o600, "topics")
+"""
+
+
+def proxy_code(ip, port, tok):
+    """HTTP status of a real call to the model proxy from the node, with `tok`. The token goes in on
+    stdin as a curl config, never in argv. 000 = nothing answered."""
+    cfg = f'header = "Authorization: Bearer {tok}"\nheader = "Content-Type: application/json"\n'
+    r = ssh(ip, f"curl -s -m 15 -o /dev/null -w '%{{http_code}}' -K - -d '{{\"model\":\"claude-sonnet-4-5\",\"messages\":[{{\"role\":\"user\",\"content\":\"ping\"}}]}}' "
+                f"'http://127.0.0.1:{port}/v1/messages/count_tokens?beta=true'", timeout=30, inp=cfg)
+    return r.stdout.strip() or "000"
+
+
 def wire_model(sl):
     """Il CLI del nodo usa i modelli del Mac dal tunnel -R: nessun login sul nodo."""
     tok = mac("POST", f"/api/machines/{sl['machine_id']}/model-token")["token"]
-    env = {"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{rport(sl)}", "ANTHROPIC_AUTH_TOKEN": tok}
-    settings = json.dumps({"env": env})
-    dropin = "[Service]\n" + "".join(f"Environment={k}={v}\n" for k, v in env.items())
-    script = (f"mkdir -p /home/topics/.claude /etc/systemd/system/topics.service.d && "
-              f"echo {base64.b64encode(settings.encode()).decode()} | base64 -d > /home/topics/.claude/settings.json && "
-              f"echo {base64.b64encode(dropin.encode()).decode()} | base64 -d > /etc/systemd/system/topics.service.d/model.conf && "
-              f"chmod 600 /etc/systemd/system/topics.service.d/model.conf && chown -R topics:topics /home/topics/.claude && "
-              f"systemctl daemon-reload && systemctl restart topics.service")
-    r = ssh(sl["ip"], script, timeout=60)
+    base = f"http://127.0.0.1:{rport(sl)}"
+    # The token lives in a root-only EnvironmentFile: `systemctl show -p Environment` prints every
+    # Environment= value to any local user, while an EnvironmentFile shows only its path.
+    payload = {
+        "settings": json.dumps({"env": {"ANTHROPIC_BASE_URL": base, "ANTHROPIC_AUTH_TOKEN": tok}}),
+        "dropin": f"[Service]\nEnvironment=ANTHROPIC_BASE_URL={base}\nEnvironmentFile={MODEL_ENV_FILE}\n",
+        "envfile": f"ANTHROPIC_AUTH_TOKEN={tok}\n",
+    }
+    r = ssh(sl["ip"], f"python3 -c '{WIRE_MODEL_REMOTE}' && systemctl daemon-reload && systemctl restart topics.service",
+            timeout=60, inp=json.dumps(payload))
     if r.returncode != 0:
         raise RuntimeError(f"modello sul nodo: {r.stderr.strip()[-200:]}")
+    code = "000"
     for _ in range(60):
-        r = ssh(sl["ip"], "curl -s -m 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:3333/__daemon/healthz", timeout=20)
-        if r.stdout.strip() not in ("", "000"):
+        code = proxy_code(sl["ip"], rport(sl), tok)
+        if code == "200":
             break
         time.sleep(2)
+    if code != "200":
+        raise RuntimeError(f"modello sul nodo: il proxy risponde {code} al token nuovo")
     ssh(sl["ip"], "curl -s -m 5 -X PATCH -H 'Content-Type: application/json' -d '{\"autoDispatch\":true}' http://127.0.0.1:3333/api/all-boards/settings", timeout=20)
     try:
         mac("PATCH", f"/api/machines/{sl['machine_id']}", {"name": f"Nodo cloud {sl['n']}"})
