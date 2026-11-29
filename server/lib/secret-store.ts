@@ -258,9 +258,12 @@ const CREDENTIALS_DIR_ENV = "CREDENTIALS_DIRECTORY";
 const IDENTITY_CREDENTIAL_NAME = "secret-store-identity";
 
 /** A file readable by anyone but its owner is refused outright: never trusted as an identity source. */
-function readIdentityFile(path: string): string {
+function readIdentityFile(path: string, opts: { fromCredentialsDir?: boolean } = {}): string {
   const mode = statSync(path).mode & 0o777;
-  if (mode & 0o077) throw new Error(`refusing identity file "${path}": readable by group or other (mode ${mode.toString(8)})`);
+  // Under the service's private credentials mount systemd adds an ACL for the service user, and the ACL
+  // mask shows as group bits (0440): only "other" access is refused there; every other path stays strict.
+  const forbidden = opts.fromCredentialsDir ? 0o007 : 0o077;
+  if (mode & forbidden) throw new Error(`refusing identity file "${path}": readable by group or other (mode ${mode.toString(8)})`);
   return readFileSync(path, "utf8");
 }
 
@@ -275,7 +278,7 @@ function resolveIdentity(opts: AgeSecretStoreOptions): string | null {
   const credentialsDir = process.env[CREDENTIALS_DIR_ENV];
   if (credentialsDir) {
     const credentialPath = join(credentialsDir, IDENTITY_CREDENTIAL_NAME);
-    if (existsSync(credentialPath)) return readIdentityFile(credentialPath);
+    if (existsSync(credentialPath)) return readIdentityFile(credentialPath, { fromCredentialsDir: true });
   }
   if (opts.identityPath && existsSync(opts.identityPath)) return readIdentityFile(opts.identityPath);
   return null;
