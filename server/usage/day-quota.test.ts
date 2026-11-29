@@ -53,8 +53,8 @@ describe("a limit as a share of the day's quota", () => {
     expect(resolveProjectLimit("p", 2500, { unit: "currency", ctx })).toBe(2500);
   });
 
-  test("nobody chose: the default of Settings (10 percent); None stays none; no quota reading fails open", () => {
-    expect(resolveProjectLimit("p", undefined, { ctx })).toBe(2.3);
+  test("nobody chose: no limit (the default of Settings is only proposed); None stays none; no quota reading fails open", () => {
+    expect(resolveProjectLimit("p", undefined, { ctx })).toBeNull();
     expect(resolveProjectLimit("p", null, { unit: "pct", ctx })).toBeNull();
     expect(resolveProjectLimit("p", 40, { unit: "pct", ctx: { ...ctx, dayQuotaPoints: null } })).toBeNull();
   });
@@ -95,8 +95,14 @@ describe("the gate on a percentage", () => {
     expect(readProjectLimitSetting(db, "p")).toMatchObject({ unit: "points", value: 5, chosen: true, limit: 5 });
   });
 
-  test("Settings' default unit and number apply to a project without a row", () => {
+  test("Settings' default unit and number are proposed for a project without a row, but do not limit it", () => {
     db.run("UPDATE app_settings SET quota_default_limit = 7, quota_default_unit = 'points' WHERE id = 1");
-    expect(readProjectLimitSetting(db, "new")).toMatchObject({ unit: "points", value: 7, chosen: false, limit: 7 });
+    expect(readProjectLimitSetting(db, "new")).toMatchObject({ unit: "points", value: 7, chosen: false, limit: null });
+  });
+
+  test("a project without a row is never paused, however much it measured", () => {
+    const quota50 = { dayQuotaPoints: 50, defaults: { value: 10, unit: "pct" as const } };
+    expect(pauseState(null, 45, NOW, quota50).paused).toBe(false);
+    expect(openPauseIfNeeded(db, "norow", 45, NOW)).toBe(false);
   });
 });

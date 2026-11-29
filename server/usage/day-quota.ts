@@ -80,11 +80,25 @@ export function accountsFromHistory(samples: QuotaHistorySample[], nowMs: number
     }));
 }
 
+let lastWarnAt = 0;
+const WARN_EVERY_MS = 3_600_000;
+
+/** Fail open, but say why (at most once an hour): a percentage limit does not brake while the quota cannot be read. */
+function unreadable(reason: string): null {
+  const now = Date.now();
+  if (now - lastWarnAt > WARN_EVERY_MS) {
+    lastWarnAt = now;
+    console.warn(`[day-quota] day quota unreadable, percentage limits do not brake: ${reason}`);
+  }
+  return null;
+}
+
 /** Today's quota from the history file; `null` when there is none or nothing in it can be used. Never throws. */
 export function readDayQuotaPoints(nowMs: number = Date.now(), file: string = usageHistoryFile()): number | null {
   try {
     const samples = readHistory(file);
-    if (!samples) return null;
-    return dayQuotaPoints(accountsFromHistory(samples, nowMs), nowMs);
-  } catch { return null; }
+    if (!samples) return unreadable("no usage history");
+    const q = dayQuotaPoints(accountsFromHistory(samples, nowMs), nowMs);
+    return q === null ? unreadable("no account with a known reset") : q;
+  } catch (e) { return unreadable(e instanceof Error ? e.message : String(e)); }
 }
