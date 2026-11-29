@@ -22,14 +22,14 @@ function makeNode(runId: string): NodeSlot {
 function makeHost(task: { status: string }, inFlight: Map<string, RemoteRunSlot>) {
   const releaseCalls: unknown[] = [];
   const host: Pick<RemoteNodeHost, "svc" | "log" | "inFlight" | "releaseAndEmit" | "client"> = {
-    client: { cancelRun: async () => {} } as RemoteNodeHost["client"],
+    client: { cancelRun: async () => {} } as unknown as RemoteNodeHost["client"],
     svc: {
       get: () => ({ task, comments: [{ author: "user", kind: "comment", content: "fix it", createdAt: LATE_COMMENT_AT }] }),
       addComment: () => {},
     } as unknown as RemoteNodeHost["svc"],
     log: () => {},
     inFlight,
-    releaseAndEmit: (args: unknown) => { releaseCalls.push(args); task.status = "todo"; },
+    releaseAndEmit: ((args: unknown) => { releaseCalls.push(args); task.status = "todo"; return task; }) as unknown as RemoteNodeHost["releaseAndEmit"],
   };
   return { host: host as RemoteNodeHost, releaseCalls };
 }
