@@ -52,6 +52,12 @@
           "scope": null
         },
         {
+          "it": "fix the 3 review-blocking defects on \"Nodo principale\" (T8)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "e2e F02: the slow tool runs 1200 ms, past the 250 ms anti-flash delay, and the wait names whether the body never opened or never closed",
           "en": "",
           "scope": null
@@ -248,6 +254,12 @@
           "scope": null
         },
         {
+          "it": "@covers MACHINE-08 on the primary tray test, add the delta spec",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "Renumber the time zone migration: 20261128110000 was taken by the card snooze on main, so the live DB would have skipped it",
           "en": "",
           "scope": null
@@ -317,6 +329,12 @@
           "it": "ciclo di vita: T0-T5 chiuse con la barra verde, T6 resta da applicare nel repo jarvis",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "Nodo principale submenu (who commands, since when, silent primary, hand over by hand with confirmation); /api/machines names the primary (T8, 1fd5c33b)",
+          "en": "",
+          "scope": null,
+          "breaking": false
         },
         {
           "it": "DISPATCHDASH-06 cerca il grafico dentro il pannello impostazioni",
