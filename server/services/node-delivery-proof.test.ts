@@ -19,8 +19,9 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 /** A checkout where a node's branch was only PLANTED: a ref, no worktree, no topic. */
-function plantedRepo(touchUi: boolean): string {
+function plantedRepo(touchUi: boolean, withDeps = true): string {
   const repo = mkdtempSync(join(tmpdir(), "node-proof-"));
+  if (withDeps) mkdirSync(join(repo, "node_modules"), { recursive: true });
   git(repo, "init", "-q", "-b", "main");
   git(repo, "config", "user.email", "t@t");
   git(repo, "config", "user.name", "t");
@@ -150,6 +151,35 @@ describe("createNodeProver", () => {
     await prove();
     expect(linked).toBe(true);
     expect(existsSync(join(repo, "node_modules", "dep", "index.js"))).toBe(true);
+  });
+
+  test("a repo without node_modules: a note, no checkout, no floor read, no install", async () => {
+    const repo = plantedRepo(true, false);
+    const { notes, events, root, prove, floorReads } = harness(repo);
+    expect(await prove()).toBeNull();
+    expect(notes[0]).toContain("Dipendenze non installate");
+    expect(events).toEqual([]);
+    expect(floorReads()).toBe(0);
+    expect(readdirSync(root)).toEqual([]);
+  });
+
+  test("a server registered after the deadline is stopped too", async () => {
+    const repo = plantedRepo(true);
+    let live = false;
+    let finishPrepare: () => void = () => {};
+    const stops: boolean[] = [];
+    const { prove } = harness(
+      repo,
+      {
+        prepare: () => new Promise<void>((resolve) => { finishPrepare = () => { live = true; resolve(); }; }),
+        stopPreview: async () => { stops.push(live); },
+      },
+      { proveTimeoutMs: 30 },
+    );
+    expect(await prove()).toBeNull();
+    finishPrepare();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(stops).toContain(true);
   });
 
   test("the checkout is removed even when the preparation throws, and a note says why", async () => {

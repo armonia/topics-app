@@ -137,6 +137,13 @@ export function createNodeProver(deps: NodeProofDeps, opts: NodeProofOptions = {
     return links;
   }
 
+  /** The first dependency folder the preview needs and the repo lacks, `null` when all are there. */
+  function missingDeps(repo: string): string | null {
+    if (!existsSync(join(repo, "node_modules"))) return "node_modules";
+    if (existsSync(join(repo, "client", "package.json")) && !existsSync(join(repo, "client", "node_modules"))) return "client/node_modules";
+    return null;
+  }
+
   async function run(args: { taskId: string; projectId: string; branch: string }): Promise<string | null> {
     const { taskId, projectId, branch } = args;
     const repo = deps.repoPathOf(taskId);
@@ -150,6 +157,13 @@ export function createNodeProver(deps: NodeProofDeps, opts: NodeProofOptions = {
 
     // Nothing to prove: no checkout, no floor read, no server.
     if (!deps.touchesUi(taskId, repo, branch)) return null;
+
+    // No dependencies in the main checkout: the preview contract would run a full install inside the scratch checkout.
+    const missing = missingDeps(repo);
+    if (missing) {
+      note(`Dipendenze non installate nel checkout principale (${missing}): nessuna prova, nessun checkout creato. Installale e rimanda la card al nodo (todo).`);
+      return null;
+    }
 
     const blocked = await waitForFloor();
     if (blocked) {
@@ -178,11 +192,14 @@ export function createNodeProver(deps: NodeProofDeps, opts: NodeProofOptions = {
 
       prepared = true;
       let timer: ReturnType<typeof setTimeout> | undefined;
+      const prepRun = deps.prepare(taskId);
       const outcome = await Promise.race([
-        deps.prepare(taskId).then(() => "done" as const),
+        prepRun.then(() => "done" as const),
         new Promise<"timeout">((resolve) => { timer = setTimeout(() => resolve("timeout"), proveTimeoutMs); }),
       ]).finally(() => clearTimeout(timer));
       if (outcome === "timeout") {
+        // The preparation is only abandoned, not cancelled: a server it registers after the deadline would live forever.
+        prepRun.then(() => undefined, () => undefined).then(() => deps.stopPreview(taskId)).catch((err) => deps.log(`[node-proof] late stop ${taskId}`, err));
         note(`La preparazione dell'anteprima ha superato ${Math.round(proveTimeoutMs / 60_000)} minuti: server chiuso, checkout rimosso. Rimanda la card al nodo (todo) per riprovare.`);
         return null;
       }
