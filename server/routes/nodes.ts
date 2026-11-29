@@ -631,8 +631,8 @@ export function createNodesRouter(ctx: AppContext, opts: NodesRouterOpts): Route
       // would make every rerun after a DELETE (KANBAN-77) fail with a
       // constraint error instead of starting.
       const key = RUN_KEY_PREFIX + originTaskId;
-      const prior = db.query("SELECT id, project_id, archived, status, dispatch_state FROM tasks WHERE claude_task_id = ?").get(key) as
-        | { id: string; project_id: string; archived: number; status: string; dispatch_state: string | null }
+      const prior = db.query("SELECT id, project_id, archived, status, dispatch_state, text, base_branch FROM tasks WHERE claude_task_id = ?").get(key) as
+        | { id: string; project_id: string; archived: number; status: string; dispatch_state: string | null; text: string; base_branch: string | null }
         | null;
       // The same origin card from another server's credential is not its run to resend.
       const nodeCaller = identity?.deviceId && isNodeDevice(db, identity.deviceId) ? identity.deviceId : null;
@@ -642,7 +642,12 @@ export function createNodesRouter(ctx: AppContext, opts: NodesRouterOpts): Route
       if (prior && prior.archived === 0) {
         // A finished copy is a resend: archive it, or its old delivery replays (13/11).
         const idle = prior.dispatch_state !== "working" && prior.dispatch_state !== "starting";
-        if (!(idle && (prior.status === "review" || prior.status === "done"))) return json({ runId: prior.id, projectId: prior.project_id });
+        // An idle copy parked in backlog (failed start) or queued with a different
+        // request is a new delivery too: replaying it would retry the old branch forever.
+        const requestedBase = nodeRunBaseBranch(body.baseBranch) ?? null;
+        const stale = idle && (prior.status === "review" || prior.status === "done" || prior.status === "backlog"
+          || (prior.status === "todo" && (prior.base_branch !== requestedBase || prior.text !== text)));
+        if (!stale) return json({ runId: prior.id, projectId: prior.project_id });
         const resp = await opts.deleteBoardTask(prior.project_id, prior.id);
         if (!resp) return json({ error: "board delete unavailable", code: "internal" }, 500);
         if (!resp.ok) {
