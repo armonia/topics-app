@@ -3,7 +3,9 @@ import type { AppContext, RouteHandler } from "../types";
 import { sliceFromCursor } from "../lib/log-cursor";
 import { detectScripts, resolveScript, MANIFESTS } from "../lib/project-scripts";
 import { augmentEnv, wrapPty, stripAnsi } from "../utils/path-env";
-import { killProcessTree } from "../lib/process-tree";
+import { getDescendantPids, killProcessTree } from "../lib/process-tree";
+import { getListeningPorts } from "../lib/listening-ports";
+import { portsInUse, type PortInUse } from "../lib/occupied-ports";
 import { getTerminalSessionById } from "./terminal";
 import { shellProcessKey } from "../../shared/background-shell-registry";
 import { awaitProcess, clampWaitTimeout, compileUntil, openWatch, watchesForProcess, WAIT_DEFAULT_TIMEOUT_MS } from "../lib/process-wait";
@@ -197,6 +199,16 @@ export function createProcessesRouter(ctx: AppContext): RouteHandler {
 
   const getScript = (id: string): ScriptProcess | undefined =>
     runningScripts.get(id) || recentScripts.find(r => r.processId === id);
+
+  /** Every listening port with the project whose tracked process tree owns it (any project, not just the asking one). */
+  async function portsInUseAcrossProjects(): Promise<PortInUse[]> {
+    const owners = new Map<number, string>();
+    for (const sp of runningScripts.values()) {
+      if (!sp.pid) continue;
+      for (const pid of await getDescendantPids(sp.pid)) if (!owners.has(pid)) owners.set(pid, sp.projectPath);
+    }
+    return portsInUse(await getListeningPorts(), (pid) => owners.get(pid), Number(process.env.BUN_PORT) || 3333);
+  }
 
   /** Build the `{ scripts }` payload, optionally filtered to one project path. */
   async function serializeScripts(filterCwd?: string, withPorts = true): Promise<{ scripts: any[] }> {
@@ -507,7 +519,7 @@ export function createProcessesRouter(ctx: AppContext): RouteHandler {
       if (m) {
         const r = resolveSessionCwd(decodeURIComponent(m[1]));
         if ("error" in r) return r.error;
-        return json(await serializeScripts(r.path));
+        return json({ ...(await serializeScripts(r.path)), portsInUse: await portsInUseAcrossProjects() });
       }
     }
 
