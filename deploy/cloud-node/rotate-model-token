@@ -1,0 +1,135 @@
+#!/bin/sh
+# Rotates the model proxy token of a cloud node and keeps it out of `systemctl show` (root-only
+# EnvironmentFile). Run it from the operator machine that runs the primary Topics, never from the
+# node itself: the restart of topics.service would kill the agent running it.
+#
+#   MACHINE_ID=<machine id> rotate-model-token root@<node> <base-url>
+#
+# <base-url> is the proxy as the node sees it (the reverse tunnel, e.g. http://127.0.0.1:3301).
+# Order, so the node is never left on a dead token:
+#   1. mint the new token on the primary KEEPING the old one valid (both accepted);
+#   2. upload it over stdin, run the swap as a detached script on the node (survives an ssh drop);
+#   3. the swap restarts topics.service and proves the NEW token with a real proxy call (200);
+#      anything else puts the old files back by itself (the old token still works);
+#   4. only after a proven swap the old token is revoked, then checked to answer 401 and its copy
+#      on the node is deleted.
+# Tokens travel on stdin and in 0600 files, never in a command line, and are never printed.
+# Overridable for tests: SSH_BIN, CURL_BIN, SLEEP_BIN.
+set -eu
+umask 077
+target="${1:?usage: MACHINE_ID=... rotate-model-token root@node base-url}"
+base_url="${2:?base url of the model proxy, as seen by the node}"
+: "${MACHINE_ID:?MACHINE_ID is empty}"
+mac_url="${MAC_URL:-http://127.0.0.1:3333}"
+wait_s="${HEALTH_WAIT:-120}"
+ssh_bin="${SSH_BIN:-ssh}"
+curl_bin="${CURL_BIN:-curl}"
+sleep_bin="${SLEEP_BIN:-sleep}"
+run="/root/.model-swap.$(date +%s).$$"
+
+rssh() { "$ssh_bin" "$target" "$@"; }
+
+# Pulls a JSON field out of stdin without putting it in a command line.
+json_field() { python3 -c 'import json,sys; print(json.load(sys.stdin).get(sys.argv[1], ""))' "$1"; }
+
+finish() { # new|old
+  printf '{"keep":"%s"}' "$1" | "$curl_bin" -s -m 10 -X POST -H 'Content-Type: application/json' -d @- \
+    "$mac_url/api/machines/$MACHINE_ID/model-token/finish" >/dev/null
+}
+
+tokfile=$(mktemp)
+trap 'rm -f "$tokfile"' EXIT
+"$curl_bin" -s -m 10 -X POST "$mac_url/api/machines/$MACHINE_ID/model-token?keepPrevious=1" | json_field token > "$tokfile"
+grep -q '^tmt_' "$tokfile" || { echo "mint failed" >&2; exit 1; }
+
+# Fresh directory per run: no leftovers from a previous rotation can steer this rollback.
+rssh "umask 077; mkdir -p '$run/backup' && cat > '$run/new.token'" < "$tokfile"
+rssh "umask 077; cat > '$run/swap.sh'" <<SWAP_END
+#!/bin/sh
+set -u
+umask 077
+R='$run'; B="\$R/backup"; D=/etc/systemd/system/topics.service.d; E=/etc/topics/model.env
+S=/home/topics/.claude/settings.json
+mkdir -p /etc/topics "\$D"
+# code <tokenfile>: HTTP status of a real proxy call with that token (000 = no answer)
+code() {
+  { printf 'header = "Authorization: Bearer '; tr -d '\n' < "\$1"; printf '"\nheader = "Content-Type: application/json"\n'; } > "\$R/curl.cfg"
+  curl -s -m 15 -o /dev/null -w '%{http_code}' -K "\$R/curl.cfg" \
+    -d '{"model":"claude-sonnet-4-5","messages":[{"role":"user","content":"ping"}]}' \
+    '$base_url/v1/messages/count_tokens?beta=true'
+}
+if [ "\${1:-}" = check-old ]; then code "\$R/old.token"; exit 0; fi
+for f in "\$D/model.conf" "\$E" "\$S"; do
+  n=\$(basename "\$f")
+  if [ -f "\$f" ]; then cp -p "\$f" "\$B/\$n"; else : > "\$B/\$n.absent"; fi
+done
+# The old token: from the EnvironmentFile, or from the Environment= line of the pre-migration drop-in.
+{ sed -n 's/^ANTHROPIC_AUTH_TOKEN=//p' "\$E" 2>/dev/null; sed -n 's/^Environment=ANTHROPIC_AUTH_TOKEN=//p' "\$D/model.conf" 2>/dev/null; } | head -n 1 > "\$R/old.token"
+python3 - "\$R/new.token" "\$E" "\$S" "$base_url" <<'PY'
+import json, os, pwd, sys
+tokfile, envfile, settings, base = sys.argv[1:5]
+tok = open(tokfile).read().strip()
+def put(path, text, mode, owner=None):
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    os.chmod(tmp, mode)
+    if owner:
+        u = pwd.getpwnam(owner); os.chown(tmp, u.pw_uid, u.pw_gid)
+    os.replace(tmp, path)
+put(envfile, "ANTHROPIC_AUTH_TOKEN=%s\n" % tok, 0o600)
+put("/etc/systemd/system/topics.service.d/model.conf",
+    "[Service]\nEnvironment=ANTHROPIC_BASE_URL=%s\nEnvironmentFile=%s\n" % (base, envfile), 0o644)
+try:
+    d = json.load(open(settings))
+except Exception:
+    d = {}
+d.setdefault("env", {})["ANTHROPIC_AUTH_TOKEN"] = tok
+d["env"]["ANTHROPIC_BASE_URL"] = base
+put(settings, json.dumps(d), 0o600, "topics")
+PY
+systemctl daemon-reload; systemctl restart topics.service
+i=0; ok=0
+while [ "\$i" -lt $wait_s ]; do
+  if [ "\$(code "\$R/new.token")" = 200 ]; then ok=1; break; fi
+  i=\$((i+3)); sleep 3
+done
+if [ "\$ok" = 1 ]; then echo ok > "\$R/result"; rm -f "\$R/new.token" "\$R/curl.cfg"; exit 0; fi
+# Not proven: the old token is still valid on the primary, put the old files back.
+for f in "\$D/model.conf" "\$E" "\$S"; do
+  n=\$(basename "\$f")
+  if [ -f "\$B/\$n.absent" ]; then rm -f "\$f"; else cp -p "\$B/\$n" "\$f"; fi
+done
+systemctl daemon-reload; systemctl restart topics.service
+rm -f "\$R/new.token" "\$R/curl.cfg"
+echo rolled-back > "\$R/result"
+SWAP_END
+rssh "chmod 700 '$run/swap.sh'; setsid nohup '$run/swap.sh' >/dev/null 2>&1 < /dev/null &"
+
+result=""
+i=0
+while [ "$i" -lt $((wait_s + 360)) ]; do
+  result=$(rssh "cat '$run/result' 2>/dev/null" || true)
+  [ -n "$result" ] && break
+  i=$((i+5)); "$sleep_bin" 5
+done
+
+case "$result" in
+  ok)
+    finish new
+    # The old token must now be refused. Its copy lives only in the backup directory of this run.
+    oldcode=$(rssh "'$run/swap.sh' check-old" || true)
+    [ "$oldcode" = 401 ] || { echo "old token not refused (got $oldcode)" >&2; rssh "rm -rf '$run'"; exit 3; }
+    rssh "rm -rf '$run'"
+    echo "swap: ok (new token accepted, old one refused)"
+    ;;
+  rolled-back)
+    finish old
+    rssh "rm -rf '$run'"
+    echo "swap: rolled back, old token kept" >&2; exit 1
+    ;;
+  *)
+    echo "swap: no result; the node rolls back by itself, both tokens stay valid until you rerun or call finish" >&2; exit 2
+    ;;
+esac
