@@ -1,3 +1,4 @@
+// @covers KANBAN-LAND-NODE-CHECKOUT-01
 import { describe, expect, test } from "bun:test";
 import { nodeDeliveryCheckoutFor } from "./tasks-router";
 
