@@ -11,6 +11,10 @@
  *      (the output is empty by construction, so it silently falls back to GitHub
  *      today, but a rename or a reordering could resurrect the hole unnoticed).
  *
+ * A third way is a silent skip, not a fork hole: a job that needs light-placement
+ * and carries no status function in its `if:` (bare `success()`) skips itself on a
+ * fork PR and whenever the pool is switched off, instead of falling back to GitHub.
+ *
  * @covers GATE-25
  */
 import { describe, expect, it } from "bun:test";
@@ -61,6 +65,22 @@ describe("light-placement never reaches a fork PR", () => {
     }
     // At least the nine light jobs this card moved (card e2e2c6c9): a regression that
     // strips every reference would pass this test for the wrong reason.
+    expect(checked).toBeGreaterThanOrEqual(9);
+  });
+
+  it("every job that needs light-placement carries a status function in its if:, never a bare success()", () => {
+    const jobs = allJobNames();
+    let checked = 0;
+    for (const job of jobs) {
+      if (job === "light-placement") continue;
+      const body = jobBody(job);
+      const needsLine = body.match(/^\s*needs:\s*(.*)$/m);
+      if (!needsLine || !needsLine[1].includes("light-placement")) continue;
+      checked++;
+      const ifLine = body.match(/^\s*if:\s*\$\{\{(.*)\}\}\s*$/m);
+      expect(ifLine, `job "${job}" needs light-placement but has no if:`).not.toBeNull();
+      expect(ifLine![1]).toMatch(/\b(cancelled|success|failure|always)\(\)/);
+    }
     expect(checked).toBeGreaterThanOrEqual(9);
   });
 });

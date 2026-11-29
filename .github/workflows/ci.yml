@@ -270,8 +270,11 @@ jobs:
         if: ${{ github.event_name != 'pull_request' }}
         run: git fetch --no-tags --depth=1 origin +main:refs/remotes/origin/main
 
-      # The secret store tests drive the real age and age-keygen binaries.
+      # The secret store tests drive the real age and age-keygen binaries. Already
+      # installed at the system level on our own runners (deploy/permanent-node/ci-runners.sh):
+      # their users have no sudo, and this step would turn the job red there.
       - name: Install age
+        if: ${{ runner.environment == 'github-hosted' }}
         run: |
           for attempt in 1 2 3; do
             sudo apt-get update -qq && sudo apt-get install -y -qq age && exit 0
@@ -324,7 +327,7 @@ jobs:
   process-groups:
     timeout-minutes: 15
     needs: [changes, light-placement]
-    if: ${{ needs.changes.outputs.process_groups != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.process_groups != 'false' }}
     strategy:
       fail-fast: false
       matrix:
@@ -1366,7 +1369,7 @@ jobs:
     timeout-minutes: 22
     continue-on-error: true
     needs: [changes, light-placement]
-    if: ${{ needs.changes.outputs.e2e != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.e2e != 'false' }}
     runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
     permissions:
       contents: read
@@ -2056,15 +2059,17 @@ jobs:
       # ripristinava i file ma non i link -dev (run 42844534396: «unable to
       # find library -lcairo»).
       - name: Cache Linux webview .deb
-        if: matrix.os == 'ubuntu-latest'
+        if: ${{ matrix.os == 'ubuntu-latest' && runner.environment == 'github-hosted' }}
         uses: actions/cache@v4
         with:
           path: ~/apt-debs
           key: apt-webview-${{ runner.os }}-${{ hashFiles('.github/workflows/ci.yml') }}
           restore-keys: apt-webview-${{ runner.os }}-
 
+      # Already installed at the system level on our own runners (deploy/permanent-node/ci-runners.sh):
+      # their users have no sudo, and this step would turn the job red there.
       - name: Install Linux webview deps
-        if: matrix.os == 'ubuntu-latest'
+        if: ${{ matrix.os == 'ubuntu-latest' && runner.environment == 'github-hosted' }}
         run: |
           mkdir -p ~/apt-debs/partial
           sudo rm -f /var/lib/man-db/auto-update

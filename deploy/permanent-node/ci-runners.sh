@@ -43,7 +43,12 @@ PW_VERSION=${PW_VERSION:-1.59.1}
 export DEBIAN_FRONTEND=noninteractive
 
 apt-get -o DPkg::Lock::Timeout=600 update -qq
-apt-get -o DPkg::Lock::Timeout=600 install -y -qq jq curl git unzip build-essential python3 zsh sqlite3 tmux lsof iptables >/var/log/ci-apt.log 2>&1
+# age (server/secret store tests) and the tauri ubuntu leg's webview libs: installed here,
+# system-wide, because the runner users have no sudo (unlike GitHub-hosted runners, where
+# ci.yml installs both itself, guarded on `runner.environment == 'github-hosted'`).
+apt-get -o DPkg::Lock::Timeout=600 install -y -qq jq curl git unzip build-essential python3 zsh sqlite3 tmux lsof iptables age \
+  libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf \
+  >/var/log/ci-apt.log 2>&1
 command -v npx >/dev/null || { echo "node manca: la ricetta del nodo Topics non è finita" >&2; exit 1; }
 npx -y "playwright@$PW_VERSION" install-deps chromium webkit >/var/log/ci-pw-deps.log 2>&1
 
@@ -93,16 +98,19 @@ CPUWeight=500
 MemoryHigh=16G
 MemoryMax=20G
 EOS
-# The light-job runners (changes, unit, gates, check, growth, living-doc...): short jobs that
-# must never slow the e2e shards or the Topics node they share the box with, so a CPUWeight far
-# below ci.slice's (500) and a small memory ceiling of their own.
+# The light-job runners (changes, unit, gates, check, growth, living-doc, the ubuntu leg
+# of process-groups and tauri): short jobs that must never slow the e2e shards or the
+# Topics node they share the box with, so a CPUWeight far below ci.slice's (500). CPUWeight
+# only ranks who gets the CPU when several slices compete, it is not a ceiling: idle, a
+# light job still gets the whole core. The memory ceiling is a real cap, raised to fit the
+# tauri ubuntu leg's cargo build (webkit2gtk bindings) next to unit's bun and the vite build.
 cat > /etc/systemd/system/ci-light.slice <<'EOS'
 [Unit]
 Description=CI light-job runners (low priority: never ahead of e2e or Topics)
 [Slice]
 CPUWeight=50
-MemoryHigh=3G
-MemoryMax=4G
+MemoryHigh=4G
+MemoryMax=6G
 EOS
 # Keep an OOM inside ci.slice: 10 GB of the 30 GB box stay out of the CI's reach, and the kernel
 # reclaims from ci.slice before touching the node, ssh or systemd (22/11: a 3.6 GB bun froze PID 1

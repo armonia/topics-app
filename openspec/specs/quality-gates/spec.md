@@ -1113,7 +1113,8 @@ corso, 35 in coda) mentre 10 dei 16 runner e2e del nodo fisso stavano a vuoto: s
 `process-groups`/`tauri`) girava solo su `ubuntu-24.04`/`ubuntu-latest`.
 
 `scripts/light-placement.sh` SHALL dire, per ogni run, se un runner `permanent-light` del nodo
-fisso e' online e SHALL restituire la sua label solo in quel caso, stringa vuota altrimenti.
+fisso e' online E LIBERO (non occupato da un altro job) e SHALL restituire la sua label solo in
+quel caso, stringa vuota altrimenti.
 Il job `changes` (o chi decide per primo) SHALL leggere quella label anche quando il pool e'
 spento, SHALL cadere su `ubuntu-24.04` quando e' vuota, e NON SHALL restare in coda in
 attesa di un runner che non arrivera' mai. macOS e Windows NON SHALL usare questo pool.
@@ -1121,15 +1122,20 @@ attesa di un runner che non arrivera' mai. macOS e Windows NON SHALL usare quest
 Il repo e' PUBBLICO: un job di una pull request da un FORK NON SHALL mai ricevere la label
 `permanent-light`, solo un push su main o una pull request dallo stesso repo possono.
 
-#### Scenario: pool `permanent-light` online
-- **GIVEN** almeno un runner online con la label `permanent-light`
+#### Scenario: pool `permanent-light` online e libero
+- **GIVEN** almeno un runner online e non occupato con la label `permanent-light`
 - **WHEN** gira un job leggero su un push a main o una PR dallo stesso repo
 - **THEN** il job SHALL girare su un runner `permanent-light`
 
-#### Scenario: pool `permanent-light` spento o pieno
+#### Scenario: pool `permanent-light` spento
 - **GIVEN** nessun runner online con la label `permanent-light`
 - **WHEN** gira un job leggero
 - **THEN** il job SHALL girare su `ubuntu-24.04` e NON SHALL restare in coda in attesa del pool
+
+#### Scenario: pool `permanent-light` online ma pieno
+- **GIVEN** uno o piu' runner online con la label `permanent-light`, tutti occupati da un altro job
+- **WHEN** gira un job leggero
+- **THEN** il job SHALL girare su `ubuntu-24.04` invece di accodarsi dietro il lavoro altrui
 
 #### Scenario: pull request da un fork
 - **GIVEN** una pull request aperta da un fork del repo
