@@ -20,7 +20,12 @@
  * PURO di proposito: `now`, carico e sessioni vive entrano come argomenti. La
  * decisione è la cosa che va provata, e provarla contro un orologio vero
  * significherebbe test che passano solo di notte.
+ *
+ * The one thing re-read on every call is the user's zone (`deviceTimeZone()`):
+ * the end time is their wall clock, and the process, which lives for days,
+ * caches the zone of a travelling Mac.
  */
+import { deviceTimeZone, nextWallClockAfter } from "../lib/device-time-zone";
 
 export interface NightModeInput {
   /** L'interruttore, acceso da una PERSONA. Mai da solo. */
@@ -84,13 +89,11 @@ export function parseHHMM(v: string | null | undefined): number | null {
  * giorno dopo. Si ragiona quindi sull'ISTANTE di fine calcolato dall'accensione:
  * la prima occorrenza di `HH:MM` STRETTAMENTE successiva ad essa.
  */
-export function deadlineFrom(startedAt: Date, untilHHMM: string): Date | null {
+export function deadlineFrom(startedAt: Date, untilHHMM: string, timeZone: string = deviceTimeZone()): Date | null {
   const mins = parseHHMM(untilHHMM);
   if (mins == null) return null;
-  const d = new Date(startedAt);
-  d.setHours(Math.floor(mins / 60), mins % 60, 0, 0);
-  if (d.getTime() <= startedAt.getTime()) d.setDate(d.getDate() + 1);
-  return d;
+  // "Until HH:MM" is the user's wall clock: the zone of right now (re-read on every call), not the one the process cached.
+  return new Date(nextWallClockAfter(startedAt.getTime(), mins, timeZone));
 }
 
 export interface NightModeState extends NightModeInput {
