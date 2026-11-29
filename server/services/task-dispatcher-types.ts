@@ -64,7 +64,9 @@ export interface DispatcherDeps {
   /** Measure a planted node delivery's bar and offer it to the automatic land (`services/node-delivery-meter.ts`). */
   measureDelivery?: (taskId: string) => Promise<void>;
   /** The same bar measured before the card enters review: the red the agent must read, or null. */
-  measureBeforeReview?: (taskId: string) => Promise<string | null>;
+  measureBeforeReview?: (taskId: string) => Promise<string | null | undefined>;
+  /** Wall-clock ceiling of that measure (default 90 minutes). */
+  measureBeforeReviewCeilingMs?: number;
   /** Land one of a node's own attachments under this machine's own media. See `RemoteNodeHost.saveNodeMedia`. */
   saveNodeMedia?: (input: { taskId: string; commentId: string; nodePath: string; bytes: Uint8Array }) => string | null;
   /**

@@ -274,7 +274,10 @@ export interface RemoteNodeHost {
   /** Measure the planted branch's bar and offer the card to the automatic land (fire and forget). */
   measureDelivery?: (taskId: string) => Promise<void>;
   /** The bar measured before the card enters review: the red the agent must read, or null (see `node-delivery-meter.ts`). */
-  measureDeliveryRed?: (taskId: string) => Promise<string | null>;
+  /** null = green, a string = the red, undefined = not measured (another measure of the card is running). */
+  measureDeliveryRed?: (taskId: string) => Promise<string | null | undefined>;
+  /** Wall-clock ceiling of that measure; a default of 90 minutes when unset. */
+  measureCeilingMs?: number;
   /**
    * Land one of the node's own attachments under THIS machine's media, and hand
    * back the local path. `null` = could not be saved (fetch failed, nowhere to
@@ -346,6 +349,8 @@ export interface RemoteNodeLane {
   runsOn(machineId: string): Array<{ taskId: string; sessionKey: string }>;
   /** The launches on their way to ANY machine whose node has not named the run yet: a switch parks them all. */
   launchesInFlight(): Array<{ taskId: string; sessionKey: string }>;
+  /** Cards whose delivery is being measured before review: not in `inFlight`, but a shutdown cuts them too. */
+  measuringIds(): string[];
   /**
    * Stop one remote run for good and put its card back in the queue with the note:
    * the run is cancelled on the node (best effort, the node is about to restart
@@ -354,6 +359,9 @@ export interface RemoteNodeLane {
    */
   parkRun(taskId: string, note: string): Promise<boolean | null>;
 }
+
+/** Longest a pre-review measure may hold a card out of the sweeps. */
+const MEASURE_BEFORE_REVIEW_CEILING_MS = 90 * 60_000;
 
 export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
   const { svc, log, emit, inFlight, releaseAndEmit } = host;
@@ -1366,11 +1374,27 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
     // verdict comes back through `conclude` and the card is held out of every sweep while it is measured.
     if (fresh && planted.planted && !report.dispatchError && host.measureDeliveryRed) {
       measuringBeforeReview.add(taskId);
-      void host.measureDeliveryRed(taskId)
+      const measuredRun = svc.nodeRunOf(taskId);
+      // A wall-clock ceiling: the meter caps its legs, not a hung checkout or gate. Null means "go on to review".
+      let ceiling: ReturnType<typeof setTimeout> | undefined;
+      const timedOut = new Promise<null>((resolve) => {
+        ceiling = setTimeout(() => { log(`nodo: misura prima della review di ${taskId} oltre il tetto, si procede senza`); resolve(null); }, host.measureCeilingMs ?? MEASURE_BEFORE_REVIEW_CEILING_MS);
+      });
+      void Promise.race([host.measureDeliveryRed(taskId), timedOut])
         .catch((err) => { log(`nodo: misura prima della review fallita per ${taskId}`, err); return null; })
-        .then((red) => conclude(red))
+        .then((red) => {
+          // Nothing measured: the other measure of this card concludes it, not this one.
+          if (red === undefined) { log(`nodo: misura di ${taskId} già in corso, verdetto lasciato a quella`); return; }
+          // The card moved while the measure ran (a person dragged it, another run started): the verdict is stale.
+          const current = svc.get(taskId)?.task;
+          if (!current || current.status !== "in_progress" || svc.nodeRunOf(taskId) !== measuredRun) {
+            log(`nodo: verdetto della misura di ${taskId} scartato, la card non è più com'era`);
+            return;
+          }
+          return conclude(red);
+        })
         .catch((err) => log(`nodo: verdetto della misura non applicato su ${taskId}`, err))
-        .finally(() => { measuringBeforeReview.delete(taskId); });
+        .finally(() => { clearTimeout(ceiling); measuringBeforeReview.delete(taskId); });
       return;
     }
     await conclude(null);
@@ -1946,5 +1970,5 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
 
   const parkDeps: ParkDeps = { host, launching, lastNodeRun };
 
-  return { remoteLaunch, sweepVerdict, buryRun, poll, queueAfterRestart, cancelTask, retirePreviousRun, runsOn: (machineId) => runsOn(parkDeps, machineId), launchesInFlight: () => launchesInFlight(parkDeps), parkRun: (taskId, note) => parkRun(parkDeps, taskId, note) };
+  return { remoteLaunch, sweepVerdict, buryRun, poll, queueAfterRestart, cancelTask, retirePreviousRun, runsOn: (machineId) => runsOn(parkDeps, machineId), launchesInFlight: () => launchesInFlight(parkDeps), measuringIds: () => [...measuringBeforeReview], parkRun: (taskId, note) => parkRun(parkDeps, taskId, note) };
 }
