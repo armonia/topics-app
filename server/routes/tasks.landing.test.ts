@@ -156,6 +156,21 @@ describe("approve decoupled from landing", () => {
     }
   });
 
+  test("auto-merge OFF: «Approva comunque» (force, red checks) clears the checks gate, not the choice to merge", async () => {
+    const id = await reviewTask();
+    db.prepare("UPDATE tasks SET status = 'review', assigned_topic_id = 'top-1', delivery_branch = 'topics/x', delivery_commit = 'abc1234', landing_state = NULL, delivery_files_changed = 3, delivery_uncommitted_files = 0, checks_state = 'fail' WHERE id = ?").run(id);
+    const held = (await call(router, "POST", `/api/boards/pX/tasks/${id}/review`, { decision: "approve", force: true }))!;
+    expect(held.status).toBe(202);
+    const after = createTaskService(db).get(id)!;
+    expect(after.task.status).toBe("review");
+    expect(after.comments.some((c: any) => c.kind === "comment" && String(c.content).includes("Pronta per il land"))).toBe(true);
+    // Nothing to land: force still closes the card as before.
+    db.prepare("UPDATE tasks SET delivery_files_changed = 0 WHERE id = ?").run(id);
+    const closed = (await call(router, "POST", `/api/boards/pX/tasks/${id}/review`, { decision: "approve", force: true }))!;
+    expect(closed.status).toBe(200);
+    expect(createTaskService(db).get(id)!.task.status).toBe("done");
+  });
+
   test("auto-merge OFF: a card the client shows no land button for closes done on approve", async () => {
     // Each case is a way `hasCodeToLand` is false; the same function decides the client's button.
     const base = { delivery_branch: "topics/x", delivery_commit: "abc1234", landing_state: null, delivery_files_changed: 3, delivery_uncommitted_files: 0, assigned_topic_id: "top-1" };
