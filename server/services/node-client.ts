@@ -270,6 +270,8 @@ export interface NodeClient {
 export interface NodeVersion {
   version: string | null;
   worktreeStandard: boolean;
+  /** The name the node gives itself; `null` on a node built before it said so. */
+  hostname: string | null;
 }
 
 export interface NodeWorktreeReport {
@@ -676,7 +678,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
     },
 
     async readVersion({ baseUrl, token }) {
-      const out = await callJson<{ version?: unknown; worktreeStandard?: unknown }>(
+      const out = await callJson<{ version?: unknown; worktreeStandard?: unknown; hostname?: unknown }>(
         `${baseUrl}/api/version`,
         { method: "GET", headers: headersFor(token) },
         "read version",
@@ -684,6 +686,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
       return {
         version: typeof out.version === "string" && out.version ? out.version : null,
         worktreeStandard: out.worktreeStandard === 1,
+        hostname: typeof out.hostname === "string" && out.hostname ? out.hostname : null,
       };
     },
 
