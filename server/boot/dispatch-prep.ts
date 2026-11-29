@@ -22,6 +22,7 @@ import { createRegistryRunner } from "../schedule/command-runner";
 import { createJobsService } from "../schedule/jobs-service";
 import { createScheduleDelivery } from "../schedule/deliver/wiring";
 import { startMailInbox } from "../mail/inbox/wiring";
+import { startMailRules } from "../mail/rules/wiring";
 import { startMailWaits } from "../mail/waits/wiring";
 import { recordSubjectNotice } from "../attention/owner-notices";
 import { jobSubject } from "../../shared/attention";
@@ -156,7 +157,16 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     chatOpen: (sessionKey) => { const topic = ctx.getTopicBySessionKey(sessionKey); return !!topic && !topic.archived; },
   });
   late.mailWaits = mailWaits;
-  startMailInbox(ctx.db, scheduleDelivery.alert, scheduleNow, { onStored: mailWaits.onStored, nextWaitExpiry: mailWaits.nextExpiry, openWaits: mailWaits.openCount });
+  // The rules of a mailbox (P9): they look at what the round stored and never send; a card they open stays in the backlog.
+  const mailRules = startMailRules({
+    db: ctx.db, svc: dispatcherSvc, alert: scheduleDelivery.alert, now: scheduleNow,
+    onCardCreated: (taskId, projectId) => {
+      const created = dispatcherSvc.get(taskId)?.task;
+      if (created) ctx.broadcastToAll({ type: "task:created", projectId, task: created });
+    },
+  });
+  late.mailRules = mailRules;
+  startMailInbox(ctx.db, scheduleDelivery.alert, scheduleNow, { onStored: (box, fresh) => { mailWaits.onStored(box, fresh); mailRules.onStored(box, fresh); }, nextWaitExpiry: mailWaits.nextExpiry, openWaits: mailWaits.openCount });
   const scheduleEngine = createScheduleEngine(ctx.db, {
     executors: { card: createCardAction(ctx.db, dispatcherSvc), command: commandAction.executor }, now: scheduleNow,
     // Outcomes leave the app and failures are counted after every tick (R22 to R24); the sweep never throws into the tick.

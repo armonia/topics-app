@@ -4,11 +4,11 @@
  *   {"op":"list","cursor":<text|null>,"sinceMs":<epoch ms>,"limit":<n>}
  *     -> {"messages":[Message...],"cursor":<text|null>,"more":<bool>,"expired":<bool>}
  *   {"op":"read","id":"..."}  -> {"body":"..."}
- *   {"op":"draft",...}        -> {"id":"..."}   (optional)
+ *   {"op":"draft","key":"...","replyTo":"<message id>"} -> {"id":"..."}   (optional; the key never repeats a draft)
  *
  * `expired: true` means the cursor is no longer known to the provider: the core
  * asks again with no cursor and a window start (`sinceMs`), never "from now".
- * The core calls `list` only here; `read` and `draft` belong to later tracks.
+ * The receiving round calls `list` only; `draft` is called by the rules (P9) and never sends anything; `read` belongs to a later track.
  */
 import { createSpawnAdapter, type AdapterResult, type AdapterRunner } from "../../schedule/deliver/adapter";
 import { withoutGatewayToken } from "../../lib/child-env";
@@ -100,5 +100,27 @@ export function commandListAdapter(box: Mailbox, runner: AdapterRunner = createS
     if (result.timedOut) throw new AdapterError("the adapter went over its time limit");
     if (result.exitCode !== 0) throw new AdapterError(`the adapter exited with code ${result.exitCode}`);
     return parseListResponse(result.stdout);
+  };
+}
+
+/** The optional `draft` op: an empty reply draft for a message. The key is the same on every try, so the adapter can drop a repeat. */
+export function commandDraft(box: Mailbox, runner: AdapterRunner = createSpawnAdapter({ timeoutMs: LIST_TIMEOUT_MS, pipeGraceMs: 2_000 })) {
+  return async (request: { key: string; replyTo: string }): Promise<string> => {
+    const adapter = box.adapter;
+    if (!adapter?.canDraft) throw new AdapterError(`mailbox ${box.name} cannot prepare drafts`);
+    const executable = adapter.argv[0] ?? "";
+    const resolved = executable.includes("/") || executable.includes("\\") ? executable : Bun.which(executable);
+    if (!resolved) throw new AdapterError(`the adapter "${executable}" was not found`);
+    const env: Record<string, string> = {};
+    for (const [name, value] of Object.entries(withoutGatewayToken(process.env))) if (typeof value === "string") env[name] = value;
+    Object.assign(env, adapter.env, { TOPICS_MAILBOX: box.name });
+    const result = await runner({ argv: [resolved, ...adapter.argv.slice(1)], env, stdin: JSON.stringify({ op: "draft", ...request }) });
+    if (result.timedOut) throw new AdapterError("the adapter went over its time limit");
+    if (result.exitCode !== 0) throw new AdapterError(`the adapter exited with code ${result.exitCode}`);
+    try {
+      const id = (JSON.parse(result.stdout) as { id?: unknown }).id;
+      if (typeof id === "string" && id) return id;
+    } catch { /* falls to the error below */ }
+    throw new AdapterError("the adapter answered no draft id");
   };
 }
