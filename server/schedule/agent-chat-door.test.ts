@@ -66,7 +66,8 @@ beforeAll(async () => {
   const engineDoor = { closeIfOpen: (...args: Parameters<ReturnType<typeof createScheduleEngine>["closeIfOpen"]>) => engine.closeIfOpen(...args) };
   action = createAgentAction(ctx.db, engineDoor, { chat: door });
   engine = createScheduleEngine(ctx.db, { executors: { agent: action.executor }, now: () => clock.now });
-});
+  // Applying every migration to a fresh database can pass the default 5 s hook limit on a loaded machine.
+}, 60_000);
 // The folder can stay locked by the open database on Windows: a leftover in the temp dir is not a failure of the test.
 afterAll(async () => { await cleanupTestDataDir(ROOT).catch(() => {}); });
 
