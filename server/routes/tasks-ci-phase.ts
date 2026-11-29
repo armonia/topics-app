@@ -104,6 +104,14 @@ export function createCiPhase(deps: CiPhaseDeps) {
     return n;
   }
 
+  /** The card's own red as a comment for the agent, or null when green or inherited (no reason to hold it back). */
+  async function redCommentOf(taskId: string): Promise<string | null> {
+    const t = deps.svc.get(taskId)?.task;
+    if (!t || t.checksState !== "fail") return null;
+    if (await inheritedRedOf(t.projectId, t).catch(() => null)) return null;
+    return formatChecksComment(t.checks ?? [], { commit: t.checksCommit });
+  }
+
   /** The failing check of this card that main (or three other cards) shows red too, or null. */
   async function inheritedRedOf(projectId: string, t: Task, known?: string[] | null): Promise<string | null> {
     const mainFailed = known === undefined ? await mainFailedJobs(projectId) : known;
@@ -842,7 +850,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
   }
 
   return {
-    bounceRed, inheritedRedOf, bounceWithReason, enterCiPhase, afterDelivery, returnToCiPhase, boardHasCiPhase, boardCiMode, landThenMeasure, resumeAfterMeasures, watchMain, watchMainAll, sweepAfterLand,
+    bounceRed, inheritedRedOf, redCommentOf, bounceWithReason, enterCiPhase, afterDelivery, returnToCiPhase, boardHasCiPhase, boardCiMode, landThenMeasure, resumeAfterMeasures, watchMain, watchMainAll, sweepAfterLand,
     pending: (projectId: string) => integration.pending(projectId),
     pendingAfter: (projectId: string) => afterQueue.pending(projectId),
     idleAfter: (projectId: string) => afterQueue.idle(projectId),

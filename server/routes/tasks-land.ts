@@ -1,7 +1,6 @@
 /**
  * Landing a task on main: the queue, the auto lander, the land itself, deploy and publish.
  */
-import { formatChecksComment } from "../services/review-checks";
 import { REVIEWER_ANSWER_NOTE } from "../services/red-bounce";
 import { isAgentWorking } from "../../shared/board";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
@@ -250,12 +249,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       return afterDelivery(projectId, taskId);
     },
     // The red the agent reads before review: only the card's own, an inherited one is no reason to hold it back.
-    redComment: async (taskId) => {
-      const t = svc.get(taskId)?.task;
-      if (!t || t.checksState !== "fail") return null;
-      if (await ciPhase.inheritedRedOf(t.projectId, t).catch(() => null)) return null;
-      return formatChecksComment(t.checks ?? [], { commit: t.checksCommit });
-    },
+    redComment: (taskId) => ciPhase.redCommentOf(taskId),
     note: (taskId, text) => {
       try { svc.addComment({ taskId, author: "system", kind: "service", content: text }); }
       catch { /* best-effort: the log line is the fallback record */ }
