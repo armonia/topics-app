@@ -6,8 +6,9 @@
  */
 import { describe, expect, test } from "bun:test";
 import {
-  firstOccurrence, isRepeatedWallTime, nextCronOccurrence, nextOccurrence, validateSchedule, ScheduleError,
+  firstOccurrence, isRepeatedWallTime, nextCronOccurrence, nextOccurrence, validateSchedule, resolveZone, ScheduleError,
 } from "./schedule";
+import { systemClock } from "../tests/helpers/system-clock";
 
 const at = (iso: string) => new Date(iso);
 
@@ -73,5 +74,59 @@ describe("validation", () => {
     expect(() => validateSchedule({ kind: "every", minutes: 0 })).toThrow();
     expect(() => validateSchedule({ kind: "weekly" })).toThrow();
     expect(() => validateSchedule(null)).toThrow();
+  });
+});
+
+/**
+ * The zone `local` means «wherever the user is»: it is kept as the word and turned
+ * into a zone name at every calculation by an injected resolver (the server's
+ * `deviceTimeZone()`, the browser's own zone on the client). A recurrence saved as a
+ * name would keep the zone of the day it was written when the laptop crosses a border.
+ * Zones with stable rules only: the CI's Linux ICU can differ on the others, and the
+ * expected wall clock is read back from the operating system, not from this library.
+ */
+describe("the zone «local» follows the user", () => {
+  const after = at("2026-11-28T00:00:00Z");
+
+  test.each([["Europe/Rome", "2026-11-28T08:00:00.000Z"], ["America/New_York", "2026-11-28T14:00:00.000Z"], ["Asia/Kolkata", "2026-11-28T03:30:00.000Z"]] as const)(
+    "«0 9 * * *» in local fires at 09:00 on the wall clock of the resolved zone: %s",
+    (zone, instant) => {
+      const next = nextCronOccurrence("0 9 * * *", "local", after, () => zone);
+      expect(next.toISOString()).toBe(instant);
+      expect(systemClock(zone, next.getTime())).toBe("09:00");
+    },
+  );
+
+  test("the same stored schedule gives another instant when the user is somewhere else, with no rewrite", () => {
+    const schedule = { kind: "cron" as const, expr: "0 9 * * *", tz: "local" };
+    const home = nextOccurrence(schedule, after, () => "Europe/Rome")!;
+    const away = nextOccurrence(schedule, after, () => "America/New_York")!;
+    expect(away.getTime() - home.getTime()).toBe(6 * 3_600_000);
+    expect(firstOccurrence(schedule, after, () => "Asia/Kolkata")!.toISOString()).toBe("2026-11-28T03:30:00.000Z");
+  });
+
+  test("a fixed zone ignores the resolver: a customer's calendar does not travel", () => {
+    const next = nextCronOccurrence("0 9 * * *", "Europe/Rome", after, () => "Asia/Kolkata");
+    expect(next.toISOString()).toBe("2026-11-28T08:00:00.000Z");
+  });
+
+  test("the repeated wall time of the resolved zone is flagged", () => {
+    const first = nextCronOccurrence("30 2 * * *", "local", at("2026-10-24T12:00:00Z"), () => "Europe/Rome");
+    const second = nextCronOccurrence("30 2 * * *", "local", first, () => "Europe/Rome");
+    expect(isRepeatedWallTime("local", first, () => "Europe/Rome")).toBe(false);
+    expect(isRepeatedWallTime("local", second, () => "Europe/Rome")).toBe(true);
+  });
+
+  test("a cron with no zone is saved as «local», not as the name of today's zone; a name is kept", () => {
+    expect(validateSchedule({ kind: "cron", expr: "0 9 * * *" }, { resolveLocal: () => "Asia/Kolkata" })).toEqual({ kind: "cron", expr: "0 9 * * *", tz: "local" });
+    expect(validateSchedule({ kind: "cron", expr: "0 9 * * *", tz: " LOCAL " })).toEqual({ kind: "cron", expr: "0 9 * * *", tz: "local" });
+    expect(validateSchedule({ kind: "cron", expr: "0 9 * * *", tz: "Europe/Rome" })).toEqual({ kind: "cron", expr: "0 9 * * *", tz: "Europe/Rome" });
+    expect(() => validateSchedule({ kind: "cron", expr: "0 9 * * *" }, { requireZone: true })).toThrow(ScheduleError);
+  });
+
+  test("resolveZone: a name stays, local goes through the resolver, and with none it is this runtime's zone", () => {
+    expect(resolveZone("America/New_York", () => "Asia/Kolkata")).toBe("America/New_York");
+    expect(resolveZone("local", () => "Asia/Kolkata")).toBe("Asia/Kolkata");
+    expect(resolveZone("local")).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
   });
 });
