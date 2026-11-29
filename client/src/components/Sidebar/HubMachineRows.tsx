@@ -14,13 +14,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Cloud, Monitor, Power } from 'lucide-react';
 import { hubMachineDetail, hubMachineDot, type Tr } from './hubMachineView';
-import { readHubMachines, runHubMachineAction, type HubMachine, type HubMachineAction } from '../../lib/hubMachines';
+import type { Machine } from '../../types';
+import { nodeOfHubMachine, readHubMachines, runHubMachineAction, type HubMachine, type HubMachineAction } from '../../lib/hubMachines';
 import { useActiveLocale, useT } from '../../hooks/useT';
 
 const ROW = 'flex items-center gap-2 px-3 py-1 text-mini coarse:min-h-11 coarse:text-compact';
 const TEXT_BUTTON = 'flex-shrink-0 rounded px-1.5 py-0.5 text-mini coarse:min-h-11 coarse:px-3';
 
-export function HubMachineList({ machines, confirming, busy, error, onAsk, onCancel, onRun, tr, locale, cancelRef }: {
+export function HubMachineList({ machines, confirming, busy, error, onAsk, onCancel, onRun, tr, locale, cancelRef, nodes = [] }: {
   machines: HubMachine[];
   /** `<machine id>:<action id>` being confirmed, or null. */
   confirming: string | null;
@@ -32,6 +33,8 @@ export function HubMachineList({ machines, confirming, busy, error, onAsk, onCan
   tr: Tr;
   locale: string;
   cancelRef?: React.Ref<HTMLButtonElement>;
+  /** The board's paired nodes: one that is this machine lands on its row. */
+  nodes?: readonly Machine[];
 }) {
   return (
     <>
@@ -63,9 +66,10 @@ export function HubMachineList({ machines, confirming, busy, error, onAsk, onCan
           );
         }
         const Icon = m.kind === 'cloud' ? Cloud : Monitor;
-        const detail = hubMachineDetail(m, tr, locale);
+        const node = nodeOfHubMachine(m, nodes);
+        const detail = [hubMachineDetail(m, tr, locale), node?.slots ? tr('devices.nodeSlots', { n: node.slots }) : ''].filter(Boolean).join(' · ');
         return (
-          <div key={m.id} data-testid="hub-machine-row" data-machine={m.id} data-on={String(m.on ?? true)} data-level={m.level} className={ROW}>
+          <div key={m.id} data-testid="hub-machine-row" data-machine={m.id} data-on={String(m.on ?? true)} data-level={m.level} data-node={node?.id} className={ROW}>
             <Icon size={12} className="flex-shrink-0 text-app-text-muted" />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-app-text">{m.name}</span>
@@ -100,7 +104,7 @@ export function HubMachineList({ machines, confirming, busy, error, onAsk, onCan
 }
 
 /** Reads the hub on mount (the level mounts when it opens) and after an action. */
-export function HubMachineRows() {
+export function HubMachineRows({ nodes, onMachines }: { nodes?: readonly Machine[]; onMachines?: (list: HubMachine[]) => void }) {
   const tr = useT();
   const locale = useActiveLocale();
   const [machines, setMachines] = useState<HubMachine[] | null>(null);
@@ -115,6 +119,7 @@ export function HubMachineRows() {
     void readHubMachines().then((list) => { if (alive) setMachines(list); });
     return () => { alive = false; };
   }, []);
+  useEffect(() => { onMachines?.(machines ?? []); }, [machines, onMachines]);
   useEffect(() => { if (confirming) cancelRef.current?.focus(); }, [confirming]);
 
   const run = useCallback(async (action: HubMachineAction) => {
@@ -139,6 +144,7 @@ export function HubMachineRows() {
       tr={tr}
       locale={locale}
       cancelRef={cancelRef}
+      nodes={nodes}
     />
   );
 }
