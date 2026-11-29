@@ -1383,15 +1383,16 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
       void Promise.race([host.measureDeliveryRed(taskId), timedOut])
         .catch((err) => { log(`nodo: misura prima della review fallita per ${taskId}`, err); return null; })
         .then((red) => {
-          // Nothing measured: the other measure of this card concludes it, not this one.
-          if (red === undefined) { log(`nodo: misura di ${taskId} già in corso, verdetto lasciato a quella`); return; }
+          // Another measure of this card is running and never moves it out of in_progress: nobody else would
+          // conclude it, so go on to review as an unmeasured delivery.
+          if (red === undefined) log(`nodo: misura di ${taskId} già in corso, si procede senza`);
           // The card moved while the measure ran (a person dragged it, another run started): the verdict is stale.
           const current = svc.get(taskId)?.task;
-          if (!current || current.status !== "in_progress" || svc.nodeRunOf(taskId) !== measuredRun) {
+          if (!current || current.status !== "in_progress" || svc.nodeRunOf(taskId) !== measuredRun || inFlight.has(taskId) || launching.has(taskId)) {
             log(`nodo: verdetto della misura di ${taskId} scartato, la card non è più com'era`);
             return;
           }
-          return conclude(red);
+          return conclude(red ?? null);
         })
         .catch((err) => log(`nodo: verdetto della misura non applicato su ${taskId}`, err))
         .finally(() => { clearTimeout(ceiling); measuringBeforeReview.delete(taskId); });
