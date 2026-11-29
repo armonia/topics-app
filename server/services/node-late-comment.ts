@@ -6,25 +6,37 @@
  * the card, so the new run's brief carries the comment.
  */
 import { isMachineNote, PARKED_STOPPED } from "../../shared/board";
+import { isThreadSpeech } from "../../shared/board-questions";
+import { commentAuthorLabel } from "../../shared/comment-author";
 import type { NodeSlot, RemoteNodeHost } from "./task-dispatcher-remote-node";
 
 export const NODE_COMMENT_NOTE = "Il tuo commento è arrivato alla corsa nuova";
 
 /**
- * True when a person (not the system, the dispatcher, an agent or a service row) wrote after
- * `briefedAt`. A comment signed `user` can still be the MACHINE's own narration (the Stop
- * button's note, written under the human's name so the status trail reads right) —
- * `isMachineNote` tells those apart from words a person actually typed.
+ * True when a person wrote after `briefedAt`. Same predicate `personSpokeSinceReview` uses
+ * (`auto-land.ts`): `isThreadSpeech` drops a status/service row, `quiet` drops an annotation
+ * nobody addressed to the agent (KANBAN-129's own queue-hold rewrite loops through this gate
+ * every few minutes and must never relaunch a run on its own note), and only `user`/`guest`
+ * count as a person — `agent`, `system`, `dispatcher` and free-text agent signatures do not.
+ * A comment signed `user` can still be the MACHINE's own narration (the Stop button's note,
+ * written under the human's name so the status trail reads right) — `isMachineNote` tells
+ * those apart from words a person actually typed.
  */
 export function hasLatePersonComment(
-  comments: ReadonlyArray<{ author: string; kind?: string; content: string; createdAt: string }>,
+  comments: ReadonlyArray<{ author: string; kind?: string; quiet?: boolean | null; content: string; createdAt: string }>,
   briefedAt: string,
-  isAgent: (author: string) => boolean,
 ): boolean {
   const cut = Date.parse(briefedAt);
-  return comments.some((c) =>
-    (c.kind ?? "comment") === "comment" && c.author !== "system" && c.author !== "dispatcher"
-    && !isAgent(c.author) && !isMachineNote(c.content) && Date.parse(c.createdAt) > cut);
+  return comments.some((c) => {
+    if (!isThreadSpeech(c) || c.quiet) return false;
+    const who = commentAuthorLabel(c.author).kind;
+    return (who === "user" || who === "guest") && !isMachineNote(c.content) && Date.parse(c.createdAt) > cut;
+  });
+}
+
+/** A Stop parked the card on purpose (`backlog` + `PARKED_STOPPED`): a standing decision, not a brief to answer. */
+function isParked(task: { status?: string; dispatchState?: string | null } | null | undefined): boolean {
+  return !!task && (task.status === "backlog" || task.dispatchState === PARKED_STOPPED);
 }
 
 /**
@@ -36,7 +48,6 @@ export function hasLatePersonComment(
 export function createLateCommentGate(
   host: RemoteNodeHost,
   lastNodeRun: { delete(taskId: string): void },
-  isAgent: (author: string) => boolean,
 ) {
   const { svc, log, inFlight, releaseAndEmit } = host;
   const client = () => host.client!;
@@ -47,15 +58,18 @@ export function createLateCommentGate(
     async requeue(taskId: string, node: NodeSlot): Promise<boolean> {
       const got = svc.get(taskId);
       // A delegated run is cancelled and relaunched with the same brief, so it would never carry the comment.
-      if (node.delegation || !node.briefedAt || !hasLatePersonComment(got?.comments ?? [], node.briefedAt, isAgent)) return false;
-      // A person who pressed Stop parked the card on purpose (`backlog` + `PARKED_STOPPED`): that note
-      // is filtered out above by `isMachineNote`, but a NEW late comment on an already-parked card must
-      // not relaunch it either — Stop is a standing decision, not a brief to answer.
-      if (got?.task && (got.task.status === "backlog" || got.task.dispatchState === PARKED_STOPPED)) return false;
+      if (node.delegation || !node.briefedAt || !hasLatePersonComment(got?.comments ?? [], node.briefedAt)) return false;
+      // A person who pressed Stop parked the card on purpose; a NEW late comment on an already-parked
+      // card must not relaunch it either — Stop is a standing decision, not a brief to answer.
+      if (isParked(got?.task)) return false;
       try { await client().cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation }); }
       catch (err) { log(`nodo: la corsa ${node.runId} non si è cancellata dopo un commento`, err); return false; }
       lastNodeRun.delete(taskId);
       inFlight.delete(taskId);
+      // Stop can land while `cancelRun` is in the air: re-read the card before relaunching it, or
+      // a park the human asked for gets undone by a cancel that was already running when they clicked.
+      const after = svc.get(taskId)?.task;
+      if (!after || after.status !== "in_progress" || isParked(after)) return false;
       // The note names the NEW run, so `writeNote` runs once that run exists.
       requeued.add(taskId);
       try { releaseAndEmit({ taskId, requeue: true, rollbackAttempt: true }); }
