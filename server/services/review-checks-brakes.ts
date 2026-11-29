@@ -283,6 +283,24 @@ function holdReason(i: DecisionInput): WaitReason | null {
   return i.olderWaiter ? "turn" : null;
 }
 
+/**
+ * Does the machine hold back a NEW heavy run right now (sustained swap, load over the ceiling, memory under the
+ * floor)? Read once, no waiting: the scheduled review skips its turn and the next sweep asks again. An empty
+ * memory window ("measuring") does not hold: an unmeasured machine is not a busy one.
+ */
+export function memoryBrakeHolds(floor: MemoryFloor | undefined): boolean {
+  if (!floor) return false;
+  const read = <T>(f: () => T, fallback: T): T => { try { return f(); } catch { return fallback; } };
+  const reason = holdReason({
+    held: read(floor.held, { measurable: false, latestGB: null, heldGB: null, coveredMs: 0 }),
+    swap: read(floor.swap, { sustained: false, pagesReadBackPerS: null, debtGBPerMin: null, swapPct: null, coveredMs: 0 }),
+    floorGB: read(floor.floorGB, 0),
+    loadPerCore: floor.loadPerCore ? read(floor.loadPerCore, undefined as number | undefined) : undefined,
+    otherRoundRelease: null, now: Date.now(), spent: { calmFloor: 0, load: 0, other: 0 }, maxWaitMs: 1,
+  });
+  return reason === "swap" || reason === "load" || reason === "room";
+}
+
 export function releaseDecision(i: DecisionInput): {
   release: boolean;
   wait: WaitReason | null;
