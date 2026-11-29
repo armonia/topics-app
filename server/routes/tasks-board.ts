@@ -927,13 +927,12 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // the branch and only a comment saying so — the drag-to-done path is guarded by
           // `enqueueLandOnDone` for exactly this switch, this one was not. The card stays in review,
           // with the land spelled out, same words as that guard's note.
-          // Work a land already SAW on main (`landed` witnessed, or `unpushed`: on main here, not on origin)
-          // has nothing left to land: it closes as before. The words of the land button are the person
-          // asking for the land itself, which `interceptBoardAction` below queues.
-          const seenOnMain = (() => {
-            const r = ctx.db.query("SELECT landing_state AS s, landing_witnessed AS w FROM tasks WHERE id = ?").get(bReview.taskId) as { s?: string | null; w?: number | null } | null;
-            return r?.w === 1 && (r.s === "landed" || r.s === "unpushed");
-          })();
+          // Work the card already shows as on main (`landed`, or `unpushed`: on main here, not on origin) has
+          // nothing left to land: it closes as before. This is the SAME reading the client makes in
+          // `hasDeliveryToMerge`, witnessed or deduced by the audit: a stricter server would leave a card
+          // in review whose land button the client never draws. The words of the land button are the
+          // person asking for the land itself, which `interceptBoardAction` below queues.
+          const seenOnMain = curForCi.landingState === "landed" || curForCi.landingState === "unpushed";
           if (curForCi.deliveryCommit && !seenOnMain && !isLandActionLabel(said)) {
             let autoMergeOn = true;
             try { autoMergeOn = svc.getBoardSettings(bReview.projectId).dispatchAutoMerge; }

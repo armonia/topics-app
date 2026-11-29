@@ -144,8 +144,10 @@ describe("approve decoupled from landing", () => {
 
   test("auto-merge OFF: work already seen on main closes done on approve", async () => {
     const id = await reviewTask();
-    for (const state of ["unpushed", "landed"]) {
-      const witnessed = 1;
+    // Witnessed by a land or only deduced by the audit (witnessed 0): the client draws no land button
+    // for either, so the server must close both.
+    const cases: Array<[string, number]> = [["unpushed", 1], ["landed", 1], ["unpushed", 0], ["landed", 0]];
+    for (const [state, witnessed] of cases) {
       db.prepare("UPDATE tasks SET status = 'review' WHERE id = ?").run(id);
       db.prepare("UPDATE tasks SET delivery_branch = 'topics/x', delivery_commit = 'abc1234', landing_state = ?, landing_witnessed = ? WHERE id = ?").run(state, witnessed, id);
       const resp = (await call(router, "POST", `/api/boards/pX/tasks/${id}/review`, { decision: "approve" }))!;
