@@ -42,7 +42,7 @@ import { autoreDaIdentita } from "../lib/message-author";
 import type { BrowserService } from "../browser-service";
 import { decodeCol } from "../../shared/message-blob";
 import { isInternalRequest } from "../lib/abort-cause";
-import { chatTurnOrigin } from "../lib/chat-turn-origin";
+import { chatTurnOrigin, isMachineBody } from "../lib/chat-turn-origin";
 import { holdUntilResumed, projectIdOfTopic, turnGate } from "../services/turn-gate";
 import { agentAuthOk } from "../lib/agent-auth";
 import { getSubagentBySessionKey } from "../lib/subagent-store";
@@ -885,7 +885,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       const continuation = !!(body.goalNudge || body.hookNudge || body.processExit || body.subagentResults || body.cardOutcome || resumeAttempt);
       turn.continuation = continuation;
       // Typed by a person, not produced by the machine (the continuations above, a dispatch, a wake, a scheduled job's turn).
-      const sentByPerson = !sentByAgent && !isWoken && !isReattach && !dispatched && !continuation && !body.scheduledJob;
+      const sentByPerson = !sentByAgent && !isWoken && !isReattach && !dispatched && !continuation && !isMachineBody(body);
       turn.sentByPerson = sentByPerson;
 
       if (!messages || !Array.isArray(messages) || (messages.length === 0 && !adottaTurnoVivo)) {
