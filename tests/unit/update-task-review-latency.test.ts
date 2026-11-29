@@ -194,6 +194,75 @@ describe("update_task toward review does not block on the preview boot", () => {
   });
 });
 
+describe("settleDelivery waits on the preview gate wired in tasks-guards.ts, through the real router", () => {
+  // Goes through `createTasksRouter` itself (not a hand-built delivery
+  // service): the gate registration this covers is the ACTUAL
+  // `late.registerDeliveryGate((id) => previewGate.isRunning(id))` line in
+  // tasks-guards.ts, not a stand-in that calls `registerDeliveryGate` itself.
+  // `hooks.settleDelivery`, captured via `onChecksGate`, is the exact callback
+  // production wires as `late.resumeHeldDelivery` (server/boot/tasks-router.ts)
+  // — the boot-side caller that resumes a round from OUTSIDE the preview leg.
+  test("resumeHeldDelivery-style settleDelivery does not reissue while the preview leg is still running", async () => {
+    const db = freshDb();
+    const broadcasts: any[] = [];
+    let release: (() => void) | null = null;
+    const previewDone = new Promise<void>((resolve) => { release = resolve; });
+    let settleDelivery: ((taskId: string) => void) | null = null;
+    let routerRef: any;
+    const router = createTasksRouter(makeCtx(db, broadcasts), undefined, {
+      taskCheckoutRef: async () => ({ cwd: "/wt/of/the/card", commit: "abc1234" }),
+      taskWorktreeDirtProbe: async () => ({ ok: true, paths: [] }),
+      preparePreview: async (taskId: string) => {
+        await previewDone;
+        await call(routerRef, "PATCH", `/api/sessions/s1/tasks/${taskId}`, { previewImage: "/tmp/shot3.png" });
+      },
+      onChecksGate: (_gate, hooks) => { settleDelivery = hooks.settleDelivery; },
+    } as any);
+    routerRef = router;
+
+    const t = await (await call(router, "POST", "/api/sessions/s1/tasks", { text: "x" }))!.json();
+    await call(router, "POST", `/api/sessions/s1/tasks/${t.id}/comments`, { content: "done, see demo/" });
+    db.run("INSERT INTO task_labels (task_id, label, source, created_at) VALUES (?, 'visibile', 'derived', ?)",
+      [t.id, new Date().toISOString()]);
+
+    const pending = (await call(router, "PATCH", `/api/sessions/s1/tasks/${t.id}`,
+      { status: "review", summary: "delivery summary", legMs: 30 }))!;
+    expect(pending.status).toBe(202); // the preview leg is now running
+
+    // `reissueDelivery` logs this line each time it actually re-sends the
+    // remembered PATCH, with the HTTP status that PATCH answered.
+    const reissueLines: string[] = [];
+    const realLog = console.log;
+    console.log = (...args: unknown[]) => {
+      const line = args.join(" ");
+      if (line.includes(`consegna di ${t.id.slice(0, 8)}`)) reissueLines.push(line);
+      realLog(...args);
+    };
+
+    // The same call `resumeHeldDelivery` makes from outside the leg (e.g. the
+    // stale-checks-light sweep at boot), while the preview is still booting.
+    // `reissueDelivery` hardcodes a 1s leg on the PATCH it re-sends: the
+    // preview is kept running well past that mark on purpose, so an unguarded
+    // `settleDelivery` reissues too early, the re-sent PATCH's own leg times
+    // out (still no preview), it re-remembers the delivery, and the real
+    // completion below reissues it A SECOND TIME — the exact "si riemette due
+    // volte" regression the real `registerDeliveryGate` wiring prevents.
+    settleDelivery!(t.id);
+    await new Promise((r) => setTimeout(r, 1100)); // past the reissued PATCH's own 1s leg, preview still running
+    let got = await (await call(router, "GET", `/api/sessions/s1/tasks/${t.id}`))!.json();
+    expect(got.task.status).not.toBe("review"); // still running: no premature verdict
+
+    release!();
+    await new Promise((r) => setTimeout(r, 500)); // settle margin once the preview boot really ends
+
+    console.log = realLog;
+
+    got = await (await call(router, "GET", `/api/sessions/s1/tasks/${t.id}`))!.json();
+    expect(got.task.status).toBe("review"); // lands once the preview gate really stops reporting running
+    expect(reissueLines.length).toBe(1); // exactly one reissue — not reissued twice while still running
+  });
+});
+
 describe("settleDelivery waits for every gate `registerDeliveryGate` added, not only the checks one", () => {
   // The leg that boots a preview (tasks-guards.ts) registers itself as a gate
   // `settleDelivery` must also wait on: a round resumed from a BOOT (not from
