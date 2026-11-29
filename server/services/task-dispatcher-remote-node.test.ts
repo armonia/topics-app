@@ -1663,9 +1663,27 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     await dispatch(h);
     await poll(h);
 
+    await flush();
+
     expect(h.task().status).not.toBe("review");
     expect(h.svc.get(TASK)!.comments.some((c) => c.author === "system" && c.content.includes("gates:fast rosso"))).toBe(true);
     expect(measured).toEqual([]);
+  });
+
+  it("una misura lenta prima della review non tiene ferma la passata: un secondo poll gira e la card entra in review a misura finita", async () => {
+    let finish: (red: string | null) => void = () => {};
+    const slow = new Promise<string | null>((resolve) => { finish = resolve; });
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, () => slow);
+    h.seed();
+    await dispatch(h);
+    await poll(h);
+    // The measure is still running: the pass came back anyway, and a second one runs.
+    expect(h.task().status).not.toBe("review");
+    await poll(h);
+
+    finish(null);
+    await flush();
+    expect(h.task().status).toBe("review");
   });
 
   it("un giro finito su un errore (quota a meta' commit) viene piantato per essere visto, ma la barra non gira e non atterra", async () => {
