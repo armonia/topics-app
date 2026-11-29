@@ -8,6 +8,7 @@ import type { Machine } from '../../types';
 import { canDecideReview } from '../../../../shared/board';
 import { ReviewDecisionRow } from './TaskDeliveryBand';
 import { TaskChoiceRow } from './TaskChoiceRow';
+import { forcesChecksGate } from './taskActionWords';
 
 type Tr = (key: string, vars?: Record<string, string | number>) => string;
 
