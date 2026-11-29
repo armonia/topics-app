@@ -684,7 +684,7 @@ describe("uno scatto DENSO ma dell'APP VUOTA non si allega", () => {
   });
 });
 
-/** @covers KANBAN-128 */
+/** @covers KANBAN-129 */
 describe("D20, scrittura della prova visiva al momento della consegna", () => {
   it("un scatto buono chiama writeVisualProof con il task, il worktree e la url giusti", async () => {
     const calls: Array<{ taskId: string; url: string | null }> = [];
