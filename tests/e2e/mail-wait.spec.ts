@@ -228,7 +228,7 @@ test.describe("Attesa di una mail: si vede (P6)", () => {
         await expectNoBlockingViolations(page, '[data-testid="mail-wait-banner"]');
         await page.screenshot({ path: `${SHOTS}/card-${width}.png` });
 
-        const cancel = banner.getByRole("button", { name: `Annulla l’attesa della mail da ${FROM}` });
+        const cancel = banner.getByTestId("mail-wait-cancel").getByRole("button", { name: "Annulla" });
         await expect(cancel).toBeVisible();
         await expect(cancel).toHaveText("Annulla");
         await cancel.click();
@@ -259,7 +259,7 @@ test.describe("Attesa di una mail: si vede (P6)", () => {
         await expectNoBlockingViolations(page, '[data-testid="mail-wait-banner"]');
         await page.screenshot({ path: `${SHOTS}/chat-${width}.png` });
 
-        await banner.getByRole("button", { name: `Annulla l’attesa della mail da ${FROM}` }).click();
+        await banner.getByTestId("mail-wait-cancel").getByRole("button", { name: "Annulla" }).click();
         await expect.poll(() => fake.deleted, { message: "la DELETE non è partita" }).toEqual(["wait-chat-1"]);
         await expect(page.getByTestId("mail-wait-banner")).toHaveCount(0, { timeout: 10000 });
         await page.screenshot({ path: `${SHOTS}/chat-annullata-${width}.png` });
@@ -319,7 +319,7 @@ test.describe("Attesa di una mail: si vede (P6)", () => {
         await page.screenshot({ path: `${SHOTS}/elenco-${width}.png` });
 
         // Cancelling from the list takes the row out and the count follows.
-        await list.getByRole("button", { name: "Annulla l’attesa della mail da ordini@example.com" }).click();
+        await list.locator(`[data-wait-id="wait-chat"]`).getByTestId("mail-wait-cancel").getByRole("button", { name: "Annulla" }).click();
         await expect.poll(() => fake.deleted).toEqual(["wait-chat"]);
         await expect(list.locator('[data-wait-id="wait-chat"]')).toHaveCount(0, { timeout: 10000 });
         await expect(list.getByTestId("mail-waits-count")).toHaveText("3 aperte");
