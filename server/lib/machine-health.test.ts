@@ -59,6 +59,23 @@ describe("carte di oggi, ora per ora", () => {
   });
 });
 
+describe("carte di oggi nella zona dell'utente", () => {
+  // Asia/Kolkata has no summer time: +05:30 all year. The instants are the ones `TZ=Asia/Kolkata date -r <s>` prints:
+  // 1788805800 = Tue Sep  8 00:00:00 IST 2026, 1788841800 = Tue Sep  8 10:00:00 IST 2026.
+  const MIDNIGHT = 1788805800 * 1000;
+  test("indice = ora di quella zona e la giornata parte dalla sua mezzanotte, qualunque sia la zona del processo", () => {
+    const now = (1788841800 + 3600) * 1000; // 11:00 IST
+    const out = cardsPerHour([
+      new Date(MIDNIGHT - 60_000).toISOString(), // 23:59 of the day before: not today
+      new Date(MIDNIGHT + 5 * 60_000).toISOString(), // 00:05
+      new Date(1788841800 * 1000 + 30 * 60_000).toISOString(), // 10:30
+    ], now, "Asia/Kolkata");
+    expect(out[0]).toBe(1);
+    expect(out[10]).toBe(1);
+    expect(out.reduce((a, b) => a + b, 0)).toBe(2);
+  });
+});
+
 describe("il giro scrive il file nel formato del contratto", () => {
   let dir: string;
   beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), "machines-health-")); });
