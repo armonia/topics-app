@@ -271,11 +271,7 @@ describe("il land riallinea il ramo su main da sé", () => {
     expect(git(repo, "status", "--porcelain")).toBe("");
   }, WITH_REAL_GIT);
 
-  /**
-   * Crossed versions, main's migration OLDER than the card's, merged by hand
-   * with `merge=union`: the list lands out of order and main is already in the
-   * branch, so the realign has no merge of its own to hook the script onto.
-   */
+  // Crossed versions merged by hand with `merge=union`: main is already in the branch.
   test("main già dentro il ramo con il manifest fuori ordine: il riallineamento lo riordina", async () => {
     const MANIFEST = "server/db/migrations-embedded.ts";
     const sorted = "import a from './migrations/001-a.sql';\nimport b from './migrations/002-b.sql';\nimport c from './migrations/003-c.sql';\n";
