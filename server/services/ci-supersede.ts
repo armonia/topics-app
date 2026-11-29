@@ -1,7 +1,31 @@
-import type { GithubPort, GithubRun, PullRequestRef } from "./ci-evidence";
+import type { Got, GithubPort, GithubRun, PullRequestRef } from "./ci-evidence";
 
 /** The tag `awaitCiEvidence` puts in the title of the draft it opens: the only link from a pull request back to its card. */
 export const cardTag = (taskId: string): string => `(card ${taskId.slice(0, 8)})`;
+
+/**
+ * The card's own open pull request already measuring this exact commit, if any.
+ *
+ * A node plants a NEW worktree (so a new branch name) on every delivery, even
+ * when the delivered commit is bit-identical to the one just delivered - the
+ * same commit came back on three different branches in one day (KANBAN
+ * 62be09ff, 28/11/2026), and each round pushed it to its own branch, opened a
+ * second draft and closed the first one mid-run, throwing away a run already
+ * in flight. `ci.yml` keys its runs by `head_sha`, not by branch: the run
+ * already pushed for this sha answers for the new round too, from whichever
+ * pull request first opened it, so a round finding one here must not push,
+ * must not open a draft and must not close anything.
+ */
+export async function reusablePullRequest(
+  port: GithubPort,
+  input: { cwd: string; repo: string; taskId: string; sha: string },
+): Promise<Got<PullRequestRef | null>> {
+  const open = await port.openPullRequests(input.cwd, input.repo);
+  if (!open.ok) return open;
+  const tag = cardTag(input.taskId);
+  const found = open.value.find((p) => p.title.includes(tag) && p.headRefOid === input.sha);
+  return { ok: true, value: found ?? null };
+}
 
 const isLive = (run: GithubRun): boolean => run.status === "queued" || run.status === "in_progress" || run.status === "waiting" || run.status === "pending";
 
