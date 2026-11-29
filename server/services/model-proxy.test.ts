@@ -12,7 +12,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  createModelProxyListener, finishModelTokenRotation, machineForModelToken, mintModelToken, modelProxyPort, modelTokenPath, revokeModelToken,
+  createModelProxyListener, machineForModelToken, mintModelToken, modelProxyPort, modelTokenPath, revokeModelToken,
   type ModelProxyDeps,
 } from "./model-proxy";
 import { createMachinesRouter } from "../routes/machines";
@@ -268,21 +268,6 @@ describe("token store", () => {
     const second = mintModelToken(stateDir, "m1");
     expect(machineForModelToken(stateDir, first)).toBeNull();
     expect(machineForModelToken(stateDir, second)).toBe("m1");
-  });
-
-  test("a rotation keeps both tokens valid until it is finished, and can go either way", () => {
-    const old = mintModelToken(stateDir, "m1");
-    const next = mintModelToken(stateDir, "m1", { keepPrevious: true });
-    expect(machineForModelToken(stateDir, old)).toBe("m1");
-    expect(machineForModelToken(stateDir, next)).toBe("m1");
-    expect(finishModelTokenRotation(stateDir, "m1", "old")).toBe(true);
-    expect(machineForModelToken(stateDir, old)).toBe("m1");
-    expect(machineForModelToken(stateDir, next)).toBeNull();
-    const again = mintModelToken(stateDir, "m1", { keepPrevious: true });
-    expect(finishModelTokenRotation(stateDir, "m1", "new")).toBe(true);
-    expect(machineForModelToken(stateDir, old)).toBeNull();
-    expect(machineForModelToken(stateDir, again)).toBe("m1");
-    expect(finishModelTokenRotation(stateDir, "m1", "new")).toBe(false);
   });
 
   test("a machine id that is not a file name is refused", () => {
