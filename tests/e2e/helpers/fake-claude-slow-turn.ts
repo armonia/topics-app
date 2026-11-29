@@ -10,7 +10,8 @@
  *   "TOOLTURN:<ms>"    "START of the answer.", a Bash call and its result,
  *                      "MIDDLE of the answer.", "END of the answer.", with
  *                      <ms> between the pieces. The shape of a real agent turn:
- *                      text, a tool, more text.
+ *                      text, a tool, more text. "TOOLTURN:<ms>:<toolMs>" keeps
+ *                      the tool running <toolMs> instead of 300 ms.
  *   "SLOW:<n>:<tag>"   n text chunks `<tag>-01 ` .. `<tag>-NN `, one a second.
  *                      A window that shows the turn must show them as a
  *                      contiguous prefix, whenever it looks.
@@ -68,13 +69,13 @@ if (flag("--output-format") === "json") {
   const result = (value: string) =>
     out({ type: "result", subtype: "success", is_error: false, num_turns: 1, stop_reason: "end_turn", result: value, duration_ms: 50, total_cost_usd: 0 });
 
-  async function toolTurn(step: number): Promise<void> {
+  async function toolTurn(step: number, toolMs = 300): Promise<void> {
     const pieces = ["START of the answer. ", "MIDDLE of the answer. ", "END of the answer."];
     text(pieces[0]!);
     await sleep(step);
     const toolId = `toolu_slow_${++seq}`;
     out({ type: "assistant", message: { id: `msg_${++seq}`, role: "assistant", model: "claude-finto", content: [{ type: "tool_use", id: toolId, name: "Bash", input: { command: "echo tool-visible" } }], usage: { input_tokens: 10, output_tokens: 4 } } });
-    await sleep(300);
+    await sleep(toolMs);
     out({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: toolId, content: "tool-visible", is_error: false }] } });
     await sleep(step);
     text(pieces[1]!);
@@ -131,7 +132,7 @@ if (flag("--output-format") === "json") {
         init();
         const think = /THINK:(\d+)/.exec(asked);
         if (think) await sleep(Number(think[1]));
-        const tool = /TOOLTURN:(\d+)/.exec(asked);
+        const tool = /TOOLTURN:(\d+)(?::(\d+))?/.exec(asked);
         const slow = /SLOW:(\d+):([A-Za-z0-9]+)/.exec(asked);
         const fast = /FAST:(\d+):(\d+):([A-Za-z0-9]+)/.exec(asked);
         const silent = /SILENT:(\d+)/.exec(asked);
@@ -139,7 +140,7 @@ if (flag("--output-format") === "json") {
           await sleep(Number(silent[1]));
           text("late");
           result("late");
-        } else if (tool) await toolTurn(Number(tool[1]));
+        } else if (tool) await toolTurn(Number(tool[1]), tool[2] ? Number(tool[2]) : undefined);
         else if (fast) await fastTurn(Number(fast[1]), Number(fast[2]), fast[3]!);
         else if (slow) await slowTurn(Number(slow[1]), slow[2]!);
         else if (/\bCLIPID\b/.test(asked)) {
