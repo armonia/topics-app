@@ -174,7 +174,6 @@ export function bootDispatchPrep(scope: AfterRouters1) {
           const topic = ctx.getTopicBySessionKey(sessionKey);
           if (topic) retirementConsequences.archiveTopic(topic.id, "scheduled-job");
         },
-        stopTurn: (sessionKey) => activeStreams.get(sessionKey)?.abortController?.abort(),
       }),
       onClosed: queueTickAfterClose,
       now: scheduleNow,
