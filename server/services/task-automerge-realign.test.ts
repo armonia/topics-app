@@ -271,6 +271,37 @@ describe("il land riallinea il ramo su main da sé", () => {
     expect(git(repo, "status", "--porcelain")).toBe("");
   }, WITH_REAL_GIT);
 
+  /**
+   * Crossed versions, main's migration OLDER than the card's, merged by hand
+   * with `merge=union`: the list lands out of order and main is already in the
+   * branch, so the realign has no merge of its own to hook the script onto.
+   */
+  test("main già dentro il ramo con il manifest fuori ordine: il riallineamento lo riordina", async () => {
+    const MANIFEST = "server/db/migrations-embedded.ts";
+    const sorted = "import a from './migrations/001-a.sql';\nimport b from './migrations/002-b.sql';\nimport c from './migrations/003-c.sql';\n";
+    const repo = repoWithOldBranch({
+      radice: [[".gitattributes", `${MANIFEST} merge=union\n`], [MANIFEST, "import a from './migrations/001-a.sql';\n"], ["server/db/migrations/001-a.sql", "-- a\n"]],
+      avanzamentoMain: [["server/db/migrations/002-b.sql", "-- b\n"], [MANIFEST, "import a from './migrations/001-a.sql';\nimport b from './migrations/002-b.sql';\n"]],
+      lavoroDelRamo: [["server/db/migrations/003-c.sql", "-- c\n"], [MANIFEST, "import a from './migrations/001-a.sql';\nimport c from './migrations/003-c.sql';\n"]],
+    });
+    const wt = join(repo, "..", `${BRANCH.replace(/\W/g, "-")}-wt`);
+    created.push(wt);
+    git(repo, "worktree", "add", "-q", wt, BRANCH);
+    git(wt, "config", "user.email", "test@example.com");
+    git(wt, "config", "user.name", "Test");
+    git(wt, "merge", "--no-edit", "-q", "main");
+    expect(readFileSync(join(wt, MANIFEST), "utf8")).toContain("003-c");
+    const res = await landOn(repo, {
+      regenerateManifest: async (cwd) => {
+        writeFileSync(join(cwd, MANIFEST), sorted);
+        return { code: 0, stdout: "", stderr: "" };
+      },
+    }).realign("t1");
+    expect(res.ok).toBe(true);
+    expect(git(repo, "show", `${BRANCH}:${MANIFEST}`)).toBe(sorted);
+    expect(git(wt, "status", "--porcelain")).toBe("");
+  }, WITH_REAL_GIT);
+
   test("conflitto VERO nel riallineamento: si ferma, nomina i file, e main non si muove", async () => {
     const repo = repoWithOldBranch({
       avanzamentoMain: [["contesa.txt", "la versione di main\n"]],
