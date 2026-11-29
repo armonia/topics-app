@@ -102,8 +102,8 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
    * `beforeReview`: the same bar, measured while the card is still with its agent. Nothing is recaptured or offered
    * to the land; the answer is the red the agent has to read (null = go on to review).
    */
-  async function measureBeforeReview(taskId: string): Promise<string | null> {
-    if (measuring.has(taskId)) return null;
+  async function measureBeforeReview(taskId: string): Promise<string | null | undefined> {
+    if (measuring.has(taskId)) return undefined; // not measured: another measure of the card concludes it
     const task = deps.readTask(taskId);
     if (!task || !task.deliveryBranch || !task.deliveryCommit || !deps.redComment) return null;
     if (!deps.declaredChecks(task.projectId).length || !deps.checkout) return null;
