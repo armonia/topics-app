@@ -1,0 +1,64 @@
+/**
+ * The repository is PUBLIC: a pull request from a fork must never reach a runner
+ * of ours. `hcloud` already carries that guard in its `if:`; this is the same
+ * check for `light-placement` (the decider for changes, unit, gates, gates-2,
+ * growth, check, client-bundle, living-doc and the ubuntu leg of process-groups
+ * and tauri), read statically off ci.yml rather than trusted by eye.
+ *
+ * Two ways this is wrong and only shows up in production, never in a green run:
+ *   1. the `if:` guard is missing or weakened (every fork PR gets the label),
+ *   2. a job uses the label in `runs-on` without declaring `needs: light-placement`
+ *      (the output is empty by construction, so it silently falls back to GitHub
+ *      today, but a rename or a reordering could resurrect the hole unnoticed).
+ */
+import { describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const CI_YML = readFileSync(join(import.meta.dir, "..", ".github", "workflows", "ci.yml"), "utf8");
+const FORK_GUARD = "github.event.pull_request.head.repo.full_name == github.repository";
+
+// Top-level jobs are at exactly two spaces of indent, named `<name>:` at the start of
+// the line. Slices the text from one job's header to the next (or EOF).
+function jobBody(name: string): string {
+  const start = CI_YML.search(new RegExp(`^  ${name}:\\s*$`, "m"));
+  expect(start, `job "${name}" not found in ci.yml`).toBeGreaterThanOrEqual(0);
+  const rest = CI_YML.slice(start + 1);
+  const next = rest.search(/^  [a-zA-Z0-9_-]+:\s*$/m);
+  return next >= 0 ? rest.slice(0, next) : rest;
+}
+
+// Every top-level job name, in file order.
+function allJobNames(): string[] {
+  const jobsStart = CI_YML.indexOf("\njobs:\n");
+  const body = CI_YML.slice(jobsStart);
+  return [...body.matchAll(/^  ([a-zA-Z0-9_-]+):\s*$/gm)].map((m) => m[1]);
+}
+
+describe("light-placement never reaches a fork PR", () => {
+  it("hcloud and light-placement both gate self-hosted on a push or a same-repo pull request", () => {
+    for (const job of ["hcloud", "light-placement"]) {
+      const body = jobBody(job);
+      const ifLine = body.match(/^\s*if:\s*\$\{\{(.*)\}\}\s*$/m);
+      expect(ifLine, `job "${job}" has no if: condition`).not.toBeNull();
+      expect(ifLine![1]).toContain(FORK_GUARD);
+    }
+  });
+
+  it("every job whose runs-on reads light-placement's label depends on it", () => {
+    const jobs = allJobNames();
+    let checked = 0;
+    for (const job of jobs) {
+      if (job === "light-placement") continue;
+      const body = jobBody(job);
+      if (!body.includes("needs.light-placement.outputs.label")) continue;
+      checked++;
+      const needsLine = body.match(/^\s*needs:\s*(.*)$/m);
+      expect(needsLine, `job "${job}" uses light-placement's label with no needs:`).not.toBeNull();
+      expect(needsLine![1]).toContain("light-placement");
+    }
+    // At least the nine light jobs this card moved (card e2e2c6c9): a regression that
+    // strips every reference would pass this test for the wrong reason.
+    expect(checked).toBeGreaterThanOrEqual(9);
+  });
+});

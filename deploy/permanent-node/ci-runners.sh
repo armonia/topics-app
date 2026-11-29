@@ -25,11 +25,19 @@
 #   and Topics (100) takes the machine when the CI is idle (decision of 10/11, applied 22/11);
 # - a job-completed hook kills what a job left running in the runner's cgroup;
 # - ci-governor (ci-governor.py): at most CI_MAX_JOBS jobs at once on the whole server, all repos, and a
-#   reaper for what a cancelled job leaves behind (the hook above does not run on cancel).
+#   reaper for what a cancelled job leaves behind (the hook above does not run on cancel);
+# - N_LIGHT persistent runners labelled `permanent-light` (card e2e2c6c9), for the light Linux
+#   jobs (changes, unit, gates, check, growth, living-doc, the ubuntu leg of process-groups and
+#   tauri): same ci-runner@ template, but a `ci-light.slice` drop-in gives them a far lower CPU
+#   weight than the e2e shard runners, so they never compete with an e2e run or with Topics for
+#   the node's CPU. No per-run booking for this pool (scripts/light-placement.sh decides only
+#   whether it is online at all): unlike the e2e shard runners these are never consumed by one
+#   job, so sharing the label across runs just queues the next job on whichever is free.
 set -euo pipefail
 : "${REG_TOKEN:?registration token}"
 pending=0
 N=${N:-4}
+N_LIGHT=${N_LIGHT:-2}
 URL=${URL:-https://github.com/armonia/topics-app}
 PW_VERSION=${PW_VERSION:-1.59.1}
 export DEBIAN_FRONTEND=noninteractive
@@ -84,6 +92,17 @@ Description=CI runners (CI comes first on CPU, Topics when idle)
 CPUWeight=500
 MemoryHigh=16G
 MemoryMax=20G
+EOS
+# The light-job runners (changes, unit, gates, check, growth, living-doc...): short jobs that
+# must never slow the e2e shards or the Topics node they share the box with, so a CPUWeight far
+# below ci.slice's (500) and a small memory ceiling of their own.
+cat > /etc/systemd/system/ci-light.slice <<'EOS'
+[Unit]
+Description=CI light-job runners (low priority: never ahead of e2e or Topics)
+[Slice]
+CPUWeight=50
+MemoryHigh=3G
+MemoryMax=4G
 EOS
 # Keep an OOM inside ci.slice: 10 GB of the 30 GB box stay out of the CI's reach, and the kernel
 # reclaims from ci.slice before touching the node, ssh or systemd (22/11: a 3.6 GB bun froze PID 1
@@ -148,13 +167,17 @@ V=$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest | jq 
 tgz=/opt/actions-runner-$V.tar.gz
 [ -f "$tgz" ] || curl -fsSL -o "$tgz" "https://github.com/actions/runner/releases/download/v$V/actions-runner-linux-x64-$V.tar.gz"
 
-# i = 0 is the prep runner (label permanent-prep, one light job per run), 1..N take shards.
-for i in 0 $(seq 1 "$N"); do
+# i = 0 is the prep runner (label permanent-prep, one light job per run), 1..N take shards,
+# l1..lN_LIGHT are the light-job runners (label permanent-light, ci-light.slice).
+for i in 0 $(seq 1 "$N") $(seq 1 "$N_LIGHT" | sed 's/^/l/'); do
   u=ci$i
   id "$u" >/dev/null 2>&1 || useradd -M -d "/srv/rh-$i" -g ci -s /bin/bash "$u"
   mkdir -p "/srv/rh-$i" "/srv/runner-$i"
   chown "$u:ci" "/srv/rh-$i" "/srv/runner-$i"; chmod 700 "/srv/rh-$i" "/srv/runner-$i"
-  name="topics-permanent-node-$i"
+  case "$i" in
+    l*) name="topics-permanent-node-light-${i#l}" ;;
+    *) name="topics-permanent-node-$i" ;;
+  esac
   # A runner registered under another name (the server had an Italian name until 12/11):
   # GitHub cannot rename a runner, so the old registration goes and a new one comes.
   # A busy runner keeps its job; the next run of this script renames it.
@@ -166,11 +189,19 @@ for i in 0 $(seq 1 "$N"); do
     (cd "/srv/runner-$i" && ACTIONS_RUNNER_INPUT_TOKEN=${REMOVE_TOKEN:-} runuser -u "$u" -- ./config.sh remove) >>"/var/log/ci-runner-$i.log" 2>&1 \
       || rm -f "/srv/runner-$i/.runner" "/srv/runner-$i/.credentials" "/srv/runner-$i/.credentials_rsaparams"
   fi
+  case "$i" in
+    l*) mkdir -p "/etc/systemd/system/ci-runner@$i.service.d"
+        printf '[Service]\nSlice=ci-light.slice\n' > "/etc/systemd/system/ci-runner@$i.service.d/slice.conf" ;;
+  esac
   if [ ! -f "/srv/runner-$i/.runner" ]; then
     [ -x "/srv/runner-$i/config.sh" ] || tar xzf "$tgz" -C "/srv/runner-$i"
     [ "$i" = 0 ] && /srv/runner-0/bin/installdependencies.sh >/var/log/ci-runner-deps.log 2>&1
     chown -R "$u:ci" "/srv/runner-$i"
-    l=permanent; [ "$i" = 0 ] && l=permanent-prep
+    case "$i" in
+      0) l=permanent-prep ;;
+      l*) l=permanent-light ;;
+      *) l=permanent ;;
+    esac
     # The token goes through the environment (ACTIONS_RUNNER_INPUT_TOKEN), not argv:
     # /proc/<pid>/environ is readable only by that user, a command line by everybody.
     (cd "/srv/runner-$i" && ACTIONS_RUNNER_INPUT_TOKEN=$REG_TOKEN runuser -u "$u" -- ./config.sh --unattended \
@@ -192,7 +223,7 @@ systemctl restart ci-firewall.service  # a re-run must apply the rules it just w
 systemctl set-property --runtime topics.service CPUWeight=100 2>/dev/null || true
 # A unit changed by a re-run of this script takes effect on restart: only idle runners,
 # a busy one would lose its job (the next re-run catches it).
-for i in 0 $(seq 1 "$N"); do
+for i in 0 $(seq 1 "$N") $(seq 1 "$N_LIGHT" | sed 's/^/l/'); do
   systemctl enable "ci-runner@$i.service" >/dev/null
   pgrep -u "ci$i" -x Runner.Worker >/dev/null || systemctl restart "ci-runner@$i.service"
 done
