@@ -70,10 +70,10 @@ beforeAll(async () => {
 afterAll(async () => { await cleanupTestDataDir(ROOT).catch(() => {}); });
 
 /** Ends every turn the route opened, as the provider would at the end of its answer. */
-async function endTurns(text: string): Promise<void> {
+async function endTurns(text: string, end: "end_turn" | "refusal" | "max_tokens" = "end_turn"): Promise<void> {
   for (const h of handlers.splice(0)) {
-    h.onTextDelta(text, text);
-    h.onDone({ result: text, turnEnd: { end: "end_turn" } });
+    if (text) h.onTextDelta(text, text);
+    h.onDone({ result: text, turnEnd: { end } });
   }
   await Bun.sleep(80);
 }
@@ -99,8 +99,8 @@ describe("the turn's mark", () => {
 });
 
 describe("one real turn per occurrence", () => {
-  async function runJob(id: string, finalText: string) {
-    addAgentJob(ctx.db, clock, id);
+  async function runJob(id: string, finalText: string, end: "end_turn" | "refusal" | "max_tokens" = "end_turn", patch: Parameters<typeof addAgentJob>[3] = {}) {
+    addAgentJob(ctx.db, clock, id, patch);
     engine.tick();
     await Bun.sleep(150);
     const [run] = runsOf(ctx.db, id);
@@ -113,7 +113,7 @@ describe("one real turn per occurrence", () => {
     const rows = ctx.db.query("SELECT COUNT(*) AS n FROM messages WHERE session_key = ? AND role = 'user'").get(sessionKey) as { n: number };
     expect(rows.n).toBe(1);
     expect(door.turnOpen(sessionKey)).toBe(true);
-    await endTurns(finalText);
+    await endTurns(finalText, end);
     await action.idle();
     action.executor.sweep?.(clock.now);
     await action.idle();
@@ -130,6 +130,21 @@ describe("one real turn per occurrence", () => {
     const { run } = await runJob("job-failed", "AUTOMATION_FAILED the disk is full");
     expect(run.status).toBe("error");
     expect(run.stdout_tail).toContain("the disk is full");
+  });
+
+  describe("a turn the route ends with a warning is not a success", () => {
+    const cases: Array<[string, string, "end_turn" | "refusal" | "max_tokens"]> = [
+      ["refusal", "I cannot help.", "refusal"],
+      ["max_tokens", "A long partial answer", "max_tokens"],
+      ["empty", "", "end_turn"],
+    ];
+    for (const [name, text, end] of cases) {
+      test(`${name} closes in error and an \`at\` job keeps its chat`, async () => {
+        const { run, sessionKey } = await runJob(`job-warn-${name}`, text, end, { schedule: { kind: "at", at: clock.now.toISOString() } });
+        expect(run.status).toBe("error");
+        expect(archived).not.toContain(sessionKey);
+      });
+    }
   });
 });
 
