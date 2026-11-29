@@ -390,7 +390,8 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
     const isMemoryQueue = pathname === "/api/dispatch/memory-queue";
     const isBrakes = pathname === "/api/dispatch/brakes";
     const isBrakeLift = pathname === "/api/dispatch/brakes/lift";
-    if (!isSession && !isOrchestratorSession && !isBoard && !isAllBoards && !isCapacity && !isMemoryQueue && !isBrakes && !isBrakeLift) return null;
+    const isMailWaits = pathname === "/api/mail-waits" || pathname.startsWith("/api/mail-waits/");
+    if (!isMailWaits && !isSession && !isOrchestratorSession && !isBoard && !isAllBoards && !isCapacity && !isMemoryQueue && !isBrakes && !isBrakeLift) return null;
 
     const brakesBody = () => ({
       brakes: dispatchBrakes(),
@@ -1455,6 +1456,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
           if (!dispatcher) broadcastToAll({ type: "task:updated", projectId: sess.projectId, task });
         } catch (e) { waits.cancel(wait.id); return fail(e); }
       }
+      broadcastToAll({ type: "mail-wait:changed", waitId: wait.id });
       return json({ waitId: wait.id, status: "open", parked: !!taskId, expiresAt: wait.expiresAt });
     }
     const mailWaitOne = matchRoute(pathname, "/api/sessions/:sessionKey/mail-waits/:waitId");
@@ -1468,7 +1470,35 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       if (!wait) return json({ error: "wait not found", code: "not_found" }, 404);
       // A wait is withdrawn by its own chat, or from a card of this board.
       if (wait.ownerKind === "chat" ? wait.ownerId !== sk : !svc.get(wait.ownerId, { projectId: sess.projectId })?.task) return json({ error: "wait not found", code: "not_found" }, 404);
-      return json({ waitId: wait.id, cancelled: waits.cancel(wait.id) });
+      const cancelled = waits.cancel(wait.id);
+      if (cancelled) broadcastToAll({ type: "mail-wait:changed", waitId: wait.id });
+      return json({ waitId: wait.id, cancelled });
+    }
+
+    // GET /api/mail-waits[?owner_kind=card|chat&owner_id=...]: the waits for a mail as the screens read them (P6): open and
+    // lately expired, each with the health of its mailbox. DELETE /api/mail-waits/:waitId withdraws one from the UI;
+    // the card parked on it goes back to the queue (the agent routes above do the same from a session).
+    if (method === "GET" && pathname === "/api/mail-waits") {
+      const waits = opts?.mailWaits?.();
+      if (!waits) return json({ waits: [] });
+      const params = new URL(req.url).searchParams;
+      const kind = params.get("owner_kind");
+      const id = params.get("owner_id");
+      if (kind !== null || id !== null) {
+        if ((kind !== "card" && kind !== "chat") || !id) return json({ error: "owner_kind (card|chat) and owner_id go together", code: "invalid_input" }, 400);
+        return json({ waits: waits.view({ kind, id }) });
+      }
+      return json({ waits: waits.view() });
+    }
+    const mailWaitUi = matchRoute(pathname, "/api/mail-waits/:waitId");
+    if (mailWaitUi && method === "DELETE") {
+      const waits = opts?.mailWaits?.();
+      if (!waits) return json({ error: "the mail waits are not running", code: "unavailable" }, 503);
+      const wait = waits.get(mailWaitUi.waitId);
+      if (!wait) return json({ error: "wait not found", code: "not_found" }, 404);
+      const cancelled = waits.cancel(wait.id);
+      if (cancelled) broadcastToAll({ type: "mail-wait:changed", waitId: wait.id });
+      return json({ waitId: wait.id, cancelled });
     }
 
     // POST /api/sessions/:sessionKey/tasks/:taskId/defer
