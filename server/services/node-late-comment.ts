@@ -13,7 +13,7 @@ export const NODE_COMMENT_NOTE = "Il tuo commento è arrivato alla corsa nuova";
 /**
  * True when a person wrote after `briefedAt`. `isPersonSpeech` (`shared/board-questions.ts`)
  * is the same predicate `personSpokeSinceReview` uses (`auto-land.ts`): it drops a
- * status/service row, a `quiet` annotation nobody addressed to the agent (KANBAN-129's
+ * status/service row, a `quiet` annotation nobody addressed to the agent (KANBAN-130's
  * own queue-hold rewrite loops through this gate every few minutes and must never relaunch
  * a run on its own note), and anyone but `user`/`guest`. A comment signed `user` can still be
  * the MACHINE's own narration (the Stop button's note, written under the human's name so the
