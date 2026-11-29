@@ -259,6 +259,24 @@ describe("the turn's duration cap (R19)", () => {
     expect(chat.stopped).toEqual([chat.sent[0].sessionKey]);
     expect(runsOf(db, "j1")[0].status).toBe("timeout");
   });
+  test("a turn still streaming past its cap closes timeout from the drain outcome, with one stop", async () => {
+    const chat = fakeChatDoor();
+    // A stream that never ends, and a clock that moves past the cap while the send is in flight.
+    const door = {
+      ...chat.door,
+      route: async (...args: Parameters<typeof chat.door.route>) => {
+        await chat.door.route(...args);
+        clock.now = new Date(clock.now.getTime() + 21 * 60_000);
+        return new Response(new ReadableStream<Uint8Array>({ start() {} }), { status: 200 });
+      },
+    };
+    const { engine, action } = buildAgentEngine(db, door, clock);
+    addAgentJob(db, clock, "j1", { schedule: { kind: "every", minutes: 600 }, action: { timeoutMs: 20 * 60_000 } });
+    engine.tick();
+    await action.idle();
+    expect(chat.stopped).toEqual([chat.sent[0].sessionKey]);
+    expect(runsOf(db, "j1")[0].status).toBe("timeout");
+  });
 });
 
 describe("the board's brakes (R8, R27)", () => {
