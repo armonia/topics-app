@@ -2,10 +2,12 @@
 
 @covers WORKTREE-STD-12 (BundleNeverStays)
 """
-import base64, importlib.machinery, importlib.util, json, os, re, shutil, ssl, subprocess, tempfile, unittest
+import atexit, base64, importlib.machinery, importlib.util, json, os, re, shutil, ssl, subprocess, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-os.environ["NODE_POOL_LOG"] = "/tmp/node-pool-test.log"
+_LOG_DIR = tempfile.mkdtemp(prefix="np-log-")
+atexit.register(shutil.rmtree, _LOG_DIR, True)
+os.environ["NODE_POOL_LOG"] = os.path.join(_LOG_DIR, "node-pool-test.log")
 loader = importlib.machinery.SourceFileLoader("node_pool", os.path.join(HERE, "node-pool"))
 np = importlib.util.module_from_spec(importlib.util.spec_from_loader("node_pool", loader))
 loader.exec_module(np)
@@ -283,7 +285,7 @@ class LosslessRealign(unittest.TestCase):
     even when it is only on the Mac, and realigns at full seats once the node is lossless."""
 
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="np-", dir="/tmp")
+        self.tmp = tempfile.mkdtemp(prefix="np-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.node = FakeNode(self.tmp)
         self.mac_commit, self.running = "mac1", 0
@@ -971,7 +973,7 @@ class StartProdWaitsForItsServer(unittest.TestCase):
     SCRIPT = os.path.join(HERE, "..", "..", "scripts", "start-prod.sh")
 
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="sp-", dir="/tmp")
+        self.tmp = tempfile.mkdtemp(prefix="sp-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
         with open(self.SCRIPT) as f:
             m = re.search(r"^cleanup\(\) \{\n.*?^\}\n", f.read(), re.S | re.M)
@@ -1069,7 +1071,7 @@ class NodeQueueCommands(unittest.TestCase):
     stand-ins): the quoting crosses three shells, and a wrong quote fails on the node, not in a fake."""
 
     def setUp(self):
-        self.home = tempfile.mkdtemp(prefix="np-q-", dir="/tmp")
+        self.home = tempfile.mkdtemp(prefix="np-q-")
         self.addCleanup(shutil.rmtree, self.home, True)
         self.saved = {k: getattr(np, k) for k in ("ssh", "log")}
         self.addCleanup(lambda: [setattr(np, k, v) for k, v in self.saved.items()])
@@ -1439,7 +1441,7 @@ class GiroOneWriter(unittest.TestCase):
         np.harness_targets = lambda state: []
         # `giro` now always tries `release_own_queue` (point 1 of the review of #1927): never the real,
         # global mark in a test.
-        self._qmark_dir = tempfile.mkdtemp(prefix="np-giro-", dir="/tmp")
+        self._qmark_dir = tempfile.mkdtemp(prefix="np-giro-")
         self.addCleanup(shutil.rmtree, self._qmark_dir, True)
         np.QUEUE_MARK = os.path.join(self._qmark_dir, "node-pool-queue-held")
 
@@ -1475,7 +1477,7 @@ class GiroOneWriter(unittest.TestCase):
         """Point 1 of the review of #1927, its last way: a handover to the permanent node. The pool there
         never manages itself, so the mark the old primary's pool left is resumed by the node's own giro."""
         import socket
-        d = tempfile.mkdtemp(prefix="np-own-", dir="/tmp")
+        d = tempfile.mkdtemp(prefix="np-own-")
         self.addCleanup(shutil.rmtree, d, True)
         mark = os.path.join(d, MARK_NAME)
         with open(mark, "w") as f:
@@ -1838,7 +1840,7 @@ class QueuedOnPausedBoardDoesNotBlock(unittest.TestCase):
     for ever."""
 
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="np-db-", dir="/tmp")
+        self.tmp = tempfile.mkdtemp(prefix="np-db-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.db_path = os.path.join(self.tmp, "topics.db")
         import sqlite3
