@@ -4,6 +4,7 @@
  * chat and the list of open waits, so the three say it the same way.
  */
 import { AlertTriangle, Clock, Mail, X } from 'lucide-react';
+import { Button } from '../../ui/primitives/Button';
 import { useLocale, useT } from '../../hooks/useT';
 import { addCatalogue } from '../../lib/i18n';
 import MAIL_WAITS_IT from '../../lib/i18n-mail-waits-it';
@@ -55,17 +56,11 @@ export function MailWaitRow({ wait, onCancel, cancelling, ownerLabel }: {
         {stateText && <p className={`break-words ${tone}`} data-testid="mail-wait-state" role="status">{stateText}</p>}
       </div>
       {!expired && (
-        <button
-          type="button"
-          onClick={() => onCancel(wait.id)}
-          disabled={cancelling}
-          aria-label={tr('mailWait.cancelAria', { from: wait.from })}
-          className="tap-expand flex flex-shrink-0 items-center gap-1 rounded px-1.5 py-0.5 font-medium text-app-text-secondary hover:bg-app-hover hover:text-app-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50 coarse:min-h-11 coarse:px-2"
-          data-testid="mail-wait-cancel"
-        >
-          <X size={12} aria-hidden="true" />
-          {tr('mailWait.cancel')}
-        </button>
+        <span data-testid="mail-wait-cancel" className="flex-shrink-0">
+          <Button variant="ghost" size="sm" icon={X} onClick={cancelling ? false : () => onCancel(wait.id)} title={tr('mailWait.cancelAria', { from: wait.from })}>
+            {tr('mailWait.cancel')}
+          </Button>
+        </span>
       )}
     </li>
   );
