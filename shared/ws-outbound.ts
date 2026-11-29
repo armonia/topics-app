@@ -829,6 +829,12 @@ const gatewayStatusSchema = z.looseObject({
 
 const machineShape = z.looseObject({ id: z.string() });
 
+// The boot wait of a returning primary (track T9): sent when it starts and when it ends.
+const primaryHoldSchema = z.looseObject({
+  type: z.literal('primary:hold'),
+  hold: z.looseObject({ active: z.boolean() }),
+});
+
 const machineUpdatedSchema = z.looseObject({
   type: z.literal('machine:updated'),
   machine: machineShape,
@@ -1585,6 +1591,7 @@ const OUTBOUND_SCHEMAS = {
   'hub:live': hubLiveSchema,
   'gateway:status': gatewayStatusSchema,
   'machine:updated': machineUpdatedSchema,
+  'primary:hold': primaryHoldSchema,
   'machine:upserted': machineUpsertedSchema,
   'machine:deleted': machineDeletedSchema,
   'memory:updated': memoryUpdatedSchema,
@@ -1684,6 +1691,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'goal:updated': 'global',
   'machine:deleted': 'global',
   'machine:updated': 'global',
+  'primary:hold': 'global',
   'machine:upserted': 'global',
   'memory:updated': 'global',
   'message': 'topic',

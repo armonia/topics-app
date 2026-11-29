@@ -68,7 +68,7 @@ import { spawn } from "node:child_process";
 import { ciEvidenceJobName, ciEvidenceWorkflow, E2E_CI_CHECK, GATES_CI_CHECK, NOT_MEASURED_EXIT, UNIT_CI_CHECK, type CheckRun, type ReviewCheck } from "../../shared/board";
 import { lowPriorityArgv } from "../lib/low-priority";
 import { ChecksInterruptedError } from "./checks-gate";
-import { cardTag, supersedePreviousDelivery } from "./ci-supersede";
+import { cardTag, reusablePullRequest, supersedePreviousDelivery } from "./ci-supersede";
 import { CI_PUSH_TIMEOUT_MS, type CiStep, pushRejectedAsNonFastForward, reportStepFault } from "./ci-evidence-fault";
 import { reviewChecksStopping } from "./review-checks-brakes";
 
@@ -719,7 +719,7 @@ export function githubPort(): GithubPort {
       (o) => String((JSON.parse(o) as Record<string, unknown>).mergeable ?? "")),
     rerun: (repo, runId) => call(["gh", "run", "rerun", String(runId), "--repo", repo], process.cwd(), () => undefined),
     openPullRequests: (cwd, repo) => call(
-      ["gh", "pr", "list", "--repo", repo, "--state", "open", "--json", "number,url,headRefName,title", "--limit", "200"], cwd,
+      ["gh", "pr", "list", "--repo", repo, "--state", "open", "--json", "number,url,headRefName,headRefOid,title", "--limit", "200"], cwd,
       (o) => JSON.parse(o) as OpenPullRequest[]),
     branchRuns: (repo, branch) => call(["gh", "api", `repos/${repo}/actions/runs?branch=${encodeURIComponent(branch)}&event=pull_request&per_page=50`], process.cwd(),
       (o) => listField<GithubRun>(o, "workflow_runs")),
@@ -815,31 +815,41 @@ export async function awaitCiEvidence(
   if (!repo.ok) return notMeasured(repo.error);
 
   halt();
-  const pushed = await port.push(cwd, sha, branchName);
-  if (!pushed.ok) return fault("push", `push failed: ${pushed.error}`, true);
-  if (pushed.value === "non-fast-forward") {
-    const head = await port.remoteHead(cwd, branchName);
-    if (!head.ok || !head.value) return notMeasured(`push rejected and the remote head is unreadable${head.ok ? "" : `: ${head.error}`}`);
-    const known = await port.inReflog(cwd, branchName, head.value);
-    if (!known.ok) return notMeasured(`push rejected and the branch reflog is unreadable: ${known.error}`);
-    if (!known.value) {
-      return notMeasured(`the remote branch ${branchName} has commits this worktree never had (${head.value.slice(0, 8)}): left untouched`);
+  // A new worktree means a new branch on every delivery, even when the sha is
+  // bit-identical to the one just delivered. Reuse the pull request already
+  // measuring it (KANBAN-115) instead of pushing again and opening a second one.
+  const reused = await reusablePullRequest(port, { cwd, repo: repo.value, taskId: input.taskId, sha });
+  if (!reused.ok) return fault("draft-pr", `cannot look up this card's open pull requests: ${reused.error}`, true);
+  let pr: Got<PullRequestRef>;
+  if (reused.value) {
+    pr = { ok: true, value: reused.value };
+  } else {
+    const pushed = await port.push(cwd, sha, branchName);
+    if (!pushed.ok) return fault("push", `push failed: ${pushed.error}`, true);
+    if (pushed.value === "non-fast-forward") {
+      const head = await port.remoteHead(cwd, branchName);
+      if (!head.ok || !head.value) return notMeasured(`push rejected and the remote head is unreadable${head.ok ? "" : `: ${head.error}`}`);
+      const known = await port.inReflog(cwd, branchName, head.value);
+      if (!known.ok) return notMeasured(`push rejected and the branch reflog is unreadable: ${known.error}`);
+      if (!known.value) {
+        return notMeasured(`the remote branch ${branchName} has commits this worktree never had (${head.value.slice(0, 8)}): left untouched`);
+      }
+      const forced = await port.push(cwd, sha, branchName, head.value);
+      if (!forced.ok || forced.value !== "pushed") return fault("push", `push with lease failed${forced.ok ? "" : `: ${forced.error}`}`);
     }
-    const forced = await port.push(cwd, sha, branchName, head.value);
-    if (!forced.ok || forced.value !== "pushed") return fault("push", `push with lease failed${forced.ok ? "" : `: ${forced.error}`}`);
-  }
 
-  const pr = await port.draftPullRequest(cwd, repo.value, branchName,
-    `board: ${branchName} ${cardTag(input.taskId)}`,
-    `Draft opened by the Topics board for commit ${sha.slice(0, 8)} of card ${input.taskId.slice(0, 8)}, ` +
-      "to read the pull request CI (e2e jobs, unit tests). Not a request to merge: a person marks it ready when the card lands.");
-  // GitHub refuses a pull request with no diff against the remote base ("No commits
-  // between main and <branch>"): local `main` was behind, or the commits are already
-  // on the remote. Nothing for a CI run to measure, same outcome as no own commit.
-  if (!pr.ok && /no commits between/i.test(pr.error)) return skipped(NO_OWN_COMMIT);
-  if (!pr.ok) return fault("draft-pr", `cannot open or find the draft pull request: ${pr.error}`, true);
-  await supersedePreviousDelivery(port, { cwd, repo: repo.value, taskId: input.taskId, branch: branchName, sha, pr: pr.value, baseBranch: CI_BASE_BRANCH })
-    .catch(() => undefined);
+    pr = await port.draftPullRequest(cwd, repo.value, branchName,
+      `board: ${branchName} ${cardTag(input.taskId)}`,
+      `Draft opened by the Topics board for commit ${sha.slice(0, 8)} of card ${input.taskId.slice(0, 8)}, ` +
+        "to read the pull request CI (e2e jobs, unit tests). Not a request to merge: a person marks it ready when the card lands.");
+    // GitHub refuses a pull request with no diff against the remote base ("No commits
+    // between main and <branch>"): local `main` was behind, or the commits are already
+    // on the remote. Nothing for a CI run to measure, same outcome as no own commit.
+    if (!pr.ok && /no commits between/i.test(pr.error)) return skipped(NO_OWN_COMMIT);
+    if (!pr.ok) return fault("draft-pr", `cannot open or find the draft pull request: ${pr.error}`, true);
+    await supersedePreviousDelivery(port, { cwd, repo: repo.value, taskId: input.taskId, branch: branchName, sha, pr: pr.value, baseBranch: CI_BASE_BRANCH })
+      .catch(() => undefined);
+  }
   const ctx: RunContext = { repo: repo.value, prUrl: pr.value.url };
   const pushedAt = now();
   let toldRunUrl = "";
