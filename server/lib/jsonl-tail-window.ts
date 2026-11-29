@@ -51,7 +51,7 @@ export async function readTailWindow(
   }
 }
 
-/** A pass holding more than this is worth a line in the log: it names the transcript when the heap spikes. */
+/** A pass holding more than this is worth a log line: when the heap spikes, it names the transcript. */
 const BIG_TAIL_LOG_BYTES = 8 * 1024 * 1024;
 
 export function noteBigTailRead(path: string, heldBytes: number): void {
