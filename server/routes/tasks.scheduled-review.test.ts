@@ -135,9 +135,10 @@ describe("the scheduled review: places, triggers and repeats", () => {
   let db: Database; let svc: TaskService; let inspected: string[]; let running: number; let peak: number;
   let floor: { held: { measurable: boolean; latestGB: number | null; heldGB: number | null; coveredMs: number }; swap: boolean; load: number } | undefined;
   const cwd = mkdtempSync(join(tmpdir(), "tasks-scheduled-review-lanes-"));
-  afterAll(() => { rmSync(cwd, { recursive: true, force: true }); });
+  afterAll(() => { rmSync(cwd, { recursive: true, force: true }); delete process.env.TOPICS_CHECKS_LANES; });
 
-  async function setup(ids: number) {
+  async function setup(ids: number, lanes = 3) {
+    process.env.TOPICS_CHECKS_LANES = String(lanes);
     db = freshDb(); svc = createTaskService(db); inspected = []; running = 0; peak = 0; floor = undefined;
     const router = createTasksRouter(makeCtx(db, []), undefined, {
       taskCheckoutRef: async () => ({ cwd, commit: "abc1234" }),
@@ -206,6 +207,34 @@ describe("the scheduled review: places, triggers and repeats", () => {
     svc.recordChecks({ taskId: id!, state: "pass", commit: "abc1234", runs: JSON.parse(bar) });
     await Bun.sleep(100);
     expect(inspected).toEqual([id!]);
+    await Bun.sleep(200); // let the inspection settle before the next test resets the counters
+  }, 30_000);
+
+  test("the passes share the checks gate's lanes: two lanes mean two passes, not three", async () => {
+    const ids = await setup(3, 2);
+    for (const id of ids) toGreenReview(id);
+    await sweep!();
+    await Bun.sleep(100);
+    expect(running).toBe(2);
+    expect(peak).toBe(2);
+    await Bun.sleep(400);
+  }, 30_000);
+
+  test("the daily cap of model judgments holds across a reload and lifts as the window slides", async () => {
+    const [id] = await setup(1);
+    toGreenReview(id!);
+    const hour = 3_600_000;
+    // 60 judgments, the oldest 23 hours ago: the table is the memory, so a fresh router sees them.
+    for (let i = 0; i < 60; i++) db.run("INSERT INTO scheduled_review_judgments (at) VALUES (?)", [Date.now() - (i === 0 ? 23 * hour : hour)]);
+    await sweep!();
+    await Bun.sleep(150);
+    expect(inspected).toEqual([]);
+    // The window slides: the oldest falls out and a pass runs.
+    db.run("UPDATE scheduled_review_judgments SET at = ? WHERE at = (SELECT MIN(at) FROM scheduled_review_judgments)", [Date.now() - 25 * hour]);
+    await sweep!();
+    await Bun.sleep(150);
+    expect(inspected).toEqual([id!]);
+    await Bun.sleep(200);
   }, 30_000);
 
   test.each([

@@ -290,13 +290,22 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
   const scheduledRunning = new Set<string>();
   const MAX_SCHEDULED_PASSES = 3;
   const MAX_UNMEASURED_PASSES = 3;
-  /** Model judgments of the last 24 hours: a cap on what three seats plus the start on green can spend. */
-  const senseCalls: number[] = [];
+  /**
+   * Model judgments of the last 24 hours: a cap on what the seats plus the start on green can spend. It lives in
+   * the database, not in memory: the server reloads on every save under `server/`, and a counter that restarts
+   * with it would never hold anything back.
+   */
   const MAX_SENSE_CALLS_PER_DAY = 60;
+  const SENSE_WINDOW_MS = 86_400_000;
+  db.run("CREATE TABLE IF NOT EXISTS scheduled_review_judgments (at INTEGER NOT NULL)");
   const senseCallsToday = (): number => {
-    const from = Date.now() - 86_400_000;
-    while (senseCalls.length && senseCalls[0]! < from) senseCalls.shift();
-    return senseCalls.length;
+    const row = db.query("SELECT COUNT(*) AS n FROM scheduled_review_judgments WHERE at >= ?").get(Date.now() - SENSE_WINDOW_MS) as { n: number } | null;
+    return row?.n ?? 0;
+  };
+  const recordSenseCall = (): void => {
+    const now = Date.now();
+    db.run("INSERT INTO scheduled_review_judgments (at) VALUES (?)", [now]);
+    db.run("DELETE FROM scheduled_review_judgments WHERE at < ?", [now - SENSE_WINDOW_MS]);
   };
   const unmeasuredPasses = new Map<string, { commit: string; count: number }>();
   const scheduledMinutes = (projectId: string): number => {
@@ -307,7 +316,10 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     const minutes = scheduledMinutes(t.projectId);
     if (minutes <= 0 || scheduledRunning.size >= MAX_SCHEDULED_PASSES || scheduledRunning.has(t.id)) return;
     // The pass runs tests and a model session outside the checks gate: it yields to the same brake (swap, load, memory floor) and to the day cap. The next sweep asks again.
-    if (memoryBrakeHolds(opts?.checksMemoryFloor) || senseCallsToday() >= MAX_SENSE_CALLS_PER_DAY) return;
+    if (memoryBrakeHolds(opts?.checksMemoryFloor)) return;
+    // The checks gate's lanes are the machine's budget for test runs: a pass takes one only while a lane is free, so delivery checks and passes together stay under the same cap.
+    if (checksLanes() - late.checksRunning() - scheduledRunning.size < 1) return;
+    if (senseCallsToday() >= MAX_SENSE_CALLS_PER_DAY) { console.warn(`[scheduled-review] daily cap of ${MAX_SENSE_CALLS_PER_DAY} model judgments reached: pass skipped for ${t.id.slice(0, 8)}`); return; }
     const stamp = db.query("SELECT ai_review_reminded_at AS at, archived, prior_commit AS prior FROM tasks WHERE id = ?").get(t.id) as { at?: string | null; archived?: number; prior?: string | null } | null;
     if (stamp?.archived) return;
     const card: ScheduledReviewCard = {
@@ -359,7 +371,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         return earlier ? earlier.content.slice(earlier.content.indexOf(marker) + marker.length).replace(/^:\s*/, "").split("\n")[0]!.slice(0, 400) : null;
       },
       // Every model judgment is counted against the day's cap (see `senseCallsToday`).
-      sense: ((real: NonNullable<typeof doors.sense>) => (c: ScheduledReviewCard, files: readonly string[]) => { senseCalls.push(Date.now()); return real(c, files); })(doors.sense ?? (async (c) => {
+      sense: ((real: NonNullable<typeof doors.sense>) => (c: ScheduledReviewCard, files: readonly string[]) => { recordSenseCall(); return real(c, files); })(doors.sense ?? (async (c) => {
         const diff = await deliveryDiff(repo, c.deliveryCommit!);
         if (diff === null) return { kind: "unmeasured", why: "the diff from the merge-base could not be read" };
         const cwd = mkdtempSync(join(tmpdir(), "scheduled-review-"));
