@@ -685,9 +685,8 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
         // Stessa lista che azzera `recordDelivery`: la TESTIMONIANZA cade col
         // suo commit, altrimenti il prossimo verdetto nascerebbe già «visto».
         if ((current === "done" || current === "review") && patch.status !== "done" && patch.status !== "review") {
-          // The branch outlives its snapshot: the next run, here or on another
-          // machine, starts FROM it (df5fd8c5 restarted from main without it).
-          // A branch already on main is no base: main itself is newer.
+          // The branch outlives its snapshot: the next run, here or on another machine, starts FROM it
+          // (df5fd8c5 restarted from main without it). A branch already on main is no base.
           if (row.delivery_branch) put("prior_branch", branchStillAhead(row) ? row.delivery_branch : null);
           // The tip that was sent back: a resumed turn handing in this same commit did no work.
           if (row.delivery_commit) put("prior_commit", row.delivery_commit);
