@@ -9,8 +9,8 @@
  * 2. After "Archivia" the open drawer must not keep showing "Review" with
  *    its decision buttons live: it banners "Archiviata" with a restore
  *    button instead (`archived` now rides on the Task/BoardTask shape).
- * 3. "Approva" on a card with a real, unmerged delivery closes the card
- *    WITHOUT merging it (by design — see "approve decoupled from landing" in
+ * 3. "Approva" on a card with a real, unmerged delivery neither merges it
+ *    nor closes the card (see "approve decoupled from landing" in
  *    tasks.landing.test.ts): the drawer now says so right next to the
  *    button, before the click (`hasDeliveryToMerge` in client/src/lib/board.ts).
  *
