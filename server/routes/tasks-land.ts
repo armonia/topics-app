@@ -30,6 +30,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commentAuthorLabel } from "../../shared/comment-author";
+import { memoryBrakeHolds } from "../services/review-checks-brakes";
 import { inspectDelivery } from "../services/scheduled-review-inspect";
 import { buildSensePrompt, deliveryClaimWords, deliveryDiff, diffIsClipped, newSenseNonce, falseMainClaims, isOnMain, runSense, senseModelFor } from "../services/scheduled-review-sense";
 import { reviewScheduled, scheduledReviewDue, type ScheduledReviewCard, type ScheduledReviewOutcome } from "../services/scheduled-review";
@@ -306,16 +307,38 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
    * minutes), and it never lands by itself: a clearing verdict becomes a row of the bar and the land is asked of
    * `autoLander`, whose verdict holds everything else (the bar on the commit, a person who spoke, open steps).
    */
-  let scheduledRunning: string | null = null;
+  const scheduledRunning = new Set<string>();
+  const MAX_SCHEDULED_PASSES = 3;
   const MAX_UNMEASURED_PASSES = 3;
+  /**
+   * Model judgments of the last 24 hours: a cap on what the seats plus the start on green can spend. It lives in
+   * the database, not in memory: the server reloads on every save under `server/`, and a counter that restarts
+   * with it would never hold anything back.
+   */
+  const MAX_SENSE_CALLS_PER_DAY = 60;
+  const SENSE_WINDOW_MS = 86_400_000;
+  const senseCallsToday = (): number => {
+    const row = db.query("SELECT COUNT(*) AS n FROM scheduled_review_judgments WHERE at >= ?").get(Date.now() - SENSE_WINDOW_MS) as { n: number } | null;
+    return row?.n ?? 0;
+  };
+  const recordSenseCall = (): void => {
+    const now = Date.now();
+    db.run("INSERT INTO scheduled_review_judgments (at) VALUES (?)", [now]);
+    db.run("DELETE FROM scheduled_review_judgments WHERE at < ?", [now - SENSE_WINDOW_MS]);
+  };
   const unmeasuredPasses = new Map<string, { commit: string; count: number }>();
   const scheduledMinutes = (projectId: string): number => {
     try { return readWorkflowRules(db, projectId).scheduledReviewMinutes; } catch { return 0; }
   };
 
-  function startScheduledPass(t: Task): void {
+  function startScheduledPass(t: Task, immediate = false): void {
     const minutes = scheduledMinutes(t.projectId);
-    if (minutes <= 0 || scheduledRunning) return;
+    if (minutes <= 0 || scheduledRunning.size >= MAX_SCHEDULED_PASSES || scheduledRunning.has(t.id)) return;
+    // The pass runs tests and a model session outside the checks gate: it yields to the same brake (swap, load, memory floor) and to the day cap. The next sweep asks again.
+    if (memoryBrakeHolds(opts?.checksMemoryFloor)) return;
+    // A pass takes a lane of the checks gate only while one is free, so delivery checks have the precedence. The sharing is one-way: the gate does not count passes, so the real ceiling is lanes plus passes (at most 2 x lanes), not a single cap.
+    if (checksLanes() - late.checksRunning() - scheduledRunning.size < 1) return;
+    if (senseCallsToday() >= MAX_SENSE_CALLS_PER_DAY) { console.warn(`[scheduled-review] daily cap of ${MAX_SENSE_CALLS_PER_DAY} model judgments reached: pass skipped for ${t.id.slice(0, 8)}`); return; }
     const stamp = db.query("SELECT ai_review_reminded_at AS at, archived, prior_commit AS prior FROM tasks WHERE id = ?").get(t.id) as { at?: string | null; archived?: number; prior?: string | null } | null;
     if (stamp?.archived) return;
     const card: ScheduledReviewCard = {
@@ -325,12 +348,14 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       lastPassAt: stamp?.at ?? null, reviewAt: t.reviewAt ?? t.updatedAt ?? null,
       // A send-back clears the delivery and keeps its commit as `prior_commit`: the same commit delivered again asks for more.
       sentBackOnCommit: sameCommit(stamp?.prior ?? null, t.deliveryCommit ?? null),
+      // A row of the bar on this commit is a verdict already written: a held land does not redo the tests.
+      judgedCommit: !!t.deliveryCommit && !!(t.checks ?? svc.get(t.id, { projectId: t.projectId })?.task.checks)?.some((r) => r.ok && r.cmd === scheduledReviewCmd(t.deliveryCommit!)),
     };
-    if (!scheduledReviewDue(card, Date.now(), minutes)) return;
+    if (!scheduledReviewDue(card, Date.now(), minutes, { immediate })) return;
     // A commit that could not be measured MAX_UNMEASURED_PASSES times in a row is left alone until it changes.
     const tries = unmeasuredPasses.get(t.id);
     if (tries && tries.commit === card.deliveryCommit && tries.count >= MAX_UNMEASURED_PASSES) return;
-    scheduledRunning = t.id;
+    scheduledRunning.add(t.id);
     void runScheduledPass(t, card)
       .then((outcome) => {
         if (outcome !== "unmeasured") { unmeasuredPasses.delete(t.id); return; }
@@ -338,7 +363,18 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         unmeasuredPasses.set(t.id, { commit: card.deliveryCommit!, count });
       })
       .catch((err) => console.warn(`[scheduled-review] ${t.id.slice(0, 8)}:`, err))
-      .finally(() => { scheduledRunning = null; });
+      .finally(() => { scheduledRunning.delete(t.id); });
+  }
+
+  /** A bar that just turned green: the pass starts now, not at the next sweep (a delegated landing keeps its own door). */
+  const GREEN_START_DELAY_MS = 500;
+  function startScheduledPassOnGreen(t: Task): void {
+    if (t.status !== "review" || t.landIntent === "human") return;
+    // The green is written while the leg that measured it still holds its lane: counting it would leave no free lane on a one-lane machine. The pass starts after the leg let go, from the card as it is then.
+    setTimeout(() => {
+      const fresh = svc.get(t.id, { projectId: t.projectId })?.task;
+      if (fresh && fresh.status === "review" && fresh.checksState === "pass" && fresh.landIntent !== "human") startScheduledPass(fresh, true);
+    }, GREEN_START_DELAY_MS);
   }
 
   async function runScheduledPass(t: Task, card: ScheduledReviewCard): Promise<ScheduledReviewOutcome> {
@@ -358,7 +394,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         const earlier = thread().filter((c) => c.content.includes(marker)).pop();
         return earlier ? earlier.content.slice(earlier.content.indexOf(marker) + marker.length).replace(/^:\s*/, "").split("\n")[0]!.slice(0, 400) : null;
       },
-      sense: doors.sense ?? (async (c) => {
+      // Every model judgment is counted against the day's cap (see `senseCallsToday`).
+      sense: ((real: NonNullable<typeof doors.sense>) => (c: ScheduledReviewCard, files: readonly string[]) => { recordSenseCall(); return real(c, files); })(doors.sense ?? (async (c) => {
         const diff = await deliveryDiff(repo, c.deliveryCommit!);
         if (diff === null) return { kind: "unmeasured", why: "the diff from the merge-base could not be read" };
         const cwd = mkdtempSync(join(tmpdir(), "scheduled-review-"));
@@ -374,7 +411,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
           // A diff cut by the prompt's limit was not seen whole: it can be bounced or handed to a person, never cleared.
           return verdict.kind === "ok" && diffIsClipped(diff) ? { kind: "person", why: "the diff is larger than the reviewer can read whole" } : verdict;
         } finally { rmSync(cwd, { recursive: true, force: true }); }
-      }),
+      })),
       turnIsLive: () => cardTurnIsLive(t),
       bounce: (c, why) => ciPhase.bounceWithReason(c.projectId, c.id, why, { as: "scheduled" }),
       // The question stays on the card until the send-back happened: the review decision clears it, a refusal leaves it with the person.
@@ -461,7 +498,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     return asked;
   }
   try {
-    opts?.onAutoLand?.({ measureNodeDelivery: (taskId) => nodeMeter.measure(taskId), sweepAutoLand });
+    opts?.onAutoLand?.({ measureNodeDelivery: (taskId) => nodeMeter.measure(taskId), sweepAutoLand, startScheduledPassOnGreen });
   } catch { /* the host wiring is best-effort */ }
 
   /**
@@ -1167,5 +1204,5 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     }
   }
 
-  return { runningAttempts, cardTurnIsLive, cutLiveTurn, landings, enqueueLand, enterCiPhase, landDirect, afterDelivery, autoLander, nodeMeter, sweepAutoLand, enqueueLandOnDone, holdDoneForSilentCi, landProof, explainNothingToLand, landTask } satisfies Partial<TasksLate> & Record<string, unknown>;
+  return { runningAttempts, cardTurnIsLive, cutLiveTurn, landings, enqueueLand, enterCiPhase, landDirect, afterDelivery, autoLander, nodeMeter, sweepAutoLand, startScheduledPassOnGreen, enqueueLandOnDone, holdDoneForSilentCi, landProof, explainNothingToLand, landTask } satisfies Partial<TasksLate> & Record<string, unknown>;
 }
