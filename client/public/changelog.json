@@ -16,6 +16,12 @@
           "it": "Repair-order realign reports back through onRealigned",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "check-design-system back to --changed on pull requests until node cards get a visual proof",
+          "en": "",
+          "scope": null,
+          "breaking": false
         }
       ]
     }
