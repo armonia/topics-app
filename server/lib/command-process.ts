@@ -37,13 +37,26 @@ import { isInsideDir } from "./path-containment";
  * while a peer still ran. Such a scan is retried a second later, up to 30 in a
  * row, so a `ps` that keeps dying cannot hold the leader forever. A plain
  * failure (status 1: nothing matched) is read as the listing it left, empty.
+ *
+ * The private directory's `mkdir` can fail forever too: a permanent error
+ * (the parent gone, no permission, disk full, name too long) never clears no
+ * matter how long the name grows. A missing parent falls back to `/tmp`; any
+ * other failure is capped at 20 tries, after which the scan returns 2 like a
+ * killed `ps`, so the drain's own retry limit still ends the leader.
  */
 function waitForGroupMembersScript(platform: NodeJS.Platform): string {
   const groupSelector = platform === "linux" ? '"-$$"' : '-g "$$"';
   return [
     "_topics_group_has_peers() {",
-    '  _topics_scan_dir="${TMPDIR:-/tmp}/topics-command-group-$$"',
-    '  while ! mkdir "$_topics_scan_dir" 2>/dev/null; do _topics_scan_dir="${_topics_scan_dir}x"; done',
+    '  _topics_scan_parent="${TMPDIR:-/tmp}"',
+    '  [ -d "$_topics_scan_parent" ] || _topics_scan_parent="/tmp"',
+    '  _topics_scan_dir="$_topics_scan_parent/topics-command-group-$$"',
+    '  _topics_mkdir_tries=0',
+    '  while ! mkdir "$_topics_scan_dir" 2>/dev/null; do',
+    '    _topics_mkdir_tries=$((_topics_mkdir_tries + 1))',
+    '    [ "$_topics_mkdir_tries" -lt 20 ] || return 2',
+    '    _topics_scan_dir="${_topics_scan_dir}x"',
+    '  done',
     '  _topics_list="$_topics_scan_dir/ps"',
     `  ps -o pid=,ppid=,pgid= ${groupSelector} > "$_topics_list" 2>/dev/null`,
     '  if [ "$?" -gt 128 ]; then rm -f "$_topics_list"; rmdir "$_topics_scan_dir"; return 2; fi',
