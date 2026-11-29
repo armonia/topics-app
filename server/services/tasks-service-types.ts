@@ -51,6 +51,8 @@ export interface ServiceOpts {
    * host sends the card again, or an open board or drawer never shows the note.
    */
   onLateDeliveryNote?: (taskId: string, projectId: string | undefined) => void;
+  /** Called after `recordChecks` wrote a green bar, so a review pass can start without waiting for a sweep. */
+  onChecksPass?: (task: Task) => void;
 }
 
 /** Cosa e' stato spostato da una fusione. I conti servono a chi la annuncia. */

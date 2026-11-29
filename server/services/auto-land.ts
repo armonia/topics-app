@@ -88,6 +88,14 @@ export interface AutoLandBoard {
 }
 
 /** The bar row the scheduled review writes for the commit it judged fit to land. */
+/**
+ * The one reason `autoLandVerdict` gives for a bar that measured a commit the
+ * card no longer delivers: `tryLand` matches on it to write the stale-checks
+ * note a human-intent card already gets (`stale-checks-note.ts`), so the
+ * auto-land path is not mute about the same stuck state (card a9093b8e, giro 4).
+ */
+export const STALE_CHECKS_REASON = "the bar measured another commit than the delivered one";
+
 export const SCHEDULED_REVIEW_PREFIX = "scheduled-review:";
 export const scheduledReviewCmd = (commit: string): string => `${SCHEDULED_REVIEW_PREFIX}${commit.slice(0, 8).toLowerCase()}`;
 
@@ -139,7 +147,7 @@ export function autoLandVerdict(
     return no("the scheduled review has not cleared this commit");
   }
   // The bar must describe what is about to land, not an earlier round.
-  if (!sameCommit(card.checksCommit, card.deliveryCommit)) return no("the bar measured another commit than the delivered one");
+  if (!sameCommit(card.checksCommit, card.deliveryCommit)) return no(STALE_CHECKS_REASON);
   // Only a question that belongs to a person (copy to see, money, public, real people, irreversible)
   // holds the land. "ok?" and a technical choice do not: the system takes it (`askNeedsPerson`, shared/workflow.ts).
   if (askNeedsPerson(card.humanAsk ?? "")) return no("the card asks the person something");
@@ -280,6 +288,13 @@ interface AutoLanderDeps {
   land(projectId: string, taskId: string, recheck: (commit: string | null) => Promise<string | null>): unknown;
   note(taskId: string, text: string): void;
   /**
+   * The card note `returnToCiPhase` writes for a `landIntent: "human"` card
+   * stuck on `STALE_CHECKS_REASON` (`stale-checks-note.ts`). Auto-land hits the
+   * exact same stuck state for `landIntent: "auto"`, which used to only reach
+   * the server log: a card never says why it sits in review (card a9093b8e, giro 4).
+   */
+  noteStaleChecks?(taskId: string, checksCommit: string | null, deliveryCommit: string): void;
+  /**
    * What the delivery changes on `commit`, the exact commit the land would merge
    * (net of main, nothing left out); `null` = unknown, and a land that does not
    * know what it changes does not happen.
@@ -350,15 +365,15 @@ export function createAutoLander(deps: AutoLanderDeps) {
   const maxWaitMs = deps.maxWaitMs ?? 3 * 60 * 60_000;
 
   /** The card as it is now and the verdict on it, in one snapshot (`got` and `board` are set when it could be read). */
-  function readVerdict(projectId: string, taskId: string): { verdict: AutoLandVerdict; commit: string } {
+  function readVerdict(projectId: string, taskId: string): { verdict: AutoLandVerdict; commit: string; checksCommit: string | null } {
     let got: ReturnType<AutoLanderDeps["read"]>;
     let board: AutoLandBoard;
     try { got = deps.read(taskId, projectId); board = deps.board(projectId); }
     // Unreadable settings must not land "because we did not know".
-    catch { return { verdict: { ok: false, reason: "the card or its board could not be read" }, commit: "" }; }
-    if (!got) return { verdict: { ok: false, reason: "the card is gone" }, commit: "" };
+    catch { return { verdict: { ok: false, reason: "the card or its board could not be read" }, commit: "", checksCommit: null }; }
+    if (!got) return { verdict: { ok: false, reason: "the card is gone" }, commit: "", checksCommit: null };
     const verdict = autoLandVerdict(got.task, board, got.comments);
-    return { verdict, commit: got.task.deliveryCommit ?? "" };
+    return { verdict, commit: got.task.deliveryCommit ?? "", checksCommit: got.task.checksCommit ?? null };
   }
 
   /**
@@ -443,7 +458,12 @@ export function createAutoLander(deps: AutoLanderDeps) {
       return "refused";
     };
     const first = readVerdict(projectId, taskId);
-    if (!first.verdict.ok) return refuse(first.verdict.reason);
+    if (!first.verdict.ok) {
+      if (first.verdict.reason === STALE_CHECKS_REASON) {
+        try { deps.noteStaleChecks?.(taskId, first.checksCommit, first.commit); } catch { /* a trace, not a gate */ }
+      }
+      return refuse(first.verdict.reason);
+    }
     if (waiting.has(taskId) || askInFlight.has(taskId)) return "waiting";
     if (attempted.get(taskId) === first.commit) return refuse("this commit was already offered to the land");
     askInFlight.add(taskId);
