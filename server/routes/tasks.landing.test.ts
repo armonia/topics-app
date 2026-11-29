@@ -134,6 +134,9 @@ describe("approve decoupled from landing", () => {
     expect(got.task.status).toBe("review");
     const note = systemNote(id);
     expect(note).toContain("Pronta per il land");
+    // The face of the card drops 'service' notes: whoever must press the land button has to see this one.
+    const readyNote = createTaskService(db).get(id)!.comments.find((c) => c.content.includes("Pronta per il land"));
+    expect(readyNote?.kind).toBe("comment");
     expect(note).toContain("topics/x");
     expect(note).toContain(label("board.settings.autoMerge", "it"));
     expect(note).toContain(label("board.action.land", "it"));
