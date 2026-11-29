@@ -76,6 +76,18 @@ describe("a delivery exhausted by the swap brake takes the CI's verdict", () => 
     return { id: task.id as string, leg, read, comments };
   }
 
+  /** Waits for `awaited` to happen. With `failIf`, the wait has no clock of its own: it ends
+   *  when the awaited thing happens or the contradicting event does (the test timeout stays
+   *  the only cap), so a runner slow to start a round is not read as a round that never started. */
+  async function untilEvent(awaited: () => boolean, failIf: () => Promise<string | null>, what: string): Promise<void> {
+    for (;;) {
+      if (awaited()) return;
+      const contradiction = await failIf();
+      if (contradiction) throw new Error(`never happened: ${what} (${contradiction})`);
+      await Bun.sleep(25);
+    }
+  }
+
   async function until(cond: () => boolean | Promise<boolean>, what: string): Promise<void> {
     for (let i = 0; i < 400; i++) {
       if (await cond()) return;
@@ -122,11 +134,19 @@ describe("a delivery exhausted by the swap brake takes the CI's verdict", () => 
 
     // The CI never ran these files, so there is nothing to borrow a verdict
     // from: the exhausted branch is skipped and a third round is started.
-    await until(() => existsSync(join(cwd, "c3")), "a third round started instead of taking the CI verdict");
+    // The third round is a third registered run of this card, not a marker file: the marker
+    // is touched by the shell, and a round killed before its first `touch` (the brake kills
+    // on the first fork) leaves the next round to touch the same marker again.
+    const isThird = (r: { taskId?: string; pid: number }) => r.taskId === d.id && r.pid !== pid1 && r.pid !== pid2;
+    await untilEvent(
+      () => freezableRuns().some(isThird),
+      async () => ((await d.read()).status === "in_progress" ? null : `the card left in_progress instead: ${(await d.read()).status}`),
+      "a third round started instead of taking the CI verdict",
+    );
     expect((await d.read()).status).toBe("in_progress");
 
-    const run = freezableRuns().find((r) => r.taskId === d.id && r.pid !== pid1 && r.pid !== pid2);
+    const run = freezableRuns().find(isThird);
     if (run) await killCheckTree(run.pid); // end the test without waiting out the 120 s sleep
     await d.leg;
-  }, 60_000);
+  }, 120_000);
 });
