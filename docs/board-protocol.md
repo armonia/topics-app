@@ -614,7 +614,10 @@ avere regole piu' vecchie.
      «CI senza verdetto su &lt;commit&gt;: il land aspetta che risponda», `land_intent` tenuto, e la
      card atterra da sola quando l'esito arriva verde. Il controllo sta in `unmeasuredStop`
      (`server/routes/tasks-land.ts`), cioè nel collo di bottiglia comune a tutti i land umani:
-     il bottone, la quick-reply, il trascinamento in Done e `POST …/land`. Si atterra comunque
+     il bottone, la quick-reply, il trascinamento in Done e `POST …/land`. Il trascinamento in Done non
+     chiude mai la card senza fusione: con la CI senza verdetto resta in review col suo `land_intent`
+     e atterra da sola sul verde (`holdDoneForSilentCi`). Lo stop non vale in `before`: il land dopo il
+     verde di integrazione parte dalla coda e passa. Si atterra comunque
      solo con un gesto esplicito: `force: true` sull'API, il bottone «Landa comunque» del
      cassetto (che lo manda) e «Landa e pubblica», che è il gesto esplicito per definizione.
      Restano fuori dall'attesa: un approve con `superseded` (non fonde niente), la card che
