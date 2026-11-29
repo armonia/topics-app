@@ -324,9 +324,17 @@ test.describe("Sidebar motion contract", () => {
       await page.route(/\/api\/topics(\?.*)?$/, async (route) => {
         if (route.request().method() !== "GET") return route.continue();
         // The latency, not the data: the real response, 900 ms late.
-        const res = await route.fetch();
-        await new Promise((ok) => setTimeout(ok, 900));
-        await route.fulfill({ response: res });
+        // A request the app cancelled meanwhile (remount, a second GET replacing
+        // the first) is not a test failure: only the one that arrives is measured.
+        try {
+          const res = await route.fetch();
+          await new Promise((ok) => setTimeout(ok, 900));
+          await route.fulfill({ response: res });
+        } catch (err) {
+          const cancelled = /disposed|aborted|closed|cancel/i.test(String(err)) || route.request().failure() !== null;
+          if (!cancelled) throw err;
+          return;
+        }
         topicsAnsweredAt ||= String(await page.evaluate(() => Math.round(performance.now())).catch(() => -1));
       });
       await page.addInitScript(() => {

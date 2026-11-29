@@ -23,6 +23,7 @@ import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "
 import { dirname } from "node:path";
 import type { DispatchBrake, PlanUsage, PlanUsageWindow, ProviderHold, UsageWindowKind } from "../../shared/provider-hold";
 import { PLAN_DISPATCH_HOLD_AT, providerHoldKey, readDeclaredReset } from "../../shared/provider-hold";
+import { deviceTimeZone } from "./device-time-zone";
 export type { PlanUsage, ProviderHold, UsageWindowKind };
 
 /**
@@ -326,13 +327,13 @@ export function clearPlanUsage(): void {
  */
 export function holdUntilLabel(hold: Pick<ProviderHold, "untilMs">, nowMs: number = Date.now()): string {
   const until = new Date(hold.untilMs);
-  const time = until.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
-  const now = new Date(nowMs);
-  const sameDay = until.getFullYear() === now.getFullYear()
-    && until.getMonth() === now.getMonth()
-    && until.getDate() === now.getDate();
-  if (sameDay) return time;
-  return `${until.toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" })} ${time}`;
+  // The zone is passed explicitly: the process-wide one is cached at first use
+  // and goes stale when the device crosses a border (see device-time-zone.ts).
+  const timeZone = deviceTimeZone();
+  const time = until.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit", timeZone });
+  const day = (d: Date) => d.toLocaleDateString("en-CA", { timeZone });
+  if (day(until) === day(new Date(nowMs))) return time;
+  return `${until.toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit", timeZone })} ${time}`;
 }
 
 /**
