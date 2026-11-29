@@ -21,7 +21,7 @@ import { createHash } from "node:crypto";
 import { adoptPrecopy, precopyMatches } from "./primary-precopy";
 export { PRECOPY_DIR, namesAlreadyCopied } from "./primary-precopy";
 import {
-  chmodSync, closeSync, copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync,
+  chmodSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync,
   readSync, realpathSync, renameSync, rmSync, statfsSync, statSync, writeFileSync, writeSync,
 } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
