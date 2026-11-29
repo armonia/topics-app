@@ -10,7 +10,8 @@ import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..", "..");
-const CLASSES = ["Realign", "LosslessRealign", "DrainIgnoresCardsWithoutATurn", "NodeQueueCommands"];
+const CLASSES = ["Realign", "LosslessRealign", "DrainIgnoresCardsWithoutATurn", "NodeQueueCommands",
+                  "GiroOneWriter", "MacScheme", "QueuedOnPausedBoardDoesNotBlock"];
 
 describe("node-pool bench", () => {
   test("the node realigns without losing seats and its own queue waits for the restart", () => {

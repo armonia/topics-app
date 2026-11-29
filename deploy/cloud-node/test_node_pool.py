@@ -2,7 +2,7 @@
 
 @covers WORKTREE-STD-12 (BundleNeverStays)
 """
-import base64, importlib.machinery, importlib.util, json, os, re, shutil, subprocess, tempfile, unittest
+import base64, importlib.machinery, importlib.util, json, os, re, shutil, ssl, subprocess, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.environ["NODE_POOL_LOG"] = "/tmp/node-pool-test.log"
@@ -31,10 +31,12 @@ class Realign(unittest.TestCase):
     def setUp(self):
         self.busy, self.lossless, self.ssh_rc, self.cmds, self.patches = 1, False, 0, [], []
         np.slot_busy = lambda m, running_only=False, with_queued=False: self.busy
+        np.queued_on_paused_boards = lambda machine_id: 0
         def fake_ssh(ip, cmd, timeout=120, inp=None):
             self.cmds.append(cmd)
             if np.QUEUE_SEP in cmd:
-                return R(self.ssh_rc, np.QUEUE_SEP + "\n")   # no mark, nothing queued on the node
+                # no mark, nothing queued on the node, nothing in flight either
+                return R(self.ssh_rc, f"{np.QUEUE_SEP}\n{np.QUEUE_RUNNING_SEP}\n0\n")
             if "healthz" in cmd:
                 return R(0, '{"losslessRestart":%s}' % ("true" if self.lossless else "false"))
             return R(self.ssh_rc)
@@ -205,7 +207,12 @@ class FakeNode:
             # as QUEUE_BOARDS_SQL: the boards of the unfinished node cards, minus the paused ones
             probe = "".join(b + "\n" for b in sorted({b for b, _ in self.queue + self.started} - self.paused))
             sep = getattr(np, "QUEUE_SEP", None)
-            return R(0, mark + sep + "\n" + probe if sep and sep in cmd else probe)
+            out = mark + sep + "\n" + probe if sep and sep in cmd else probe
+            # as QUEUE_RUNNING_SQL: cards already in flight there (`started`), whatever their board's pause
+            rsep = getattr(np, "QUEUE_RUNNING_SEP", None)
+            if rsep and rsep in cmd:
+                out += rsep + "\n" + str(len(self.started)) + "\n"
+            return R(0, out)
         if MARK_NAME in cmd and cmd.startswith("rm -f"):
             self.mark.clear()
             return R(0)
@@ -281,12 +288,14 @@ class LosslessRealign(unittest.TestCase):
         self.node = FakeNode(self.tmp)
         self.mac_commit, self.running = "mac1", 0
         self.patches, self.scp, self.logs, self.bundles_made = [], [], [], []
-        self.saved = {k: getattr(np, k) for k in ("ssh", "mac", "slot_busy", "commit_of_mac", "tunnel_alive", "save_state", "log", "ST", "APP_DIR")}
+        self.saved = {k: getattr(np, k) for k in ("ssh", "mac", "slot_busy", "queued_on_paused_boards",
+                                                  "commit_of_mac", "tunnel_alive", "save_state", "log", "ST", "APP_DIR")}
         self.saved_run = np.subprocess.run
         np.ssh = self.node.ssh
         np.mac = lambda method, path, body=None, timeout=30: self.patches.append(body["slots"])
         self.seen = set()   # cards started on the node that the Mac's poll already reads as turns
         np.slot_busy = self.mac_count
+        np.queued_on_paused_boards = lambda machine_id: 0
         np.commit_of_mac = lambda: self.mac_commit
         np.tunnel_alive = lambda sl: True
         np.save_state = lambda s: None
@@ -909,6 +918,50 @@ class LosslessRealign(unittest.TestCase):
         self.assertEqual(sl["slots"], self.slots)
         self.assertNotIn("lossless_pending", sl)
 
+    def test_a_corrupt_mark_entry_does_not_keep_clearing_a_persons_later_pause(self):
+        """Point 2 of the review of #1927: an invalid board name in the node's mark (`BOARD_ID` would
+        never have let it in, but a mark can only have been corrupted some other way) must not keep a
+        valid entry from clearing, nor keep overriding a pause a person sets after this hold is over:
+        `release_hold` runs at every lap, corrupt mark or not."""
+        n = self.node
+        n.commits.add("mac1")
+        n.queue = [("b1", "q1")]
+        self.settle(0)
+        self.running = 0
+        self.lap()
+        self.assertEqual(n.paused, {"b1"})
+        n.mark.add("bad;x")
+        self.lap()
+        self.assertEqual(n.restarts, 1)
+        self.assertEqual(n.paused, set(), "b1 resumed despite the corrupt entry")
+        self.assertEqual(n.mark, set(), "a corrupt entry does not keep the mark alive for ever")
+        n.paused.add("b1")   # a person pauses it again, long after this hold ended
+        for _ in range(3):
+            self.lap()
+        self.assertEqual(n.paused, {"b1"}, "the pool never touches a pause its own hold never asked for")
+
+    def test_a_card_in_flight_on_the_node_holds_the_restart_even_if_the_macs_poll_never_runs(self):
+        """Point 3 of the review of #1927: the Mac's poll is stalled (tunnel or Mac server down), so q1
+        never leaves `queued` there. The fixed QUEUE_SETTLE_S clock alone would trust the pause is old
+        enough and cut it; the probe read straight off the node at every lap must hold the restart
+        instead, with no Mac poll involved at all."""
+        n = self.node
+        n.commits.add("mac1")
+        n.queue = [("b1", "q1")]
+        self.settle(0)
+        self.running = 0
+        self.node_tick(seats=1)   # q1 starts on the node before the hold ever looks at the queue
+        self.lap()
+        self.assertEqual(n.paused, {"b1"}, "q1 already running does not stop its board from being paused")
+        for _ in range(3):
+            self.lap()   # mac_polls() is never called: the Mac still reads q1 `queued`
+        self.assertEqual(n.restarts, 0, "q1 is still in flight on the node, whatever the Mac's poll says")
+        self.assertEqual(n.cut, [], "never cut: the restart waited")
+        self.turn_ends("q1")
+        self.lap()
+        self.assertEqual(n.restarts, 1)
+        self.assertEqual(n.cut, [])
+
 
 class StartProdWaitsForItsServer(unittest.TestCase):
     """#6: under KillMode=process the unit is stopped when scripts/start-prod.sh exits, so its cleanup must
@@ -1081,8 +1134,9 @@ class NodeQueueCommands(unittest.TestCase):
         with open(mark) as f:
             self.assertEqual(f.read(), "b1\nb2\nb3\n")
         self.assertFalse(os.path.exists(mark + ".new"), "no half-written list left")
-        r, _ = self.run_as_root(np.queue_read().split(" && echo")[0] + f" && echo '{np.QUEUE_SEP}' && printf 'b4\\n'")
-        self.assertEqual(np.parse_queue_read(r.stdout), ({"b1", "b2", "b3"}, ["b4"]))
+        r, _ = self.run_as_root(np.queue_read().split(" && echo")[0] + f" && echo '{np.QUEUE_SEP}' && printf 'b4\\n'"
+                                 f" && echo '{np.QUEUE_RUNNING_SEP}' && printf '2\\n'")
+        self.assertEqual(np.parse_queue_read(r.stdout), ({"b1", "b2", "b3"}, ["b4"], 2))
         r, _ = self.run_as_root(f"rm -f {np.QUEUE_MARK}")
         self.assertFalse(os.path.exists(mark))
 
@@ -1091,7 +1145,7 @@ class NodeQueueCommands(unittest.TestCase):
         _, mark = self.run_as_root("true")
         os.makedirs(mark)   # unreadable as a file: cat fails
         self.assertFalse(np.mark_held("1.2.3.4", ["b1"]))
-        self.assertEqual(np.parse_queue_read("b1\n"), (None, None), "a read with no separator is no read")
+        self.assertEqual(np.parse_queue_read("b1\n"), (None, None, None), "a read with no separator is no read")
 
     def test_a_board_name_that_could_break_the_quoting_never_reaches_the_node(self):
         sent = []
@@ -1372,7 +1426,7 @@ class GiroOneWriter(unittest.TestCase):
     def setUp(self):
         self.saved = {k: getattr(np, k) for k in ("local_role", "uplink_giro", "permanent_server", "pool_servers",
                                                   "sweep_stale_bundles", "Lock", "load_state", "save_state",
-                                                  "run_harness_sync", "harness_targets")}
+                                                  "run_harness_sync", "harness_targets", "QUEUE_MARK")}
         self.calls = []
         np.sweep_stale_bundles = lambda now=None, state_dir=None: None
         np.uplink_giro = lambda role: self.calls.append(("uplink", role))
@@ -1383,6 +1437,11 @@ class GiroOneWriter(unittest.TestCase):
         np.save_state = lambda s: None
         np.run_harness_sync = lambda targets, force=False: None
         np.harness_targets = lambda state: []
+        # `giro` now always tries `release_own_queue` (point 1 of the review of #1927): never the real,
+        # global mark in a test.
+        self._qmark_dir = tempfile.mkdtemp(prefix="np-giro-", dir="/tmp")
+        self.addCleanup(shutil.rmtree, self._qmark_dir, True)
+        np.QUEUE_MARK = os.path.join(self._qmark_dir, "node-pool-queue-held")
 
     def tearDown(self):
         for k, v in self.saved.items():
@@ -1433,6 +1492,23 @@ class GiroOneWriter(unittest.TestCase):
         self.assertEqual(patches, [("PATCH", "/api/boards/b1/settings", {"dispatchPaused": False}),
                                    ("PATCH", "/api/boards/b2/settings", {"dispatchPaused": False})])
         self.assertFalse(os.path.exists(mark), "the mark goes once every board runs")
+
+    def test_a_missing_hetzner_token_does_not_block_the_queue_resume(self):
+        """Point 1 of the review of #1927, its token way: `token()` raises SystemExit when no Hetzner
+        token is readable (the .service's expected case without a secret-store entry); the resume of
+        this computer's own queue must not depend on `permanent_server()` succeeding first."""
+        with open(np.QUEUE_MARK, "w") as f:
+            f.write("b1\n")
+        patches = []
+        saved = {k: getattr(np, k, None) for k in ("mac", "permanent_server", "log")}
+        self.addCleanup(lambda: [setattr(np, k, v) for k, v in saved.items()])
+        np.log = lambda m: None
+        np.mac = lambda method, path, body=None, timeout=30: patches.append((method, path, body)) or {"dispatchPaused": False}
+        np.permanent_server = lambda: (_ for _ in ()).throw(SystemExit("node-pool: token Hetzner non leggibile"))
+        np.local_role = lambda: "primary"
+        self.assertEqual(np.giro(), 0)
+        self.assertEqual(patches, [("PATCH", "/api/boards/b1/settings", {"dispatchPaused": False})])
+        self.assertFalse(os.path.exists(np.QUEUE_MARK))
 
 
 class FakePrimary:
@@ -1687,6 +1763,111 @@ class HcloudToken(unittest.TestCase):
         self.assertEqual(len(self.runs), 1)
         self.assertEqual(self.runs[0][1:], [os.path.join(np.APP_DIR, "scripts/secret-read.ts"), np.HCLOUD_SECRET])
         self.assertNotIn("security", self.runs[0])
+
+
+class MacScheme(unittest.TestCase):
+    """Point 1 of the review of #1927, its TLS way: `giro` runs on whichever computer is primary right now
+    (module docstring), so `mac()` always calls into THIS computer's own server. NO_TLS=1
+    (deploy/cloud-node/user-data.sh.tmpl) means that server speaks plain http, not https, and
+    `node-pool.env` never sets NODE_POOL_MAC. A real server on a random port, not a faked `np.mac`: an
+    https request against it fails exactly the way `WRONG_VERSION_NUMBER` did on 821bb678e9."""
+
+    def setUp(self):
+        self.saved_env = {k: os.environ.get(k) for k in ("NO_TLS", "NODE_POOL_MAC", "NODE_POOL_MAC_PORT")}
+        self.addCleanup(self._restore_env)
+        for k in self.saved_env:
+            os.environ.pop(k, None)
+        # Another bench leaves `np.mac` faked, with no teardown of its own: the real one, for a real server.
+        saved_mac = np.mac
+        self.addCleanup(setattr, np, "mac", saved_mac)
+        np.mac = PRISTINE["mac"]
+
+    def _restore_env(self):
+        for k, v in self.saved_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+    def _serve(self):
+        import http.server, threading
+        received = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_PATCH(self):
+                self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                received.append(self.path)
+                body = b'{"dispatchPaused":false}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(server.server_close)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        return server.server_address[1], received
+
+    def test_tls_stays_the_default_without_no_tls(self):
+        os.environ["NODE_POOL_MAC_PORT"] = "9999"
+        self.assertEqual(np.mac_base(), "https://127.0.0.1:9999")
+
+    def test_no_tls_picks_http(self):
+        os.environ["NO_TLS"] = "1"
+        os.environ["NODE_POOL_MAC_PORT"] = "9999"
+        self.assertEqual(np.mac_base(), "http://127.0.0.1:9999")
+
+    def test_no_tls_reaches_a_real_plain_http_server_on_a_random_port(self):
+        port, received = self._serve()
+        os.environ["NO_TLS"] = "1"
+        os.environ["NODE_POOL_MAC_PORT"] = str(port)
+        self.assertEqual(np.mac("PATCH", "/api/boards/b1/settings", {"dispatchPaused": False}),
+                          {"dispatchPaused": False})
+        self.assertEqual(received, ["/api/boards/b1/settings"])
+
+
+class QueuedOnPausedBoardDoesNotBlock(unittest.TestCase):
+    """Point 4 of the review of #1927, the caso limite: a Mac card `queued` on a board a PERSON paused
+    never starts, so the probe-broken fallback (`slot_busy(with_queued=True)`) must not count it as busy
+    for ever."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="np-db-", dir="/tmp")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.db_path = os.path.join(self.tmp, "topics.db")
+        import sqlite3
+        db = sqlite3.connect(self.db_path)
+        db.execute("create table tasks (id text, machine_id text, status text, dispatch_state text, project_id text)")
+        db.execute("create table board_settings (project_id text, dispatch_paused integer)")
+        db.execute("insert into tasks values ('t1', 'm1', 'in_progress', 'queued', 'b-person')")
+        db.execute("insert into board_settings values ('b-person', 1)")
+        db.commit()
+        db.close()
+        self.saved = {k: getattr(np, k) for k in ("MAC_DB", "ssh", "log", "slot_busy", "queued_on_paused_boards")}
+        self.addCleanup(lambda: [setattr(np, k, v) for k, v in self.saved.items()])
+        np.MAC_DB, np.log = self.db_path, lambda m: None
+        np.ssh = lambda ip, cmd, timeout=120, inp=None: R(127, "", "python3: not found")   # the node's own probe is broken
+        # Another bench leaves `slot_busy` faked, with no teardown of its own: the real ones, against
+        # the real (test) database above.
+        np.slot_busy = PRISTINE["slot_busy"]
+        np.queued_on_paused_boards = PRISTINE["queued_on_paused_boards"]
+
+    def test_a_queued_card_on_a_persons_paused_board_does_not_hold_the_node(self):
+        self.assertTrue(np.hold_node_queue({"machine_id": "m1"}, "1.2.3.4", "1"))
+
+    def test_the_same_card_without_the_persons_pause_still_holds(self):
+        import sqlite3
+        db = sqlite3.connect(self.db_path)
+        db.execute("update board_settings set dispatch_paused = 0")
+        db.commit()
+        db.close()
+        self.assertFalse(np.hold_node_queue({"machine_id": "m1"}, "1.2.3.4", "1"))
 
 
 if __name__ == "__main__":
