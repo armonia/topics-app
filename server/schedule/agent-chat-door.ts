@@ -70,6 +70,13 @@ export function createAgentChatDoor(deps: AgentChatDoorDeps): AgentChatDoor {
     } catch { return ""; }
   }
 
+  function hasErrorBlock(row: AssistantRow): boolean {
+    try {
+      const blocks = JSON.parse(decodeCol(row.blocks) ?? "[]") as Array<{ kind?: string }>;
+      return blocks.some((b) => b.kind === "error");
+    } catch { return false; }
+  }
+
   /** The cut answer still gets a resend: inside the window, and the chain has attempts left. */
   function resumeOwed(sessionKey: string, first: { id: string }, row: AssistantRow): boolean {
     const age = now() - Date.parse(row.ts);
@@ -97,7 +104,8 @@ export function createAgentChatDoor(deps: AgentChatDoorDeps): AgentChatDoor {
       if (!first) return undefined;
       const row = answerAfter(sessionKey, terminalRowOf(sessionKey, first));
       if (!row) return undefined;
-      if (row.end_reason === "done") return textOf(row);
+      // A refusal, a max_tokens cut or an empty turn end as 'done' but carry a warning and an error block: no usable outcome.
+      if (row.end_reason === "done") return hasErrorBlock(row) ? null : textOf(row);
       // A cut the resume has not picked up yet is «in resume», not «no outcome».
       if (isCut(row)) return resumeOwed(sessionKey, first, row) ? undefined : null;
       return null;
