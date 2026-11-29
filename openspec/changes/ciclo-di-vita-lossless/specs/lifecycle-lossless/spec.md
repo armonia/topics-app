@@ -62,3 +62,12 @@ Un'installazione il cui binario nuovo non è in salute SHALL rimettere da sola i
 - **GIVEN** un binario nuovo che fallisce il controllo di salute
 - **WHEN** l'installazione finisce
 - **THEN** il binario in servizio SHALL essere uguale alla copia di prima e l'uscita SHALL essere 1 con «rientrato»
+
+### Requirement: LOSSLESS-08 — Una mail tagliata riprende da sola, senza doppioni
+
+Una mail rimasta `unknown` (server fermato a metà invio, o CLI oltre la scadenza) SHALL essere controllata nella posta inviata dell'account dopo un'attesa (scadenza della CLI più 30 s), confrontando destinatari, oggetto, ora e testo. Trovata: SHALL diventare `delivered` senza nessun invio. Assente su Gmail: SHALL ripartire una volta sola, con una transizione condizionale del registro. Assente su Exchange, stesso oggetto con un testo diverso, o stesso oggetto registrato da un'altra mail chiesta dopo: SHALL restare `unknown` senza invio, e la card SHALL dirlo una volta. Il server SHALL rimandarla al massimo una volta, e dopo una scadenza della CLI SHALL cercarla solo quando il processo che spediva e' uscito. Una ricerca fallita o illeggibile SHALL essere ritentata, mai letta come assenza.
+
+#### Scenario: invio tagliato da uno stop
+- **GIVEN** una mail `delivering` quando il server si ferma, e la posta inviata di Gmail senza quella mail
+- **WHEN** il server riparte e passa l'attesa
+- **THEN** la mail SHALL partire esattamente una volta e la riga SHALL essere `delivered`

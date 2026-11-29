@@ -29,6 +29,7 @@ trap 'rm -rf "$OUT"' EXIT
 PROOFS=(
   "T0 server · riavvio, crash, stop, lancio tagliato, sonno|tests/integration/ciclo-di-vita.test.ts|bun test tests/integration/ciclo-di-vita.test.ts"
   "T0 contatore · ogni conto, caso positivo e negativo|server/lib/lifecycle-losses.test.ts|bun test server/lib/lifecycle-losses.test.ts"
+  "T0 invio · mail tagliata: posta inviata, poi un solo reinvio|server/lib/outbound-mail-reconcile.test.ts server/lib/outbound-mail-ledger.test.ts|bun test server/lib/outbound-mail-reconcile.test.ts server/lib/outbound-mail-ledger.test.ts"
   "T1 card · lancio tagliato dal riavvio, chip su card chiusa|server/services/task-dispatcher-remote-node-restart.test.ts server/services/tasks.done-not-claimed.test.ts|bun test server/services/task-dispatcher-remote-node-restart.test.ts server/services/tasks.done-not-claimed.test.ts"
   "T2 nodo · riallineamento a posti pieni|deploy/cloud-node/test_node_pool.py|python3 deploy/cloud-node/test_node_pool.py"
   "T3 freno · battito fresco, bun|server/services/wake-breaker.test.ts server/services/task-dispatcher-remote-node.test.ts|bun test server/services/wake-breaker.test.ts server/services/task-dispatcher-remote-node.test.ts"
