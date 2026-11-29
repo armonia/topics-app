@@ -400,6 +400,7 @@ fn tray_dump_of_the_real_menu() {
         live: read("live"),
         gates: read("gates"),
         machines: read("machines"),
+        primary_machines: read("machines"),
         trust: read("trust"),
         backup: read("backup"),
         backup_set: read("backup").is_some(),
