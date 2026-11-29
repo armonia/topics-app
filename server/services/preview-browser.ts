@@ -35,8 +35,12 @@ export interface PreviewBrowserOptions {
 }
 
 export interface PreviewBrowser {
-  /** Viewport PNG of `url` at `width`×760 into `outPath`. Best effort → boolean. */
-  screenshot(url: string, outPath: string, opts: { width: number }): Promise<boolean>;
+  /**
+   * Viewport capture of `url` at `width`×760 into `outPath`. Best effort → boolean.
+   * PNG unless `format: "jpeg"` (the D20 visual-proof shots: lossy on purpose, so a
+   * 3440px capture does not grow the repo's history forever).
+   */
+  screenshot(url: string, outPath: string, opts: { width: number; format?: "png" | "jpeg"; quality?: number }): Promise<boolean>;
   /** True when the page is the Topics shell with no topic open ("Welcome to Topics"). */
   emptyAppShell(url: string): Promise<boolean>;
   /** Why the last capture produced nothing, in one line, or null. Goes on the card. */
@@ -171,10 +175,15 @@ export function createPreviewBrowser(opts: PreviewBrowserOptions = {}): PreviewB
   }
 
   return {
-    async screenshot(url, outPath, { width }) {
+    async screenshot(url, outPath, { width, format, quality }) {
       try {
         const done = await withPage(url, width, async (page) => {
-          await page.screenshot({ path: outPath, type: "png", fullPage: false });
+          await page.screenshot({
+            path: outPath,
+            type: format ?? "png",
+            fullPage: false,
+            ...(format === "jpeg" ? { quality: quality ?? 70 } : {}),
+          });
           return true;
         });
         lastFailure = done === true ? null : "la pagina non si è aperta nel browser dell'anteprima";

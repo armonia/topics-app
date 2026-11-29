@@ -47,6 +47,9 @@ const ALLOWED: Array<{ file: string; snippet: string; why: string }> = [
   { file: "server/services/external-proxy-ca.ts", snippet: "execFileSync(findOpenssl()", why: "building the local CA and the api.anthropic.com leaf for the external-sessions proxy: at boot, only when the files are missing or near expiry (a few openssl runs of milliseconds, once), 15 s timeout. Never on a request path" },
   { file: "server/providers/native/auth.ts", snippet: "spawnSync(cmd, args", why: "the Keychain, macOS only, for the callers synchronous by contract: `hasCredentials` (the `connected` getter, only when no credential file holds a pair), the plan in a providers snapshot, and the write of a renewal. The turn's path (getAccessToken, recoverAfter401) asks it asynchronously (T16)" },
   { file: "server/services/review-checks.ts", snippet: "Bun.spawnSync([\"git\", \"diff\", \"--name-only\"", why: "isMacOnlyDiff: a short local git diff read once per exhausted delivery, to decide the swap fallback, 5 s timeout. Never on a timer or a per-request path" },
+  { file: "server/services/visual-proof.ts", snippet: "execFileSync(\"git\", [\"diff\", \"--name-only\", `${baseRef}", why: "D20 visual proof: which .tsx the card's branch touched, once per delivery capture, 5 s timeout. Never on a timer or a per-request path" },
+  { file: "server/services/visual-proof.ts", snippet: "execFileSync(\"git\", [\"log\", \"-1\"", why: "D20 visual proof: the last commit that wrote this card's proof directory, to decide the cost-skip, once per delivery capture, 5 s timeout" },
+  { file: "server/services/visual-proof.ts", snippet: "execFileSync(\"git\", [\"diff\", \"--name-only\", fromCommit", why: "D20 visual proof: whether the proven files changed since that commit, once per delivery capture, 5 s timeout" },
 ];
 
 function walk(dir: string, out: string[]): void {
