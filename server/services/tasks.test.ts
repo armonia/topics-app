@@ -2445,7 +2445,7 @@ describe("la lista e il dettaglio dicono la stessa cosa, campo per campo", () =>
          remeasure_commit = 'abc1234', remeasure_tries = 2, remeasure_at = 1700000000000,
          -- 20261128110000: «Rimanda a». Same reason as the columns above.
          wake_at = '2020-01-01T00:00:00.000Z',
-         -- 20261127050252: the classifier's read of whether the task must touch this machine's own files outside any repo.
+         -- 20261129210000: the classifier's read of whether the task must touch this machine's own files outside every repo.
          dispatch_locality = 'local'
        WHERE id = ?`,
       [

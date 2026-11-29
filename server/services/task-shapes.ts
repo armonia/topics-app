@@ -131,7 +131,7 @@ export interface Task {
    */
   dispatchWeight: TaskWeight | null;
   /**
-   * Where this task's work actually happens (migration 20261127050252), as the
+   * Where this task's work actually happens (migration 20261129210000), as the
    * classifier read it the last time the task was dispatched. Absent/`null` =
    * never classified; the overflow gate (`dispatch-overflow.ts`) falls back to
    * the MAC_ONLY_PATH regex in that case. Sparse like `pastDeliveryBranches`:

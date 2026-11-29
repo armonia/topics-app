@@ -291,7 +291,7 @@ export function createQueueSignals(ctx: DispatcherCtx) {
   /**
    * Reads the classifier's locality verdict for a queued card BEFORE the
    * overflow decision, once, and saves it on the row. Only a card that still
-   * has no verdict and whose text names a path needs it: any other card is
+   * has no verdict and whose text names a path needs it: every other card is
    * decided by the same rule with or without the call. The call is bounded; a
    * failure leaves the verdict empty and the regex fallback in charge.
    */

@@ -393,7 +393,7 @@ export function readTaskWeight(raw: unknown): TaskWeight | null {
 /**
  * Where a task's work actually HAPPENS: inside the project's own repo
  * (`generic`, runs anywhere a checkout exists) or against THIS machine's own
- * files outside any repo — the home folder, launchd, a sibling project on
+ * files outside every repo — the home folder, launchd, a sibling project on
  * this disk (`local`, can only run here). It is a different axis from the
  * MAC_ONLY_PATH regex it replaces as the primary read: a card can quote a
  * path as an EXAMPLE of a bug without ever touching that path, and the regex

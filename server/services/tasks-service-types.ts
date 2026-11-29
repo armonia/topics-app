@@ -696,8 +696,8 @@ export interface TaskService {
   setDispatchWeight(args: { taskId: string; weight: TaskWeight | null }): Task;
   /**
    * Remembers the locality read by the classifier (migration
-   * 20261127050252): whether the task must touch this machine's own files
-   * outside any repo, or stays inside the project's repo. Same role as
+   * 20261129210000): whether the task must touch this machine's own files
+   * outside every repo, or stays inside the project's repo. Same role as
    * `setDispatchWeight`, read by the overflow gate instead of the claim.
    */
   setDispatchLocality(args: { taskId: string; locality: TaskLocality | null }): Task;

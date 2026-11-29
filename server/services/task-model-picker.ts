@@ -364,7 +364,7 @@ export interface TaskPlan {
   weight: TaskWeight | null;
   /**
    * Where the work happens — `generic` (inside the project's repo, runs
-   * anywhere) or `local` (THIS machine's own files outside any repo). Optional:
+   * anywhere) or `local` (THIS machine's own files outside every repo). Optional:
    * only the JSON classifier in `task-auto-plan.ts` reads it today; this
    * one-shot text classifier does not ask for it, and `null`/absent reads as
    * "never classified" the same way `weight` does.

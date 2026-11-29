@@ -266,7 +266,7 @@ ${task.description ?? ""}`)) return "hard-name";
 }
 
 /**
- * Whether a card's work is bound to THIS machine's own files outside any
+ * Whether a card's work is bound to THIS machine's own files outside every
  * repo. A hard name always binds; otherwise the classifier's verdict
  * (`dispatchLocality`, read once and remembered on the row) wins over the
  * blunt `namesMacOnlyPaths` regex, which only answers when the classifier

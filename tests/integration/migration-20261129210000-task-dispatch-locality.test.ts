@@ -1,5 +1,5 @@
 /**
- * `20261127050252-task-dispatch-locality.sql`: the nullable column that
+ * `20261129210000-task-dispatch-locality.sql`: the nullable column that
  * remembers the classifier's locality verdict. It runs the FILE against a
  * synthetic tasks table and checks that the column appears, existing rows stay
  * NULL (no mass UPDATE) and it takes the two values.
@@ -12,7 +12,7 @@ import path from "node:path";
 import { PROJECT_ROOT } from "./helpers";
 
 const MIGRATION_SQL = fs.readFileSync(
-  path.join(PROJECT_ROOT, "server/db/migrations/20261127050252-task-dispatch-locality.sql"),
+  path.join(PROJECT_ROOT, "server/db/migrations/20261129210000-task-dispatch-locality.sql"),
   "utf-8",
 );
 
@@ -26,7 +26,7 @@ function makeDb(): Database {
 const columns = (db: Database) => db.prepare("PRAGMA table_info(tasks)").all() as { name: string; notnull: number; dflt_value: string | null }[];
 const verdictOf = (db: Database) => (db.prepare("SELECT dispatch_locality AS v FROM tasks WHERE id = 'old'").get() as { v: string | null }).v;
 
-describe("migration 20261127050252 (dispatch_locality)", () => {
+describe("migration 20261129210000 (dispatch_locality)", () => {
   test("adds a nullable column with no default", () => {
     const db = makeDb();
     db.exec(MIGRATION_SQL);
