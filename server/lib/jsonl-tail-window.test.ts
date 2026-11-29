@@ -22,21 +22,21 @@ describe("readTailWindow", () => {
     await withFile(all.join("\n") + "\n", async (fh, size) => {
       const seen: string[] = [];
       let from = 0;
-      let widest = 0;
+      let maxHeld = 0;
       let passes = 0;
       while (from < size) {
         const w = await readTailWindow(fh, from, size, { windowBytes: 1024 });
         if (w.consumedBytes === 0) break;
         seen.push(...w.lines);
         from += w.consumedBytes;
-        widest = Math.max(widest, w.heldBytes);
+        maxHeld = Math.max(maxHeld, w.heldBytes);
         passes += 1;
       }
       expect(seen).toEqual(all);
       expect(passes).toBeGreaterThan(5);
       // what the old one-shot read would have held: the whole backlog
-      expect(widest).toBeLessThanOrEqual(1024);
-      expect(widest).toBeLessThan(size / 5);
+      expect(maxHeld).toBeLessThanOrEqual(1024);
+      expect(maxHeld).toBeLessThan(size / 5);
     });
   });
 

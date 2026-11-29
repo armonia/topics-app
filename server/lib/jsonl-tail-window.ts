@@ -34,11 +34,11 @@ export async function readTailWindow(
   let want = Math.min(size - from, opts.windowBytes ?? TAIL_WINDOW_BYTES);
   for (;;) {
     if (want <= 0) return { lines: [], consumedBytes: 0, heldBytes: 0 };
-    const buf = Buffer.alloc(want);
-    const { bytesRead } = await fh.read(buf, 0, want, from);
-    const lastNl = buf.subarray(0, bytesRead).lastIndexOf(LINE_FEED);
+    const chunk = Buffer.alloc(want);
+    const { bytesRead } = await fh.read(chunk, 0, want, from);
+    const lastNl = chunk.subarray(0, bytesRead).lastIndexOf(LINE_FEED);
     if (lastNl !== -1) {
-      const lines = buf.toString("utf-8", 0, lastNl).split("\n").filter((l) => l.length > 0);
+      const lines = chunk.toString("utf-8", 0, lastNl).split("\n").filter((l) => l.length > 0);
       return { lines, consumedBytes: lastNl + 1, heldBytes: bytesRead };
     }
     // No line end in the window: the file simply has no complete line yet, or one line is wider than the window.
