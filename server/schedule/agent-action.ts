@@ -175,21 +175,21 @@ export function createAgentAction(db: Database, door: AgentEngineDoor, options: 
    * `process-exit-wake.ts`'s `drainTurn`, reading `chat.turnOpen` in place of
    * its `isBusy`.
    */
-  async function drainTurn(sessionKey: string, reader: ReadableStreamDefaultReader<Uint8Array>, deadline: number): Promise<void> {
+  async function drainTurn(sessionKey: string, reader: ReadableStreamDefaultReader<Uint8Array>, deadline: number): Promise<"drained" | "limit"> {
     let read = reader.read();
     let freeSince: number | null = null;
     for (;;) {
-      if (clock().getTime() >= deadline) { chat.stopTurn(sessionKey); void reader.cancel().catch(() => {}); return; }
+      if (clock().getTime() >= deadline) { chat.stopTurn(sessionKey); void reader.cancel().catch(() => {}); return "limit"; }
       const r = await Promise.race([read, sleep(DRAIN_POLL_MS).then(() => null)]);
-      if (r?.done) return;
+      if (r?.done) return "drained";
       if (r) read = reader.read();
       if (chat.turnOpen(sessionKey)) { freeSince = null; continue; }
       freeSince ??= Date.now();
-      if (Date.now() - freeSince >= DRAIN_GRACE_MS) { void reader.cancel().catch(() => {}); return; }
+      if (Date.now() - freeSince >= DRAIN_GRACE_MS) { void reader.cancel().catch(() => {}); return "drained"; }
     }
   }
 
-  async function sendTurn(sessionKey: string, clientMessageId: string, job: ScheduledJob, run: ScheduledRun, deadline: number): Promise<"sent" | "busy" | "error"> {
+  async function sendTurn(sessionKey: string, clientMessageId: string, job: ScheduledJob, run: ScheduledRun, deadline: number): Promise<"sent" | "busy" | "error" | "limit"> {
     const action = job.action as AgentJobAction;
     const url = new URL("http://localhost/api/chat");
     let resp: Response | null;
@@ -220,7 +220,7 @@ export function createAgentAction(db: Database, door: AgentEngineDoor, options: 
       return "error";
     }
     if (!resp?.ok) return "error";
-    if (resp.body) await drainTurn(sessionKey, resp.body.getReader(), deadline);
+    if (resp.body && (await drainTurn(sessionKey, resp.body.getReader(), deadline)) === "limit") return "limit";
     return "sent";
   }
 
@@ -282,7 +282,8 @@ export function createAgentAction(db: Database, door: AgentEngineDoor, options: 
       const outcome = await sendTurn(sessionKey, key, job, run, nowMs + limit);
       if (outcome === "busy") return; // not a fault: the next sweep tries again (R9, R18).
       if (outcome === "error") { retryOrClose(run, job, state, "The turn could not be sent."); return; }
-      if (clock().getTime() - state.turnStartedAt >= limit && chat.turnOpen(sessionKey)) { stopOverLimit(run, sessionKey, limit); return; }
+      // The drain already stopped the turn at the cap: close from its outcome, whatever row the abort left behind.
+      if (outcome === "limit") { closeRun(run, "timeout", `The turn ran past its limit of ${Math.round(limit / 60_000)} minutes and was stopped.`); return; }
     }
     if (chat.turnOpen(sessionKey)) return; // R18: a turn open or in resume is awaited.
     const text = chat.finalText(sessionKey, key);
