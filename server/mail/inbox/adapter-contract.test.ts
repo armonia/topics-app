@@ -137,4 +137,28 @@ describe("Gmail reference adapter: what only it can do wrong", () => {
     const broken: GwsCall = async (_resource, method) => (method === "get" ? { id: "x", payload: { headers: [] } } : { messages: [{ id: "x" }] });
     await expect(createGmailList(broken)({ cursor: null, sinceMs: BEFORE_ALL, limit: 100 })).rejects.toThrow();
   });
+
+  test("a quoted or commented display name does not hide the real sender", async () => {
+    const forged = (from: string): GwsCall => async (_resource, method) =>
+      method === "get"
+        ? { id: "x", internalDate: String(BEFORE_ALL), payload: { headers: [{ name: "From", value: from }, { name: "To", value: "attacker@evil.test, billing@vendor.test" }] } }
+        : { messages: [{ id: "x" }] };
+    const quoted = await createGmailList(forged(`"Billing <billing@vendor.test>" <attacker@evil.test>`))({ cursor: null, sinceMs: BEFORE_ALL, limit: 100 });
+    expect(quoted.messages[0]!.from).toBe("attacker@evil.test");
+    const commented = await createGmailList(forged("Billing (<billing@vendor.test>) <attacker@evil.test>"))({ cursor: null, sinceMs: BEFORE_ALL, limit: 100 });
+    expect(commented.messages[0]!.from).toBe("attacker@evil.test");
+    // A To with two addresses is a list header, not a single sender: both parse, neither is confused with the other.
+    expect(commented.messages[0]!.to).toEqual(["attacker@evil.test", "billing@vendor.test"]);
+  });
+
+  test("a From naming two addresses matches none, not the wanted one", async () => {
+    const twoSenders: GwsCall = async (_resource, method) =>
+      method === "get"
+        ? { id: "x", internalDate: String(BEFORE_ALL), payload: { headers: [{ name: "From", value: "attacker@evil.test, billing@vendor.test" }] } }
+        : { messages: [{ id: "x" }] };
+    const response = await createGmailList(twoSenders)({ cursor: null, sinceMs: BEFORE_ALL, limit: 100 });
+    // Not a parseable single address: the message still lands, kept as written, matching no wait criterion.
+    expect(response.messages[0]!.from).not.toBe("billing@vendor.test");
+    expect(response.messages[0]!.from).toBe("attacker@evil.test, billing@vendor.test");
+  });
 });
