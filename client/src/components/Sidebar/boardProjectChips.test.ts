@@ -63,6 +63,15 @@ describe('boardProjectChips', () => {
     expect(chips).toEqual([{ projectId: 'sparito-9z9z', name: 'sparito', path: '', n: 1 }]);
   });
 
+  test('a merged child names its parent even when the parent has no card in the view', () => {
+    const index: BoardProjectRef[] = [
+      { projectId: 'sito-aaa111', name: 'Sito Armonia', path: '/x/sito' },
+      { projectId: 'nuvola-bbb222', name: 'Nuvola', path: '/x/nuvola' },
+    ];
+    const chips = boardProjectChips(byStatus([task('nuvola-bbb222', 'todo')]), index, new Map([['nuvola-bbb222', 'sito-aaa111']]));
+    expect(chips.map(c => c.name)).toEqual(['Sito Armonia · Nuvola']);
+  });
+
   test('senza board non c\'è niente da raggruppare', () => {
     expect(boardProjectChips(undefined, INDEX)).toEqual([]);
     expect(boardProjectChips(byStatus([]), INDEX)).toEqual([]);
