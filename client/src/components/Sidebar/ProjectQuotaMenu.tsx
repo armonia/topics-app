@@ -30,6 +30,8 @@ export function ProjectQuotaMenu({ projectPath }: { projectPath: string }) {
   // in disguise: a menu that shows 10 while the server said nothing lies.
   const [limit, setLimit] = useState<number | null | undefined>(undefined);
   const [unit, setUnit] = useState<QuotaLimitUnit>('pct');
+  // The value offered to a project nobody configured: a suggestion, never a limit in force.
+  const [proposal, setProposal] = useState<number | null>(null);
   const [readFailed, setReadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -40,7 +42,13 @@ export function ProjectQuotaMenu({ projectPath }: { projectPath: string }) {
     setReadFailed(false);
     apiFetch(`/api/projects/quota-limit?path=${encodeURIComponent(projectPath)}`)
       .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
-      .then((body: { value: number | null; unit: QuotaLimitUnit }) => { if (!cancelled) { setLimit(body.value); setUnit(body.unit); } })
+      .then((body: { limit: number | null; value: number | null; unit: QuotaLimitUnit; chosen: boolean }) => {
+        if (cancelled) return;
+        // Unconfigured: "none" stays the marked choice and the default is only proposed.
+        setLimit(body.chosen ? body.value : null);
+        setProposal(body.chosen ? null : body.value);
+        setUnit(body.unit);
+      })
       .catch(() => { if (!cancelled) setReadFailed(true); });
     return () => { cancelled = true; };
   }, [projectPath]);
@@ -55,6 +63,7 @@ export function ProjectQuotaMenu({ projectPath }: { projectPath: string }) {
       const body = (await r.json().catch(() => null)) as { value?: number | null; unit?: QuotaLimitUnit; error?: unknown } | null;
       if (!r.ok) { setFailed(typeof body?.error === 'string' ? body.error : `HTTP ${r.status}`); return; }
       setLimit(body?.value ?? null);
+      setProposal(null);
       if (body?.unit) setUnit(body.unit);
       setReadFailed(false);
       refreshProjectQuota();
@@ -90,6 +99,11 @@ export function ProjectQuotaMenu({ projectPath }: { projectPath: string }) {
         testId="project-quota-limit"
         disabled={busy}
       />
+      {proposal !== null && limit === null && (
+        <div data-testid="project-quota-proposal" title={tr('projectQuota.defaultTitle')} className="text-mini text-app-text-tertiary">
+          {tr('projectQuota.default')}: {stepLabel(unit, proposal)}
+        </div>
+      )}
       {readFailed && limit === undefined && (
         <div data-testid="project-quota-unknown" className={`text-mini ${WARNING_TEXT}`}>
           {tr('projectQuota.limit.unknown')}

@@ -3615,7 +3615,7 @@ const EN = {
   'home.worktrees': 'Worktrees',
   'home.quota': 'Usage limit',
   'home.palette.quota': "The default limit for projects: a share of today's quota, points or money",
-  'quotaDefault.blurb': "Every project stops new turns when it has used its part of today's quota. This is the part a project gets until you set its own from its menu.",
+  'quotaDefault.blurb': "A project stops new turns when it has used its limit of today's quota, once you give it one from its menu. Until then it has no limit. This is the limit offered when you choose to set one.",
   'quotaDefault.saveFailed': 'Could not save the default limit.',
   'home.palette.worktrees': 'Where agents’ worktrees live, how many to keep, and the disk floor',
   'worktrees.blurb': 'Every card an agent works on gets its own checkout, a git worktree. They are all made under one folder, one subfolder per project.',
