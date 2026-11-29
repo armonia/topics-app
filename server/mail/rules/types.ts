@@ -15,7 +15,7 @@ export type RuleAction =
   | { kind: "draft" };
 
 export interface RuleCondition {
-  /** An address (`a@b.test`) or a domain (`@b.test`); the sender must also be verified as in P4. */
+  /** An address (`a@example.com`) or a domain (`@example.com`); the sender must also be verified as in P4. */
   from?: string;
   /** The subject contains this text, case-insensitive. */
   subjectContains?: string;

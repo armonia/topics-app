@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { ApiError } from './apiBase';
-import { conditionParts, movedPosition, refusalMessage, rulesByMailbox, type MailRule } from './mailRules';
+import { conditionParts, movedPosition, refusalMessage, rulesByMailbox, type MailRuleView } from './mailRules';
 
-const rule = (id: string, mailbox: string, position: number): MailRule => ({
+const rule = (id: string, mailbox: string, position: number): MailRuleView => ({
   id, mailbox, position, name: id, condition: { from: 'a@b.test' }, actions: [{ kind: 'alert' }],
   stop: false, enabled: true, createdAt: '2026-01-01T00:00:00Z',
 });
