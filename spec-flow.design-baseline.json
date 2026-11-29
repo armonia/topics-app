@@ -255,6 +255,9 @@
     "client/src/components/Board/TaskFiles.tsx": {
       "raw-control": 6
     },
+    "client/src/components/Board/TaskHeadStrip.tsx": {
+      "raw-control": 1
+    },
     "client/src/components/Board/TaskHeader.tsx": {
       "raw-control": 24,
       "emoji": 1

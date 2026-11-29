@@ -231,6 +231,7 @@ describe('outbound registry contract', () => {
       'machine:deleted',
       'machine:updated',
       'machine:upserted',
+      'mail-wait:changed',
       'memory:pressure',
       'memory:updated',
       'message',
@@ -451,10 +452,14 @@ describe('outbound registry contract', () => {
   // `server/reasoning-translation/turn.ts`, listener `client/src/hooks/chatStreamEvents.ts`.
   // 109 -> 110: `browser:login-request`, an agent asks for a login tab to be raised
   // (optionally detached). Sender `server/routes/browser-login-request.ts`.
-  // 111 -> 112: `project:quota`, a project's pause opened or closed (USAGE-30);
+  // 110 -> 111: `primary:hold`, this server booted after a primary switch and
+  // writes nothing until every paired node confirms. Sender
+  // `server/lib/primary-boot-hold.ts`.
+  // 111 -> 112: `mail-wait:changed`, a wait for a mail was made, withdrawn or answered.
+  // 112 -> 113: `project:quota`, a project's pause opened or closed (USAGE-30);
   // every window shows or hides the strip. Sender `server/routes/projects.ts`.
-  test('all 112 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(112);
+  test('all 113 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(113);
   });
 });
 
