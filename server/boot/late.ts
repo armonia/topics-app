@@ -20,6 +20,7 @@ import type { BootedExternalProxy } from "../services/external-proxy";
 import type { CtxRipresa } from "../lib/ripresa-boot";
 import type { createTaskDispatcher } from "../services/task-dispatcher";
 import type { MailWaits } from "../mail/waits/service";
+import type { MailRules } from "../mail/rules/engine";
 import type { MailWait } from "../mail/waits/store";
 
 export const late = {
@@ -97,5 +98,6 @@ export const late = {
   mailWakeChat: null as ((wait: MailWait) => Promise<"done" | "retry" | "gone">) | null,
   /** The waits for a mail, for the routes and tools that create and cancel them. */
   mailWaits: null as MailWaits | null,
+  mailRules: null as MailRules | null,
   resumeCtx: undefined as unknown as CtxRipresa,
 };
