@@ -61,7 +61,9 @@ export function createUnmeasuredStop(deps: UnmeasuredStopDeps) {
     // working with no verdict: a `superseded` approval (it lands nothing) and the `before` mode (it
     // lands on the integration commit's green). The repair card of a red main is exempt for the reason
     // it is exempt from `redMainStop`: waiting for that CI to answer would be waiting on itself.
-    if (ciVerdictMissing(t) && !force && !deps.repairsMainCi(taskId)) return CHECKS_NO_CI_VERDICT_STOP;
+    // The land the `before` queue starts after a green integration measure is the one that must go
+    // through: the card's own rows are the PRE-review ones, which that measure never rewrites.
+    if (ciVerdictMissing(t) && !force && !deps.repairsMainCi(taskId) && deps.boardCiMode(projectId) !== "before") return CHECKS_NO_CI_VERDICT_STOP;
     // A partial bar (say gates measured, the unit job never) is the same hole: the card cannot land on it.
     // With a CI phase the `github-ci:*` rows are not on the card at land time: in `after` mode they are written once
     // the land is done, in `before` mode the queue measured the integration commit and lands on its green.
@@ -70,5 +72,29 @@ export function createUnmeasuredStop(deps: UnmeasuredStopDeps) {
     return missing.length
       ? `la barra della board non è stata misurata per intero (mancano: ${missing.map((m) => m.name).join(", ")}): non atterra finché non gira`
       : null;
+  };
+}
+
+/**
+ * DRAGGING A CARD INTO DONE WITH A SILENT CI. `done` has to mean landed, and the land would be held by
+ * `unmeasuredStop`: a card closed `done` with the land held is a silent closure with the code off
+ * main, and the sweep only lands cards in review. So the card stays in review with the decision to
+ * land kept, and lands by itself once the CI answers green. `true` = held (the caller drops the status).
+ */
+export function createSilentDoneHold(deps: UnmeasuredStopDeps & { alreadyLanded(task: { id: string; landingState?: string | null }): boolean }) {
+  return function holdDoneForSilentCi(projectId: string, taskId: string): boolean {
+    const t = deps.svc.get(taskId, { projectId })?.task;
+    if (!t || t.status !== "review" || !t.deliveryBranch) return false;
+    if (!ciVerdictMissing(t) || deps.repairsMainCi(taskId) || deps.boardCiMode(projectId) === "before") return false;
+    if (deps.alreadyLanded(t)) return false;
+    try { deps.svc.setLandIntent({ taskId, who: "human" }); } catch { return false; }
+    try {
+      deps.svc.addComment({
+        taskId, author: "system", kind: "service", replaces: "CI senza verdetto su",
+        content: `CI senza verdetto su ${t.deliveryCommit ? `\`${t.deliveryCommit.slice(0, 8)}\`` : "il commit consegnato"}: la card resta in review e atterra da sola appena la CI dà un esito verde. ` +
+          "Per fondere comunque, usa «Approva comunque» sulla card.",
+      });
+    } catch { /* the intent is what matters */ }
+    return true;
   };
 }

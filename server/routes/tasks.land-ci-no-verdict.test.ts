@@ -15,6 +15,7 @@
  */
 import { test, expect, describe, beforeEach } from "bun:test";
 import type { Database } from "bun:sqlite";
+import { tmpdir } from "node:os";
 import { createTasksRouter } from "./tasks";
 import { freshDb, makeCtx, call, setCiPhaseMode } from "./tasks-test-support";
 
@@ -30,7 +31,7 @@ const NO_VERDICT = [localGreen, ciSilent("github-ci:unit"), ciSilent("github-ci:
 
 describe("the land with the CI without a verdict", () => {
   let db: Database; let broadcasts: unknown[]; let merges: string[];
-  let router: ReturnType<typeof createTasksRouter>;
+  let router: ReturnType<typeof createTasksRouter>; let sweep: () => Promise<number>;
 
   const settle = () => new Promise((r) => setTimeout(r, 60));
 
@@ -43,7 +44,7 @@ describe("the land with the CI without a verdict", () => {
     router = newRouter();
   });
 
-  function newRouter() {
+  function newRouter(collectMs?: number) {
     const autoMerge = {
       tryMerge: async (taskId: string) => { merges.push(taskId); return { status: "nothing" }; },
       buildClient: async () => ({ code: 0, stderr: "" }),
@@ -51,7 +52,17 @@ describe("the land with the CI without a verdict", () => {
     return createTasksRouter(makeCtx(db, broadcasts), undefined, {
       autoMerge,
       // Any of the two makes the board's CI mode readable (`boardCiMode`): without one it is `off`.
-      integrationMeasure: async () => ({ measured: [], conflicts: [], verdict: "pass", commit: "bdfcf0cb" }),
+      integrationMeasure: async (_p: string, ids: string[]) => ({ measured: ids, conflicts: [], verdict: "pass", commit: "bdfcf0cb" }),
+      ...(collectMs === undefined ? {} : {
+        // What the queue needs to measure the integration commit and land on its green.
+        integrationCollectMs: collectMs,
+        taskCheckoutRef: async () => ({ cwd: tmpdir(), commit: "bdfcf0cb" }),
+        realignForChecks: async () => ({ ok: true, note: null }),
+        taskDeliveryRef: async () => ({ branch: "topics/y", commit: "bdfcf0cb", repoPath: "/repo" }),
+        integrationFilesBetween: async () => [],
+        confirmLandedOnMain: async () => true,
+      }),
+      onAutoLand: (api: { sweepAutoLand: () => Promise<number> }) => { sweep = api.sweepAutoLand; },
     } as unknown as Parameters<typeof createTasksRouter>[2]);
   }
 
@@ -90,12 +101,18 @@ describe("the land with the CI without a verdict", () => {
     expect(kept.who).toBe("human");
   });
 
-  test("dragging it into Done does not merge either", async () => {
+  test("dragging it into Done does not merge, and does not close it either: it stays in review and lands on a green", async () => {
     const id = await card({ state: "unknown", rows: NO_VERDICT });
     await call(router, "PATCH", `/api/boards/pX/tasks/${id}`, { status: "done" });
     await settle();
     expect(merges).toEqual([]);
     expect(thread(id)).toContain("CI senza verdetto");
+    expect(statusOf(id)).toBe("review");
+    // The CI answers green: the kept decision lands the card, it is not left closed with the code off main.
+    db.prepare("UPDATE tasks SET checks_state='pass', checks_commit='bdfcf0cb', checks_json=? WHERE id = ?").run(JSON.stringify(CHECKS.map((c) => ({ ...localGreen, name: c.name, cmd: c.cmd }))), id);
+    await sweep();
+    await settle();
+    expect(merges).toEqual([id]);
   });
 
   test("`force` lands it: the explicit gesture is the way through", async () => {
@@ -130,6 +147,15 @@ describe("the land with the CI without a verdict", () => {
     expect(merges).toEqual([]);
     expect(thread(id)).toContain("Fase CI");
     expect(thread(id)).not.toContain("CI senza verdetto");
+  });
+
+  test("`before` mode lands on the integration commit's green, with the pre-review rows still silent", async () => {
+    setCiPhaseMode(db, "before");
+    router = newRouter(0);
+    const id = await card({ state: "unknown", rows: NO_VERDICT });
+    await call(router, "POST", `/api/boards/pX/tasks/${id}/review`, { decision: "approve" });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(merges).toEqual([id]);
   });
 
   test("a bar still running keeps its own sentence, and a green one lands", async () => {

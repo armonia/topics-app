@@ -9,7 +9,7 @@ import type { LandingState } from "../services/landing-audit";
 import { mainRedStop } from "../services/main-ci-watch";
 import { sqliteZeroJobRerunStore } from "../services/ci-zero-job-rerun";
 import { createCiRerunAsk } from "./tasks-ci-rerun";
-import { CHECKS_NO_CI_VERDICT_STOP, CHECKS_RUNNING_STOP, createUnmeasuredStop } from "./tasks-land-unmeasured";
+import { CHECKS_NO_CI_VERDICT_STOP, CHECKS_RUNNING_STOP, createSilentDoneHold, createUnmeasuredStop } from "./tasks-land-unmeasured";
 import { createLandingQueue, type LandingTicket, type LandOutcomeResult } from "../services/landing-queue";
 import { type TaskAttempt } from "../services/task-attempts";
 import { autoLandVerdict, createAutoLander, SCHEDULED_REVIEW_PREFIX, sameCommit, scheduledReviewCmd, type AutoLandBoard } from "../services/auto-land";
@@ -18,7 +18,7 @@ import type { Task } from "../services/tasks";
 import type { CheckRun } from "../../shared/board";
 import { createNodeDeliveryMeter } from "../services/node-delivery-meter";
 import type { StopCause } from "../lib/abort-cause";
-import { createCiPhase } from "./tasks-ci-phase";
+import { createCiPhase, landedOnMain } from "./tasks-ci-phase";
 import { ownChangesBetween } from "./tasks-git";
 import { isServerRepo, requestCardProcessStop } from "./tasks-shared";
 import type { TasksCore, TasksLate } from "./tasks-scope";
@@ -577,6 +577,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
   const nothingToLand = createNothingToLand({ svc, broadcastToAll, opts, explain: explainNothingToLand });
 
   const unmeasuredStop = createUnmeasuredStop({ svc, boardCiMode: ciPhase.boardCiMode, repairsMainCi });
+  const holdDoneForSilentCi = createSilentDoneHold({ svc, boardCiMode: ciPhase.boardCiMode, repairsMainCi, alreadyLanded: (t) => landedOnMain(db, t as Task) });
 
   /** The card opened to repair a red main (`mainRedKey`): the gates about main's CI do not hold for it. */
   function repairsMainCi(taskId: string): boolean {
@@ -1162,5 +1163,5 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     }
   }
 
-  return { runningAttempts, cardTurnIsLive, cutLiveTurn, landings, enqueueLand, enterCiPhase, landDirect, afterDelivery, autoLander, nodeMeter, sweepAutoLand, enqueueLandOnDone, landProof, explainNothingToLand, landTask } satisfies Partial<TasksLate> & Record<string, unknown>;
+  return { runningAttempts, cardTurnIsLive, cutLiveTurn, landings, enqueueLand, enterCiPhase, landDirect, afterDelivery, autoLander, nodeMeter, sweepAutoLand, enqueueLandOnDone, holdDoneForSilentCi, landProof, explainNothingToLand, landTask } satisfies Partial<TasksLate> & Record<string, unknown>;
 }

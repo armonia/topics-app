@@ -103,6 +103,8 @@ export interface BoardRouteDeps {
   cutLiveTurn: (t: { id: string; assignedTopicId: string | null; dispatchState: string | null }, reason: string, cause: StopCause) => boolean;
   enqueueLand: (projectId: string, taskId: string, landOpts?: { force?: boolean }) => LandingTicket;
   enqueueLandOnDone: (projectId: string, taskId: string, branch: string) => LandingTicket | null;
+  /** A silent CI keeps a dragged-to-Done card in review with the decision to land kept: `true` = held. */
+  holdDoneForSilentCi: (projectId: string, taskId: string) => boolean;
   /** The CI phase (`integration-queue.ts`): `true` = the card entered it, `false` = this board has none. */
   enterCiPhase: (projectId: string, taskId: string) => boolean;
   /** The land queue's own door, behind the CI phase: for "Landa e pubblica", which goes online now. */
@@ -141,6 +143,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
     cutLiveTurn,
     enqueueLand,
     enqueueLandOnDone,
+    holdDoneForSilentCi,
     enterCiPhase,
     landDirect,
     proposeDeployIfConfigured,
@@ -1546,10 +1549,12 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             const old = svc.get(taskId, { projectId })?.task.outputUrl;
             if (old) invalidateProbeCache(old);
           }
-          let task = svc.update({
-            taskId, actor: "human", by: HUMAN, projectId, origin: actionOrigin,
-            patch: parsed.patch,
-          });
+          // A silent CI would hold the land of a card closed here: it stays in review instead of closing unmerged.
+          const heldForCi = parsed.patch.status === "done" && prevStatus === "review" && holdDoneForSilentCi(projectId, taskId);
+          if (heldForCi) delete parsed.patch.status;
+          let task = Object.keys(parsed.patch).length
+            ? svc.update({ taskId, actor: "human", by: HUMAN, projectId, origin: actionOrigin, patch: parsed.patch })
+            : svc.get(taskId, { projectId })!.task;
           if (prevStatus !== "done" && task.status === "done") requestCardProcessStop(taskId);
           task = await captureDelivery(task, prevStatus);
           broadcastToAll({ type: "task:updated", projectId, task });
