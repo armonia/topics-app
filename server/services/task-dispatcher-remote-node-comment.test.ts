@@ -5,6 +5,7 @@
  * @covers KANBAN-129
  */
 import { describe, it, expect } from "bun:test";
+import { NOTE_STOPPED_BY_HUMAN, PARKED_STOPPED } from "../../shared/board";
 import { TASK, report, delegatedPolicy, harness, flush, dispatch, poll } from "./task-dispatcher-remote-node-test-support";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -67,6 +68,20 @@ describe("a comment written after the node run was created", () => {
     expect(h.calls.some((c) => c.startsWith("cancel"))).toBe(true);
     expect(h.calls.filter((c) => c === "create")).toHaveLength(2);
     expect((h.created.at(-1)?.body as { description?: string }).description).toContain(REVIEW_COMMENT);
+  });
+
+  it("Stop's own note, signed as the human, never counts as a late comment and never relaunches a parked card", async () => {
+    const h = await launched();
+    // The Stop button: same shape a person's comment has (`author: 'user'`, `kind: 'comment'`),
+    // parks the card in backlog with the node slot still `inFlight` — exactly what a real Stop leaves behind.
+    h.svc.release({ taskId: TASK, requeue: false, by: "user", reason: NOTE_STOPPED_BY_HUMAN, parkState: PARKED_STOPPED });
+
+    await poll(h);
+    await flush();
+
+    expect(h.calls.some((c) => c.startsWith("cancel"))).toBe(false);
+    expect(h.task().status).toBe("backlog");
+    expect(h.comments().some((c) => c.content.startsWith("Il tuo commento è arrivato"))).toBe(false); // allow-italian: the note the card really carries
   });
 
   it("a delegated run is not cancelled: its relaunch would carry the same brief", async () => {
