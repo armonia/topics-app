@@ -5,7 +5,7 @@
  * `task-dispatcher-reconcile.ts`) and a two-round race on the SAME slot never
  * actually overlaps there. Driving the gate directly against a minimal,
  * hand-built host lets the test land the exact race `await cancelRun` opens.
- * @covers KANBAN-129
+ * @covers KANBAN-130
  */
 import { describe, it, expect } from "bun:test";
 import { createLateCommentGate } from "./node-late-comment";
