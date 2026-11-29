@@ -41,7 +41,7 @@ export const TOPICS_BRIDGE_TOOLS: ReadonlySet<string> = new Set([
   "open_browser_pane", "request_login", "close_browser_pane", "browser_list_tabs", "browser_focus_tab", "import_chrome",
   "run_script", "run_command", "list_processes", "read_process_output", "stop_process",
   "list_tasks", "create_task", "get_task", "get_goal", "close_goal", "set_goal", "update_goal_steps",
-  "update_task", "wait_for_condition", "label_task", "comment_task",
+  "update_task", "wait_for_condition", "wait_for_mail", "cancel_mail_wait", "read_mail", "search_mail", "label_task", "comment_task",
   "list_global_tasks", "get_global_task", "create_global_task", "update_global_task", "comment_global_task",
   "move_session_to_project", "spawn_agent", "send_to_agent", "read_agent", "list_agents", "stop_agent",
   "switch_topic", "new_topic", "create_project", "open_project", "send_chat_message", "read_chat_messages",
