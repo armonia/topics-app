@@ -218,3 +218,15 @@ describe("the node's summary", () => {
     expect(source.current()?.count).toBe(PLAN.entries.filter((e) => e.cls === "orphan").length);
   });
 });
+
+describe("the hostname a node reports", () => {
+  test("is stripped of control characters and capped; an empty one is null", async () => {
+    const long = `bad\u001b[31mhost${"x".repeat(5000)}`;
+    const c = recordingClient(() => json({ version: "2.9.0", worktreeStandard: 1, hostname: long }));
+    const out = await c.c.readVersion({ baseUrl: BASE, token: "t" });
+    expect(out.hostname?.length).toBe(253);
+    expect(out.hostname).not.toContain("\u001b");
+    const none = recordingClient(() => json({ version: "2.9.0", hostname: "\u0001" }));
+    expect((await none.c.readVersion({ baseUrl: BASE, token: "t" })).hostname).toBeNull();
+  });
+});
