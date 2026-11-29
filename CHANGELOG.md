@@ -2,19 +2,48 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.43 — 2026-11-29
+
+### Sotto il cofano
+- Lavori agente: un turno chiuso con avviso (rifiuto, max_tokens, vuoto) chiude in errore, non ok
+- Repair-order realign reports back through onRealigned
+- check-design-system back to --changed on pull requests until node cards get a visual proof
+
+## 2.5.42 — 2026-11-29
+
+### Correzioni
+- **chat** · an answered question that still reads running keeps its one-line recap instead of auto-opening its card
+
 ## 2.5.41 — 2026-11-29
 
 ### Sotto il cofano
 - nodes/runs: a backlog copy blocked by a live dependent stays claimable, blocks the resend too
+- Mail in attesa: la spec chiude il cassetto sul telefono e accetta l'etichetta in elenco
+- Realign su origin/main; test dei lavori agent riusano migratedDb, runsOf e insertJob dei comandi (check:dup sotto baseline)
 
 ## 2.5.40 — 2026-11-29
 
 ### Sotto il cofano
 - Mail read: read_mail through the adapter, search_mail over received headers, text in a frame it cannot close
 - Mail read: one MAIL_TOOLS spread keeps tool-catalog under the bloat threshold
+- Mail in attesa: banner su card e chat, elenco delle attese aperte, stati visibili (P6)
+- lo step native git status parity manca --timeout, muore a 5s su Windows lento
+- Mail in attesa: rotte della UI in un modulo a parte, nomi in inglese per i gate
 - **e2e** · aggiorna durate shard dal nightly del 2026-11-29 [skip ci]
+- Re-measure: webkit ask-user-question failed under load 47 on a spec this branch does not touch
+- Prova visiva del banner di attesa mail a 375, 768, 1440 e 3440 px
+- Mail in attesa: pulsante annulla con il Button della board
+- Mail in attesa: il test delle rotte dichiara il requisito
+- Mail in attesa: i cataloghi nell'elenco dei cataloghi di traduzione
+- Re-measure: browser-host-away and topics-check failed on specs this branch does not touch
+- Mail in attesa: il test delle rotte copre MAIL-06
+- Re-measure: webkit ask-user-question multi-client flake, a spec this branch does not touch
+- Mail in attesa: la spec e2e cerca Annulla dal suo contenitore
 
 ## 2.5.38 — 2026-11-29
+
+### Correzioni
+- renumber D20 visual-proof requirement to KANBAN-129 after merge clash with the snooze feature's KANBAN-128
 
 ### Sotto il cofano
 - Node row takes the hostname the node reports, so a primary switch finds a node paired through a tunnel
@@ -23,23 +52,43 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - slow topics list ignores a cancelled GET; undo of a closed tab refocuses it in the store
 - Rimette #1893 su main: PANE-03b non era suo
 - fix the 3 review-blocking defects on "Nodo principale" (T8)
+- Drawer del task: dettagli e consegna in testa, conversazione sotto
+- drawer del task con testa compatta, conversazione sempre di default
+- commenti e porta del pannello consegna allineati alla testa compatta
+- Re-measure the pre-review gate: primary-role-two-servers fails to boot its child servers here, no server or shared file in this diff
+- primary-role-two-servers: the spawned servers opt out of worktree isolation so the tunnel port survives when the suite runs from an agent worktree
+- video setting moved to file level, Playwright refuses it in a describe group
+- Head strip: one open region at a time, capped at 30vh; decision buttons keep the touch target on coarse pointers
+- Head strip no longer closes the workspace when a region opens (side by side they coexist)
+- primary-role-two-servers: drop the duplicate worktree opt-out main already carries
 - e2e F02: the slow tool runs 1200 ms, past the 250 ms anti-flash delay, and the wait names whether the body never opened or never closed
 - Re-pairing finds a renamed node by address; credentials-dir identity accepts the ACL mask; reported hostname is cleaned
 - Rename new identifiers to English words
 - Mail waits: raise dup baseline 5397 -> 5406 after merging main's drift
+- Re-measure the delivery: the previous commit got no CI verdict
 - Mail waits: regenerate migrations manifest in version order after merging main
+- Il riallineamento riordina il manifest delle migration anche quando main è già dentro il ramo (fusione a mano con merge=union)
 - Re-run CI for the node hostname and identity fixes
+- Riporta sotto i tetti di bloat il riordino del manifest
+- Il riordino del manifest migration funziona anche sui rami piantati senza worktree
+- Lavori programmati: porta della chat vera per l'azione agent, esecutore registrato al boot, testo finale su stdout_tail, archivio al spegnimento
+- Il riordino del manifest migration controlla il commit e la rigenerazione, e lo dice nel log
 - Re-run CI: e2e chat red unrelated to the node hostname and identity changes
+- Realign su origin/main; agent-chat-door test dichiara @covers SCHED-05
+- Bound the group scan's mkdir retry so a dead TMPDIR cannot spin a leader forever
 - a live body follows its content height instead of stepping; swap-exhausted test waits for the round, not a clock
 - the content follower keeps its height across renders
 - keep the callback ref in an effect (lint)
+- Head strip: the one «more» toggle is a known raw control in the design baseline
 - follow a content change in the layout phase of its render
+- Rilancia la CI: l'unico rosso e' F02 di chat-transcript-motion, che questo ramo non tocca
 - the open/close animation starts from its first painted frame
 - a fold uses a curve that is gentle at the start, so a late first frame does not step
 - the fold clock starts two frames after the fold is made
 - Re-run CI on top of main with the e2e fixes
 - swap-exhausted test: dump the state when the third round does not start (temporary diagnostic)
 - swap-exhausted test: the third round is a third registered run, not a marker file the shell may touch twice
+- Re-measure: F02 chat-transcript-motion failed on a commit this branch does not touch
 - nodes/runs: an idle backlog or changed-request copy is replaced by the new run instead of replayed
 - nodes/runs: a queued todo copy whose archive is refused is an error, not a second run
 
@@ -93,11 +142,15 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ## 2.5.34 — 2026-11-28
 
 ### Correzioni
+- D20 proof runs even behind own evidence or a dead page, git identity covered
 - **land** · lint:design-system --changed uses a lone comma, not an empty string
+- **schedule** · close review gaps on the agent job action (R15-R20)
+- red CI static guards after D20 merge -- reuse holdsOwnEvidence, drop stale sync-spawn-scan entries
 
 ### Sotto il cofano
 - node-pool: handover gate on Linux, best-effort local machine id write (T5 review)
 - Mail waits: realign with origin/main, record status.ts growth and dup baseline after merge
+- record D20 visual-proof wiring growth in the bloat baseline
 - Mail waits: use example.* domains in address.ts RFC 5322 comment
 - Mail waits: add wait_for_mail and cancel_mail_wait to TOPICS_BRIDGE_TOOLS
 - ciclo di vita senza perdite, sette tracce e una barra sola
@@ -113,6 +166,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 
 ### Correzioni
 - **board** · one rerun per run, yes needs a green github-ci row, intent at birth on session and MCP
+- D20 visual proof self-commits, costs less, and the PR gate reads its real base
 - **land** · static design-system gate matches ci.yml's --changed "" form
 - **board** · skipped CI is not green, agents may only send no, tests for the settings guards and the board-door birth
 
@@ -120,11 +174,14 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - wake_at migration after the review-remeasure one
 - Mark the two test-only exports of the primary claim internal, so production dead code stays at zero after the merge with main
 - visual proof for the popover (card-snooze)
+- Etichetta famiglia: il figlio in piccolo (token mini), la madre a token compact
 - Mail waits: RFC 5322 sender, DMARC bound to the sender's domain, claim held on the wait, cancel releases the card
 - Mail waits: claim hold on the scheduled_by line, English comment and name in mail-wait tools, lower dup baseline
 - Regenerate the embedded migrations manifest after the wake_at rename
 - send_mail chat confirmation: end-to-end wiring test, prefer the pending twin, one entry for question and answer, 400 on an empty answer
+- Pastiglie riga Board: il nome della madre viene dall'indice completo, mai dall'id nudo
 - Mail waits: tag the right rules, catalog the two new MCP tools, test the forged-sender parser
+- Fix gates-ci red on the agent action of scheduled jobs
 - UTC-normalized wake, fresh mandate on release, beat wiring tested, sturdier sweep tests
 - trim status.ts under the bloat ceiling
 
@@ -140,6 +197,9 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - node-pool: role from the server's own machine id, no empty-registry primary, tunnel liveness tied to our ssh (T5 review)
 
 ## 2.5.31 — 2026-11-28
+
+### Novità
+- write visual-proof.json automatically on delivery, re-enable the PR form of check-design-system
 
 ### Sotto il cofano
 - **board** · suffix the second KANBAN-93 variant
@@ -195,6 +255,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - RSS growth spec: the bar is the snapshot write count, the RSS slope is informational
 - Send a mail once even if the server restarts
 - Primary switch: launches on their way to any machine are parked before the snapshot, the VAPID keys live in the state folder the switch collects, and nothing a switch leaves in a checkout is seen by git
+- Add the agent action to the scheduled-jobs engine
 - **board** · trace the auto-merge intent spec to KANBAN-127
 - Pane store snapshot: write on every sequence tick but skip identical content (fixes remote updates not persisting)
 - Primary switch: the receiver refuses before the commit a replica it cannot stop or a folder it cannot write, a failed replica stop throws before anything moves, and the sender retires only once the new primary confirms its restore; a failed restore is dropped and the sender stays the primary
@@ -231,6 +292,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - **client** · stop the local pane-store write storm on every tab switch
 
 ### Sotto il cofano
+- Spec project-merge: la colonna progetto della tabella vive solo nella vista di tutte le board, coperta da project-family-label
 - Extract chat preview flow into preview-chat.ts
 - Lavori programmati 3/8: job: spento dalla porta seen, esito di consegna nel giro, segreti fuori dall'adattatore
 - Native child braked only by the real memory floor; refusal counts the parent's live children (card a2459567)
@@ -254,6 +316,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Primary switch receiver: replica stopped and started around the DB swap, files before the DB with the role file last, room checked before the commit, one list of instance files (topic memory, waiting items, cloud runs, VAPID keys now travel)
 - Make the walkFileTree yield test load-independent
 - **schedule** · widen real-command wait windows to stop CI flake
+- Dichiara il requisito coperto dai test dell'etichetta madre · figlio
 - Primary switch: context files and agent engine settings travel with the instance list, a no_space refusal leaves the sender the primary (test), the probe resumes by session id and asks the real door
 - Dispatcher node lane: the primary switch park and runsOn logic moves to its own module, bringing task-dispatcher-remote-node.ts back under the bloat ceiling
 - merge in an open checkout unless the index is dirty or a modified file overlaps the merge
@@ -415,6 +478,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ## 2.5.11 — 2026-11-27
 
 ### Correzioni
+- **board** · resolve a merged parent's name in the cross-project table too
 - **node-meter** · fall back to the planted branch when the delivered commit is not resolvable yet
 - **dispatch** · long timeout for createRun, dedupe the silent remote-claim log line
 
@@ -435,6 +499,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ### Sotto il cofano
 - **dispatch** · the resting-seat tests fit under the file's bloat ceiling
 - Prioritize human-confirmed lands in the review remeasure sweep
+- Etichetta «madre · figlio» per i sottoprogetti accorpati
 - rerun the touched-test check after a load-induced relay flake
 - **relay** · retry tsc file listing once under load before judging the program
 - Revert "test(relay): retry tsc file listing once under load before judging the program"
@@ -474,6 +539,9 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - **kanban** · add KANBAN-123 for card snooze, point @covers at it
 - Lavori programmati 3/8: correzioni della revisione (pausa R26, timeout adattatore, campanella, ripiego, raffica 24 h, fuso)
 - Revisione del round 3: cancelli statici verdi, colonna che riapre l'isola giusta, semafori dalla sola finestra principale
+- striscia A3 cumulata, una cifra per provider, orologio sul primo reset, righe attenuate, inchiostro chiaro/scuro (card a123eed9)
+- **bump** · versione fissa del test non coincide più con quella reale (card a123eed9)
+- **bump** · correzione del major atteso (card a123eed9)
 - Riga archiviata in due tempi: prima esce, poi le righe sotto risalgono
 - tolto l'aggancio di test che nessun test usa
 - **bump** · pin the patch/minor/major case to a 0.x version
