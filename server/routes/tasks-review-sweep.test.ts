@@ -260,6 +260,49 @@ describe("remeasure count survives a restart", () => {
   });
 });
 
+/**
+ * @covers LAND-08 — an interrupted measure (the server reloaded mid-run, or the
+ * swap brake cut it) never reached a verdict, so it must not count against the
+ * three-try cap: that cap exists to stop a card that genuinely cannot pass,
+ * not one the board itself kept cutting off.
+ */
+describe("an interrupted measure never consumes a try", () => {
+  let db: Database; let svc: TaskService;
+  beforeEach(() => { db = freshDb(); svc = createTaskService(db); });
+
+  function reviewCard(): Task {
+    const t = svc.create({ projectId: "p1", text: "card" });
+    db.prepare(
+      "UPDATE tasks SET status = 'review', delivery_branch = ?, delivery_commit = ?, checks_state = NULL WHERE id = ?",
+    ).run("topics/x", "abc1234", t.id);
+    return svc.get(t.id)!.task;
+  }
+
+  test("three interrupted sweeps in a row raise no human_ask and remeasure_tries stays unset", async () => {
+    const card = reviewCard();
+    const remeasureStore = sqliteRemeasureStore(db);
+    const broadcasts: unknown[] = [];
+    const { remeasureInReview } = createReviewSweep({
+      svc,
+      broadcastToAll: (msg) => { broadcasts.push(msg); },
+      runChecksGate: async () => ({ interrupted: true, reason: "shutdown" }),
+      capturaConsegna: async () => false,
+      nodeMeter: { measure: async () => undefined },
+      bounceRed: async () => false,
+      afterDelivery: async () => undefined,
+      bounceWithReason: () => true,
+      remeasureStore,
+    });
+    for (let round = 0; round < 3; round++) {
+      await remeasureInReview(svc.get(card.id)!.task);
+    }
+    const after = svc.get(card.id)!.task;
+    expect(after.humanAsk ?? null).toBeNull();
+    expect(remeasureStore.get(card.id)).toBeUndefined();
+    expect(broadcasts.length).toBe(0);
+  });
+});
+
 describe("sqliteRemeasureStore", () => {
   test("set, then get, and a card with no record reads as undefined", () => {
     const db = freshDb();
