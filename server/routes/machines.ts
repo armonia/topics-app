@@ -183,7 +183,7 @@ export function createMachinesRouter(ctx: AppContext, opts: { revocations?: Dele
         if (!projectId || !repositoryKey) return json({ error: "project repository unresolved", code: "repository_unresolved" }, 409);
         try {
           const opened = await nodeClient.openDelegatedRequest(machine.baseUrl, {
-            purpose: "catalog", repositoryKey, originMachineId: machineStore.upsertLocal().id,
+            purpose: "catalog", repositoryKey, originMachineId: machineStore.getLocal()?.id ?? "",
           });
           const now = Date.now();
           const id = crypto.randomUUID();
@@ -275,7 +275,7 @@ export function createMachinesRouter(ctx: AppContext, opts: { revocations?: Dele
         const opened = await nodeClient.openDelegatedRequest(row.base_url, row.purpose === "catalog" ? {
           purpose: "catalog",
           repositoryKey: row.repository_key,
-          originMachineId: machineStore.upsertLocal().id,
+          originMachineId: machineStore.getLocal()?.id ?? "",
         } : {
           purpose: "authorization",
           capabilityId: row.capability_id!,
@@ -290,7 +290,7 @@ export function createMachinesRouter(ctx: AppContext, opts: { revocations?: Dele
           fanout: 1,
           originPersonId: row.origin_person_id,
           originDeviceId: row.origin_device_id,
-          originMachineId: machineStore.upsertLocal().id,
+          originMachineId: machineStore.getLocal()?.id ?? "",
         });
         const now = Date.now();
         ctx.db.query(`UPDATE delegated_node_requests SET remote_request_id=?,claim_secret=?,code=?,state='pending',
@@ -399,11 +399,13 @@ export function createMachinesRouter(ctx: AppContext, opts: { revocations?: Dele
     if (method === "GET" && pathname === "/api/machines") {
       // The chosen primary rides along so a menu can show who commands and since when (null on a single computer),
       // with the times as numbers: the menu never parses a date.
+      // Read-only on purpose: a GET must still answer under the primary-switch fence
+      // (`query_only` ON), where `upsertLocal()`'s UPDATE would throw SQLITE_READONLY.
       const state = getPrimaryRole()?.state() ?? null;
       return json({
         machines: machineStore.list().map((m) => ({ ...m, lastHeartbeatMs: Date.parse(m.lastHeartbeatAt) || null })),
         primary: state && { ...state, sinceMs: state.since ? Date.parse(state.since) || null : null },
-        localMachineId: machineStore.upsertLocal().id,
+        localMachineId: machineStore.getLocal()?.id ?? "",
       });
     }
 

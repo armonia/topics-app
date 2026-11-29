@@ -4,14 +4,15 @@
 
 ### Requirement: MACHINE-08 — The tray's "Nodo principale" submenu shows who commands and offers a hand-over with confirmation
 
-The tray SHALL carry a "Nodo principale" submenu built from `GET /api/machines`: one row per
-known machine, the current primary marked with who it is and since when (a plain duration,
-never a parsed date). A primary whose heartbeat is older than the silence threshold SHALL show
-"non risponde da N minuti" together with a "Prendi tu" action; a primary that is responding
-SHALL show neither. Only the machine that is currently primary SHALL offer "Passa a <machine>"
-rows for the others, and choosing one SHALL ask "Passa a <machine>?" before sending
-`POST /__daemon/primary-switch`. With no primary chosen yet, or an empty/malformed machines
-reply, the submenu SHALL render no rows at all.
+The tray SHALL carry a "Nodo principale" submenu built from `GET /api/machines`: one row names
+who is primary and since when (a plain duration, never a parsed date). A primary whose heartbeat
+is older than the silence threshold SHALL show "non risponde da N minuti" together with a
+"Prendi tu" action; a primary that is responding SHALL show neither. Only the machine that is
+currently primary SHALL offer one "Passa a <machine>" row per other known machine, since handing
+over is the primary's own act and the list of targets to send it to exists only there; choosing
+one SHALL ask "Passa a <machine>?" before sending `POST /__daemon/primary-switch`. With no
+primary chosen yet, or an empty/malformed machines reply, the submenu SHALL render no rows at
+all.
 
 MISURA: `cargo test --lib tray_primary` verde (`desktop-tauri/src-tauri/src/tray_menu_tests.rs`);
 `bun test server/routes/machines.primary.test.ts` verde.

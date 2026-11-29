@@ -28,6 +28,30 @@ fn fake(status: &str) -> (String, mpsc::Receiver<String>) {
     (base, rx)
 }
 
+/// A fake daemon that answers the same body to every connection, looping so a TLS attempt that
+/// fails the handshake (the client sent a `ClientHello`, this server replied plain HTTP) does not
+/// consume the one connection a plain-HTTP retry would need.
+fn fake_get(body: &str) -> (u16, mpsc::Receiver<String>) {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let (tx, rx) = mpsc::channel();
+    let body = body.to_string();
+    std::thread::spawn(move || {
+        for stream in l.incoming() {
+            let Ok(mut c) = stream else { continue };
+            let mut buf = [0u8; 4096];
+            let k = c.read(&mut buf).unwrap_or(0);
+            let _ = tx.send(String::from_utf8_lossy(&buf[..k]).to_string());
+            let _ = c.write_all(format!("HTTP/1.0 200 OK\r\n\r\n{body}").as_bytes());
+        }
+    });
+    (port, rx)
+}
+
+/// Serialises the tests that point `TOPICS_HOME` at a scratch directory: the env var is
+/// process-wide, and `cargo test` runs test functions on several threads at once.
+static DAEMON_HOME_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn run(id: &str) -> (bool, String) {
     let Some(Action::Http { method, path, body }) = action_for(id, &Some(PROCS.into())) else { panic!("not http: {id}") };
     let (base, rx) = fake("200 OK");
@@ -548,4 +572,51 @@ fn tray_daemon_call_carries_the_token_as_a_bearer() {
     assert!(http_send_with(&base, "POST", "/__daemon/primary-switch", Some(&json!({"machine": "srv"})), Some(&token), Duration::from_secs(5)));
     let req = rx.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(req.contains(&format!("authorization: Bearer {token}\r\n")) && req.contains(r#"{"machine":"srv"}"#), "{req}");
+}
+
+/// The real path, not a synthetic body handed straight to `primary_nodes`: a fake daemon answers
+/// the exact JSON `GET /api/machines` produces, `daemon_get` reaches it by TLS first (failing the
+/// handshake against a plain server, as a review on 0beff5ff6f found happens for real against
+/// :3333) then falls back to plain HTTP, and the menu still shows who is primary.
+#[test]
+fn tray_primary_reads_the_real_daemon_answer_over_tls_then_plain_fallback() {
+    let _guard = DAEMON_HOME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let body = machines_body("mac", "mac", 5, "online").unwrap();
+    let (port, rx) = fake_get(&body);
+    let token = "d".repeat(64);
+    let dir = std::env::temp_dir().join(format!(
+        "tray-daemon-test-{}",
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("daemon-state.json"), format!(r#"{{"pid":1,"port":{port},"token":"{token}"}}"#)).unwrap();
+    let prev = std::env::var("TOPICS_HOME").ok();
+    std::env::set_var("TOPICS_HOME", &dir);
+
+    let got = crate::tray_menu_actions::daemon_get("/api/machines");
+
+    match prev {
+        Some(v) => std::env::set_var("TOPICS_HOME", v),
+        None => std::env::remove_var("TOPICS_HOME"),
+    }
+    std::fs::remove_dir_all(&dir).ok();
+
+    // The TLS attempt sends a `ClientHello`, not an HTTP request, so this plain server cannot
+    // answer it and the handshake fails; the plain-HTTP retry is the one connection that reads
+    // back as text. Looping rather than assuming exactly two connections: a failed TLS handshake
+    // can still touch the socket more than once before giving up.
+    let mut plain_req = None;
+    for _ in 0..5 {
+        let Ok(msg) = rx.recv_timeout(Duration::from_secs(5)) else { break };
+        if msg.starts_with("GET ") {
+            plain_req = Some(msg);
+            break;
+        }
+    }
+    let plain_req = plain_req.expect("no plain-HTTP GET ever reached the fake daemon");
+    assert!(plain_req.starts_with("GET /api/machines "), "{plain_req}");
+    assert!(plain_req.contains(&format!("authorization: Bearer {token}\r\n")), "{plain_req}");
+
+    let text = dump_text(&crate::tray_menu_primary::primary_nodes(&got, NOW_SECS));
+    assert!(text.contains("Nodo principale · Portatile\n"), "{text}");
 }
