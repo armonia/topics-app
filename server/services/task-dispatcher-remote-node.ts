@@ -273,8 +273,10 @@ export interface RemoteNodeHost {
   captureDelivery?: (taskId: string) => Promise<boolean>;
   /** Measure the planted branch's bar and offer the card to the automatic land (fire and forget). */
   measureDelivery?: (taskId: string) => Promise<void>;
-  /** The bar measured before the card enters review: the red the agent must read, or null (see `node-delivery-meter.ts`). */
-  /** null = green, a string = the red, undefined = not measured (another measure of the card is running). */
+  /**
+   * The bar measured before the card enters review (see `node-delivery-meter.ts`): null = green, a string = the red
+   * the agent must read, undefined = not measured (another measure of the card is running).
+   */
   measureDeliveryRed?: (taskId: string) => Promise<string | null | undefined>;
   /** Wall-clock ceiling of that measure; a default of 90 minutes when unset. */
   measureCeilingMs?: number;

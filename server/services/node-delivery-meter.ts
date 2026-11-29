@@ -103,6 +103,28 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
     note(taskId, reason);
   }
 
+  /**
+   * The `at` callback of a gate leg: moves the checkout onto the realigned commit when the leg asks for one
+   * (both the before-review and the after-review measure must run the bar on the tree that gets delivered),
+   * and reports where it stands. Noted once per target commit: a stuck reattach repeats every leg.
+   */
+  function reattachingAt(taskId: string, getLease: () => NodeDeliveryCheckout) {
+    let failNoted: string | null = null;
+    return async (target?: string) => {
+      const lease = getLease();
+      if (target && lease.reattach) {
+        const moved = await lease.reattach(target).catch(() => false);
+        if (!moved && failNoted !== target) {
+          failNoted = target;
+          const line = `non riportato sul commit riallineato ${target.slice(0, 8)}, resto su quello che avevo`;
+          log(`[node-meter] ${taskId.slice(0, 8)}: ${line}`);
+          note(taskId, line);
+        }
+      }
+      return { cwd: lease.cwd, commit: await lease.head() };
+    };
+  }
+
   /** One leg of the gate: true when it ran out of time and another leg must go on. */
   async function legPending(taskId: string, projectId: string, at: () => Promise<{ cwd: string; commit: string | null }>): Promise<boolean> {
     const out = await deps.runGate(taskId, projectId, legMs, at);
@@ -110,7 +132,7 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
   }
 
   /**
-   * `beforeReview`: the same bar, measured while the card is still with its agent. Nothing is recaptured or offered
+   * `beforeReview`: the same bar, measured while the card is still with its agent. The delivery commit is recaptured but nothing is offered
    * to the land; the answer is the red the agent has to read (null = go on to review).
    */
   async function measureBeforeReview(taskId: string): Promise<string | null | undefined> {
@@ -124,7 +146,7 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
       const lease = await deps.checkout(taskId);
       if (!lease) return null;
       try {
-        const at = async () => ({ cwd: lease.cwd, commit: await lease.head() });
+        const at = reattachingAt(taskId, () => lease);
         for (let leg = 0; leg < maxLegs; leg++) {
           if (!(await legPending(taskId, task.projectId, at))) break;
         }
@@ -152,23 +174,9 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
     const run = async (): Promise<void> => {
       try {
         let lease = await checkout(taskId);
-        // Noted once per target commit: a stuck reattach repeats every leg (up to
-        // `maxLegs`), and the card needs one line, not one per leg.
-        let reattachFailNoted: string | null = null;
         if (!lease) { giveUp(taskId, "nessun checkout su cui misurare"); return; }
         try {
-          const at = async (target?: string) => {
-            if (target && lease!.reattach) {
-              const moved = await lease!.reattach(target).catch(() => false);
-              if (!moved && reattachFailNoted !== target) {
-                reattachFailNoted = target;
-                const line = `non riportato sul commit riallineato ${target.slice(0, 8)}, resto su quello che avevo`;
-                log(`[node-meter] ${taskId.slice(0, 8)}: ${line}`);
-                note(taskId, line);
-              }
-            }
-            return { cwd: lease!.cwd, commit: await lease!.head() };
-          };
+          const at = reattachingAt(taskId, () => lease!);
           for (let leg = 0; leg < maxLegs; leg++) {
             // The cwd can be gone under the measure (a process before tore the
             // checkout down before releasing its own lease): launching a command
