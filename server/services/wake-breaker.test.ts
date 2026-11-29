@@ -14,7 +14,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pickOverflowMachine, type OverflowMachine } from "./dispatch-overflow";
-import { createWakeBreaker, NODE_BREAKERS_FILE, WAKE_OPEN_BASE_MS } from "./wake-breaker";
+import { createWakeBreaker, nodeOwnBeat, NODE_BREAKERS_FILE, WAKE_BEAT_FRESH_MS, WAKE_OPEN_BASE_MS } from "./wake-breaker";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 const pc: OverflowMachine = { id: "pc", name: "PC", kind: "node", online: false, wakeable: true };
@@ -125,4 +125,114 @@ test("il file dei freni sta nella radice del checkout in produzione: git lo igno
   // An untracked file in the production checkout root holds every land shut (17/09, mem-samples.json).
   const r = Bun.spawnSync(["git", "check-ignore", "-q", NODE_BREAKERS_FILE], { cwd: join(import.meta.dir, "..", ".."), env: gitEnv() });
   expect(r.exitCode).toBe(0);
+});
+
+/**
+ * THE BREAKER YIELDS TO A PROOF OF LIFE (LOSSLESS-04, card 6fe6b6a6). 28/11: the
+ * node-prep veto (winwake failed while the tunnel was alive) opened the breaker
+ * on a PC that was awake and beating every 30 s; only the timer could close it,
+ * so 4 seats stood idle until 22:03. The count of failures stays, so a new
+ * failure still doubles the window.
+ *
+ * @covers LOSSLESS-04
+ */
+function withBeat(file: string | null, clock: { t: number }, beats: Map<string, number>) {
+  const b = createWakeBreaker("wake", () => clock.t, (id) => beats.get(id) ?? null);
+  if (file) b.persistTo(file);
+  return b;
+}
+
+test("due fallimenti poi un battito fresco: il freno cede e la card va al PC", () => {
+  const clock = { t: 10_000_000 };
+  const beats = new Map<string, number>();
+  const b = withBeat(null, clock, beats);
+  const pick = () => pickOverflowMachine([pc], { ...opts, wakeBlocked: (id) => b.isOpen(id) });
+  b.failure("pc");
+  b.failure("pc");
+  expect(pick()).toBeNull();
+  clock.t += 5_000;
+  beats.set("pc", clock.t);
+  expect(b.isOpen("pc")).toBe(false);
+  expect(b.openUntil("pc")).toBeNull();
+  expect(pick()?.id).toBe("pc");
+});
+
+test("battito più vecchio del fallimento, o più vecchio di 90 s: il freno resta aperto fino alla scadenza", () => {
+  const clock = { t: 10_000_000 };
+  const beats = new Map<string, number>([["pc", clock.t - 1_000]]);
+  const b = withBeat(null, clock, beats);
+  b.failure("pc");
+  b.failure("pc");
+  // The beat came BEFORE the last failure: it proves nothing about the wake that just failed.
+  expect(b.isOpen("pc")).toBe(true);
+  // A beat after the failure, but older than the freshness window: the PC went quiet again.
+  beats.set("pc", clock.t + 1_000);
+  clock.t += 1_000 + WAKE_BEAT_FRESH_MS + 1;
+  expect(b.isOpen("pc")).toBe(true);
+  expect(b.openUntil("pc")).not.toBeNull();
+  clock.t = b.openUntil("pc")! + 1;
+  expect(b.isOpen("pc")).toBe(false);
+});
+
+test("dopo la cessione un fallimento nuovo raddoppia la finestra e il battito precedente non la cede", () => {
+  const clock = { t: 10_000_000 };
+  const beats = new Map<string, number>();
+  const b = withBeat(null, clock, beats);
+  b.failure("pc");
+  b.failure("pc");
+  clock.t += 1_000;
+  beats.set("pc", clock.t);
+  expect(b.isOpen("pc")).toBe(false);
+  clock.t += 10_000;
+  b.failure("pc");
+  expect(b.openUntil("pc")).toBe(clock.t + 2 * WAKE_OPEN_BASE_MS);
+  // The beat is older than this new failure: still shut, until the next beat arrives.
+  expect(b.isOpen("pc")).toBe(true);
+  clock.t += 30_000;
+  beats.set("pc", clock.t);
+  expect(b.isOpen("pc")).toBe(false);
+});
+
+test("riga cloud: il battito non fa cedere il freno (14/11), perché la prova di vita non esiste per lei", () => {
+  const fresh = new Date(1_000_000).toISOString();
+  const row = { baseUrl: "https://cloud.example", lastHeartbeatAt: fresh };
+  const isCloud = (u: string) => u.includes("cloud");
+  expect(nodeOwnBeat(row, isCloud)).toBeNull();
+  expect(nodeOwnBeat({ baseUrl: "https://pc.example", lastHeartbeatAt: fresh }, isCloud)).toBe(1_000_000);
+  expect(nodeOwnBeat({ baseUrl: null, lastHeartbeatAt: fresh }, isCloud)).toBeNull();
+  expect(nodeOwnBeat({ baseUrl: "https://pc.example", lastHeartbeatAt: "not a date" }, isCloud)).toBeNull();
+  // Wired as the server does: the cloud row stays on the timer.
+  const clock = { t: 1_000_000 };
+  const rows = new Map([["cloud", row]]);
+  const b = createWakeBreaker("wake", () => clock.t, (id) => { const r = rows.get(id); return r ? nodeOwnBeat(r, isCloud) : null; });
+  b.failure("cloud");
+  b.failure("cloud");
+  clock.t += 1_000;
+  expect(b.isOpen("cloud")).toBe(true);
+});
+
+test("la finestra adottata dal file al boot cede subito se il battito è fresco, e lastFailureAt passa dal file", () => {
+  const clock = { t: 10_000_000 };
+  const file = breakerFile();
+  const first = withBeat(file, clock, new Map());
+  first.failure("pc");
+  first.failure("pc");
+  clock.t += 5_000;
+  const beats = new Map([["pc", clock.t]]);
+  const after = withBeat(file, clock, beats);
+  expect(after.isOpen("pc")).toBe(false);
+  // A beat older than the persisted failure does not count: the file carried the instant.
+  const stale = withBeat(file, clock, new Map([["pc", clock.t - 5_000]]));
+  expect(stale.isOpen("pc")).toBe(true);
+});
+
+test("alive: un battito fresco si legge anche a freno chiuso, senza toccare il conto", () => {
+  const clock = { t: 10_000_000 };
+  const beats = new Map<string, number>();
+  const b = withBeat(null, clock, beats);
+  expect(b.alive("pc")).toBe(false);
+  beats.set("pc", clock.t - 10_000);
+  expect(b.alive("pc")).toBe(true);
+  clock.t += WAKE_BEAT_FRESH_MS;
+  expect(b.alive("pc")).toBe(false);
 });
