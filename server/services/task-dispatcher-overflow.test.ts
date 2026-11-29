@@ -1735,8 +1735,8 @@ describe("overflow: una card che nomina file di questo Mac non va su un nodo", (
     expect(overflowEligible(touchesLaunchd, {}, LOCAL)).toBe(false);
   });
 
-  // La mutazione della barra: senza il campo del classificatore (tornando alla
-  // sola regex) il primo caso diventa rosso, perché il testo cita ~/.
+  // The bar's mutation: without the classifier field (back to the regex alone)
+  // the first case turns red, because the text quotes ~/.
   it("MUTAZIONE: senza dispatchLocality la regex da sola tiene qui anche il caso dell'esempio (il rosso che la card doveva correggere)", () => {
     const citedAsExampleNoVerdict = {
       machineId: null,
