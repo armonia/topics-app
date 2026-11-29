@@ -698,13 +698,7 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
           for (const col of DELIVERY_SNAPSHOT_COLUMNS) put(col, null);
           put("landing_state", null); put("landing_checked_at", null); put("landing_witnessed", 0);
         }
-        // Back into review with no delivery of its own: the branch kept as `prior_branch` when the card
-        // went to the queue is still the work (card 92d91e67: a review → todo → review round trip left the
-        // delivery empty, and the approve then closed `done` with the code off main). The commit is
-        // captured again by the approve / the backfill.
-        if (patch.status === "review" && current !== "review" && !row.delivery_branch && row.prior_branch) {
-          put("delivery_branch", row.prior_branch);
-        }
+        if (patch.status === "review" && current !== "review" && !row.delivery_branch && row.prior_branch) put("delivery_branch", row.prior_branch); // queued work is still the delivery
         // A card leaving the flow keeps no live chip: dragging review → done
         // used to strand "delivered"/"serve te" on a closed card (only
         // reviewDecision cleared it).
