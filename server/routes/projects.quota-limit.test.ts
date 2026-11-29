@@ -53,34 +53,42 @@ beforeEach(() => {
 afterEach(() => { db.close(); });
 
 describe("GET /api/projects/quota-limit", () => {
-  test("a project never configured reads no limit (until 64b1f052)", async () => {
+  test("a project never configured reads the default share, with no points to price it without a quota history", async () => {
     const res = await get("/proj/a");
-    expect(await res!.json()).toEqual({ limit: null });
+    // 10 percent of a day quota nobody could read is no limit yet: the brake fails open.
+    expect(await res!.json()).toEqual({ limit: null, unit: "pct", value: 10, chosen: false });
   });
 });
 
 describe("POST /api/projects/quota-limit", () => {
-  test("writes the choice and reads it back", async () => {
-    const res = await post({ path: "/proj/a", limit: 20 });
-    expect(await res!.json()).toEqual({ limit: 20 });
-    expect(await (await get("/proj/a"))!.json()).toEqual({ limit: 20 });
+  test("writes the choice in its unit and reads it back", async () => {
+    const res = await post({ path: "/proj/a", limit: 20, unit: "points" });
+    expect(await res!.json()).toEqual({ limit: 20, unit: "points", value: 20, chosen: true });
+    expect(await (await get("/proj/a"))!.json()).toEqual({ limit: 20, unit: "points", value: 20, chosen: true });
+  });
+
+  test("a percentage is stored as written and the unit sticks until it is changed", async () => {
+    await post({ path: "/proj/a", limit: 40, unit: "pct" });
+    expect(await (await get("/proj/a"))!.json()).toMatchObject({ unit: "pct", value: 40, chosen: true });
+    await post({ path: "/proj/a", limit: 10 });
+    expect(await (await get("/proj/a"))!.json()).toMatchObject({ unit: "pct", value: 10 });
   });
 
   test("null clears the limit (no limit)", async () => {
-    await post({ path: "/proj/a", limit: 20 });
+    await post({ path: "/proj/a", limit: 20, unit: "points" });
     const res = await post({ path: "/proj/a", limit: null });
-    expect(await res!.json()).toEqual({ limit: null });
+    expect(await res!.json()).toMatchObject({ limit: null, value: null, chosen: true });
   });
 
-  test("a value outside the offered steps is refused", async () => {
-    const res = await post({ path: "/proj/a", limit: 7 });
-    expect(res!.status).toBe(400);
+  test("a value outside the steps of its unit is refused", async () => {
+    expect((await post({ path: "/proj/a", limit: 7, unit: "points" }))!.status).toBe(400);
+    expect((await post({ path: "/proj/a", limit: 20, unit: "euros" }))!.status).toBe(400);
   });
 
   test("a path inside a worktree resolves to the same id as the project itself", async () => {
     db.run(`INSERT INTO projects (id, path) VALUES ('p1', '/proj/a')`);
     db.run(`INSERT INTO worktrees (id, project_id, abs_path) VALUES ('w1', 'p1', '/worktrees/a-feature')`);
-    await post({ path: "/proj/a", limit: 15 });
-    expect(await (await get("/worktrees/a-feature"))!.json()).toEqual({ limit: 15 });
+    await post({ path: "/proj/a", limit: 15, unit: "points" });
+    expect(await (await get("/worktrees/a-feature"))!.json()).toMatchObject({ limit: 15 });
   });
 });
