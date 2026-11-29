@@ -1,5 +1,5 @@
 /**
- * A CI THAT GAVE NO VERDICT HOLDS THE LAND.  @covers LAND-05
+ * A CI THAT GAVE NO VERDICT HOLDS THE LAND.  @covers LAND-22
  *
  * On 29/11/2026 GitHub Actions answered every run of this repository with zero
  * jobs. The card's three `github-ci:*` rows came back not measured, its verdict

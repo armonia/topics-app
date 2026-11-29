@@ -1,5 +1,5 @@
 /**
- * A CI THAT CLOSES ITS RUNS WITH ZERO JOBS IS RESTARTED, WITHIN A CEILING.
+ * A CI THAT CLOSES ITS RUNS WITH ZERO JOBS IS RESTARTED, WITHIN A CEILING.  @covers LAND-22
  *
  * What this protects: only a COMPLETED run with no job at all is asked to run
  * again (a run with jobs has a verdict, red included, and re-running it would
