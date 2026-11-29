@@ -431,7 +431,7 @@ describe("land vs consegna — su git vero", () => {
   }, 30_000);
 
   /**
-   * 28/11, card f8d676eb: a branch realigned twice during review carries
+   * 28/11, card a9093b8e: a branch realigned twice during review carries
    * main's own commits (the "Riporta origin/main" merges bring them in), and
    * a plain `rev-list --count D..branch` counted them as "commits added after
    * the delivery", a false `deliveryDrift` on six lands that same day. They

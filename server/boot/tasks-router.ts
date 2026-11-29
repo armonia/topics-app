@@ -25,7 +25,7 @@ import { defaultLifecycleHooks } from "../services/lifecycle-hooks";
 import { getAppSettings, resolveOutputLanguage, resolveDiscordPresenceEnabled, resolveDiscordDetailLevel } from "../services/app-settings";
 import { startDiscordPresence } from "../services/discord-presence";
 import { computePresenceCounts } from "../services/profile-stats";
-import { createNodeCheckWorktrees, nodeCheckRoot, resolveNodeCheckoutTarget } from "../services/node-check-worktree";
+import { createNodeCheckWorktrees, nodeCheckRoot, openNodeDeliveryCheckout } from "../services/node-check-worktree";
 import { legacyNodeCheckRoot, sweepScratch } from "../services/worktree-scratch";
 import type { AfterPreviewDelivery } from "./scope";
 import { late } from "./late";
@@ -174,19 +174,10 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       const ref = await resolveDeliveryBranch(deliveryBranchDeps(), taskId).catch(() => null);
       const commit = dispatcherSvc.get(taskId)?.task.deliveryCommit;
       if (!ref || !commit) return null;
-      const lease = await nodeChecks.open({ repoPath: ref.repoPath, commit, branch: ref.branch, taskId });
-      if (!lease) return null;
-      // The row can be stale (a realign already moved the branch, but a
-      // restart cut the measure before `recapture` wrote it back): reattach
-      // onto the tip when it is actually ahead of the delivered commit, never
-      // behind — the same move `reattach` does right after a realign that
-      // ran inside THIS measure.
-      const target = await resolveNodeCheckoutTarget(
-        { resolveCommit, isAncestor: commitIsAncestor },
-        ref.repoPath, ref.branch, commit,
+      return openNodeDeliveryCheckout(
+        { open: nodeChecks.open, resolveCommit, isAncestor: commitIsAncestor },
+        { repoPath: ref.repoPath, branch: ref.branch, commit, taskId },
       );
-      if (target !== commit && lease.reattach) await lease.reattach(target).catch(() => undefined);
-      return lease;
     },
     onAutoLand: (api) => {
       late.misuraConsegnaNodo = api.measureNodeDelivery;

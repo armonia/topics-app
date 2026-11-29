@@ -146,7 +146,7 @@ describe("node delivery meter", () => {
   });
 
   /**
-   * Card 0a3fed8f (28/11): a node delivery approved for landing, realigned on
+   * card a9093b8e (28/11): a node delivery approved for landing, realigned on
    * main while it was being measured. The realign moves the REAL branch in a
    * worktree of its own (`taskAutoMerge.realign`); this checkout is detached,
    * opened on whatever `deliveryCommit` was before that merge. Without
