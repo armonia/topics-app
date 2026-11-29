@@ -161,7 +161,7 @@ export function isThreadSpeech(comment: { kind?: string | null } | null | undefi
  * `user`/`guest` count as a person - `agent`, `system`, `dispatcher` and
  * free-text agent signatures do not.
  */
-export function isPersonSpeech(comment: { kind?: string | null; author: string; quiet?: boolean | null } | null | undefined): boolean {
+export function isPersonSpeech(comment: { kind?: string | null; author?: string | null; quiet?: boolean | null } | null | undefined): boolean {
   if (!comment || !isThreadSpeech(comment) || comment.quiet) return false;
   const who = commentAuthorLabel(comment.author).kind;
   return who === 'user' || who === 'guest';
