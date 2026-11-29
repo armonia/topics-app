@@ -133,11 +133,12 @@ describe("the scheduled review, end to end through the sweep", () => {
 
 describe("the scheduled review: places, triggers and repeats", () => {
   let db: Database; let svc: TaskService; let inspected: string[]; let running: number; let peak: number;
+  let floor: { held: { measurable: boolean; latestGB: number | null; heldGB: number | null; coveredMs: number }; swap: boolean; load: number } | undefined;
   const cwd = mkdtempSync(join(tmpdir(), "tasks-scheduled-review-lanes-"));
   afterAll(() => { rmSync(cwd, { recursive: true, force: true }); });
 
   async function setup(ids: number) {
-    db = freshDb(); svc = createTaskService(db); inspected = []; running = 0; peak = 0;
+    db = freshDb(); svc = createTaskService(db); inspected = []; running = 0; peak = 0; floor = undefined;
     const router = createTasksRouter(makeCtx(db, []), undefined, {
       taskCheckoutRef: async () => ({ cwd, commit: "abc1234" }),
       realignForChecks: async () => ({ ok: true, note: null }),
@@ -148,6 +149,7 @@ describe("the scheduled review: places, triggers and repeats", () => {
       integrationRepo: async () => "/repo",
       liveTurnCount: () => 0,
       autoLandPollMs: 5,
+      checksMemoryFloor: { held: () => floor!.held, swap: () => ({ sustained: floor!.swap, pagesReadBackPerS: null, debtGBPerMin: null, swapPct: null, coveredMs: 0 }), floorGB: () => 3, loadPerCore: () => floor!.load } as never,
       scheduledReviewDoors: {
         inspect: async (c: { id: string }) => {
           inspected.push(c.id); running += 1; peak = Math.max(peak, running);
@@ -204,5 +206,24 @@ describe("the scheduled review: places, triggers and repeats", () => {
     svc.recordChecks({ taskId: id!, state: "pass", commit: "abc1234", runs: JSON.parse(bar) });
     await Bun.sleep(100);
     expect(inspected).toEqual([id!]);
+  }, 30_000);
+
+  test.each([
+    ["memory under the floor", { held: { measurable: true, latestGB: 1, heldGB: 1, coveredMs: 60_000 }, swap: false, load: 0.2 }],
+    ["sustained swap", { held: { measurable: true, latestGB: 9, heldGB: 9, coveredMs: 60_000 }, swap: true, load: 0.2 }],
+    ["load over the ceiling", { held: { measurable: true, latestGB: 9, heldGB: 9, coveredMs: 60_000 }, swap: false, load: 3 }],
+  ])("no pass starts while the machine is held back: %s", async (_name, held) => {
+    const ids = await setup(3);
+    for (const id of ids) toGreenReview(id);
+    floor = held;
+    await sweep!();
+    await Bun.sleep(150);
+    expect(inspected).toEqual([]);
+    // The brake lifts: the next sweep takes the cards.
+    floor = { held: { measurable: true, latestGB: 9, heldGB: 9, coveredMs: 60_000 }, swap: false, load: 0.2 };
+    await sweep!();
+    await Bun.sleep(150);
+    expect(inspected.length).toBe(3);
+    await Bun.sleep(300);
   }, 30_000);
 });
