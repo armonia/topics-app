@@ -112,7 +112,7 @@ async function expectNoBlockingViolations(page: Page, scope: string): Promise<vo
 /** The banner's text says who, where, since when and until when. */
 async function expectWaitText(row: Locator): Promise<void> {
   await expect(row.getByTestId("mail-wait-text")).toHaveText(
-    new RegExp(`^Aspetta una mail da ${FROM} su ${MAILBOX}, da .+, scade .+`),
+    new RegExp(`^(Card|Chat)?Aspetta una mail da ${FROM} su ${MAILBOX}, da .+, scade .+`),
   );
 }
 
@@ -253,6 +253,12 @@ test.describe("Attesa di una mail: si vede (P6)", () => {
         await expect(banner.getByTestId("mail-wait")).toHaveCount(1);
         await expectWaitText(banner);
         await expect(banner).not.toContainText("altra@example.com");
+        // On a phone the sidebar is a sheet over the chat: fold it away so it does not cover the banner.
+        const sidebar = page.locator('[aria-label="Topics sidebar"]');
+        if (width < 800 && (await sidebar.getAttribute("data-drawer")) === "open") {
+          await page.keyboard.press("ControlOrMeta+b");
+          await expect(sidebar).toHaveAttribute("data-drawer", "closed", { timeout: 5_000 });
+        }
         const box = (await banner.boundingBox())!;
         expect(box.x + box.width, "il banner esce dalla finestra").toBeLessThanOrEqual(width + 0.5);
 
