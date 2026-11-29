@@ -43,3 +43,15 @@ export function formatPortsInUse(entries: PortInUse[]): string {
   const lines = entries.map((e) => `  ${e.port} ${e.project ?? "not launched by Topics"} (${e.command})`);
   return `Ports already in use on this machine (pick a free one, e.g. via --port or PORT, before starting a server):\n${lines.join("\n")}`;
 }
+
+/** First tracked tree to claim a pid names its project; a pid appearing in two trees stays with the first. */
+export function ownersFromTrees(trees: { projectPath: string; pids: number[] }[]): Map<number, string> {
+  const owners = new Map<number, string>();
+  for (const tree of trees) for (const pid of tree.pids) if (!owners.has(pid)) owners.set(pid, tree.projectPath);
+  return owners;
+}
+
+/** Topics' own port: `BUN_PORT` when it is a usable number, the default server port otherwise. */
+export function ownServerPort(env: Record<string, string | undefined>): number {
+  return Number(env.BUN_PORT) || 3333;
+}

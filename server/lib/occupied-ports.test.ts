@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { formatPortsInUse, portsInUse, projectLabel } from "./occupied-ports";
+import { formatPortsInUse, ownersFromTrees, ownServerPort, portsInUse, projectLabel } from "./occupied-ports";
 
 const listener = (port: number, pid: number, command = "bun") => ({ port, pid, command, host: "127.0.0.1" });
 
@@ -30,5 +30,26 @@ describe("formatPortsInUse", () => {
   });
   test("projectLabel keeps the last two segments", () => {
     expect(projectLabel("/a/b/c/d")).toBe("c/d");
+  });
+});
+
+describe("ownersFromTrees", () => {
+  test("maps every pid of a tree to its project, first tree wins on a shared pid", () => {
+    const owners = ownersFromTrees([
+      { projectPath: "/work/app/wt-a", pids: [10, 11] },
+      { projectPath: "/work/app/wt-b", pids: [11, 12] },
+    ]);
+    expect(owners.get(10)).toBe("/work/app/wt-a");
+    expect(owners.get(11)).toBe("/work/app/wt-a");
+    expect(owners.get(12)).toBe("/work/app/wt-b");
+    expect(owners.get(99)).toBeUndefined();
+  });
+});
+
+describe("ownServerPort", () => {
+  test("reads BUN_PORT, falls back to 3333 when missing or not a number", () => {
+    expect(ownServerPort({ BUN_PORT: "4100" })).toBe(4100);
+    expect(ownServerPort({})).toBe(3333);
+    expect(ownServerPort({ BUN_PORT: "abc" })).toBe(3333);
   });
 });
