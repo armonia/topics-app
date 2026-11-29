@@ -10,15 +10,6 @@ const TEXT_MAX = 200;
 
 const text = (value: unknown, max = TEXT_MAX) => (typeof value === "string" ? value.trim().slice(0, max) : "");
 
-interface NewRule {
-  mailbox: string;
-  name: string;
-  condition: RuleCondition;
-  actions: RuleAction[];
-  stop?: boolean;
-  enabled?: boolean;
-}
-
 /** Checks a rule against the mailbox it is for. Everything the rule could not do later is refused here, by name. */
 export function validateRule(input: unknown, boxes: Mailbox[]): { box: Mailbox; name: string; condition: RuleCondition; actions: RuleAction[]; stop: boolean; enabled: boolean } {
   if (!input || typeof input !== "object") throw new RuleRefused("the rule is not an object");
