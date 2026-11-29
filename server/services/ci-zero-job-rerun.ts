@@ -28,6 +28,7 @@
  */
 import type { Database } from "bun:sqlite";
 import { CI_CONFIG_PATH, githubPort, type GithubPort } from "./ci-evidence";
+import { sqliteRetryCeilingStore } from "./retry-ceiling-store";
 
 /** One attempt per card every ten minutes: a run takes minutes to even report its jobs. */
 export const ZERO_JOB_RERUN_PAUSE_MS = 10 * 60_000;
@@ -57,17 +58,7 @@ export interface ZeroJobRerunStore {
 
 /** The store backed by the `ci_rerun_*` columns of `tasks`, so the ceiling survives a restart. */
 export function sqliteZeroJobRerunStore(db: Database): ZeroJobRerunStore {
-  return {
-    get: (id) => {
-      // `commit` is a reserved word in SQLite, hence the alias.
-      const r = db.query("SELECT ci_rerun_commit AS lastCommit, ci_rerun_tries AS tries, ci_rerun_at AS at FROM tasks WHERE id = ?")
-        .get(id) as { lastCommit: string | null; tries: number; at: number } | null;
-      return r?.lastCommit ? { commit: r.lastCommit, tries: r.tries, at: r.at } : undefined;
-    },
-    set: (id, rec) => {
-      db.run("UPDATE tasks SET ci_rerun_commit = ?, ci_rerun_tries = ?, ci_rerun_at = ? WHERE id = ?", [rec.commit, rec.tries, rec.at, id]);
-    },
-  };
+  return sqliteRetryCeilingStore(db, { commit: "ci_rerun_commit", tries: "ci_rerun_tries", at: "ci_rerun_at" });
 }
 
 /**

@@ -18,6 +18,7 @@ import { answerRoutedAsk, pendingRoutedAsk, DEAD_QUESTION_LINE, type AskRoutingD
 import { answerPendingMailFromThread } from "../lib/outbound-mail-ledger";
 import { isLandActionLabel, isPublishActionLabel, projectIdForPath, TaskServiceError, UNASSIGNED_PROJECT_ID, type Task, type TaskService } from "../services/tasks";
 import { interceptBoardAction } from "../services/board-actions";
+import { gateThenLoadBeforeLand } from "../services/land-gate";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { LandingQueue, LandingTicket } from "../services/landing-queue";
@@ -932,14 +933,12 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         if (isPublishActionLabel(comment)) {
           const { projectId, taskId } = bReview;
           // Publishing is landing plus the push: same gate, all the more so
-          // (this is where the work leaves the machine).
-          const gate = checksRedGate(projectId, taskId, body?.force);
-          if (gate) return gate;
-          // NIENTE approvazione qui: pubblicare è landare + spingere, e la
-          // card la chiude il land quando main lo conferma (`settleLanded`).
-          // Approvare adesso sarebbe di nuovo dire l'esito prima dei fatti.
-          const before = svc.get(taskId, { projectId })?.task;
-          if (!before) return json({ error: "task not found", code: "not_found" }, 404);
+          // (this is where the work leaves the machine). NO approval here:
+          // publishing IS landing plus pushing, and the land closes the card
+          // once main confirms it (`settleLanded`). Approving now would be
+          // declaring the outcome before the facts again.
+          const gated = gateThenLoadBeforeLand({ checksRedGate, svc, json }, projectId, taskId, body?.force);
+          if ("response" in gated) return gated.response;
           // Land + push nello STESSO turno di coda: la pubblicazione spinge il
           // ramo corrente del checkout, quindi non deve mai partire mentre un
           // altro land ci sta mergiando sopra.
@@ -973,7 +972,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             const cur = svc.get(taskId, { projectId })?.task;
             if (cur) broadcastToAll({ type: "task:updated", projectId, task: cur });
           });
-          const queued = svc.get(taskId, { projectId })?.task ?? before;
+          const queued = svc.get(taskId, { projectId })?.task ?? gated.task;
           return json({ ...queued, landing: ticket }, 202);
         }
         // The agent offers "Landa su main" as a quick-reply at delivery; picking

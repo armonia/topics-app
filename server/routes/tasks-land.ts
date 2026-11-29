@@ -293,6 +293,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
    */
   const askCiToRunAgain = createCiRerunAsk({
     svc, broadcast: broadcastToAll, integrationRepo: opts?.integrationRepo, store: sqliteZeroJobRerunStore(db),
+    port: opts?.zeroJobRerunPort, repoName: opts?.zeroJobRerunRepoName,
   });
 
   /**
@@ -423,7 +424,13 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       // A CI that answered with EMPTY runs is asked to run them again before the
       // bar is measured again: re-reading the same dead run gives the same
       // nothing, and the card that waits for a verdict would wait for ever.
-      if (ciVerdictMissing(t)) await askCiToRunAgain(t);
+      // `svc.list`'s own projection drops `checks_json` (tasks.ts), so `t.checks`
+      // is always empty here and `ciVerdictMissing` would always read `false`:
+      // the one row that could say "unknown" is re-read with `svc.get` first.
+      if (t.checksState === "unknown") {
+        const full = svc.get(t.id, { projectId: t.projectId })?.task;
+        if (full && ciVerdictMissing(full)) await askCiToRunAgain(full);
+      }
       // Several measures at once, up to the checks gate's own cap: a measure lasts as long as its CI.
       if (unmeasuredInReview(t)) {
         if (reviewSweep.isMeasuring(t.id) || nodeMeter.isMeasuring(t.id)) continue; // already running: not a queue for it
