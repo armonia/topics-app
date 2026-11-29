@@ -201,6 +201,8 @@ export interface TasksRouterOpts {
     measureNodeDelivery: (taskId: string) => Promise<void>;
     /** Re-run the verdict over every review card: lost timers do not strand a card. */
     sweepAutoLand: () => Promise<number>;
+    /** A bar that just turned green: start the scheduled review pass now instead of at the next sweep. */
+    startScheduledPassOnGreen: (task: import("../services/task-shapes").Task) => void;
   }) => void;
   /**
    * Il provider con cui ricavare un titolo leggibile da una card dettata.
