@@ -175,3 +175,32 @@ describe("node delivery meter parallelism", () => {
     await Promise.all(all);
   });
 });
+
+describe("node delivery meter, before review", () => {
+  function pre(red: string | null) {
+    const events: string[] = [];
+    const m = createNodeDeliveryMeter({
+      readTask: () => ({ ...inReview, status: "in_progress" }),
+      declaredChecks: () => [{ name: "gates:fast", cmd: "bun run gates:fast" }],
+      checkout: async () => ({ cwd: "/tmp/wt", head: async () => "abc1234", release: async () => { events.push("release"); } }),
+      runGate: async () => { events.push("gate"); return { ok: red === null, comment: "" } as unknown as ChecksLeg; },
+      recapture: async () => { events.push("recapture"); },
+      tryLand: async () => { events.push("land"); },
+      redComment: async () => red,
+      legMs: 1,
+      existsSync: () => true,
+    });
+    return { m, events };
+  }
+
+  test("a red bar is handed back to the agent, and nothing is offered to the land", async () => {
+    const { m, events } = pre("gates:fast rosso");
+    expect(await m.measureBeforeReview(TASK)).toBe("gates:fast rosso");
+    expect(events).not.toContain("land");
+  });
+
+  test("a green bar answers null so the card goes on to review", async () => {
+    const { m } = pre(null);
+    expect(await m.measureBeforeReview(TASK)).toBeNull();
+  });
+});

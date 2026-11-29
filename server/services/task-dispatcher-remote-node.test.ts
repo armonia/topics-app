@@ -1619,6 +1619,7 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     // How many commits the planted branch carries above its base: what `plantBranch`
     // itself would measure on the branch, independent of this run's own commits.
     commitCount = own.commit ? 1 : 0,
+    measureBeforeReview?: (taskId: string) => Promise<string | null>,
   ) {
     let capture: DeliveryCapture | null = null;
     const asked: string[] = [];
@@ -1630,6 +1631,7 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     }, {
       captureDelivery: (id) => (capture ? capture(id) : Promise.resolve(false)),
       measureDelivery: async (id) => { measured.push({ taskId: id, commit: h.task().deliveryCommit }); },
+      ...(measureBeforeReview ? { measureBeforeReview } : {}),
     });
     capture = createDeliveryCapture({
       svc: h.svc,
@@ -1653,6 +1655,17 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     expect(h.task().labels.map((l) => l.label)).toContain("invisibile");
     // The bar is asked once the card is in review, on the commit that was planted.
     expect(measured).toEqual([{ taskId: TASK, commit: "c0ffeec0ffee" }]);
+  });
+
+  it("una consegna con i check rossi non arriva in review: torna all'agente con il rosso e nessun giro di review è speso", async () => {
+    const { h, measured } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, async () => "gates:fast rosso");
+    h.seed();
+    await dispatch(h);
+    await poll(h);
+
+    expect(h.task().status).not.toBe("review");
+    expect(h.svc.get(TASK)!.comments.some((c) => c.author === "system" && c.content.includes("gates:fast rosso"))).toBe(true);
+    expect(measured).toEqual([]);
   });
 
   it("un giro finito su un errore (quota a meta' commit) viene piantato per essere visto, ma la barra non gira e non atterra", async () => {
