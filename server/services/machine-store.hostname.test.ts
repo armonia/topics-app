@@ -1,6 +1,8 @@
 /**
  * A node paired through a tunnel is stored under its URL host; once it reports its real name the row
  * takes it, so a primary switch (which looks the target up by hostname) finds it (card 5ca698b1).
+ *
+ * @covers KANBAN-76
  */
 import { describe, it, expect } from "bun:test";
 import { Database } from "bun:sqlite";
