@@ -361,7 +361,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
     }
 
     // GET /api/projects/quota-limit?path=<abs>: the project's own 24h quota
-    // limit (project quota, USAGE-29). `null` = no limit; a project
+    // limit (project quota, USAGE-32). `null` = no limit; a project
     // that was never configured reads the default.
     if (method === "GET" && pathname === "/api/projects/quota-limit") {
       const raw = url.searchParams.get("path");

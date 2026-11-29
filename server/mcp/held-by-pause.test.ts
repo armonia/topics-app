@@ -1,7 +1,7 @@
 /**
  * What the agent is told when the project pause holds its message: the tool
  * answers (it does not fail, it does not wait for a stream that will not come),
- * and says not to send it again. @covers USAGE-32
+ * and says not to send it again. @covers USAGE-32, USAGE-30
  */
 import { describe, expect, test } from "bun:test";
 import { callSendChatMessage, callSendToAgent } from "./topics-mcp-server";

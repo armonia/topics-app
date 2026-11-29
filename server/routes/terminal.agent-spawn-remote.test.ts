@@ -404,7 +404,7 @@ test("a bundle that does not arrive keeps the child running and its work recover
   }
 });
 
-test("spawn_agent in a paused project is refused before any worktree or process (limiti-consumo-progetto, USAGE-29)", async () => {
+test("spawn_agent in a paused project is refused before any worktree or process (limiti-consumo-progetto, USAGE-32)", async () => {
   const tempRoot = mkdtempSync(join(tmpdir(), "agent-spawn-paused-"));
   topicsHome = join(tempRoot, "topics-home");
   mkdirSync(topicsHome, { recursive: true });
