@@ -19,6 +19,7 @@ import type { CheckRun } from "../../shared/board";
 import { createNodeDeliveryMeter } from "../services/node-delivery-meter";
 import type { StopCause } from "../lib/abort-cause";
 import { createCiPhase, landedOnMain } from "./tasks-ci-phase";
+import { createStaleChecksNoter } from "../services/stale-checks-note";
 import { ownChangesBetween } from "./tasks-git";
 import { isServerRepo, requestCardProcessStop } from "./tasks-shared";
 import type { TasksCore, TasksLate } from "./tasks-scope";
@@ -219,6 +220,9 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     note: (taskId, text) => {
       svc.addComment({ taskId, author: "system", kind: "service", content: text });
     },
+    // Same stuck state as `returnToCiPhase`'s human path (`stale-checks-note.ts`),
+    // for `landIntent: "auto"`: the verdict used to only reach the server log.
+    noteStaleChecks: createStaleChecksNoter(svc),
     files: opts?.deliveryFiles,
     referenced: opts?.deliveryReferenced,
     personPaths: (projectId) => readWorkflowRules(db, projectId).personPaths,
