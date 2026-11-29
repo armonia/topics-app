@@ -2,6 +2,7 @@
  * THE REAL CHAT DOOR OF THE `agent` ACTION (R15 to R18, R20), over the real
  * chat route and the real `messages` table: what `agent-action.test.ts` proves
  * against a fake door, proved again where the door is the one the boot builds.
+ * @covers SCHED-05
  */
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
