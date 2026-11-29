@@ -1,0 +1,17 @@
+-- scheduled_jobs.next_run_zone: the zone `next_run_at` was calculated in.
+--
+-- A cron schedule saved as `local` follows the user: its wall clock is read in
+-- the zone the device has NOW. `next_run_at` is a stored instant, so after the
+-- user changes zone it still points at the old wall clock. The engine compares
+-- this column with the zone it resolves at every tick and recalculates
+-- `next_run_at` when they differ.
+--
+-- It is a column and not a field of `schedule_json` on purpose: the schedule is
+-- what the user wrote (validated, echoed by the API, compared on edit), while
+-- this is bookkeeping about a calculation; every write of `next_run_at` sets it
+-- next to it, and a postponed occurrence keeps its own instant.
+--
+-- NULL = not known (rows written before this column, fixed-zone and non-cron
+-- jobs). For a `local` cron the engine adopts the current zone without moving
+-- anything, so no existing job changes behaviour on upgrade.
+ALTER TABLE scheduled_jobs ADD COLUMN next_run_zone TEXT;
