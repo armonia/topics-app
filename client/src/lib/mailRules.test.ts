@@ -1,3 +1,8 @@
+/**
+ * The pure helpers of the mail rules panel: order, condition text, moves, refusal text.
+ *
+ * @covers MAIL-09
+ */
 import { describe, expect, test } from 'bun:test';
 import { ApiError } from './apiBase';
 import { conditionParts, movedPosition, refusalMessage, rulesByMailbox, type MailRuleView } from './mailRules';
