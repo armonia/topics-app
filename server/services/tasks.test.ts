@@ -2444,7 +2444,9 @@ describe("la lista e il dettaglio dicono la stessa cosa, campo per campo", () =>
          -- list/detail comparison covers all three columns.
          remeasure_commit = 'abc1234', remeasure_tries = 2, remeasure_at = 1700000000000,
          -- 20261128110000: «Rimanda a». Same reason as the columns above.
-         wake_at = '2020-01-01T00:00:00.000Z'
+         wake_at = '2020-01-01T00:00:00.000Z',
+         -- 20261129120000: when the brief of that run was cut. Same reason.
+         node_run_briefed_at = '2020-01-01T00:00:00.000Z'
        WHERE id = ?`,
       [
         // UNA DESCRIZIONE CON CARATTERI FUORI DAL PIANO BASE. `substr` di SQLite
