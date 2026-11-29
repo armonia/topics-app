@@ -347,9 +347,14 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
   }
 
   /** A bar that just turned green: the pass starts now, not at the next sweep (a delegated landing keeps its own door). */
+  const GREEN_START_DELAY_MS = 500;
   function startScheduledPassOnGreen(t: Task): void {
     if (t.status !== "review" || t.landIntent === "human") return;
-    startScheduledPass(t, true);
+    // The green is written while the leg that measured it still holds its lane: counting it would leave no free lane on a one-lane machine. The pass starts after the leg let go, from the card as it is then.
+    setTimeout(() => {
+      const fresh = svc.get(t.id, { projectId: t.projectId })?.task;
+      if (fresh && fresh.status === "review" && fresh.checksState === "pass" && fresh.landIntent !== "human") startScheduledPass(fresh, true);
+    }, GREEN_START_DELAY_MS);
   }
 
   async function runScheduledPass(t: Task, card: ScheduledReviewCard): Promise<ScheduledReviewOutcome> {
