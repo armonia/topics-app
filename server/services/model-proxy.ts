@@ -52,47 +52,19 @@ function sha256(value: string): Buffer {
   return createHash("sha256").update(value, "utf8").digest();
 }
 
-function readHashes(file: string): string[] {
-  try {
-    return readFileSync(file, "utf8").split("\n").map((l) => l.trim()).filter((l) => /^[0-9a-f]{64}$/.test(l));
-  } catch {
-    return [];
-  }
-}
-
-function writeHashes(file: string, hashes: string[]): void {
-  writeFileSync(file, `${hashes.join("\n")}\n`, { mode: 0o600 });
-  chmodSync(file, 0o600);
-}
-
 /**
  * Mints a fresh model token for a machine and stores only its hash. Returns the
  * plaintext, which is never stored: minting again replaces (revokes) the old one.
- * With `keepPrevious` the old hash stays as a second line and both tokens are
- * accepted until `finishModelTokenRotation`, so a rotation on the node can be
- * rolled back without leaving it on a dead token.
  */
-export function mintModelToken(stateDir: string, machineId: string, opts: { keepPrevious?: boolean } = {}): string {
+export function mintModelToken(stateDir: string, machineId: string): string {
   const file = modelTokenPath(stateDir, machineId);
   const dir = join(stateDir, "nodes");
   const token = `tmt_${randomBytes(32).toString("base64url")}`;
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   chmodSync(dir, 0o700);
-  const previous = opts.keepPrevious ? readHashes(file).slice(0, 1) : [];
-  writeHashes(file, [sha256(token).toString("hex"), ...previous]);
+  writeFileSync(file, `${sha256(token).toString("hex")}\n`, { mode: 0o600 });
+  chmodSync(file, 0o600);
   return token;
-}
-
-/**
- * Ends a rotation started with `keepPrevious`: "new" drops the old hash, "old" drops the new one and
- * puts the old back as the only token. `false` when no rotation was open.
- */
-export function finishModelTokenRotation(stateDir: string, machineId: string, keep: "new" | "old"): boolean {
-  const file = modelTokenPath(stateDir, machineId);
-  const hashes = readHashes(file);
-  if (hashes.length < 2) return false;
-  writeHashes(file, [keep === "new" ? hashes[0] : hashes[1]]);
-  return true;
 }
 
 /** Deletes the machine's model token. `true` when there was one. */
@@ -120,10 +92,13 @@ export function machineForModelToken(stateDir: string, presented: string): strin
     if (!name.endsWith(HASH_SUFFIX)) continue;
     const machineId = name.slice(0, -HASH_SUFFIX.length);
     if (!MACHINE_ID_SHAPE.test(machineId)) continue;
-    for (const hex of readHashes(join(stateDir, "nodes", name))) {
-      const stored = Buffer.from(hex, "hex");
-      if (stored.length === probe.length && timingSafeEqual(stored, probe)) found = machineId;
+    let stored: Buffer;
+    try {
+      stored = Buffer.from(readFileSync(join(stateDir, "nodes", name), "utf8").trim(), "hex");
+    } catch {
+      continue;
     }
+    if (stored.length === probe.length && timingSafeEqual(stored, probe)) found = machineId;
   }
   return found;
 }
