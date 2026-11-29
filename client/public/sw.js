@@ -274,7 +274,7 @@ async function deliverPush(data) {
 function isBoardActionPath(path) {
   return typeof path === 'string' && (
     /^\/api\/boards\/[^/]+\/tasks\/[^/]+(\/[a-z-]+)?$/.test(path) ||
-    /^\/api\/projects\/[^/]+\/quota\/(continue|hold)$/.test(path)
+    /^\/api\/projects\/[^/]+\/quota\/(continue|extend|hold)$/.test(path)
   );
 }
 
