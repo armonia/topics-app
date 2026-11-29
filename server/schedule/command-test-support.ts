@@ -54,12 +54,18 @@ export function buildEngine(db: Database, runner: CommandRunner, clock: { now: D
   return { engine, action };
 }
 
-export function addCommandJob(db: Database, clock: { now: Date }, id: string, patch: { schedule?: unknown; action?: Record<string, unknown>; policy?: unknown; nextRunAt?: string } = {}) {
-  const action = { kind: "command", argv: ["echo", "hi"], stdin: null, cwd: "/work/dir", env: {}, timeoutSec: 60, ...patch.action };
+type JobPatch = { schedule?: unknown; action?: Record<string, unknown>; policy?: unknown; nextRunAt?: string };
+
+/** Inserts an enabled job with the given action, due now unless the patch says otherwise. */
+export function insertJob(db: Database, clock: { now: Date }, id: string, action: Record<string, unknown>, patch: JobPatch = {}) {
   db.prepare(`INSERT INTO scheduled_jobs (id, name, project_id, schedule_json, action_json, policy_json, enabled, next_run_at, created_at, updated_at)
     VALUES (?, ?, NULL, ?, ?, ?, 1, ?, ?, ?)`)
     .run(id, id, JSON.stringify(patch.schedule ?? { kind: "every", minutes: 10 }), JSON.stringify(action), JSON.stringify(patch.policy ?? {}),
       patch.nextRunAt ?? clock.now.toISOString(), clock.now.toISOString(), clock.now.toISOString());
+}
+
+export function addCommandJob(db: Database, clock: { now: Date }, id: string, patch: JobPatch = {}) {
+  insertJob(db, clock, id, { kind: "command", argv: ["echo", "hi"], stdin: null, cwd: "/work/dir", env: {}, timeoutSec: 60, ...patch.action }, patch);
 }
 
 export const runsOf = (db: Database, jobId: string) => db.query("SELECT * FROM scheduled_job_runs WHERE job_id = ? ORDER BY created_at, occurrence_key").all(jobId) as RunRow[];

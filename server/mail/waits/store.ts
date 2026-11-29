@@ -66,6 +66,18 @@ export function listOpenWaits(db: Database): MailWait[] {
   return (db.query("SELECT * FROM mail_waits WHERE status = 'open' ORDER BY created_at, id").all() as WaitRow[]).map(toWait);
 }
 
+/** How long an expired wait stays visible to the person, so a lapsed deadline is seen and not silently gone. */
+export const EXPIRED_VISIBLE_MS = 3 * 24 * 3_600_000;
+
+/** What the screens show: the open waits and the ones that lapsed lately, optionally of one owner. */
+export function listVisibleWaits(db: Database, now: Date, owner?: { kind: WaitOwnerKind; id: string }): MailWait[] {
+  const since = new Date(now.getTime() - EXPIRED_VISIBLE_MS).toISOString();
+  const rows = owner
+    ? db.query("SELECT * FROM mail_waits WHERE owner_kind = ? AND owner_id = ? AND (status = 'open' OR (status = 'expired' AND resolved_at >= ?)) ORDER BY created_at, id").all(owner.kind, owner.id, since)
+    : db.query("SELECT * FROM mail_waits WHERE status = 'open' OR (status = 'expired' AND resolved_at >= ?) ORDER BY created_at, id").all(since);
+  return (rows as WaitRow[]).map(toWait);
+}
+
 // ---- the criterion -------------------------------------------------------------------------------------------
 
 /** The one address of a From, past comments and quoted names; "" when it names none or several (see `../address`). */
