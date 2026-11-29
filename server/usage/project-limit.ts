@@ -51,14 +51,10 @@ export interface ProjectLimitOptions {
  */
 export function resolveProjectLimit(_projectId: string, stored: number | null | undefined, o: ProjectLimitOptions = {}): number | null {
   if (stored === null) return null;
-  let value = stored;
-  let unit: LimitUnit = o.unit ?? "points";
-  if (value === undefined) {
-    // Nobody chose: Settings' default. Without a context there is no way to price a percentage.
-    if (!o.ctx) return null;
-    value = o.ctx.defaults.value;
-    unit = o.ctx.defaults.unit;
-  }
+  // Nobody chose: no limit until a person sets a value. The Settings default is only what the menu proposes.
+  if (stored === undefined) return null;
+  const value = stored;
+  const unit: LimitUnit = o.unit ?? "points";
   if (unit !== "pct") return value;
   const quota = o.ctx?.dayQuotaPoints;
   if (quota === null || quota === undefined) return null;
@@ -123,7 +119,7 @@ export function readProjectLimitSetting(db: Database, projectId: string, nowMs: 
   };
 }
 
-/** Every project's limit by id, in the measure unit; a project missing from the map has the default of Settings. */
+/** Every project's limit by id, in the measure unit; a project missing from the map has no limit. */
 export function readProjectLimits(db: Database, nowMs: number = Date.now()): { byProject: Map<string, number | null>; unitOf: (id: string) => LimitUnit; defaultLimit: number | null } {
   const ctx = limitContext(db, nowMs);
   const rows = db.query("SELECT project_id, limit_24h_pct, limit_none, limit_unit FROM project_quota").all() as Array<Required<LimitRowShape>>;
