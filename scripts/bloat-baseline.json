@@ -689,7 +689,7 @@
     "server/services/tasks.ts": 910,
 
 
-    "server/services/tasks/status.ts": 1840,
+    "server/services/tasks/status.ts": 1969,
 
     "server/services/voice-call/call.test.ts": 816,
 
@@ -760,6 +760,11 @@
   },
 
   "exceptions": {
+    "server/services/tasks/status.ts": {
+      "why": "deferForWait parks a card on a mail wait's own deadline instead of the 24-hour cap (mail wait tracks E2, card 748359f4): raised 1840 -> 1969 across the merge with origin/main and this card's commits; the exception clears once this branch is in main and the base ref catches up.",
+      "expires": "2026-12-15"
+    },
+
     "client/src/lib/i18n-en.ts": {
       "why": "The English half of the time-zone strings (PR 1903, fuso-del-dispositivo): raised 3673 -> 3860, of which 3854 is main and +6 this branch; --update-baseline refuses on files main grew past 800 lines, so this entry is raised by hand. The exception clears once this branch is in main and the base ref catches up.",
       "expires": "2026-12-31"
