@@ -1,3 +1,6 @@
+/**
+ * @covers TAILMEM-01
+ */
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { open } from "node:fs/promises";
