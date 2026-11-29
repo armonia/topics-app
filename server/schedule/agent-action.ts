@@ -33,6 +33,8 @@ import type { Database } from "bun:sqlite";
 import type { ActionExecutor } from "./engine";
 import { parseJob, parseRun, type AgentJobAction, type RunRow, type ScheduledJob, type ScheduledJobRow, type ScheduledRun } from "./store";
 import { sleep } from "../lib/unref-sleep";
+import { OUTPUT_TAIL_BYTES } from "./command-action";
+import { ScheduleError } from "../../shared/schedule";
 
 const DRAIN_POLL_MS = 500;
 /** How long a stalled stream is read past the chat going free, before giving up on it (mirrors `process-exit-wake.ts`'s `WAKE_END_GRACE_MS`). */
@@ -73,13 +75,26 @@ export interface AgentChatDoor {
 }
 
 export interface AgentEngineDoor {
-  closeIfOpen(runId: string, status: "ok" | "error", reason: string | null): boolean;
+  closeIfOpen(runId: string, status: "ok" | "error", reason: string | null, extra?: { stdoutTail?: string }): boolean;
 }
 
 export interface AgentActionOptions {
   chat: AgentChatDoor;
   /** Called when a run closes, so a job waiting on it can restart right away (R9). */
   onClosed?: () => void;
+}
+
+const PROMPT_MAX = 20_000;
+
+/** What an `agent` job may say, checked at the API door (R15). */
+export function normalizeAgentAction(input: unknown): AgentJobAction {
+  const value = (input ?? {}) as Record<string, unknown>;
+  const prompt = typeof value.prompt === "string" ? value.prompt.trim() : "";
+  if (!prompt) throw new ScheduleError("An agent job needs a prompt.");
+  if (prompt.length > PROMPT_MAX) throw new ScheduleError(`The prompt is too long (max ${PROMPT_MAX} characters).`);
+  const chatMode = value.chatMode === undefined || value.chatMode === null ? "fresh" : value.chatMode;
+  if (chatMode !== "fresh" && chatMode !== "keep") throw new ScheduleError("chatMode must be fresh or keep.");
+  return { kind: "agent", prompt, chatMode };
 }
 
 /** `job:<jobId>:<occurrenceKey>`: the anti-duplicate key of one occurrence's turn (R15). */
@@ -175,7 +190,8 @@ export function createAgentAction(db: Database, door: AgentEngineDoor, options: 
     }
     const failed = text.trim().startsWith("AUTOMATION_FAILED");
     const firstLine = text.trim().split("\n", 1)[0] ?? null;
-    if (!door.closeIfOpen(run.id, failed ? "error" : "ok", failed ? firstLine : null)) return;
+    // The final text rides in `stdout_tail`: it is what the delivery sends (R22), NO_REPLY and AUTOMATION_FAILED included.
+    if (!door.closeIfOpen(run.id, failed ? "error" : "ok", failed ? firstLine : null, { stdoutTail: text.slice(-OUTPUT_TAIL_BYTES) })) return;
     options.onClosed?.();
     // R20: an `at` job that succeeded with no open question does not need its chat kept around.
     if (!failed && job?.schedule.kind === "at" && !chat.hasOpenQuestions(sessionKey)) chat.archiveChat(sessionKey);

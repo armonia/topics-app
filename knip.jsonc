@@ -449,13 +449,7 @@
         // the trace lands the store and its tests only, with no real secret on the
         // server; its first production caller arrives with the later traces of the
         // same change. Drop this line when that caller lands.
-        "!server/lib/secret-store.ts!",
-        // The `agent` action of the scheduled-jobs engine (R15-R18, R20 of
-        // openspec/changes/lavori-programmati-in-topics): this card lands the
-        // action and its tests only, no agent job can be created through the API
-        // yet. Its real caller, the chat door and jobs-service.ts wiring, is a
-        // follow-up card. Drop this line when that caller lands.
-        "!server/schedule/agent-action.ts!"
+        "!server/lib/secret-store.ts!"
       ],
       // `ws` e `@types/ws` sono USATE, da `tests/e2e/helpers/node-websocket.ts`,
       // che da' alle spec un WebSocket anche su Node 20 (dove non e' globale: la
