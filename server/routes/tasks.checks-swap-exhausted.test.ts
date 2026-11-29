@@ -134,9 +134,17 @@ describe("a delivery exhausted by the swap brake takes the CI's verdict", () => 
 
     // The CI never ran these files, so there is nothing to borrow a verdict
     // from: the exhausted branch is skipped and a third round is started.
+    const t0 = Date.now();
     await untilEvent(
       () => existsSync(join(cwd, "c3")),
-      async () => ((await d.read()).status === "in_progress" ? null : `the card left in_progress instead: ${(await d.read()).status}`),
+      async () => {
+        const status = (await d.read()).status;
+        if (status !== "in_progress") return `the card left in_progress instead: ${status}`;
+        if (Date.now() - t0 < 40_000) return null;
+        const ps = Bun.spawnSync(["ps", "-eo", "pid,ppid,pgid,stat,etime,args"]).stdout.toString().split("\n").filter((l) => /sleep|test:touched|bun run/.test(l)).join(" | ");
+        const comments = (await d.comments()).map((c) => c.content.slice(0, 160)).join(" || ");
+        return `DIAG status=${status} files=${[1, 2, 3].map((n) => existsSync(join(cwd, `c${n}`))).join("/")} runs=${JSON.stringify(freezableRuns().map((r) => [r.taskId === d.id, r.pid]))} ps=${ps} comments=${comments}`;
+      },
       "a third round started instead of taking the CI verdict",
     );
     expect((await d.read()).status).toBe("in_progress");
@@ -144,5 +152,5 @@ describe("a delivery exhausted by the swap brake takes the CI's verdict", () => 
     const run = freezableRuns().find((r) => r.taskId === d.id && r.pid !== pid1 && r.pid !== pid2);
     if (run) await killCheckTree(run.pid); // end the test without waiting out the 120 s sleep
     await d.leg;
-  }, 120_000);
+  }, 90_000);
 });
