@@ -22,6 +22,7 @@ import { tryGetProvider } from "../providers";
 import type { CompletionOptions } from "../providers/types";
 import { defaultRunGit } from "./own-commits";
 import { resolveLandingBase } from "./worktree-base-ref";
+import { dayOf, zonedParts } from "../lib/device-time-zone";
 
 const BATCH_SIZE = 10;
 const MAX_CARDS_PER_BOARD = 80;
@@ -235,10 +236,9 @@ export async function triageBoard(db: Database, svc: Svc, boardId: string, deps:
 
 /** The half-day slot `ms` falls in (`YYYY-MM-DD@HH`), or null before the first slot of the day. */
 function slotKey(ms: number): string | null {
-  const d = new Date(ms);
-  const hour = [...TRIAGE_HOURS].reverse().find((h) => d.getHours() >= h);
+  const hour = [...TRIAGE_HOURS].reverse().find((h) => zonedParts(ms).hour >= h);
   if (hour === undefined) return null;
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}@${String(hour).padStart(2, "0")}`;
+  return `${dayOf(ms)}@${String(hour).padStart(2, "0")}`;
 }
 
 /** One round: every board that switched it on and has not been sorted in the current slot. */
