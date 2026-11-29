@@ -11,6 +11,12 @@ function manifestOutOfOrder(manifest: string): boolean {
  * when the committed one is out of order. A stranded branch has no live worktree, so the caller's
  * `withWorktree` opens a scratch one and discards it after.
  */
+/**
+ * `committed: true` only when a reorder commit actually landed on the branch:
+ * the caller must count the branch's commits again after that, the same way
+ * it does after any other realign merge (`onRealigned`), or a commit it just
+ * added itself goes uncounted on one side of the foreign-commits gate.
+ */
 export async function repairManifestOrder(opts: {
   show: () => Promise<{ code: number; stdout: string }>;
   withWorktree: (run: (cwd: string) => Promise<void>) => Promise<void>;
@@ -18,9 +24,10 @@ export async function repairManifestOrder(opts: {
   commit: (cwd: string) => Promise<{ code: number }>;
   restore: (cwd: string) => Promise<unknown>;
   log: (message: string) => void;
-}): Promise<null> {
+}): Promise<{ committed: boolean }> {
   const shown = await opts.show();
-  if (shown.code !== 0 || !manifestOutOfOrder(shown.stdout)) return null;
+  if (shown.code !== 0 || !manifestOutOfOrder(shown.stdout)) return { committed: false };
+  let committed = false;
   await opts.withWorktree(async (cwd) => {
     const gen = await opts.regenerate(cwd);
     if (gen.code !== 0) {
@@ -30,7 +37,9 @@ export async function repairManifestOrder(opts: {
     if ((await opts.commit(cwd)).code !== 0) {
       await opts.restore(cwd);
       opts.log(`[automerge] manifest delle migration riordinato ma non committato in ${cwd}: ripristinato`);
+      return;
     }
+    committed = true;
   });
-  return null;
+  return { committed };
 }

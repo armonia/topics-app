@@ -806,7 +806,18 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
       // `merge-base --is-ancestor` invece di contare: una domanda sola, e la
       // risposta «main è già dentro» è quella del caso normale.
       const ancestor = await runGit(repoPath, ["merge-base", "--is-ancestor", defaultBranch, target.branch]);
-      if (ancestor.code === 0) return await repairOrder();
+      if (ancestor.code === 0) {
+        const repaired = await repairOrder();
+        // The reorder commit is new on `target.branch`: the caller must count
+        // the branch's commits again, same as after a clean realign merge, or
+        // the foreign-commits gate compares a stale total against a fresh
+        // count and mistakes a mixed branch for an all-own one (or the other
+        // way round when no other local branch exists).
+        if (repaired.committed) {
+          onRealigned(`il manifest delle migration era fuori ordine dopo una fusione a mano di '${defaultBranch}' nel ramo: l'ho riordinato con un commit`);
+        }
+        return null;
+      }
       const cnt = await runGit(repoPath, ["rev-list", "--count", `${target.branch}..${defaultBranch}`]);
       const behind = Number.parseInt(cnt.stdout.trim(), 10);
       // Non un numero = git non ha risposto (e non che il ramo sia a posto): si
