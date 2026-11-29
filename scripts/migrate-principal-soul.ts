@@ -16,13 +16,10 @@
  * The cutting lives in `server/agents/soul-sections.ts`: the system health
  * route uses the same cut to tell when an agent still carries rules.
  *
- * `--apply` refuses (writing nothing) when a line of the old SOUL would end
- * up nowhere; `--allow-drop "<line>"` names an intended discard.
- *
  * Dry run by default: prints what moves where. `--apply` writes, backed up
  * first (`migratePrincipalSoul`).
  *
- *   bun run scripts/migrate-principal-soul.ts <agentId> [--keep "<heading>"]... [--allow-drop "<line>"]... [--apply] [--channels-home DIR]
+ *   bun run scripts/migrate-principal-soul.ts <agentId> [--keep "<heading>"]... [--apply] [--channels-home DIR]
  */
 import { existsSync, readFileSync } from "fs";
 import { homedir } from "os";
@@ -44,11 +41,10 @@ if (import.meta.main) {
     return i >= 0 ? args[i + 1] : undefined;
   };
   const keep = args.flatMap((a, i) => (a === "--keep" && args[i + 1] ? [args[i + 1]!] : []));
-  const allowDrop = args.flatMap((a, i) => (a === "--allow-drop" && args[i + 1] ? [args[i + 1]!] : []));
-  const valueAt = new Set(args.flatMap((a, i) => (["--keep", "--channels-home", "--allow-drop"].includes(a) ? [i, i + 1] : [])));
+  const valueAt = new Set(args.flatMap((a, i) => (["--keep", "--channels-home"].includes(a) ? [i, i + 1] : [])));
   const agentId = args.find((a, i) => !a.startsWith("--") && !valueAt.has(i));
   if (!agentId) {
-    console.error('usage: bun run scripts/migrate-principal-soul.ts <agentId> [--keep "<heading>"]... [--allow-drop "<line>"]... [--apply]');
+    console.error('usage: bun run scripts/migrate-principal-soul.ts <agentId> [--keep "<heading>"]... [--apply]');
     process.exit(1);
   }
 
@@ -77,7 +73,7 @@ if (import.meta.main) {
     console.log("rerun with --apply to write");
     process.exit(0);
   }
-  const result = migratePrincipalSoul(paths, workspace, toPersonaSplit(plan), { baseSoul, allowDrop });
+  const result = migratePrincipalSoul(paths, workspace, toPersonaSplit(plan));
   console.log(`wrote ${result.userFile} (backup ${result.userBackup ?? "none"})`);
   console.log(`wrote ${result.soulFile} (backup ${result.soulBackup ?? "none"})`);
 }

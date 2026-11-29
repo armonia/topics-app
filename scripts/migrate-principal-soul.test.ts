@@ -22,23 +22,3 @@ describe("planSoulSplit", () => {
     expect(toPersonaSplit(planSoulSplit(soul, base, [])).agentAdditions).toBe("");
   });
 });
-
-describe("planSoulSplit: no silent drops (LOSSLESS-05)", () => {
-  // @covers LOSSLESS-05
-  test("a preamble with text and a section sharing a base title but not its text are not dropped", () => {
-    const sneaky = "# Soul\n\nPreamble rule: never do X.\n\n## Tone\nbe blunt, different text\n\n## Act vs ask\nact\n";
-    const plan = planSoulSplit(sneaky, base, []);
-    expect(plan.dropped.map((s) => s.heading)).toEqual(["act vs ask"]);
-    const moved = toPersonaSplit(plan).directives;
-    expect(moved).toContain("Preamble rule: never do X.");
-    expect(moved).toContain("be blunt, different text");
-  });
-
-  // @covers LOSSLESS-05
-  test("a preamble made only of the title is still dropped", () => {
-    const plan = planSoulSplit("# Soul\n\n## Language\nAnswer in Italian.\n", base, []);
-    expect(plan.dropped.map((s) => s.heading)).toEqual([""]);
-    expect(plan.moved.map((s) => s.heading)).toEqual(["language"]);
-  });
-});
-

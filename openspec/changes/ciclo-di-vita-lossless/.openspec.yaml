@@ -1,4 +1,0 @@
-schema: spec-driven
-created: 2026-11-28
-x-status: in-corso
-x-richiesta: "tutto il sistema deve essere solido per poter migrare/aggiornarsi/fermarsi/riprendersi/riavviarsi lossless in maniera solida (Attilio, 28/11)"
