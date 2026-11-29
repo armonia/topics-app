@@ -10,28 +10,30 @@
  *   2. a job uses the label in `runs-on` without declaring `needs: light-placement`
  *      (the output is empty by construction, so it silently falls back to GitHub
  *      today, but a rename or a reordering could resurrect the hole unnoticed).
+ *
+ * @covers GATE-25
  */
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const CI_YML = readFileSync(join(import.meta.dir, "..", ".github", "workflows", "ci.yml"), "utf8");
+const CI_YAML = readFileSync(join(import.meta.dir, "..", ".github", "workflows", "ci.yml"), "utf8");
 const FORK_GUARD = "github.event.pull_request.head.repo.full_name == github.repository";
 
 // Top-level jobs are at exactly two spaces of indent, named `<name>:` at the start of
 // the line. Slices the text from one job's header to the next (or EOF).
 function jobBody(name: string): string {
-  const start = CI_YML.search(new RegExp(`^  ${name}:\\s*$`, "m"));
+  const start = CI_YAML.search(new RegExp(`^  ${name}:\\s*$`, "m"));
   expect(start, `job "${name}" not found in ci.yml`).toBeGreaterThanOrEqual(0);
-  const rest = CI_YML.slice(start + 1);
+  const rest = CI_YAML.slice(start + 1);
   const next = rest.search(/^  [a-zA-Z0-9_-]+:\s*$/m);
   return next >= 0 ? rest.slice(0, next) : rest;
 }
 
 // Every top-level job name, in file order.
 function allJobNames(): string[] {
-  const jobsStart = CI_YML.indexOf("\njobs:\n");
-  const body = CI_YML.slice(jobsStart);
+  const jobsStart = CI_YAML.indexOf("\njobs:\n");
+  const body = CI_YAML.slice(jobsStart);
   return [...body.matchAll(/^  ([a-zA-Z0-9_-]+):\s*$/gm)].map((m) => m[1]);
 }
 
