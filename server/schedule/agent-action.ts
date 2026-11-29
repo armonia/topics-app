@@ -1,8 +1,11 @@
 /**
  * The `agent` action (rules R15, R16, R17, R18, R20 of change
- * lavori-programmati-in-topics). Retries, the duration cap and the board's
- * brakes are a later track (R19, R27): this module never backs off and never
- * reads `dispatchBrakes()`.
+ * lavori-programmati-in-topics), plus R19 (a transient fault is retried after
+ * 5, 15 and 45 minutes, never past the next round, with no error written; a
+ * turn over its duration cap is stopped and the run closes `timeout`) and R27
+ * (the board's brakes, read through `dispatchBrakes()` filtered by provider,
+ * never `isProviderHeld`, so a job does not spend the reserve kept for the
+ * person).
  *
  * The engine decides WHEN; this module opens ONE turn of a chat per
  * occurrence, through the chat route injected as a door (the same shape as
@@ -33,12 +36,18 @@ import type { Database } from "bun:sqlite";
 import type { ActionExecutor } from "./engine";
 import { parseJob, parseRun, type AgentJobAction, type RunRow, type ScheduledJob, type ScheduledJobRow, type ScheduledRun } from "./store";
 import { sleep } from "../lib/unref-sleep";
+import { dispatchBrakes } from "../lib/provider-hold";
+import { providerHoldKey } from "../../shared/provider-hold";
 import { OUTPUT_TAIL_BYTES } from "./command-action";
 import { ScheduleError } from "../../shared/schedule";
 
 const DRAIN_POLL_MS = 500;
 /** How long a stalled stream is read past the chat going free, before giving up on it (mirrors `process-exit-wake.ts`'s `WAKE_END_GRACE_MS`). */
 const DRAIN_GRACE_MS = 20_000;
+/** Backoff of a transient fault, one entry per retry (R19). */
+const RETRY_DELAYS_MS = [5 * 60_000, 15 * 60_000, 45 * 60_000];
+/** Longest a turn runs when the job names no cap of its own (R19). */
+const DEFAULT_TURN_LIMIT_MS = 60 * 60_000;
 
 /**
  * Injected into every job's turn, ahead of its own prompt. No names, no
@@ -72,16 +81,28 @@ export interface AgentChatDoor {
   hasOpenQuestions(sessionKey: string): boolean;
   /** Archives a chat (R20). */
   archiveChat(sessionKey: string): void;
+  /** Did an outage (a restart, a dropped connection) cut that turn, rather than the model ending it (R19)? */
+  wasCut(sessionKey: string, clientMessageId: string): boolean;
+  /** Stops the turn streaming on this chat, if any (the duration cap, R19). */
+  stopTurn(sessionKey: string): void;
 }
 
 export interface AgentEngineDoor {
-  closeIfOpen(runId: string, status: "ok" | "error", reason: string | null, extra?: { stdoutTail?: string }): boolean;
+  closeIfOpen(runId: string, status: "ok" | "error" | "timeout", reason: string | null, extra?: { stdoutTail?: string }): boolean;
 }
 
 export interface AgentActionOptions {
   chat: AgentChatDoor;
   /** Called when a run closes, so a job waiting on it can restart right away (R9). */
   onClosed?: () => void;
+  now?: () => Date;
+  /** The runtime provider a job's chat answers with, to pick which brakes apply (R27). Default: Claude's. */
+  provider?: () => string;
+  /**
+   * True when the job's project is paused (card 79ab687d): the occurrence is
+   * stopped like a brake. Absent until that card lands; this is where it plugs in.
+   */
+  projectPaused?: (job: ScheduledJob) => boolean;
 }
 
 const PROMPT_MAX = 20_000;
@@ -94,7 +115,11 @@ export function normalizeAgentAction(input: unknown): AgentJobAction {
   if (prompt.length > PROMPT_MAX) throw new ScheduleError(`The prompt is too long (max ${PROMPT_MAX} characters).`);
   const chatMode = value.chatMode === undefined || value.chatMode === null ? "fresh" : value.chatMode;
   if (chatMode !== "fresh" && chatMode !== "keep") throw new ScheduleError("chatMode must be fresh or keep.");
-  return { kind: "agent", prompt, chatMode };
+  const timeoutMs = value.timeoutMs;
+  if (timeoutMs !== undefined && timeoutMs !== null && (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs < 60_000)) {
+    throw new ScheduleError("timeoutMs must be at least one minute.");
+  }
+  return { kind: "agent", prompt, chatMode, ...(typeof timeoutMs === "number" ? { timeoutMs } : {}) };
 }
 
 /** `job:<jobId>:<occurrenceKey>`: the anti-duplicate key of one occurrence's turn (R15). */
@@ -102,8 +127,24 @@ export function scheduledJobClientMessageId(jobId: string, occurrenceKey: string
   return `job:${jobId}:${occurrenceKey}`;
 }
 
+/** `job:<jobId>:<occurrenceKey>`, plus `:retryN` for the N-th retry of a transient fault: every attempt is its own turn. */
+function attemptKey(base: string, attempt: number): string {
+  return attempt === 0 ? base : `${base}:retry${attempt}`;
+}
+
+interface AttemptState { attempt: number; retryAt: number; turnStartedAt: number | null }
+
 export function createAgentAction(db: Database, door: AgentEngineDoor, options: AgentActionOptions) {
   const { chat } = options;
+  const clock = options.now ?? (() => new Date());
+  // Backoff lives in memory: a restart is itself a transient fault, and the anti-duplicate key keeps a resend from opening a second turn.
+  const attempts = new Map<string, AttemptState>();
+  const stateOf = (runId: string): AttemptState => {
+    let state = attempts.get(runId);
+    if (!state) { state = { attempt: 0, retryAt: 0, turnStartedAt: null }; attempts.set(runId, state); }
+    return state;
+  };
+  const limitOf = (job: ScheduledJob): number => (job.action as AgentJobAction).timeoutMs ?? DEFAULT_TURN_LIMIT_MS;
 
   const jobOf = (id: string): ScheduledJob | null => {
     const row = db.query("SELECT * FROM scheduled_jobs WHERE id = ?").get(id) as ScheduledJobRow | null;
@@ -134,20 +175,21 @@ export function createAgentAction(db: Database, door: AgentEngineDoor, options: 
    * `process-exit-wake.ts`'s `drainTurn`, reading `chat.turnOpen` in place of
    * its `isBusy`.
    */
-  async function drainTurn(sessionKey: string, reader: ReadableStreamDefaultReader<Uint8Array>): Promise<void> {
+  async function drainTurn(sessionKey: string, reader: ReadableStreamDefaultReader<Uint8Array>, deadline: number): Promise<"drained" | "limit"> {
     let read = reader.read();
     let freeSince: number | null = null;
     for (;;) {
+      if (clock().getTime() >= deadline) { chat.stopTurn(sessionKey); void reader.cancel().catch(() => {}); return "limit"; }
       const r = await Promise.race([read, sleep(DRAIN_POLL_MS).then(() => null)]);
-      if (r?.done) return;
+      if (r?.done) return "drained";
       if (r) read = reader.read();
       if (chat.turnOpen(sessionKey)) { freeSince = null; continue; }
       freeSince ??= Date.now();
-      if (Date.now() - freeSince >= DRAIN_GRACE_MS) { void reader.cancel().catch(() => {}); return; }
+      if (Date.now() - freeSince >= DRAIN_GRACE_MS) { void reader.cancel().catch(() => {}); return "drained"; }
     }
   }
 
-  async function sendTurn(sessionKey: string, clientMessageId: string, job: ScheduledJob, run: ScheduledRun): Promise<"sent" | "busy" | "error"> {
+  async function sendTurn(sessionKey: string, clientMessageId: string, job: ScheduledJob, run: ScheduledRun, deadline: number): Promise<"sent" | "busy" | "error" | "limit"> {
     const action = job.action as AgentJobAction;
     const url = new URL("http://localhost/api/chat");
     let resp: Response | null;
@@ -178,37 +220,80 @@ export function createAgentAction(db: Database, door: AgentEngineDoor, options: 
       return "error";
     }
     if (!resp?.ok) return "error";
-    if (resp.body) await drainTurn(sessionKey, resp.body.getReader());
+    if (resp.body && (await drainTurn(sessionKey, resp.body.getReader(), deadline)) === "limit") return "limit";
     return "sent";
   }
 
   /** `AUTOMATION_FAILED` on its first line closes the run in error; everything else is `ok` (R17; what gets delivered is R22's job). */
-  function finalize(run: ScheduledRun, job: ScheduledJob | null, sessionKey: string, text: string | null) {
-    if (text === null) {
-      if (door.closeIfOpen(run.id, "error", "The turn ended without a recorded outcome.")) options.onClosed?.();
-      return;
-    }
+  function finalize(run: ScheduledRun, job: ScheduledJob | null, sessionKey: string, text: string) {
     const failed = text.trim().startsWith("AUTOMATION_FAILED");
     const firstLine = text.trim().split("\n", 1)[0] ?? null;
     // The final text rides in `stdout_tail`: it is what the delivery sends (R22), NO_REPLY and AUTOMATION_FAILED included.
     if (!door.closeIfOpen(run.id, failed ? "error" : "ok", failed ? firstLine : null, { stdoutTail: text.slice(-OUTPUT_TAIL_BYTES) })) return;
+    attempts.delete(run.id);
     options.onClosed?.();
     // R20: an `at` job that succeeded with no open question does not need its chat kept around.
     if (!failed && job?.schedule.kind === "at" && !chat.hasOpenQuestions(sessionKey)) chat.archiveChat(sessionKey);
+  }
+
+  function closeRun(run: ScheduledRun, status: "error" | "timeout", reason: string) {
+    if (door.closeIfOpen(run.id, status, reason)) options.onClosed?.();
+    attempts.delete(run.id);
+  }
+
+  /**
+   * R19: a transient fault (network, provider down, a restart that cut the
+   * turn) waits 5, 15, then 45 minutes and sends the turn again, writing no
+   * error. It never waits past the job's next round, and when the delays run
+   * out the run closes in error, the only moment an error is written.
+   */
+  function retryOrClose(run: ScheduledRun, job: ScheduledJob, state: AttemptState, why: string) {
+    const delay = RETRY_DELAYS_MS[state.attempt];
+    const retryAt = delay === undefined ? Infinity : clock().getTime() + delay;
+    const nextRound = job.nextRunAt?.getTime();
+    if (retryAt === Infinity || (nextRound !== undefined && retryAt >= nextRound)) {
+      closeRun(run, "error", why);
+      return;
+    }
+    state.attempt += 1;
+    state.retryAt = retryAt;
+    state.turnStartedAt = null;
+  }
+
+  function stopOverLimit(run: ScheduledRun, sessionKey: string, limit: number) {
+    chat.stopTurn(sessionKey);
+    closeRun(run, "timeout", `The turn ran past its limit of ${Math.round(limit / 60_000)} minutes and was stopped.`);
   }
 
   async function pump(sessionKey: string, run: ScheduledRun, jobId: string): Promise<void> {
     const job = jobOf(jobId);
     const action = job?.action;
     if (!job || action?.kind !== "agent") return;
-    const key = scheduledJobClientMessageId(jobId, run.occurrenceKey);
-    if (!chat.sent(sessionKey, key)) {
-      const outcome = await sendTurn(sessionKey, key, job, run);
-      if (outcome !== "sent") return; // `error` or `busy`: the next sweep tries again, no error is written (R18, R19 is a later track).
+    const state = stateOf(run.id);
+    const nowMs = clock().getTime();
+    if (state.retryAt > nowMs) return; // waiting out a backoff (R19)
+    const key = attemptKey(scheduledJobClientMessageId(jobId, run.occurrenceKey), state.attempt);
+    const limit = limitOf(job);
+    state.turnStartedAt ??= run.startedAt?.getTime() ?? nowMs;
+    const alreadySent = chat.sent(sessionKey, key);
+    if (alreadySent && chat.turnOpen(sessionKey) && nowMs - state.turnStartedAt >= limit) { stopOverLimit(run, sessionKey, limit); return; }
+    if (!alreadySent) {
+      state.turnStartedAt = nowMs;
+      const outcome = await sendTurn(sessionKey, key, job, run, nowMs + limit);
+      if (outcome === "busy") return; // not a fault: the next sweep tries again (R9, R18).
+      if (outcome === "error") { retryOrClose(run, job, state, "The turn could not be sent."); return; }
+      // The drain already stopped the turn at the cap: close from its outcome, whatever row the abort left behind.
+      if (outcome === "limit") { closeRun(run, "timeout", `The turn ran past its limit of ${Math.round(limit / 60_000)} minutes and was stopped.`); return; }
     }
     if (chat.turnOpen(sessionKey)) return; // R18: a turn open or in resume is awaited.
     const text = chat.finalText(sessionKey, key);
     if (text === undefined) return; // sent, chat free, but no row read yet (a race with the route's own write): retried next sweep.
+    if (text === null) {
+      // Only an outage's cut is a transient fault; a refusal or an empty answer is a real outcome and closes in error.
+      if (chat.wasCut(sessionKey, key)) retryOrClose(run, job, state, "The turn ended without a recorded outcome.");
+      else closeRun(run, "error", "The turn ended without a recorded outcome.");
+      return;
+    }
     finalize(run, job, sessionKey, text);
   }
 
@@ -222,6 +307,13 @@ export function createAgentAction(db: Database, door: AgentEngineDoor, options: 
 
   const executor: ActionExecutor = {
     atomic: false,
+    held(job) {
+      if (options.projectPaused?.(job)) return "The job's project is paused.";
+      // R27: the board's wall and the early stop, for the provider this chat answers with.
+      const key = providerHoldKey(options.provider?.() ?? "claude-code");
+      const brake = dispatchBrakes(clock().getTime()).find((entry) => entry.provider === key);
+      return brake ? `The ${brake.provider} budget is held back (${brake.window}).` : null;
+    },
     start(job, run) {
       const action = job.action as AgentJobAction;
       const sessionKey = action.chatMode === "keep" ? lastKnownChatOf(job.id) ?? chat.createChat(job) : chat.createChat(job);
