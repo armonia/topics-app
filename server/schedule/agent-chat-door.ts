@@ -17,6 +17,7 @@
 import type { Database } from "bun:sqlite";
 import { decodeCol } from "../../shared/message-blob";
 import type { ContentBlock } from "../types";
+import { internalAbortRequest } from "../lib/abort-cause";
 import { resendChainOf } from "../lib/resend-count";
 import { FINESTRA_RIPRESA_MS, MAX_RESUME_ATTEMPTS, sessionHasOpenQuestion } from "../lib/ripresa-boot";
 import type { AgentChatDoor } from "./agent-action";
@@ -112,5 +113,15 @@ export function createAgentChatDoor(deps: AgentChatDoorDeps): AgentChatDoor {
     },
     hasOpenQuestions: (sessionKey) => sessionHasOpenQuestion(db, sessionKey),
     archiveChat: (sessionKey) => deps.archiveChat(sessionKey),
+    wasCut(sessionKey, clientMessageId) {
+      const first = userRowOf(sessionKey, clientMessageId);
+      const row = first ? answerAfter(sessionKey, terminalRowOf(sessionKey, first)) : null;
+      return !!row && isCut(row);
+    },
+    // The duration cap (R19) stops the turn through the abort route: it kills the provider's process tree first, then the stream, and writes a machine cause.
+    stopTurn(sessionKey) {
+      const req = internalAbortRequest(sessionKey, "wall-clock");
+      void Promise.resolve(deps.route(req, new URL(req.url), "/api/chat/abort", "POST")).catch(() => {});
+    },
   };
 }
