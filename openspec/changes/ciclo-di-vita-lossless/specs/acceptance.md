@@ -14,6 +14,7 @@ Le prove che lancia, una per traccia. Ognuna fallisce sul codice di prima (mutaz
 |---|---|---|
 | T0 server | `bun test tests/integration/ciclo-di-vita.test.ts` | un passaggio lascia un turno, una card, una consegna o un posto fermo |
 | T0 contatore | `bun test server/lib/lifecycle-losses.test.ts` | ogni conto ha un caso positivo e uno negativo |
+| T0 invio | `bun test server/lib/outbound-mail-reconcile.test.ts server/lib/outbound-mail-ledger.test.ts` | una mail tagliata resta «forse partita» per sempre, oppure parte due volte |
 | T1 card | `bun test server/services/task-dispatcher-remote-node-restart.test.ts` | card `starting` resta ferma dopo il boot; card del Mac resta `queued` |
 | T2 nodo | `python3 deploy/cloud-node/test_node_pool.py` | il nodo di oggi resta indietro o scende a 1 posto |
 | T3 freno | `bun test server/services/wake-breaker.test.ts server/services/task-dispatcher-remote-node.test.ts` + `python3 deploy/windows-node/test_node_prep.py` | PC col battito fresco resta a 0 posti |

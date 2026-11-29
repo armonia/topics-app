@@ -20,8 +20,9 @@
  *   - stuckCards cards that no process owns: `starting` with no run and not
  *                launching, a card pinned to this machine with a chip and no
  *                turn, a done or review card still wearing `working`;
- *   - outbox     a queued delivery nobody drains, and a send a restart cut
- *                (`unknown`) that nobody will retry;
+ *   - outbox     a queued delivery nobody drains, and a send a restart or a
+ *                CLI deadline cut (`unknown`): waiting for its sent-folder
+ *                check, or left by that check to a person;
  *   - idleSeats  a machine that is alive (fresh heartbeat) and yet gets no
  *                card: zero seats, or a breaker window still open. A wake
  *                window closed by the node's own beat is not one: the
@@ -182,9 +183,12 @@ function outboxOf(db: Database, nowMs: number, opts: LossOptions): string[] {
   if (tableExists(db, "deliveries")) {
     // THE ROWS A RESTART CUT AND NOBODY WILL RETRY. The register (`schedule/deliver/registry.ts`)
     // writes `delivering` before the adapter is called, and the boot rewrites every `delivering`
-    // row to `unknown` ("it may have gone out"): nothing starts it again by itself and no code
-    // moves it on, only a person decides. That is the row a cut send leaves, and the one
-    // counted here. `pending` is NOT a loss: it is a mail waiting for the person's yes,
+    // row to `unknown` ("it may have gone out"). A job outcome stays there for a person; a mail
+    // is checked against the sent folder after a wait and moves on by itself when the folder
+    // proves it (`routes/outbound-mail-send.ts`). Counted while it is `unknown` all the same:
+    // during the wait it is not done yet, and a mail the folder could not prove (an Exchange
+    // copy missing, the same subject with another text) is an honest step left to a person.
+    // `pending` is NOT a loss: it is a mail waiting for the person's yes,
     // kept across restarts on purpose and answered through its question. `delivering` is a
     // send in flight (the boot has not judged it yet, or it is running now), and the
     // finished states went out or were refused with a reason.
@@ -250,7 +254,9 @@ export function countLosses(db: Database, nowMs: number, opts: LossOptions): Los
 // ───────────────────────── uncommitted work of a folder ─────────────────────────
 
 function git(dir: string, args: string[], input?: string): { ok: boolean; out: string } {
-  const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", input, maxBuffer: 64 * 1024 * 1024 });
+  // A deadline like every external process of the server (`spawn-deadline-scan.test.ts`):
+  // a git that does not answer is a snapshot that is not ok, never a frozen caller.
+  const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", input, maxBuffer: 64 * 1024 * 1024, timeout: 120_000 });
   return { ok: r.status === 0, out: r.stdout ?? "" };
 }
 

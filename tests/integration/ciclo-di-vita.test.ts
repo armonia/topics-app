@@ -14,7 +14,8 @@
  *   4. the state a cut leaves in a launch on a node (a card `starting` with no run, a card
  *      pinned to this machine with the `queued` chip, a mail `pending` its yes), planted
  *      before the boot: after it no card may stay stuck (needs LOSSLESS-02);
- *   4b. a send cut by a stop (`delivering`): OPEN LOSS, marked `failing` (see the step);
+ *   4b. a mail cut by a stop (`delivering`): after the boot the sent folder is searched
+ *      (fake gws, nothing found) and the mail is sent again, exactly once;
  *   5. sleep (lid closed): server, broker and CLI frozen together with SIGSTOP past
  *      every silence window of the bridge, then SIGCONT; the turn must end, nothing lost.
  *      Harsher than a real sleep: there the monotonic clock stops too, here every timer
@@ -24,6 +25,7 @@
  * (`scripts/prova-ciclo-di-vita`) shows as it is. allow-italian: script name
  * @covers LOSSLESS-01
  * @covers LOSSLESS-02
+ * @covers LOSSLESS-08
  */
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -315,29 +317,45 @@ describe("the lifecycle of a server copy loses nothing", () => {
     expectNoLosses("lancio tagliato su un nodo", 1);
   }, slackMs(240_000));
 
-  // OPEN LOSS, waiting on a decision that is not technical: retrying could send a message
-  // twice to a real person. Today a send cut by a stop is judged `unknown` at boot and
-  // nothing retries or surfaces it. `failing` keeps the suite green while the loss is open;
-  // the bar reads the printed count and stays red. Once the loss is cured this test passes,
-  // `failing` turns that into a failure, and the test must become a plain `it`.
-  it.failing("a send cut by a stop is retried or settled after the boot (open loss)", async () => {
+  // A MAIL CUT BY A STOP RESUMES BY ITSELF (decided 28/11). The boot judges the `delivering`
+  // row `unknown`, waits (TOPICS_MAIL_RECONCILE_DELAY_MS, shrunk here from the CLI deadline
+  // plus 30 s), searches the sent folder through the fake gws, finds nothing and sends it
+  // again, once. The fake records every call, so "exactly one +send" is counted, not assumed.
+  it("a mail cut by a stop is checked against the sent folder and sent again, once", async () => {
     expect(await stopServer(), "the server ignored SIGTERM and had to be killed").toBe(true);
-    // `delivering` is written before the adapter is called: a server that dies mid-send leaves this row.
+    const calls = join(DATA, "gws-calls.log");
+    const gws = join(DATA, "fake-gws");
+    writeFileSync(gws, [
+      "#!/usr/bin/env bash",
+      `printf '%s\\n' "$*" >> "${calls}"`,
+      'case " $* " in',
+      `  *" +triage "*) echo '{"messages":[]}' ;;`,
+      `  *" +send "*) echo '{"id":"cdv-resent"}' ;;`,
+      "  *) exit 3 ;;",
+      "esac",
+    ].join("\n"));
+    chmodSync(gws, 0o755);
+    // `delivering` is written before the CLI is called: a server that dies mid-send leaves this row.
     const w = new Database(join(DATA, "topics.db"));
-    planDelivery(w, CUT_SEND, "job", "delivering", null);
+    planDelivery(w, CUT_SEND, "mail", "delivering", JSON.stringify({
+      sessionKey, account: "cdv", to: "someone@example.test", subject: "Cut send", body: "Cut by a stop.", frozen: { dir: "", files: [] },
+    }));
     w.close();
-    await startServer();
-    await Bun.sleep(15_000);
-    try {
-      // No grace: the boot stamps `unknown` with the current time, so any grace would hide it.
-      const outbox = losses(0).outbox;
-      console.log(`server · invio tagliato · perdite ${outbox.count}`);
-      expect(outbox.ids, "a send the stop cut stays `unknown` and nothing retries it").toEqual([]);
-    } finally {
-      // The planted row is settled by hand, so the next step measures its own losses only.
-      const s = new Database(join(DATA, "topics.db"));
-      try { s.run("PRAGMA busy_timeout = 5000"); s.run("UPDATE deliveries SET state = 'not_delivered' WHERE key = ?", [CUT_SEND]); } finally { s.close(); }
-    }
+    await startServer({
+      TOPICS_MAIL_CLI: gws,
+      TOPICS_MAIL_ACCOUNT: "cdv",
+      TOPICS_MAIL_FROM: "cdv@example.test",
+      TOPICS_MAIL_ACCOUNTS: "cdv:cdv@example.test",
+      TOPICS_MAIL_RECONCILE_DELAY_MS: "1000",
+    });
+    await waitFor("the cut mail to be settled", () => deliveryState(CUT_SEND) === "delivered", 30_000);
+    const sends = readFileSync(calls, "utf8").split("\n").filter((l) => l.includes(" +send "));
+    expect(sends, "the cut mail must leave exactly once").toHaveLength(1);
+    expect(readFileSync(calls, "utf8")).toContain("+triage --query in:sent to:someone@example.test after:");
+    // No grace: the boot stamps `unknown` with the current time, so any grace would hide it.
+    const outbox = losses(0).outbox;
+    console.log(`server · invio tagliato · perdite ${outbox.count}`);
+    expect(outbox.ids, "a mail the stop cut must not stay `unknown`").toEqual([]);
   }, slackMs(240_000));
 
   it("sleep with a turn in flight: everything frozen past the silence windows, then woken", async () => {
