@@ -14,6 +14,8 @@ describe('isMachineRow', () => {
     // The line under a turn the machine stopped: without it the live frame's
     // sentence became the chat's preview in the sidebar.
     expect(isMachineRow([{ kind: 'machine-stop', cause: 'superseded', text: 'Fermato' }])).toBe(true);
+    // One occurrence's turn of a scheduled job (R16): the chat's words, not a person's.
+    expect(isMachineRow([{ kind: 'scheduled-job', jobId: 'j1', runId: 'r1' }])).toBe(true);
   });
 
   it('a person or a model answer is not', () => {
