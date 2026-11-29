@@ -35,7 +35,7 @@ export async function callListTasks(
 
 export async function callUpdateTask(
   args: ParsedArgs,
-  toolArgs: { task_id?: unknown; status?: unknown; priority?: unknown; assignee?: unknown; output_url?: unknown; text?: unknown; description?: unknown; preview_image?: unknown; previewImage?: unknown; summary?: unknown; human_ask?: unknown; bar?: unknown; source?: unknown },
+  toolArgs: { task_id?: unknown; status?: unknown; priority?: unknown; assignee?: unknown; output_url?: unknown; text?: unknown; description?: unknown; preview_image?: unknown; previewImage?: unknown; summary?: unknown; human_ask?: unknown; bar?: unknown; source?: unknown; blockedByTaskId?: unknown; blocked_by_task_id?: unknown },
   fetchImpl: typeof fetch = fetch,
   /**
    * Le manopole del ciclo a gambe: servono quando la consegna fa girare i check
@@ -98,6 +98,12 @@ export async function callUpdateTask(
   if (typeof toolArgs.summary === "string" && patch.status !== undefined) patch.summary = toolArgs.summary;
   // The workflow column and the question for the person (`shared/workflow.ts`).
   if (typeof toolArgs.human_ask === "string") patch.humanAsk = toolArgs.human_ask;
+  // Same wiring, same reason, as `callCreateTask`: a future step is a card
+  // with this field set, never a promise in a comment.
+  const blockedBy = typeof toolArgs.blockedByTaskId === "string" ? toolArgs.blockedByTaskId
+    : typeof toolArgs.blocked_by_task_id === "string" ? toolArgs.blocked_by_task_id
+    : undefined;
+  if (blockedBy !== undefined) patch.blockedByTaskId = blockedBy || null;
   if (Object.keys(patch).length === 0) {
     throw new Error("update_task: provide at least one of 'status', 'priority', 'assignee', 'output_url', 'text', 'description', 'bar', 'source', 'preview_image'");
   }
@@ -174,7 +180,7 @@ export const CHECKS_MAX_LEGS = 240;
 
 export async function callCreateTask(
   args: ParsedArgs,
-  toolArgs: { text?: unknown; description?: unknown; priority?: unknown; assignee?: unknown; idempotency_key?: unknown; parent_task_id?: unknown; allow_duplicate?: unknown; bar?: unknown; wait_reason?: unknown; wait_minutes?: unknown },
+  toolArgs: { text?: unknown; description?: unknown; priority?: unknown; assignee?: unknown; idempotency_key?: unknown; parent_task_id?: unknown; allow_duplicate?: unknown; bar?: unknown; wait_reason?: unknown; wait_minutes?: unknown; blockedByTaskId?: unknown; blocked_by_task_id?: unknown; auto_merge_intent?: unknown },
   fetchImpl: typeof fetch = fetch,
 ): Promise<string> {
   if (typeof toolArgs?.text !== "string" || !toolArgs.text.trim()) {
@@ -186,11 +192,25 @@ export async function callCreateTask(
   if (typeof toolArgs.assignee === "string") reqBody.assignee = toolArgs.assignee;
   if (typeof toolArgs.idempotency_key === "string") reqBody.idempotency_key = toolArgs.idempotency_key;
   if (typeof toolArgs.parent_task_id === "string" && toolArgs.parent_task_id) reqBody.parent_task_id = toolArgs.parent_task_id;
+  // A FUTURE STEP IS A CARD WITH A REAL LINK, NEVER A PROMISE IN A COMMENT
+  // (task-dispatcher-kickoff.ts, docs/board-protocol.md). Without this, the
+  // field was silently dropped: the card born here had no way to say what it
+  // was waiting on, exactly what the 17-24/11 incident shipped. Two accepted
+  // names for the same reason `previewImage`/`preview_image` both are: the
+  // kickoff prose teaches `blockedByTaskId` camelCase, this tool's own
+  // parameters are snake_case.
+  const blockedBy = typeof toolArgs.blockedByTaskId === "string" ? toolArgs.blockedByTaskId
+    : typeof toolArgs.blocked_by_task_id === "string" ? toolArgs.blocked_by_task_id
+    : undefined;
+  if (blockedBy) reqBody.blockedByTaskId = blockedBy;
   // La scappatoia del cancello sui doppioni deve passare da QUI: questa è la
   // porta da cui gli agenti aprono le card, e senza inoltro l'unico modo di
   // scavalcare un falso positivo è riscrivere il titolo storto finché passa,
   // cioè esattamente il guasto che il cancello doveva impedire.
   if (typeof toolArgs.bar === "string" && toolArgs.bar.trim()) reqBody.bar = toolArgs.bar;
+  // An agent can only opt a card OUT of automatic merge, at birth; "yes" belongs to a person.
+  if (toolArgs.auto_merge_intent === "yes") throw new Error("auto_merge_intent yes is a person's choice: an agent can only send no (or omit it)");
+  if (toolArgs.auto_merge_intent === "no") reqBody.autoMergeIntent = "no";
   if (toolArgs.allow_duplicate === true) reqBody.allow_duplicate = true;
   if (typeof toolArgs.wait_reason === "string" && toolArgs.wait_reason.trim()) reqBody.wait_reason = toolArgs.wait_reason;
   if (typeof toolArgs.wait_minutes === "number") reqBody.wait_minutes = toolArgs.wait_minutes;
@@ -199,6 +219,10 @@ export async function callCreateTask(
   const nested = typeof toolArgs.parent_task_id === "string" && toolArgs.parent_task_id
     ? ` (subtask of ${toolArgs.parent_task_id})`
     : "";
+  // A repeated request is ABSORBED into the open twin, not created new — say
+  // so, or the caller believes a fresh card exists when none was made
+  // (review feedback, 26/11, point 5).
+  if (res?.deduped) return `deduplicated into existing task ${res?.id ?? "?"} [${res?.status ?? "backlog"}]${nested}: ${toolArgs.text}`;
   return `created task ${res?.id ?? "?"} [${res?.status ?? "backlog"}]${nested}: ${toolArgs.text}`;
 }
 
@@ -258,6 +282,61 @@ export async function callWaitForCondition(
   }
   const until = res?.dispatchDeferredUntil ? ` until ${res.dispatchDeferredUntil}` : "";
   return `task ${toolArgs.task_id} released to the queue, waiting${until}. It will be re-dispatched automatically. Your turn is done — do not move it to review.`;
+}
+
+export async function callWaitForMail(
+  args: ParsedArgs,
+  toolArgs: { mailbox?: unknown; from?: unknown; subject_contains?: unknown; thread_id?: unknown; in_reply_to?: unknown; since?: unknown; expires_at?: unknown; expires_in_minutes?: unknown; task_id?: unknown },
+  fetchImpl: typeof fetch = fetch,
+): Promise<string> {
+  for (const name of ["mailbox", "from"] as const) {
+    if (typeof toolArgs?.[name] !== "string" || !(toolArgs[name] as string).trim()) throw new Error(`wait_for_mail: '${name}' (string) is required`);
+  }
+  const body: Record<string, unknown> = { mailbox: toolArgs.mailbox, from: toolArgs.from };
+  for (const name of ["subject_contains", "thread_id", "in_reply_to", "since", "expires_at", "task_id"] as const) {
+    if (typeof toolArgs[name] === "string" && toolArgs[name]) body[name] = toolArgs[name];
+  }
+  if (typeof toolArgs.expires_in_minutes === "number" && Number.isFinite(toolArgs.expires_in_minutes)) body.expires_in_minutes = toolArgs.expires_in_minutes;
+  if (!body.expires_at && body.expires_in_minutes === undefined) throw new Error("wait_for_mail: a deadline is required ('expires_at' or 'expires_in_minutes')");
+  const res = await httpJson<{ waitId?: string; status?: string; parked?: boolean; expiresAt?: string }>(args, "POST", `/api/sessions/${encodeURIComponent(args.sessionKey)}/mail-waits`, body, fetchImpl);
+  if (res?.status === "matched") {
+    return `The mail had ALREADY arrived (wait ${res.waitId}). Nothing to wait for: carry on.`;
+  }
+  const tail = res?.parked
+    ? "The task is parked on this wait until the mail arrives or the deadline passes. Your turn is done: do not move it to review, and do not call wait_for_condition."
+    : "You will get ONE message in this chat when the mail arrives, or when the deadline passes without it. You may end your turn.";
+  return `Waiting for the mail (wait ${res?.waitId}, until ${res?.expiresAt ?? "the deadline"}). ${tail}`;
+}
+
+export async function callCancelMailWait(
+  args: ParsedArgs,
+  toolArgs: { wait_id?: unknown },
+  fetchImpl: typeof fetch = fetch,
+): Promise<string> {
+  if (typeof toolArgs?.wait_id !== "string" || !toolArgs.wait_id) throw new Error("cancel_mail_wait: 'wait_id' (string) is required");
+  const res = await httpJson<{ cancelled?: boolean }>(args, "DELETE", `/api/sessions/${encodeURIComponent(args.sessionKey)}/mail-waits/${encodeURIComponent(toolArgs.wait_id)}`, undefined, fetchImpl);
+  return res?.cancelled ? `Wait ${toolArgs.wait_id} cancelled: no wake will follow.` : `Wait ${toolArgs.wait_id} was not open any more (already completed or cancelled).`;
+}
+
+export async function callReadMail(args: ParsedArgs, toolArgs: { mailbox?: unknown; id?: unknown }, fetchImpl: typeof fetch = fetch): Promise<string> {
+  for (const name of ["mailbox", "id"] as const) {
+    if (typeof toolArgs?.[name] !== "string" || !(toolArgs[name] as string).trim()) throw new Error(`read_mail: '${name}' (string) is required`);
+  }
+  const res = await httpJson<{ text?: string }>(args, "POST", `/api/sessions/${encodeURIComponent(args.sessionKey)}/mail/read`, { mailbox: toolArgs.mailbox, id: toolArgs.id }, fetchImpl);
+  return res?.text ?? "";
+}
+
+export async function callSearchMail(
+  args: ParsedArgs,
+  toolArgs: { mailbox?: unknown; from?: unknown; subject_contains?: unknown; since?: unknown; limit?: unknown },
+  fetchImpl: typeof fetch = fetch,
+): Promise<string> {
+  if (typeof toolArgs?.mailbox !== "string" || !toolArgs.mailbox.trim()) throw new Error("search_mail: 'mailbox' (string) is required");
+  const body: Record<string, unknown> = { mailbox: toolArgs.mailbox };
+  for (const name of ["from", "subject_contains", "since"] as const) if (typeof toolArgs[name] === "string" && toolArgs[name]) body[name] = toolArgs[name];
+  if (typeof toolArgs.limit === "number" && Number.isFinite(toolArgs.limit)) body.limit = toolArgs.limit;
+  const res = await httpJson<{ text?: string }>(args, "POST", `/api/sessions/${encodeURIComponent(args.sessionKey)}/mail/search`, body, fetchImpl);
+  return res?.text ?? "";
 }
 
 export async function callLabelTask(

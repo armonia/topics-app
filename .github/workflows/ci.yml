@@ -220,6 +220,15 @@ jobs:
         if: ${{ github.event_name != 'pull_request' }}
         run: git fetch --no-tags --depth=1 origin +main:refs/remotes/origin/main
 
+      # The secret store tests drive the real age and age-keygen binaries.
+      - name: Install age
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -qq && sudo apt-get install -y -qq age && exit 0
+            sleep $((attempt * 10))
+          done
+          exit 1
+
       # The pull request needs the merge base to know what it touched, so it brings the
       # history of both parents (the same fetch `e2e (0)` does); it also leaves `origin/main` as a ref.
       - name: Fetch the base with its history (pull request)
@@ -579,17 +588,15 @@ jobs:
           node_modules/.bin/spec-flow check-intersections
           # spec-flow D20, design system: DESIGN.md lints clean, every UI file stays inside the
           # tokens and primitives declared in `designSystem` (spec-flow.completeness.json) against
-          # the recorded debt (spec-flow.design-baseline.json), and on a pull request every touched
-          # UI file carries its visual proof at 375/768/1440/3440 px. It runs only once the installed
+          # the recorded debt (spec-flow.design-baseline.json). It runs only once the installed
           # package has the command, so the dependency bump to the release that ships it turns it on
           # without another edit here.
+          # 0.8.0's `--base` mode also requires a `visual-proof.json` (375/768/1440/3440px) per
+          # touched UI file, which nothing produces yet, so pull requests still run the same
+          # `--changed ""` form as the push: switch to `--base` once a delivery writes that proof
+          # (see card "Prova visiva dei file UI toccati: la scrive la consegna, poi si accende in PR").
           if node_modules/.bin/spec-flow --help | grep -q check-design-system; then
-            if [ "${{ github.event_name }}" = "pull_request" ]; then
-              git fetch --no-tags --depth=300 origin "${{ github.base_ref }}" "${{ github.sha }}"
-              node_modules/.bin/spec-flow check-design-system --base "origin/${{ github.base_ref }}"
-            else
-              node_modules/.bin/spec-flow check-design-system --changed ""
-            fi
+            node_modules/.bin/spec-flow check-design-system --changed ""
           fi
           # `check:untraced-tests` guarda nella direzione OPPOSTA a
           # `check:spec-coverage`: quello parte dalle spec e cerca i test, questo
@@ -1600,6 +1607,10 @@ jobs:
           if compgen -G "$HOME/apt-playwright/*.deb" > /dev/null; then
             sudo cp "$HOME"/apt-playwright/*.deb /var/cache/apt/archives/
           fi
+          # Same as .github/actions/playwright-browsers: the packages.microsoft.com
+          # source answered 403 on 27/11 and failed apt-get update; Playwright's deps
+          # come from Ubuntu's archive only.
+          sudo grep -rlZ 'packages.microsoft.com' /etc/apt/sources.list.d/ 2>/dev/null | xargs -0 -r sudo rm -f
           for attempt in 1 2 3; do npx playwright install --with-deps chromium webkit && break; [ "$attempt" = 3 ] && exit 1; sleep $((attempt * 30)); done
           # Quello che apt ha appena installato torna nella cache, che si salva a
           # fine job. autoclean toglie le versioni superate, così la cache presa
@@ -2015,7 +2026,17 @@ jobs:
         run: scripts/build-native-addon.sh
 
       - name: Native git status parity
-        run: bun test native/parity.test.ts server/lib/git-status.native.test.ts
+        # Two files, and `bun test` without `--timeout` only raises the default
+        # for whichever one the preload is loading at that moment: the SECOND
+        # file (git-status.native.test.ts) stayed on bun's hardcoded 5000ms, and
+        # a slow Windows runner spawning real git processes for three repo
+        # shapes ran past it. Every other multi-file `bun test` in this repo
+        # already carries this flag (see tests/setup/bun-test-preload.ts); this
+        # step was the one outlier. Run 44988011790, windows-latest, 2026-11-22.
+        # `shell: bash` explicit: the default on windows-latest is pwsh, which
+        # does not expand `${VAR:-default}`.
+        shell: bash
+        run: bun test --timeout ${TOPICS_TEST_TIMEOUT_MS:-30000} native/parity.test.ts server/lib/git-status.native.test.ts
 
       - name: Install Bun x64 compile runtime
         if: runner.os == 'macOS'

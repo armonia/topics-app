@@ -30,18 +30,19 @@
  */
 import { UNPLANTED_DELIVERY_COMMIT } from "./branch-on-origin";
 import { describe, it, expect, afterEach } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLifecycleHooks, type LifecycleHookPayload, type LifecycleHookRunner } from "./lifecycle-hooks";
 import { pendingQuestionComment } from "../../shared/board";
-import { NODE_BRANCH_GRACE_POLLS, NODE_DEAD_POLLS, NODE_RETIRE_TRIES } from "./task-dispatcher-remote-node";
+import { NODE_BRANCH_GRACE_POLLS, NODE_DEAD_POLLS, NODE_MEDIA_RETRY_POLLS, NODE_RETIRE_TRIES } from "./task-dispatcher-remote-node";
 import { createNodeBranchPlanter } from "./node-branch-plant";
 import { createDeliveryCapture, type DeliveryCapture, type DeliveryRef } from "./task-delivery-capture";
 import type { TaskFile } from "../../shared/task-labels";
 import { NodeError, type NodeRunReport } from "./node-client";
 
-import { wakeBreaker } from "./wake-breaker";
+import { wakeBreaker, nodeBlocked } from "./wake-breaker";
+import { RED_BOUNCE_NOTE, SCHEDULED_BOUNCE_NOTE, REVIEWER_ANSWER_NOTE } from "./red-bounce";
 import { hangBreaker } from "./task-dispatcher-remote-node";
 import { PID, TASK, MACHINE, BASE_URL, report, delegatedPolicy, harness, flush, poll, dispatch } from "./task-dispatcher-remote-node-test-support";
 
@@ -230,6 +231,33 @@ describe("la card parte sul nodo, non qui", () => {
     // The dispatcher's own bookkeeping is not the reviewer's voice.
     expect(sent).not.toContain("Task in coda per una nuova sessione");
     expect(sent).not.toContain("Consegnato dal nodo");
+  });
+
+  it("la card rimandata dal rosso porta al nodo il testo del rimando scritto dal sistema", async () => {
+    // b3537bb2, 26/11: the send-back is a `system` comment; the brief dropped it and the node redelivered the same commit.
+    const h = harness();
+    h.seed();
+    h.svc.addComment({ taskId: TASK, author: "agent", kind: "delivery", content: "consegna uno" });
+    h.svc.addComment({ taskId: TASK, author: "system", content: `${RED_BOUNCE_NOTE} (giro 2 di 3).\n\nconflitto su server/x.ts: fai git fetch origin && git merge origin/main` });
+
+    await dispatch(h);
+
+    const sent = (h.created[0].body as { description: string }).description;
+    expect(sent).toContain("conflitto su server/x.ts: fai git fetch origin && git merge origin/main");
+  });
+
+  it("il rimando del ripasso a orario e la risposta del revisore arrivano al nodo come quello del rosso", async () => {
+    const h = harness();
+    h.seed();
+    h.svc.addComment({ taskId: TASK, author: "agent", kind: "delivery", content: "consegna uno" });
+    h.svc.addComment({ taskId: TASK, author: "system", content: `${SCHEDULED_BOUNCE_NOTE} (giro 1 di 3). motivo-ripasso-xyz` });
+    h.svc.addComment({ taskId: TASK, author: "system", content: `${REVIEWER_ANSWER_NOTE}: risposta-xyz` });
+
+    await dispatch(h);
+
+    const sent = (h.created[0].body as { description: string }).description;
+    expect(sent).toContain("motivo-ripasso-xyz");
+    expect(sent).toContain("risposta-xyz");
   });
 
   it("dopo un riavvio del server la corsa vecchia si cancella prima di crearne una nuova", async () => {
@@ -481,6 +509,86 @@ describe("l'hook node-run gira prima che la card parta sul nodo", () => {
       expect(wakeBreaker.isOpen(MACHINE)).toBe(true);
       expect(Date.parse(h.task().dispatchDeferredUntil!) - Date.now()).toBeGreaterThan(10 * 60_000);
     } finally { wakeBreaker.success(MACHINE); }
+  });
+
+  describe("LOSSLESS-04: il freno cede alla prova di vita (card 6fe6b6a6)", () => {
+    // 28/11: the node-prep veto (winwake failed, tunnel alive) opened the breaker on a PC that was awake.
+    afterEach(() => { wakeBreaker.useLiveness(null); });
+
+    it("veto con il battito del nodo fresco: non è un fallimento d'accensione (freno d'accensione intatto), conta come rifiuto di un nodo vivo, e la card si rinvia di 5 minuti con la ragione dell'hook", async () => {
+      wakeBreaker.success(MACHINE);
+      hangBreaker.success(MACHINE);
+      wakeBreaker.useLiveness(() => Date.now() - 5_000);
+      const hook = hookFake({ ok: false, reason: "winwake fallito, il tunnel risponde" });
+      const h = harness({ hooks: hook.runner });
+      h.seed();
+      await dispatch(h);
+      // No WAKE failure: a second one would have to open the wake breaker, and the first one never counted.
+      expect(wakeBreaker.isOpen(MACHINE)).toBe(false);
+      wakeBreaker.useLiveness(null);
+      wakeBreaker.failure(MACHINE);
+      expect(wakeBreaker.isOpen(MACHINE), "the veto left the wake count at zero: one failure does not open it").toBe(false);
+      wakeBreaker.success(MACHINE);
+      // ONE hang failure: below the threshold, the node is not blocked yet.
+      expect(nodeBlocked(MACHINE)).toBe(false);
+      hangBreaker.failure(MACHINE);
+      expect(hangBreaker.isOpen(MACHINE), "the veto counted exactly one hang failure: one more opens it").toBe(true);
+      const t = h.task();
+      expect(t.status).toBe("todo");
+      expect(t.dispatchError).toBe("node_unreachable");
+      const wait = Date.parse(t.dispatchDeferredUntil!) - Date.now();
+      expect(wait).toBeGreaterThan(4 * 60_000);
+      expect(wait).toBeLessThan(6 * 60_000);
+      expect(h.comments().map((c) => c.content).join("\n")).toContain("winwake fallito, il tunnel risponde");
+    });
+
+    it("veto con il battito fresco su una card di overflow, due volte di fila: al secondo la card lascia la macchina e il nodo risulta bloccato", async () => {
+      wakeBreaker.success(MACHINE);
+      hangBreaker.success(MACHINE);
+      wakeBreaker.useLiveness(() => Date.now() - 5_000);
+      const hook = hookFake({ ok: false, reason: "scp fallito" });
+      const run = async (): Promise<ReturnType<typeof harness>> => {
+        const h = harness({ hooks: hook.runner });
+        h.seed();
+        h.db.run("UPDATE tasks SET overflowed_at = ? WHERE id = ?", [new Date().toISOString(), TASK]);
+        await dispatch(h);
+        return h;
+      };
+      const first = await run();
+      expect(first.task().machineId, "one veto: the card waits on its node").not.toBeNull();
+      expect(nodeBlocked(MACHINE)).toBe(false);
+      const second = await run();
+      expect(second.task()).toMatchObject({ status: "todo", machineId: null, dispatchDeferredUntil: null });
+      expect(nodeBlocked(MACHINE)).toBe(true);
+      expect(wakeBreaker.isOpen(MACHINE), "the wake breaker was never touched").toBe(false);
+    });
+
+    it("veto senza battito: conta come prima, e due di fila aprono il freno", async () => {
+      wakeBreaker.success(MACHINE);
+      wakeBreaker.useLiveness(() => null);
+      const hook = hookFake({ ok: false, reason: "il PC non si sveglia" });
+      for (let i = 0; i < 2; i++) {
+        const h = harness({ hooks: hook.runner });
+        h.seed();
+        await dispatch(h);
+      }
+      expect(wakeBreaker.isOpen(MACHINE)).toBe(true);
+    });
+
+    it("freno aperto da due fallimenti, poi un battito fresco: la card va al PC al giro dopo (l'hook gira e la corsa nasce)", async () => {
+      wakeBreaker.success(MACHINE);
+      wakeBreaker.failure(MACHINE);
+      wakeBreaker.failure(MACHINE);
+      expect(wakeBreaker.isOpen(MACHINE)).toBe(true);
+      wakeBreaker.useLiveness(() => Date.now() + 1_000);
+      const hook = hookFake({ ok: true });
+      const h = harness({ hooks: hook.runner });
+      h.seed();
+      await dispatch(h);
+      expect(hook.seen).toHaveLength(1);
+      expect(h.calls.filter((c) => c === "create")).toHaveLength(1);
+      expect(h.task().dispatchState).toBe("working");
+    });
   });
 
   it("l'hook gira prima di ogni chiamata al nodo, anche la cancellazione della corsa vecchia", async () => {
@@ -956,6 +1064,146 @@ describe("lo specchio: stato, commenti e il ramo che torna", () => {
     expect(mirrored).toHaveLength(1);
     // Dedup goes through the ANCHOR (KANBAN-72), never through the text.
     expect(mirrored[0].messageId).toBe("nc-1");
+  });
+
+  it("un'immagine allegata sul nodo arriva qui come un file che esiste davvero, e diventa l'anteprima della card", async () => {
+    // The screenshot an agent attaches on the node lives at a path on the
+    // NODE's own disk: mirroring the comment as-is would leave `preview_image`
+    // pointing nowhere on this machine (card 9a850b73, 2026-11-26). What the
+    // review bar actually asks is `previewImage` on the CARD, not just the
+    // comment's own mirrored `media` array.
+    const nodePath = "/home/node-user/.topics/media/9a850b73-screenshot.png";
+    const bytes = new Uint8Array([1, 2, 3, 4]);
+    let current = report({
+      comments: [
+        { id: "nc-origine", author: "system", content: "Card specchiata da github.com/acme/alpha", kind: "service", createdAt: "2026-11-26T02:00:00.000Z" },
+      ],
+    });
+    const h = harness({
+      bundle: new Uint8Array([1, 2, 3, 4]),
+      readRun: () => Promise.resolve(current),
+      media: { [nodePath]: bytes },
+    });
+    h.seed();
+    await dispatch(h);
+    await poll(h); // primes the mirror: the origin note is our own dispatch coming back
+
+    // The attached comment arrives in the SAME report that delivers the
+    // branch to review: the mirror lands the attachment first, and only then
+    // `landNodeDelivery` moves the card into review and `promoteReviewPreview`
+    // fishes that just-mirrored attachment for `previewImage`.
+    current = report({
+      status: "review",
+      deliveryBranch: "topics/corsa-remota",
+      baseSha: "abcdef0123456789",
+      comments: [
+        { id: "nc-origine", author: "system", content: "Card specchiata da github.com/acme/alpha", kind: "service", createdAt: "2026-11-26T02:00:00.000Z" },
+        {
+          id: "nc-shot", author: "agent",
+          content: 'screenshot allegato mostra "fermo: tetto di spesa"',
+          kind: "comment", createdAt: "2026-11-26T02:10:00.000Z",
+          media: [nodePath],
+        },
+      ],
+    });
+    await poll(h);
+
+    const t = h.task();
+    expect(t.status).toBe("review");
+    expect(t.previewImage).toBeTruthy();
+    expect(existsSync(t.previewImage!)).toBe(true);
+    expect(readFileSync(t.previewImage!)).toEqual(Buffer.from(bytes));
+  });
+
+  it("un allegato sparito dal nodo (null) arriva una volta, senza quel percorso, e non viene ritentato", async () => {
+    // `fetchMedia` answering `null` is the node's own doc for a DEFINITIVE
+    // absence (403/404, the file never there or gone): the comment must still
+    // land, missing only that attachment, not be retried forever.
+    const nodePath = "/home/node-user/.topics/media/9a850b73-screenshot.png";
+    let current = report({ comments: [] });
+    const h = harness({ bundle: new Uint8Array([1]), readRun: () => Promise.resolve(current), media: {} });
+    h.seed();
+    await dispatch(h);
+    await poll(h); // seeds
+
+    current = report({
+      comments: [
+        {
+          id: "nc-shot", author: "agent", content: "screenshot allegato.",
+          kind: "comment", createdAt: "2026-11-27T02:10:00.000Z", media: [nodePath],
+        },
+      ],
+    });
+    await poll(h, 3); // well past NODE_MEDIA_RETRY_POLLS: a `null` is never a retry
+
+    const landed = h.comments().filter((c) => c.messageId === "nc-shot");
+    expect(landed).toHaveLength(1);
+    expect(landed[0].media ?? []).toEqual([]);
+    expect(landed[0].content).toContain("screenshot.png");
+    expect(h.calls.filter((c) => c === `media:${nodePath}`)).toHaveLength(1);
+  });
+
+  it("un allegato che lancia errori passeggeri viene ritentato, e se continua a farlo arriva comunque senza immagine dopo il tetto", async () => {
+    const nodePath = "/home/node-user/.topics/media/9a850b73-screenshot.png";
+    let current = report({ comments: [] });
+    let throwing = true;
+    const h = harness({
+      bundle: new Uint8Array([1]),
+      readRun: () => Promise.resolve(current),
+      fetchMedia: async () => { if (throwing) throw new Error("timeout"); return new Uint8Array([9]); },
+    });
+    h.seed();
+    await dispatch(h);
+    await poll(h); // seeds
+
+    current = report({
+      comments: [
+        {
+          id: "nc-shot", author: "agent", content: "screenshot allegato.",
+          kind: "comment", createdAt: "2026-11-27T02:10:00.000Z", media: [nodePath],
+        },
+      ],
+    });
+    await poll(h); // 1st try: throws, not yet mirrored
+    expect(h.comments().some((c) => c.messageId === "nc-shot")).toBe(false);
+
+    throwing = false; // a transient failure heals before the cap
+    await poll(h);
+    const healed = h.comments().filter((c) => c.messageId === "nc-shot");
+    expect(healed).toHaveLength(1);
+    expect(healed[0].media).toBeTruthy();
+  });
+
+  it("un allegato che lancia SEMPRE arriva senza immagine dopo NODE_MEDIA_RETRY_POLLS tentativi, mai prima e mai dopo", async () => {
+    const nodePath = "/home/node-user/.topics/media/9a850b73-screenshot.png";
+    let current = report({ comments: [] });
+    const h = harness({
+      bundle: new Uint8Array([1]),
+      readRun: () => Promise.resolve(current),
+      fetchMedia: async () => { throw new Error("gateway timeout"); },
+    });
+    h.seed();
+    await dispatch(h);
+    await poll(h); // seeds
+
+    current = report({
+      comments: [
+        {
+          id: "nc-shot", author: "agent", content: "screenshot allegato.",
+          kind: "comment", createdAt: "2026-11-27T02:10:00.000Z", media: [nodePath],
+        },
+      ],
+    });
+    await poll(h, NODE_MEDIA_RETRY_POLLS - 1);
+    expect(h.comments().some((c) => c.messageId === "nc-shot")).toBe(false);
+
+    await poll(h); // the NODE_MEDIA_RETRY_POLLS-th try: gives up and mirrors anyway
+    const landed = h.comments().filter((c) => c.messageId === "nc-shot");
+    expect(landed).toHaveLength(1);
+    expect(landed[0].media ?? []).toEqual([]);
+
+    await poll(h, 2); // already mirrored: no further fetch, no duplicate
+    expect(h.comments().filter((c) => c.messageId === "nc-shot")).toHaveLength(1);
   });
 
   it("an agent signing agent:<id> on the node keeps its comment, so the review does not say there was no summary", async () => {

@@ -442,7 +442,7 @@ export function dueDateChip(
 
 /**
  * Scheduled chip: the run outside Topics that works this card, as «who · when»
- * in Europe/Rome (e.g. «Jarvis · gio 12/11 10:00»). `null` = no scheduled run.
+ * in the viewer's time zone (e.g. «Jarvis · gio 12/11 10:00»). `null` = no scheduled run.
  * The card is planned work, not queued work: the dispatcher leaves it alone.
  */
 export function scheduledChip(
@@ -454,11 +454,28 @@ export function scheduledChip(
   if (!s?.by) return null;
   const when = s.at ? new Date(s.at) : null;
   const at = when && !Number.isNaN(when.getTime())
-    ? new Intl.DateTimeFormat(locale, { timeZone: 'Europe/Rome', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    ? new Intl.DateTimeFormat(locale, { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
       .format(when).replace(',', '')
     : null;
   const label = at ? `${s.by} · ${at}` : s.by;
   return { label, title: tr('board.card.scheduledTitle', { label }) };
+}
+
+/**
+ * «Rimanda a»: on a `backlog` card with a `wakeAt`, shows when it comes back
+ * to `todo` on its own (e.g. «back Thu 26/11 09:00»). `null` elsewhere.
+ */
+export function wakeChip(
+  task: Pick<BoardTask, 'wakeAt' | 'status'>,
+  tr: Translate,
+  locale?: string,
+): { label: string; title: string } | null {
+  if (task.status !== 'backlog' || !task.wakeAt) return null;
+  const when = new Date(task.wakeAt);
+  if (Number.isNaN(when.getTime())) return null;
+  const at = new Intl.DateTimeFormat(locale, { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .format(when).replace(',', '');
+  return { label: tr('board.card.wakeAt', { date: at }), title: tr('board.card.wakeAtTitle', { date: at }) };
 }
 
 /**
@@ -575,6 +592,8 @@ export interface BoardTask {
   dueDate?: string;
   /** The scheduled run outside Topics that works this card (who, when). Absent = none. */
   scheduled?: { by: string; at: string | null };
+  /** «Rimanda a»: the card wakes itself back to `todo` at this instant. ON THE WIRE only while pending. */
+  wakeAt?: string;
   createdAt: string;
   /** ON THE WIRE: it arrives only when it has a value (absent = never happened). */
   completedAt?: string;
@@ -667,6 +686,13 @@ export interface BoardTask {
   stayLocal?: boolean;
   /** When the overflow moved it off this machine because the Mac was full. */
   overflowedAt?: string;
+  /**
+   * Per-card override of the board's auto-merge switch: `'board'` (follow the
+   * board's own switch, the default), `'yes'` (land on its own even with the
+   * switch off), `'no'` (stay in review even with the switch on). Absent on an
+   * older server reads the same as `'board'`.
+   */
+  autoMergeIntent?: 'board' | 'yes' | 'no';
   /** Who opened the card: `human`, `agent:<name>`, `cron:<name>` (`shared/created-by.ts`); absent/null = born before the field. */
   createdBy?: string | null;
   /** Channel or session the card was opened from; absent on old cards. */
@@ -937,6 +963,9 @@ export interface UpdateTaskBody {
   text?: string;
   description?: string | null;
   kanbanOrder?: number;
+  /** «Rimanda a»: a future ISO instant that returns the card from `backlog`
+   *  to `todo` on its own. Sending any OTHER `status` without this clears it. */
+  wakeAt?: string | null;
   /** http(s) URL of the reviewable output; empty string clears it. */
   outputUrl?: string;
   /** Screenshot della consegna per la card (path assoluto allowlistato);
@@ -951,6 +980,8 @@ export interface UpdateTaskBody {
   machineId?: string | null;
   /** "This Mac only": the overflow never moves the card when the Mac is full. */
   stayLocal?: boolean;
+  /** Per-card override of the board's auto-merge switch; see `BoardTask.autoMergeIntent`. */
+  autoMergeIntent?: 'board' | 'yes' | 'no';
   /** Gate: don't dispatch until this root task is done; null clears it. */
   blockedByTaskId?: string | null;
   /** When blocked, hand the new agent the blocker's session context. */

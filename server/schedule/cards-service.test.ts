@@ -26,7 +26,7 @@ describe("card a calendario", () => {
   };
   beforeEach(() => {
     db = freshDb();
-    for (const file of ["20261014225051-scheduled-cards.sql", "20261121105631-scheduled-jobs.sql"]) {
+    for (const file of ["20261014225051-scheduled-cards.sql", "20261121105631-scheduled-jobs.sql", "20261126180000-scheduled-delivery-guards.sql", "20261128222054-scheduled-jobs-next-run-zone.sql"]) {
       db.run(readFileSync(join(import.meta.dir, "../db/migrations", file), "utf8"));
     }
     current = new Date("2026-10-19T06:00:00.000Z");
@@ -47,6 +47,29 @@ describe("card a calendario", () => {
     expect(tasks()[0]?.status).toBe("backlog");
     expect(db.query("SELECT label FROM task_labels WHERE task_id=?").get(tasks()[0]?.id)).toEqual({ label: "feature" });
     expect(scheduled.list(PID)[0]?.lastResult).toBe("created");
+  });
+
+  // With no zone given the recurrence FOLLOWS the user: it is saved as "local" and the next run is
+  // recounted in the zone of right now, not in the one of the day it was written.
+  test("senza fuso si salva «local» e il prossimo giro segue la zona di adesso", () => {
+    let zone = "Europe/Rome";
+    scheduled = createScheduledCardsService(db, () => current, () => zone);
+    const card = scheduled.create({ projectId: PID, text: "Controlla", status: "backlog", labels: [], cron: "0 9 * * *" });
+    expect(card.timeZone).toBe("local");
+    expect(card.nextRunAt).toBe("2026-10-19T07:00:00.000Z");
+    const savedZone = () => (db.query("SELECT next_run_zone FROM scheduled_jobs WHERE id = ?").get(card.id) as { next_run_zone: string | null }).next_run_zone;
+    expect(savedZone()).toBe("Europe/Rome");
+    zone = "Asia/Kolkata";
+    scheduled.setEnabled(card.id, PID, false);
+    expect(scheduled.setEnabled(card.id, PID, true).nextRunAt).toBe("2026-10-20T03:30:00.000Z"); // 09:00 in Kolkata (03:30Z) had already passed today
+    expect(savedZone()).toBe("Asia/Kolkata");
+  });
+
+  test("un fuso dato resta fisso anche quando l'utente viaggia", () => {
+    scheduled = createScheduledCardsService(db, () => current, () => "Asia/Kolkata");
+    const card = scheduled.create({ projectId: PID, text: "Controlla", status: "backlog", labels: [], cron: "0 9 * * *", timeZone: "Europe/Rome" });
+    expect(card.timeZone).toBe("Europe/Rome");
+    expect(card.nextRunAt).toBe("2026-10-19T07:00:00.000Z");
   });
 
   test("salta la successiva se la precedente è aperta e salva il motivo", () => {
@@ -108,7 +131,7 @@ describe("card a calendario", () => {
 describe("last result of a recurrence (review finding)", () => {
   test("a run that never created a card is not shown as created", () => {
     const db = freshDb();
-    for (const file of ["20261014225051-scheduled-cards.sql", "20261121105631-scheduled-jobs.sql"]) db.run(readFileSync(join(import.meta.dir, "../db/migrations", file), "utf8"));
+    for (const file of ["20261014225051-scheduled-cards.sql", "20261121105631-scheduled-jobs.sql", "20261126180000-scheduled-delivery-guards.sql", "20261128222054-scheduled-jobs-next-run-zone.sql"]) db.run(readFileSync(join(import.meta.dir, "../db/migrations", file), "utf8"));
     const service = createScheduledCardsService(db, () => new Date("2026-10-19T06:00:00.000Z"));
     const card = service.create({ projectId: PID, text: "x", status: "backlog", labels: [], cron: "0 9 * * 1", timeZone: "UTC" });
     db.run(`INSERT INTO scheduled_job_runs (id, job_id, occurrence_key, scheduled_for, status, reason, created_at)

@@ -1,5 +1,6 @@
 /**
  * @covers KANBAN-10
+ * @covers KANBAN-124
  *
  * Dispatch resumption after a server restart: this file and
  * task-dispatcher-interrupted.test.ts are where that requirement is exercised.
@@ -18,6 +19,7 @@ import { toolsForProfile } from "../mcp/topics-mcp-server";
 import { createTaskService, LAND_ACTION_LABEL, type TaskService } from "./tasks";
 import { createTaskDispatcher, summarizeToolInput, type DispatcherDeps } from "./task-dispatcher";
 import { longCommandsRule, rotateFrom } from "./task-dispatcher-support";
+import { restoreTimeZone, systemClock, systemDay } from "../../tests/helpers/system-clock";
 
 /** Cuts the PREVIEW_RULE block out of a composed envelope by STRUCTURE (first line "REVIEW EVIDENCE", last "One single gate"), not by searching for the constant: a test that looks for the constant it just interpolated cannot fail. */
 function extractPreviewRule(envelope: string): string | null {
@@ -217,6 +219,20 @@ describe("task-dispatcher", () => {
     expect(h.dispatcher.isInFlight("t1")).toBe(true);
     const comments = h.svc.get("t1")!.comments;
     expect(comments.some((comment) => comment.content.includes("Setup fallito (exit 7)") && comment.content.includes("config non valido"))).toBe(true);
+  });
+
+  it("the kickoff says a future step is a card linked with blockedByTaskId, never a promise in a comment", async () => {
+    const h = harness();
+    h.svc.updateBoardSettings(PID, { autoDispatch: true });
+    seedTask(h.db, { id: "t1", status: "todo" });
+
+    await h.dispatcher.tick(PID);
+    await flush();
+
+    expect(h.turns.length).toBe(1);
+    expect(h.turns[0].content).toContain("A FUTURE STEP IS A CARD, NEVER A PROMISE IN A COMMENT");
+    expect(h.turns[0].content).toContain('create_task(text=<step>, blockedByTaskId="t1")');
+    h.dispatcher.shutdown();
   });
 
   it("una domanda a META' TURNO porta il chip a needs_input, e il rilascio lo riporta a working", async () => {
@@ -3709,7 +3725,7 @@ describe("la coda deve dire il vero", () => {
 
 describe("cancello: non si ridispaccia lavoro già su main", () => {
   /** Banco di prova con la sonda del commit di consegna sotto controllo. */
-  function withProbe(risposta: boolean | null | (() => Promise<never>)) {
+  function withProbe(risposta: boolean | null | (() => Promise<never>), mainIsRed?: boolean) {
     const chieste: Array<{ repoPath: string; commit: string }> = [];
     const h = harness({
       deliveryLanded: async (repoPath, commit) => {
@@ -3717,6 +3733,7 @@ describe("cancello: non si ridispaccia lavoro già su main", () => {
         if (typeof risposta === "function") return risposta();
         return risposta;
       },
+      ...(mainIsRed === undefined ? {} : { mainIsRed: async () => mainIsRed }),
     });
     h.svc.updateBoardSettings(PID, { autoDispatch: true });
     h.svc.setGlobalCap({ auto: false, max: 2 });
@@ -3751,6 +3768,32 @@ describe("cancello: non si ridispaccia lavoro già su main", () => {
     const storico = h.svc.get("t1")!.comments.filter((c) => c.kind === "status").map((c) => c.content).join("\n");
     expect(storico).toContain("c2d20879");
     expect(storico).toContain("già dentro main");
+    h.dispatcher.shutdown();
+  });
+
+  it("riaperta dalla CI rossa su main dopo il land: NON si chiude, riparte l'agente (26/11)", async () => {
+    const { h } = withProbe(true);
+    seedTask(h.db, { id: "t1", status: "todo", deliveryBranch: "topics/ardent-grouse", deliveryCommit: "c2d20879ffffffffffffffffffffffffffffffff" });
+    h.db.run("UPDATE tasks SET reopened_actor = 'system', reopened_by = 'system' WHERE id = 't1'");
+    h.svc.addComment({ taskId: "t1", author: "system", content: "La CI su main è rossa dopo il land: check:spec-coverage" });
+
+    await h.dispatcher.tick(PID);
+    await flush();
+
+    expect(h.task("t1")!.status).not.toBe("done");
+    h.dispatcher.shutdown();
+  });
+
+  it("riaperta dalla CI rossa ma main è tornata verde (riparata altrove): si chiude come già su main", async () => {
+    const { h } = withProbe(true, false);
+    seedTask(h.db, { id: "t1", status: "todo", deliveryBranch: "topics/ardent-grouse", deliveryCommit: "c2d20879ffffffffffffffffffffffffffffffff" });
+    h.db.run("UPDATE tasks SET reopened_actor = 'system', reopened_by = 'system' WHERE id = 't1'");
+    h.svc.addComment({ taskId: "t1", author: "system", content: "La CI su main è rossa dopo il land: check:spec-coverage" });
+
+    await h.dispatcher.tick(PID);
+    await flush();
+
+    expect(h.task("t1")!.status).toBe("done");
     h.dispatcher.shutdown();
   });
 
@@ -4409,11 +4452,74 @@ describe("l'envelope non parla italiano", () => {
     const { h, kickoff } = await envelopeDiKickoff();
     // I rami che devono essere davvero nel testo: senza questa riga il cancello
     // sotto passerebbe anche su un envelope a cui manca metà.
-    for (const ramo of ["PLAN FIRST", "AUTOMATIC PRIORITY", "open subtask(s)", "PRE-REVIEW CHECKS", "REVIEW EVIDENCE", "THE SEVEN CODE GATES", "THE REPO IS ENGLISH", "A VERSION BUMP IS ONE COMMAND", "Start now."]) {
+    for (const ramo of ["PLAN FIRST", "AUTOMATIC PRIORITY", "open subtask(s)", "PRE-REVIEW CHECKS", "REVIEW EVIDENCE", "THE SEVEN CODE GATES", "THE REPO IS ENGLISH", "A VERSION BUMP IS ONE COMMAND", "THE USER'S CLOCK", "Start now."]) {
       expect(kickoff).toContain(ramo);
     }
     expect(italianRows(kickoff)).toEqual([]);
     h.dispatcher.shutdown();
+  });
+
+  // The user's clock line is in ALL three envelopes (kickoff, fan-out, resume), from one helper. The
+  // expected time comes from the operating system (`date`), not from the library the code uses, and the
+  // zones have stable rules (CI runs on Linux with another ICU table).
+  const clockSentence = (zone: string, atMs: number) => `their time zone is ${zone} and it is ${systemDay(zone, atMs)} ${systemClock(zone, atMs)} there now`;
+  const ZONES_CLOCK = ["Europe/Rome", "America/New_York", "Asia/Kolkata"] as const;
+
+  /** The clock sentence is true for one of the two minutes the test may have crossed. */
+  function expectClock(text: string, zone: string, before: number, after: number) {
+    expect(text.includes(clockSentence(zone, before)) || text.includes(clockSentence(zone, after))).toBe(true);
+  }
+
+  it("il kickoff dice il fuso dell'utente e la sua ora, riletti a ogni dispatch", async () => {
+    const saved = process.env.TZ;
+    try {
+      for (const zone of ZONES_CLOCK) {
+        process.env.TZ = zone;
+        const before = Date.now();
+        const { h, kickoff } = await envelopeDiKickoff();
+        expectClock(kickoff, zone, before, Date.now());
+        h.dispatcher.shutdown();
+      }
+    } finally {
+      restoreTimeZone(saved);
+    }
+  });
+
+  it("il kickoff di fan-out porta la stessa riga dell'orologio", async () => {
+    const saved = process.env.TZ;
+    try {
+      process.env.TZ = "America/New_York";
+      const before = Date.now();
+      const { h, kickoff } = await envelopeDiKickoff(2);
+      expect(kickoff).toContain("ATTEMPT 1 of 2");
+      expect(kickoff).toContain("THE USER'S CLOCK");
+      expectClock(kickoff, "America/New_York", before, Date.now());
+      h.dispatcher.shutdown();
+    } finally {
+      restoreTimeZone(saved);
+    }
+  });
+
+  it("la ripresa porta la riga dell'orologio, riletta quando l'agente torna", async () => {
+    const saved = process.env.TZ;
+    try {
+      for (const zone of ["Europe/Rome", "Asia/Kolkata"] as const) {
+        process.env.TZ = zone;
+        const h = harness();
+        h.svc.updateBoardSettings(PID, { autoDispatch: true });
+        seedTask(h.db, { id: "t1", status: "in_progress", assignedTopicId: "topic-live" });
+        const before = Date.now();
+        void h.dispatcher.resume("t1", "also rename the docs");
+        await flush();
+        const testo = h.turns[0]!.content;
+        expect(testo).toContain("Human update on task");
+        expectClock(testo, zone, before, Date.now());
+        expect(italianRows(testo)).toEqual([]);
+        h.dispatcher.shutdown();
+      }
+    } finally {
+      restoreTimeZone(saved);
+    }
   });
 
   it("il kickoff di fan-out, che è un contratto diverso e quindi un testo diverso", async () => {

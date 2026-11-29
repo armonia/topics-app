@@ -26,6 +26,7 @@
 import { createInterface } from "readline";
 import { BRIDGED_BROWSER_ENDPOINTS } from "../browser-tool-spec";
 import { callGoogleCall, callSendMail } from "./outbound-tools";
+import { callCreateScheduledJob, callDeleteScheduledJob, callListScheduledJobs, callPauseScheduledJob, callRunScheduledJob } from "./schedule-tools";
 import { RUN_COMMAND_BOARD_DESCRIPTION, callRunCommand, isBoardProfile } from "./command-tools";
 import { answerResourceMethod, callShowView, showViewCallResult } from "./view-tools";
 import { hasCommandShell } from "../lib/command-process";
@@ -44,7 +45,7 @@ import { callListAgents, callReadAgent, callSendToAgent, callSpawnAgent, callSto
 import { callReadChatMessages, callSendChatMessage } from "./chat-tools";
 import {
   callCommentGlobalTask, callCommentTask, callCreateGlobalTask, callCreateTask, callGetGlobalTask, callGetTask,
-  callLabelTask, callListGlobalTasks, callListTasks, callUpdateGlobalTask, callUpdateTask, callWaitForCondition,
+  callLabelTask, callListGlobalTasks, callListTasks, callUpdateGlobalTask, callUpdateTask, callWaitForCondition, callWaitForMail, callCancelMailWait, callReadMail, callSearchMail,
 } from "./board-tools";
 import { callApprovalPrompt, callAskUserQuestion } from "./human-prompt-tools";
 
@@ -347,6 +348,11 @@ export const TOOL_HANDLERS: Record<
   import_chrome: (a, t) => callImportChrome(a, t as { domains?: unknown; profile?: unknown; dry_run?: unknown; browser?: unknown }),
   run_script: (a, t) => callRunScript(a, t),
   run_command: (a, t) => callRunCommand(a, t),
+  create_scheduled_job: (a, t) => callCreateScheduledJob(a, t),
+  list_scheduled_jobs: (a, t) => callListScheduledJobs(a, t),
+  run_scheduled_job: (a, t) => callRunScheduledJob(a, t),
+  pause_scheduled_job: (a, t) => callPauseScheduledJob(a, t),
+  delete_scheduled_job: (a, t) => callDeleteScheduledJob(a, t),
   list_processes: (a, t) => callListProcesses(a, t),
   read_process_output: (a, t) => callReadProcessOutput(a, t),
   wait_for_process: (a, t) => callWaitForProcess(a, t),
@@ -408,6 +414,10 @@ export const TOOL_HANDLERS: Record<
         : undefined,
     }),
   wait_for_condition: (a, t) => callWaitForCondition(a, t),
+  wait_for_mail: (a, t) => callWaitForMail(a, t),
+  cancel_mail_wait: (a, t) => callCancelMailWait(a, t),
+  read_mail: (a, t) => callReadMail(a, t),
+  search_mail: (a, t) => callSearchMail(a, t),
   move_session_to_project: (a, t) => callMoveToProject(a, t as { project_path?: unknown }),
   // `onProgress` for the foreground wait: a beat per empty leg (SUBAGENT-13).
   spawn_agent: (a, t, ctx) =>
