@@ -193,7 +193,7 @@ async function pollOutbound(
     }
     if (!body) throw new Error(`${tool}: empty response from topics-app`);
     if (body.unknown) {
-      throw new Error(`${tool}: this mail may already have gone out - ${body.reason || "the server stopped while it was leaving"}. Do NOT ask again: the server checks the sent folder by itself, sends it again (once) only when the folder proves it did not leave (an Exchange mail is never resent by itself), and writes the outcome on the card.`);
+      throw new Error(`${tool}: this mail may already have gone out and is NOT sent again - ${body.reason || "the server stopped while it was leaving"}. Check the sent folder before asking again.`);
     }
     if (body.refused) {
       throw new Error(`${tool}: nothing was done - ${body.reason || "the person did not confirm"}`);

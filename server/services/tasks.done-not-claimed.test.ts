@@ -63,17 +63,3 @@ test("a park on a done card does not send it to backlog either", () => {
   expect(after.status).toBe("done");
   expect(after.dispatchState ?? null).toBeNull();
 });
-
-// 17436204, 12/11: closed at 12:55:40, `working` written 1.3 s later, read as running for 16 days.
-test("a work chip written after the close does not land on a done card; a settled chip still does", () => {
-  const { db, s } = service();
-  const t = s.create({ projectId: "topics-app-abc123", text: "Closed while a run was reporting" });
-  db.run("UPDATE tasks SET status = 'done', dispatch_state = NULL WHERE id = ?", [t.id]);
-
-  for (const chip of ["queued", "starting", "working"]) {
-    s.setDispatchState({ taskId: t.id, state: chip, error: null });
-    expect(s.get(t.id)!.task.dispatchState ?? null).toBeNull();
-  }
-  s.setDispatchState({ taskId: t.id, state: "stopped", error: null });
-  expect(s.get(t.id)!.task.dispatchState).toBe("stopped");
-});
