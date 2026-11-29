@@ -1,0 +1,41 @@
+/** The strings of the mail rules panel in English, the mirror of `i18n-mail-rules-it.ts`. A leaf: it imports only its type. */
+import type { Dict } from './i18n-types';
+
+const MAIL_RULES_EN: Dict = {
+  'mailRules.intro': 'Rules handle the mail of a mailbox on their own. They alert you, open a card in the backlog or prepare a draft. They never send.',
+  'mailRules.empty': 'No rules yet.',
+  'mailRules.noMailbox': 'No mailbox has rules turned on.',
+  'mailRules.rules': 'Rules',
+  'mailRules.history': 'What the rules did',
+  'mailRules.historyEmpty': 'Nothing yet.',
+  'mailRules.from': 'from {value}',
+  'mailRules.subject': 'subject has «{value}»',
+  'mailRules.class': 'class {value}',
+  'mailRules.always': 'every mail',
+  'mailRules.action.alert': 'Alert me',
+  'mailRules.action.card': 'Open a card',
+  'mailRules.action.draft': 'Prepare a draft',
+  'mailRules.stop': 'stops the rules after it',
+  'mailRules.disabled': 'off',
+  'mailRules.up': 'Move up',
+  'mailRules.down': 'Move down',
+  'mailRules.enable': 'Turn on',
+  'mailRules.disable': 'Turn off',
+  'mailRules.remove': 'Remove',
+  'mailRules.new': 'New rule',
+  'mailRules.field.mailbox': 'Mailbox',
+  'mailRules.field.name': 'Name',
+  'mailRules.field.from': 'Verified sender',
+  'mailRules.field.subject': 'Subject contains',
+  'mailRules.field.class': 'Class (given by the model)',
+  'mailRules.field.project': 'Project of the card',
+  'mailRules.field.stop': 'Stop the rules after this one',
+  'mailRules.save': 'Save rule',
+  'mailRules.saveFailed': 'The rule was not saved.',
+  'mailRules.loadFailed': 'Could not read the rules.',
+  'mailRules.status.pending': 'waiting',
+  'mailRules.status.done': 'done',
+  'mailRules.status.failed': 'failed',
+};
+
+export default MAIL_RULES_EN;

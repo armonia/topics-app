@@ -13,7 +13,7 @@ export interface MailRuleCondition {
   messageClass?: string;
 }
 
-export interface MailRule {
+export interface MailRuleView {
   id: string;
   mailbox: string;
   /** 1-based place in the order of its mailbox. */
@@ -47,8 +47,8 @@ export interface MailRuleActionRow {
 }
 
 /** The rules of one mailbox, in the order the server runs them. */
-export function rulesByMailbox(rules: readonly MailRule[]): Array<{ mailbox: string; rules: MailRule[] }> {
-  const groups = new Map<string, MailRule[]>();
+export function rulesByMailbox(rules: readonly MailRuleView[]): Array<{ mailbox: string; rules: MailRuleView[] }> {
+  const groups = new Map<string, MailRuleView[]>();
   for (const rule of rules) {
     const list = groups.get(rule.mailbox);
     if (list) list.push(rule);
@@ -67,7 +67,7 @@ export function conditionParts(condition: MailRuleCondition): Array<{ field: 'fr
 }
 
 /** Where a rule goes when moved one place up (-1) or down (+1); null at the edge. */
-export function movedPosition(rule: MailRule, siblings: number, direction: -1 | 1): number | null {
+export function movedPosition(rule: MailRuleView, siblings: number, direction: -1 | 1): number | null {
   const next = rule.position + direction;
   return next < 1 || next > siblings ? null : next;
 }

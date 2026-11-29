@@ -10,7 +10,7 @@ import type { ProfileStats, DiscordPresenceStatus, DiscordActivity as DiscordAct
 import type { ProfilePrivacy, FollowCounts } from '../../../shared/profile';
 import type { FriendshipState } from '../../../shared/friendship';
 import { request } from './apiBase';
-import type { MailRule, MailRuleActionRow, MailRuleMailbox } from './mailRules';
+import type { MailRuleView, MailRuleActionRow, MailRuleMailbox } from './mailRules';
 
 export interface DashboardKPIs {
   throughputDay: number;
@@ -744,19 +744,19 @@ export const worktreesApi = {
 
 /** Mail rules (rule P9): the rules per mailbox and the history of what they did. */
 export const mailRulesApi = {
-  async list(): Promise<{ rules: MailRule[]; mailboxes: MailRuleMailbox[] }> {
-    return request<{ rules: MailRule[]; mailboxes: MailRuleMailbox[] }>('/mail-rules');
+  async list(): Promise<{ rules: MailRuleView[]; mailboxes: MailRuleMailbox[] }> {
+    return request<{ rules: MailRuleView[]; mailboxes: MailRuleMailbox[] }>('/mail-rules');
   },
   /** A refusal comes as an `ApiError` carrying the server's reason in `message`. */
-  async create(rule: Pick<MailRule, 'mailbox' | 'name' | 'condition' | 'actions'> & { stop?: boolean }): Promise<MailRule> {
-    return request<MailRule>('/mail-rules', { method: 'POST', body: JSON.stringify(rule) });
+  async create(rule: Pick<MailRuleView, 'mailbox' | 'name' | 'condition' | 'actions'> & { stop?: boolean }): Promise<MailRuleView> {
+    return request<MailRuleView>('/mail-rules', { method: 'POST', body: JSON.stringify(rule) });
   },
-  async setEnabled(id: string, enabled: boolean): Promise<MailRule> {
-    return request<MailRule>(`/mail-rules/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ enabled }) });
+  async setEnabled(id: string, enabled: boolean): Promise<MailRuleView> {
+    return request<MailRuleView>(`/mail-rules/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ enabled }) });
   },
   /** `position` is 1-based inside the rule's mailbox. */
-  async move(id: string, position: number): Promise<{ rules: MailRule[] }> {
-    return request<{ rules: MailRule[] }>(`/mail-rules/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ position }) });
+  async move(id: string, position: number): Promise<{ rules: MailRuleView[] }> {
+    return request<{ rules: MailRuleView[] }>(`/mail-rules/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ position }) });
   },
   async remove(id: string): Promise<void> {
     await request<{ ok: true }>(`/mail-rules/${encodeURIComponent(id)}`, { method: 'DELETE' });
