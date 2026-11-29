@@ -7,8 +7,7 @@ Exit 0 = the node is ready, the card starts. Non-zero exit = the card stays
 queued and retries in 5 minutes; the reason (stderr) lands on the card.
 
 Three steps:
-  1. try the tunnel; only if it does not answer, wake the PC (TOPICS_NODE_WAKE_CMD, if set)
-     and wait for the tunnel to answer;
+  1. wake the PC (TOPICS_NODE_WAKE_CMD, if set) and wait for the tunnel to answer;
   2. bring the repo's default branch to the PC with an incremental git bundle:
      the PC has no GitHub token, origin stays the GitHub URL (the node finds the
      project by origin);
@@ -89,43 +88,26 @@ def repo_key(origin):
     return f"{m.group(1).lower()}/{path.lower()}"
 
 
-def tunnel_answers():
-    """(True, "") when the node answers through the tunnel, else (False, why)."""
-    try:
-        urllib.request.urlopen(f"http://127.0.0.1:{LPORT}/api/topics", timeout=4)
-        return True, ""
-    except urllib.error.HTTPError as e:
-        if e.code in (401, 403):  # the node answers: without a cookie a 401 is correct
-            return True, ""
-        return False, f"HTTP {e.code}"
-    except Exception as e:  # tunnel not up yet
-        return False, str(e)
-
-
 def wake_and_wait():
-    # The tunnel is tried FIRST: a PC that answers is awake, and running the wake command on it
-    # only gives the hook a failing winwake to veto the card with (28/11: the veto counted as a
-    # failed wake and shut the node's seats for hours while it was up).
-    ok, last = tunnel_answers()
-    if ok:
-        return
     if WAKE_CMD:
         try:
             r = run(shlex.split(WAKE_CMD), timeout=180)
         except subprocess.TimeoutExpired:
             fail("node-prep: the PC did not wake up in 180 s (TOPICS_NODE_WAKE_CMD)")
-        # Exit 3 = this Mac is not on the PC's network (winwake: «sulla_lan» false), e.g. abroad.
-        # Not a broken machine: the wake cannot travel from here, and the dispatcher sends cards
-        # again as soon as the PC beats on its own (wake breaker, beatClosesWindow).
-        if r.returncode == 3:
-            fail("node-prep: the PC cannot be woken from here (this Mac is on another network): cards go to it as soon as it answers on its own")
         if r.returncode != 0:
             fail(f"node-prep: the PC does not wake up (wake command exit {r.returncode}): {r.stdout.strip()[-200:]}")
     deadline = time.time() + 90
+    last = ""
     while time.time() < deadline:
-        ok, last = tunnel_answers()
-        if ok:
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{LPORT}/api/topics", timeout=4)
             return
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403):  # the node answers: without a cookie a 401 is correct
+                return
+            last = f"HTTP {e.code}"
+        except Exception as e:  # tunnel not up yet
+            last = str(e)
         time.sleep(3)
     fail(f"node-prep: the PC is awake but the tunnel to the node (127.0.0.1:{LPORT}) does not answer: {last}")
 
