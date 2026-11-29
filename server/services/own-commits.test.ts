@@ -15,6 +15,7 @@ import {
 } from "./own-commits";
 import { defaultRunGit, type GitRunner } from "./own-commits";
 import { defaultRunGit as landRunGit } from "./task-automerge";
+import { gitRunner as drawerRunGit } from "../routes/tasks-git";
 import { deriveKind } from "../../shared/task-labels";
 import { RESIDUE_SUBJECT } from "./worktree-residue";
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "fs";
@@ -713,6 +714,24 @@ describe("own-commits: the land's real runner forwards stdin", () => {
       git(repo, "checkout", "-q", "main");
       expect(await listOwnCommits(repo, "topics/card", { runGit: landRunGit })).toEqual([m]);
       expect(await countOwnCommits(repo, "topics/card", { runGit: landRunGit })).toBe(1);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("own-commits: the drawer's real runner forwards stdin", () => {
+  test("a commit shared with another local branch is not counted as the card's own", async () => {
+    const repo = initRepo("own-commits-drawerrunner-");
+    try {
+      git(repo, "checkout", "-q", "-b", "topics/other");
+      commit(repo, "f.txt", "f", "foreign work");
+      git(repo, "checkout", "-q", "-b", "topics/card");
+      commit(repo, "m.txt", "m", "card work");
+      const m = git(repo, "rev-parse", "HEAD");
+      git(repo, "checkout", "-q", "main");
+      expect(await listOwnCommits(repo, "topics/card", { runGit: drawerRunGit })).toEqual([m]);
+      expect(await countOwnCommits(repo, "topics/card", { runGit: drawerRunGit })).toBe(1);
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
