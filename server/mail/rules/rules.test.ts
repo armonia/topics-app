@@ -12,6 +12,7 @@ import type { Mailbox } from "../inbox/mailboxes";
 import { commandClassifier, modelRequest } from "./classify";
 import { cardText, createMailRules } from "./engine";
 import { actionHistory, createRule, moveRule, owedMessages, validateRule } from "./store";
+import type { MailRule } from "./types";
 type NewRule = { mailbox: string; name: string; condition: MailRule["condition"]; actions: MailRule["actions"]; stop?: boolean };
 import { ACTION_KINDS, RuleRefused, type RuleAction } from "./types";
 
