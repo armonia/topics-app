@@ -19,6 +19,7 @@
  */
 import type { ProvidersSnapshot } from "../../shared/types";
 import { CLAUDE_CODING_PROVIDERS } from "../../shared/task-coding-models";
+import { stripCtrl } from "../lib/strip-ctrl";
 import { getPrimaryRole, reportStaleAnswer } from "../lib/primary-role";
 import { noteNodeAnswer } from "../lib/primary-boot-hold";
 import type { WorktreePlanEntryPayload } from "../../shared/worktree-plan";
@@ -265,6 +266,12 @@ export interface NodeClient {
   putWorktreePolicy(input: { baseUrl: string; token: string; policy: WorktreePolicy; dryRun?: boolean }): Promise<NodePolicyResult>;
   /** One cleanup pass on the node now, or (`dryRun`) its preview. */
   worktreeGc(input: { baseUrl: string; token: string; dryRun?: boolean }): Promise<Record<string, unknown>>;
+}
+
+/** A name a node gives itself comes from outside: control characters out, and a DNS-sized ceiling. */
+function cleanHostname(raw: unknown): string | null {
+  const text = stripCtrl(raw)?.slice(0, 253);
+  return text ? text : null;
 }
 
 export interface NodeVersion {
@@ -686,7 +693,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
       return {
         version: typeof out.version === "string" && out.version ? out.version : null,
         worktreeStandard: out.worktreeStandard === 1,
-        hostname: typeof out.hostname === "string" && out.hostname ? out.hostname : null,
+        hostname: cleanHostname(out.hostname),
       };
     },
 

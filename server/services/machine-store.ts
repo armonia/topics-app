@@ -105,6 +105,7 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
     `),
     getById: db.prepare(`SELECT * FROM machines WHERE id = ?`),
     getByHostname: db.prepare(`SELECT * FROM machines WHERE hostname = ?`),
+    getByBaseUrl: db.prepare(`SELECT * FROM machines WHERE base_url = ? ORDER BY created_at LIMIT 1`),
     list: db.prepare(`SELECT * FROM machines ORDER BY last_heartbeat_at DESC`),
     refresh: db.prepare(`
       UPDATE machines SET
@@ -123,7 +124,7 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
       SELECT * FROM machines WHERE updated_at = $now AND status = 'offline' AND id != $localId
     `),
     rename: db.prepare(`UPDATE machines SET name = ?, updated_at = ? WHERE id = ?`),
-    setHostname: db.prepare(`UPDATE machines SET hostname = ?, updated_at = ? WHERE id = ?`),
+    setHostname: db.prepare(`UPDATE machines SET hostname = ?, updated_at = ? WHERE id = ? AND hostname = ?`),
     setSlots: db.prepare(`UPDATE machines SET slots = ?, updated_at = ? WHERE id = ?`),
     insertNode: db.prepare(`
       INSERT INTO machines
@@ -254,7 +255,8 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
     },
     upsertNode({ hostname: host, name, baseUrl }) {
       const now = new Date().toISOString();
-      const existing = stmts.getByHostname.get(host) as { id: string } | null;
+      // A row renamed by `setNodeHostname` is no longer under the URL host: found again by its address.
+      const existing = (stmts.getByHostname.get(host) ?? stmts.getByBaseUrl.get(baseUrl)) as { id: string } | null;
       const id = existing?.id ?? randomUUID();
       if (existing) {
         stmts.refreshNode.run({ $id: id, $name: name, $base_url: baseUrl, $now: now });
@@ -269,7 +271,9 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
     },
     setNodeHostname(id, host) {
       if (!host || stmts.getByHostname.get(host)) return null;
-      const res = stmts.setHostname.run(host, new Date().toISOString(), id);
+      const current = stmts.getById.get(id) as { hostname: string } | null;
+      if (!current) return null;
+      const res = stmts.setHostname.run(host, new Date().toISOString(), id, current.hostname);
       if (res.changes === 0) return null;
       const row = stmts.getById.get(id);
       return row ? rowToMachine(row) : null;

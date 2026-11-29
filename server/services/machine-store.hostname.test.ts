@@ -33,6 +33,18 @@ describe("setNodeHostname", () => {
   });
 });
 
+describe("pairing the same node again after the rename", () => {
+  it("finds the renamed row by its address: one row, same id", () => {
+    const machines = store();
+    const node = machines.upsertNode({ hostname: "127.0.0.1:3401", name: "Cloud node", baseUrl: "http://127.0.0.1:3401" });
+    machines.setNodeHostname(node.id, "real-node");
+    const again = machines.upsertNode({ hostname: "127.0.0.1:3401", name: "Cloud node", baseUrl: "http://127.0.0.1:3401" });
+    expect(again.id).toBe(node.id);
+    expect(again.hostname).toBe("real-node");
+    expect(machines.list().filter((m) => m.baseUrl === "http://127.0.0.1:3401")).toHaveLength(1);
+  });
+});
+
 describe("the probe and the node's own name", () => {
   function probeOf(machines: ReturnType<typeof store>, reported: string | null) {
     return createNodeProbe({
