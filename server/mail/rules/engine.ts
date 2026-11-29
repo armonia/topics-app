@@ -10,6 +10,7 @@
  *     key makes harmless. Nothing here sends a mail.
  */
 import type { Database } from "bun:sqlite";
+import { createBeat } from "../../lib/beat";
 import type { TaskService } from "../../services/tasks";
 import type { InboxAlert } from "../inbox/inbox";
 import type { Mailbox } from "../inbox/mailboxes";
@@ -128,21 +129,12 @@ export function createMailRules(options: RulesOptions) {
     return out;
   }
 
-  let timer: ReturnType<typeof setInterval> | null = null;
-  let running = false;
+  const beat = createBeat(sweep, "mail-rules", BEAT_MS);
   return {
     onStored,
     sweep,
-    start(): void {
-      if (timer) return;
-      timer = setInterval(() => {
-        if (running) return;
-        running = true;
-        void sweep().catch((error) => console.warn("[mail-rules] round failed:", error)).finally(() => { running = false; });
-      }, BEAT_MS);
-      timer.unref?.();
-    },
-    stop(): void { if (timer) clearInterval(timer); timer = null; },
+    start: beat.start,
+    stop: beat.stop,
   };
 }
 
