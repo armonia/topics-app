@@ -152,6 +152,22 @@ export function isThreadSpeech(comment: { kind?: string | null } | null | undefi
 }
 
 /**
+ * A word a PERSON typed, not the system narrating in their name. Two readers
+ * share this exact rule - `personSpokeSinceReview` (auto-land.ts) and the
+ * node's late-comment gate (node-late-comment.ts) - and a copy of either
+ * drifting from the other is how a quiet annotation or a status/service row
+ * ended up read as a person speaking. `isThreadSpeech` drops a status/service
+ * row, `quiet` drops an annotation nobody addressed to the agent, and only
+ * `user`/`guest` count as a person - `agent`, `system`, `dispatcher` and
+ * free-text agent signatures do not.
+ */
+export function isPersonSpeech(comment: { kind?: string | null; author: string; quiet?: boolean | null } | null | undefined): boolean {
+  if (!comment || !isThreadSpeech(comment) || comment.quiet) return false;
+  const who = commentAuthorLabel(comment.author).kind;
+  return who === 'user' || who === 'guest';
+}
+
+/**
  * The question at the end of the conversation, including one followed by its
  * own delivery summary. Only a shared, nonempty assistant-message anchor and
  * the same agent author prove that a delivery belongs to that question.

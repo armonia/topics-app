@@ -5,33 +5,26 @@
  * to take a later comment into a live run. The lane cancels such a run and requeues
  * the card, so the new run's brief carries the comment.
  */
-import { isMachineNote, PARKED_STOPPED } from "../../shared/board";
-import { isThreadSpeech } from "../../shared/board-questions";
-import { commentAuthorLabel } from "../../shared/comment-author";
+import { isMachineNote, isPersonSpeech, PARKED_STOPPED } from "../../shared/board";
 import type { NodeSlot, RemoteNodeHost } from "./task-dispatcher-remote-node";
 
 export const NODE_COMMENT_NOTE = "Il tuo commento è arrivato alla corsa nuova";
 
 /**
- * True when a person wrote after `briefedAt`. Same predicate `personSpokeSinceReview` uses
- * (`auto-land.ts`): `isThreadSpeech` drops a status/service row, `quiet` drops an annotation
- * nobody addressed to the agent (KANBAN-129's own queue-hold rewrite loops through this gate
- * every few minutes and must never relaunch a run on its own note), and only `user`/`guest`
- * count as a person — `agent`, `system`, `dispatcher` and free-text agent signatures do not.
- * A comment signed `user` can still be the MACHINE's own narration (the Stop button's note,
- * written under the human's name so the status trail reads right) — `isMachineNote` tells
- * those apart from words a person actually typed.
+ * True when a person wrote after `briefedAt`. `isPersonSpeech` (`shared/board-questions.ts`)
+ * is the same predicate `personSpokeSinceReview` uses (`auto-land.ts`): it drops a
+ * status/service row, a `quiet` annotation nobody addressed to the agent (KANBAN-129's
+ * own queue-hold rewrite loops through this gate every few minutes and must never relaunch
+ * a run on its own note), and anyone but `user`/`guest`. A comment signed `user` can still be
+ * the MACHINE's own narration (the Stop button's note, written under the human's name so the
+ * status trail reads right) — `isMachineNote` tells those apart from words a person actually typed.
  */
 export function hasLatePersonComment(
   comments: ReadonlyArray<{ author: string; kind?: string; quiet?: boolean | null; content: string; createdAt: string }>,
   briefedAt: string,
 ): boolean {
   const cut = Date.parse(briefedAt);
-  return comments.some((c) => {
-    if (!isThreadSpeech(c) || c.quiet) return false;
-    const who = commentAuthorLabel(c.author).kind;
-    return (who === "user" || who === "guest") && !isMachineNote(c.content) && Date.parse(c.createdAt) > cut;
-  });
+  return comments.some((c) => isPersonSpeech(c) && !isMachineNote(c.content) && Date.parse(c.createdAt) > cut);
 }
 
 /** A Stop parked the card on purpose (`backlog` + `PARKED_STOPPED`): a standing decision, not a brief to answer. */
@@ -64,6 +57,12 @@ export function createLateCommentGate(
       if (isParked(got?.task)) return false;
       try { await client().cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation }); }
       catch (err) { log(`nodo: la corsa ${node.runId} non si è cancellata dopo un commento`, err); return false; }
+      // Stop-then-Start can both land while `cancelRun` is in the air, binding the card to a
+      // BRAND NEW run before this one comes back: that new run's own `inFlight` bookkeeping
+      // must never be torn down or requeued a second time here, so the slot still has to point
+      // at the exact run we just cancelled before touching it.
+      const stillOnThisRun = inFlight.get(taskId);
+      if (!stillOnThisRun || stillOnThisRun.node?.runId !== node.runId) return false;
       lastNodeRun.delete(taskId);
       inFlight.delete(taskId);
       // Stop can land while `cancelRun` is in the air: re-read the card before relaunching it, or
