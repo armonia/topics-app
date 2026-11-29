@@ -47,6 +47,22 @@ export interface HubMachine {
   spend?: { eur: number; cap: number; warn: number; over: boolean } | null;
   servers?: { id: number; name: string; type: string; since: number; eurHour: number; ci: boolean }[];
   actions?: HubMachineAction[];
+  /** Stable host names this machine answers to (what a paired node reports as its `hostname`). */
+  hosts?: string[];
+}
+
+const hostKey = (v: string | undefined | null) => (v ?? '').trim().toLowerCase();
+
+/** The node the hub machine IS, matched on data: the node's host against the hub's hosts, its server names and its id. Never the shown name. */
+export function nodeOfHubMachine<N extends { hostname: string }>(m: HubMachine, nodes: readonly N[]): N | null {
+  const keys = new Set([m.id, ...(m.hosts ?? []), ...(m.servers ?? []).map((s) => s.name)].map(hostKey).filter(Boolean));
+  return nodes.find((n) => keys.has(hostKey(n.hostname))) ?? null;
+}
+
+/** The nodes no hub machine claims: they keep a row of their own. */
+export function nodesWithoutHubMachine<N extends { hostname: string }>(machines: readonly HubMachine[], nodes: readonly N[]): N[] {
+  const claimed = new Set(machines.map((m) => nodeOfHubMachine(m, nodes)).filter((n): n is N => n !== null));
+  return nodes.filter((n) => !claimed.has(n));
 }
 
 /** The rows to list: every machine of the hub except the local one. */
