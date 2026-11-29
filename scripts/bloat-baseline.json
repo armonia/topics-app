@@ -295,7 +295,7 @@
   "min_clone_lines": 20,
   "duplicated_lines": 290,
   "clone_groups": 11,
-  "max_over_files": 153,
+  "max_over_files": 154,
   "files": {
     "client/src/App.tsx": 1140,
 
@@ -632,7 +632,9 @@
 
     "server/services/external-proxy.ts": 926,
 
-    "server/services/preview-manager.ts": 925,
+    "server/services/preview-manager.test.ts": 982,
+
+    "server/services/preview-manager.ts": 1098,
 
     "server/services/relay-client.ts": 1300,
 
@@ -642,7 +644,7 @@
 
     "server/services/task-automerge.test.ts": 1103,
 
-    "server/services/task-automerge.ts": 1895,
+    "server/services/task-automerge.ts": 2026,
 
     "server/services/task-dispatcher-admission.test.ts": 812,
 
@@ -774,7 +776,7 @@
       "expires": "2026-12-31"
     },
     "server/services/task-automerge.ts": {
-      "why": "Land no longer refuses a checkout for any modified file, only an overlap with what the merge changes (card d6b0fdf4); the foreign-ancestry probe moved to a scratch worktree so it never resets a live checkout: raised 1765 -> 1895 across this card's commits; the exception clears once this branch is in main and the base ref catches up.",
+      "why": "Land no longer refuses a checkout for any modified file, only an overlap with what the merge changes (card d6b0fdf4); the foreign-ancestry probe moved to a scratch worktree so it never resets a live checkout: raised 1765 -> 1895 across this card's commits. Raised again 1895 -> 2026 by card d0594aca: the manual-merge manifest repair must report back through onRealigned, or the foreign-commits gate recounts ahead against a stale total. The exception clears once this branch is in main and the base ref catches up.",
       "expires": "2026-12-15"
     },
 
@@ -796,6 +798,16 @@
     "server/providers/native/auth.ts": {
       "why": "Entered main over the threshold before this gate could refuse it (card f3c5a186); to be split in its own card.",
       "expires": "2026-12-31"
+    },
+
+    "server/services/preview-manager.ts": {
+      "why": "D20 visual proof wired into every exit branch (own evidence, placeholder/503, blank shot), not only the happy path (card 2acf8de5): raised 925 -> 1098 in the same commit; the exception clears once this branch is in main and the base ref catches up.",
+      "expires": "2026-12-15"
+    },
+
+    "server/services/preview-manager.test.ts": {
+      "why": "New tests for the three D20 exit branches that used to skip the visual proof silently (card 2acf8de5): new offender at 982 in the same commit; the exception clears once this branch is in main and the base ref catches up.",
+      "expires": "2026-12-15"
     }
   }
 }
