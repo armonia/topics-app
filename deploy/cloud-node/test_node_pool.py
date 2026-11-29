@@ -152,6 +152,8 @@ class FakeNode:
         self.paused = set()               # boards whose starts the node holds (`dispatchPaused`)
         self.probe_rc = 0                 # exit of the read of the node's queue
         self.refuse_pause = self.refuse_resume = False
+        self.restart_rc = 0               # exit of `systemctl restart topics.service`
+        self.api_down = False             # the node's server does not answer (curl cannot connect)
 
     def dropin(self):
         try:
@@ -174,7 +176,10 @@ class FakeNode:
         if "claude_task_id like" in cmd:
             if self.probe_rc:
                 return R(self.probe_rc, "", "python3: not found")
-            return R(0, "\n".join(sorted({b for b, _ in self.queue})) + "\n")
+            # as QUEUE_BOARDS_SQL: a board already paused on the node is not named
+            return R(0, "\n".join(sorted({b for b, _ in self.queue if b not in self.paused})) + "\n")
+        if self.api_down and ("dispatchPaused" in cmd or "healthz" in cmd):
+            return R(7, "", "curl: (7) Failed to connect")
         m = re.search(r"/api/boards/([^/ ]+)/settings", cmd)
         if m and "dispatchPaused" in cmd:
             on = re.search(r'dispatchPaused\\":(true|false)', cmd).group(1) == "true"
@@ -224,6 +229,8 @@ class FakeNode:
                 self._restart()
             return R(0)
         if "systemctl restart" in cmd:
+            if self.restart_rc:
+                return R(self.restart_rc, "", "Job for topics.service failed")
             self._restart()
             return R(0)
         return R(0)
@@ -591,6 +598,120 @@ class LosslessRealign(unittest.TestCase):
         sl = self.lap()
         self.assertEqual(n.paused, set())
         self.assertNotIn("queue_held", sl)
+
+    # A pause nobody lifts is the defect this hold must never become (28/11: a queue turned off by the
+    # usage brake stayed off for three hours and nobody saw it). Every way the hold can end, it ends running.
+
+    def test_an_adoption_restart_that_fails_gives_the_queue_back(self):
+        n = self.node
+        self.mac_commit = "old"   # aligned already: only the adoption restart is left
+        n.queue, n.restart_rc = [("b1", "q1")], 1
+        self.settle(0)
+        self.running = 0
+        sl = self.lap()
+        self.assertEqual(n.restarts, 0, "the restart failed")
+        self.assertEqual(n.paused, set(), "a restart that fails does not leave the queue paused")
+        self.assertEqual(sl["slots"], self.slots, "nor the seats closed")
+        self.assertNotIn("queue_held", sl)
+        n.restart_rc = 0
+        sl = self.lap()
+        self.assertEqual(n.restarts, 1, "the adoption is tried again")
+        self.assertEqual(n.paused, set())
+        self.assertEqual(sl["slots"], self.slots)
+        self.assertNotIn("lossless_pending", sl)
+
+    def test_a_realign_restart_that_fails_gives_the_queue_back_and_does_not_pause_it_again(self):
+        n = self.node
+        n.commits.add("mac1")
+        n.queue, n.restart_rc = [("b1", "q1")], 1
+        self.settle(0)
+        self.running = 0
+        sl = self.lap()
+        self.assertEqual(sl.get("align_failed"), "mac1")
+        self.assertEqual(n.paused, set(), "the failed realign ends the hold")
+        self.assertEqual(sl["slots"], self.slots)
+        pauses = []
+        inner = n.ssh
+        np.ssh = lambda ip, cmd, timeout=120, inp=None: (pauses.append(cmd) if "dispatchPaused\\\":true" in cmd else None) or inner(ip, cmd, timeout, inp)
+        self.lap()
+        self.assertEqual(pauses, [], "a commit that failed is not retried, so its queue is not paused again")
+        self.assertEqual(n.paused, set())
+
+    def test_a_pool_that_dies_right_after_a_pause_resumes_that_board_from_its_state(self):
+        """The pool dies between the first pause and its next write. The board it paused is paused on the
+        node, so a new probe would no longer name it: only the list on disk brings it back."""
+        n = self.node
+        n.commits.add("mac1")
+        n.queue = [("b1", "q1"), ("b2", "q2")]
+        self.settle(0)
+        disk = {}
+        np.save_state = lambda s: disk.update(json.loads(json.dumps(s)))
+        inner = n.ssh
+
+        class Killed(Exception):
+            pass
+
+        def dies_after_the_first_pause(ip, cmd, timeout=120, inp=None):
+            r = inner(ip, cmd, timeout, inp)
+            if "dispatchPaused" in cmd:
+                raise Killed()
+            return r
+        np.ssh = dies_after_the_first_pause
+        self.running = 1
+        with self.assertRaises(Killed):
+            self.lap()
+        self.assertEqual(n.paused, {"b1"}, "killed with one board paused")
+        np.ssh = inner
+        self.state = json.loads(json.dumps(disk))   # a new pool, from its file
+        self.lap()
+        self.assertEqual(n.paused, {"b1", "b2"}, "the hold goes on")
+        self.running = 0
+        sl = self.lap()
+        self.assertEqual(n.restarts, 1)
+        self.assertEqual(n.paused, set(), "the board paused by the pool that died starts again")
+        self.assertEqual(sl["slots"], self.slots)
+
+    def test_a_node_server_still_down_after_the_restart_gets_its_queue_back_when_it_answers(self):
+        """The pause is in the node's database, so it outlives the restart; the new server answers later."""
+        n = self.node
+        n.commits.add("mac1")
+        n.queue = [("b1", "q1")]
+        self.settle(0)
+        restart = n._restart
+
+        def restart_and_stay_down():
+            restart()
+            n.api_down = True
+        n._restart = restart_and_stay_down
+        self.running = 0
+        sl = self.lap()
+        self.assertEqual(n.restarts, 1)
+        self.assertEqual(n.paused, {"b1"}, "the resume did not reach a server that is not up yet")
+        self.assertEqual(sl["slots"], self.slots, "the seats come back anyway")
+        self.lap()
+        self.assertEqual(n.paused, {"b1"})
+        n.api_down = False
+        sl = self.lap()
+        self.assertEqual(n.paused, set(), "resumed as soon as the server answers")
+        self.assertNotIn("queue_held", sl)
+
+    def test_a_node_server_that_restarts_by_itself_during_the_hold_gives_the_queue_back(self):
+        """A crash brought back by systemd, or a restart made by someone else, loads the drop-in: the
+        adoption is done, and the pool ends the hold without a restart of its own."""
+        n = self.node
+        self.mac_commit = "old"
+        n.queue = [("b1", "q1")]
+        self.settle(0)
+        self.running = 1
+        sl = self.lap()
+        self.assertTrue(sl.get("lossless_pending"))
+        self.assertEqual(n.paused, {"b1"})
+        n._restart()
+        sl = self.lap()
+        self.assertEqual(n.restarts, 1, "no second restart from the pool")
+        self.assertEqual(n.paused, set())
+        self.assertEqual(sl["slots"], self.slots)
+        self.assertNotIn("lossless_pending", sl)
 
 
 class StartProdWaitsForItsServer(unittest.TestCase):
