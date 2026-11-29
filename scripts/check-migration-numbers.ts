@@ -41,8 +41,11 @@
  *   bun run check:migrations                            # confronta con `main`
  *   MIGRATION_BASE_REF=origin/main bun run scripts/…    # base esplicita
  *
- * Esce 1 anche se la base non è risolvibile: un cancello che non trova niente
- * da confrontare deve dirlo, non passare in verde (b8092abe).
+ * When the base is not resolvable (a shallow clone with no `main` fetched
+ * yet, like gates:fast in CI before the fetch), the number checks cannot
+ * run and the gate says so instead of passing green by accident (b8092abe).
+ * Disk-vs-manifest drift does not depend on the base, so it still turns the
+ * gate RED without a resolved base.
  */
 import { execFileSync } from "child_process";
 import { existsSync, readdirSync, readFileSync } from "fs";
@@ -69,6 +72,7 @@ export interface DiskMigration {
 /** The actual content of the migration files on disk (not just the names). */
 export function diskMigrationContents(repoRoot: string): DiskMigration[] {
   const dir = join(repoRoot, MIGRATIONS_DIR);
+  if (!existsSync(dir)) return [];
   return readdirSync(dir)
     .filter((f) => /^\d+-.+\.sql$/.test(f))
     .map((name) => ({ name, sql: readFileSync(join(dir, name), "utf-8") }));
@@ -152,35 +156,13 @@ export function repoRootFromCwd(cwd: string): string {
 if (import.meta.main) {
   void (async () => {
   const repoRoot = repoRootFromCwd(process.cwd());
-  const explicit = process.env.MIGRATION_BASE_REF;
-  const candidates = explicit ? [explicit] : ["main", "origin/main", "refs/remotes/origin/main"];
 
-  const base = resolveBase(repoRoot, candidates);
-  if (!base) {
-    console.error(
-      `✘ base non risolvibile: nessuno di [${candidates.join(", ")}] esiste in questo checkout.\n` +
-        `  Senza base non posso dire se un numero è già preso, e un cancello che non\n` +
-        `  controlla niente NON deve uscire verde.\n` +
-        `  In CI: \`git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main\`.\n` +
-        `  In locale: passa MIGRATION_BASE_REF=<ref>.`,
-    );
-    process.exit(1);
-  }
-
-  const branch = branchMigrations(repoRoot);
-  const collisions = findNumberCollisions(branch, base.files);
-  const contatori = legacyNumbered(branch, base.files);
+  // Disk-vs-manifest drift does not depend on a base ref (main may not be
+  // fetched yet: on a shallow CI checkout gates:fast runs BEFORE the `git
+  // fetch … main` step), so it is checked first and unconditionally — a
+  // clean manifest with no resolvable base must still exit 0.
   const embedded = await loadEmbeddedMigrations(repoRoot);
   const drift = embedded ? manifestDrift(diskMigrationContents(repoRoot), embedded) : [];
-
-  if (collisions.length === 0 && contatori.length === 0 && drift.length === 0) {
-    console.log(
-      `✓ migration a posto ` +
-        `(${migrationFileNames(branch).length} file sul branch vs ${base.ref})`,
-    );
-    process.exit(0);
-  }
-
   if (drift.length > 0) {
     console.error(
       `✘ server/db/migrations-embedded.ts non rispecchia server/db/migrations/ (${drift.length} scostamento/i):\n` +
@@ -188,6 +170,32 @@ if (import.meta.main) {
         `\n\n  Rigenera il manifest:\n` +
         `  bun run scripts/gen-migrations-manifest.ts\n`,
     );
+    process.exit(1);
+  }
+
+  const explicit = process.env.MIGRATION_BASE_REF;
+  const candidates = explicit ? [explicit] : ["main", "origin/main", "refs/remotes/origin/main"];
+
+  const base = resolveBase(repoRoot, candidates);
+  if (!base) {
+    console.log(
+      `✓ manifest a posto, ma base non risolvibile: nessuno di [${candidates.join(", ")}] esiste in\n` +
+        `  questo checkout, quindi salto il controllo sui numeri (verrà ripetuto in CI dopo il fetch\n` +
+        `  di main). In locale: passa MIGRATION_BASE_REF=<ref> per controllarlo anche qui.`,
+    );
+    process.exit(0);
+  }
+
+  const branch = branchMigrations(repoRoot);
+  const collisions = findNumberCollisions(branch, base.files);
+  const contatori = legacyNumbered(branch, base.files);
+
+  if (collisions.length === 0 && contatori.length === 0) {
+    console.log(
+      `✓ migration a posto ` +
+        `(${migrationFileNames(branch).length} file sul branch vs ${base.ref})`,
+    );
+    process.exit(0);
   }
 
   // Come si rimedia è lo stesso in tutti e due i casi: il file è di questo
