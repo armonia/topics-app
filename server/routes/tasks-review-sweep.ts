@@ -141,7 +141,6 @@ export function createReviewSweep(deps: ReviewSweepDeps) {
       }
       return;
     }
-    reviewRemeasures.set(t.id, { commit: t.deliveryCommit!, at: now, tries });
     reviewMeasuring.add(t.id);
     try {
       console.warn(`[review-sweep] ${t.id.slice(0, 8)}: nessun verdetto su ${t.deliveryCommit!.slice(0, 8)}, misuro la barra (${tries}/${REVIEW_REMEASURE_TRIES})`);
@@ -151,6 +150,13 @@ export function createReviewSweep(deps: ReviewSweepDeps) {
         out = await runChecksGate(t.id, t.projectId, 60_000, undefined, leg === 0);
         if (!out || !("pending" in out)) break;
       }
+      // Interrupted (the server reloaded or swap cut it) or still pending after
+      // every leg: neither is an outcome, so the attempt below is never written
+      // and this commit gets the same try again on the next sweep. Writing the
+      // try count BEFORE the measure (the previous shape) burned one of the
+      // three tries on a measure that never ran to a verdict.
+      if (out && ("interrupted" in out || "pending" in out)) return;
+      reviewRemeasures.set(t.id, { commit: t.deliveryCommit!, at: now, tries });
       // No worktree of its own (a planted branch, a reaped worktree): the
       // throwaway checkout of the node lane, which measures up to
       // a few at once (see `node-delivery-meter.ts`) and can wait far longer than any local leg. Free this
@@ -158,7 +164,6 @@ export function createReviewSweep(deps: ReviewSweepDeps) {
       // held a local slot for up to ~80 minutes with nothing running in it
       // (reviewer feedback 27/11).
       if (out === null) { reviewMeasuring.delete(t.id); await nodeMeter.measure(t.id); return; }
-      if ("interrupted" in out || "pending" in out) return;
       // The realign may have moved the tip: the delivery is the commit just measured.
       await capturaConsegna(t.id);
       const after = svc.get(t.id)?.task;
