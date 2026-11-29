@@ -2,22 +2,171 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.41 — 2026-11-29
+
+### Sotto il cofano
+- nodes/runs: a backlog copy blocked by a live dependent stays claimable, blocks the resend too
+
+## 2.5.40 — 2026-11-29
+
+### Sotto il cofano
+- Mail read: read_mail through the adapter, search_mail over received headers, text in a frame it cannot close
+- Mail read: one MAIL_TOOLS spread keeps tool-catalog under the bloat threshold
+- **e2e** · aggiorna durate shard dal nightly del 2026-11-29 [skip ci]
+
+## 2.5.38 — 2026-11-29
+
+### Sotto il cofano
+- Node row takes the hostname the node reports, so a primary switch finds a node paired through a tunnel
+- **design** · pin spec-flow 0.8.1 and record the native-tag debt
+- Revert «Merge pull request #1893»: PANE-03b rosso su main solo con questo ramo
+- slow topics list ignores a cancelled GET; undo of a closed tab refocuses it in the store
+- Rimette #1893 su main: PANE-03b non era suo
+- fix the 3 review-blocking defects on "Nodo principale" (T8)
+- e2e F02: the slow tool runs 1200 ms, past the 250 ms anti-flash delay, and the wait names whether the body never opened or never closed
+- Re-pairing finds a renamed node by address; credentials-dir identity accepts the ACL mask; reported hostname is cleaned
+- Rename new identifiers to English words
+- Mail waits: raise dup baseline 5397 -> 5406 after merging main's drift
+- Mail waits: regenerate migrations manifest in version order after merging main
+- Re-run CI for the node hostname and identity fixes
+- Re-run CI: e2e chat red unrelated to the node hostname and identity changes
+- a live body follows its content height instead of stepping; swap-exhausted test waits for the round, not a clock
+- the content follower keeps its height across renders
+- keep the callback ref in an effect (lint)
+- follow a content change in the layout phase of its render
+- the open/close animation starts from its first painted frame
+- a fold uses a curve that is gentle at the start, so a late first frame does not step
+- the fold clock starts two frames after the fold is made
+- Re-run CI on top of main with the e2e fixes
+- swap-exhausted test: dump the state when the third round does not start (temporary diagnostic)
+- swap-exhausted test: the third round is a third registered run, not a marker file the shell may touch twice
+- nodes/runs: an idle backlog or changed-request copy is replaced by the new run instead of replayed
+- nodes/runs: a queued todo copy whose archive is refused is an error, not a second run
+
+## 2.5.37 — 2026-11-29
+
+### Sotto il cofano
+- ciclo di vita: una mail tagliata da un riavvio riprende da sola, senza doppioni
+- ciclo di vita: il git sincrono del contatore delle perdite e' dichiarato nell'elenco
+- retirePreviousRun legge node_run_id dal DB; test corsa solo nella colonna
+- la card a calendario sceglie il fuso fisso dal controllo a segmenti
+- check-bloat: i18n-en.ts registrato a 3860 con le stringhe del fuso
+
+## 2.5.36 — 2026-11-28
+
+### Sotto il cofano
+- change ciclo di vita: niente percorsi della cartella privata
+- ci-evidence: reuse the pull request already measuring an identical commit
+- Boot wait of a returning primary: every paired node must confirm the epoch, pairing stays open, and the wait is visible with a way out
+- Name the fake node behavior in American English, as the identifier gate expects
+- Show the boot wait of a returning primary at the top of the app, with the way out by hand
+- Fix the two gate findings of the boot wait: a test typed its fake identity too narrowly, and a store name the identifier gate does not know
+- Name the requirement the boot-wait tests prove, so the spec coverage sees them
+- il pin vale solo per le card in todo
+- Time zone follows the user: local schedules, long-lived processes, clock line in every envelope, setting in Appearance
+- ciclo di vita: le 14 perdite trovate dalla revisione, e l'invio tagliato resta aperto per Attilio
+- Recalculate local cron schedules when the zone changes; read hour histogram and floating iCal times in the user's zone
+- @covers MACHINE-08 on the primary tray test, add the delta spec
+- Renumber the time zone migration: 20261128110000 was taken by the card snooze on main, so the live DB would have skipped it
+- Fix CI reds: outbound set with primary:hold, deadline on claim command, banner without raw px
+- ci-evidence: fix review red after merging origin/main
+- fuso con lo stesso nome in ogni motore e card che scelgono il fuso fisso
+
+## 2.5.35 — 2026-11-28
+
+### Correzioni
+- **board** · asse memoria, il padding sinistro cresce con le cifre del massimo
+
+### Sotto il cofano
+- niente fusione su un file in parte in stage, niente scritture sopra un agente
+- wiring test for the 15 s beat
+- node-pool: il bundle porta al nodo solo i commit che origin non ha
+- barra del ciclo di vita: posti fermi come li vede il freno, sonno e Mac in viaggio
+- Write every time shown to the user in the device time zone, not a fixed one
+- ciclo di vita: T0-T5 chiuse con la barra verde, T6 resta da applicare nel repo jarvis
+- Nodo principale submenu (who commands, since when, silent primary, hand over by hand with confirmation); /api/machines names the primary (T8, 1fd5c33b)
+- **board** · DISPATCHDASH-06 cerca il grafico dentro il pannello impostazioni
+- **board** · DISPATCHDASH-06 un test per larghezza e massimo, navigazione fresca
+- **board** · DISPATCHDASH-06 accetta il massimo arrotondato dell'asse
+- findLostLines accanto al suo unico utente, perdite.ts dichiarato script a mano
+
+## 2.5.34 — 2026-11-28
+
+### Correzioni
+- **land** · lint:design-system --changed uses a lone comma, not an empty string
+
+### Sotto il cofano
+- node-pool: handover gate on Linux, best-effort local machine id write (T5 review)
+- Mail waits: realign with origin/main, record status.ts growth and dup baseline after merge
+- Mail waits: use example.* domains in address.ts RFC 5322 comment
+- Mail waits: add wait_for_mail and cancel_mail_wait to TOPICS_BRIDGE_TOOLS
+- ciclo di vita senza perdite, sette tracce e una barra sola
+- il viaggio dentro la barra (altra rete, sonno, fuso)
+- migrazione del SOUL: rifiuta di perdere righe prima di scrivere
+- una card lanciata su un nodo non resta ferma dopo un riavvio
+- freno delle accensioni: cede al battito del nodo, il veto a nodo vivo non conta
+- nella cartella viva fotografa il lavoro e non chiede lo stash
+- node-pool: il nodo si riallinea a posti pieni, anche col commit solo sul Mac
+- barra del ciclo di vita: contatore delle perdite e passaggi su una copia
+
+## 2.5.33 — 2026-11-28
+
+### Correzioni
+- **board** · one rerun per run, yes needs a green github-ci row, intent at birth on session and MCP
+- **land** · static design-system gate matches ci.yml's --changed "" form
+- **board** · skipped CI is not green, agents may only send no, tests for the settings guards and the board-door birth
+
+### Sotto il cofano
+- wake_at migration after the review-remeasure one
+- Mark the two test-only exports of the primary claim internal, so production dead code stays at zero after the merge with main
+- visual proof for the popover (card-snooze)
+- Mail waits: RFC 5322 sender, DMARC bound to the sender's domain, claim held on the wait, cancel releases the card
+- Mail waits: claim hold on the scheduled_by line, English comment and name in mail-wait tools, lower dup baseline
+- Regenerate the embedded migrations manifest after the wake_at rename
+- send_mail chat confirmation: end-to-end wiring test, prefer the pending twin, one entry for question and answer, 400 on an empty answer
+- Mail waits: tag the right rules, catalog the two new MCP tools, test the forged-sender parser
+- UTC-normalized wake, fresh mandate on release, beat wiring tested, sturdier sweep tests
+- trim status.ts under the bloat ceiling
+
+## 2.5.32 — 2026-11-28
+
+### Sotto il cofano
+- Solo Mac: ritira la corsa vecchia sul nodo prima di tornare in locale
+- type retirePreviousRun
+- Primary claim, review fixes: the claiming node boots as the primary on the restored copy, the claim needs a fresh call from the primary, only a paired node can retire this server, and a returning primary holds every write until a node answers at its epoch
+- Mail waits: split tool defs out of tool-catalog, trim status.ts, refresh golden, English names
+- viewer-zone chip, primitives in the popover, KANBAN-127
+- send_mail chat confirmation after a restart: the click is bound to the message (digest), not to the chat row
+- node-pool: role from the server's own machine id, no empty-registry primary, tunnel liveness tied to our ssh (T5 review)
+
 ## 2.5.31 — 2026-11-28
 
 ### Sotto il cofano
+- **board** · suffix the second KANBAN-93 variant
+- Primary claim: a node takes the place of a primary that died without warning, from the last replica of its DB, and the old primary stops writing at the first node answer that names a newer epoch
+- send_mail chat click on a row the register already settled: answer done, touch nothing (no error painted on a sent mail)
 - Land gates: install ceiling is a total budget, tests follow runBounded, route unmeasured path tested
 - **e2e** · aggiorna durate shard dal nightly del 2026-11-28 [skip ci]
+- Mail waits: wait_for_mail writes one row, one wake, one deadline
 
 ## 2.5.30 — 2026-11-28
+
+### Correzioni
+- **board** · read red and rerun across every workflow a CI row names; refuse an empty github-ci job
 
 ### Sotto il cofano
 - Land gates: unmeasured is not a conflict in the pre-review realign, install has a ceiling, wiring tested
 - Pane store snapshot: exit flush always writes, dedupe tests, LEAK-03 spec describes the real mechanism
+- send_mail confirmation in chat after a restart: the click on the panel sends from the register row
+- node-pool: one writer on the primary, the Mac as a node through its own outbound tunnel (T5)
+- **board** · move the workflow-row tests to their own file (bloat ceiling)
 
 ## 2.5.29 — 2026-11-28
 
 ### Novità
 - **usage** · owner guard, live-session refusal, deadline and incremental scan for top sessions
+- **board** · per-check and per-card auto-merge beyond topics-app
+- **board** · a github-ci row can name its workflow file (github-ci:<file>.yml/<job>)
 
 ### Correzioni
 - **usage** · type the transcript line instead of any (any budget)
@@ -27,6 +176,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - **design** · drop App.tsx raw-size drift past the check-design-system baseline
 - **ci** · run check-design-system --changed on pull requests too
 - **usage** · bytes-read counter as a scan argument, not a prod-dead export
+- **db** · move the auto-merge intent migration after the latest one
 - **design-system** · TopSessionsSection uses Button/TextField primitives
 
 ### Sotto il cofano
@@ -45,6 +195,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - RSS growth spec: the bar is the snapshot write count, the RSS slope is informational
 - Send a mail once even if the server restarts
 - Primary switch: launches on their way to any machine are parked before the snapshot, the VAPID keys live in the state folder the switch collects, and nothing a switch leaves in a checkout is seen by git
+- **board** · trace the auto-merge intent spec to KANBAN-127
 - Pane store snapshot: write on every sequence tick but skip identical content (fixes remote updates not persisting)
 - Primary switch: the receiver refuses before the commit a replica it cannot stop or a folder it cannot write, a failed replica stop throws before anything moves, and the sender retires only once the new primary confirms its restore; a failed restore is dropped and the sender stays the primary
 - Pane store snapshot: leave the lastSeq counter out of the content comparison
@@ -67,6 +218,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Primary switch: the tests import the replica settings and the restore status file from their own modules, so production keeps no export only a test reads
 - Revert "fix(design-system): TopSessionsSection uses Button/TextField primitives"
 - Land gates: move static gates out of task-automerge, keep bloat under ceiling
+- Solo Mac vince sul machine_id lasciato da un nodo; test del pin alla creazione
 - Review sweep: remeasure store is required, tasks.test fixture covers remeasure columns
 - Mail inbox: Gmail reads in chunks, the lease outlasts the longest round, tests catch doubles
 - Land gates: install deps in the realign worktree, unmeasured verdict, pre-review gates
@@ -307,15 +459,19 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ## 2.5.8 — 2026-11-27
 
 ### Novità
+- **board** · «Rimanda a <data>» — a backlog card wakes itself to todo
 - **deploy** · Windows node scripts move into deploy/windows-node, single node-tools list, no personal paths
 
 ### Correzioni
+- **server** · wire the wake-at release onto the schedule engine's recurring beat
 - **nodes** · retry failed attachments, test previewImage, extract delivery mainRef wiring
 - **board** · read the clock once per render in the load gauge
 - **board** · close the review's 5 blocking gaps on archive/revoke/dedupe
 - **land** · close a card whose delivery already reached main
 
 ### Sotto il cofano
+- **e2e** · «Rimanda a» menu gesture at 375/1440 -- card parks in backlog with chip
+- **kanban** · add KANBAN-123 for card snooze, point @covers at it
 - Lavori programmati 3/8: correzioni della revisione (pausa R26, timeout adattatore, campanella, ripiego, raffica 24 h, fuso)
 - Revisione del round 3: cancelli statici verdi, colonna che riapre l'isola giusta, semafori dalla sola finestra principale
 - Riga archiviata in due tempi: prima esce, poi le righe sotto risalgono

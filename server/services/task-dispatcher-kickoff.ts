@@ -8,7 +8,7 @@ import { CODE_GATES_RULE, E2E_CI_CHECK, UNIT_CI_CHECK, isCiEvidenceCheck, MAIN_C
 import { languageDirective } from "../lib/topics-agent-prompt";
 import { resolveOutputLanguage } from "./app-settings";
 import { type OutputLanguage } from "../../shared/types";
-import { GENERIC_PRODUCT_RULE, longCommandsRule, boardLanguage } from "./task-dispatcher-support";
+import { GENERIC_PRODUCT_RULE, longCommandsRule, boardLanguage, userClockLine } from "./task-dispatcher-support";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 
 export function createKickoff(ctx: DispatcherCtx) {
@@ -269,6 +269,7 @@ export function createKickoff(ctx: DispatcherCtx) {
         `  2. update_task(task_id="${task.id}", status="review")`,
         "  The board renders the options as buttons: the human answers with one click and you restart with their choice.",
         `  ${RECOMMENDED_OPTION_RULE}`,
+        `- ${userClockLine()}`,
         ...languageLine(langFor(task.projectId)),
         "Start now.",
       ].join("\n"),
@@ -340,6 +341,7 @@ export function createKickoff(ctx: DispatcherCtx) {
         // A wake that came after the turn would reach an attempt already judged.
         "- Your attempt is this ONE turn and it is judged the moment the turn ends: the rule above keeps every command you start inside it.",
         "- Close the turn with 2-3 sentences: which route you chose, what you changed and where to look. It is the only thing the human reads of you in the comparison — write it well.",
+        `- ${userClockLine()}`,
         ...languageLine(langFor(task.projectId)),
         "Start now.",
       ].join("\n"),
