@@ -30,6 +30,8 @@ export interface NodeProbeDeps {
   client: Pick<NodeClient, "readRun"> & Partial<Pick<NodeClient, "readVersion" | "codingModels" | "worktreeSummary">>;
   /** The device token of a node, `null` when this server holds none. */
   tokenOf: (machineId: string) => string | null;
+  /** Gives a node's row the name the node reports for itself; see `MachineStore.setNodeHostname`. */
+  renameHost?: (machineId: string, hostname: string) => Machine | null;
   /** Writes the heartbeat of a node (the row, nothing else) and returns it; `null` when the row is gone. */
   touch: (machineId: string) => Machine | null;
   /**
@@ -76,6 +78,10 @@ async function probeOnce(deps: NodeProbeDeps): Promise<number> {
           deps.client.codingModels?.({ baseUrl: node.baseUrl, token }).catch(() => null),
         ]);
         if (version?.version || models) row = deps.recordReported(node.id, { version: version?.version ?? null, models }) ?? row;
+        // Only a row still keyed by its URL host (the tunnel address) is renamed; a real name stays.
+        if (version?.hostname && deps.renameHost && version.hostname !== node.hostname && node.hostname === urlHost(node.baseUrl)) {
+          row = deps.renameHost(node.id, version.hostname) ?? row;
+        }
         if (version) await reportWorktrees(deps, node, token, version.worktreeStandard);
       }
       if (row) deps.onRefreshed(row);
@@ -84,6 +90,14 @@ async function probeOnce(deps: NodeProbeDeps): Promise<number> {
     }
   }));
   return answered;
+}
+
+function urlHost(baseUrl: string): string {
+  try {
+    return new URL(baseUrl).host;
+  } catch {
+    return "";
+  }
 }
 
 /** The node's worktree summary into its row; a node without the routes is skipped without a call. */

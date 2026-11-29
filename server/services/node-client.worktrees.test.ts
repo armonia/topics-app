@@ -39,9 +39,9 @@ const SUMMARY: WorktreeSummary = {
 describe("the capability and the three calls", () => {
   test("readVersion says whether the node speaks the worktree routes", async () => {
     const now = recordingClient(() => json({ version: "2.9.0", worktreeStandard: 1 }));
-    expect(await now.c.readVersion({ baseUrl: BASE, token: "t" })).toEqual({ version: "2.9.0", worktreeStandard: true });
+    expect(await now.c.readVersion({ baseUrl: BASE, token: "t" })).toEqual({ version: "2.9.0", worktreeStandard: true, hostname: null });
     const old = recordingClient(() => json({ version: "2.8.0" }));
-    expect(await old.c.readVersion({ baseUrl: BASE, token: "t" })).toEqual({ version: "2.8.0", worktreeStandard: false });
+    expect(await old.c.readVersion({ baseUrl: BASE, token: "t" })).toEqual({ version: "2.8.0", worktreeStandard: false, hostname: null });
   });
 
   test("summary, policy and cleanup go to the node routes with the node cookie and never a delegation", async () => {
@@ -93,7 +93,7 @@ describe("the heartbeat stores what the node reports", () => {
       readRun: async () => { throw new NodeError("not_found", "nf", 404); },
       readVersion: async ({ baseUrl }) => {
         if (baseUrl.includes("silent")) throw new Error("no version route");
-        return { version: "2.9.0", worktreeStandard: baseUrl.includes("current") };
+        return { version: "2.9.0", worktreeStandard: baseUrl.includes("current"), hostname: null };
       },
       worktreeSummary: async ({ baseUrl }) => { asked.push(baseUrl); return { summary: SUMMARY }; },
     };
@@ -216,5 +216,17 @@ describe("the node's summary", () => {
     releases[1]!();
     await source.refresh();
     expect(source.current()?.count).toBe(PLAN.entries.filter((e) => e.cls === "orphan").length);
+  });
+});
+
+describe("the hostname a node reports", () => {
+  test("is stripped of control characters and capped; an empty one is null", async () => {
+    const long = `bad\u001b[31mhost${"x".repeat(5000)}`;
+    const c = recordingClient(() => json({ version: "2.9.0", worktreeStandard: 1, hostname: long }));
+    const out = await c.c.readVersion({ baseUrl: BASE, token: "t" });
+    expect(out.hostname?.length).toBe(253);
+    expect(out.hostname).not.toContain("\u001b");
+    const none = recordingClient(() => json({ version: "2.9.0", hostname: "\u0001" }));
+    expect((await none.c.readVersion({ baseUrl: BASE, token: "t" })).hostname).toBeNull();
   });
 });
