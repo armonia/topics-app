@@ -22,7 +22,7 @@ import { normalizeRepositoryKey } from "../lib/delegated-agent-start";
 import { canonicalProjectIdentity } from "../lib/project-identity";
 import { createDelegatedRevocationRetry, type DelegatedRevocationRetry } from "../services/delegated-revocation-retry";
 import { SPAWN_TIMEOUT, spawnBounded } from "../lib/bounded-spawn";
-import { finishModelTokenRotation, mintModelToken, revokeModelToken } from "../services/model-proxy";
+import { mintModelToken, revokeModelToken } from "../services/model-proxy";
 import { stripCtrl } from "../lib/strip-ctrl";
 import { createMachinesOverviewRoute } from "./machines-overview";
 import { handlePrimaryHold } from "./primary-hold";
@@ -492,18 +492,7 @@ export function createMachinesRouter(ctx: AppContext, opts: { revocations?: Dele
           return json({ ok: true });
         }
         if (!machine.baseUrl) return errorResponse(400, "Only a paired node can have a model token");
-        const keepPrevious = new URL(req.url).searchParams.get("keepPrevious") === "1";
-        return json({ machineId: machine.id, token: mintModelToken(ctx.STATE_DIR, machine.id, { keepPrevious }) });
-      }
-      // Closes a rotation opened with keepPrevious: body {"keep":"new"|"old"}.
-      const finish = matchRoute(pathname, "/api/machines/:id/model-token/finish");
-      if (finish && method === "POST") {
-        const identity = ctx.requestIdentity?.(req) ?? null;
-        if (!identity || identity.role !== "owner") return json({ error: "owner required", code: "owner_required" }, 403);
-        if (!machineStore.get(finish.id)) return errorResponse(404, "Machine not found");
-        const body = await readJSON(req);
-        if (body?.keep !== "new" && body?.keep !== "old") return errorResponse(400, 'keep must be "new" or "old"');
-        return json({ ok: finishModelTokenRotation(ctx.STATE_DIR, finish.id, body.keep) });
+        return json({ machineId: machine.id, token: mintModelToken(ctx.STATE_DIR, machine.id) });
       }
     }
 
