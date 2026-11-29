@@ -92,6 +92,12 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
     note(taskId, reason);
   }
 
+  /** One leg of the gate: true when it ran out of time and another leg must go on. */
+  async function legPending(taskId: string, projectId: string, at: () => Promise<{ cwd: string; commit: string | null }>): Promise<boolean> {
+    const out = await deps.runGate(taskId, projectId, legMs, at);
+    return !!out && "pending" in out;
+  }
+
   /**
    * `beforeReview`: the same bar, measured while the card is still with its agent. Nothing is recaptured or offered
    * to the land; the answer is the red the agent has to read (null = go on to review).
@@ -109,9 +115,7 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
       try {
         const at = async () => ({ cwd: lease.cwd, commit: await lease.head() });
         for (let leg = 0; leg < maxLegs; leg++) {
-          const out = await deps.runGate(taskId, task.projectId, legMs, at);
-          if (out && "pending" in out) continue;
-          break;
+          if (!(await legPending(taskId, task.projectId, at))) break;
         }
       } finally { await lease.release().catch(() => undefined); }
       await deps.recapture(taskId);
@@ -153,9 +157,7 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
               lease = fresh;
               continue;
             }
-            const out = await deps.runGate(taskId, task.projectId, legMs, at);
-            if (out && "pending" in out) continue;
-            break;
+            if (!(await legPending(taskId, task.projectId, at))) break;
           }
         } finally {
           await lease.release().catch(() => undefined);

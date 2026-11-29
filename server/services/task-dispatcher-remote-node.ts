@@ -274,7 +274,7 @@ export interface RemoteNodeHost {
   /** Measure the planted branch's bar and offer the card to the automatic land (fire and forget). */
   measureDelivery?: (taskId: string) => Promise<void>;
   /** The bar measured before the card enters review: the red the agent must read, or null (see `node-delivery-meter.ts`). */
-  measureBeforeReview?: (taskId: string) => Promise<string | null>;
+  measureDeliveryRed?: (taskId: string) => Promise<string | null>;
   /**
    * Land one of the node's own attachments under THIS machine's media, and hand
    * back the local path. `null` = could not be saved (fetch failed, nowhere to
@@ -1300,8 +1300,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       fresh, name,
     )) return;
     // The same gate a local delivery passes: a red goes back to the agent inside its run, not into a review round.
-    if (fresh && planted.planted && !report.dispatchError && host.measureBeforeReview) {
-      const red = await host.measureBeforeReview(taskId).catch((err) => { log(`nodo: misura prima della review fallita per ${taskId}`, err); return null; });
+    if (fresh && planted.planted && !report.dispatchError && host.measureDeliveryRed) {
+      const red = await host.measureDeliveryRed(taskId).catch((err) => { log(`nodo: misura prima della review fallita per ${taskId}`, err); return null; });
       const bounced = svc.get(taskId)?.comments.filter((c) => c.author === "system" && c.content.startsWith(NODE_PRE_REVIEW_RED_NOTE)).length ?? 0;
       if (red && bounced < MAX_AUTO_BOUNCES) {
         try {
