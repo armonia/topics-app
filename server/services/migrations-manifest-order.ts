@@ -14,13 +14,23 @@ function manifestOutOfOrder(manifest: string): boolean {
 export async function repairManifestOrder(opts: {
   show: () => Promise<{ code: number; stdout: string }>;
   withWorktree: (run: (cwd: string) => Promise<void>) => Promise<void>;
-  regenerate: (cwd: string) => Promise<{ code: number }>;
-  commit: (cwd: string) => Promise<unknown>;
+  regenerate: (cwd: string) => Promise<{ code: number; stdout?: string; stderr?: string }>;
+  commit: (cwd: string) => Promise<{ code: number }>;
+  restore: (cwd: string) => Promise<unknown>;
+  log: (message: string) => void;
 }): Promise<null> {
   const shown = await opts.show();
   if (shown.code !== 0 || !manifestOutOfOrder(shown.stdout)) return null;
   await opts.withWorktree(async (cwd) => {
-    if ((await opts.regenerate(cwd)).code === 0) await opts.commit(cwd);
+    const gen = await opts.regenerate(cwd);
+    if (gen.code !== 0) {
+      opts.log(`[automerge] manifest delle migration non rigenerato in ${cwd}: ${(gen.stderr || gen.stdout || "").trim().slice(-300)}`);
+      return;
+    }
+    if ((await opts.commit(cwd)).code !== 0) {
+      await opts.restore(cwd);
+      opts.log(`[automerge] manifest delle migration riordinato ma non committato in ${cwd}: ripristinato`);
+    }
   });
   return null;
 }
