@@ -62,6 +62,7 @@ const checksFloorFields = (svc: TaskService): { checksMemFloorGB: number } =>
 import { deliverAnswer } from "../lib/ask-user-bridge";
 import { resolveCreatedSource } from "../lib/created-by";
 import { createTaskService, projectIdForPath, type TaskService } from "../services/tasks";
+import type { Task } from "../services/task-shapes";
 import { familyLinks } from "../../shared/project-family";
 import { loadFamilyRows } from "../services/project-family-rows";
 import { computeDispatchCapacity } from "../services/dispatch-capacity";
@@ -173,7 +174,10 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
   const { db, json, readJSON, matchRoute, broadcastToAll, broadcastToTopicSubscribers, getTopicBySessionKey, isPathAllowed } = ctx;
   // La SCHEDA DI CONSEGNA (l'anteprima disegnata quando non ce n'e' nessuna)
   // si scrive sotto `<dati>/media/`, cioe' dentro l'allowlist che la serve.
+  // Filled once the land module exists: a green bar starts a scheduled review pass at once.
+  let onChecksPass: ((task: Task) => void) | null = null;
   const svc = createTaskService(db, {
+    onChecksPass: (task) => onChecksPass?.(task),
     writeDeliverySheet: makeSheetWriter(ctx.APP_DATA_DIR),
     repoRootFor: opts?.repoRootFor,
     branchAheadOf: branchAheadOfMain,
@@ -231,6 +235,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
   const { resumePendingDeliveries } = checks;
   const land = createTasksLand(core, late);
   Object.assign(late, land);
+  onChecksPass = land.startScheduledPassOnGreen;
   const { cutLiveTurn, landings, enqueueLand, afterDelivery, enterCiPhase, landDirect, enqueueLandOnDone } = land;
 
   const deploy = createTasksDeploy(core);
