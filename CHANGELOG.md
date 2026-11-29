@@ -10,6 +10,8 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - slow topics list ignores a cancelled GET; undo of a closed tab refocuses it in the store
 - Rimette #1893 su main: PANE-03b non era suo
 - e2e F02: the slow tool runs 1200 ms, past the 250 ms anti-flash delay, and the wait names whether the body never opened or never closed
+- Mail waits: raise dup baseline 5397 -> 5406 after merging main's drift
+- Mail waits: regenerate migrations manifest in version order after merging main
 - a live body follows its content height instead of stepping; swap-exhausted test waits for the round, not a clock
 - the content follower keeps its height across renders
 - keep the callback ref in an effect (lint)
@@ -72,6 +74,9 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 
 ### Sotto il cofano
 - node-pool: handover gate on Linux, best-effort local machine id write (T5 review)
+- Mail waits: realign with origin/main, record status.ts growth and dup baseline after merge
+- Mail waits: use example.* domains in address.ts RFC 5322 comment
+- Mail waits: add wait_for_mail and cancel_mail_wait to TOPICS_BRIDGE_TOOLS
 - ciclo di vita senza perdite, sette tracce e una barra sola
 - il viaggio dentro la barra (altra rete, sonno, fuso)
 - migrazione del SOUL: rifiuta di perdere righe prima di scrivere
@@ -92,8 +97,11 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - wake_at migration after the review-remeasure one
 - Mark the two test-only exports of the primary claim internal, so production dead code stays at zero after the merge with main
 - visual proof for the popover (card-snooze)
+- Mail waits: RFC 5322 sender, DMARC bound to the sender's domain, claim held on the wait, cancel releases the card
+- Mail waits: claim hold on the scheduled_by line, English comment and name in mail-wait tools, lower dup baseline
 - Regenerate the embedded migrations manifest after the wake_at rename
 - send_mail chat confirmation: end-to-end wiring test, prefer the pending twin, one entry for question and answer, 400 on an empty answer
+- Mail waits: tag the right rules, catalog the two new MCP tools, test the forged-sender parser
 - UTC-normalized wake, fresh mandate on release, beat wiring tested, sturdier sweep tests
 - trim status.ts under the bloat ceiling
 
@@ -103,6 +111,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Solo Mac: ritira la corsa vecchia sul nodo prima di tornare in locale
 - type retirePreviousRun
 - Primary claim, review fixes: the claiming node boots as the primary on the restored copy, the claim needs a fresh call from the primary, only a paired node can retire this server, and a returning primary holds every write until a node answers at its epoch
+- Mail waits: split tool defs out of tool-catalog, trim status.ts, refresh golden, English names
 - viewer-zone chip, primitives in the popover, KANBAN-127
 - send_mail chat confirmation after a restart: the click is bound to the message (digest), not to the chat row
 - node-pool: role from the server's own machine id, no empty-registry primary, tunnel liveness tied to our ssh (T5 review)
@@ -115,6 +124,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - send_mail chat click on a row the register already settled: answer done, touch nothing (no error painted on a sent mail)
 - Land gates: install ceiling is a total budget, tests follow runBounded, route unmeasured path tested
 - **e2e** · aggiorna durate shard dal nightly del 2026-11-28 [skip ci]
+- Mail waits: wait_for_mail writes one row, one wake, one deadline
 
 ## 2.5.30 — 2026-11-28
 

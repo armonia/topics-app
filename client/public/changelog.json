@@ -35,6 +35,16 @@
           "scope": null
         },
         {
+          "it": "Mail waits: raise dup baseline 5397 -> 5406 after merging main's drift",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail waits: regenerate migrations manifest in version order after merging main",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "a live body follows its content height instead of stepping; swap-exhausted test waits for the round, not a clock",
           "en": "",
           "scope": null,
@@ -309,6 +319,21 @@
           "scope": null
         },
         {
+          "it": "Mail waits: realign with origin/main, record status.ts growth and dup baseline after merge",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail waits: use example.* domains in address.ts RFC 5322 comment",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail waits: add wait_for_mail and cancel_mail_wait to TOPICS_BRIDGE_TOOLS",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "ciclo di vita senza perdite, sette tracce e una barra sola",
           "en": "",
           "scope": null,
@@ -400,12 +425,27 @@
           "breaking": false
         },
         {
+          "it": "Mail waits: RFC 5322 sender, DMARC bound to the sender's domain, claim held on the wait, cancel releases the card",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail waits: claim hold on the scheduled_by line, English comment and name in mail-wait tools, lower dup baseline",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Regenerate the embedded migrations manifest after the wake_at rename",
           "en": "",
           "scope": null
         },
         {
           "it": "send_mail chat confirmation: end-to-end wiring test, prefer the pending twin, one entry for question and answer, 400 on an empty answer",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail waits: tag the right rules, catalog the two new MCP tools, test the forged-sender parser",
           "en": "",
           "scope": null
         },
@@ -444,6 +484,11 @@
         },
         {
           "it": "Primary claim, review fixes: the claiming node boots as the primary on the restored copy, the claim needs a fresh call from the primary, only a paired node can retire this server, and a returning primary holds every write until a node answers at its epoch",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail waits: split tool defs out of tool-catalog, trim status.ts, refresh golden, English names",
           "en": "",
           "scope": null
         },
@@ -500,6 +545,11 @@
           "en": "",
           "scope": "e2e",
           "breaking": false
+        },
+        {
+          "it": "Mail waits: wait_for_mail writes one row, one wake, one deadline",
+          "en": "",
+          "scope": null
         }
       ]
     }
