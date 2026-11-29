@@ -160,6 +160,19 @@ describe("create", () => {
     expect(s.update({ taskId: t.id, actor: "human", by: "u", patch: { planFirst: false } }).planFirst).toBe(false);
   });
 
+  test("autoMergeIntent defaults to 'board' and is settable at birth by any caller", () => {
+    expect(s.create({ projectId: PID, text: "default" }).autoMergeIntent).toBe("board");
+    const t = s.create({ projectId: PID, text: "opted in", autoMergeIntent: "yes" });
+    expect(t.autoMergeIntent).toBe("yes");
+    expect(s.get(t.id)!.task.autoMergeIntent).toBe("yes");
+  });
+
+  test("autoMergeIntent is updatable, and only to one of board/yes/no", () => {
+    const t = s.create({ projectId: PID, text: "x" });
+    expect(s.update({ taskId: t.id, actor: "human", by: "u", patch: { autoMergeIntent: "no" } }).autoMergeIntent).toBe("no");
+    expect(() => s.update({ taskId: t.id, actor: "human", by: "u", patch: { autoMergeIntent: "sometimes" as any } })).toThrow(TaskServiceError);
+  });
+
   test("rejects empty text and create-done", () => {
     expect(() => s.create({ projectId: PID, text: "  " })).toThrow(TaskServiceError);
     expect(() => s.create({ projectId: PID, text: "y", status: "done" })).toThrow(/done/);
@@ -1964,6 +1977,9 @@ describe("il costo di una lista non cresce con le righe", () => {
    * migration 20260816174500) hanno aggiunto ~53 byte per task: misurato 1.653.
    * Rialzato a 1.750 il 18/08, quando `urlProbeStatus` e `urlProbeCheckedAt`
    * (migration 20260818164410) hanno aggiunto ~40 byte per task: misurato 1.716.
+   * Raised to 1.800 on 26/11, when `autoMergeIntent` (always present, like
+   * `stayLocal`; migration 20261126190000) added ~23 bytes per task: measured
+   * 1.773.
    * Alzarlo è legittimo SOLO perché il pavimento è cresciuto per una ragione
    * dichiarata — due campi che la card in review usa per decidere se mostrare
    * il link all'anteprima viva — e non perché il payload si è ingrassato di
@@ -1986,7 +2002,7 @@ describe("il costo di una lista non cresce con le righe", () => {
     const magra = s.list({ scope: "all", rootsOnly: true });
     expect(magra.length).toBe(300);
     const testo = JSON.stringify({ tasks: magra });
-    expect(testo.length / magra.length).toBeLessThan(1750);
+    expect(testo.length / magra.length).toBeLessThan(1800);
     // Strutturale: i due pesi che questo cambio toglie non sono nel payload.
     expect(testo).not.toContain("d".repeat(300));  // la descrizione intera
     expect(testo).not.toContain("x".repeat(300));  // la coda dei check
@@ -2424,6 +2440,11 @@ describe("la lista e il dettaglio dicono la stessa cosa, campo per campo", () =>
          ci_after = '{"commit":"abc1234","who":"human","repo":null,"at":"2020-01-01T00:00:00.000Z"}',
          -- 20261111140000: the plain-words summary and the key it came from.
          for_you = '{"asked":"a","happened":"b","done":"c","remains":"d","options":[]}', for_you_key = 'k',
+         -- The review-sweep measure count: non-default values so the
+         -- list/detail comparison covers all three columns.
+         remeasure_commit = 'abc1234', remeasure_tries = 2, remeasure_at = 1700000000000,
+         -- 20261128110000: «Rimanda a». Same reason as the columns above.
+         wake_at = '2020-01-01T00:00:00.000Z',
          -- 20261127050252: the classifier's read of whether the task must touch this machine's own files outside any repo.
          dispatch_locality = 'local'
        WHERE id = ?`,

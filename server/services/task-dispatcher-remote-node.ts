@@ -18,22 +18,27 @@
  * with a fake node, a fake clock and no repository at all
  * (`task-dispatcher-remote-node.test.ts`).
  */
+import { basename } from "node:path";
 import { isModelUnavailable, MODEL_SKIP_MS } from "./dispatch-overflow";
 import { wakeBreaker, hangBreaker } from "./wake-breaker";
 import { awaitsHuman } from "../../shared/workflow";
 import { NODE_UNREACHABLE_ERROR } from "../../shared/board";
 import type { Task, TaskService } from "./tasks";
 import { returnEmptyNodeRunToTodo } from "./task-dispatcher-remote-node-empty";
-import { isNodeError, type BundleResult, type CreateRunBody, type NodeRunBinding, type NodeRunReport } from "./node-client";
+import { isNodeError, type BundleResult, type CreateRunBody, type NodeRunBinding, type NodeRunComment, type NodeRunReport } from "./node-client";
 import type { DelegatedRunPolicy } from "../lib/delegated-agent-start";
 import type { PlantBranchInput, PlantBranchResult } from "./node-branch-plant";
 import type { OutboundMessage } from "../../shared/ws-outbound";
 import { CLOUD_HOLD_KEY, parseCloudWeeklyLimit, type CloudWeeklyLimit } from "../lib/cloud-weekly-limit";
 import { setProviderHold } from "../lib/provider-hold";
 import { BRANCH_NOWHERE_REASON, carriedBranch, UNPLANTED_DELIVERY_COMMIT } from "./branch-on-origin";
+import type { BundleReach } from "./branch-on-origin";
 import { defaultLifecycleHooks, type HookOutcome, type LifecycleHookRunner } from "./lifecycle-hooks";
 import { nodeRunDescription, withNodeRunLanguage } from "./node-run-brief";
 import type { OutputLanguage } from "../../shared/types";
+import { createRunWithBundle } from "./node-bundle-ladder";
+import { type LaunchEntry, launchesInFlight, type ParkDeps, parkRun, runsOn } from "./task-dispatcher-remote-node-park";
+import { deviceTimeZone } from "../lib/device-time-zone";
 
 /**
  * THE REMOTE LANE'S HOST CAPABILITY: how this board talks to a paired node, and
@@ -57,6 +62,8 @@ export interface NodeDeps {
   }) => Promise<{ runId: string }>;
   readRun: (input: { baseUrl: string; token: string; runId: string; delegation?: NodeRunBinding }) => Promise<NodeRunReport>;
   fetchBundle: (input: { baseUrl: string; token: string; runId: string; delegation?: NodeRunBinding }) => Promise<BundleResult>;
+  /** One attachment's bytes, by the exact path the node's own comment declared. Absent on an older node: media never mirrors. */
+  fetchMedia?: (input: { baseUrl: string; token: string; runId: string; path: string; delegation?: NodeRunBinding }) => Promise<Uint8Array | null>;
   cancelRun: (input: { baseUrl: string; token: string; runId: string; delegation?: NodeRunBinding }) => Promise<void>;
   /** Where that machine answers, `null` when it is not a paired node. */
   baseUrlOf: (machineId: string) => string | null;
@@ -103,7 +110,7 @@ export interface NodeDeps {
    * The card's branch as a git bundle, for a node that cannot reach origin
    * (it answered `branch_unreachable`). `null` = no local branch to send.
    */
-  bundleBranch?: (input: { projectId: string; branch: string }) => Promise<Uint8Array | null>;
+  bundleBranch?: (input: { projectId: string; branch: string; reach?: BundleReach }) => Promise<Uint8Array | null>;
   /** The checkout of a project on THIS machine: the `cwd` the `node-run` hook starts in. */
   projectPathOf?: (projectId: string) => string | null;
   /**
@@ -143,6 +150,8 @@ export interface NodeSlot {
   retireFails?: number;
   /** Consecutive polls answered with a cloud account error (see `NODE_SETUP_POLLS`). Reset by any answer. */
   setupFails?: number;
+  /** Consecutive EXCEPTION failures of a comment's attachment fetch, by comment id (see `NODE_MEDIA_RETRY_POLLS`). */
+  mediaRetries?: Map<string, number>;
 }
 
 /**
@@ -201,6 +210,14 @@ export const NODE_SETUP_POLLS = 3;
 export const NODE_RETIRE_TRIES = 5;
 
 /**
+ * Consecutive polls a comment's attachment may fail with an EXCEPTION (a
+ * timeout, a 5xx) before it is mirrored anyway, missing that attachment.
+ * `fetchMedia` answering `null` is not counted here at all: that is the
+ * node telling us the file is gone for good, not a hiccup to retry.
+ */
+export const NODE_MEDIA_RETRY_POLLS = 3;
+
+/**
  * Polls a run may sit in review with no branch, and no reason for it, before the
  * card lands empty. On the node the system delivery writes the status and then
  * the branch, about half a second apart: on 26/10 a poll that fell in between
@@ -214,7 +231,7 @@ const NODE_RETRY_MINUTES = 5;
 /** The opening of the one note a card leaves when it leaves a blocked node (`deferForSilentNode`). */
 const NODE_LEFT_NOTE = "Tolta dal nodo bloccato";
 /** "22:25": when a breaker closes, as the card's notes say it. */
-const hourLabel = (ms: number): string => new Date(ms).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+const hourLabel = (ms: number): string => new Date(ms).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit", timeZone: deviceTimeZone() });
 /** Longest wait for a node to archive one retired mirror: past it, the next round tries again. */
 export const MIRROR_CANCEL_TIMEOUT_MS = 10_000;
 
@@ -226,6 +243,7 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
 
 // The three chips this lane writes. Plain literals in the dispatcher too: they
 // are the same three strings the board renders, not a shared enum.
+const CHIP_STARTING = "starting";
 const CHIP_WORKING = "working";
 const CHIP_BLOCKED = "blocked";
 const CHIP_WAITING = "waiting";
@@ -254,6 +272,14 @@ export interface RemoteNodeHost {
   captureDelivery?: (taskId: string) => Promise<boolean>;
   /** Measure the planted branch's bar and offer the card to the automatic land (fire and forget). */
   measureDelivery?: (taskId: string) => Promise<void>;
+  /**
+   * Land one of the node's own attachments under THIS machine's media, and hand
+   * back the local path. `null` = could not be saved (fetch failed, nowhere to
+   * write it): the comment then mirrors without that attachment, never blocking
+   * on it. Absent host = media never mirrors, same as an older node without
+   * `client.fetchMedia`.
+   */
+  saveNodeMedia?: (input: { taskId: string; commentId: string; nodePath: string; bytes: Uint8Array }) => string | null;
   log: (msg: string, err?: unknown) => void;
   /** Broadcast the updated task so live boards move the chip. */
   emit: (task: Task) => void;
@@ -267,7 +293,7 @@ export interface RemoteNodeHost {
     args: Parameters<TaskService["release"]>[0],
     opts?: { announce?: boolean },
   ) => Task;
-  deferWait: (taskId: string, reason: string, minutes?: number, source?: "agent" | "machine") => Task;
+  deferWait: (taskId: string, reason: string, minutes?: number, source?: "agent" | "machine", mail?: { until: string; waitId: string }) => Task;
   delegatedPolicyForTask?: (taskId: string) => DelegatedRunPolicy | null;
   /** The board's effective answer language (`langFor`). Absent = no language block. */
   languageOf?: (projectId: string) => OutputLanguage;
@@ -281,6 +307,7 @@ export interface RemoteNodeHost {
   deliveryLanded?: (repoPath: string, commit: string) => Promise<boolean | null>;
   /** This machine's own checkout for the card's project, never the node's. */
   repoPathOfTask?: (taskId: string) => string | null;
+  mainIsRed?: (repoPath: string) => Promise<boolean>;
 }
 
 export interface RemoteNodeLane {
@@ -310,6 +337,19 @@ export interface RemoteNodeLane {
   /** Cancel one confined remote run without touching another slot. */
   /** null = not remote, false = remote cancellation still unconfirmed, true = stopped. */
   cancelTask(taskId: string): Promise<boolean | null>;
+  /** Retires the run a card left on its node; false = not cancelled, the card must stay there. */
+  retirePreviousRun(task: Task): Promise<boolean>;
+  /** The runs in flight on one node: what a primary switch to that node has to wait for. */
+  runsOn(machineId: string): Array<{ taskId: string; sessionKey: string }>;
+  /** The launches on their way to ANY machine whose node has not named the run yet: a switch parks them all. */
+  launchesInFlight(): Array<{ taskId: string; sessionKey: string }>;
+  /**
+   * Stop one remote run for good and put its card back in the queue with the note:
+   * the run is cancelled on the node (best effort, the node is about to restart
+   * anyway) and `node_run_id` is cleared, so no card stays tied to a run that is gone.
+   * null = not a remote slot.
+   */
+  parkRun(taskId: string, note: string): Promise<boolean | null>;
 }
 
 export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
@@ -347,8 +387,13 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     return next;
   }
 
-  /** Cards whose launch this process started and has not finished yet (see `remoteLaunch`). */
-  const launching = new Set<string>();
+  /**
+   * Cards whose launch this process started and has not finished yet (see `remoteLaunch`), with the
+   * machine each one is launching on (see `LaunchEntry`): a switch to that machine has to see the
+   * launch from the moment it starts, not from the moment the node answers. One object per launch,
+   * so a launch that outlives its park never clears the entry of the next one.
+   */
+  const launching = new Map<string, LaunchEntry>();
 
   /**
    * Consecutive STARTS of a task answered with a cloud account error
@@ -448,6 +493,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
    * `returnEmptyNodeRunToTodo`.
    */
   function parkNodeCard(task: Task, reason: string): void {
+    // A primary switch already put the card back in the queue: parking it here would overwrite that requeue.
+    if (launching.get(task.id)?.parked) return;
     try { releaseAndEmit({ taskId: task.id, requeue: false, parkState: CHIP_BLOCKED, reason }); }
     catch (err) { log(`nodo: parcheggio della card ${task.id} non riuscito`, err); return; }
     if (task.overflowedAt) {
@@ -467,6 +514,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
   async function launchOnNode(
     task: Task,
     settings: { effort: string; model?: string; timeoutMin: number },
+    launch: LaunchEntry,
   ): Promise<void> {
     const node = host.client!;
     const machineId = task.machineId!;
@@ -574,6 +622,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         return;
       }
     }
+    // Parked by a primary switch while it was still looking up origin or pushing the branch.
+    if (launch.parked) return;
     // A node key from the first instant, before the node has named its run:
     // every local census reads the key, and an empty one counted this run as a
     // turn of THIS machine while the hook and `createRun` were still answering.
@@ -602,8 +652,28 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         log(`nodo: l'hook node-run per ${task.id} non si è avviato`, err);
         return { ok: true };
       });
+      // Parked by a primary switch while the hook was answering: the card is already back in the
+      // queue, so neither a veto nor a run born now has an owner to act for.
+      if (!host.ownsRun(task.id, runNo)) return;
       if (!verdict.ok) {
         host.endRun(task.id, runNo);
+        // A veto while the node itself is beating is not a failed wake: the machine is up and the
+        // hook could not prove it (28/11: winwake failed with the tunnel alive, four seats shut for
+        // hours), so the WAKE breaker stays untouched. It is still a refusal by a live node, counted
+        // on the hang breaker (timer only, no liveness): a node that is up and refuses every card
+        // (scp, disk, bundle) must still close, or an overflowed card never leaves it.
+        if (wakeBreaker.alive(machineId)) {
+          hangBreaker.failure(machineId);
+          const refusedUntil = hangBreaker.openUntil(machineId);
+          if (refusedUntil && !task.overflowedAt) {
+            try {
+              svc.addComment({ taskId: task.id, author: "system", kind: "service",
+                content: `«${name}» è attivo ma rifiuta le card da più tentativi: fino alle ${hourLabel(refusedUntil)} non gli mando altre card.` });
+            } catch { /* the note never blocks the deferral */ }
+          }
+          deferForSilentNode(task, `il nodo «${name}» non è pronto: ${verdict.reason}`, refusedUntil);
+          return;
+        }
         wakeBreaker.failure(machineId);
         const until = wakeBreaker.openUntil(machineId);
         // A card that leaves the node says this in its own note (`deferForSilentNode`): one note, not two.
@@ -668,21 +738,37 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         // The node cannot reach origin (it does not talk to GitHub by choice): the
         // carried branch rides with the run as a bundle, as the delivery rides back.
         if (!baseBranch || !(isNodeError(err) && err.reason === "branch_unreachable") || !node.bundleBranch) throw err;
-        const bytes = await node.bundleBranch({ projectId: task.projectId, branch: baseBranch });
-        if (!bytes) throw err;
-        created = await node.createRun({ ...runInput, body: { ...runInput.body, branchBundle: Buffer.from(bytes).toString("base64") } });
+        const bundled = await createRunWithBundle((reach) => node.bundleBranch!({ projectId: task.projectId, branch: baseBranch, reach }), (b64) => node.createRun({ ...runInput, body: { ...runInput.body, branchBundle: b64 } }));
+        if (!bundled) throw err;
+        created = bundled;
       }
       const { runId } = created;
       startSetupFails.delete(task.id);
-      lastNodeRun.set(task.id, runId);
+      const cancelCreated = async (): Promise<boolean> => {
+        try {
+          await node.cancelRun({ baseUrl, token, runId, delegation: policy ? {
+            capabilityId: policy.id,
+            subjectPersonId: policy.initiatorPersonId,
+            subjectDeviceId: policy.initiatorDeviceId,
+          } : undefined });
+          return true;
+        } catch { return false; /* best-effort */ }
+      };
+      try {
+        lastNodeRun.set(task.id, runId);
+      } catch (err) {
+        // The write is refused (the primary fence turns the DB read-only): the run is born over
+        // there and nothing here points at it, so it is cancelled now or it works orphaned.
+        await cancelCreated();
+        throw err;
+      }
       if (!host.ownsRun(task.id, runNo)) {
         // Superseded while the node was answering: the run we just created has
         // no owner here, and leaving it alive is the two-deliveries defect.
-        try { await node.cancelRun({ baseUrl, token, runId, delegation: policy ? {
-          capabilityId: policy.id,
-          subjectPersonId: policy.initiatorPersonId,
-          subjectDeviceId: policy.initiatorDeviceId,
-        } : undefined }); } catch { /* best-effort */ }
+        if (await cancelCreated()) {
+          // Gone for good: the card must not point at it (a park cleared the link before this one was written).
+          try { if (lastNodeRun.get(task.id) === runId) lastNodeRun.delete(task.id); } catch { /* the next dispatch cancels it: 404 is fine */ }
+        }
         return;
       }
       host.bindRunSession(task.id, runNo, nodeSessionKey(machineId, runId));
@@ -755,6 +841,9 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         });
       } catch { /* best-effort: the note never blocks the dispatch */ }
     } catch (err) {
+      // Parked by a primary switch while the node was answering: the card is already back in the
+      // queue, and a deferral here would overwrite the park's note and wait.
+      if (!host.ownsRun(task.id, runNo)) { log(`nodo: lancio di ${task.id} interrotto da un passaggio del principale`, err); return; }
       host.endRun(task.id, runNo);
       if (nodeFailureReason(err) === "no_such_repo") {
         parkNodeCard(
@@ -831,6 +920,11 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     }
   }
 
+  /** This server's own machine, `null` when unknown: a card pinned to it is not a node card. */
+  function localMachineId(): string | null {
+    try { return host.client?.localMachineId?.() ?? null; } catch { return null; }
+  }
+
   /**
    * THE REMOTE LANE COMES FIRST, and nothing under it may run for a card that
    * names a node: no worktree, no topic, no turn (KANBAN-76). It is asked
@@ -845,8 +939,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     settings: { effort: string; model?: string; timeoutMin: number },
   ): Promise<void> | null {
     const claimedTask = svc.get(taskId)?.task;
-    const localMachine = (() => { try { return host.client?.localMachineId?.() ?? null; } catch { return null; } })();
-    if (!claimedTask?.machineId || claimedTask.machineId === localMachine) return null;
+    if (!claimedTask?.machineId || claimedTask.machineId === localMachineId()) return null;
     if (!host.client) {
       parkNodeCard(
         claimedTask,
@@ -863,8 +956,9 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     // launched it a second time, the two pushes of the same ref collided, and
     // the loser parked the card in backlog while the winner's run went on
     // working on the node (91a42e8f, a5906c31, 841c6eac on 2026-11-03).
-    launching.add(taskId);
-    return launchOnNode(claimedTask, settings).finally(() => { launching.delete(taskId); });
+    const entry: LaunchEntry = { machineId: claimedTask.machineId, parked: false };
+    launching.set(taskId, entry);
+    return launchOnNode(claimedTask, settings, entry).finally(() => { if (launching.get(taskId) === entry) launching.delete(taskId); });
   }
 
   /**
@@ -974,7 +1068,44 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
    * The anchor is read from the CARD and not only from memory, which is what
    * makes the rule survive a restart of this process.
    */
-  function mirrorNodeReport(taskId: string, node: NodeSlot, report: NodeRunReport): void {
+  /**
+   * One attachment of `c`, fetched from the node and landed under this
+   * machine's own media (KANBAN-76 follow-up). `fetchMedia` answering `null`
+   * is a DEFINITIVE absence (the node's own doc: gone, or never there) —
+   * that path is dropped from `media` and listed in `missingPaths`, and the
+   * comment still lands. Only an EXCEPTION (a timeout, a 5xx) sets `retry`:
+   * the caller must not mark the comment seen in that case, or a single
+   * network hiccup loses the image for good — the comment never comes up for
+   * a retry again, because `anchored` (built from what is already mirrored)
+   * would then skip it even though it was never actually written (card
+   * 9a850b73, 2026-11-26, and the follow-up on the same card: treating
+   * `null` like an exception meant a mirror that never had the file in the
+   * first place retried it forever and its delivery never reached review).
+   */
+  async function mirroredMedia(
+    taskId: string, node: NodeSlot, c: NodeRunComment,
+  ): Promise<{ media: string[] | undefined; missingPaths: string[]; retryPaths: string[] }> {
+    const client = host.client;
+    if (!c.media?.length || !client?.fetchMedia || !host.saveNodeMedia) {
+      return { media: undefined, missingPaths: [], retryPaths: [] };
+    }
+    const landed: string[] = [];
+    const missingPaths: string[] = [];
+    const retryPaths: string[] = [];
+    for (const nodePath of c.media) {
+      try {
+        const bytes = await client.fetchMedia({
+          baseUrl: node.baseUrl, token: node.token, runId: node.runId, path: nodePath, delegation: node.delegation,
+        });
+        if (bytes === null) { missingPaths.push(nodePath); continue; }
+        const local = host.saveNodeMedia({ taskId, commentId: c.id, nodePath, bytes });
+        if (local) landed.push(local); else retryPaths.push(nodePath);
+      } catch (err) { retryPaths.push(nodePath); log(`nodo: allegato ${nodePath} del commento ${c.id} non scaricato su ${taskId}`, err); }
+    }
+    return { media: landed.length ? landed : undefined, missingPaths, retryPaths };
+  }
+
+  async function mirrorNodeReport(taskId: string, node: NodeSlot, report: NodeRunReport): Promise<void> {
     const got = svc.get(taskId);
     if (!got) return;
     if (report.dispatchState && report.dispatchState !== got.task.dispatchState) {
@@ -1005,6 +1136,25 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       if (!c.id || node.seen.has(c.id) || anchored.has(c.id)) continue;
       const fromAgent = isAgentAuthor(c.author);
       try {
+        const { media, missingPaths, retryPaths } = await mirroredMedia(taskId, node, c);
+        let gaveUpPaths: string[] = [];
+        if (retryPaths.length) {
+          // An exception (not a definitive `null`): retried whole on the next
+          // poll, up to NODE_MEDIA_RETRY_POLLS, instead of landing forever
+          // without its image on the first hiccup.
+          const tries = (node.mediaRetries?.get(c.id) ?? 0) + 1;
+          if (tries < NODE_MEDIA_RETRY_POLLS) {
+            node.mediaRetries ??= new Map();
+            node.mediaRetries.set(c.id, tries);
+            continue;
+          }
+          gaveUpPaths = retryPaths;
+        }
+        node.mediaRetries?.delete(c.id);
+        const absentPaths = [...missingPaths, ...gaveUpPaths];
+        const content = absentPaths.length
+          ? `${c.content}\n\n_Il nodo non ha più ${absentPaths.length === 1 ? "questo allegato" : "questi allegati"}: ${absentPaths.map((p) => basename(p)).join(", ")}._`
+          : c.content;
         svc.addComment({
           taskId,
           // THE AGENT KEEPS ITS VOICE. On the node an agent signs `agent:<id>`,
@@ -1019,7 +1169,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
           // comments and nothing else). An agent's comment stays a comment;
           // what the node's own machinery wrote stays bookkeeping.
           kind: c.kind === "delivery" ? "delivery" : fromAgent && c.kind === "comment" ? "comment" : "service",
-          content: c.content,
+          content,
+          media,
           messageId: c.id,
         });
         node.seen.add(c.id);
@@ -1142,7 +1293,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       ? !!fresh && planted.commitCount === 0
       : !branch && !report.reason && !report.dispatchError;
     if (fresh && producedNothing && await returnEmptyNodeRunToTodo(
-      { svc, releaseAndEmit, emit, log, nameOf: nodeName, deliveryLanded: host.deliveryLanded, repoPathOfTask: host.repoPathOfTask },
+      { svc, releaseAndEmit, emit, log, nameOf: nodeName, deliveryLanded: host.deliveryLanded, repoPathOfTask: host.repoPathOfTask, mainIsRed: host.mainIsRed },
       fresh, name,
     )) return;
     const reason = planted.planted
@@ -1375,7 +1526,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         }
         continue;
       }
-      mirrorNodeReport(taskId, node, report);
+      await mirrorNodeReport(taskId, node, report);
       // The node parked the run ITSELF (`backlog` + `failed`/`blocked`: its own
       // dispatch ran out of road, e.g. no runtime for the model). It will never
       // come back no matter how many more times this polls it, and mirroring
@@ -1432,6 +1583,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
    */
   async function queueAfterRestart(task: Task): Promise<boolean | null> {
     if (!task.machineId || !host.client) return null;
+    // Pinned to THIS machine: not a node card, the local recovery resumes it (same test as `remoteLaunch`).
+    if (task.machineId === localMachineId()) return null;
     // Still being launched by this process: not an orphan of a restart.
     if (launching.has(task.id)) return false;
     // The chip is no sign of an orphan: a remote card's chip is copied from the node by the poll
@@ -1444,8 +1597,14 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       // the cut: `interrupted_at`, written by the shutdown, is later than the entry into
       // in-progress. Left alone, the second stayed in_progress forever with the node slot
       // counted as busy (f4dbe271, 17/11: the token rotation waited two days).
+      //
+      // A chip still at `starting` is the cut itself, whatever the mark says: the claim writes it
+      // and `launching` takes the card in the same synchronous run (nothing awaited in between),
+      // so with no launch of this process holding it, that launch died with the old process. The
+      // mark cannot tell: it is written for in-flight turns only, and a second cut keeps the
+      // first one's older mark (62be09ff).
       const cut = task.interruptedAt, since = task.inProgressAt;
-      if (!cut || !since || cut < since) return false;
+      if (task.dispatchState !== CHIP_STARTING && (!cut || !since || cut < since)) return false;
     }
     if (task.delegatedStartCapabilityId && !host.delegatedPolicyForTask?.(task.id)) {
       try {
@@ -1621,6 +1780,43 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
   }
 
   /**
+   * A card leaves its node for this machine ("this Mac only"): the run it left over there is
+   * retired first, by the same road `launchOnNode` takes (cancel on the node, then clear the id),
+   * or the node keeps a mirror in review and a buried run keeps working. False = the cancel did
+   * not go through and the card must stay where it is, to be tried again next round.
+   */
+  async function retirePreviousRun(task: Task): Promise<boolean> {
+    // Source of truth is the persisted column (`tasks.node_run_id`), read fresh: no in-memory map to be empty after a restart.
+    const previous = svc.nodeRunOf(task.id);
+    if (!previous) return true;
+    const client = host.client;
+    if (!client || !task.machineId) return false;
+    const baseUrl = client.baseUrlOf(task.machineId);
+    const policy = task.delegatedStartCapabilityId ? host.delegatedPolicyForTask?.(task.id) ?? null : null;
+    const token = policy
+      ? client.delegatedTokenOf?.(task.machineId, policy.id) ?? client.tokenOf(task.machineId)
+      : client.tokenOf(task.machineId);
+    if (!baseUrl || !token) return false;
+    try {
+      await withTimeout(client.cancelRun({
+        baseUrl, token, runId: previous,
+        delegation: policy ? {
+          capabilityId: policy.id,
+          subjectPersonId: policy.initiatorPersonId,
+          subjectDeviceId: policy.initiatorDeviceId,
+        } : undefined,
+      }), MIRROR_CANCEL_TIMEOUT_MS);
+    } catch (err) {
+      if (!(isNodeError(err) && err.status === 404)) {
+        log(`node: run ${previous} of card ${task.id} not retired, the card stays on its node`, err);
+        return false;
+      }
+    }
+    lastNodeRun.delete(task.id);
+    return true;
+  }
+
+  /**
    * Mirrors left open on the node by cards that left the cycle (done or archived) after their run
    * came home. `landNodeDelivery` closes the slot here, and nothing else archived the mirror over
    * there: it stayed in review and the node GC kept its worktree forever (16/11, 145 worktrees on
@@ -1714,5 +1910,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     return true;
   }
 
-  return { remoteLaunch, sweepVerdict, buryRun, poll, queueAfterRestart, cancelTask };
+  const parkDeps: ParkDeps = { host, launching, lastNodeRun };
+
+  return { remoteLaunch, sweepVerdict, buryRun, poll, queueAfterRestart, cancelTask, retirePreviousRun, runsOn: (machineId) => runsOn(parkDeps, machineId), launchesInFlight: () => launchesInFlight(parkDeps), parkRun: (taskId, note) => parkRun(parkDeps, taskId, note) };
 }

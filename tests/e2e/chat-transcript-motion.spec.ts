@@ -294,7 +294,10 @@ test.describe("transcript motion", () => {
     await installProbe(page);
     await openAtRest(page, request, chat.topicId, "TOOL-END");
 
-    await composer(page).fill("TOOLTURN:600 tool motion");
+    // The tool runs 1200 ms, far past AUTO_OPEN_DELAY_MS (250). At the helper's
+    // default 300 ms a loaded runner delivered start and result close enough
+    // that the anti-flash rule rightly never opened the body (run 46211293421).
+    await composer(page).fill("TOOLTURN:600:1200 tool motion");
     await startProbe(page, {
       row: '[data-testid^="tool-call-row-toolu_slow_"]',
       ref: "msg:TOOLTURN:600",
@@ -302,7 +305,12 @@ test.describe("transcript motion", () => {
     await composer(page).press("Enter");
     await expect(page.locator('[data-testid="chat-message"]').filter({ hasText: "END of the answer." })).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('[data-testid="chat-streaming-indicator"]')).toHaveCount(0, { timeout: 15_000 });
-    // The auto-opened body closes after its dwell: wait for it, then a tail.
+    // The body opened by itself while the tool ran...
+    await page.waitForFunction(() => {
+      const hs = (window as unknown as { __tm: Probe }).__tm.frames.map((x) => x.boxes.row?.h ?? 0).filter((h) => h > 0);
+      return hs.length > 0 && Math.max(...hs) - hs[0]! >= 20;
+    }, null, { timeout: 15_000 });
+    // ...and closes after its dwell: wait for it, then a tail.
     await page.waitForFunction(() => {
       const f = (window as unknown as { __tm: Probe }).__tm.frames;
       const hs = f.map((x) => x.boxes.row?.h ?? 0).filter((h) => h > 0);

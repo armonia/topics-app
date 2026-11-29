@@ -215,6 +215,14 @@ export const TASKS_DDL = `CREATE TABLE IF NOT EXISTS tasks (
   -- 20261120100000: the plain-words summary of a card in Review and its key.
   for_you TEXT,
   for_you_key TEXT,
+  -- 20261126190000: per-card override of the board's auto-merge switch.
+  auto_merge_intent TEXT NOT NULL DEFAULT 'board' CHECK (auto_merge_intent IN ('board', 'yes', 'no')),
+  -- 20261128090000: the review sweep's measure count, per delivered commit.
+  remeasure_commit TEXT,
+  remeasure_tries INTEGER NOT NULL DEFAULT 0,
+  remeasure_at INTEGER NOT NULL DEFAULT 0,
+  -- 20261128110000: card snooze. The backlog card's own wake instant.
+  wake_at TEXT DEFAULT NULL,
   -- 20261127050252: 'generic' | 'local', the classifier's read of whether the
   -- task must touch THIS machine's own files outside any repo.
   dispatch_locality TEXT
@@ -305,7 +313,8 @@ export const APP_SETTINGS_DDL = `CREATE TABLE IF NOT EXISTS app_settings (
   gc_foreign TEXT,
   worktree_abandon_days INTEGER,
   claude_worktree_hooks TEXT,
-  worktree_quarantine_days INTEGER
+  worktree_quarantine_days INTEGER,
+  time_zone TEXT
 );
 INSERT OR IGNORE INTO app_settings (id, auto_dispatch) VALUES (1, 0);`;
 

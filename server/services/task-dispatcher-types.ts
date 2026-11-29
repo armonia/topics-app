@@ -63,6 +63,8 @@ export interface DispatcherDeps {
   captureDelivery?: (taskId: string) => Promise<boolean>;
   /** Measure a planted node delivery's bar and offer it to the automatic land (`services/node-delivery-meter.ts`). */
   measureDelivery?: (taskId: string) => Promise<void>;
+  /** Land one of a node's own attachments under this machine's own media. See `RemoteNodeHost.saveNodeMedia`. */
+  saveNodeMedia?: (input: { taskId: string; commentId: string; nodePath: string; bytes: Uint8Array }) => string | null;
   /**
    * I FILE LASCIATI NEL WORKTREE E MAI COMMITTATI, o `null` se non si sa.
    *
@@ -136,6 +138,8 @@ export interface DispatcherDeps {
   agentMemSamples?: () => number[];
   /** One card's pre-review check peak in GB, folded into its measured weight (`dispatch-card-weight.ts`). */
   cardCheckPeakGB?: (taskId: string) => number | null;
+  /** What the card's own process tree holds now in GB (null: not measured). */
+  cardLiveTreeGB?: (taskId: string) => number | null;
   /** Delete a worktree we created (called when its attempt is discarded — requeue/park/setup-fail). */
   deleteWorktree?: (worktreeId: string) => Promise<void>;
   /**
@@ -386,6 +390,12 @@ export interface DispatcherDeps {
    */
   repoPathOfTask?: (taskId: string) => string | null;
   /**
+   * Is the CI of THIS machine's `main` still red? A card sent back by the post-land red keeps its "fix on top"
+   * verdict only while that is true: once somebody repaired main elsewhere, "already in main" is right again.
+   * Absent = treated as still red (the card stays in todo, never closed on a guess).
+   */
+  mainIsRed?: (repoPath: string) => Promise<boolean>;
+  /**
    * Claude sessions running OUTSIDE Topics right now at/under a directory
    * (see services/external-sessions.ts). The dispatcher can only see its OWN
    * agents, so without this a task lands in a repo the human is editing by
@@ -533,7 +543,7 @@ export interface TaskDispatcher {
    * opens no turn, so it keeps the wide streak cap, while an agent's wait stops
    * at the second one (`AGENT_WAIT_STREAK_CAP`).
    */
-  deferWait(taskId: string, reason: string, minutes?: number, source?: "agent" | "machine"): Task;
+  deferWait(taskId: string, reason: string, minutes?: number, source?: "agent" | "machine", mail?: { until: string; waitId: string }): Task;
   /**
    * Lo stato della modalità notturna della board, per l'interfaccia. Sola
    * lettura, e passa dallo STESSO calcolo del gate del `tick`: la card delle
@@ -652,6 +662,12 @@ export interface TaskDispatcher {
    * turn streams through /api/chat, so its session is also a stream key).
    */
   busyTurns(): Array<{ taskId: string; sessionKey: string }>;
+  /** The card runs riding on one node (`busyTurns` leaves them out): what a switch to that node waits for. */
+  nodeRunsOn(machineId: string): Array<{ taskId: string; sessionKey: string }>;
+  /** The launches still on their way to any machine, before the node names the run: a switch parks every one. */
+  nodeLaunchesInFlight(): Array<{ taskId: string; sessionKey: string }>;
+  /** Cancel that node run and put its card back in the queue with the note; `node_run_id` is cleared. */
+  parkNodeRun(taskId: string, note: string): Promise<boolean | null>;
   /**
    * A planned restart is on its way: from now until the process is replaced,
    * start NO new turn. Queue picks, slot wake-ups and resumes all park where

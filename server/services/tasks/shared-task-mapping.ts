@@ -340,6 +340,7 @@ function mapRow(r: any, b: TaskBatch): Task {
       // and `parentTaskId`, where null means root.
       ...(r.due_date ? { dueDate: r.due_date } : {}),
       ...(r.scheduled_by ? { scheduled: { by: r.scheduled_by, at: r.scheduled_at ?? null } } : {}),
+      ...(r.wake_at ? { wakeAt: r.wake_at } : {}),
       ...(r.chat_id ? { chatId: r.chat_id } : {}),
       ...(r.completed_at ? { completedAt: r.completed_at } : {}),
       ...(r.plan_comment_id ? { planCommentId: r.plan_comment_id } : {}),
@@ -372,6 +373,8 @@ function mapRow(r: any, b: TaskBatch): Task {
       // A pin with a deadline (`stay_local_until`, set after an empty node run)
       // reads as unmarked once the deadline is past.
       stayLocal: !!r.stay_local && !(r.stay_local_until && r.stay_local_until <= now()),
+      // A row written before the column (old harness) reads as "board" too.
+      autoMergeIntent: r.auto_merge_intent === "yes" || r.auto_merge_intent === "no" ? r.auto_merge_intent : "board",
       ...(r.overflow_skip_machine && r.overflow_skip_until && r.overflow_skip_until > now() ? { overflowSkipMachine: String(r.overflow_skip_machine).split(",").at(-1), overflowSkipMachines: String(r.overflow_skip_machine).split(",") } : {}),
       // Only while it still runs where the overflow sent it.
       ...(r.overflowed_at && r.machine_id ? { overflowedAt: r.overflowed_at } : {}),

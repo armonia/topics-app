@@ -14,8 +14,17 @@ import { UNOWNED_BACKLOG_MS } from "../../../shared/created-by";
 import { readGlobalCap, readSpendCaps, readChecksMemFloorGB } from "../dispatch-capacity";
 import { isNodeChildRun } from "../node-child-run";
 import { checksMemFloorGB } from "../../../shared/checks-memory-floor";
+import { mailWaitHoldSql } from "../../mail/waits/claim-hold";
 
-export function createStatusMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "update" | "hasHeavyInFlight" | "liveAgents" | "overflowToMachine" | "countOnMachine" | "countRunningOnMachine" | "claim" | "bumpDispatchAttempt" | "listBlockedBy" | "isDispatchBlocked" | "release" | "deferForWait" | "askParkedChildren" | "sweepParkedChildren" | "waitedOutIfCapped" | "sweepMachineWaitedOut" | "sweepUnresolvedProjectParked" | "sweepWaitedOut" | "sweepUnownedBacklog" | "resolveParkedChildren" | "setDispatchState" | "setDispatchWeight" | "setDispatchLocality" | "boardsWithQueuedTodos" | "taskIdOfTopic" | "getGlobalAutoDispatch" | "setGlobalAutoDispatch" | "getGlobalCap" | "setGlobalCap" | "getSpendCaps" | "setSpendCaps" | "getChecksMemFloorGB" | "setChecksMemFloorGB" | "agentSpend" | "agentSpendClearsAt"> {
+/**
+ * A run that holds no seat on its machine: in progress, and its chip says it
+ * declared a wait (`waiting`) or asks a person (`needs_input`). No turn runs
+ * there. A card in Todo with the `waiting` chip (a silent node's deferral) is
+ * not this: it waits for a seat, so it keeps counting.
+ */
+const RESTING_RUN_SQL = "(status = 'in_progress' AND COALESCE(dispatch_state, '') IN ('waiting', 'needs_input'))";
+
+export function createStatusMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "update" | "hasHeavyInFlight" | "liveAgents" | "overflowToMachine" | "countOnMachine" | "countRunningOnMachine" | "restingOnMachine" | "claim" | "bumpDispatchAttempt" | "listBlockedBy" | "isDispatchBlocked" | "release" | "deferForWait" | "askParkedChildren" | "sweepParkedChildren" | "waitedOutIfCapped" | "sweepMachineWaitedOut" | "sweepUnresolvedProjectParked" | "sweepWaitedOut" | "sweepUnownedBacklog" | "resolveParkedChildren" | "setDispatchState" | "setDispatchWeight" | "setDispatchLocality" | "boardsWithQueuedTodos" | "taskIdOfTopic" | "getGlobalAutoDispatch" | "setGlobalAutoDispatch" | "getGlobalCap" | "setGlobalCap" | "getSpendCaps" | "setSpendCaps" | "getChecksMemFloorGB" | "setChecksMemFloorGB" | "agentSpend" | "agentSpendClearsAt"> {
   const {
     agentAskOnThread,
     annotateDeliveryClaims,
@@ -260,6 +269,8 @@ function assertParentValid(taskId: string, parentId: string): void {
   return {
 update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, statusReason, messageId, origin, asCoordinator, systemAction }): Task {
       const systemClose = actor === "agent" && !!systemAction?.closeProof?.trim();
+      // A wake release is a fresh mandate, like a human drag.
+      const freshMandate = actor === "human" || by === "schedule";
       const row = getTaskRow(taskId);
       // projectId guard: a session may only touch tasks on its own project.
       // A mismatch is reported as not_found (not 403) so cross-project ids stay
@@ -493,6 +504,20 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
         // Out of the queue: a 'queued' chip on it would promise an agent that never comes.
         if (by && row.dispatch_state === "queued") put("dispatch_state", null);
       }
+      // «Rimanda a»: `wakeAt` is the explicit act; any OTHER status write clears it (card 975aba21).
+      if (patch.wakeAt !== undefined) {
+        const wakeAt = patch.wakeAt?.trim() || null;
+        if (wakeAt) {
+          const parsed = Date.parse(wakeAt);
+          if (Number.isNaN(parsed) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(wakeAt)) throw new TaskServiceError("invalid_input", "wakeAt must be an ISO date");
+          if (parsed <= new Date(now()).getTime()) throw new TaskServiceError("invalid_input", "wakeAt must be in the future");
+          if ((patch.status ?? current) !== "backlog") throw new TaskServiceError("invalid_input", "wakeAt only applies to a backlog card");
+        }
+        // UTC instant: the release compares as text.
+        put("wake_at", wakeAt ? new Date(Date.parse(wakeAt)).toISOString() : null);
+      } else if (patch.status !== undefined) {
+        put("wake_at", null);
+      }
       if (patch.kanbanOrder !== undefined) put("kanban_order", patch.kanbanOrder);
       if (patch.outputUrl !== undefined) {
         const url = (patch.outputUrl ?? "").trim();
@@ -539,6 +564,15 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
         put("overflowed_at", null);
       }
       if (patch.stayLocal !== undefined) put("stay_local", patch.stayLocal ? 1 : 0);
+      // Per-card override of the board's auto-merge switch; human-only at the
+      // route (server/routes/task-patch.ts keeps it out of AGENT_FIELDS), and
+      // validated again here for any other caller.
+      if (patch.autoMergeIntent !== undefined) {
+        if (!["board", "yes", "no"].includes(patch.autoMergeIntent)) {
+          throw new TaskServiceError("invalid_input", `autoMergeIntent ammette uno di: board, yes, no, ricevuto "${patch.autoMergeIntent}"`);
+        }
+        put("auto_merge_intent", patch.autoMergeIntent);
+      }
       // A person's mark holds for good: it clears any deadline the dispatcher set.
       if (patch.stayLocalUntil !== undefined) put("stay_local_until", patch.stayLocalUntil);
       else if (patch.stayLocal !== undefined) put("stay_local_until", null);
@@ -746,7 +780,7 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
         // `waiting`) rimasto sopra continuava a raccontare il parcheggio di prima.
         // Le tre colonne si azzerano INSIEME, come già fa `resolveParkedChildren`
         // sui figli che rimette in coda: sono un mandato nuovo, non un residuo.
-        if (patch.status === "todo" && actor === "human") {
+        if (patch.status === "todo" && freshMandate) {
           put("dispatch_attempts", 0);
           put("dispatch_deferred_until", null);
           put("dispatch_error", null);
@@ -770,7 +804,7 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
         // SMESSO di aspettare (ha consegnato, o è chiuso). Una serie lasciata
         // aperta tornerebbe a mordere al primo riavvio del lavoro, contando
         // insieme attese separate da giorni.
-        if ((patch.status === "todo" && actor === "human") || patch.status === "review" || patch.status === "done") {
+        if ((patch.status === "todo" && freshMandate) || patch.status === "review" || patch.status === "done") {
           // A human gesture (or a delivery) also resets the automatic requeues:
           // the cap counts the machine's own rounds, not the card's lifetime.
           put("auto_requeues", 0);
@@ -942,7 +976,10 @@ overflowToMachine({ taskId, machineId, localMachineId }): Task | null {
 // condition elsewhere) releases the seat at once instead of holding it
 // until the deferral window elapses. 26/11: a card closed on the primary
 // but still carrying `machine_id` counted as busy on a node that had
-// nothing left running for it.
+// nothing left running for it. A run at work there that rests on a declared
+// wait or a question (`RESTING_RUN_SQL`) gives its seat back as well. A card
+// claimed for it (chip `starting`) holds its seat before its run opens: it is
+// in no live slot until `beginRun`, so without this a launch counts nowhere.
 countOnMachine(machineId: string): number {
       const row = db.prepare(
         `SELECT COUNT(*) AS n FROM tasks
@@ -950,17 +987,27 @@ countOnMachine(machineId: string): number {
             AND (COALESCE(dispatch_state, '') != 'waiting' OR COALESCE(wait_source, 'agent') = 'machine')
             AND (
               (status = 'in_progress' AND node_run_open = 1)
+              OR (status = 'in_progress' AND node_run_open = 0 AND dispatch_state = 'starting')
               OR (status = 'todo' AND node_run_open = 0)
-            )`,
+            )
+            AND NOT (${RESTING_RUN_SQL})`,
       ).get(machineId) as { n: number } | null;
       return row?.n ?? 0;
     },
 
 countRunningOnMachine(machineId: string, exceptTaskId?: string): number {
       const row = db.prepare(
-        "SELECT COUNT(*) AS n FROM tasks WHERE machine_id = ? AND status = 'in_progress' AND archived = 0 AND id != ?",
+        `SELECT COUNT(*) AS n FROM tasks WHERE machine_id = ? AND status = 'in_progress' AND archived = 0 AND id != ?
+           AND NOT (${RESTING_RUN_SQL})`,
       ).get(machineId, exceptTaskId ?? "") as { n: number } | null;
       return row?.n ?? 0;
+    },
+
+restingOnMachine(machineId: string): string[] {
+      const rows = db.prepare(
+        `SELECT id FROM tasks WHERE machine_id = ? AND archived = 0 AND ${RESTING_RUN_SQL}`,
+      ).all(machineId) as Array<{ id: string }>;
+      return rows.map((r) => r.id);
     },
 
 claim({ taskId, cap, maxAttempts, agentId, scope, machineIdle, noCheckExemption, remote }): Task | null {
@@ -1008,7 +1055,7 @@ claim({ taskId, cap, maxAttempts, agentId, scope, machineIdle, noCheckExemption,
           WHERE id = ? AND status = 'todo' AND assigned_topic_id IS NULL AND dispatch_attempts < ?
             AND (dispatch_deferred_until IS NULL OR dispatch_deferred_until <= ?)
             -- A scheduled run outside Topics does this card's work: an agent on top would do it twice.
-            AND scheduled_by IS NULL
+            AND scheduled_by IS NULL ${mailWaitHoldSql(db)}
             AND (blocked_by_task_id IS NULL OR EXISTS (
                   SELECT 1 FROM tasks bk
                    WHERE bk.id = tasks.blocked_by_task_id AND (bk.status = 'done' OR bk.archived = 1)))`,
@@ -1120,11 +1167,36 @@ release(this: TaskService, { taskId, requeue, reason, by, parkState, rollbackAtt
       return rowToTask(getTaskRow(taskId));
     },
 
-deferForWait(this: TaskService, { taskId, reason, minutes, by, source }): Task {
+deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, mailWaitId }): Task {
       const row = getTaskRow(taskId);
       if (!row) throw new TaskServiceError("not_found", `task ${taskId} not found`);
       // A done card waits for nothing: same rule as `release`.
       if (row.status === "done") return rowToTask(row);
+      // A WAIT FOR A MAIL IS PARKED ON THE WAIT ITSELF (rule P4 of the mail change): it lasts until the wait's own
+      // deadline, not the 24-hour cap, and opens no turn; `wait_reason` names the wait so the wake matches only THAT one.
+      if (mailWaitId && until) {
+        const ts = now();
+        const untilMs = Date.parse(until);
+        if (!Number.isFinite(untilMs)) throw new TaskServiceError("invalid_input", "until is not a date");
+        const note = (reason?.trim() || "In attesa di una mail") + `. La card resta ferma fino all'arrivo della mail o alla scadenza (${until}), senza turni a vuoto.`;
+        try { this.addComment({ taskId, author: by ?? "agent", content: note }); } catch { /* dedupe/best-effort */ }
+        let branchKept: string | null = null;
+        try {
+          const root = row.assigned_topic_id
+            ? _opts.repoRootFor?.({ taskId, projectId: row.project_id as string | undefined, assignedTopicId: row.assigned_topic_id as string })
+            : null;
+          branchKept = root ? (_opts.branchAheadOf?.(root) ?? null) : null;
+        } catch { /* best-effort: the wait itself must not fail */ }
+        db.prepare(
+          `UPDATE tasks SET assigned_topic_id = NULL, assigned_agent_id = NULL, dispatch_attempts = MAX(dispatch_attempts - 1, 0),
+              status = 'todo', dispatch_state = 'waiting', dispatch_error = ?, dispatch_deferred_until = ?,
+              prior_branch = COALESCE(?, prior_branch), wait_streak = 0, wait_reason = ?, wait_since = NULL, wait_source = 'agent', updated_at = ?
+            WHERE id = ?`,
+        ).run(note, new Date(untilMs).toISOString(), branchKept, `mail-wait:${mailWaitId}`, ts, taskId);
+        if (row.status !== "todo") logStatus(taskId, row.status, "todo", by ?? "agent");
+        markReopened(taskId, row.status, "todo", "agent", by ?? "agent");
+        return rowToTask(getTaskRow(taskId));
+      }
       const askedMins = clampInt(minutes ?? 15, 1, 1440);
       const ts = now();
       const detto = reason && reason.trim() ? reason.trim() : "";
@@ -1737,6 +1809,7 @@ resolveParkedChildren(this: TaskService, { taskId, decision, by }): { task: Task
 setDispatchState({ taskId, state, error }): Task {
       const row = getTaskRow(taskId);
       if (!row) throw new TaskServiceError("not_found", `task ${taskId} not found`);
+      if (row.status === "done" && (ACTIVE_DISPATCH_STATES as readonly string[]).includes(state ?? "")) return rowToTask(row); // a done card wears no work chip (17436204, tasks.done-not-claimed.test.ts)
       db.prepare("UPDATE tasks SET dispatch_state = ?, dispatch_error = ?, updated_at = ? WHERE id = ?")
         .run(state, error ?? null, now(), taskId);
       return rowToTask(getTaskRow(taskId));

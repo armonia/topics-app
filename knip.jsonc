@@ -49,6 +49,7 @@
         // it picks between being the server and being the ai-bridge daemon.
         "server/sidecar-entry.ts!",
         "server/ai-bridge.mjs!", // spawned as a detached daemon
+        "scripts/mail-adapters/gmail-gws.ts!", // the reference mailbox adapter: a command the person writes in the mailbox setting
         "server/pty-bridge.mjs!", // idem
         "server/lib/serial-queue-survivor.ts", // spawned as a child process by serial-queue.test.ts
         "cli/topics.ts!", // the `topics` CLI binary
@@ -80,7 +81,9 @@
         "scripts/backfill-card-channel.ts", // lancio a mano: bun run scripts/backfill-card-channel.ts [--apply] (collega le card aperte al canale di Jarvis)
         "scripts/backfill-agent-account.ts", // lancio a mano: bun run scripts/backfill-agent-account.ts <id>=<account> [--apply] (dichiara l'account di un agente senza riavviare la migrazione automatica)
         "scripts/migrate-principal-soul.ts", // lancio a mano: bun run scripts/migrate-principal-soul.ts <agentId> [--keep "<heading>"] [--apply] (sposta le direttive dal SOUL dell agente principale allo strato utente)
+        "scripts/perdite.ts", // run by hand: bun scripts/perdite.ts --db data/topics.db (what the lifecycle lost, read-only; exit 1 on any loss)
         "scripts/redact-stored-secrets.ts", // lancio a mano: bun run scripts/redact-stored-secrets.ts [--apply] [--db PATH] (SEC-02: oscura i segreti già salvati, dopo il backup)
+        "scripts/secret-read.ts", // run by deploy/cloud-node/node-pool: bun scripts/secret-read.ts <name> (one secret of the store on stdout)
         "scripts/build-client.ts",
         "scripts/compose-release-manifest.ts", // invoked by .github/workflows/tauri-release.yml
         "scripts/assert-sig.ts", // invoked by .github/workflows/tauri-release.yml (publish job)
@@ -121,6 +124,10 @@
         // of the browser tree with only an agent using it and again with a
         // person watching. Run by hand, imported by nobody.
         "scripts/browser-qos-probe.ts",
+        // `bun scripts/probe-claim-loss.ts [seconds] [runs]` - the seconds of writes a
+        // claim loses when the primary dies without warning (track T9), with a real
+        // Litestream 0.3.x and age-keygen in PATH. Run by hand; its test runs one round.
+        "scripts/probe-claim-loss.ts",
         // `bun scripts/project-quota-check.ts --db PATH [--now ISO]`
         // - limiti-consumo-progetto's probe: every project's points in the last
         // 24h and 7d with the split by surface, read-only, run by hand against a
@@ -182,6 +189,10 @@
         // glob, per la stessa ragione delle famiglie qui sopra.
         "scripts/layer-growth.ts",
         "scripts/mem-growth.ts",
+        // The same curve with a declared limit and an exit code, narrowed to
+        // the app's renderer: `bun run check:renderer-growth`. It ships as a
+        // check, hence the `!`.
+        "scripts/renderer-growth-check.ts!",
         "scripts/event-loop-lag.ts",
         // `bun scripts/prompt-ab.ts` — il banco A/B sul prompt del giudice: si
         // lancia a mano quando si vuole rimisurare quale formulazione declassa
@@ -234,6 +245,8 @@
         // imported except by its own bench.
         "scripts/test-junit.ts",
     "scripts/disk-report.ts",        // `bun run report:disk`
+    "scripts/primary.ts",            // `bun run primary switch <machine>`: hands the primary over
+    "scripts/primary-switch-probe.ts", // `bun scripts/primary-switch-probe.ts --db <copy>`: the switch bar on a copy of a real DB
     "scripts/disk-budget-check.ts!", // `bun run check:disk-budget`, also run every night by the `disk-budget-check` launchd job: it ships, so `!`
         // Read-only run of the landing audit over a whole board:
         // `bun run scripts/landing-audit-probe.ts --db <topics.db>`.
@@ -431,7 +444,12 @@
         // the worktree-standard change: production code with no caller in the
         // server, for the same reason as the disk budget above.
         "!server/services/worktree-root-check.ts!",
-        "!server/services/project-worktree-check.ts!"
+        "!server/services/project-worktree-check.ts!",
+        // The secret store of trace T3 (openspec/changes/nodo-principale-a-mano):
+        // the trace lands the store and its tests only, with no real secret on the
+        // server; its first production caller arrives with the later traces of the
+        // same change. Drop this line when that caller lands.
+        "!server/lib/secret-store.ts!"
       ],
       // `ws` e `@types/ws` sono USATE, da `tests/e2e/helpers/node-websocket.ts`,
       // che da' alle spec un WebSocket anche su Node 20 (dove non e' globale: la
@@ -529,7 +547,7 @@
   // signs nothing but api.anthropic.com. It is preinstalled on macOS and on ubuntu-latest.
   // `xcode-select` and `swiftc` are run by server/reasoning-translation/apple-adapter.ts on macOS only,
   // to build and probe the on-device translation helper; both ship with the Mac, not with the repo.
-  "ignoreBinaries": ["xcode-select", "swiftc", "pkill", "du", "tsc", "sqlite3", "ffmpeg", "vm_stat", "mkfifo", "trash", "openssl"],
+  "ignoreBinaries": ["xcode-select", "swiftc", "pkill", "pgrep", "du", "tsc", "sqlite3", "ffmpeg", "vm_stat", "mkfifo", "trash", "openssl", "age-keygen", "age"],
   // NON è un import: è il primo argomento di
   // `spawnSync("bun", ["scripts/board-cases.ts", "--case", …], { cwd: ROOT })`
   // in scripts/board-cases.ts:1624 — il rilancio di sé stesso che genera la

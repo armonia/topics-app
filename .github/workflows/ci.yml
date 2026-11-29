@@ -220,6 +220,15 @@ jobs:
         if: ${{ github.event_name != 'pull_request' }}
         run: git fetch --no-tags --depth=1 origin +main:refs/remotes/origin/main
 
+      # The secret store tests drive the real age and age-keygen binaries.
+      - name: Install age
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -qq && sudo apt-get install -y -qq age && exit 0
+            sleep $((attempt * 10))
+          done
+          exit 1
+
       # The pull request needs the merge base to know what it touched, so it brings the
       # history of both parents (the same fetch `e2e (0)` does); it also leaves `origin/main` as a ref.
       - name: Fetch the base with its history (pull request)
@@ -585,8 +594,19 @@ jobs:
           # without another edit here.
           if node_modules/.bin/spec-flow --help | grep -q check-design-system; then
             if [ "${{ github.event_name }}" = "pull_request" ]; then
+              # There is no `--base` flag on this script: the base it diffs against
+              # comes ONLY from `designSystem.base` in spec-flow.completeness.json
+              # (default `origin/main`), so a PR against another branch needs that
+              # key pointed at its REAL base, transiently, never committed.
+              node -e "const fs=require('fs');const p='spec-flow.completeness.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));j.designSystem.base='origin/${{ github.base_ref }}';fs.writeFileSync(p,JSON.stringify(j,null,2)+'\n');"
               git fetch --no-tags --depth=300 origin "${{ github.base_ref }}" "${{ github.sha }}"
-              node_modules/.bin/spec-flow check-design-system --base "origin/${{ github.base_ref }}"
+              # A merge-base outside the fetched window makes the script exit 2
+              # with no files to compare: widen the fetch until git can see it,
+              # rather than let a long-lived branch read as "could not measure".
+              if ! git merge-base "origin/${{ github.base_ref }}" HEAD > /dev/null 2>&1; then
+                git fetch --no-tags --deepen=2000 origin "${{ github.base_ref }}" || git fetch --no-tags --unshallow origin "${{ github.base_ref }}"
+              fi
+              node_modules/.bin/spec-flow check-design-system
             else
               node_modules/.bin/spec-flow check-design-system --changed ""
             fi
@@ -2019,7 +2039,17 @@ jobs:
         run: scripts/build-native-addon.sh
 
       - name: Native git status parity
-        run: bun test native/parity.test.ts server/lib/git-status.native.test.ts
+        # Two files, and `bun test` without `--timeout` only raises the default
+        # for whichever one the preload is loading at that moment: the SECOND
+        # file (git-status.native.test.ts) stayed on bun's hardcoded 5000ms, and
+        # a slow Windows runner spawning real git processes for three repo
+        # shapes ran past it. Every other multi-file `bun test` in this repo
+        # already carries this flag (see tests/setup/bun-test-preload.ts); this
+        # step was the one outlier. Run 44988011790, windows-latest, 2026-11-22.
+        # `shell: bash` explicit: the default on windows-latest is pwsh, which
+        # does not expand `${VAR:-default}`.
+        shell: bash
+        run: bun test --timeout ${TOPICS_TEST_TIMEOUT_MS:-30000} native/parity.test.ts server/lib/git-status.native.test.ts
 
       - name: Install Bun x64 compile runtime
         if: runner.os == 'macOS'

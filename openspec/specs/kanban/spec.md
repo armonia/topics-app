@@ -803,6 +803,25 @@ difetto: una verifica che conferma ciò che non ha esaminato.
 - **AND** un lookup incompleto o il superamento del limite non produce un falso
   rilievo
 
+#### Scenario: una consegna che nega il land per un commit assente da origin/main viene notata all'ingresso in review
+
+- **GIVEN** un rapporto di consegna che scrive "già su main" o "nessun commit
+  nuovo" per il commit di consegna del ramo
+- **AND** `origin/main` non contiene quel commit, e il ramo porta commit propri
+- **WHEN** il task entra in `review` (riuso di `falseMainClaims`, lo stesso
+  controllo del ripasso a orario, nessun secondo rilevatore)
+- **THEN** la card riceve una nota di sistema che nomina il numero di commit e
+  di file che il ramo porta
+- **AND** l'approvazione resta possibile comunque: la nota è informativa, non
+  un blocco
+
+#### Scenario: una consegna che nega il land per un commit presente su origin/main non viene notata
+
+- **GIVEN** lo stesso rapporto, ma il commit di consegna è già un antenato di
+  `origin/main`
+- **WHEN** il task entra in `review`
+- **THEN** nessuna nota di sistema viene prodotta
+
 ### Requirement: KANBAN-12 — La topbar della board ha UNA linea in meno e UNA porta sola
 
 Tre vincoli sulla barra in cima alla board Kanban. Due sono **rimozioni**, ed è
@@ -5463,6 +5482,8 @@ Topics SHALL serve one line for heavy commands (tests, typechecks, builds, rende
 
 When a card opens a pull request, the delivery flow SHALL close any other open pull request of the same card (found by the card tag in the title, never `main`) with a comment naming the new one, and SHALL cancel the live (queued or in progress) CI runs of that pull request. On a redelivery to the same branch it SHALL cancel the queued runs of older commits of that branch. Pull requests and runs of other cards and of `main` SHALL NOT be touched.
 
+When the redelivered commit is bit-identical to the head of one of the card's own open pull requests, the flow SHALL reuse that pull request instead of pushing a new branch or opening a second one: no push, no `pr create`, no `pr close`, and the verdict SHALL come from that commit's own CI run.
+
 #### Scenario: a redelivery on a new branch
 - **WHEN** a card with pull request A on branch X is redelivered on branch Y
 - **THEN** A SHALL be closed with a «superseded by» comment, its live runs cancelled, and the new pull request opened
@@ -5470,6 +5491,11 @@ When a card opens a pull request, the delivery flow SHALL close any other open p
 #### Scenario: other cards and main
 - **WHEN** another card has a live run, or `main` has one
 - **THEN** neither SHALL be cancelled
+
+#### Scenario: a redelivery of the identical commit on a new branch
+- **GIVEN** a card's open pull request already measures commit X
+- **WHEN** the card is redelivered with the same commit X on a new branch
+- **THEN** that pull request SHALL be reused as-is and the verdict SHALL come from its CI run, with no push, no new pull request and no close
 
 ### Requirement: KANBAN-117 - A card in done is never picked up again
 
@@ -6107,3 +6133,92 @@ A board with the setting on SHALL, once per half-day slot, read each backlog car
 - **GIVEN** three backlog cards: one workable, one needing a human decision, one that looks done but has no verified proof
 - **WHEN** the triage runs
 - **THEN** the first SHALL move to todo, the second SHALL move to review with its question, and the third SHALL stay in backlog
+
+### Requirement: KANBAN-126 — No announced page, no photo
+
+The deep link is the contract between a preview command and the manager: it
+names the page worth photographing. The command SHALL announce that page as soon
+as there is one, BEFORE any optional content, so that a failure in the content
+cannot cost the announcement. When a command that declares a deep-link file never
+announces a page, the manager SHALL NOT photograph the bare `/` of the app, which
+is the shell with no topic open: it SHALL fail the boot with that reason, tear its
+server down so the next attempt seeds again, and SHALL NOT reuse a saved
+`output_url` that names no page. A machine whose capture browser is missing SHALL
+download it once, and when that fails the reason SHALL reach the card instead of
+leaving it in review with no photo and no explanation.
+
+#### Scenario: the page is announced before the optional content
+- **GIVEN** a preview seed whose example messages are all refused by the server
+- **THEN** the page of the created topic SHALL still have been announced
+
+#### Scenario: the bare home is refused, with the reason
+- **GIVEN** a command that declares a deep-link file and never writes one
+- **THEN** the boot SHALL fail saying no page was ever announced, and the server SHALL be torn down
+
+#### Scenario: a saved address that names no page is not reused
+- **GIVEN** a task whose saved `output_url` is the bare `/` of its own live preview
+- **THEN** the manager SHALL boot a fresh preview and land on the announced page
+
+#### Scenario: a machine with no capture browser
+- **GIVEN** a launch that answers that the browser executable does not exist
+- **THEN** the browser SHALL be downloaded once, and a failed download SHALL leave a one-line reason for the card
+
+### Requirement: KANBAN-129 — A delivery that touches a `.tsx` writes its own visual proof
+
+`check-design-system` (spec-flow D20) requires a `visual-proof.json` entry at
+375/768/1440/3440 px for every UI file a change touches, with a non-empty
+`reference`. No agent SHALL be asked to author that entry by hand: when the
+review preview capture succeeds for a task whose branch touches a `.tsx` under
+the consumer's declared `designSystem.uiRoots`, the system SHALL write or update
+one entry per touched file in a `visual-proof.json` — inside the touched
+`openspec/changes/<name>/` when there is one, else in a generic folder named
+after the branch — with one shared capture of the preview at each of the four
+widths and the consumer's `designFile` as the reference. A capture that fails at
+any width SHALL abandon the round rather than write a proof with a missing
+image. A consumer with no `designSystem` configured, or a delivery that touches
+no UI file, SHALL leave no trace.
+
+#### Scenario: a touched `.tsx` gets its proof
+- **GIVEN** a review preview capture that succeeds, for a branch that touched one `.tsx` under a declared UI root
+- **THEN** `visual-proof.json` SHALL gain an entry for that file with all four widths and a non-empty reference
+
+#### Scenario: an existing openspec change is reused
+- **GIVEN** a touched `.tsx` and a touched `openspec/changes/<name>/` file in the same diff
+- **THEN** the proof SHALL be written inside that change's own folder
+
+#### Scenario: no UI touched, no proof
+- **GIVEN** a diff with no file under the declared UI roots
+- **THEN** no `visual-proof.json` SHALL be written or modified
+
+#### Scenario: a failed capture abandons the round
+- **GIVEN** the screenshot at one of the four widths fails
+- **THEN** no entry SHALL be written for that round, rather than one missing an image
+
+### Requirement: KANBAN-128 — «Rimanda a <data>» snoozes a card to backlog and it wakes itself back to todo
+
+A card's menu SHALL offer «Rimanda a <data>» (snooze to a date): picking a date
+and time SHALL move the card to `backlog`, store it as `wakeAt`, and show a
+chip with that date on the card's face. No agent and no process outside the
+server SHALL be needed to bring it back: the server's recurring tick SHALL
+release every card whose `wakeAt` has passed, moving it to `todo` and clearing
+`wakeAt`, on its own and without a restart. From a snoozed card the menu SHALL
+offer «Annulla il rimando» (cancel the snooze), which clears `wakeAt` without
+changing status.
+
+#### Scenario: a snoozed card wakes itself up
+- **GIVEN** a card in `backlog` with `wakeAt` one minute in the past
+- **WHEN** the server's recurring tick runs
+- **THEN** the card SHALL be in `todo` with `wakeAt` cleared, with no agent and no external script involved
+
+#### Scenario: the gesture, at two widths
+- **GIVEN** a card in any status
+- **WHEN** the person picks «Rimanda a <data>» and a date from the card's menu
+- **THEN** the card SHALL show in `backlog` with a chip carrying that date, readable at 375px and at 1440px
+
+### Requirement: KANBAN-127 — Auto-merge can be set per card: follow the board, yes, no
+
+A card SHALL carry an auto-merge intent of `board` (default), `yes` or `no`, changed only by a person (card creation, API, drawer), never by the agent on its own card. `yes` lands a technical card on green CI even when the board switch is off; `no` keeps it in review even when the switch is on. Labels and `classifyDelivery` rules always win over `yes`.
+
+#### Scenario: the drawer shows the three choices
+- **GIVEN** an open task drawer
+- **THEN** the three choices SHALL sit next to the "Mac only" switch at phone and desktop widths

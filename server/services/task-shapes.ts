@@ -78,6 +78,12 @@ export interface Task {
    */
   scheduled?: { by: string; at: string | null };
   /**
+   * «Rimanda a»: a card parked in `backlog` with a future instant (ISO) that
+   * releases it back to `todo` on its own, once the instant passes. ON THE
+   * WIRE only when set — absent means no pending wake.
+   */
+  wakeAt?: string;
+  /**
    * When a server shutdown cut this card's turn in half.
    *
    * ON THE WIRE, not in the fixed body: it travels only when it has a value,
@@ -297,6 +303,17 @@ export interface Task {
   landIntent?: "human" | "auto";
   /** The commit the decision to land was taken on. */
   landIntentCommit?: string;
+  /**
+   * Per-card override of the board's `dispatchAutoMerge` switch, chosen BEFORE
+   * the land (unlike `landIntent`, which records who decided AFTER one
+   * happened). `board` (the default) follows the board's switch; `yes` lands
+   * the card on its own even with the switch off; `no` keeps it in review even
+   * with the switch on. Set at birth (`create_task`, the API) or from the
+   * card's drawer; an agent cannot change it (`server/routes/task-patch.ts`,
+   * human-only field). `classifyDelivery`'s file-based reading and the
+   * `invisibile` label still decide ahead of it either way.
+   */
+  autoMergeIntent: "board" | "yes" | "no";
   /** The effort the task actually ran with (from the agent's topic). Read
    *  only: with the board on `auto` this is the only place the choice shows. */
   effort: string | null;
@@ -563,6 +580,8 @@ export interface CreateTaskInput {
    * The question for the person a card born in review carries.
    */
   humanAsk?: string | null;
+  /** Per-card auto-merge override at birth; omitted = `"board"` (follow the board's switch). */
+  autoMergeIntent?: "board" | "yes" | "no";
 }
 
 export interface UpdateTaskPatch {
@@ -574,6 +593,12 @@ export interface UpdateTaskPatch {
   dueDate?: string | null;
   /** Who runs this card's work outside Topics and when; null clears. */
   scheduled?: { by: string; at: string | null } | null;
+  /**
+   * «Rimanda a»: sets the card's wake instant (ISO, future). Writing any
+   * `status` without `wakeAt` clears it — leaving `backlog` any other way
+   * cancels the wake. `null`/empty clears it explicitly.
+   */
+  wakeAt?: string | null;
   kanbanOrder?: number;
   /** http(s) URL of the reviewable output; empty string / null clears it. */
   outputUrl?: string | null;
@@ -616,6 +641,8 @@ export interface UpdateTaskPatch {
   stayLocalReason?: string | null;
   /** The node the overflow skips for this card, and until when (ISO). Set only by the dispatcher. */
   overflowSkip?: { machineId: string; until: string } | null;
+  /** Per-card auto-merge override; human-only field, see `Task.autoMergeIntent`. */
+  autoMergeIntent?: "board" | "yes" | "no";
   /** The executable acceptance bar; null clears. */
   bar?: string | null;
   /** Where the card comes from (session or channel), added after birth to clear the incomplete flag. */

@@ -86,6 +86,12 @@ const ROOTS = ["client/src", "server", "shared", "scripts", "tests"];
  * itself.
  */
 export const PROJECT_WORDS = new Set([
+  // litestream: the SQLite replication tool the primary claim restores from (`server/lib/primary-claim-litestream.test.ts`); a product name, not a word.
+  "litestream",
+  // plaintext: the cryptography term for unencrypted data (`scripts/probe-claim-loss.ts` checks the replica never holds it); the dictionary lacks it.
+  "plaintext",
+  // gws: the Google Workspace CLI the reference Gmail mailbox adapter calls (`server/mail/inbox/gmail-adapter.ts`); it is a command name, not a word.
+  "gws",
   // unsubscribe: the name every subscribe/unsubscribe pair in the client stores uses (`client/src/lib/keyedListeners.ts`); the dictionary lacks it.
   "unsubscribe",
   // symlink: the filesystem term for a symbolic link (`server/services/worktree-root-gc.ts` tells a linked checkout from a folder); the dictionary lacks it.
@@ -678,6 +684,10 @@ export const PROJECT_WORDS = new Set([
   // (2026-10-06, `server/lib/subagent-migration.ts`).
   "handover",
   "emptied", // a past participle the 1934 list lacks, like `held` (`observeTasksEmptied`, 2026-10-09)
+  // ciphertext, decrypt, keygen: crypto vocabulary newer than the 1934 list
+  // (`encrypt` is there, `decrypt` is not); `keygen` is the exact binary name
+  // (`age-keygen`) the secret store spawns (`server/lib/secret-store.ts`).
+  "ciphertext", "decrypt", "keygen",
 ]);
 
 function trackedFiles(): string[] {

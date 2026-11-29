@@ -47,6 +47,20 @@ equivalente, le parole esatte di qualcuno) la riga finisce con
 `allow-italian: <perche>`. Per leggere il debito di un file:
 `bun run scripts/check-comment-language.ts --list <path>`.
 
+**«Già su main» è un fatto di git, non un'impressione (dal 27/11/2026).**
+`MAIN_CLAIM_RULE` chiede all'agente la prova PRIMA della frase: `git fetch origin
+main && git merge-base --is-ancestor <commit> origin/main` (exit 0 = sì, exit 1 =
+no), col comando e il suo esito nella consegna. Misurato il 27/11: due consegne
+nella stessa ora hanno scritto «già su main» o «si chiude senza land» per un
+commit che `origin/main` non aveva, portando lavoro vero (138 e 381 righe) — la
+worktree dell'agente, partita dal ramo di un'altra card, viene scambiata per
+main. Al passaggio in review il server riusa lo stesso controllo del ripasso a
+orario (`falseMainClaims`, nessun secondo rilevatore) sulle ultime parole
+dell'agente: se la consegna nega il land per un commit che main non ha, la card
+riceve una nota di sistema col numero di commit e di file propri
+(`mainClaimReviewNote`, in `noteFalseMainClaim`, `server/routes/tasks-ci-phase.ts`).
+L'approvazione resta possibile: la nota avvisa, non blocca.
+
 **La suite unit intera la fa girare la BOARD, non l'agente (dal 04/09/2026).**
 L'envelope chiede all'agente `bun test <i file toccati e i test che li importano>`;
 il `bun run test:unit` completo parte alla consegna, nel suo worktree, e l'esito
@@ -434,6 +448,22 @@ persona scritti nel codice; ciò che varia fra utenti sta nelle impostazioni, ne
 tabella `machines` o in un adattatore configurabile. Un dato personale serve? Va in
 configurazione, con un default vuoto che funziona. Copia umana di `GENERIC_PRODUCT_RULE`
 in `server/services/task-dispatcher.ts`: tenerle allineate.
+
+Regola dell'orologio (non numerata: e' una riga di envelope, `userClockLine` in
+`server/services/task-dispatcher-support.ts`). Sta in TUTTI e tre gli envelope:
+il kickoff, il kickoff di fan-out e la ripresa (`buildResume`), con lo stesso
+helper e quindi lo stesso testo. L'envelope dice all'agente il fuso dell'utente e
+che ora e' li' adesso. Il fuso e' l'impostazione dell'utente
+(`app_settings.time_zone`) oppure, di default, quello del dispositivo, riletto a
+ogni dispatch e a ogni ripresa (`deviceTimeZone()`): il Mac che viaggia cambia
+fuso da solo, e una ripresa arriva ore dopo, magari dopo una frontiera. Si
+risolve sul server dell'utente e si scrive nel testo perche' una card che gira su
+un nodo remoto vede l'orologio del nodo, di solito UTC. La regola per l'agente:
+ogni orario detto all'utente (una scadenza, un «pronto entro», un lancio
+pianificato) e' in quel fuso; gli orari che appartengono a clienti o a terzi
+restano nel loro. «Ora del dispositivo» si calcola con la tabella del sistema
+operativo, mai con una inclusa nel programma (ICU di Node, chrono-tz), che puo'
+avere regole piu' vecchie.
 
 8. **Chi chiude la card lo dice un'ETICHETTA, e l'etichetta la deriva il server.**
    Sulla coda di review dell'11/08/2026 la domanda «chi chiude questa?» si
