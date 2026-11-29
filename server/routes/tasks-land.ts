@@ -26,6 +26,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commentAuthorLabel } from "../../shared/comment-author";
+import { memoryBrakeHolds } from "../services/review-checks-brakes";
 import { inspectDelivery } from "../services/scheduled-review-inspect";
 import { buildSensePrompt, deliveryClaimWords, deliveryDiff, diffIsClipped, newSenseNonce, falseMainClaims, isOnMain, runSense, senseModelFor } from "../services/scheduled-review-sense";
 import { reviewScheduled, scheduledReviewDue, type ScheduledReviewCard, type ScheduledReviewOutcome } from "../services/scheduled-review";
@@ -289,6 +290,14 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
   const scheduledRunning = new Set<string>();
   const MAX_SCHEDULED_PASSES = 3;
   const MAX_UNMEASURED_PASSES = 3;
+  /** Model judgments of the last 24 hours: a cap on what three seats plus the start on green can spend. */
+  const senseCalls: number[] = [];
+  const MAX_SENSE_CALLS_PER_DAY = 60;
+  const senseCallsToday = (): number => {
+    const from = Date.now() - 86_400_000;
+    while (senseCalls.length && senseCalls[0]! < from) senseCalls.shift();
+    return senseCalls.length;
+  };
   const unmeasuredPasses = new Map<string, { commit: string; count: number }>();
   const scheduledMinutes = (projectId: string): number => {
     try { return readWorkflowRules(db, projectId).scheduledReviewMinutes; } catch { return 0; }
@@ -297,6 +306,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
   function startScheduledPass(t: Task, immediate = false): void {
     const minutes = scheduledMinutes(t.projectId);
     if (minutes <= 0 || scheduledRunning.size >= MAX_SCHEDULED_PASSES || scheduledRunning.has(t.id)) return;
+    // The pass runs tests and a model session outside the checks gate: it yields to the same brake (swap, load, memory floor) and to the day cap. The next sweep asks again.
+    if (memoryBrakeHolds(opts?.checksMemoryFloor) || senseCallsToday() >= MAX_SENSE_CALLS_PER_DAY) return;
     const stamp = db.query("SELECT ai_review_reminded_at AS at, archived, prior_commit AS prior FROM tasks WHERE id = ?").get(t.id) as { at?: string | null; archived?: number; prior?: string | null } | null;
     if (stamp?.archived) return;
     const card: ScheduledReviewCard = {
@@ -347,7 +358,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         const earlier = thread().filter((c) => c.content.includes(marker)).pop();
         return earlier ? earlier.content.slice(earlier.content.indexOf(marker) + marker.length).replace(/^:\s*/, "").split("\n")[0]!.slice(0, 400) : null;
       },
-      sense: doors.sense ?? (async (c) => {
+      // Every model judgment is counted against the day's cap (see `senseCallsToday`).
+      sense: ((real: NonNullable<typeof doors.sense>) => (c: ScheduledReviewCard, files: readonly string[]) => { senseCalls.push(Date.now()); return real(c, files); })(doors.sense ?? (async (c) => {
         const diff = await deliveryDiff(repo, c.deliveryCommit!);
         if (diff === null) return { kind: "unmeasured", why: "the diff from the merge-base could not be read" };
         const cwd = mkdtempSync(join(tmpdir(), "scheduled-review-"));
@@ -363,7 +375,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
           // A diff cut by the prompt's limit was not seen whole: it can be bounced or handed to a person, never cleared.
           return verdict.kind === "ok" && diffIsClipped(diff) ? { kind: "person", why: "the diff is larger than the reviewer can read whole" } : verdict;
         } finally { rmSync(cwd, { recursive: true, force: true }); }
-      }),
+      })),
       turnIsLive: () => cardTurnIsLive(t),
       bounce: (c, why) => ciPhase.bounceWithReason(c.projectId, c.id, why, { as: "scheduled" }),
       // The question stays on the card until the send-back happened: the review decision clears it, a refusal leaves it with the person.
