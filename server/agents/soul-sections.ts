@@ -1,5 +1,7 @@
 /** Cuts an agent SOUL into the pieces the layered persona keeps apart (shared by the migration script and the system health route). */
 
+import { contentLines } from "../lib/no-line-loss";
+
 export interface SoulSection { heading: string; text: string }
 export interface SoulPlan { dropped: SoulSection[]; kept: SoulSection[]; moved: SoulSection[] }
 
@@ -23,14 +25,15 @@ function splitSoulSections(soul: string): SoulSection[] {
 
 /** Decides where each section goes, given the shipped base and the headings to keep. */
 export function planSoulSplit(soul: string, baseSoul: string, keep: string[]): SoulPlan {
-  const baseHeadings = new Set(splitSoulSections(baseSoul).map((s) => s.heading).filter(Boolean));
+  // A section is "already in the base" only when its text equals the base's, not when the title does.
+  const baseTexts = new Map<string, string>();
+  for (const b of splitSoulSections(baseSoul)) baseTexts.set(b.heading, contentLines(b.text).join("\n"));
   const keepHeadings = new Set(keep.map((k) => k.trim().toLowerCase()));
   const plan: SoulPlan = { dropped: [], kept: [], moved: [] };
   for (const s of splitSoulSections(soul)) {
     if (s.heading && keepHeadings.has(s.heading)) plan.kept.push(s);
-    else if (s.heading && baseHeadings.has(s.heading)) plan.dropped.push(s);
-    else if (s.heading) plan.moved.push(s);
-    else plan.dropped.push(s); // the preamble is the generic title block
+    else if (!contentLines(s.text).length || baseTexts.get(s.heading) === contentLines(s.text).join("\n")) plan.dropped.push(s);
+    else plan.moved.push(s); // includes a preamble that carries text beyond its title
   }
   return plan;
 }

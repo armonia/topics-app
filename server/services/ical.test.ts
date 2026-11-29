@@ -11,7 +11,7 @@
  *
  * @covers CAL-03
  */
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { expandOccurrences, meetingUrlOf, parseIcs } from "./ical";
 
 function feed(...events: string[]): string {
@@ -46,8 +46,28 @@ describe("the text format", () => {
     ));
     const event = cal.events[0];
     expect(event.start.dateOnly).toBe(true);
-    expect(new Date(event.start.ms).getHours()).toBe(0);
     expect(event.end.ms - event.start.ms).toBe(day);
+  });
+
+  describe("a floating time follows the zone the device is in now", () => {
+    const before = process.env.TZ;
+    afterEach(() => { if (before === undefined) delete process.env.TZ; else process.env.TZ = before; });
+    const allDay = () => parseIcs(feed("BEGIN:VEVENT", "UID:h@example.com", "SUMMARY:Holiday", "DTSTART;VALUE=DATE:20260908", "DTEND;VALUE=DATE:20260909", "END:VEVENT")).events[0];
+
+    test("midnight of the all-day event is the reader's midnight", () => {
+      // 1788805800 = `TZ=Asia/Kolkata date -r 1788805800` -> Tue Sep 8 00:00:00 IST 2026 (Mon Sep 7 18:30 UTC).
+      process.env.TZ = "Asia/Kolkata";
+      expect(allDay().start.ms).toBe(1788805800 * 1000);
+      // The same feed read after the user moved: nothing is cached from the first reading.
+      process.env.TZ = "UTC";
+      expect(allDay().start.ms).toBe(Date.UTC(2026, 8, 8));
+    });
+
+    test("an unknown zone name falls back to the reader's clock, not to the process's", () => {
+      process.env.TZ = "Asia/Kolkata";
+      const event = parseIcs(feed("BEGIN:VEVENT", "UID:u@example.com", "SUMMARY:x", "DTSTART;TZID=Not/AZone:20260908T000000", "DTEND;TZID=Not/AZone:20260908T010000", "END:VEVENT")).events[0];
+      expect(event.start.ms).toBe(1788805800 * 1000);
+    });
   });
 
   test("DURATION stands in for a missing DTEND", () => {
