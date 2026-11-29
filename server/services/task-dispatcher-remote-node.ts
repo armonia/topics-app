@@ -34,7 +34,7 @@ import { setProviderHold } from "../lib/provider-hold";
 import { BRANCH_NOWHERE_REASON, carriedBranch, UNPLANTED_DELIVERY_COMMIT } from "./branch-on-origin";
 import type { BundleReach } from "./branch-on-origin";
 import { defaultLifecycleHooks, type HookOutcome, type LifecycleHookRunner } from "./lifecycle-hooks";
-import { hasLatePersonComment, NODE_COMMENT_NOTE } from "./node-late-comment";
+import { createLateCommentGate } from "./node-late-comment";
 import { nodeRunDescription, withNodeRunLanguage } from "./node-run-brief";
 import type { OutputLanguage } from "../../shared/types";
 import { createRunWithBundle } from "./node-bundle-ladder";
@@ -147,8 +147,7 @@ export interface NodeSlot {
   cancelReason?: "audit_binding_failed";
   /** Polls that saw the run in review with no branch and no reason (see `NODE_BRANCH_GRACE_POLLS`). */
   reviewWithoutBranch?: number;
-  /** When the brief of this run was cut (ISO): a person's comment newer than this never reached the node. */
-  briefedAt?: string;
+  briefedAt?: string; // see node-late-comment.ts
   /** Rounds in a row in which the old mirror of the previous delivery could not be cancelled. */
   retireFails?: number;
   /** Consecutive polls answered with a cloud account error (see `NODE_SETUP_POLLS`). Reset by any answer. */
@@ -356,8 +355,6 @@ export interface RemoteNodeLane {
 }
 
 export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
-  /** Cards cancelled because a person commented: their next run writes the service note. */
-  const commentRequeued = new Set<string>();
   const { svc, log, emit, inFlight, releaseAndEmit } = host;
 
   /**
@@ -376,6 +373,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     set: (taskId: string, runId: string): void => svc.setNodeRun(taskId, runId),
     delete: (taskId: string): void => svc.setNodeRun(taskId, null),
   };
+  const lateComment = createLateCommentGate(host, lastNodeRun, (a) => isAgentAuthor(a));
   /**
    * One `node-run` hook at a time per machine. The hook wakes the machine and
    * syncs the repo over one tunnel: on 10/11 five cards for the PC ran it
@@ -710,7 +708,6 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         }
         lastNodeRun.delete(task.id);
       }
-      // Cut just before the thread is read: any person's comment dated after this is not in the brief.
       const briefedAt = new Date();
       const runInput: Parameters<typeof node.createRun>[0] = {
         baseUrl,
@@ -839,15 +836,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         } } : {}),
       };
       emit(svc.setDispatchState({ taskId: task.id, state: CHIP_WORKING }));
-      if (commentRequeued.delete(task.id)) {
-        try {
-          svc.addComment({
-            taskId: task.id, author: "system", kind: "service",
-            replaces: NODE_COMMENT_NOTE,
-            content: `${NODE_COMMENT_NOTE} \`${runId.slice(0, 8)}\`.`,
-          });
-        } catch { /* best-effort */ }
-      }
+      lateComment.writeNote(task.id, runId);
       try {
         svc.addComment({
           taskId: task.id, author: "system", kind: "service",
@@ -1393,29 +1382,12 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     inFlight.delete(taskId);
     try {
       svc.addComment({
-        taskId, author: "system", kind: "service",
-        replaces: NODE_OLD_MIRROR_NOTE,
-        content:
-          `${NODE_OLD_MIRROR_NOTE} (il nodo la conservava): l'ho cancellata, la card riparte da capo ` +
-          "con la discussione di adesso.",
+        taskId, author: "system", kind: "service", replaces: NODE_OLD_MIRROR_NOTE,
+        content: `${NODE_OLD_MIRROR_NOTE} (il nodo la conservava): l'ho cancellata, la card riparte da capo con la discussione di adesso.`,
       });
     } catch { /* dedupe/best-effort */ }
     try { releaseAndEmit({ taskId, requeue: true, rollbackAttempt: true }); }
     catch (err) { log(`nodo: la card ${taskId} non è tornata in coda dopo la copia vecchia`, err); }
-    return true;
-  }
-
-  /** Cancels the run and requeues the card after a person's late comment; true when the slot was freed. */
-  async function requeueForNewComment(taskId: string, node: NodeSlot): Promise<boolean> {
-    if (!node.briefedAt || !hasLatePersonComment(svc.get(taskId)?.comments ?? [], node.briefedAt, isAgentAuthor)) return false;
-    try { await host.client!.cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation }); }
-    catch (err) { log(`nodo: la corsa ${node.runId} non si è cancellata dopo un commento`, err); return false; }
-    lastNodeRun.delete(taskId);
-    inFlight.delete(taskId);
-    // The note names the NEW run, so `launchOnNode` writes it once that run exists.
-    commentRequeued.add(taskId);
-    try { releaseAndEmit({ taskId, requeue: true, rollbackAttempt: true }); }
-    catch (err) { log(`nodo: la card ${taskId} non è tornata in coda dopo un commento`, err); }
     return true;
   }
 
@@ -1538,10 +1510,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         await retireDoneRun(taskId, node);
         continue;
       }
-      // A person wrote after the brief was cut and the run has not delivered: the node never saw it.
-      // The node has no road to take a comment into a live run (create, read and cancel only), so
-      // cancel and requeue: the new run's brief is cut from the thread as it is now.
-      if (report.status !== "review" && await requeueForNewComment(taskId, node)) continue;
+      if (report.status !== "review" && await lateComment.requeue(taskId, node)) continue;
       node.fails = 0;
       node.setupFails = 0;
       // The node just answered a poll: whatever closed the breaker before, it
