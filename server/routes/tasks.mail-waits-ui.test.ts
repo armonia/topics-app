@@ -1,7 +1,7 @@
 /**
  * The routes the screens use for the waits for a mail (mail-for-agents change, rule P6): the list with the health of
  * each mailbox, the withdrawal, and the frame that tells the other screens to read again.
- * @covers MAILWAIT-UI-01
+ * @covers MAIL-06
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { createTasksRouter } from "./tasks";
