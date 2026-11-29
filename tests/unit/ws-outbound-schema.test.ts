@@ -246,6 +246,7 @@ describe('outbound registry contract', () => {
       'project:deleted',
       'project:icon',
       'project:new',
+      'project:quota',
       'project:updated',
       'provider:hold',
       'provider:usage',
@@ -451,11 +452,13 @@ describe('outbound registry contract', () => {
   // writes nothing until every paired node confirms. Sender
   // `server/lib/primary-boot-hold.ts`.
   // 110 -> 111: `mail-wait:changed`, a wait for a mail was made, withdrawn or answered.
-  // 112 -> 111: `stream:reasoning_translation` was removed: the reasoning sentence
+  // 111 -> 112: `project:quota`, a project's pause opened or closed (USAGE-30);
+  // every window shows or hides the strip. Sender `server/routes/projects.ts`.
+  // 113 -> 112: `stream:reasoning_translation` was removed: the reasoning sentence
   // is translated only on request when a person opens the row (REST
   // `/api/reasoning/translate`), not pushed by the server any more (card 6c40f660).
-  test('all 111 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(111);
+  test('all 112 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(112);
   });
 });
 
