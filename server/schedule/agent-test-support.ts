@@ -4,19 +4,22 @@ import { createAgentAction, scheduledJobClientMessageId, type AgentChatDoor } fr
 import { createScheduleEngine } from "./engine";
 import { insertJob, migratedDb, runsOf } from "./command-test-support";
 
-export interface FakeTurn { open: boolean; text: string | null; resentAs?: string }
+export interface FakeTurn { open: boolean; text: string | null; resentAs?: string; cut?: boolean }
 
 /** A chat door with nothing real behind it: the test says when a turn opens, closes, and what it answered. */
 export function fakeChatDoor() {
   const chats = new Map<string, Map<string, FakeTurn>>(); // sessionKey -> clientMessageId -> turn
   const archived = new Set<string>();
+  const stopped: string[] = [];
   const openQuestions = new Set<string>();
   const sent: Array<{ sessionKey: string; clientMessageId: string; prompt: string }> = [];
   let nextSession = 0;
   let busyOnce = false;
+  let failing = 0;
 
   const door: AgentChatDoor = {
     route(req) {
+      if (failing > 0) { failing -= 1; return Promise.reject(new Error("network down")) as never; }
       return req.json().then((body: { sessionKey: string; clientMessageId: string; messages: Array<{ content: string }> }) => {
         const turns = chats.get(body.sessionKey) ?? new Map();
         chats.set(body.sessionKey, turns);
@@ -59,10 +62,19 @@ export function fakeChatDoor() {
     archiveChat(sessionKey) {
       archived.add(sessionKey);
     },
+    wasCut(sessionKey, clientMessageId) {
+      return chats.get(sessionKey)?.get(clientMessageId)?.cut === true;
+    },
+    stopTurn(sessionKey) {
+      stopped.push(sessionKey);
+      for (const turn of chats.get(sessionKey)?.values() ?? []) if (turn.open) { turn.open = false; turn.text = null; }
+    },
   };
 
   return {
-    door, sent, archived, openQuestions,
+    door, sent, archived, openQuestions, stopped,
+    /** The very next sends fail as a network fault would: the route throws. */
+    failSends(count: number) { failing = count; },
     /** The test ends the turn under this key, with this final text. */
     answer(sessionKey: string, clientMessageId: string, text: string) {
       const turn = chats.get(sessionKey)?.get(clientMessageId);
@@ -79,16 +91,16 @@ export function fakeChatDoor() {
     /** The turn closed (an outage cut it) with nothing readable left behind. */
     cutWithNoOutcome(sessionKey: string, clientMessageId: string) {
       const turn = chats.get(sessionKey)?.get(clientMessageId);
-      if (turn) { turn.open = false; turn.text = null; }
+      if (turn) { turn.open = false; turn.text = null; turn.cut = true; }
     },
     /** The very next send on this door answers 409 `stream_in_flight` instead of going through. */
     makeNextSendBusy() { busyOnce = true; },
   };
 }
 
-export function buildAgentEngine(db: Database, chat: AgentChatDoor, clock: { now: Date }) {
+export function buildAgentEngine(db: Database, chat: AgentChatDoor, clock: { now: Date }, extra: { provider?: () => string; projectPaused?: Parameters<typeof createAgentAction>[2]["projectPaused"] } = {}) {
   const door = { closeIfOpen: (...args: Parameters<ReturnType<typeof createScheduleEngine>["closeIfOpen"]>) => engine.closeIfOpen(...args) };
-  const action = createAgentAction(db, door, { chat });
+  const action = createAgentAction(db, door, { chat, now: () => clock.now, ...extra });
   const engine = createScheduleEngine(db, { executors: { agent: action.executor }, now: () => clock.now });
   return { engine, action };
 }

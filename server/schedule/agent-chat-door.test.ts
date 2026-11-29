@@ -61,6 +61,7 @@ beforeAll(async () => {
     turnLive: (sessionKey) => !!ctx.isStreaming(sessionKey),
     createChat: () => topic(`job-chat-${++chatCount}`),
     archiveChat: (sessionKey) => { archived.push(sessionKey); },
+    stopTurn: () => {},
   });
   const engineDoor = { closeIfOpen: (...args: Parameters<ReturnType<typeof createScheduleEngine>["closeIfOpen"]>) => engine.closeIfOpen(...args) };
   action = createAgentAction(ctx.db, engineDoor, { chat: door });
