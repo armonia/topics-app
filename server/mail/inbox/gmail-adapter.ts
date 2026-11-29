@@ -15,6 +15,7 @@
  */
 import type { ContractMessage, ListAdapter, ListRequest, ListResponse } from "./contract";
 import { AdapterError } from "./contract";
+import { addressesOf, senderAddressOf } from "../address";
 
 export const OVERLAP_MS = 60_000;
 const MAX_PAGES = 20;
@@ -35,10 +36,12 @@ function headerOf(message: GmailMessage, name: string): string {
   return message.payload?.headers?.find((header) => header.name?.toLowerCase() === wanted)?.value?.trim() ?? "";
 }
 
-/** `Name <a@b.c>` or `a@b.c`: only the address, lower-cased, is kept for comparing. */
-export function addressOf(value: string): string {
-  const angle = /<([^>]+)>/.exec(value);
-  return (angle?.[1] ?? value).trim().toLowerCase();
+/**
+ * The sender as one address, read past comments and quoted names. A From that does not name exactly one address is
+ * passed on as written: the message still lands in the inbox, and no wait matches a sender that is not an address.
+ */
+function senderOf(value: string): string {
+  return senderAddressOf(value) || value.trim();
 }
 
 function toContract(message: GmailMessage): ContractMessage {
@@ -52,8 +55,8 @@ function toContract(message: GmailMessage): ContractMessage {
     threadId: message.threadId ?? null,
     messageId: headerOf(message, "Message-ID") || null,
     inReplyTo: headerOf(message, "In-Reply-To") || null,
-    from: addressOf(headerOf(message, "From")),
-    to: headerOf(message, "To").split(",").map(addressOf).filter(Boolean),
+    from: senderOf(headerOf(message, "From")),
+    to: addressesOf(headerOf(message, "To")),
     subject: headerOf(message, "Subject"),
     snippet: message.snippet ?? "",
     authResults: headerOf(message, "Authentication-Results") || null,
