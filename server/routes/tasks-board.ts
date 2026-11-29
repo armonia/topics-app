@@ -23,7 +23,7 @@ import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { LandingQueue, LandingTicket } from "../services/landing-queue";
 import { checkDispatchMachine } from "../services/board-dispatch-machine";
 import { canonicalProjectIdentity } from "../lib/project-identity";
-import { ciEvidenceNamesAJob } from "../../shared/board";
+import { ciEvidenceNamesAJob, hasCodeToLand } from "../../shared/board";
 import { MAX_CHECKS, STATIC_RAILS_CHECK, parseReviewChecks } from "../services/review-checks";
 import { linkNotes, proposeLink, type LinkKind } from "../services/task-intake";
 import { isTaskLabel } from "../../shared/task-labels";
@@ -927,13 +927,12 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // the branch and only a comment saying so — the drag-to-done path is guarded by
           // `enqueueLandOnDone` for exactly this switch, this one was not. The card stays in review,
           // with the land spelled out, same words as that guard's note.
-          // Work the card already shows as on main (`landed`, or `unpushed`: on main here, not on origin) has
-          // nothing left to land: it closes as before. This is the SAME reading the client makes in
-          // `hasDeliveryToMerge`, witnessed or deduced by the audit: a stricter server would leave a card
-          // in review whose land button the client never draws. The words of the land button are the
-          // person asking for the land itself, which `interceptBoardAction` below queues.
-          const seenOnMain = curForCi.landingState === "landed" || curForCi.landingState === "unpushed";
-          if (curForCi.deliveryCommit && !seenOnMain && !isLandActionLabel(said)) {
+          // Nothing to land (already on main, superseded, an empty or unfinished branch, a card with no
+          // session) closes as before: `hasCodeToLand` is the SAME reading the client makes for the land
+          // button, so a card never waits in review for a button nobody draws. The words of the land
+          // button are the person asking for the land itself, which `interceptBoardAction` below queues.
+          const codeToLand = hasCodeToLand(curForCi);
+          if (codeToLand && !isLandActionLabel(said)) {
             let autoMergeOn = true;
             try { autoMergeOn = svc.getBoardSettings(bReview.projectId).dispatchAutoMerge; }
             catch (err) { console.warn("[review] board settings unreadable for", bReview.projectId, err); autoMergeOn = false; }

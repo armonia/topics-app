@@ -22,7 +22,7 @@ import { test, expect, describe, beforeEach } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { createTasksRouter } from "./tasks";
 import { createTaskService, LAND_ACTION_LABEL } from "../services/tasks";
-import { PUBLISH_ACTION_LABEL } from "../../shared/board";
+import { hasCodeToLand, PUBLISH_ACTION_LABEL } from "../../shared/board";
 import { t as label } from "../../client/src/lib/i18n";
 import { freshDb, makeCtx, call, setCiPhaseMode } from "./tasks-test-support";
 
@@ -150,6 +150,31 @@ describe("approve decoupled from landing", () => {
     for (const [state, witnessed] of cases) {
       db.prepare("UPDATE tasks SET status = 'review' WHERE id = ?").run(id);
       db.prepare("UPDATE tasks SET delivery_branch = 'topics/x', delivery_commit = 'abc1234', landing_state = ?, landing_witnessed = ? WHERE id = ?").run(state, witnessed, id);
+      const resp = (await call(router, "POST", `/api/boards/pX/tasks/${id}/review`, { decision: "approve" }))!;
+      expect(resp.status).toBe(200);
+      expect(createTaskService(db).get(id)!.task.status).toBe("done");
+    }
+  });
+
+  test("auto-merge OFF: a card the client shows no land button for closes done on approve", async () => {
+    // Each case is a way `hasCodeToLand` is false; the same function decides the client's button.
+    const base = { delivery_branch: "topics/x", delivery_commit: "abc1234", landing_state: null, delivery_files_changed: 3, delivery_uncommitted_files: 0, assigned_topic_id: "top-1" };
+    const cases: Array<Partial<typeof base>> = [
+      { assigned_topic_id: null as any },
+      { landing_state: "superseded" as any },
+      { delivery_files_changed: 0 },
+      { delivery_uncommitted_files: 2 },
+    ];
+    const id = await reviewTask();
+    for (const patch of cases) {
+      db.prepare("UPDATE tasks SET status = 'review' WHERE id = ?").run(id);
+      const row = { ...base, ...patch };
+      expect(hasCodeToLand({
+        assignedTopicId: row.assigned_topic_id, deliveryBranch: row.delivery_branch, deliveryCommit: row.delivery_commit,
+        deliveryFilesChanged: row.delivery_files_changed, deliveryUncommittedFiles: row.delivery_uncommitted_files, landingState: row.landing_state,
+      })).toBe(false);
+      db.prepare("UPDATE tasks SET assigned_topic_id = ?, delivery_branch = ?, delivery_commit = ?, landing_state = ?, delivery_files_changed = ?, delivery_uncommitted_files = ? WHERE id = ?")
+        .run(row.assigned_topic_id, row.delivery_branch, row.delivery_commit, row.landing_state, row.delivery_files_changed, row.delivery_uncommitted_files, id);
       const resp = (await call(router, "POST", `/api/boards/pX/tasks/${id}/review`, { decision: "approve" }))!;
       expect(resp.status).toBe(200);
       expect(createTaskService(db).get(id)!.task.status).toBe("done");
