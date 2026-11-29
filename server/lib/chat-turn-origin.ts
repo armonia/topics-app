@@ -7,7 +7,7 @@
  * it is looking at. The rule, in this order:
  *
  *  0. A continuation the machine sends on its own (goal or turn-end hook
- *     nudge, a wake): an automation named after its kind, even when the
+ *     nudge, a wake, a scheduled job body): an automation named after its kind, even when the
  *     request is internal. Only a person's message is exempt from the pause.
  *  1. A request the server built for itself (`internalRequest`): the PERSON
  *     default here. Those callers (board turn, wake, resume, the answer relay,
@@ -37,7 +37,14 @@ function continuationSource(body: Record<string, unknown>): AutomationSource | n
   if (body.processExit) return "process-exit-wake";
   if (body.subagentResults) return "subagent-wake";
   if (body.cardOutcome) return "card-outcome-wake";
+  // A scheduled job's own turn (agent-action sends `scheduledJob` and nothing else that names an origin).
+  if (body.scheduledJob) return "scheduled-job";
   return null;
+}
+
+/** True when the body marks a turn the machine produced, never a person's message. One definition for the pause gate and for `sentByPerson`. */
+export function isMachineBody(body: Record<string, unknown>): boolean {
+  return continuationSource(body) !== null;
 }
 
 export function chatTurnOrigin(input: {
