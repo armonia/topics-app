@@ -5,7 +5,7 @@ interface StaleChecksDeps {
 /**
  * One service comment per pair of shas: a card held by `landIntent` whose
  * bar never measured the commit it actually delivers is not left mute
- * (card 0a3fed8f, 28/11: `a467677d` sat 47 minutes, `968b6717` 33, neither
+ * (card a9093b8e, 28/11: `a467677d` sat 47 minutes, `968b6717` 33, neither
  * one saying why). Called again on the SAME pair does nothing. The sweep
  * that calls this runs every few seconds while the card is pending.
  */

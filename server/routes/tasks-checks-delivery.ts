@@ -464,7 +464,7 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
     // answer null too, since the fallback ignores its argument. Realigning
     // here would still move the real branch, but the commit it produces has
     // nowhere to land in THIS call: it is read back from `null`, discarded,
-    // and the delivery row never hears about it (card 0a3fed8f, 28/11:
+    // and the delivery row never hears about it (card a9093b8e, 28/11:
     // `checksCommit` stuck on the pre-realign commit while `deliveryCommit`
     // moved on). Bail out before realigning and let the node meter's own
     // call, with its `reattach`-carrying checkout, do the whole thing once.
@@ -489,7 +489,7 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
     // nothing was behind): passed to the second `checkoutRef()` below so a
     // detached checkout measuring the branch ELSEWHERE (the node meter's) is
     // re-pinned on it, instead of staying on the commit it had before the
-    // merge (card 0a3fed8f, 28/11: `checksCommit` stuck on the pre-realign
+    // merge (card a9093b8e, 28/11: `checksCommit` stuck on the pre-realign
     // commit while `deliveryCommit` moved to the merge, forever mismatched).
     let realignedCommit: string | undefined;
     if (opts.realignForChecks && !sameDelivery) {

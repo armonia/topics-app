@@ -28,7 +28,7 @@ import { execFileSync } from "child_process";
 import { existsSync, mkdirSync, readdirSync, mkdtempSync, renameSync, rmSync, unlinkSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { basename, join } from "path";
-import { createNodeCheckWorktrees, nodeCheckRoot, openNodeCheckWorktree, resolveNodeCheckoutTarget } from "./node-check-worktree";
+import { createNodeCheckWorktrees, nodeCheckRoot, openNodeCheckWorktree, openNodeDeliveryCheckout, resolveNodeCheckoutTarget } from "./node-check-worktree";
 import { createTaskAutoMerge } from "./task-automerge";
 import { awaitCiEvidence, githubPort } from "./ci-evidence";
 import { fakeClock, fakePort, run } from "./ci-evidence.testkit";
@@ -483,7 +483,7 @@ describe("no node check checkout outlives the server that opened it", () => {
 });
 
 /**
- * Card 0a3fed8f (28/11): a server restart between a pre-review realign and
+ * card a9093b8e (28/11): a server restart between a pre-review realign and
  * `recapture` leaves `deliveryCommit` on the row stale — the branch tip moved
  * on, the row did not. The checkout must follow the tip when it is actually
  * ahead of the row's commit, and stay on the row's commit for every other
@@ -528,5 +528,70 @@ describe("resolveNodeCheckoutTarget: which commit a node checkout opens on", () 
       "/repo", "topics/x", "aaaaaaa1",
     );
     expect(target).toBe("aaaaaaa1");
+  });
+});
+
+/**
+ * card a9093b8e, giro 3: `boot/tasks-router.ts`'s `nodeDeliveryCheckout` wired
+ * the restart cure, but its wiring test stubbed the whole closure instead of
+ * calling it — the production code never ran under test. These tests call
+ * the REAL `openNodeDeliveryCheckout` the router delegates to.
+ */
+describe("openNodeDeliveryCheckout: the router's own closure, called for real", () => {
+  function lease(reattached: string[], head: { current: string }) {
+    return {
+      cwd: "/fake/checkout",
+      head: async () => head.current,
+      reattach: async (c: string) => { reattached.push(c); head.current = c; return true; },
+      release: async () => {},
+    };
+  }
+
+  test("restart between the realign and recapture: follows the branch tip, not the stale row commit", async () => {
+    const reattached: string[] = [];
+    const head = { current: "aaaaaaa1" };
+    const opened = await openNodeDeliveryCheckout(
+      {
+        open: async () => lease(reattached, head),
+        resolveCommit: async () => "bbbbbbb2",
+        isAncestor: async () => true,
+      },
+      { repoPath: "/repo", branch: "topics/node", commit: "aaaaaaa1", taskId: "t1" },
+    );
+    expect(opened).not.toBeNull();
+    expect(reattached).toEqual(["bbbbbbb2"]);
+    expect(await opened!.head()).toBe("bbbbbbb2");
+  });
+
+  test("tip equals the delivered commit: no reattach", async () => {
+    const reattached: string[] = [];
+    const head = { current: "aaaaaaa1" };
+    await openNodeDeliveryCheckout(
+      { open: async () => lease(reattached, head), resolveCommit: async () => "aaaaaaa1", isAncestor: async () => true },
+      { repoPath: "/repo", branch: "topics/node", commit: "aaaaaaa1", taskId: "t1" },
+    );
+    expect(reattached).toEqual([]);
+  });
+
+  /**
+   * The meter's "checkout sparito, lo rifaccio" branch (`node-delivery-meter.ts`)
+   * opens a fresh checkout mid-measure when the previous one's folder is gone,
+   * calling this same closure again. Each call must resolve the tip and
+   * reattach on its own: nothing here may rely on state a single open left behind.
+   */
+  test("opened twice in a row (the meter's re-open on a missing checkout): both reattach correctly", async () => {
+    const deps = { open: async () => lease([], { current: "aaaaaaa1" }), resolveCommit: async () => "bbbbbbb2", isAncestor: async () => true };
+    const first = await openNodeDeliveryCheckout(deps, { repoPath: "/repo", branch: "topics/node", commit: "aaaaaaa1", taskId: "t1" });
+    const second = await openNodeDeliveryCheckout(deps, { repoPath: "/repo", branch: "topics/node", commit: "aaaaaaa1", taskId: "t1" });
+    expect(await first!.head()).toBe("bbbbbbb2");
+    expect(await second!.head()).toBe("bbbbbbb2");
+  });
+
+  test("the open itself fails: answers null, nothing to reattach", async () => {
+    const opened = await openNodeDeliveryCheckout(
+      { open: async () => null, resolveCommit: async () => "bbbbbbb2", isAncestor: async () => true },
+      { repoPath: "/repo", branch: "topics/node", commit: "aaaaaaa1", taskId: "t1" },
+    );
+    expect(opened).toBeNull();
   });
 });

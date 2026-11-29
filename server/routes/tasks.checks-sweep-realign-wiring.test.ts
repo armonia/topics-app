@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTasksRouter } from "./tasks";
 import { freshDb, makeCtx, call } from "./tasks-test-support";
-import { resolveNodeCheckoutTarget } from "../services/node-check-worktree";
+import { openNodeDeliveryCheckout } from "../services/node-check-worktree";
 
 describe("sweep remeasure of a node delivery (taskCheckoutRef null for a planted branch)", () => {
   let db: Database;
@@ -58,7 +58,7 @@ describe("sweep remeasure of a node delivery (taskCheckoutRef null for a planted
   });
 
   /**
-   * Card 0a3fed8f (28/11), the other half of the bug: a restart between a
+   * card a9093b8e (28/11), the other half of the bug: a restart between a
    * realign that already ran and `recapture` leaves the row on the
    * pre-realign commit, with nothing left for THIS realign to report (the
    * branch is already where it should be). `nodeDeliveryCheckout` must still
@@ -74,20 +74,23 @@ describe("sweep remeasure of a node delivery (taskCheckoutRef null for a planted
       taskCheckoutRef: async () => null,
       // Nothing to realign this round: a previous attempt already did it and never recaptured.
       realignForChecks: async () => ({ ok: true, note: null }),
+      // The REAL closure `boot/tasks-router.ts` wires, not a stand-in that
+      // re-implements it: a stub here would never exercise the production code.
       nodeDeliveryCheckout: async (taskId: string) => {
         const row = db.query("SELECT delivery_commit AS c FROM tasks WHERE id = ?").get(taskId) as { c: string };
-        const lease = {
-          cwd,
-          head: async () => head,
-          reattach: async (c: string) => { reattached.push(c); head = c; return true; },
-          release: async () => {},
-        };
-        const target = await resolveNodeCheckoutTarget(
-          { resolveCommit: async () => branchTip, isAncestor: async () => true },
-          cwd, "topics/node", row.c,
+        return openNodeDeliveryCheckout(
+          {
+            open: async () => ({
+              cwd,
+              head: async () => head,
+              reattach: async (c: string) => { reattached.push(c); head = c; return true; },
+              release: async () => {},
+            }),
+            resolveCommit: async () => branchTip,
+            isAncestor: async () => true,
+          },
+          { repoPath: cwd, branch: "topics/node", commit: row.c, taskId },
         );
-        if (target !== row.c) await lease.reattach(target);
-        return lease;
       },
       onAutoLand: (api: { sweepAutoLand: () => Promise<number> }) => { sweep = api.sweepAutoLand; },
     } as unknown as Parameters<typeof createTasksRouter>[2]);
