@@ -81,3 +81,28 @@ describe("resending a node run whose prior card still blocks a live dependent", 
     expect(priorRow.claude_task_id, "a genuine failure never frees the key").toBe(RUN_KEY);
   });
 });
+
+describe("resending a node run whose prior copy is parked in backlog", () => {
+  test("a new request with another baseBranch gets a fresh copy on that branch", async () => {
+    const { db, tasksRouter, nodesRouter } = setup(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+
+    const prior = await (await call(tasksRouter, "POST", `/api/boards/${BOARD_ID}/tasks`, { text: "Mirror" }))!.json();
+    db.prepare("UPDATE tasks SET claude_task_id = ?, status = 'backlog', dispatch_state = 'queued', base_branch = 'topics/old-a' WHERE id = ?")
+      .run(RUN_KEY, prior.id);
+
+    const url = new URL("http://topics.test/api/nodes/runs");
+    const resp = await nodesRouter(
+      new Request(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ originTaskId: ORIGIN_TASK_ID, originUrl: ORIGIN_KEY, text: "Mirror", baseBranch: "topics/new-b" }),
+      }),
+      url, url.pathname, "POST",
+    );
+    expect(resp?.status).toBe(201);
+    const body = await resp!.json();
+    expect(body.runId).not.toBe(prior.id);
+    const row = db.prepare("SELECT base_branch FROM tasks WHERE id = ?").get(body.runId) as any;
+    expect(row.base_branch).toBe("topics/new-b");
+  });
+});
