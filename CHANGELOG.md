@@ -2,6 +2,24 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.37 — 2026-11-29
+
+### Sotto il cofano
+- retirePreviousRun legge node_run_id dal DB; test corsa solo nella colonna
+
+## 2.5.36 — 2026-11-28
+
+### Sotto il cofano
+- ci-evidence: reuse the pull request already measuring an identical commit
+- Boot wait of a returning primary: every paired node must confirm the epoch, pairing stays open, and the wait is visible with a way out
+- Name the fake node behavior in American English, as the identifier gate expects
+- Show the boot wait of a returning primary at the top of the app, with the way out by hand
+- Fix the two gate findings of the boot wait: a test typed its fake identity too narrowly, and a store name the identifier gate does not know
+- Name the requirement the boot-wait tests prove, so the spec coverage sees them
+- il pin vale solo per le card in todo
+- Fix CI reds: outbound set with primary:hold, deadline on claim command, banner without raw px
+- ci-evidence: fix review red after merging origin/main
+
 ## 2.5.35 — 2026-11-28
 
 ### Correzioni
@@ -30,6 +48,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 
 ### Sotto il cofano
 - wake_at migration after the review-remeasure one
+- Mark the two test-only exports of the primary claim internal, so production dead code stays at zero after the merge with main
 - visual proof for the popover (card-snooze)
 - Regenerate the embedded migrations manifest after the wake_at rename
 - send_mail chat confirmation: end-to-end wiring test, prefer the pending twin, one entry for question and answer, 400 on an empty answer
@@ -39,6 +58,9 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ## 2.5.32 — 2026-11-28
 
 ### Sotto il cofano
+- Solo Mac: ritira la corsa vecchia sul nodo prima di tornare in locale
+- type retirePreviousRun
+- Primary claim, review fixes: the claiming node boots as the primary on the restored copy, the claim needs a fresh call from the primary, only a paired node can retire this server, and a returning primary holds every write until a node answers at its epoch
 - viewer-zone chip, primitives in the popover, KANBAN-127
 - send_mail chat confirmation after a restart: the click is bound to the message (digest), not to the chat row
 - node-pool: role from the server's own machine id, no empty-registry primary, tunnel liveness tied to our ssh (T5 review)
@@ -47,6 +69,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 
 ### Sotto il cofano
 - **board** · suffix the second KANBAN-93 variant
+- Primary claim: a node takes the place of a primary that died without warning, from the last replica of its DB, and the old primary stops writing at the first node answer that names a newer epoch
 - send_mail chat click on a row the register already settled: answer done, touch nothing (no error painted on a sent mail)
 - Land gates: install ceiling is a total budget, tests follow runBounded, route unmeasured path tested
 - **e2e** · aggiorna durate shard dal nightly del 2026-11-28 [skip ci]
@@ -120,6 +143,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Primary switch: the tests import the replica settings and the restore status file from their own modules, so production keeps no export only a test reads
 - Revert "fix(design-system): TopSessionsSection uses Button/TextField primitives"
 - Land gates: move static gates out of task-automerge, keep bloat under ceiling
+- Solo Mac vince sul machine_id lasciato da un nodo; test del pin alla creazione
 - Review sweep: remeasure store is required, tasks.test fixture covers remeasure columns
 - Mail inbox: Gmail reads in chunks, the lease outlasts the longest round, tests catch doubles
 - Land gates: install deps in the realign worktree, unmeasured verdict, pre-review gates
