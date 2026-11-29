@@ -921,6 +921,40 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           if (enterCiPhase(bReview.projectId, bReview.taskId)) {
             return json(svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? curForCi, 202);
           }
+          // `enterCiPhase` declined because this board's merge switch is off (`boardCiMode` reads
+          // `dispatchAutoMerge` before anything else): the card still carries a commit nobody merged.
+          // Falling through to the plain approve below would close it `done` with the work parked on
+          // the branch and only a comment saying so — the drag-to-done path is guarded by
+          // `enqueueLandOnDone` for exactly this switch, this one was not. The card stays in review,
+          // with the land spelled out, same words as that guard's note.
+          // Work a land already SAW on main (`landed` witnessed, or `unpushed`: on main here, not on origin)
+          // has nothing left to land: it closes as before. The words of the land button are the person
+          // asking for the land itself, which `interceptBoardAction` below queues.
+          const seenOnMain = (() => {
+            const r = ctx.db.query("SELECT landing_state AS s, landing_witnessed AS w FROM tasks WHERE id = ?").get(bReview.taskId) as { s?: string | null; w?: number | null } | null;
+            return r?.w === 1 && (r.s === "landed" || r.s === "unpushed");
+          })();
+          if (curForCi.deliveryCommit && !seenOnMain && !isLandActionLabel(said)) {
+            let autoMergeOn = true;
+            try { autoMergeOn = svc.getBoardSettings(bReview.projectId).dispatchAutoMerge; }
+            catch (err) { console.warn("[review] board settings unreadable for", bReview.projectId, err); autoMergeOn = false; }
+            if (!autoMergeOn) {
+              try {
+                svc.addComment({
+                  taskId: bReview.taskId, author: "system", kind: "comment",
+                  replaces: "Pronta per il land:",
+                  content:
+                    "Pronta per il land: il merge automatico è spento per questa board " +
+                    "(impostazioni della board, «Fondi su main quando la card arriva in Done»). " +
+                    `Il lavoro resta sul branch \`${curForCi.deliveryBranch}\`. ` +
+                    "Premi «Landa su main» sulla card per fonderlo: la card chiude da sola quando main lo confermerà.",
+                });
+              } catch { /* the card stays in review below either way */ }
+              const noted = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? curForCi;
+              broadcastToAll({ type: "task:updated", projectId: bReview.projectId, task: noted });
+              return json(noted, 202);
+            }
+          }
         }
       }
       try {
