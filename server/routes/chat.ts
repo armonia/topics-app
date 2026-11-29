@@ -877,10 +877,15 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       // own, so the native engine keeps an agent's compaction ceiling out of
       // it (CHAT-COMPACT-06). A dispatch is not one: jarvis-channels sends a
       // person's Discord message as `dispatched`.
+      //
+      // A scheduled job's turn is NOT one of these: it carries its own
+      // request (the job's prompt), so it keeps the compaction ceiling like
+      // any first message of a `keep` chat (R16). It is excluded from
+      // `sentByPerson` only, below.
       const continuation = !!(body.goalNudge || body.hookNudge || body.processExit || body.subagentResults || body.cardOutcome || resumeAttempt);
       turn.continuation = continuation;
-      // Typed by a person, not produced by the machine (the continuations above, a dispatch, a wake).
-      const sentByPerson = !sentByAgent && !isWoken && !isReattach && !dispatched && !continuation;
+      // Typed by a person, not produced by the machine (the continuations above, a dispatch, a wake, a scheduled job's turn).
+      const sentByPerson = !sentByAgent && !isWoken && !isReattach && !dispatched && !continuation && !body.scheduledJob;
       turn.sentByPerson = sentByPerson;
 
       if (!messages || !Array.isArray(messages) || (messages.length === 0 && !adottaTurnoVivo)) {

@@ -9,8 +9,9 @@
 import type { Database } from "bun:sqlite";
 import { firstOccurrence, nextOccurrence, ScheduleError, validateSchedule, zoneUsedBy, type JobSchedule } from "../../shared/schedule";
 import { normalizeCommandAction } from "./command-spec";
+import { normalizeAgentAction } from "./agent-action";
 import { deviceTimeZone } from "../lib/device-time-zone";
-import { parseJob, parseRun, type JobAction, type JobPolicy, type RunRow, type ScheduledJobRow } from "./store";
+import { parseJob, parseRun, type ScheduledJob, type JobAction, type JobPolicy, type RunRow, type ScheduledJobRow } from "./store";
 
 export class JobsError extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
@@ -37,6 +38,8 @@ export interface JobsServiceOptions {
   agentJobMode?: () => "ask" | "auto";
   /** Called once for a job an agent created that was put in pause, so the person is told. */
   onPausedByAgent?: (job: { id: string; name: string }) => void;
+  /** Called when a job is turned off or deleted, so its last chat can be archived (R20). */
+  onTurnedOff?: (job: ScheduledJob) => void;
 }
 
 /** The creator name an agent's tool writes (`agent:<session>`); the people and the importer write anything else. */
@@ -122,14 +125,19 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
 
   function parseAction(value: unknown): JobAction {
     const kind = (value as { kind?: unknown } | null)?.kind;
-    if (kind !== "command") throw new JobsError("Only the command action can be created here for now.");
-    try { return normalizeCommandAction(value); }
+    if (kind !== "command" && kind !== "agent") throw new JobsError("Only the command and agent actions can be created here for now.");
+    try { return kind === "agent" ? normalizeAgentAction(value) : normalizeCommandAction(value); }
     catch (error) { throw error instanceof ScheduleError ? new JobsError(error.message) : error; }
   }
 
   function checkWhere(projectId: string | null, action: JobAction) {
     if (projectId && !options.projectPath(projectId)) throw new JobsError("Unknown project.");
     if (action.kind === "command" && !action.cwd && !projectId) throw new JobsError("A command needs a directory (cwd) or a project.");
+  }
+
+  /** A hook that throws must not undo a change the database already holds. */
+  function turnedOff(job: ScheduledJob): void {
+    try { options.onTurnedOff?.(job); } catch (error) { console.warn("[schedule] turned-off hook failed:", error); }
   }
 
   function parseName(value: unknown): string {
@@ -226,15 +234,17 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       const awaitingOwner = enabled ? 0 : row.awaiting_owner;
       db.prepare("UPDATE scheduled_jobs SET name=?, project_id=?, schedule_json=?, action_json=?, deliver_json=?, deliver_since=?, policy_json=?, enabled=?, awaiting_owner=?, next_run_at=?, next_run_zone=?, updated_at=? WHERE id=?")
         .run(name, projectId, JSON.stringify(schedule), JSON.stringify(action), deliver, deliverSince, JSON.stringify(policy), enabled ? 1 : 0, awaitingOwner, next, nextZone, at.toISOString(), id);
+      if (current.enabled && !enabled) turnedOff(current);
       return view(read(id)!);
     },
 
     /** Deleting stops the run in flight (`cancelled`, nothing delivered) and keeps the history. */
     remove(id: string): void {
-      live(id);
+      const current = parseJob(live(id));
       const at = now().toISOString();
       db.prepare("UPDATE scheduled_jobs SET enabled = 0, deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL").run(at, at, id);
       options.engine.cancelOpenRuns(id, "The job was deleted.");
+      turnedOff(current);
     },
 
     runNow(id: string): RunView {
