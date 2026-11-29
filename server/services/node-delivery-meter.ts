@@ -110,12 +110,20 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
     const run = async (): Promise<void> => {
       try {
         let lease = await checkout(taskId);
+        // Noted once per target commit: a stuck reattach repeats every leg (up to
+        // `maxLegs`), and the card needs one line, not one per leg.
+        let reattachFailNoted: string | null = null;
         if (!lease) { giveUp(taskId, "nessun checkout su cui misurare"); return; }
         try {
           const at = async (target?: string) => {
             if (target && lease!.reattach) {
               const moved = await lease!.reattach(target).catch(() => false);
-              if (!moved) log(`[node-meter] ${taskId.slice(0, 8)}: non riportato sul commit riallineato ${target.slice(0, 8)}, resto su quello che avevo`);
+              if (!moved && reattachFailNoted !== target) {
+                reattachFailNoted = target;
+                const line = `non riportato sul commit riallineato ${target.slice(0, 8)}, resto su quello che avevo`;
+                log(`[node-meter] ${taskId.slice(0, 8)}: ${line}`);
+                note(taskId, line);
+              }
             }
             return { cwd: lease!.cwd, commit: await lease!.head() };
           };
