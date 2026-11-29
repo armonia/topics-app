@@ -1,5 +1,21 @@
 [
   {
+    "version": "2.5.41",
+    "date": "2026-11-29",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "nodes/runs: a backlog copy blocked by a live dependent stays claimable, blocks the resend too",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.40",
     "date": "2026-11-29",
     "sections": {
@@ -7,6 +23,16 @@
       "fixes": [],
       "perf": [],
       "internal": [
+        {
+          "it": "Mail read: read_mail through the adapter, search_mail over received headers, text in a frame it cannot close",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail read: one MAIL_TOOLS spread keeps tool-catalog under the bloat threshold",
+          "en": "",
+          "scope": null
+        },
         {
           "it": "aggiorna durate shard dal nightly del 2026-11-29 [skip ci]",
           "en": "",
@@ -146,6 +172,16 @@
         },
         {
           "it": "swap-exhausted test: the third round is a third registered run, not a marker file the shell may touch twice",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "nodes/runs: an idle backlog or changed-request copy is replaced by the new run instead of replayed",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "nodes/runs: a queued todo copy whose archive is refused is an error, not a second run",
           "en": "",
           "scope": null
         }
