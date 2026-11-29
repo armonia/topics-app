@@ -23,6 +23,7 @@ import { childRuntimeFor, engineLaunchOf, liveNativeChildren, moveCliChildToEngi
 import { FOREGROUND_WAIT_MS, bootChildSweep, childPhase, holdForeground, noteChildSeeded, noteChildSteered, chatParentModel, parentTranscriptModel, readAgentOutput, releaseForeground, startChildWatch, subagentLimitRefusal, waitForegroundLeg } from "../lib/subagent-runtime";
 import { promptAsPaste } from "../lib/subagent-seed";
 import { boardSpawnRefusal, boardTaskForSession } from "../services/agent-census";
+import { resolveTaskSubagentModel } from "../services/app-settings";
 import { resolveClaudeEffort, topicEffortFor } from "../lib/topics-agent-prompt";
 import { isGlobalOrchestratorSession } from "../services/global-orchestrator-session";
 import { createAgentWorktree, resolveAgentProject, worktreeReadyMs } from "../services/worktree-for-agent";
@@ -718,6 +719,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
             effort: resolveClaudeEffort(topicEffortFor(getDatabase(), parentTopic?.id ?? parent?.topicId)),
             belongsToTask: boardTaskForSession(getDatabase(), parentKey) !== null,
           },
+          taskSubagentModel: resolveTaskSubagentModel(),
         });
         if (!resolved.ok) return errorResponse(400, resolved.error);
         const launch = resolved.launch;
