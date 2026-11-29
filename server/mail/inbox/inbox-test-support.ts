@@ -1,4 +1,5 @@
 /** Shared pieces of the inbox tests: a file database with the real migrations, a clock, a scripted adapter. */
+import { afterEach } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,6 +27,13 @@ export function createTestDb(): TestDb {
   };
   open().exec(MAIL_SQL);
   return { path, open, dispose: () => { for (const db of opened) { try { db.close(true); } catch { /* closed */ } } rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); } };
+}
+
+/** Hands out file databases and disposes of every one after each test. Call once at the top of a test file. */
+export function useFileDbs(): () => TestDb {
+  const opened: TestDb[] = [];
+  afterEach(() => { for (const db of opened.splice(0)) db.dispose(); });
+  return () => { const t = createTestDb(); opened.push(t); return t; };
 }
 
 export const clock = (start = "2026-11-28T10:00:00.000Z") => {

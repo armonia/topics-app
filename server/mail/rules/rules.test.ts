@@ -2,10 +2,10 @@
  * The rules for a mail (mail-for-agents change, track E6: rule P9).
  * @covers MAIL-09
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { freshDb, svc, PID } from "../../services/tasks-test-db";
-import { createTestDb, mailbox, message, type TestDb } from "../inbox/inbox-test-support";
+import { mailbox, message, useFileDbs } from "../inbox/inbox-test-support";
 import { commitRound } from "../inbox/store";
 import type { InboxAlert } from "../inbox/inbox";
 import type { Mailbox } from "../inbox/mailboxes";
@@ -22,9 +22,7 @@ const NOW = new Date(T0);
 const BOX: Mailbox = mailbox({ rulesEnabled: true, classifier: { argv: ["/bin/model"], env: {} }, adapter: { argv: ["/bin/adapter"], env: {}, canDraft: true } });
 const NO_DRAFT: Mailbox = mailbox({ name: "plain", rulesEnabled: true, adapter: { argv: ["/bin/adapter"], env: {} } });
 
-const opened: TestDb[] = [];
-afterEach(() => { for (const db of opened.splice(0)) db.dispose(); });
-const fileDb = () => { const t = createTestDb(); opened.push(t); return t; };
+const fileDb = useFileDbs();
 
 const receive = (db: Database, engine: { onStored: (box: Mailbox, fresh: never[]) => void }, items: ReturnType<typeof message>[], isOwn = (_from: string) => false) =>
   commitRound(db, { mailbox: "box", messages: items, cursor: null, now: NOW, isOwn, onStored: (rows) => engine.onStored(BOX, rows as never[]) });
