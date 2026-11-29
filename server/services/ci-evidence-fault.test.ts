@@ -24,6 +24,7 @@ function portWithPush(push: GithubPort["push"], over: Partial<GithubPort> = {}):
     inReflog: async () => ({ ok: true, value: true }),
     contains: async () => ({ ok: true, value: false }),
     openPullRequest: async () => ({ ok: true, value: null }),
+    openPullRequests: async () => ({ ok: true, value: [] }),
     ...over,
   } as unknown as GithubPort;
 }

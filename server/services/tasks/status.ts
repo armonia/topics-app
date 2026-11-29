@@ -268,6 +268,8 @@ function assertParentValid(taskId: string, parentId: string): void {
   return {
 update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, statusReason, messageId, origin, asCoordinator, systemAction }): Task {
       const systemClose = actor === "agent" && !!systemAction?.closeProof?.trim();
+      // A wake release is a fresh mandate, like a human drag.
+      const freshMandate = actor === "human" || by === "schedule";
       const row = getTaskRow(taskId);
       // projectId guard: a session may only touch tasks on its own project.
       // A mismatch is reported as not_found (not 403) so cross-project ids stay
@@ -500,6 +502,20 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
         put("scheduled_at", by ? (patch.scheduled?.at ?? null) : null);
         // Out of the queue: a 'queued' chip on it would promise an agent that never comes.
         if (by && row.dispatch_state === "queued") put("dispatch_state", null);
+      }
+      // «Rimanda a»: `wakeAt` is the explicit act; any OTHER status write clears it (card 975aba21).
+      if (patch.wakeAt !== undefined) {
+        const wakeAt = patch.wakeAt?.trim() || null;
+        if (wakeAt) {
+          const parsed = Date.parse(wakeAt);
+          if (Number.isNaN(parsed) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(wakeAt)) throw new TaskServiceError("invalid_input", "wakeAt must be an ISO date");
+          if (parsed <= new Date(now()).getTime()) throw new TaskServiceError("invalid_input", "wakeAt must be in the future");
+          if ((patch.status ?? current) !== "backlog") throw new TaskServiceError("invalid_input", "wakeAt only applies to a backlog card");
+        }
+        // UTC instant: the release compares as text.
+        put("wake_at", wakeAt ? new Date(Date.parse(wakeAt)).toISOString() : null);
+      } else if (patch.status !== undefined) {
+        put("wake_at", null);
       }
       if (patch.kanbanOrder !== undefined) put("kanban_order", patch.kanbanOrder);
       if (patch.outputUrl !== undefined) {
@@ -770,7 +786,7 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
         // `waiting`) rimasto sopra continuava a raccontare il parcheggio di prima.
         // Le tre colonne si azzerano INSIEME, come già fa `resolveParkedChildren`
         // sui figli che rimette in coda: sono un mandato nuovo, non un residuo.
-        if (patch.status === "todo" && actor === "human") {
+        if (patch.status === "todo" && freshMandate) {
           put("dispatch_attempts", 0);
           put("dispatch_deferred_until", null);
           put("dispatch_error", null);
@@ -794,7 +810,7 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
         // SMESSO di aspettare (ha consegnato, o è chiuso). Una serie lasciata
         // aperta tornerebbe a mordere al primo riavvio del lavoro, contando
         // insieme attese separate da giorni.
-        if ((patch.status === "todo" && actor === "human") || patch.status === "review" || patch.status === "done") {
+        if ((patch.status === "todo" && freshMandate) || patch.status === "review" || patch.status === "done") {
           // A human gesture (or a delivery) also resets the automatic requeues:
           // the cap counts the machine's own rounds, not the card's lifetime.
           put("auto_requeues", 0);
