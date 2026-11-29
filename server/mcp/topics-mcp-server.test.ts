@@ -624,6 +624,8 @@ describe("handleMessage", () => {
       "wait_for_condition",
       "wait_for_mail",
       "cancel_mail_wait",
+      "read_mail",
+      "search_mail",
       "label_task",
       "comment_task",
       "send_mail",
@@ -694,6 +696,7 @@ describe("handleMessage", () => {
   // di avere un cancello che fallisce anche su ciò che ancora non esiste.
   test("ogni tool dichiara se è di sola lettura, e nessuno resta senza classificazione", async () => {
     const SOLA_LETTURA = [
+      "read_mail", "search_mail",
       // Leggono la pagina viva, senza toccarla.
       "browser_observe", "browser_extract", "browser_get_text", "browser_screenshot",
       "browser_read_screen", "browser_console", "browser_network", "browser_status",

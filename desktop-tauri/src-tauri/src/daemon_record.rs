@@ -52,7 +52,7 @@ fn daemon_state_field(path: &std::path::Path, field: &str) -> Option<u64> {
 
 /// The path of the daemon's state file, by the same rule the daemon itself uses
 /// (`TOPICS_HOME`, else the OS home + `.topics`).
-fn daemon_state_path() -> Option<std::path::PathBuf> {
+pub(crate) fn daemon_state_path() -> Option<std::path::PathBuf> {
     daemon_home().map(|h| h.join("daemon-state.json"))
 }
 
