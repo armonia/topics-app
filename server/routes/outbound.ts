@@ -88,6 +88,12 @@ export interface OutboundRouterOptions {
   comment?: (args: { taskId: string; projectId: string; content: string; options: string[]; sessionKey?: string; quiet?: boolean }) => string | null;
   /** The register of the sends. Defaults to the app database; a test passes one on a real SQLite file. */
   ledger?: MailLedger;
+  /** Wait before a cut send is checked against the sent folder (see `outbound-mail-send.ts`). */
+  reconcileDelayMs?: number;
+  /** Waits between failed sent-folder checks. */
+  reconcileRetryMs?: number[];
+  /** Timer of the checks, injected so a test does not sleep for minutes. */
+  schedule?: (run: () => void, ms: number) => void;
 }
 
 /**
@@ -330,8 +336,12 @@ export function createOutboundRouter(ctx: AppContext, options: OutboundRouterOpt
     return json({ refused: true, reason });
   };
 
+  // Test-only override of the wait before a cut send is checked (like
+  // TOPICS_AI_BRIDGE_WATCHDOG_MS): an integration test cannot wait 150 s.
+  const reconcileDelayMs = options.reconcileDelayMs ?? (Number(process.env.TOPICS_MAIL_RECONCILE_DELAY_MS) || undefined);
   const { ledger, answerKnown, sendConfirmed } = createMailSend({
     db: ctx.db, ledger: options.ledger, env, searchDirs: options.searchDirs, cliTimeoutMs, trace, json,
+    reconcileDelayMs, reconcileRetryMs: options.reconcileRetryMs, schedule: options.schedule,
   });
 
   return async function outboundRouter(req: Request, _url: URL, pathname: string, method: string): Promise<Response | null> {

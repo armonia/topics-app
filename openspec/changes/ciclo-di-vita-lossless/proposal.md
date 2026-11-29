@@ -1,9 +1,6 @@
 # Ciclo di vita senza perdite: aggiornare, riavviare, fermare, riprendere, migrare
 
-## Da decidere
-1. **Un invio tagliato da un riavvio** (stato `delivering` quando il server muore) al boot diventa `unknown`, e nessuno lo ritenta né lo mostra: è una perdita vera, che la barra ora vede (passaggio «invio tagliato», segnato `failing` nel test finché resta aperta). Consigliata: **mostrarlo** (una riga nel Punto e sulla card, «questo invio è stato tagliato da un riavvio: è partito?», con «rimanda» e «era partito»). Ritentare da soli rischia un messaggio doppio a una persona vera, perché l'adattatore può aver già spedito prima del taglio.
-
-Il resto sono scelte tecniche (prese da me, elencate sotto). Spesa nuova: 0 €.
+Le scelte tecniche sono prese da me ed elencate sotto. Spesa nuova: 0 €.
 
 ## Affilato
 - **GOAL.** Ogni passaggio del ciclo di vita di ogni pezzo finisce senza perdite e senza un passo umano. Passaggi: aggiornamento a un commit nuovo, riavvio, stop, ripresa, migrazione (dati, case degli agenti, repo). Pezzi: server Topics sul Mac (:3333), nodo permanente (Nodo cloud 1, `deploy/cloud-node/node-pool`), PC Windows (`deploy/windows-node/node-prep`), jarvis-channels. «Senza perdite» = zero turni tagliati, zero card ferme, zero messaggi non partiti, zero file persi, zero capacità ferma.
@@ -28,6 +25,7 @@ Il 28/11 la capacità è scesa a 3 card in volo e cinque casi veri l'hanno mostr
 - T2: il giro rende vera la promessa lossless prima di fidarsene (drop-in con `TOPICS_AI_BRIDGE=1` e `KillMode=process`), porta al nodo il commit del Mac anche se non è su origin (bundle via ssh), e il tetto dei posti resta solo come rete. Si scrive sopra la card af67140e (stesso file).
 - T3: prende in carico la card 6fe6b6a6 (stesso caso), che va in backlog con un commento finché non atterra.
 - T4: un cancello di non perdita delle righe dentro la migrazione, non nella scrittura generica (chi modifica il SOUL dalla UI può togliere righe di proposito).
+- Mail tagliata da un riavvio o dalla scadenza della CLI (deciso da Attilio il 28/11: deve riprendere da sola, senza doppioni): dopo l'attesa il server cerca nella posta inviata per destinatari, oggetto, ora e testo; Gmail la rimanda solo se non c'è, perché salva l'inviata insieme all'invio. Niente Message-ID: `gws +send` non sa impostarlo e la documentazione non dice se Gmail lo conserva. Exchange non la rimanda mai da sola se non la trova (copia l'inviata solo dopo averla spedita), e lo stesso oggetto con un testo diverso, o una mail con lo stesso oggetto registrata da una richiesta fatta dopo, resta a una persona; in quei casi la card lo dice una volta. Il server la rimanda al massimo una volta, e dopo una scadenza della CLI aspetta che il processo che spediva sia davvero uscito prima di guardare.
 - T5: prima di toccare una cartella viva il land ne fotografa il lavoro non committato in un ref (`refs/topics/land-carry/…`, mai lo stash condiviso); i file in stage che il merge non tocca non fermano più il land.
 
 ## Non ancora specificato

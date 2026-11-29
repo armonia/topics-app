@@ -14,7 +14,8 @@ Regole per tutte:
 - [x] T3 · Freno delle accensioni che cede alla prova di vita (caso 3)
 - [x] T4 · Migrazione di un file vivo che non perde righe (caso 4)
 - [x] T5 · Land nella cartella viva senza stash a mano (caso 5)
-- [ ] T6 · jarvis-channels: aggiornamento che rientra da solo e ripiego che legge le regole
+- [x] Mail tagliata da un riavvio o dalla scadenza della CLI: riprende da sola dopo il controllo della posta inviata, al massimo una volta e solo quando il processo che spediva è uscito (`server/lib/outbound-mail-reconcile.ts`, `server/routes/outbound-mail-send.ts`; prove in `server/lib/outbound-mail-reconcile.test.ts`, `server/lib/outbound-mail-ledger.test.ts` e passaggio «invio tagliato» di `tests/integration/ciclo-di-vita.test.ts`)
+- [x] T6 · jarvis-channels: aggiornamento che rientra da solo e ripiego che legge le regole (commit 0fdcbb1a su main del repo jarvis, in servizio il 28/11)
 
 ## T0 · Barra e contatore delle perdite
 `server/lib/lifecycle-losses.ts` (puro, sola lettura), `scripts/perdite.ts`, `tests/integration/ciclo-di-vita.test.ts`, `scripts/prova-ciclo-di-vita`.
@@ -22,7 +23,7 @@ Regole per tutte:
 - `countLosses(db, nowMs, { staleMin })` legge il DB di Topics e restituisce i conti, ognuno con gli id che lo compongono:
   - `cutTurns`: turni chiusi da un'interruzione della macchina che il boot non ha ripreso. Riusa i predicati che esistono (`server/lib/ripresa-boot.ts`, `server/lib/verdetto-turno-interrotto.ts`, `INTERRUPTED_MARKER` di `server/lib/stale-stream-sweep.ts`): niente seconda definizione di «turno tagliato».
   - `stuckCards`: card `in_progress` con `dispatch_state = 'starting'` e `node_run_open = 0` da oltre `staleMin`; card `in_progress` con chip `queued`/`starting`/`working` fissate alla macchina locale senza turno; card `done`/`review` con chip `working` rimasto (es. 17436204).
-  - `outbox`: `pending_deliveries` più vecchie di `staleMin`; `deliveries` in `pending`/`delivering` più vecchie di `staleMin`.
+  - `outbox`: `pending_deliveries` più vecchie di `staleMin`; `deliveries` in `unknown` (un invio tagliato in attesa del controllo della posta inviata, o lasciato a una persona) più vecchie di `staleMin`. `pending` non è una perdita: è una mail che aspetta il sì.
   - `idleSeats`: macchine `online` con battito più giovane di 2 minuti e posti a 0 o freno delle accensioni aperto (file dei freni di `wake-breaker.ts`, percorso passato come opzione).
 - `snapshotUncommitted(dir)` → mappa percorso→hash di modificati, in stage e non tracciati non ignorati; `lostUncommitted(snapshot, dir)` → i file il cui contenuto non è più né nel worktree né in un commit raggiungibile o in un ref `refs/topics/land-carry/*`.
 - `scripts/perdite.ts --db <file> [--min N] [--breakers <file>]`: apre il DB in sola lettura, stampa una riga per conto, esce 1 se un conto è sopra 0. È anche il misuratore delle perdite di oggi sul DB vivo.
@@ -85,3 +86,4 @@ Repo di jarvis-channels (sotto-albero `tools/jarvis-channels`), worktree propria
 - `tools/cutover.sh install`: se il binario nuovo non è in salute, rientra da solo all'ultima copia `.prima-*` con il sottocomando `indietro` ed esce 1 dicendo «rientrato». Il controllo di salute distingue «non parte» da «WhatsApp lento» (processo vivo e stabile + `jc health` senza canali) prima di rientrare.
 - Il ripiego del motore quando la rotta della persona non risponde legge anche `<home>/RULES.md` dopo `SOUL.md` (`engine.rs`, ~righe 149 e 197): ogni strato che una migrazione sposta resta letto da tutti e due i percorsi.
 - Test: `tests/handoff.rs` (o uno script di prova accanto) con HOME temporaneo e `launchctl` finto: `JC_HEALTH_CMD=false` → il binario in servizio torna uguale alla copia di prima (`cmp`); test Rust del ripiego con una casa finta che ha le regole solo in RULES.md.
+- Fatto (28/11): commit 0fdcbb1a su main del repo jarvis; `cargo test --test handoff --test persona_fallback` 22/22 e 1/1; `tools/publish.sh` «installato: jarvis-channels commit 0fdcbb1a00f8»; `jc health` «Canali a posto». La barra la rilancia con `PROVA_CICLO_EXTRA` (le due prove cargo, una riga ciascuna).
