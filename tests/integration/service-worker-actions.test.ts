@@ -210,6 +210,29 @@ describe("service worker — il cancello su cosa un tasto può chiamare", () => 
     });
   }
 
+  for (const action of ["continue", "hold"]) {
+    test(`le rotte della quota di progetto passano il cancello: ${action}`, async () => {
+      const sw = loadServiceWorker();
+      const n = await deliverPush(sw, {
+        ...PAYLOAD,
+        requests: { [ANSWER_ID]: { method: "POST", path: `/api/projects/proj-x/quota/${action}`, body: {} } },
+      });
+      await clickNotification(sw, ANSWER_ID, n.options.data);
+      expect(sw.fetchCalls).toHaveLength(1);
+      expect(sw.fetchCalls[0].path).toBe(`/api/projects/proj-x/quota/${action}`);
+    });
+  }
+
+  test("una rotta della quota che non è continue/hold resta rifiutata", async () => {
+    const sw = loadServiceWorker();
+    const n = await deliverPush(sw, {
+      ...PAYLOAD,
+      requests: { [ANSWER_ID]: { method: "POST", path: "/api/projects/proj-x/quota/limit", body: {} } },
+    });
+    await clickNotification(sw, ANSWER_ID, n.options.data);
+    expect(sw.fetchCalls).toHaveLength(0);
+  });
+
   test("metodo non previsto → niente chiamata (un tasto non cancella)", async () => {
     const sw = loadServiceWorker();
     const n = await deliverPush(sw, {
