@@ -12,6 +12,7 @@
  * error that breaks the round.
  */
 import { coded, WHY_CODE } from "./machine-security-msgs";
+import { zonedParts } from "./device-time-zone";
 import { compareVersions } from "../../shared/modelMergeKey";
 import type { CheckMsg, AccessFacts, CheckKey, CheckStatus, MachineSecurityReport, SecurityCheck, SecurityStatus } from "../../shared/machine-health";
 
@@ -104,10 +105,10 @@ function unknown(key: CheckKey, what: string, why: string): SecurityCheck {
   return { key, status: "unknown", detail: clip(`${what}: ${why}`), msgs: [{ code: "unknown", params: { why: WHY_CODE[why] ?? "failed" } }] };
 }
 
-/** `dd/mm` for a date in ms (server time zone): the sentence carries no year, the context gives it. */
-export function shortDate(ms: number): string {
-  const d = new Date(ms);
-  return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
+/** `dd/mm` for a date in ms, in the user's zone: the sentence carries no year, the context gives it. */
+export function shortDate(ms: number, timeZone?: string): string {
+  const { day, month } = zonedParts(ms, timeZone);
+  return `${String(day).padStart(2, "0")}/${String(month).padStart(2, "0")}`;
 }
 
 function daysBetween(now: number, then: number): number {
