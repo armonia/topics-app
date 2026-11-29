@@ -11,6 +11,8 @@ import { type OutputLanguage } from "../../shared/types";
 import { GENERIC_PRODUCT_RULE, longCommandsRule, boardLanguage, userClockLine } from "./task-dispatcher-support";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 
+const PORTS_RULE = "- PORTS ARE SHARED: before starting a dev server, call list_processes: it lists the ports in use and the project holding each. Pick a free one (--port or PORT) and say which in your delivery.";
+
 export function createKickoff(ctx: DispatcherCtx) {
   const { deps } = ctx.core;
 
@@ -176,7 +178,7 @@ export function createKickoff(ctx: DispatcherCtx) {
         "- On macOS use `sed -i ''`, never `sed -i -e`: BSD sed reads `-e` as the backup suffix and leaves a `<file>-e` copy that lands in the delivery.",
         "- Lean context (keep the turns light): Grep to find, then Read in slices (offset/limit) on files over ~400 lines — never read whole files 'to be safe'.",
         `- ${longCommandsRule()}`,
-        "- PORTS ARE SHARED WITH THE OTHER CARDS: before you start a dev server, call list_processes: it lists the ports already in use on this machine and which project holds each. Never start a server on a listed port (3000, 5173, 8080 are usually taken): pick a free one with --port or PORT, and say which in your delivery.",
+        PORTS_RULE,
         // Il coordinatore. Sta QUI, subito dopo la riga sul contesto snello,
         // perché è la stessa regola portata alle sue conseguenze: il modo più
         // efficace di tenere leggero un thread non è leggere meno, è non farci
