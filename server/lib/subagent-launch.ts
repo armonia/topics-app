@@ -10,9 +10,9 @@
  * parent topic's override because the child was created with no topic.
  */
 import type { AgentProfile } from "./agent-profiles";
+import { SUBAGENT_MODELS, SUBAGENT_EFFORTS } from "../../shared/subagent-models";
 
-export const SUBAGENT_MODELS = ["inherit", "sonnet", "opus", "fable", "haiku"] as const;
-export const SUBAGENT_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export { SUBAGENT_MODELS, SUBAGENT_EFFORTS };
 
 /** Where the model came from: the call, the board task floor, the profile, the parent (`inherit`), or nowhere (CLI default). */
 export type ModelSource = "call" | "task" | "profile" | "parent" | "default";
