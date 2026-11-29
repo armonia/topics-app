@@ -262,7 +262,6 @@ describe('outbound registry contract', () => {
       'stream:context',
       'stream:end',
       'stream:error',
-      'stream:reasoning_translation',
       'stream:resumed',
       'stream:retry',
       'stream:slow',
@@ -446,17 +445,17 @@ describe('outbound registry contract', () => {
   // 107 -> 108: `stream:action`, what a topic's agent is doing now, global and sent
   // only when it changes. Sender `server/lib/stream-action-feed.ts`, listener
   // `client/src/state/agentActions.ts`.
-  // 108 -> 109: `stream:reasoning_translation`, a reasoning sentence translated into
-  // the chat language, sent as each sentence closes. Sender
-  // `server/reasoning-translation/turn.ts`, listener `client/src/hooks/chatStreamEvents.ts`.
-  // 109 -> 110: `browser:login-request`, an agent asks for a login tab to be raised
+  // 108 -> 109: `browser:login-request`, an agent asks for a login tab to be raised
   // (optionally detached). Sender `server/routes/browser-login-request.ts`.
-  // 110 -> 111: `primary:hold`, this server booted after a primary switch and
+  // 109 -> 110: `primary:hold`, this server booted after a primary switch and
   // writes nothing until every paired node confirms. Sender
   // `server/lib/primary-boot-hold.ts`.
-  // 111 -> 112: `mail-wait:changed`, a wait for a mail was made, withdrawn or answered.
-  test('all 112 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(112);
+  // 110 -> 111: `mail-wait:changed`, a wait for a mail was made, withdrawn or answered.
+  // 112 -> 111: `stream:reasoning_translation` was removed: the reasoning sentence
+  // is translated only on request when a person opens the row (REST
+  // `/api/reasoning/translate`), not pushed by the server any more (card 6c40f660).
+  test('all 111 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(111);
   });
 });
 
