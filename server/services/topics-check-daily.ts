@@ -20,6 +20,7 @@ import type { Database } from "bun:sqlite";
 import { getAppSettings } from "./app-settings";
 import { tryGetProvider } from "../providers";
 import type { CompletionOptions } from "../providers/types";
+import { dayOf, zonedParts } from "../lib/device-time-zone";
 import {
   CAUSE_TEXT, SAMPLE_INTERVAL_MS, parseSettings, readSamples, runProofs, voices,
   type InvestigationSettings, type Runner, type Sample, type TopicsCheckSettings, type Voice,
@@ -81,11 +82,8 @@ export function modelFor(providerName: string, setting: string): string | undefi
   return setting || CHEAP_MODEL[providerName];
 }
 
-/** The local calendar day of `ms`, as YYYY-MM-DD. */
-export const dayKey = (ms: number): string => {
-  const d = new Date(ms);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
+/** The user's calendar day of `ms` (their zone, read now), as YYYY-MM-DD. */
+export const dayKey = (ms: number): string => dayOf(ms);
 
 const listed = <T>(all: T[]): Listed<T> => ({ items: all.slice(0, MAX_ITEMS), more: Math.max(0, all.length - MAX_ITEMS) });
 
@@ -226,7 +224,7 @@ function claim(db: Database, day: string, now: number, staleAfterMs: number): Da
 export async function runDaily(db: Database, deps: DailyDeps = {}): Promise<DailyVerdict | null> {
   const now = (deps.now ?? Date.now)();
   const { daily, language, checkRaw } = (deps.settings ?? defaultSettings)();
-  if (new Date(now).getHours() < daily.hour) return null;
+  if (zonedParts(now).hour < daily.hour) return null;
   const day = dayKey(now);
   const proofTimeoutMs = checkRaw.thresholds.checkTimeoutSec * 1000;
   const state = claim(db, day, now, proofTimeoutMs + MODEL_TIMEOUT_MS + STALE_MARGIN_MS);
