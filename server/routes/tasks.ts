@@ -83,6 +83,7 @@ import { gitDiffFilePatch, serveDiffBlob } from "../services/task-diff-file";
 import { gitDiffBundle } from "../lib/git-diff-stat";
 import { isTaskLabel, normalizeLabels } from "../../shared/task-labels";
 import { createTasksReap } from "./tasks-reap";
+import { mailWaitScreenRoutes } from "../mail/waits/screen-routes";
 import { createTasksIntake } from "./tasks-intake";
 import { createTasksChecksDelivery } from "./tasks-checks-delivery";
 import { createTasksLand } from "./tasks-land";
@@ -1475,31 +1476,8 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       return json({ waitId: wait.id, cancelled });
     }
 
-    // GET /api/mail-waits[?owner_kind=card|chat&owner_id=...]: the waits for a mail as the screens read them (P6): open and
-    // lately expired, each with the health of its mailbox. DELETE /api/mail-waits/:waitId withdraws one from the UI;
-    // the card parked on it goes back to the queue (the agent routes above do the same from a session).
-    if (method === "GET" && pathname === "/api/mail-waits") {
-      const waits = opts?.mailWaits?.();
-      if (!waits) return json({ waits: [] });
-      const params = new URL(req.url).searchParams;
-      const kind = params.get("owner_kind");
-      const id = params.get("owner_id");
-      if (kind !== null || id !== null) {
-        if ((kind !== "card" && kind !== "chat") || !id) return json({ error: "owner_kind (card|chat) and owner_id go together", code: "invalid_input" }, 400);
-        return json({ waits: waits.view({ kind, id }) });
-      }
-      return json({ waits: waits.view() });
-    }
-    const mailWaitUi = matchRoute(pathname, "/api/mail-waits/:waitId");
-    if (mailWaitUi && method === "DELETE") {
-      const waits = opts?.mailWaits?.();
-      if (!waits) return json({ error: "the mail waits are not running", code: "unavailable" }, 503);
-      const wait = waits.get(mailWaitUi.waitId);
-      if (!wait) return json({ error: "wait not found", code: "not_found" }, 404);
-      const cancelled = waits.cancel(wait.id);
-      if (cancelled) broadcastToAll({ type: "mail-wait:changed", waitId: wait.id });
-      return json({ waitId: wait.id, cancelled });
-    }
+    // The screens' side of the waits for a mail: GET /api/mail-waits and DELETE /api/mail-waits/:id (rule P6).
+    if (isMailWaits) return mailWaitScreenRoutes({ req, method, pathname, waits: opts?.mailWaits?.() ?? null, json, matchRoute, broadcastToAll });
 
     // POST /api/sessions/:sessionKey/tasks/:taskId/defer
     // The dispatched agent DECLARES an external-condition wait: release the slot,

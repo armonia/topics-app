@@ -1,5 +1,5 @@
 /**
- * The routes the screens use for the waits for a mail (change posta-per-gli-agenti, P6): the list with the health of
+ * The routes the screens use for the waits for a mail (mail-for-agents change, rule P6): the list with the health of
  * each mailbox, the withdrawal, and the frame that tells the other screens to read again.
  * @covers MAIL-WAIT-UI
  */
@@ -19,14 +19,14 @@ function setup(boxes = [mailbox()]) {
   const t = createTestDb(); opened.push(t);
   const mailDb = t.open();
   const time = clock(T0);
-  const woken: string[] = [];
-  const owners: WaitOwners = { isOpen: () => true, wakeCard: (w) => { woken.push(w.id); return "done"; }, wakeChat: async () => "done" };
+  const released: string[] = [];
+  const owners: WaitOwners = { isOpen: () => true, wakeCard: (w) => { released.push(w.id); return "done"; }, wakeChat: async () => "done" };
   let n = 0;
   const waits = createMailWaits({ db: mailDb, mailboxes: () => boxes, owners, now: time.now, newId: () => `w${++n}` });
   const broadcasts: unknown[] = [];
   const router = createTasksRouter(makeCtx(freshDb(), broadcasts), undefined, { mailWaits: () => waits } as never);
   const make = (patch: Record<string, unknown> = {}) => waits.create({ ownerKind: "card", ownerId: "card-1", mailbox: "box", from: "sender@example.test", expiresAt: new Date(Date.parse(T0) + 2 * HOUR).toISOString(), ...patch } as never);
-  return { waits, router, broadcasts, mailDb, time, woken, make };
+  return { waits, router, broadcasts, mailDb, time, released, make };
 }
 const list = async (router: ReturnType<typeof setup>["router"], query = "") => (await (await rawCall(router, "GET", `/api/mail-waits${query}`))!.json()).waits as Array<Record<string, unknown>>;
 
@@ -79,7 +79,7 @@ describe("DELETE /api/mail-waits/:id", () => {
     const s = setup(); s.make();
     const resp = (await rawCall(s.router, "DELETE", "/api/mail-waits/w1"))!;
     expect(await resp.json()).toEqual({ waitId: "w1", cancelled: true });
-    expect(s.woken).toEqual(["w1"]);
+    expect(s.released).toEqual(["w1"]);
     expect(s.broadcasts).toContainEqual({ type: "mail-wait:changed", waitId: "w1" });
     expect(await list(s.router)).toEqual([]);
   });
