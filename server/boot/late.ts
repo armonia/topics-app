@@ -43,7 +43,7 @@ export const late = {
    */
   misuraConsegnaNodo: null as ((taskId: string) => Promise<void>) | null,
   /** The same measure taken before the card enters review: the red for the agent, or null. */
-  misuraConsegnaNodoPrima: null as ((taskId: string) => Promise<string | null>) | null,
+  misuraConsegnaNodoPrima: null as ((taskId: string) => Promise<string | null | undefined>) | null,
   /**
    * I file lasciati nel worktree e mai committati, per la consegna forzata.
    *
