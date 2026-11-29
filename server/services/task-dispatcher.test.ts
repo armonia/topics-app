@@ -19,6 +19,7 @@ import { toolsForProfile } from "../mcp/topics-mcp-server";
 import { createTaskService, LAND_ACTION_LABEL, type TaskService } from "./tasks";
 import { createTaskDispatcher, summarizeToolInput, type DispatcherDeps } from "./task-dispatcher";
 import { longCommandsRule, rotateFrom } from "./task-dispatcher-support";
+import { restoreTimeZone, systemClock, systemDay } from "../../tests/helpers/system-clock";
 
 /** Cuts the PREVIEW_RULE block out of a composed envelope by STRUCTURE (first line "REVIEW EVIDENCE", last "One single gate"), not by searching for the constant: a test that looks for the constant it just interpolated cannot fail. */
 function extractPreviewRule(envelope: string): string | null {
@@ -4451,11 +4452,74 @@ describe("l'envelope non parla italiano", () => {
     const { h, kickoff } = await envelopeDiKickoff();
     // I rami che devono essere davvero nel testo: senza questa riga il cancello
     // sotto passerebbe anche su un envelope a cui manca metà.
-    for (const ramo of ["PLAN FIRST", "AUTOMATIC PRIORITY", "open subtask(s)", "PRE-REVIEW CHECKS", "REVIEW EVIDENCE", "THE SEVEN CODE GATES", "THE REPO IS ENGLISH", "A VERSION BUMP IS ONE COMMAND", "Start now."]) {
+    for (const ramo of ["PLAN FIRST", "AUTOMATIC PRIORITY", "open subtask(s)", "PRE-REVIEW CHECKS", "REVIEW EVIDENCE", "THE SEVEN CODE GATES", "THE REPO IS ENGLISH", "A VERSION BUMP IS ONE COMMAND", "THE USER'S CLOCK", "Start now."]) {
       expect(kickoff).toContain(ramo);
     }
     expect(italianRows(kickoff)).toEqual([]);
     h.dispatcher.shutdown();
+  });
+
+  // The user's clock line is in ALL three envelopes (kickoff, fan-out, resume), from one helper. The
+  // expected time comes from the operating system (`date`), not from the library the code uses, and the
+  // zones have stable rules (CI runs on Linux with another ICU table).
+  const clockSentence = (zone: string, atMs: number) => `their time zone is ${zone} and it is ${systemDay(zone, atMs)} ${systemClock(zone, atMs)} there now`;
+  const ZONES_CLOCK = ["Europe/Rome", "America/New_York", "Asia/Kolkata"] as const;
+
+  /** The clock sentence is true for one of the two minutes the test may have crossed. */
+  function expectClock(text: string, zone: string, before: number, after: number) {
+    expect(text.includes(clockSentence(zone, before)) || text.includes(clockSentence(zone, after))).toBe(true);
+  }
+
+  it("il kickoff dice il fuso dell'utente e la sua ora, riletti a ogni dispatch", async () => {
+    const saved = process.env.TZ;
+    try {
+      for (const zone of ZONES_CLOCK) {
+        process.env.TZ = zone;
+        const before = Date.now();
+        const { h, kickoff } = await envelopeDiKickoff();
+        expectClock(kickoff, zone, before, Date.now());
+        h.dispatcher.shutdown();
+      }
+    } finally {
+      restoreTimeZone(saved);
+    }
+  });
+
+  it("il kickoff di fan-out porta la stessa riga dell'orologio", async () => {
+    const saved = process.env.TZ;
+    try {
+      process.env.TZ = "America/New_York";
+      const before = Date.now();
+      const { h, kickoff } = await envelopeDiKickoff(2);
+      expect(kickoff).toContain("ATTEMPT 1 of 2");
+      expect(kickoff).toContain("THE USER'S CLOCK");
+      expectClock(kickoff, "America/New_York", before, Date.now());
+      h.dispatcher.shutdown();
+    } finally {
+      restoreTimeZone(saved);
+    }
+  });
+
+  it("la ripresa porta la riga dell'orologio, riletta quando l'agente torna", async () => {
+    const saved = process.env.TZ;
+    try {
+      for (const zone of ["Europe/Rome", "Asia/Kolkata"] as const) {
+        process.env.TZ = zone;
+        const h = harness();
+        h.svc.updateBoardSettings(PID, { autoDispatch: true });
+        seedTask(h.db, { id: "t1", status: "in_progress", assignedTopicId: "topic-live" });
+        const before = Date.now();
+        void h.dispatcher.resume("t1", "also rename the docs");
+        await flush();
+        const testo = h.turns[0]!.content;
+        expect(testo).toContain("Human update on task");
+        expectClock(testo, zone, before, Date.now());
+        expect(italianRows(testo)).toEqual([]);
+        h.dispatcher.shutdown();
+      }
+    } finally {
+      restoreTimeZone(saved);
+    }
   });
 
   it("il kickoff di fan-out, che è un contratto diverso e quindi un testo diverso", async () => {
