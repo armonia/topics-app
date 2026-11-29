@@ -137,20 +137,6 @@ cleanup() {
   [ -n "$SERVER_PID" ] && kill -TERM "$SERVER_PID" 2>/dev/null
   [ -n "$WATCH_SUPERVISOR_PID" ] && kill -TERM "$WATCH_SUPERVISOR_PID" 2>/dev/null
   [ -n "$WATCH_SUPERVISOR_PID" ] && wait "$WATCH_SUPERVISOR_PID" 2>/dev/null
-  # Wait for the server to finish its graceful shutdown, bounded. Returning at once is wrong under systemd
-  # with KillMode=process (deploy/permanent-node/topics-lossless.conf): the unit counts as stopped when THIS
-  # process exits, the next instance starts beside the old server, and the final SIGKILL of the stop no
-  # longer reaches it. 240 s stays under the unit's TimeoutStopSec=300. After the bound only the server
-  # child is killed: the detached ai-bridge broker must survive a restart.
-  if [ -n "$SERVER_PID" ]; then
-    _stop_wait="${TOPICS_STOP_WAIT_S:-240}"
-    _waited=0
-    while kill -0 "$SERVER_PID" 2>/dev/null && [ "$_waited" -lt "$_stop_wait" ]; do
-      sleep 1
-      _waited=$((_waited + 1))
-    done
-    kill -0 "$SERVER_PID" 2>/dev/null && kill -KILL "$SERVER_PID" 2>/dev/null
-  fi
   # Kill our background watchers. NOTE: killing a watcher subshell does NOT reap
   # its `fswatch` grandchild, so we also pkill those by pattern.
   jobs -p | xargs -r kill 2>/dev/null

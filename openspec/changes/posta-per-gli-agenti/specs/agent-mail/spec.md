@@ -62,11 +62,11 @@ Card and chat SHALL show what mail is awaited, from which sender, on which mailb
 - **THEN** the frame is computed on the text and stays closed around it
 
 ### Requirement: MAIL-08 — A mail leaves once, even across a restart
-A mail SHALL be sent through the delivery register of the schedule engine (rule R23), with its states and its boot rule: a row found `delivering` at boot becomes `unknown`, and is never sent again blind: the server first looks in the sender's sent folder (LOSSLESS-08, change `ciclo-di-vita-lossless`). Found, it is delivered; absent from a Gmail sent folder, it is sent once more; anything short of proof is never resent and the person is told. The key is born in the bridge at every `send_mail` call and travels with all its retries; it is not a digest of the content. The confirmation is a `pending` row that holds the message until its outcome: after a restart a "Conferma" on that question makes the server send from the row, once. `send_mail` returns the message id when the adapter gives one.
+A mail SHALL be sent through the delivery register of the schedule engine (rule R23), with its states and its boot rule: a row found `delivering` at boot becomes `unknown`, is never sent again by itself, and the person is told. The key is born in the bridge at every `send_mail` call and travels with all its retries; it is not a digest of the content. The confirmation is a `pending` row that holds the message until its outcome: after a restart a "Conferma" on that question makes the server send from the row, once. `send_mail` returns the message id when the adapter gives one.
 
 #### Scenario: Restart between the send and its record
 - **WHEN** the server stops after the adapter started and before the outcome was written, and the bridge retries with the same key
-- **THEN** the row is `unknown` until the sent-folder check, the bridge's retry sends nothing and is told the server checks the sent folder, and the card gets one line with the outcome of that check
+- **THEN** the row is `unknown`, nothing is sent a second time and the card says the mail may have gone out
 
 #### Scenario: Confirmation given after a restart
 - **WHEN** the server restarts with the question open and the person answers "Conferma" on it
