@@ -317,12 +317,16 @@ export const APP_SETTINGS_DDL = `CREATE TABLE IF NOT EXISTS app_settings (
 );
 INSERT OR IGNORE INTO app_settings (id, auto_dispatch) VALUES (1, 0);`;
 
+/** The scheduled review's judgment ledger, read from its migration so the bench cannot drift. */
+const SCHEDULED_REVIEW_JUDGMENTS_DDL = readFileSync(join(import.meta.dir, "migrations", "20261129180000-scheduled-review-judgments.sql"), "utf8");
+
 export const TASKS_FK_STUBS_DDL = `CREATE TABLE IF NOT EXISTS agent_profiles (id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS topics (id TEXT PRIMARY KEY, name TEXT, icon TEXT);
 CREATE TABLE IF NOT EXISTS machines (id TEXT PRIMARY KEY, base_url TEXT, slots INTEGER);
 ${APP_SETTINGS_DDL}
 ${TERMINAL_SESSIONS_DDL};
-${AGENT_SPEND_SCHEMA_SQL}`;
+${AGENT_SPEND_SCHEMA_SQL};
+${SCHEDULED_REVIEW_JUDGMENTS_DDL}`;
 
 /** `task_labels` — identica alla 097, meno i commenti. */
 export const TASK_LABELS_DDL = `CREATE TABLE IF NOT EXISTS task_labels (
