@@ -163,8 +163,10 @@ test.describe("Chat rows: one grid, no row without words", () => {
         kinds: kinds as NonNullable<ReturnType<typeof kind>>[],
       };
     });
-    await expect.poll(measure, { timeout: 15_000 }).not.toBeNull();
-    const m = (await measure())!;
+    // Keep the reading the poll accepted; a second read could miss a row again.
+    let seen: Awaited<ReturnType<typeof measure>> = null;
+    await expect.poll(async () => (seen = await measure()), { timeout: 15_000 }).not.toBeNull();
+    const m = seen!;
     expect.soft(m.bg, "no tint").toBe("rgba(0, 0, 0, 0)");
     expect.soft(m.shadow, "no ring").toBe("none");
     expect.soft(m.left, "same column as the rows around it").toBe(m.siblingLeft);
