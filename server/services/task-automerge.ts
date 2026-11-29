@@ -852,7 +852,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
      * apart when main and the branch add the exact same line independently (a
      * real merge keeps both as separate lines, it never deduplicates them).
      */
-    async function branchOwnedLines(cwd: string, ref: string, file: string): Promise<Set<number>> {
+    async function branchOwnedLines(cwd: string, ref: string, file: string, onDefaultBranch: Map<string, boolean>): Promise<Set<number>> {
       const blame = await runGit(cwd, ["blame", "--porcelain", ref, "--", file]);
       if (blame.code !== 0) return new Set();
       const shaAtLine = new Map<number, string>();
@@ -860,7 +860,6 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         const m = /^([0-9a-f]{40})\s+\d+\s+(\d+)/.exec(line);
         if (m) shaAtLine.set(Number.parseInt(m[2]!, 10), m[1]!);
       }
-      const onDefaultBranch = new Map<string, boolean>();
       const owned = new Set<number>();
       for (const [lineNo, sha] of shaAtLine) {
         let known = onDefaultBranch.get(sha);
@@ -871,6 +870,30 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         if (!known) owned.add(lineNo);
       }
       return owned;
+    }
+
+    /**
+     * Whether `lineText` in the merged `file` stands for an insertion git
+     * collapsed: both the branch and `defaultBranch` added that exact line
+     * text independently (at the same spot, which is why git kept only one
+     * copy instead of two). Counting occurrences across the three trees tells
+     * a real collapse apart from two DISTINCT lines that merely share text
+     * (which the merge keeps as two lines, at two different positions): if
+     * branch and main between them added `lineText` N times more than base
+     * had it, but the merged file has fewer than that many more, some of
+     * those additions must have landed on top of each other.
+     */
+    async function lineCollapsedByMerge(cwd: string, mergeBase: string, headBefore: string, file: string, lineText: string): Promise<boolean> {
+      const countAt = async (ref: string): Promise<number> => {
+        const show = await runGit(cwd, ["show", `${ref}:${file}`]);
+        if (show.code !== 0) return 0;
+        return show.stdout.split("\n").filter((l) => l === lineText).length;
+      };
+      const [baseCount, branchCount, mainCount] = await Promise.all([countAt(mergeBase), countAt(headBefore), countAt(defaultBranch)]);
+      const expected = branchCount + mainCount - baseCount;
+      const abs = join(cwd, file);
+      const mergedCount = existsSync(abs) ? readFileSync(abs, "utf8").split("\n").filter((l) => l === lineText).length : 0;
+      return mergedCount < expected;
     }
 
     async function renumberDuplicateSpecIds(
@@ -913,16 +936,26 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
       const allDiff = await runGit(cwd, ["diff", "--name-only", mergeBase, headBefore]);
       const touched = allDiff.code === 0 ? allDiff.stdout.split("\n").map((f) => f.trim()).filter(Boolean) : [];
       const specFileSet = new Set(specFiles);
+      const onDefaultBranch = new Map<string, boolean>(); // shared across every file: a blamed commit answers the same "is it on main" question everywhere
       for (const f of touched) {
         if (specFileSet.has(f)) continue; // already rewritten above, by offset
         const abs = join(cwd, f);
         if (!existsSync(abs)) continue;
-        const ownedLines = mergedHead ? await branchOwnedLines(cwd, mergedHead, f) : new Set<number>();
-        if (ownedLines.size === 0) continue;
         let text = readFileSync(abs, "utf8");
+        if (!renamed.some(({ oldId }) => text.includes(oldId))) continue; // no old id left in this file: skip the blame entirely
+        const ownedLines = mergedHead ? await branchOwnedLines(cwd, mergedHead, f, onDefaultBranch) : new Set<number>();
+        if (ownedLines.size === 0) continue;
         let changed = false;
         for (const { oldId, newId } of renamed) {
-          const after = rewriteIdReferences(text, oldId, newId, ownedLines);
+          const lines = text.split("\n");
+          const collapsedLines = new Set<number>();
+          for (const lineNo of ownedLines) {
+            const lineText = lines[lineNo - 1];
+            if (lineText === undefined || !lineText.includes(oldId)) continue;
+            if (await lineCollapsedByMerge(cwd, mergeBase, headBefore, f, lineText)) collapsedLines.add(lineNo);
+          }
+          const { text: after, ambiguous } = rewriteIdReferences(text, oldId, newId, ownedLines, collapsedLines);
+          if (ambiguous) return { note: null, ambiguous: { id: oldId, freeId: newId, file: f } };
           if (after !== text) { text = after; changed = true; }
         }
         if (changed) writeFileSync(abs, text);

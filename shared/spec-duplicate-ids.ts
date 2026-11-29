@@ -1,18 +1,19 @@
 /**
- * Un id di requisito definito due volte in un file spec fuso: quale occorrenza
- * è di `main` (non si tocca mai) e a quale numero libero rinumerare quella
- * del ramo.
+ * A requirement id defined twice in a merged spec file: which occurrence is
+ * `main`'s own (never touched) and which free number to renumber the
+ * branch's occurrence to.
  *
- * Stesso bug delle migration (`shared/migration-numbers.ts`), sul lato specs:
- * due card in parallelo scrivono un nuovo requisito con il "prossimo id
- * libero", quindi con lo stesso id. Il merge testuale è pulito (i due blocchi
- * non si toccano), e il cancello che se ne accorge (`check-spec-coverage.ts`
- * R6) corre solo in CI, 15-20 minuti dopo. Qui si decide la stessa domanda
- * SUBITO, nel realign: quale delle due definizioni è nuova sul ramo.
+ * Same bug as the migration numbers (`shared/migration-numbers.ts`), on the
+ * spec side: two cards in parallel write a new requirement with the "next
+ * free id", so they land on the same id. The text merge is clean (the two
+ * blocks never touch each other), and the gate that notices
+ * (`check-spec-coverage.ts` R6) only runs in CI, 15-20 minutes later. This
+ * settles the same question right here, at realign time: which of the two
+ * definitions is new on the branch.
  *
- * Deve leggere la STESSA intestazione che legge il cancello
- * (`REQUIREMENT_HEADING` in `scripts/check-spec-coverage.ts`): una copia
- * divergente rinumererebbe secondo una regola diversa da quella che misura.
+ * Must read the SAME heading the gate reads (`REQUIREMENT_HEADING` in
+ * `scripts/check-spec-coverage.ts`): a diverging copy would renumber by a
+ * different rule than the one that measures.
  */
 
 /** `### Requirement: CAP-nn — title`. Shared verbatim with `scripts/check-spec-coverage.ts`. */
@@ -113,10 +114,28 @@ export function applyRenumber(text: string, occurrence: RequirementOccurrence, n
  * branches both touch can carry the same id in a line of MAIN's own, even an
  * IDENTICAL line (same comment text, added independently by both sides): a
  * blind text match would rename main's copy too, by position it will not.
+ *
+ * One case blame cannot settle on its own: when main and the branch
+ * independently insert the exact same line at the exact same spot, a real
+ * 3-way merge collapses it into ONE line (git never duplicates an identical
+ * hunk at an identical position), and blame then credits that single line to
+ * whichever parent it walks first — usually the branch — even though it also
+ * stands for main's own, now-vanished copy. `collapsedLines` (1-indexed, same
+ * numbering as `ownedLines`) names exactly those lines, computed by the
+ * caller (`lineCollapsedByMerge` in `task-automerge.ts`): rewriting one would
+ * erase main's reference, so it is reported back as ambiguous instead.
  */
-export function rewriteIdReferences(text: string, oldId: string, newId: string, ownedLines: ReadonlySet<number>): string {
-  if (ownedLines.size === 0) return text;
+export function rewriteIdReferences(
+  text: string, oldId: string, newId: string, ownedLines: ReadonlySet<number>, collapsedLines: ReadonlySet<number>,
+): { text: string; ambiguous: boolean } {
+  if (ownedLines.size === 0) return { text, ambiguous: false };
   const escaped = oldId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const re = new RegExp(`\\b${escaped}\\b`, "g");
-  return text.split("\n").map((line, i) => (ownedLines.has(i + 1) ? line.replace(re, newId) : line)).join("\n");
+  const re = new RegExp(`\\b${escaped}\\b`);
+  let ambiguous = false;
+  const out = text.split("\n").map((line, i) => {
+    if (!ownedLines.has(i + 1) || !re.test(line)) return line;
+    if (collapsedLines.has(i + 1)) { ambiguous = true; return line; }
+    return line.replace(new RegExp(`\\b${escaped}\\b`, "g"), newId);
+  }).join("\n");
+  return { text: out, ambiguous };
 }

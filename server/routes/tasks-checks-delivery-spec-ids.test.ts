@@ -39,17 +39,17 @@ function commit(cwd: string, path: string, body: string, message: string): void 
 const SPEC = "openspec/specs/widget/spec.md";
 
 function req(id: string, title: string): string {
-  return `### Requirement: ${id} — ${title}\n\nIl requisito.\n`;
+  return `### Requirement: ${id} — ${title}\n\nThe requirement.\n`;
 }
 
-/** Testo invariato da entrambi i lati: separa i due punti d'inserimento così la fusione resta pulita (non un conflitto sulla stessa riga). */
-const NOTE = "## Nota\n\nTesto invariato della capability.\n";
+/** Unchanged text on both sides: keeps the two insertion points apart so the merge stays clean (no conflict on the same line). */
+const NOTE = "## Note\n\nUnchanged capability text.\n";
 
 /**
- * Un repo dove il ramo e main scelgono INDIPENDENTEMENTE lo stesso "prossimo
- * id libero" per un requisito nuovo, ciascuno inserendolo in un punto diverso
- * del file (il ramo PRIMA della nota invariata, main DOPO): è quello che rende
- * la fusione pulita sul testo, come nel bug vero.
+ * A repo where the branch and main INDEPENDENTLY pick the same "next free
+ * id" for a new requirement, each inserting it at a different spot in the
+ * file (the branch BEFORE the unchanged note, main AFTER): that is what keeps
+ * the text merge clean, exactly like the real bug.
  */
 function repoWithParallelIds(opts: { mainTitle: string; branchTitle: string }): string {
   const dir = mkdtempSync(join(tmpdir(), "spec-dup-"));
@@ -89,7 +89,7 @@ describe("il riallineamento rinumera l'id di spec duplicato del ramo", () => {
     expect(test_).toContain("@covers X-130");
     expect(test_).toContain("X-130: comportamento del ramo");
     expect(test_).not.toContain("X-129");
-    // Un solo commit in più sul ramo: il merge di riallineamento, amendato in loco.
+    // One extra commit on the branch: the realign merge, amended in place.
     expect(git(repo, "log", "--format=%s", BRANCH)).toContain("Riporta main nel ramo prima del land");
   }, WITH_REAL_GIT);
 
@@ -154,10 +154,10 @@ describe("il riallineamento rinumera l'id di spec duplicato del ramo", () => {
   }, WITH_REAL_GIT);
 
   test("spec nuova, mai esistita su main: duplicato ambiguo, merge annullato, il reason nomina id e numero libero", async () => {
-    // Il file non esiste affatto su main: nessuna delle due occorrenze del
-    // ramo ha un'intestazione di main con cui confrontarsi, quindi non si può
-    // dire quale sia "del ramo" (qui lo sono entrambe) senza rischiare di
-    // rinumerare quella sbagliata. Il riallineamento si ferma, non indovina.
+    // The file does not exist on main at all: neither of the branch's two
+    // occurrences has a main heading to compare against, so there is no way to
+    // tell which one is "the branch's own" (here both are) without risking a
+    // wrong rename. The realign stops instead of guessing.
     const dir = mkdtempSync(join(tmpdir(), "spec-dup-ambiguous-"));
     created.push(dir);
     git(dir, "init", "-q", "-b", "main");
@@ -180,7 +180,7 @@ describe("il riallineamento rinumera l'id di spec duplicato del ramo", () => {
     if (res.ok) return;
     expect(res.reason).toContain("X-129");
     expect(res.reason).toContain("X-130");
-    // Niente è stato pubblicato né riscritto: il merge di riallineamento è stato annullato.
+    // Nothing was published or rewritten: the realign merge was undone.
     expect(git(dir, "rev-parse", BRANCH).trim()).toBe(branchBefore);
     expect(git(dir, "rev-parse", "main").trim()).toBe(mainBefore);
   }, WITH_REAL_GIT);
@@ -287,5 +287,40 @@ describe("il riallineamento rinumera l'id di spec duplicato del ramo", () => {
     const lines = git(dir, "show", `${BRANCH}:${TEST_FILE}`).split("\n");
     expect(lines[0]).toBe("/** @covers X-130 */");
     expect(lines[2]).toBe("/** @covers X-129 */");
+  }, WITH_REAL_GIT);
+
+  test("main e il ramo inseriscono la stessa riga @covers nello STESSO punto: git la fonde in una sola, ambiguo, merge annullato", async () => {
+    // Git does not duplicate an identical hunk inserted at the same spot by
+    // both sides: the merged file has ONE line, and git blame credits it to a
+    // single parent (usually the branch) even though main wrote it too,
+    // independently. Renaming it would erase main's own reference.
+    const dir = mkdtempSync(join(tmpdir(), "spec-dup-collapsed-line-"));
+    created.push(dir);
+    git(dir, "init", "-q", "-b", "main");
+    git(dir, "config", "user.email", "test@example.com");
+    git(dir, "config", "user.name", "Test");
+    git(dir, "config", "commit.gpgsign", "false");
+    const TEST_FILE = "tests/widget.test.ts";
+    commit(dir, SPEC, req("X-128", "Requisito esistente") + "\n" + NOTE, "radice: spec");
+    commit(dir, TEST_FILE, "import { test } from \"bun:test\";\n", "radice: test");
+
+    git(dir, "switch", "-q", "-c", BRANCH);
+    commit(dir, SPEC, req("X-128", "Requisito esistente") + "\n" + req("X-129", "Requisito del ramo") + "\n" + NOTE, "ramo: nuovo requisito");
+    commit(dir, TEST_FILE, "/** @covers X-129 */\nimport { test } from \"bun:test\";\n", "ramo: covers in testa, stesso punto");
+    const branchBefore = git(dir, "rev-parse", BRANCH).trim();
+
+    git(dir, "switch", "-q", "main");
+    commit(dir, SPEC, req("X-128", "Requisito esistente") + "\n" + NOTE + "\n" + req("X-129", "Requisito di main"), "main: nuovo requisito");
+    commit(dir, TEST_FILE, "/** @covers X-129 */\nimport { test } from \"bun:test\";\n", "main: covers in testa, stesso punto");
+    const mainBefore = git(dir, "rev-parse", "main").trim();
+
+    const res = await landOn(dir).realign("t1");
+
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.reason).toContain("X-129");
+    expect(res.reason).toContain("X-130");
+    expect(git(dir, "rev-parse", BRANCH).trim()).toBe(branchBefore);
+    expect(git(dir, "rev-parse", "main").trim()).toBe(mainBefore);
   }, WITH_REAL_GIT);
 });
