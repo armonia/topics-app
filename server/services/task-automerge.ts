@@ -41,6 +41,7 @@ import { branchContentIsOnMain, branchContentWasOnMain, commitStatusFromRepo } f
 import { landedMergeRange } from "./task-diff-range";
 import { resolveLandingBase } from "./worktree-base-ref";
 import { scratchDir, scratchId } from "./worktree-scratch";
+import { repairManifestOrder } from "./migrations-manifest-order";
 import { runGit } from "../lib/run-git";
 import { githubPort } from "./ci-evidence";
 import { landViaPullRequest } from "./land-via-pull-request";
@@ -435,9 +436,13 @@ export function chooseMergeTarget(
 }
 
 /** What `realign(taskId)` answers: done (with the note for the thread when a
- *  merge happened), or why it could not, in the agent's words. */
+ *  merge happened), or why it could not, in the agent's words.
+ *  `commit` is the branch's own tip right after a merge that actually moved it
+ *  (undefined when nothing was behind): a checkout measuring the branch
+ *  elsewhere (a node delivery's throwaway worktree) needs it to follow the
+ *  realign instead of staying pinned on the commit it had before. */
 export type RealignOutcome =
-  | { ok: true; note: string | null }
+  | { ok: true; note: string | null; commit?: string }
   | { ok: false; reason: string; files?: string[]; /** a static gate could not measure the merge: not a conflict */ unmeasured?: true };
 
 export interface AutoMergeDeps {
@@ -668,7 +673,10 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     if (delCommit) {
       const reachable = await runGit(repoPath, ["merge-base", "--is-ancestor", delCommit, branch]);
       if (reachable.code === 0) {
-        const after = await runGit(repoPath, ["rev-list", "--count", `${delCommit}..${branch}`]);
+        // Main's own commits entered by the realigns are not "added after the delivery" (false alarm, card a9093b8e): not counted. `--no-merges` drops the realign merges themselves.
+        const range = `${delCommit}..${branch}`;
+        let after = await runGit(repoPath, ["rev-list", "--count", "--no-merges", range, "^origin/main"]);
+        if (after.code !== 0) after = await runGit(repoPath, ["rev-list", "--count", "--no-merges", range]);
         const n = Number(after.stdout.trim());
         if (after.code === 0 && Number.isFinite(n) && n > 0) {
           notes.push(
@@ -697,7 +705,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
    */
   function realignmentFor(
     target: { repoPath: string; defaultBranch: string; readonly branch: string },
-    onRealigned: (note: string) => void,
+    onRealigned: (note: string, commit: string | null) => void,
     gates?: (cwd: string) => Promise<StaticGateVerdict | null>,
   ) {
     const { repoPath, defaultBranch } = target;
@@ -790,11 +798,36 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         reason: `il ramo '${target.branch}' era indietro di ${behind} commit su '${defaultBranch}' e ${unmeasured ? "i cancelli statici non hanno potuto misurare la fusione" : "la fusione fa uscire rosso un cancello statico"}: ${verdict.detail}. Non ho spinto niente, il ramo è com'era` };
     }
 
+    const repairOrder = () => repairManifestOrder({
+      show: () => runGit(repoPath, ["show", `${target.branch}:${MIGRATIONS_MANIFEST}`]), regenerate: regenerateManifest, log, restore: (cwd) => runGit(cwd, ["checkout", "--", MIGRATIONS_MANIFEST]),
+      commit: (cwd) => runGit(cwd, ["commit", "-m", "Reorder the migrations manifest after the merge", "--", MIGRATIONS_MANIFEST]),
+      withWorktree: async (run) => {
+        const live = await branchWorktree(), wtPath = live ?? join(scratchDir("realign"), scratchId(repoPath, target.branch));
+        if (live) { if ((await worktreeRealDirt(live, runGit)).length === 0) await run(live); return; }
+        await discardWorktree(runGit, repoPath, wtPath); if ((await runGit(repoPath, ["worktree", "add", wtPath, target.branch])).code !== 0) return;
+        try { await run(wtPath); } finally { await discardWorktree(runGit, repoPath, wtPath); }
+      },
+    });
+
     async function realignOnMain(): Promise<AutoMergeResult | null> {
       // `merge-base --is-ancestor` invece di contare: una domanda sola, e la
       // risposta «main è già dentro» è quella del caso normale.
       const ancestor = await runGit(repoPath, ["merge-base", "--is-ancestor", defaultBranch, target.branch]);
-      if (ancestor.code === 0) return null;
+      if (ancestor.code === 0) {
+        const repaired = await repairOrder();
+        // The reorder commit is new on `target.branch`: the caller must count
+        // the branch's commits again, same as after a clean realign merge, or
+        // the foreign-commits gate compares a stale total against a fresh
+        // count and mistakes a mixed branch for an all-own one (or the other
+        // way round when no other local branch exists).
+        if (repaired.committed) {
+          // The reorder commit is the new head: the caller pins the delivery on it.
+          const head = await runGit(repoPath, ["rev-parse", target.branch]);
+          const sha = head.code === 0 ? head.stdout.trim() || null : null;
+          onRealigned(`il manifest delle migration era fuori ordine dopo una fusione a mano di '${defaultBranch}' nel ramo: l'ho riordinato con un commit`, sha);
+        }
+        return null;
+      }
       const cnt = await runGit(repoPath, ["rev-list", "--count", `${target.branch}..${defaultBranch}`]);
       const behind = Number.parseInt(cnt.stdout.trim(), 10);
       // Non un numero = git non ha risposto (e non che il ramo sia a posto): si
@@ -841,10 +874,11 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
             && await settleGeneratedBaselines(wtPath, files)) {
             await refreshMigrationsManifest(wtPath);
             const which = files.length === 1 ? "una baseline generata" : `${files.length} baseline generate`;
+            const afterSettle = (await runGit(wtPath, ["rev-parse", "HEAD"])).stdout.trim() || null;
             onRealigned(
               `il ramo era indietro di ${behind} commit su '${defaultBranch}': ci ho riportato main dentro; ` +
               `l'unico conflitto era su ${which} (${files.join(", ")}), che ho rigenerato dallo script che la scrive ` +
-              "prima di valutare i cancelli");
+              "prima di valutare i cancelli", afterSettle);
             return await redGates(wtPath, headBefore, behind);
           }
           await runGit(wtPath, ["merge", "--abort"]).catch(() => undefined);
@@ -864,7 +898,8 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           return { status: "conflict", branch: target.branch, realignConflict: { behind, files } };
         }
         await refreshMigrationsManifest(wtPath);
-        onRealigned(`il ramo era indietro di ${behind} commit su '${defaultBranch}': ci ho riportato main dentro (fusione pulita, nessun conflitto) prima di valutare i cancelli`);
+        const afterMerge = (await runGit(wtPath, ["rev-parse", "HEAD"])).stdout.trim() || null;
+        onRealigned(`il ramo era indietro di ${behind} commit su '${defaultBranch}': ci ho riportato main dentro (fusione pulita, nessun conflitto) prima di valutare i cancelli`, afterMerge);
         return await redGates(wtPath, headBefore, behind);
       } finally {
         if (!live) {
@@ -889,9 +924,10 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     if (!target) return { ok: true, note: null };
     return chain(target.repoPath, async () => {
       let note: string | null = null;
+      let commit: string | undefined;
       const base = await comparisonBase(target.repoPath, target.defaultBranch);
-      const blocked = await realignmentFor({ ...target, defaultBranch: base }, (n) => { note = n; }, staticGates).realignOnMain();
-      if (!blocked) return { ok: true, note };
+      const blocked = await realignmentFor({ ...target, defaultBranch: base }, (n, c) => { note = n; commit = c ?? undefined; }, staticGates).realignOnMain();
+      if (!blocked) return { ok: true, note, commit };
       if (blocked.status === "conflict") {
         const files = blocked.realignConflict?.files ?? [];
         return {
@@ -900,7 +936,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         };
       }
       if (blocked.status === "skipped") return { ok: false, reason: blocked.reason, ...(blocked.code === "realign-gates-unmeasured" && { unmeasured: true as const }) };
-      return { ok: true, note };
+      return { ok: true, note, commit };
     });
   }
 
