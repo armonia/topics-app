@@ -18,7 +18,7 @@
  * (`normalizePatch`, task-automerge.ts — the in-process `git patch-id`) is the
  * same whether git replayed it byte-for-byte or a human re-typed it under
  * another card. This only RETIRES an accusation that content-line matching
- * already made (`classifyBranchLanding`/`classifyCommitLanding` say "fuori");
+ * already made (`classifyBranchLanding`/`classifyCommitLanding` say "fuori"); // allow-italian: literal esito value
  * it never raises one of its own, so a genuine debt is never waved through by
  * a coincidence of wording.
  */
