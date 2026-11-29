@@ -48,6 +48,11 @@ interface NodeDeliveryMeterDeps {
   tryLand(projectId: string, taskId: string): Promise<unknown>;
   /** A service comment on the card: the reason a card in review with no verdict does not have one running either. */
   note?: (taskId: string, text: string) => void;
+  /**
+   * What the agent must read when the measure just taken is red and the red is its own (null = green, unknown, or a
+   * red inherited from main). Used by the measure BEFORE review.
+   */
+  redComment?: (taskId: string) => Promise<string | null>;
   log?: (line: string) => void;
   legMs?: number;
   /** Legs before giving up on a round that never settles. */
@@ -85,6 +90,39 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
     const line = `[node-meter] ${taskId.slice(0, 8)}: ${reason}`;
     log(line);
     note(taskId, reason);
+  }
+
+  /**
+   * `beforeReview`: the same bar, measured while the card is still with its agent. Nothing is recaptured or offered
+   * to the land; the answer is the red the agent has to read (null = go on to review).
+   */
+  async function measureBeforeReview(taskId: string): Promise<string | null> {
+    if (measuring.has(taskId)) return null;
+    const task = deps.readTask(taskId);
+    if (!task || !task.deliveryBranch || !task.deliveryCommit || !deps.redComment) return null;
+    if (!deps.declaredChecks(task.projectId).length || !deps.checkout) return null;
+    measuring.add(taskId);
+    await acquire();
+    try {
+      const lease = await deps.checkout(taskId);
+      if (!lease) return null;
+      try {
+        const at = async () => ({ cwd: lease.cwd, commit: await lease.head() });
+        for (let leg = 0; leg < maxLegs; leg++) {
+          const out = await deps.runGate(taskId, task.projectId, legMs, at);
+          if (out && "pending" in out) continue;
+          break;
+        }
+      } finally { await lease.release().catch(() => undefined); }
+      await deps.recapture(taskId);
+      return await deps.redComment(taskId);
+    } catch (err) {
+      giveUp(taskId, `misura prima della review fallita: ${err instanceof Error ? err.message : String(err)}`);
+      return null;
+    } finally {
+      measuring.delete(taskId);
+      releaseSlot();
+    }
   }
 
   async function measure(taskId: string): Promise<void> {
@@ -134,5 +172,5 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
     try { await run(); } finally { releaseSlot(); }
   }
 
-  return { measure, isMeasuring: (taskId: string) => measuring.has(taskId) };
+  return { measure, measureBeforeReview, isMeasuring: (taskId: string) => measuring.has(taskId) };
 }
