@@ -23,6 +23,8 @@ export interface AgentJobAction {
   prompt: string;
   /** `fresh`: a new chat every occurrence (default). `keep`: the same chat across occurrences. */
   chatMode: "fresh" | "keep";
+  /** Longest a turn may run before it is stopped and the run closes `timeout` (R19). Absent: the engine's default. */
+  timeoutMs?: number;
 }
 
 export type JobAction =

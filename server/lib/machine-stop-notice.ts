@@ -55,9 +55,15 @@ export function machineStopBlock(cause: MachineStopCause): Extract<ContentBlock,
   return { kind: "machine-stop", cause, text: machineStopToolError(cause) };
 }
 
-/** Is this row one of the dispatcher's envelopes? */
+/**
+ * Is this row one of the machine's own prompts: the dispatcher's envelope, or
+ * one occurrence's turn of a scheduled job? The resume sweep resends both when
+ * the chat ends on them, so both need the line after a machine stop (card
+ * 74a037b9: a wall-clock stop on an empty scheduled turn came back as a fresh
+ * paid turn at the next boot).
+ */
 export function isMachineEnvelope(row: { role: string; blocks?: ContentBlock[] | null } | null | undefined): boolean {
-  return row?.role === "user" && !!row.blocks?.some((b) => b.kind === "dispatched-envelope");
+  return row?.role === "user" && !!row.blocks?.some((b) => b.kind === "dispatched-envelope" || b.kind === "scheduled-job");
 }
 
 /**
