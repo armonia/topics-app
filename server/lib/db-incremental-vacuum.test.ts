@@ -103,6 +103,25 @@ describe("runIncrementalVacuum", () => {
     const outcome = await runIncrementalVacuum({ db, busy: () => null, log: () => {} });
     expect(outcome).toEqual({ action: "skipped", reason: "no free pages" });
   });
+
+  test("a watched replica skips the round outright, before the freelist is even read", async () => {
+    const db = makeDb("INCREMENTAL", 50);
+    const steps = countSteps(db);
+    const outcome = await runIncrementalVacuum({
+      db,
+      busy: () => null,
+      replicaWatching: () => "a Litestream folder (.topics.db-litestream) sits next to the DB",
+      log: () => {},
+    });
+    expect(outcome).toEqual({ action: "skipped", reason: "a replica is watching (a Litestream folder (.topics.db-litestream) sits next to the DB)" });
+    expect(steps).toEqual([]);
+  });
+
+  test("no replicaWatching dep is the same as not watched", async () => {
+    const db = makeDb("INCREMENTAL", 20);
+    const outcome = await runIncrementalVacuum({ db, busy: () => null, stepPages: 16, maxPages: 1000, log: () => {} });
+    expect(outcome.action).toBe("vacuumed");
+  });
 });
 
 describe("server.ts wiring", () => {
@@ -119,6 +138,13 @@ describe("server.ts wiring", () => {
     const call = SERVER.match(/setInterval\(\(\) => \{\s*runIncrementalVacuum\(\{[\s\S]*?\}, INCREMENTAL_VACUUM_EVERY_MS\)/);
     expect(call, "no setInterval running runIncrementalVacuum every INCREMENTAL_VACUUM_EVERY_MS").not.toBeNull();
     expect(call![0]).toContain("busy: async () => (await whatIsStillWorking()).workingBusy");
+  });
+
+  // A watched replica is the one suspect the restore-corruption investigation
+  // (task a0a0f2b9) did not clear: the round must not even try.
+  test("the same timer also skips while replicaWatching says a replica is watching", () => {
+    const call = SERVER.match(/setInterval\(\(\) => \{\s*runIncrementalVacuum\(\{[\s\S]*?\}, INCREMENTAL_VACUUM_EVERY_MS\)/);
+    expect(call![0]).toContain("replicaWatching: () => replicaWatching(ctx.db.filename)");
   });
 
   test("graceful shutdown clears the timer", () => {

@@ -6,6 +6,7 @@ import { startToolOutputBackfill } from "../lib/tool-output-store";
 import { releaseLock } from "../services/daemon-state";
 import { giroIdleGc, IDLE_GC_EVERY_MS } from "../lib/idle-gc";
 import { runIncrementalVacuum, INCREMENTAL_VACUUM_EVERY_MS } from "../lib/db-incremental-vacuum";
+import { replicaWatching } from "../lib/primary-replica";
 import { startLoopLagSampler } from "../lib/loop-lag-sampler";
 import { disconnectBridge } from "../routes/terminal";
 import { procFootprintKB } from "../lib/fleet-usage";
@@ -74,11 +75,18 @@ export function bootTimersShutdown(scope: AfterRelay) {
    * every round (RGATE-13). The round asks again before every step. Bounds and measurements are in
    * `server/lib/db-incremental-vacuum.ts`. Until the one-time conversion in
    * start-prod.sh has run, `auto_vacuum` is NONE and every round is a no-op.
+   *
+   * The round also skips outright while a Litestream replica is watching the
+   * live file (`replicaWatching` below): the page moves it makes under
+   * auto_vacuum=INCREMENTAL are the one suspect left standing for a replica
+   * restore that failed integrity_check (task a0a0f2b9, 2026-11-29). Why, with
+   * the measurements that cleared everything else: `server/lib/db-incremental-vacuum.ts`.
    */
   const incrementalVacuumTimer = setInterval(() => {
     runIncrementalVacuum({
       db: ctx.db,
       busy: async () => (await whatIsStillWorking()).workingBusy,
+      replicaWatching: () => replicaWatching(ctx.db.filename),
       log: (line) => console.log(line),
     }).catch((err) => console.warn("[incremental-vacuum] round skipped:", (err as Error).message));
   }, INCREMENTAL_VACUUM_EVERY_MS);

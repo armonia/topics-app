@@ -15,6 +15,17 @@
  * asks the restart gate's own predicate (`whatIsStillWorking` in server.ts):
  * if it would hold a restart, it holds this too, and a turn that starts in the
  * middle of a round stops it at the next step.
+ *
+ * WHY IT STOPS ENTIRELY WHEN A LITESTREAM REPLICA IS WATCHING. Found closing
+ * task a0a0f2b9 (2026-11-29): a restore of the real replica failed its
+ * integrity_check ("Bad ptr map entry") from the first index right after this
+ * round's log line ("released N pages"), deterministic across two restores,
+ * while the live DB itself and a from-scratch reproduction (persistent
+ * connection, vacuum, with and without age, replica inside iCloud) both came out
+ * clean. `incremental_vacuum` moves pages and rewrites pointer-map pages under
+ * auto_vacuum=INCREMENTAL, the only suspect that reproduction did not clear, so
+ * the round is skipped outright while a replica exists rather than risk handing
+ * Litestream v0.3.14 a frame it cannot shadow correctly.
  */
 import type { Database } from "bun:sqlite";
 
@@ -32,6 +43,13 @@ export interface IncrementalVacuumDeps {
   db: Database;
   /** What is still working, or null at rest: the restart gate's predicate. */
   busy: () => string | null | Promise<string | null>;
+  /**
+   * Why a Litestream replica is watching the live file, or null: `replicaWatching`
+   * in `primary-replica.ts`. Undefined (tests building a throwaway database) is
+   * the same as null. See the file header for why a watched database skips the
+   * round entirely rather than running it.
+   */
+  replicaWatching?: () => string | null;
   log?: (line: string) => void;
   stepPages?: number;
   maxPages?: number;
@@ -50,6 +68,9 @@ export async function runIncrementalVacuum(deps: IncrementalVacuumDeps): Promise
   const { db } = deps;
   const stepPages = deps.stepPages ?? INCREMENTAL_VACUUM_STEP_PAGES;
   const maxPages = deps.maxPages ?? INCREMENTAL_VACUUM_MAX_PAGES;
+
+  const watched = deps.replicaWatching?.();
+  if (watched) return { action: "skipped", reason: `a replica is watching (${watched})` };
 
   const mode = readSetting(db, "auto_vacuum");
   if (mode !== AUTO_VACUUM_INCREMENTAL) return { action: "skipped", reason: `auto_vacuum is ${mode}, not INCREMENTAL` };
