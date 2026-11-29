@@ -9,7 +9,7 @@ import { SectionHeader } from './sectionAccordion';
 import type { RefObject, Dispatch, SetStateAction } from 'react';
 import { mediaPaneIdFor } from './constants';
 import { LandingNotice } from './LandingNotice';
-import { reviewDecisionButtons } from './taskActionWords';
+import { forcesChecksGate, reviewDecisionButtons } from './taskActionWords';
 import { canDecideReview } from '../../../../shared/board';
 import { TASK_ACTION_ICON } from './taskActionIcons';
 import type { TaskActionWord } from './taskActionWords';
@@ -220,7 +220,7 @@ deliveryOpen && task ? (
                 <div data-testid="task-review-actions" className="flex flex-wrap items-center gap-1.5">
                 <ReviewDecisionRow
                   task={task} busy={busy || sending}
-                  onAccept={() => decide('approve', { force: task.checksState === 'fail' })}
+                  onAccept={() => decide('approve', { force: forcesChecksGate(task) })}
                   onSendBack={() => void sendBack()}
                   onLand={doLand}
                 />

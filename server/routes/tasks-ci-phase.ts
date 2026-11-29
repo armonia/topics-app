@@ -50,7 +50,7 @@ export interface CiPhaseDeps {
   filesBetween?: (taskId: string, from: string, to: string) => Promise<string[] | null>;
 }
 
-type LandRunOpts = { recheck?: unknown };
+type LandRunOpts = { recheck?: unknown; /** Forwarded to the land: the explicit gesture that merges with the CI silent. */ force?: boolean };
 
 /**
  * Is this card's work ON MAIN, as far as closing it goes? Only a `landed` a land WITNESSED (it saw the

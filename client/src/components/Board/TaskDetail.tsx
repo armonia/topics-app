@@ -32,7 +32,7 @@ import { boardApi, isUnfinishedReview, isAgentWorking, isThreadSpeech, parseQues
 import { collectTaskMediaPaths } from './taskMedia';
 import { taskActionErrorMessage } from './taskActionError';
 import { usableQuestionOptions } from './taskChoices';
-import { drawerSurfaceLabels, reviewDecisionButtons, taskActionWord } from './taskActionWords';
+import { drawerSurfaceLabels, forcesChecksGate, reviewDecisionButtons, taskActionWord } from './taskActionWords';
 import { manualStatusTarget } from '../../lib/boardOrder';
 import { diffFocusPath } from './constants';
 import { autoGrow, taskCopyText } from './format';
@@ -628,7 +628,11 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
     if (busy) return;
     setBusy(true);
     try {
-      const res = await boardApi.land(projectId, taskId);
+      // `force` goes with the WORD on the button (`landWord`): with red checks,
+      // and with a CI that gave no verdict, the land holds the card back unless
+      // the gesture says "anyway". The drawer sent none, so the button that read
+      // «Landa comunque» queued a land the server then refused.
+      const res = await boardApi.land(projectId, taskId, task ? { force: forcesChecksGate(task) } : undefined);
       setLanding(res.landing ?? null);
       setError(null); await load(); onChanged();
     }

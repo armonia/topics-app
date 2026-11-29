@@ -52,7 +52,7 @@ export interface TasksLate {
   rememberDelivery(taskId: string, pathname: string, body: Record<string, unknown>): void;
   checksWaitSince: Map<string, number>;
   enterCiPhase: ReturnType<typeof createCiPhase>["enterCiPhase"];
-  landDirect(projectId: string, taskId: string): LandingTicket;
+  landDirect(projectId: string, taskId: string, landOpts?: { force?: boolean }): LandingTicket;
   afterDelivery: ReturnType<typeof createCiPhase>["afterDelivery"];
   enqueueLandOnDone(projectId: string, taskId: string, branch: string): LandingTicket | null;
   autoLander: ReturnType<typeof createAutoLander>;

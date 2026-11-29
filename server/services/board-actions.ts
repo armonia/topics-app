@@ -36,7 +36,7 @@ export type BoardActionDeps = {
   svc: BoardActionService;
   dispatcher?: BoardActionDispatcher | null;
   broadcast(event: unknown): void;
-  enqueueLand(projectId: string, taskId: string): unknown;
+  enqueueLand(projectId: string, taskId: string, landOpts?: { force?: boolean }): unknown;
   /** The red-checks gate: a Response when it refuses, `null` when it lets through. */
   checksRedGate(projectId: string, taskId: string, force: unknown): Response | null;
   json(body: unknown, status?: number): Response;
@@ -167,7 +167,7 @@ export function interceptBoardAction(
     if (gate) return gate;
     const before = svc.get(taskId, { projectId })?.task;
     if (!before) return json({ error: "task not found", code: "not_found" }, 404);
-    const ticket = deps.enqueueLand(projectId, taskId);
+    const ticket = deps.enqueueLand(projectId, taskId, { force: opts?.force === true });
     const queued = svc.get(taskId, { projectId })?.task ?? before;
     return json({ ...queued, landing: ticket }, 202);
   }
