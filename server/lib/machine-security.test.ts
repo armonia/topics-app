@@ -1,14 +1,36 @@
 /**
  * @covers MACHINE-05
  */
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { restoreTimeZone, systemShortDate } from "../../tests/helpers/system-clock";
 import {
   clip, composeAccess, countFailedLogins, findDeclaredPrivate, iptablesBlocksInput, lastMacSecurityUpdate, lastXProtect, nftBlocksInput, parseAptHistory,
   parseAptSecurityPending, parseAutopatchLog, parseFileVault, parseGocryptfsMounts, parseKeyValueLines, parseMacFirewall,
   parseMacInstallHistory, parseMacPendingUpdates, parseNetstatListening, parseSshdConfig, parseSshdT, parseSsListening,
   powershellArgv, probeMachineSecurity, probeUnavailableReport, whyNoAnswer, worstStatus, DETAIL_MAX, FAILED_LOGIN_PATTERN,
-  type ProbeEnv, type RunResult,
+  shortDate, type ProbeEnv, type RunResult,
 } from "./machine-security";
+
+// The dates in the sentences are the user's calendar days (`deviceTimeZone()`, here $TZ): the
+// recorded fixtures below are in UTC, so the device zone is fixed on UTC for the file.
+let savedTz: string | undefined;
+beforeAll(() => { savedTz = process.env.TZ; process.env.TZ = "UTC"; });
+afterAll(() => restoreTimeZone(savedTz));
+
+describe("shortDate", () => {
+  // 23:30 UTC on 28/11: already the 29th in Rome and Kolkata, still the 28th in New York.
+  const AT = Date.parse("2026-11-28T23:30:00Z");
+  test.each(["Europe/Rome", "America/New_York", "Asia/Kolkata"] as const)("%s: the day the user reads, as the system reads it", (zone) => {
+    expect(shortDate(AT, zone)).toBe(systemShortDate(zone, AT));
+  });
+  test("without a zone it follows the device, re-read on every call", () => {
+    process.env.TZ = "Europe/Rome";
+    expect(shortDate(AT)).toBe("29/11");
+    process.env.TZ = "America/New_York";
+    expect(shortDate(AT)).toBe("28/11");
+    process.env.TZ = "UTC";
+  });
+});
 
 // Output recorded on the real machines (trimmed).
 const MAC_HISTORY = `[
