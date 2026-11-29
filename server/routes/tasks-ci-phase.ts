@@ -65,12 +65,6 @@ export function landedOnMain(db: CiPhaseDeps["db"], task: Pick<Task, "id" | "lan
 }
 
 export function createCiPhase(deps: CiPhaseDeps) {
-  /**
-   * A RED CARD GOES BACK TO ITS AGENT BY ITSELF (`services/red-bounce.ts`).
-   * The same moves a person's reject makes: the review decision, then the
-   * resume of the bound session, or the queue when nobody is bound (a node
-   * delivery, a released binding). `true` = the card left review.
-   */
   /** The jobs red on the newest commit of main whose CI has concluded (pending ones are skipped): [] = green, null = unknown. */
   async function mainFailedJobs(projectId: string): Promise<string[] | null> {
     if (!deps.mainCiPort) return null;
@@ -143,6 +137,12 @@ export function createCiPhase(deps: CiPhaseDeps) {
     return true;
   }
 
+  /**
+   * A RED CARD GOES BACK TO ITS AGENT BY ITSELF (`services/red-bounce.ts`).
+   * The same moves a person's reject makes: the review decision, then the
+   * resume of the bound session, or the queue when nobody is bound (a node
+   * delivery, a released binding). `true` = the card left review.
+   */
   async function bounceRed(projectId: string, taskId: string): Promise<boolean> {
     let got: ReturnType<typeof deps.svc.get>;
     try { got = deps.svc.get(taskId, { projectId }); } catch { return false; }
