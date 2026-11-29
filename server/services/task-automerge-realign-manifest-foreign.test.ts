@@ -116,4 +116,24 @@ describe("foreign-commits gate after a hand merge repairs the manifest order", (
     expect(res.reason).not.toContain("-1 su");
     expect(res.reason.toLowerCase()).toContain("si è mossa");
   }, WITH_REAL_GIT);
+
+  test("the pre-review realign hands the reorder commit to its caller", async () => {
+    const { repo } = repoWithForeignCommitAndHandMerge();
+    const before = git(repo, "rev-parse", BRANCH).trim();
+
+    const out = await createTaskAutoMerge({
+      resolveTaskMerge: () => ({ repoPath: repo, branch: BRANCH, defaultBranch: "main" }),
+      regenerateManifest: async (cwd) => {
+        writeFileSync(join(cwd, MANIFEST), sorted);
+        return { code: 0, stdout: "", stderr: "" };
+      },
+    }).realign("t-card");
+
+    const after = git(repo, "rev-parse", BRANCH).trim();
+    expect(after).not.toBe(before);
+    expect(git(repo, "show", `${BRANCH}:${MANIFEST}`)).toBe(sorted);
+    if (!out.ok) throw new Error(`expected ok, got ${out.reason}`);
+    expect(out.note).toContain("riordinato");
+    expect(out.commit).toBe(after);
+  }, WITH_REAL_GIT);
 });
