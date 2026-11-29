@@ -11,6 +11,16 @@
 import { ciVerdictMissing } from "../../shared/board";
 import type { TasksCore } from "./tasks-scope";
 
+/** The card opened to repair a red main (`mainRedKey`): the gates about main's CI do not hold for it. */
+export function repairsMainCiIn(db: TasksCore["db"]): (taskId: string) => boolean {
+  return (taskId) => {
+    try {
+      const row = db.query("SELECT claude_task_id AS key FROM tasks WHERE id = ?").get(taskId) as { key?: string | null } | null;
+      return row?.key?.startsWith("main-ci-red:") === true;
+    } catch { return false; } // unreadable: not a repair card, the gates hold
+  };
+}
+
 /** The reason when the bar is `running`: a verdict is coming, not a missing one. */
 export const CHECKS_RUNNING_STOP = "checks are still running on the commit being merged";
 

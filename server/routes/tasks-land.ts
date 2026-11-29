@@ -9,7 +9,7 @@ import type { LandingState } from "../services/landing-audit";
 import { mainRedStop } from "../services/main-ci-watch";
 import { sqliteZeroJobRerunStore } from "../services/ci-zero-job-rerun";
 import { createCiRerunAsk } from "./tasks-ci-rerun";
-import { CHECKS_NO_CI_VERDICT_STOP, CHECKS_RUNNING_STOP, createSilentDoneHold, createUnmeasuredStop } from "./tasks-land-unmeasured";
+import { CHECKS_NO_CI_VERDICT_STOP, CHECKS_RUNNING_STOP, createSilentDoneHold, createUnmeasuredStop, repairsMainCiIn } from "./tasks-land-unmeasured";
 import { createLandingQueue, type LandingTicket, type LandOutcomeResult } from "../services/landing-queue";
 import { type TaskAttempt } from "../services/task-attempts";
 import { autoLandVerdict, createAutoLander, SCHEDULED_REVIEW_PREFIX, sameCommit, scheduledReviewCmd, type AutoLandBoard } from "../services/auto-land";
@@ -462,12 +462,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         // A red that is not about the delivered commit is history: the commit itself gets measured below.
         if (!unmeasuredInReview(t)) continue;
       }
-      // A CI that answered with EMPTY runs is asked to run them again before the
-      // bar is measured again: re-reading the same dead run gives the same
-      // nothing, and the card that waits for a verdict would wait for ever.
-      // `svc.list`'s own projection drops `checks_json` (tasks.ts), so `t.checks`
-      // is always empty here and `ciVerdictMissing` would always read `false`:
-      // the one row that could say "unknown" is re-read with `svc.get` first.
+      // EMPTY CI runs are asked to run again (re-reading a dead run gives nothing). `svc.list` drops
+      // `checks_json`, so the card is re-read with `svc.get` before `ciVerdictMissing` can say anything.
       if (t.checksState === "unknown") {
         const full = svc.get(t.id, { projectId: t.projectId })?.task;
         if (full && ciVerdictMissing(full)) await askCiToRunAgain(full);
@@ -617,16 +613,9 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
 
   const nothingToLand = createNothingToLand({ svc, broadcastToAll, opts, explain: explainNothingToLand });
 
+  const repairsMainCi = repairsMainCiIn(db);
   const unmeasuredStop = createUnmeasuredStop({ svc, boardCiMode: ciPhase.boardCiMode, repairsMainCi });
   const holdDoneForSilentCi = createSilentDoneHold({ svc, boardCiMode: ciPhase.boardCiMode, repairsMainCi, alreadyLanded: (t) => landedOnMain(db, t as Task) });
-
-  /** The card opened to repair a red main (`mainRedKey`): the gates about main's CI do not hold for it. */
-  function repairsMainCi(taskId: string): boolean {
-    try {
-      const row = db.query("SELECT claude_task_id AS key FROM tasks WHERE id = ?").get(taskId) as { key?: string | null } | null;
-      return row?.key?.startsWith("main-ci-red:") === true;
-    } catch { return false; } // unreadable: not a repair card, the gates hold
-  }
 
   /** A land waits while the CI of main is red, unless the card is the one repairing it. */
   async function redMainStop(projectId: string, taskId: string): Promise<string | null> {
