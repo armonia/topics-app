@@ -16,7 +16,7 @@ import { createChatRouter } from "./chat";
 import type { AIProvider, StreamHandler } from "../providers/types";
 import type { AppContext, Topic } from "../types";
 import { offerSteer, openSteerTarget, resetTurnSteer } from "../lib/turn-steer";
-import { lastRecentMessages } from "../lib/ripresa-boot";
+import { LAST_RECENT_MESSAGES_SQL } from "../lib/ripresa-boot";
 import { nativeHistorySource } from "../providers/native/history-source";
 import { historyFromPersistedThread } from "../providers/native/history-rehydrate";
 
@@ -189,7 +189,7 @@ describe("a steered row, once taken, stays answered", () => {
     const steered = rows.find((m) => m.content === "e avvisa il cliente")!;
     expect(steered.blocks?.some((b) => b.kind === "steered" && b.into === turnRow)).toBe(true);
     // Stored after the turn's row, but the sweep reads the turn's row as the last.
-    const last = lastRecentMessages(ctx.db, Date.now()).find((r) => r.sk === sk);
+    const last = (ctx.db.query(LAST_RECENT_MESSAGES_SQL).all() as Array<{ sk: string; id: string }>).find((r) => r.sk === sk);
     expect(last?.id).toBe(turnRow);
     // Rebuilt for the next turn: the steered words before the answer, not after it as an open question.
     const history = historyFromPersistedThread(nativeHistorySource(ctx, sk), 0, null);
