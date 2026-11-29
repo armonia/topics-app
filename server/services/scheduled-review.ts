@@ -50,6 +50,8 @@ export interface ScheduledReviewCard {
   reviewAt: string | null;
   /** The card was sent back while it delivered this very commit: the send-back asked for more work than the commit holds. */
   sentBackOnCommit?: boolean;
+  /** The bar already holds the pass's clearing row for this commit: tests and sense are not run again. */
+  judgedCommit?: boolean;
 }
 
 /** A failed test: the file always, the test name when the runner said it. */
@@ -116,13 +118,15 @@ export type ScheduledReviewOutcome = "skipped" | "bounced" | "answered" | "lande
 const short = (commit: string) => commit.slice(0, 8);
 
 /** Is this card due for a pass at `nowMs`? Pure: age and stamp only. */
-export function scheduledReviewDue(card: ScheduledReviewCard, nowMs: number, everyMinutes: number): boolean {
+export function scheduledReviewDue(card: ScheduledReviewCard, nowMs: number, everyMinutes: number, opts: { immediate?: boolean } = {}): boolean {
   if (everyMinutes <= 0 || card.status !== "review") return false;
   if (!card.deliveryBranch || !card.deliveryCommit) return false;
   const every = everyMinutes * 60_000;
   const since = (iso: string | null) => (iso ? nowMs - Date.parse(iso) : Number.POSITIVE_INFINITY);
   const sincePass = since(card.lastPassAt);
   if (Number.isFinite(sincePass) ? sincePass < every : false) return false;
+  // A bar that just turned green is the signal itself: the pass has nothing to wait for.
+  if (opts.immediate) return true;
   // A card that just arrived is still inside the agent's own delivery round.
   const sinceReview = since(card.reviewAt);
   return !(Number.isFinite(sinceReview) && sinceReview < every / 2);
@@ -145,6 +149,12 @@ export function redeliveryMessage(commit: string, earlier: string): string {
 
 /** One card's pass. The caller has already checked `scheduledReviewDue`. */
 export async function reviewScheduled(card: ScheduledReviewCard, deps: ScheduledReviewDeps, now: Date = new Date()): Promise<ScheduledReviewOutcome> {
+  const outcome = await passOnCard(card, deps, now);
+  if (outcome !== "skipped" && card.deliveryCommit) deps.log?.(`[scheduled-review] ${card.id.slice(0, 8)} ${short(card.deliveryCommit)} ${outcome}`);
+  return outcome;
+}
+
+async function passOnCard(card: ScheduledReviewCard, deps: ScheduledReviewDeps, now: Date): Promise<ScheduledReviewOutcome> {
   const commit = card.deliveryCommit;
   if (!commit) return "skipped";
   // Only a commit the bar already cleared is judged: a running, missing or red bar belongs to the other doors.
@@ -176,6 +186,13 @@ export async function reviewScheduled(card: ScheduledReviewCard, deps: Scheduled
     if (ask && !asksOnlyApproval(ask)) return "person";
     deps.clear(card, "il commit consegnato è già contenuto in origin/main (git merge-base --is-ancestor)");
     return deps.close(card, `\`${short(commit)}\` è già contenuto in origin/main (git merge-base --is-ancestor): niente da fondere`) ? "landed" : "held";
+  }
+
+  // The verdict on this commit is already a row of the bar (the land was held): ask the land again, run nothing.
+  if (card.judgedCommit) {
+    const ask = (card.humanAsk ?? "").trim();
+    if (ask && !asksOnlyApproval(ask)) return "person";
+    return (await deps.land(card)) ? "landed" : "held";
   }
 
   const report = await deps.inspect(card, files).catch((e): InspectionReport => ({ kind: "unmeasured", why: String(e) }));
