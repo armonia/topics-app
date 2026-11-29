@@ -240,6 +240,7 @@ describe('outbound registry contract', () => {
       'pane:focus-suggest',
       'pong',
       'presence:windows',
+      'primary:hold',
       'project:archived',
       'project:deleted',
       'project:icon',
@@ -449,8 +450,11 @@ describe('outbound registry contract', () => {
   // `server/reasoning-translation/turn.ts`, listener `client/src/hooks/chatStreamEvents.ts`.
   // 109 -> 110: `browser:login-request`, an agent asks for a login tab to be raised
   // (optionally detached). Sender `server/routes/browser-login-request.ts`.
-  test('all 104 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(110);
+  // 110 -> 111: `primary:hold`, this server booted after a primary switch and
+  // writes nothing until every paired node confirms. Sender
+  // `server/lib/primary-boot-hold.ts`.
+  test('all 111 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(111);
   });
 });
 

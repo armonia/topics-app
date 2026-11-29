@@ -7,7 +7,7 @@
 import { describe, expect, test } from "bun:test";
 import type { MailAccount } from "./outbound-config";
 import type { MailPayload } from "./outbound-mail-ledger";
-import { addressesOf, gmailSentQuery, normaliseBody, parseGmailPlainBodies, reconcileMail, type OtherSentMail, type SearchRun } from "./outbound-mail-reconcile";
+import { addressesOf, gmailSentQuery, normalizeBody, parseGmailPlainBodies, reconcileMail, type OtherSentMail, type SearchRun } from "./outbound-mail-reconcile";
 
 const GMAIL: MailAccount = { name: "first", address: "first@example.test", transport: "default", cli: "gws" };
 const EXCHANGE: MailAccount = { name: "second", address: "second@example.test", transport: "exchange", cli: "edm" };
@@ -127,7 +127,7 @@ describe("Gmail: recipients, subject, time and text", () => {
 
   test("the body parser walks nested parts and decodes base64url; the normaliser drops CR and trailing blanks", () => {
     expect(parseGmailPlainBodies(JSON.stringify(message("x", "a\r\nb  ")))).toEqual(["a\r\nb  "]);
-    expect(normaliseBody("a\r\nb  \r\n\r\n")).toBe("a\nb");
+    expect(normalizeBody("a\r\nb  \r\n\r\n")).toBe("a\nb");
   });
 });
 
