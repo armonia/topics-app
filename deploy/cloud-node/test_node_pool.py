@@ -17,13 +17,24 @@ class R:
     def __init__(self, rc, out="", err=""): self.returncode, self.stdout, self.stderr = rc, out, err
 
 
+class Clock:
+    """`time` for node-pool with a clock the test moves; everything else is the real module."""
+    def __init__(self, t): self.t = t
+    def time(self): return self.t
+    def __getattr__(self, name):
+        import time
+        return getattr(time, name)
+
+
 class Realign(unittest.TestCase):
     """The node never loses slots to a realign: it restarts at zero turns, or at once when lossless."""
     def setUp(self):
         self.busy, self.lossless, self.ssh_rc, self.cmds, self.patches = 1, False, 0, [], []
-        np.slot_busy = lambda m, running_only=False: self.busy
+        np.slot_busy = lambda m, running_only=False, with_queued=False: self.busy
         def fake_ssh(ip, cmd, timeout=120, inp=None):
             self.cmds.append(cmd)
+            if np.QUEUE_SEP in cmd:
+                return R(self.ssh_rc, np.QUEUE_SEP + "\n")   # no mark, nothing queued on the node
             if "healthz" in cmd:
                 return R(0, '{"losslessRestart":%s}' % ("true" if self.lossless else "false"))
             return R(self.ssh_rc)
@@ -61,7 +72,8 @@ class Realign(unittest.TestCase):
         self.assertEqual(self.sl["align_failed"], "new")
         n = len(self.cmds)
         self.run_at(1060)
-        self.assertEqual(len(self.cmds), n, "no retry on the same commit")
+        # the end of a hold reads the node's mark at every lap (it may be all that is left of a pause)
+        self.assertEqual([c for c in self.cmds[n:] if c != np.read_mark()], [], "no retry on the same commit")
 
     def test_old_drain_state_gives_the_slots_back(self):
         self.sl.update({"draining": True, "slots": 0})
@@ -126,6 +138,9 @@ class Realign(unittest.TestCase):
         self.assertZeroOnlyInsideARealign()
 
 
+MARK_NAME = "node-pool-queue-held"
+
+
 class FakeNode:
     """A stateful stand-in for the permanent node: the unit's drop-in directory is a real folder, the
     drop-in script runs in real bash against it (with a fake systemctl), and the repo, the environment of
@@ -149,9 +164,12 @@ class FakeNode:
         self.refuse_bundle = False
         self.dropin_unwritable = False
         self.queue = []                   # (board, card): cards the node already has and starts by itself
+        self.started = []                 # (board, card): cards of that queue in flight on the node
         self.paused = set()               # boards whose starts the node holds (`dispatchPaused`)
+        self.mark = set()                 # the pool's list of the boards it paused, a file on the node
+        self.cut = []                     # cards in flight when a server that is not lossless restarted
         self.probe_rc = 0                 # exit of the read of the node's queue
-        self.refuse_pause = self.refuse_resume = False
+        self.refuse_pause = self.refuse_resume = self.refuse_mark = False
         self.restart_rc = 0               # exit of `systemctl restart topics.service`
         self.api_down = False             # the node's server does not answer (curl cannot connect)
 
@@ -169,15 +187,30 @@ class FakeNode:
             return f.read()
 
     def _restart(self):
+        if not self.server_has_bridge:
+            self.cut += [c for _, c in self.started]
         self.restarts += 1
         self.server_has_bridge = "TOPICS_AI_BRIDGE=1" in (self.dropin() or "")
 
     def ssh(self, ip, cmd, timeout=120, inp=None):
+        mark = "".join(b + "\n" for b in sorted(self.mark))
+        if MARK_NAME in cmd and "sort -u" in cmd:
+            if self.refuse_mark:
+                return R(1, "", "No space left on device")
+            self.mark |= set(re.search(r"printf '%s\\n' ([^>]+) >>", cmd).group(1).split())
+            return R(0)
         if "claude_task_id like" in cmd:
             if self.probe_rc:
                 return R(self.probe_rc, "", "python3: not found")
-            # as QUEUE_BOARDS_SQL: a board already paused on the node is not named
-            return R(0, "\n".join(sorted({b for b, _ in self.queue if b not in self.paused})) + "\n")
+            # as QUEUE_BOARDS_SQL: the boards of the unfinished node cards, minus the paused ones
+            probe = "".join(b + "\n" for b in sorted({b for b, _ in self.queue + self.started} - self.paused))
+            sep = getattr(np, "QUEUE_SEP", None)
+            return R(0, mark + sep + "\n" + probe if sep and sep in cmd else probe)
+        if MARK_NAME in cmd and cmd.startswith("rm -f"):
+            self.mark.clear()
+            return R(0)
+        if MARK_NAME in cmd and "cat" in cmd:
+            return R(0, mark)
         if self.api_down and ("dispatchPaused" in cmd or "healthz" in cmd):
             return R(7, "", "curl: (7) Failed to connect")
         m = re.search(r"/api/boards/([^/ ]+)/settings", cmd)
@@ -252,7 +285,8 @@ class LosslessRealign(unittest.TestCase):
         self.saved_run = np.subprocess.run
         np.ssh = self.node.ssh
         np.mac = lambda method, path, body=None, timeout=30: self.patches.append(body["slots"])
-        np.slot_busy = lambda m, running_only=False: self.running
+        self.seen = set()   # cards started on the node that the Mac's poll already reads as turns
+        np.slot_busy = self.mac_count
         np.commit_of_mac = lambda: self.mac_commit
         np.tunnel_alive = lambda sl: True
         np.save_state = lambda s: None
@@ -269,6 +303,16 @@ class LosslessRealign(unittest.TestCase):
         for k, v in self.saved.items():
             setattr(np, k, v)
         np.subprocess.run = self.saved_run
+
+    def mac_count(self, machine_id, running_only=False, with_queued=False):
+        """slot_busy as the Mac's database answers it: a card started on the node reads `queued` until the
+        poll (`mac_polls`), then counts as a turn; `queued` counts only for the tray or with `with_queued`."""
+        n = self.node
+        unseen = [c for _, c in n.started if c not in self.seen]
+        count = self.running + len(n.started) - len(unseen)
+        if with_queued or not running_only:
+            count += len(n.queue) + len(unseen)
+        return count
 
     def fake_run(self, args, **kwargs):
         out = ""
@@ -489,15 +533,30 @@ class LosslessRealign(unittest.TestCase):
         np.QUEUE_SETTLE_S = s
         self.addCleanup(setattr, np, "QUEUE_SETTLE_S", saved)
 
+    def clock(self, t):
+        """node-pool's clock in the test's hands: laps that are seconds apart, not microseconds."""
+        saved = np.time
+        np.time = Clock(t)
+        self.addCleanup(setattr, np, "time", saved)
+        return np.time
+
     def node_tick(self, seats=2):
-        """The node's own dispatcher: a free seat of its own takes the next queued card of a board not paused."""
+        """The node's own dispatcher: a free seat of its own takes the next queued card of a board not paused.
+        The Mac still reads that card `queued` until its next poll (`mac_polls`)."""
         n = self.node
-        while self.running < seats:
+        while self.running + len(n.started) < seats:
             nxt = next((x for x in n.queue if x[0] not in n.paused), None)
             if nxt is None:
                 return
             n.queue.remove(nxt)
-            self.running += 1
+            n.started.append(nxt)
+
+    def mac_polls(self):
+        self.seen |= {c for _, c in self.node.started}
+
+    def turn_ends(self, card):
+        self.node.started = [x for x in self.node.started if x[1] != card]
+        self.seen.discard(card)
 
     def test_the_nodes_own_queue_waits_for_the_restart_and_starts_after_it(self):
         """29/11: the seats at 0 stop the Mac only. The node started a card of its own queue the minute its
@@ -511,6 +570,7 @@ class LosslessRealign(unittest.TestCase):
         sl = self.lap()
         self.assertTrue(sl.get("lossless_pending"))
         self.assertEqual(n.paused, {"b1", "b2"}, "the boards of the queue are held with the seats")
+        self.assertEqual(n.mark, {"b1", "b2"}, "and written down on the node")
         self.running = 0   # the last turn ends between two laps
         laps = 1
         while not n.restarts and laps < 6:
@@ -522,26 +582,26 @@ class LosslessRealign(unittest.TestCase):
         self.assertEqual(len(n.queue), 3, "no card of its queue started before the restart")
         self.assertEqual(sl["aligned"], "mac1")
         self.assertEqual(n.paused, set(), "the queue starts again after the restart")
+        self.assertEqual(n.mark, set(), "and the mark goes")
         self.assertEqual(sl["slots"], self.slots, "and the seats are back")
-        self.assertNotIn("queue_held", sl)
+        self.assertNotIn("queue_paused_at", sl)
         self.node_tick()
         self.assertEqual(len(n.queue), 1, "the node takes its queue again")
 
-    def test_the_held_boards_are_on_disk_before_the_first_pause(self):
-        """A crash of the pool between laps must still find which boards to resume."""
+    def test_the_mark_is_on_the_node_before_the_first_pause(self):
+        """A crash right after a pause must still find that board: the mark is written first."""
         n, order = self.node, []
         n.queue = [("b1", "q1")]
-        np.save_state = lambda s: order.append(("saved", list(s["slots"]["1"].get("queue_held") or [])))
         inner = n.ssh
 
         def ssh(ip, cmd, timeout=120, inp=None):
             if "dispatchPaused" in cmd:
-                order.append(("pause",))
+                order.append(("pause", set(n.mark)))
             return inner(ip, cmd, timeout, inp)
         np.ssh = ssh
         self.running = 1
         self.lap()
-        self.assertLess(order.index(("saved", ["b1"])), order.index(("pause",)))
+        self.assertEqual(order, [("pause", {"b1"})])
 
     def test_the_restart_waits_for_the_mac_to_see_the_paused_queue(self):
         """A card that started just before the pause reads `queued` on the Mac until its next poll: the
@@ -549,15 +609,65 @@ class LosslessRealign(unittest.TestCase):
         n = self.node
         n.commits.add("mac1")
         n.queue = [("b1", "q1")]
-        self.settle(3600)
+        t = self.clock(1000)
         self.running = 0
         sl = self.lap()
         self.assertEqual(n.paused, {"b1"})
         self.assertEqual(n.restarts, 0, "not in the lap of the pause")
-        sl["queue_held_at"] -= 3600
+        t.t += np.QUEUE_SETTLE_S - 1
+        self.lap()
+        self.assertEqual(n.restarts, 0, "nor before the pause is QUEUE_SETTLE_S old")
+        t.t += 1
         sl = self.lap()
         self.assertEqual(n.restarts, 1)
         self.assertEqual(n.paused, set())
+
+    def test_the_clock_starts_at_the_pause_that_worked_not_at_the_probe(self):
+        """Point 2 of the review of #1927: the first pause fails, the next lap's works. The probe of the first
+        lap must not count: the restart waits QUEUE_SETTLE_S from the pause that held."""
+        n = self.node
+        self.mac_commit = "old"   # aligned: only the adoption restart is left
+        n.queue, n.refuse_pause = [("b1", "q1")], True
+        t = self.clock(1000)
+        self.running = 0
+        self.lap()
+        self.assertEqual(n.paused, set(), "refused")
+        n.refuse_pause = False
+        t.t += 40
+        self.lap()
+        self.assertEqual(n.paused, {"b1"})
+        self.assertEqual(n.restarts, 0, "not in the lap of the pause, 40 s after the probe")
+        t.t += 15
+        self.lap()
+        self.assertEqual(n.restarts, 0, "15 s after the pause")
+        t.t += 20
+        self.lap()
+        self.assertEqual(n.restarts, 1, "35 s after the pause")
+        self.assertEqual(n.paused, set())
+
+    def test_a_card_that_starts_while_the_pause_fails_is_never_cut(self):
+        """Point 2 of the review of #1927, the turn: the pause fails on the network, the node's queue starts a
+        card the Mac still reads `queued`, the pause works at the next lap. No restart in that lap: at the
+        next one the Mac counts the card as a turn and the restart waits for it."""
+        n = self.node
+        self.mac_commit = "old"
+        n.queue, n.refuse_pause = [("b1", "q1"), ("b1", "q2")], True
+        self.settle(0)
+        self.running = 0
+        self.lap()
+        self.node_tick(seats=1)   # q1 starts on the node; the Mac still reads it queued
+        n.refuse_pause = False
+        self.lap()
+        self.assertEqual(n.restarts, 0, "never in the lap the pause took")
+        self.mac_polls()
+        self.lap()
+        self.assertEqual(n.restarts, 0, "q1 is a turn now")
+        self.turn_ends("q1")
+        self.lap()
+        self.assertEqual(n.restarts, 1)
+        self.assertEqual(n.cut, [], "no turn was cut")
+        self.assertEqual(n.paused, set())
+        self.assertEqual([c for _, c in n.queue], ["q2"], "q2 waited for the restart")
 
     def test_a_pause_the_node_refuses_holds_the_restart_and_is_retried(self):
         n = self.node
@@ -570,18 +680,46 @@ class LosslessRealign(unittest.TestCase):
         self.assertTrue(sl.get("capped"))
         n.refuse_pause = False
         self.lap()
+        self.assertEqual(n.paused, {"b1"})
+        self.lap()
         self.assertEqual(n.restarts, 1)
         self.assertEqual(n.paused, set())
 
-    def test_a_queue_that_cannot_be_read_does_not_keep_the_node_behind(self):
+    def test_a_mark_that_cannot_be_written_pauses_nothing_and_holds_the_restart(self):
+        """No pause the pool could not find again: the mark first, or nothing."""
         n = self.node
         n.commits.add("mac1")
-        n.probe_rc = 127
+        n.queue, n.refuse_mark = [("b1", "q1")], True
+        self.settle(0)
         self.running = 0
-        sl = self.lap()
-        self.assertEqual(n.restarts, 1, "the realign never waits on the probe")
-        self.assertEqual(sl["aligned"], "mac1")
+        self.lap()
+        self.assertEqual((n.paused, n.restarts), (set(), 0))
+        n.refuse_mark = False
+        self.lap()
+        self.lap()
+        self.assertEqual(n.restarts, 1)
+        self.assertEqual((n.paused, n.mark), (set(), set()))
+
+    def test_a_queue_that_cannot_be_read_leaves_it_to_the_cards_the_mac_sees_queued(self):
+        """Point 3 of the review of #1927: with the probe failed nothing is paused and the clock never starts,
+        so a card the Mac reads `queued` counts as a turn again (the rule before the hold): here one started
+        on the node a moment ago. The restart waits for it."""
+        n = self.node
+        self.mac_commit = "old"
+        n.queue, n.probe_rc = [("b1", "q1")], 127
+        self.settle(0)
+        self.running = 0
+        self.node_tick(seats=1)
+        self.lap()
+        self.assertEqual(n.restarts, 0, "a card the Mac reads queued holds the restart while the queue is unknown")
         self.assertTrue(any("coda del nodo non letta" in m for m in self.logs))
+        self.mac_polls()
+        self.lap()
+        self.assertEqual(n.restarts, 0)
+        self.turn_ends("q1")
+        self.lap()
+        self.assertEqual(n.restarts, 1, "an unreadable queue never holds the node for ever: nothing queued, it restarts")
+        self.assertEqual(n.cut, [])
 
     def test_a_resume_the_node_refuses_is_retried_until_the_queue_runs(self):
         """The worst end of a hold is a node paused for ever: the resume is retried at every lap."""
@@ -590,6 +728,7 @@ class LosslessRealign(unittest.TestCase):
         n.queue, n.refuse_resume = [("b1", "q1")], True
         self.settle(0)
         self.running = 0
+        self.lap()
         sl = self.lap()
         self.assertEqual(n.restarts, 1)
         self.assertEqual(n.paused, {"b1"}, "refused once")
@@ -597,10 +736,62 @@ class LosslessRealign(unittest.TestCase):
         n.refuse_resume = False
         sl = self.lap()
         self.assertEqual(n.paused, set())
-        self.assertNotIn("queue_held", sl)
+        self.assertEqual(n.mark, set())
 
     # A pause nobody lifts is the defect this hold must never become (28/11: a queue turned off by the
     # usage brake stayed off for three hours and nobody saw it). Every way the hold can end, it ends running.
+
+    def lose_the_state(self, how):
+        """What is left of slot 1 after each of the three ways of point 1 of the review of #1927. The hook
+        writes back the copy it read before this lap; `delete` keeps n and machine_id and the next lap fetches
+        the rest; a new primary knows the node and nothing of its holds."""
+        sl = self.state["slots"]["1"]
+        if how == "hook":
+            self.state["slots"]["1"] = dict(self.before_lap)
+        else:
+            self.state["slots"]["1"] = {k: sl[k] for k in ("n", "server_id", "ready", "machine_id")}
+
+    def test_a_hold_whose_state_is_lost_still_resumes_every_board_it_paused(self):
+        """Point 1 of the review of #1927: the probe never names a paused board again, so a pause known only
+        to the Mac's state would stay on for ever once that state is gone."""
+        for how in ("hook", "delete", "new primary"):
+            with self.subTest(how):
+                self.node = n = FakeNode(tempfile.mkdtemp(prefix="np-", dir=self.tmp), commits=("old", "mac1"))
+                n.real_run = self.saved_run   # made after setUp swapped subprocess.run: the drop-in runs in real bash
+                np.ssh = n.ssh
+                self.state = {"slots": {"1": {"n": 1, "server_id": 7, "ready": True, "machine_id": "m1", "slots": self.slots, "aligned": "old"}}}
+                n.queue = [("b1", "q1"), ("b2", "q2")]
+                self.settle(0)
+                self.running = 1
+                self.before_lap = dict(self.state["slots"]["1"])
+                self.lap()
+                self.assertEqual(n.paused, {"b1", "b2"})
+                self.lose_the_state(how)
+                self.running = 0
+                for _ in range(5):
+                    self.lap()
+                self.assertEqual(n.restarts, 1)
+                self.assertEqual(n.paused, set(), f"{how}: every board the pool paused runs again")
+                self.assertEqual(n.mark, set())
+                self.assertEqual(n.cut, [])
+
+    def test_a_state_lost_after_the_restart_still_resumes_the_queue(self):
+        """The review's own case: the restart is done, the resume refused once, then the state is lost."""
+        n = self.node
+        n.commits.add("mac1")
+        n.queue, n.refuse_resume = [("b1", "q1")], True
+        self.settle(0)
+        self.running = 0
+        self.lap()
+        self.lap()
+        self.assertEqual((n.restarts, n.paused), (1, {"b1"}))
+        self.before_lap = dict(self.state["slots"]["1"])
+        self.lose_the_state("new primary")
+        n.refuse_resume = False
+        for _ in range(5):
+            self.lap()
+        self.assertEqual(n.paused, set(), "b1 runs again")
+        self.assertEqual(n.cut, [], "a realign again for the lost `aligned` is lossless by now")
 
     def test_an_adoption_restart_that_fails_gives_the_queue_back(self):
         n = self.node
@@ -608,13 +799,15 @@ class LosslessRealign(unittest.TestCase):
         n.queue, n.restart_rc = [("b1", "q1")], 1
         self.settle(0)
         self.running = 0
+        self.lap()
         sl = self.lap()
         self.assertEqual(n.restarts, 0, "the restart failed")
         self.assertEqual(n.paused, set(), "a restart that fails does not leave the queue paused")
         self.assertEqual(sl["slots"], self.slots, "nor the seats closed")
-        self.assertNotIn("queue_held", sl)
+        self.assertEqual(n.mark, set())
         n.restart_rc = 0
-        sl = self.lap()
+        for _ in range(3):
+            sl = self.lap()
         self.assertEqual(n.restarts, 1, "the adoption is tried again")
         self.assertEqual(n.paused, set())
         self.assertEqual(sl["slots"], self.slots)
@@ -626,6 +819,7 @@ class LosslessRealign(unittest.TestCase):
         n.queue, n.restart_rc = [("b1", "q1")], 1
         self.settle(0)
         self.running = 0
+        self.lap()
         sl = self.lap()
         self.assertEqual(sl.get("align_failed"), "mac1")
         self.assertEqual(n.paused, set(), "the failed realign ends the hold")
@@ -639,7 +833,7 @@ class LosslessRealign(unittest.TestCase):
 
     def test_a_pool_that_dies_right_after_a_pause_resumes_that_board_from_its_state(self):
         """The pool dies between the first pause and its next write. The board it paused is paused on the
-        node, so a new probe would no longer name it: only the list on disk brings it back."""
+        node, so a new probe would no longer name it: only the mark brings it back."""
         n = self.node
         n.commits.add("mac1")
         n.queue = [("b1", "q1"), ("b2", "q2")]
@@ -666,7 +860,8 @@ class LosslessRealign(unittest.TestCase):
         self.lap()
         self.assertEqual(n.paused, {"b1", "b2"}, "the hold goes on")
         self.running = 0
-        sl = self.lap()
+        for _ in range(2):
+            sl = self.lap()
         self.assertEqual(n.restarts, 1)
         self.assertEqual(n.paused, set(), "the board paused by the pool that died starts again")
         self.assertEqual(sl["slots"], self.slots)
@@ -684,6 +879,7 @@ class LosslessRealign(unittest.TestCase):
             n.api_down = True
         n._restart = restart_and_stay_down
         self.running = 0
+        self.lap()
         sl = self.lap()
         self.assertEqual(n.restarts, 1)
         self.assertEqual(n.paused, {"b1"}, "the resume did not reach a server that is not up yet")
@@ -693,7 +889,7 @@ class LosslessRealign(unittest.TestCase):
         n.api_down = False
         sl = self.lap()
         self.assertEqual(n.paused, set(), "resumed as soon as the server answers")
-        self.assertNotIn("queue_held", sl)
+        self.assertEqual(n.mark, set())
 
     def test_a_node_server_that_restarts_by_itself_during_the_hold_gives_the_queue_back(self):
         """A crash brought back by systemd, or a restart made by someone else, loads the drop-in: the
@@ -782,7 +978,7 @@ cleanup
 
 class DrainIgnoresCardsWithoutATurn(unittest.TestCase):
     """A card waiting on a human answer or a condition has no turn in flight: it must not hold the drain."""
-    def count(self, state):
+    def count(self, state, **kw):
         import sqlite3
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)
@@ -794,7 +990,7 @@ class DrainIgnoresCardsWithoutATurn(unittest.TestCase):
         mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("node_pool_db", importlib.machinery.SourceFileLoader("node_pool_db", os.path.join(HERE, "node-pool"))))
         mod.__spec__.loader.exec_module(mod)
         mod.MAC_DB = path
-        return mod.slot_busy("m1", running_only=True)
+        return mod.slot_busy("m1", **(kw or {"running_only": True}))
 
     def test_needs_input_card_does_not_count(self): self.assertEqual(self.count("needs_input"), 0)
 
@@ -805,6 +1001,14 @@ class DrainIgnoresCardsWithoutATurn(unittest.TestCase):
     def test_queued_card_does_not_count(self):
         """29/11: the node's own queue, copied by the poll, counted as turns: the drain never reached zero."""
         self.assertEqual(self.count("queued"), 0)
+
+    def test_the_tray_still_counts_a_queued_card(self):
+        """Point 4 of the review of #1927: only the drain stops counting them; the tray shows the load."""
+        self.assertEqual(self.count("queued", running_only=False), 1)
+
+    def test_a_queued_card_counts_when_the_nodes_queue_is_unknown(self):
+        self.assertEqual(self.count("queued", running_only=True, with_queued=True), 1)
+        self.assertEqual(self.count("needs_input", running_only=True, with_queued=True), 0)
 
 
 class NodeQueueCommands(unittest.TestCase):
@@ -862,10 +1066,38 @@ class NodeQueueCommands(unittest.TestCase):
         self.assertEqual(args[-1], "https://127.0.0.1:3333/api/boards/topics-app-muvn9s/settings")
         self.assertTrue(np.set_node_paused("1.2.3.4", "topics-app-muvn9s", False))
 
+    def run_as_root(self, cmd):
+        mark = os.path.join(self.home, ".topics", MARK_NAME)
+        os.makedirs(os.path.dirname(mark), exist_ok=True)
+        p = subprocess.run(["bash", "-c", cmd.replace(np.QUEUE_MARK, mark)], capture_output=True, text=True, cwd=self.home)
+        return R(p.returncode, p.stdout, p.stderr), mark
+
+    def test_the_mark_adds_boards_atomically_and_reads_back_empty_when_absent(self):
+        np.ssh = lambda ip, cmd, timeout=120, inp=None: self.run_as_root(cmd)[0]
+        r, mark = self.run_as_root(np.read_mark())
+        self.assertEqual((r.returncode, r.stdout), (0, ""), "no mark: an empty list, exit 0")
+        self.assertTrue(np.mark_held("1.2.3.4", ["b2", "b1"]))
+        self.assertTrue(np.mark_held("1.2.3.4", ["b1", "b3"]))
+        with open(mark) as f:
+            self.assertEqual(f.read(), "b1\nb2\nb3\n")
+        self.assertFalse(os.path.exists(mark + ".new"), "no half-written list left")
+        r, _ = self.run_as_root(np.queue_read().split(" && echo")[0] + f" && echo '{np.QUEUE_SEP}' && printf 'b4\\n'")
+        self.assertEqual(np.parse_queue_read(r.stdout), ({"b1", "b2", "b3"}, ["b4"]))
+        r, _ = self.run_as_root(f"rm -f {np.QUEUE_MARK}")
+        self.assertFalse(os.path.exists(mark))
+
+    def test_a_mark_that_cannot_be_read_is_never_overwritten(self):
+        np.ssh = lambda ip, cmd, timeout=120, inp=None: self.run_as_root(cmd)[0]
+        _, mark = self.run_as_root("true")
+        os.makedirs(mark)   # unreadable as a file: cat fails
+        self.assertFalse(np.mark_held("1.2.3.4", ["b1"]))
+        self.assertEqual(np.parse_queue_read("b1\n"), (None, None), "a read with no separator is no read")
+
     def test_a_board_name_that_could_break_the_quoting_never_reaches_the_node(self):
         sent = []
         np.ssh = lambda ip, cmd, timeout=120, inp=None: sent.append(cmd)
         self.assertFalse(np.set_node_paused("1.2.3.4", "b'; reboot; '", True))
+        self.assertFalse(np.mark_held("1.2.3.4", ["b1", "b; reboot"]))
         self.assertEqual(sent, [])
 
 
@@ -1179,6 +1411,28 @@ class GiroOneWriter(unittest.TestCase):
         finally:
             np.ensure_permanent = saved
         self.assertNotIn("ensure_permanent", self.calls)
+
+    def test_the_node_as_primary_resumes_the_boards_the_pool_before_it_paused(self):
+        """Point 1 of the review of #1927, its last way: a handover to the permanent node. The pool there
+        never manages itself, so the mark the old primary's pool left is resumed by the node's own giro."""
+        import socket
+        d = tempfile.mkdtemp(prefix="np-own-", dir="/tmp")
+        self.addCleanup(shutil.rmtree, d, True)
+        mark = os.path.join(d, MARK_NAME)
+        with open(mark, "w") as f:
+            f.write("b1\nb2\n")
+        patches = []
+        saved = {k: getattr(np, k, None) for k in ("QUEUE_MARK", "mac", "ensure_permanent", "log")}
+        self.addCleanup(lambda: [setattr(np, k, v) for k, v in saved.items()])
+        np.QUEUE_MARK, np.log = mark, lambda m: None
+        np.mac = lambda method, path, body=None, timeout=30: patches.append((method, path, body)) or {"dispatchPaused": False}
+        np.ensure_permanent = lambda state, fx: self.calls.append("ensure_permanent")
+        np.local_role = lambda: "primary"
+        np.permanent_server = lambda: {"name": socket.gethostname().split(".")[0], "id": 7}
+        np.giro()
+        self.assertEqual(patches, [("PATCH", "/api/boards/b1/settings", {"dispatchPaused": False}),
+                                   ("PATCH", "/api/boards/b2/settings", {"dispatchPaused": False})])
+        self.assertFalse(os.path.exists(mark), "the mark goes once every board runs")
 
 
 class FakePrimary:
