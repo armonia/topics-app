@@ -22,7 +22,7 @@ import { QUOTA_SURFACES, type ProjectQuotaResult, type ProjectQuotaRow, type Quo
 import { HOUR_MS, pointsPerHour, readHistory, splitPoints, usageHistoryFile } from "./person-usage";
 import { collectProjectCalls, type TranscriptFile } from "./project-calls";
 import { buildFolderResolver } from "./project-folders";
-import { readProjectLimits, resolveProjectLimit } from "./project-limit";
+import { limitContext, readProjectLimitSetting } from "./project-limit";
 
 export interface ProjectQuotaOptions {
   now?: number;
@@ -96,7 +96,9 @@ export function projectQuota(db: Database, o: ProjectQuotaOptions = {}): Project
     return {
       projectId, projectPath: e.projectPath, ...pointsOf(e),
       weighted24h: Math.round(e.w24), weighted7d: Math.round(e.w7),
-      limit: null,
+      limit: null, limitUnit: "pct" as const, limitValue: null, measured24h: null,
+      brakeCents24h: Math.round(Math.max(0, e.w24 - (e.surfaces.get("outside")?.w24 ?? 0)) / 10_000),
+      brakePoints24h: quotaHistory ? round1(Math.max(0, e.p24 - (e.surfaces.get("outside")?.p24 ?? 0))) : null,
       surfaces: Object.fromEntries(QUOTA_SURFACES.map((s) => [s, pointsOf(e.surfaces.get(s) ?? emptyBucket())])) as Record<QuotaSurface, QuotaPoints>,
       topChats,
     };
@@ -110,13 +112,14 @@ export function projectQuota(db: Database, o: ProjectQuotaOptions = {}): Project
  * minute-old count (the route) still shows a limit changed a second ago.
  */
 export function withLimits(db: Database, result: ProjectQuotaResult): ProjectQuotaResult {
-  const limits = readProjectLimits(db);
+  limitContext(db); // one read of the day quota for the whole table
   return {
     ...result,
-    projects: result.projects.map((p) => ({
-      ...p,
-      limit: p.projectId === null ? null : resolveProjectLimit(p.projectId, limits.get(p.projectId)),
-    })),
+    projects: result.projects.map((p) => {
+      if (p.projectId === null) return p;
+      const s = readProjectLimitSetting(db, p.projectId);
+      return { ...p, limit: s.limit, limitUnit: s.unit, limitValue: s.value, measured24h: s.unit === "currency" ? p.brakeCents24h : p.brakePoints24h };
+    }),
   };
 }
 

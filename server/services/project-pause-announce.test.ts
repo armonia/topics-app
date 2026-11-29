@@ -45,12 +45,13 @@ describe("announcePauseOpened", () => {
     expect(out.notices[0]!.body).toContain("Landing");
   });
 
-  test("the push carries the two buttons, each a call the service worker may run", () => {
+  test("the push carries the three buttons, each a call the service worker may run", () => {
     const { out, deps } = fixture();
     announcePauseOpened(deps, "acme-1", 10.4);
     const push = out.pushes[0] as { actions: Array<{ id: string; title: string }>; requests: Record<string, { method: string; path: string }>; url: string };
-    expect(push.actions.map((a) => a.title)).toEqual(["Continua", "Pausa fino a domani"]);
+    expect(push.actions.map((a) => a.title)).toEqual(["Continua", "Allunga", "Pausa fino a domani"]);
     expect(push.requests["quota-continue"]).toMatchObject({ method: "POST", path: "/api/projects/acme-1/quota/continue" });
+    expect(push.requests["quota-extend"]).toMatchObject({ method: "POST", path: "/api/projects/acme-1/quota/extend" });
     expect(push.requests["quota-hold"]).toMatchObject({ method: "POST", path: "/api/projects/acme-1/quota/hold" });
     for (const r of Object.values(push.requests)) expect(isBoardActionPath(r.path)).toBe(true);
   });
@@ -62,8 +63,8 @@ describe("announcePauseOpened", () => {
     expect(out.pushes).toHaveLength(1);
   });
 
-  test("the service worker accepts the same two paths", () => {
+  test("the service worker accepts the same three paths", () => {
     const sw = readFileSync(join(import.meta.dir, "..", "..", "public", "sw.js"), "utf-8");
-    expect(sw).toContain("quota\\/(continue|hold)");
+    expect(sw).toContain("quota\\/(continue|extend|hold)");
   });
 });
