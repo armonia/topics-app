@@ -56,6 +56,11 @@ export const InAppBanners = lazy(retryingChunk('InAppBanners', async () => {
   const { InAppBanners: Component } = await import('../components/Notifications/InAppBanners');
   return { default: Component };
 }));
+// The boot wait of this server as primary: shown only while writes are held.
+export const PrimaryHoldBanner = lazy(retryingChunk('PrimaryHoldBanner', async () => {
+  const { PrimaryHoldBanner: Component } = await import('../components/Layout/PrimaryHoldBanner');
+  return { default: Component };
+}));
 export const PushEnrollPrompt = lazy(retryingChunk('PushEnrollPrompt', async () => {
   const { PushEnrollPrompt: Component } = await import('../components/Notifications/PushEnrollPrompt');
   return { default: Component };
