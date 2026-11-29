@@ -197,6 +197,15 @@ describe("overflow: la card prende un posto libero altrove appena ce n'è uno", 
     expect(h.turns).toEqual(["topic:topic-1"]);
   });
 
+  it("la corsa scritta solo nella colonna node_run_id (dopo un riavvio) viene ritirata", async () => {
+    const h = harness({ floor: false });
+    h.seed(CARD, { machineId: PC, stayLocal: true });
+    h.db.run("UPDATE tasks SET node_run_id = 'run-db-only', node_run_open = 1 WHERE id = ?", [CARD]);
+    await h.tick();
+    expect(h.cancels).toEqual(["https://pc.local#run-db-only"]);
+    expect(h.svc.nodeRunOf(CARD)).toBeNull();
+  });
+
   it("se la corsa vecchia non si cancella la card resta sul suo nodo e non parte qui", async () => {
     const h = harness({ floor: false });
     h.seed(CARD, { machineId: PC, stayLocal: true });
