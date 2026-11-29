@@ -64,6 +64,7 @@ export const API_ROUTER_ORDER = [
   "calendarRouter",
   "heavySlotRouter",
   "scheduledJobsRouter",
+  "mailRulesRouter",
   "topicsCheckRouter",
   "agentChannelsRouter",
   "agentConfigRouter",
