@@ -30,7 +30,7 @@ export function createTestDb(): TestDb {
 }
 
 /** Hands out file databases and disposes of every one after each test. Call once at the top of a test file. */
-export function withFileDbs(): () => TestDb {
+export function withFileDatabases(): () => TestDb {
   const opened: TestDb[] = [];
   afterEach(() => { for (const db of opened.splice(0)) db.dispose(); });
   return () => { const t = createTestDb(); opened.push(t); return t; };
