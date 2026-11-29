@@ -1898,6 +1898,8 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
         // retracts the tombstone, and restores focus — Effect A then syncs
         // openPanels from the restored group.
         usePaneStore.getState().dispatch({ type: 'UNDO_CLOSE' });
+        // The store must agree on the focus, or Effect A hands it back to another pane.
+        usePaneStore.getState().dispatch({ type: 'FOCUS_PANE', payload: { id: topicId } });
         setFocusedPanelId(topicId);
       },
       redo: () => {
