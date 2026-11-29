@@ -32,6 +32,7 @@ const ACTIONS = [
 test.describe("mail rules panel", () => {
   for (const [width, height] of [[375, 812], [1440, 900]] as const) {
     test(`list and history at ${width}px`, async ({ page }) => {
+      test.info().annotations.push({ type: "spec", description: "MAIL-09" });
       mkdirSync(SHOTS, { recursive: true });
       await page.route("**/api/mail-rules/actions*", (route) => route.fulfill({ json: { actions: ACTIONS } }));
       await page.route("**/api/mail-rules", async (route) => {
