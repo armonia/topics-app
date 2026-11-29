@@ -1713,10 +1713,10 @@ describe("overflow: una card che nomina file di questo Mac non va su un nodo", (
     expect(overflowEligible({ machineId: null, description: "server/services/tasks.ts" }, {}, LOCAL)).toBe(true);
   });
 
-  // 26/11: la regex da sola marcava "solo Mac" ogni card che CITASSE un
-  // percorso ~/ o /Users/, anche solo come esempio di un bug altrove. Il
-  // classificatore (`dispatchLocality`) legge il contesto e vince sulla regex
-  // quando ha risposto; la regex resta il ripiego per le card mai classificate.
+  // The regex alone marked every card that QUOTED a ~/ or /Users/ path as
+  // Mac-only, even when the path was just an example of a bug elsewhere. The
+  // classifier (`dispatchLocality`) reads the context and wins over the regex
+  // once it has answered; the regex stays as the fallback for unclassified cards.
   it("un percorso citato come esempio non tiene qui la card, quando il classificatore ha già risposto 'generic' (6d04b342, 1c29429e)", () => {
     const citedAsExample = {
       machineId: null,
