@@ -34,6 +34,7 @@ import { setProviderHold } from "../lib/provider-hold";
 import { BRANCH_NOWHERE_REASON, carriedBranch, UNPLANTED_DELIVERY_COMMIT } from "./branch-on-origin";
 import type { BundleReach } from "./branch-on-origin";
 import { defaultLifecycleHooks, type HookOutcome, type LifecycleHookRunner } from "./lifecycle-hooks";
+import { hasLatePersonComment, NODE_COMMENT_NOTE } from "./node-late-comment";
 import { nodeRunDescription, withNodeRunLanguage } from "./node-run-brief";
 import type { OutputLanguage } from "../../shared/types";
 import { createRunWithBundle } from "./node-bundle-ladder";
@@ -351,8 +352,6 @@ export interface RemoteNodeLane {
    */
   parkRun(taskId: string, note: string): Promise<boolean | null>;
 }
-
-const NODE_COMMENT_NOTE = "Il tuo commento è arrivato alla corsa nuova";
 
 export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
   /** Cards cancelled because a person commented: their next run writes the service note. */
@@ -1383,33 +1382,17 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     return true;
   }
 
-
-  /** A person's own comment: not the system, the dispatcher, an agent or a service row. */
-  function isPersonComment(c: { author: string; kind?: string }): boolean {
-    return (c.kind ?? "comment") === "comment" && c.author !== "system" && c.author !== "dispatcher" && !isAgentAuthor(c.author);
-  }
-
-  /**
-   * Cancels the run and puts the card back in the queue when a person commented after the brief
-   * was cut. Returns true when the slot was freed (the caller stops handling this run).
-   */
+  /** Cancels the run and requeues the card after a person's late comment; true when the slot was freed. */
   async function requeueForNewComment(taskId: string, node: NodeSlot): Promise<boolean> {
-    if (!node.briefedAt) return false;
-    const briefedMs = Date.parse(node.briefedAt);
-    const late = (svc.get(taskId)?.comments ?? []).some((c) => isPersonComment(c) && Date.parse(c.createdAt) > briefedMs);
-    if (!late) return false;
-    try {
-      await host.client!.cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation });
-    } catch (err) {
-      log(`nodo: la corsa ${node.runId} non si è cancellata dopo un commento`, err);
-      return false;
-    }
+    if (!node.briefedAt || !hasLatePersonComment(svc.get(taskId)?.comments ?? [], node.briefedAt, isAgentAuthor)) return false;
+    try { await host.client!.cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation }); }
+    catch (err) { log(`nodo: la corsa ${node.runId} non si è cancellata dopo un commento`, err); return false; }
     lastNodeRun.delete(taskId);
     inFlight.delete(taskId);
-    try { releaseAndEmit({ taskId, requeue: true, rollbackAttempt: true }); }
-    catch (err) { log(`nodo: la card ${taskId} non è tornata in coda dopo un commento`, err); return true; }
-    // The note names the NEW run, so it is written when that run exists (see `launchOnNode`).
+    // The note names the NEW run, so `launchOnNode` writes it once that run exists.
     commentRequeued.add(taskId);
+    try { releaseAndEmit({ taskId, requeue: true, rollbackAttempt: true }); }
+    catch (err) { log(`nodo: la card ${taskId} non è tornata in coda dopo un commento`, err); }
     return true;
   }
 
