@@ -85,6 +85,7 @@ import { gitDiffFilePatch, serveDiffBlob } from "../services/task-diff-file";
 import { gitDiffBundle } from "../lib/git-diff-stat";
 import { isTaskLabel, normalizeLabels } from "../../shared/task-labels";
 import { createTasksReap } from "./tasks-reap";
+import { mailWaitScreenRoutes } from "../mail/waits/screen-routes";
 import { createTasksIntake } from "./tasks-intake";
 import { createTasksChecksDelivery } from "./tasks-checks-delivery";
 import { createTasksLand } from "./tasks-land";
@@ -396,7 +397,8 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
     const isMemoryQueue = pathname === "/api/dispatch/memory-queue";
     const isBrakes = pathname === "/api/dispatch/brakes";
     const isBrakeLift = pathname === "/api/dispatch/brakes/lift";
-    if (!isSession && !isOrchestratorSession && !isBoard && !isAllBoards && !isCapacity && !isMemoryQueue && !isBrakes && !isBrakeLift) return null;
+    const isMailWaits = pathname === "/api/mail-waits" || pathname.startsWith("/api/mail-waits/");
+    if (!isMailWaits && !isSession && !isOrchestratorSession && !isBoard && !isAllBoards && !isCapacity && !isMemoryQueue && !isBrakes && !isBrakeLift) return null;
 
     const brakesBody = () => ({
       brakes: dispatchBrakes(),
@@ -1461,6 +1463,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
           if (!dispatcher) broadcastToAll({ type: "task:updated", projectId: sess.projectId, task });
         } catch (e) { waits.cancel(wait.id); return fail(e); }
       }
+      broadcastToAll({ type: "mail-wait:changed", waitId: wait.id });
       return json({ waitId: wait.id, status: "open", parked: !!taskId, expiresAt: wait.expiresAt });
     }
     // POST /api/sessions/:sessionKey/mail/read and /mail/search: the two reading tools (change posta-per-gli-agenti, P7).
@@ -1481,8 +1484,13 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       if (!wait) return json({ error: "wait not found", code: "not_found" }, 404);
       // A wait is withdrawn by its own chat, or from a card of this board.
       if (wait.ownerKind === "chat" ? wait.ownerId !== sk : !svc.get(wait.ownerId, { projectId: sess.projectId })?.task) return json({ error: "wait not found", code: "not_found" }, 404);
-      return json({ waitId: wait.id, cancelled: waits.cancel(wait.id) });
+      const cancelled = waits.cancel(wait.id);
+      if (cancelled) broadcastToAll({ type: "mail-wait:changed", waitId: wait.id });
+      return json({ waitId: wait.id, cancelled });
     }
+
+    // The screens' side of the waits for a mail: GET /api/mail-waits and DELETE /api/mail-waits/:id (rule P6).
+    if (isMailWaits) return mailWaitScreenRoutes({ req, method, pathname, waits: opts?.mailWaits?.() ?? null, json, matchRoute, broadcastToAll });
 
     // POST /api/sessions/:sessionKey/tasks/:taskId/defer
     // The dispatched agent DECLARES an external-condition wait: release the slot,

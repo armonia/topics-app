@@ -63,7 +63,7 @@ export function testTmpDir(label: string): string {
   const base = "/tmp/topics-test";
   fs.mkdirSync(base, { recursive: true });
   const dir = fs.mkdtempSync(path.join(base, `${label}-`));
-  tmpRoots.push(dir);
+  tmpRoots.push(path.resolve(dir)); // resolved: on Windows the short root has no drive letter, and the check below compares resolved paths
   trackTestTmpDir(dir, () => holdsOpenDatabase(dir));
   return dir;
 }
