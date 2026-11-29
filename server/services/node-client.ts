@@ -269,7 +269,7 @@ export interface NodeClient {
 }
 
 /** A name a node gives itself comes from outside: control characters out, and a DNS-sized ceiling. */
-function cleanHostname(raw: unknown): string | null {
+function cleanReportedName(raw: unknown): string | null {
   const text = stripCtrl(raw)?.slice(0, 253);
   return text ? text : null;
 }
@@ -693,7 +693,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
       return {
         version: typeof out.version === "string" && out.version ? out.version : null,
         worktreeStandard: out.worktreeStandard === 1,
-        hostname: cleanHostname(out.hostname),
+        hostname: cleanReportedName(out.hostname),
       };
     },
 
