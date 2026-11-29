@@ -21,6 +21,20 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { animateEl, EASE, MOTION } from '../../lib/motion';
 import { prefersReducedMotion } from '../../lib/reducedMotion';
 
+/**
+ * Start an animation from the frame that first paints it, not from the moment
+ * it was made. A body that opens in a loaded page spends tens of milliseconds
+ * in layout before its first frame, and the animation clock ran through them:
+ * with a curve that is steep at the start, the first painted frame already
+ * sat at two thirds of the way (core:F02, 20.8 of 31.6 px in one frame).
+ */
+function anchorToFirstFrame(animation: Animation): void {
+  animation.pause();
+  requestAnimationFrame((frameTime) => {
+    if (animation.playState === 'paused') animation.startTime = frameTime;
+  });
+}
+
 export function DisclosureBody({ open, children, className, id, testId, onMotion, instantClose }: {
   open: boolean;
   children: ReactNode;
@@ -73,6 +87,7 @@ export function DisclosureBody({ open, children, className, id, testId, onMotion
       [{ gridTemplateRows: `${from}fr`, opacity: from }, { gridTemplateRows: `${to}fr`, opacity: to }],
       { duration: MOTION.base, easing: EASE.standard, fill: open ? 'backwards' : 'both' },
     );
+    if (animation) anchorToFirstFrame(animation);
     onMotion?.(animation ? MOTION.base : 0);
     if (clip) {
       // Clipped only while the track is shorter than the content: a menu or a
