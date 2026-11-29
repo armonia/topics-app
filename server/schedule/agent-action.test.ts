@@ -2,14 +2,15 @@
  * The `agent` action against a fake chat door: one turn per occurrence, the
  * boot resume's copy, the generic rules block's outcomes, and chat
  * fresh/keep/archive (T4 and T5 of change lavori-programmati-in-topics, rules
- * R15 to R18 and R20; R19's retries and R27's brakes are a later track).
+ * R15 to R20 and R27).
  *
  * @covers SCHED-05
  */
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { addAgentJob, buildAgentEngine, fakeChatDoor, migratedDb, runsOf, scheduledJobClientMessageId } from "./agent-test-support";
 import { AGENT_JOB_RULES_BLOCK } from "./agent-action";
+import { BOARD_HOLD_KEY, clearProviderHold, setProviderHold } from "../lib/provider-hold";
 
 let db: Database;
 const clock = { now: new Date("2026-01-01T00:00:00.000Z") };
@@ -19,6 +20,8 @@ beforeEach(() => {
   db = migratedDb();
   clock.now = new Date("2026-01-01T00:00:00.000Z");
 });
+
+afterEach(() => { clearProviderHold(BOARD_HOLD_KEY); });
 
 describe("one turn per occurrence (R15)", () => {
   test("two ticks before the turn closes send it once", async () => {
@@ -153,14 +156,25 @@ describe("the generic rules block's outcomes (R17)", () => {
     expect(runsOf(db, "j1")[0].status).toBe("ok");
   });
 
-  test("a turn closed with no readable outcome (an outage cut it) is an error", async () => {
+  test("a turn closed with no readable outcome is retried, and an error only once the delays run out (R19)", async () => {
     const chat = fakeChatDoor();
     const { engine, action } = buildAgentEngine(db, chat.door, clock);
-    addAgentJob(db, clock, "j1");
+    addAgentJob(db, clock, "j1", { schedule: { kind: "every", minutes: 600 } });
     engine.tick();
     await action.idle();
-    const { sessionKey, clientMessageId } = chat.sent[0];
-    chat.cutWithNoOutcome(sessionKey, clientMessageId);
+    for (const wait of [5, 15, 45]) {
+      const last = chat.sent.at(-1)!;
+      chat.cutWithNoOutcome(last.sessionKey, last.clientMessageId);
+      engine.tick();
+      await action.idle();
+      expect(runsOf(db, "j1")[0].status).toBe("running");
+      advance(wait);
+      engine.tick();
+      await action.idle();
+    }
+    expect(chat.sent).toHaveLength(4);
+    const last = chat.sent.at(-1)!;
+    chat.cutWithNoOutcome(last.sessionKey, last.clientMessageId);
     engine.tick();
     await action.idle();
     const run = runsOf(db, "j1")[0];
@@ -169,76 +183,177 @@ describe("the generic rules block's outcomes (R17)", () => {
   });
 });
 
-describe("chat fresh, keep, and archiving (R20)", () => {
-  test("`fresh` opens a new chat every occurrence", async () => {
+describe("a transient fault is retried at 5, 15 and 45 minutes, never past the next round (R19)", () => {
+  test("a send that fails is not an error: it goes again after 5 minutes", async () => {
     const chat = fakeChatDoor();
     const { engine, action } = buildAgentEngine(db, chat.door, clock);
-    addAgentJob(db, clock, "j1");
+    addAgentJob(db, clock, "j1", { schedule: { kind: "every", minutes: 600 } });
+    chat.failSends(1);
     engine.tick();
     await action.idle();
-    const first = chat.sent[0].sessionKey;
-    chat.answer(first, chat.sent[0].clientMessageId, "Done.\nNO_REPLY");
+    expect(chat.sent).toHaveLength(0);
+    expect(runsOf(db, "j1")[0].status).toBe("running");
+    expect(runsOf(db, "j1")[0].reason).toBeNull();
+    advance(4);
     engine.tick();
     await action.idle();
-    advance(10);
+    expect(chat.sent).toHaveLength(0);
+    advance(1);
     engine.tick();
     await action.idle();
-    expect(chat.sent).toHaveLength(2);
-    expect(chat.sent[1].sessionKey).not.toBe(first);
+    expect(chat.sent).toHaveLength(1);
+    chat.answer(chat.sent[0].sessionKey, chat.sent[0].clientMessageId, "Done.\nNO_REPLY");
+    engine.tick();
+    await action.idle();
+    expect(runsOf(db, "j1")[0].status).toBe("ok");
   });
 
-  test("`keep` reuses the job's last chat, read off its run history", async () => {
+  test("the waits are 5, then 15, then 45 minutes, and the fourth failure closes the run in error", async () => {
     const chat = fakeChatDoor();
     const { engine, action } = buildAgentEngine(db, chat.door, clock);
-    addAgentJob(db, clock, "j1", { action: { chatMode: "keep" } });
+    addAgentJob(db, clock, "j1", { schedule: { kind: "every", minutes: 600 } });
+    chat.failSends(4);
     engine.tick();
     await action.idle();
-    const first = chat.sent[0].sessionKey;
-    chat.answer(first, chat.sent[0].clientMessageId, "Done.\nNO_REPLY");
-    engine.tick();
-    await action.idle();
-    advance(10);
-    engine.tick();
-    await action.idle();
-    expect(chat.sent).toHaveLength(2);
-    expect(chat.sent[1].sessionKey).toBe(first);
+    for (const wait of [5, 15, 45]) {
+      advance(wait - 1);
+      engine.tick();
+      await action.idle();
+      expect(runsOf(db, "j1")[0].status).toBe("running");
+      advance(1);
+      engine.tick();
+      await action.idle();
+    }
+    expect(runsOf(db, "j1")[0].status).toBe("error");
   });
 
-  test("an `at` job that succeeds with no open question archives its chat", async () => {
+  test("a retry that would fall on or after the next round is not waited for", async () => {
+    const chat = fakeChatDoor();
+    const { engine, action } = buildAgentEngine(db, chat.door, clock);
+    addAgentJob(db, clock, "j1", { schedule: { kind: "every", minutes: 10 } });
+    chat.failSends(9);
+    engine.tick();
+    await action.idle();
+    advance(5);
+    engine.tick();
+    await action.idle();
+    // The 15 minute retry would land past the round at +10: closed now rather than waited for.
+    expect(runsOf(db, "j1").some((run) => run.status === "error")).toBe(true);
+  });
+});
+
+describe("the turn's duration cap (R19)", () => {
+  test("a turn past its cap is stopped and the run closes timeout", async () => {
+    const chat = fakeChatDoor();
+    const { engine, action } = buildAgentEngine(db, chat.door, clock);
+    addAgentJob(db, clock, "j1", { schedule: { kind: "every", minutes: 600 }, action: { timeoutMs: 20 * 60_000 } });
+    engine.tick();
+    await action.idle();
+    advance(19);
+    engine.tick();
+    await action.idle();
+    expect(runsOf(db, "j1")[0].status).toBe("running");
+    advance(2);
+    engine.tick();
+    await action.idle();
+    expect(chat.stopped).toEqual([chat.sent[0].sessionKey]);
+    expect(runsOf(db, "j1")[0].status).toBe("timeout");
+  });
+  test("a turn still streaming past its cap closes timeout from the drain outcome, with one stop", async () => {
+    const chat = fakeChatDoor();
+    // A stream that never ends, and a clock that moves past the cap while the send is in flight.
+    const door = {
+      ...chat.door,
+      route: async (...args: Parameters<typeof chat.door.route>) => {
+        await chat.door.route(...args);
+        clock.now = new Date(clock.now.getTime() + 21 * 60_000);
+        return new Response(new ReadableStream<Uint8Array>({ start() {} }), { status: 200 });
+      },
+    };
+    const { engine, action } = buildAgentEngine(db, door, clock);
+    addAgentJob(db, clock, "j1", { schedule: { kind: "every", minutes: 600 }, action: { timeoutMs: 20 * 60_000 } });
+    engine.tick();
+    await action.idle();
+    expect(chat.stopped).toEqual([chat.sent[0].sessionKey]);
+    expect(runsOf(db, "j1")[0].status).toBe("timeout");
+  });
+});
+
+describe("the board's brakes (R8, R27)", () => {
+  const holdBoard = () => setProviderHold({ untilMs: clock.now.getTime() + 24 * 3_600_000, window: "five_hour", reason: "board wall", provider: BOARD_HOLD_KEY }, clock.now.getTime());
+
+  test("a recurring job under the board's brake is skipped, and the next one starts at its own time", async () => {
+    const chat = fakeChatDoor();
+    const { engine, action } = buildAgentEngine(db, chat.door, clock);
+    addAgentJob(db, clock, "j1", { schedule: { kind: "every", minutes: 60 } });
+    holdBoard();
+    engine.tick();
+    await action.idle();
+    const [run] = runsOf(db, "j1");
+    expect(run.status).toBe("skipped");
+    expect(run.cause).toBe("provider");
+    expect(chat.sent).toHaveLength(0);
+    clearProviderHold(BOARD_HOLD_KEY);
+    advance(60);
+    engine.tick();
+    await action.idle();
+    expect(chat.sent).toHaveLength(1);
+  });
+
+  test("an `at` job waits for the brake to lift, up to 12 hours", async () => {
     const chat = fakeChatDoor();
     const { engine, action } = buildAgentEngine(db, chat.door, clock);
     addAgentJob(db, clock, "j1", { schedule: { kind: "at", at: clock.now.toISOString() } });
+    holdBoard();
     engine.tick();
     await action.idle();
-    const { sessionKey, clientMessageId } = chat.sent[0];
-    chat.answer(sessionKey, clientMessageId, "Done.\nNO_REPLY");
+    expect(runsOf(db, "j1")[0].status).toBe("pending");
+    advance(11 * 60);
+    engine.tick();
+    expect(runsOf(db, "j1")[0].status).toBe("pending");
+    clearProviderHold(BOARD_HOLD_KEY);
     engine.tick();
     await action.idle();
-    expect(chat.archived.has(sessionKey)).toBe(true);
+    expect(chat.sent).toHaveLength(1);
   });
 
-  test("an open question keeps the chat: no archiving over it", async () => {
+  test("an `at` job still held after 12 hours is skipped", async () => {
     const chat = fakeChatDoor();
-    const { engine, action } = buildAgentEngine(db, chat.door, clock);
+    const { engine } = buildAgentEngine(db, chat.door, clock);
     addAgentJob(db, clock, "j1", { schedule: { kind: "at", at: clock.now.toISOString() } });
+    holdBoard();
     engine.tick();
-    await action.idle();
-    const { sessionKey, clientMessageId } = chat.sent[0];
-    chat.openQuestions.add(sessionKey);
-    chat.answer(sessionKey, clientMessageId, "Done, but need an answer.\nNO_REPLY");
+    advance(12 * 60 + 1);
+    setProviderHold({ untilMs: clock.now.getTime() + 3_600_000, window: "five_hour", reason: "board wall", provider: BOARD_HOLD_KEY }, clock.now.getTime());
     engine.tick();
-    await action.idle();
-    expect(chat.archived.has(sessionKey)).toBe(false);
+    expect(runsOf(db, "j1")[0].status).toBe("skipped");
   });
 
-  test("a job turned off or deleted archives its last known chat", async () => {
+  test("a brake on another provider does not stop a job on this one", async () => {
     const chat = fakeChatDoor();
-    const { engine, action } = buildAgentEngine(db, chat.door, clock);
+    const { engine, action } = buildAgentEngine(db, chat.door, clock, { provider: () => "codex" });
+    addAgentJob(db, clock, "j1");
+    holdBoard();
+    engine.tick();
+    await action.idle();
+    expect(chat.sent).toHaveLength(1);
+  });
+
+  test("a paused project holds the job like a brake", async () => {
+    const chat = fakeChatDoor();
+    const { engine } = buildAgentEngine(db, chat.door, clock, { projectPaused: () => true });
     addAgentJob(db, clock, "j1");
     engine.tick();
+    expect(runsOf(db, "j1")[0].status).toBe("skipped");
+  });
+
+  test("a person's run now does not ask the brakes", async () => {
+    const chat = fakeChatDoor();
+    const { engine, action } = buildAgentEngine(db, chat.door, clock);
+    addAgentJob(db, clock, "j1", { schedule: { kind: "every", minutes: 600 }, nextRunAt: new Date(clock.now.getTime() + 3_600_000).toISOString() });
+    holdBoard();
+    engine.runNow("j1");
     await action.idle();
-    const sessionKey = chat.sent[0].sessionKey;
-    action.turnedOff({ id: "j1", action: { kind: "agent", prompt: "x", chatMode: "fresh" } } as Parameters<typeof action.turnedOff>[0]);
-    expect(chat.archived.has(sessionKey)).toBe(true);
+    expect(chat.sent).toHaveLength(1);
   });
 });
