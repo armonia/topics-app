@@ -644,8 +644,11 @@ avere regole piu' vecchie.
      **Controllo di main** (`services/main-ci-watch.ts`, agganciato alla spazzata di `sweepAutoLand`, nessun
      poller): per ogni progetto con righe `github-ci:*` e la CI non spenta guarda il commit più recente di
      `origin/main` che ha un esito della CI del PUSH. Verde → niente. In corso → richiede alla spazzata dopo.
-     Rosso → se una card della regola `after` (segno `tasks.ci_after`, non chiuso come verde) ha quel
-     commit tra i suoi, non si fa niente: lo dice la sua misura. Altrimenti UNA card in `todo`
+     Rosso → se una card della regola `after` (segno `tasks.ci_after`, la sua misura settled `bounced` su
+     quel commit) lo possiede, non si fa niente: lo dice la sua misura. Un segno settled `asked` (la CI
+     dopo il land non ha mai dato un verdetto, o i giri di rosso sono finiti e si è chiesto a una persona)
+     NON possiede niente: nessuna misura ha provato che il commit sia colpevole, e la card va aperta lo
+     stesso (29/11: altrimenti un rosso resta senza nessuno che lo cura). Altrimenti UNA card in `todo`
      «CI rossa su main dopo <sha8>: riparare», con sha, job rossi e link al run, idempotente per sha
      (`tasks.claude_task_id` = `main-ci-red:<progetto>:<sha>`, anche se la card è poi archiviata), che il
      dispatcher prende come le altre; si ripara in avanti.

@@ -350,8 +350,11 @@ export function createCiPhase(deps: CiPhaseDeps) {
 
   /**
    * `settled` says how the measure ended and the mark STAYS: a red push CI of main on the very sha this
-   * card carried is the card's own business (`bounced`, `asked`), and the watch of main must not open a
-   * second card for it. A `green` card does not hold a red back: the measure said green, the push said red.
+   * card carried is the card's own business when the card's measure actually found it (`bounced`), and
+   * the watch of main must not open a second card for it. A `green` card does not hold a red back: the
+   * measure said green, the push said red. `asked` means the card's own measure never reached a verdict
+   * (CI stayed silent, or rounds of real red ran out and a person was asked): it does NOT own a later red,
+   * since nothing ever proved this card's commit guilty — `watchMain` still opens a card for it.
    */
   type AfterMark = { commit: string; who: "human" | "auto" | null; repo: string | null; at: string; settled?: "green" | "bounced" | "asked" | "faulted" };
 
@@ -600,7 +603,14 @@ export function createCiPhase(deps: CiPhaseDeps) {
     log: (line) => console.warn(line),
   });
 
-  /** Does a card of the `after` rule already carry this red? Its own measure tells it; a second card would be a duplicate. */
+  /**
+   * Does a card of the `after` rule already carry this red? Its own measure tells it; a second card
+   * would be a duplicate. `asked` is NOT ownership: it means the card's own measure never reached a
+   * verdict (the CI stayed silent, or a person was asked after rounds nobody could close) — a mystery
+   * red on a commit it carries is not proven to be its fault, and `watchMain` must still open a card for
+   * it (29/11: `bffa15cf19` landed with `unknown` checks, its mark settled `asked`, and the red main then
+   * showed went unopened because this read it as owned).
+   */
   async function ownedByAfterCard(projectId: string, sha: string, port: MainCiPort): Promise<boolean> {
     let rows: Array<{ ci_after: string }> = [];
     try { rows = deps.db.query("SELECT ci_after FROM tasks WHERE project_id = ? AND ci_after IS NOT NULL").all(projectId) as typeof rows; } catch { return false; }
@@ -608,7 +618,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
     for (const r of rows) {
       let mark: AfterMark;
       try { mark = JSON.parse(r.ci_after) as AfterMark; } catch { continue; }
-      if (mark.settled === "green" || mark.settled === "faulted" || !mark.commit || Date.parse(mark.at) < recent) continue;
+      if (mark.settled === "green" || mark.settled === "faulted" || mark.settled === "asked" || !mark.commit || Date.parse(mark.at) < recent) continue;
       if (await port.entersAt(mark.commit, sha).catch(() => false)) return true;
     }
     return false;
