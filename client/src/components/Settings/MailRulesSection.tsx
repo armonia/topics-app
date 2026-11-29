@@ -15,13 +15,12 @@ import {
   type MailRuleView, type MailRuleAction, type MailRuleActionRow, type MailRuleMailbox,
 } from '../../lib/mailRules';
 import { Select } from '../Shared/Select';
+import { Checkbox, TextField } from '../../ui/primitives/Field';
 import { Button } from '../../ui/primitives/Button';
 import { DANGER_TEXT } from '../../lib/popoverStyles';
 
 addCatalogue('it', MAIL_RULES_IT);
 addCatalogue('en', MAIL_RULES_EN);
-
-const FIELD = 'w-full rounded-md border border-app-border bg-app-bg px-2 py-1 text-compact text-app-text';
 
 export function MailRulesSection() {
   const tr = useT();
@@ -131,35 +130,26 @@ function NewRule({ boxes, onSave }: {
     void onSave({ mailbox, name: name.trim(), condition, actions, stop }).then(() => { setName(''); setFrom(''); setSubject(''); setMessageClass(''); });
   };
 
-  const label = 'flex flex-col gap-0.5 text-mini text-app-text-muted';
   return (
     <form className="flex flex-col gap-2 rounded-md border border-app-border p-2" data-testid="mail-rule-form" onSubmit={(e) => { e.preventDefault(); submit(); }}>
       <h3 className="font-medium text-app-text">{tr('mailRules.new')}</h3>
-      <label className={label}>{tr('mailRules.field.mailbox')}
+      <div className="flex flex-col gap-0.5 text-mini text-app-text-muted">{tr('mailRules.field.mailbox')}
         <Select ariaLabel={tr('mailRules.field.mailbox')} value={mailbox} onChange={setMailbox} testId="mail-rule-mailbox"
           options={boxes.map((b) => ({ value: b.name, label: b.name }))} />
-      </label>
-      <label className={label}>{tr('mailRules.field.name')}
-        <input className={FIELD} value={name} onChange={(e) => setName(e.target.value)} data-testid="mail-rule-name" />
-      </label>
-      <label className={label}>{tr('mailRules.field.from')}
-        <input className={FIELD} value={from} onChange={(e) => setFrom(e.target.value)} data-testid="mail-rule-from" />
-      </label>
-      <label className={label}>{tr('mailRules.field.subject')}
-        <input className={FIELD} value={subject} onChange={(e) => setSubject(e.target.value)} data-testid="mail-rule-subject" />
-      </label>
-      <label className={label}>{tr('mailRules.field.class')}
-        <input className={FIELD} value={messageClass} onChange={(e) => setMessageClass(e.target.value)} data-testid="mail-rule-class" />
-      </label>
+      </div>
+      <TextField label={tr('mailRules.field.name')} value={name} onChange={setName} />
+      <TextField label={tr('mailRules.field.from')} value={from} onChange={setFrom} />
+      <TextField label={tr('mailRules.field.subject')} value={subject} onChange={setSubject} />
+      <TextField label={tr('mailRules.field.class')} value={messageClass} onChange={setMessageClass} />
       <fieldset className="flex flex-col gap-1 text-app-text">
-        <label className="flex items-center gap-2"><input type="checkbox" checked={alert} onChange={(e) => setAlert(e.target.checked)} />{tr('mailRules.action.alert')}</label>
-        <label className="flex items-center gap-2"><input type="checkbox" checked={card} onChange={(e) => setCard(e.target.checked)} data-testid="mail-rule-card" />{tr('mailRules.action.card')}</label>
+        <Checkbox checked={alert} onChange={setAlert} label={tr('mailRules.action.alert')} />
+        <Checkbox checked={card} onChange={setCard} label={tr('mailRules.action.card')} />
         {card && (
           <Select ariaLabel={tr('mailRules.field.project')} value={projectId || projects[0]?.projectId || ''} onChange={setProjectId}
             options={projects.map((p) => ({ value: p.projectId, label: p.name }))} />
         )}
-        {box?.canDraft && <label className="flex items-center gap-2"><input type="checkbox" checked={draft} onChange={(e) => setDraft(e.target.checked)} />{tr('mailRules.action.draft')}</label>}
-        <label className="flex items-center gap-2"><input type="checkbox" checked={stop} onChange={(e) => setStop(e.target.checked)} />{tr('mailRules.field.stop')}</label>
+        {box?.canDraft && <Checkbox checked={draft} onChange={setDraft} label={tr('mailRules.action.draft')} />}
+        <Checkbox checked={stop} onChange={setStop} label={tr('mailRules.field.stop')} />
       </fieldset>
       <div><Button variant="primary" onClick={submit}>{tr('mailRules.save')}</Button></div>
     </form>
