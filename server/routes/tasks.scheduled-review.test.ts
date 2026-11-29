@@ -208,9 +208,23 @@ describe("the scheduled review: places, triggers and repeats", () => {
     const [id] = await setup(1);
     db.prepare("UPDATE tasks SET status = 'review', review_at = ?, delivery_branch = 'topics/auto', delivery_commit = 'abc1234', checks_state = 'running', checks_commit = 'abc1234' WHERE id = ?").run(new Date().toISOString(), id);
     svc.recordChecks({ taskId: id!, state: "pass", commit: "abc1234", runs: JSON.parse(bar) });
-    await Bun.sleep(100);
+    await Bun.sleep(800);
     expect(inspected).toEqual([id!]);
     await Bun.sleep(200); // let the inspection settle before the next test resets the counters
+  }, 30_000);
+
+  test.each([1, 2])("the bar turning green inside the leg that measured it still starts the pass: %i lanes", async (lanes) => {
+    const [id] = await setup(1, lanes);
+    db.prepare("UPDATE tasks SET status = 'review', review_at = ?, delivery_branch = 'topics/auto', delivery_commit = 'abc1234', checks_state = 'running', checks_commit = 'abc1234' WHERE id = ?").run(new Date().toISOString(), id);
+    // The green lands while the leg still holds its lane, as in tasks-checks-delivery.
+    await gate!.leg("delivery-check", { commit: null, legMs: 10, run: async () => {
+      svc.recordChecks({ taskId: id!, state: "pass", commit: "abc1234", runs: JSON.parse(bar) });
+      await Bun.sleep(30);
+      return null;
+    } });
+    await Bun.sleep(900);
+    expect(inspected).toEqual([id!]);
+    await Bun.sleep(200);
   }, 30_000);
 
   test("the passes share the checks gate's lanes: two lanes mean two passes, not three", async () => {
