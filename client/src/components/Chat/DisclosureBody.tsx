@@ -95,6 +95,10 @@ export function DisclosureBody({ open, children, className, id, testId, onMotion
   const contentRef = useRef<HTMLDivElement>(null);
   const contentHeightRef = useRef<number | null>(null);
   const followRef = useRef<Animation | null>(null);
+  // Read through a ref: the callback is rarely stable, and an effect that
+  // re-armed on every render would forget the height it last saw.
+  const onMotionRef = useRef(onMotion);
+  onMotionRef.current = onMotion;
   useEffect(() => {
     contentHeightRef.current = null;
     const content = contentRef.current;
@@ -115,7 +119,7 @@ export function DisclosureBody({ open, children, className, id, testId, onMotion
       const animation = animateEl(track, [{ height: `${from}px` }, { height: `${next}px` }], { duration: MOTION.base, easing: EASE.standard });
       followRef.current = animation;
       if (!animation) return;
-      onMotion?.(MOTION.base);
+      onMotionRef.current?.(MOTION.base);
       if (clip) clip.style.overflow = 'hidden';
       animation.addEventListener('finish', () => {
         if (followRef.current === animation) { followRef.current = null; if (clip) clip.style.overflow = ''; }
@@ -123,7 +127,7 @@ export function DisclosureBody({ open, children, className, id, testId, onMotion
     });
     observer.observe(content);
     return () => { observer.disconnect(); followRef.current?.cancel(); followRef.current = null; if (clip) clip.style.overflow = ''; };
-  }, [open, onMotion]);
+  }, [open]);
 
   if (!open && !closing) return null;
   return (
