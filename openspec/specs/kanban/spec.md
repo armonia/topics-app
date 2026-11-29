@@ -6234,3 +6234,12 @@ When a person comments on a card whose node run has not delivered yet, the dispa
 #### Scenario: a non-person author
 - **WHEN** `system`, an agent, the dispatcher or a service comment is written
 - **THEN** no run SHALL be cancelled
+
+### Requirement: KANBAN-LAND-NODE-CHECKOUT-01 — A node delivery is measured on the commit that is really the delivery
+
+When the meter takes a checkout on a node delivery, the router SHALL open it on the row's commit and re-attach it to the realigned tip when the delivery moved past that commit, so the green is written on the commit that is the delivery. A card with a land intent that stays still because its checks sit on another commit SHALL say so on the card, with both shas.
+
+#### Scenario: the router wires the checkout
+- **GIVEN** a node delivery whose commit is an ancestor of the realigned tip
+- **WHEN** the router builds the delivery checkout
+- **THEN** it SHALL open the checkout with the handed-in open on the row commit, ask whether the commit is an ancestor of the tip in that order, and re-attach the checkout to the tip
