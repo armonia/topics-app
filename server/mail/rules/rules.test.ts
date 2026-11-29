@@ -11,7 +11,8 @@ import type { InboxAlert } from "../inbox/inbox";
 import type { Mailbox } from "../inbox/mailboxes";
 import { commandClassifier, modelRequest } from "./classify";
 import { cardText, createMailRules } from "./engine";
-import { actionHistory, createRule, moveRule, owedMessages, validateRule, type NewRule } from "./store";
+import { actionHistory, createRule, moveRule, owedMessages, validateRule } from "./store";
+type NewRule = { mailbox: string; name: string; condition: MailRule["condition"]; actions: MailRule["actions"]; stop?: boolean };
 import { ACTION_KINDS, RuleRefused, type RuleAction } from "./types";
 
 // A type test: it stops COMPILING (typecheck:server) when someone adds a sending kind to the union.
