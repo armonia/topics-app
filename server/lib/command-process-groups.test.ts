@@ -4,7 +4,7 @@
  * @covers CARDPROCESS-01
  */
 import { afterAll, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -347,6 +347,64 @@ test("a second instance reconciles only its own data-directory registry", async 
   await Promise.race([second.proc.exited, Bun.sleep(1000)]);
   expect(processGroupAlive(second.pgid)).toBe(false);
   expect(processGroupAlive(first.pgid)).toBe(true);
+});
+
+// The 29/11 incident (card CARDPROCESS-mkdir-loop): a `bun test` cleanup
+// removed its own TMPDIR while a leader was still waiting on the group's
+// drain. `mkdir "$TMPDIR/topics-command-group-$$"` failed forever (the parent
+// was gone, not just the target), and the un-slept retry loop that kept
+// lengthening the name spun one CPU core until something sent SIGKILL. The
+// fix falls back to `/tmp` the moment the parent is missing, and caps any
+// other permanent failure (permissions, a full disk, a name too long) at a
+// small number of tries instead of growing the name forever.
+//
+// Exercising this through a real leader waiting on a real backgrounded peer
+// is what the incident looked like, but `ps`-based peer detection races with
+// how fast the peer gets forked and is already flaky on its own (the rest of
+// this suite works around it with retries and signals). Calling the shipped
+// `_topics_group_has_peers` function directly, the same text `commandArgv`
+// embeds in the leader, isolates the one thing this card changes.
+function groupHasPeersFunction(): string {
+  const argv = commandArgv("true", "/dev/null", "/dev/null");
+  if (!argv) throw new Error("POSIX command shell is unavailable");
+  const script = argv[2];
+  const marker = "_topics_wait_for_group_members() {";
+  const end = script.indexOf(marker);
+  if (end < 0) throw new Error("could not find _topics_wait_for_group_members in the generated script");
+  return script.slice(0, end);
+}
+
+test("a missing TMPDIR parent falls back to /tmp instead of spinning mkdir", () => {
+  const missingParent = join(tmpdir(), `topics-missing-${crypto.randomUUID()}`);
+  const script = `${groupHasPeersFunction()}\n_topics_group_has_peers; echo "rc=$?"`;
+  const started = Date.now();
+  const result = Bun.spawnSync(["/bin/sh", "-c", script], {
+    env: { ...process.env, TMPDIR: missingParent },
+    timeout: 5_000, killSignal: "SIGKILL",
+  });
+  const elapsed = Date.now() - started;
+  expect(elapsed).toBeLessThan(2_000);
+  expect(result.stdout.toString()).toContain("rc=1"); // no peers of this one-off shell's own group
+  expect(existsSync(missingParent)).toBe(false); // never created: the fallback skips straight to /tmp
+});
+
+test("a permanent mkdir failure gives up after a bounded number of tries", () => {
+  const deniedParent = mkdtempSync(join(tmpdir(), "topics-denied-"));
+  chmodSync(deniedParent, 0o000);
+  const script = `${groupHasPeersFunction()}\n_topics_group_has_peers; echo "rc=$?"`;
+  const started = Date.now();
+  try {
+    const result = Bun.spawnSync(["/bin/sh", "-c", script], {
+      env: { ...process.env, TMPDIR: deniedParent },
+      timeout: 5_000, killSignal: "SIGKILL",
+    });
+    const elapsed = Date.now() - started;
+    expect(elapsed).toBeLessThan(2_000);
+    expect(result.stdout.toString()).toContain("rc=2");
+  } finally {
+    chmodSync(deniedParent, 0o755);
+    rmSync(deniedParent, { recursive: true, force: true });
+  }
 });
 
 test("a real failure clearing the stop marker is logged, not swallowed", () => {

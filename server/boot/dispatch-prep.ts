@@ -10,6 +10,7 @@ import { createSwapFreezeLedger, fileLedgerIo, thawLedgerAtBoot } from "../servi
 import { createMemoryPressureSignal } from "../services/memory-pressure";
 import { readStartTimes } from "../lib/process-snapshot";
 import { existsSync } from "fs";
+import type { Topic } from "../../shared/types";
 import { setTerminalMemPressure, setChildAdmissionPreview, liveTerminalCwds } from "../routes/terminal";
 import { createTaskService, projectIdForPath } from "../services/tasks";
 import { releaseWakingTasks } from "../services/tasks-wake";
@@ -18,6 +19,8 @@ import { createCardAction } from "../schedule/card-action";
 import { createScheduledCardsService } from "../schedule/cards-service";
 import { createScheduleEngine, type TickResult } from "../schedule/engine";
 import { createCommandAction } from "../schedule/command-action";
+import { createAgentAction } from "../schedule/agent-action";
+import { createAgentChatDoor } from "../schedule/agent-chat-door";
 import { createRegistryRunner } from "../schedule/command-runner";
 import { createJobsService } from "../schedule/jobs-service";
 import { createScheduleDelivery } from "../schedule/deliver/wiring";
@@ -62,7 +65,7 @@ import type { AfterRouters1 } from "./scope";
 import { late } from "./late";
 
 export function bootDispatchPrep(scope: AfterRouters1) {
-  const { DISPATCH_WORKSPACE_DIR, activeStreams, broadcastToAll, claudeSessionTracker, ctx, db, dispatchExtraPaths, rootDir } = scope;
+  const { DISPATCH_WORKSPACE_DIR, activeStreams, broadcastToAll, claudeSessionTracker, ctx, db, dispatchExtraPaths, retirementConsequences, rootDir, topicsRouter, turnLedger } = scope;
   // The repository a delivery report is checked against: the agent's worktree
   // (a cited file may exist only on the delivery branch), else the repository
   // the topic worked in, else the board's project. Until 2026-09-04 every report
@@ -131,18 +134,51 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   // The command action closes runs through the engine, which is built with the action: the door is read at call time.
   const engineDoor = { closeIfOpen: (...args: Parameters<ReturnType<typeof createScheduleEngine>["closeIfOpen"]>) => scheduleEngine.closeIfOpen(...args) };
   let tickAfterCloseQueued = false;
+  const queueTickAfterClose = () => {
+    if (tickAfterCloseQueued) return;
+    tickAfterCloseQueued = true;
+    setTimeout(() => { tickAfterCloseQueued = false; tickScheduledCards(); }, 0).unref?.();
+  };
   const jobRunner = createRegistryRunner();
   const commandAction = createCommandAction(ctx.db, engineDoor, {
     runner: jobRunner,
     projectPath: (projectId) => projectId ? projectPathOfAnyId(ctx.db, (storeId) => ctx.projectStore.get(storeId)?.path, projectId) ?? null : null,
     now: scheduleNow,
     // A job that was waiting on this run restarts right away (R9); never from inside the tick that closed it.
-    onClosed: () => {
-      if (tickAfterCloseQueued) return;
-      tickAfterCloseQueued = true;
-      setTimeout(() => { tickAfterCloseQueued = false; tickScheduledCards(); }, 0).unref?.();
-    },
+    onClosed: queueTickAfterClose,
   });
+  // The agent action runs a turn of a real chat through the same route the process wakes use. A failure building it is logged and
+  // leaves the executor out (an agent job then fails with «No executor», the rest of the engine runs): it must never crash-loop the boot.
+  let agentAction: ReturnType<typeof createAgentAction> | null = null;
+  try {
+    agentAction = createAgentAction(ctx.db, engineDoor, {
+      chat: createAgentChatDoor({
+        db: ctx.db, route: topicsRouter,
+        turnLive: (sessionKey) => activeStreams.has(sessionKey) || turnLedger.isOpen(sessionKey, { ignore: ["boot"] }),
+        createChat: ({ name, projectId }) => {
+          const id = crypto.randomUUID();
+          const at = scheduleNow().toISOString();
+          const sessionKey = "topic:" + id.slice(0, 8);
+          const projectPath = projectId ? projectPathOfAnyId(ctx.db, (storeId) => ctx.projectStore.get(storeId)?.path, projectId) ?? undefined : undefined;
+          const topic: Topic = {
+            id, name, slug: ctx.slugify(name), parentId: null, links: [], sessionKey, color: "#5865f2", icon: "MessageSquare",
+            createdAt: at, updatedAt: at, archived: false, systemPrompt: "", contextFiles: [], pinnedMessages: [], sortOrder: 0, provider: null,
+            ...(projectPath ? { projectPath } : {}),
+          };
+          ctx.saveSingleTopic(topic);
+          broadcastToAll({ type: "topic:created", topic });
+          return sessionKey;
+        },
+        archiveChat: (sessionKey) => {
+          const topic = ctx.getTopicBySessionKey(sessionKey);
+          if (topic) retirementConsequences.archiveTopic(topic.id, "scheduled-job");
+        },
+      }),
+      onClosed: queueTickAfterClose,
+    });
+  } catch (error) {
+    console.error("[schedule] the agent action could not be built, agent jobs are off:", error);
+  }
   const scheduleDelivery = createScheduleDelivery(ctx.db, scheduleNow);
   // Incoming mail: a round of the server, only for mailboxes the person declared (change posta-per-gli-agenti, P2).
   const mailWaits = startMailWaits({
@@ -158,7 +194,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   late.mailWaits = mailWaits;
   startMailInbox(ctx.db, scheduleDelivery.alert, scheduleNow, { onStored: mailWaits.onStored, nextWaitExpiry: mailWaits.nextExpiry, openWaits: mailWaits.openCount });
   const scheduleEngine = createScheduleEngine(ctx.db, {
-    executors: { card: createCardAction(ctx.db, dispatcherSvc), command: commandAction.executor }, now: scheduleNow,
+    executors: { card: createCardAction(ctx.db, dispatcherSvc), command: commandAction.executor, ...(agentAction ? { agent: agentAction.executor } : {}) }, now: scheduleNow,
     // Outcomes leave the app and failures are counted after every tick (R22 to R24); the sweep never throws into the tick.
     onTick: () => { void scheduleDelivery.delivery.sweep().catch((error) => console.warn("[schedule] delivery sweep failed:", error)); },
   });
@@ -167,6 +203,8 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   const scheduledJobs = createJobsService(ctx.db, {
     engine: scheduleEngine, now: scheduleNow,
     agentJobMode: () => scheduleDelivery.settings().agentJobs,
+    // R20: a job turned off or deleted archives its last chat.
+    onTurnedOff: (job) => agentAction?.turnedOff(job),
     // A job an agent made waits in pause: the person is told on the bell, under the job's own subject (R26).
     onPausedByAgent: (job) => recordSubjectNotice({ subject: jobSubject(job.id), title: `An agent created the job "${job.name}"`, body: "It is paused until you turn it on.", dedupeKey: `agent-job:${job.id}`, lights: false }),
     projectPath: (projectId) => projectPathOfAnyId(ctx.db, (storeId) => ctx.projectStore.get(storeId)?.path, projectId) ?? null,

@@ -21,6 +21,8 @@ import { ProjectFavicon } from '../Shared/ProjectFavicon';
 import { showsStoppedChip } from './stoppedChip';
 import { DISPATCH_CHIP } from './constants';
 import { ProjectPickerBody } from './ProjectPicker';
+import { formatProjectFamilyLabel, type ProjectFamilyLabel } from '../../../../shared/project-family';
+import { ProjectFamilyLabelText } from './ProjectFamilyLabel';
 import type { RefObject, Dispatch, SetStateAction } from 'react';
 
 export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates, blockerChipRef, blockerMenuOpen, boardTasks, cancelKey, currentProject, doCreateProject, doMove, doOpenProject, editingTitle, initialTitle, moveBlocked, onOpenTask, openBlockerMenu, openProjMenu, pickBlocker, projBusy, projChipRef, projMenuOpen, projectLabel, projects, reopened, saveTitle, setBlockerMenuOpen, setEditingTitle, setProjMenuOpen, setTitleDraft, task, titleDraft, tr }: {
@@ -45,7 +47,7 @@ export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates,
   projBusy: boolean;
   projChipRef: RefObject<HTMLButtonElement | null>;
   projMenuOpen: boolean;
-  projectLabel: string;
+  projectLabel: ProjectFamilyLabel;
   projects: BoardProjectRef[] | null;
   reopened: { label: string; title: string; detail: string; } | null;
   saveTitle: () => Promise<void>;
@@ -81,7 +83,7 @@ export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates,
               onClick={openProjMenu}
               disabled={!task}
               data-testid="task-project-chip"
-              title={tr('board.task.projectChipTitle', { label: projectLabel })}
+              title={tr('board.task.projectChipTitle', { label: formatProjectFamilyLabel(projectLabel) })}
               // 24 tall with the mouse (`tap-expand-y`, 3.5px over a 4px gap),
               // a REAL 44 box under a finger: projected, the 44 covered the top
               // 10px of the title below, and a tap there opened «Move to»
@@ -89,7 +91,7 @@ export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates,
               className="tap-expand-y flex min-w-0 flex-1 items-center gap-1 text-mini text-app-text-secondary hover:text-app-text coarse:min-h-11"
             >
               <ProjectFavicon path={currentProject?.path ?? ''} size={14} className="shrink-0" fallback={<span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />} />
-              <span className="min-w-0 truncate font-medium">{projectLabel}</span>
+              <ProjectFamilyLabelText label={projectLabel} className="min-w-0 truncate font-medium" />
               <ChevronDown className="h-3 w-3 shrink-0 text-app-text-faint" />
             </button>
             {reopened && (
@@ -219,53 +221,19 @@ export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates,
   );
 }
 
-export function TaskTabsBar({ browser, deliveryOpen, detailsOpen, detailsScrollRequestedRef, hasWorkspacePanes, setDeliveryOpen, setDetailsOpen, setWorkspaceOpen, stickRef, toggleWorkspaceOpen, tr, twoCol, workspaceOpen, workspacePaneCount }: {
+export function TaskTabsBar({ browser, hasWorkspacePanes, setWorkspaceOpen, toggleWorkspaceOpen, tr, workspaceOpen, workspacePaneCount }: {
   browser: TaskBrowserGroupLayout;
-  deliveryOpen: boolean;
-  detailsOpen: boolean;
-  detailsScrollRequestedRef: RefObject<boolean>;
   hasWorkspacePanes: boolean;
-  setDeliveryOpen: Dispatch<SetStateAction<boolean>>;
-  setDetailsOpen: Dispatch<SetStateAction<boolean>>;
   setWorkspaceOpen: Dispatch<SetStateAction<boolean>>;
-  stickRef: RefObject<boolean>;
   toggleWorkspaceOpen: () => void;
   tr: (key: string, vars?: Record<string, string | number>) => string;
-  twoCol: boolean;
   workspaceOpen: boolean;
   workspacePaneCount: number;
 }) {
+  // The conversation is the default and owns the column: only the workspace
+  // is a place to go to, so it is the only entry left on this bar.
   return (
 <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-app-border px-3 py-1.5">
-        <button type="button" data-testid="task-conversation-toggle" aria-pressed={(!workspaceOpen || twoCol) && !detailsOpen && !deliveryOpen}
-          onClick={() => { setWorkspaceOpen(false); setDetailsOpen(false); setDeliveryOpen(false); }}
-          className={`rounded px-2 py-1 text-compact leading-4 coarse:min-h-11 ${!workspaceOpen && !detailsOpen && !deliveryOpen ? 'bg-app-hover text-app-text' : 'text-app-text-secondary hover:text-app-text'}`}>
-          {tr('board.task.threadLabel')}
-        </button>
-        <button type="button" data-testid="task-details-toggle" aria-expanded={detailsOpen}
-          onClick={() => {
-            detailsScrollRequestedRef.current = !detailsOpen || workspaceOpen;
-            setDetailsOpen((open) => workspaceOpen || !open);
-            setDeliveryOpen(false);
-            setWorkspaceOpen(false);
-            stickRef.current = false;
-          }}
-          className="flex items-center gap-1 rounded px-2 py-1 text-compact leading-4 text-app-text-muted hover:bg-black/5 dark:hover:bg-white/5 hover:text-app-text coarse:min-h-11">
-          {detailsOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-          {tr('board.task.detailsLabel')}
-        </button>
-        <button type="button" data-testid="task-delivery-toggle" aria-expanded={deliveryOpen}
-          onClick={() => {
-            detailsScrollRequestedRef.current = !deliveryOpen || workspaceOpen;
-            setDeliveryOpen((open) => workspaceOpen || !open);
-            setDetailsOpen(false);
-            setWorkspaceOpen(false);
-            stickRef.current = false;
-          }}
-          className="flex items-center gap-1 rounded px-2 py-1 text-compact leading-4 text-app-text-secondary hover:bg-app-hover hover:text-app-text coarse:min-h-11">
-          {deliveryOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-          {tr('board.task.deliveryBand')}
-        </button>
         <button type="button" data-testid="task-workspace-toggle" data-open={workspaceOpen ? '1' : '0'} aria-expanded={workspaceOpen}
           onClick={toggleWorkspaceOpen}
           className="ml-auto flex min-w-0 items-center gap-1 rounded px-2 py-1 text-compact leading-4 text-app-text-muted hover:bg-black/5 dark:hover:bg-white/5 hover:text-app-text coarse:min-h-11">
