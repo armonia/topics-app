@@ -14,6 +14,8 @@
  * JSON argv, shared with the project-quota alert) is used. With neither, nothing
  * leaves the app and the outcome stays in Topics.
  */
+import { deviceTimeZone } from "../../lib/device-time-zone";
+
 export interface AdapterConfig { argv: string[]; env: Record<string, string> }
 export interface Destination { channel: string; chat: string; thread: string }
 export interface QuietHours { from: string; to: string; tz: string | null }
@@ -77,9 +79,9 @@ export function parseDeliverySettings(raw: string | null | undefined, env: Recor
 
 const minutesOf = (clock: string) => { const [hours, minutes] = clock.split(":").map(Number); return hours * 60 + minutes; };
 
-/** The wall-clock minute of `at` in `tz` (the machine's zone when none is set). */
+/** The wall-clock minute of `at` in `tz` (the device's zone, read now, when none is set). */
 export function localClock(at: Date, tz: string | null): { minute: number; day: string } {
-  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: tz ?? undefined, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(at);
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: tz ?? deviceTimeZone(), hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(at);
   const part = (type: string) => parts.find((p) => p.type === type)?.value ?? "00";
   return { minute: Number(part("hour")) * 60 + Number(part("minute")), day: `${part("year")}-${part("month")}-${part("day")}` };
 }

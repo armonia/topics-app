@@ -2,10 +2,11 @@
  * The Claude proxy's rows summed into the shape the Dashboard draws
  * (`shared/hub-usage.ts`, HUBBR-12). Pure: the route fetches, this adds up.
  *
- * Windows start at LOCAL midnight: «Oggi» is today, not the last 24 hours,
+ * Windows start at the user's midnight: «Oggi» is today, not the last 24 hours,
  * and a week is today plus the six days before, as the board's own numbers.
  */
 import { calculateCostWithCache } from "./pricing";
+import { startOfDayMs } from "../lib/device-time-zone";
 import { costTokens } from "../../shared/token-cost";
 import {
   NO_USAGE_FILTER, PROXY_ROW_CAP, repoKey, type HubUsage, type HubUsageDays, type HubUsageFilter, type HubUsageRepo, type HubUsageSlice,
@@ -48,12 +49,13 @@ function readRow(raw: unknown): ProxyRow | null {
   };
 }
 
-/** Local midnight `daysBack` days before the day of `now`. */
-export function localMidnight(now: number, daysBack = 0): number {
-  const d = new Date(now);
-  d.setHours(0, 0, 0, 0);
-  d.setDate(d.getDate() - daysBack);
-  return d.getTime();
+/**
+ * Midnight of the user's day `daysBack` days before the day of `now`, in the
+ * user's zone (`deviceTimeZone()`, re-read on every call: the process lives for
+ * days and its own cached zone would not follow a laptop across a border).
+ */
+export function localMidnight(now: number, daysBack = 0, timeZone?: string): number {
+  return startOfDayMs(now, daysBack, timeZone);
 }
 
 /** The window's first instant and its buckets: hours for today, days otherwise. */
