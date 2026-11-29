@@ -41,6 +41,7 @@ import { branchContentIsOnMain, branchContentWasOnMain, commitStatusFromRepo } f
 import { landedMergeRange } from "./task-diff-range";
 import { resolveLandingBase } from "./worktree-base-ref";
 import { scratchDir, scratchId } from "./worktree-scratch";
+import { repairManifestOrder } from "./migrations-manifest-order";
 import { runGit } from "../lib/run-git";
 import { githubPort } from "./ci-evidence";
 import { landViaPullRequest } from "./land-via-pull-request";
@@ -790,23 +791,22 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         reason: `il ramo '${target.branch}' era indietro di ${behind} commit su '${defaultBranch}' e ${unmeasured ? "i cancelli statici non hanno potuto misurare la fusione" : "la fusione fa uscire rosso un cancello statico"}: ${verdict.detail}. Non ho spinto niente, il ramo è com'era` };
     }
 
-    // Main already in the branch (hand merge with `merge=union`): reorder the manifest, commit only if it changed.
-    async function repairManifestOrder(): Promise<null> {
-      const live = await branchWorktree();
-      if (!live || (await worktreeRealDirt(live, runGit)).length > 0) return null;
-      const gen = await regenerateManifest(live);
-      if (gen.code !== 0) return null;
-      const changed = await runGit(live, ["status", "--porcelain", "--", MIGRATIONS_MANIFEST]);
-      if (changed.stdout.trim() === "") return null;
-      await runGit(live, ["commit", "-m", "Reorder the migrations manifest after the merge", "--", MIGRATIONS_MANIFEST]);
-      return null;
-    }
+    const repairOrder = () => repairManifestOrder({
+      show: () => runGit(repoPath, ["show", `${target.branch}:${MIGRATIONS_MANIFEST}`]), regenerate: regenerateManifest,
+      commit: (cwd) => runGit(cwd, ["commit", "-m", "Reorder the migrations manifest after the merge", "--", MIGRATIONS_MANIFEST]),
+      withWorktree: async (run) => {
+        const live = await branchWorktree(), wtPath = live ?? join(scratchDir("realign"), scratchId(repoPath, target.branch));
+        if (live) { if ((await worktreeRealDirt(live, runGit)).length === 0) await run(live); return; }
+        await discardWorktree(runGit, repoPath, wtPath); if ((await runGit(repoPath, ["worktree", "add", wtPath, target.branch])).code !== 0) return;
+        try { await run(wtPath); } finally { await discardWorktree(runGit, repoPath, wtPath); }
+      },
+    });
 
     async function realignOnMain(): Promise<AutoMergeResult | null> {
       // `merge-base --is-ancestor` invece di contare: una domanda sola, e la
       // risposta «main è già dentro» è quella del caso normale.
       const ancestor = await runGit(repoPath, ["merge-base", "--is-ancestor", defaultBranch, target.branch]);
-      if (ancestor.code === 0) return await repairManifestOrder();
+      if (ancestor.code === 0) return await repairOrder();
       const cnt = await runGit(repoPath, ["rev-list", "--count", `${target.branch}..${defaultBranch}`]);
       const behind = Number.parseInt(cnt.stdout.trim(), 10);
       // Non un numero = git non ha risposto (e non che il ramo sia a posto): si

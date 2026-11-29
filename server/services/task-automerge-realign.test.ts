@@ -272,7 +272,7 @@ describe("il land riallinea il ramo su main da sé", () => {
   }, WITH_REAL_GIT);
 
   // Crossed versions merged by hand with `merge=union`: main is already in the branch.
-  test("main già dentro il ramo con il manifest fuori ordine: il riallineamento lo riordina", async () => {
+  for (const stranded of [false, true]) test(`main già dentro il ramo con il manifest fuori ordine: il riallineamento lo riordina (${stranded ? "ramo piantato, senza worktree" : "worktree vivo"})`, async () => {
     const MANIFEST = "server/db/migrations-embedded.ts";
     const sorted = "import a from './migrations/001-a.sql';\nimport b from './migrations/002-b.sql';\nimport c from './migrations/003-c.sql';\n";
     const repo = repoWithOldBranch({
@@ -287,6 +287,7 @@ describe("il land riallinea il ramo su main da sé", () => {
     git(wt, "config", "user.name", "Test");
     git(wt, "merge", "--no-edit", "-q", "main");
     expect(readFileSync(join(wt, MANIFEST), "utf8")).toContain("003-c");
+    if (stranded) git(repo, "worktree", "remove", "--force", wt);
     const res = await landOn(repo, {
       regenerateManifest: async (cwd) => {
         writeFileSync(join(cwd, MANIFEST), sorted);
@@ -295,7 +296,7 @@ describe("il land riallinea il ramo su main da sé", () => {
     }).realign("t1");
     expect(res.ok).toBe(true);
     expect(git(repo, "show", `${BRANCH}:${MANIFEST}`)).toBe(sorted);
-    expect(git(wt, "status", "--porcelain")).toBe("");
+    expect(git(repo, "worktree", "list").trim().split("\n")).toHaveLength(stranded ? 1 : 2);
   }, WITH_REAL_GIT);
 
   test("conflitto VERO nel riallineamento: si ferma, nomina i file, e main non si muove", async () => {
