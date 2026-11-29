@@ -1,5 +1,33 @@
 [
   {
+    "version": "2.5.42",
+    "date": "2026-11-29",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "an answered question that still reads running keeps its one-line recap instead of auto-opening its card",
+          "scope": "chat"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.38",
+    "date": "2026-11-29",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "renumber D20 visual-proof requirement to KANBAN-129 after merge clash with the snooze feature's KANBAN-128",
+          "scope": null
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.35",
     "date": "2026-11-28",
     "sections": {
@@ -20,8 +48,20 @@
       "new": [],
       "fixes": [
         {
+          "text": "D20 proof runs even behind own evidence or a dead page, git identity covered",
+          "scope": null
+        },
+        {
           "text": "lint:design-system --changed uses a lone comma, not an empty string",
           "scope": "land"
+        },
+        {
+          "text": "close review gaps on the agent job action (R15-R20)",
+          "scope": "schedule"
+        },
+        {
+          "text": "red CI static guards after D20 merge -- reuse holdsOwnEvidence, drop stale sync-spawn-scan entries",
+          "scope": null
         }
       ],
       "perf": []
@@ -38,6 +78,10 @@
           "scope": "board"
         },
         {
+          "text": "D20 visual proof self-commits, costs less, and the PR gate reads its real base",
+          "scope": null
+        },
+        {
           "text": "static design-system gate matches ci.yml's --changed \"\" form",
           "scope": "land"
         },
@@ -46,6 +90,20 @@
           "scope": "board"
         }
       ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.31",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [
+        {
+          "text": "write visual-proof.json automatically on delivery, re-enable the PR form of check-design-system",
+          "scope": null
+        }
+      ],
+      "fixes": [],
       "perf": []
     }
   },
@@ -317,6 +375,10 @@
     "sections": {
       "new": [],
       "fixes": [
+        {
+          "text": "resolve a merged parent's name in the cross-project table too",
+          "scope": "board"
+        },
         {
           "text": "fall back to the planted branch when the delivered commit is not resolvable yet",
           "scope": "node-meter"
