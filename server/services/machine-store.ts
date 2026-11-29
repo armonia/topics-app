@@ -33,6 +33,12 @@ export class MachineInUseError extends Error {
 export interface MachineStore {
   /** Insert-or-refresh the local machine row. Returns the canonical row. */
   upsertLocal(): Machine;
+  /**
+   * The local machine row, read-only: never inserts or updates. `null` only before the first
+   * `upsertLocal()` this process has ever run (the row does not exist yet). Safe to call under
+   * the primary-switch fence (`query_only` ON), unlike `upsertLocal()`.
+   */
+  getLocal(): Machine | null;
   /** Mark every other machine whose heartbeat is older than `staleMs` as offline. Returns the rows that flipped. */
   markStaleOffline(staleMs: number): Machine[];
   get(id: string): Machine | null;
@@ -233,6 +239,10 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
 
   return {
     upsertLocal,
+    getLocal() {
+      const row = stmts.getByHostname.get(hostname());
+      return row ? rowToMachine(row) : null;
+    },
     markStaleOffline,
     get(id) {
       const row = stmts.getById.get(id);

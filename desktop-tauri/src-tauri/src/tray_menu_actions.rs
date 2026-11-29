@@ -97,7 +97,7 @@ pub fn action_for(id: &str, procs: &Option<String>) -> Option<Action> {
         return Some(Action::PrimarySwitch { machine, name, confirm });
     }
     if id == crate::tray_menu_primary::CLAIM_ID {
-        return Some(Action::PrimaryClaim { confirm: "Prendi tu il ruolo di principale? Il computer che non risponde non scrive più.".into() });
+        return Some(Action::PrimaryClaim { confirm: "Prendi tu il ruolo di principale?".into() });
     }
     if id == "dashboard-open" {
         return Some(Action::OpenUrl(crate::tray_quota::hub_base()));
@@ -113,7 +113,9 @@ pub fn http_send(base: &str, method: &str, path: &str, body: Option<&Value>) -> 
     http_send_with(base, method, path, body, None, Duration::from_secs(10))
 }
 
-/// `~/.topics/daemon-state.json`: where this computer's daemon listens and the token its control endpoints want.
+/// `daemon-state.json`: where this computer's daemon listens and the token its control endpoints want.
+/// The base always reads `http://`: the scheme is decided at send time (`daemon_request` tries
+/// TLS first, since the real daemon serves it, then falls back to plain for an older or test one).
 pub(crate) fn daemon_target(state: &str) -> Option<(String, String)> {
     let v: Value = serde_json::from_str(state).ok()?;
     let port = v.get("port")?.as_u64().filter(|p| *p > 0 && *p <= 65_535)?;
@@ -121,21 +123,55 @@ pub(crate) fn daemon_target(state: &str) -> Option<(String, String)> {
     Some((format!("http://127.0.0.1:{port}"), token.to_string()))
 }
 
+/// One call to THIS computer's own daemon: reads `daemon-state.json` by the daemon's own rule
+/// (`daemon_record::daemon_state_path`, which honours `TOPICS_HOME`), then sends `method path`
+/// with the recorded token as a bearer. TLS first — the daemon on :3333 terminates TLS
+/// (`sidecar_boot.rs`) — then plain HTTP, the same order `scripts/primary.ts` uses.
+fn daemon_request(method: &str, path: &str, body: Option<&Value>, patience: Duration) -> Option<String> {
+    let state_path = crate::daemon_record::daemon_state_path()?;
+    let state = std::fs::read_to_string(state_path).ok()?;
+    let (base, token) = daemon_target(&state)?;
+    let hostport = base.strip_prefix("http://")?;
+    request(hostport, true, method, path, body, Some(&token), patience)
+        .or_else(|| request(hostport, false, method, path, body, Some(&token), patience))
+}
+
 /// A control call to this computer's own daemon (`/__daemon/*`): authenticated with its token, patient because a
 /// handover waits for the cards in flight.
 pub fn daemon_call(path: &str, body: &Value) -> bool {
-    let Some(home) = std::env::var_os("HOME") else { return false };
-    let Some(state) = std::fs::read_to_string(std::path::Path::new(&home).join(".topics/daemon-state.json")).ok() else { return false };
-    let Some((base, token)) = daemon_target(&state) else { return false };
-    http_send_with(&base, "POST", path, Some(body), Some(&token), Duration::from_secs(600))
+    daemon_request("POST", path, Some(body), Duration::from_secs(600)).is_some()
+}
+
+/// A read of this computer's own daemon (`GET /api/*`), with the same client and fallback as
+/// `daemon_call`. Used for the «Nodo principale» submenu: the hub on :3360 proxies an older shape
+/// of `/api/machines` that carries neither `primary` nor `localMachineId` (hub-service lives in a
+/// different, private repo and has not been taught the new fields), so that row is drawn from the
+/// daemon's own answer instead.
+pub fn daemon_get(path: &str) -> Option<String> {
+    daemon_request("GET", path, None, Duration::from_secs(10))
 }
 
 pub(crate) fn http_send_with(base: &str, method: &str, path: &str, body: Option<&Value>, bearer: Option<&str>, patience: Duration) -> bool {
-    let Some(rest) = base.strip_prefix("http://") else { return false };
+    let (tls, rest) = if let Some(r) = base.strip_prefix("https://") {
+        (true, r)
+    } else if let Some(r) = base.strip_prefix("http://") {
+        (false, r)
+    } else {
+        return false;
+    };
     let hostport = rest.split('/').next().unwrap_or("");
-    let Some(addr) = hostport.to_socket_addrs().ok().and_then(|mut a| a.next()) else { return false };
-    let Ok(mut st) = TcpStream::connect_timeout(&addr, Duration::from_secs(2)) else { return false };
-    let _ = st.set_read_timeout(Some(patience));
+    request(hostport, tls, method, path, body, bearer, patience).is_some()
+}
+
+/// One request to `host:port`: writes the head and body together, reads the whole answer, and
+/// returns the body text when the status line is 2xx. `tls` dials with a connector that accepts
+/// any certificate — loopback is the trust boundary here, not a public identity, same as the
+/// proxy in `sidecar_boot.rs` and `scripts/primary.ts`'s `rejectUnauthorized: false`.
+fn request(hostport: &str, tls: bool, method: &str, path: &str, body: Option<&Value>, bearer: Option<&str>, patience: Duration) -> Option<String> {
+    let addr = hostport.to_socket_addrs().ok()?.next()?;
+    let host = hostport.split(':').next().unwrap_or("127.0.0.1").to_string();
+    let tcp = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).ok()?;
+    let _ = tcp.set_read_timeout(Some(patience));
     let auth = bearer.map(|t| format!("authorization: Bearer {t}\r\n")).unwrap_or_default();
     let payload = body.map(Value::to_string).unwrap_or_default();
     // One write: head and body leave together.
@@ -143,13 +179,21 @@ pub(crate) fn http_send_with(base: &str, method: &str, path: &str, body: Option<
         "{method} {path} HTTP/1.0\r\nHost: {hostport}\r\ncontent-type: application/json\r\n{auth}content-length: {}\r\nConnection: close\r\n\r\n{payload}",
         payload.len()
     );
-    if st.write_all(req.as_bytes()).is_err() {
-        return false;
-    }
     let mut buf = Vec::new();
-    let _ = st.read_to_end(&mut buf);
-    let text = String::from_utf8_lossy(&buf);
-    text.split_whitespace().nth(1).map_or(false, |c| c.starts_with('2'))
+    if tls {
+        let connector = native_tls::TlsConnector::builder().danger_accept_invalid_certs(true).danger_accept_invalid_hostnames(true).build().ok()?;
+        let mut stream = connector.connect(&host, tcp).ok()?;
+        stream.write_all(req.as_bytes()).ok()?;
+        let _ = stream.read_to_end(&mut buf);
+    } else {
+        let mut stream = tcp;
+        stream.write_all(req.as_bytes()).ok()?;
+        let _ = stream.read_to_end(&mut buf);
+    }
+    let text = String::from_utf8_lossy(&buf).into_owned();
+    let cut = text.find("\r\n\r\n")?;
+    text.split_whitespace().nth(1).filter(|c| c.starts_with('2'))?;
+    Some(text[cut + 4..].to_string())
 }
 
 /// The pids that may still be closed once the person said yes: the ones the menu showed AND
