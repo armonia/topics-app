@@ -12,20 +12,20 @@ import { join } from "node:path";
 import { createTasksRouter } from "./tasks";
 import { createTaskService, type TaskService } from "../services/tasks";
 import { freshDb, makeCtx, call } from "./tasks-test-support";
-import { INHERITED_RED_WAIT, RED_BOUNCE_NOTE } from "../services/red-bounce";
+import { INHERITED_RED_WAIT, RED_BOUNCE_NOTE, inheritedRed } from "../services/red-bounce";
 import type { MainCiPort } from "../services/main-ci-watch";
 
 describe("an inherited red waits instead of bouncing", () => {
   let db: Database; let svc: TaskService; let sweep: (() => Promise<number>) | null = null;
-  let mainFailed: string[] = [];
+  let mainFailed: string[] = []; let pendingTip = false;
   const cwd = mkdtempSync(join(tmpdir(), "tasks-red-inherited-"));
   const port: MainCiPort = {
-    recent: async () => [{ sha: "m".repeat(40), at: Math.floor(Date.now() / 1000), subject: "main tip" }],
-    verdict: async () => (mainFailed.length ? { state: "fail", failed: mainFailed, url: null } : { state: "pass", failed: [], url: null }),
+    recent: async () => [...(pendingTip ? [{ sha: "p".repeat(40), at: Math.floor(Date.now() / 1000), subject: "pending tip" }] : []), { sha: "m".repeat(40), at: Math.floor(Date.now() / 1000), subject: "main tip" }],
+    verdict: async (sha: string) => (sha.startsWith("p") ? { state: "pending", failed: [], url: null } : mainFailed.length ? { state: "fail", failed: mainFailed, url: null } : { state: "pass", failed: [], url: null }),
     entersAt: async () => false,
   };
 
-  beforeEach(() => { db = freshDb(); svc = createTaskService(db); sweep = null; mainFailed = []; });
+  beforeEach(() => { db = freshDb(); svc = createTaskService(db); sweep = null; mainFailed = []; pendingTip = false; });
   afterAll(() => { rmSync(cwd, { recursive: true, force: true }); });
 
   async function inReview() {
@@ -46,26 +46,26 @@ describe("an inherited red waits instead of bouncing", () => {
     return task.id as string;
   }
 
-  function turnRed(id: string) {
-    const runs = [{ name: "gates:fast", cmd: "bun run gates:fast", ok: false, code: 1, ms: 900, timedOut: false, tail: "FAIL" }];
+  function turnRed(id: string, check = "e2e-ci") {
+    const runs = [{ name: check, cmd: `bun run ${check}`, ok: false, code: 1, ms: 900, timedOut: false, tail: "FAIL" }];
     db.prepare("UPDATE tasks SET checks_state = 'fail', checks_commit = 'abc1234', checks_json = ?, delivery_commit = 'abc1234', delivery_branch = 'topics/red', status = 'review' WHERE id = ?")
       .run(JSON.stringify(runs), id);
   }
 
   test("a check red on main too keeps the card in review with the wait reason and no send-back", async () => {
     const id = await inReview();
-    mainFailed = ["gates:fast"];
+    mainFailed = ["e2e (3)"];
     turnRed(id);
     await sweep!();
     const after = svc.get(id)!;
     expect(after.task.status).toBe("review");
-    expect(after.task.waitReason).toBe(`${INHERITED_RED_WAIT}gates:fast`);
+    expect(after.task.waitReason).toBe(`${INHERITED_RED_WAIT}e2e-ci`);
     expect(after.comments.some((c) => c.content.startsWith(RED_BOUNCE_NOTE))).toBe(false);
   }, 30_000);
 
   test("when main turns green the wait is released and the card is measured again", async () => {
     const id = await inReview();
-    mainFailed = ["gates:fast"];
+    mainFailed = ["e2e (3)"];
     turnRed(id);
     await sweep!();
     mainFailed = [];
@@ -82,4 +82,20 @@ describe("an inherited red waits instead of bouncing", () => {
     await sweep!();
     expect(svc.get(id)!.task.status).toBe("in_progress");
   }, 30_000);
+
+  test("a pending newest commit of main does not hide the red of the last concluded one", async () => {
+    const id = await inReview();
+    mainFailed = ["e2e (1)"];
+    pendingTip = true;
+    turnRed(id);
+    await sweep!();
+    expect(svc.get(id)!.task.waitReason).toBe(`${INHERITED_RED_WAIT}e2e-ci`);
+  }, 30_000);
+
+  test("the card checks map to the real job names of main", () => {
+    expect(inheritedRed(["unit-ci"], ["unit"], () => 0)).toBe("unit-ci");
+    expect(inheritedRed(["gates-ci"], ["gates-2"], () => 0)).toBe("gates-ci");
+    expect(inheritedRed(["gates:fast"], ["gates"], () => 0)).toBe("gates:fast");
+    expect(inheritedRed(["e2e-ci"], ["unit", "check"], () => 0)).toBeNull();
+  });
 });
