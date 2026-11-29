@@ -80,6 +80,12 @@ Restart=on-failure
 [Install]
 WantedBy=multi-user.target
 EOS
+# Restart without loss: broker on, detached turns outlive `systemctl restart` (one text for every
+# node, node-pool's lossless_dropin()).
+mkdir -p /etc/systemd/system/topics.service.d
+cat > /etc/systemd/system/topics.service.d/lossless.conf <<'EOS'
+@LOSSLESS_DROPIN@
+EOS
 systemctl daemon-reload
 systemctl enable --now topics.service
 touch /var/lib/topics-node-ready

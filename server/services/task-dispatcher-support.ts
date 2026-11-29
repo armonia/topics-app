@@ -7,6 +7,7 @@ import { languageDirective } from "../lib/topics-agent-prompt";
 import { resolveOutputLanguage } from "./app-settings";
 import { OUTPUT_LANGUAGES, type OutputLanguage } from "../../shared/types";
 import { hasCommandShell } from "../lib/command-process";
+import { clockHM, dayOf, deviceTimeZone } from "../lib/device-time-zone";
 
 
 /** Fallback retry cap when a board's setting can't be read (default 2). */
@@ -15,6 +16,24 @@ export const MIRROR_KEY_PREFIX = "node-run:";
 
 export function isMirrorCard(t: { claudeTaskId?: string | null } | null | undefined): boolean {
   return !!t?.claudeTaskId?.startsWith(MIRROR_KEY_PREFIX);
+}
+
+/**
+ * The user's clock as ONE sentence for every envelope an agent starts from: the
+ * kickoff, the fan-out kickoff and the resume. Their time zone and the local
+ * time right now.
+ *
+ * It is resolved HERE, on the server that dispatches, and written into the
+ * text, because the agent may run on a remote node whose own clock is UTC: left
+ * to itself it would answer "ready by 17:00" in the node's zone. The zone is the
+ * user's setting or, by default, the device's own (`deviceTimeZone()`), re-read
+ * on every call so a laptop that crossed a border is followed the same day.
+ * The resume carries it too: it is the only message in front of an agent that
+ * comes back hours later, possibly in another country.
+ */
+export function userClockLine(nowMs: number = Date.now()): string {
+  const timeZone = deviceTimeZone();
+  return `THE USER'S CLOCK: their time zone is ${timeZone} and it is ${dayOf(nowMs, timeZone)} ${clockHM(nowMs, timeZone)} there now. Every time of day you tell the user (a deadline, a "ready by", a scheduled run) is in THAT zone and names it when it could be misread; a time that belongs to a client or a third party stays in its own zone.`;
 }
 
 export const DEFAULT_RETRY_CAP = 2;
