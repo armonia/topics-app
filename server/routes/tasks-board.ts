@@ -884,6 +884,38 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // phase (2882b9fb, 14/11, main red on the bundle). Only "Landa e pubblica" goes online directly.
         const said = typeof body?.comment === "string" ? body.comment.trim() : "";
         // "Already on main" is a merge a land saw, not a deduced `landed` (c2908b93): that one enters the phase.
+        // Merge switch off and code to land: the card waits in review with the land spelled out. Shared by
+        // the normal approve and by `force` (the red-checks override clears the checks gate only, never this).
+        const holdForLand = (c: NonNullable<typeof cur>): Response | null => {
+        const codeToLand = hasCodeToLand(c);
+        if (codeToLand && !isLandActionLabel(said)) {
+          let autoMergeOn = true;
+          try { autoMergeOn = svc.getBoardSettings(bReview.projectId).dispatchAutoMerge; }
+          catch (err) { console.warn("[review] board settings unreadable for", bReview.projectId, err); autoMergeOn = false; }
+          if (!autoMergeOn) {
+            try {
+              svc.addComment({
+                taskId: bReview.taskId, author: "system", kind: "comment",
+                replaces: "Pronta per il land:",
+                content:
+                  "Pronta per il land: il merge automatico è spento per questa board " +
+                  "(impostazioni della board, «Fondi su main quando la card arriva in Done»). " +
+                  `Il lavoro resta sul branch \`${c.deliveryBranch}\`. ` +
+                  "Premi «Landa su main» sulla card per fonderlo: la card chiude da sola quando main lo confermerà.",
+              });
+            } catch { /* the card stays in review below either way */ }
+            const noted = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? c;
+            broadcastToAll({ type: "task:updated", projectId: bReview.projectId, task: noted });
+            return json(noted, 202);
+          }
+        }
+          return null;
+        };
+        if (cur && cur.status === "review" && cur.deliveryBranch && body?.force === true
+          && body?.superseded !== true && !isPublishActionLabel(said)) {
+          const held = holdForLand(cur);
+          if (held) return held;
+        }
         if (cur && cur.status === "review" && cur.deliveryBranch && !landedOnMain(ctx.db, cur)
           && !isPublishActionLabel(said) && body?.force !== true
           // `superseded` says "this branch will never land": the CI phase would land it (card 619e3a6d,
@@ -932,28 +964,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // session) closes as before: `hasCodeToLand` is the SAME reading the client makes for the land
           // button, so a card never waits in review for a button nobody draws. The words of the land
           // button are the person asking for the land itself, which `interceptBoardAction` below queues.
-          const codeToLand = hasCodeToLand(curForCi);
-          if (codeToLand && !isLandActionLabel(said)) {
-            let autoMergeOn = true;
-            try { autoMergeOn = svc.getBoardSettings(bReview.projectId).dispatchAutoMerge; }
-            catch (err) { console.warn("[review] board settings unreadable for", bReview.projectId, err); autoMergeOn = false; }
-            if (!autoMergeOn) {
-              try {
-                svc.addComment({
-                  taskId: bReview.taskId, author: "system", kind: "comment",
-                  replaces: "Pronta per il land:",
-                  content:
-                    "Pronta per il land: il merge automatico è spento per questa board " +
-                    "(impostazioni della board, «Fondi su main quando la card arriva in Done»). " +
-                    `Il lavoro resta sul branch \`${curForCi.deliveryBranch}\`. ` +
-                    "Premi «Landa su main» sulla card per fonderlo: la card chiude da sola quando main lo confermerà.",
-                });
-              } catch { /* the card stays in review below either way */ }
-              const noted = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? curForCi;
-              broadcastToAll({ type: "task:updated", projectId: bReview.projectId, task: noted });
-              return json(noted, 202);
-            }
-          }
+          const held = holdForLand(curForCi);
+          if (held) return held;
         }
       }
       try {
