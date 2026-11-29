@@ -39,9 +39,9 @@ const SUMMARY: WorktreeSummary = {
 describe("the capability and the three calls", () => {
   test("readVersion says whether the node speaks the worktree routes", async () => {
     const now = recordingClient(() => json({ version: "2.9.0", worktreeStandard: 1 }));
-    expect(await now.c.readVersion({ baseUrl: BASE, token: "t" })).toEqual({ version: "2.9.0", worktreeStandard: true });
+    expect(await now.c.readVersion({ baseUrl: BASE, token: "t" })).toEqual({ version: "2.9.0", worktreeStandard: true, hostname: null });
     const old = recordingClient(() => json({ version: "2.8.0" }));
-    expect(await old.c.readVersion({ baseUrl: BASE, token: "t" })).toEqual({ version: "2.8.0", worktreeStandard: false });
+    expect(await old.c.readVersion({ baseUrl: BASE, token: "t" })).toEqual({ version: "2.8.0", worktreeStandard: false, hostname: null });
   });
 
   test("summary, policy and cleanup go to the node routes with the node cookie and never a delegation", async () => {
@@ -93,7 +93,7 @@ describe("the heartbeat stores what the node reports", () => {
       readRun: async () => { throw new NodeError("not_found", "nf", 404); },
       readVersion: async ({ baseUrl }) => {
         if (baseUrl.includes("silent")) throw new Error("no version route");
-        return { version: "2.9.0", worktreeStandard: baseUrl.includes("current") };
+        return { version: "2.9.0", worktreeStandard: baseUrl.includes("current"), hostname: null };
       },
       worktreeSummary: async ({ baseUrl }) => { asked.push(baseUrl); return { summary: SUMMARY }; },
     };
