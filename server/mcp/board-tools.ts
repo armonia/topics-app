@@ -318,6 +318,27 @@ export async function callCancelMailWait(
   return res?.cancelled ? `Wait ${toolArgs.wait_id} cancelled: no wake will follow.` : `Wait ${toolArgs.wait_id} was not open any more (already completed or cancelled).`;
 }
 
+export async function callReadMail(args: ParsedArgs, toolArgs: { mailbox?: unknown; id?: unknown }, fetchImpl: typeof fetch = fetch): Promise<string> {
+  for (const name of ["mailbox", "id"] as const) {
+    if (typeof toolArgs?.[name] !== "string" || !(toolArgs[name] as string).trim()) throw new Error(`read_mail: '${name}' (string) is required`);
+  }
+  const res = await httpJson<{ text?: string }>(args, "POST", `/api/sessions/${encodeURIComponent(args.sessionKey)}/mail/read`, { mailbox: toolArgs.mailbox, id: toolArgs.id }, fetchImpl);
+  return res?.text ?? "";
+}
+
+export async function callSearchMail(
+  args: ParsedArgs,
+  toolArgs: { mailbox?: unknown; from?: unknown; subject_contains?: unknown; since?: unknown; limit?: unknown },
+  fetchImpl: typeof fetch = fetch,
+): Promise<string> {
+  if (typeof toolArgs?.mailbox !== "string" || !toolArgs.mailbox.trim()) throw new Error("search_mail: 'mailbox' (string) is required");
+  const body: Record<string, unknown> = { mailbox: toolArgs.mailbox };
+  for (const name of ["from", "subject_contains", "since"] as const) if (typeof toolArgs[name] === "string" && toolArgs[name]) body[name] = toolArgs[name];
+  if (typeof toolArgs.limit === "number" && Number.isFinite(toolArgs.limit)) body.limit = toolArgs.limit;
+  const res = await httpJson<{ text?: string }>(args, "POST", `/api/sessions/${encodeURIComponent(args.sessionKey)}/mail/search`, body, fetchImpl);
+  return res?.text ?? "";
+}
+
 export async function callLabelTask(
   args: ParsedArgs,
   toolArgs: { task_id?: unknown; labels?: unknown },
