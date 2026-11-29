@@ -10,6 +10,7 @@
  * Guests never get here: `isGuestAllowedPath` is an allowlist and this path is not in it.
  */
 import type { Database } from "bun:sqlite";
+import { readJsonObject } from "../lib/json-body";
 import { currentMailboxes } from "../mail/inbox/wiring";
 import { actionHistory, createRule, listRules, moveRule, removeRule, updateRule } from "../mail/rules/store";
 import { RuleRefused } from "../mail/rules/types";
@@ -17,12 +18,7 @@ import type { AppContext, RouteHandler } from "../types";
 
 export function createMailRulesRouter(ctx: AppContext, db: Database): RouteHandler {
   const { json } = ctx;
-  const body = async (req: Request): Promise<Record<string, unknown>> => {
-    try {
-      const parsed = await req.json();
-      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-    } catch { return {}; }
-  };
+  const body = readJsonObject;
   const boxes = () => currentMailboxes().filter((box) => box.rulesEnabled).map((box) => ({
     name: box.name, canDraft: !!box.adapter?.canDraft, hasModel: !!box.classifier,
   }));
