@@ -6,12 +6,22 @@
  * on a question nobody polls any more (a restart, an agent that stopped), and
  * every outcome written in the delivery register: see
  * `lib/outbound-mail-ledger.ts` for its states and the boot rule.
+ *
+ * A SEND THAT WAS CUT RESUMES BY ITSELF (decided 28/11). A row left `unknown`
+ * (the server stopped mid-send, or the CLI hit its deadline) is reconciled after
+ * a wait: the sent folder of the account is searched read-only
+ * (`lib/outbound-mail-reconcile.ts`) and the row moves with a conditional
+ * transition of the register, so a boot timer, a retry timer and a second boot
+ * cannot both send. Found: delivered, never resent. Proven absent (Gmail): sent
+ * again, once per row (`MAIL_SENDS_CAP`). Anything less than proof: left
+ * `unknown` and told once.
  */
 import type { Database } from "bun:sqlite";
 import { CLI_SEARCH_DIRS, resolveCliPath, runCli } from "../lib/outbound-cli";
 import { OutboundConfigError, pickAccount, readMailConfig, type EnvMap, type MailAccount } from "../lib/outbound-config";
 import { CONFIRM_LABEL } from "../lib/outbound-gate";
-import { createMailLedger, messageIdOf, registerPendingMailAnswer, type MailLedger, type MailPayload, type MailSentRecord } from "../lib/outbound-mail-ledger";
+import { createMailLedger, DEADLINE_DETAIL, messageIdOf, pickChatMailRow, registerPendingMailAnswer, registerMailChatAnswer, type MailLedger, type MailPayload, type MailSentRecord } from "../lib/outbound-mail-ledger";
+import { READ_OUTPUT_CHARS, reconcileMail, SENT_LOOKBACK_MS } from "../lib/outbound-mail-reconcile";
 import { discardStaging, verifyFrozen } from "../lib/outbound-staging";
 
 /** The subject line is quoted in the card trace; a book is not a subject. */
@@ -92,10 +102,38 @@ export interface MailSendDeps {
   cliTimeoutMs: number;
   trace: (sessionKey: string, line: string) => boolean;
   json: (data: unknown, status?: number) => Response;
+  /**
+   * How long after a cut the sent folder is searched. Default: the CLI deadline
+   * plus 30 s, because a CLI child orphaned by the dead server may still be
+   * finishing its send, and Gmail search must have indexed it.
+   */
+  reconcileDelayMs?: number;
+  /** The waits before each new search when one fails; after the last the card is told once. */
+  reconcileRetryMs?: number[];
+  /** Injected so a test does not sleep for minutes. Default: an unref'd `setTimeout`. */
+  schedule?: (run: () => void, ms: number) => void;
 }
+
+/**
+ * The person's yes is one send; the server adds at most one of its own. A
+ * resend that is cut again (a big attachment on a slow link, a CLI that hangs)
+ * is told once and left to a person, never sent in a loop.
+ */
+const MAIL_SENDS_CAP = 2;
+
+/** 1, 5, 15 and 60 minutes: a mailbox that does not answer now is given an hour, then the next boot. */
+const RECONCILE_RETRY_MS = [60_000, 5 * 60_000, 15 * 60_000, 60 * 60_000];
+
+const detachedTimer = (run: () => void, ms: number): void => {
+  const timer = setTimeout(run, ms);
+  timer.unref?.();
+};
 
 export function createMailSend(deps: MailSendDeps) {
   const { trace, json, env, cliTimeoutMs } = deps;
+  const reconcileDelayMs = deps.reconcileDelayMs ?? cliTimeoutMs + 30_000;
+  const retryMs = deps.reconcileRetryMs ?? RECONCILE_RETRY_MS;
+  const schedule = deps.schedule ?? detachedTimer;
   // THE REGISTER OF THE SENDS, the schedule engine's own (`deliveries`): see
   // `lib/outbound-mail-ledger.ts` for the states and why there is no second one.
   const ledger = deps.ledger ?? createMailLedger(deps.db);
@@ -194,14 +232,39 @@ export function createMailSend(deps: MailSendDeps) {
       ...(frozen.dir ? { cwd: frozen.dir } : {}),
       timeoutMs: cliTimeoutMs,
     });
+    if (run.timedOut) {
+      // A CLI killed at its deadline may have sent already: that is `unknown`,
+      // not a failure, and the sent folder decides (see `reconcile`). The copies
+      // stay, because a mail proven absent goes out again with them.
+      const seconds = Math.round(cliTimeoutMs / 1000);
+      const reason = `${DEADLINE_DETAIL} ${seconds}s: it may have sent the mail`;
+      if (key) {
+        ledger.registry.finish(key, "unknown", reason);
+        const then = account.transport === "exchange"
+          ? "se la trovo la segno come partita, altrimenti non la rimando da solo: questa casella mette la copia negli inviati solo dopo averla spedita"
+          : "la rimando solo se non risulta partita";
+        trace(sessionKey, `Invio forse partito (${account.name} a ${to}, oggetto "${quoted}"): la CLI non ha risposto entro ${seconds} secondi. Controllo la posta inviata fra poco: ${then}.`);
+        // THE CHECK WAITS FOR THE REAL SENDER TO BE GONE. The kill reaches the
+        // direct child only, and the `gws` launcher runs the real binary as its
+        // own child, which keeps uploading with the pipes inherited. Searched
+        // while it still runs, the folder would say absent and the resend
+        // would be a double; `drained` settles when the last holder of the
+        // pipes exits. One that never exits leaves the row to the next boot.
+        const check = () => scheduleReconcile(key, 0, reconcileDelayMs);
+        if (run.drained) void run.drained.then(check);
+        else check();
+      } else {
+        discardStaging(frozen.dir);
+        trace(sessionKey, `Invio forse partito (${account.name} a ${to}, oggetto "${quoted}"): la CLI non ha risposto entro ${seconds} secondi. Non la rimando da solo.`);
+      }
+      return { status: 200, body: { unknown: true, reason } };
+    }
     // The CLI has read them, whichever way it went: nothing is waiting for
     // these bytes any more.
     discardStaging(frozen.dir);
-    const failure = run.timedOut
-      ? `the CLI did not answer within ${Math.round(cliTimeoutMs / 1000)}s`
-      : run.exitCode !== 0
-        ? `the CLI exited ${run.exitCode}: ${(run.stderr || run.stdout).trim().slice(0, 400)}`
-        : "";
+    const failure = run.exitCode !== 0
+      ? `the CLI exited ${run.exitCode}: ${(run.stderr || run.stdout).trim().slice(0, 400)}`
+      : "";
     if (failure) {
       // Final for this key: a retry of the same call reads this, it never
       // starts the CLI again.
@@ -223,12 +286,108 @@ export function createMailSend(deps: MailSendDeps) {
     return { status: 200, body: { sent: true, ...record } };
   };
 
-  // BOOT: a mail that was leaving when the last process stopped may be out.
-  // It is never sent again by itself, and the card says so once.
-  try {
-    for (const { payload } of ledger.recoverAtBoot()) {
-      trace(payload.sessionKey, `Invio forse partito (${payload.account} a ${payload.to}, oggetto "${shortSubject(payload.subject)}"): il server si e' fermato mentre la mail partiva. Non la rimando da solo: controlla la posta inviata prima di chiederla di nuovo.`);
+  /** The one-line name of a mail on the card: who, to whom, which subject. */
+  const named = (m: MailPayload) => `${m.account} a ${m.to}, oggetto "${shortSubject(m.subject)}"`;
+
+  /** Writes `line` on the card only the first time `what` is told for this row. */
+  const tellOnce = (key: string, m: MailPayload, what: string, line: string): void => {
+    if (ledger.markTold(key, what)) trace(m.sessionKey, line);
+  };
+
+  function scheduleReconcile(key: string, attempt: number, ms: number): void {
+    schedule(() => {
+      void reconcile(key, attempt).catch((error) => console.warn("[outbound] sent-folder check failed:", error));
+    }, ms);
+  }
+
+  /** What cut the send, as the card reads it: a deadline is not a stop of the server. */
+  const cutPhrase = (cutBy: "stop" | "deadline") => (cutBy === "deadline"
+    ? "la CLI non aveva risposto in tempo mentre la mail partiva"
+    : "il server si era fermato mentre la mail partiva");
+
+  /** Two timers of this process on one key do not search at once; the register guards the rest. */
+  const reconciling = new Set<string>();
+
+  /**
+   * THE SENT FOLDER DECIDES what a cut send becomes. Only a row still
+   * `unknown` and not `settled` is looked at, and every move is a conditional
+   * transition of the register, true for one caller only.
+   */
+  async function reconcile(key: string, attempt: number): Promise<void> {
+    if (reconciling.has(key)) return;
+    const entry = ledger.reconcilable(key);
+    if (!entry) return;
+    const { payload: message, createdAtMs, attempts, cutBy } = entry;
+    const cut = cutPhrase(cutBy);
+    reconciling.add(key);
+    try {
+      let account: MailAccount;
+      let file: string;
+      try {
+        account = pickAccount(readMailConfig(env), message.account);
+        file = resolveCliPath(account.cli, account.transport === "exchange" ? "TOPICS_MAIL_EDM_CLI" : "TOPICS_MAIL_CLI", { searchDirs: deps.searchDirs });
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        tellOnce(key, message, "no-account", `Invio forse partito (${named(message)}): ${cut} e non posso controllare la posta inviata (${reason}). Resta in sospeso: riprovo al prossimo avvio, non la rimando senza controllo.`);
+        return;
+      }
+      const result = await reconcileMail({
+        account,
+        payload: message,
+        createdAtMs,
+        others: ledger.otherSentMail(key, createdAtMs - SENT_LOOKBACK_MS),
+        run: (argv) => runCli({ file, argv, env: childEnv(), timeoutMs: cliTimeoutMs, maxOutputChars: READ_OUTPUT_CHARS }),
+      });
+      if (result.kind === "found") {
+        // Traced before the move, as `sendConfirmed` does, so the record says
+        // whether the card got its line; `reconciling` keeps this process to
+        // one caller, and nothing else moves an `unknown` mail row.
+        const when = cutBy === "deadline" ? "era partita anche se la CLI non aveva risposto in tempo" : "era gia' partita prima del riavvio";
+        const traced = trace(message.sessionKey, `Mail ${named(message)}: ${when} (trovata nella posta inviata): non la rimando.`);
+        const record: MailSentRecord = { account: account.name, to: message.to, subject: shortSubject(message.subject), traced, messageId: result.id };
+        if (ledger.registry.settleFound(key, JSON.stringify(record))) discardStaging(message.frozen.dir);
+        return;
+      }
+      if (result.kind === "absent") {
+        if (attempts >= MAIL_SENDS_CAP) {
+          if (!ledger.settle(key, "absent after the one resend the server makes by itself")) return;
+          discardStaging(message.frozen.dir);
+          tellOnce(key, message, "settled", `Mail ${named(message)}: non risulta partita, ma l'ho gia' rimandata una volta e anche quell'invio si e' interrotto (${cut}). Non la rimando ancora da sola: se serve, chiedila di nuovo.`);
+          return;
+        }
+        if (!ledger.registry.resume(key, MAIL_SENDS_CAP)) return;
+        trace(message.sessionKey, `Mail ${named(message)}: ${cut} e non risulta partita (non e' nella posta inviata): la rimando.`);
+        await sendConfirmed(message, account, key);
+        return;
+      }
+      if (result.kind === "ambiguous" || result.kind === "unproven") {
+        if (!ledger.settle(key, result.kind === "ambiguous" ? `ambiguous (${result.why}): ${result.ids.join(", ")}` : result.reason)) return;
+        discardStaging(message.frozen.dir);
+        const why = result.kind === "ambiguous"
+          ? result.why === "other-row"
+            ? "dopo la domanda e' partita da Topics un'altra mail con lo stesso oggetto agli stessi destinatari, quindi non so dire se questa sia partita"
+            : "dopo la domanda e' partita una mail con lo stesso oggetto agli stessi destinatari ma con un testo diverso"
+          : account.transport === "exchange"
+            ? "non la trovo negli elementi inviati, ma questa casella ci mette la copia solo dopo averla spedita, quindi puo' essere partita lo stesso"
+            : `non posso provare che non sia partita (${result.reason})`;
+        tellOnce(key, message, "settled", `Mail ${named(message)}: ${cut} e ${why}. Non la rimando da solo: se non e' arrivata, chiedila di nuovo.`);
+        return;
+      }
+      if (attempt < retryMs.length) {
+        scheduleReconcile(key, attempt + 1, retryMs[attempt]);
+        return;
+      }
+      tellOnce(key, message, "exhausted", `Invio forse partito (${named(message)}): ${cut} e non sono riuscito a controllare la posta inviata (${result.reason}). Resta in sospeso: riprovo al prossimo avvio, non la rimando senza controllo.`);
+    } finally {
+      reconciling.delete(key);
     }
+  }
+
+  // BOOT: a mail that was leaving when the last process stopped may be out.
+  // Every such row not settled yet is checked against the sent folder after
+  // the wait, including one a previous boot scheduled and never reached.
+  try {
+    for (const { key } of ledger.recoverAtBoot()) scheduleReconcile(key, 0, reconcileDelayMs);
   } catch {
     // A database without the register (a test double, a broken file) has no
     // mail to recover; the routes below still answer.
@@ -236,8 +395,7 @@ export function createMailSend(deps: MailSendDeps) {
 
   // A yes on a question nobody is polling any more (a restart, an agent
   // that stopped) is still a yes to THAT message: the server sends from the row.
-  registerPendingMailAnswer((askId, answer) => {
-    const key = ledger.pendingByAsk(askId);
+  const answerPending = (key: string | null, answer: string): boolean => {
     const message = key ? ledger.registry.payloadOf<MailPayload>(key) : null;
     if (!key || !message) return false;
     const quoted = shortSubject(message.subject);
@@ -263,6 +421,17 @@ export function createMailSend(deps: MailSendDeps) {
     if (!ledger.registry.start(key)) return true;
     void sendConfirmed(message, account, key).catch((error) => console.warn("[outbound] send from the register failed:", error));
     return true;
+  };
+  registerPendingMailAnswer((askId, answer) => answerPending(ledger.pendingByAsk(askId), answer));
+  registerMailChatAnswer((sessionKey, toolCallId, questions, answer) => {
+    const rows = ledger.rowsByToolCall(sessionKey, toolCallId);
+    // An answer with no text is no click on a mail: nothing is closed by it.
+    if (!answer) return rows.length ? "empty" : "none";
+    const picked = pickChatMailRow(rows, questions);
+    if (picked === "none" || picked === "mismatch") return picked;
+    // Any state but `pending` was settled already: a late click touches nothing.
+    if (picked.row.state !== "pending") return "settled";
+    return answerPending(picked.row.key, answer) ? "answered" : "none";
   });
 
   return { ledger, answerKnown, sendConfirmed };

@@ -259,18 +259,19 @@ describe("squash gia' su main, ramo vivo", () => {
     }
   }, 30_000);
 
-  test("il ramo ha lavoro NON su main: nessuna regressione, «dirty-checkout»", async () => {
+  test("il ramo ha lavoro NON su main: nessuna regressione, «dirty-overlap»", async () => {
     const { repo, branch } = repoWithSquashedBranch();
     try {
       // Add real work to the branch via a side worktree, keeping the checkout on main.
       const wt = mkdtempSync(join(tmpdir(), "land-squash-wt-"));
       git(repo, "worktree", "add", "-q", "-f", wt, branch);
-      commit(wt, "c.txt", "new work\n", "work c");
+      // The branch edits the file the shared checkout has dirty, and the two do not merge: the overlap stops the land.
+      commit(wt, "tracked.txt", "branch edit\n", "work c");
       git(repo, "worktree", "remove", "--force", wt);
       const res = await land(repo, branch).tryMerge("t-sq-3", "Card squashata");
       expect(res.status).toBe("skipped");
       if (res.status !== "skipped") return;
-      expect(res.code).toBe("dirty-checkout");
+      expect(res.code).toBe("dirty-overlap");
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }

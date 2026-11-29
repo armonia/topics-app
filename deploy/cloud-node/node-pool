@@ -12,7 +12,24 @@ guardiano fa sì che quel nodo esista quando serve e non costi quando non serve.
   node-pool stato       posti, server, spesa del mese del pool
   node-pool spegni      cancella subito ogni server del pool
   node-pool permanent-ci    installa o riallinea i runner della CI sul nodo permanente (deploy/permanent-node/ci-runners.sh)
+  node-pool uplink      only the uplink half of giro: on a secondary, tunnel to the primary up and paired as a node
+  node-pool handover-check  exit 0 only once a real handover named this host primary (ExecStartPre, see below)
   node-pool --selftest  le decisioni pure, senza rete
+
+Runs on the primary, whichever computer it is: launchd on macOS, the systemd timer next to this file on
+Linux (node-pool-giro.timer). On a secondary the giro manages no node, it only keeps this computer
+paired to the primary through its own outbound tunnel (UPLINK_CONF, see "this computer as a node").
+
+`local_role()` reads "nothing chosen yet" as primary unless this host already has a channel to another
+primary (the single-computer default, by design: see openspec/changes/nodo-principale-a-mano T5). That
+channel is only recorded from 18/11 on (migration 20261119100000-node-devices.sql): a node paired before
+that date has none, so it reads "primary" there too. `local_role()` keeps that fallback on purpose — it
+is what lets a freshly booted Mac stay primary before any switch ever ran — but the Linux timer must
+never be fooled by it: installing it on an already-paired host (the permanent CI node, or any host before
+its real handover) would give the pool two writers. That is why `node-pool-giro.service` gates on
+`handover-check`/`explicit_primary()`, a stricter question than `local_role()`: it is "primary" only when
+`primary-state.json` NAMES this host, never on the "nothing chosen" fallback. Install the timer only
+after `primary switch` (T4) has run on this host.
 
 Memorie e regole degli agenti (harness-sync, accanto a questo file): a ogni giro lancia, staccato, `harness-sync run`
 con i nodi pronti; dopo un riallineamento del codice lo forza. Cosa e dove sta in ~/.topics/harness-sync.config.json
@@ -34,7 +51,7 @@ Claude).
 import base64, datetime, json, math, os, signal, ssl, subprocess, sys, time, urllib.request
 
 HOME = os.path.expanduser("~")
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.realpath(__file__))  # realpath: launchd runs a symlink to this file
 API = "https://api.hetzner.cloud/v1"
 MAC = os.environ.get("NODE_POOL_MAC", "https://127.0.0.1:3333")
 MAC_DB = os.environ.get("NODE_POOL_MAC_DB", os.path.join(HOME, "Projects/topics-app/data/topics.db"))
@@ -42,8 +59,13 @@ APP_DIR = os.environ.get("NODE_POOL_APP_DIR", os.path.join(HOME, "Projects/topic
 ST = os.path.join(HOME, ".topics/node-pool")
 STATE = os.path.join(ST, "state.json")
 LOG = os.environ.get("NODE_POOL_LOG", os.path.join(HOME, ".claude/jarvis/logs/node-pool.log"))
-KEY = os.path.join(HOME, ".ssh/offload_hetzner")
-TETTO_BIN = os.path.join(HOME, "bin/hetzner-tetto")
+KEY = os.environ.get("NODE_POOL_SSH_KEY", os.path.join(HOME, ".ssh/offload_hetzner"))
+TETTO_BIN = os.environ.get("NODE_POOL_TETTO", os.path.join(HOME, "bin/hetzner-tetto"))
+# Where this computer's Topics keeps primary-state.json and primary-retired.json (server/lib/data-dir.ts resolveAppDataDir)
+APP_DATA = os.environ.get("NODE_POOL_APP_DATA_DIR") or os.environ.get("APP_DATA_DIR") or os.path.join(HOME, ".topics")
+# Secret-store name of the Hetzner token where there is no Keychain (scripts/secret-read.ts)
+HCLOUD_SECRET = os.environ.get("NODE_POOL_HCLOUD_SECRET", "hcloud-token")
+BUN = os.environ.get("NODE_POOL_BUN", "bun")
 STRUMENTI = os.environ.get("TOPICS_NODE_TOOLS", os.path.join(os.path.dirname(HERE), "node-tools.txt"))
 
 HARNESS_SYNC = os.path.join(HERE, "harness-sync")
@@ -70,7 +92,9 @@ def rport(sl):
     return PERMANENT_RPORT if sl.get("fixed") else RPORT + sl["n"]
 PERMANENT_NAME = os.environ.get("NODE_POOL_PERMANENT", "topics-permanent-node")
 PERMANENT_SLOT = 1
-PERMANENT_SLOTS_CI, PERMANENT_SLOTS_IDLE = 2, 4
+# Permanent-node slots: CI-busy and idle. Env-overridable; defaults are the installed values.
+PERMANENT_SLOTS_CI = int(os.environ.get("NODE_POOL_PERMANENT_SLOTS_CI", "3"))
+PERMANENT_SLOTS_IDLE = int(os.environ.get("NODE_POOL_PERMANENT_SLOTS_IDLE", "6"))
 CI_RUNNERS = int(os.environ.get("NODE_POOL_CI_RUNNERS", "4"))
 CI_REPO = "armonia/topics-app"
 
@@ -134,7 +158,7 @@ def permanent_slots(ci_busy):
 
 def selftest():
     assert billed_hours(0, 20 * 60) == 1 and billed_hours(0, 61 * 60) == 2
-    assert permanent_slots(0) == 4 and permanent_slots(3) == 2, "card del nodo permanente: 2 con la CI, 4 senza"
+    assert permanent_slots(0) == PERMANENT_SLOTS_IDLE and permanent_slots(3) == PERMANENT_SLOTS_CI, "permanent node slots: CI-busy vs idle"
     t0 = time.mktime((2026, 11, 3, 10, 0, 0, 0, 0, -1))
     sd = spend_daily({"created": t0, "eur_h": 0.0}, t0 + 5 * 86400)
     assert sd[0]["day"].endswith("-01") and sd[0]["eur"] == 0 and len(sd) == 8, "dal primo del mese a oggi"
@@ -182,12 +206,27 @@ class Lock:
 
 # ── Hetzner e Topics ────────────────────────────────────────────────────────────
 
+_TOKEN = []
+
+
 def token():
-    t = os.environ.get("HCLOUD_TOKEN") or subprocess.run(
-        ["security", "find-generic-password", "-s", "hcloud", "-a", "topics-nodes", "-w"],
-        capture_output=True, text=True).stdout.strip()
+    """The Hetzner token: the environment, else the Keychain on macOS, else the secret store on the primary
+    (age file, unlocked by systemd). Read once per run; it only ever travels through stdout and memory."""
+    if _TOKEN:
+        return _TOKEN[0]
+    t = os.environ.get("HCLOUD_TOKEN", "")
+    if not t and sys.platform == "darwin":
+        t = subprocess.run(["security", "find-generic-password", "-s", "hcloud", "-a", "topics-nodes", "-w"],
+                           capture_output=True, text=True).stdout.strip()
     if not t:
-        raise SystemExit("node-pool: token Hetzner hcloud/topics-nodes non leggibile")
+        try:
+            t = subprocess.run([BUN, os.path.join(APP_DIR, "scripts/secret-read.ts"), HCLOUD_SECRET], cwd=APP_DIR,
+                               capture_output=True, text=True, timeout=60).stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            t = ""
+    if not t:
+        raise SystemExit(f"node-pool: token Hetzner non leggibile (Keychain hcloud/topics-nodes o deposito {HCLOUD_SECRET})")
+    _TOKEN.append(t)
     return t
 
 
@@ -210,11 +249,25 @@ _CTX.check_hostname = False
 _CTX.verify_mode = ssl.CERT_NONE
 
 
-def mac(method, path, body=None, timeout=30):
-    req = urllib.request.Request(MAC + path, method=method, data=json.dumps(body).encode() if body is not None else None,
+def http_json(base, method, path, body=None, timeout=30):
+    req = urllib.request.Request(base + path, method=method, data=json.dumps(body).encode() if body is not None else None,
                                  headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout, context=_CTX) as r:
         return json.loads(r.read() or b"{}")
+
+
+def mac(method, path, body=None, timeout=30):
+    return http_json(MAC, method, path, body, timeout)
+
+
+def port_open(port, host="127.0.0.1", timeout=2):
+    """A listener answers on the port: a plain connect, the same on macOS and Linux (BSD `nc -G` is not on Linux)."""
+    import socket
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
 
 
 def pool_servers():
@@ -321,7 +374,8 @@ def recipe():
         t = f.read()
     with open(os.path.join(HERE, "logind-stale-sessions")) as f:
         guard = f.read().rstrip("\n")
-    return (t.replace("@LOGIND_GUARD@", guard).replace("@APT@", " ".join(apt)).replace("@NPM@", " ".join(npm))
+    return (t.replace("@LOGIND_GUARD@", guard).replace("@LOSSLESS_DROPIN@", lossless_dropin().rstrip("\n"))
+             .replace("@APT@", " ".join(apt)).replace("@NPM@", " ".join(npm))
              .replace("@NODE_MAJOR@", node_major).replace("@COMMIT@", commit_of_mac()))
 
 
@@ -394,7 +448,7 @@ def tunnel_alive(sl):
         os.kill(pid, 0)
     except OSError:
         return False
-    return subprocess.run(["nc", "-z", "-G", "2", "127.0.0.1", str(LPORT + sl["n"])], capture_output=True).returncode == 0
+    return port_open(LPORT + sl["n"])
 
 
 def open_tunnel(sl):
@@ -555,7 +609,7 @@ def delete(state, n, reason):
     state["slots"][str(n)] = {"n": n}
     save_state(state)
     # tray e `hetzner-tetto json` leggono il registro del tetto: va riscritto subito, non al giro dopo
-    if sid:
+    if sid and os.path.exists(TETTO_BIN):
         subprocess.run([TETTO_BIN, "stato"], capture_output=True, timeout=60)
 
 
@@ -604,7 +658,12 @@ def ensure_permanent(state, fx):
             log(f"posto {key}: card del nodo permanente a {want} (CI {'al lavoro' if ci_busy else 'ferma'})")
         except Exception as e:
             log(f"posto {key}: slots del nodo permanente non impostati: {e}")
-    align_permanent(sl, ip, key, commit_of_mac(), ci_busy)
+    # make the restart lossless BEFORE trusting it: the drop-in is idempotent and never restarts anything
+    dropin = ensure_lossless_dropin(ip, pending=bool(sl.get("lossless_pending")))
+    if dropin == "written":
+        sl["lossless_pending"] = True   # the running server was started without it
+    # persist: a hold on the seats is written to the state before the seats move, so a crash between laps finds it
+    align_permanent(sl, ip, key, commit_of_mac(), ci_busy, dropin=dropin is not None, persist=lambda: save_state(state))
     save_state(state)
     return sl
 
@@ -627,22 +686,203 @@ LOSSLESS_PROBE = (
 )
 
 
-def node_lossless(ip):
-    """True when the running server says a restart loses no turn (healthz `losslessRestart`):
-    its native turns live under the AI broker, which survives the restart."""
+KILLMODE_PROBE = "systemctl show topics.service -p KillMode --value"
+UNIT_DROPIN_DIR = "/etc/systemd/system/topics.service.d"
+LOSSLESS_DROPIN_FILE = os.path.join(HERE, "..", "permanent-node", "topics-lossless.conf")
+
+
+def lossless_dropin():
+    """The one text of the unit drop-in that makes a restart lossless (broker on, detached turns outlive
+    `systemctl restart`). New nodes get it from user-data.sh.tmpl, ci-runners.sh installs the same file,
+    and every lap of the pool checks it on the permanent node."""
+    with open(LOSSLESS_DROPIN_FILE) as f:
+        return f.read()
+
+
+def dropin_script(text):
+    """Idempotent write of the lossless drop-in: replaces the file and reloads systemd only when the
+    content differs. Prints `written` or `unchanged`. Never restarts anything."""
+    b64 = base64.b64encode(text.encode()).decode()
+    return f"""set -e
+d={UNIT_DROPIN_DIR}
+f=$d/lossless.conf
+mkdir -p $d
+n=$(mktemp)
+trap 'rm -f $n' EXIT
+echo {b64} | base64 -d > $n
+if cmp -s $n $f; then echo unchanged
+else install -m 644 $n $f; systemctl daemon-reload; echo written; fi
+"""
+
+
+def ensure_lossless_dropin(ip, pending=False):
+    """Makes the node's unit lossless for its NEXT restart. Returns `written` (the file was written or
+    reloaded: the running server predates it), `unchanged`, or None (with the reason in the log) when it
+    cannot be written: then the old safety net applies. `pending`: the node is already marked as waiting
+    for the restart that adopts the drop-in (nothing more to load, no probe)."""
+    try:
+        r = ssh(ip, dropin_script(lossless_dropin()), timeout=60)
+    except Exception as e:
+        log(f"drop-in lossless non scritto sul nodo: {e}")
+        return None
+    out = (r.stdout or "").split()
+    if r.returncode != 0 or not out or out[-1] not in ("written", "unchanged"):
+        log(f"drop-in lossless non scritto sul nodo (exit {r.returncode}): {(getattr(r, 'stderr', '') or '').strip()[-200:]}")
+        return None
+    if out[-1] == "written":
+        log("drop-in lossless scritto sul nodo permanente (vale dal prossimo riavvio del server)")
+        return "written"
+    # the file is on disk as it should be, but a file that was never loaded (daemon-reload lost, node
+    # rebuilt from a snapshot) does not change what the unit does: if the node is not lossless, load it now
+    if pending:
+        return "unchanged"
+    ok, why = lossless_check(ip)
+    if ok:
+        return "unchanged"
+    try:
+        r = ssh(ip, "systemctl daemon-reload", timeout=60)
+    except Exception as e:
+        log(f"daemon-reload del drop-in lossless non riuscito: {e}")
+        return "unchanged"
+    if r.returncode != 0:
+        log(f"daemon-reload del drop-in lossless non riuscito (exit {r.returncode})")
+        return "unchanged"
+    log(f"drop-in lossless già sul nodo ma non attivo ({why}): ricaricato systemd, vale dal prossimo riavvio")
+    return "written"
+
+
+def lossless_check(ip):
+    """(ok, reason). Lossless means two things at once: the running server says so (healthz
+    `losslessRestart`, its native turns live under the AI broker) and systemd would not kill the broker
+    with the rest of the cgroup at the restart (KillMode other than control-group)."""
     r = ssh(ip, LOSSLESS_PROBE, timeout=30)
-    return r.returncode == 0 and '"losslessRestart":true' in (r.stdout or "").replace(" ", "")
+    if r.returncode != 0:
+        return False, f"ssh: exit {r.returncode} {(getattr(r, 'stderr', '') or '').strip()[-120:]}"
+    out = (r.stdout or "").replace(" ", "")
+    if not out.strip():
+        return False, "healthz senza risposta (token o porta del server non letti)"
+    if '"losslessRestart"' not in out:
+        return False, "healthz senza il campo losslessRestart"
+    if '"losslessRestart":true' not in out:
+        return False, "losslessRestart:false (il server è partito senza il broker)"
+    k = ssh(ip, KILLMODE_PROBE, timeout=30)
+    if k.returncode != 0:
+        return False, f"ssh: KillMode non letto (exit {k.returncode})"
+    if (k.stdout or "").strip() == "control-group":
+        return False, "KillMode=control-group (systemd ucciderebbe il broker al riavvio)"
+    return True, ""
 
 
-def align_permanent(sl, ip, key, c, ci_busy, now=None):
+def node_lossless(ip):
+    ok, why = lossless_check(ip)
+    if not ok:
+        log(f"nodo permanente non lossless: {why}")
+    return ok
+
+
+def ensure_commit_on_node(ip, c):
+    """(True, "") when the node's checkout has commit `c`. It asks origin first; a commit that exists only on
+    the Mac (a local land not pushed yet) comes in a bundle over ssh, the technique of sync_repo: without it
+    the `checkout` exits 128 and the node stays behind for hours."""
+    have = ssh(ip, f"su - topics -c 'cd topics-app && git fetch -q origin; git cat-file -e {c}^{{commit}}'", timeout=300)
+    if have.returncode == 0:
+        return True, ""
+    head = subprocess.run(["git", "-C", APP_DIR, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    if head != c:
+        return False, f"il commit {c[:10]} non è su origin e non è più la testa del Mac"
+    bundle = os.path.join(ST, f"node-{c[:10]}-{os.getpid()}{BUNDLE_SUFFIX}")
+    try:
+        # only what origin lacks: the node has just fetched origin, and the whole history is hundreds of MB
+        b = subprocess.run(["git", "-C", APP_DIR, "bundle", "create", bundle, "--not", "--remotes=origin", "--not", "HEAD"],
+                           capture_output=True, text=True, timeout=300)
+        if b.returncode != 0:
+            return False, f"git bundle: {(b.stderr or '')[-200:]}"
+        known = known_file(ip)
+        subprocess.run(["scp", "-q", "-i", KEY, "-o", "IPQoS=none", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
+                        "-o", f"UserKnownHostsFile={known}", bundle, f"root@{ip}:/tmp/{os.path.basename(bundle)}"], check=True, timeout=600)
+    except (subprocess.SubprocessError, OSError) as e:
+        return False, f"bundle non portato: {e}"
+    finally:
+        try:
+            os.remove(bundle)
+        except FileNotFoundError:
+            pass
+    remote = f"/tmp/{os.path.basename(bundle)}"
+    r = ssh(ip, f"trap 'rm -f {remote}' EXIT; chmod 644 {remote}; "
+                f"su - topics -c 'cd topics-app && git fetch -q {remote} HEAD && git cat-file -e {c}^{{commit}}'", timeout=300)
+    if r.returncode != 0:
+        return False, f"bundle non letto dal nodo: {(getattr(r, 'stderr', '') or '').strip()[-200:]}"
+    log(f"commit {c[:10]} portato al nodo permanente con un bundle (non è su origin)")
+    return True, ""
+
+
+def hold_seats(sl, key, running, persist=None):
+    """No new cards while the node waits for a restart that would cut the turns: seats go to 0 (the
+    server's meaning: no new cards, the running turns finish). Following the running count down is not
+    enough: a seat freed between two laps is refilled by the dispatcher's 10 s poll while a queue waits,
+    so the node never drains. `capped` is written to the state BEFORE the seats move (`persist`): a
+    crash of the pool between laps finds the hold and either goes on or gives the seats back.
+    True when the seats are closed."""
+    if not sl.get("machine_id"):
+        return True   # no machine row, no cards to keep out
+    if not sl.get("capped"):
+        log(f"posto {key}: nodo non ancora lossless, niente card nuove ({running} in corso)")
+    sl["capped"] = True
+    if persist:
+        persist()
+    if sl.get("slots") == 0:
+        return True
+    return set_slots(sl, key, 0)
+
+
+def adopt_lossless(sl, ip, key, ci_busy=0, persist=None):
+    """The drop-in is there but the running server started without it: restart as soon as no turn is in
+    flight, so from then on every restart is lossless. True while it still waits for the turns.
+    With no turn in flight the seats are closed first and the turns counted again right before the
+    restart: a card that starts in between would be cut by it."""
+    if node_lossless(ip):
+        sl.pop("lossless_pending", None)
+        return False
+    running = slot_busy(sl.get("machine_id"), running_only=True)
+    if running:
+        hold_seats(sl, key, running, persist)
+        return True
+    if not hold_seats(sl, key, 0, persist):
+        return True
+    if slot_busy(sl.get("machine_id"), running_only=True):
+        return True   # a card slipped in: keep holding until it ends
+    r = ssh(ip, "systemctl restart topics.service", timeout=600)
+    if r.returncode != 0:
+        log(f"posto {key}: riavvio per il broker fallito (exit {r.returncode})")
+        # do not leave the node closed behind a restart that keeps failing
+        if sl.pop("capped", None):
+            set_slots(sl, key, permanent_slots(ci_busy))
+        return True
+    log(f"posto {key}: server del nodo permanente riavviato col broker")
+    sl.pop("lossless_pending", None)
+    return False
+
+
+def align_permanent(sl, ip, key, c, ci_busy, now=None, dropin=False, persist=None):
     """Realign the node to the Mac commit WITHOUT ever taking slots away: a drain left the node at
     0 slots for hours behind long cards (measured 24-25/11: 7 drains, ~22 h in 27). Realign as soon as
-    no turn is in flight; if the node's server restarts losslessly, also with turns in flight."""
+    no turn is in flight; if the node's server restarts losslessly, also with turns in flight.
+    `dropin`: the lossless drop-in is on the node. A server that started before it is not lossless yet:
+    no new cards from the first lap and a restart as soon as no turn is in flight (`lossless_pending`);
+    without the drop-in the 6 hours of BEHIND_S stay the safety net."""
     now = now or time.time()
     # «aligned», not HEAD: a checkout that worked with a failed `bun install` moves HEAD
     # while the running node is still the old one
     if not c or sl.get("aligned") == c or sl.get("align_failed") == c:
-        sl.pop("behind_since", None)
+        # the last realign of this commit failed partway: the checkout may be at `c` with a failed
+        # `bun install`, and a restart would start that half-installed code. The realign retry does it.
+        failed_here = sl.get("align_failed") == c and sl.get("aligned") != c
+        if dropin and sl.get("lossless_pending") and not failed_here:
+            if adopt_lossless(sl, ip, key, ci_busy, persist):
+                return
+        # a failed commit leaves the node behind: the clock of «behind since» keeps running
+        if not c or sl.get("aligned") == c:
+            sl.pop("behind_since", None)
         sl["draining"] = False
         if sl.pop("capped", None) and sl.get("machine_id"):
             set_slots(sl, key, permanent_slots(ci_busy))
@@ -650,6 +890,7 @@ def align_permanent(sl, ip, key, c, ci_busy, now=None):
         # (la tray lo leggeva per sempre come «riallineamento fallito»)
         if sl.get("aligned") == c:
             sl.pop("align_failed", None)
+            sl.pop("align_error", None)
         return
     sl.setdefault("behind_since", now)
     if sl.get("draining"):
@@ -659,35 +900,62 @@ def align_permanent(sl, ip, key, c, ci_busy, now=None):
         set_slots(sl, key, permanent_slots(ci_busy))
     # cards without a turn in flight (waiting on a person) do not hold the restart
     running = slot_busy(sl.get("machine_id"), running_only=True)
-    if running and not node_lossless(ip):
-        if now - sl["behind_since"] >= BEHIND_S and sl.get("machine_id"):
-            # no new cards: the slots follow the running ones down, so the node frees up and realigns
-            if not sl.get("capped"):
-                log(f"posto {key}: nodo indietro da {int((now - sl['behind_since']) / 60)} min, niente card nuove ({running} in corso)")
-            sl["capped"] = True
-            if sl.get("slots") != running:
-                set_slots(sl, key, running)
-        return
+    lossless = None
+    if running:
+        lossless = node_lossless(ip)
+        if not lossless:
+            if dropin and sl.get("lossless_pending") and sl.get("machine_id"):
+                hold_seats(sl, key, running, persist)
+            elif now - sl["behind_since"] >= BEHIND_S and sl.get("machine_id"):
+                # no new cards: the slots follow the running ones down (never up: a hold at 0 stays), so
+                # the node frees up and realigns
+                if not sl.get("capped"):
+                    log(f"posto {key}: nodo indietro da {int((now - sl['behind_since']) / 60)} min, niente card nuove ({running} in corso)")
+                sl["capped"] = True
+                if sl.get("slots") is None or running < sl["slots"]:
+                    set_slots(sl, key, running)
+            return
+    if lossless is None:
+        lossless = node_lossless(ip)
+    # A restart that is not lossless cuts the turns that start while fetch, checkout and `bun install`
+    # run (up to 10 minutes): seats to 0 BEFORE any of it, the turns counted again right before the restart.
+    closed = not lossless and bool(sl.get("machine_id"))
+    if closed and not hold_seats(sl, key, 0, persist):
+        return   # seats not closed (API down): next lap
     # restart only if the checkout succeeded: a commit of the Mac not yet on origin would
     # otherwise restart Topics every minute; a failed commit is not retried until the next one
-    a = ssh(ip, "su - topics -c 'cd topics-app && git fetch -q origin && git checkout -q " + c +
-            " && export PATH=\"$HOME/.topics/bun/$(tr -d \"[:space:]\" < .bun-version):$PATH\" && bun install >/dev/null 2>&1'"
-            " && systemctl restart topics.service", timeout=600)
-    if a.returncode != 0:
+    have, err = ensure_commit_on_node(ip, c)
+    if have:
+        a = ssh(ip, "su - topics -c 'cd topics-app && git checkout -q " + c +
+                " && export PATH=\"$HOME/.topics/bun/$(tr -d \"[:space:]\" < .bun-version):$PATH\" && bun install >/dev/null 2>&1'",
+                timeout=600)
+        if a.returncode == 0 and closed and slot_busy(sl.get("machine_id"), running_only=True):
+            log(f"posto {key}: una card è partita prima del riavvio, aspetto che finisca")
+            return   # the hold stays: the next lap restarts at zero turns
+        if a.returncode == 0:
+            a = ssh(ip, "systemctl restart topics.service", timeout=600)
+        rc, err = a.returncode, (getattr(a, "stderr", "") or "")
+    else:
+        rc = 1
+    if rc != 0:
         sl["align_failed"] = c
+        sl["align_error"] = err.strip()[-300:]   # why, for whoever reads the state next; the clock behind keeps running
     else:
         sl["aligned"] = c
         sl.pop("align_failed", None)
+        sl.pop("align_error", None)
+        sl.pop("behind_since", None)
+        if dropin:
+            sl.pop("lossless_pending", None)   # the new server started with the drop-in
     global _REALIGNED
-    _REALIGNED = _REALIGNED or a.returncode == 0
-    log(f"posto {key}: nodo permanente riallineato a {c[:10]} (exit {a.returncode})")
-    sl.pop("behind_since", None)
+    _REALIGNED = _REALIGNED or rc == 0
+    log(f"posto {key}: nodo permanente riallineato a {c[:10]} (exit {rc})" + (f": {sl['align_error']}" if rc else ""))
     if sl.pop("capped", None):
         set_slots(sl, key, permanent_slots(ci_busy))
 
 
 # Files copied to the permanent node before ci-runners.sh runs: the runners script and the CI governor.
-PERMANENT_FILES = ("ci-runners.sh", "ci-governor.py", "ci-governor.service")
+PERMANENT_FILES = ("ci-runners.sh", "ci-governor.py", "ci-governor.service", "topics-lossless.conf")
 
 
 def push_permanent_files(ip, known):
@@ -769,13 +1037,313 @@ def run_harness_sync(targets, force=False):
 
 # ── comandi ─────────────────────────────────────────────────────────────────────
 
+# ── who is the primary, and this computer as a node of it ─────────────────────────────
+#
+# One writer for the pool: only the primary manages nodes (openspec/changes/nodo-principale-a-mano T5).
+# A computer that handed the primary over keeps running this same script, and its giro does one thing:
+# keep its own outbound tunnel to the primary open and stay paired there as a node. Outbound only,
+# because a laptop is reachable only in that direction:
+#   -R <node_port> on the primary -> this computer's node listener (TOPICS_TUNNEL_PORT, wants the pairing token)
+#   -L <api_port> here            -> the primary's main server, on its loopback: drives the pairing
+#   -L <hub_port> here            -> the primary's model hub, so ANTHROPIC_BASE_URL keeps its local address
+# Everything that varies between installations lives in UPLINK_CONF (absent = off):
+#   {"ssh": "<ssh destination>", "listener_port": N, "key": "...", "node_port": 3302, "api_port": 3502,
+#    "api_remote_port": 3333, "api_scheme": "https|http", "listener_scheme": "http|https",
+#    "hub_port": N, "hub_remote_port": N, "slots": N, "name": "..."}
+
+UPLINK_CONF = os.environ.get("NODE_POOL_UPLINK", os.path.join(ST, "uplink.json"))
+# api_port stays out of 3400-3450, the preview pool: a preview server there would pass for the tunnel.
+UPLINK_DEFAULTS = {"node_port": 3302, "api_port": 3502, "api_remote_port": 3333, "listener_scheme": "http"}
+
+
+def local_machine_id():
+    """The id the server itself compares with primaryMachineId, written by the server next to primary-state.json
+    (server/lib/primary-role.ts writeLocalMachineId). Never guessed from the hostname: a switch leaves rows
+    with a base_url and several hostnames, and only the server knows which row is its own."""
+    try:
+        with open(os.path.join(APP_DATA, "primary-local-id.json")) as f:
+            return (json.load(f) or {}).get("machineId") or None
+    except Exception:
+        return None
+
+
+def has_primary_channel():
+    """True when this server holds a channel to another primary (primary_state.channel_machine_id set, written
+    when it was paired as a secondary). None = the DB cannot say."""
+    import sqlite3
+    try:
+        db = sqlite3.connect(f"file:{MAC_DB}?mode=ro", uri=True, timeout=5)
+        try:
+            r = db.execute("select channel_machine_id from primary_state where id = 1").fetchone()
+        finally:
+            db.close()
+    except sqlite3.OperationalError as e:
+        # A server older than the roles has no such table: it is the sole primary it always was.
+        return False if "no such table" in str(e) else None
+    except Exception:
+        return None
+    return bool(r and r[0])
+
+
+def local_role():
+    """'primary', 'secondary' or 'unknown', from the files the server writes first
+    (server/lib/primary-role.ts, server/lib/primary-switch-markers.ts). No choice made = primary only while
+    this server has no channel to another primary (the server's own rule is the same file, but a node that was
+    never switched to is still a secondary of the primary it is paired with); anything unreadable = unknown,
+    and unknown manages nothing."""
+    if os.path.exists(os.path.join(APP_DATA, "primary-retired.json")):
+        return "secondary"
+    chosen = None
+    try:
+        with open(os.path.join(APP_DATA, "primary-state.json")) as f:
+            chosen = (json.load(f) or {}).get("primaryMachineId")
+    except FileNotFoundError:
+        pass
+    except Exception:
+        return "unknown"
+    if not chosen:
+        channel = has_primary_channel()
+        if channel is None:
+            return "unknown"
+        return "secondary" if channel else "primary"
+    here = local_machine_id()
+    if not here:
+        return "unknown"
+    return "primary" if chosen == here else "secondary"
+
+
+def explicit_primary():
+    """True only when primary-state.json exists and names THIS machine by choice: a real handover (T10)
+    ran and called `adopt()`. Unlike `local_role()`, this never falls back to "nothing chosen = primary":
+    a node paired before the channel was recorded (18/11, migration 20261118110000) has no channel and no
+    primary-state.json either, and would read as "primary" there too (see the module docstring and
+    openspec/changes/nodo-principale-a-mano T5 review). The pool giro must not be fooled by that case, so
+    it asks this stricter question instead of `local_role() == "primary"`."""
+    try:
+        with open(os.path.join(APP_DATA, "primary-state.json")) as f:
+            chosen = (json.load(f) or {}).get("primaryMachineId")
+    except Exception:
+        return False
+    here = local_machine_id()
+    return bool(chosen and here and chosen == here)
+
+
+def handover_check():
+    """ExecStartPre for the Linux timer: exits 1 until a real handover named this host primary, so the
+    giro never manages the pool from a host that merely has no channel on record."""
+    if explicit_primary():
+        return 0
+    print("node-pool: no handover named this host primary yet (primary-state.json), giro stays off", file=sys.stderr)
+    return 1
+
+
+def is_this_host(server):
+    """The Hetzner server is the machine running this script (its hostname is the server name)."""
+    import socket
+    return bool(server) and server.get("name") == socket.gethostname().split(".")[0]
+
+
+def uplink_conf():
+    try:
+        with open(UPLINK_CONF) as f:
+            c = json.load(f)
+    except FileNotFoundError:
+        return None
+    except Exception as e:
+        log(f"uplink: {UPLINK_CONF} illeggibile: {e}")
+        return None
+    if not isinstance(c, dict) or not c.get("ssh") or not c.get("listener_port"):
+        return None
+    return {**UPLINK_DEFAULTS, **c}
+
+
+def uplink_wants_hub(c):
+    return bool(c.get("hub_port") and c.get("hub_remote_port"))
+
+
+def uplink_argv(c, hub):
+    argv = ["ssh", "-N"]
+    if c.get("key"):
+        argv += ["-i", c["key"], "-o", "IdentitiesOnly=yes"]
+    argv += ["-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15",
+             "-o", "ServerAliveCountMax=3", "-o", "StrictHostKeyChecking=accept-new",
+             "-o", f"UserKnownHostsFile={os.path.join(ST, 'uplink_known_hosts')}",
+             "-R", f"127.0.0.1:{c['node_port']}:127.0.0.1:{c['listener_port']}",
+             "-L", f"127.0.0.1:{c['api_port']}:127.0.0.1:{c['api_remote_port']}"]
+    if hub:
+        argv += ["-L", f"127.0.0.1:{c['hub_port']}:127.0.0.1:{c['hub_remote_port']}"]
+    return argv + [c["ssh"]]
+
+
+def pid_alive(pid):
+    if not pid:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def listening_pids(port):
+    """Pids holding a loopback listener on the port (lsof, else ss), the same on macOS and Linux. Empty = unknown."""
+    import re
+    for argv in (["lsof", "-t", "-nP", f"-iTCP@127.0.0.1:{port}", "-sTCP:LISTEN"],
+                 ["ss", "-H", "-ltnp", f"sport = :{port}"]):
+        try:
+            out = subprocess.run(argv, capture_output=True, text=True, timeout=10).stdout
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if argv[0] == "ss":
+            pids = {int(x) for x in re.findall(r"pid=(\d+)", out)}
+        else:
+            pids = {int(x) for x in out.split() if x.isdigit()}
+        if pids:
+            return pids
+    return set()
+
+
+def uplink_alive(up, c):
+    """Alive = our ssh is running and it is the one listening on the api port: any other listener there is an
+    impostor (it would receive the pairing request), and counts as a dead tunnel."""
+    pid = up.get("pid")
+    return pid_alive(pid) and pid in listening_pids(c["api_port"])
+
+
+def is_ssh(pid):
+    """The saved pid is still our ssh, not a recycled number."""
+    try:
+        out = subprocess.run(["ps", "-o", "comm=", "-p", str(pid)], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return os.path.basename(out.strip()) == "ssh"
+
+
+def close_uplink(up):
+    pid = up.pop("pid", None)
+    up.pop("hub", None)
+    if pid_alive(pid) and is_ssh(pid):
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+
+
+def open_uplink(up, c):
+    # The hub port is this computer's own hub address: while a local hub still holds it the tunnel
+    # goes up without it (ExitOnForwardFailure would drop the node too), and a later giro adds it.
+    hub = uplink_wants_hub(c) and not port_open(c["hub_port"])
+    if uplink_wants_hub(c) and not hub:
+        log(f"uplink: porta {c['hub_port']} dell'hub occupata qui, tunnel senza hub")
+    p = subprocess.Popen(uplink_argv(c, hub), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    up["pid"], up["hub"] = p.pid, hub
+    for _ in range(20):
+        if uplink_alive(up, c):
+            return True
+        if p.poll() is not None:
+            break
+        time.sleep(1)
+    close_uplink(up)
+    return False
+
+
+def primary_api(c, method, path, body=None, timeout=30):
+    """The primary's main server through the -L: loopback there, the same trust node-pool has on its own server."""
+    last = None
+    for scheme in ([c["api_scheme"]] if c.get("api_scheme") else ["https", "http"]):
+        try:
+            return http_json(f"{scheme}://127.0.0.1:{c['api_port']}", method, path, body, timeout)
+        except urllib.error.HTTPError:
+            raise
+        except Exception as e:
+            last = e
+    raise last
+
+
+def pair_uplink(c):
+    """Pairs this computer as a node of the primary: the primary opens, this computer approves on its own loopback."""
+    base = f"{c['listener_scheme']}://127.0.0.1:{c['node_port']}"
+    opened = primary_api(c, "POST", "/api/machines/pair", {"baseUrl": base})
+    for _ in range(30):
+        reqs = mac("GET", "/api/auth/pair/pending").get("requests", [])
+        req = next((q for q in reqs if q.get("code") == opened["code"]), None)
+        if req:
+            mac("POST", "/api/auth/pair/approve", {"requestId": req["id"], "role": "owner"})
+            break
+        time.sleep(2)
+    for _ in range(30):
+        g = primary_api(c, "GET", f"/api/machines/pair/{opened['pairingId']}")
+        if g.get("state") == "approved":
+            return g["machine"]["id"]
+        if g.get("state") != "pending":
+            raise RuntimeError(f"appaiamento col principale: {g.get('state')}")
+        time.sleep(2)
+    raise RuntimeError("appaiamento col principale: nessuna risposta")
+
+
+def ensure_uplink_paired(up, c):
+    mid = up.get("machine_id")
+    if mid:
+        try:
+            primary_api(c, "GET", f"/api/machines/{mid}")
+            return mid
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                raise
+            log("uplink: il principale non conosce questo computer, lo riaccoppio")
+    import socket
+    mid = pair_uplink(c)
+    up["machine_id"] = mid
+    primary_api(c, "PATCH", f"/api/machines/{mid}", {"name": c.get("name") or socket.gethostname().split(".")[0]})
+    primary_api(c, "PATCH", f"/api/machines/{mid}", {"slots": int(c.get("slots") or SLOTS_PER_NODE)})
+    log(f"uplink: accoppiato al principale come nodo {mid}")
+    return mid
+
+
+def uplink_giro(role):
+    """On a secondary: tunnel up and paired. Anywhere else (primary, unknown, no config): tunnel down."""
+    c = uplink_conf()
+    with Lock("uplink"):
+        state = load_state()
+        up = state.setdefault("uplink", {})
+        if not c or role != "secondary":
+            if up.get("pid"):
+                close_uplink(up)
+                log(f"uplink: chiuso ({'nessuna configurazione' if not c else 'ruolo ' + role})")
+                save_state(state)
+            return 0
+        stale_hub = uplink_wants_hub(c) and not up.get("hub") and not port_open(c["hub_port"])
+        if not uplink_alive(up, c) or stale_hub:
+            close_uplink(up)
+            ok = open_uplink(up, c)
+            log(f"uplink: tunnel verso il principale {'aperto' if ok else 'non aperto'}")
+            if not ok:
+                save_state(state)
+                return 1
+        try:
+            ensure_uplink_paired(up, c)
+        finally:
+            save_state(state)
+    return 0
+
+
 def giro():
     sweep_stale_bundles()
+    role = local_role()
+    if role != "primary":
+        log(f"ruolo {role}: il pool non viene gestito da questo computer")
+    try:
+        uplink_giro(role)
+    except Exception as e:
+        log(f"uplink: {e}")
+    if role != "primary":
+        return 0  # one writer: only the primary manages the pool
     with Lock("giro"):
         state = load_state()
         now = time.time()
         fx = permanent_server()
-        if fx:
+        if fx and not is_this_host(fx):
             try:
                 ensure_permanent(state, fx)
             except Exception as e:
@@ -1005,4 +1573,5 @@ def spegni():
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "stato"
     sys.exit({"giro": giro, "hook": hook, "snapshot": snapshot, "stato": stato, "spegni": spegni, "permanent-ci": permanent_ci,
+              "uplink": lambda: uplink_giro(local_role()), "handover-check": handover_check,
               "--selftest": selftest}.get(cmd, stato)() or 0)

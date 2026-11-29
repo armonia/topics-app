@@ -4,12 +4,13 @@
       "raw-size": 13
     },
     "client/src/app/AppSidebar.tsx": {
-      "raw-size": 5
+      "raw-size": 4
     },
     "client/src/app/FirstRunAndUpdates.tsx": {
       "raw-size": 1
     },
     "client/src/app/SidebarHeader.tsx": {
+      "raw-control": 2,
       "raw-size": 12
     },
     "client/src/app/TopicsMenuPortal.tsx": {
@@ -20,44 +21,52 @@
       "raw-control": 1
     },
     "client/src/components/Accounts/AccountQuotasPane.tsx": {
-      "raw-control": 10,
+      "raw-control": 12,
       "raw-size": 1
     },
     "client/src/components/Accounts/ClaudeAccountCard.tsx": {
-      "raw-control": 9
+      "raw-control": 10
     },
     "client/src/components/Accounts/accountCardParts.tsx": {
       "raw-size": 4,
       "raw-control": 1
     },
+    "client/src/components/Agents/ActivityList.tsx": {
+      "raw-control": 1
+    },
     "client/src/components/Agents/AgentConfigPieces.tsx": {
-      "raw-control": 10
+      "raw-control": 11
     },
     "client/src/components/Agents/AgentConfigure.tsx": {
-      "raw-control": 11
+      "raw-control": 14
     },
     "client/src/components/Agents/AgentDetail.tsx": {
       "raw-control": 5
     },
     "client/src/components/Agents/AgentOverview.tsx": {
-      "raw-control": 7,
+      "raw-control": 8,
       "emoji": 1
+    },
+    "client/src/components/Agents/AgentsPane.tsx": {
+      "raw-control": 3
     },
     "client/src/components/Agents/ChannelTree.tsx": {
       "raw-control": 3
     },
     "client/src/components/Agents/InheritedRow.tsx": {
-      "raw-control": 1
+      "raw-control": 2
     },
     "client/src/components/Auth/PairingApproval.tsx": {
-      "raw-size": 1
+      "raw-size": 1,
+      "raw-control": 8
     },
     "client/src/components/Auth/PairingGate.tsx": {
-      "raw-size": 3
+      "raw-size": 3,
+      "raw-control": 2
     },
     "client/src/components/Automations/AutomationDetail.tsx": {
       "raw-size": 1,
-      "raw-control": 6
+      "raw-control": 10
     },
     "client/src/components/Automations/AutomationFacts.tsx": {
       "raw-size": 1
@@ -73,149 +82,295 @@
     },
     "client/src/components/Automations/AutomationRunsPart.tsx": {
       "raw-size": 1,
-      "raw-control": 1
+      "raw-control": 2
     },
     "client/src/components/Automations/AutomationTable.tsx": {
       "raw-size": 1,
       "raw-control": 4
     },
     "client/src/components/Automations/AutomationsCalendar.tsx": {
+      "raw-control": 4,
       "raw-size": 1
     },
+    "client/src/components/Automations/AutomationsHead.tsx": {
+      "raw-control": 1
+    },
     "client/src/components/Automations/AutomationsPane.tsx": {
-      "raw-control": 7
+      "raw-control": 9
     },
     "client/src/components/Automations/DecideList.tsx": {
-      "raw-control": 2
+      "raw-control": 3
+    },
+    "client/src/components/Automations/TopicsCheckRow.tsx": {
+      "raw-control": 1
     },
     "client/src/components/Board/AskBox.tsx": {
       "raw-control": 1
     },
+    "client/src/components/Board/BoardCommandHint.tsx": {
+      "raw-control": 1
+    },
     "client/src/components/Board/BoardSettingsPanel.tsx": {
-      "raw-control": 3
+      "raw-control": 13
     },
     "client/src/components/Board/BoardSettingsSections.tsx": {
-      "raw-control": 1,
+      "raw-control": 3,
       "raw-color": 1,
       "raw-size": 1
     },
-    "client/src/components/Board/BoardToolbarControls.tsx": {
+    "client/src/components/Board/BoardTable.tsx": {
       "raw-control": 1
     },
+    "client/src/components/Board/BoardToolbarControls.tsx": {
+      "raw-control": 9
+    },
+    "client/src/components/Board/BoardViewControls.tsx": {
+      "raw-control": 3
+    },
     "client/src/components/Board/BrakeChip.tsx": {
-      "raw-size": 1
+      "raw-size": 1,
+      "raw-control": 3
     },
     "client/src/components/Board/Card.tsx": {
       "raw-size": 21,
-      "raw-control": 3,
+      "raw-control": 25,
       "emoji": 1,
       "dash-heading": 2,
       "one-sided-border": 1
     },
+    "client/src/components/Board/CardLive.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Board/ChannelChipView.tsx": {
+      "raw-control": 1
+    },
     "client/src/components/Board/CiPhaseControl.tsx": {
       "raw-control": 1
+    },
+    "client/src/components/Board/CompactQuestion.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Board/DeliveryEvidence.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Board/DeliveryFiles.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Board/DispatchDashboard.tsx": {
+      "raw-control": 3
+    },
+    "client/src/components/Board/DispatchLoadGauge.tsx": {
+      "raw-control": 2
     },
     "client/src/components/Board/DropNotice.tsx": {
       "raw-size": 3
     },
     "client/src/components/Board/EvidenceViewer.tsx": {
+      "raw-control": 4,
       "raw-color": 2,
-      "raw-size": 2,
+      "raw-size": 2
+    },
+    "client/src/components/Board/FilterTokenField.tsx": {
       "raw-control": 3
     },
     "client/src/components/Board/FloatingTaskComposer.tsx": {
-      "raw-size": 2
+      "raw-size": 2,
+      "raw-control": 18
+    },
+    "client/src/components/Board/GlobalCapControl.tsx": {
+      "raw-control": 4
+    },
+    "client/src/components/Board/InlineFilters.tsx": {
+      "raw-control": 1
     },
     "client/src/components/Board/IntakePlanPanel.tsx": {
-      "raw-control": 2
+      "raw-control": 7
     },
     "client/src/components/Board/KanbanBoardPane.tsx": {
       "raw-size": 4,
-      "emoji": 3,
-      "raw-control": 1
+      "raw-control": 6,
+      "emoji": 3
+    },
+    "client/src/components/Board/NightModeCard.tsx": {
+      "raw-control": 2
     },
     "client/src/components/Board/OrchestratorDrawer.tsx": {
-      "raw-size": 1
+      "raw-size": 1,
+      "raw-control": 3
+    },
+    "client/src/components/Board/OriginChipView.tsx": {
+      "raw-control": 1
     },
     "client/src/components/Board/OriginFilterBar.tsx": {
       "raw-size": 3,
       "raw-control": 7
     },
     "client/src/components/Board/PreviewMedia.tsx": {
-      "raw-size": 3
+      "raw-size": 3,
+      "raw-control": 3
+    },
+    "client/src/components/Board/ProjectFamilySettings.tsx": {
+      "raw-control": 2
+    },
+    "client/src/components/Board/ProjectFilterPicker.tsx": {
+      "raw-control": 2
+    },
+    "client/src/components/Board/ProjectGroupHeader.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Board/ProjectPicker.tsx": {
+      "raw-control": 4
     },
     "client/src/components/Board/ScheduledCardsControl.tsx": {
-      "raw-size": 1,
-      "raw-control": 11
+      "raw-control": 12,
+      "raw-size": 1
     },
     "client/src/components/Board/SessionPeek.tsx": {
       "raw-size": 1
     },
+    "client/src/components/Board/SpendCapControl.tsx": {
+      "raw-control": 2
+    },
+    "client/src/components/Board/SystemNoteFold.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Board/TaskChecks.tsx": {
+      "raw-control": 1
+    },
     "client/src/components/Board/TaskChoiceRow.tsx": {
+      "raw-control": 3,
       "raw-size": 1
     },
+    "client/src/components/Board/TaskComments.tsx": {
+      "raw-control": 1
+    },
     "client/src/components/Board/TaskDeliveryBand.tsx": {
-      "raw-control": 2,
+      "raw-control": 9,
       "raw-size": 1
     },
     "client/src/components/Board/TaskDetail.tsx": {
       "raw-size": 3,
-      "raw-control": 2
+      "raw-control": 5
     },
-    "client/src/components/Board/TaskHeader.tsx": {
-      "emoji": 1,
+    "client/src/components/Board/TaskFiles.tsx": {
       "raw-control": 6
     },
-    "client/src/components/Board/TaskMetadata.tsx": {
+    "client/src/components/Board/TaskHeadStrip.tsx": {
       "raw-control": 1
+    },
+    "client/src/components/Board/TaskHeader.tsx": {
+      "raw-control": 24,
+      "emoji": 1
+    },
+    "client/src/components/Board/TaskMetadata.tsx": {
+      "raw-control": 17
     },
     "client/src/components/Board/TaskThread.tsx": {
       "raw-size": 1,
-      "raw-control": 6,
+      "raw-control": 9,
       "raw-color": 2
     },
     "client/src/components/Board/UnifiedDiff.tsx": {
-      "raw-control": 1,
+      "raw-control": 9,
       "raw-size": 1
     },
     "client/src/components/Board/WorkflowView.tsx": {
-      "raw-control": 1
+      "raw-control": 2
     },
     "client/src/components/Board/atoms.tsx": {
+      "raw-control": 1,
       "raw-color": 1
     },
-    "client/src/components/Browser/BrowserDevControls.tsx": {
+    "client/src/components/Board/sectionAccordion.tsx": {
       "raw-control": 1
+    },
+    "client/src/components/Browser/BrowserDevControls.tsx": {
+      "raw-control": 6
     },
     "client/src/components/Browser/BrowserFavicon.tsx": {
       "raw-size": 2
     },
     "client/src/components/Browser/BrowserKeyboardCapture.tsx": {
+      "raw-control": 1,
       "raw-size": 1
     },
+    "client/src/components/Browser/BrowserNoticeStrip.tsx": {
+      "raw-control": 2
+    },
+    "client/src/components/Browser/BrowserPageWait.tsx": {
+      "raw-control": 1
+    },
     "client/src/components/Browser/BrowserPaneChip.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Browser/BrowserTabChrome.tsx": {
+      "raw-control": 3
+    },
+    "client/src/components/Browser/CrossOriginFrameOverlay.tsx": {
       "raw-control": 1
     },
     "client/src/components/Browser/DomCoBrowse.tsx": {
       "raw-size": 1
     },
     "client/src/components/Browser/DownloadsMenu.tsx": {
+      "raw-control": 6,
       "raw-size": 2
     },
+    "client/src/components/Browser/NewTabPage.tsx": {
+      "raw-control": 3
+    },
+    "client/src/components/Browser/PaneContextMenu.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Browser/ParkedPane.tsx": {
+      "raw-control": 1
+    },
     "client/src/components/Browser/PausedPane.tsx": {
-      "raw-control": 2
+      "raw-control": 3
+    },
+    "client/src/components/Browser/RemoteBrowserPanel.tsx": {
+      "raw-control": 4
+    },
+    "client/src/components/Browser/TopicBrowserReopen.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Browser/TopicBrowserWindow.tsx": {
+      "raw-control": 7
     },
     "client/src/components/ChangelogModal.tsx": {
-      "raw-size": 1
+      "raw-size": 1,
+      "raw-control": 3
+    },
+    "client/src/components/Chat/AskImages.tsx": {
+      "raw-control": 2
+    },
+    "client/src/components/Chat/AutonomyPicker.tsx": {
+      "raw-control": 2
+    },
+    "client/src/components/Chat/BrowserOpenMarker.tsx": {
+      "raw-control": 3
+    },
+    "client/src/components/Chat/ChangedFilesStrip.tsx": {
+      "raw-control": 2
+    },
+    "client/src/components/Chat/ChatEmptyState.tsx": {
+      "raw-control": 1
     },
     "client/src/components/Chat/ChatInput.tsx": {
-      "raw-control": 5,
+      "raw-control": 23,
       "raw-size": 11
     },
     "client/src/components/Chat/ChatPane.tsx": {
+      "raw-control": 2,
       "raw-size": 2
     },
+    "client/src/components/Chat/CheckpointTimeline.tsx": {
+      "raw-control": 3
+    },
     "client/src/components/Chat/CodeBlockRunControls.tsx": {
+      "raw-control": 4
+    },
+    "client/src/components/Chat/CommandAnswerCard.tsx": {
       "raw-control": 2
     },
     "client/src/components/Chat/CommandRunBlock.tsx": {
@@ -223,11 +378,38 @@
       "raw-control": 7,
       "raw-size": 1
     },
+    "client/src/components/Chat/CompactionDivider.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Chat/ComposerToolsRow.tsx": {
+      "raw-control": 1
+    },
     "client/src/components/Chat/ContextPills.tsx": {
       "raw-control": 1
     },
+    "client/src/components/Chat/DictationStrip.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Chat/DiffBlock.tsx": {
+      "raw-control": 4
+    },
+    "client/src/components/Chat/DispatchEnvelopeRow.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Chat/FileMentionMenu.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Chat/ForkOriginDivider.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Chat/GoalBar.tsx": {
+      "raw-control": 7
+    },
+    "client/src/components/Chat/LoadOlderDivider.tsx": {
+      "raw-control": 1
+    },
     "client/src/components/Chat/MessageBubble.tsx": {
-      "raw-control": 5,
+      "raw-control": 12,
       "emoji": 1,
       "raw-size": 5
     },
@@ -235,53 +417,103 @@
       "raw-size": 3,
       "raw-color": 1
     },
+    "client/src/components/Chat/PinnedMessages.tsx": {
+      "raw-control": 2
+    },
+    "client/src/components/Chat/PlanApprovalBar.tsx": {
+      "raw-control": 2
+    },
+    "client/src/components/Chat/PreviewButton.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Chat/ProcessExitRow.tsx": {
+      "raw-control": 1
+    },
     "client/src/components/Chat/ProviderModelPicker.tsx": {
+      "raw-control": 1,
       "raw-size": 1
     },
+    "client/src/components/Chat/QueuedTurns.tsx": {
+      "raw-control": 5
+    },
     "client/src/components/Chat/ReasoningRow.tsx": {
+      "raw-control": 2,
       "one-sided-border": 1
     },
     "client/src/components/Chat/ResumePicker.tsx": {
       "raw-control": 2
     },
+    "client/src/components/Chat/SessionConfigPopover.tsx": {
+      "raw-control": 3
+    },
     "client/src/components/Chat/SideQuestionPanel.tsx": {
       "raw-control": 1
     },
     "client/src/components/Chat/SlashCommandChip.tsx": {
+      "raw-control": 1,
       "raw-size": 1
     },
     "client/src/components/Chat/SubAgentResultCard.tsx": {
-      "one-sided-border": 1
+      "one-sided-border": 1,
+      "raw-control": 1
     },
     "client/src/components/Chat/SubAgentsStrip.tsx": {
-      "raw-control": 2
+      "raw-control": 5
+    },
+    "client/src/components/Chat/TaskCardStrip.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Chat/TaskWorkAccordion.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Chat/TodoStrip.tsx": {
+      "raw-control": 1
     },
     "client/src/components/Chat/ToolCallRow.tsx": {
       "raw-size": 3,
-      "dash-heading": 1
+      "dash-heading": 1,
+      "raw-control": 1
     },
     "client/src/components/Chat/ToolCards.tsx": {
       "one-sided-border": 3,
       "raw-control": 1
     },
     "client/src/components/Chat/ToolGroupRow.tsx": {
+      "raw-control": 2,
       "raw-size": 1
     },
     "client/src/components/Chat/ToolInputForm.tsx": {
-      "raw-size": 1,
-      "raw-control": 3
+      "raw-control": 13,
+      "raw-size": 1
     },
     "client/src/components/Chat/ToolPermissionRow.tsx": {
-      "raw-size": 1
+      "raw-size": 1,
+      "raw-control": 2
+    },
+    "client/src/components/Chat/TurnErrorBanner.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Chat/UnsentStrip.tsx": {
+      "raw-control": 2
     },
     "client/src/components/Context/ContextBudgetBar.tsx": {
       "raw-color": 6
     },
+    "client/src/components/Context/ContextEnvelopeView.tsx": {
+      "raw-control": 2
+    },
     "client/src/components/Context/ContextInspector.tsx": {
-      "raw-control": 1
+      "raw-control": 4
     },
     "client/src/components/Context/ContextSourceRow.tsx": {
-      "raw-color": 6
+      "raw-color": 6,
+      "raw-control": 6
+    },
+    "client/src/components/Context/ContextWarnings.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Dashboard/DashboardPane.tsx": {
+      "raw-control": 1
     },
     "client/src/components/Dashboard/HubUsageBoxes.tsx": {
       "raw-size": 2,
@@ -291,11 +523,14 @@
       "raw-control": 2
     },
     "client/src/components/Dashboard/HubUsageSection.tsx": {
-      "raw-control": 3,
+      "raw-control": 4,
       "raw-size": 1
     },
     "client/src/components/Dashboard/PeopleUsageBox.tsx": {
       "raw-control": 2
+    },
+    "client/src/components/Dashboard/RangeSelector.tsx": {
+      "raw-control": 1
     },
     "client/src/components/Dashboard/TimeSeriesChart.tsx": {
       "raw-color": 3
@@ -303,6 +538,12 @@
     "client/src/components/Dashboard/hubUsageUi.tsx": {
       "raw-size": 1,
       "raw-control": 1
+    },
+    "client/src/components/DevBundleToast.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Editor/BreadcrumbNav.tsx": {
+      "raw-control": 2
     },
     "client/src/components/Editor/CodeEditor.tsx": {
       "raw-size": 15,
@@ -315,7 +556,10 @@
       "one-sided-border": 1
     },
     "client/src/components/Editor/EditorTabs.tsx": {
-      "raw-control": 2
+      "raw-control": 5
+    },
+    "client/src/components/Editor/FilePane.tsx": {
+      "raw-control": 1
     },
     "client/src/components/Editor/ToolbarButtons.tsx": {
       "raw-control": 3
@@ -324,19 +568,34 @@
       "raw-control": 3
     },
     "client/src/components/Features/FeaturesPane.tsx": {
-      "raw-control": 2,
+      "raw-control": 4,
       "raw-size": 1
     },
     "client/src/components/Features/FeaturesPyramid.tsx": {
-      "raw-size": 1
+      "raw-size": 1,
+      "raw-control": 1
     },
     "client/src/components/FirstRun/FirstRunHost.tsx": {
       "raw-control": 7
     },
+    "client/src/components/Git/BranchList.tsx": {
+      "raw-control": 13
+    },
+    "client/src/components/Git/ChangedFileList.tsx": {
+      "raw-control": 3
+    },
     "client/src/components/Git/CommitHistory.tsx": {
+      "raw-control": 4,
       "raw-size": 3
     },
+    "client/src/components/Git/HunkActions.tsx": {
+      "raw-control": 3
+    },
+    "client/src/components/Layout/CellHeader.tsx": {
+      "raw-control": 2
+    },
     "client/src/components/Layout/GroupLayout.tsx": {
+      "raw-control": 1,
       "raw-size": 3
     },
     "client/src/components/Layout/InsertDividers.tsx": {
@@ -350,24 +609,36 @@
       "raw-size": 3,
       "dash-heading": 1
     },
+    "client/src/components/Layout/PrimaryHoldBanner.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Layout/SpaceElsewherePanel.tsx": {
+      "raw-control": 2
+    },
     "client/src/components/Layout/SquareTabMark.tsx": {
       "raw-color": 5
     },
     "client/src/components/Layout/StandaloneChatGroup.tsx": {
-      "raw-size": 2
+      "raw-size": 2,
+      "raw-control": 1
     },
     "client/src/components/Layout/TabSlot.tsx": {
+      "raw-control": 1,
       "raw-size": 1
+    },
+    "client/src/components/Layout/UnsentBanner.tsx": {
+      "raw-control": 5
     },
     "client/src/components/LoadScreen/LoadScreen.tsx": {
       "raw-size": 2
     },
     "client/src/components/MediaBlocks.tsx": {
+      "raw-control": 2,
       "raw-size": 1,
-      "raw-color": 2,
-      "raw-control": 1
+      "raw-color": 2
     },
     "client/src/components/MessageContent.tsx": {
+      "raw-control": 6,
       "emoji": 1,
       "one-sided-border": 1
     },
@@ -375,83 +646,139 @@
       "raw-size": 1
     },
     "client/src/components/Modals/ContextMenu.tsx": {
-      "raw-control": 4,
+      "raw-control": 8,
       "raw-color": 1,
       "raw-size": 1
     },
     "client/src/components/Modals/NewTopicModal.tsx": {
       "raw-color": 5,
-      "raw-control": 1
+      "raw-control": 15
     },
     "client/src/components/Modals/TopicSettingsModal.tsx": {
       "raw-color": 2,
-      "raw-control": 1,
+      "raw-control": 16,
       "raw-size": 2
+    },
+    "client/src/components/Notifications/InAppBanners.tsx": {
+      "raw-control": 3
+    },
+    "client/src/components/Notifications/PushEnrollPrompt.tsx": {
+      "raw-control": 3
     },
     "client/src/components/Processes/Gauge.tsx": {
       "raw-size": 1
     },
     "client/src/components/Processes/MachineProcessesPane.tsx": {
-      "raw-control": 7,
+      "raw-control": 10,
       "raw-size": 1
     },
     "client/src/components/Processes/SessionConsumption.tsx": {
       "raw-size": 1,
       "raw-control": 4
     },
+    "client/src/components/Profile/FriendsTab.tsx": {
+      "raw-control": 2
+    },
+    "client/src/components/Profile/FriendshipBar.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Profile/PeopleList.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Profile/PersonProfile.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Profile/ProfileDropdown.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Profile/ProfileHeader.tsx": {
+      "raw-control": 5
+    },
+    "client/src/components/Profile/SelfProfile.tsx": {
+      "raw-control": 3
+    },
     "client/src/components/Project/FileExplorer.tsx": {
-      "raw-control": 5,
+      "raw-control": 20,
       "raw-color": 1
     },
     "client/src/components/Project/FileSearch.tsx": {
       "raw-size": 2,
-      "raw-control": 1
+      "raw-control": 9
     },
     "client/src/components/Project/GitChanges.tsx": {
-      "raw-control": 9,
+      "raw-control": 37,
       "raw-size": 7
     },
     "client/src/components/Project/GitSectionSkeleton.tsx": {
       "raw-size": 1
     },
+    "client/src/components/Project/ProcessLogPane.tsx": {
+      "raw-control": 2
+    },
     "client/src/components/Project/ProjectSidebar.tsx": {
+      "raw-control": 10,
       "dash-heading": 3,
-      "raw-control": 4,
       "raw-size": 7,
       "emoji": 2
     },
+    "client/src/components/Project/ScriptRunner.tsx": {
+      "raw-control": 5
+    },
     "client/src/components/Settings/AgentToolsPage.tsx": {
-      "raw-control": 9
+      "raw-control": 10
     },
     "client/src/components/Settings/ApiProviderSetup.tsx": {
-      "raw-control": 1
+      "raw-control": 2
+    },
+    "client/src/components/Settings/CalendarSection.tsx": {
+      "raw-control": 4
+    },
+    "client/src/components/Settings/CliAgentsPanel.tsx": {
+      "raw-control": 5
+    },
+    "client/src/components/Settings/DirectEndpointsPanel.tsx": {
+      "raw-control": 6
     },
     "client/src/components/Settings/DiscordSection.tsx": {
       "raw-size": 3,
-      "raw-control": 2
+      "raw-control": 3
     },
     "client/src/components/Settings/HomePanel.tsx": {
       "raw-size": 1
     },
-    "client/src/components/Settings/NodesSection.tsx": {
-      "raw-size": 1,
-      "raw-control": 1
+    "client/src/components/Settings/IdentitySection.tsx": {
+      "raw-control": 22
     },
-    "client/src/components/Settings/OrgProjectsSection.tsx": {
-      "raw-size": 2
-    },
-    "client/src/components/Settings/PlanSection.tsx": {
+    "client/src/components/Settings/McpFleetPanel.tsx": {
       "raw-control": 3
     },
+    "client/src/components/Settings/NodesSection.tsx": {
+      "raw-control": 7,
+      "raw-size": 1
+    },
+    "client/src/components/Settings/OrgProjectsSection.tsx": {
+      "raw-size": 2,
+      "raw-control": 1
+    },
+    "client/src/components/Settings/PermissionsSection.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Settings/PlanSection.tsx": {
+      "raw-control": 6
+    },
     "client/src/components/Settings/ProfileStatsSection.tsx": {
-      "raw-size": 2
+      "raw-size": 2,
+      "raw-control": 5
+    },
+    "client/src/components/Settings/ProviderDefaultModel.tsx": {
+      "raw-control": 2
     },
     "client/src/components/Settings/ProviderDetail.tsx": {
       "raw-size": 1,
-      "raw-control": 6
+      "raw-control": 7
     },
     "client/src/components/Settings/ProvidersView.tsx": {
-      "raw-control": 2,
+      "raw-control": 7,
       "raw-size": 1
     },
     "client/src/components/Settings/RemoteNodeRequests.tsx": {
@@ -459,13 +786,23 @@
       "raw-control": 3
     },
     "client/src/components/Settings/WorktreesPreview.tsx": {
-      "raw-control": 1
+      "raw-control": 3
+    },
+    "client/src/components/Settings/WorktreesSection.tsx": {
+      "raw-control": 3
     },
     "client/src/components/Share/AgentStartControl.tsx": {
-      "raw-size": 2,
+      "raw-control": 9,
+      "raw-size": 2
+    },
+    "client/src/components/Share/GuestCard.tsx": {
       "raw-control": 7
     },
+    "client/src/components/Share/GuestView.tsx": {
+      "raw-control": 1
+    },
     "client/src/components/Share/ShareControl.tsx": {
+      "raw-control": 9,
       "raw-size": 2
     },
     "client/src/components/Shared/AddMenuIcon.tsx": {
@@ -531,49 +868,94 @@
       "raw-size": 1
     },
     "client/src/components/Sidebar/AccountPanel.tsx": {
+      "raw-control": 7
+    },
+    "client/src/components/Sidebar/AccountQuotasRow.tsx": {
       "raw-control": 1
     },
     "client/src/components/Sidebar/AgentsJobsLevel.tsx": {
-      "raw-control": 8
+      "raw-control": 13
+    },
+    "client/src/components/Sidebar/AgentsRow.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Sidebar/AppearanceLevelBody.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Sidebar/ArchivedSidebarMore.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Sidebar/AutomationsRow.tsx": {
+      "raw-control": 2
     },
     "client/src/components/Sidebar/BellHistory.tsx": {
-      "raw-control": 1
+      "raw-control": 2
+    },
+    "client/src/components/Sidebar/BellHistoryTools.tsx": {
+      "raw-control": 2
     },
     "client/src/components/Sidebar/BellRows.tsx": {
       "raw-size": 2,
-      "raw-control": 6
+      "raw-control": 11
     },
-    "client/src/components/Sidebar/ContextFiles.tsx": {
+    "client/src/components/Sidebar/BrowserStoreReapRows.tsx": {
       "raw-control": 1
     },
+    "client/src/components/Sidebar/CalendarMenuRow.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Sidebar/ContextFiles.tsx": {
+      "raw-control": 3
+    },
     "client/src/components/Sidebar/ContextLevel.tsx": {
-      "raw-control": 6
+      "raw-control": 8
     },
     "client/src/components/Sidebar/DevicesLevel.tsx": {
+      "raw-control": 10
+    },
+    "client/src/components/Sidebar/EntryIncognito.tsx": {
       "raw-control": 1
     },
     "client/src/components/Sidebar/FormLevel.tsx": {
-      "raw-size": 1
+      "raw-size": 1,
+      "raw-control": 1
+    },
+    "client/src/components/Sidebar/HubMachineRows.tsx": {
+      "raw-control": 3
     },
     "client/src/components/Sidebar/HubSystemRows.tsx": {
       "raw-control": 3
     },
     "client/src/components/Sidebar/IdentityBlock.tsx": {
+      "raw-control": 2,
       "raw-size": 1
     },
     "client/src/components/Sidebar/IdentityMenuItems.tsx": {
       "raw-size": 1,
-      "raw-control": 2
+      "raw-control": 5
+    },
+    "client/src/components/Sidebar/Inbox.tsx": {
+      "raw-control": 1
     },
     "client/src/components/Sidebar/InboxPanel.tsx": {
       "raw-size": 2,
-      "raw-control": 5
+      "raw-control": 16
     },
     "client/src/components/Sidebar/JobProjectIcon.tsx": {
       "raw-size": 1
     },
+    "client/src/components/Sidebar/KeptSites.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Sidebar/MachineSecurityMark.tsx": {
+      "raw-control": 1
+    },
     "client/src/components/Sidebar/MobileChromeBar.tsx": {
-      "raw-size": 3
+      "raw-size": 3,
+      "raw-control": 1
+    },
+    "client/src/components/Sidebar/NotificationsLevelBody.tsx": {
+      "raw-control": 5
     },
     "client/src/components/Sidebar/PerfSection.tsx": {
       "raw-color": 1,
@@ -581,10 +963,11 @@
     },
     "client/src/components/Sidebar/PinnedTile.tsx": {
       "raw-color": 3,
+      "raw-control": 1,
       "raw-size": 17
     },
     "client/src/components/Sidebar/PresenceList.tsx": {
-      "raw-control": 1
+      "raw-control": 2
     },
     "client/src/components/Sidebar/ProfileMenu.tsx": {
       "raw-size": 1
@@ -595,27 +978,44 @@
     "client/src/components/Sidebar/ProjectHub.tsx": {
       "raw-size": 1
     },
-    "client/src/components/Sidebar/ProviderLimitNotice.tsx": {
+    "client/src/components/Sidebar/ProjectHubAgents.tsx": {
+      "raw-control": 2
+    },
+    "client/src/components/Sidebar/ProjectQuotaTable.tsx": {
       "raw-control": 1
     },
+    "client/src/components/Sidebar/ProjectUsagePanel.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Sidebar/ProviderLimitNotice.tsx": {
+      "raw-control": 2
+    },
     "client/src/components/Sidebar/SidebarStatusBar.tsx": {
-      "raw-size": 8
+      "raw-size": 8,
+      "raw-control": 1
     },
     "client/src/components/Sidebar/SidebarSystemMenu.tsx": {
       "raw-size": 3,
       "raw-control": 1
     },
     "client/src/components/Sidebar/SpaceGroups.tsx": {
+      "raw-control": 7
+    },
+    "client/src/components/Sidebar/SubagentsToggle.tsx": {
       "raw-control": 1
     },
-    "client/src/components/Sidebar/TopSessionsSection.tsx": {
-      "raw-control": 4
+    "client/src/components/Sidebar/SystemRow.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Sidebar/SystemStatusPanel.tsx": {
+      "raw-control": 1
     },
     "client/src/components/Sidebar/TopicItem.tsx": {
-      "raw-size": 7
+      "raw-size": 7,
+      "raw-control": 2
     },
     "client/src/components/Sidebar/TopicTree.tsx": {
-      "raw-control": 3,
+      "raw-control": 22,
       "raw-size": 16,
       "raw-color": 1
     },
@@ -623,11 +1023,23 @@
       "raw-color": 1,
       "raw-size": 1
     },
+    "client/src/components/Sidebar/TopicsMenuItems.tsx": {
+      "raw-control": 5
+    },
+    "client/src/components/Sidebar/UsageRow.tsx": {
+      "raw-control": 1
+    },
+    "client/src/components/Sidebar/UserMenuTopicsNav.tsx": {
+      "raw-control": 2
+    },
     "client/src/components/Sidebar/VersionChip.tsx": {
       "raw-size": 1
     },
     "client/src/components/Sidebar/VersionPanel.tsx": {
-      "raw-control": 5
+      "raw-control": 8
+    },
+    "client/src/components/Sidebar/WorktreeSection.tsx": {
+      "raw-control": 1
     },
     "client/src/components/System/SystemHarness.tsx": {
       "raw-control": 3
@@ -639,29 +1051,42 @@
       "raw-control": 10
     },
     "client/src/components/System/SystemPane.tsx": {
-      "raw-control": 1
+      "raw-control": 2
     },
     "client/src/components/Terminal/SingleTerminalPane.tsx": {
       "raw-color": 45,
-      "raw-size": 6
+      "raw-size": 6,
+      "raw-control": 9
     },
     "client/src/components/Terminal/TerminalCover.tsx": {
       "raw-size": 1
+    },
+    "client/src/components/UpdaterToast.tsx": {
+      "raw-control": 2
+    },
+    "client/src/components/Views/CompareView.tsx": {
+      "raw-control": 2
     },
     "client/src/components/Views/TimelineView.tsx": {
       "raw-size": 1
     },
     "client/src/state/pane/devOverlay/MutationLogOverlay.tsx": {
       "raw-size": 24,
+      "raw-control": 5,
       "one-sided-border": 1
     },
     "client/src/ui/board/BoardScreen.tsx": {
-      "raw-size": 1
+      "raw-size": 1,
+      "raw-control": 1
     },
     "client/src/ui/channels/ChannelsScreen.tsx": {
       "raw-control": 4
     },
+    "client/src/ui/chat/ChatList.tsx": {
+      "raw-control": 1
+    },
     "client/src/ui/chat/ChatPanel.tsx": {
+      "raw-control": 3,
       "one-sided-border": 1
     },
     "client/src/ui/contracts/ComparePane.tsx": {
@@ -675,28 +1100,38 @@
       "raw-size": 4
     },
     "client/src/ui/contracts/ContractText.tsx": {
-      "raw-size": 1,
-      "raw-control": 2
+      "raw-control": 4,
+      "raw-size": 1
     },
     "client/src/ui/contracts/SidePanels.tsx": {
       "one-sided-border": 2,
-      "raw-control": 3,
+      "raw-control": 4,
       "raw-size": 2
     },
     "client/src/ui/contracts/Signatures.tsx": {
       "raw-size": 1
     },
     "client/src/ui/data/DeadlinesView.tsx": {
+      "raw-control": 2
+    },
+    "client/src/ui/data/FieldsView.tsx": {
+      "raw-control": 2
+    },
+    "client/src/ui/data/FilterBar.tsx": {
+      "raw-control": 2
+    },
+    "client/src/ui/data/GroupChart.tsx": {
       "raw-control": 1
     },
     "client/src/ui/data/MonthCalendar.tsx": {
-      "raw-control": 1
+      "raw-control": 3
     },
     "client/src/ui/data/RowPeek.tsx": {
+      "raw-control": 1,
       "raw-size": 1
     },
     "client/src/ui/data/SchemaView.tsx": {
-      "raw-control": 2,
+      "raw-control": 4,
       "raw-size": 1
     },
     "client/src/ui/data/SelectionToolbar.tsx": {
@@ -704,23 +1139,42 @@
       "raw-size": 1,
       "raw-control": 4
     },
+    "client/src/ui/data/StatusBoard.tsx": {
+      "raw-control": 1
+    },
     "client/src/ui/data/TableGrid.tsx": {
+      "raw-control": 4,
       "raw-size": 3
     },
     "client/src/ui/data/TablesNav.tsx": {
-      "raw-control": 3
+      "raw-control": 6
     },
     "client/src/ui/filters/FilterBar.tsx": {
+      "raw-control": 8,
       "raw-size": 1
     },
+    "client/src/ui/filters/FilterEditor.tsx": {
+      "raw-control": 1
+    },
+    "client/src/ui/filters/FilterToken.tsx": {
+      "raw-control": 2
+    },
     "client/src/ui/filters/PickList.tsx": {
+      "raw-control": 2,
       "raw-size": 1
     },
     "client/src/ui/flowrun/ClassifyPanel.tsx": {
-      "raw-control": 1
+      "raw-control": 2
+    },
+    "client/src/ui/flowrun/KnowledgeChips.tsx": {
+      "raw-control": 2
     },
     "client/src/ui/flowrun/RobotPanel.tsx": {
-      "raw-size": 3
+      "raw-size": 3,
+      "raw-control": 2
+    },
+    "client/src/ui/flowrun/RulePanel.tsx": {
+      "raw-control": 1
     },
     "client/src/ui/flowrun/RunPanel.tsx": {
       "raw-size": 3
@@ -729,46 +1183,87 @@
       "raw-color": 1
     },
     "client/src/ui/flowrun/TryPanel.tsx": {
-      "raw-size": 2
+      "raw-size": 2,
+      "raw-control": 1
     },
     "client/src/ui/flowrun/VersionsPanel.tsx": {
+      "raw-control": 1,
       "raw-size": 1
     },
     "client/src/ui/flowrun/common.tsx": {
-      "raw-control": 1
+      "raw-control": 2
+    },
+    "client/src/ui/flows/BuildChat.tsx": {
+      "raw-control": 3
     },
     "client/src/ui/flows/FlowCanvas.tsx": {
       "raw-size": 2,
       "raw-color": 3,
+      "raw-control": 5
+    },
+    "client/src/ui/flows/FlowList.tsx": {
+      "raw-control": 1
+    },
+    "client/src/ui/flows/Interview.tsx": {
+      "raw-control": 1
+    },
+    "client/src/ui/flows/NewFlow.tsx": {
+      "raw-control": 1
+    },
+    "client/src/ui/flows/RowMenu.tsx": {
       "raw-control": 1
     },
     "client/src/ui/inbox/ClassificationField.tsx": {
-      "raw-control": 4
+      "raw-control": 5
     },
     "client/src/ui/inbox/InboxScreen.tsx": {
       "raw-size": 1
     },
     "client/src/ui/inbox/PhoneInbox.tsx": {
-      "raw-control": 4
+      "raw-control": 6
+    },
+    "client/src/ui/inbox/QueueList.tsx": {
+      "raw-control": 1
+    },
+    "client/src/ui/inbox/ReviewDetail.tsx": {
+      "raw-control": 1
+    },
+    "client/src/ui/inbox/ValueOrigin.tsx": {
+      "raw-control": 2
     },
     "client/src/ui/kanban/BoardStrip.tsx": {
+      "raw-control": 2,
       "raw-size": 1
     },
     "client/src/ui/kanban/CardDetail.tsx": {
       "raw-color": 1,
+      "raw-control": 2,
       "raw-size": 1
     },
     "client/src/ui/kanban/CardGroups.tsx": {
-      "raw-size": 1
+      "raw-size": 1,
+      "raw-control": 1
+    },
+    "client/src/ui/kanban/FlowReadonly.tsx": {
+      "raw-control": 1
     },
     "client/src/ui/kanban/KanbanBoard.tsx": {
-      "raw-size": 2
+      "raw-size": 2,
+      "raw-control": 2
+    },
+    "client/src/ui/kanban/KanbanHeader.tsx": {
+      "raw-control": 1
+    },
+    "client/src/ui/kanban/OriginalPage.tsx": {
+      "raw-control": 2
     },
     "client/src/ui/kanban/OriginalSheet.tsx": {
-      "raw-size": 2
+      "raw-size": 2,
+      "raw-control": 1
     },
     "client/src/ui/kanban/StagesView.tsx": {
-      "raw-size": 1
+      "raw-size": 1,
+      "raw-control": 5
     },
     "client/src/ui/kanban/parts.tsx": {
       "raw-color": 1
@@ -780,7 +1275,7 @@
       "raw-control": 5
     },
     "client/src/ui/knowledge/KnowledgeScreen.tsx": {
-      "raw-control": 4
+      "raw-control": 7
     },
     "client/src/ui/knowledge/MapScreen.tsx": {
       "raw-control": 1
@@ -797,21 +1292,34 @@
     "client/src/ui/knowledge/ProcedureScreen.tsx": {
       "raw-control": 1
     },
+    "client/src/ui/knowledge/UsageGroups.tsx": {
+      "raw-control": 1
+    },
+    "client/src/ui/orbit/CallCenterScreen.tsx": {
+      "raw-control": 2
+    },
     "client/src/ui/orbit/OpsFlowsList.tsx": {
       "raw-control": 1
     },
     "client/src/ui/orbit/OpsStepScreen.tsx": {
-      "raw-control": 2
+      "raw-control": 3
     },
     "client/src/ui/orbit/OrbitLogPage.tsx": {
       "raw-color": 1
     },
+    "client/src/ui/orbit/OrbitOverview.tsx": {
+      "raw-control": 1
+    },
     "client/src/ui/orbit/WorkParts.tsx": {
-      "raw-color": 1
+      "raw-color": 1,
+      "raw-control": 1
     },
     "client/src/ui/overview/DayBars.tsx": {
       "raw-color": 2,
       "raw-size": 4
+    },
+    "client/src/ui/overview/OverviewScreen.tsx": {
+      "raw-control": 2
     },
     "client/src/ui/primitives/Chip.tsx": {
       "raw-color": 1,
@@ -849,27 +1357,45 @@
     "client/src/ui/primitives/Toast.tsx": {
       "raw-size": 1
     },
+    "client/src/ui/programs/AgentsScreen.tsx": {
+      "raw-control": 1
+    },
     "client/src/ui/programs/DesktopFrame.tsx": {
       "raw-color": 16,
-      "raw-size": 3
+      "raw-size": 3,
+      "raw-control": 2
     },
     "client/src/ui/programs/PcAgentScreen.tsx": {
       "raw-control": 1
     },
+    "client/src/ui/programs/ProgramDetail.tsx": {
+      "raw-control": 2
+    },
     "client/src/ui/programs/ProgramSearchScreen.tsx": {
+      "raw-control": 4,
       "raw-size": 1
+    },
+    "client/src/ui/programs/ProgramsScreen.tsx": {
+      "raw-control": 1
     },
     "client/src/ui/programs/RemoteControlScreen.tsx": {
       "raw-color": 9,
       "raw-control": 3
     },
+    "client/src/ui/record/AssistantPanel.tsx": {
+      "raw-control": 5
+    },
     "client/src/ui/record/DraftEditor.tsx": {
+      "raw-control": 4,
       "raw-size": 2,
-      "one-sided-border": 1,
-      "raw-control": 2
+      "one-sided-border": 1
     },
     "client/src/ui/record/PhaseTrack.tsx": {
+      "raw-control": 2,
       "raw-size": 2
+    },
+    "client/src/ui/record/RecordScreen.tsx": {
+      "raw-control": 1
     },
     "client/src/ui/record/SectionBodies.tsx": {
       "raw-control": 4
@@ -878,6 +1404,7 @@
       "raw-size": 2
     },
     "client/src/ui/settings/Appearance.tsx": {
+      "raw-control": 1,
       "raw-color": 2,
       "raw-size": 1
     },
@@ -885,39 +1412,65 @@
       "raw-size": 1
     },
     "client/src/ui/settings/Hosting.tsx": {
+      "raw-control": 1,
       "raw-size": 1
     },
     "client/src/ui/settings/Product.tsx": {
       "raw-size": 2
     },
     "client/src/ui/settings/Sector.tsx": {
+      "raw-control": 1,
       "raw-size": 2
+    },
+    "client/src/ui/settings/SettingsLayout.tsx": {
+      "raw-control": 2
     },
     "client/src/ui/settings/Startup.tsx": {
-      "raw-size": 2
+      "raw-size": 2,
+      "raw-control": 1
     },
     "client/src/ui/shell/CommandPalette.tsx": {
-      "raw-size": 3
+      "raw-size": 3,
+      "raw-control": 2
     },
     "client/src/ui/shell/Marked.tsx": {
       "raw-size": 1
     },
+    "client/src/ui/shell/NewTabScreen.tsx": {
+      "raw-control": 1
+    },
     "client/src/ui/shell/NotificationsPanel.tsx": {
       "raw-size": 2,
+      "raw-control": 2,
       "raw-color": 1
     },
+    "client/src/ui/shell/PaneHeader.tsx": {
+      "raw-control": 3
+    },
     "client/src/ui/shell/PersonaMenu.tsx": {
-      "raw-size": 2
+      "raw-size": 2,
+      "raw-control": 1
     },
     "client/src/ui/shell/PhoneShell.tsx": {
+      "raw-control": 1,
       "raw-size": 1
     },
+    "client/src/ui/shell/SearchButton.tsx": {
+      "raw-control": 1
+    },
     "client/src/ui/shell/Sidebar.tsx": {
+      "raw-control": 2
+    },
+    "client/src/ui/shell/SidebarRows.tsx": {
+      "raw-control": 2
+    },
+    "client/src/ui/shell/SubNav.tsx": {
       "raw-control": 1
     },
     "client/src/ui/shell/TabBar.tsx": {
       "raw-color": 1,
-      "raw-size": 1
+      "raw-size": 1,
+      "raw-control": 1
     },
     "client/src/ui/team/ConnectionsPage.tsx": {
       "raw-control": 1
@@ -929,7 +1482,10 @@
       "raw-size": 2
     },
     "client/src/ui/team/TestTables.tsx": {
-      "raw-control": 1
+      "raw-control": 2
+    },
+    "client/src/ui/team/parts.tsx": {
+      "raw-control": 2
     },
     "client/src/ui/views/CadSheet.tsx": {
       "raw-color": 11
@@ -937,35 +1493,41 @@
     "client/src/ui/views/CadViewScreen.tsx": {
       "raw-color": 4,
       "raw-size": 5,
-      "raw-control": 3
+      "raw-control": 4
+    },
+    "client/src/ui/views/CreateViewDialog.tsx": {
+      "raw-control": 1
     },
     "client/src/ui/views/ParcelMap.tsx": {
       "raw-color": 17,
       "raw-size": 17
     },
     "client/src/ui/views/ParcelViewScreen.tsx": {
-      "raw-control": 1
+      "raw-control": 2
     },
     "client/src/ui/views/PresentationScreen.tsx": {
       "raw-color": 4,
       "raw-size": 4,
-      "raw-control": 3
+      "raw-control": 4
     },
     "client/src/ui/views/SlideView.tsx": {
       "raw-color": 7,
-      "raw-size": 11
+      "raw-size": 11,
+      "raw-control": 1
     },
     "client/src/ui/views/ViewCard.tsx": {
       "raw-control": 1
     },
     "client/src/ui/work/DocSummary.tsx": {
+      "raw-control": 1,
       "raw-size": 1
     },
     "client/src/ui/work/RecordSheet.tsx": {
-      "raw-control": 1
+      "raw-control": 5
     },
     "client/src/ui/work/TodayScreen.tsx": {
-      "raw-size": 1
+      "raw-size": 1,
+      "raw-control": 3
     }
   }
 }

@@ -543,7 +543,7 @@ export interface TaskDispatcher {
    * opens no turn, so it keeps the wide streak cap, while an agent's wait stops
    * at the second one (`AGENT_WAIT_STREAK_CAP`).
    */
-  deferWait(taskId: string, reason: string, minutes?: number, source?: "agent" | "machine"): Task;
+  deferWait(taskId: string, reason: string, minutes?: number, source?: "agent" | "machine", mail?: { until: string; waitId: string }): Task;
   /**
    * Lo stato della modalità notturna della board, per l'interfaccia. Sola
    * lettura, e passa dallo STESSO calcolo del gate del `tick`: la card delle
@@ -662,6 +662,12 @@ export interface TaskDispatcher {
    * turn streams through /api/chat, so its session is also a stream key).
    */
   busyTurns(): Array<{ taskId: string; sessionKey: string }>;
+  /** The card runs riding on one node (`busyTurns` leaves them out): what a switch to that node waits for. */
+  nodeRunsOn(machineId: string): Array<{ taskId: string; sessionKey: string }>;
+  /** The launches still on their way to any machine, before the node names the run: a switch parks every one. */
+  nodeLaunchesInFlight(): Array<{ taskId: string; sessionKey: string }>;
+  /** Cancel that node run and put its card back in the queue with the note; `node_run_id` is cleared. */
+  parkNodeRun(taskId: string, note: string): Promise<boolean | null>;
   /**
    * A planned restart is on its way: from now until the process is replaced,
    * start NO new turn. Queue picks, slot wake-ups and resumes all park where

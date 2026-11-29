@@ -7,9 +7,11 @@
  * here archives a recurring job on its own. A job leaves only through `remove`.
  */
 import type { Database } from "bun:sqlite";
-import { firstOccurrence, nextOccurrence, ScheduleError, validateSchedule, type JobSchedule } from "../../shared/schedule";
+import { firstOccurrence, nextOccurrence, ScheduleError, validateSchedule, zoneUsedBy, type JobSchedule } from "../../shared/schedule";
 import { normalizeCommandAction } from "./command-spec";
-import { parseJob, parseRun, type JobAction, type JobPolicy, type RunRow, type ScheduledJobRow } from "./store";
+import { normalizeAgentAction } from "./agent-action";
+import { deviceTimeZone } from "../lib/device-time-zone";
+import { parseJob, parseRun, type ScheduledJob, type JobAction, type JobPolicy, type RunRow, type ScheduledJobRow } from "./store";
 
 export class JobsError extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
@@ -28,12 +30,16 @@ export interface JobsEngine {
 export interface JobsServiceOptions {
   engine: JobsEngine;
   now?: () => Date;
+  /** The user's zone right now, for schedules saved as `local`. Default: `deviceTimeZone()`. */
+  resolveLocal?: () => string;
   /** The directory of a project, or null when it does not exist. */
   projectPath: (projectId: string) => string | null;
   /** `ask`: a job an agent creates is born paused. `auto`: only one with a delivery is (R26). Default `ask`. */
   agentJobMode?: () => "ask" | "auto";
   /** Called once for a job an agent created that was put in pause, so the person is told. */
   onPausedByAgent?: (job: { id: string; name: string }) => void;
+  /** Called when a job is turned off or deleted, so its last chat can be archived (R20). */
+  onTurnedOff?: (job: ScheduledJob) => void;
 }
 
 /** The creator name an agent's tool writes (`agent:<session>`); the people and the importer write anything else. */
@@ -78,6 +84,7 @@ function policyOf(value: unknown): JobPolicy {
 
 export function createJobsService(db: Database, options: JobsServiceOptions) {
   const now = options.now ?? (() => new Date());
+  const resolveLocal = options.resolveLocal ?? deviceTimeZone;
 
   const read = (id: string) => db.query("SELECT * FROM scheduled_jobs WHERE id = ?").get(id) as ScheduledJobRow | null;
   const live = (id: string) => {
@@ -112,20 +119,25 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
   }
 
   function parseSchedule(value: unknown, onlyFuture: boolean): JobSchedule {
-    try { return validateSchedule(value, { now: now(), rejectPast: onlyFuture }); }
+    try { return validateSchedule(value, { now: now(), rejectPast: onlyFuture, resolveLocal }); }
     catch (error) { throw error instanceof ScheduleError ? new JobsError(error.message) : error; }
   }
 
   function parseAction(value: unknown): JobAction {
     const kind = (value as { kind?: unknown } | null)?.kind;
-    if (kind !== "command") throw new JobsError("Only the command action can be created here for now.");
-    try { return normalizeCommandAction(value); }
+    if (kind !== "command" && kind !== "agent") throw new JobsError("Only the command and agent actions can be created here for now.");
+    try { return kind === "agent" ? normalizeAgentAction(value) : normalizeCommandAction(value); }
     catch (error) { throw error instanceof ScheduleError ? new JobsError(error.message) : error; }
   }
 
   function checkWhere(projectId: string | null, action: JobAction) {
     if (projectId && !options.projectPath(projectId)) throw new JobsError("Unknown project.");
     if (action.kind === "command" && !action.cwd && !projectId) throw new JobsError("A command needs a directory (cwd) or a project.");
+  }
+
+  /** A hook that throws must not undo a change the database already holds. */
+  function turnedOff(job: ScheduledJob): void {
+    try { options.onTurnedOff?.(job); } catch (error) { console.warn("[schedule] turned-off hook failed:", error); }
   }
 
   function parseName(value: unknown): string {
@@ -180,12 +192,12 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
         if (read(id)) throw new JobsError("A job with this id already exists.", 409);
       } else throw new JobsError("The id is not valid.");
       const at = now();
-      const next = enabled ? firstOccurrence(schedule, at) : null;
+      const next = enabled ? firstOccurrence(schedule, at, resolveLocal) : null;
       const deliver = deliverOf(input.deliver);
-      db.prepare(`INSERT INTO scheduled_jobs (id, name, project_id, schedule_json, action_json, deliver_json, deliver_since, policy_json, enabled, awaiting_owner, next_run_at, created_by, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      db.prepare(`INSERT INTO scheduled_jobs (id, name, project_id, schedule_json, action_json, deliver_json, deliver_since, policy_json, enabled, awaiting_owner, next_run_at, next_run_zone, created_by, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(id, name, projectId, JSON.stringify(schedule), JSON.stringify(action), deliver, deliver ? at.toISOString() : null, JSON.stringify(policyOf(input.policy)),
-          enabled ? 1 : 0, pausedByAgent ? 1 : 0, next?.toISOString() ?? null, createdBy, at.toISOString(), at.toISOString());
+          enabled ? 1 : 0, pausedByAgent ? 1 : 0, next?.toISOString() ?? null, next ? zoneUsedBy(schedule, resolveLocal) : null, createdBy, at.toISOString(), at.toISOString());
       if (pausedByAgent) options.onPausedByAgent?.({ id, name });
       return view(read(id)!);
     },
@@ -210,23 +222,29 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       // A one-time job turned on (or moved) while its instant is gone would be accepted and never run.
       if (enabled && schedule.kind === "at" && (scheduleChanged || reEnabled)) parseSchedule(schedule, true);
       let next = row.next_run_at;
-      if (enabled && (scheduleChanged || reEnabled || !next)) next = firstOccurrence(schedule, at)?.toISOString() ?? null;
+      let nextZone = row.next_run_zone;
+      if (enabled && (scheduleChanged || reEnabled || !next)) {
+        next = firstOccurrence(schedule, at, resolveLocal)?.toISOString() ?? null;
+        nextZone = next ? zoneUsedBy(schedule, resolveLocal) : null;
+      }
       const deliver = input.deliver === undefined ? row.deliver_json : deliverOf(input.deliver);
       // Only runs that finish after the delivery was added or changed are sent.
       const deliverSince = !deliver ? null : deliver === row.deliver_json ? row.deliver_since : at.toISOString();
       // A person turning the job on is the answer R26 waits for.
       const awaitingOwner = enabled ? 0 : row.awaiting_owner;
-      db.prepare("UPDATE scheduled_jobs SET name=?, project_id=?, schedule_json=?, action_json=?, deliver_json=?, deliver_since=?, policy_json=?, enabled=?, awaiting_owner=?, next_run_at=?, updated_at=? WHERE id=?")
-        .run(name, projectId, JSON.stringify(schedule), JSON.stringify(action), deliver, deliverSince, JSON.stringify(policy), enabled ? 1 : 0, awaitingOwner, next, at.toISOString(), id);
+      db.prepare("UPDATE scheduled_jobs SET name=?, project_id=?, schedule_json=?, action_json=?, deliver_json=?, deliver_since=?, policy_json=?, enabled=?, awaiting_owner=?, next_run_at=?, next_run_zone=?, updated_at=? WHERE id=?")
+        .run(name, projectId, JSON.stringify(schedule), JSON.stringify(action), deliver, deliverSince, JSON.stringify(policy), enabled ? 1 : 0, awaitingOwner, next, nextZone, at.toISOString(), id);
+      if (current.enabled && !enabled) turnedOff(current);
       return view(read(id)!);
     },
 
     /** Deleting stops the run in flight (`cancelled`, nothing delivered) and keeps the history. */
     remove(id: string): void {
-      live(id);
+      const current = parseJob(live(id));
       const at = now().toISOString();
       db.prepare("UPDATE scheduled_jobs SET enabled = 0, deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL").run(at, at, id);
       options.engine.cancelOpenRuns(id, "The job was deleted.");
+      turnedOff(current);
     },
 
     runNow(id: string): RunView {
@@ -253,11 +271,12 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       if (until.getTime() <= at.getTime()) throw new JobsError("The new time is in the past.");
       if (until.getTime() <= job.nextRunAt.getTime()) throw new JobsError("A postponed occurrence moves later, not earlier.");
       if (job.schedule.kind !== "at") {
-        const following = nextOccurrence(job.schedule, job.nextRunAt);
+        const following = nextOccurrence(job.schedule, job.nextRunAt, resolveLocal);
         if (following && until.getTime() > following.getTime()) throw new JobsError("An occurrence cannot be postponed past the one after it.");
       }
       const schedule = job.schedule.kind === "at" ? { kind: "at" as const, at: until.toISOString() } : job.schedule;
-      db.prepare("UPDATE scheduled_jobs SET next_run_at = ?, schedule_json = ?, updated_at = ? WHERE id = ?").run(until.toISOString(), JSON.stringify(schedule), at.toISOString(), id);
+      db.prepare("UPDATE scheduled_jobs SET next_run_at = ?, next_run_zone = ?, schedule_json = ?, updated_at = ? WHERE id = ?")
+        .run(until.toISOString(), zoneUsedBy(schedule, resolveLocal), JSON.stringify(schedule), at.toISOString(), id);
       return view(read(id)!);
     },
 

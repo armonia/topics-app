@@ -43,6 +43,7 @@ export async function bootHeartbeat(scope: AfterRouters2) {
       hostname: osHostname(),
     }),
     tokenOf: (machineId) => readNodeToken(ctx.STATE_DIR, machineId),
+    renameHost: (machineId, host) => ctx.machineStore.setNodeHostname(machineId, host),
     touch: (machineId) => ctx.machineStore.touchNode(machineId),
     onRefreshed: (machine) => ctx.broadcastToAll({ type: "machine:upserted", machine, payload_version: 1 }),
     recordReported: (machineId, input) => ctx.machineStore.recordReported(machineId, input),
@@ -80,7 +81,9 @@ export async function bootHeartbeat(scope: AfterRouters2) {
           ctx.machineStore.upsertNode({ hostname: CLOUD_NODE_HOST, name: cloud.name, baseUrl: CLOUD_NODE_BASE_URL });
         }
       }
-      probeNodes();
+      // Each answer also counts toward the boot wait of a returning primary (track T9): the node
+      // client hands its epoch headers to `primary-boot-hold.ts`.
+      void probeNodes();
       const flipped = ctx.machineStore.markStaleOffline(STALE_THRESHOLD_MS);
       for (const m of flipped) {
         ctx.broadcastToAll({ type: "machine:updated", machine: m, payload_version: 1 });
@@ -179,8 +182,8 @@ export async function bootHeartbeat(scope: AfterRouters2) {
   }
 
 
-  // Initialize VAPID keys on startup
-  initVapid();
+  // Initialize VAPID keys on startup, in the state folder the primary switch collects.
+  initVapid(ctx.STATE_DIR);
 
   // Dev bundle hot-delivery: rebuilt /public → open windows self-reload.
   // Inert unless STATE_DIR/topics-dev.json exists (never in standalone installs).

@@ -1,5 +1,705 @@
 [
   {
+    "version": "2.5.41",
+    "date": "2026-11-29",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "nodes/runs: a backlog copy blocked by a live dependent stays claimable, blocks the resend too",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.40",
+    "date": "2026-11-29",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Mail read: read_mail through the adapter, search_mail over received headers, text in a frame it cannot close",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail read: one MAIL_TOOLS spread keeps tool-catalog under the bloat threshold",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "aggiorna durate shard dal nightly del 2026-11-29 [skip ci]",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.38",
+    "date": "2026-11-29",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Node row takes the hostname the node reports, so a primary switch finds a node paired through a tunnel",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "pin spec-flow 0.8.1 and record the native-tag debt",
+          "en": "",
+          "scope": "design",
+          "breaking": false
+        },
+        {
+          "it": "Revert «Merge pull request #1893»: PANE-03b rosso su main solo con questo ramo",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "slow topics list ignores a cancelled GET; undo of a closed tab refocuses it in the store",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Rimette #1893 su main: PANE-03b non era suo",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "fix the 3 review-blocking defects on \"Nodo principale\" (T8)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "e2e F02: the slow tool runs 1200 ms, past the 250 ms anti-flash delay, and the wait names whether the body never opened or never closed",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Re-pairing finds a renamed node by address; credentials-dir identity accepts the ACL mask; reported hostname is cleaned",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Rename new identifiers to English words",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail waits: raise dup baseline 5397 -> 5406 after merging main's drift",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail waits: regenerate migrations manifest in version order after merging main",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Re-run CI for the node hostname and identity fixes",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Re-run CI: e2e chat red unrelated to the node hostname and identity changes",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "a live body follows its content height instead of stepping; swap-exhausted test waits for the round, not a clock",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "the content follower keeps its height across renders",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "keep the callback ref in an effect (lint)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "follow a content change in the layout phase of its render",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "the open/close animation starts from its first painted frame",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "a fold uses a curve that is gentle at the start, so a late first frame does not step",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "the fold clock starts two frames after the fold is made",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Re-run CI on top of main with the e2e fixes",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "swap-exhausted test: dump the state when the third round does not start (temporary diagnostic)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "swap-exhausted test: the third round is a third registered run, not a marker file the shell may touch twice",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "nodes/runs: an idle backlog or changed-request copy is replaced by the new run instead of replayed",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "nodes/runs: a queued todo copy whose archive is refused is an error, not a second run",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.37",
+    "date": "2026-11-29",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "ciclo di vita: una mail tagliata da un riavvio riprende da sola, senza doppioni",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "ciclo di vita: il git sincrono del contatore delle perdite e' dichiarato nell'elenco",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "retirePreviousRun legge node_run_id dal DB; test corsa solo nella colonna",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "la card a calendario sceglie il fuso fisso dal controllo a segmenti",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "check-bloat: i18n-en.ts registrato a 3860 con le stringhe del fuso",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.36",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "change ciclo di vita: niente percorsi della cartella privata",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "ci-evidence: reuse the pull request already measuring an identical commit",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Boot wait of a returning primary: every paired node must confirm the epoch, pairing stays open, and the wait is visible with a way out",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Name the fake node behavior in American English, as the identifier gate expects",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Show the boot wait of a returning primary at the top of the app, with the way out by hand",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Fix the two gate findings of the boot wait: a test typed its fake identity too narrowly, and a store name the identifier gate does not know",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Name the requirement the boot-wait tests prove, so the spec coverage sees them",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "il pin vale solo per le card in todo",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Time zone follows the user: local schedules, long-lived processes, clock line in every envelope, setting in Appearance",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "ciclo di vita: le 14 perdite trovate dalla revisione, e l'invio tagliato resta aperto per Attilio",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Recalculate local cron schedules when the zone changes; read hour histogram and floating iCal times in the user's zone",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "@covers MACHINE-08 on the primary tray test, add the delta spec",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Renumber the time zone migration: 20261128110000 was taken by the card snooze on main, so the live DB would have skipped it",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Fix CI reds: outbound set with primary:hold, deadline on claim command, banner without raw px",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "ci-evidence: fix review red after merging origin/main",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "fuso con lo stesso nome in ogni motore e card che scelgono il fuso fisso",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.35",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "asse memoria, il padding sinistro cresce con le cifre del massimo",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "niente fusione su un file in parte in stage, niente scritture sopra un agente",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "wiring test for the 15 s beat",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "node-pool: il bundle porta al nodo solo i commit che origin non ha",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "barra del ciclo di vita: posti fermi come li vede il freno, sonno e Mac in viaggio",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Write every time shown to the user in the device time zone, not a fixed one",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "ciclo di vita: T0-T5 chiuse con la barra verde, T6 resta da applicare nel repo jarvis",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Nodo principale submenu (who commands, since when, silent primary, hand over by hand with confirmation); /api/machines names the primary (T8, 1fd5c33b)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "DISPATCHDASH-06 cerca il grafico dentro il pannello impostazioni",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        },
+        {
+          "it": "DISPATCHDASH-06 un test per larghezza e massimo, navigazione fresca",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        },
+        {
+          "it": "DISPATCHDASH-06 accetta il massimo arrotondato dell'asse",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        },
+        {
+          "it": "findLostLines accanto al suo unico utente, perdite.ts dichiarato script a mano",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.34",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "lint:design-system --changed uses a lone comma, not an empty string",
+          "en": "",
+          "scope": "land",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "node-pool: handover gate on Linux, best-effort local machine id write (T5 review)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail waits: realign with origin/main, record status.ts growth and dup baseline after merge",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail waits: use example.* domains in address.ts RFC 5322 comment",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail waits: add wait_for_mail and cancel_mail_wait to TOPICS_BRIDGE_TOOLS",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "ciclo di vita senza perdite, sette tracce e una barra sola",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "il viaggio dentro la barra (altra rete, sonno, fuso)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "migrazione del SOUL: rifiuta di perdere righe prima di scrivere",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "una card lanciata su un nodo non resta ferma dopo un riavvio",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "freno delle accensioni: cede al battito del nodo, il veto a nodo vivo non conta",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "nella cartella viva fotografa il lavoro e non chiede lo stash",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "node-pool: il nodo si riallinea a posti pieni, anche col commit solo sul Mac",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "barra del ciclo di vita: contatore delle perdite e passaggi su una copia",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.33",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "one rerun per run, yes needs a green github-ci row, intent at birth on session and MCP",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        },
+        {
+          "it": "static design-system gate matches ci.yml's --changed \"\" form",
+          "en": "",
+          "scope": "land",
+          "breaking": false
+        },
+        {
+          "it": "skipped CI is not green, agents may only send no, tests for the settings guards and the board-door birth",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "wake_at migration after the review-remeasure one",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Mark the two test-only exports of the primary claim internal, so production dead code stays at zero after the merge with main",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "visual proof for the popover (card-snooze)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Mail waits: RFC 5322 sender, DMARC bound to the sender's domain, claim held on the wait, cancel releases the card",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail waits: claim hold on the scheduled_by line, English comment and name in mail-wait tools, lower dup baseline",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Regenerate the embedded migrations manifest after the wake_at rename",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "send_mail chat confirmation: end-to-end wiring test, prefer the pending twin, one entry for question and answer, 400 on an empty answer",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail waits: tag the right rules, catalog the two new MCP tools, test the forged-sender parser",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "UTC-normalized wake, fresh mandate on release, beat wiring tested, sturdier sweep tests",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "trim status.ts under the bloat ceiling",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.32",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Solo Mac: ritira la corsa vecchia sul nodo prima di tornare in locale",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "type retirePreviousRun",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Primary claim, review fixes: the claiming node boots as the primary on the restored copy, the claim needs a fresh call from the primary, only a paired node can retire this server, and a returning primary holds every write until a node answers at its epoch",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail waits: split tool defs out of tool-catalog, trim status.ts, refresh golden, English names",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "viewer-zone chip, primitives in the popover, KANBAN-127",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "send_mail chat confirmation after a restart: the click is bound to the message (digest), not to the chat row",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "node-pool: role from the server's own machine id, no empty-registry primary, tunnel liveness tied to our ssh (T5 review)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.31",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "suffix the second KANBAN-93 variant",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        },
+        {
+          "it": "Primary claim: a node takes the place of a primary that died without warning, from the last replica of its DB, and the old primary stops writing at the first node answer that names a newer epoch",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "send_mail chat click on a row the register already settled: answer done, touch nothing (no error painted on a sent mail)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Land gates: install ceiling is a total budget, tests follow runBounded, route unmeasured path tested",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "aggiorna durate shard dal nightly del 2026-11-28 [skip ci]",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "Mail waits: wait_for_mail writes one row, one wake, one deadline",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.30",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "read red and rerun across every workflow a CI row names; refuse an empty github-ci job",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Land gates: unmeasured is not a conflict in the pre-review realign, install has a ceiling, wiring tested",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Pane store snapshot: exit flush always writes, dedupe tests, LEAK-03 spec describes the real mechanism",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "send_mail confirmation in chat after a restart: the click on the panel sends from the register row",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "node-pool: one writer on the primary, the Mac as a node through its own outbound tunnel (T5)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "move the workflow-row tests to their own file (bloat ceiling)",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.29",
     "date": "2026-11-28",
     "sections": {
@@ -8,6 +708,18 @@
           "it": "owner guard, live-session refusal, deadline and incremental scan for top sessions",
           "en": "",
           "scope": "usage",
+          "breaking": false
+        },
+        {
+          "it": "per-check and per-card auto-merge beyond topics-app",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        },
+        {
+          "it": "a github-ci row can name its workflow file (github-ci:<file>.yml/<job>)",
+          "en": "",
+          "scope": "board",
           "breaking": false
         }
       ],
@@ -55,6 +767,12 @@
           "breaking": false
         },
         {
+          "it": "move the auto-merge intent migration after the latest one",
+          "en": "",
+          "scope": "db",
+          "breaking": false
+        },
+        {
           "it": "TopSessionsSection uses Button/TextField primitives",
           "en": "",
           "scope": "design-system",
@@ -75,7 +793,33 @@
           "breaking": false
         },
         {
+          "it": "Comment in English in the rss growth spec",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Record the land guard's size as a live exception, not a silent bump",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Keep cards reachable when an aliased board id still holds cards",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Rename an identifier the language gate did not know",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "LEAK-03, the pane store is written only when localSeq moves",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "RSS growth spec: keep only the topic-switch loop that CI can drive",
           "en": "",
           "scope": null
         },
@@ -103,12 +847,63 @@
           "breaking": false
         },
         {
+          "it": "RSS growth spec: the bar is the snapshot write count, the RSS slope is informational",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Send a mail once even if the server restarts",
           "en": "",
           "scope": null
         },
         {
+          "it": "Primary switch: launches on their way to any machine are parked before the snapshot, the VAPID keys live in the state folder the switch collects, and nothing a switch leaves in a checkout is seen by git",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "trace the auto-merge intent spec to KANBAN-127",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        },
+        {
+          "it": "Pane store snapshot: write on every sequence tick but skip identical content (fixes remote updates not persisting)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Primary switch: the receiver refuses before the commit a replica it cannot stop or a folder it cannot write, a failed replica stop throws before anything moves, and the sender retires only once the new primary confirms its restore; a failed restore is dropped and the sender stays the primary",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Pane store snapshot: leave the lastSeq counter out of the content comparison",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "design-baseline: registra TopSessionsSection (debito di un file nuovo di main)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "node-pool: resolve HERE through symlinks, slots from env",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail inbox: declared mailboxes, a receiving round with a cursor, a Gmail reference adapter",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Node delivery meter runs up to 3 checkouts at once; review remeasure count persists on the card",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Primary switch: the receiver asks again after the replica stop and right before the rename whether anyone holds the DB, the CLI prints a switch warning and exits 3, the legacy VAPID keys are copied and left in place, and the owner-only restore test runs on the new flow",
           "en": "",
           "scope": null
         },
@@ -124,7 +919,39 @@
           "scope": null
         },
         {
+          "it": "Review checks: put the repo's pinned Bun first in the child PATH",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Declare what the pinned-bun test covers",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "REVIEW-BUN-01",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "fast static gates on the realign merge before pushing",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Primary switch: the replica and the marker files get modules of their own so the switch stays under the size threshold, the lsof spawn is listed with its reason, the gitignore test runs git in the isolated env, and the CLI test names what it covers",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Mark the ui kit exports that the production graph now reaches but does not use",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Remeasure store: fix reserved-word alias, add real-DB test, regenerate manifest, order TASKS_DDL columns",
           "en": "",
           "scope": null
         },
@@ -134,7 +961,47 @@
           "scope": null
         },
         {
+          "it": "Mail inbox tests declare the requirements they cover",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Primary switch: the tests import the replica settings and the restore status file from their own modules, so production keeps no export only a test reads",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Revert \"fix(design-system): TopSessionsSection uses Button/TextField primitives\"",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Land gates: move static gates out of task-automerge, keep bloat under ceiling",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Solo Mac vince sul machine_id lasciato da un nodo; test del pin alla creazione",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Review sweep: remeasure store is required, tasks.test fixture covers remeasure columns",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail inbox: Gmail reads in chunks, the lease outlasts the longest round, tests catch doubles",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Land gates: install deps in the realign worktree, unmeasured verdict, pre-review gates",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Primary switch: after the rename the copy set aside is asked who holds it, and a replica a supervisor restarted while lsof answered undoes the rename and refuses",
           "en": "",
           "scope": null
         },
@@ -152,7 +1019,14 @@
     "date": "2026-11-28",
     "sections": {
       "new": [],
-      "fixes": [],
+      "fixes": [
+        {
+          "it": "stop the local pane-store write storm on every tab switch",
+          "en": "",
+          "scope": "client",
+          "breaking": false
+        }
+      ],
       "perf": [],
       "internal": [
         {
@@ -195,6 +1069,11 @@
       "perf": [],
       "internal": [
         {
+          "it": "Adatta i test di task-automerge alla guardia del land per sovrapposizione",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Remove on-demand node-pool slots, keep the permanent node only",
           "en": "",
           "scope": null
@@ -206,6 +1085,11 @@
         },
         {
           "it": "Lavori programmati 3/8: registro di tool e spawn aggiornati per l'adattatore",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Run the foreign-probe of a mixed-ancestry land on an isolated worktree, never on the live checkout",
           "en": "",
           "scope": null
         }
@@ -221,6 +1105,11 @@
       "perf": [],
       "internal": [
         {
+          "it": "Primary switch receiver: replica stopped and started around the DB swap, files before the DB with the role file last, room checked before the commit, one list of instance files (topic memory, waiting items, cloud runs, VAPID keys now travel)",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Make the walkFileTree yield test load-independent",
           "en": "",
           "scope": null
@@ -232,7 +1121,28 @@
           "breaking": false
         },
         {
+          "it": "Primary switch: context files and agent engine settings travel with the instance list, a no_space refusal leaves the sender the primary (test), the probe resumes by session id and asks the real door",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Dispatcher node lane: the primary switch park and runsOn logic moves to its own module, bringing task-dispatcher-remote-node.ts back under the bloat ceiling",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "merge in an open checkout unless the index is dirty or a modified file overlaps the merge",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "Trace the systemd-temp-entries test to GATE-13 so check:untraced-tests passes",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Primary switch: the replica command spawn is listed with its reason, and the secret store file from main is named among the files that never travel",
           "en": "",
           "scope": null
         },
@@ -264,7 +1174,28 @@
           "breaking": false
         },
         {
+          "it": "Primary switch: a node launch counts as running on its machine from the moment it starts, is waited for or parked, and a run born under the fence is cancelled",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "node-pool: AI bridge on the nodes and a cap on new cards when behind",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.23",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Primary switch: destination runs parked, new primary id on the epoch, newer transcript wins, primary_moved under the fence, attachments travel, retired DB under another name, real-fence probe",
           "en": "",
           "scope": null
         }
@@ -373,6 +1304,11 @@
           "breaking": false
         },
         {
+          "it": "Primary switch: the fence turns the live DB read-only; scheduled runs drained and parked",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "tetto-contesto-agenti, the ceiling skips continuations; a Discord message from Jarvis's channel gets it",
           "en": "",
           "scope": "openspec",
@@ -407,6 +1343,11 @@
         },
         {
           "it": "node-pool: permanent node gets ci-governor files again (shared PERMANENT_FILES list), with a test",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Renderer growth bar: name the requirement it covers, and wait for the eviction instead of the clock",
           "en": "",
           "scope": null
         },
@@ -484,6 +1425,11 @@
           "breaking": false
         },
         {
+          "it": "Renderer heap growth bar: on-demand snapshot hook + e2e guard",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Prove \"already on main\" before writing it, and warn review of a false claim",
           "en": "",
           "scope": null
@@ -515,6 +1461,11 @@
           "en": "",
           "scope": "openspec",
           "breaking": false
+        },
+        {
+          "it": "Renderer growth: weigh the churn lap in bytes, and give the footprint curve a verdict",
+          "en": "",
+          "scope": null
         }
       ]
     }
@@ -903,6 +1854,21 @@
           "scope": null
         },
         {
+          "it": "Primary switch: the fence stops internal writers and node polls too",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Primary switch: node runs reattach on the new primary, ignore switch leftovers, finite drain timeout",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Primary switch: declare the requirement the node-run switch test covers",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "rerun the review check",
           "en": "",
           "scope": null,
@@ -970,6 +1936,12 @@
     "sections": {
       "new": [
         {
+          "it": "«Rimanda a <data>» — a backlog card wakes itself to todo",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        },
+        {
           "it": "Windows node scripts move into deploy/windows-node, single node-tools list, no personal paths",
           "en": "",
           "scope": "deploy",
@@ -977,6 +1949,12 @@
         }
       ],
       "fixes": [
+        {
+          "it": "wire the wake-at release onto the schedule engine's recurring beat",
+          "en": "",
+          "scope": "server",
+          "breaking": false
+        },
         {
           "it": "retry failed attachments, test previewImage, extract delivery mainRef wiring",
           "en": "",
@@ -1004,6 +1982,18 @@
       ],
       "perf": [],
       "internal": [
+        {
+          "it": "«Rimanda a» menu gesture at 375/1440 -- card parks in backlog with chip",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "add KANBAN-123 for card snooze, point @covers at it",
+          "en": "",
+          "scope": "kanban",
+          "breaking": false
+        },
         {
           "it": "Lavori programmati 3/8: correzioni della revisione (pausa R26, timeout adattatore, campanella, ripiego, raffica 24 h, fuso)",
           "en": "",
@@ -1415,10 +2405,65 @@
           "scope": null
         },
         {
+          "it": "Primary switch: gate fixes",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Primary switch: guard the owner-only mode of the restored DB",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "primary-role-two-servers: boot the children with the worktree opt-out",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Pace the fake CLI of two re-adoption tests with an in-process timer",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "pty-bridge-mjs: attach the probe listeners before connecting",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "late-scan-route-grace: keep the daemon socket under Bun's 104 byte limit",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "the refusal to archive names the card, and stops refusing for a blocker that stays",
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Child watch: skip the stale sweep while the database is closed",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "task-diff-file git-hung: give the complete-blob case a long git deadline",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "git-watcher test: widen the wait for a broadcast with the machine's time slack",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "cache-keepalive test: turn the event loop while settling, the token read is real I/O",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "numbered fake CLI: English name for the line end index",
+          "en": "",
+          "scope": null
         },
         {
           "it": "no new command starts while the Mac load is over 2 per core (card 9fecea98)",
@@ -1630,6 +2675,21 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Primary switch: hand the primary to another computer with a drain, nothing lost",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "wip",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "wip2",
+          "en": "",
+          "scope": null
         }
       ]
     }

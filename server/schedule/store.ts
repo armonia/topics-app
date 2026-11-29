@@ -16,11 +16,19 @@ export interface CommandJobAction {
   timeoutSec: number;
 }
 
-/** `agent` arrives in a later track; the engine already carries its kind. */
+/** What an `agent` job runs: one turn of a chat per occurrence (rules R15 to R20). */
+export interface AgentJobAction {
+  kind: "agent";
+  /** The text the agent reads, WITHOUT the rules block: the engine adds that at send time. */
+  prompt: string;
+  /** `fresh`: a new chat every occurrence (default). `keep`: the same chat across occurrences. */
+  chatMode: "fresh" | "keep";
+}
+
 export type JobAction =
   | { kind: "card"; text: string; status: ScheduledStatus; labels: string[] }
   | CommandJobAction
-  | { kind: "agent"; [key: string]: unknown };
+  | AgentJobAction;
 
 export interface JobPolicy {
   /** Overrides the default catch-up window for this job. */
@@ -31,7 +39,7 @@ export interface JobPolicy {
 
 export interface ScheduledJobRow {
   id: string; name: string; project_id: string | null; schedule_json: string; action_json: string;
-  deliver_json: string | null; policy_json: string; enabled: number; next_run_at: string | null;
+  deliver_json: string | null; policy_json: string; enabled: number; next_run_at: string | null; next_run_zone: string | null;
   created_by: string; created_at: string; updated_at: string; deleted_at: string | null;
   /** 1 while a job an agent created waits for a person to turn it on (R26). */
   awaiting_owner: number;
