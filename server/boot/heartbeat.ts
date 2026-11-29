@@ -80,7 +80,9 @@ export async function bootHeartbeat(scope: AfterRouters2) {
           ctx.machineStore.upsertNode({ hostname: CLOUD_NODE_HOST, name: cloud.name, baseUrl: CLOUD_NODE_BASE_URL });
         }
       }
-      probeNodes();
+      // Each answer also counts toward the boot wait of a returning primary (track T9): the node
+      // client hands its epoch headers to `primary-boot-hold.ts`.
+      void probeNodes();
       const flipped = ctx.machineStore.markStaleOffline(STALE_THRESHOLD_MS);
       for (const m of flipped) {
         ctx.broadcastToAll({ type: "machine:updated", machine: m, payload_version: 1 });
