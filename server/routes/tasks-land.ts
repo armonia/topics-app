@@ -297,7 +297,6 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
    */
   const MAX_SENSE_CALLS_PER_DAY = 60;
   const SENSE_WINDOW_MS = 86_400_000;
-  db.run("CREATE TABLE IF NOT EXISTS scheduled_review_judgments (at INTEGER NOT NULL)");
   const senseCallsToday = (): number => {
     const row = db.query("SELECT COUNT(*) AS n FROM scheduled_review_judgments WHERE at >= ?").get(Date.now() - SENSE_WINDOW_MS) as { n: number } | null;
     return row?.n ?? 0;
@@ -317,7 +316,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     if (minutes <= 0 || scheduledRunning.size >= MAX_SCHEDULED_PASSES || scheduledRunning.has(t.id)) return;
     // The pass runs tests and a model session outside the checks gate: it yields to the same brake (swap, load, memory floor) and to the day cap. The next sweep asks again.
     if (memoryBrakeHolds(opts?.checksMemoryFloor)) return;
-    // The checks gate's lanes are the machine's budget for test runs: a pass takes one only while a lane is free, so delivery checks and passes together stay under the same cap.
+    // A pass takes a lane of the checks gate only while one is free, so delivery checks have the precedence. The sharing is one-way: the gate does not count passes, so the real ceiling is lanes plus passes (at most 2 x lanes), not a single cap.
     if (checksLanes() - late.checksRunning() - scheduledRunning.size < 1) return;
     if (senseCallsToday() >= MAX_SENSE_CALLS_PER_DAY) { console.warn(`[scheduled-review] daily cap of ${MAX_SENSE_CALLS_PER_DAY} model judgments reached: pass skipped for ${t.id.slice(0, 8)}`); return; }
     const stamp = db.query("SELECT ai_review_reminded_at AS at, archived, prior_commit AS prior FROM tasks WHERE id = ?").get(t.id) as { at?: string | null; archived?: number; prior?: string | null } | null;

@@ -18,6 +18,7 @@ import { createTaskService, type TaskService } from "../services/tasks";
 import { writeWorkflowRules } from "../services/board-workflow";
 import type { Task } from "../services/task-shapes";
 import type { InspectionReport, SenseVerdict } from "../services/scheduled-review";
+import type { ChecksGate } from "../services/checks-gate";
 import { freshDb, makeCtx, call } from "./tasks-test-support";
 
 const MERGED = {
@@ -133,6 +134,7 @@ describe("the scheduled review, end to end through the sweep", () => {
 
 describe("the scheduled review: places, triggers and repeats", () => {
   let db: Database; let svc: TaskService; let inspected: string[]; let running: number; let peak: number;
+  let gate: ChecksGate | undefined;
   let floor: { held: { measurable: boolean; latestGB: number | null; heldGB: number | null; coveredMs: number }; swap: boolean; load: number } | undefined;
   const cwd = mkdtempSync(join(tmpdir(), "tasks-scheduled-review-lanes-"));
   afterAll(() => { rmSync(cwd, { recursive: true, force: true }); delete process.env.TOPICS_CHECKS_LANES; });
@@ -162,6 +164,7 @@ describe("the scheduled review: places, triggers and repeats", () => {
         falseMainClaims: async () => [],
         onMain: async () => false,
       },
+      onChecksGate: (g: ChecksGate) => { gate = g; },
       onAutoLand: (api: { sweepAutoLand: () => Promise<number>; startScheduledPassOnGreen: (t: Task) => void }) => {
         sweep = api.sweepAutoLand;
         // The router's own service carries this same hook; a second service on the same db stands in for it here.
@@ -217,6 +220,20 @@ describe("the scheduled review: places, triggers and repeats", () => {
     await Bun.sleep(100);
     expect(running).toBe(2);
     expect(peak).toBe(2);
+    await Bun.sleep(400);
+  }, 30_000);
+
+  test.each([[1, 0], [2, 1]])("a delivery check holding a lane leaves the passes less room: %i lanes, one check, %i passes", async (lanes, expected) => {
+    const ids = await setup(3, lanes);
+    for (const id of ids) toGreenReview(id);
+    let release = () => {};
+    void gate!.leg("delivery-check", { commit: null, legMs: 10, run: () => new Promise((resolve) => { release = () => resolve(null); }) });
+    await Bun.sleep(20);
+    expect(gate!.runningCount()).toBe(1);
+    await sweep!();
+    await Bun.sleep(100);
+    expect(inspected.length).toBe(expected);
+    release();
     await Bun.sleep(400);
   }, 30_000);
 
