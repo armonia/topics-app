@@ -591,10 +591,12 @@ jobs:
           # the recorded debt (spec-flow.design-baseline.json). It runs only once the installed
           # package has the command, so the dependency bump to the release that ships it turns it on
           # without another edit here.
-          # 0.8.0's `--base` mode also requires a `visual-proof.json` (375/768/1440/3440px) per
-          # touched UI file, which nothing produces yet, so pull requests still run the same
-          # `--changed ""` form as the push: switch to `--base` once a delivery writes that proof
-          # (see card "Prova visiva dei file UI toccati: la scrive la consegna, poi si accende in PR").
+          # Pull requests run the same `--changed ""` form as the push, on purpose: the base mode
+          # (`check-design-system` with a PR base) also requires a visual-proof.json per touched UI
+          # file, and a card delivered from a node has no Mac worktree, so no writer produces it.
+          # The Mac writer still records the proof when it can. Visual proof for node-delivered
+          # cards is tracked in the card "Prova visiva anche per le card consegnate dal nodo" (9ca83257), # allow-italian: quoted card title
+          # which switches the PR base mode back on.
           if node_modules/.bin/spec-flow --help | grep -q check-design-system; then
             node_modules/.bin/spec-flow check-design-system --changed ""
           fi

@@ -224,6 +224,23 @@ describe("(c) person-usage", () => {
       expect(none.people.every((p) => p.accountPct === null)).toBe(true);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
+  test("a scheduled job's turn does not steal the attribution of whoever wrote in that chat", () => {
+    const db = makeDb();
+    db.run("INSERT INTO people (id, display_name, created_at, updated_at) VALUES ('ann', 'Ann', 0, 0)");
+    db.run("INSERT INTO topics (id, name, session_key, provider) VALUES ('t1', 'Chat', 'root', 'topics')");
+    const iso = (ms: number) => new Date(ms).toISOString();
+    const msg = db.query(`INSERT INTO messages (id, session_key, role, content, timestamp, author_person_id, blocks, usage_prompt_tokens, usage_completion_tokens,
+      cache_read_tokens, cache_creation_tokens) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    msg.run("u1", "root", "user", "fai", iso(H0), "ann", null, null, null, null, null);
+    // the job's own turn, sent from the loopback and so authored to the default owner (`message-author.ts`);
+    // without the exclusion below it would start its own line and steal the attribution.
+    msg.run("u3", "root", "user", "turno del job", iso(H0 + 5 * 60_000), OWNER, '[{"kind":"scheduled-job","jobId":"j1","runId":"r1"}]', null, null, null, null);
+    msg.run("a1", "root", "assistant", "", iso(H0 + 6 * 60_000), null, null, 100, 0, 0, 0);
+    const c = computeCalls(db as never, { days: 1, now: H0 + HOUR_MS, historyFile: join(mkdtempSync(join(tmpdir(), "pu-")), "none.jsonl"), readTranscript: () => [] });
+    const byName = Object.fromEntries(peopleUsage(c, db as never).people.map((p) => [p.name, p]));
+    expect(byName.Ann!.weighted).toBe(100);
+    expect(byName.Owner).toBeUndefined();
+  });
 });
 
 describe("(d) POST /api/usage/records", () => {
