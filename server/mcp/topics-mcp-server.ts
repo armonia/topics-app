@@ -45,7 +45,7 @@ import { callListAgents, callReadAgent, callSendToAgent, callSpawnAgent, callSto
 import { callReadChatMessages, callSendChatMessage } from "./chat-tools";
 import {
   callCommentGlobalTask, callCommentTask, callCreateGlobalTask, callCreateTask, callGetGlobalTask, callGetTask,
-  callLabelTask, callListGlobalTasks, callListTasks, callUpdateGlobalTask, callUpdateTask, callWaitForCondition, callWaitForMail, callCancelMailWait,
+  callLabelTask, callListGlobalTasks, callListTasks, callUpdateGlobalTask, callUpdateTask, callWaitForCondition, callWaitForMail, callCancelMailWait, callReadMail, callSearchMail,
 } from "./board-tools";
 import { callApprovalPrompt, callAskUserQuestion } from "./human-prompt-tools";
 
@@ -416,6 +416,8 @@ export const TOOL_HANDLERS: Record<
   wait_for_condition: (a, t) => callWaitForCondition(a, t),
   wait_for_mail: (a, t) => callWaitForMail(a, t),
   cancel_mail_wait: (a, t) => callCancelMailWait(a, t),
+  read_mail: (a, t) => callReadMail(a, t),
+  search_mail: (a, t) => callSearchMail(a, t),
   move_session_to_project: (a, t) => callMoveToProject(a, t as { project_path?: unknown }),
   // `onProgress` for the foreground wait: a beat per empty leg (SUBAGENT-13).
   spawn_agent: (a, t, ctx) =>
