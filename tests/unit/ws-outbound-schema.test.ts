@@ -231,6 +231,7 @@ describe('outbound registry contract', () => {
       'machine:deleted',
       'machine:updated',
       'machine:upserted',
+      'mail-wait:changed',
       'memory:pressure',
       'memory:updated',
       'message',
@@ -245,6 +246,7 @@ describe('outbound registry contract', () => {
       'project:deleted',
       'project:icon',
       'project:new',
+      'project:quota',
       'project:updated',
       'provider:hold',
       'provider:usage',
@@ -453,8 +455,11 @@ describe('outbound registry contract', () => {
   // 110 -> 111: `primary:hold`, this server booted after a primary switch and
   // writes nothing until every paired node confirms. Sender
   // `server/lib/primary-boot-hold.ts`.
-  test('all 111 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(111);
+  // 111 -> 112: `mail-wait:changed`, a wait for a mail was made, withdrawn or answered.
+  // 112 -> 113: `project:quota`, a project's pause opened or closed (USAGE-30);
+  // every window shows or hides the strip. Sender `server/routes/projects.ts`.
+  test('all 113 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(113);
   });
 });
 

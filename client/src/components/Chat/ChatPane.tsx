@@ -39,6 +39,7 @@ import { useChatPlanAndGoal } from './useChatPlanAndGoal';
 import { useCommandAnswerEffects, useSlashCommandHandler } from './chatSlashCommands';
 import { TodoStrip } from './TodoStrip';
 import { GoalBar } from './GoalBar';
+import { MailWaitBanner } from '../MailWaits/MailWaitBanner';
 import { PlanApprovalBar } from './PlanApprovalBar';
 import { useGoal } from '@/hooks/useGoal';
 import { SubAgentsStrip } from './SubAgentsStrip';
@@ -1077,6 +1078,7 @@ function ChatPaneComponent({
       ) : (
         latestTodo && <TodoStrip snapshot={latestTodo} />
       )}
+      {!isGlobalOrchestrator && <MailWaitBanner ownerKind="chat" ownerId={topic.sessionKey} />}
       {!isGlobalOrchestrator && <SubAgentsStrip topicId={topic.id} sessionKey={topic.sessionKey} />}
       {!isGlobalOrchestrator && <CheckpointTimeline topicId={topic.id} onRollback={() => loadHistory(topic.sessionKey)} />}
       {/* What the agent wrote in this conversation, counted from its own write
