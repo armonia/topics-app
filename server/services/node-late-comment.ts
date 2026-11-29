@@ -39,7 +39,8 @@ export function createLateCommentGate(
   return {
     /** Cancels the run and requeues the card after a person's late comment; true when the slot was freed. */
     async requeue(taskId: string, node: NodeSlot): Promise<boolean> {
-      if (!node.briefedAt || !hasLatePersonComment(svc.get(taskId)?.comments ?? [], node.briefedAt, isAgent)) return false;
+      // A delegated run is cancelled and relaunched with the same brief, so it would never carry the comment.
+      if (node.delegation || !node.briefedAt || !hasLatePersonComment(svc.get(taskId)?.comments ?? [], node.briefedAt, isAgent)) return false;
       try { await client().cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation }); }
       catch (err) { log(`nodo: la corsa ${node.runId} non si è cancellata dopo un commento`, err); return false; }
       lastNodeRun.delete(taskId);
