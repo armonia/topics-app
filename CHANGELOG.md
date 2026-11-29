@@ -7,6 +7,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ### Sotto il cofano
 - Lavori agente: un turno chiuso con avviso (rifiuto, max_tokens, vuoto) chiude in errore, non ok
 - Repair-order realign reports back through onRealigned
+- check-design-system back to --changed on pull requests until node cards get a visual proof
 
 ## 2.5.42 — 2026-11-29
 
