@@ -31,10 +31,11 @@
 
 import { join } from "path";
 import { existsSync } from "fs";
+import { REALIGN_GATES_INSTRUCTION, runStaticGates, type StaticGateVerdict } from "./task-automerge-gates";
 import { worktreeRegistrationLost } from "./worktree-registration";
 import { carriedBranch, isPlainBranchName, UNPLANTED_DELIVERY_COMMIT } from "./branch-on-origin";
 import { findAttributionViolations } from "./land-attribution-gate";
-import { commitIsIn, countOwnCommits, otherLocalBranches } from "./own-commits";
+import { commitIsIn, countOwnCommits, otherLocalBranches, type GitRunEnv } from "./own-commits";
 import { lastLook } from "./landing-last-look";
 import { branchContentIsOnMain, branchContentWasOnMain, commitStatusFromRepo } from "./branch-status";
 import { landedMergeRange } from "./task-diff-range";
@@ -44,6 +45,7 @@ import { runGit } from "../lib/run-git";
 import { githubPort } from "./ci-evidence";
 import { landViaPullRequest } from "./land-via-pull-request";
 import { discardWorktree } from "../lib/worktree-discard";
+import { advanceLiveCheckout, photographWork, precheckLiveCheckout, type AdvanceResult } from "./land-carry";
 import { mergeMessageRefused, neutralizeRefusedMergeMessage } from "./land-prepush-message";
 import { missingPackageManager, runScriptArgv } from "../lib/project-scripts";
 import { MIGRATIONS_DIR, findNumberCollisions } from "../../shared/migration-numbers";
@@ -121,8 +123,12 @@ export type LandSkipCode =
   | "unisolable"
   /** Si sa che il branch porta anche lavoro di un'altra sessione: non lo si pubblica. */
   | "foreign-commits"
-  /** Il checkout condiviso ha WIP: non si fonde il lavoro non committato di nessuno. */
+  /** Il checkout condiviso ha WIP che il land non sa mettere al sicuro o muovere: non si fonde il lavoro non committato di nessuno. */
   | "dirty-checkout"
+  /** A file the live checkout changed AND the merge changes do not merge together: the work is photographed in a ref, nothing moved. Not the card's conflict. */
+  | "dirty-overlap"
+  /** An untracked file of the live checkout sits where the card adds one: it would be overwritten. Not the card's conflict. */
+  | "untracked-collision"
   /** Il worktree usa-e-getta su cui atterrare non si è potuto creare. */
   | "worktree-add-failed"
   /** `origin/main` does not merge into the local main (conflict): the local main's problem, not the card's. */
@@ -135,6 +141,9 @@ export type LandSkipCode =
   | "realign-blocked"
   /** The automatic land found the branch behind `main` and refused to realign it (`DeliverySnapshot.noRealign`). */
   | "realign-needed"
+  /** The realign merge made a tree a fast static gate rejects: the land stopped before pushing it (`staticGates`). */
+  | "realign-gates-red"
+  | "realign-gates-unmeasured"
   /** The branch on origin holds commits this checkout does not have and the fetch could not bring them in. */
   | "branch-stale"
   /** The delivered commit is not in this checkout: the delivery never arrived here (a node bundle that failed to plant). */
@@ -248,6 +257,10 @@ export function landFallout(
       return { status: "review", reason: "non si trova il checkout del progetto su cui atterrare il ramo consegnato" };
     case "dirty-checkout":
       return { status: "review", reason: "il checkout condiviso ha lavoro non committato" };
+    case "dirty-overlap":
+      return { status: "review", reason: "il checkout condiviso ha modifiche non committate a file che il land cambia e che non si fondono: il lavoro è salvato in un ref" };
+    case "untracked-collision":
+      return { status: "review", reason: "il checkout condiviso ha un file non tracciato dove la card ne aggiunge uno" };
     case "worktree-add-failed":
       return { status: "review", reason: "il worktree su cui atterrare non si è potuto creare" };
     case "base-diverged":
@@ -256,6 +269,9 @@ export function landFallout(
       return { status: "review", reason: "il ramo è indietro su main e il riallineamento non si è potuto provare" };
     case "realign-needed":
       return { status: "review", reason: "il ramo è indietro su main: l'atterraggio automatico non lo riallinea" };
+    case "realign-gates-unmeasured": return { status: "review", reason: "i cancelli statici non hanno potuto misurare la fusione con main: niente è stato spinto" };
+    case "realign-gates-red":
+      return { status: "in_progress", reason: "la fusione con main fa uscire rosso un cancello statico", resume: REALIGN_GATES_INSTRUCTION };
     case "branch-stale":
       return { status: "review", reason: "il ramo su origin ha commit che il checkout locale non ha" };
     case "delivery-absent":
@@ -422,7 +438,7 @@ export function chooseMergeTarget(
  *  merge happened), or why it could not, in the agent's words. */
 export type RealignOutcome =
   | { ok: true; note: string | null }
-  | { ok: false; reason: string; files?: string[] };
+  | { ok: false; reason: string; files?: string[]; /** a static gate could not measure the merge: not a conflict */ unmeasured?: true };
 
 export interface AutoMergeDeps {
   /**
@@ -438,7 +454,7 @@ export interface AutoMergeDeps {
   /** The branches of this card's previous attempts: its own history, never "another session" (see own-commits.ts `ownRefs`). */
   ownBranches?: (taskId: string) => string[];
   /** Injected for tests. Default: real `git` via Bun.spawn (never throws — returns the code). */
-  runGit?: (cwd: string, args: string[]) => Promise<GitRunResult>;
+  runGit?: (cwd: string, args: string[], opts?: GitRunEnv) => Promise<GitRunResult>;
   /**
    * Injected for tests. Default: `bun run build:client` via Bun.spawn with a
    * 5-minute kill switch (a wedged vite must never pin the approve queue).
@@ -468,6 +484,8 @@ export interface AutoMergeDeps {
    * `"head-differs"` and `"main-ahead"` fall back to the local merge unchanged.
    */
   landViaPullRequest?: typeof landViaPullRequest;
+  /** Injected for tests. Default: `runStaticGates`. First red as text, or `null`. */
+  staticGates?: (cwd: string) => Promise<StaticGateVerdict | null>;
 }
 
 /** What `buildClient` answers: the exit code, plus what is ON DISK afterwards. */
@@ -476,9 +494,9 @@ export interface BuildOutcome extends GitRunResult {
   artifact?: string | null;
 }
 
-export async function defaultRunGit(cwd: string, args: string[]): Promise<GitRunResult> {
+export async function defaultRunGit(cwd: string, args: string[], opts?: GitRunEnv): Promise<GitRunResult> {
   // The land CREATES commits, so the signing identity matters (`git-identity.ts`).
-  return runGit(cwd, args, { identity: true, timeoutMs: args[0] === "fetch" ? SPAWN_TIMEOUT.query : SPAWN_TIMEOUT.long });
+  return runGit(cwd, args, { identity: true, timeoutMs: args[0] === "fetch" ? SPAWN_TIMEOUT.query : SPAWN_TIMEOUT.long, ...(opts?.env ? { env: opts.env } : {}) });
 }
 
 const BUILD_TIMEOUT_MS = 5 * 60_000;
@@ -538,6 +556,10 @@ const MIGRATIONS_SQL_DIR = "server/db/migrations";
 const MIGRATIONS_MANIFEST = "server/db/migrations-embedded.ts";
 const MIGRATIONS_MANIFEST_SCRIPT = "scripts/gen-migrations-manifest.ts";
 
+function defaultStaticGates(cwd: string): Promise<StaticGateVerdict | null> {
+  return runStaticGates(cwd, runRepoScript);
+}
+
 function defaultRegenerateManifest(cwd: string): Promise<GitRunResult> {
   return runRepoScript(cwd, [MIGRATIONS_MANIFEST_SCRIPT]);
 }
@@ -548,6 +570,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
   const runBuild = deps.runBuild ?? defaultRunBuild;
   const regenerateBaseline = deps.regenerateBaseline ?? defaultRegenerateBaseline;
   const regenerateManifest = deps.regenerateManifest ?? defaultRegenerateManifest;
+  const staticGates = deps.staticGates ?? defaultStaticGates;
   const verifyBundle = deps.verifyBundle ?? bundleBreakageReason;
   const log = deps.log ?? (() => {});
 
@@ -675,6 +698,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
   function realignmentFor(
     target: { repoPath: string; defaultBranch: string; readonly branch: string },
     onRealigned: (note: string) => void,
+    gates?: (cwd: string) => Promise<StaticGateVerdict | null>,
   ) {
     const { repoPath, defaultBranch } = target;
     async function branchWorktree(): Promise<string | null> {
@@ -757,6 +781,15 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
       return commit.code === 0;
     }
 
+    /** Fast static gates on the merged tree; red = branch reset, so the next land measures again. */
+    async function redGates(wtPath: string, before: string | null, behind: number): Promise<AutoMergeResult | null> {
+      const verdict = gates ? await gates(wtPath) : null; if (!verdict) return null;
+      if (before) await runGit(wtPath, ["reset", "--hard", before]);
+      const unmeasured = verdict.kind === "unmeasured";
+      return { status: "skipped", code: unmeasured ? "realign-gates-unmeasured" : "realign-gates-red",
+        reason: `il ramo '${target.branch}' era indietro di ${behind} commit su '${defaultBranch}' e ${unmeasured ? "i cancelli statici non hanno potuto misurare la fusione" : "la fusione fa uscire rosso un cancello statico"}: ${verdict.detail}. Non ho spinto niente, il ramo è com'era` };
+    }
+
     async function realignOnMain(): Promise<AutoMergeResult | null> {
       // `merge-base --is-ancestor` invece di contare: una domanda sola, e la
       // risposta «main è già dentro» è quella del caso normale.
@@ -794,6 +827,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         }
       }
 
+      const headBefore = (await runGit(wtPath, ["rev-parse", "HEAD"])).stdout.trim() || null;
       try {
         const msg = `Riporta ${defaultBranch} nel ramo prima del land`;
         const merge = await runGit(wtPath, ["merge", "--no-edit", "-m", msg, defaultBranch]);
@@ -811,7 +845,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
               `il ramo era indietro di ${behind} commit su '${defaultBranch}': ci ho riportato main dentro; ` +
               `l'unico conflitto era su ${which} (${files.join(", ")}), che ho rigenerato dallo script che la scrive ` +
               "prima di valutare i cancelli");
-            return null;
+            return await redGates(wtPath, headBefore, behind);
           }
           await runGit(wtPath, ["merge", "--abort"]).catch(() => undefined);
           // Un merge può fallire SENZA conflitti: git si rifiuta di partire
@@ -831,7 +865,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         }
         await refreshMigrationsManifest(wtPath);
         onRealigned(`il ramo era indietro di ${behind} commit su '${defaultBranch}': ci ho riportato main dentro (fusione pulita, nessun conflitto) prima di valutare i cancelli`);
-        return null;
+        return await redGates(wtPath, headBefore, behind);
       } finally {
         if (!live) {
           await discardWorktree(runGit, repoPath, wtPath);
@@ -856,7 +890,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     return chain(target.repoPath, async () => {
       let note: string | null = null;
       const base = await comparisonBase(target.repoPath, target.defaultBranch);
-      const blocked = await realignmentFor({ ...target, defaultBranch: base }, (n) => { note = n; }).realignOnMain();
+      const blocked = await realignmentFor({ ...target, defaultBranch: base }, (n) => { note = n; }, staticGates).realignOnMain();
       if (!blocked) return { ok: true, note };
       if (blocked.status === "conflict") {
         const files = blocked.realignConflict?.files ?? [];
@@ -865,7 +899,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           reason: `riportare main nel ramo ha fatto conflitto su ${files.length} file: ${files.slice(0, 20).join(", ") || "nessun file elencabile"}`,
         };
       }
-      if (blocked.status === "skipped") return { ok: false, reason: blocked.reason };
+      if (blocked.status === "skipped") return { ok: false, reason: blocked.reason, ...(blocked.code === "realign-gates-unmeasured" && { unmeasured: true as const }) };
       return { ok: true, note };
     });
   }
@@ -983,6 +1017,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     const realignOnMain = () => realignmentFor(
       { repoPath, defaultBranch: base, get branch() { return branch; } },
       (note) => { realigned = note; },
+      staticGates,
     ).realignOnMain();
 
     /**
@@ -1098,6 +1133,26 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         log(`[automerge] ${taskId}: ${foreign.length} foreign commit(s) on '${branch}' are already on '${defaultBranch}' (${byPatch} by patch, ${foreign.length - byPatch} by content): plain merge`);
       }
       return missing;
+    }
+
+    /**
+     * `foreignNotOnMain` on a scratch worktree detached at `cwd`'s current HEAD,
+     * never on `cwd` itself. The probe resets its own checkout after every pick
+     * (see `foreignNotOnMain`'s docblock): run on a live, shared checkout that
+     * would reset away another session's uncommitted work.
+     */
+    async function foreignNotOnMainIsolated(cwd: string, own: { others: string[] }): Promise<string[] | null> {
+      const head = await runGit(cwd, ["rev-parse", "HEAD"]);
+      if (head.code !== 0 || !head.stdout.trim()) return null;
+      const wtPath = join(scratchDir("land"), scratchId(repoPath));
+      await discardWorktree(runGit, repoPath, wtPath);
+      const add = await runGit(repoPath, ["worktree", "add", "--detach", wtPath, head.stdout.trim()]);
+      if (add.code !== 0) return null;
+      try {
+        return await foreignNotOnMain(wtPath, own);
+      } finally {
+        await discardWorktree(runGit, repoPath, wtPath);
+      }
     }
 
     /**
@@ -1594,6 +1649,76 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           return { ok: false };
         }
 
+        /** The skipped result for a live checkout that cannot take the card now (the refusals of `land-carry.ts`). */
+        function skippedByLiveWork(cwd: string, refusal: Extract<AdvanceResult, { ok: false }>, photo: string): AutoMergeResult {
+          const files = refusal.files.slice(0, 5).join(", ");
+          const reason = refusal.code === "untracked-collision"
+            ? `il checkout ${cwd} ha un file non tracciato (${files}) dove la card ne aggiunge uno: spostalo o toglilo, poi riprova (il lavoro non committato è salvato in ${photo})`
+            : refusal.code === "dirty-overlap"
+              ? `il checkout ${cwd} ha modifiche non committate (${files}) a file che il land cambia e che non si fondono con la card. Il lavoro è salvato in ${photo}; non è un conflitto del ramo: fai commit di quei file, o lasciali, poi riprova${refusal.detail ? ` (${refusal.detail})` : ""}`
+              : `il checkout ${cwd} non si è lasciato portare avanti col lavoro non committato${files ? ` (${files})` : ""}: ${refusal.detail || "git ha rifiutato"} (lavoro salvato in ${photo})`;
+          return { status: "skipped", code: refusal.code, reason };
+        }
+
+        /**
+         * Land in a live checkout that holds work the merge must not fold in (staged
+         * files, an edit to a file the merge changes, an untracked file in its way),
+         * without the shared stash (`land-carry.ts`): the work is photographed in a
+         * ref, the merge is built in a throwaway worktree detached at the live HEAD,
+         * and the live folder only fast-forwards to it. `synced` = the landing base
+         * is already in `cwd`'s HEAD.
+         */
+        async function landCarrying(cwd: string, checkoutBranch: string, live: boolean, synced: boolean): Promise<AutoMergeResult> {
+          const photo = await photographWork(runGit, cwd, taskId);
+          if (!photo) {
+            return { status: "skipped", code: "dirty-checkout", reason: `il checkout ${cwd} è su '${defaultBranch}' con lavoro non committato e non sono riuscito a metterlo al sicuro prima di toccarlo: fai commit o pulisci, poi riprova` };
+          }
+          const head = await runGit(cwd, ["rev-parse", "HEAD"]);
+          if (head.code !== 0 || !head.stdout.trim()) {
+            return { status: "skipped", code: "dirty-checkout", reason: `il checkout ${cwd} è su '${defaultBranch}' con lavoro non committato (salvato in ${photo}) e git non ha saputo dire dov'è HEAD` };
+          }
+          const wtPath = join(scratchDir("land"), scratchId(repoPath, "carry", cwd));
+          await discardWorktree(runGit, repoPath, wtPath);
+          const add = await runGit(repoPath, ["worktree", "add", "--detach", wtPath, head.stdout.trim()]);
+          if (add.code !== 0) {
+            return { status: "skipped", code: "worktree-add-failed", reason: `impossibile creare il worktree di land: ${(add.stderr || add.stdout).trim().slice(-200) || "git worktree add fallito"}` };
+          }
+          try {
+            if (!synced) {
+              const diverged = await syncLandingBase(wtPath);
+              if (diverged) return diverged;
+            }
+            if (onlyOwn) {
+              const missing = await foreignNotOnMain(wtPath, onlyOwn);
+              if (missing === null || missing.length > 0) return await partialLandRefused(wtPath, onlyOwn, missing);
+            }
+            const stopped = await lookBeforeMerge(wtPath);
+            if (stopped) return stopped;
+            // BEFORE any merge: `mergeBranchHere` may merge a pull request on GitHub, which cannot be undone,
+            // and the live folder refusing afterwards would leave the card's code on main with the land "skipped".
+            const precheck = await precheckLiveCheckout(runGit, cwd, mergeRef());
+            if (!precheck.ok) return skippedByLiveWork(cwd, precheck, photo);
+            const merged = await mergeBranchHere(wtPath);
+            if (!merged.ok) {
+              if (merged.reason) return { status: "skipped", code: merged.waiting ? "pull-request-waiting-ci" : "pull-request-land-failed", reason: merged.reason };
+              return { status: "conflict", branch };
+            }
+            // Rewritten HERE, before the live folder moves: an amend in the live one would fold its staged files in.
+            if (!merged.viaPr) await neutralizeRefusedMergeMessage(wtPath, `merge task ${taskId}`).catch(() => false);
+            const tip = await runGit(wtPath, ["rev-parse", "HEAD"]);
+            if (tip.code !== 0 || !tip.stdout.trim()) {
+              return { status: "skipped", code: "dirty-checkout", reason: `git non ha saputo dire il commit del merge; il lavoro non committato di ${cwd} è salvato in ${photo}` };
+            }
+            const moved = await advanceLiveCheckout(runGit, cwd, tip.stdout.trim());
+            if (!moved.ok) return skippedByLiveWork(cwd, moved, photo);
+            if (moved.kept?.length) log(`[automerge] ${taskId}: ${moved.kept.join(", ")} rewritten in ${cwd} during the land; their earlier live edits are in ${photo}`);
+            // The merge commit is already neutral: finishing must not amend the live folder.
+            return await finishMerged(cwd, live, checkoutBranch, true);
+          } finally {
+            await discardWorktree(runGit, repoPath, wtPath);
+          }
+        }
+
         // Fast path: the shared checkout is ALREADY on main → merge in place, so a
         // hot-reload/rebuild makes the landing live immediately. Requires a clean
         // tree: never fold a concurrent session's WIP into the merge.
@@ -1607,26 +1732,63 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         // two files holding the door shut were a spreadsheet dropped in the repo
         // root and another session's openspec folder, neither of which the merge
         // would have touched.
-        if (cur === defaultBranch) {
-          const st = await runGit(repoPath, ["status", "--porcelain", "--untracked-files=no"]);
-          if (st.stdout.trim() !== "") {
-            return { status: "skipped", code: "dirty-checkout", reason: `il checkout è su '${defaultBranch}' con modifiche non committate a file tracciati. Mergia a mano o pulisci il checkout` };
+        // Merge in a checkout that already has the default branch open and live.
+        const mergeInOpenCheckout = async (cwd: string, checkoutBranch: string, live: boolean): Promise<AutoMergeResult> => {
+          // A staged change would be folded into the merge commit, so the merge is not built here:
+          // with staged files, a file the merge changes that is also edited, or an untracked file in
+          // the way, the work is photographed and the merge is built in a throwaway worktree (`landCarrying`).
+          const staged = await runGit(cwd, ["diff", "--cached", "--name-only"]);
+          const stagedFiles = staged.stdout.split("\n").map((l) => l.trim()).filter(Boolean);
+          let carry = stagedFiles.length > 0;
+          if (!carry) {
+            const diverged = await syncLandingBase(cwd);
+            if (diverged) return diverged;
+            // Unstaged edits stay where they are unless the merge would change the same file.
+            const modified = await runGit(cwd, ["diff", "--name-only"]);
+            const modifiedFiles = modified.stdout.split("\n").map((l) => l.trim()).filter(Boolean);
+            const untracked = await runGit(cwd, ["ls-files", "--others", "--exclude-standard"]);
+            const untrackedFiles = untracked.stdout.split("\n").map((l) => l.trim()).filter(Boolean);
+            if (modifiedFiles.length > 0 || untrackedFiles.length > 0) {
+              const incoming = await runGit(cwd, ["diff", "--name-only", `HEAD...${mergeRef()}`]);
+              const incomingFiles = new Set(incoming.stdout.split("\n").map((l) => l.trim()).filter(Boolean));
+              const overlap = incoming.code !== 0 ? modifiedFiles : modifiedFiles.filter((f) => incomingFiles.has(f));
+              carry = overlap.length > 0 || untrackedFiles.some((f) => incomingFiles.has(f));
+            }
           }
-          const diverged = await syncLandingBase(repoPath);
-          if (diverged) return diverged;
+          if (carry) return landCarrying(cwd, checkoutBranch, live, stagedFiles.length === 0);
           // Mixed by ancestry is not mixed by content: see `foreignNotOnMain`.
+          // `cwd` here is a live, shared checkout (it may hold another session's
+          // uncommitted edits, just allowed through above): the probe runs on an
+          // isolated worktree instead, never on `cwd` itself.
           if (onlyOwn) {
-            const missing = await foreignNotOnMain(repoPath, onlyOwn);
-            if (missing === null || missing.length > 0) return partialLandRefused(repoPath, onlyOwn, missing);
+            const missing = await foreignNotOnMainIsolated(cwd, onlyOwn);
+            if (missing === null || missing.length > 0) return partialLandRefused(cwd, onlyOwn, missing);
           }
-          const stopped = await lookBeforeMerge(repoPath);
+          const stopped = await lookBeforeMerge(cwd);
           if (stopped) return stopped;
           // --no-ff keeps a merge commit so the landing is auditable even for a FF.
-          const merged = await mergeBranchHere(repoPath);
-          if (merged.ok) return finishMerged(repoPath, /*live*/ true, cur, merged.viaPr);
+          const merged = await mergeBranchHere(cwd);
+          if (merged.ok) return finishMerged(cwd, live, checkoutBranch, merged.viaPr);
           if (merged.reason) return { status: "skipped", code: merged.waiting ? "pull-request-waiting-ci" : "pull-request-land-failed", reason: merged.reason };
           return { status: "conflict", branch };
+        };
+        if (cur === defaultBranch) return mergeInOpenCheckout(repoPath, cur, true);
+
+        // The default branch may be open in a SIBLING worktree of this repo (this
+        // path is a worktree parked on another branch). `git worktree add` refuses
+        // a branch checked out elsewhere, and moving the ref under that worktree
+        // would leave its index behind: merge where the branch lives.
+        const listed = await runGit(repoPath, ["worktree", "list", "--porcelain"]);
+        let openAt: string | null = null;
+        if (listed.code === 0) {
+          for (const block of listed.stdout.split(/\n\s*\n/)) {
+            const lines = block.split("\n");
+            const path = lines.find((l) => l.startsWith("worktree "))?.slice("worktree ".length).trim();
+            if (path && lines.some((l) => l.trim() === `branch refs/heads/${defaultBranch}`)) { openAt = path; break; }
+          }
         }
+        // The live checkout (repoPath) stays on `cur`: the landing is on main but not live.
+        if (openAt) return mergeInOpenCheckout(openAt, cur || "detached HEAD", false);
 
         // The shared checkout is parked on a dev branch (a live session). Land in a
         // throwaway worktree pinned to main: the shared `main` ref advances, the dev
@@ -1712,7 +1874,18 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     void chain(repoPath, async () => { fn(); });
   }
 
-  return { tryMerge, buildClient, whenIdle, realign };
+  /**
+   * The checkout a land would merge into, resolved the same way `tryMerge`
+   * resolves it, but with no git run at all: a cheap read for a caller that
+   * only needs to ask main a question BEFORE deciding whether a merge should
+   * even happen.
+   */
+  function resolveRepoPath(taskId: string): string | null {
+    const choice = chooseMergeTarget(deps.resolveTaskMerge(taskId), deps.declaredDelivery?.(taskId) ?? null);
+    return choice.target?.repoPath ?? null;
+  }
+
+  return { tryMerge, buildClient, whenIdle, realign, resolveRepoPath };
 }
 
 export type TaskAutoMerge = ReturnType<typeof createTaskAutoMerge>;

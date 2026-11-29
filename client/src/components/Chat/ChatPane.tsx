@@ -39,6 +39,7 @@ import { useChatPlanAndGoal } from './useChatPlanAndGoal';
 import { useCommandAnswerEffects, useSlashCommandHandler } from './chatSlashCommands';
 import { TodoStrip } from './TodoStrip';
 import { GoalBar } from './GoalBar';
+import { MailWaitBanner } from '../MailWaits/MailWaitBanner';
 import { PlanApprovalBar } from './PlanApprovalBar';
 import { useGoal } from '@/hooks/useGoal';
 import { SubAgentsStrip } from './SubAgentsStrip';
@@ -47,6 +48,7 @@ import { TaskWorkFoldContext } from './taskWorkFoldContext';
 import { ChatTopicContext } from './chatTopicContext';
 import { useTopicTask } from '../../state/taskSessions';
 import { ChangedFilesStrip } from './ChangedFilesStrip';
+import { PreviewButton } from './PreviewButton';
 import { UnsentStrip } from './UnsentStrip';
 import { selectLatestTodo } from './selectLatestTodo';
 import { useVoiceRecording } from './useVoiceRecording';
@@ -1076,6 +1078,7 @@ function ChatPaneComponent({
       ) : (
         latestTodo && <TodoStrip snapshot={latestTodo} />
       )}
+      {!isGlobalOrchestrator && <MailWaitBanner ownerKind="chat" ownerId={topic.sessionKey} />}
       {!isGlobalOrchestrator && <SubAgentsStrip topicId={topic.id} sessionKey={topic.sessionKey} />}
       {!isGlobalOrchestrator && <CheckpointTimeline topicId={topic.id} onRollback={() => loadHistory(topic.sessionKey)} />}
       {/* What the agent wrote in this conversation, counted from its own write
@@ -1083,6 +1086,7 @@ function ChatPaneComponent({
           coordinator, which by invariant has no project path and no worktree:
           its rows would have no tree to open a diff against. */}
       {!isGlobalOrchestrator && <ChangedFilesStrip key={topic.id} topic={topic} onWSMessage={onWSMessage} />}
+      {!isGlobalOrchestrator && <PreviewButton key={`preview-${topic.id}`} topic={topic} />}
     </>
   );
   const stripsInTranscript = currentMessages.length > 0;

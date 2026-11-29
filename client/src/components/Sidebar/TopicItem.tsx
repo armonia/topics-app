@@ -8,7 +8,7 @@ import { PendingActionRing } from '@/components/Shared/PendingActionRing';
 import { PendingActionProgressOverlay } from '@/components/Shared/PendingActionProgressOverlay';
 import { rememberDraggedPane } from '@/lib/dragPayload';
 import { startDragPreview } from '@/lib/dragPreview';
-import { getProjectLabel } from '@/lib/buildSidebarItems';
+import { familyLabelForPath } from '../../lib/boardProjectsStore';
 import { DND_TYPES } from '@/lib/dndTypes';
 import { useTopicLoading, useTopicInProgress, useTopicAttentionFill } from '@/state/signals';
 import { useTopicRunningServices } from '@/state/runningServices';
@@ -33,6 +33,7 @@ import { TopicColorDot } from '@/components/Shared/TopicColorDot';
 import { CHANNEL_MARKS } from '@/lib/brandIcons';
 import { topicColorInk } from '@/lib/topicColor';
 import type { WorktreeLabel } from '@/lib/sidebarWorktrees';
+import { ROW_EXIT_ATTR, topicRowExitKey } from '@/lib/rowExit';
 
 /* L'altezza della riga NON è più dichiarata qui: è {@link ROW_H} in
  * `lib/selectionStyles`, importata sopra. Stava in questo file come costante di
@@ -277,7 +278,7 @@ export const TopicItem = memo(function TopicItem({
       // with: the stored value is the light swatch, and on the dark chrome it
       // is the very shade `topicColor` replaces for being too dark to see.
       accent: topicColorInk(topic.color, document.documentElement.classList.contains('dark')),
-      subtitle: topic.projectPath ? getProjectLabel(topic.projectPath) : undefined,
+      subtitle: topic.projectPath ? familyLabelForPath(topic.projectPath) : undefined,
       badges: [
         notificationCount > 0 ? String(notificationCount) : '',
         archived ? 'archiviata' : '',
@@ -319,6 +320,7 @@ export const TopicItem = memo(function TopicItem({
       data-attention={rawAttentionTier ?? undefined}
       data-attention-fill={attentionTier ?? undefined}
       data-tab-state={tab}
+      {...{ [ROW_EXIT_ATTR]: topicRowExitKey(topic.id) }}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
@@ -446,7 +448,7 @@ export const TopicItem = memo(function TopicItem({
           riga muta. Sul telefono, dove la sidebar è a tutto schermo, è la
           superficie principale per capire di cosa parla una chat.
           On an attention fill the name goes white (fixes grey-on-blue). */}
-      {/* A gap and not an `mt-[3px]` on the subline: both lines use
+      {/* A gap and not an `mt-0.75` on the subline: both lines use
           `truncate-tight`, which spends its vertical margin to widen the
           clipping zone without moving the line, and an `mt` on the child would
           overwrite it and bring the clipped descenders back.

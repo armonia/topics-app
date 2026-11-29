@@ -11,6 +11,7 @@ import { createScheduledJobsRouter } from "./scheduled-jobs";
 import { createJobsService } from "../schedule/jobs-service";
 import { buildEngine, fakeRunner, migratedDb, runsOf } from "../schedule/command-test-support";
 import { isGuestAllowedPath } from "../lib/grants";
+import { deviceTimeZone } from "../lib/device-time-zone";
 import type { AppContext } from "../types";
 
 let db: Database;
@@ -52,6 +53,17 @@ describe("create", () => {
     expect(data.schedule).toEqual(DAILY);
     expect(data.nextRunAt).toBe("2026-01-01T09:00:00.000Z");
     expect(data.enabled).toBe(true);
+  });
+
+  test("a `local` cron saves the zone its first occurrence was calculated in, a fixed one saves none", async () => {
+    const zoneOf = (id: string) => (db.query("SELECT next_run_zone FROM scheduled_jobs WHERE id = ?").get(id) as { next_run_zone: string | null }).next_run_zone;
+    const local = (await create({ schedule: { kind: "cron", expr: "0 9 * * *", tz: "local" } })).data;
+    expect(zoneOf(local.id)).toBe(deviceTimeZone());
+    const fixed = (await create()).data;
+    expect(zoneOf(fixed.id)).toBeNull();
+    // A postponed occurrence is an absolute instant: the zone saved with it is the one of that moment.
+    await call("POST", `/api/scheduled-jobs/${local.id}/postpone`, { minutes: 30 });
+    expect(zoneOf(local.id)).toBe(deviceTimeZone());
   });
 
   test("takes an id and an initial state when they are given", async () => {
@@ -120,6 +132,17 @@ describe("run now and history", () => {
     built.action.ended({ processId: "proc-1", runId: run.data.id, exitCode: 0, stopped: false, timedOut: false });
     const { data } = await call("GET", `/api/scheduled-jobs/${job.id}/runs`);
     expect(data.runs[0]).toMatchObject({ status: "ok", exitCode: 0, stdout: "the output" });
+  });
+
+  test("the run says what happened to its delivery, in the history and on the job", async () => {
+    const { data: job } = await create();
+    const run = await call("POST", `/api/scheduled-jobs/${job.id}/run`);
+    built.action.ended({ processId: "proc-1", runId: run.data.id, exitCode: 0, stopped: false, timedOut: false });
+    expect((await call("GET", `/api/scheduled-jobs/${job.id}/runs`)).data.runs[0].delivery).toBeNull();
+    db.prepare("INSERT INTO deliveries (key, kind, state, attempts, detail, created_at, updated_at) VALUES (?, 'run', 'not_delivered', 0, 'No adapter is configured.', 'x', 'x')").run(run.data.id);
+    const history = (await call("GET", `/api/scheduled-jobs/${job.id}/runs`)).data.runs[0];
+    expect(history.delivery).toEqual({ state: "not_delivered", detail: "No adapter is configured." });
+    expect((await call("GET", `/api/scheduled-jobs/${job.id}`)).data.lastRun.delivery).toEqual({ state: "not_delivered", detail: "No adapter is configured." });
   });
 });
 

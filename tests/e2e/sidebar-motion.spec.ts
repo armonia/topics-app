@@ -1,6 +1,7 @@
 /**
  * @covers LAYOUT-02
  * @covers LAYOUT-28
+ * @covers ROWEXIT-01
  *
  * THE SIDEBAR AND THE PHONE DRAWER MOVE, THEY DO NOT JUMP: the motion contract,
  * measured frame by frame.
@@ -261,6 +262,42 @@ test.describe("Sidebar motion contract", () => {
       await unarchiveTopic(page.request, ids.top);
     });
 
+    // 26/11: "when I archive a tab there is no animation". An
+    // archive from this window leaves as an inert copy of the row that slides
+    // out and fades where the row was, while the rows below close the gap.
+    test("archiving a chat from the column: the row slides out as it fades", async ({ page }) => {
+      test.info().annotations.push({ type: "spec", description: "ROWEXIT-01" });
+      await openProjectBlock(page);
+      const target = page.locator(row(NAMES.top));
+      await target.click({ button: "right" });
+      const menu = page.getByRole("menu");
+      await menu.waitFor({ state: "visible" });
+      await menu.getByRole("menuitem", { name: /Archivia/ }).click();
+      await expect(menu.getByText(/Archiviare il topic/)).toBeVisible({ timeout: 3000 });
+      const confirm = menu.locator("button", { hasText: "Archivia" });
+
+      // `head` is the project header, which is not a treeitem: whichever side
+      // of `top` it sits on, it must not jump under the copy either.
+      const frames = await sampleDuring(page, { ghost: `${SIDEBAR} [data-row-ghost]`, below: row(NAMES.bottom), head: projectRowSelector }, 900, () => confirm.click());
+      await expect(target).toHaveCount(0);
+      const ghostOpacity = track(frames, "ghost", "o");
+      const ghostX = track(frames, "ghost", "x");
+      expect(ghostOpacity.length, "the leaving row is drawn for some frames").toBeGreaterThan(2);
+      expect(Math.min(...ghostOpacity), `it fades (${ghostOpacity.slice(0, 8).join(",")})`).toBeLessThan(0.6);
+      expect(ghostX[ghostX.length - 1], "it slides towards the column's edge").toBeLessThan(ghostX[0]);
+      expectTravel(track(frames, "below", "y"), "row below an archived one", 10);
+      // Two steps: while the copy is still clearly drawn, the rows below have
+      // not moved under it (together, the two names overprinted).
+      const belowStart = track(frames, "below", "y")[0];
+      const headStart = track(frames, "head", "y")[0];
+      const underCopy = frames.filter((f) => f.ghost && f.ghost.o > 0.3 && (
+        (f.below && Math.abs(f.below.y - belowStart) > 1) || (f.head && Math.abs(f.head.y - headStart) > 1)));
+      expect(underCopy.length, "the rows below wait for the copy to leave").toBe(0);
+      // The copy is gone once played, and it was never a row: no role, no name.
+      await expect(page.locator("[data-row-ghost]")).toHaveCount(0);
+      await unarchiveTopic(page.request, ids.top);
+    });
+
     test("hiding the sidebar: the centred chat column only ever moves left", async ({ page }) => {
       await openSidebar(page);
       await page.locator(row(NAMES.top)).click();
@@ -287,9 +324,17 @@ test.describe("Sidebar motion contract", () => {
       await page.route(/\/api\/topics(\?.*)?$/, async (route) => {
         if (route.request().method() !== "GET") return route.continue();
         // The latency, not the data: the real response, 900 ms late.
-        const res = await route.fetch();
-        await new Promise((ok) => setTimeout(ok, 900));
-        await route.fulfill({ response: res });
+        // A request the app cancelled meanwhile (remount, a second GET replacing
+        // the first) is not a test failure: only the one that arrives is measured.
+        try {
+          const res = await route.fetch();
+          await new Promise((ok) => setTimeout(ok, 900));
+          await route.fulfill({ response: res });
+        } catch (err) {
+          const cancelled = /disposed|aborted|closed|cancel/i.test(String(err)) || route.request().failure() !== null;
+          if (!cancelled) throw err;
+          return;
+        }
         topicsAnsweredAt ||= String(await page.evaluate(() => Math.round(performance.now())).catch(() => -1));
       });
       await page.addInitScript(() => {

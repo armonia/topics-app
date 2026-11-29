@@ -369,3 +369,165 @@ describe("una corsa sul nodo sopravvive al riavvio del server", () => {
     expect(h.comments().some((c) => c.content.includes(RESTART_NOTE))).toBe(true);
   });
 });
+
+/**
+ * A card CUT WHILE ITS LAUNCH WAS STILL ON ITS WAY TO THE NODE.
+ *
+ * The launch of a card pinned to a node is held only in memory (`launching`) until the node
+ * names its run. A restart in that window leaves `in_progress` + chip `starting` and no open
+ * run, and `interrupted_at` is written for in-flight turns only, so it is missing or older
+ * than the claim. The restart pass used to read that as "dragged there by hand" and left the
+ * card for good (seen on the board after the 62be09ff sequence: cut, boot, claim, second cut).
+ *
+ * @covers LOSSLESS-02
+ */
+describe("una card tagliata durante il lancio sul nodo non resta ferma dopo il riavvio", () => {
+  const LOCAL = "questa-macchina"; // the bench's `localMachineId`
+  const never = () => new Promise<never>(() => {});
+
+  /** A bench whose launch stops where the test says: before the slot (origin lookup) or at `createRun`. */
+  function stuckLaunch() {
+    const mode = { origin: "ok" as "ok" | "hang", create: "ok" as "ok" | "hang" };
+    const h = harness({
+      bundle: new Uint8Array([1]),
+      originUrlOf: () => (mode.origin === "hang" ? never() : Promise.resolve("origin-url")),
+      createRun: () => (mode.create === "hang" ? never() : Promise.resolve({ runId: "run-1" })),
+    });
+    return { h, mode };
+  }
+
+  it("claim su nodo e lancio non ancora in corsa: dopo il boot la card torna in coda col tentativo rimborsato, anche senza interrupted_at", async () => {
+    const { h, mode } = stuckLaunch();
+    mode.origin = "hang";
+    h.seed();
+    await dispatch(h);
+    // The premise: claimed, held only by `launching`, no run, no cut mark.
+    expect(h.task().status).toBe("in_progress");
+    expect(h.task().dispatchState).toBe("starting");
+    expect(h.task().dispatchAttempts).toBe(1);
+    expect(h.task().interruptedAt ?? null).toBeNull();
+    expect(h.svc.nodeRunIsOpen(TASK)).toBe(false);
+    expect(h.dispatcher.nodeLaunchesInFlight().map((r) => r.taskId)).toEqual([TASK]);
+
+    h.svc.updateBoardSettings(PID, { autoDispatch: false });
+    const afterRestart = h.restart();
+    expect(afterRestart.nodeLaunchesInFlight()).toEqual([]); // the new process has no launch in the air
+    await afterRestart.reconcile({ reason: "boot" });
+    await flush();
+
+    expect(h.task().status).toBe("todo");
+    expect(h.task().dispatchAttempts).toBe(0);
+    expect(h.comments().some((c) => c.content.includes(RESTART_NOTE))).toBe(true);
+  });
+
+  it("la sequenza di 62be09ff: taglio, boot, nuovo claim, secondo taglio con l'interrupted_at del primo: torna in coda", async () => {
+    const { h, mode } = stuckLaunch();
+    mode.create = "hang";
+    h.seed();
+    await dispatch(h);
+    // First cut: the launch had a slot (`inFlight`), so the shutdown marked the card.
+    expect(h.dispatcher.isInFlight(TASK)).toBe(true);
+    h.svc.markInterrupted({ taskIds: [TASK], by: "test" });
+    h.svc.updateBoardSettings(PID, { autoDispatch: false });
+    const firstBoot = h.restart();
+    await firstBoot.reconcile({ reason: "boot" });
+    await flush();
+    expect(h.task().status).toBe("todo");
+
+    // The claim after the boot is later than the old cut mark, and its launch stops before the slot.
+    await Bun.sleep(5);
+    mode.create = "ok";
+    mode.origin = "hang";
+    h.svc.updateBoardSettings(PID, { autoDispatch: true });
+    await firstBoot.tick(PID);
+    await flush();
+    expect(h.task().status).toBe("in_progress");
+    expect(h.task().dispatchState).toBe("starting");
+    expect(h.task().interruptedAt! < h.task().inProgressAt!).toBe(true); // the mark is the first cut's
+    expect(firstBoot.nodeLaunchesInFlight().map((r) => r.taskId)).toEqual([TASK]);
+
+    h.svc.updateBoardSettings(PID, { autoDispatch: false });
+    const secondBoot = h.restart();
+    await secondBoot.reconcile({ reason: "boot" });
+    await flush();
+
+    expect(h.task().status).toBe("todo");
+    expect(h.task().dispatchAttempts).toBe(0);
+  });
+
+  it("una card trascinata a mano in In Progress (nessun chip) resta com'è", async () => {
+    const { h } = stuckLaunch();
+    h.seed();
+    const ts = new Date(h.nowMs()).toISOString();
+    h.db.run("UPDATE tasks SET status = 'in_progress', in_progress_at = ?, dispatch_state = NULL WHERE id = ?", [ts, TASK]);
+    h.svc.updateBoardSettings(PID, { autoDispatch: false });
+
+    const afterRestart = h.restart();
+    await afterRestart.reconcile({ reason: "boot" });
+    await flush();
+
+    expect(h.task().status).toBe("in_progress");
+    expect(h.comments().some((c) => c.content.includes(RESTART_NOTE))).toBe(false);
+  });
+
+  it("una card fissata alla macchina locale con chip queued non è di nodo: passa dal ramo locale della ripresa", async () => {
+    const { h } = stuckLaunch();
+    h.db.run("INSERT INTO machines (id) VALUES (?)", [LOCAL]);
+    h.seed();
+    const ts = new Date(h.nowMs()).toISOString();
+    h.db.run("INSERT OR IGNORE INTO topics (id) VALUES ('topic-live')");
+    h.db.run(
+      "UPDATE tasks SET status = 'in_progress', in_progress_at = ?, interrupted_at = ?, dispatch_state = 'queued', machine_id = ?, assigned_topic_id = 'topic-live' WHERE id = ?",
+      [new Date(h.nowMs() + 1000).toISOString(), ts, LOCAL, TASK],
+    );
+
+    const afterRestart = h.restart();
+    await afterRestart.reconcile({ reason: "boot" });
+    await flush();
+
+    // The local branch resumes the same session; the node branch would requeue it with its own note.
+    expect(h.comments().some((c) => c.content.includes("Il server è ripartito mentre questa card girava su un nodo"))).toBe(false); // allow-italian: the note the card really carries
+    expect(h.comments().some((c) => c.content.includes("riprendo la stessa sessione"))).toBe(true); // allow-italian: the note the card really carries
+    expect(h.task().status).toBe("in_progress");
+    expect(h.calls.filter((c) => c === "create" || c.startsWith("cancel"))).toHaveLength(0);
+  });
+
+  it("un lancio che questo processo ha in corso non è un orfano al giro da 10 s", async () => {
+    const { h, mode } = stuckLaunch();
+    mode.origin = "hang";
+    h.seed();
+    await dispatch(h);
+    expect(h.dispatcher.nodeLaunchesInFlight().map((r) => r.taskId)).toEqual([TASK]);
+    h.svc.updateBoardSettings(PID, { autoDispatch: false });
+
+    await h.dispatcher.reconcile({ reason: "poll" });
+    await flush();
+
+    expect(h.task().status).toBe("in_progress");
+    expect(h.task().dispatchState).toBe("starting");
+    expect(h.task().dispatchAttempts).toBe(1);
+    expect(h.comments().some((c) => c.content.includes(RESTART_NOTE))).toBe(false);
+  });
+
+  it("il claim e il lancio non hanno un await in mezzo: appena scritto `starting` la card è già in `launching`", async () => {
+    const { h, mode } = stuckLaunch();
+    mode.origin = "hang";
+    h.seed();
+    // A probe queued as a microtask right after the claim runs at the FIRST await after it: if
+    // the launch were registered later than that, the probe would see `starting` with no launch.
+    const claim = h.svc.claim.bind(h.svc);
+    const seen: Array<{ chip: string | null; launching: string[] }> = [];
+    h.svc.claim = (args) => {
+      const claimed = claim(args);
+      if (claimed) {
+        queueMicrotask(() => {
+          seen.push({ chip: h.task().dispatchState ?? null, launching: h.dispatcher.nodeLaunchesInFlight().map((r) => r.taskId) });
+        });
+      }
+      return claimed;
+    };
+    await dispatch(h);
+
+    expect(seen).toEqual([{ chip: "starting", launching: [TASK] }]);
+  });
+});
