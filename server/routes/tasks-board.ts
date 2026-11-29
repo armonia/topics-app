@@ -143,7 +143,6 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
     cutLiveTurn,
     enqueueLand,
     enqueueLandOnDone,
-    holdDoneForSilentCi,
     enterCiPhase,
     landDirect,
     proposeDeployIfConfigured,
@@ -1550,7 +1549,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             if (old) invalidateProbeCache(old);
           }
           // A silent CI would hold the land of a card closed here: it stays in review instead of closing unmerged.
-          const heldForCi = parsed.patch.status === "done" && prevStatus === "review" && holdDoneForSilentCi(projectId, taskId);
+          const heldForCi = parsed.patch.status === "done" && prevStatus === "review" && deps.holdDoneForSilentCi(projectId, taskId);
           if (heldForCi) delete parsed.patch.status;
           let task = Object.keys(parsed.patch).length
             ? svc.update({ taskId, actor: "human", by: HUMAN, projectId, origin: actionOrigin, patch: parsed.patch })
