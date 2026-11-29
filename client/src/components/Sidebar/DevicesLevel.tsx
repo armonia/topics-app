@@ -33,6 +33,7 @@ import { NotificationBadge } from '../Shared/NotificationBadge';
 import { MachinesLevel } from './FormLevels';
 import { ICON_BUTTON, ROW, TEXT_BUTTON } from './menuRowStyles';
 import { HubMachineRows } from './HubMachineRows';
+import { nodesWithoutHubMachine, type HubMachine } from '@/lib/hubMachines';
 import { nodeRequestsLabel } from './formLevelTails';
 import { deviceRevokedLine, deviceSeenLine, deviceWhen } from '@/lib/deviceAudit';
 import { nodesOf, useMachines } from '@/state/machinesStore';
@@ -62,6 +63,8 @@ export function DevicesLevel({ devices, failed = false, width, onReadDevices, de
   const nodes = nodesOf(useMachines());
   const health = useMachineHealth();
   const [remote, setRemote] = useState(0);
+  // The hub's machines claim the nodes that are the same computer: those nodes get no row of their own.
+  const [hubMachines, setHubMachines] = useState<HubMachine[]>([]);
   // Bumped by the requests line: the Machines level opens on it, fresh.
   const [machinesAsked, setMachinesAsked] = useState(0);
   // THE BADGE IS ON THE ROW, so it is read with the menu (mounting is
@@ -173,8 +176,8 @@ export function DevicesLevel({ devices, failed = false, width, onReadDevices, de
             </SecurityRow>
           )}
           {/* The PC and the Hetzner server, as the hub sees them (lib/hubMachines.ts). */}
-          <HubMachineRows />
-          {nodes.map((n) => (
+          <HubMachineRows nodes={nodes} onMachines={setHubMachines} />
+          {nodesWithoutHubMachine(hubMachines, nodes).map((n) => (
             <SecurityRow key={n.id} entry={healthOf(health, n.id)} name={n.name} measured={!isCloudNode(n)} className={ROW} rowProps={{ 'data-testid': 'device-node-row', 'data-connected': n.status === 'online' ? 'true' : 'false' }}>
               {(mark) => (
                 <>

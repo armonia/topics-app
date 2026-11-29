@@ -10,6 +10,8 @@ import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { t } from '../../lib/i18n';
 import type { HubMachine, HubMachineAction } from '../../lib/hubMachines';
+import type { Machine } from '../../types';
+import { nodesWithoutHubMachine } from '../../lib/hubMachines';
 import { HubMachineList } from './HubMachineRows';
 import { hubMachineDetail, hubMachineDot } from './hubMachineView';
 
@@ -71,5 +73,24 @@ describe('HubMachineList', () => {
   test('a refused action says why', () => {
     expect(render({ error: 'hub answered 502' }).html).toContain('Non riuscito: hub answered 502');
     expect(hubMachineDetail(pc, tr, 'en')).toBe('si sveglia da sola con offload');
+  });
+});
+
+describe('HubMachineList with the board nodes', () => {
+  const node = (id: string, name: string, hostname: string, slots: number | null = 2) => ({ id, name, hostname, slots }) as unknown as Machine;
+  const hub = [{ ...pc, hosts: ['desk-pc'] }, { ...hzOn, servers: [{ id: 175571194, name: 'perm-node', type: 'cx43', since: 0, eurHour: 0.03, ci: false }] }];
+  const nodes = [node('n1', 'Cloud node 1', 'perm-node'), node('n2', 'Desktop', 'desk-pc')];
+
+  test('the same computer is one row, not a hub row plus a node row', () => {
+    const { html } = render({ machines: hub, nodes });
+    expect(html.match(/data-testid="hub-machine-row"/g)?.length).toBe(2);
+    expect(html).toContain('data-node="n1"');
+    expect(html).toContain('2 posti');
+    expect(nodesWithoutHubMachine(hub, nodes)).toEqual([]);
+  });
+
+  test('a node no hub machine claims keeps its own row', () => {
+    const lone = node('n3', 'Other', 'elsewhere');
+    expect(nodesWithoutHubMachine(hub, [...nodes, lone])).toEqual([lone]);
   });
 });
