@@ -4,10 +4,12 @@
 import { basename, join } from "path";
 import { AUTO_PREVIEW_DIR } from "../../shared/media-kind";
 import { worktreeTouchesInterface } from "../services/chat-preview-diff";
-import { mkdirSync, readFileSync, statSync, readlinkSync, realpathSync } from "fs";
+import { mkdirSync, readFileSync, statSync, readlinkSync, realpathSync, rmSync } from "fs";
+import { runGit } from "../lib/run-git";
+import { proveNodeDelivery } from "../services/node-delivery-proof";
 import { createTaskAutoMerge, declaredDeliveryFor, worktreeRealDirt } from "../services/task-automerge";
 import { imageShape, isBlankLikeImage } from "../services/image-shape";
-import { createPreviewManager, type PreviewProcess } from "../services/preview-manager";
+import { createPreviewManager, VISUAL_PROOF_NOTE_SLOT, type PreviewProcess } from "../services/preview-manager";
 import { createPreviewBrowser } from "../services/preview-browser";
 import { gitDiffNames, hasTouchedUiFiles, proofBaseRef, writeVisualProof } from "../services/visual-proof";
 import { recordServerSpawn } from "../lib/spawn-metrics";
@@ -37,7 +39,9 @@ function chatPreviewCap(): number {
 }
 
 export function bootPreviewDelivery(scope: AfterQuiescence) {
-  const { DISPATCH_WORKSPACE_DIR, broadcastToAll, ctx, dispatchExtraPaths, dispatcherSvc, scheduledCardsTimer, taskAttemptStore, worktreeOfTask } = scope;
+  const { DISPATCH_WORKSPACE_DIR, broadcastToAll, ctx, dispatchExtraPaths, dispatcherSvc, projectPathForNode, scheduledCardsTimer, taskAttemptStore, worktreeOfTask } = scope;
+  // Throwaway worktrees lent to node-delivered cards while their visual proof is written.
+  const lentWorktrees = new Map<string, { id: string; absPath: string; branchName: string | null; projectId: string; mode: string }>();
   scheduledCardsTimer.unref?.();
 
 
@@ -86,7 +90,7 @@ export function bootPreviewDelivery(scope: AfterQuiescence) {
   late.previewManager = createPreviewManager({
     worktreeOf: (taskId) => {
       const wt = worktreeOfTask(taskId);
-      if (!wt) return null;
+      if (!wt) return lentWorktrees.get(taskId) ?? null;
       return { id: wt.id, absPath: wt.absPath, branchName: wt.branchName, projectId: wt.projectId, mode: wt.mode };
     },
     // A chat's worktree: only a chat that works in its own branch checkout. In
@@ -287,6 +291,35 @@ export function bootPreviewDelivery(scope: AfterQuiescence) {
     ensureMediaDir: () => { try { mkdirSync(PREVIEW_MEDIA_DIR, { recursive: true }); } catch { /* ignore */ } },
     log: (msg, err) => console.error(msg, err ?? ""),
   });
+
+  // The visual proof of a card a node delivered: this machine lends the planted
+  // branch a throwaway worktree, runs the same review preparation, removes it.
+  const NODE_PROOF_DIR = join(ctx.APP_DATA_DIR, "node-proof-worktrees");
+  late.proveNodeDelivery = (taskId, branch) => {
+    const projectId = dispatcherSvc.get(taskId)?.task.projectId;
+    if (!projectId) return Promise.resolve(null);
+    return proveNodeDelivery({
+      repoPathOf: (id) => {
+        const pid = dispatcherSvc.get(id)?.task.projectId;
+        return pid ? projectPathForNode(pid) ?? null : null;
+      },
+      runGit,
+      scratchPath: (id) => { mkdirSync(NODE_PROOF_DIR, { recursive: true }); return join(NODE_PROOF_DIR, `${id.slice(0, 8)}-${Date.now()}`); },
+      floorBlock: () => late.resourceBlock?.() ?? null,
+      lend: (id, wt) => { lentWorktrees.set(id, wt); return () => { lentWorktrees.delete(id); }; },
+      needsProof: (id, wt) => hasTouchedUiFiles({ diffNames: gitDiffNames }, { cwd: wt.absPath, baseRef: proofBaseRef(dispatcherSvc.get(id)?.task.baseBranch) }),
+      prepare: (id) => late.previewManager!.prepareForReview(id),
+      stopPreview: (id) => late.previewManager!.teardown(id),
+      removeDir: (path) => rmSync(path, { recursive: true, force: true }),
+      note: (id, content) => {
+        try {
+          dispatcherSvc.addComment({ taskId: id, author: "verifier", content, projectId, kind: "service", replaces: VISUAL_PROOF_NOTE_SLOT });
+        } catch (err) { console.error("[node-proof] note", err); }
+      },
+      log: (msg, err) => console.error(msg, err ?? ""),
+    }, { taskId, projectId, branch });
+  };
+
 
 
   // SPAZZATA D'AVVIO delle anteprime rimaste in piedi. Il registro delle anteprime

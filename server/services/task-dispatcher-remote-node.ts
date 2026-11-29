@@ -272,6 +272,8 @@ export interface RemoteNodeHost {
   captureDelivery?: (taskId: string) => Promise<boolean>;
   /** Measure the planted branch's bar and offer the card to the automatic land (fire and forget). */
   measureDelivery?: (taskId: string) => Promise<void>;
+  /** Writes the D20 visual proof on the planted branch before the card reaches review; the new tip, or `null`. */
+  proveDelivery?: (taskId: string, branch: string) => Promise<string | null>;
   /**
    * Land one of the node's own attachments under THIS machine's media, and hand
    * back the local path. `null` = could not be saved (fetch failed, nowhere to
@@ -1253,6 +1255,14 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         return;
       }
       if (planted.planted) {
+        // The visual proof goes on the branch BEFORE the delivery is recorded, so the card's
+        // tip already carries it. Never blocks the delivery: a failure leaves a note on the card.
+        if (host.proveDelivery) {
+          try {
+            const proven = await host.proveDelivery(taskId, branch);
+            if (proven) planted = { ...planted, commit: proven };
+          } catch (err) { log(`nodo: prova visiva di ${taskId} non scritta`, err); }
+        }
         try {
           // `recordDelivery` and not `setDeliveryBranch` alone: the commit and
           // the diffstat come from the node, and a card in review with a branch

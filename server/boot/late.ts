@@ -42,6 +42,8 @@ export const late = {
    * land). Forward reference, same reasoning as `capturaConsegna`.
    */
   misuraConsegnaNodo: null as ((taskId: string) => Promise<void>) | null,
+  /** Writes the visual proof on a planted node branch (assigned where the preview manager exists); the new tip or `null`. */
+  proveNodeDelivery: null as ((taskId: string, branch: string) => Promise<string | null>) | null,
   /**
    * I file lasciati nel worktree e mai committati, per la consegna forzata.
    *
