@@ -2,7 +2,7 @@
  * THE BODY OF A FOLD, the same for every fold in the transcript.
  *
  * It opens and closes by animating its HEIGHT (a grid track from 0fr to 1fr,
- * `MOTION.base`, `EASE.standard`), from the header down: the header never
+ * `MOTION.base`, `FOLD_EASE`), from the header down: the header never
  * moves, the content unrolls under it. Height and not a transform, for the
  * reason `transcriptRowResize.ts` records: a translated body enlarges the
  * scroller's overflow, and every geometry read during the slide is false. On
@@ -17,9 +17,35 @@
  * `onMotion` hears the length of the animation in the layout phase of the
  * change (a live tool row tells the transcript, `transcriptRowResize.ts`).
  */
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { animateEl, EASE, MOTION } from '../../lib/motion';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { animateEl, MOTION } from '../../lib/motion';
 import { prefersReducedMotion } from '../../lib/reducedMotion';
+
+/**
+ * The curve of a fold, gentle at both ends. A body that opens in a loaded page
+ * spends tens of milliseconds in layout before its first frame, and the
+ * animation clock runs through them: with `EASE.standard`, which is steep at
+ * the start, the first painted frame already sat at 82% of the way (core:F02,
+ * 25.9 of 31.6 px in one frame). This one is at 30% after the same delay.
+ */
+const FOLD_EASE = 'cubic-bezier(0.4, 0, 0.2, 1)';
+
+/**
+ * Start an animation's clock two frames after it was made, not at once. The
+ * first frame of a body that opens carries its layout (and, in a loaded page,
+ * tens of milliseconds of other work), and the clock of an animation that
+ * started before it counts them: the next frame then finds it two thirds of
+ * the way through and the body steps (core:F02, 20 to 26 px in one frame).
+ * Until then it holds its first keyframe, which the fill makes visible.
+ */
+function startAfterFirstFrame(animation: Animation): void {
+  animation.pause();
+  requestAnimationFrame(() => {
+    requestAnimationFrame((frameTime) => {
+      if (animation.playState === 'paused') animation.startTime = frameTime;
+    });
+  });
+}
 
 export function DisclosureBody({ open, children, className, id, testId, onMotion, instantClose }: {
   open: boolean;
@@ -71,8 +97,9 @@ export function DisclosureBody({ open, children, className, id, testId, onMotion
     const animation = animateEl(
       track,
       [{ gridTemplateRows: `${from}fr`, opacity: from }, { gridTemplateRows: `${to}fr`, opacity: to }],
-      { duration: MOTION.base, easing: EASE.standard, fill: open ? 'backwards' : 'both' },
+      { duration: MOTION.base, easing: FOLD_EASE, fill: open ? 'backwards' : 'both' },
     );
+    if (animation) startAfterFirstFrame(animation);
     onMotion?.(animation ? MOTION.base : 0);
     if (clip) {
       // Clipped only while the track is shorter than the content: a menu or a
@@ -86,11 +113,64 @@ export function DisclosureBody({ open, children, className, id, testId, onMotion
     if (!open && animation) animation.addEventListener('finish', () => setClosing(false));
   }, [open, onMotion]);
 
+  // The content of an OPEN body can change height by itself: a running shell
+  // gets its output, a card swaps a loading line for its text. Left alone that
+  // is a one-frame step of the whole transcript (core:F02, the output of a
+  // live tool adding 30 px). The track follows the content with an explicit
+  // height animation from the old height to the new one. It is armed in the
+  // layout phase of the render that changed the content, never from a
+  // ResizeObserver: a frame's script (a probe, a scroll follower) reads the
+  // layout before the observers run, and would see the step for one frame.
+  // The observer stays for a change that no render of this component brought.
+  const contentRef = useRef<HTMLDivElement>(null);
+  const contentHeightRef = useRef<number | null>(null);
+  const followRef = useRef<Animation | null>(null);
+  // Read through a ref: the callback is rarely stable, and re-arming the
+  // observer on every render would forget the height it last saw.
+  const onMotionRef = useRef(onMotion);
+  const follow = useCallback(() => {
+    const content = contentRef.current;
+    const track = trackRef.current;
+    if (!content || !track) return;
+    const next = content.offsetHeight;
+    const prev = contentHeightRef.current;
+    contentHeightRef.current = next;
+    if (prev === null || Math.abs(next - prev) < 1) return;
+    const mine = followRef.current;
+    // The open/close animation (not ours) already carries the height.
+    if (track.getAnimations().some((a) => a !== mine)) return;
+    // A follow still running restarts from where it is on screen.
+    const from = mine ? track.getBoundingClientRect().height : prev;
+    mine?.cancel();
+    const animation = animateEl(track, [{ height: `${from}px` }, { height: `${next}px` }], { duration: MOTION.base, easing: FOLD_EASE });
+    followRef.current = animation;
+    if (!animation) return;
+    onMotionRef.current?.(MOTION.base);
+    const clip = track.firstElementChild as HTMLElement | null;
+    if (clip) clip.style.overflow = 'hidden';
+    animation.addEventListener('finish', () => {
+      if (followRef.current === animation) { followRef.current = null; if (clip) clip.style.overflow = ''; }
+    });
+  }, []);
+  useLayoutEffect(() => {
+    onMotionRef.current = onMotion;
+    if (open) follow(); else contentHeightRef.current = null;
+  });
+  useEffect(() => {
+    const content = contentRef.current;
+    const track = trackRef.current;
+    if (!open || !content || !track || typeof ResizeObserver === 'undefined') return;
+    const clip = track.firstElementChild as HTMLElement | null;
+    const observer = new ResizeObserver(follow);
+    observer.observe(content);
+    return () => { observer.disconnect(); followRef.current?.cancel(); followRef.current = null; if (clip) clip.style.overflow = ''; };
+  }, [open, follow]);
+
   if (!open && !closing) return null;
   return (
     <div ref={trackRef} className="grid" style={{ gridTemplateRows: open ? '1fr' : '0fr' }}>
       <div className="min-h-0">
-        <div id={id} data-testid={testId} className={className}>
+        <div ref={contentRef} id={id} data-testid={testId} className={className}>
           {children}
         </div>
       </div>

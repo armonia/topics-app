@@ -10,7 +10,8 @@
  * the launch.
  */
 import type { Database } from "bun:sqlite";
-import { isRepeatedWallTime, nextOccurrence, type JobSchedule } from "../../shared/schedule";
+import { isRepeatedWallTime, nextOccurrence, zoneUsedBy, type JobSchedule } from "../../shared/schedule";
+import { deviceTimeZone } from "../lib/device-time-zone";
 import { parseJob, parseRun, type ScheduledJobRow, type RunRow, type ScheduledJob, type ScheduledRun, type RunStatus, type MissedCause, type JobAction } from "./store";
 
 export const TICK_INTERVAL_MS = 15_000;
@@ -51,15 +52,22 @@ export interface TickResult { created: string[]; skipped: string[]; started: str
 export interface EngineOptions {
   executors: Executors;
   now?: () => Date;
+  /** The user's zone right now, for schedules saved as `local`. Default: `deviceTimeZone()`. */
+  resolveLocal?: () => string;
   /** Cap on command and agent runs open at once (R10). */
   maxConcurrent?: () => number;
+  /** Called at the end of every tick: delivery of finished runs and failure alerts hang here (R22 to R24). */
+  onTick?: (instant: Date) => void;
 }
 
 export function createScheduleEngine(db: Database, options: EngineOptions) {
   const now = options.now ?? (() => new Date());
+  const resolveLocal = options.resolveLocal ?? deviceTimeZone;
   const maxConcurrent = options.maxConcurrent ?? (() => DEFAULT_MAX_CONCURRENT);
   let startsPaused = false;
   let timer: ReturnType<typeof setInterval> | null = null;
+  /** Only the primary decides; `start` wires the real question, until then every tick may run (tests, boot). */
+  let active: () => boolean = () => true;
   let lastPruneAt = 0;
 
   const readJob = (id: string) => {
@@ -86,6 +94,10 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
     return parseRun(db.query("SELECT * FROM scheduled_job_runs WHERE id = ?").get(id) as RunRow);
   }
 
+  function awaitingOwner(jobId: string): boolean {
+    return (db.query("SELECT awaiting_owner FROM scheduled_jobs WHERE id = ?").get(jobId) as { awaiting_owner: number } | null)?.awaiting_owner === 1;
+  }
+
   /** The runs of this job that are still open. */
   function hasOpenRun(jobId: string): boolean {
     return db.query("SELECT 1 FROM scheduled_job_runs WHERE job_id = ? AND status IN ('pending','starting','running') LIMIT 1").get(jobId) !== null;
@@ -105,6 +117,11 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
     const executor = job ? options.executors[job.action.kind] : undefined;
     if (job && (job.deletedAt || (!job.enabled && job.schedule.kind !== "at"))) {
       finish(run.id, "cancelled", at, "The job was turned off or deleted before the run started.");
+      return null;
+    }
+    // R26: a job an agent made waits for a person; no door, a manual run included, starts it before that.
+    if (job && awaitingOwner(job.id)) {
+      finish(run.id, "cancelled", at, "The job waits for the owner to turn it on.");
       return null;
     }
     if (!job || !executor) {
@@ -145,8 +162,8 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
     }
     let cursor: Date | null = first;
     while (cursor && cursor.getTime() <= instant.getTime() && list.length < MAX_COUNTED_OCCURRENCES) {
-      if (!isRepeatedWallTime(schedule.tz, cursor)) list.push(cursor);
-      cursor = nextOccurrence(schedule, cursor);
+      if (!isRepeatedWallTime(schedule.tz, cursor, resolveLocal)) list.push(cursor);
+      cursor = nextOccurrence(schedule, cursor, resolveLocal);
     }
     return { list, truncated: cursor !== null && cursor.getTime() <= instant.getTime() };
   }
@@ -157,7 +174,7 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
       const step = schedule.minutes * 60_000;
       return new Date(scheduledFor.getTime() + step * (Math.floor((instant.getTime() - scheduledFor.getTime()) / step) + 1));
     }
-    return nextOccurrence(schedule, instant);
+    return nextOccurrence(schedule, instant, resolveLocal);
   }
 
   function processDue(jobId: string, instant: Date, previousTick: Date | null, out: TickResult) {
@@ -204,9 +221,37 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
         }
       }
       const next = job.schedule.kind === "at" ? null : slotAfter(job.schedule, first, instant);
-      db.prepare("UPDATE scheduled_jobs SET next_run_at = ?, enabled = ?, updated_at = ? WHERE id = ?")
-        .run(next ? next.toISOString() : null, job.schedule.kind === "at" ? 0 : job.enabled ? 1 : 0, instant.toISOString(), job.id);
+      db.prepare("UPDATE scheduled_jobs SET next_run_at = ?, next_run_zone = ?, enabled = ?, updated_at = ? WHERE id = ?")
+        .run(next ? next.toISOString() : null, zoneUsedBy(job.schedule, resolveLocal), job.schedule.kind === "at" ? 0 : job.enabled ? 1 : 0, instant.toISOString(), job.id);
     }).immediate();
+  }
+
+  /**
+   * A `local` cron follows the user, but `next_run_at` is an instant fixed when it
+   * was calculated. When the zone resolved now differs from the one saved next to
+   * it (the user changed zone, or the device did), the occurrence is calculated
+   * again from now in the new zone: otherwise the first run after a trip still
+   * fires at the old wall clock. A job already due is left alone: it fires, and
+   * the occurrence after it is counted in the new zone. A row with no saved zone
+   * (written before the column) just adopts the current one.
+   */
+  function recalculateLocalCrons(instant: Date) {
+    const rows = db.query(`SELECT id, schedule_json, next_run_zone FROM scheduled_jobs
+      WHERE enabled = 1 AND deleted_at IS NULL AND next_run_at > ? AND json_extract(schedule_json, '$.kind') = 'cron'`)
+      .all(instant.toISOString()) as { id: string; schedule_json: string; next_run_zone: string | null }[];
+    for (const row of rows) {
+      try {
+        const schedule = JSON.parse(row.schedule_json) as JobSchedule;
+        const zone = zoneUsedBy(schedule, resolveLocal);
+        if (!zone || zone === row.next_run_zone) continue;
+        // Not the zone it was calculated in, and not known: only the label moves.
+        const next = row.next_run_zone === null ? null : nextOccurrence(schedule, instant, resolveLocal);
+        db.prepare("UPDATE scheduled_jobs SET next_run_at = COALESCE(?, next_run_at), next_run_zone = ?, updated_at = ? WHERE id = ?")
+          .run(next ? next.toISOString() : null, zone, instant.toISOString(), row.id);
+      } catch (error) {
+        console.warn("[schedule] could not recalculate a local schedule", row.id, error);
+      }
+    }
   }
 
   /** `starting` rows that never got a process or a turn within the grace do not block the next occurrences. */
@@ -251,13 +296,15 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
 
   function tick(): TickResult {
     const out: TickResult = { created: [], skipped: [], started: [] };
-    if (startsPaused) return out;
+    // Every caller asks the role, not only the timer: a run that closes calls tick too.
+    if (startsPaused || !active()) return out;
     const instant = now();
     const previousTick = lastTickAt();
     writeHeartbeat(instant);
     failStaleStarting(instant);
     sweepExecutors(instant);
     pruneHistory(instant);
+    recalculateLocalCrons(instant);
     const due = db.query("SELECT id FROM scheduled_jobs WHERE enabled = 1 AND deleted_at IS NULL AND next_run_at <= ? ORDER BY next_run_at, id")
       .all(instant.toISOString()) as { id: string }[];
     for (const { id } of due) {
@@ -270,6 +317,7 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
       }
     }
     advancePending(instant, out);
+    try { options.onTick?.(instant); } catch (error) { console.warn("[schedule] after-tick hook failed:", error); }
     return out;
   }
 
@@ -304,7 +352,7 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
   /** R5: `run now` has its own key and never moves `next_run_at`. */
   function runNow(jobId: string): ScheduledRun | null {
     const job = readJob(jobId);
-    if (!job || job.deletedAt) return null;
+    if (!job || job.deletedAt || awaitingOwner(jobId)) return null;
     const at = now();
     const run = insertRun(job, `manual:${crypto.randomUUID()}`, at, "pending", {}, at);
     if (!run) return null;
@@ -313,6 +361,12 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
   }
 
   /** Runs that hold a slot: what a shutdown or a planned restart has to wait for (R28). */
+  /** The runs that hold a slot, one by one: what a primary switch waits for or parks. */
+  function inFlightRuns(): Array<{ runId: string; jobId: string }> {
+    return (db.query("SELECT id, job_id FROM scheduled_job_runs WHERE status IN ('starting','running') ORDER BY id").all() as { id: string; job_id: string }[])
+      .map((r) => ({ runId: r.id, jobId: r.job_id }));
+  }
+
   function inFlight(): number {
     return (db.query("SELECT COUNT(*) AS n FROM scheduled_job_runs WHERE status IN ('starting','running')").get() as { n: number }).n;
   }
@@ -324,13 +378,15 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
     cancelOpenRuns,
     runNow,
     inFlight,
+    inFlightRuns,
     /** R28: no occurrence starts while paused. Shutdown calls it before anything else. */
     pauseStarts() { startsPaused = true; },
     resumeStarts() { startsPaused = false; },
     isPaused: () => startsPaused,
     /** Starts the 15 s timer. `active` is asked at every beat: only the primary server decides. */
-    start(active: () => boolean, onResult?: (result: TickResult) => void) {
+    start(isActive: () => boolean, onResult?: (result: TickResult) => void) {
       if (timer) return timer;
+      active = isActive;
       timer = setInterval(() => {
         if (!active()) return;
         try { onResult?.(tick()); } catch (error) { console.warn("[scheduled-jobs] tick failed:", error); }

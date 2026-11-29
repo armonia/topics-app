@@ -622,10 +622,19 @@ describe("handleMessage", () => {
       "update_goal_steps",
       "update_task",
       "wait_for_condition",
+      "wait_for_mail",
+      "cancel_mail_wait",
+      "read_mail",
+      "search_mail",
       "label_task",
       "comment_task",
       "send_mail",
       "google_call",
+      "create_scheduled_job",
+      "list_scheduled_jobs",
+      "run_scheduled_job",
+      "pause_scheduled_job",
+      "delete_scheduled_job",
       "ask_user_question",
       "show_view", // GENUI-01: a designed view in the chat
       // Il canale di permesso: pubblicato sempre. Lo designa
@@ -687,6 +696,7 @@ describe("handleMessage", () => {
   // di avere un cancello che fallisce anche su ciò che ancora non esiste.
   test("ogni tool dichiara se è di sola lettura, e nessuno resta senza classificazione", async () => {
     const SOLA_LETTURA = [
+      "read_mail", "search_mail",
       // Leggono la pagina viva, senza toccarla.
       "browser_observe", "browser_extract", "browser_get_text", "browser_screenshot",
       "browser_read_screen", "browser_console", "browser_network", "browser_status",
@@ -695,7 +705,7 @@ describe("handleMessage", () => {
       // Aspettare la fine di un processo non lo tocca: è una lettura che dura.
       "wait_for_process",
       "list_tasks", "get_task", "get_goal", "read_agent", "list_agents",
-      "list_global_tasks", "get_global_task",
+      "list_global_tasks", "get_global_task", "list_scheduled_jobs",
       "read_chat_messages", "resolve_tab",
       // Chiedere a una persona non cambia niente: è la lettura più pura che ci sia.
       "ask_user_question", "approval_prompt",
@@ -712,8 +722,9 @@ describe("handleMessage", () => {
       // It reloads or navigates the page before it reads it.
       "browser_verify",
       "run_script", "run_command", "stop_process",
+      "create_scheduled_job", "run_scheduled_job", "pause_scheduled_job", "delete_scheduled_job",
       "create_task", "update_task", "close_goal", "set_goal", "update_goal_steps",
-      "comment_task", "label_task", "wait_for_condition",
+      "comment_task", "label_task", "wait_for_condition", "wait_for_mail", "cancel_mail_wait",
       "create_global_task", "update_global_task", "comment_global_task",
       "move_session_to_project", "spawn_agent", "send_to_agent", "stop_agent",
       "switch_topic", "new_topic", "create_project", "open_project",
@@ -1628,6 +1639,20 @@ describe("callUpdateTask", () => {
     expect(seen.init?.body).toBe(JSON.stringify({ output_url: "" }));
   });
 
+  // Same gap as `callCreateTask`: the kickoff also teaches
+  // `update_task(task_id=<the later card>, blockedByTaskId="…")`.
+  test("blockedByTaskId arriva al corpo della PATCH, empty string lo pulisce", async () => {
+    const seen: { init?: RequestInit } = {};
+    const fetchImpl = stubFetch(async (_url, init) => {
+      seen.init = init;
+      return new Response(JSON.stringify({ id: "t1", status: "todo" }), { status: 200 });
+    });
+    await callUpdateTask({ baseUrl: "http://x", sessionKey: "s" }, { task_id: "t1", blockedByTaskId: "parent-1" }, fetchImpl);
+    expect(seen.init?.body).toBe(JSON.stringify({ blockedByTaskId: "parent-1" }));
+    await callUpdateTask({ baseUrl: "http://x", sessionKey: "s" }, { task_id: "t1", blocked_by_task_id: "" }, fetchImpl);
+    expect(seen.init?.body).toBe(JSON.stringify({ blockedByTaskId: null }));
+  });
+
   test("throws when task_id missing or no patch given", async () => {
     const fetchImpl = stubFetch(async () => new Response("{}", { status: 200 }));
     await expect(
@@ -1693,6 +1718,22 @@ describe("callCreateTask", () => {
     expect(JSON.parse(String(seen.init?.body)).allow_duplicate).toBe(true);
   });
 
+  test("auto_merge_intent reaches the request body, and only yes or no", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const fetchImpl = stubFetch(async (_url, init) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ id: "t9", status: "backlog" }), { status: 201 });
+    });
+    const args = { baseUrl: "http://x", sessionKey: "s" };
+    await callCreateTask(args, { text: "one card", auto_merge_intent: "no" }, fetchImpl);
+    await callCreateTask(args, { text: "two card", auto_merge_intent: "maybe" }, fetchImpl);
+    expect(bodies[0]!.autoMergeIntent).toBe("no");
+    expect(bodies[1]!.autoMergeIntent).toBeUndefined();
+    // "yes" is a person's gesture: the agent door refuses it and sends nothing.
+    await expect(callCreateTask(args, { text: "three card", auto_merge_intent: "yes" }, fetchImpl)).rejects.toThrow("person");
+    expect(bodies.length).toBe(2);
+  });
+
   test("senza allow_duplicate il corpo resta pulito", async () => {
     const seen: { init?: RequestInit } = {};
     const fetchImpl = stubFetch(async (_url, init) => {
@@ -1701,6 +1742,38 @@ describe("callCreateTask", () => {
     });
     await callCreateTask({ baseUrl: "http://x", sessionKey: "s" }, { text: "una card nuova" }, fetchImpl);
     expect(JSON.parse(String(seen.init?.body))).toEqual({ text: "una card nuova" });
+  });
+
+  // Review feedback 26/11, point 4: the kickoff teaches
+  // `create_task(text=<step>, blockedByTaskId="…")` (task-dispatcher-kickoff.ts),
+  // but the tool was silently dropping the field: the card was born with no
+  // link and no error. Red if the forwarding below is removed.
+  test("blockedByTaskId arriva al corpo della richiesta REST", async () => {
+    const seen: { init?: RequestInit } = {};
+    const fetchImpl = stubFetch(async (_url, init) => {
+      seen.init = init;
+      return new Response(JSON.stringify({ id: "t9", status: "backlog" }), { status: 201 });
+    });
+    await callCreateTask(
+      { baseUrl: "http://x", sessionKey: "s" },
+      { text: "step futuro", blockedByTaskId: "parent-1" },
+      fetchImpl,
+    );
+    expect(JSON.parse(String(seen.init?.body))).toEqual({ text: "step futuro", blockedByTaskId: "parent-1" });
+  });
+
+  test("blocked_by_task_id (snake_case) è un alias accettato", async () => {
+    const seen: { init?: RequestInit } = {};
+    const fetchImpl = stubFetch(async (_url, init) => {
+      seen.init = init;
+      return new Response(JSON.stringify({ id: "t9", status: "backlog" }), { status: 201 });
+    });
+    await callCreateTask(
+      { baseUrl: "http://x", sessionKey: "s" },
+      { text: "step futuro", blocked_by_task_id: "parent-1" },
+      fetchImpl,
+    );
+    expect(JSON.parse(String(seen.init?.body))).toEqual({ text: "step futuro", blockedByTaskId: "parent-1" });
   });
 
   test("il 409 dice all'agente QUALE card esiste già, con l'id", async () => {
