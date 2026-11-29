@@ -1619,7 +1619,8 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     // How many commits the planted branch carries above its base: what `plantBranch`
     // itself would measure on the branch, independent of this run's own commits.
     commitCount = own.commit ? 1 : 0,
-    measureBeforeReview?: (taskId: string) => Promise<string | null>,
+    measureBeforeReview?: (taskId: string) => Promise<string | null | undefined>,
+    hostExtra: { measureBeforeReviewCeilingMs?: number } = {},
   ) {
     let capture: DeliveryCapture | null = null;
     const asked: string[] = [];
@@ -1632,6 +1633,7 @@ describe("la consegna del nodo è una consegna come le altre", () => {
       captureDelivery: (id) => (capture ? capture(id) : Promise.resolve(false)),
       measureDelivery: async (id) => { measured.push({ taskId: id, commit: h.task().deliveryCommit }); },
       ...(measureBeforeReview ? { measureBeforeReview } : {}),
+      ...hostExtra,
     });
     capture = createDeliveryCapture({
       svc: h.svc,
@@ -1682,6 +1684,71 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     await poll(h);
 
     finish(null);
+    await flush();
+    expect(h.task().status).toBe("review");
+  });
+
+  it("a measure that answers after a person moved the card to todo leaves the card alone: no review, no comment", async () => {
+    let finish: (red: string | null) => void = () => {};
+    const slow = new Promise<string | null>((resolve) => { finish = resolve; });
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, () => slow);
+    h.seed();
+    await dispatch(h);
+    await poll(h);
+    h.db.run("UPDATE tasks SET status = 'todo' WHERE id = ?", [TASK]);
+    const before = h.svc.get(TASK)!.comments.length;
+
+    finish(null);
+    await flush();
+    expect(h.task().status).toBe("todo");
+    expect(h.svc.get(TASK)!.comments.length).toBe(before);
+  });
+
+  it("a red that answers after the card moved on does not bounce it: status and comments stay", async () => {
+    let finish: (red: string | null) => void = () => {};
+    const slow = new Promise<string | null>((resolve) => { finish = resolve; });
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, () => slow);
+    h.seed();
+    await dispatch(h);
+    await poll(h);
+    h.db.run("UPDATE tasks SET status = 'review' WHERE id = ?", [TASK]);
+    const before = h.svc.get(TASK)!.comments.length;
+
+    finish("gates:fast rosso");
+    await flush();
+    expect(h.task().status).toBe("review");
+    expect(h.svc.get(TASK)!.comments.length).toBe(before);
+  });
+
+  it("an unmeasured answer (another measure is running) is not a green: the card does not enter review", async () => {
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, async () => undefined);
+    h.seed();
+    await dispatch(h);
+    await poll(h);
+    await flush();
+    expect(h.task().status).not.toBe("review");
+  });
+
+  it("a shutdown during the measure marks the card interrupted, so the boot requeues it instead of leaving it in progress", async () => {
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, () => new Promise(() => {}));
+    h.seed();
+    await dispatch(h);
+    await poll(h);
+    expect(h.dispatcher.markInterrupted("SIGTERM")).toBe(1);
+    expect(h.task().interruptedAt).toBeTruthy();
+    h.svc.updateBoardSettings(PID, { autoDispatch: false });
+    const next = h.restart();
+    await next.reconcile({ reason: "boot" });
+    await flush();
+    expect(h.task().status).not.toBe("in_progress");
+  });
+
+  it("a measure past the wall-clock ceiling is dropped and the card goes on to review", async () => {
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, () => new Promise(() => {}), { measureBeforeReviewCeilingMs: 5 });
+    h.seed();
+    await dispatch(h);
+    await poll(h);
+    await new Promise((r) => setTimeout(r, 30));
     await flush();
     expect(h.task().status).toBe("review");
   });
