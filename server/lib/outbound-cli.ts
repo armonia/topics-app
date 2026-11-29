@@ -112,14 +112,6 @@ export interface CliRun {
   stdout: string;
   stderr: string;
   timedOut: boolean;
-  /**
-   * Only on a deadline: settles when the last process holding the child's pipes
-   * has exited. The kill reaches the direct child only, and a launcher that
-   * starts the real binary as ITS child (the `gws` chain does, through a node
-   * `spawnSync`) leaves that binary running with the pipes inherited: until
-   * this settles, whatever the CLI was doing may still be happening.
-   */
-  drained?: Promise<void>;
 }
 
 /**
@@ -135,10 +127,7 @@ export async function runCli(opts: {
   env: Record<string, string>;
   cwd?: string;
   timeoutMs: number;
-  /** How much of each stream is kept; default `MAX_OUTPUT_CHARS`. A read that is parsed needs more. */
-  maxOutputChars?: number;
 }): Promise<CliRun> {
-  const outputCap = opts.maxOutputChars ?? MAX_OUTPUT_CHARS;
   // Kept in a helper, like `bounded-capture.ts` does: the piped-stdout TYPE of
   // the subprocess must survive a spawn that throws (a path that vanished
   // between the check and the call).
@@ -169,8 +158,8 @@ export async function runCli(opts: {
     await child.exited;
     return {
       exitCode: child.exitCode,
-      stdout: stdout.slice(0, outputCap),
-      stderr: stderr.slice(0, outputCap),
+      stdout: stdout.slice(0, MAX_OUTPUT_CHARS),
+      stderr: stderr.slice(0, MAX_OUTPUT_CHARS),
       timedOut: false,
     };
   })();
@@ -188,7 +177,7 @@ export async function runCli(opts: {
     });
     const result = await Promise.race([answered, deadline]);
     if (result === null || timedOut) {
-      return { exitCode: null, stdout: "", stderr: "", timedOut: true, drained: answered.then(() => undefined, () => undefined) };
+      return { exitCode: null, stdout: "", stderr: "", timedOut: true };
     }
     return result;
   } finally {

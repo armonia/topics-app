@@ -31,7 +31,6 @@ const ALLOWED: Array<{ file: string; snippet: string; why: string }> = [
   { file: "server/lib/primary-replica.ts", snippet: "spawnSync(\"lsof\"", why: "who holds the live DB open, asked by a primary switch at the commit and at the boot restore (before the server listens), 10 s timeout; never on a timer" },
   { file: "server/utils/path-env.ts", snippet: "execFileSync(shell", why: "the login shell's PATH, read once at boot" },
   { file: "server/lib/nome-installazione.ts", snippet: "execFileSync(\"/usr/sbin/scutil\"", why: "the computer name, memoized after the first read" },
-  { file: "server/lib/lifecycle-losses.ts", snippet: "spawnSync(\"git\", [\"-C\", dir", why: "the loss counter's photo of a folder's uncommitted work (snapshotUncommitted, lostUncommitted): called only by the lifecycle proofs, never by the running server; 120 s timeout" },
   { file: "server/services/discord-ipc.ts", snippet: "execFileSync(\"/usr/bin/getconf\"", why: "the per-user temp dir, macOS only, remembered after the first good read (the presence asks on every connect attempt, every 30 s while Discord is closed)" },
   { file: "server/services/browser-orphan-reap.ts", snippet: "Bun.spawnSync([\"ps\"", why: "the orphan browser sweep, at boot only (reapOrphanBrowsersAtBoot)" },
   { file: "server/browser-chromium-sidecar.ts", snippet: "execFileSync(\"ps\"", why: "the profile's stale browsers, once per sidecar launch" },

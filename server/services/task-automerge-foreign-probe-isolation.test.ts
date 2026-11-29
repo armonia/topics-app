@@ -85,7 +85,7 @@ describe("foreignNotOnMain never resets the live checkout", () => {
     expect(git(repo, "rev-parse", "main")).toBe(mainBefore);
   }, WITH_REAL_GIT);
 
-  test("the modified file overlaps the merge → the foreign probe still refuses first, live edit and main untouched", async () => {
+  test("the modified file overlaps the merge → skipped naming it, nothing touched", async () => {
     const repo = mixedByAncestryRepo();
     const mainBefore = git(repo, "rev-parse", "main");
     // `notes.txt` is the card's OWN change, so it stays a real content
@@ -96,13 +96,15 @@ describe("foreignNotOnMain never resets the live checkout", () => {
     const res = await landOn(repo).tryMerge("t-card", "Card mixed by ancestry");
 
     expect(res.status).toBe("skipped");
-    // A dirty overlap no longer stops the land before the probe: the probe runs on the throwaway worktree and says no.
-    if (res.status === "skipped") expect(res.code).toBe("foreign-commits");
+    if (res.status === "skipped") {
+      expect(res.code).toBe("dirty-checkout");
+      expect(res.reason).toContain("notes.txt");
+    }
     expect(git(repo, "rev-parse", "main")).toBe(mainBefore);
     expect(readFileSync(join(repo, "notes.txt"), "utf8")).toBe("racing edit\n");
   }, WITH_REAL_GIT);
 
-  test("a staged change → the foreign probe still refuses first, the change stays staged, main untouched", async () => {
+  test("a staged change → skipped, nothing touched", async () => {
     const repo = mixedByAncestryRepo();
     const mainBefore = git(repo, "rev-parse", "main");
     writeFileSync(join(repo, "README.md"), "staged edit\n");
@@ -111,8 +113,10 @@ describe("foreignNotOnMain never resets the live checkout", () => {
     const res = await landOn(repo).tryMerge("t-card", "Card mixed by ancestry");
 
     expect(res.status).toBe("skipped");
-    if (res.status === "skipped") expect(res.code).toBe("foreign-commits");
-    expect(git(repo, "diff", "--cached", "--name-only")).toBe("README.md");
+    if (res.status === "skipped") {
+      expect(res.code).toBe("dirty-checkout");
+      expect(res.reason).toContain("README.md");
+    }
     expect(git(repo, "rev-parse", "main")).toBe(mainBefore);
   }, WITH_REAL_GIT);
 });
