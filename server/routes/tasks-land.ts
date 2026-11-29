@@ -2,11 +2,14 @@
  * Landing a task on main: the queue, the auto lander, the land itself, deploy and publish.
  */
 import { REVIEWER_ANSWER_NOTE } from "../services/red-bounce";
-import { isAgentWorking } from "../../shared/board";
+import { ciVerdictMissing, isAgentWorking } from "../../shared/board";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import { landFallout } from "../services/task-automerge";
 import type { LandingState } from "../services/landing-audit";
 import { mainRedStop } from "../services/main-ci-watch";
+import { sqliteZeroJobRerunStore } from "../services/ci-zero-job-rerun";
+import { createCiRerunAsk } from "./tasks-ci-rerun";
+import { CHECKS_NO_CI_VERDICT_STOP, CHECKS_RUNNING_STOP, createSilentDoneHold, createUnmeasuredStop } from "./tasks-land-unmeasured";
 import { createLandingQueue, type LandingTicket, type LandOutcomeResult } from "../services/landing-queue";
 import { type TaskAttempt } from "../services/task-attempts";
 import { autoLandVerdict, createAutoLander, SCHEDULED_REVIEW_PREFIX, sameCommit, scheduledReviewCmd, type AutoLandBoard } from "../services/auto-land";
@@ -15,7 +18,7 @@ import type { Task } from "../services/tasks";
 import type { CheckRun } from "../../shared/board";
 import { createNodeDeliveryMeter } from "../services/node-delivery-meter";
 import type { StopCause } from "../lib/abort-cause";
-import { createCiPhase } from "./tasks-ci-phase";
+import { createCiPhase, landedOnMain } from "./tasks-ci-phase";
 import { ownChangesBetween } from "./tasks-git";
 import { isServerRepo, requestCardProcessStop } from "./tasks-shared";
 import type { TasksCore, TasksLate } from "./tasks-scope";
@@ -30,13 +33,17 @@ import { inspectDelivery } from "../services/scheduled-review-inspect";
 import { buildSensePrompt, deliveryClaimWords, deliveryDiff, diffIsClipped, newSenseNonce, falseMainClaims, isOnMain, runSense, senseModelFor } from "../services/scheduled-review-sense";
 import { reviewScheduled, scheduledReviewDue, type ScheduledReviewCard, type ScheduledReviewOutcome } from "../services/scheduled-review";
 
-/** `unmeasuredStop`'s reason when the bar is `running`: a verdict is coming, not a missing one. */
-const CHECKS_RUNNING_STOP = "checks are still running on the commit being merged";
-
 /** What a queued land is asked besides landing. */
 export interface LandRunOpts {
   /** Do not realign the branch: the bar measured the delivered commit. */
   noRealign?: boolean;
+  /**
+   * The explicit gesture that lands with the CI silent: the button that SAYS "anyway", `force: true`
+   * on the API. It lifts the `unknown`-with-no-CI-verdict stop below and NOTHING else: a bar still
+   * `running`, or never measured at all, stays refused, because there the land would race a measure
+   * instead of skipping a broken one.
+   */
+  force?: boolean;
   /**
    * The automatic land's verdict again, handed to `tryMerge` as `beforeMerge`
    * (inside the repo's queue, a moment before the merge), told the full sha about
@@ -279,6 +286,15 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     remeasureStore: sqliteRemeasureStore(db),
   });
   const { unmeasuredInReview, remeasureInReview, probeConflict } = reviewSweep;
+  /**
+   * The card that waits for a broken CI unblocks itself: the zero-job runs of
+   * its commit are asked to run again, within the ceiling the store keeps on the
+   * card (`services/ci-zero-job-rerun.ts`).
+   */
+  const askCiToRunAgain = createCiRerunAsk({
+    svc, broadcast: broadcastToAll, integrationRepo: opts?.integrationRepo, store: sqliteZeroJobRerunStore(db),
+    port: opts?.zeroJobRerunPort, repoName: opts?.zeroJobRerunRepoName,
+  });
 
   /**
    * THE SCHEDULED REVIEW (`services/scheduled-review.ts`): a card with a green bar is looked at by the clock when
@@ -404,6 +420,16 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         if (await bounceRed(t.projectId, t.id)) continue;
         // A red that is not about the delivered commit is history: the commit itself gets measured below.
         if (!unmeasuredInReview(t)) continue;
+      }
+      // A CI that answered with EMPTY runs is asked to run them again before the
+      // bar is measured again: re-reading the same dead run gives the same
+      // nothing, and the card that waits for a verdict would wait for ever.
+      // `svc.list`'s own projection drops `checks_json` (tasks.ts), so `t.checks`
+      // is always empty here and `ciVerdictMissing` would always read `false`:
+      // the one row that could say "unknown" is re-read with `svc.get` first.
+      if (t.checksState === "unknown") {
+        const full = svc.get(t.id, { projectId: t.projectId })?.task;
+        if (full && ciVerdictMissing(full)) await askCiToRunAgain(full);
       }
       // Several measures at once, up to the checks gate's own cap: a measure lasts as long as its CI.
       if (unmeasuredInReview(t)) {
@@ -550,43 +576,21 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
 
   const nothingToLand = createNothingToLand({ svc, broadcastToAll, opts, explain: explainNothingToLand });
 
-  /**
-   * A card whose delivery no bar ever measured does not land on a board that declares one. Returns
-   * `CHECKS_RUNNING_STOP` when a measure is in flight: the caller treats that one differently (it is
-   * not a missing bar, a verdict is coming on this very commit) from every other reason here.
-   */
-  function unmeasuredStop(projectId: string, taskId: string): string | null {
-    const t = svc.get(taskId, { projectId })?.task;
-    if (!t) return null;
-    let declared: Array<{ cmd: string; name: string }> = [];
-    try { declared = svc.getBoardSettings(projectId).reviewChecks; } catch { return null; }
-    if (!declared.length) return null;
-    const rows = t.checks ?? [];
-    if (t.checksState == null && rows.length === 0) {
-      return "la consegna non ha nessun check misurato (checks nullo) su una board che ne dichiara: non atterra finché la barra non gira sul suo commit";
-    }
-    // `running` has no verdict yet, whatever rows it already carries: zero rows (the measure just
-    // started), or every local row done with only the `github-ci:*` rows still pending in `after` mode
-    // (`onCiWait`). Both used to read as "nothing missing" below, and a human's approve merged a commit
-    // whose bar was still turning (f00bc37942, 27/11): `missing` came out empty either way, since zero
-    // rows short-circuits it to `[]` and a partial-but-complete-so-far set of rows has nothing absent
-    // from `expected` once the pending CI rows are filtered out of it.
-    if (t.checksState === "running") return CHECKS_RUNNING_STOP;
-    // A partial bar (say gates measured, the unit job never) is the same hole: the card cannot land on it.
-    // With a CI phase the `github-ci:*` rows are not on the card at land time: in `after` mode they are written once
-    // the land is done, in `before` mode the queue measured the integration commit and lands on its green.
-    const expected = ciPhase.boardCiMode(projectId) !== "off" ? declared.filter((d) => !d.cmd.startsWith("github-ci:")) : declared;
-    const missing = rows.length ? expected.filter((d) => !rows.some((r) => r.cmd === d.cmd)) : [];
-    return missing.length
-      ? `la barra della board non è stata misurata per intero (mancano: ${missing.map((m) => m.name).join(", ")}): non atterra finché non gira`
-      : null;
+  const unmeasuredStop = createUnmeasuredStop({ svc, boardCiMode: ciPhase.boardCiMode, repairsMainCi });
+  const holdDoneForSilentCi = createSilentDoneHold({ svc, boardCiMode: ciPhase.boardCiMode, repairsMainCi, alreadyLanded: (t) => landedOnMain(db, t as Task) });
+
+  /** The card opened to repair a red main (`mainRedKey`): the gates about main's CI do not hold for it. */
+  function repairsMainCi(taskId: string): boolean {
+    try {
+      const row = db.query("SELECT claude_task_id AS key FROM tasks WHERE id = ?").get(taskId) as { key?: string | null } | null;
+      return row?.key?.startsWith("main-ci-red:") === true;
+    } catch { return false; } // unreadable: not a repair card, the gates hold
   }
 
   /** A land waits while the CI of main is red, unless the card is the one repairing it. */
   async function redMainStop(projectId: string, taskId: string): Promise<string | null> {
     if (!opts?.mainCiPort) return null;
-    const row = db.query("SELECT claude_task_id AS key FROM tasks WHERE id = ?").get(taskId) as { key?: string | null } | null;
-    if (row?.key?.startsWith("main-ci-red:")) return null;
+    if (repairsMainCi(taskId)) return null;
     const port = await opts.mainCiPort(projectId);
     return port ? mainRedStop(port) : null;
   }
@@ -676,18 +680,28 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       }
     }
     // Every path stops here, the manual land included: the hook below only runs for the automatic one.
-    const unmeasured = unmeasuredStop(projectId, taskId);
+    const unmeasured = unmeasuredStop(projectId, taskId, landOpts?.force === true);
     if (unmeasured) {
       // A measure in flight is not a refusal: there is a verdict coming on this exact commit, and the
       // card keeps whatever landIntent it already has, so it lands by itself the moment the bar turns
       // (the sweep's own `running` guard on a `landIntent` card, `ciPhase.returnToCiPhase`).
       const stillMeasuring = unmeasured === CHECKS_RUNNING_STOP;
+      // Same WAIT, other sentence: nothing is turning, the CI has to answer (the sweep measures it
+      // again and asks the zero-job runs of this commit to run again), and the decision is kept.
+      const noCiVerdict = unmeasured === CHECKS_NO_CI_VERDICT_STOP;
+      const commit0 = svc.get(taskId, { projectId })?.task?.deliveryCommit;
+      const commit = commit0 ? `\`${commit0.slice(0, 8)}\`` : "il commit consegnato";
       try {
         svc.addComment({
           taskId, author: "system", kind: "service",
+          ...(noCiVerdict ? { replaces: "CI senza verdetto su" } : {}),
           content: stillMeasuring
             ? "Misura in corso: atterra da sola quando finisce verde."
-            : `Land rifiutato prima del merge: ${unmeasured}. La card resta in review.`,
+            : noCiVerdict
+              ? `CI senza verdetto su ${commit}: il land aspetta che risponda. ` +
+                "Una CI guasta non vale come verde, quindi niente è stato fuso; la decisione di atterrare è tenuta e la card " +
+                "atterra da sola appena la CI dà un esito verde. Per fondere comunque, salta l'attesa dal bottone «comunque» sulla card."
+              : `Land rifiutato prima del merge: ${unmeasured}. La card resta in review.`,
         });
         const fresh = svc.get(taskId, { projectId })?.task;
         if (fresh) broadcastToAll({ type: "task:updated", projectId, task: fresh });
@@ -1149,5 +1163,5 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     }
   }
 
-  return { runningAttempts, cardTurnIsLive, cutLiveTurn, landings, enqueueLand, enterCiPhase, landDirect, afterDelivery, autoLander, nodeMeter, sweepAutoLand, enqueueLandOnDone, landProof, explainNothingToLand, landTask } satisfies Partial<TasksLate> & Record<string, unknown>;
+  return { runningAttempts, cardTurnIsLive, cutLiveTurn, landings, enqueueLand, enterCiPhase, landDirect, afterDelivery, autoLander, nodeMeter, sweepAutoLand, enqueueLandOnDone, holdDoneForSilentCi, landProof, explainNothingToLand, landTask } satisfies Partial<TasksLate> & Record<string, unknown>;
 }

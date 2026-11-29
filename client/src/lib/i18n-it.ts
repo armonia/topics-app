@@ -1171,6 +1171,10 @@ const IT: Dict = {
   // already judged it. Landing puts it on main all the same, so the sentence
   // names the normal road instead of explaining a merge again.
   'board.action.land.checks.title': "I checks pre-review sono rossi: landando porti su main lavoro gia' giudicato. La strada normale e' «{sendBack}», che rimanda l'output all'agent. Main LOCALE: nessun push finche' non pubblichi.",
+  // The third reason, and not a shade of the red one: the CI measured nothing
+  // (runs closing with zero jobs, 29/11/2026) and the land HOLDS the card until
+  // it answers. This button is the only way through, so it says what it skips.
+  'board.action.land.ciNoVerdict.title': "La CI non ha dato un verdetto su questo commit, e il land la sta aspettando: fondendo adesso porti su main codice che nessuna barra ha misurato. Lasciata stare, la card rimisura da sola e atterra appena e' verde. Main LOCALE: nessun push finche' non pubblichi.",
   'board.action.accept': 'Approva',
   // `{land}` is the `land` label taken from this same table: naming the other
   // button by copying its text by hand is how two words drift apart again.
@@ -1184,6 +1188,7 @@ const IT: Dict = {
   // Stessa parola, altra ragione: qui non c'è nessun output da giudicare, il
   // turno è finito e basta. Il tooltip nomina la strada normale, che in questo
   // caso è farlo continuare, non rimandargli indietro qualcosa.
+  'board.action.accept.ciNoVerdict.title': "La CI non ha dato un verdetto su questo commit: approvando accetti una consegna che nessuna barra ha misurato. NON fa il merge. La strada normale e' aspettare: la card rimisura da sola.",
   'board.action.accept.unfinished.title': "Nessuno ha consegnato: approvando chiudi il task com'è, e sotto può non esserci niente. La strada normale è «{sendBack}», che lo fa continuare.",
   'board.action.sendBack': 'Rimanda indietro',
   'board.action.sendBack.title': "Torna all'agente, che riparte sullo stesso tab. Scrivi nel campo qui sotto per dargli un'indicazione.",

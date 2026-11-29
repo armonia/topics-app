@@ -232,7 +232,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
   const { resumePendingDeliveries } = checks;
   const land = createTasksLand(core, late);
   Object.assign(late, land);
-  const { cutLiveTurn, landings, enqueueLand, afterDelivery, enterCiPhase, landDirect, enqueueLandOnDone } = land;
+  const { cutLiveTurn, landings, enqueueLand, afterDelivery, enterCiPhase, landDirect, enqueueLandOnDone, holdDoneForSilentCi } = land;
 
   const deploy = createTasksDeploy(core);
   Object.assign(late, deploy);
@@ -250,6 +250,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
     emitReviewReadyEdge, titoloInSottofondo, resolveBoardId, sweepRemoteDelivery, captureDelivery, capturaConsegna,
     triggerUrlProbe, cutLiveTurn, enqueueLand, enqueueLandOnDone, enterCiPhase, landDirect, proposeDeployIfConfigured, runDeploy,
     publishProject, filterMedia, acceptPreview, rejectDeliveryPatch, asTaskStatus, fail, checksRedGate,
+    holdDoneForSilentCi,
   });
   const tasksRouter = async function tasksRouter(req: Request, _url: URL, pathname: string, method: string): Promise<Response | null> {
     // An old board id (project folder moved, symlink left behind) is rewritten
