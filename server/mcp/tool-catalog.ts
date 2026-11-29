@@ -5,6 +5,7 @@ import { GOAL_STEP_STATUSES } from "../../shared/types";
 import { OUTBOUND_TOOLS } from "./outbound-tools";
 import { COMMAND_TOOLS } from "./command-tools";
 import { SCHEDULE_TOOLS } from "./schedule-tools";
+import { MAIL_TOOLS } from "./mail-read-tools";
 import { BIND_LOOPBACK_NOTE, runScriptBindNote } from "../../shared/background-work";
 import { SHOW_VIEW_TOOL } from "./view-tools";
 
@@ -388,6 +389,7 @@ export const TOOLS = [
     },
     annotations: MODIFICA,
   },
+  ...MAIL_TOOLS,
   {
     name: "label_task",
     description:
