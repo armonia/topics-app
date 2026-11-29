@@ -15,6 +15,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Revert «Merge pull request #1893»: PANE-03b rosso su main solo con questo ramo
 - slow topics list ignores a cancelled GET; undo of a closed tab refocuses it in the store
 - Rimette #1893 su main: PANE-03b non era suo
+- fix the 3 review-blocking defects on "Nodo principale" (T8)
 - e2e F02: the slow tool runs 1200 ms, past the 250 ms anti-flash delay, and the wait names whether the body never opened or never closed
 - Re-pairing finds a renamed node by address; credentials-dir identity accepts the ACL mask; reported hostname is cleaned
 - Rename new identifiers to English words
@@ -56,6 +57,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Time zone follows the user: local schedules, long-lived processes, clock line in every envelope, setting in Appearance
 - ciclo di vita: le 14 perdite trovate dalla revisione, e l'invio tagliato resta aperto per Attilio
 - Recalculate local cron schedules when the zone changes; read hour histogram and floating iCal times in the user's zone
+- @covers MACHINE-08 on the primary tray test, add the delta spec
 - Renumber the time zone migration: 20261128110000 was taken by the card snooze on main, so the live DB would have skipped it
 - Fix CI reds: outbound set with primary:hold, deadline on claim command, banner without raw px
 - ci-evidence: fix review red after merging origin/main
@@ -73,6 +75,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - barra del ciclo di vita: posti fermi come li vede il freno, sonno e Mac in viaggio
 - Write every time shown to the user in the device time zone, not a fixed one
 - ciclo di vita: T0-T5 chiuse con la barra verde, T6 resta da applicare nel repo jarvis
+- Nodo principale submenu (who commands, since when, silent primary, hand over by hand with confirmation); /api/machines names the primary (T8, 1fd5c33b)
 - **board** · DISPATCHDASH-06 cerca il grafico dentro il pannello impostazioni
 - **board** · DISPATCHDASH-06 un test per larghezza e massimo, navigazione fresca
 - **board** · DISPATCHDASH-06 accetta il massimo arrotondato dell'asse
