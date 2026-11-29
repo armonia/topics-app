@@ -9,6 +9,7 @@
  * 22/11). This module is the one line that closes that gap — pure, so the
  * format is a unit test and not a read of the live log file.
  */
+import { clockHM } from './lib/device-time-zone';
 
 export interface NavErrorLogEntry {
   /** Which pane/context reported it (NSErrorFailingURLStringKey's pane, not the URL's host). */
@@ -23,10 +24,9 @@ export interface NavErrorLogEntry {
   at: number;
 }
 
-/** `16:03` — the clock a human reads, from an epoch ms the wire sent. */
+/** `16:03` — the clock a human reads (the user's zone), from an epoch ms the wire sent. */
 function clockTime(at: number): string {
-  const d = new Date(at);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return clockHM(at);
 }
 
 /**
