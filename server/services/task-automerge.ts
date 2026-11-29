@@ -844,25 +844,41 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
      * number instead of maybe renumbering main's own requirement.
      */
     /**
-     * Verbatim content of every line the branch added or changed in `file`
-     * between `mergeBase` and `headBefore` (its own pre-merge tip): the `+`
-     * lines of `git diff -U0`, prefix stripped. Used to tell the branch's own
-     * id references apart from main's in a file both sides touched.
+     * 1-indexed line numbers of `file` as it reads at `ref` (the merge commit)
+     * that the BRANCH itself wrote: `git blame` credits each line to the
+     * commit that introduced it, and a line whose commit is not an ancestor of
+     * `defaultBranch` can only have come from the branch side of the merge.
+     * Unlike matching added lines by TEXT, this still tells the two sides
+     * apart when main and the branch add the exact same line independently (a
+     * real merge keeps both as separate lines, it never deduplicates them).
      */
-    async function branchAddedLines(cwd: string, mergeBase: string, headBefore: string, file: string): Promise<Set<string>> {
-      const diff = await runGit(cwd, ["diff", "-U0", mergeBase, headBefore, "--", file]);
-      if (diff.code !== 0) return new Set();
-      const lines = new Set<string>();
-      for (const line of diff.stdout.split("\n")) {
-        if (line.startsWith("+++") || line.startsWith("---")) continue;
-        if (line.startsWith("+")) lines.add(line.slice(1));
+    async function branchOwnedLines(cwd: string, ref: string, file: string): Promise<Set<number>> {
+      const blame = await runGit(cwd, ["blame", "--porcelain", ref, "--", file]);
+      if (blame.code !== 0) return new Set();
+      const shaAtLine = new Map<number, string>();
+      for (const line of blame.stdout.split("\n")) {
+        const m = /^([0-9a-f]{40})\s+\d+\s+(\d+)/.exec(line);
+        if (m) shaAtLine.set(Number.parseInt(m[2]!, 10), m[1]!);
       }
-      return lines;
+      const onDefaultBranch = new Map<string, boolean>();
+      const owned = new Set<number>();
+      for (const [lineNo, sha] of shaAtLine) {
+        let known = onDefaultBranch.get(sha);
+        if (known === undefined) {
+          known = (await runGit(cwd, ["merge-base", "--is-ancestor", sha, defaultBranch])).code === 0;
+          onDefaultBranch.set(sha, known);
+        }
+        if (!known) owned.add(lineNo);
+      }
+      return owned;
     }
 
     async function renumberDuplicateSpecIds(
       cwd: string, headBefore: string,
     ): Promise<{ note: string | null; ambiguous?: { id: string; freeId: string; file: string } }> {
+      // Grabbed before any of this function's own writes: the merge commit
+      // `cwd` sits on right now, for `branchOwnedLines` to blame below.
+      const mergedHead = (await runGit(cwd, ["rev-parse", "HEAD"])).stdout.trim();
       const mergeBase = (await runGit(cwd, ["merge-base", headBefore, defaultBranch])).stdout.trim();
       if (!mergeBase) return { note: null };
       const specDiff = await runGit(cwd, ["diff", "--name-only", mergeBase, headBefore, "--", OPENSPEC_SPECS_DIR]);
@@ -890,10 +906,10 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
       if (!renamed.length) return { note: null };
 
       // `@covers`, Playwright annotations and comments: rewritten only on the
-      // LINES the branch itself added or changed in files it touched, never on
-      // a line main wrote (its own occurrence of the id means something else
-      // there, and a whole-file replace would corrupt it even when the file is
-      // shared — see `rewriteIdReferences`).
+      // LINES the branch itself owns in files it touched, never on a line main
+      // wrote (its own occurrence of the id means something else there, and a
+      // whole-file replace would corrupt it even when the file is shared, or
+      // when main added the exact same line — see `rewriteIdReferences`).
       const allDiff = await runGit(cwd, ["diff", "--name-only", mergeBase, headBefore]);
       const touched = allDiff.code === 0 ? allDiff.stdout.split("\n").map((f) => f.trim()).filter(Boolean) : [];
       const specFileSet = new Set(specFiles);
@@ -901,12 +917,12 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         if (specFileSet.has(f)) continue; // already rewritten above, by offset
         const abs = join(cwd, f);
         if (!existsSync(abs)) continue;
-        const branchLines = await branchAddedLines(cwd, mergeBase, headBefore, f);
-        if (branchLines.size === 0) continue;
+        const ownedLines = mergedHead ? await branchOwnedLines(cwd, mergedHead, f) : new Set<number>();
+        if (ownedLines.size === 0) continue;
         let text = readFileSync(abs, "utf8");
         let changed = false;
         for (const { oldId, newId } of renamed) {
-          const after = rewriteIdReferences(text, oldId, newId, branchLines);
+          const after = rewriteIdReferences(text, oldId, newId, ownedLines);
           if (after !== text) { text = after; changed = true; }
         }
         if (changed) writeFileSync(abs, text);

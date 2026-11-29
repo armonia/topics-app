@@ -108,14 +108,15 @@ export function applyRenumber(text: string, occurrence: RequirementOccurrence, n
 /**
  * Whole-word replace of `oldId` with `newId`, for `@covers`, Playwright
  * annotations and comments in files the branch itself touched — but only on
- * the lines the BRANCH added or changed (`branchLines`, verbatim content from
- * `git diff -U0 mergeBase headBefore -- file`). A file two branches both touch
- * can carry the same id in a line of MAIN's own, and a blind whole-text
- * replace would rename that one too, leaving main's requirement uncovered.
+ * the lines the BRANCH owns (`ownedLines`, 1-indexed positions in `text`,
+ * from `git blame`: see `branchOwnedLines` in `task-automerge.ts`). A file two
+ * branches both touch can carry the same id in a line of MAIN's own, even an
+ * IDENTICAL line (same comment text, added independently by both sides): a
+ * blind text match would rename main's copy too, by position it will not.
  */
-export function rewriteIdReferences(text: string, oldId: string, newId: string, branchLines: ReadonlySet<string>): string {
-  if (branchLines.size === 0) return text;
+export function rewriteIdReferences(text: string, oldId: string, newId: string, ownedLines: ReadonlySet<number>): string {
+  if (ownedLines.size === 0) return text;
   const escaped = oldId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const re = new RegExp(`\\b${escaped}\\b`, "g");
-  return text.split("\n").map((line) => (branchLines.has(line) ? line.replace(re, newId) : line)).join("\n");
+  return text.split("\n").map((line, i) => (ownedLines.has(i + 1) ? line.replace(re, newId) : line)).join("\n");
 }

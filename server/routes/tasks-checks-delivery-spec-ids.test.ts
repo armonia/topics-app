@@ -184,4 +184,108 @@ describe("il riallineamento rinumera l'id di spec duplicato del ramo", () => {
     expect(git(dir, "rev-parse", BRANCH).trim()).toBe(branchBefore);
     expect(git(dir, "rev-parse", "main").trim()).toBe(mainBefore);
   }, WITH_REAL_GIT);
+
+  test("stessa riga @covers aggiunta IDENTICA da main e dal ramo: quella di main resta X-129, quella del ramo diventa X-130", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "spec-dup-identical-line-"));
+    created.push(dir);
+    git(dir, "init", "-q", "-b", "main");
+    git(dir, "config", "user.email", "test@example.com");
+    git(dir, "config", "user.name", "Test");
+    git(dir, "config", "commit.gpgsign", "false");
+    const TEST_FILE = "tests/widget.test.ts";
+    commit(dir, SPEC, req("X-128", "Requisito esistente") + "\n" + NOTE, "radice: spec");
+    commit(dir, TEST_FILE, "import { test } from \"bun:test\";\n", "radice: test");
+
+    git(dir, "switch", "-q", "-c", BRANCH);
+    commit(dir, SPEC, req("X-128", "Requisito esistente") + "\n" + req("X-129", "Requisito del ramo") + "\n" + NOTE, "ramo: nuovo requisito");
+    commit(dir, TEST_FILE, "/** @covers X-129 */\nimport { test } from \"bun:test\";\n", "ramo: covers identico in testa");
+
+    git(dir, "switch", "-q", "main");
+    commit(dir, SPEC, req("X-128", "Requisito esistente") + "\n" + NOTE + "\n" + req("X-129", "Requisito di main"), "main: nuovo requisito");
+    commit(dir, TEST_FILE, "import { test } from \"bun:test\";\n/** @covers X-129 */\n", "main: covers identico in coda");
+
+    const res = await landOn(dir).realign("t1");
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const spec = git(dir, "show", `${BRANCH}:${SPEC}`);
+    expect(spec).toContain("### Requirement: X-129 — Requisito di main");
+    expect(spec).toContain("### Requirement: X-130 — Requisito del ramo");
+    const lines = git(dir, "show", `${BRANCH}:${TEST_FILE}`).split("\n");
+    expect(lines[0]).toBe("/** @covers X-130 */");
+    expect(lines[1]).toBe("import { test } from \"bun:test\";");
+    expect(lines[2]).toBe("/** @covers X-129 */");
+  }, WITH_REAL_GIT);
+
+  test("righe vicine aggiunte da main e dal ramo: lo spostamento di offset non inganna la rinumerazione", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "spec-dup-offset-shift-"));
+    created.push(dir);
+    git(dir, "init", "-q", "-b", "main");
+    git(dir, "config", "user.email", "test@example.com");
+    git(dir, "config", "user.name", "Test");
+    git(dir, "config", "commit.gpgsign", "false");
+    const TEST_FILE = "tests/widget.test.ts";
+    commit(dir, SPEC, req("X-128", "Requisito esistente") + "\n" + NOTE, "radice: spec");
+    commit(dir, TEST_FILE, "import { test } from \"bun:test\";\n", "radice: test");
+
+    git(dir, "switch", "-q", "-c", BRANCH);
+    commit(dir, SPEC, req("X-128", "Requisito esistente") + "\n" + req("X-129", "Requisito del ramo") + "\n" + NOTE, "ramo: nuovo requisito");
+    commit(
+      dir, TEST_FILE,
+      "// ramo setup 1\n// ramo setup 2\n/** @covers X-129 */\nimport { test } from \"bun:test\";\n",
+      "ramo: covers dopo due righe di setup",
+    );
+
+    git(dir, "switch", "-q", "main");
+    commit(dir, SPEC, req("X-128", "Requisito esistente") + "\n" + NOTE + "\n" + req("X-129", "Requisito di main"), "main: nuovo requisito");
+    commit(
+      dir, TEST_FILE,
+      "import { test } from \"bun:test\";\n// main setup\n/** @covers X-129 */\n",
+      "main: covers dopo una riga di setup",
+    );
+
+    const res = await landOn(dir).realign("t1");
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const lines = git(dir, "show", `${BRANCH}:${TEST_FILE}`).split("\n");
+    expect(lines[2]).toBe("/** @covers X-130 */");
+    expect(lines[5]).toBe("/** @covers X-129 */");
+  }, WITH_REAL_GIT);
+
+  test("il ramo MODIFICA una riga esistente (non solo la aggiunge): la rinumerazione segue la riga cambiata, non il suo testo", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "spec-dup-modified-line-"));
+    created.push(dir);
+    git(dir, "init", "-q", "-b", "main");
+    git(dir, "config", "user.email", "test@example.com");
+    git(dir, "config", "user.name", "Test");
+    git(dir, "config", "commit.gpgsign", "false");
+    const TEST_FILE = "tests/widget.test.ts";
+    commit(dir, SPEC, req("X-128", "Requisito esistente") + "\n" + NOTE, "radice: spec");
+    commit(dir, TEST_FILE, "/** TODO ramo */\nimport { test } from \"bun:test\";\n/** TODO main */\n", "radice: test");
+
+    git(dir, "switch", "-q", "-c", BRANCH);
+    commit(dir, SPEC, req("X-128", "Requisito esistente") + "\n" + req("X-129", "Requisito del ramo") + "\n" + NOTE, "ramo: nuovo requisito");
+    commit(
+      dir, TEST_FILE,
+      "/** @covers X-129 */\nimport { test } from \"bun:test\";\n/** TODO main */\n",
+      "ramo: trasforma il TODO in @covers",
+    );
+
+    git(dir, "switch", "-q", "main");
+    commit(dir, SPEC, req("X-128", "Requisito esistente") + "\n" + NOTE + "\n" + req("X-129", "Requisito di main"), "main: nuovo requisito");
+    commit(
+      dir, TEST_FILE,
+      "/** TODO ramo */\nimport { test } from \"bun:test\";\n/** @covers X-129 */\n",
+      "main: trasforma il TODO in @covers",
+    );
+
+    const res = await landOn(dir).realign("t1");
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const lines = git(dir, "show", `${BRANCH}:${TEST_FILE}`).split("\n");
+    expect(lines[0]).toBe("/** @covers X-130 */");
+    expect(lines[2]).toBe("/** @covers X-129 */");
+  }, WITH_REAL_GIT);
 });
