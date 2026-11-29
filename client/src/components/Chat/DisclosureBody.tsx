@@ -2,7 +2,7 @@
  * THE BODY OF A FOLD, the same for every fold in the transcript.
  *
  * It opens and closes by animating its HEIGHT (a grid track from 0fr to 1fr,
- * `MOTION.base`, `EASE.standard`), from the header down: the header never
+ * `MOTION.base`, `FOLD_EASE`), from the header down: the header never
  * moves, the content unrolls under it. Height and not a transform, for the
  * reason `transcriptRowResize.ts` records: a translated body enlarges the
  * scroller's overflow, and every geometry read during the slide is false. On
@@ -18,22 +18,17 @@
  * change (a live tool row tells the transcript, `transcriptRowResize.ts`).
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { animateEl, EASE, MOTION } from '../../lib/motion';
+import { animateEl, MOTION } from '../../lib/motion';
 import { prefersReducedMotion } from '../../lib/reducedMotion';
 
 /**
- * Start an animation from the frame that first paints it, not from the moment
- * it was made. A body that opens in a loaded page spends tens of milliseconds
- * in layout before its first frame, and the animation clock ran through them:
- * with a curve that is steep at the start, the first painted frame already
- * sat at two thirds of the way (core:F02, 20.8 of 31.6 px in one frame).
+ * The curve of a fold, gentle at both ends. A body that opens in a loaded page
+ * spends tens of milliseconds in layout before its first frame, and the
+ * animation clock runs through them: with `EASE.standard`, which is steep at
+ * the start, the first painted frame already sat at 82% of the way (core:F02,
+ * 25.9 of 31.6 px in one frame). This one is at 30% after the same delay.
  */
-function anchorToFirstFrame(animation: Animation): void {
-  animation.pause();
-  requestAnimationFrame((frameTime) => {
-    if (animation.playState === 'paused') animation.startTime = frameTime;
-  });
-}
+const FOLD_EASE = 'cubic-bezier(0.4, 0, 0.2, 1)';
 
 export function DisclosureBody({ open, children, className, id, testId, onMotion, instantClose }: {
   open: boolean;
@@ -85,9 +80,8 @@ export function DisclosureBody({ open, children, className, id, testId, onMotion
     const animation = animateEl(
       track,
       [{ gridTemplateRows: `${from}fr`, opacity: from }, { gridTemplateRows: `${to}fr`, opacity: to }],
-      { duration: MOTION.base, easing: EASE.standard, fill: open ? 'backwards' : 'both' },
+      { duration: MOTION.base, easing: FOLD_EASE, fill: open ? 'backwards' : 'both' },
     );
-    if (animation) anchorToFirstFrame(animation);
     onMotion?.(animation ? MOTION.base : 0);
     if (clip) {
       // Clipped only while the track is shorter than the content: a menu or a
@@ -130,7 +124,7 @@ export function DisclosureBody({ open, children, className, id, testId, onMotion
     // A follow still running restarts from where it is on screen.
     const from = mine ? track.getBoundingClientRect().height : prev;
     mine?.cancel();
-    const animation = animateEl(track, [{ height: `${from}px` }, { height: `${next}px` }], { duration: MOTION.base, easing: EASE.standard });
+    const animation = animateEl(track, [{ height: `${from}px` }, { height: `${next}px` }], { duration: MOTION.base, easing: FOLD_EASE });
     followRef.current = animation;
     if (!animation) return;
     onMotionRef.current?.(MOTION.base);
