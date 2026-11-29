@@ -30,6 +30,23 @@ import { prefersReducedMotion } from '../../lib/reducedMotion';
  */
 const FOLD_EASE = 'cubic-bezier(0.4, 0, 0.2, 1)';
 
+/**
+ * Start an animation's clock two frames after it was made, not at once. The
+ * first frame of a body that opens carries its layout (and, in a loaded page,
+ * tens of milliseconds of other work), and the clock of an animation that
+ * started before it counts them: the next frame then finds it two thirds of
+ * the way through and the body steps (core:F02, 20 to 26 px in one frame).
+ * Until then it holds its first keyframe, which the fill makes visible.
+ */
+function startAfterFirstFrame(animation: Animation): void {
+  animation.pause();
+  requestAnimationFrame(() => {
+    requestAnimationFrame((frameTime) => {
+      if (animation.playState === 'paused') animation.startTime = frameTime;
+    });
+  });
+}
+
 export function DisclosureBody({ open, children, className, id, testId, onMotion, instantClose }: {
   open: boolean;
   children: ReactNode;
@@ -82,6 +99,7 @@ export function DisclosureBody({ open, children, className, id, testId, onMotion
       [{ gridTemplateRows: `${from}fr`, opacity: from }, { gridTemplateRows: `${to}fr`, opacity: to }],
       { duration: MOTION.base, easing: FOLD_EASE, fill: open ? 'backwards' : 'both' },
     );
+    if (animation) startAfterFirstFrame(animation);
     onMotion?.(animation ? MOTION.base : 0);
     if (clip) {
       // Clipped only while the track is shorter than the content: a menu or a
