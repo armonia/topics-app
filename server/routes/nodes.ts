@@ -658,10 +658,15 @@ export function createNodesRouter(ctx: AppContext, opts: NodesRouterOpts): Route
           // board, unarchived, correctly still blocking that dependent —
           // review feedback, 26/11, point 4.
           const code = await resp.clone().json().then((b: { code?: unknown }) => b?.code, () => null);
-          // A queued `todo` copy that stays on the board is still claimable by the
-          // dispatcher: replacing it would run the same origin card twice, so for
-          // it a refusal is an error and no new copy is created.
-          if (code !== "blocks_live_dependent" || prior.status === "todo") return resp;
+          // A `todo` or `backlog` copy that stays on the board is still
+          // claimable by the dispatcher — directly, or via
+          // `sweepUnresolvedProjectParked` reopening a parked backlog copy
+          // back to `todo` — so replacing it would run the same origin card
+          // twice under a second key once the blocker clears (KANBAN-77). For
+          // those two statuses the refusal is an error and no new copy is
+          // created. A `review`/`done` copy is not reclaimable that way, so
+          // leaving it unarchived and starting the new run anyway is safe.
+          if (code !== "blocks_live_dependent" || prior.status === "todo" || prior.status === "backlog") return resp;
         }
       }
       if (prior) db.run("UPDATE tasks SET claude_task_id = NULL WHERE id = ?", [prior.id]);

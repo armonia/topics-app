@@ -105,6 +105,29 @@ describe("resending a node run whose prior copy is parked in backlog", () => {
     const row = db.prepare("SELECT base_branch FROM tasks WHERE id = ?").get(body.runId) as any;
     expect(row.base_branch).toBe("topics/new-b");
   });
+
+  test("a refused archive (live dependent) starts no second run, same as a queued todo copy", async () => {
+    const { db, tasksRouter, nodesRouter } = setup(async () =>
+      new Response(JSON.stringify({ error: "x", code: "blocks_live_dependent" }), { status: 409 }));
+
+    const prior = await (await call(tasksRouter, "POST", `/api/boards/${BOARD_ID}/tasks`, { text: "Mirror" }))!.json();
+    db.prepare("UPDATE tasks SET claude_task_id = ?, status = 'backlog', dispatch_state = 'queued', base_branch = 'topics/old-a' WHERE id = ?")
+      .run(RUN_KEY, prior.id);
+
+    const url = new URL("http://topics.test/api/nodes/runs");
+    const resp = await nodesRouter(
+      new Request(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ originTaskId: ORIGIN_TASK_ID, originUrl: ORIGIN_KEY, text: "Mirror", baseBranch: "topics/new-b" }),
+      }),
+      url, url.pathname, "POST",
+    );
+    expect(resp?.status).toBe(409);
+    const row = db.prepare("SELECT claude_task_id FROM tasks WHERE id = ?").get(prior.id) as any;
+    expect(row.claude_task_id, "the key stays on the blocked backlog copy").toBe(RUN_KEY);
+    expect((db.prepare("SELECT count(*) c FROM tasks WHERE status = 'backlog' AND archived = 0").get() as any).c).toBe(1);
+  });
 });
 
 describe("resending a node run whose prior copy is queued in todo", () => {
