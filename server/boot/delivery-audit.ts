@@ -10,6 +10,8 @@ import { existsSync } from "fs";
 import { projectIdForPath } from "../services/tasks";
 import { mainPushGit, sweepUnpushedMains } from "../services/main-on-origin";
 import { pruneDeliveryRefs, DELIVERY_REF_RETENTION_DAYS } from "../services/delivery-ref-keep";
+import { pruneLandCarryRefs } from "../services/land-carry";
+import { defaultRunGit } from "../services/own-commits";
 import { readBranchLives, sweepFinishedBranchesOnOrigin } from "../services/finished-branches-on-origin";
 import { runLandingAudit as runLandingAuditPass } from "../services/landing-audit-pass";
 import type { AfterReattach } from "./scope";
@@ -112,6 +114,9 @@ export function bootDeliveryAudit(scope: AfterReattach) {
         if (summary && summary.dropped.length > 0) {
           console.log(`[delivery-refs] ${summary.dropped.length} ref lasciati cadere, ${summary.kept} tenuti { repo: ${path} }`);
         }
+        // The photos a land takes of a live checkout's uncommitted work (`land-carry.ts`) expire on their own.
+        const carried = await pruneLandCarryRefs(defaultRunGit, path);
+        if (carried && carried.length > 0) console.log(`[land-carry] ${carried.length} foto scadute tolte { repo: ${path} }`);
       } catch (err) {
         console.warn("[delivery-refs] potatura fallita", err);
       }
