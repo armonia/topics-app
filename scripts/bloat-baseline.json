@@ -671,7 +671,7 @@
     "server/services/task-dispatcher-remote-node.ts": {
       "lines": 1927,
       "why": [
-        "2026-11-29, project pause (card 36c7b9d6): 1799 -> 1927, the pause gate and the held-for-pause hand-off on the node lane.",
+        "2026-11-29, project pause (card 79ab687d): 1799 -> 1927, the pause gate and the held-for-pause hand-off on the node lane.",
         "2026-11-27, `null` is absence, not a hiccup (card a16ec772): 1671 -> 1799, +128 `mirroredMedia` split into `missingPaths` (the node's own `null`, mirrored once with a note naming the gone attachment) and `retryPaths` (an exception, retried up to NODE_MEDIA_RETRY_POLLS and then mirrored the same way), with `mediaRetries` on the NodeSlot counting the latter per comment.",
         "2026-11-22, corsa sul nodo che sopravvive al riavvio (card 4a1a6d3d): 1527 on main -> 1662, +135 reattachOpenRun and the six reasons NOT to reattach: on boot, an in_progress card with a machineId and an open node_run_id is reattached with readRun and polled inside the node's slots instead of always being requeued, while a run the node no longer has, one it closed or parked, one whose card was archived over there, one handing back the delivery this card already carries or already sent back, a delegated authorization that no longer names this capability and machine, a node that never answers inside the timeout, and a card another path relaunched while readRun was in the air all still go back to the queue (or are left to that other path). Its tests live in task-dispatcher-remote-node-restart.test.ts, on the lane's shared bench.",
         "2026-10-30, overflow dispatch (card 6d60b323): 939 on main -> 982, +43 a card's own branch carried to the node (pushed first, parked when it cannot reach origin) and a cloud account without an active environment parked with its cause instead of deferred as a silent node. The push lives in branch-on-origin.ts.",
@@ -762,7 +762,7 @@
 
   "exceptions": {
     "server/services/tasks/status.ts": {
-      "why": "deferForWait parks a card on a mail wait's own deadline instead of the 24-hour cap (mail wait tracks E2, card 748359f4): raised 1840 -> 1969 across the merge with origin/main and this card's commits; the exception clears once this branch is in main and the base ref catches up.",
+      "why": "deferForWait parks a card on a mail wait's own deadline instead of the 24-hour cap (mail wait tracks E2, card 748359f4), plus the paused-by-project-limit queue reason (card 79ab687d): raised 1840 -> 1969 across the merge with origin/main and this card's commits; the exception clears once this branch is in main and the base ref catches up.",
       "expires": "2026-12-15"
     },
 
@@ -781,11 +781,6 @@
 
     "server/services/task-dispatcher-remote-node.test.ts": {
       "why": "Node attachments on the primary and delivery mainRef (card 990222b0): raised 1507 -> 1651 in the same commit; the exception clears once this branch is in main and the base ref catches up.",
-      "expires": "2026-12-15"
-    },
-
-    "server/services/tasks/status.ts": {
-      "why": "Paused-by-project-limit queue reason (card 36c7b9d6) on top of a file main already sits near its ceiling with; clears once this branch is in main and the base ref catches up.",
       "expires": "2026-12-15"
     },
 

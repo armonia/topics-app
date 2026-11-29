@@ -1,6 +1,6 @@
 /**
  * Door B1 of the project pause: a paused project gets no goal judge and no
- * nudge. Nothing is parked: the next turn end re-evaluates, so the goal picks
+ * nudge. The round is parked and judged again on Continua, so the goal picks
  * up by itself after "Continua".
  * @covers USAGE-29
  */
@@ -10,8 +10,8 @@ import { join } from "node:path";
 import type { Database } from "bun:sqlite";
 import { createGoalContinuation, type TurnEndInfo } from "./goal-continuation";
 import { setGoal } from "./goals";
-import { PAUSED_TOPIC_ID, pauseFixtureProject, pausedProjectDb, resumeFixtureProject } from "../../tests/helpers/paused-project";
-import { resetHeldForTests } from "./turn-gate";
+import { PAUSED_PROJECT_ID, PAUSED_TOPIC_ID, pauseFixtureProject, pausedProjectDb, resumeFixtureProject } from "../../tests/helpers/paused-project";
+import { heldCount, releaseHeld, resetHeldForTests } from "./turn-gate";
 
 const MIG = join(import.meta.dir, "..", "db", "migrations");
 
@@ -56,12 +56,12 @@ describe("goal nudge and judge vs a paused project", () => {
     expect(nudges).toHaveLength(0);
   });
 
-  test("after Continua the next turn end judges and nudges again", async () => {
+  test("pause mid-turn, turn ends, Continua: the goal is nudged without any other turn end", async () => {
     pauseFixtureProject(db);
-    const onTurnEnd = loop();
-    await onTurnEnd(turn);
+    expect(await loop()(turn)).toBe("skipped");
+    expect(heldCount(PAUSED_PROJECT_ID)).toBe(1);
     resumeFixtureProject(db);
-    expect(await onTurnEnd(turn)).toBe("continued");
+    await releaseHeld(PAUSED_PROJECT_ID);
     expect(judged).toBe(1);
     expect(nudges).toHaveLength(1);
   });
