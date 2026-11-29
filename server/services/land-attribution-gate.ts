@@ -7,9 +7,10 @@
  * second line: a branch that carries one is not landed, and the card says which
  * commit and why. Nothing is rewritten here; the agent fixes its own branch.
  */
+import type { GitRunEnv } from "./own-commits";
 import type { GitRunResult } from "./task-automerge";
 
-type RunGit = (cwd: string, args: string[]) => Promise<GitRunResult>;
+type RunGit = (cwd: string, args: string[], opts?: GitRunEnv) => Promise<GitRunResult>;
 
 export interface AttributionViolation {
   sha: string;
@@ -41,10 +42,13 @@ export async function findAttributionViolations(
   const name = await runGit(repoPath, ["config", "user.name"]);
   const identity = { email: norm(email.stdout), name: norm(name.stdout) };
 
-  const log = await runGit(repoPath, [
-    "log", `--format=%H${FIELD}%an${FIELD}%ae${FIELD}%B${RECORD}`, range,
-    ...(exclude.length ? ["--not", ...exclude] : []),
-  ]);
+  // Exclusions via stdin: a thousand branches overflow argv on Windows.
+  const log = await runGit(
+    repoPath,
+    ["log", `--format=%H${FIELD}%an${FIELD}%ae${FIELD}%B${RECORD}`, range, ...(exclude.length ? ["--stdin"] : [])],
+    exclude.length ? { stdin: exclude.map((r) => `^${r}
+`).join("") } : undefined,
+  );
   if (log.code !== 0) return null;
 
   const out: AttributionViolation[] = [];

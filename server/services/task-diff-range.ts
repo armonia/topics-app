@@ -230,7 +230,11 @@ export async function deliveryCommitRange(
   const others = await otherLocalBranches(repoPath, delivery.branch ?? mainRef, { mainRef, runGit: run });
   if (others === null) return null;
 
-  const rl = await run(repoPath, ["rev-list", "--parents", sha, "--not", mainRef, ...others]);
+  // The exclusions go through stdin: a thousand branches overflow argv on Windows.
+  const rl = await run(repoPath, ["rev-list", "--parents", sha, "--stdin"], {
+    stdin: [mainRef, ...others].map((r) => `^${r}
+`).join(""),
+  });
   if (rl.code !== 0) return null;
   const parentsOf = new Map(lines(rl.stdout).map((l) => {
     const [commit, ...parents] = l.split(" ");

@@ -1096,7 +1096,13 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     const MAIN_FINGERPRINT_CAP = 400;
     async function foreignNotOnMain(cwd: string, own: { others: string[] }): Promise<string[] | null> {
       const all = await runGit(cwd, ["rev-list", "--reverse", "--no-merges", `${defaultBranch}..${branch}`]);
-      const mine = await runGit(cwd, ["rev-list", "--no-merges", `${defaultBranch}..${branch}`, "--not", ...own.others]);
+      // Exclusions via stdin: a thousand branches overflow argv on Windows.
+      const mine = own.others.length
+        ? await runGit(cwd, ["rev-list", "--no-merges", `${defaultBranch}..${branch}`, "--stdin"], {
+            stdin: own.others.map((r) => `^${r}
+`).join(""),
+          })
+        : await runGit(cwd, ["rev-list", "--no-merges", `${defaultBranch}..${branch}`]);
       if (all.code !== 0 || mine.code !== 0) return null;
       const ownSet = new Set(mine.stdout.split("\n").map((s) => s.trim()).filter(Boolean));
       const foreign = all.stdout.split("\n").map((s) => s.trim()).filter((s) => s && !ownSet.has(s));
