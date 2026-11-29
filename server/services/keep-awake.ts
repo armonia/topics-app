@@ -56,6 +56,8 @@ export function createKeepAwake(deps: KeepAwakeDeps) {
   const command = helperCommand(deps.platform ?? process.platform, deps.serverPid ?? process.pid);
   const start = deps.start ?? ((c: HelperCommand): Helper => spawn(c.cmd, c.args, { stdio: "ignore", windowsHide: true }));
   let helper: Helper | null = null;
+  // The "held" line is written once per busy period, so a missing helper tool does not log every retry.
+  let announced = false;
 
   function release() {
     if (!helper) return;
@@ -73,7 +75,10 @@ export function createKeepAwake(deps: KeepAwakeDeps) {
       // A helper that dies or never started (tool missing) is dropped: the next tick tries again.
       h.once("exit", () => { if (helper === h) helper = null; });
       h.on("error", () => { if (helper === h) helper = null; });
-      deps.log?.("[keep-awake] held while a turn is in flight");
+      if (!announced) {
+        announced = true;
+        deps.log?.("[keep-awake] held while a turn is in flight");
+      }
     } catch {
       helper = null;
     }
@@ -82,7 +87,11 @@ export function createKeepAwake(deps: KeepAwakeDeps) {
   async function tick() {
     let want = false;
     try { want = deps.enabled() && await deps.working(); } catch { want = false; }
-    if (want) acquire(); else release();
+    if (want) acquire();
+    else {
+      announced = false;
+      release();
+    }
   }
 
   return { tick, release, held: () => helper !== null };
