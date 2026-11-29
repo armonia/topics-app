@@ -37,6 +37,7 @@
 // rule nobody ever questions again.
 
 import type { TurnEndInfo } from "../providers/stop-reason";
+import { deviceTimeZone } from "./device-time-zone";
 
 /**
  * Il cartello da lasciare su un turno annullato, o `null` se il silenzio è la
@@ -397,7 +398,7 @@ export function rateLimitNotice(detail: string | undefined): string {
   const m = /resets at (\S+)/.exec(detail ?? "");
   const at = m ? Date.parse(m[1]) : NaN;
   if (!Number.isFinite(at)) return RATE_LIMIT_NOTICE;
-  const ora = new Date(at).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+  const ora = new Date(at).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit", timeZone: deviceTimeZone() });
   return `⚠️ Turno interrotto: il limite di richieste dell'API è esaurito fino alle ${ora} (finestra di utilizzo del piano). Riprende da solo dopo quell'ora.`;
 }
 

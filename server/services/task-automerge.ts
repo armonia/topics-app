@@ -35,7 +35,7 @@ import { REALIGN_GATES_INSTRUCTION, runStaticGates, type StaticGateVerdict } fro
 import { worktreeRegistrationLost } from "./worktree-registration";
 import { carriedBranch, isPlainBranchName, UNPLANTED_DELIVERY_COMMIT } from "./branch-on-origin";
 import { findAttributionViolations } from "./land-attribution-gate";
-import { commitIsIn, countOwnCommits, otherLocalBranches } from "./own-commits";
+import { commitIsIn, countOwnCommits, otherLocalBranches, type GitRunEnv } from "./own-commits";
 import { lastLook } from "./landing-last-look";
 import { branchContentIsOnMain, branchContentWasOnMain, commitStatusFromRepo } from "./branch-status";
 import { landedMergeRange } from "./task-diff-range";
@@ -45,6 +45,7 @@ import { runGit } from "../lib/run-git";
 import { githubPort } from "./ci-evidence";
 import { landViaPullRequest } from "./land-via-pull-request";
 import { discardWorktree } from "../lib/worktree-discard";
+import { advanceLiveCheckout, photographWork, precheckLiveCheckout, type AdvanceResult } from "./land-carry";
 import { mergeMessageRefused, neutralizeRefusedMergeMessage } from "./land-prepush-message";
 import { missingPackageManager, runScriptArgv } from "../lib/project-scripts";
 import { MIGRATIONS_DIR, findNumberCollisions } from "../../shared/migration-numbers";
@@ -122,8 +123,12 @@ export type LandSkipCode =
   | "unisolable"
   /** Si sa che il branch porta anche lavoro di un'altra sessione: non lo si pubblica. */
   | "foreign-commits"
-  /** Il checkout condiviso ha WIP: non si fonde il lavoro non committato di nessuno. */
+  /** Il checkout condiviso ha WIP che il land non sa mettere al sicuro o muovere: non si fonde il lavoro non committato di nessuno. */
   | "dirty-checkout"
+  /** A file the live checkout changed AND the merge changes do not merge together: the work is photographed in a ref, nothing moved. Not the card's conflict. */
+  | "dirty-overlap"
+  /** An untracked file of the live checkout sits where the card adds one: it would be overwritten. Not the card's conflict. */
+  | "untracked-collision"
   /** Il worktree usa-e-getta su cui atterrare non si è potuto creare. */
   | "worktree-add-failed"
   /** `origin/main` does not merge into the local main (conflict): the local main's problem, not the card's. */
@@ -252,6 +257,10 @@ export function landFallout(
       return { status: "review", reason: "non si trova il checkout del progetto su cui atterrare il ramo consegnato" };
     case "dirty-checkout":
       return { status: "review", reason: "il checkout condiviso ha lavoro non committato" };
+    case "dirty-overlap":
+      return { status: "review", reason: "il checkout condiviso ha modifiche non committate a file che il land cambia e che non si fondono: il lavoro è salvato in un ref" };
+    case "untracked-collision":
+      return { status: "review", reason: "il checkout condiviso ha un file non tracciato dove la card ne aggiunge uno" };
     case "worktree-add-failed":
       return { status: "review", reason: "il worktree su cui atterrare non si è potuto creare" };
     case "base-diverged":
@@ -449,7 +458,7 @@ export interface AutoMergeDeps {
   /** The branches of this card's previous attempts: its own history, never "another session" (see own-commits.ts `ownRefs`). */
   ownBranches?: (taskId: string) => string[];
   /** Injected for tests. Default: real `git` via Bun.spawn (never throws — returns the code). */
-  runGit?: (cwd: string, args: string[]) => Promise<GitRunResult>;
+  runGit?: (cwd: string, args: string[], opts?: GitRunEnv) => Promise<GitRunResult>;
   /**
    * Injected for tests. Default: `bun run build:client` via Bun.spawn with a
    * 5-minute kill switch (a wedged vite must never pin the approve queue).
@@ -489,9 +498,9 @@ export interface BuildOutcome extends GitRunResult {
   artifact?: string | null;
 }
 
-export async function defaultRunGit(cwd: string, args: string[]): Promise<GitRunResult> {
+export async function defaultRunGit(cwd: string, args: string[], opts?: GitRunEnv): Promise<GitRunResult> {
   // The land CREATES commits, so the signing identity matters (`git-identity.ts`).
-  return runGit(cwd, args, { identity: true, timeoutMs: args[0] === "fetch" ? SPAWN_TIMEOUT.query : SPAWN_TIMEOUT.long });
+  return runGit(cwd, args, { identity: true, timeoutMs: args[0] === "fetch" ? SPAWN_TIMEOUT.query : SPAWN_TIMEOUT.long, ...(opts?.env ? { env: opts.env } : {}) });
 }
 
 const BUILD_TIMEOUT_MS = 5 * 60_000;
@@ -1650,6 +1659,76 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           return { ok: false };
         }
 
+        /** The skipped result for a live checkout that cannot take the card now (the refusals of `land-carry.ts`). */
+        function skippedByLiveWork(cwd: string, refusal: Extract<AdvanceResult, { ok: false }>, photo: string): AutoMergeResult {
+          const files = refusal.files.slice(0, 5).join(", ");
+          const reason = refusal.code === "untracked-collision"
+            ? `il checkout ${cwd} ha un file non tracciato (${files}) dove la card ne aggiunge uno: spostalo o toglilo, poi riprova (il lavoro non committato è salvato in ${photo})`
+            : refusal.code === "dirty-overlap"
+              ? `il checkout ${cwd} ha modifiche non committate (${files}) a file che il land cambia e che non si fondono con la card. Il lavoro è salvato in ${photo}; non è un conflitto del ramo: fai commit di quei file, o lasciali, poi riprova${refusal.detail ? ` (${refusal.detail})` : ""}`
+              : `il checkout ${cwd} non si è lasciato portare avanti col lavoro non committato${files ? ` (${files})` : ""}: ${refusal.detail || "git ha rifiutato"} (lavoro salvato in ${photo})`;
+          return { status: "skipped", code: refusal.code, reason };
+        }
+
+        /**
+         * Land in a live checkout that holds work the merge must not fold in (staged
+         * files, an edit to a file the merge changes, an untracked file in its way),
+         * without the shared stash (`land-carry.ts`): the work is photographed in a
+         * ref, the merge is built in a throwaway worktree detached at the live HEAD,
+         * and the live folder only fast-forwards to it. `synced` = the landing base
+         * is already in `cwd`'s HEAD.
+         */
+        async function landCarrying(cwd: string, checkoutBranch: string, live: boolean, synced: boolean): Promise<AutoMergeResult> {
+          const photo = await photographWork(runGit, cwd, taskId);
+          if (!photo) {
+            return { status: "skipped", code: "dirty-checkout", reason: `il checkout ${cwd} è su '${defaultBranch}' con lavoro non committato e non sono riuscito a metterlo al sicuro prima di toccarlo: fai commit o pulisci, poi riprova` };
+          }
+          const head = await runGit(cwd, ["rev-parse", "HEAD"]);
+          if (head.code !== 0 || !head.stdout.trim()) {
+            return { status: "skipped", code: "dirty-checkout", reason: `il checkout ${cwd} è su '${defaultBranch}' con lavoro non committato (salvato in ${photo}) e git non ha saputo dire dov'è HEAD` };
+          }
+          const wtPath = join(scratchDir("land"), scratchId(repoPath, "carry", cwd));
+          await discardWorktree(runGit, repoPath, wtPath);
+          const add = await runGit(repoPath, ["worktree", "add", "--detach", wtPath, head.stdout.trim()]);
+          if (add.code !== 0) {
+            return { status: "skipped", code: "worktree-add-failed", reason: `impossibile creare il worktree di land: ${(add.stderr || add.stdout).trim().slice(-200) || "git worktree add fallito"}` };
+          }
+          try {
+            if (!synced) {
+              const diverged = await syncLandingBase(wtPath);
+              if (diverged) return diverged;
+            }
+            if (onlyOwn) {
+              const missing = await foreignNotOnMain(wtPath, onlyOwn);
+              if (missing === null || missing.length > 0) return await partialLandRefused(wtPath, onlyOwn, missing);
+            }
+            const stopped = await lookBeforeMerge(wtPath);
+            if (stopped) return stopped;
+            // BEFORE any merge: `mergeBranchHere` may merge a pull request on GitHub, which cannot be undone,
+            // and the live folder refusing afterwards would leave the card's code on main with the land "skipped".
+            const precheck = await precheckLiveCheckout(runGit, cwd, mergeRef());
+            if (!precheck.ok) return skippedByLiveWork(cwd, precheck, photo);
+            const merged = await mergeBranchHere(wtPath);
+            if (!merged.ok) {
+              if (merged.reason) return { status: "skipped", code: merged.waiting ? "pull-request-waiting-ci" : "pull-request-land-failed", reason: merged.reason };
+              return { status: "conflict", branch };
+            }
+            // Rewritten HERE, before the live folder moves: an amend in the live one would fold its staged files in.
+            if (!merged.viaPr) await neutralizeRefusedMergeMessage(wtPath, `merge task ${taskId}`).catch(() => false);
+            const tip = await runGit(wtPath, ["rev-parse", "HEAD"]);
+            if (tip.code !== 0 || !tip.stdout.trim()) {
+              return { status: "skipped", code: "dirty-checkout", reason: `git non ha saputo dire il commit del merge; il lavoro non committato di ${cwd} è salvato in ${photo}` };
+            }
+            const moved = await advanceLiveCheckout(runGit, cwd, tip.stdout.trim());
+            if (!moved.ok) return skippedByLiveWork(cwd, moved, photo);
+            if (moved.kept?.length) log(`[automerge] ${taskId}: ${moved.kept.join(", ")} rewritten in ${cwd} during the land; their earlier live edits are in ${photo}`);
+            // The merge commit is already neutral: finishing must not amend the live folder.
+            return await finishMerged(cwd, live, checkoutBranch, true);
+          } finally {
+            await discardWorktree(runGit, repoPath, wtPath);
+          }
+        }
+
         // Fast path: the shared checkout is ALREADY on main → merge in place, so a
         // hot-reload/rebuild makes the landing live immediately. Requires a clean
         // tree: never fold a concurrent session's WIP into the merge.
@@ -1665,25 +1744,28 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         // would have touched.
         // Merge in a checkout that already has the default branch open and live.
         const mergeInOpenCheckout = async (cwd: string, checkoutBranch: string, live: boolean): Promise<AutoMergeResult> => {
-          // A staged change would be folded into the merge (git refuses a merge with a non-empty index only in some cases), so it stops the land.
+          // A staged change would be folded into the merge commit, so the merge is not built here:
+          // with staged files, a file the merge changes that is also edited, or an untracked file in
+          // the way, the work is photographed and the merge is built in a throwaway worktree (`landCarrying`).
           const staged = await runGit(cwd, ["diff", "--cached", "--name-only"]);
           const stagedFiles = staged.stdout.split("\n").map((l) => l.trim()).filter(Boolean);
-          if (stagedFiles.length > 0) {
-            return { status: "skipped", code: "dirty-checkout", reason: `il checkout ${cwd} è su '${defaultBranch}' con file in stage (${stagedFiles.slice(0, 5).join(", ")}). Fai commit o unstage, poi riprova` };
-          }
-          const diverged = await syncLandingBase(cwd);
-          if (diverged) return diverged;
-          // Unstaged edits stay where they are unless the merge would change the same file: only that overlap stops the land.
-          const modified = await runGit(cwd, ["diff", "--name-only"]);
-          const modifiedFiles = modified.stdout.split("\n").map((l) => l.trim()).filter(Boolean);
-          if (modifiedFiles.length > 0) {
-            const incoming = await runGit(cwd, ["diff", "--name-only", `HEAD...${mergeRef()}`]);
-            const incomingFiles = new Set(incoming.stdout.split("\n").map((l) => l.trim()).filter(Boolean));
-            const overlap = incoming.code !== 0 ? modifiedFiles : modifiedFiles.filter((f) => incomingFiles.has(f));
-            if (overlap.length > 0) {
-              return { status: "skipped", code: "dirty-checkout", reason: `il checkout ${cwd} è su '${defaultBranch}' con modifiche non committate a file che il merge cambierebbe (${overlap.slice(0, 5).join(", ")}). Mergia a mano o pulisci quei file` };
+          let carry = stagedFiles.length > 0;
+          if (!carry) {
+            const diverged = await syncLandingBase(cwd);
+            if (diverged) return diverged;
+            // Unstaged edits stay where they are unless the merge would change the same file.
+            const modified = await runGit(cwd, ["diff", "--name-only"]);
+            const modifiedFiles = modified.stdout.split("\n").map((l) => l.trim()).filter(Boolean);
+            const untracked = await runGit(cwd, ["ls-files", "--others", "--exclude-standard"]);
+            const untrackedFiles = untracked.stdout.split("\n").map((l) => l.trim()).filter(Boolean);
+            if (modifiedFiles.length > 0 || untrackedFiles.length > 0) {
+              const incoming = await runGit(cwd, ["diff", "--name-only", `HEAD...${mergeRef()}`]);
+              const incomingFiles = new Set(incoming.stdout.split("\n").map((l) => l.trim()).filter(Boolean));
+              const overlap = incoming.code !== 0 ? modifiedFiles : modifiedFiles.filter((f) => incomingFiles.has(f));
+              carry = overlap.length > 0 || untrackedFiles.some((f) => incomingFiles.has(f));
             }
           }
+          if (carry) return landCarrying(cwd, checkoutBranch, live, stagedFiles.length === 0);
           // Mixed by ancestry is not mixed by content: see `foreignNotOnMain`.
           // `cwd` here is a live, shared checkout (it may hold another session's
           // uncommitted edits, just allowed through above): the probe runs on an
