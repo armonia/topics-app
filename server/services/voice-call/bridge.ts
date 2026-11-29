@@ -17,6 +17,7 @@ import { fillerDir, loadFillers } from "./fillers";
 import { previousCall, rememberCall } from "./call-memory";
 import { openGemini as realOpenGemini, sayOnce, usageUsd, type OpenGemini } from "./gemini";
 import type { Direction } from "./prompts";
+import { deviceTimeZone } from "../../lib/device-time-zone";
 
 export { VOICE_BRIDGE_PATH } from "./config";
 /** A handoff the channel does not confirm within this is an error. */
@@ -93,7 +94,8 @@ function stamp(at: Date, timeZone: string): string {
       minute: "2-digit",
       second: "2-digit",
       hour12: false,
-      ...(timeZone ? { timeZone } : {}),
+      // Empty setting = the device's zone, read now (see device-time-zone.ts).
+      timeZone: timeZone || deviceTimeZone(),
     }).formatToParts(at);
     const p = (t: string) => parts.find((x) => x.type === t)?.value ?? "00";
     return `${p("year")}${p("month")}${p("day")}-${p("hour")}${p("minute")}${p("second")}`;

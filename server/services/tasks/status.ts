@@ -1784,6 +1784,7 @@ resolveParkedChildren(this: TaskService, { taskId, decision, by }): { task: Task
 setDispatchState({ taskId, state, error }): Task {
       const row = getTaskRow(taskId);
       if (!row) throw new TaskServiceError("not_found", `task ${taskId} not found`);
+      if (row.status === "done" && (ACTIVE_DISPATCH_STATES as readonly string[]).includes(state ?? "")) return rowToTask(row); // a done card wears no work chip (17436204, tasks.done-not-claimed.test.ts)
       db.prepare("UPDATE tasks SET dispatch_state = ?, dispatch_error = ?, updated_at = ? WHERE id = ?")
         .run(state, error ?? null, now(), taskId);
       return rowToTask(getTaskRow(taskId));
