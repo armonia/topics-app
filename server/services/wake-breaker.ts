@@ -19,6 +19,14 @@
  * boot with its failure count, so the next failure keeps doubling it; an
  * expired one is dropped, and a missing or unreadable file is an empty state.
  *
+ * THE WINDOW YIELDS TO A PROOF OF LIFE. The timer alone shut 4 seats on 28/11
+ * while the PC was awake and beating every 30 s (a node-prep veto counted as a
+ * failed wake). A beat of the machine itself that is newer than the last failure
+ * and younger than `WAKE_BEAT_FRESH_MS` closes the window; the failure count
+ * stays, so a new failure still doubles it. It holds only for a machine whose
+ * beat comes from the node (`nodeOwnBeat`): the cloud row is refreshed by this
+ * server and proves no run starts there (14/11), so it stays on the timer.
+ *
  * `createWakeBreaker` is the same algorithm wired a second time, on its own
  * state, for a node that is already awake and goes mute mid-run
  * (`task-dispatcher-remote-node.ts`'s `hangBreaker`): the two must not share
@@ -33,7 +41,30 @@ export const WAKE_FAIL_THRESHOLD = 2;
 export const WAKE_OPEN_BASE_MS = 15 * 60_000;
 export const WAKE_OPEN_MAX_MS = 4 * 3_600_000;
 
-interface BreakerState { fails: number; openUntil: number }
+/** `lastFailureAt` is the instant of the latest failure: a beat only proves life if it came after it. */
+interface BreakerState { fails: number; openUntil: number; lastFailureAt: number }
+
+/** A node's own beat younger than this is a proof of life (the probe beats every 30 s). */
+export const WAKE_BEAT_FRESH_MS = 90_000;
+
+/** The machine's own beat in ms, or null: the cloud row is refreshed by this server, so its beat proves nothing (14/11). */
+export function nodeOwnBeat(
+  row: { baseUrl: string | null; lastHeartbeatAt: string | null },
+  isCloud: (baseUrl: string) => boolean,
+): number | null {
+  if (!row.baseUrl || isCloud(row.baseUrl)) return null;
+  const at = Date.parse(row.lastHeartbeatAt ?? "");
+  return Number.isFinite(at) ? at : null;
+}
+
+/**
+ * An open window yields to a proof of life: a beat of the machine itself that came AFTER
+ * the last failure and is still fresh. The one rule, also read by the loss counter
+ * (`server/lib/lifecycle-losses.ts`), so the bar and the dispatcher agree on "idle".
+ */
+export function beatClosesWindow(lastFailureAt: number, beat: number | null, now: number): boolean {
+  return beat !== null && beat > lastFailureAt && now - beat < WAKE_BEAT_FRESH_MS;
+}
 
 /** What the file holds: one section per breaker, machine id -> state. Read as untrusted. */
 type BreakerFile = Record<string, Record<string, Partial<BreakerState> | null> | null>;
@@ -46,7 +77,13 @@ function readBreakerFile(path: string): BreakerFile {
 }
 
 /** `name` is this breaker's section in the file it may be persisted to. */
-export function createWakeBreaker(name: string, clock: () => number = Date.now) {
+export function createWakeBreaker(
+  name: string,
+  clock: () => number = Date.now,
+  /** The machine's own last beat in ms, null when it has none that counts. Absent = the breaker answers to its timer only. */
+  initialLiveness: ((machineId: string) => number | null) | null = null,
+) {
+  let liveness = initialLiveness;
   const state = new Map<string, BreakerState>();
   let file: string | null = null;
   /** Rewrite this breaker's section, leaving the other one as it is. */
@@ -59,11 +96,25 @@ export function createWakeBreaker(name: string, clock: () => number = Date.now) 
       writeFileSync(file, JSON.stringify(all));
     } catch { /* The file only carries the window across a restart: a failed write never fails the breaker. */ }
   }
+  /**
+   * The end of the open window, or null when closed. The window yields to a proof of
+   * life: a beat of the machine itself that came AFTER the last failure and is still
+   * fresh says the node is up, whatever the wake said (28/11: veto on a PC that was
+   * awake). The failure count stays, so the next failure still doubles the window.
+   */
+  function window(machineId: string): number | null {
+    const s = state.get(machineId);
+    const now = clock();
+    if (!s || s.openUntil <= now) return null;
+    if (beatClosesWindow(s.lastFailureAt, liveness?.(machineId) ?? null, now)) return null;
+    return s.openUntil;
+  }
   return {
     /** A wake that did not bring the node online (hook veto, node not ready). */
     failure(machineId: string): void {
-      const s = state.get(machineId) ?? { fails: 0, openUntil: 0 };
+      const s = state.get(machineId) ?? { fails: 0, openUntil: 0, lastFailureAt: 0 };
       s.fails += 1;
+      s.lastFailureAt = clock();
       if (s.fails >= WAKE_FAIL_THRESHOLD) {
         const ms = Math.min(WAKE_OPEN_BASE_MS * 2 ** (s.fails - WAKE_FAIL_THRESHOLD), WAKE_OPEN_MAX_MS);
         s.openUntil = clock() + ms;
@@ -73,13 +124,17 @@ export function createWakeBreaker(name: string, clock: () => number = Date.now) 
     },
     /** A run started on the node: it is reachable again. */
     success(machineId: string): void { if (state.delete(machineId)) save(); },
-    /** True while the node must not be chosen as a sleeping target. */
-    isOpen(machineId: string): boolean { return (state.get(machineId)?.openUntil ?? 0) > clock(); },
-    /** When the breaker closes again, for the note on the card (null = closed). */
-    openUntil(machineId: string): number | null {
-      const u = state.get(machineId)?.openUntil ?? 0;
-      return u > clock() ? u : null;
+    /** A fresh beat of the machine itself, whatever the breaker says: the node is up, so a hook veto is not a failed wake. */
+    alive(machineId: string): boolean {
+      const beat = liveness?.(machineId) ?? null;
+      return beat !== null && clock() - beat < WAKE_BEAT_FRESH_MS;
     },
+    /** The liveness proof is wired once at boot (it reads the machine store). */
+    useLiveness(fn: ((machineId: string) => number | null) | null): void { liveness = fn; },
+    /** True while the node must not be chosen as a sleeping target. */
+    isOpen(machineId: string): boolean { return window(machineId) !== null; },
+    /** When the breaker closes again, for the note on the card (null = closed). */
+    openUntil(machineId: string): number | null { return window(machineId); },
     /**
      * From now on this breaker also lives in `path`: the windows a previous
      * process left open there are adopted, and every change is written back.
@@ -90,7 +145,9 @@ export function createWakeBreaker(name: string, clock: () => number = Date.now) 
       for (const [machineId, s] of Object.entries(readBreakerFile(path)[name] ?? {})) {
         const fails = s?.fails;
         const openUntil = s?.openUntil;
-        if (typeof fails === "number" && typeof openUntil === "number" && openUntil > now) state.set(machineId, { fails, openUntil });
+        // A file written before `lastFailureAt` existed reads as 0: any fresh beat then outranks it.
+        const lastFailureAt = typeof s?.lastFailureAt === "number" ? s.lastFailureAt : 0;
+        if (typeof fails === "number" && typeof openUntil === "number" && openUntil > now) state.set(machineId, { fails, openUntil, lastFailureAt });
       }
     },
   };
