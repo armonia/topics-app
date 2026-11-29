@@ -11,9 +11,11 @@
  */
 import type { Database } from "bun:sqlite";
 import type { Mailbox } from "../inbox/mailboxes";
-import type { StoredMessage } from "../inbox/store";
+import { readState, type StoredMessage } from "../inbox/store";
+import { isReadable } from "../inbox/mailboxes";
+import { describeWaits, type WaitView } from "./view";
 import {
-  cancelWait, countOpen, createWait, expireDue, getWait, listOpenWaits, markWake, matchWaits, nextExpiry, pendingWakes,
+  cancelWait, countOpen, createWait, expireDue, getWait, listOpenWaits, listVisibleWaits, markWake, matchWaits, nextExpiry, pendingWakes,
   type CreatedWait, type MailWait, type NewWait, type WaitOwnerKind,
 } from "./store";
 
@@ -83,6 +85,14 @@ export function createMailWaits(options: MailWaitsOptions) {
     onStored,
     sweep,
     get: (id: string) => getWait(db, id),
+    /** The waits as a person reads them (open and lately expired), with the health of each one's mailbox. */
+    view(owner?: { kind: WaitOwnerKind; id: string }): WaitView[] {
+      const boxes = options.mailboxes();
+      return describeWaits(listVisibleWaits(db, now(), owner), (name) => {
+        const box = boxes.find((b) => b.name === name);
+        return { readable: !!box && isReadable(box), state: readState(db, name) };
+      });
+    },
     /** Withdraws a wait by request; a card parked on it goes back to the queue now, or at the next round if that fails. */
     cancel(id: string): boolean {
       if (!cancelWait(db, id, now(), "cancelled by request", true)) return false;
