@@ -25,6 +25,7 @@ import { SPAWN_TIMEOUT, spawnBounded } from "../lib/bounded-spawn";
 import { mintModelToken, revokeModelToken } from "../services/model-proxy";
 import { stripCtrl } from "../lib/strip-ctrl";
 import { createMachinesOverviewRoute } from "./machines-overview";
+import { handlePrimaryHold } from "./primary-hold";
 import { createMachineSecurityRoute } from "./machine-security";
 import { createMachineHealthRoute } from "./machine-health";
 import { MACHINES_HEALTH_FILE, sharedToolingDir } from "../boot/machine-health";
@@ -394,6 +395,10 @@ export function createMachinesRouter(ctx: AppContext, opts: { revocations?: Dele
         code: row.code, state: row.state, expiresAt: row.expires_at,
       } });
     }
+
+    // The boot wait of a returning primary (track T9): before `/api/machines/:id`, which would read it as an id.
+    const hold = handlePrimaryHold(req, pathname, method, ctx);
+    if (hold) return hold;
 
     if (method === "GET" && pathname === "/api/machines") {
       return json({ machines: machineStore.list() });

@@ -611,3 +611,33 @@ describe("the migration: an existing row gains three NULLs, never a default", ()
     }
   });
 });
+
+describe("time zone setting", () => {
+  beforeEach(() => { updateAppSettings({ timeZone: null }); });
+
+  test("is null until somebody picks one, and comes back on the GET", async () => {
+    const r = await put({});
+    expect(r.body.settings.timeZone).toBeNull();
+  });
+
+  test("a valid IANA name is stored in its canonical spelling", async () => {
+    const r = await put({ timeZone: "america/new_york" });
+    expect(r.status).toBe(200);
+    expect(r.body.settings.timeZone).toBe("America/New_York");
+    expect(getAppSettings().timeZone).toBe("America/New_York");
+  });
+
+  test("a name the runtime does not know is refused and nothing is written", async () => {
+    const r = await put({ timeZone: "Mars/Olympus_Mons" });
+    expect(r.status).toBe(400);
+    expect(r.body.errors?.[0]?.field).toBe("timeZone");
+    expect(getAppSettings().timeZone).toBeNull();
+  });
+
+  test("null puts the setting back to the device", async () => {
+    await put({ timeZone: "Europe/Rome" });
+    const r = await put({ timeZone: null });
+    expect(r.status).toBe(200);
+    expect(getAppSettings().timeZone).toBeNull();
+  });
+});
