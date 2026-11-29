@@ -12,7 +12,7 @@ import { isBlankLikeImage } from "../services/image-shape";
 import { parseTaskPatch, unapplicableFieldsBody, checkConstraintBody, type FieldRead } from "./task-patch";
 import { getTerminalSessionById } from "./terminal";
 import { AUTO_PROJECT_ID, commentAsksHuman, projectIdForPath, TaskServiceError, UNASSIGNED_PROJECT_ID, type Task } from "../services/tasks";
-import { clampLegMs } from "../services/checks-gate";
+import { clampLegMs, createChecksGate } from "../services/checks-gate";
 import { type TaskAttempt } from "../services/task-attempts";
 import { getEligibleGlobalOrchestratorSessionBySessionKey, isGlobalOrchestratorSession } from "../services/global-orchestrator-session";
 import { ERROR_STATUS, emitReviewReadyEdge, requestCardProcessStop } from "./tasks-shared";
@@ -27,6 +27,19 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
   const rememberDelivery: TasksLate["rememberDelivery"] = (...args) => late.rememberDelivery(...args);
   const forgetDeliveryMemo: TasksLate["forgetDeliveryMemo"] = (...args) => late.forgetDeliveryMemo(...args);
   const captureDelivery: TasksLate["captureDelivery"] = (...args) => late.captureDelivery(...args);
+
+  /**
+   * THE PREVIEW STEP, OUTSIDE THE REQUEST TOO — same shape as the checks gate
+   * just below it (`checks-gate.ts`), and for the same reason: booting a
+   * preview can mean install/build steps and a readiness wait that run to
+   * minutes (measured: one delivery held the request 18 minutes before
+   * answering "no preview, memory under the floor"). A single HTTP leg must
+   * never hold that: it answers `pending` and the MCP client
+   * (`callUpdateTask`) retries, exactly like it already does for the checks
+   * run. The GATE ITSELF IS UNCHANGED — a `visibile` card still needs a real
+   * preview to enter review — only the wait for it got a leg.
+   */
+  const previewGate = createChecksGate();
 
   /**
    * SECURITY: attachment paths are stored AND later handed to the agent as
@@ -547,9 +560,31 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
       // manual action use) ONCE: it boots the card's own worktree and shoots
       // it independently of any agent-side browser. Only if THAT still comes
       // back empty is the refusal the honest answer.
+      //
+      // IN A LEG, like the checks run right below: `previewGate.leg` starts
+      // (or joins) the one `preparePreview` run for this card and waits at
+      // most `legMs`. Still going ⇒ `pending`, and the caller returns 202
+      // instead of holding the socket for whatever a dev-server boot costs.
       if (!preview && opts?.preparePreview) {
-        try { await opts.preparePreview(taskId); } catch { /* best-effort */ }
-        preview = (svc.get(taskId, { projectId })?.task.previewImage ?? "").trim();
+        const previewLeg = await previewGate.leg(taskId, {
+          commit: null,
+          legMs,
+          run: async () => {
+            try { await opts.preparePreview!(taskId); } catch { /* best-effort */ }
+            const shot = (svc.get(taskId, { projectId })?.task.previewImage ?? "").trim();
+            return { ok: !!shot, comment: shot };
+          },
+        }).catch(() => null);
+        if (previewLeg && "pending" in previewLeg) {
+          if (body && typeof body === "object") rememberDelivery(taskId, pathname, body as Record<string, unknown>);
+          return json({
+            pending: true,
+            code: "review_preview_running",
+            legMs,
+            status: reviewGateTask?.task.status ?? null,
+          }, 202);
+        }
+        if (previewLeg && "ok" in previewLeg) preview = previewLeg.comment;
       }
       if (!preview) {
         return json({
