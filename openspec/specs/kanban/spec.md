@@ -5482,6 +5482,8 @@ Topics SHALL serve one line for heavy commands (tests, typechecks, builds, rende
 
 When a card opens a pull request, the delivery flow SHALL close any other open pull request of the same card (found by the card tag in the title, never `main`) with a comment naming the new one, and SHALL cancel the live (queued or in progress) CI runs of that pull request. On a redelivery to the same branch it SHALL cancel the queued runs of older commits of that branch. Pull requests and runs of other cards and of `main` SHALL NOT be touched.
 
+When the redelivered commit is bit-identical to the head of one of the card's own open pull requests, the flow SHALL reuse that pull request instead of pushing a new branch or opening a second one: no push, no `pr create`, no `pr close`, and the verdict SHALL come from that commit's own CI run.
+
 #### Scenario: a redelivery on a new branch
 - **WHEN** a card with pull request A on branch X is redelivered on branch Y
 - **THEN** A SHALL be closed with a «superseded by» comment, its live runs cancelled, and the new pull request opened
@@ -5489,6 +5491,11 @@ When a card opens a pull request, the delivery flow SHALL close any other open p
 #### Scenario: other cards and main
 - **WHEN** another card has a live run, or `main` has one
 - **THEN** neither SHALL be cancelled
+
+#### Scenario: a redelivery of the identical commit on a new branch
+- **GIVEN** a card's open pull request already measures commit X
+- **WHEN** the card is redelivered with the same commit X on a new branch
+- **THEN** that pull request SHALL be reused as-is and the verdict SHALL come from its CI run, with no push, no new pull request and no close
 
 ### Requirement: KANBAN-117 - A card in done is never picked up again
 
