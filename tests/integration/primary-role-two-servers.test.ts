@@ -898,6 +898,9 @@ describe("D, a third server that is not the fleet's primary, cannot steal B's ch
       await stop(serverD);
       writePrimaryState(serverD, machineD, 11);
       await boot(serverD);
+      // D is the primary at 11 with B paired: it holds its writes until B confirms epoch 11 (track T9).
+      // B still follows A, so B's answer does not confirm; the pairing that takes the channel back passes anyway.
+      expect((await api<{ active: boolean }>(serverD, "GET", "/api/machines/primary-hold")).active, "D waits for B at boot").toBe(true);
 
       const opened = await api<{ pairingId: string }>(serverD, "POST", "/api/machines/pair", { baseUrl: `http://127.0.0.1:${serverB.tunnelHttpPort}` });
       const { requests } = await api<{ requests: { id: string }[] }>(serverB, "GET", "/api/auth/pair/pending");
@@ -911,6 +914,15 @@ describe("D, a third server that is not the fleet's primary, cannot steal B's ch
       while (Date.now() < until && primaryRow(serverB).epoch !== 11) await Bun.sleep(500);
       expect(primaryRow(serverB), `B adopted the new primary\n${logOf(serverB)}`).toMatchObject({ primary_machine_id: machineD, epoch: 11 });
       expect(JSON.parse(readFileSync(join(serverB.root, "app-data", "primary-state.json"), "utf8"))).toMatchObject({ primaryMachineId: machineD, epoch: 11 });
+
+      // B now answers D's probe with epoch 11 and D as its primary: D's wait for the nodes ends by itself.
+      const released = Date.now() + slackMs(45_000);
+      let hold = await api<{ active: boolean }>(serverD, "GET", "/api/machines/primary-hold");
+      while (Date.now() < released && hold.active) {
+        await Bun.sleep(500);
+        hold = await api<{ active: boolean }>(serverD, "GET", "/api/machines/primary-hold");
+      }
+      expect(hold, `B confirmed D at epoch 11\n${logOf(serverD)}`).toMatchObject({ active: false, missing: [] });
 
       // A, were it to come back at 8, is now the replaced primary on every door.
       for (const [door, call] of Object.entries(doors(serverB))) {
