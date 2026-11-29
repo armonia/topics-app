@@ -1,5 +1,21 @@
 [
   {
+    "version": "2.5.41",
+    "date": "2026-11-29",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "nodes/runs: a backlog copy blocked by a live dependent stays claimable, blocks the resend too",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.40",
     "date": "2026-11-29",
     "sections": {
@@ -7,6 +23,16 @@
       "fixes": [],
       "perf": [],
       "internal": [
+        {
+          "it": "Mail read: read_mail through the adapter, search_mail over received headers, text in a frame it cannot close",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail read: one MAIL_TOOLS spread keeps tool-catalog under the bloat threshold",
+          "en": "",
+          "scope": null
+        },
         {
           "it": "aggiorna durate shard dal nightly del 2026-11-29 [skip ci]",
           "en": "",
@@ -50,6 +76,12 @@
           "it": "Rimette #1893 su main: PANE-03b non era suo",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "fix the 3 review-blocking defects on \"Nodo principale\" (T8)",
+          "en": "",
+          "scope": null,
+          "breaking": false
         },
         {
           "it": "e2e F02: the slow tool runs 1200 ms, past the 250 ms anti-flash delay, and the wait names whether the body never opened or never closed",
@@ -140,6 +172,16 @@
         },
         {
           "it": "swap-exhausted test: the third round is a third registered run, not a marker file the shell may touch twice",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "nodes/runs: an idle backlog or changed-request copy is replaced by the new run instead of replayed",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "nodes/runs: a queued todo copy whose archive is refused is an error, not a second run",
           "en": "",
           "scope": null
         }
@@ -248,6 +290,12 @@
           "scope": null
         },
         {
+          "it": "@covers MACHINE-08 on the primary tray test, add the delta spec",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "Renumber the time zone migration: 20261128110000 was taken by the card snooze on main, so the live DB would have skipped it",
           "en": "",
           "scope": null
@@ -317,6 +365,12 @@
           "it": "ciclo di vita: T0-T5 chiuse con la barra verde, T6 resta da applicare nel repo jarvis",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "Nodo principale submenu (who commands, since when, silent primary, hand over by hand with confirmation); /api/machines names the primary (T8, 1fd5c33b)",
+          "en": "",
+          "scope": null,
+          "breaking": false
         },
         {
           "it": "DISPATCHDASH-06 cerca il grafico dentro il pannello impostazioni",
