@@ -100,11 +100,6 @@ export function limitContext(db: Database, nowMs: number = Date.now()): LimitCon
 
 interface LimitRowShape { project_id?: string; limit_24h_pct: number | null; limit_none: number; limit_unit: string | null }
 
-/** The limit a project has, in its measure unit; `null` = no limit. */
-export function readProjectLimit(db: Database, projectId: string): number | null {
-  return readProjectLimitSetting(db, projectId).limit;
-}
-
 export interface ProjectLimitSetting {
   unit: LimitUnit;
   /** The number as the person wrote it (in `unit`); `null` = none, or nobody chose and Settings has the default. */
