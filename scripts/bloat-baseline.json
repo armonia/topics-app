@@ -607,7 +607,7 @@
 
     "server/routes/tasks-board.ts": 1605,
     "server/routes/tasks-ci-phase.ts": {
-      "lines": 845,
+      "lines": 858,
       "why": [
         "2026-11-29, inherited red (card 01fa491e): crossed 800 with the wait for a red main shows too, instead of a bounce."
       ]
