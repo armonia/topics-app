@@ -17,7 +17,7 @@ import { measureIntegration } from "../services/integration-measure";
 import { describeMainRed, MAIN_RED_MODEL, mainRedKey, mainRedTitle, watchMainCi, type MainCiOutcome, type MainCiPort } from "../services/main-ci-watch";
 import { personPlace, scheduledReviewCmd } from "../services/auto-land";
 import { readWorkflowRules } from "../services/board-workflow";
-import { INHERITED_RED_WAIT, INHERITED_RED_WINDOW_MS, MAIN_RED_NOTE, MAX_AUTO_BOUNCES, inheritedRed, inheritedRedCheck, bouncesSinceHuman, redBounceMessage, redBounceVerdict, scheduledBounceMessage } from "../services/red-bounce";
+import { INHERITED_RED_WAIT, INHERITED_RED_WINDOW_MS, MAIN_RED_NOTE, MAX_AUTO_BOUNCES, inheritedRed, inheritedRedCheck, mainShowsCheckRed, bouncesSinceHuman, redBounceMessage, redBounceVerdict, scheduledBounceMessage } from "../services/red-bounce";
 import { claimedMainShas, commitsSinceMain, deliveryClaimWords, landIsDeniedInWords, falseMainClaims, mainClaimReviewNote } from "../services/scheduled-review-sense";
 import { formatChecksComment } from "../services/review-checks";
 import type { TaskDispatcher } from "../services/task-dispatcher";
@@ -70,7 +70,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
    * resume of the bound session, or the queue when nobody is bound (a node
    * delivery, a released binding). `true` = the card left review.
    */
-  /** The jobs red on the newest commit of main that has an answer: [] = green, null = unknown or pending. */
+  /** The jobs red on the newest commit of main whose CI has concluded (pending ones are skipped): [] = green, null = unknown. */
   async function mainFailedJobs(projectId: string): Promise<string[] | null> {
     if (!deps.mainCiPort) return null;
     const port = await deps.mainCiPort(projectId).catch(() => null);
@@ -78,8 +78,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
     try {
       for (const c of await port.recent()) {
         const v = await port.verdict(c.sha);
-        if (v.state === "pending") return null;
-        if (v.state === "none") continue;
+        if (v.state === "pending" || v.state === "none") continue;
         return v.state === "pass" ? [] : v.failed;
       }
     } catch { /* unknown stays unknown */ }
@@ -120,7 +119,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
     const waited = inheritedRedCheck(t.waitReason);
     const mainFailed = await mainFailedJobs(projectId);
     if (waited) {
-      if (mainFailed === null || mainFailed.includes(waited)) return true;
+      if (mainFailed === null || mainShowsCheckRed(waited, mainFailed)) return true;
       deps.db.run("UPDATE tasks SET wait_reason = NULL, wait_since = NULL, wait_streak = 0, checks_state = NULL, checks_commit = NULL WHERE id = ?", [t.id]);
       const fresh = deps.svc.get(t.id, { projectId })?.task;
       if (fresh) deps.broadcast({ type: "task:updated", projectId, task: fresh });
