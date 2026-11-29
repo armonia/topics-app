@@ -387,7 +387,7 @@
     "client/src/lib/buildSidebarItems.ts": 1067,
 
     "client/src/lib/i18n-en.ts": {
-      "lines": 3673,
+      "lines": 3860,
       "why": [
         "2026-10-15, first-run (D6a): 3024 measured. Main 2863 -> 2992 since the last record (scheduled cards and the merges before them); this branch +32 on top, the strings of the first-run screen and its provider box.",
         "2026-10-03, commands-ui: +56 on main (2790), the English twin of the same keys.",
@@ -759,6 +759,10 @@
   },
 
   "exceptions": {
+    "client/src/lib/i18n-en.ts": {
+      "why": "Readable tool views (card 7f91c9fd): +6 strings for the Readable/Original switch and the model setting, 3854 -> 3860 against the 3856 ceiling.",
+      "expires": "2026-12-15"
+    },
     "server/services/ci-evidence.ts": {
       "why": "A redelivery of the identical commit on a new branch now looks up and reuses the card's own open pull request instead of pushing and opening a draft (KANBAN-115, card 6e51d86e): 1090 -> 1215.",
       "expires": "2026-12-31"
