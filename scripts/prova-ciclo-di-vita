@@ -4,7 +4,8 @@
 #   scripts/prova-ciclo-di-vita
 #
 # Runs, in order, the proof of every track listed in
-# openspec/changes/ciclo-di-vita-lossless/specs/acceptance.md, each on a COPY
+# openspec/changes/archive/2026-11-29-ciclo-di-vita-lossless/specs/acceptance.md
+# (requirements now in openspec/specs/lifecycle-lossless/spec.md), each on a COPY
 # (a test server on a free port with its database under /tmp, a fake node, a
 # fake home, a scratch repo): never the live server. One line per piece and
 # step, `piece · step · perdite N`, then the verdict.
