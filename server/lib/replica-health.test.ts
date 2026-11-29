@@ -3,6 +3,8 @@
  * the real binary on 2026-11-29 (see the module's own header). The point of
  * these cases: a replica that encrypts is NOT broken for encrypting, and a
  * service that is still writing snapshots is NOT alive for writing them.
+ *
+ * @covers MACHINE-08
  */
 import { describe, expect, test } from "bun:test";
 import {
