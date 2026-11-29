@@ -373,7 +373,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     set: (taskId: string, runId: string, briefedAt?: string): void => svc.setNodeRun(taskId, runId, briefedAt),
     delete: (taskId: string): void => svc.setNodeRun(taskId, null),
   };
-  const lateComment = createLateCommentGate(host, lastNodeRun, (a) => isAgentAuthor(a));
+  const lateComment = createLateCommentGate(host, lastNodeRun);
   /**
    * One `node-run` hook at a time per machine. The hook wakes the machine and
    * syncs the repo over one tunnel: on 10/11 five cards for the PC ran it

@@ -54,6 +54,37 @@ describe("a comment written after the node run was created", () => {
     expect(h.calls.some((c) => c.startsWith("cancel"))).toBe(false);
   });
 
+  it("a quiet note from a person does not cancel: quiet means annotation, not a word for the agent", async () => {
+    const h = await launched();
+    h.svc.addComment({ taskId: TASK, author: "user", quiet: true, content: REVIEW_COMMENT });
+    await poll(h);
+    expect(h.calls.some((c) => c.startsWith("cancel"))).toBe(false);
+    expect(h.calls.filter((c) => c === "create")).toHaveLength(1);
+  });
+
+  it("Stop landing while cancelRun is in the air leaves the card parked, with no relaunch", async () => {
+    const h = harness({
+      readRun: () => Promise.resolve(report({ status: "in_progress" })),
+      cancelRun: () => {
+        // The cancel call is already on the wire when the human clicks Stop.
+        h.svc.release({ taskId: TASK, requeue: false, by: "user", reason: NOTE_STOPPED_BY_HUMAN, parkState: PARKED_STOPPED });
+        return Promise.resolve();
+      },
+    });
+    h.seed();
+    await dispatch(h);
+    await sleep(5);
+    h.svc.addComment({ taskId: TASK, author: "user", content: REVIEW_COMMENT });
+
+    await poll(h);
+    await flush();
+
+    expect(h.calls.some((c) => c.startsWith("cancel"))).toBe(true);
+    expect(h.task().status).toBe("backlog");
+    expect(h.calls.filter((c) => c === "create")).toHaveLength(1);
+    expect(h.comments().some((c) => c.content.startsWith("Il tuo commento è arrivato"))).toBe(false); // allow-italian: the note the card really carries
+  });
+
   it("from a person after a server restart: the rebuilt slot still cancels and the new brief carries it", async () => {
     const h = await launched();
     h.svc.addComment({ taskId: TASK, author: "user", content: REVIEW_COMMENT });
