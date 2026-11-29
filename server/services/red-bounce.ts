@@ -70,13 +70,32 @@ export function inheritedRedCheck(waitReason: string | null | undefined): string
 }
 
 /**
+ * Which main CI jobs show a card check red. The card's checks and main's GitHub jobs carry different names:
+ * the unit round runs in `unit`, the e2e round in the sharded `e2e (N)` jobs, `gates:fast` inside `gates`.
+ * A check with no entry here only matches a job of the same name.
+ */
+const MAIN_JOBS_OF_CHECK: Record<string, RegExp> = {
+  "unit-ci": /^unit$/,
+  "test:touched:review": /^unit$/,
+  "e2e-ci": /^e2e(?: \(\d+\))?$/,
+  "gates-ci": /^gates(?:-\d+)?$/,
+  "gates:fast": /^gates(?:-\d+)?$/,
+};
+
+/** True when one of main's red jobs is the one this card check runs in. */
+export function mainShowsCheckRed(check: string, mainFailed: readonly string[]): boolean {
+  const jobs = MAIN_JOBS_OF_CHECK[check];
+  return mainFailed.some((job) => job === check || (jobs?.test(job) ?? false));
+}
+
+/**
  * The failing check that is not the card's fault, or null. A red is inherited when the same check is red on the
  * latest measured commit of main, or on the same rows of `INHERITED_RED_CARDS` or more different cards inside
  * the window (`otherCardsRed` counts the OTHER cards).
  */
 export function inheritedRed(failedChecks: readonly string[], mainFailed: readonly string[], otherCardsRed: (check: string) => number): string | null {
   for (const name of failedChecks) {
-    if (mainFailed.includes(name)) return name;
+    if (mainShowsCheckRed(name, mainFailed)) return name;
     if (otherCardsRed(name) + 1 >= INHERITED_RED_CARDS) return name;
   }
   return null;
