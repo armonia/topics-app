@@ -9,6 +9,7 @@ import { normalizeFeedUrl, resetCalendarCache } from "../services/calendar-feed"
 import { clampBrowserStoreReapDays } from "../../shared/browser-store-reap";
 import { OUTPUT_LANGUAGES, DISCORD_DETAIL_LEVELS, AGENT_RUNTIMES } from "../../shared/types";
 import { normalizeWorktreeRoot, worktreeRootRefusal, type WorktreeRootRefusal } from "../lib/worktree-root-setting";
+import { normalizeTimeZone } from "../lib/device-time-zone";
 import { hasRootSentinel } from "../services/worktree-root-ledger";
 import { defaultWorktreeRootDir } from "../services/worktree-root";
 import { readdirSync } from "node:fs";
@@ -190,6 +191,10 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   worktreeAbandonDays: { kind: "int", clamp: (n) => clampInto(n, WORKTREE_ABANDON_DAYS_RANGE, DEFAULT_WORKTREE_ABANDON_DAYS) },
   claudeWorktreeHooks: { kind: "string", allow: new Set<string>(CLAUDE_WORKTREE_HOOK_MODES) },
   worktreeQuarantineDays: { kind: "int", clamp: (n) => clampInto(n, WORKTREE_QUARANTINE_DAYS_RANGE, DEFAULT_WORKTREE_QUARANTINE_DAYS) },
+  // The zone every time shown to the user is written in. `null` = the device's
+  // own zone, which is the default; a name is checked against the runtime's
+  // ICU data before it is written, so a typo cannot reach a formatter later.
+  timeZone: { kind: "string", normalize: normalizeTimeZone },
 };
 
 /** Coerce+validate an incoming patch. Returns the clean patch or errors. */
