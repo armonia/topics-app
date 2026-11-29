@@ -19,6 +19,7 @@
  */
 import type { ProvidersSnapshot } from "../../shared/types";
 import { CLAUDE_CODING_PROVIDERS } from "../../shared/task-coding-models";
+import { stripCtrl } from "../lib/strip-ctrl";
 import { getPrimaryRole, reportStaleAnswer } from "../lib/primary-role";
 import { noteNodeAnswer } from "../lib/primary-boot-hold";
 import type { WorktreePlanEntryPayload } from "../../shared/worktree-plan";
@@ -267,9 +268,17 @@ export interface NodeClient {
   worktreeGc(input: { baseUrl: string; token: string; dryRun?: boolean }): Promise<Record<string, unknown>>;
 }
 
+/** A name a node gives itself comes from outside: control characters out, and a DNS-sized ceiling. */
+function cleanReportedName(raw: unknown): string | null {
+  const text = stripCtrl(raw)?.slice(0, 253);
+  return text ? text : null;
+}
+
 export interface NodeVersion {
   version: string | null;
   worktreeStandard: boolean;
+  /** The name the node gives itself; `null` on a node built before it said so. */
+  hostname: string | null;
 }
 
 export interface NodeWorktreeReport {
@@ -676,7 +685,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
     },
 
     async readVersion({ baseUrl, token }) {
-      const out = await callJson<{ version?: unknown; worktreeStandard?: unknown }>(
+      const out = await callJson<{ version?: unknown; worktreeStandard?: unknown; hostname?: unknown }>(
         `${baseUrl}/api/version`,
         { method: "GET", headers: headersFor(token) },
         "read version",
@@ -684,6 +693,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
       return {
         version: typeof out.version === "string" && out.version ? out.version : null,
         worktreeStandard: out.worktreeStandard === 1,
+        hostname: cleanReportedName(out.hostname),
       };
     },
 
