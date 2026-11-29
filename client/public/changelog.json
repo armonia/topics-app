@@ -1,5 +1,78 @@
 [
   {
+    "version": "2.5.37",
+    "date": "2026-11-29",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "retirePreviousRun legge node_run_id dal DB; test corsa solo nella colonna",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.36",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "ci-evidence: reuse the pull request already measuring an identical commit",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Boot wait of a returning primary: every paired node must confirm the epoch, pairing stays open, and the wait is visible with a way out",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Name the fake node behavior in American English, as the identifier gate expects",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Show the boot wait of a returning primary at the top of the app, with the way out by hand",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Fix the two gate findings of the boot wait: a test typed its fake identity too narrowly, and a store name the identifier gate does not know",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Name the requirement the boot-wait tests prove, so the spec coverage sees them",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "il pin vale solo per le card in todo",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Fix CI reds: outbound set with primary:hold, deadline on claim command, banner without raw px",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "ci-evidence: fix review red after merging origin/main",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.35",
     "date": "2026-11-28",
     "sections": {
@@ -98,6 +171,11 @@
           "breaking": false
         },
         {
+          "it": "Mark the two test-only exports of the primary claim internal, so production dead code stays at zero after the merge with main",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "visual proof for the popover (card-snooze)",
           "en": "",
           "scope": null,
@@ -137,6 +215,21 @@
       "perf": [],
       "internal": [
         {
+          "it": "Solo Mac: ritira la corsa vecchia sul nodo prima di tornare in locale",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "type retirePreviousRun",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Primary claim, review fixes: the claiming node boots as the primary on the restored copy, the claim needs a fresh call from the primary, only a paired node can retire this server, and a returning primary holds every write until a node answers at its epoch",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "viewer-zone chip, primitives in the popover, KANBAN-127",
           "en": "",
           "scope": null,
@@ -168,6 +261,11 @@
           "en": "",
           "scope": "board",
           "breaking": false
+        },
+        {
+          "it": "Primary claim: a node takes the place of a primary that died without warning, from the last replica of its DB, and the old primary stops writing at the first node answer that names a newer epoch",
+          "en": "",
+          "scope": null
         },
         {
           "it": "send_mail chat click on a row the register already settled: answer done, touch nothing (no error painted on a sent mail)",
@@ -510,6 +608,11 @@
         },
         {
           "it": "Land gates: move static gates out of task-automerge, keep bloat under ceiling",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Solo Mac vince sul machine_id lasciato da un nodo; test del pin alla creazione",
           "en": "",
           "scope": null
         },
