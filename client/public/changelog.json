@@ -1,10 +1,59 @@
 [
   {
+    "version": "2.5.35",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "asse memoria, il padding sinistro cresce con le cifre del massimo",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "wiring test for the 15 s beat",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "DISPATCHDASH-06 cerca il grafico dentro il pannello impostazioni",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        },
+        {
+          "it": "DISPATCHDASH-06 un test per larghezza e massimo, navigazione fresca",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        },
+        {
+          "it": "DISPATCHDASH-06 accetta il massimo arrotondato dell'asse",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.34",
     "date": "2026-11-28",
     "sections": {
       "new": [],
-      "fixes": [],
+      "fixes": [
+        {
+          "it": "lint:design-system --changed uses a lone comma, not an empty string",
+          "en": "",
+          "scope": "land",
+          "breaking": false
+        }
+      ],
       "perf": [],
       "internal": [
         {
@@ -28,6 +77,12 @@
           "breaking": false
         },
         {
+          "it": "static design-system gate matches ci.yml's --changed \"\" form",
+          "en": "",
+          "scope": "land",
+          "breaking": false
+        },
+        {
           "it": "skipped CI is not green, agents may only send no, tests for the settings guards and the board-door birth",
           "en": "",
           "scope": "board",
@@ -35,7 +90,42 @@
         }
       ],
       "perf": [],
-      "internal": []
+      "internal": [
+        {
+          "it": "wake_at migration after the review-remeasure one",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "visual proof for the popover (card-snooze)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Regenerate the embedded migrations manifest after the wake_at rename",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "send_mail chat confirmation: end-to-end wiring test, prefer the pending twin, one entry for question and answer, 400 on an empty answer",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "UTC-normalized wake, fresh mandate on release, beat wiring tested, sturdier sweep tests",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "trim status.ts under the bloat ceiling",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
     }
   },
   {
@@ -46,6 +136,17 @@
       "fixes": [],
       "perf": [],
       "internal": [
+        {
+          "it": "viewer-zone chip, primitives in the popover, KANBAN-127",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "send_mail chat confirmation after a restart: the click is bound to the message (digest), not to the chat row",
+          "en": "",
+          "scope": null
+        },
         {
           "it": "node-pool: role from the server's own machine id, no empty-registry primary, tunnel liveness tied to our ssh (T5 review)",
           "en": "",
@@ -67,6 +168,11 @@
           "en": "",
           "scope": "board",
           "breaking": false
+        },
+        {
+          "it": "send_mail chat click on a row the register already settled: answer done, touch nothing (no error painted on a sent mail)",
+          "en": "",
+          "scope": null
         },
         {
           "it": "Land gates: install ceiling is a total budget, tests follow runBounded, route unmeasured path tested",
@@ -104,6 +210,11 @@
         },
         {
           "it": "Pane store snapshot: exit flush always writes, dedupe tests, LEAK-03 spec describes the real mechanism",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "send_mail confirmation in chat after a restart: the click on the panel sends from the register row",
           "en": "",
           "scope": null
         },
@@ -1353,6 +1464,12 @@
     "sections": {
       "new": [
         {
+          "it": "«Rimanda a <data>» — a backlog card wakes itself to todo",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        },
+        {
           "it": "Windows node scripts move into deploy/windows-node, single node-tools list, no personal paths",
           "en": "",
           "scope": "deploy",
@@ -1360,6 +1477,12 @@
         }
       ],
       "fixes": [
+        {
+          "it": "wire the wake-at release onto the schedule engine's recurring beat",
+          "en": "",
+          "scope": "server",
+          "breaking": false
+        },
         {
           "it": "retry failed attachments, test previewImage, extract delivery mainRef wiring",
           "en": "",
@@ -1387,6 +1510,18 @@
       ],
       "perf": [],
       "internal": [
+        {
+          "it": "«Rimanda a» menu gesture at 375/1440 -- card parks in backlog with chip",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "add KANBAN-123 for card snooze, point @covers at it",
+          "en": "",
+          "scope": "kanban",
+          "breaking": false
+        },
         {
           "it": "Lavori programmati 3/8: correzioni della revisione (pausa R26, timeout adattatore, campanella, ripiego, raffica 24 h, fuso)",
           "en": "",

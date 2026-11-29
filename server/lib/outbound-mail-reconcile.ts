@@ -74,10 +74,10 @@ export function addressesOf(field: string): string[] {
   return [...new Set((field.match(ADDRESS) ?? []).map((a) => a.toLowerCase()))];
 }
 
-export const normaliseSubject = (subject: string): string => subject.replace(/\s+/g, " ").trim();
+export const normalizeSubject = (subject: string): string => subject.replace(/\s+/g, " ").trim();
 
 /** CRLF to LF, trailing whitespace off every line and off the end. */
-export const normaliseBody = (body: string): string =>
+export const normalizeBody = (body: string): string =>
   body.replace(/\r\n?/g, "\n").split("\n").map((line) => line.trimEnd()).join("\n").trimEnd();
 
 /** The JSON value a CLI printed, starting at its first `open` character, or undefined. */
@@ -231,25 +231,25 @@ async function reconcileGmail({ account, payload, createdAtMs, others, run }: Re
   if (searchFailure) return { kind: "failed", reason: searchFailure };
   const listed = parseGmailSearch(searched.stdout);
   if (!listed) return { kind: "failed", reason: "the sent-folder search printed something that is not its list" };
-  const subject = normaliseSubject(payload.subject);
+  const subject = normalizeSubject(payload.subject);
   // Whose question came first decides whose copy it is. A mail recorded on a
   // row asked BEFORE this one is that row's. One recorded on a row asked at or
   // after this one may be a person asking again during the wait, possibly with
   // this very text: it is never read as this row's absence.
   const askedAt = new Map(others.flatMap((o) => (o.messageId ? [[o.messageId, o.createdAtMs] as const] : [])));
-  const candidates = listed.filter((m) => normaliseSubject(m.subject) === subject && !((askedAt.get(m.id) ?? Infinity) < createdAtMs));
+  const candidates = listed.filter((m) => normalizeSubject(m.subject) === subject && !((askedAt.get(m.id) ?? Infinity) < createdAtMs));
   if (!candidates.length) {
     if (listed.length >= GMAIL_SEARCH_MAX) return { kind: "unproven", reason: `the search hit its ${GMAIL_SEARCH_MAX} results, so the list may be cut` };
     return { kind: "absent" };
   }
-  const wanted = normaliseBody(payload.body);
+  const wanted = normalizeBody(payload.body);
   for (const candidate of candidates.filter((m) => !askedAt.has(m.id))) {
     const read = await run(gmailGetArgv(account, candidate.id));
     const readFailure = runFailure(read, "reading a sent message");
     if (readFailure) return { kind: "failed", reason: readFailure };
     const bodies = parseGmailPlainBodies(read.stdout);
     if (!bodies) return { kind: "failed", reason: "a sent message came back in a shape that is not a Gmail message" };
-    if (bodies.some((b) => normaliseBody(b) === wanted)) return { kind: "found", id: candidate.id };
+    if (bodies.some((b) => normalizeBody(b) === wanted)) return { kind: "found", id: candidate.id };
   }
   return { kind: "ambiguous", ids: candidates.map((c) => c.id), why: candidates.some((m) => askedAt.has(m.id)) ? "other-row" : "other-text" };
 }
@@ -262,7 +262,7 @@ async function reconcileExchange({ account, payload, createdAtMs, others, run }:
   if (searchFailure) return { kind: "failed", reason: searchFailure };
   const rows = parseExchangeSearch(searched.stdout);
   if (!rows) return { kind: "failed", reason: "the Sent Items search printed something that is not its list" };
-  const subject = normaliseSubject(payload.subject);
+  const subject = normalizeSubject(payload.subject);
   const from = createdAtMs - SENT_LOOKBACK_MS;
   // Addresses as a set: "al@x" is not "cal@x".
   const toThesePeople = (field: string) => {
@@ -271,28 +271,28 @@ async function reconcileExchange({ account, payload, createdAtMs, others, run }:
   };
   const candidates = rows.filter((r) => {
     const at = Date.parse(r.date);
-    return normaliseSubject(r.subject) === subject && Number.isFinite(at) && at >= from && toThesePeople(r.to);
+    return normalizeSubject(r.subject) === subject && Number.isFinite(at) && at >= from && toThesePeople(r.to);
   });
   if (!candidates.length) {
     return { kind: "unproven", reason: "Exchange files the copy in Sent Items only after sending, so a mail missing there may have left" };
   }
-  const wanted = normaliseBody(payload.body);
+  const wanted = normalizeBody(payload.body);
   let match: string | null = null;
   for (const candidate of candidates) {
-    const uid = Number(candidate.uid);
-    if (!Number.isSafeInteger(uid)) return { kind: "failed", reason: `the Sent Items search listed the uid "${candidate.uid}", which is not a number` };
-    const read = await run(exchangeReadArgv(uid));
+    const messageNumber = Number(candidate.uid);
+    if (!Number.isSafeInteger(messageNumber)) return { kind: "failed", reason: `the Sent Items search listed the uid "${candidate.uid}", which is not a number` };
+    const read = await run(exchangeReadArgv(messageNumber));
     const readFailure = runFailure(read, "reading a sent message");
     if (readFailure) return { kind: "failed", reason: readFailure };
     const text = parseExchangeText(read.stdout);
     if (text === null) return { kind: "failed", reason: "a sent message came back in a shape that is not a mail_read answer" };
-    if (normaliseBody(text) === wanted) { match = candidate.uid; break; }
+    if (normalizeBody(text) === wanted) { match = candidate.uid; break; }
   }
   // An Exchange copy carries no id a delivered row recorded (`mail_send` prints
   // the SMTP Message-ID, the folder lists IMAP uids), so a copy cannot be told
   // apart from the one another row of Topics sent to these people in the window.
   const contested = others.some((o) => o.account === account.name && o.deliveredAtMs >= from
-    && o.subject !== undefined && normaliseSubject(o.subject) === subject && toThesePeople(o.to ?? ""));
+    && o.subject !== undefined && normalizeSubject(o.subject) === subject && toThesePeople(o.to ?? ""));
   if (match && !contested) return { kind: "found", id: match };
   return { kind: "ambiguous", ids: candidates.map((c) => c.uid), why: contested ? "other-row" : "other-text" };
 }
