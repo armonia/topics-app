@@ -1,8 +1,8 @@
 /**
- * mail-wait.spec.ts - the wait for a mail is visible (rule P6, bar E3 of posta-per-gli-agenti).
+ * mail-wait.spec.ts - the wait for a mail is visible (rule P6, bar E3 of the mail-for-agents change).
  *
  * A card or a chat that waits for a mail shows a banner: who it waits for, on which mailbox, since when,
- * until when. "Annulla" withdraws the wait. The bell panel (tab "Ora") lists every open wait, and says it
+ * until when. the cancel button withdraws the wait. The bell panel (the "now" tab) lists every open wait, and says it
  * when a wait cannot be answered: no mailbox, last read failed, expired.
  *
  * The e2e server has no real mailbox, so the two reads of the screens are answered here: GET
