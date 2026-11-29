@@ -105,8 +105,17 @@ export function applyRenumber(text: string, occurrence: RequirementOccurrence, n
   return text.slice(0, occurrence.idStart) + newId + text.slice(occurrence.idEnd);
 }
 
-/** Whole-word replace of `oldId` with `newId`: for `@covers`, Playwright annotations and comments in files the branch itself touched. */
-export function rewriteIdReferences(text: string, oldId: string, newId: string): string {
+/**
+ * Whole-word replace of `oldId` with `newId`, for `@covers`, Playwright
+ * annotations and comments in files the branch itself touched — but only on
+ * the lines the BRANCH added or changed (`branchLines`, verbatim content from
+ * `git diff -U0 mergeBase headBefore -- file`). A file two branches both touch
+ * can carry the same id in a line of MAIN's own, and a blind whole-text
+ * replace would rename that one too, leaving main's requirement uncovered.
+ */
+export function rewriteIdReferences(text: string, oldId: string, newId: string, branchLines: ReadonlySet<string>): string {
+  if (branchLines.size === 0) return text;
   const escaped = oldId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return text.replace(new RegExp(`\\b${escaped}\\b`, "g"), newId);
+  const re = new RegExp(`\\b${escaped}\\b`, "g");
+  return text.split("\n").map((line) => (branchLines.has(line) ? line.replace(re, newId) : line)).join("\n");
 }

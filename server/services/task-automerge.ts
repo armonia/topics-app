@@ -843,6 +843,23 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
      * occurrence is whose: never guess, hand it back with the id and the free
      * number instead of maybe renumbering main's own requirement.
      */
+    /**
+     * Verbatim content of every line the branch added or changed in `file`
+     * between `mergeBase` and `headBefore` (its own pre-merge tip): the `+`
+     * lines of `git diff -U0`, prefix stripped. Used to tell the branch's own
+     * id references apart from main's in a file both sides touched.
+     */
+    async function branchAddedLines(cwd: string, mergeBase: string, headBefore: string, file: string): Promise<Set<string>> {
+      const diff = await runGit(cwd, ["diff", "-U0", mergeBase, headBefore, "--", file]);
+      if (diff.code !== 0) return new Set();
+      const lines = new Set<string>();
+      for (const line of diff.stdout.split("\n")) {
+        if (line.startsWith("+++") || line.startsWith("---")) continue;
+        if (line.startsWith("+")) lines.add(line.slice(1));
+      }
+      return lines;
+    }
+
     async function renumberDuplicateSpecIds(
       cwd: string, headBefore: string,
     ): Promise<{ note: string | null; ambiguous?: { id: string; freeId: string; file: string } }> {
@@ -872,21 +889,27 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
       }
       if (!renamed.length) return { note: null };
 
-      // `@covers`, Playwright annotations and comments: rewritten only in files the
-      // BRANCH itself touched, never in a file main alone wrote (its own occurrence
-      // of the id means something else there, and a blind replace would corrupt it).
+      // `@covers`, Playwright annotations and comments: rewritten only on the
+      // LINES the branch itself added or changed in files it touched, never on
+      // a line main wrote (its own occurrence of the id means something else
+      // there, and a whole-file replace would corrupt it even when the file is
+      // shared — see `rewriteIdReferences`).
       const allDiff = await runGit(cwd, ["diff", "--name-only", mergeBase, headBefore]);
       const touched = allDiff.code === 0 ? allDiff.stdout.split("\n").map((f) => f.trim()).filter(Boolean) : [];
       const specFileSet = new Set(specFiles);
-      for (const { oldId, newId } of renamed) {
-        for (const f of touched) {
-          if (specFileSet.has(f)) continue; // already rewritten above, by offset
-          const abs = join(cwd, f);
-          if (!existsSync(abs)) continue;
-          const before = readFileSync(abs, "utf8");
-          const after = rewriteIdReferences(before, oldId, newId);
-          if (after !== before) writeFileSync(abs, after);
+      for (const f of touched) {
+        if (specFileSet.has(f)) continue; // already rewritten above, by offset
+        const abs = join(cwd, f);
+        if (!existsSync(abs)) continue;
+        const branchLines = await branchAddedLines(cwd, mergeBase, headBefore, f);
+        if (branchLines.size === 0) continue;
+        let text = readFileSync(abs, "utf8");
+        let changed = false;
+        for (const { oldId, newId } of renamed) {
+          const after = rewriteIdReferences(text, oldId, newId, branchLines);
+          if (after !== text) { text = after; changed = true; }
         }
+        if (changed) writeFileSync(abs, text);
       }
 
       const add = await runGit(cwd, ["add", "-A"]);

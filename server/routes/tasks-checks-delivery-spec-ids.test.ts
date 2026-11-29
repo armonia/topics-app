@@ -9,7 +9,7 @@
  */
 import { describe, test, expect, afterEach } from "bun:test";
 import { execFileSync } from "child_process";
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync } from "fs";
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { createTaskAutoMerge } from "../services/task-automerge";
@@ -91,6 +91,66 @@ describe("il riallineamento rinumera l'id di spec duplicato del ramo", () => {
     expect(test_).not.toContain("X-129");
     // Un solo commit in più sul ramo: il merge di riallineamento, amendato in loco.
     expect(git(repo, "log", "--format=%s", BRANCH)).toContain("Riporta main nel ramo prima del land");
+  }, WITH_REAL_GIT);
+
+  test("file toccato da entrambi i lati: solo la riga @covers del ramo si rinumera, quella di main resta X-129", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "spec-dup-shared-file-"));
+    created.push(dir);
+    git(dir, "init", "-q", "-b", "main");
+    git(dir, "config", "user.email", "test@example.com");
+    git(dir, "config", "user.name", "Test");
+    git(dir, "config", "commit.gpgsign", "false");
+    const TEST_FILE = "tests/widget.test.ts";
+    commit(dir, SPEC, req("X-128", "Requisito esistente") + "\n" + NOTE, "radice: spec");
+    commit(dir, TEST_FILE, "import { test } from \"bun:test\";\n", "radice: test");
+
+    git(dir, "switch", "-q", "-c", BRANCH);
+    commit(dir, SPEC, req("X-128", "Requisito esistente") + "\n" + req("X-129", "Requisito del ramo") + "\n" + NOTE, "ramo: nuovo requisito");
+    commit(dir, TEST_FILE, "/** @covers X-129 ramo */\nimport { test } from \"bun:test\";\n", "ramo: covers in testa al file condiviso");
+
+    git(dir, "switch", "-q", "main");
+    commit(dir, SPEC, req("X-128", "Requisito esistente") + "\n" + NOTE + "\n" + req("X-129", "Requisito di main"), "main: nuovo requisito");
+    commit(dir, TEST_FILE, "import { test } from \"bun:test\";\n/** @covers X-129 main */\n", "main: covers in coda al file condiviso");
+
+    const res = await landOn(dir).realign("t1");
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const spec = git(dir, "show", `${BRANCH}:${SPEC}`);
+    expect(spec).toContain("### Requirement: X-129 — Requisito di main");
+    expect(spec).toContain("### Requirement: X-130 — Requisito del ramo");
+    const test_ = git(dir, "show", `${BRANCH}:${TEST_FILE}`);
+    expect(test_).toContain("@covers X-130 ramo");
+    expect(test_).toContain("@covers X-129 main");
+    expect(test_).not.toContain("@covers X-130 main");
+  }, WITH_REAL_GIT);
+
+  test("collisione di numeri di migration scoperta al riallineamento: merge annullato, il reason la nomina", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "spec-dup-migration-collision-"));
+    created.push(dir);
+    git(dir, "init", "-q", "-b", "main");
+    git(dir, "config", "user.email", "test@example.com");
+    git(dir, "config", "user.name", "Test");
+    git(dir, "config", "commit.gpgsign", "false");
+    commit(dir, "radice.txt", "radice\n", "radice");
+
+    git(dir, "switch", "-q", "-c", BRANCH);
+    commit(dir, "server/db/migrations/089-ramo.sql", "-- ramo\n", "ramo: migration 089");
+    const branchBefore = git(dir, "rev-parse", BRANCH).trim();
+
+    git(dir, "switch", "-q", "main");
+    commit(dir, "server/db/migrations/089-main.sql", "-- main\n", "main: migration 089");
+    const mainBefore = git(dir, "rev-parse", "main").trim();
+
+    const res = await landOn(dir).realign("t1");
+
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.reason).toContain("089");
+    expect(res.reason).toContain("089-ramo.sql");
+    expect(res.reason).toContain("089-main.sql");
+    expect(git(dir, "rev-parse", BRANCH).trim()).toBe(branchBefore);
+    expect(git(dir, "rev-parse", "main").trim()).toBe(mainBefore);
   }, WITH_REAL_GIT);
 
   test("spec nuova, mai esistita su main: duplicato ambiguo, merge annullato, il reason nomina id e numero libero", async () => {
