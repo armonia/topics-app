@@ -5,6 +5,7 @@
  */
 import { join } from "node:path";
 import { homedir } from "node:os";
+import { deviceTimeZone } from "../../lib/device-time-zone";
 
 /** The route a channel opens to carry one call. */
 export const VOICE_BRIDGE_PATH = "/ws/voice/bridge";
@@ -105,13 +106,16 @@ export function spokenNow(at: Date, timeZone: string): string {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
-    ...(timeZone ? { timeZone } : {}),
+    // An empty setting means the device's zone, read now (the process-wide
+    // zone is cached and goes stale when the machine crosses a border).
+    timeZone: timeZone || deviceTimeZone(),
   };
   let parts: Intl.DateTimeFormatPart[];
   try {
     parts = new Intl.DateTimeFormat("it-IT", opts).formatToParts(at);
   } catch {
-    parts = new Intl.DateTimeFormat("it-IT", { ...opts, timeZone: undefined }).formatToParts(at);
+    // A configured name the runtime does not know: fall back to the device.
+    parts = new Intl.DateTimeFormat("it-IT", { ...opts, timeZone: deviceTimeZone() }).formatToParts(at);
   }
   const p = (t: string) => parts.find((x) => x.type === t)?.value ?? "";
   return `${p("weekday")} ${p("day")}/${p("month")}/${p("year")}, ${p("hour")}:${p("minute")}`;

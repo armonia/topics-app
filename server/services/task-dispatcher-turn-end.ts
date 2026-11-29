@@ -14,6 +14,7 @@ import { BACKGROUND_WORK_CAP_MS } from "../providers/claude/background-work";
 import { isDeliverySheetPath } from "../../shared/media-kind";
 import { FREE_PROVIDER_ERRORS, CHIP_NEEDS_INPUT, CHIP_DELIVERED, CHIP_FAILED, CHIP_WAITING, RECOVERABLE_DISPATCH_STATES, parkedEdgeEvent } from "./task-dispatcher-support";
 import type { DispatcherCtx } from "./task-dispatcher-context";
+import { clockHM } from "../lib/device-time-zone";
 
 export function createTurnEnd(ctx: DispatcherCtx) {
   const { attemptCap, backoffMs, deps, inFlight, log, pendingResume, providerErrors, recentlyEnded, retryWaits } = ctx.core;
@@ -96,10 +97,9 @@ export function createTurnEnd(ctx: DispatcherCtx) {
     catch { /* best-effort: the row may have moved */ }
   }
 
-  /** `04:36`, local time: when the buffered message was actually written. */
+  /** `04:36`, in the user's zone: when the buffered message was actually written. */
   function hourMinute(at: number): string {
-    const d = new Date(at);
-    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    return clockHM(at);
   }
 
   /** The buffered messages as one quotable block, hours included, trimmed. */
