@@ -228,3 +228,13 @@ MISURA: `bun test server/lib/primary-switch.test.ts server/lib/primary-switch-re
 #### Scenario: una sessione riprende sul nuovo
 - **GIVEN** un topic con una sessione della CLI e il suo transcript
 - **THEN** sul nuovo principale il transcript SHALL trovarsi per id con gli stessi byte
+
+### Requirement: MACHINE-08 - A replica whose continuous copy died is named, with its cause
+
+`bun scripts/replica-doctor.ts` SHALL read the replica of the database (its newest generation, snapshots and WAL segments) and the service log, and SHALL exit 1 when the continuous copy has stopped even though snapshots still arrive, naming the cause it recognises. A generation that stores encrypted segments SHALL NOT be judged broken for being encrypted: `lz4: bad magic number` on an encrypted generation SHALL be reported as a service that cannot decrypt its own replica (no age identity in the configuration it loaded). A healthy replica SHALL exit 0. The command SHALL only read: it never writes to the replica nor to the live database.
+
+MISURA: `bun test server/lib/replica-health.test.ts` green.
+
+#### Scenario: encrypted generation, service without identity
+- **GIVEN** a generation whose segments start with the age header and a log repeating `cannot determine replica position: lz4: bad magic number`
+- **THEN** the verdict SHALL be broken, and the cause SHALL name the missing age identity
