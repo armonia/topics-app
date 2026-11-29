@@ -18,11 +18,16 @@
  *   press of the confirm label on that question reaches `answerPendingMailFromThread`,
  *   and the server sends from the row.
  * - `delivering` is written before the CLI starts. A row found `delivering`
- *   when the server starts again becomes `unknown`, is never sent again by
- *   itself, and the card is told.
+ *   when the server starts again becomes `unknown`, and so does a send whose
+ *   CLI hit its deadline. An `unknown` mail is then RECONCILED, not left to a
+ *   person (decided 28/11): the server looks in the sender's sent folder
+ *   (`outbound-mail-reconcile.ts`) and records it `delivered` when it is there,
+ *   sends it again when Gmail proves it absent, and otherwise leaves it
+ *   `unknown`, marked `settled` with the reason, and tells the card once.
  */
 import type { Database } from "bun:sqlite";
 import { createDeliveryRegistry, type DeliveryRegistry } from "../schedule/deliver/registry";
+import type { OtherSentMail } from "./outbound-mail-reconcile";
 import type { FrozenAttachments } from "./outbound-staging";
 
 export const MAIL_DELIVERY_KIND = "mail";
@@ -50,8 +55,14 @@ export interface MailPayload {
   toolCallId?: string;
   /** The message fingerprint the question text ends with: what a chat click must name to reach this row. */
   digest?: string;
-  /** Set once the card was told that this send ended `unknown`. */
-  announced?: boolean;
+  /**
+   * Set when the sent-folder check reached a verdict that is not a send or a
+   * delivery (Exchange copy missing, same subject with another text): the row
+   * stays `unknown` and nothing checks it again by itself.
+   */
+  settled?: string;
+  /** The card lines already written for this row, so each is written once. */
+  told?: string[];
 }
 
 /** What `delivered` keeps in `detail`, so a retry of the same key gets the same answer. */
@@ -79,6 +90,9 @@ export function messageIdOf(stdout: string): string | undefined {
     return undefined;
   }
 }
+
+/** How the detail of a row cut by the CLI deadline starts (written by `routes/outbound-mail-send.ts`). */
+export const DEADLINE_DETAIL = "the CLI did not answer within";
 
 /** One register row seen from the chat row its question was painted on. */
 export interface ChatMailRow {
@@ -114,10 +128,23 @@ export interface MailLedger {
   rowsByToolCall(sessionKey: string, toolCallId: string): ChatMailRow[];
   /**
    * Boot, for the mail rows: what was mid-send becomes `unknown` (the same rule
-   * the register applies), and every `unknown` mail the card was not told about
-   * yet is returned once, marked as told.
+   * the register applies), and every `unknown` mail with a payload that is not
+   * `settled` is returned, told about or not: a second restart before the
+   * check must still check.
    */
   recoverAtBoot(): Array<{ key: string; payload: MailPayload }>;
+  /**
+   * An `unknown`, not settled mail row, with the time its question was written
+   * and what cut it (`deadline`: the CLI did not answer in time; `stop`: the
+   * server stopped mid-send); null otherwise.
+   */
+  reconcilable(key: string): { payload: MailPayload; createdAtMs: number; attempts: number; cutBy: "stop" | "deadline" } | null;
+  /** The OTHER mail rows recorded `delivered` at or after `sinceMs`: what their sends left in a sent folder is theirs. */
+  otherSentMail(exceptKey: string, sinceMs: number): OtherSentMail[];
+  /** Marks the row settled with a reason; true for the one caller that set it. */
+  settle(key: string, reason: string): boolean;
+  /** True the first time `what` is told for this row, false after: a card line is written once. */
+  markTold(key: string, what: string): boolean;
 }
 
 export function createMailLedger(db: Database, now: () => Date = () => new Date()): MailLedger {
@@ -136,17 +163,46 @@ export function createMailLedger(db: Database, now: () => Date = () => new Date(
     },
     recoverAtBoot() {
       // Order free with the engine's own boot step: whichever runs first turns
-      // `delivering` into `unknown`, and the "told" mark lives in the row.
+      // `delivering` into `unknown`; the verdict marks live in the row.
       registry.recoverAtBoot();
-      const rows = db.query("SELECT key, payload_json FROM deliveries WHERE kind = ? AND state = 'unknown' AND payload_json IS NOT NULL AND json_extract(payload_json, '$.announced') IS NULL")
+      const rows = db.query("SELECT key, payload_json FROM deliveries WHERE kind = ? AND state = 'unknown' AND payload_json IS NOT NULL AND json_extract(payload_json, '$.settled') IS NULL")
         .all(MAIL_DELIVERY_KIND) as Array<{ key: string; payload_json: string }>;
-      const told: Array<{ key: string; payload: MailPayload }> = [];
-      for (const row of rows) {
-        const changed = db.prepare("UPDATE deliveries SET payload_json = json_set(payload_json, '$.announced', json('true')), updated_at = ? WHERE key = ? AND json_extract(payload_json, '$.announced') IS NULL")
-          .run(now().toISOString(), row.key).changes;
-        if (changed === 1) told.push({ key: row.key, payload: JSON.parse(row.payload_json) as MailPayload });
-      }
-      return told;
+      return rows.map((row) => ({ key: row.key, payload: JSON.parse(row.payload_json) as MailPayload }));
+    },
+    reconcilable(key) {
+      const row = db.query("SELECT payload_json, created_at, attempts, detail FROM deliveries WHERE key = ? AND kind = ? AND state = 'unknown' AND payload_json IS NOT NULL AND json_extract(payload_json, '$.settled') IS NULL")
+        .get(key, MAIL_DELIVERY_KIND) as { payload_json: string; created_at: string; attempts: number; detail: string | null } | null;
+      const createdAtMs = row ? Date.parse(row.created_at) : NaN;
+      if (!row || !Number.isFinite(createdAtMs)) return null;
+      // The boot rewrites the detail of every row it judges, so the detail says the last cut.
+      const cutBy = row.detail?.startsWith(DEADLINE_DETAIL) ? "deadline" : "stop";
+      return { payload: JSON.parse(row.payload_json) as MailPayload, createdAtMs, attempts: row.attempts, cutBy };
+    },
+    otherSentMail(exceptKey, sinceMs) {
+      const rows = db.query(`SELECT CASE WHEN json_valid(detail) THEN json_extract(detail, '$.messageId') END AS id,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.account') END AS account,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.to') END AS to_field,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.subject') END AS subject,
+          created_at, updated_at
+        FROM deliveries WHERE kind = ? AND state = 'delivered' AND key != ? AND updated_at >= ?`)
+        .all(MAIL_DELIVERY_KIND, exceptKey, new Date(sinceMs).toISOString()) as Array<{ id: unknown; account: unknown; to_field: unknown; subject: unknown; created_at: string; updated_at: string }>;
+      const text = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+      return rows.flatMap((r) => {
+        const createdAtMs = Date.parse(r.created_at);
+        const deliveredAtMs = Date.parse(r.updated_at);
+        if (!Number.isFinite(createdAtMs) || !Number.isFinite(deliveredAtMs)) return [];
+        return [{ messageId: r.id === null || r.id === undefined ? undefined : String(r.id), account: text(r.account), to: text(r.to_field), subject: text(r.subject), createdAtMs, deliveredAtMs }];
+      });
+    },
+    settle(key, reason) {
+      return db.prepare("UPDATE deliveries SET payload_json = json_set(payload_json, '$.settled', ?), updated_at = ? WHERE key = ? AND state = 'unknown' AND payload_json IS NOT NULL AND json_extract(payload_json, '$.settled') IS NULL")
+        .run(reason, now().toISOString(), key).changes === 1;
+    },
+    markTold(key, what) {
+      // `told` is a JSON array; the EXISTS guard makes the append happen once per `what`.
+      return db.prepare(`UPDATE deliveries SET payload_json = json_set(payload_json, '$.told', json(json_insert(COALESCE(json_extract(payload_json, '$.told'), '[]'), '$[#]', ?))), updated_at = ?
+        WHERE key = ? AND payload_json IS NOT NULL AND NOT EXISTS (SELECT 1 FROM json_each(COALESCE(json_extract(payload_json, '$.told'), '[]')) WHERE value = ?)`)
+        .run(what, now().toISOString(), key, what).changes === 1;
     },
   };
 }
