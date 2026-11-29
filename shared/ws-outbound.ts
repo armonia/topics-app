@@ -958,6 +958,12 @@ const taskUpdatedSchema = z.looseObject({
   task: taskObjectShape,
 });
 
+/** A wait for a mail was made, withdrawn or answered: the screens that show waits read them again. */
+const mailWaitChangedSchema = z.looseObject({
+  type: z.literal('mail-wait:changed'),
+  waitId: z.string(),
+});
+
 const taskDeletedSchema = z.looseObject({
   type: z.literal('task:deleted'),
   projectId: z.string(),
@@ -1593,6 +1599,7 @@ const OUTBOUND_SCHEMAS = {
   'task:created': taskCreatedSchema,
   'task:updated': taskUpdatedSchema,
   'task:deleted': taskDeletedSchema,
+  'mail-wait:changed': mailWaitChangedSchema,
   'task:review-ready': taskReviewReadySchema,
   'task:parked': taskParkedSchema,
   'task:unowned': taskUnownedSchema,
@@ -1727,6 +1734,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'task:awaiting-human': 'board',
   'task:created': 'board',
   'task:deleted': 'board',
+  'mail-wait:changed': 'board',
   'task:parked': 'board',
   'task:unowned': 'board',
   'task:review-ready': 'board',
