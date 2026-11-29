@@ -53,15 +53,54 @@ export interface HubMachine {
 
 const hostKey = (v: string | undefined | null) => (v ?? '').trim().toLowerCase();
 
-/** The node the hub machine IS, matched on data: the node's host against the hub's hosts, its server names and its id. Never the shown name. */
-export function nodeOfHubMachine<N extends { hostname: string }>(m: HubMachine, nodes: readonly N[]): N | null {
-  const keys = new Set([m.id, ...(m.hosts ?? []), ...(m.servers ?? []).map((s) => s.name)].map(hostKey).filter(Boolean));
-  return nodes.find((n) => keys.has(hostKey(n.hostname))) ?? null;
+/**
+ * What a board node says about itself that the hub can also say: the id its
+ * provider gave the server, and the hostname the node reported. NEVER the
+ * node's stored `hostname` column: for a paired node that is the tunnel's host
+ * (`127.0.0.1:<port>`), the same for every machine behind a tunnel.
+ */
+export interface NodeKeys {
+  serverId?: string | null;
+  hostname?: string | null;
+  /** Some provider recognises this node as one of its servers. */
+  provider?: boolean;
+}
+
+/** The nodeKeys in `GET /api/machines/overview`, by machine id. */
+export function keysOfNodes(rows: readonly { id: string; reportedHostname?: string; provider: { serverId?: string | null } | null }[] | null | undefined): Map<string, NodeKeys> {
+  return new Map((rows ?? []).map((r) => [r.id, { serverId: r.provider?.serverId ?? null, hostname: r.reportedHostname ?? null, provider: r.provider !== null }]));
+}
+
+/**
+ * Which board node each hub machine IS, matched on data and never on the shown
+ * name: the provider's server id against the hub's `servers[].id`, or the
+ * node's reported hostname against the hub's id and `hosts`. A cloud machine
+ * the hub lists with no server (hub without a Hetzner read, server off) is
+ * claimed by the single provider-recognised node, when that is unambiguous.
+ */
+export function pairHubMachines<N extends { id: string }>(machines: readonly HubMachine[], nodes: readonly N[], nodeKeys: ReadonlyMap<string, NodeKeys>): Map<string, N> {
+  const pairs = new Map<string, N>();
+  const taken = new Set<string>();
+  const claim = (m: HubMachine, n: N) => { pairs.set(m.id, n); taken.add(n.id); };
+  for (const m of machines) {
+    const serverIds = new Set((m.servers ?? []).map((s) => String(s.id)));
+    const hosts = new Set([m.id, ...(m.hosts ?? [])].map(hostKey).filter(Boolean));
+    const node = nodes.find((n) => {
+      if (taken.has(n.id)) return false;
+      const who = nodeKeys.get(n.id);
+      return !!who && ((who.serverId != null && serverIds.has(who.serverId)) || (hostKey(who.hostname) !== '' && hosts.has(hostKey(who.hostname))));
+    });
+    if (node) claim(m, node);
+  }
+  const bare = machines.filter((m) => !pairs.has(m.id) && m.kind === 'cloud' && (m.servers ?? []).length === 0);
+  const candidates = nodes.filter((n) => !taken.has(n.id) && nodeKeys.get(n.id)?.provider === true);
+  if (bare.length === 1 && candidates.length === 1) claim(bare[0], candidates[0]);
+  return pairs;
 }
 
 /** The nodes no hub machine claims: they keep a row of their own. */
-export function nodesWithoutHubMachine<N extends { hostname: string }>(machines: readonly HubMachine[], nodes: readonly N[]): N[] {
-  const claimed = new Set(machines.map((m) => nodeOfHubMachine(m, nodes)).filter((n): n is N => n !== null));
+export function nodesWithoutHubMachine<N extends { id: string }>(machines: readonly HubMachine[], nodes: readonly N[], nodeKeys: ReadonlyMap<string, NodeKeys>): N[] {
+  const claimed = new Set([...pairHubMachines(machines, nodes, nodeKeys).values()]);
   return nodes.filter((n) => !claimed.has(n));
 }
 
