@@ -5,7 +5,7 @@ import { detectScripts, resolveScript, MANIFESTS } from "../lib/project-scripts"
 import { augmentEnv, wrapPty, stripAnsi } from "../utils/path-env";
 import { getDescendantPids, killProcessTree } from "../lib/process-tree";
 import { getListeningPorts } from "../lib/listening-ports";
-import { portsInUse, type PortInUse } from "../lib/occupied-ports";
+import { ownersFromTrees, ownServerPort, portsInUse, type PortInUse } from "../lib/occupied-ports";
 import { getTerminalSessionById } from "./terminal";
 import { shellProcessKey } from "../../shared/background-shell-registry";
 import { awaitProcess, clampWaitTimeout, compileUntil, openWatch, watchesForProcess, WAIT_DEFAULT_TIMEOUT_MS } from "../lib/process-wait";
@@ -202,12 +202,12 @@ export function createProcessesRouter(ctx: AppContext): RouteHandler {
 
   /** Every listening port with the project whose tracked process tree owns it (any project, not just the asking one). */
   async function portsInUseAcrossProjects(): Promise<PortInUse[]> {
-    const owners = new Map<number, string>();
+    const trees: { projectPath: string; pids: number[] }[] = [];
     for (const sp of runningScripts.values()) {
-      if (!sp.pid) continue;
-      for (const pid of await getDescendantPids(sp.pid)) if (!owners.has(pid)) owners.set(pid, sp.projectPath);
+      if (sp.pid) trees.push({ projectPath: sp.projectPath, pids: [...(await getDescendantPids(sp.pid))] });
     }
-    return portsInUse(await getListeningPorts(), (pid) => owners.get(pid), Number(process.env.BUN_PORT) || 3333);
+    const owners = ownersFromTrees(trees);
+    return portsInUse(await getListeningPorts(), (pid) => owners.get(pid), ownServerPort(process.env));
   }
 
   /** Build the `{ scripts }` payload, optionally filtered to one project path. */
