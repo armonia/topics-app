@@ -8,7 +8,7 @@
  *
  * `expired: true` means the cursor is no longer known to the provider: the core
  * asks again with no cursor and a window start (`sinceMs`), never "from now".
- * The core calls `list` only here; `read` and `draft` belong to later tracks.
+ * `list` feeds the receiving round; `read` is the one call of `read_mail` (mail/read); `draft` belongs to a later track.
  */
 import { createSpawnAdapter, type AdapterResult, type AdapterRunner } from "../../schedule/deliver/adapter";
 import { withoutGatewayToken } from "../../lib/child-env";
@@ -85,20 +85,40 @@ export function parseListResponse(stdout: string): ListResponse {
   return { messages, cursor, more: body.more === true, expired };
 }
 
+/** One read call: the full text of one message, by the id the provider gave it. */
+export type ReadAdapter = (id: string) => Promise<string>;
+
+export function parseReadResponse(stdout: string): string {
+  let value: unknown;
+  try { value = JSON.parse(stdout); } catch { throw new AdapterError("the adapter did not answer JSON"); }
+  const body = value && typeof value === "object" ? (value as Record<string, unknown>).body : undefined;
+  if (typeof body !== "string") throw new AdapterError("the adapter answer has no body text");
+  return body;
+}
+
+/** Runs the adapter command of a mailbox with one request on stdin and returns its stdout. */
+async function runAdapter(box: Mailbox, runner: AdapterRunner, request: Record<string, unknown>): Promise<string> {
+  const adapter = box.adapter;
+  if (!adapter) throw new AdapterError(`mailbox ${box.name} has no adapter`);
+  const executable = adapter.argv[0] ?? "";
+  const resolved = executable.includes("/") || executable.includes("\\") ? executable : Bun.which(executable);
+  if (!resolved) throw new AdapterError(`the adapter "${executable}" was not found`);
+  const env: Record<string, string> = {};
+  for (const [name, value] of Object.entries(withoutGatewayToken(process.env))) if (typeof value === "string") env[name] = value;
+  Object.assign(env, adapter.env, { TOPICS_MAILBOX: box.name });
+  const result: AdapterResult = await runner({ argv: [resolved, ...adapter.argv.slice(1)], env, stdin: JSON.stringify(request) });
+  if (result.timedOut) throw new AdapterError("the adapter went over its time limit");
+  if (result.exitCode !== 0) throw new AdapterError(`the adapter exited with code ${result.exitCode}`);
+  return result.stdout;
+}
+
+const defaultRunner = () => createSpawnAdapter({ timeoutMs: LIST_TIMEOUT_MS, pipeGraceMs: 2_000 });
+
 /** The adapter of a mailbox as a command: argv from the setting, the request on stdin. */
-export function commandListAdapter(box: Mailbox, runner: AdapterRunner = createSpawnAdapter({ timeoutMs: LIST_TIMEOUT_MS, pipeGraceMs: 2_000 })): ListAdapter {
-  return async (request) => {
-    const adapter = box.adapter;
-    if (!adapter) throw new AdapterError(`mailbox ${box.name} has no adapter`);
-    const executable = adapter.argv[0] ?? "";
-    const resolved = executable.includes("/") || executable.includes("\\") ? executable : Bun.which(executable);
-    if (!resolved) throw new AdapterError(`the adapter "${executable}" was not found`);
-    const env: Record<string, string> = {};
-    for (const [name, value] of Object.entries(withoutGatewayToken(process.env))) if (typeof value === "string") env[name] = value;
-    Object.assign(env, adapter.env, { TOPICS_MAILBOX: box.name });
-    const result: AdapterResult = await runner({ argv: [resolved, ...adapter.argv.slice(1)], env, stdin: JSON.stringify({ op: "list", ...request }) });
-    if (result.timedOut) throw new AdapterError("the adapter went over its time limit");
-    if (result.exitCode !== 0) throw new AdapterError(`the adapter exited with code ${result.exitCode}`);
-    return parseListResponse(result.stdout);
-  };
+export function commandListAdapter(box: Mailbox, runner: AdapterRunner = defaultRunner()): ListAdapter {
+  return async (request) => parseListResponse(await runAdapter(box, runner, { op: "list", ...request }));
+}
+
+export function commandReadAdapter(box: Mailbox, runner: AdapterRunner = defaultRunner()): ReadAdapter {
+  return async (id) => parseReadResponse(await runAdapter(box, runner, { op: "read", id }));
 }
