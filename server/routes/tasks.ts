@@ -34,6 +34,7 @@ import { decodeMemoryQueueRef } from "../services/dispatch-memory-reference";
 import { confirmCardOrigin } from "../services/card-origin-notice";
 import { absorbRepeatedRequest } from "../services/card-dedupe";
 import { logActivity } from "../db/activity-log";
+import { handleMailRead } from "../mail/read/route";
 import { listPickerProjects, loadRegisteredProjects } from "../services/project-display-name";
 
 /**
@@ -1459,6 +1460,13 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       }
       broadcastToAll({ type: "mail-wait:changed", waitId: wait.id });
       return json({ waitId: wait.id, status: "open", parked: !!taskId, expiresAt: wait.expiresAt });
+    }
+    // POST /api/sessions/:sessionKey/mail/read and /mail/search: the two reading tools (change posta-per-gli-agenti, P7).
+    const mailReadRoute = matchRoute(pathname, "/api/sessions/:sessionKey/mail/:op");
+    if (mailReadRoute && method === "POST" && (mailReadRoute.op === "read" || mailReadRoute.op === "search")) {
+      const sess = provenSession(req, decodeURIComponent(mailReadRoute.sessionKey));
+      if (sess instanceof Response) return sess;
+      return handleMailRead(db, mailReadRoute.op, (await readJSON(req)) as Record<string, unknown> | null, json);
     }
     const mailWaitOne = matchRoute(pathname, "/api/sessions/:sessionKey/mail-waits/:waitId");
     if (mailWaitOne && method === "DELETE") {
