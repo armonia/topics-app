@@ -2,6 +2,8 @@
  * A card preview starts from an empty database, even when the previous preview
  * on the same port left one behind. A database with a migration this branch
  * does not have made the next server fail on boot with «duplicate column name».
+ *
+ * @covers PREVIEW-DATA-01
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
