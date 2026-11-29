@@ -638,7 +638,9 @@
 
     "server/services/external-proxy.ts": 926,
 
-    "server/services/preview-manager.ts": 925,
+    "server/services/preview-manager.test.ts": 982,
+
+    "server/services/preview-manager.ts": 1098,
 
     "server/services/relay-client.ts": 1300,
 
@@ -648,7 +650,7 @@
 
     "server/services/task-automerge.test.ts": 1103,
 
-    "server/services/task-automerge.ts": 1895,
+    "server/services/task-automerge.ts": 2026,
 
     "server/services/task-dispatcher-admission.test.ts": 812,
 
@@ -676,8 +678,9 @@
     },
 
     "server/services/task-dispatcher-remote-node.ts": {
-      "lines": 1974,
+      "lines": 1986,
       "why": [
+        "2026-11-29, project pause (card 79ab687d): 1799 -> 1927, the pause gate and the held-for-pause hand-off on the node lane.",
         "2026-11-29, stale verdict and shutdown mark for the pre-review measure (card c6069b16): 1935 -> 1974, +39 the card is re-read before the verdict applies, a wall-clock ceiling, the unmeasured answer kept apart from a green, and the measuring cards marked interrupted at shutdown.",
         "2026-11-29, inherited red and node delivery (card 01fa491e): 1799 -> 1935, +136 the node delivery is measured against the same gates as a local one before it enters review, and a red that main shows too is held as a wait with its reason instead of bounced to the agent.",
         "2026-11-27, `null` is absence, not a hiccup (card a16ec772): 1671 -> 1799, +128 `mirroredMedia` split into `missingPaths` (the node's own `null`, mirrored once with a note naming the gone attachment) and `retryPaths` (an exception, retried up to NODE_MEDIA_RETRY_POLLS and then mirrored the same way), with `mediaRetries` on the NodeSlot counting the latter per comment.",
@@ -770,7 +773,7 @@
 
   "exceptions": {
     "server/services/tasks/status.ts": {
-      "why": "deferForWait parks a card on a mail wait's own deadline instead of the 24-hour cap (mail wait tracks E2, card 748359f4): raised 1840 -> 1969 across the merge with origin/main and this card's commits; the exception clears once this branch is in main and the base ref catches up.",
+      "why": "deferForWait parks a card on a mail wait's own deadline instead of the 24-hour cap (mail wait tracks E2, card 748359f4), plus the paused-by-project-limit queue reason (card 79ab687d): raised 1840 -> 1969 across the merge with origin/main and this card's commits; the exception clears once this branch is in main and the base ref catches up.",
       "expires": "2026-12-15"
     },
 
@@ -783,7 +786,7 @@
       "expires": "2026-12-31"
     },
     "server/services/task-automerge.ts": {
-      "why": "Land no longer refuses a checkout for any modified file, only an overlap with what the merge changes (card d6b0fdf4); the foreign-ancestry probe moved to a scratch worktree so it never resets a live checkout: raised 1765 -> 1895 across this card's commits; the exception clears once this branch is in main and the base ref catches up.",
+      "why": "Land no longer refuses a checkout for any modified file, only an overlap with what the merge changes (card d6b0fdf4); the foreign-ancestry probe moved to a scratch worktree so it never resets a live checkout: raised 1765 -> 1895 across this card's commits. Raised again 1895 -> 2026 by card d0594aca: the manual-merge manifest repair must report back through onRealigned, or the foreign-commits gate recounts ahead against a stale total. The exception clears once this branch is in main and the base ref catches up.",
       "expires": "2026-12-15"
     },
 
@@ -810,6 +813,16 @@
     "server/providers/native/auth.ts": {
       "why": "Entered main over the threshold before this gate could refuse it (card f3c5a186); to be split in its own card.",
       "expires": "2026-12-31"
+    },
+
+    "server/services/preview-manager.ts": {
+      "why": "D20 visual proof wired into every exit branch (own evidence, placeholder/503, blank shot), not only the happy path (card 2acf8de5): raised 925 -> 1098 in the same commit; the exception clears once this branch is in main and the base ref catches up.",
+      "expires": "2026-12-15"
+    },
+
+    "server/services/preview-manager.test.ts": {
+      "why": "New tests for the three D20 exit branches that used to skip the visual proof silently (card 2acf8de5): new offender at 982 in the same commit; the exception clears once this branch is in main and the base ref catches up.",
+      "expires": "2026-12-15"
     }
   }
 }
