@@ -199,6 +199,8 @@ export interface TasksRouterOpts {
   onAutoLand?: (api: {
     /** Measure a node delivery's bar, then land it by itself if the verdict allows. */
     measureNodeDelivery: (taskId: string) => Promise<void>;
+    /** The bar measured while the card is still with its agent: the red to hand back, or null. */
+    measureNodeDeliveryBeforeReview: (taskId: string) => Promise<string | null>;
     /** Re-run the verdict over every review card: lost timers do not strand a card. */
     sweepAutoLand: () => Promise<number>;
   }) => void;

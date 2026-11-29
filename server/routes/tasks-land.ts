@@ -1,6 +1,7 @@
 /**
  * Landing a task on main: the queue, the auto lander, the land itself, deploy and publish.
  */
+import { formatChecksComment } from "../services/review-checks";
 import { REVIEWER_ANSWER_NOTE } from "../services/red-bounce";
 import { isAgentWorking } from "../../shared/board";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
@@ -243,6 +244,13 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       if (await bounceRed(projectId, taskId)) return;
       return afterDelivery(projectId, taskId);
     },
+    // The red the agent reads before review: only the card's own, an inherited one is no reason to hold it back.
+    redComment: async (taskId) => {
+      const t = svc.get(taskId)?.task;
+      if (!t || t.checksState !== "fail") return null;
+      if (await ciPhase.inheritedRedOf(t.projectId, t).catch(() => null)) return null;
+      return formatChecksComment(t.checks ?? [], { commit: t.checksCommit });
+    },
     note: (taskId, text) => {
       try { svc.addComment({ taskId, author: "system", kind: "service", content: text }); }
       catch { /* best-effort: the log line is the fallback record */ }
@@ -431,7 +439,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     return asked;
   }
   try {
-    opts?.onAutoLand?.({ measureNodeDelivery: (taskId) => nodeMeter.measure(taskId), sweepAutoLand });
+    opts?.onAutoLand?.({ measureNodeDelivery: (taskId) => nodeMeter.measure(taskId), measureNodeDeliveryBeforeReview: (taskId) => nodeMeter.measureBeforeReview(taskId), sweepAutoLand });
   } catch { /* the host wiring is best-effort */ }
 
   /**

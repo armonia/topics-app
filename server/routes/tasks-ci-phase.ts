@@ -17,7 +17,7 @@ import { measureIntegration } from "../services/integration-measure";
 import { describeMainRed, MAIN_RED_MODEL, mainRedKey, mainRedTitle, watchMainCi, type MainCiOutcome, type MainCiPort } from "../services/main-ci-watch";
 import { personPlace, scheduledReviewCmd } from "../services/auto-land";
 import { readWorkflowRules } from "../services/board-workflow";
-import { MAIN_RED_NOTE, MAX_AUTO_BOUNCES, bouncesSinceHuman, redBounceMessage, redBounceVerdict, scheduledBounceMessage } from "../services/red-bounce";
+import { INHERITED_RED_WAIT, INHERITED_RED_WINDOW_MS, MAIN_RED_NOTE, MAX_AUTO_BOUNCES, inheritedRed, inheritedRedCheck, bouncesSinceHuman, redBounceMessage, redBounceVerdict, scheduledBounceMessage } from "../services/red-bounce";
 import { claimedMainShas, commitsSinceMain, deliveryClaimWords, landIsDeniedInWords, falseMainClaims, mainClaimReviewNote } from "../services/scheduled-review-sense";
 import { formatChecksComment } from "../services/review-checks";
 import type { TaskDispatcher } from "../services/task-dispatcher";
@@ -70,6 +70,71 @@ export function createCiPhase(deps: CiPhaseDeps) {
    * resume of the bound session, or the queue when nobody is bound (a node
    * delivery, a released binding). `true` = the card left review.
    */
+  /** The jobs red on the newest commit of main that has an answer: [] = green, null = unknown or pending. */
+  async function mainFailedJobs(projectId: string): Promise<string[] | null> {
+    if (!deps.mainCiPort) return null;
+    const port = await deps.mainCiPort(projectId).catch(() => null);
+    if (!port) return null;
+    try {
+      for (const c of await port.recent()) {
+        const v = await port.verdict(c.sha);
+        if (v.state === "pending") return null;
+        if (v.state === "none") continue;
+        return v.state === "pass" ? [] : v.failed;
+      }
+    } catch { /* unknown stays unknown */ }
+    return null;
+  }
+
+  /** How many OTHER cards of the project are red on this check right now, inside the window. */
+  function otherCardsRedOn(projectId: string, taskId: string, check: string): number {
+    let rows: Array<{ checks_json: string | null; updated_at: string }> = [];
+    try {
+      rows = deps.db.query("SELECT checks_json, updated_at FROM tasks WHERE project_id = ? AND id <> ? AND archived = 0 AND status = 'review' AND checks_state = 'fail'").all(projectId, taskId) as typeof rows;
+    } catch { return 0; }
+    const since = Date.now() - INHERITED_RED_WINDOW_MS;
+    let n = 0;
+    for (const r of rows) {
+      if (Date.parse(r.updated_at) < since) continue;
+      try {
+        const parsed = JSON.parse(r.checks_json ?? "[]") as Array<{ name?: string; ok?: boolean }>;
+        if (Array.isArray(parsed) && parsed.some((c) => c.ok === false && c.name === check)) n += 1;
+      } catch { /* unreadable row: not counted */ }
+    }
+    return n;
+  }
+
+  /** The failing check of this card that main (or three other cards) shows red too, or null. */
+  async function inheritedRedOf(projectId: string, t: Task, known?: string[] | null): Promise<string | null> {
+    const mainFailed = known === undefined ? await mainFailedJobs(projectId) : known;
+    const failed = (t.checks ?? []).filter((r) => !r.ok).map((r) => r.name);
+    return inheritedRed(failed, mainFailed ?? [], (name) => otherCardsRedOn(projectId, t.id, name));
+  }
+
+  /**
+   * A red that is not the card's own waits instead of bouncing (`INHERITED_RED_WAIT`). The wait is released
+   * when main no longer shows that check red: the card is then measured again from scratch, which realigns it.
+   * `true` = the card stays put (waiting), so the caller must not bounce it.
+   */
+  async function holdInheritedRed(projectId: string, t: Task): Promise<boolean> {
+    const waited = inheritedRedCheck(t.waitReason);
+    const mainFailed = await mainFailedJobs(projectId);
+    if (waited) {
+      if (mainFailed === null || mainFailed.includes(waited)) return true;
+      deps.db.run("UPDATE tasks SET wait_reason = NULL, wait_since = NULL, wait_streak = 0, checks_state = NULL, checks_commit = NULL WHERE id = ?", [t.id]);
+      const fresh = deps.svc.get(t.id, { projectId })?.task;
+      if (fresh) deps.broadcast({ type: "task:updated", projectId, task: fresh });
+      return true;
+    }
+    const check = await inheritedRedOf(projectId, t, mainFailed);
+    if (!check) return false;
+    deps.db.run("UPDATE tasks SET wait_reason = ?, wait_since = ?, wait_streak = 0 WHERE id = ?", [INHERITED_RED_WAIT + check, new Date().toISOString(), t.id]);
+    const fresh = deps.svc.get(t.id, { projectId })?.task;
+    if (fresh) deps.broadcast({ type: "task:updated", projectId, task: fresh });
+    console.warn(`[red-bounce] ${t.id.slice(0, 8)} in attesa: rosso ereditato (${check})`);
+    return true;
+  }
+
   async function bounceRed(projectId: string, taskId: string): Promise<boolean> {
     let got: ReturnType<typeof deps.svc.get>;
     try { got = deps.svc.get(taskId, { projectId }); } catch { return false; }
@@ -90,6 +155,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
       }
       return false;
     }
+    if (await holdInheritedRed(projectId, t)) return false;
     const message = redBounceMessage(verdict.round, formatChecksComment(t.checks ?? [], { commit: t.checksCommit }));
     return sendBackToAgent(projectId, taskId, message);
   }
@@ -771,7 +837,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
   }
 
   return {
-    bounceRed, bounceWithReason, enterCiPhase, afterDelivery, returnToCiPhase, boardHasCiPhase, boardCiMode, landThenMeasure, resumeAfterMeasures, watchMain, watchMainAll, sweepAfterLand,
+    bounceRed, inheritedRedOf, bounceWithReason, enterCiPhase, afterDelivery, returnToCiPhase, boardHasCiPhase, boardCiMode, landThenMeasure, resumeAfterMeasures, watchMain, watchMainAll, sweepAfterLand,
     pending: (projectId: string) => integration.pending(projectId),
     pendingAfter: (projectId: string) => afterQueue.pending(projectId),
     idleAfter: (projectId: string) => afterQueue.idle(projectId),

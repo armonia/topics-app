@@ -28,6 +28,8 @@ export const MAX_AUTO_BOUNCES = 3;
 
 /** The first words of the note every bounce leaves: it is also how bounces are counted. */
 export const RED_BOUNCE_NOTE = "Rimandata da sola all'agente: i check sono rossi";
+/** The note a node delivery gets when its bar is red BEFORE it enters review: it uses no review round, but is capped by the same number. */
+export const NODE_PRE_REVIEW_RED_NOTE = "Consegna dal nodo non entrata in review: i check sono rossi"; // allow-italian: the agent-facing wording is the data
 /** The scheduled review's own note: its send-backs are not about a red bar, but they count in the same rounds. */
 export const SCHEDULED_BOUNCE_NOTE = "Rimandata dal ripasso a orario";
 /** First words of the reply the scheduled review gives to an agent's own question (sent as is, no round used). */
@@ -53,6 +55,31 @@ export function reopenedByMainRed(comments: readonly RedBounceComment[]): boolea
     if (c.author === "system" && c.content.startsWith(MAIN_RED_NOTE)) return true;
   }
   return false;
+}
+
+/** First words of the `wait_reason` a card gets while its red is inherited: the rest is the check name. */
+export const INHERITED_RED_WAIT = "rosso ereditato da main: "; // allow-italian: the board-facing wording is the data
+
+/** Same red on this many different cards (this one included) within the window counts as inherited. */
+const INHERITED_RED_CARDS = 3;
+export const INHERITED_RED_WINDOW_MS = 3 * 3_600_000;
+
+/** The check a `wait_reason` names, or null when the reason is not an inherited red. */
+export function inheritedRedCheck(waitReason: string | null | undefined): string | null {
+  return waitReason?.startsWith(INHERITED_RED_WAIT) ? waitReason.slice(INHERITED_RED_WAIT.length) : null;
+}
+
+/**
+ * The failing check that is not the card's fault, or null. A red is inherited when the same check is red on the
+ * latest measured commit of main, or on the same rows of `INHERITED_RED_CARDS` or more different cards inside
+ * the window (`otherCardsRed` counts the OTHER cards).
+ */
+export function inheritedRed(failedChecks: readonly string[], mainFailed: readonly string[], otherCardsRed: (check: string) => number): string | null {
+  for (const name of failedChecks) {
+    if (mainFailed.includes(name)) return name;
+    if (otherCardsRed(name) + 1 >= INHERITED_RED_CARDS) return name;
+  }
+  return null;
 }
 
 export interface RedBounceCard {
