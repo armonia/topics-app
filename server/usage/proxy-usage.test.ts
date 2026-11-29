@@ -6,9 +6,16 @@
  * per folder and branch, input and output apart, and the CSV the hub exported.
  * @covers HUBBR-12
  */
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { aggregateProxyUsage, localMidnight, proxyUsageCsv, usageBuckets } from "./proxy-usage";
+import { restoreTimeZone, systemClock, systemDay } from "../../tests/helpers/system-clock";
 import { PROXY_ROW_CAP, parseUsageDays, parseUsageFilter, repoKey, usageFilterQuery } from "../../shared/hub-usage";
+
+// The windows start at the user's midnight, i.e. `deviceTimeZone()` (here $TZ). The fixture
+// below is written with local `Date` parts, so the device zone and the process zone are the same one.
+let savedTz: string | undefined;
+beforeAll(() => { savedTz = process.env.TZ; process.env.TZ = "UTC"; });
+afterAll(() => restoreTimeZone(savedTz));
 
 const HOUR = 3_600_000;
 // A Wednesday at 15:30 local time.
@@ -28,6 +35,35 @@ describe("HUBBR-12: proxy usage summed on the server", () => {
     expect(week.buckets).toHaveLength(7);
     expect(week.buckets[6]).toBe(localMidnight(NOW));
     expect(week.sinceMs).toBe(localMidnight(NOW, 6));
+  });
+
+  // The user's midnight, in three zones with stable rules, read back from the operating system.
+  test.each(["Europe/Rome", "America/New_York", "Asia/Kolkata"] as const)("%s: every window starts at 00:00 of the user's wall clock", (zone) => {
+    process.env.TZ = zone;
+    try {
+      const now = Date.parse("2026-11-04T15:30:00Z");
+      for (const back of [0, 1, 6]) {
+        const start = localMidnight(now, back);
+        expect(systemClock(zone, start)).toBe("00:00");
+      }
+      expect(systemDay(zone, localMidnight(now, 0))).toBe(systemDay(zone, now));
+      const week = usageBuckets(7, now);
+      expect(week.buckets).toHaveLength(7);
+      for (const b of week.buckets) expect(systemClock(zone, b)).toBe("00:00");
+    } finally {
+      process.env.TZ = "UTC";
+    }
+  });
+
+  test("a week that crosses the night the clocks go back has days of 25 hours, not 24", () => {
+    process.env.TZ = "America/New_York";
+    try {
+      const week = usageBuckets(7, Date.parse("2026-11-04T15:30:00Z")).buckets;
+      const lengths = week.slice(1).map((b, i) => (b - week[i]!) / HOUR);
+      expect(lengths).toContain(25);
+    } finally {
+      process.env.TZ = "UTC";
+    }
   });
 
   test("tokens weigh cache reads a tenth and dollars follow the list price", () => {
