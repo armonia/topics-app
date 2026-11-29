@@ -24,11 +24,15 @@ function fakePlaywright(bodyText = "") {
     gotos: [] as string[],
     contextsClosed: 0,
     browserClosed: 0,
+    screenshotOpts: [] as Record<string, unknown>[],
   };
   let connected = false;
   const page = {
     goto: async (url: string) => { calls.gotos.push(url); },
-    screenshot: async (o: { path: string }) => { writeFileSync(o.path, "png-bytes"); },
+    screenshot: async (o: { path: string; type?: string; quality?: number }) => {
+      calls.screenshotOpts.push(o);
+      writeFileSync(o.path, "png-bytes");
+    },
     evaluate: async () => bodyText,
   };
   const browser = {
@@ -78,6 +82,34 @@ describe("preview browser (KANBAN-119)", () => {
     expect(calls.contextsClosed).toBe(1);
     // Playwright's signal listeners must stay off (see browser-service.ts).
     expect(calls.launchOpts[0]).toMatchObject({ headless: true, handleSIGTERM: false, handleSIGINT: false, handleSIGHUP: false });
+    expect(calls.screenshotOpts[0]).toMatchObject({ type: "png" });
+    expect(calls.screenshotOpts[0]!.quality).toBeUndefined();
+    await pb.close();
+  });
+
+  // D20's visual proof asks for a lossy format (3440px PNGs never leave the
+  // repo's history once committed): the `format`/`quality` options passed to
+  // `screenshot()` must reach the real `page.screenshot()` call unchanged.
+  test("format: \"jpeg\" reaches page.screenshot() with its quality, default 70", async () => {
+    const { calls, pw } = fakePlaywright();
+    const pb = createPreviewBrowser({ loadPlaywright: async () => pw, sleep: noSleep, log: quiet });
+    const out = join(mkdtempSync(join(tmpdir(), "preview-browser-")), "shot.jpg");
+
+    const ok = await pb.screenshot("http://localhost:4100/", out, { width: 3440, format: "jpeg" });
+
+    expect(ok).toBe(true);
+    expect(calls.screenshotOpts[0]).toMatchObject({ type: "jpeg", quality: 70 });
+    await pb.close();
+  });
+
+  test("format: \"jpeg\" with an explicit quality overrides the default", async () => {
+    const { calls, pw } = fakePlaywright();
+    const pb = createPreviewBrowser({ loadPlaywright: async () => pw, sleep: noSleep, log: quiet });
+    const out = join(mkdtempSync(join(tmpdir(), "preview-browser-")), "shot.jpg");
+
+    await pb.screenshot("http://localhost:4100/", out, { width: 375, format: "jpeg", quality: 40 });
+
+    expect(calls.screenshotOpts[0]).toMatchObject({ type: "jpeg", quality: 40 });
     await pb.close();
   });
 
