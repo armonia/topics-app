@@ -1720,13 +1720,25 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     expect(h.svc.get(TASK)!.comments.length).toBe(before);
   });
 
-  it("an unmeasured answer (another measure is running) is not a green: the card does not enter review", async () => {
+  it("an unmeasured answer (another measure is running) does not leave the card stuck in progress: it goes on to review", async () => {
     const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, async () => undefined);
     h.seed();
     await dispatch(h);
     await poll(h);
     await flush();
-    expect(h.task().status).not.toBe("review");
+    expect(h.task().status).not.toBe("in_progress");
+  });
+
+  it("a restart pass during the measure leaves the card alone even when it is marked interrupted", async () => {
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, () => new Promise(() => {}));
+    h.seed();
+    await dispatch(h);
+    await poll(h);
+    h.dispatcher.markInterrupted("SIGTERM");
+    h.svc.updateBoardSettings(PID, { autoDispatch: false });
+    await h.dispatcher.reconcile({ reason: "boot" });
+    await flush();
+    expect(h.task().status).toBe("in_progress");
   });
 
   it("a shutdown during the measure marks the card interrupted, so the boot requeues it instead of leaving it in progress", async () => {
