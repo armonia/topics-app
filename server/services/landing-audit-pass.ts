@@ -123,9 +123,11 @@ function landingAuditDeps(deps: AuditWiring, listCandidates: () => AuditTask[], 
       // Not on main by line content is not the last word: a squash commit can carry
       // this card's tag or its branch name in its subject, or the identical
       // patch can already be on main under ANOTHER card's name
-      // (`squashLandedOnMain`). Asked only here, and only to RETIRE "unlanded":
-      // never to produce it, so a coincidence of wording cannot create a debt.
-      if (state === "unlanded") {
+      // (`squashLandedOnMain`). Asked here, and only to RETIRE "unlanded" or a
+      // "superato" (someone else's later commit on the same files) that is
+      // actually the SAME patch landed under that other card's name: never to
+      // produce an accusation, so a coincidence of wording cannot create a debt.
+      if (state === "unlanded" || verdetto.esito === "superato") {
         const own = branchAlive
           ? await listOwnCommits(repoPath, task.deliveryBranch!, { mainRef })
           : task.deliveryCommit ? [task.deliveryCommit] : [];

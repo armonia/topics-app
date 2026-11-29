@@ -34,10 +34,12 @@ function git(cwd: string, ...args: string[]): string {
   return new TextDecoder().decode(r.stdout).trim();
 }
 
-function commit(repo: string, file: string, body: string, msg: string): string {
+function commit(repo: string, file: string, body: string, msg: string, date?: string): string {
   writeFileSync(join(repo, file), body);
   git(repo, "add", "-A");
-  git(repo, "commit", "-q", "-m", msg);
+  const env = date ? gitEnv({ GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }) : gitEnv();
+  const r = Bun.spawnSync(["git", "-C", repo, "commit", "-q", "-m", msg], { stdout: "pipe", stderr: "pipe", env });
+  if (r.exitCode !== 0) throw new Error(new TextDecoder().decode(r.stderr));
   return git(repo, "rev-parse", "HEAD");
 }
 
@@ -281,23 +283,32 @@ describe("a squash with no merge of its own still clears the debt", () => {
   test("the identical patch landed under ANOTHER card's name retires the accusation", async () => {
     // Two cards did the same work; card A's squash reached main first under its
     // own name, and card B is asked about its OWN (still-alive) commit.
+    //
+    // Dates are pinned (GIT_COMMITTER_DATE) instead of left to wall-clock time:
+    // `cercaSupersessione` compares committer dates as ISO strings at second
+    // precision, and a runner fast enough to land two commits in the same
+    // second used to flip the verdict depending on how slow the machine was
+    // (CI timeout on 2026-11-29, run 46269703643). The follow-up commit on main
+    // is pinned five seconds after the branch work, well clear of that tie.
     const idA = "card-duplicata-a-01";
     const idB = "card-duplicata-b-02";
     const base = git(repo, "rev-parse", "main");
+    const t0 = "2026-01-01T00:00:00+00:00";
+    const t5 = "2026-01-01T00:00:05+00:00";
 
     const sameContent = [40, 41, 42].map(RIGA).join("");
     git(repo, "checkout", "-q", "-b", "topics/duplicata-b", base);
-    const ownB = commit(repo, "duplicato.ts", sameContent, "il lavoro, fatto una volta");
+    const ownB = commit(repo, "duplicato.ts", sameContent, "il lavoro, fatto una volta", t0);
 
     git(repo, "checkout", "-q", "main");
     git(repo, "checkout", "-q", "-b", "topics/duplicata-a", base);
-    commit(repo, "duplicato.ts", sameContent, "lo stesso lavoro, rifatto da un'altra card");
+    commit(repo, "duplicato.ts", sameContent, "lo stesso lavoro, rifatto da un'altra card", t0);
     git(repo, "checkout", "-q", "main");
     git(repo, "merge", "--no-ff", "-q", "-m", `merge task ${idA}: il lavoro`, "topics/duplicata-a");
     // Main moved on past the squash: the file's CURRENT content no longer matches,
     // so a plain tree-content index would miss it. Only the HISTORY still carries
     // the matching patch, which is what the fix must go and ask.
-    commit(repo, "duplicato.ts", [43, 44, 45].map(RIGA).join(""), "main continua a evolvere lo stesso file");
+    commit(repo, "duplicato.ts", [43, 44, 45].map(RIGA).join(""), "main continua a evolvere lo stesso file", t5);
 
     const b = banco({ id: idB, deliveryBranch: "topics/duplicata-b", deliveryCommit: ownB });
     await auditOneLanding(b.wiring, idB);

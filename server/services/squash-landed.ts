@@ -17,10 +17,10 @@
  * CONTENT: a commit's diff with its blob ids and hunk line numbers stripped
  * (`normalizePatch`, task-automerge.ts — the in-process `git patch-id`) is the
  * same whether git replayed it byte-for-byte or a human re-typed it under
- * another card. This only RETIRES an accusation that content-line matching
- * already made (`classifyBranchLanding`/`classifyCommitLanding` say "fuori"); // allow-italian: literal esito value
- * it never raises one of its own, so a genuine debt is never waved through by
- * a coincidence of wording.
+ * another card. This only RETIRES a verdict that content-line matching
+ * already made ("fuori", or "superato" by a commit that turns out to BE that // allow-italian: literal esito values
+ * other card's landing); it never raises one of its own, so a genuine debt is
+ * never waved through by a coincidence of wording.
  */
 import { cardTag } from "./ci-supersede";
 import { defaultRunGit, type GitRunner } from "./own-commits";
