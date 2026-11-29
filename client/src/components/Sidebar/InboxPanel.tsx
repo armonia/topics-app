@@ -53,6 +53,7 @@ import { WARNING_TEXT, DANGER_TEXT } from '../../lib/popoverStyles';
 import { useSharedNow } from '../../state/useSharedNow';
 import { BellTime, HubRow, RowShell, useBellButton } from './BellRows';
 import { History } from './BellHistory';
+import { MailWaitsList } from '../MailWaits/MailWaitsList';
 
 const REASON_ICON: Record<string, LucideIcon> = {
   question: MessageCircleQuestion,
@@ -280,6 +281,7 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
                 }}
               </GroupSection>
             ))}
+            <MailWaitsList />
           </>
         ) : (
           <History

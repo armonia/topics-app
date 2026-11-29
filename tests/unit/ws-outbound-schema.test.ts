@@ -231,6 +231,7 @@ describe('outbound registry contract', () => {
       'machine:deleted',
       'machine:updated',
       'machine:upserted',
+      'mail-wait:changed',
       'memory:pressure',
       'memory:updated',
       'message',
@@ -453,8 +454,9 @@ describe('outbound registry contract', () => {
   // 110 -> 111: `primary:hold`, this server booted after a primary switch and
   // writes nothing until every paired node confirms. Sender
   // `server/lib/primary-boot-hold.ts`.
-  test('all 111 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(111);
+  // 111 -> 112: `mail-wait:changed`, a wait for a mail was made, withdrawn or answered.
+  test('all 112 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(112);
   });
 });
 
