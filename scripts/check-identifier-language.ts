@@ -90,6 +90,9 @@ export const PROJECT_WORDS = new Set([
   "ndjson",
   // prefs: the everyday short form of "preferences" in a state module name (`client/src/state/readableViewPrefs.ts`, card db3c451c).
   "prefs",
+  // ubuntu, aws, pem: product and format names used as test fixture identifiers
+  // (`server/lib/machine-security-ssh.test.ts`, `server/lib/secret-redaction.test.ts`).
+  "ubuntu", "aws", "pem",
   // litestream: the SQLite replication tool the primary claim restores from (`server/lib/primary-claim-litestream.test.ts`); a product name, not a word.
   "litestream",
   // plaintext: the cryptography term for unencrypted data (`scripts/probe-claim-loss.ts` checks the replica never holds it); the dictionary lacks it.
