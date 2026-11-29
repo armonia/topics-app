@@ -1,5 +1,49 @@
 [
   {
+    "version": "2.5.43",
+    "date": "2026-11-29",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Lavori agente: un turno chiuso con avviso (rifiuto, max_tokens, vuoto) chiude in errore, non ok",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Repair-order realign reports back through onRealigned",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "check-design-system back to --changed on pull requests until node cards get a visual proof",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.42",
+    "date": "2026-11-29",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "an answered question that still reads running keeps its one-line recap instead of auto-opening its card",
+          "en": "",
+          "scope": "chat",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": []
+    }
+  },
+  {
     "version": "2.5.41",
     "date": "2026-11-29",
     "sections": {
@@ -9,6 +53,16 @@
       "internal": [
         {
           "it": "nodes/runs: a backlog copy blocked by a live dependent stays claimable, blocks the resend too",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail in attesa: la spec chiude il cassetto sul telefono e accetta l'etichetta in elenco",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Realign su origin/main; test dei lavori agent riusano migratedDb, runsOf e insertJob dei comandi (check:dup sotto baseline)",
           "en": "",
           "scope": null
         }
@@ -34,10 +88,71 @@
           "scope": null
         },
         {
+          "it": "Mail in attesa: banner su card e chat, elenco delle attese aperte, stati visibili (P6)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "lo step native git status parity manca --timeout, muore a 5s su Windows lento",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Mail in attesa: rotte della UI in un modulo a parte, nomi in inglese per i gate",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "aggiorna durate shard dal nightly del 2026-11-29 [skip ci]",
           "en": "",
           "scope": "e2e",
           "breaking": false
+        },
+        {
+          "it": "Re-measure: webkit ask-user-question failed under load 47 on a spec this branch does not touch",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Prova visiva del banner di attesa mail a 375, 768, 1440 e 3440 px",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail in attesa: pulsante annulla con il Button della board",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail in attesa: il test delle rotte dichiara il requisito",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail in attesa: i cataloghi nell'elenco dei cataloghi di traduzione",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Re-measure: browser-host-away and topics-check failed on specs this branch does not touch",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail in attesa: il test delle rotte copre MAIL-06",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Re-measure: webkit ask-user-question multi-client flake, a spec this branch does not touch",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail in attesa: la spec e2e cerca Annulla dal suo contenitore",
+          "en": "",
+          "scope": null
         }
       ]
     }
@@ -47,7 +162,14 @@
     "date": "2026-11-29",
     "sections": {
       "new": [],
-      "fixes": [],
+      "fixes": [
+        {
+          "it": "renumber D20 visual-proof requirement to KANBAN-129 after merge clash with the snooze feature's KANBAN-128",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ],
       "perf": [],
       "internal": [
         {
@@ -84,6 +206,54 @@
           "breaking": false
         },
         {
+          "it": "Drawer del task: dettagli e consegna in testa, conversazione sotto",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "drawer del task con testa compatta, conversazione sempre di default",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "commenti e porta del pannello consegna allineati alla testa compatta",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Re-measure the pre-review gate: primary-role-two-servers fails to boot its child servers here, no server or shared file in this diff",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "primary-role-two-servers: the spawned servers opt out of worktree isolation so the tunnel port survives when the suite runs from an agent worktree",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "video setting moved to file level, Playwright refuses it in a describe group",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Head strip: one open region at a time, capped at 30vh; decision buttons keep the touch target on coarse pointers",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Head strip no longer closes the workspace when a region opens (side by side they coexist)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "primary-role-two-servers: drop the duplicate worktree opt-out main already carries",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "e2e F02: the slow tool runs 1200 ms, past the 250 ms anti-flash delay, and the wait names whether the body never opened or never closed",
           "en": "",
           "scope": null
@@ -104,7 +274,17 @@
           "scope": null
         },
         {
+          "it": "Re-measure the delivery: the previous commit got no CI verdict",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Mail waits: regenerate migrations manifest in version order after merging main",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Il riallineamento riordina il manifest delle migration anche quando main è già dentro il ramo (fusione a mano con merge=union)",
           "en": "",
           "scope": null
         },
@@ -114,7 +294,37 @@
           "scope": null
         },
         {
+          "it": "Riporta sotto i tetti di bloat il riordino del manifest",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Il riordino del manifest migration funziona anche sui rami piantati senza worktree",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Lavori programmati: porta della chat vera per l'azione agent, esecutore registrato al boot, testo finale su stdout_tail, archivio al spegnimento",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Il riordino del manifest migration controlla il commit e la rigenerazione, e lo dice nel log",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Re-run CI: e2e chat red unrelated to the node hostname and identity changes",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Realign su origin/main; agent-chat-door test dichiara @covers SCHED-05",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Bound the group scan's mkdir retry so a dead TMPDIR cannot spin a leader forever",
           "en": "",
           "scope": null
         },
@@ -137,10 +347,20 @@
           "breaking": false
         },
         {
+          "it": "Head strip: the one «more» toggle is a known raw control in the design baseline",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "follow a content change in the layout phase of its render",
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Rilancia la CI: l'unico rosso e' F02 di chat-transcript-motion, che questo ramo non tocca",
+          "en": "",
+          "scope": null
         },
         {
           "it": "the open/close animation starts from its first painted frame",
@@ -172,6 +392,11 @@
         },
         {
           "it": "swap-exhausted test: the third round is a third registered run, not a marker file the shell may touch twice",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Re-measure: F02 chat-transcript-motion failed on a commit this branch does not touch",
           "en": "",
           "scope": null
         },
@@ -406,9 +631,27 @@
       "new": [],
       "fixes": [
         {
+          "it": "D20 proof runs even behind own evidence or a dead page, git identity covered",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "lint:design-system --changed uses a lone comma, not an empty string",
           "en": "",
           "scope": "land",
+          "breaking": false
+        },
+        {
+          "it": "close review gaps on the agent job action (R15-R20)",
+          "en": "",
+          "scope": "schedule",
+          "breaking": false
+        },
+        {
+          "it": "red CI static guards after D20 merge -- reuse holdsOwnEvidence, drop stale sync-spawn-scan entries",
+          "en": "",
+          "scope": null,
           "breaking": false
         }
       ],
@@ -423,6 +666,12 @@
           "it": "Mail waits: realign with origin/main, record status.ts growth and dup baseline after merge",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "record D20 visual-proof wiring growth in the bloat baseline",
+          "en": "",
+          "scope": null,
+          "breaking": false
         },
         {
           "it": "Mail waits: use example.* domains in address.ts RFC 5322 comment",
@@ -494,6 +743,12 @@
           "breaking": false
         },
         {
+          "it": "D20 visual proof self-commits, costs less, and the PR gate reads its real base",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "static design-system gate matches ci.yml's --changed \"\" form",
           "en": "",
           "scope": "land",
@@ -526,6 +781,11 @@
           "breaking": false
         },
         {
+          "it": "Etichetta famiglia: il figlio in piccolo (token mini), la madre a token compact",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Mail waits: RFC 5322 sender, DMARC bound to the sender's domain, claim held on the wait, cancel releases the card",
           "en": "",
           "scope": null
@@ -546,7 +806,17 @@
           "scope": null
         },
         {
+          "it": "Pastiglie riga Board: il nome della madre viene dall'indice completo, mai dall'id nudo",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Mail waits: tag the right rules, catalog the two new MCP tools, test the forged-sender parser",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Fix gates-ci red on the agent action of scheduled jobs",
           "en": "",
           "scope": null
         },
@@ -616,7 +886,14 @@
     "version": "2.5.31",
     "date": "2026-11-28",
     "sections": {
-      "new": [],
+      "new": [
+        {
+          "it": "write visual-proof.json automatically on delivery, re-enable the PR form of check-design-system",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ],
       "fixes": [],
       "perf": [],
       "internal": [
@@ -862,6 +1139,11 @@
           "scope": null
         },
         {
+          "it": "Add the agent action to the scheduled-jobs engine",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "trace the auto-merge intent spec to KANBAN-127",
           "en": "",
           "scope": "board",
@@ -1030,6 +1312,11 @@
       "perf": [],
       "internal": [
         {
+          "it": "Spec project-merge: la colonna progetto della tabella vive solo nella vista di tutte le board, coperta da project-family-label",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Extract chat preview flow into preview-chat.ts",
           "en": "",
           "scope": null
@@ -1119,6 +1406,11 @@
           "en": "",
           "scope": "schedule",
           "breaking": false
+        },
+        {
+          "it": "Dichiara il requisito coperto dai test dell'etichetta madre · figlio",
+          "en": "",
+          "scope": null
         },
         {
           "it": "Primary switch: context files and agent engine settings travel with the instance list, a no_space refusal leaves the sender the primary (test), the probe resumes by session id and asks the real door",
@@ -1753,6 +2045,12 @@
       "new": [],
       "fixes": [
         {
+          "it": "resolve a merged parent's name in the cross-project table too",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        },
+        {
           "it": "fall back to the planted branch when the delivered commit is not resolvable yet",
           "en": "",
           "scope": "node-meter",
@@ -1833,6 +2131,11 @@
         },
         {
           "it": "Prioritize human-confirmed lands in the review remeasure sweep",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Etichetta «madre · figlio» per i sottoprogetti accorpati",
           "en": "",
           "scope": null
         },
@@ -2003,6 +2306,24 @@
           "it": "Revisione del round 3: cancelli statici verdi, colonna che riapre l'isola giusta, semafori dalla sola finestra principale",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "striscia A3 cumulata, una cifra per provider, orologio sul primo reset, righe attenuate, inchiostro chiaro/scuro (card a123eed9)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "versione fissa del test non coincide più con quella reale (card a123eed9)",
+          "en": "",
+          "scope": "bump",
+          "breaking": false
+        },
+        {
+          "it": "correzione del major atteso (card a123eed9)",
+          "en": "",
+          "scope": "bump",
+          "breaking": false
         },
         {
           "it": "Riga archiviata in due tempi: prima esce, poi le righe sotto risalgono",
