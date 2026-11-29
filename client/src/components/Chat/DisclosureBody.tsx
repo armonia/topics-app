@@ -98,7 +98,7 @@ export function DisclosureBody({ open, children, className, id, testId, onMotion
   // Read through a ref: the callback is rarely stable, and an effect that
   // re-armed on every render would forget the height it last saw.
   const onMotionRef = useRef(onMotion);
-  onMotionRef.current = onMotion;
+  useLayoutEffect(() => { onMotionRef.current = onMotion; });
   useEffect(() => {
     contentHeightRef.current = null;
     const content = contentRef.current;
