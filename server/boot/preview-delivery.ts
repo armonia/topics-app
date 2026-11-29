@@ -4,12 +4,13 @@
 import { basename, join } from "path";
 import { AUTO_PREVIEW_DIR } from "../../shared/media-kind";
 import { worktreeTouchesInterface } from "../services/chat-preview-diff";
-import { mkdirSync, readFileSync, statSync, readlinkSync, realpathSync, rmSync } from "fs";
+import { mkdirSync, readFileSync, statSync, readlinkSync, realpathSync } from "fs";
 import { runGit } from "../lib/run-git";
-import { proveNodeDelivery } from "../services/node-delivery-proof";
+import { createNodeProver, createWorktreeLending } from "../services/node-delivery-proof";
+import { ensureScratchDir } from "../services/worktree-scratch";
 import { createTaskAutoMerge, declaredDeliveryFor, worktreeRealDirt } from "../services/task-automerge";
 import { imageShape, isBlankLikeImage } from "../services/image-shape";
-import { createPreviewManager, VISUAL_PROOF_NOTE_SLOT, type PreviewProcess } from "../services/preview-manager";
+import { createPreviewManager, PREVIEW_NOTE_PREFIX, PREVIEW_NOTE_SLOT, VISUAL_PROOF_NOTE_SLOT, type PreviewProcess } from "../services/preview-manager";
 import { createPreviewBrowser } from "../services/preview-browser";
 import { gitDiffNames, hasTouchedUiFiles, proofBaseRef, writeVisualProof } from "../services/visual-proof";
 import { recordServerSpawn } from "../lib/spawn-metrics";
@@ -41,7 +42,7 @@ function chatPreviewCap(): number {
 export function bootPreviewDelivery(scope: AfterQuiescence) {
   const { DISPATCH_WORKSPACE_DIR, broadcastToAll, ctx, dispatchExtraPaths, dispatcherSvc, projectPathForNode, scheduledCardsTimer, taskAttemptStore, worktreeOfTask } = scope;
   // Throwaway worktrees lent to node-delivered cards while their visual proof is written.
-  const lentWorktrees = new Map<string, { id: string; absPath: string; branchName: string | null; projectId: string; mode: string }>();
+  const lending = createWorktreeLending();
   scheduledCardsTimer.unref?.();
 
 
@@ -90,8 +91,7 @@ export function bootPreviewDelivery(scope: AfterQuiescence) {
   late.previewManager = createPreviewManager({
     worktreeOf: (taskId) => {
       const wt = worktreeOfTask(taskId);
-      if (!wt) return lentWorktrees.get(taskId) ?? null;
-      return { id: wt.id, absPath: wt.absPath, branchName: wt.branchName, projectId: wt.projectId, mode: wt.mode };
+      return lending.resolve(taskId, wt ? { id: wt.id, absPath: wt.absPath, branchName: wt.branchName, projectId: wt.projectId, mode: wt.mode } : null);
     },
     // A chat's worktree: only a chat that works in its own branch checkout. In
     // the live checkout the real app is already the preview.
@@ -293,34 +293,46 @@ export function bootPreviewDelivery(scope: AfterQuiescence) {
   });
 
   // The visual proof of a card a node delivered: this machine lends the planted
-  // branch a throwaway worktree, runs the same review preparation, removes it.
-  const NODE_PROOF_DIR = join(ctx.APP_DATA_DIR, "node-proof-worktrees");
+  // branch a throwaway worktree (scratch root, detached, swept at boot), runs the
+  // same review preparation, one card at a time, and removes it.
+  const nodeProver = createNodeProver({
+    repoPathOf: (id) => {
+      const pid = dispatcherSvc.get(id)?.task.projectId;
+      return pid ? projectPathForNode(pid) ?? null : null;
+    },
+    runGit,
+    root: ensureScratchDir("node-proofs"),
+    floorBlock: () => late.resourceBlock?.() ?? null,
+    touchesUi: (id, repo, branch) => hasTouchedUiFiles(
+      { diffNames: (cwd, baseRef) => gitDiffNames(cwd, baseRef, `refs/heads/${branch}`) },
+      { cwd: repo, baseRef: proofBaseRef(dispatcherSvc.get(id)?.task.baseBranch) },
+    ),
+    lend: lending.lend,
+    prepare: (id) => late.previewManager!.prepareForReview(id),
+    stopPreview: (id) => late.previewManager!.teardown(id),
+    closeCard: (id) => {
+      const pid = dispatcherSvc.get(id)?.task.projectId;
+      if (!pid) return;
+      const t = dispatcherSvc.update({ taskId: id, actor: "agent", by: "verifier", patch: { outputUrl: null }, projectId: pid });
+      ctx.broadcastToAll({ type: "task:updated", projectId: pid, task: t });
+      dispatcherSvc.addComment({
+        taskId: id, author: "verifier", projectId: pid, kind: "service", replaces: PREVIEW_NOTE_SLOT,
+        content: `${PREVIEW_NOTE_PREFIX} chiusa dopo la prova visiva (consegna dal nodo): non c'è più un indirizzo vivo, restano le foto.`,
+      });
+    },
+    note: (id, content) => {
+      const projectId = dispatcherSvc.get(id)?.task.projectId;
+      if (!projectId) return;
+      try {
+        dispatcherSvc.addComment({ taskId: id, author: "verifier", content, projectId, kind: "service", replaces: VISUAL_PROOF_NOTE_SLOT });
+      } catch (err) { console.error("[node-proof] note", err); }
+    },
+    log: (msg, err) => console.error(msg, err ?? ""),
+  });
   late.proveNodeDelivery = (taskId, branch) => {
     const projectId = dispatcherSvc.get(taskId)?.task.projectId;
-    if (!projectId) return Promise.resolve(null);
-    return proveNodeDelivery({
-      repoPathOf: (id) => {
-        const pid = dispatcherSvc.get(id)?.task.projectId;
-        return pid ? projectPathForNode(pid) ?? null : null;
-      },
-      runGit,
-      scratchPath: (id) => { mkdirSync(NODE_PROOF_DIR, { recursive: true }); return join(NODE_PROOF_DIR, `${id.slice(0, 8)}-${Date.now()}`); },
-      floorBlock: () => late.resourceBlock?.() ?? null,
-      lend: (id, wt) => { lentWorktrees.set(id, wt); return () => { lentWorktrees.delete(id); }; },
-      needsProof: (id, wt) => hasTouchedUiFiles({ diffNames: gitDiffNames }, { cwd: wt.absPath, baseRef: proofBaseRef(dispatcherSvc.get(id)?.task.baseBranch) }),
-      prepare: (id) => late.previewManager!.prepareForReview(id),
-      stopPreview: (id) => late.previewManager!.teardown(id),
-      removeDir: (path) => rmSync(path, { recursive: true, force: true }),
-      note: (id, content) => {
-        try {
-          dispatcherSvc.addComment({ taskId: id, author: "verifier", content, projectId, kind: "service", replaces: VISUAL_PROOF_NOTE_SLOT });
-        } catch (err) { console.error("[node-proof] note", err); }
-      },
-      log: (msg, err) => console.error(msg, err ?? ""),
-    }, { taskId, projectId, branch });
+    return projectId ? nodeProver.prove({ taskId, projectId, branch }) : Promise.resolve(null);
   };
-
-
 
   // SPAZZATA D'AVVIO delle anteprime rimaste in piedi. Il registro delle anteprime
   // vive sta in MEMORIA: un server morto (o ricaricato) mentre una era su lascia il
