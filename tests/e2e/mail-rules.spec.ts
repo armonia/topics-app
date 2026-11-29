@@ -54,8 +54,8 @@ test.describe("mail rules panel", () => {
       // No send anywhere: neither a button nor an action label.
       await expect(page.getByTestId("mail-rules").getByText(/\binvia|\bsend/i)).toHaveCount(0);
 
-      await page.getByTestId("mail-rule-name").fill("Con classe");
-      await page.getByTestId("mail-rule-class").fill("urgent");
+      await page.getByLabel(/^(nome|name)$/i).fill("Con classe");
+      await page.getByLabel(/classe|class \(/i).fill("urgent");
       await page.getByRole("button", { name: /salva la regola|save rule/i }).click();
       await expect(page.getByTestId("mail-rules-error")).toContainText("need a model");
       await page.screenshot({ path: `${SHOTS}/rifiutata-${width}.png` });
