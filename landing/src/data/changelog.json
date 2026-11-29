@@ -1,5 +1,33 @@
 [
   {
+    "version": "2.5.35",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "asse memoria, il padding sinistro cresce con le cifre del massimo",
+          "scope": "board"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.34",
+    "date": "2026-11-28",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "lint:design-system --changed uses a lone comma, not an empty string",
+          "scope": "land"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.33",
     "date": "2026-11-28",
     "sections": {
@@ -8,6 +36,10 @@
         {
           "text": "one rerun per run, yes needs a green github-ci row, intent at birth on session and MCP",
           "scope": "board"
+        },
+        {
+          "text": "static design-system gate matches ci.yml's --changed \"\" form",
+          "scope": "land"
         },
         {
           "text": "skipped CI is not green, agents may only send no, tests for the settings guards and the board-door birth",
@@ -359,11 +391,19 @@
     "sections": {
       "new": [
         {
+          "text": "«Rimanda a <data>»: a backlog card wakes itself to todo",
+          "scope": "board"
+        },
+        {
           "text": "Windows node scripts move into deploy/windows-node, single node-tools list, no personal paths",
           "scope": "deploy"
         }
       ],
       "fixes": [
+        {
+          "text": "wire the wake-at release onto the schedule engine's recurring beat",
+          "scope": "server"
+        },
         {
           "text": "retry failed attachments, test previewImage, extract delivery mainRef wiring",
           "scope": "nodes"
