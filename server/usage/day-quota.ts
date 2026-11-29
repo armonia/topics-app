@@ -55,7 +55,7 @@ export function dayQuotaPoints(accounts: AccountWeek[], nowMs: number): number |
 }
 
 /** The week reset of a series from its last genuine drop, for histories without reset instants. */
-function inferredReset(samples: QuotaHistorySample[], key: string, nowMs: number): number | null {
+function resetFromLastDrop(samples: QuotaHistorySample[], key: string, nowMs: number): number | null {
   let prev: number | undefined;
   let dropAt: number | null = null;
   for (const l of [...samples].sort((a, b) => a.t - b.t)) {
@@ -76,7 +76,7 @@ export function accountsFromHistory(samples: QuotaHistorySample[], nowMs: number
     .filter((r) => r.provider === "claude" && r.week)
     .map((r) => ({
       usedPct: r.week!.pct,
-      resetsAtMs: r.week!.resetsAtMs && r.week!.resetsAtMs > nowMs ? r.week!.resetsAtMs : inferredReset(samples, `claude|${r.account}|7d`, nowMs),
+      resetsAtMs: r.week!.resetsAtMs && r.week!.resetsAtMs > nowMs ? r.week!.resetsAtMs : resetFromLastDrop(samples, `claude|${r.account}|7d`, nowMs),
     }));
 }
 

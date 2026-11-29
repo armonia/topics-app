@@ -92,3 +92,23 @@ describe("POST /api/projects/quota-limit", () => {
     expect(await (await get("/worktrees/a-feature"))!.json()).toMatchObject({ limit: 15 });
   });
 });
+
+describe("POST /api/projects/:id/quota/extend", () => {
+  function extend(id: string, body: unknown) {
+    const url = new URL(`http://x/api/projects/${id}/quota/extend`);
+    return router(new Request(url, { method: "POST", body: JSON.stringify(body) }), url, `/api/projects/${id}/quota/extend`, "POST");
+  }
+
+  test("writes the new share as the project's limit in percent", async () => {
+    await post({ path: "/proj/a", limit: 5, unit: "points" });
+    db.run(`INSERT INTO projects (id, path) VALUES ('p9', '/proj/b')`);
+    const res = await extend("p9", { pct: 40 });
+    expect(await res!.json()).toMatchObject({ unit: "pct", value: 40, chosen: true });
+  });
+
+  test("with no number it lengthens by one step, and a nonsense share is refused", async () => {
+    await extend("p9", { pct: 20 });
+    expect(await (await extend("p9", {}))!.json()).toMatchObject({ unit: "pct", value: 30 });
+    expect((await extend("p9", { pct: 250 }))!.status).toBe(400);
+  });
+});
