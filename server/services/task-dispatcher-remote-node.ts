@@ -397,6 +397,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
    * so a launch that outlives its park never clears the entry of the next one.
    */
   const launching = new Map<string, LaunchEntry>();
+  /** Cards whose delivery is being measured before review: no run is open, but nobody else may take them. */
+  const measuringBeforeReview = new Set<string>();
 
   /**
    * Consecutive STARTS of a task answered with a cloud account error
@@ -1299,9 +1301,9 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       { svc, releaseAndEmit, emit, log, nameOf: nodeName, deliveryLanded: host.deliveryLanded, repoPathOfTask: host.repoPathOfTask, mainIsRed: host.mainIsRed },
       fresh, name,
     )) return;
-    // The same gate a local delivery passes: a red goes back to the agent inside its run, not into a review round.
-    if (fresh && planted.planted && !report.dispatchError && host.measureDeliveryRed) {
-      const red = await host.measureDeliveryRed(taskId).catch((err) => { log(`nodo: misura prima della review fallita per ${taskId}`, err); return null; });
+    // Everything from here on is the verdict on the delivery, run once the pre-review bar has answered.
+    const conclude = async (red: string | null): Promise<void> => {
+      if (svc.get(taskId)?.task?.status === "done") return;
       const bounced = svc.get(taskId)?.comments.filter((c) => c.author === "system" && c.content.startsWith(NODE_PRE_REVIEW_RED_NOTE)).length ?? 0;
       if (red && bounced < MAX_AUTO_BOUNCES) {
         try {
@@ -1314,51 +1316,64 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
           return;
         } catch (err) { log(`nodo: card ${taskId} rossa non tornata all'agente`, err); }
       }
+      const reason = planted.planted
+        ? `Consegnato dal nodo «${name}»: il ramo \`${branch}\` è stato piantato in questo checkout` +
+          (planted.commit ? ` su \`${planted.commit.slice(0, 8)}\`.` : ".")
+        : `Consegnato dal nodo «${name}», ma il ramo non è arrivato: ${planted.reason ?? "motivo non dichiarato"}.`;
+      const nextMove = planted.planted
+        ? "Da qui l'atterraggio è quello di sempre: guarda il diff e approva, oppure rimandala indietro."
+        : "Il lavoro è sul nodo, non qui: sistema quello che manca e rimanda indietro la card per farla riconsegnare.";
+      try {
+        // A planted branch asks nobody anything: the next move is a line of the note, not the card's question.
+        // Passed as `nextMove` it became the card's `human_ask`, and a card that asks something is never
+        // landed alone nor sent back on a red: every green node delivery waited for a person (14/11, 19d684fb).
+        const delivered = planted.planted
+          ? svc.deliverToReviewBySystem({ taskId, reason: `${reason} ${nextMove}`, quietReason: true, deliveredTip: planted.commit ?? report.deliveryCommit ?? null })
+          : svc.deliverToReviewBySystem({ taskId, reason, nextMove, quietReason: true, deliveredTip: planted.commit ?? report.deliveryCommit ?? null });
+        if (node.delegation) {
+          try { host.recordDelegatedPhase?.({ taskId, phase: "completed", outcome: "review" }); }
+          catch { /* audit never blocks delivery */ }
+        }
+        emit(delivered);
+        fireNodeDeliverHook(delivered, node, report);
+        // The review rewrites the chip and clears dispatch_error: a node that closed on an error
+        // (the Claude cloud does) gets its code back, so the card does not read like a success.
+        if (report.dispatchError) {
+          try { emit(svc.setDispatchState({ taskId, state: delivered.dispatchState ?? "needs_input", error: report.dispatchError })); }
+          catch (err) { log(`nodo: errore non specchiato su ${taskId}`, err); }
+        }
+        // Same edge the local system delivery emits: without it the review-ready
+        // notification never fires for a card that never passed through the route.
+        // Only a card that waits on a PERSON rings (`awaitsHuman`, shared/workflow.ts).
+        if (awaitsHuman(delivered)) {
+          try {
+            host.broadcast({
+              type: "task:review-ready",
+              projectId: delivered.projectId,
+              taskId: delivered.id,
+              taskTitle: delivered.text || "Task",
+              reason: "system-delivered",
+            });
+          } catch { /* best-effort */ }
+        }
+        // A run that closed on an error (a quota stop with half a commit) is planted so a person can
+        // see what it left, but it is never measured for a land of its own.
+        if (planted.planted && !report.dispatchError) void host.measureDelivery?.(taskId)?.catch((err) => log(`nodo: misura della consegna ${taskId} fallita`, err));
+      } catch (err) { log(`nodo: consegna in review non riuscita per ${taskId}`, err); }
+    };
+    // The same gate a local delivery passes: a red goes back to the agent inside its run, not into a review round.
+    // Detached from the reconcile pass: the measure can last minutes and the pass polls every other run, so the
+    // verdict comes back through `conclude` and the card is held out of every sweep while it is measured.
+    if (fresh && planted.planted && !report.dispatchError && host.measureDeliveryRed) {
+      measuringBeforeReview.add(taskId);
+      void host.measureDeliveryRed(taskId)
+        .catch((err) => { log(`nodo: misura prima della review fallita per ${taskId}`, err); return null; })
+        .then((red) => conclude(red))
+        .catch((err) => log(`nodo: verdetto della misura non applicato su ${taskId}`, err))
+        .finally(() => { measuringBeforeReview.delete(taskId); });
+      return;
     }
-    const reason = planted.planted
-      ? `Consegnato dal nodo «${name}»: il ramo \`${branch}\` è stato piantato in questo checkout` +
-        (planted.commit ? ` su \`${planted.commit.slice(0, 8)}\`.` : ".")
-      : `Consegnato dal nodo «${name}», ma il ramo non è arrivato: ${planted.reason ?? "motivo non dichiarato"}.`;
-    const nextMove = planted.planted
-      ? "Da qui l'atterraggio è quello di sempre: guarda il diff e approva, oppure rimandala indietro."
-      : "Il lavoro è sul nodo, non qui: sistema quello che manca e rimanda indietro la card per farla riconsegnare.";
-    try {
-      // A planted branch asks nobody anything: the next move is a line of the note, not the card's question.
-      // Passed as `nextMove` it became the card's `human_ask`, and a card that asks something is never
-      // landed alone nor sent back on a red: every green node delivery waited for a person (14/11, 19d684fb).
-      const delivered = planted.planted
-        ? svc.deliverToReviewBySystem({ taskId, reason: `${reason} ${nextMove}`, quietReason: true, deliveredTip: planted.commit ?? report.deliveryCommit ?? null })
-        : svc.deliverToReviewBySystem({ taskId, reason, nextMove, quietReason: true, deliveredTip: planted.commit ?? report.deliveryCommit ?? null });
-      if (node.delegation) {
-        try { host.recordDelegatedPhase?.({ taskId, phase: "completed", outcome: "review" }); }
-        catch { /* audit never blocks delivery */ }
-      }
-      emit(delivered);
-      fireNodeDeliverHook(delivered, node, report);
-      // The review rewrites the chip and clears dispatch_error: a node that closed on an error
-      // (the Claude cloud does) gets its code back, so the card does not read like a success.
-      if (report.dispatchError) {
-        try { emit(svc.setDispatchState({ taskId, state: delivered.dispatchState ?? "needs_input", error: report.dispatchError })); }
-        catch (err) { log(`nodo: errore non specchiato su ${taskId}`, err); }
-      }
-      // Same edge the local system delivery emits: without it the review-ready
-      // notification never fires for a card that never passed through the route.
-      // Only a card that waits on a PERSON rings (`awaitsHuman`, shared/workflow.ts).
-      if (awaitsHuman(delivered)) {
-        try {
-          host.broadcast({
-            type: "task:review-ready",
-            projectId: delivered.projectId,
-            taskId: delivered.id,
-            taskTitle: delivered.text || "Task",
-            reason: "system-delivered",
-          });
-        } catch { /* best-effort */ }
-      }
-      // A run that closed on an error (a quota stop with half a commit) is planted so a person can
-      // see what it left, but it is never measured for a land of its own.
-      if (planted.planted && !report.dispatchError) void host.measureDelivery?.(taskId)?.catch((err) => log(`nodo: misura della consegna ${taskId} fallita`, err));
-    } catch (err) { log(`nodo: consegna in review non riuscita per ${taskId}`, err); }
+    await conclude(null);
   }
 
   /**
@@ -1605,7 +1620,7 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
     // Pinned to THIS machine: not a node card, the local recovery resumes it (same test as `remoteLaunch`).
     if (task.machineId === localMachineId()) return null;
     // Still being launched by this process: not an orphan of a restart.
-    if (launching.has(task.id)) return false;
+    if (launching.has(task.id) || measuringBeforeReview.has(task.id)) return false;
     // The chip is no sign of an orphan: a remote card's chip is copied from the node by the poll
     // (needs_input, waiting...). What persists is whether a run is still open on the node. A card a
     // human closed and dragged back to In Progress has none: nothing to relaunch, leave it be.
@@ -1685,7 +1700,7 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
   function stillOursToHandle(taskId: string, expectedRunId: string | null): boolean {
     const fresh = svc.get(taskId)?.task;
     if (!fresh || fresh.status !== "in_progress") return false;
-    if (inFlight.has(taskId) || launching.has(taskId)) return false;
+    if (inFlight.has(taskId) || launching.has(taskId) || measuringBeforeReview.has(taskId)) return false;
     if (expectedRunId !== null && svc.nodeRunOf(taskId) !== expectedRunId) return false;
     return true;
   }
