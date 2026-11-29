@@ -11,6 +11,7 @@ import { createChatRouter } from "../routes/chat";
 import { onTurnStart } from "../providers/turn-end-registry";
 import { noteResendCopy, recordResend } from "../lib/resend-count";
 import { createAgentChatDoor } from "./agent-chat-door";
+import { isInternalRequest } from "../lib/abort-cause";
 import { createAgentAction, scheduledJobClientMessageId } from "./agent-action";
 import { createScheduleEngine } from "./engine";
 import { createJobsService, JobsError } from "./jobs-service";
@@ -61,7 +62,6 @@ beforeAll(async () => {
     turnLive: (sessionKey) => !!ctx.isStreaming(sessionKey),
     createChat: () => topic(`job-chat-${++chatCount}`),
     archiveChat: (sessionKey) => { archived.push(sessionKey); },
-    stopTurn: () => {},
   });
   const engineDoor = { closeIfOpen: (...args: Parameters<ReturnType<typeof createScheduleEngine>["closeIfOpen"]>) => engine.closeIfOpen(...args) };
   action = createAgentAction(ctx.db, engineDoor, { chat: door });
@@ -212,5 +212,22 @@ describe("R20 through the service", () => {
     const run = runsOf(ctx.db, "job-archive")[0]!;
     action.turnedOff({ id: "job-archive", action: { kind: "agent" } } as never);
     expect(archived).toContain(run.process_ref!);
+  });
+});
+
+describe("the duration cap stops the turn through the abort route", () => {
+  test("it asks /api/chat/abort with a machine cause, never only the stream's controller", async () => {
+    const seen: { pathname: string; method: string; body: { sessionKey: string; cause: string }; internal: boolean }[] = [];
+    const stopper = createAgentChatDoor({
+      db: ctx.db,
+      route: async (req, _url, pathname, method) => {
+        seen.push({ pathname, method, body: await req.clone().json(), internal: isInternalRequest(req) });
+        return new Response("{}");
+      },
+      turnLive: () => false, createChat: () => "topic:x", archiveChat: () => {},
+    });
+    stopper.stopTurn("topic:stopped");
+    await Bun.sleep(20);
+    expect(seen).toEqual([{ pathname: "/api/chat/abort", method: "POST", body: { sessionKey: "topic:stopped", cause: "wall-clock" }, internal: true }]);
   });
 });
