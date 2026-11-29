@@ -218,7 +218,7 @@ test.describe("Quattro bottoni della review che dicevano una cosa e ne facevano 
     await expect(drawer.getByTestId("task-review-actions")).toBeVisible();
   });
 
-  test("4. «Approva» su un ramo non unito: la riga lo dice prima, e dopo il click il codice è davvero ancora fuori", async ({ page, request }) => {
+  test("4. «Approva» su un ramo non unito: la riga lo dice prima, dopo il click la card resta in review e il codice è ancora fuori", async ({ page, request }) => {
     const text = `Zeno ok informativa ${Date.now()}`;
     const task = await createReviewTask(request, text);
     await bindTopic(request, task.id);
@@ -236,8 +236,9 @@ test.describe("Quattro bottoni della review che dicevano una cosa e ne facevano 
     await expect(drawer.getByTestId("task-land")).toHaveText(/Landa su main/);
 
     await drawer.getByTestId("task-approve").click();
-    await expect.poll(async () => (await taskOf(request, task.id)).status, { timeout: 10000 }).toBe("done");
-    // Approve closed the card and merged nothing: that is what the line said.
+    // Auto-merge is off on this board: approve no longer closes the card with the code outside main,
+    // it stays in review with the land to do, and nothing is merged.
+    await expect.poll(async () => (await taskOf(request, task.id)).status, { timeout: 10000 }).toBe("review");
     expect((await taskOf(request, task.id)).landingState).not.toBe("landed");
   });
 });
