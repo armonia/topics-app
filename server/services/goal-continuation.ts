@@ -54,7 +54,7 @@ import { sessionBackgroundState, sessionHasBackgroundWork } from "../providers/b
 import { rowsBack, type BackRow } from "../lib/background-notice";
 import { hasMachineMark } from "../../shared/prompt-number";
 import { stoppedSubagentChat } from "../lib/wake-adoption";
-import { automation, turnGateForTopic } from "./turn-gate";
+import { automation, holdUntilResumed, projectIdOfTopic, turnGateForTopic } from "./turn-gate";
 
 /** How a continuation sent through the chat route marks its `user` row. */
 export type ContinuationMark = "goal-nudge" | "ripresa" | "hook-nudge";
@@ -403,9 +403,12 @@ export function createGoalContinuation(deps: GoalContinuationDeps) {
     if (stoppedSubagentChat(deps.db, info.topicId)) return "skipped";
     // PROJECT PAUSE: neither the judge (a paid call) nor the nudge or the
     // tool-budget resume (both turns nobody typed) run while the project is
-    // paused. Nothing is parked: the round is skipped and the next turn end or
-    // check-in re-evaluates, so a goal picks up by itself after "Continua".
+    // paused. The round is parked under the project (one thunk per chat) and
+    // judged again on "Continua": no turn ends by itself in between, so
+    // without it the goal would wait for somebody to write.
     if (!turnGateForTopic(deps.db, automation("goal-nudge"), info.topicId).allowed) {
+      const projectId = projectIdOfTopic(deps.db, info.topicId);
+      if (projectId) holdUntilResumed(projectId, `goal:${info.sessionKey}`, async () => { await judge(info, backgroundStillRunning, stillFree); });
       log(`goal-loop: ${info.sessionKey}: project paused, no judge and no nudge this round`);
       return "skipped";
     }
