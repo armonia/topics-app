@@ -106,7 +106,13 @@ test.describe("Chat rows: one grid, no row without words", () => {
     await page.getByRole("treeitem", { name: new RegExp(topicName) }).first().click();
     const row = (id: string) => page.locator(`[data-testid="tool-call-row-${id}"]`);
     await expect(row("rw-run")).toBeVisible({ timeout: 15_000 });
-    await row("rw-run").scrollIntoViewIfNeeded();
+    // One atomic page read per try: a handle from a locator can detach when the list remounts the row.
+    const scrollRunRow = () => expect.poll(() => page.evaluate(() => {
+      const el = document.querySelector('[data-testid="tool-call-row-rw-run"]');
+      el?.scrollIntoView({ block: "nearest" });
+      return el !== null;
+    }), { timeout: 15_000 }).toBe(true);
+    await scrollRunRow();
 
     const shoot = async (width: number) => {
       const dir = process.env.ROWS_SHOT_DIR;
@@ -118,7 +124,7 @@ test.describe("Chat rows: one grid, no row without words", () => {
     // The photos at the two narrower widths, on the same page, then back to 1440 for the measures.
     for (const width of [768, 375, 1440]) {
       await page.setViewportSize({ width, height: 900 });
-      await row("rw-run").scrollIntoViewIfNeeded();
+      await scrollRunRow();
       if (width !== 1440) await shoot(width);
     }
 
