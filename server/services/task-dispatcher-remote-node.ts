@@ -1755,7 +1755,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
    * not go through and the card must stay where it is, to be tried again next round.
    */
   async function retirePreviousRun(task: Task): Promise<boolean> {
-    const previous = lastNodeRun.get(task.id);
+    // Source of truth is the persisted column (`tasks.node_run_id`), read fresh: no in-memory map to be empty after a restart.
+    const previous = svc.nodeRunOf(task.id);
     if (!previous) return true;
     const client = host.client;
     if (!client || !task.machineId) return false;
