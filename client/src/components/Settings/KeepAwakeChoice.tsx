@@ -1,6 +1,5 @@
 import { type AppBehaviorSettings } from '../../lib/api';
-import { ToggleRow } from './ToggleRow';
-import { useT } from '@/hooks/useT';
+import { BehaviorToggle } from './BehaviorToggle';
 
 /**
  * The switch that keeps the computer from idle-sleeping while an agent works.
@@ -13,18 +12,13 @@ export function KeepAwakeChoice({
   saving: boolean;
   onSave: (patch: Partial<AppBehaviorSettings>) => Promise<void>;
 }) {
-  const tr = useT();
   return (
-    <div className="border-t border-app-border pt-2">
-      <ToggleRow
-        label={tr('settings.keepAwake.label')}
-        description={tr('settings.keepAwake.blurb')}
-        value={settings.keepAwakeEnabled !== false}
-        onChange={(v) => {
-          void onSave({ keepAwakeEnabled: v }).catch(() => { /* the section renders the error */ });
-        }}
-      />
-      {saving && <div className="pb-1 text-mini text-app-text-muted">{tr('settings.keepAwake.saving')}</div>}
-    </div>
+    <BehaviorToggle
+      i18nKey="settings.keepAwake"
+      field="keepAwakeEnabled"
+      value={settings.keepAwakeEnabled !== false}
+      saving={saving}
+      onSave={onSave}
+    />
   );
 }
