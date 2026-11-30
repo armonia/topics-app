@@ -9,7 +9,7 @@ import { ensurePrivateDir, INCOMING_DIR, isSafeBundleName, sha256File, stagedPat
  * receiver only reads these files until a commit adopts the ones whose size and
  * hash match the manifest. Nothing here is ever restored by itself.
  */
-export const PRECOPY_DIR = "primary-precopy";
+const PRECOPY_DIR = "primary-precopy";
 function precopyPath(stateDir: string, name: string): string {
   return join(stateDir, PRECOPY_DIR, ...name.split("/"));
 }
