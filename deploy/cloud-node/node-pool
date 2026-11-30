@@ -641,7 +641,8 @@ def rotate_model():
             log("rotate-model: ssh al nodo non risponde, non tocco niente")
             return 1
         slots = mac("GET", f"/api/machines/{sl['machine_id']}").get("slots")
-        busy = slot_busy(sl["machine_id"], running_only=True)
+        # `queued` counts here: a card of the node's own queue can still start while the token is swapped.
+        busy = slot_busy(sl["machine_id"], running_only=True, with_queued=True)
         if slots != 0 or busy:
             log(f"rotate-model: nodo non svuotato (slots={slots}, turni in corso={busy}), non tocco niente")
             return 1
@@ -981,7 +982,11 @@ QUEUE_SEP = "--- coda del nodo ---"
 # a turn already in flight. Read straight off the node at every lap, this is never stale the way the
 # Mac's poll can be (a stalled tunnel or Mac server leaves `queue_paused_at` alone for ever, cutting a
 # turn the fixed QUEUE_SETTLE_S clock would have trusted as over).
-QUEUE_RUNNING_SQL = "select count(*) from tasks where status = 'in_progress' and claude_task_id like 'node-run:%'"
+# A card in flight that declared a wait (`waiting`) or asks a person (`needs_input`) holds no turn: counting
+# it kept the node at 0 seats with its queue paused until somebody answered (the 21/11 defect `slot_busy`
+# already excludes; RESTING_RUN_SQL in server/services/tasks/status.ts is the same rule on the server).
+QUEUE_RUNNING_SQL = ("select count(*) from tasks where status = 'in_progress' and claude_task_id like 'node-run:%'"
+                     " and coalesce(dispatch_state, '') not in ('needs_input', 'waiting')")
 QUEUE_RUNNING_SEP = "--- card in volo sul nodo ---"
 
 
@@ -1141,12 +1146,14 @@ def release_own_queue():
             boards = sorted(set(f.read().split()))
     except FileNotFoundError:
         return
+    # A name the mark should never hold is dropped for good, as in `release_hold`: keeping it would keep the
+    # mark for ever and repeat every PATCH at each lap, undoing a pause a person set afterwards.
+    bad = [b for b in boards if not BOARD_ID.fullmatch(b)]
+    if bad:
+        log(f"board con un nome inatteso nel segno della coda, scartate per sempre: {bad!r}")
+    boards = [b for b in boards if b not in bad]
     ok = True
     for b in boards:
-        if not BOARD_ID.fullmatch(b):
-            log(f"board con un nome inatteso nel segno della coda, non toccata: {b!r}")
-            ok = False
-            continue
         try:
             answer = mac("PATCH", f"/api/boards/{b}/settings", {"dispatchPaused": False}) or {}
             ok = ok and answer.get("dispatchPaused") is False
@@ -1155,7 +1162,8 @@ def release_own_queue():
             ok = False
     if ok:
         os.remove(QUEUE_MARK)
-        log(f"coda di questo computer ripartita ({', '.join(boards)}): la pausa era del pool di prima")
+        if boards:
+            log(f"coda di questo computer ripartita ({', '.join(boards)}): la pausa era del pool di prima")
 
 
 def adopt_lossless(sl, ip, key, ci_busy=0, persist=None):

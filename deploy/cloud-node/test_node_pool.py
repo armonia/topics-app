@@ -169,6 +169,7 @@ class FakeNode:
         self.dropin_unwritable = False
         self.queue = []                   # (board, card): cards the node already has and starts by itself
         self.started = []                 # (board, card): cards of that queue in flight on the node
+        self.resting = set()              # cards of `started` whose chip says `needs_input` or `waiting`: no turn
         self.paused = set()               # boards whose starts the node holds (`dispatchPaused`)
         self.mark = set()                 # the pool's list of the boards it paused, a file on the node
         self.cut = []                     # cards in flight when a server that is not lossless restarted
@@ -176,6 +177,18 @@ class FakeNode:
         self.refuse_pause = self.refuse_resume = self.refuse_mark = False
         self.restart_rc = 0               # exit of `systemctl restart topics.service`
         self.api_down = False             # the node's server does not answer (curl cannot connect)
+
+    def running_count(self):
+        import sqlite3
+        db = sqlite3.connect(":memory:")
+        db.execute("create table tasks (project_id text, status text, claude_task_id text, dispatch_state text)")
+        db.executemany("insert into tasks values (?, 'in_progress', ?, ?)",
+                       [(b, f"node-run:{c}", "needs_input" if c in self.resting else None) for b, c in self.started])
+        db.executemany("insert into tasks values (?, 'todo', ?, null)", [(b, f"node-run:{c}") for b, c in self.queue])
+        try:
+            return db.execute(np.QUEUE_RUNNING_SQL).fetchone()[0]
+        finally:
+            db.close()
 
     def dropin(self):
         try:
@@ -192,7 +205,7 @@ class FakeNode:
 
     def _restart(self):
         if not self.server_has_bridge:
-            self.cut += [c for _, c in self.started]
+            self.cut += [c for _, c in self.started if c not in self.resting]
         self.restarts += 1
         self.server_has_bridge = "TOPICS_AI_BRIDGE=1" in (self.dropin() or "")
 
@@ -210,10 +223,11 @@ class FakeNode:
             probe = "".join(b + "\n" for b in sorted({b for b, _ in self.queue + self.started} - self.paused))
             sep = getattr(np, "QUEUE_SEP", None)
             out = mark + sep + "\n" + probe if sep and sep in cmd else probe
-            # as QUEUE_RUNNING_SQL: cards already in flight there (`started`), whatever their board's pause
+            # QUEUE_RUNNING_SQL itself, run on a copy of the node's in-flight cards: the fake derives the
+            # count from the real query instead of restating it (a resting card must not count)
             rsep = getattr(np, "QUEUE_RUNNING_SEP", None)
             if rsep and rsep in cmd:
-                out += rsep + "\n" + str(len(self.started)) + "\n"
+                out += rsep + "\n" + str(self.running_count()) + "\n"
             return R(0, out)
         if MARK_NAME in cmd and cmd.startswith("rm -f"):
             self.mark.clear()
@@ -320,7 +334,8 @@ class LosslessRealign(unittest.TestCase):
         poll (`mac_polls`), then counts as a turn; `queued` counts only for the tray or with `with_queued`."""
         n = self.node
         unseen = [c for _, c in n.started if c not in self.seen]
-        count = self.running + len(n.started) - len(unseen)
+        count = self.running + len([c for _, c in n.started if c not in n.resting]) - len(
+            [c for c in unseen if c not in n.resting])
         if with_queued or not running_only:
             count += len(n.queue) + len(unseen)
         return count
@@ -598,6 +613,27 @@ class LosslessRealign(unittest.TestCase):
         self.assertNotIn("queue_paused_at", sl)
         self.node_tick()
         self.assertEqual(len(n.queue), 1, "the node takes its queue again")
+
+    def test_a_card_waiting_for_a_person_on_the_node_does_not_hold_the_restart(self):
+        """Review of the night of 30/11: a node card in progress whose chip says `needs_input` has no turn in
+        flight. Counted as running, it kept `hold_node_queue` false at every lap: the node stayed at 0 seats
+        with its queue paused until a person answered (the 21/11 defect `slot_busy` already excludes)."""
+        n = self.node
+        n.commits.add("mac1")
+        n.queue = [("b1", "q1")]
+        n.started = [("b2", "ask")]
+        n.resting = {"ask"}
+        self.mac_polls()
+        self.settle(0)
+        laps = 0
+        while not n.restarts and laps < 6:
+            sl = self.lap()
+            laps += 1
+        self.assertEqual(n.restarts, 1, "the resting card does not keep the node from restarting")
+        self.assertLessEqual(laps, 3)
+        self.assertEqual(n.cut, [], "and nothing in flight is cut")
+        self.assertEqual(n.paused, set(), "the queue starts again after the restart")
+        self.assertEqual(sl["slots"], self.slots)
 
     def test_the_mark_is_on_the_node_before_the_first_pause(self):
         """A crash right after a pause must still find that board: the mark is written first."""
@@ -1099,6 +1135,22 @@ class NodeQueueCommands(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.split(), ["b-run", "b-todo"])
 
+    def test_the_running_probe_counts_turns_in_flight_and_skips_resting_cards(self):
+        """The real probe, through the real quoting, on a real database: a card in progress that asks a
+        person (`needs_input`) or declared a wait (`waiting`) holds no turn there."""
+        import sqlite3
+        os.makedirs(os.path.join(self.home, "topics-app", "data"))
+        db = sqlite3.connect(os.path.join(self.home, "topics-app", "data", "topics.db"))
+        db.execute("create table tasks (project_id text, status text, claude_task_id text, dispatch_state text)")
+        db.executemany("insert into tasks values (?, ?, ?, ?)", [
+            ("b1", "in_progress", "node-run:1", None), ("b1", "in_progress", "node-run:2", "running"),
+            ("b2", "in_progress", "node-run:3", "needs_input"), ("b2", "in_progress", "node-run:4", "waiting"),
+            ("b1", "todo", "node-run:5", None), ("b1", "in_progress", None, None)])
+        db.commit(); db.close()
+        r = self.run_as_topics(np.queue_running_probe())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), "2")
+
     def test_the_pause_reaches_the_node_api_as_json_with_its_token(self):
         token = "ab" * 32
         os.makedirs(os.path.join(self.home, ".topics"))
@@ -1494,6 +1546,22 @@ class GiroOneWriter(unittest.TestCase):
         self.assertEqual(patches, [("PATCH", "/api/boards/b1/settings", {"dispatchPaused": False}),
                                    ("PATCH", "/api/boards/b2/settings", {"dispatchPaused": False})])
         self.assertFalse(os.path.exists(mark), "the mark goes once every board runs")
+
+    def test_a_bad_name_in_this_computers_mark_is_dropped_not_retried(self):
+        """A name the mark should never hold kept the mark for ever and repeated every PATCH at each lap,
+        undoing a pause a person set afterwards: it is dropped, as `release_hold` does on the node."""
+        with open(np.QUEUE_MARK, "w") as f:
+            f.write("b1\nbad;x\n")
+        patches = []
+        saved = {k: getattr(np, k, None) for k in ("mac", "log")}
+        self.addCleanup(lambda: [setattr(np, k, v) for k, v in saved.items()])
+        np.log = lambda m: None
+        np.mac = lambda method, path, body=None, timeout=30: patches.append(path) or {"dispatchPaused": False}
+        np.release_own_queue()
+        self.assertEqual(patches, ["/api/boards/b1/settings"])
+        self.assertFalse(os.path.exists(np.QUEUE_MARK), "the mark goes")
+        np.release_own_queue()
+        self.assertEqual(patches, ["/api/boards/b1/settings"], "and no PATCH is repeated")
 
     def test_a_missing_hetzner_token_does_not_block_the_queue_resume(self):
         """Point 1 of the review of #1927, its token way: `token()` raises SystemExit when no Hetzner
