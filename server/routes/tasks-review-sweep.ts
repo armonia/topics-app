@@ -118,6 +118,13 @@ export function createReviewSweep(deps: ReviewSweepDeps) {
   const REVIEW_REMEASURE_TRIES = 3;
   const reviewRemeasures: RemeasureStore = deps.remeasureStore;
   const conflictProbedAt = new Map<string, number>();
+  // In memory only, never persisted: a measure that starts but never reaches a
+  // verdict (interrupted by a reload, or cut by the swap brake while the process
+  // stays alive) wrote nothing to `reviewRemeasures` any more, so two sweeps 90s
+  // apart ran the same heavy measure twice with no pause between them - exactly
+  // the load the swap brake exists to avoid. A restart clears this map, which is
+  // fine: nothing here ever counts as a try, it only spaces attempts out.
+  const lastAttemptAt = new Map<string, { commit: string; at: number }>();
   // One slot per concurrent remeasure, up to `maxConcurrent`: a run that lasts
   // as long as its CI must not hold every other card still, which is the
   // second serialization `reviewMeasuring: string | null` used to add on top
@@ -126,9 +133,10 @@ export function createReviewSweep(deps: ReviewSweepDeps) {
 
   async function remeasureInReview(t: Task): Promise<void> {
     const now = Date.now();
+    const lastAttempt = lastAttemptAt.get(t.id);
+    if (lastAttempt?.commit === t.deliveryCommit && now - lastAttempt.at < REVIEW_REMEASURE_PAUSE_MS) return;
     const prev = reviewRemeasures.get(t.id);
     const same = prev?.commit === t.deliveryCommit;
-    if (same && now - prev!.at < REVIEW_REMEASURE_PAUSE_MS) return;
     const tries = same ? prev!.tries + 1 : 1;
     if (tries > REVIEW_REMEASURE_TRIES) {
       if (!(t.humanAsk ?? "").trim()) {
@@ -141,7 +149,7 @@ export function createReviewSweep(deps: ReviewSweepDeps) {
       }
       return;
     }
-    reviewRemeasures.set(t.id, { commit: t.deliveryCommit!, at: now, tries });
+    lastAttemptAt.set(t.id, { commit: t.deliveryCommit!, at: now });
     reviewMeasuring.add(t.id);
     try {
       console.warn(`[review-sweep] ${t.id.slice(0, 8)}: nessun verdetto su ${t.deliveryCommit!.slice(0, 8)}, misuro la barra (${tries}/${REVIEW_REMEASURE_TRIES})`);
@@ -151,6 +159,13 @@ export function createReviewSweep(deps: ReviewSweepDeps) {
         out = await runChecksGate(t.id, t.projectId, 60_000, undefined, leg === 0);
         if (!out || !("pending" in out)) break;
       }
+      // Interrupted (the server reloaded or swap cut it) or still pending after
+      // every leg: neither is an outcome, so the attempt below is never written
+      // and this commit gets the same try again on the next sweep. Writing the
+      // try count BEFORE the measure (the previous shape) burned one of the
+      // three tries on a measure that never ran to a verdict.
+      if (out && ("interrupted" in out || "pending" in out)) return;
+      reviewRemeasures.set(t.id, { commit: t.deliveryCommit!, at: now, tries });
       // No worktree of its own (a planted branch, a reaped worktree): the
       // throwaway checkout of the node lane, which measures up to
       // a few at once (see `node-delivery-meter.ts`) and can wait far longer than any local leg. Free this
@@ -158,7 +173,6 @@ export function createReviewSweep(deps: ReviewSweepDeps) {
       // held a local slot for up to ~80 minutes with nothing running in it
       // (reviewer feedback 27/11).
       if (out === null) { reviewMeasuring.delete(t.id); await nodeMeter.measure(t.id); return; }
-      if ("interrupted" in out || "pending" in out) return;
       // The realign may have moved the tip: the delivery is the commit just measured.
       await capturaConsegna(t.id);
       const after = svc.get(t.id)?.task;

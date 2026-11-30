@@ -1,5 +1,5 @@
 /**
- * THE PROJECT'S OWN 24H QUOTA LIMIT (project quota, USAGE-29): a
+ * THE PROJECT'S OWN 24H QUOTA LIMIT (project quota, USAGE-32): a
  * small, native selector in the project's menu, next to (never inside) the
  * external hub's own section (`ProjectHubMenu`) — a project without the hub
  * still gets this one, since it has nothing to do with the hub's brake.

@@ -2,7 +2,7 @@
 /**
  * Prints each project's share of the weekly Claude quota: points in the last
  * 24 hours and the last 7 days, the limit, and the split by surface. The probe
- * behind USAGE-28's bar, to compare with the quota history by hand.
+ * behind USAGE-31's bar, to compare with the quota history by hand.
  *
  * Read-only: open a COPY of the live database with `--db` rather than the one
  * the server has open.

@@ -1327,7 +1327,7 @@ const IT: Dict = {
   'board.task.landUnverifiableRest': ": la fusione è uscita zero ma main non si è potuto rileggere. Controlla prima di darlo per atterrato.",
   'board.task.archivedChip': 'Archiviata',
   'board.task.archivedBanner': "Archiviata: è uscita dalla board. Lo stato che aveva prima non è più in vigore: per riaverla premi «Ripristina».",
-  'board.task.approveLeavesBranchOut': "Il codice resta fuori da main: «{approve}» chiude la card senza fonderlo. Per unirlo usa «{land}».",
+  'board.task.approveLeavesBranchOut': "Il codice resta fuori da main: «{approve}» non lo fonde e non chiude la card. Per unirlo usa «{land}».",
   'board.task.deployProposed': "La board propone il deploy: conferma per lanciarlo nel checkout main.",
   'board.task.deployNow': 'Deploya ora',
   'board.task.deployRunning': 'Deploy in corso…',
