@@ -285,14 +285,18 @@ function cacheKeyFor(cliPath: string): string {
  * share the same in-flight promise instead of each starting their own.
  */
 export async function discoverClaudeModels(cliPath: string): Promise<string[]> {
-  const key = cacheKeyFor(cliPath);
+  // A bare command name (resolveCliPath's last resort, PATH `claude`) is not a file we can read:
+  // resolve it through PATH first. Without this a node whose CLI lives only on PATH scanned
+  // nothing and advertised FALLBACK_MODELS, so cards pinned to newer ids never went there.
+  const file = cliPath.includes("/") || cliPath.includes("\\") ? cliPath : (Bun.which(cliPath, { PATH: process.env.PATH ?? "" }) ?? cliPath);
+  const key = cacheKeyFor(file);
   if (cache && cache.key === key) return cache.models;
   if (inflight) return inflight;
 
   inflight = (async () => {
     let models: string[] = [];
     try {
-      models = selectCurrentModels(await scanCliForModelIds(cliPath));
+      models = selectCurrentModels(await scanCliForModelIds(file));
     } catch {
       models = [];
     }
