@@ -286,6 +286,8 @@ export interface AppBehaviorSettings {
   worktreeQuarantineDays: number | null;
   /** IANA zone every time shown to the user is written in. `null` = the device's own zone. */
   timeZone: string | null;
+  quotaDefaultLimit: number | null;
+  quotaDefaultUnit: string | null;
 }
 
 /**

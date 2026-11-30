@@ -155,6 +155,10 @@ export interface AppSettings {
   /** The IANA time zone every time of day shown to the user is written in. NULL =
    *  the device's own zone (`deviceTimeZone()`), which is the default that matters. */
   timeZone: string | null;
+  /** The limit proposed when a person sets one for a project, written in `quotaDefaultUnit`. NULL = 10. */
+  quotaDefaultLimit: number | null;
+  /** `pct` | `points` | `currency`. NULL = pct (a share of the day's quota). */
+  quotaDefaultUnit: string | null;
 }
 
 const EMPTY: AppSettings = {
@@ -199,6 +203,8 @@ const EMPTY: AppSettings = {
   claudeWorktreeHooks: null,
   worktreeQuarantineDays: null,
   timeZone: null,
+  quotaDefaultLimit: null,
+  quotaDefaultUnit: null,
 };
 
 interface Row {
@@ -243,6 +249,8 @@ interface Row {
   claude_worktree_hooks: string | null;
   worktree_quarantine_days: number | null;
   time_zone: string | null;
+  quota_default_limit: number | null;
+  quota_default_unit: string | null;
 }
 
 function rowToSettings(r: Row): AppSettings {
@@ -294,6 +302,8 @@ function rowToSettings(r: Row): AppSettings {
     claudeWorktreeHooks: r.claude_worktree_hooks ?? null,
     worktreeQuarantineDays: r.worktree_quarantine_days ?? null,
     timeZone: r.time_zone ?? null,
+    quotaDefaultLimit: r.quota_default_limit ?? null,
+    quotaDefaultUnit: r.quota_default_unit ?? null,
   };
 }
 
@@ -324,7 +334,7 @@ export function readAppSettings(): AppSettings {
                 browser_store_reap_after_days, first_run_done_at, security_alerts_project_id, topics_check_json, scheduled_delivery_json, mailboxes_json,
                 worktree_root, worktree_max_per_project, worktree_disk_floor_gb,
                 cargo_target_mode, gc_foreign, worktree_abandon_days, claude_worktree_hooks,
-                worktree_quarantine_days, time_zone
+                worktree_quarantine_days, time_zone, quota_default_limit, quota_default_unit
            FROM app_settings WHERE id = 1`,
     )
     .get() as Row | null;
@@ -388,6 +398,8 @@ const COLUMNS: Record<keyof AppSettings, string> = {
   claudeWorktreeHooks: "claude_worktree_hooks",
   worktreeQuarantineDays: "worktree_quarantine_days",
   timeZone: "time_zone",
+  quotaDefaultLimit: "quota_default_limit",
+  quotaDefaultUnit: "quota_default_unit",
 };
 
 /**
