@@ -75,7 +75,7 @@ export function createClaim(ctx: DispatcherCtx) {
         ctx.admission.noteSpendHold(t, caps.perTaskCents);
         continue;
       }
-      // PROJECT QUOTA BRAKE (limiti-consumo-progetto, USAGE-29): one indexed // allow-italian: openspec change name
+      // PROJECT QUOTA BRAKE (limiti-consumo-progetto, USAGE-32): one indexed // allow-italian: openspec change name
       // row read (`projectPaused`), never a quota recomputation on this tick.
       // Fail-open inside the method itself, so a read error never holds a card.
       if (deps.svc.projectPaused(t.projectId)) {

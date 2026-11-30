@@ -20,7 +20,7 @@ import { createPrimaryRole, fenceInternalWrites, initPrimaryRole, isThisServerPr
 import { readRetired } from "./primary-switch";
 import { nodeForUrl, wireReplacedPrimary } from "./primary-replaced";
 import {
-  bootHoldDecision, bootHoldStatus, NODE_EPOCH_HEADER, NODE_PRIMARY_HEADER, nodeConfirms, nodeStateHeaders, readNodeState,
+  bootHoldDecision, pairedNodesForHold, bootHoldStatus, NODE_EPOCH_HEADER, NODE_PRIMARY_HEADER, nodeConfirms, nodeStateHeaders, readNodeState,
   releaseBootHoldByHand, resetBootHold, stampNodeState, startBootHold,
 } from "./primary-boot-hold";
 import { createNodeClient } from "../services/node-client";
@@ -236,5 +236,19 @@ describe("the wait is visible and has a way out", () => {
     expect(changes.map((c) => c.active)).toEqual([true, false]);
     expect(release(local).status).toBe(409);
     expect(releaseBootHoldByHand()).toBe(false);
+  });
+});
+
+describe("pairedNodesForHold", () => {
+  test("leaves out the local row, rows with no address, no token or a cloud address", () => {
+    const list = [
+      { id: "local", baseUrl: "http://127.0.0.1:3302" },
+      { id: "a", baseUrl: "http://a.test" },
+      { id: "b", baseUrl: null },
+      { id: "c", baseUrl: "http://c.test" },
+      { id: "cloud", baseUrl: "http://cloud.test" },
+    ];
+    const out = pairedNodesForHold(list, "local", (id) => (id === "c" ? null : "tok"), (u) => u.includes("cloud"));
+    expect(out.map((n) => n.id)).toEqual(["a"]);
   });
 });
