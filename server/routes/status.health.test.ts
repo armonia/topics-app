@@ -70,3 +70,14 @@ describe("GET /api/system/status", () => {
     expect(body.nativeFileTree).toMatchObject({ loaded: false, enabled: false, calls: 0, fallbacks: 0, lastError: null });
   });
 });
+
+describe("GET /api/version", () => {
+  test("carries the free RAM in MB, which a primary turns into seats", async () => {
+    const router = makeRouter();
+    const response = await router(new Request("http://topics/api/version"), new URL("http://topics/api/version"), "/api/version", "GET");
+    const body = (await response!.json()) as { freeMemoryMb: number; worktreeStandard: number };
+    expect(Number.isInteger(body.freeMemoryMb)).toBe(true);
+    expect(body.freeMemoryMb).toBeGreaterThan(0);
+    expect(body.worktreeStandard).toBe(1);
+  });
+});
