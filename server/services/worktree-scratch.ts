@@ -7,7 +7,7 @@
  * area), a sweep per kind, and the OS temp cleaner deleting a checkout from
  * under git. Now they all live at
  *
- *   {worktree root}/_scratch/{land|realign|integrazione|node-checks}/{id}
+ *   {worktree root}/_scratch/{land|realign|integrazione|node-checks|node-proofs}/{id}
  *
  * so the root is the one place to measure and one boot sweep covers all of them.
  * `_` is not a valid project slug, so `_scratch` can never collide with a project.
@@ -23,7 +23,7 @@ import { topicsHome } from "./daemon-state";
 /** Folder under the worktree root that holds every throwaway checkout. */
 export const SCRATCH_FOLDER = "_scratch";
 
-export const SCRATCH_KINDS = ["land", "realign", "integrazione", "node-checks"] as const;
+export const SCRATCH_KINDS = ["land", "realign", "integrazione", "node-checks", "node-proofs"] as const;
 export type ScratchKind = (typeof SCRATCH_KINDS)[number];
 
 /** The folder one kind of throwaway checkout is made in. `root` defaults to the live worktree root. */
@@ -45,7 +45,7 @@ export function scratchId(...parts: string[]): string {
 
 /**
  * Discard every checkout a previous process left under the kinds that have no
- * lease of their own (land, realign, integrazione). Called once at boot, when
+ * lease of their own (land, realign, integrazione, node-proofs). Called once at boot, when
  * nothing of THIS process is in flight: what is there was cut by a restart or a
  * kill, and nothing else would ever remove it. `node-checks` is swept by its own
  * pool (`createNodeCheckWorktrees`), which knows its leases.
@@ -53,7 +53,7 @@ export function scratchId(...parts: string[]): string {
 export async function sweepScratch(
   git: DiscardGit,
   root: string = worktreeRootDir(),
-  kinds: readonly ScratchKind[] = ["land", "realign", "integrazione"],
+  kinds: readonly ScratchKind[] = ["land", "realign", "integrazione", "node-proofs"],
   deps?: DiscardDeps,
 ): Promise<string[]> {
   const gone: string[] = [];
