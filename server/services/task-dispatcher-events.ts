@@ -138,7 +138,9 @@ export function createBoardEvents(ctx: DispatcherCtx) {
    */
   function markInterrupted(by: string): number {
     try {
-      const ids = [...inFlight.keys()];
+      // A card measured before review has no open run and no slot, but the cut is the same:
+      // without the mark the boot reads it as dragged by hand and leaves it in progress.
+      const ids = [...new Set([...inFlight.keys(), ...ctx.runs.remote.measuringIds()])];
       if (!ids.length) return 0;
       const marcate = deps.svc.markInterrupted({ taskIds: ids, by });
       if (marcate > 0) {
