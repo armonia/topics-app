@@ -77,7 +77,8 @@ async function probeOnce(deps: NodeProbeDeps): Promise<number> {
           deps.client.readVersion?.({ baseUrl: node.baseUrl, token }).catch(() => null),
           deps.client.codingModels?.({ baseUrl: node.baseUrl, token }).catch(() => null),
         ]);
-        if (version?.version || models) row = deps.recordReported(node.id, { version: version?.version ?? null, models, freeMemoryMb: version?.freeMemoryMb ?? null }) ?? row;
+        // Always record: a failed read clears the old RAM figure instead of leaving a stale one.
+        row = deps.recordReported(node.id, { version: version?.version ?? null, models, freeMemoryMb: version?.freeMemoryMb ?? null }) ?? row;
         // Only a row still keyed by its URL host (the tunnel address) is renamed; a real name stays.
         if (version?.hostname && deps.renameHost && version.hostname !== node.hostname && node.hostname === urlHost(node.baseUrl)) {
           row = deps.renameHost(node.id, version.hostname) ?? row;

@@ -44,6 +44,15 @@ describe("the capability and the three calls", () => {
     expect(await old.c.readVersion({ baseUrl: BASE, token: "t" })).toEqual({ version: "2.8.0", worktreeStandard: false, hostname: null, freeMemoryMb: null });
   });
 
+  test("readVersion reads the free RAM and ignores a figure that is not a plain number", async () => {
+    const ok = recordingClient(() => json({ version: "2.9.0", freeMemoryMb: 5120 }));
+    expect((await ok.c.readVersion({ baseUrl: BASE, token: "t" })).freeMemoryMb).toBe(5120);
+    for (const bad of ["5120", -1, null]) {
+      const c = recordingClient(() => json({ version: "2.9.0", freeMemoryMb: bad }));
+      expect((await c.c.readVersion({ baseUrl: BASE, token: "t" })).freeMemoryMb).toBeNull();
+    }
+  });
+
   test("summary, policy and cleanup go to the node routes with the node cookie and never a delegation", async () => {
     const { c, calls } = recordingClient((url) => {
       if (url.includes("/api/nodes/worktree-policy")) return json({ ok: true, dryRun: true, before: { root: null }, after: { root: "E:\\wt" } });
