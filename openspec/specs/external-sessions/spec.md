@@ -534,3 +534,15 @@ già aperto. Un terminale che c'è ma non accetta quell'invio (Terminal.app senz
 - **GIVEN** una tab di Terminal.app aperta
 - **WHEN** un client scrive `ciao` senza Invio a `terminal:<tty>`
 - **THEN** la risposta è 422 con il motivo, e non 404
+
+### Requirement: TAILMEM-01 — La coda di un transcript si legge a finestre, mai tutta insieme
+
+Il tracker delle sessioni SHALL leggere la coda di un transcript a finestre di al più 16 MB per passata,
+contando l'offset in byte, e un arretrato si smaltisce in più passate. Una riga più larga di 256 MB
+SHALL essere saltata con un avviso, non tenuta intera in memoria.
+
+#### Scenario: un transcript cresciuto di centinaia di MB fra due giri
+
+- **GIVEN** un transcript con un arretrato molto più grande della finestra
+- **WHEN** il tracker legge la coda
+- **THEN** ogni passata tiene al più una finestra in memoria e nessuna riga va persa
