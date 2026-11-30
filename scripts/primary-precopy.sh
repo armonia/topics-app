@@ -9,6 +9,7 @@
 #   PRECOPY_BWLIMIT_KBPS=1200              rsync --bwlimit
 #   PRECOPY_WINDOW=23-07                   local hours the copy may run in (start-end); empty = any time
 #   PRECOPY_GATE_CMD='...'                 optional: copy only when this command exits 0
+#   RSYNC_RSH='ssh -i KEY -o IdentitiesOnly=yes'   rsync reads it: use it for a key that is not the default one
 #   PRECOPY_DRY_RUN=1                      list what would be copied, copy nothing
 # Prints one summary line: files, bytes, exit code. Exit 0 = nothing left to copy or finished.
 set -u
