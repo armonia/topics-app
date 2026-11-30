@@ -210,7 +210,7 @@ export function createUsageRouter(ctx: AppContext, deps: { waiting?: WaitingStor
     }
 
     // GET /api/usage/projects/quota: every project's share of the weekly Claude
-    // quota (project quota, USAGE-28), not to be confused with
+    // quota (project quota, USAGE-31), not to be confused with
     // `/api/usage/projects` (`projectUsage`, dollar/token cost: a different
     // question, see the header of this file).
     if (method === "GET" && pathname === "/api/usage/projects/quota") {

@@ -1,5 +1,5 @@
 /**
- * THE PROJECT'S QUOTA BRAKE (project quota limits, USAGE-29/30).
+ * THE PROJECT'S QUOTA BRAKE (project quota limits, USAGE-32/30).
  *
  * A project pauses when its last-24h points (`server/usage/project-quota.ts`)
  * go past its limit. A project nobody configured has no limit for now (the default is decided in `resolveProjectLimit`, card 64b1f052). Pausing is

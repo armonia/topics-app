@@ -1,7 +1,7 @@
 /**
  * Door B3c of the project pause: a card outcome wakes no turn of the opener
  * chat while its project is paused; the outcome is parked and goes on "Continua".
- * @covers USAGE-29
+ * @covers USAGE-32, USAGE-30
  */
 import { beforeEach, describe, expect, test } from "bun:test";
 import { createCardOutcomeWake, type CardFrame } from "./card-outcome-wake";

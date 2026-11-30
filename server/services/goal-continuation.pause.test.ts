@@ -2,7 +2,7 @@
  * Door B1 of the project pause: a paused project gets no goal judge and no
  * nudge. The round is parked and judged again on Continua, so the goal picks
  * up by itself after "Continua".
- * @covers USAGE-29
+ * @covers USAGE-32, USAGE-30
  */
 import { describe, expect, test, beforeEach } from "bun:test";
 import { readFileSync } from "node:fs";
