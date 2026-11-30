@@ -157,7 +157,7 @@ export interface AppSettings {
    *  the device's own zone (`deviceTimeZone()`), which is the default that matters. */
   timeZone: string | null;
   /** The model every sub-agent spawned inside a board task uses instead of its
-   *  agent profile's own choice (migration `app-settings-task-subagent-model`).
+   *  agent profile's own choice (migration `app-settings-task-model`).
    *  NULL = never touched = the profile decides, unchanged. One of
    *  `SUBAGENT_MODELS` (`server/lib/subagent-launch.ts`); an explicit `model` on
    *  the spawn call still wins over this. */
