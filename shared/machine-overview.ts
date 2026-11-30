@@ -47,6 +47,8 @@ export interface ProviderFacts {
   serverType: string | null;
   /** Epoch ms of the provider's last power-on, when it tells. */
   createdAt: number | null;
+  /** The provider's own id of the server (what the usage hub lists as `servers[].id`). Absent from an older server. */
+  serverId?: string | null;
 }
 
 /**
@@ -104,6 +106,8 @@ export interface MachineOverviewRow {
   /** What runs on this machine. Absent on a payload from a server that predates it. */
   agents?: MachineAgents;
   at: number;
+  /** The hostname the node itself reported, when it answered. Absent when it did not. */
+  reportedHostname?: string;
 }
 
 export interface MachineOverview {
