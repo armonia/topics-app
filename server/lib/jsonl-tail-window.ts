@@ -41,6 +41,8 @@ export async function readTailWindow(
       const lines = chunk.toString("utf-8", 0, lastNl).split("\n").filter((l) => l.length > 0);
       return { lines, consumedBytes: lastNl + 1, heldBytes: bytesRead };
     }
+    // A short read is the end of the file (truncated or replaced after the stat): widening cannot find more bytes.
+    if (bytesRead < want) return { lines: [], consumedBytes: 0, heldBytes: bytesRead };
     // No line end in the window: the file simply has no complete line yet, or one line is wider than the window.
     if (from + bytesRead >= size && want >= size - from) return { lines: [], consumedBytes: 0, heldBytes: bytesRead };
     if (want >= hardCap) {
