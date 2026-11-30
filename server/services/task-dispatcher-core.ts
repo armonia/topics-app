@@ -245,7 +245,7 @@ export function createDispatcherCore(deps: DispatcherDeps) {
   // forgotten only when the card really starts again, and in the meantime it is
   // not repeated at every poll.
   const spendHeldNoted = new Set<string>();
-  // Same discipline, for the project quota brake (limiti-consumo-progetto, USAGE-29). allow-italian: openspec change name
+  // Same discipline, for the project quota brake (limiti-consumo-progetto, USAGE-32). allow-italian: openspec change name
   // The pause is lifted by a person's own choice, not by this process on its
   // own, so the note stays until the card really starts.
   const projectPauseHeldNoted = new Set<string>();

@@ -1,5 +1,5 @@
 /**
- * Position compaction markers within the visible transcript (CHAT-COMPACT-01).
+ * Position compaction markers within the visible transcript (CHAT-COMPACT-01, CHAT-COMPACT-07).
  *
  * A marker renders right AFTER the message whose id equals its `afterMessageId`.
  * Markers with a null anchor — or an anchor that isn't in the currently visible
