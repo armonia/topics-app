@@ -10,6 +10,8 @@ import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { t } from '../../lib/i18n';
 import type { HubMachine, HubMachineAction } from '../../lib/hubMachines';
+import type { Machine } from '../../types';
+import { nodesWithoutHubMachine } from '../../lib/hubMachines';
 import { HubMachineList } from './HubMachineRows';
 import { hubMachineDetail, hubMachineDot } from './hubMachineView';
 
@@ -71,5 +73,41 @@ describe('HubMachineList', () => {
   test('a refused action says why', () => {
     expect(render({ error: 'hub answered 502' }).html).toContain('Non riuscito: hub answered 502');
     expect(hubMachineDetail(pc, tr, 'en')).toBe('si sveglia da sola con offload');
+  });
+});
+
+describe('HubMachineList with the board nodes', () => {
+  // Real shape: a paired node's stored hostname is its tunnel host, never the machine's own.
+  const node = (id: string, name: string, port: number, slots: number | null = 2) => ({ id, name, hostname: `127.0.0.1:${port}`, slots }) as unknown as Machine;
+  const hzServers = [{ id: 175571194, name: 'topics-permanent-node', type: 'cx43', since: 0, eurHour: 0.03, ci: false }];
+  const hub = [pc, { ...hzOn, servers: hzServers }];
+  const nodes = [node('n1', 'Cloud node 1', 3401), node('n2', 'Desktop', 3393)];
+  const ids = new Map([
+    ['n1', { serverId: '175571194', hostname: 'topics-permanent-node', provider: true }],
+    ['n2', { serverId: null, hostname: 'pc', provider: false }],
+  ]);
+
+  test('the same computer is one row, not a hub row plus a node row', () => {
+    const { html } = render({ machines: hub, nodes, nodeKeys: ids });
+    expect(html.match(/data-testid="hub-machine-row"/g)?.length).toBe(2);
+    expect(html).toContain('data-node="n1"');
+    expect(html).toContain('2 posti');
+    expect(nodesWithoutHubMachine(hub, nodes, ids)).toEqual([]);
+  });
+
+  test('without the correction the tunnel hostnames match nothing: both nodes keep a row', () => {
+    expect(nodesWithoutHubMachine(hub, nodes, new Map()).length).toBe(2);
+  });
+
+  test('two distinct machines stay two rows', () => {
+    const other = node('n3', 'Other', 3500);
+    const rows = nodesWithoutHubMachine(hub, [...nodes, other], new Map([...ids, ['n3', { serverId: '999', hostname: 'elsewhere', provider: true }]]));
+    expect(rows).toEqual([other]);
+  });
+
+  test('a cloud row with no server (hub without a Hetzner read) still takes the one provider node', () => {
+    const bare = [pc, { ...hzOn, servers: [] }];
+    expect(nodesWithoutHubMachine(bare, nodes, new Map([...ids, ['n1', { serverId: null, hostname: 'x', provider: true }]]))).toEqual([]);
+    expect(nodesWithoutHubMachine(bare, nodes, new Map([...ids, ['n2', { serverId: null, hostname: 'x', provider: true }]])).length).toBe(2);
   });
 });
