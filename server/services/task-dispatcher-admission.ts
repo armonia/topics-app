@@ -418,7 +418,7 @@ export function createAdmission(ctx: DispatcherCtx) {
   function noteSpendHold(task: Task, capCents: number): void {
     ctx.queue.noteHold(spendHeldNoted, task, taskSpendMessage(task.agentCostCents, capCents));
   }
-  /** limiti-consumo-progetto (USAGE-29, allow-italian: openspec change name): same discipline, for a project over its 24h quota limit. */
+  /** limiti-consumo-progetto (USAGE-32, allow-italian: openspec change name): same discipline, for a project over its 24h quota limit. */
   function notePauseHold(task: Task): void {
     ctx.queue.noteHold(projectPauseHeldNoted, task, "In pausa: limite del progetto");
   }
