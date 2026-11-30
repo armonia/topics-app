@@ -58,6 +58,9 @@ export type AutomationCardReason = "blocks" | "request" | "product";
 /** Prefixes of a `source` that points at a person's own message or reminder. */
 export const PERSON_SOURCE_PREFIXES = ["message:", "reminder:"] as const;
 
+/** `source` of the script that mirrors a person's reminders into cards; it sends one fingerprint per reminder. */
+export const REMINDER_SYNC_SOURCE = "task-sync";
+
 export interface AutomationCardFacts {
   blocks?: string | null;
   source?: string | null;
@@ -69,6 +72,8 @@ export function automationCardReason(card: AutomationCardFacts): AutomationCardR
   if ((card.blocks ?? "").trim()) return "blocks";
   const source = (card.source ?? "").trim().toLowerCase();
   if (PERSON_SOURCE_PREFIXES.some((p) => source.startsWith(p) && source.length > p.length)) return "request";
+  // The reminder sync mirrors a person's own reminders: the reminder is the request.
+  if (source === REMINDER_SYNC_SOURCE || source.startsWith(`${REMINDER_SYNC_SOURCE}:`)) return "request";
   if ((card.kind ?? "").trim().toLowerCase() === "product") return "product";
   return null;
 }
