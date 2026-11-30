@@ -833,3 +833,19 @@ fuoco SHALL tornare all'ancora.
 - **GIVEN** l'avviso dei limiti del piano Claude nella colonna
 - **WHEN** apro i dettagli e premo «Provider e chiavi»
 - **THEN** si apre il selettore del pane a fuoco sul dettaglio di Claude Code (senza un selettore sullo schermo, il foglio al centro), senza il menu utente, e Escape fino in fondo riporta il fuoco sull'avviso
+
+### Requirement: KEEPAWAKE-01 — Un agente al lavoro tiene sveglio il computer, se la persona lo vuole
+
+Finché c'è almeno un turno in volo (lo stesso segnale della quiescenza) Topics
+SHALL tenere un'asserzione contro lo standby da INATTIVITÀ, e SHALL rilasciarla
+quando i turni finiscono. Lo schermo SHALL poter spegnersi. L'asserzione SHALL
+sparire con il server, anche se muore di colpo.
+
+L'impostazione SHALL essere accesa di default e SHALL poter essere spenta: un
+valore assente vale acceso. Se l'helper della piattaforma manca, il log di
+acquisizione SHALL uscire una sola volta per periodo di lavoro.
+
+#### Scenario: da zero a un turno e ritorno
+- **GIVEN** l'impostazione accesa e nessun turno in volo
+- **WHEN** parte un turno e poi finisce
+- **THEN** l'asserzione SHALL esistere durante il turno e non più dopo
