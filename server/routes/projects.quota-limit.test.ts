@@ -1,7 +1,7 @@
 /**
  * `GET`/`POST /api/projects/quota-limit`: the project menu's 24h limit
- * (project quota, USAGE-29).
- * @covers USAGE-29
+ * (project quota, USAGE-32).
+ * @covers USAGE-32
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";

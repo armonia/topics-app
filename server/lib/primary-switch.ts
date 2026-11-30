@@ -18,6 +18,7 @@
  */
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
+import { isRegularFileOfSize, linkOrCopy, precopyPath } from "./primary-precopy";
 import {
   chmodSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync,
   readSync, realpathSync, renameSync, rmSync, statfsSync, statSync, writeFileSync, writeSync,
@@ -32,6 +33,7 @@ import {
   CONTEXT_FILES, MEDIA, UPLOADS, VIEWS, type InstanceDirs, type InstanceEntry, type InstanceKind,
 } from "./instance-files";
 import { findCliTranscript } from "./subagent-migration";
+import { workingSetMediaRelativePaths } from "./primary-switch-files";
 
 /** The tables whose row counts must be identical before and after the move. */
 export const SWITCH_TABLES = ["tasks", "messages", "topics"] as const;
@@ -236,16 +238,27 @@ const ATTACHMENT_ROOTS: Partial<Record<InstanceKind, InstanceEntry>> = {
  * same file under a second name, so it stays out of the bundle. Symbolic links
  * are never followed (`walkFiles` lists regular files only), and a name the
  * receiver's closed list refuses stays behind, like for the other kinds.
+ *
+ * `media/` alone is narrowed to its working set (MACHINE-24: what the DB
+ * cites, plus what changed in the last `MEDIA_RECENT_DAYS` days) whenever `db`
+ * is given — uploads, context files and views always travel whole. Without a
+ * `db` (a caller that has none, e.g. a test of the other kinds) `media/`
+ * travels whole too, as it always has.
  */
-export function collectAttachmentFiles(dirs: AttachmentDirs, shipped: readonly BundleSource[] = []): BundleSource[] {
+export function collectAttachmentFiles(
+  dirs: AttachmentDirs, shipped: readonly BundleSource[] = [], db?: Pick<Database, "query">,
+): BundleSource[] {
   const shippedTranscriptIds = new Set(shipped.filter((f) => f.name.startsWith("transcripts/")).map((f) => f.name.split("/").pop()));
   const out: BundleSource[] = [];
   for (const entry of Object.values(ATTACHMENT_ROOTS)) {
-    const { prefix } = entry;
+    const { prefix, kind } = entry;
     const root = instanceEntryPath(entry, dirs);
+    const workingSet = kind === "media" && db ? new Set(workingSetMediaRelativePaths(db, root)) : null;
     for (const source of walkFiles(root)) {
       if (prefix === "claude-transcripts" && shippedTranscriptIds.has(relative(root, source))) continue;
-      out.push({ name: `${prefix}/${toBundlePath(relative(root, source))}`, source });
+      const bundlePath = toBundlePath(relative(root, source));
+      if (workingSet && !workingSet.has(bundlePath)) continue;
+      out.push({ name: `${prefix}/${bundlePath}`, source });
     }
   }
   return out.filter((f) => bundleTarget(f.name) !== null);
@@ -293,6 +306,49 @@ export function isSafeBundleName(name: string): boolean {
  */
 export function discardIncoming(stateDir: string): void {
   rmSync(join(stateDir, INCOMING_DIR), { recursive: true, force: true });
+}
+
+/**
+ * The file this computer already holds for a manifest entry, when it has the
+ * size and hash the manifest declares: first the pre-copy folder, then (given
+ * the receiver's folders) the live file of an attachment or transcript at its
+ * restore location, which is how a computer that gets the primary role back
+ * keeps the attachments it never lost. Null when nothing matches (a link or a
+ * short file never does).
+ */
+async function adoptableSource(
+  stateDir: string, f: ManifestFile, receive?: Omit<ReceiveChecks, "replica">,
+): Promise<string | null> {
+  if (!isSafeBundleName(f.name)) return null;
+  const candidates = [precopyPath(stateDir, f.name)];
+  const target = bundleTarget(f.name);
+  if (receive && target && target.kind !== "db" && (target.kind in ATTACHMENT_ROOTS || target.kind === "transcripts")) {
+    const root = restoreRoots({ stateDir, ...receive })[target.kind];
+    const live = join(root, ...target.path);
+    if (!escapesRoot(live, root)) candidates.push(live);
+  }
+  for (const path of candidates) {
+    if (isRegularFileOfSize(path, f.size) && (await sha256File(path)) === f.sha256) return path;
+  }
+  return null;
+}
+
+/** The names among `files` the receiver already holds, verified by size then hash. */
+export async function namesAlreadyCopied(
+  stateDir: string, files: readonly ManifestFile[], receive?: Omit<ReceiveChecks, "replica">,
+): Promise<string[]> {
+  const out: string[] = [];
+  for (const f of files) if (await adoptableSource(stateDir, f, receive)) out.push(f.name);
+  return out;
+}
+
+/** Makes a verified file already on this computer part of the staging folder. */
+function adoptFile(stateDir: string, name: string, from: string): void {
+  const to = stagedPath(stateDir, name);
+  ensurePrivateDir(join(stateDir, INCOMING_DIR));
+  ensurePrivateDir(dirname(to));
+  rmSync(to, { force: true });
+  linkOrCopy(from, to);
 }
 
 /** Where a staged file lives on the receiver. */
@@ -394,6 +450,11 @@ export async function commitIncoming(
   }
   for (const f of manifest.files) {
     const path = stagedPath(stateDir, f.name);
+    // A file the sender did not ship is taken from the pre-copy, only if it matches the manifest.
+    if (!existsSync(path)) {
+      const source = await adoptableSource(stateDir, f, local.receive);
+      if (source) adoptFile(stateDir, f.name, source);
+    }
     if (!existsSync(path) || statSync(path).size !== f.size) return { ok: false, code: "incomplete", error: `${f.name} is missing or short` };
     if ((await sha256File(path)) !== f.sha256) return { ok: false, code: "hash_mismatch", error: `${f.name} does not match its hash` };
   }

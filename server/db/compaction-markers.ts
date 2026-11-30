@@ -1,5 +1,5 @@
 /**
- * Persistence for compaction markers (CHAT-COMPACT-01).
+ * Persistence for compaction markers (CHAT-COMPACT-01, CHAT-COMPACT-07).
  *
  * A marker records that the CLI compacted the context after a given message,
  * so the client can render a "context compacted" divider that survives reload.
