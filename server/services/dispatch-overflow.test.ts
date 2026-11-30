@@ -1,3 +1,6 @@
+/**
+ * @covers KANBAN-132
+ */
 import { describe, expect, it } from "bun:test";
 import { effectiveSlots, overflowMachinesFrom, RAM_NOT_REPORTED, type OverflowMachineRow } from "./dispatch-overflow";
 
