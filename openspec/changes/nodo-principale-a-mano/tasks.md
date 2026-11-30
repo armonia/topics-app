@@ -26,6 +26,7 @@ Ore = mie, prova inclusa, ±30%, non misurate. Totale ≈ 175 h, più ≈ 110 h 
 - [ ] T17 Terminali al passaggio (MACHINE-21, 8 h, dopo T4; i 7 test rossi di pty-bridge, 47ba5697, prima).
 - [ ] T18 Pre-copia di ritorno (MACHINE-22, 6 h, dopo e5c42872, con lo stesso confronto).
 - [ ] T19 Chat sui nodi (MACHINE-23, 20 h, dopo T11 e T16).
+- [x] T20 Insieme di lavoro del principale (MACHINE-24, 10 h). `server/lib/primary-switch-files.ts` calcola l'insieme (citati + ultimi 3 giorni) per il pacchetto e per `scripts/primary-working-set.ts` (`rsync --files-from`); `primary-precopy.sh` accetta la lista con `PRECOPY_FILES_FROM`. Resta da fare, non per il passaggio di oggi: la vista che mostra «sta su <macchina>» per un'immagine vecchia non copiata (oggi rotta in silenzio).
 
 ## Ordine
 
