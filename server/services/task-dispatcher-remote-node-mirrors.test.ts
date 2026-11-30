@@ -1,6 +1,8 @@
 /**
  * The sweep that archives the mirrors of closed cards on a node: a verdict from the node (409)
  * refuses one mirror only, a mute node (timeout, network) still skips the rest of that node.
+ *
+ * @covers KANBAN-76
  */
 import { describe, it, expect } from "bun:test";
 import { NodeError } from "./node-client";
