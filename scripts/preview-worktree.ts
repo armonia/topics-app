@@ -23,6 +23,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { freshPreviewDataDir } from "./preview-data";
 import { previewServerEnv } from "./preview-env";
 import { seedPreviewData } from "./preview-seed";
 
@@ -59,12 +60,14 @@ if (!existsSync(join(clientDir, "node_modules"))) {
 step("client bundle", ["bun", "run", "scripts/build-client.ts", "--out", bundleDir], REPO_ROOT);
 
 console.log(`▸ isolated server on :${port}`);
+// Empty database on every start: the port is shared between cards (see preview-data.ts).
+const dataDir = freshPreviewDataDir(root);
 const server = spawn("bash", [join(REPO_ROOT, "scripts", "start-test-server.sh")], {
   cwd: REPO_ROOT,
   stdio: "inherit",
   env: previewServerEnv(process.env, {
     BUN_PORT: String(port),
-    DATA_DIR: join(root, "data"),
+    DATA_DIR: dataDir,
     TOPICS_PUBLIC_DIR: bundleDir,
   }),
 });

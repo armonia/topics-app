@@ -35,7 +35,7 @@ import { REALIGN_GATES_INSTRUCTION, runStaticGates, type StaticGateVerdict } fro
 import { worktreeRegistrationLost } from "./worktree-registration";
 import { carriedBranch, isPlainBranchName, UNPLANTED_DELIVERY_COMMIT } from "./branch-on-origin";
 import { findAttributionViolations } from "./land-attribution-gate";
-import { commitIsIn, countOwnCommits, otherLocalBranches, type GitRunEnv } from "./own-commits";
+import { commitIsIn, countOwnCommits, excludeStdin, otherLocalBranches, type GitRunEnv } from "./own-commits";
 import { lastLook } from "./landing-last-look";
 import { branchContentIsOnMain, branchContentWasOnMain, commitStatusFromRepo } from "./branch-status";
 import { landedMergeRange } from "./task-diff-range";
@@ -501,7 +501,7 @@ export interface BuildOutcome extends GitRunResult {
 
 export async function defaultRunGit(cwd: string, args: string[], opts?: GitRunEnv): Promise<GitRunResult> {
   // The land CREATES commits, so the signing identity matters (`git-identity.ts`).
-  return runGit(cwd, args, { identity: true, timeoutMs: args[0] === "fetch" ? SPAWN_TIMEOUT.query : SPAWN_TIMEOUT.long, ...(opts?.env ? { env: opts.env } : {}) });
+  return runGit(cwd, args, { identity: true, timeoutMs: args[0] === "fetch" ? SPAWN_TIMEOUT.query : SPAWN_TIMEOUT.long, ...(opts?.env ? { env: opts.env } : {}), ...(opts?.stdin !== undefined ? { stdin: opts.stdin } : {}) });
 }
 
 const BUILD_TIMEOUT_MS = 5 * 60_000;
@@ -1132,7 +1132,12 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     const MAIN_FINGERPRINT_CAP = 400;
     async function foreignNotOnMain(cwd: string, own: { others: string[] }): Promise<string[] | null> {
       const all = await runGit(cwd, ["rev-list", "--reverse", "--no-merges", `${defaultBranch}..${branch}`]);
-      const mine = await runGit(cwd, ["rev-list", "--no-merges", `${defaultBranch}..${branch}`, "--not", ...own.others]);
+      // Exclusions via stdin: a thousand branches overflow argv on Windows.
+      const mine = own.others.length
+        ? await runGit(cwd, ["rev-list", "--no-merges", `${defaultBranch}..${branch}`, "--stdin"], {
+            stdin: excludeStdin(own.others),
+          })
+        : await runGit(cwd, ["rev-list", "--no-merges", `${defaultBranch}..${branch}`]);
       if (all.code !== 0 || mine.code !== 0) return null;
       const ownSet = new Set(mine.stdout.split("\n").map((s) => s.trim()).filter(Boolean));
       const foreign = all.stdout.split("\n").map((s) => s.trim()).filter((s) => s && !ownSet.has(s));
