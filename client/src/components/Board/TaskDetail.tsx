@@ -702,6 +702,14 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
     try { await boardApi.update(projectId, taskId, { description: v || null }); setError(null); await load(); onChanged(); }
     catch (e) { showError(e); }
   };
+  const saveBar = async (draft: string) => {
+    if (editCancelled.current) { editCancelled.current = false; return; }
+    if (!task) return;
+    const v = draft.trim();
+    if (v === (task.bar ?? '')) return;
+    try { await boardApi.update(projectId, taskId, { bar: v || null }); setError(null); await load(); onChanged(); }
+    catch (e) { showError(e); }
+  };
   const cancelKey = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') { editCancelled.current = true; (e.target as HTMLElement).blur(); }
   };
@@ -1400,7 +1408,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
                     doneCount={doneCount} drawerRouting={drawerRouting} editingDesc={editingDesc} labelBtnRef={labelBtnRef}
                     labelMenuOpen={labelMenuOpen} locale={locale} machines={machines} modelBtnRef={modelBtnRef} modelMenuOpen={modelMenuOpen}
                     modelTrigger={modelTrigger} nodeBtnRef={nodeBtnRef} nodeMenuOpen={nodeMenuOpen} nodePickerLocked={nodePickerLocked} nodes={nodes}
-                    onOpenTask={onOpenTask} prioBtnRef={prioBtnRef} prioMenuOpen={prioMenuOpen} projectId={projectId} saveDesc={saveDesc}
+                    onOpenTask={onOpenTask} prioBtnRef={prioBtnRef} prioMenuOpen={prioMenuOpen} projectId={projectId} saveBar={saveBar} saveDesc={saveDesc}
                     setDescDraft={setDescDraft} setEditingDesc={setEditingDesc} setLabelMenuOpen={setLabelMenuOpen} setModelMenuOpen={setModelMenuOpen}
                     setNodeMenuOpen={setNodeMenuOpen} setPrioMenuOpen={setPrioMenuOpen} setSubDraft={setSubDraft} shownEffort={shownEffort}
                     subDraft={subDraft} subtaskComposerOpen={subtaskComposerOpen} subtasksOpen={subtasksOpen} task={task}
