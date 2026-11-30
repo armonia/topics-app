@@ -2,7 +2,7 @@
  * Door B3b of the project pause: the result of a child wakes no parent turn
  * while the parent's project is paused. The card is written as a row at once
  * (only the TURN waits, like under a provider hold) and the turn goes on "Continua".
- * @covers USAGE-29
+ * @covers USAGE-32, USAGE-30
  */
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { SubAgentResult } from "../lib/subagent-result";
