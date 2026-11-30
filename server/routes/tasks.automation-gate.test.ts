@@ -88,4 +88,14 @@ describe("automation card gate", () => {
     expect(b.status).toBe(200);
     expect((await b.json()).merged).toBe(true);
   });
+
+  test("the reminder sync is covered: one card per reminder key, a repeat is a comment", async () => {
+    const sync = { "X-Topics-Agent": "sync" };
+    const first = await (await post({ text: "Call the supplier", source: "task-sync", fingerprint: "reminder:529592" }, sync)).json();
+    const again = await post({ text: "Call the supplier (copy)", source: "task-sync", fingerprint: "reminder:529592" }, sync);
+    expect(again.status).toBe(200);
+    const body = await again.json();
+    expect(body.merged).toBe(true);
+    expect(body.id).toBe(first.id);
+  });
 });
