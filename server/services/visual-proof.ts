@@ -88,9 +88,9 @@ function proofDirFor(touched: string[], branchSlug: string): string {
   return match ? match[1]! : `openspec/changes/_visual-proof-auto/${branchSlug}`;
 }
 
-export function gitDiffNames(cwd: string, baseRef: string): string[] {
+export function gitDiffNames(cwd: string, baseRef: string, tipRef: string = "HEAD"): string[] {
   try {
-    return execFileSync("git", ["diff", "--name-only", `${baseRef}...HEAD`], { cwd, encoding: "utf8", timeout: 5000 })
+    return execFileSync("git", ["diff", "--name-only", `${baseRef}...${tipRef}`], { cwd, encoding: "utf8", timeout: 5000 })
       .split("\n").filter(Boolean);
   } catch {
     return [];
