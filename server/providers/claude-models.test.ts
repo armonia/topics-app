@@ -8,6 +8,7 @@ import { contextWindowFor } from "../../shared/context-window";
 import {
   claudeModelGenerations,
   defaultChatModel,
+  discoverClaudeModels,
   FALLBACK_MODELS,
   familyOf,
   longVariantOf,
@@ -15,7 +16,7 @@ import {
   scanCliForModelIds,
   selectCurrentModels,
 } from "./claude-models";
-import { mkdtempSync, writeFileSync } from "fs";
+import { chmodSync, mkdtempSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 
@@ -127,6 +128,25 @@ describe("scanCliForModelIds", () => {
 
   test("a missing binary scans to nothing instead of throwing", async () => {
     expect(await scanCliForModelIds("/nope/not/a/cli")).toEqual([]);
+  });
+});
+
+describe("discoverClaudeModels", () => {
+  test("a bare command name is found on PATH and scanned, not answered with the fallback", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "topics-models-path-"));
+    const name = `claude-on-path-${process.pid}`;
+    const file = join(dir, name);
+    writeFileSync(file, "\0claude-opus-5-5\0x\0claude-opus-5-5[1m]\0\0claude-sonnet-5-5\0");
+    chmodSync(file, 0o755);
+    const before = process.env.PATH;
+    process.env.PATH = `${dir}:${before ?? ""}`;
+    try {
+      const models = await discoverClaudeModels(name);
+      expect(models).toContain("claude-opus-5-5");
+      expect(models).not.toEqual([...FALLBACK_MODELS]);
+    } finally {
+      process.env.PATH = before;
+    }
   });
 });
 

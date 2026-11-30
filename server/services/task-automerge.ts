@@ -30,12 +30,12 @@
 //   • Serialized per repo path, so two approvals on the same project can't race.
 
 import { join } from "path";
-import { existsSync } from "fs";
+import { existsSync, readFileSync, writeFileSync } from "fs";
 import { REALIGN_GATES_INSTRUCTION, runStaticGates, type StaticGateVerdict } from "./task-automerge-gates";
 import { worktreeRegistrationLost } from "./worktree-registration";
 import { carriedBranch, isPlainBranchName, UNPLANTED_DELIVERY_COMMIT } from "./branch-on-origin";
 import { findAttributionViolations } from "./land-attribution-gate";
-import { commitIsIn, countOwnCommits, otherLocalBranches, type GitRunEnv } from "./own-commits";
+import { commitIsIn, countOwnCommits, excludeStdin, otherLocalBranches, type GitRunEnv } from "./own-commits";
 import { lastLook } from "./landing-last-look";
 import { branchContentIsOnMain, branchContentWasOnMain, commitStatusFromRepo } from "./branch-status";
 import { landedMergeRange } from "./task-diff-range";
@@ -50,6 +50,7 @@ import { advanceLiveCheckout, photographWork, precheckLiveCheckout, type Advance
 import { mergeMessageRefused, neutralizeRefusedMergeMessage } from "./land-prepush-message";
 import { missingPackageManager, runScriptArgv } from "../lib/project-scripts";
 import { MIGRATIONS_DIR, findNumberCollisions } from "../../shared/migration-numbers";
+import { applyRenumber, isAmbiguousPlan, isRenumberPlan, planDuplicateIds, rewriteIdReferences } from "../../shared/spec-duplicate-ids";
 import { makeSerialQueue } from "../lib/serial-queue";
 import { bundleBreakageReason } from "../lib/client-bundle";
 import { SPAWN_TIMEOUT, runBounded } from "../lib/bounded-spawn";
@@ -145,6 +146,10 @@ export type LandSkipCode =
   /** The realign merge made a tree a fast static gate rejects: the land stopped before pushing it (`staticGates`). */
   | "realign-gates-red"
   | "realign-gates-unmeasured"
+  /** The realign merge brings two definitions of the same spec id, and which one is the branch's cannot be told. */
+  | "realign-duplicate-id-ambiguous"
+  /** The realign merge brings a branch migration that shares its number with one already on main. */
+  | "realign-migration-collision"
   /** The branch on origin holds commits this checkout does not have and the fetch could not bring them in. */
   | "branch-stale"
   /** The delivered commit is not in this checkout: the delivery never arrived here (a node bundle that failed to plant). */
@@ -210,6 +215,20 @@ const REBASE_INSTRUCTION =
   "dentro `origin/main` da solo prima di toccare il tuo ramo), NON un merge di main dentro il ramo: dopo la rebase " +
   "il ramo deve portare SOLO i tuoi commit. Poi rimetti in review con update_task(status=\"review\"). " +
   "Resta vietato toccare main: niente push, niente merge verso main.";
+
+/** The instruction for the agent when the realign finds a duplicate spec id it cannot attribute. */
+const DUPLICATE_ID_INSTRUCTION =
+  "Il riallineamento con main ha trovato lo stesso id di requisito definito due volte in una spec, e non riesce a " +
+  "dire con certezza quale definizione sia quella del tuo ramo (quella rimasta è di main, non si tocca). Guarda il " +
+  "`reason` di questo fallimento: nomina l'id e il primo numero libero per quel prefisso. Rinumera TU la tua " +
+  "definizione a quel numero, aggiorna il suo `@covers` e i riferimenti nei commenti dei file che hai toccato, " +
+  "committa, poi rimetti in review con update_task(status=\"review\").";
+
+/** The instruction for the agent when the realign finds a migration that shares its number with main. */
+const MIGRATION_COLLISION_INSTRUCTION =
+  "Il riallineamento con main ha trovato una migration del tuo ramo con lo stesso numero di una già su main. " +
+  "Rinumerala col prefisso timestamp (`bun run migration:new <slug>`, mai le migration già applicate su main), " +
+  "rigenera il manifest, committa, poi rimetti in review con update_task(status=\"review\").";
 
 /**
  * Dal perché-non-è-atterrato a dove-finisce-la-card. Pura, così la regola si
@@ -285,6 +304,10 @@ export function landFallout(
       return { status: "review", reason: "la CI della PR è ancora in corso: l'unione automatica resta accesa e il land si riprende al verdetto" };
     case "auto-land-stopped":
       return { status: "review", reason: "l'atterraggio automatico si è fermato prima del merge" };
+    case "realign-duplicate-id-ambiguous":
+      return { status: "in_progress", reason: "il riallineamento ha trovato un id di spec duplicato che non sa attribuire al ramo", resume: DUPLICATE_ID_INSTRUCTION };
+    case "realign-migration-collision":
+      return { status: "in_progress", reason: "il riallineamento ha trovato una migration del ramo con lo stesso numero di una già su main", resume: MIGRATION_COLLISION_INSTRUCTION };
     default:
       return { status: "review", reason: "il land non è riuscito e il codice non è su main" };
   }
@@ -501,7 +524,7 @@ export interface BuildOutcome extends GitRunResult {
 
 export async function defaultRunGit(cwd: string, args: string[], opts?: GitRunEnv): Promise<GitRunResult> {
   // The land CREATES commits, so the signing identity matters (`git-identity.ts`).
-  return runGit(cwd, args, { identity: true, timeoutMs: args[0] === "fetch" ? SPAWN_TIMEOUT.query : SPAWN_TIMEOUT.long, ...(opts?.env ? { env: opts.env } : {}) });
+  return runGit(cwd, args, { identity: true, timeoutMs: args[0] === "fetch" ? SPAWN_TIMEOUT.query : SPAWN_TIMEOUT.long, ...(opts?.env ? { env: opts.env } : {}), ...(opts?.stdin !== undefined ? { stdin: opts.stdin } : {}) });
 }
 
 const BUILD_TIMEOUT_MS = 5 * 60_000;
@@ -561,6 +584,9 @@ const MIGRATIONS_SQL_DIR = "server/db/migrations";
 const MIGRATIONS_MANIFEST = "server/db/migrations-embedded.ts";
 const MIGRATIONS_MANIFEST_SCRIPT = "scripts/gen-migrations-manifest.ts";
 
+/** Where requirement specs live, relative to the repo root (see `shared/spec-duplicate-ids.ts`). */
+const OPENSPEC_SPECS_DIR = "openspec/specs";
+
 function defaultStaticGates(cwd: string): Promise<StaticGateVerdict | null> {
   return runStaticGates(cwd, runRepoScript);
 }
@@ -594,6 +620,29 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
    */
   async function comparisonBase(repoPath: string, mainBranch: string): Promise<string> {
     return resolveLandingBase(runGit, repoPath, mainBranch);
+  }
+
+  /**
+   * Shared by `tryMerge` (land) and the pre-review `realignOnMain`: a migration
+   * number claimed by two different filenames between `defaultBranch` and
+   * `branchName`. `null` = no collision. The rule lives in
+   * `shared/migration-numbers.ts`; this only reads the two trees and phrases it.
+   */
+  async function migrationNumberCollision(repoPath: string, branchName: string, defaultBranch: string): Promise<string | null> {
+    const read = async (ref: string): Promise<string[]> => {
+      const r = await runGit(repoPath, ["ls-tree", "-r", "--name-only", ref, "--", MIGRATIONS_DIR]);
+      return r.code === 0 ? r.stdout.split("\n").filter((l) => l.trim() !== "") : [];
+    };
+    const [base, mine] = await Promise.all([read(defaultBranch), read(branchName)]);
+    const clash = findNumberCollisions(mine, base);
+    if (clash.length === 0) return null;
+    const detail = clash.map((c) => `${c.version}: ${c.files.join(" e ")}`).join(" · ");
+    return (
+      `collisione di numeri di migration (${detail}). Due file con lo stesso contatore vogliono dire che ` +
+      "almeno uno dei due l'ha scelto credendolo libero: l'ordine che qualcuno si aspettava e' gia' saltato. " +
+      "Rinumera la migration del RAMO col prefisso timestamp (`bun run migration:new <slug>`, mai le migration " +
+      "gia' applicate su main) e rigenera il manifest."
+    );
   }
 
   /**
@@ -789,6 +838,145 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
       return commit.code === 0;
     }
 
+    /**
+     * Two card branches picking the same "next free id" for a new requirement:
+     * the merge is clean on text (the two blocks never touch each other), but
+     * the spec now defines that id TWICE, and R6 of `check-spec-coverage.ts`
+     * only sees it in CI, 15-20 minutes later. Settled right here, the moment
+     * it can still be told apart: the occurrence whose heading line is not on
+     * `defaultBranch` is the branch's new one, renumbered to the next free id
+     * of the same prefix, with its `@covers` and comment references rewritten
+     * in every file the branch itself touched. `ambiguous` = cannot tell which
+     * occurrence is whose: never guess, hand it back with the id and the free
+     * number instead of maybe renumbering main's own requirement.
+     */
+    /**
+     * 1-indexed line numbers of `file` as it reads at `ref` (the merge commit)
+     * that the BRANCH itself wrote: `git blame` credits each line to the
+     * commit that introduced it, and a line whose commit is not an ancestor of
+     * `defaultBranch` can only have come from the branch side of the merge.
+     * Unlike matching added lines by TEXT, this still tells the two sides
+     * apart when main and the branch add the exact same line independently (a
+     * real merge keeps both as separate lines, it never deduplicates them).
+     */
+    async function branchOwnedLines(cwd: string, ref: string, file: string, onDefaultBranch: Map<string, boolean>): Promise<Set<number>> {
+      const blame = await runGit(cwd, ["blame", "--porcelain", ref, "--", file]);
+      if (blame.code !== 0) return new Set();
+      const shaAtLine = new Map<number, string>();
+      for (const line of blame.stdout.split("\n")) {
+        const m = /^([0-9a-f]{40})\s+\d+\s+(\d+)/.exec(line);
+        if (m) shaAtLine.set(Number.parseInt(m[2]!, 10), m[1]!);
+      }
+      const owned = new Set<number>();
+      for (const [lineNo, sha] of shaAtLine) {
+        let known = onDefaultBranch.get(sha);
+        if (known === undefined) {
+          known = (await runGit(cwd, ["merge-base", "--is-ancestor", sha, defaultBranch])).code === 0;
+          onDefaultBranch.set(sha, known);
+        }
+        if (!known) owned.add(lineNo);
+      }
+      return owned;
+    }
+
+    /**
+     * Whether `lineText` in the merged `file` stands for an insertion git
+     * collapsed: both the branch and `defaultBranch` added that exact line
+     * text independently (at the same spot, which is why git kept only one
+     * copy instead of two). Counting occurrences across the three trees tells
+     * a real collapse apart from two DISTINCT lines that merely share text
+     * (which the merge keeps as two lines, at two different positions): if
+     * branch and main between them added `lineText` N times more than base
+     * had it, but the merged file has fewer than that many more, some of
+     * those additions must have landed on top of each other.
+     */
+    async function lineCollapsedByMerge(cwd: string, mergeBase: string, headBefore: string, file: string, lineText: string): Promise<boolean> {
+      const countAt = async (ref: string): Promise<number> => {
+        const show = await runGit(cwd, ["show", `${ref}:${file}`]);
+        if (show.code !== 0) return 0;
+        return show.stdout.split("\n").filter((l) => l === lineText).length;
+      };
+      const [baseCount, branchCount, mainCount] = await Promise.all([countAt(mergeBase), countAt(headBefore), countAt(defaultBranch)]);
+      const expected = branchCount + mainCount - baseCount;
+      const abs = join(cwd, file);
+      const mergedCount = existsSync(abs) ? readFileSync(abs, "utf8").split("\n").filter((l) => l === lineText).length : 0;
+      return mergedCount < expected;
+    }
+
+    async function renumberDuplicateSpecIds(
+      cwd: string, headBefore: string,
+    ): Promise<{ note: string | null; ambiguous?: { id: string; freeId: string; file: string } }> {
+      // Grabbed before any of this function's own writes: the merge commit
+      // `cwd` sits on right now, for `branchOwnedLines` to blame below.
+      const mergedHead = (await runGit(cwd, ["rev-parse", "HEAD"])).stdout.trim();
+      const mergeBase = (await runGit(cwd, ["merge-base", headBefore, defaultBranch])).stdout.trim();
+      if (!mergeBase) return { note: null };
+      const specDiff = await runGit(cwd, ["diff", "--name-only", mergeBase, headBefore, "--", OPENSPEC_SPECS_DIR]);
+      const specFiles = specDiff.code === 0 ? specDiff.stdout.split("\n").map((f) => f.trim()).filter((f) => f.endsWith(".md")) : [];
+      if (!specFiles.length) return { note: null };
+
+      const renamed: { file: string; oldId: string; newId: string }[] = [];
+      for (const file of specFiles) {
+        const abs = join(cwd, file);
+        if (!existsSync(abs)) continue; // the merge may have deleted it on one side
+        const mergedText = readFileSync(abs, "utf8");
+        const mainShow = await runGit(cwd, ["show", `${defaultBranch}:${file}`]);
+        const mainText = mainShow.code === 0 ? mainShow.stdout : null;
+        const plans = planDuplicateIds(mergedText, mainText);
+        const ambiguous = plans.find(isAmbiguousPlan);
+        if (ambiguous) return { note: null, ambiguous: { id: ambiguous.id, freeId: ambiguous.freeId, file } };
+        const toRenumber = plans.filter(isRenumberPlan).sort((a, b) => b.branchOccurrence.idStart - a.branchOccurrence.idStart);
+        let newText = mergedText;
+        for (const plan of toRenumber) {
+          newText = applyRenumber(newText, plan.branchOccurrence, plan.newId);
+          renamed.push({ file, oldId: plan.id, newId: plan.newId });
+        }
+        if (newText !== mergedText) writeFileSync(abs, newText);
+      }
+      if (!renamed.length) return { note: null };
+
+      // `@covers`, Playwright annotations and comments: rewritten only on the
+      // LINES the branch itself owns in files it touched, never on a line main
+      // wrote (its own occurrence of the id means something else there, and a
+      // whole-file replace would corrupt it even when the file is shared, or
+      // when main added the exact same line — see `rewriteIdReferences`).
+      const allDiff = await runGit(cwd, ["diff", "--name-only", mergeBase, headBefore]);
+      const touched = allDiff.code === 0 ? allDiff.stdout.split("\n").map((f) => f.trim()).filter(Boolean) : [];
+      const specFileSet = new Set(specFiles);
+      const onDefaultBranch = new Map<string, boolean>(); // shared across every file: a blamed commit answers the same "is it on main" question everywhere
+      for (const f of touched) {
+        if (specFileSet.has(f)) continue; // already rewritten above, by offset
+        const abs = join(cwd, f);
+        if (!existsSync(abs)) continue;
+        let text = readFileSync(abs, "utf8");
+        if (!renamed.some(({ oldId }) => text.includes(oldId))) continue; // no old id left in this file: skip the blame entirely
+        const ownedLines = mergedHead ? await branchOwnedLines(cwd, mergedHead, f, onDefaultBranch) : new Set<number>();
+        if (ownedLines.size === 0) continue;
+        let changed = false;
+        for (const { oldId, newId } of renamed) {
+          const lines = text.split("\n");
+          const collapsedLines = new Set<number>();
+          for (const lineNo of ownedLines) {
+            const lineText = lines[lineNo - 1];
+            if (lineText === undefined || !lineText.includes(oldId)) continue;
+            if (await lineCollapsedByMerge(cwd, mergeBase, headBefore, f, lineText)) collapsedLines.add(lineNo);
+          }
+          const { text: after, ambiguous } = rewriteIdReferences(text, oldId, newId, ownedLines, collapsedLines);
+          if (ambiguous) return { note: null, ambiguous: { id: oldId, freeId: newId, file: f } };
+          if (after !== text) { text = after; changed = true; }
+        }
+        if (changed) writeFileSync(abs, text);
+      }
+
+      const add = await runGit(cwd, ["add", "-A"]);
+      if (add.code !== 0) return { note: null };
+      await runGit(cwd, ["commit", "--amend", "--no-edit"]);
+      const note = renamed.length === 1
+        ? `l'id \`${renamed[0]!.oldId}\` era definito due volte nella spec fusa: quello del ramo l'ho rinumerato in \`${renamed[0]!.newId}\` (e i suoi @covers/riferimenti nei file che il ramo ha toccato)`
+        : `${renamed.length} id erano definiti due volte nella spec fusa: quelli del ramo li ho rinumerati (${renamed.map((r) => `${r.oldId} -> ${r.newId}`).join(", ")}) insieme ai loro @covers/riferimenti`;
+      return { note };
+    }
+
     /** Fast static gates on the merged tree; red = branch reset, so the next land measures again. */
     async function redGates(wtPath: string, before: string | null, behind: number): Promise<AutoMergeResult | null> {
       const verdict = gates ? await gates(wtPath) : null; if (!verdict) return null;
@@ -898,8 +1086,37 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           return { status: "conflict", branch: target.branch, realignConflict: { behind, files } };
         }
         await refreshMigrationsManifest(wtPath);
-        const afterMerge = (await runGit(wtPath, ["rev-parse", "HEAD"])).stdout.trim() || null;
-        onRealigned(`il ramo era indietro di ${behind} commit su '${defaultBranch}': ci ho riportato main dentro (fusione pulita, nessun conflitto) prima di valutare i cancelli`, afterMerge);
+        if (headBefore) {
+          // Two layers of the same problem (two card branches claiming the same
+          // "next free number"), both settled BEFORE the gates run rather than 15-20
+          // minutes later in CI: a migration number is a hard stop (the runner would
+          // apply both files silently, in file-name order, never what either card
+          // meant); a duplicate spec id is renumbered on the branch's own copy.
+          const migClash = await migrationNumberCollision(repoPath, target.branch, defaultBranch);
+          if (migClash) {
+            await runGit(wtPath, ["reset", "--hard", headBefore]);
+            return { status: "skipped", code: "realign-migration-collision", reason: migClash };
+          }
+          const dup = await renumberDuplicateSpecIds(wtPath, headBefore);
+          if (dup.ambiguous) {
+            await runGit(wtPath, ["reset", "--hard", headBefore]);
+            return {
+              status: "skipped", code: "realign-duplicate-id-ambiguous",
+              reason:
+                `la fusione di '${defaultBranch}' nel ramo porta due definizioni di \`${dup.ambiguous.id}\` in ` +
+                `${dup.ambiguous.file} e non riesco a dire con certezza quale sia quella del ramo. Rinumerala tu nel ` +
+                `primo id libero (\`${dup.ambiguous.freeId}\`), aggiorna i suoi @covers/riferimenti, poi rimetti in review`,
+            };
+          }
+          const afterMerge = (await runGit(wtPath, ["rev-parse", "HEAD"])).stdout.trim() || null;
+          onRealigned(
+            `il ramo era indietro di ${behind} commit su '${defaultBranch}': ci ho riportato main dentro (fusione pulita, ` +
+            `nessun conflitto) prima di valutare i cancelli` + (dup.note ? `; ${dup.note}` : ""),
+            afterMerge);
+        } else {
+          const afterMerge = (await runGit(wtPath, ["rev-parse", "HEAD"])).stdout.trim() || null;
+          onRealigned(`il ramo era indietro di ${behind} commit su '${defaultBranch}': ci ho riportato main dentro (fusione pulita, nessun conflitto) prima di valutare i cancelli`, afterMerge);
+        }
         return await redGates(wtPath, headBefore, behind);
       } finally {
         if (!live) {
@@ -1069,33 +1286,18 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
      * `ddf66270` — il tasto «Landa su main» rifiutava per sempre e l'unica
      * uscita era fondere a mano. Una domanda, una risposta.
      */
-    async function migrationCollision(): Promise<string | null> {
-      const read = async (ref: string): Promise<string[]> => {
-        const r = await runGit(repoPath, ["ls-tree", "-r", "--name-only", ref, "--", MIGRATIONS_DIR]);
-        // I nomi grezzi: chi decide cosa sia una collisione e' `findNumberCollisions`
-        // in `shared/migration-numbers.ts`, che legge la RUN di cifre davanti al
-        // trattino ed esclude del tutto i file col prefisso timestamp.
-        //
-        // Prima il numero si leggeva qui con `file.slice(0, 3)`, e col prefisso
-        // timestamp introdotto il 12/08 ogni migration del 2026 finiva sotto la
-        // stessa chiave `202`: bastava che main e il ramo avessero migration
-        // diverse perche' il land venisse rifiutato per una collisione
-        // inesistente. Costo letto sul posto: 18 turni di agente, $27,50, spesi a
-        // rifare lavoro gia' su main. Un cancello che scatta sempre non protegge:
-        // si aggira.
-        return r.code === 0 ? r.stdout.split("\n").filter((l) => l.trim() !== "") : [];
-      };
-      const [base, mine] = await Promise.all([read(defaultBranch), read(branch)]);
-      const clash = findNumberCollisions(mine, base);
-      if (clash.length === 0) return null;
-      const detail = clash.map((c) => `${c.version}: ${c.files.join(" e ")}`).join(" · ");
-      return (
-        `collisione di numeri di migration (${detail}). Due file con lo stesso contatore vogliono dire che ` +
-        "almeno uno dei due l'ha scelto credendolo libero: l'ordine che qualcuno si aspettava e' gia' saltato. " +
-        "Rinumera la migration del RAMO col prefisso timestamp (`bun run migration:new <slug>`, mai le migration " +
-        "gia' applicate su main) e rigenera il manifest."
-      );
-    }
+    // I nomi grezzi: chi decide cosa sia una collisione e' `findNumberCollisions`
+    // in `shared/migration-numbers.ts`, che legge la RUN di cifre davanti al
+    // trattino ed esclude del tutto i file col prefisso timestamp.
+    //
+    // Prima il numero si leggeva qui con `file.slice(0, 3)`, e col prefisso
+    // timestamp introdotto il 12/08 ogni migration del 2026 finiva sotto la
+    // stessa chiave `202`: bastava che main e il ramo avessero migration
+    // diverse perche' il land venisse rifiutato per una collisione
+    // inesistente. Costo letto sul posto: 18 turni di agente, $27,50, spesi a
+    // rifare lavoro gia' su main. Un cancello che scatta sempre non protegge:
+    // si aggira.
+    const migrationCollision = () => migrationNumberCollision(repoPath, branch, defaultBranch);
 
     /**
      * The FOREIGN commits - reachable from another local branch - that are NOT
@@ -1132,7 +1334,12 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     const MAIN_FINGERPRINT_CAP = 400;
     async function foreignNotOnMain(cwd: string, own: { others: string[] }): Promise<string[] | null> {
       const all = await runGit(cwd, ["rev-list", "--reverse", "--no-merges", `${defaultBranch}..${branch}`]);
-      const mine = await runGit(cwd, ["rev-list", "--no-merges", `${defaultBranch}..${branch}`, "--not", ...own.others]);
+      // Exclusions via stdin: a thousand branches overflow argv on Windows.
+      const mine = own.others.length
+        ? await runGit(cwd, ["rev-list", "--no-merges", `${defaultBranch}..${branch}`, "--stdin"], {
+            stdin: excludeStdin(own.others),
+          })
+        : await runGit(cwd, ["rev-list", "--no-merges", `${defaultBranch}..${branch}`]);
       if (all.code !== 0 || mine.code !== 0) return null;
       const ownSet = new Set(mine.stdout.split("\n").map((s) => s.trim()).filter(Boolean));
       const foreign = all.stdout.split("\n").map((s) => s.trim()).filter((s) => s && !ownSet.has(s));

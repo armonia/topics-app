@@ -2,7 +2,7 @@
 
 ## ADDED Requirements
 
-### Requirement: KANBAN-96 — Una card pesante senza macchina scelta va a un nodo libero, e senza nodo resta al Mac
+### Requirement: KANBAN-130 — Una card pesante senza macchina scelta va a un nodo libero, e senza nodo resta al Mac
 
 Una card senza `machine_id`, con i nodi accesi nelle impostazioni, SHALL essere
 instradata a un nodo quando è PESANTE (`dispatch_weight = heavy`) oppure quando
@@ -41,17 +41,17 @@ NON SHALL diventare il `machine_id` della card.
 - **GIVEN** una card il cui `machine_id` è questa macchina
 - **THEN** NON SHALL mai essere instradata a un nodo
 
-#### Scenario: una chat non va mai al nodo
+#### Scenario: una chat non passa da questa regola
 - **GIVEN** i nodi accesi e un nodo libero
 - **WHEN** parte un turno di chat o un sotto-agente (`spawn_agent`)
-- **THEN** SHALL partire su questa macchina
+- **THEN** questa regola NON SHALL sceglierne la macchina: la sceglie MACHINE-23 (change `nodo-principale-a-mano`), cioè dove vive la cartella del progetto. Decisione di Attilio del 29/11, che sostituisce il «chat mai al nodo» del 09/11
 
 #### Scenario: il tentativo dopo una sepoltura
 - **GIVEN** una card instradata a un nodo e la sua corsa sepolta (KANBAN-77)
 - **WHEN** la card torna in `todo` e il dispatcher la riprende
 - **THEN** il nodo SHALL essere scelto da capo, e la corsa vecchia SHALL essere cancellata sul suo nodo prima di crearne una nuova
 
-### Requirement: KANBAN-97 — Il peso conta dove gira il lavoro
+### Requirement: KANBAN-131 — Il peso conta dove gira il lavoro
 
 Una card in volo su un nodo NON SHALL contare fra gli agenti vivi di questa
 macchina, né fra i task pesanti in volo che fermano i claim locali. Una card pesante
@@ -74,9 +74,9 @@ discorso e turno, e SHALL invece creare sul nodo un task ordinario (`POST
 /api/nodes/runs`) con un commento di servizio che nomina la board di origine.
 
 Il `machine_id` di una card SHALL essere una scelta UMANA, e NESSUNA regola SHALL
-scriverlo: `machine_id` assente vuol dire «qui o dove la manda KANBAN-96». Una card
+scriverlo: `machine_id` assente vuol dire «qui o dove la manda KANBAN-130». Una card
 senza `machine_id` SHALL poter girare su un nodo SOLO per l'instradamento di
-KANBAN-96, che sceglie il nodo per un tentativo e non lo scrive sulla card; per
+KANBAN-130, che sceglie il nodo per un tentativo e non lo scrive sulla card; per
 quella corsa valgono la creazione, lo specchio, il bundle e la consegna di questo
 requisito, uguali. Un `machine_id` uguale a questa macchina vuol dire «solo qui».
 
@@ -108,7 +108,7 @@ Per una card il cui `machine_id` nomina un nodo, un nodo IRRAGGIUNGIBILE al
 momento del dispatch SHALL far ASPETTARE la card con un motivo dichiarato
 (`node_unreachable`) e un `dispatch_deferred_until`: quella card NON SHALL mai
 partire su questa macchina perché il nodo non ha risposto. Il ripiego di una card
-instradata senza `machine_id` è quello di KANBAN-96.
+instradata senza `machine_id` è quello di KANBAN-130.
 
 MISURA: `bun test server/services/task-dispatcher-remote-node.test.ts
 tests/integration/nodes-routes.test.ts server/services/node-client.test.ts` verde,
@@ -144,7 +144,7 @@ git vero, e il chip del nodo sopravvive al reload.
 - **AND** nessun turno SHALL partire su questa macchina
 
 #### Scenario: l'instradamento non scrive la macchina
-- **GIVEN** una card senza `machine_id` mandata a un nodo da KANBAN-96
+- **GIVEN** una card senza `machine_id` mandata a un nodo da KANBAN-130
 - **WHEN** la sua corsa arriva in `review`
 - **THEN** il `machine_id` della card SHALL essere ancora vuoto
 - **AND** il nodo di quella corsa SHALL restare leggibile nella storia del tentativo

@@ -16,6 +16,7 @@
  */
 import { isArchiveParkedLabel, isLandActionLabel, isPromoteParkedLabel, isRequeueParkedLabel, isTakeOverParkedLabel } from "../../shared/board";
 import type { ParkedChildrenDecision } from "../../shared/board";
+import { gateThenLoadBeforeLand } from "./land-gate";
 import type { Actor, Task, UpdateTaskPatch } from "./tasks";
 
 /** The slice of the task service these five actions touch. */
@@ -36,7 +37,7 @@ export type BoardActionDeps = {
   svc: BoardActionService;
   dispatcher?: BoardActionDispatcher | null;
   broadcast(event: unknown): void;
-  enqueueLand(projectId: string, taskId: string): unknown;
+  enqueueLand(projectId: string, taskId: string, landOpts?: { force?: boolean }): unknown;
   /** The red-checks gate: a Response when it refuses, `null` when it lets through. */
   checksRedGate(projectId: string, taskId: string, force: unknown): Response | null;
   json(body: unknown, status?: number): Response;
@@ -163,12 +164,10 @@ export function interceptBoardAction(
   // checks. LANDING = merge THEN accept: the card stays in review and the land
   // closes it, when main confirms it, never a reject.
   if (isLandActionLabel(text)) {
-    const gate = deps.checksRedGate(projectId, taskId, opts?.force);
-    if (gate) return gate;
-    const before = svc.get(taskId, { projectId })?.task;
-    if (!before) return json({ error: "task not found", code: "not_found" }, 404);
-    const ticket = deps.enqueueLand(projectId, taskId);
-    const queued = svc.get(taskId, { projectId })?.task ?? before;
+    const gated = gateThenLoadBeforeLand(deps, projectId, taskId, opts?.force);
+    if ("response" in gated) return gated.response;
+    const ticket = deps.enqueueLand(projectId, taskId, { force: opts?.force === true });
+    const queued = svc.get(taskId, { projectId })?.task ?? gated.task;
     return json({ ...queued, landing: ticket }, 202);
   }
 

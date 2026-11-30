@@ -19,12 +19,13 @@ import { PERSON } from "../services/turn-gate";
 import { answerPendingMailFromThread } from "../lib/outbound-mail-ledger";
 import { isLandActionLabel, isPublishActionLabel, projectIdForPath, TaskServiceError, UNASSIGNED_PROJECT_ID, type Task, type TaskService } from "../services/tasks";
 import { interceptBoardAction } from "../services/board-actions";
+import { gateThenLoadBeforeLand } from "../services/land-gate";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { LandingQueue, LandingTicket } from "../services/landing-queue";
 import { checkDispatchMachine } from "../services/board-dispatch-machine";
 import { canonicalProjectIdentity } from "../lib/project-identity";
-import { ciEvidenceNamesAJob } from "../../shared/board";
+import { ciEvidenceNamesAJob, hasCodeToLand } from "../../shared/board";
 import { MAX_CHECKS, STATIC_RAILS_CHECK, parseReviewChecks } from "../services/review-checks";
 import { linkNotes, proposeLink, type LinkKind } from "../services/task-intake";
 import { isTaskLabel } from "../../shared/task-labels";
@@ -101,12 +102,14 @@ export interface BoardRouteDeps {
   capturaConsegna: (taskId: string) => Promise<boolean>;
   triggerUrlProbe: (taskId: string, outputUrl: string | null, projectId?: string) => void;
   cutLiveTurn: (t: { id: string; assignedTopicId: string | null; dispatchState: string | null }, reason: string, cause: StopCause) => boolean;
-  enqueueLand: (projectId: string, taskId: string) => LandingTicket;
+  enqueueLand: (projectId: string, taskId: string, landOpts?: { force?: boolean }) => LandingTicket;
   enqueueLandOnDone: (projectId: string, taskId: string, branch: string) => LandingTicket | null;
+  /** A silent CI keeps a dragged-to-Done card in review with the decision to land kept: `true` = held. */
+  holdDoneForSilentCi: (projectId: string, taskId: string) => boolean;
   /** The CI phase (`integration-queue.ts`): `true` = the card entered it, `false` = this board has none. */
   enterCiPhase: (projectId: string, taskId: string) => boolean;
   /** The land queue's own door, behind the CI phase: for "Landa e pubblica", which goes online now. */
-  landDirect: (projectId: string, taskId: string) => LandingTicket;
+  landDirect: (projectId: string, taskId: string, landOpts?: { force?: boolean }) => LandingTicket;
   proposeDeployIfConfigured: (projectId: string, taskId: string) => void;
   runDeploy: (projectId: string, taskId: string, command: string) => Promise<void>;
   publishProject: (projectId: string) => Promise<{ ok: boolean; branch?: string; output?: string; error?: string; code?: string }>;
@@ -878,12 +881,52 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         if (gate) return gate;
         // "Done for me" means it goes to main. On a board with the CI phase an approval of a card whose
         // branch is not on main yet is a land: it enters the phase and closes when main confirms it.
-        const cur = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task;
+        let cur = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task;
+        // A card in review with no delivery but a `prior_branch` (sent back to the queue, then returned to
+        // review by hand) still holds that work: without the branch the approve skipped the CI phase and
+        // closed `done` with the code off main (card af67140e). Put the branch back; the capture below
+        // reads its commit, and an unreadable branch answers 409.
+        if (cur && cur.status === "review" && !cur.deliveryBranch && cur.priorBranch?.trim() && body?.superseded !== true) {
+          svc.setDeliveryBranch(bReview.taskId, cur.priorBranch.trim());
+          cur = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? cur;
+        }
         // `force` is the person overriding a red: an explicit gesture, it does not go through the phase's bounce.
         // An approval WITH a comment is still an approval: it went done and landed straight, past the
         // phase (2882b9fb, 14/11, main red on the bundle). Only "Landa e pubblica" goes online directly.
         const said = typeof body?.comment === "string" ? body.comment.trim() : "";
         // "Already on main" is a merge a land saw, not a deduced `landed` (c2908b93): that one enters the phase.
+        // Merge switch off and code to land: the card waits in review with the land spelled out. Shared by
+        // the normal approve and by `force` (the red-checks override clears the checks gate only, never this).
+        const holdForLand = (c: NonNullable<typeof cur>): Response | null => {
+        const codeToLand = hasCodeToLand(c);
+        if (codeToLand && !isLandActionLabel(said)) {
+          let autoMergeOn = true;
+          try { autoMergeOn = svc.getBoardSettings(bReview.projectId).dispatchAutoMerge; }
+          catch (err) { console.warn("[review] board settings unreadable for", bReview.projectId, err); autoMergeOn = false; }
+          if (!autoMergeOn) {
+            try {
+              svc.addComment({
+                taskId: bReview.taskId, author: "system", kind: "comment",
+                replaces: "Pronta per il land:",
+                content:
+                  "Pronta per il land: il merge automatico è spento per questa board " +
+                  "(impostazioni della board, «Fondi su main quando la card arriva in Done»). " +
+                  `Il lavoro resta sul branch \`${c.deliveryBranch}\`. ` +
+                  "Premi «Landa su main» sulla card per fonderlo: la card chiude da sola quando main lo confermerà.",
+              });
+            } catch { /* the card stays in review below either way */ }
+            const noted = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? c;
+            broadcastToAll({ type: "task:updated", projectId: bReview.projectId, task: noted });
+            return json(noted, 202);
+          }
+        }
+          return null;
+        };
+        if (cur && cur.status === "review" && cur.deliveryBranch && body?.force === true
+          && body?.superseded !== true && !isPublishActionLabel(said)) {
+          const held = holdForLand(cur);
+          if (held) return held;
+        }
         if (cur && cur.status === "review" && cur.deliveryBranch && !landedOnMain(ctx.db, cur)
           && !isPublishActionLabel(said) && body?.force !== true
           // `superseded` says "this branch will never land": the CI phase would land it (card 619e3a6d,
@@ -922,6 +965,18 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           if (enterCiPhase(bReview.projectId, bReview.taskId)) {
             return json(svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? curForCi, 202);
           }
+          // `enterCiPhase` declined because this board's merge switch is off (`boardCiMode` reads
+          // `dispatchAutoMerge` before anything else): the card still carries a commit nobody merged.
+          // Falling through to the plain approve below would close it `done` with the work parked on
+          // the branch and only a comment saying so — the drag-to-done path is guarded by
+          // `enqueueLandOnDone` for exactly this switch, this one was not. The card stays in review,
+          // with the land spelled out, same words as that guard's note.
+          // Nothing to land (already on main, superseded, an empty or unfinished branch, a card with no
+          // session) closes as before: `hasCodeToLand` is the SAME reading the client makes for the land
+          // button, so a card never waits in review for a button nobody draws. The words of the land
+          // button are the person asking for the land itself, which `interceptBoardAction` below queues.
+          const held = holdForLand(curForCi);
+          if (held) return held;
         }
       }
       try {
@@ -933,19 +988,16 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         if (isPublishActionLabel(comment)) {
           const { projectId, taskId } = bReview;
           // Publishing is landing plus the push: same gate, all the more so
-          // (this is where the work leaves the machine).
-          const gate = checksRedGate(projectId, taskId, body?.force);
-          if (gate) return gate;
-          // NIENTE approvazione qui: pubblicare è landare + spingere, e la
-          // card la chiude il land quando main lo conferma (`settleLanded`).
-          // Approvare adesso sarebbe di nuovo dire l'esito prima dei fatti.
-          const before = svc.get(taskId, { projectId })?.task;
-          if (!before) return json({ error: "task not found", code: "not_found" }, 404);
+          // (this is where the work leaves the machine). NO approval here: publishing IS landing plus
+          // pushing, and the land closes the card once main confirms it (`settleLanded`).
+          const gated = gateThenLoadBeforeLand({ checksRedGate, svc, json }, projectId, taskId, body?.force);
+          if ("response" in gated) return gated.response;
           // Land + push nello STESSO turno di coda: la pubblicazione spinge il
           // ramo corrente del checkout, quindi non deve mai partire mentre un
           // altro land ci sta mergiando sopra.
           // Publishing is the explicit "online now": it skips the CI phase (the push runs the CI on main).
-          const ticket = landDirect(projectId, taskId);
+          // Also the explicit gesture for a CI with NO verdict (docs/board-protocol.md): it carries `force`.
+          const ticket = landDirect(projectId, taskId, { force: true });
           void landings.whenSettled(taskId)?.then(async (t) => {
             if (t.phase !== "settled") return; // il land è fallito: ha già parlato lui
             // …e «settled» vuol dire che il turno di coda è finito senza
@@ -971,7 +1023,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             const cur = svc.get(taskId, { projectId })?.task;
             if (cur) broadcastToAll({ type: "task:updated", projectId, task: cur });
           });
-          const queued = svc.get(taskId, { projectId })?.task ?? before;
+          const queued = svc.get(taskId, { projectId })?.task ?? gated.task;
           return json({ ...queued, landing: ticket }, 202);
         }
         // The agent offers "Landa su main" as a quick-reply at delivery; picking
@@ -1127,7 +1179,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // confermato su main, e a quel punto la chiude `settleLanded` dentro
         // `landTask`. Un land che fallisce, o che non parte affatto, lascia la
         // card in review col motivo scritto nel thread.
-        const ticket = enqueueLand(bLand.projectId, bLand.taskId);
+        const ticket = enqueueLand(bLand.projectId, bLand.taskId, { force: landBody?.force === true });
         const fresh = svc.get(bLand.taskId, { projectId: bLand.projectId })?.task ?? task;
         return json({ ...fresh, landing: ticket }, 202);
       } catch (e) { return fail(e); }
@@ -1545,10 +1597,12 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             const old = svc.get(taskId, { projectId })?.task.outputUrl;
             if (old) invalidateProbeCache(old);
           }
-          let task = svc.update({
-            taskId, actor: "human", by: HUMAN, projectId, origin: actionOrigin,
-            patch: parsed.patch,
-          });
+          // A silent CI would hold the land of a card closed here: it stays in review instead of closing unmerged.
+          const heldForCi = parsed.patch.status === "done" && prevStatus === "review" && deps.holdDoneForSilentCi(projectId, taskId);
+          if (heldForCi) delete parsed.patch.status;
+          let task = Object.keys(parsed.patch).length
+            ? svc.update({ taskId, actor: "human", by: HUMAN, projectId, origin: actionOrigin, patch: parsed.patch })
+            : svc.get(taskId, { projectId })!.task;
           if (prevStatus !== "done" && task.status === "done") requestCardProcessStop(taskId);
           task = await captureDelivery(task, prevStatus);
           broadcastToAll({ type: "task:updated", projectId, task });
