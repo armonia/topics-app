@@ -292,7 +292,7 @@ export function useStreamEvents(ctx: StreamEventsCtx) {
         break;
 
       case 'stream:compaction':
-        // Context compaction boundary (CHAT-COMPACT-01) — display-only divider.
+        // Context compaction boundary (CHAT-COMPACT-07) — display-only divider.
         // Render-only: no message mutation, no model resume.
         upsertMarker(sessionKey, {
           id: event.markerId,

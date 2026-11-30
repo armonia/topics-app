@@ -1,6 +1,6 @@
 /**
  * Reading a transcript appends to what was parsed instead of re-reading the file.
- * @covers USAGE-28
+ * @covers USAGE-31
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
