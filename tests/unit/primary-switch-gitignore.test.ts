@@ -80,6 +80,9 @@ describe("the files a primary switch writes in a checkout are ignored by git", (
     fill(to, "to");
     open.splice(0).forEach((db) => db.close());
 
+    // Files copied ahead of the switch sit in the receiver's checkout until the commit adopts them.
+    mkdirSync(join(to.stateDir, "primary-precopy", "media"), { recursive: true });
+    writeFileSync(join(to.stateDir, "primary-precopy", "media", "ahead.png"), "copied ahead");
     const db = new Database(from.dbPath);
     open.push(db);
     const copy = join(from.stateDir, "primary-outgoing", DB_NAME);

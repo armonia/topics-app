@@ -45,6 +45,8 @@ export interface GitRunResult {
  */
 export interface GitRunEnv {
   env?: Record<string, string>;
+  /** Fed to git's stdin (see `RunGitOptions.stdin`). */
+  stdin?: string;
 }
 
 /**
@@ -97,7 +99,11 @@ function refName(name: string): string {
 export async function defaultRunGit(cwd: string, args: string[], opts?: GitRunEnv): Promise<GitRunResult> {
   // A timeout is not "exit 1": `commitIsIn` reads 1 as "verified outside" and
   // acts on it, while "could not answer" must stay `null`. `runGit` answers 124.
-  return runGit(cwd, args, { timeoutMs: SPAWN_TIMEOUT.query, ...(opts?.env ? { env: opts.env } : {}) });
+  return runGit(cwd, args, {
+    timeoutMs: SPAWN_TIMEOUT.query,
+    ...(opts?.env ? { env: opts.env } : {}),
+    ...(opts?.stdin !== undefined ? { stdin: opts.stdin } : {}),
+  });
 }
 
 /**
@@ -218,12 +224,37 @@ export async function otherLocalBranches(
  * `--fixed-strings` perche' il soggetto e' testo, non una regex: senza, un
  * metacarattere nel soggetto cambierebbe in silenzio cosa viene filtrato.
  */
-function rangeArgs(branch: string, mainRef: string, others: readonly string[]): string[] {
+function rangeArgs(
+  branch: string,
+  mainRef: string,
+  others: readonly string[],
+): { args: string[]; stdin?: string } {
   const range = `${refName(mainRef)}..${refName(branch)}`;
   const senzaResidui = ["--fixed-strings", `--grep=${RESIDUE_SUBJECT}`, "--invert-grep"];
-  return others.length
-    ? [...senzaResidui, range, "--not", ...others.map(refName)]
-    : [...senzaResidui, range];
+  if (!others.length) return { args: [...senzaResidui, range] };
+  // The other refs go through stdin as `^ref` lines: with a thousand branches
+  // argv passed Windows' 32,767 character cap. A `--not` placed before `--stdin`
+  // does not apply to refs read from stdin, hence the explicit `^`.
+  return { args: [...senzaResidui, range, "--stdin"], stdin: excludeStdin(others.map(refName)) };
+}
+
+/** `^ref` lines for `rev-list --stdin`: keeps a thousand refs out of argv. */
+export function excludeStdin(refs: readonly string[]): string {
+  return refs.map((r) => `^${r}\n`).join("");
+}
+
+/** Runs `rev-list` over the branch's own range; `null` when the other branches cannot be listed. */
+async function ownRevList(
+  repoPath: string,
+  branch: string,
+  opts: OwnCommitsOptions,
+  flags: string[] = [],
+): Promise<GitRunResult | null> {
+  const others = await resolveOthers(repoPath, branch, opts);
+  if (others === null) return null;
+  const r = rangeArgs(branch, opts.mainRef ?? "main", others);
+  const run = opts.runGit ?? defaultRunGit;
+  return run(repoPath, ["rev-list", ...flags, ...r.args], r.stdin === undefined ? undefined : { stdin: r.stdin });
 }
 
 /** Gli altri branch: quelli passati da chi chiama, o enumerati adesso. */
@@ -250,11 +281,8 @@ export async function listOwnCommits(
   branch: string,
   opts: OwnCommitsOptions = {},
 ): Promise<string[] | null> {
-  const run = opts.runGit ?? defaultRunGit;
-  const others = await resolveOthers(repoPath, branch, opts);
-  if (others === null) return null;
-  const res = await run(repoPath, ["rev-list", ...rangeArgs(branch, opts.mainRef ?? "main", others)]);
-  if (res.code !== 0) return null;
+  const res = await ownRevList(repoPath, branch, opts);
+  if (res === null || res.code !== 0) return null;
   return lines(res.stdout);
 }
 
@@ -269,11 +297,8 @@ export async function countOwnCommits(
   branch: string,
   opts: OwnCommitsOptions = {},
 ): Promise<number | null> {
-  const run = opts.runGit ?? defaultRunGit;
-  const others = await resolveOthers(repoPath, branch, opts);
-  if (others === null) return null;
-  const res = await run(repoPath, ["rev-list", "--count", ...rangeArgs(branch, opts.mainRef ?? "main", others)]);
-  if (res.code !== 0) return null;
+  const res = await ownRevList(repoPath, branch, opts, ["--count"]);
+  if (res === null || res.code !== 0) return null;
   const n = res.stdout.trim();
   return /^\d+$/.test(n) ? Number.parseInt(n, 10) : null;
 }
@@ -311,7 +336,7 @@ export async function splitAheadCommits(
   const mainRef = opts.mainRef ?? "main";
   const others = await resolveOthers(repoPath, branch, opts);
   if (others === null) return null;
-  const aheadRes = await run(repoPath, ["rev-list", ...rangeArgs(branch, mainRef, [])]);
+  const aheadRes = await run(repoPath, ["rev-list", ...rangeArgs(branch, mainRef, []).args]);
   if (aheadRes.code !== 0) return null;
   const ahead = lines(aheadRes.stdout);
   // Senza altri branch non c'è niente da sottrarre: la seconda `rev-list`
