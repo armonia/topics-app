@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const SQL = readFileSync(
-  join(import.meta.dir, "../../server/db/migrations/20261129185508-app-settings-task-subagent-model.sql"),
+  join(import.meta.dir, "../../server/db/migrations/20261129185508-app-settings-task-model.sql"),
   "utf8",
 );
 
