@@ -21,6 +21,8 @@
 - **Il Mac che torna** è un nodo, non il principale: la app si collega al principale, le card che gli servono arrivano a lui, il riporto del principale è un comando a mano dal menù (deciso da me: un ritorno automatico farebbe decidere al caso chi comanda). Il suo DB di prima resta da parte come `topics.db.prima-<epoca>`.
 - **Tray**: menù «Nodo principale» con la lista dei computer, chi lo è adesso, da quando; se il principale scelto non risponde per N minuti la tray lo dice e offre «prendi tu» a mano (mai automatico).
 
+**Tutto deve poter girare sul server (Attilio, 29/11 22:30).** Oltre alle card, sul principale e sui nodi devono poter girare chat, browser, build e lavori programmati. La mappa di cosa oggi gira solo sul Mac è diventata nove requisiti in `specs/machines/spec.md`: MACHINE-15 (cartelle dei progetti per macchina), 16 (app e telefono da fuori rete), 17 (replica del DB fuori dal Mac), 18 (guardiano e aggiornamento del principale), 19 (browser e lavori pesanti), 20 (capacità per macchina al posto della regex), 21 (terminali al passaggio), 22 (ritorno che porta solo la differenza) e 23 (chat sui nodi). Ognuno ha la sua traccia, T11-T19. Il 23 supera la scelta 1 di `cloud-nodes` («chat mai al nodo»).
+
 **Prima traccia, un giorno (T0).** Riattacco: al riavvio il Mac rilegge la corsa aperta sul nodo invece di cancellarla. Da sola evita di buttare una consegna finita a Mac spento (`analisi.md` sez. 1, punto 4) e non dipende da nient'altro.
 
 **Barra.** Per traccia in `tasks.md`; d'insieme: un passaggio vero Mac → server → Mac con video, con una card in volo, un messaggio WhatsApp ricevuto sul server, un turno su un account Claude fatto dal server e il DB confrontato prima e dopo; `openspec validate nodo-principale-a-mano` esce 0.
@@ -33,5 +35,5 @@
 
 - Se Anthropic tollera i token di quegli abbonamenti da un IP di datacenter (si prova in T2 con un turno vero, prima di costruire il resto).
 - Se un `claim` dopo Mac morto richiede di ricollegare il dispositivo WhatsApp (dipende dall'età dello stato copiato).
-- Come i terminali e le sessioni vive della app sul Mac (PTY, pannelli browser) si comportano quando il principale è remoto: oggi la card le legano al server che le ha create.
+- Pannelli browser della app quando il principale è remoto (i terminali ora sono MACHINE-21).
 - Quali figli del gateway MCP hanno segreti o app solo-Mac (3 file con `security`/`osascript`, non letti uno per uno).

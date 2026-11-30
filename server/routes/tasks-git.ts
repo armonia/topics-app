@@ -11,8 +11,8 @@ import { type TaskFile } from "../../shared/task-labels";
  * failure) and disables the credential prompt so a push that needs auth fails
  * fast instead of hanging the request.
  */
-export async function runGitCap(cwd: string, args: string[], timeoutMs: number = SPAWN_TIMEOUT.write): Promise<{ code: number; out: string; err: string }> {
-  const r = await runGit(cwd, args, { timeoutMs, env: { GIT_TERMINAL_PROMPT: "0" } });
+export async function runGitCap(cwd: string, args: string[], timeoutMs: number = SPAWN_TIMEOUT.write, stdin?: string): Promise<{ code: number; out: string; err: string }> {
+  const r = await runGit(cwd, args, { timeoutMs, env: { GIT_TERMINAL_PROMPT: "0" }, ...(stdin !== undefined ? { stdin } : {}) });
   return { code: r.code, out: r.stdout, err: r.stderr };
 }
 
@@ -87,8 +87,8 @@ export async function ownBranchFiles(cwd: string, branch: string, mainRef = "mai
 }
 
 /** Adattatore fra `runGitCap` e la firma del runner di `own-commits.ts`. */
-export const gitRunner = async (cwd: string, args: string[]) => {
-  const r = await runGitCap(cwd, args);
+export const gitRunner = async (cwd: string, args: string[], opts?: { stdin?: string }) => {
+  const r = await runGitCap(cwd, args, undefined, opts?.stdin);
   return { code: r.code, stdout: r.out, stderr: r.err };
 };
 
