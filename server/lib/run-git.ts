@@ -34,6 +34,12 @@ export interface RunGitOptions {
   identity?: boolean;
   /** Extra variables merged over the environment. */
   env?: Record<string, string>;
+  /**
+   * Text fed to git's stdin. Lets a caller pass a long list of refs
+   * (`rev-list --stdin`) without putting them in argv, which Windows caps at
+   * 32,767 characters.
+   */
+  stdin?: string;
 }
 
 /** Exit code reported when the deadline fired before git answered. */
@@ -47,8 +53,13 @@ export async function runGit(cwd: string, args: string[], opts: RunGitOptions): 
       stderr: "pipe",
       timeoutMs: opts.timeoutMs,
       ...(env ? { env } : {}),
+      ...(opts.stdin !== undefined ? { stdinData: opts.stdin } : {}),
     });
-    if (r.spawnFailed) return { code: 1, stdout: "", stderr: r.spawnError ?? "" };
+    if (r.spawnFailed) {
+      // Silent for 11 hours once (argv too long on Windows): leave a trace.
+      console.warn(`[run-git] spawn failed for \`git ${args[0] ?? ""}\`: ${r.spawnError ?? "unknown"}`);
+      return { code: 1, stdout: "", stderr: r.spawnError ?? "" };
+    }
     // A timeout leaves stderr empty: name it, or callers report "no reason".
     return { code: r.exitCode ?? GIT_TIMEOUT_CODE, stdout: r.stdout, stderr: r.stderr || (r.timedOut ? "timeout" : "") };
   } catch (e) {
