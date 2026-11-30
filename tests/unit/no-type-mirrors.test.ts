@@ -41,6 +41,10 @@ const ROOT = resolve(import.meta.dir, '../..');
  * il motivo è la parte che conta, non la riga.
  */
 const ALLOWED: Record<string, string> = {
+  JobAction:
+    'Client = the action kinds the automations form offers; server = the engine action union. Same name, declared on each side of the wire.',
+  ScheduledJob:
+    'Client = the row shape the automations list renders; server = the stored job. Same name, declared on each side of the wire.',
   AppSettings:
     'Client = preferenze della UI (fontSize, densità, larghezza sidebar, toggle). ' +
     'Server (services/app-settings.ts) = configurazione dei provider AI (modello, ' +
