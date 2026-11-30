@@ -51,7 +51,7 @@ export interface MachineStore {
    * Insert-or-refresh a PAIRED node row, keyed by hostname like the local one.
    * `baseUrl` is where it answers; the device token never comes through here.
    */
-  upsertNode(input: { hostname: string; name: string; baseUrl: string }): Machine;
+  upsertNode(input: { hostname: string; name: string; baseUrl: string; reportedHostname?: string | null }): Machine;
   /**
    * A node paired through a tunnel is stored under its URL host (`127.0.0.1:3401`). Once it says its
    * real name, the row takes it, so a primary switch finds it by that name. Refused (`null`) when the
@@ -263,10 +263,16 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
     list() {
       return (stmts.list.all() as any[]).map(rowToMachine);
     },
-    upsertNode({ hostname: host, name, baseUrl }) {
+    upsertNode({ hostname: host, name, baseUrl, reportedHostname }) {
       const now = new Date().toISOString();
       // A row renamed by `setNodeHostname` is no longer under the URL host: found again by its address.
-      const existing = (stmts.getByHostname.get(host) ?? stmts.getByBaseUrl.get(baseUrl)) as { id: string } | null;
+      // A machine this server knew before it had an address (base_url NULL) is found by the hostname the
+      // node reports, so pairing through a tunnel reuses it instead of inserting a second row. Never the
+      // local row, and never one already paired (that one is another machine with the same name).
+      const reported = reportedHostname ? stmts.getByHostname.get(reportedHostname) as
+        { id: string; base_url: string | null; hostname: string } | null : null;
+      const reusable = reported && reported.base_url == null && reported.hostname !== hostname() ? reported : null;
+      const existing = (stmts.getByHostname.get(host) ?? stmts.getByBaseUrl.get(baseUrl) ?? reusable) as { id: string } | null;
       const id = existing?.id ?? randomUUID();
       if (existing) {
         stmts.refreshNode.run({ $id: id, $name: name, $base_url: baseUrl, $now: now });

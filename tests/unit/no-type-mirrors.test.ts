@@ -41,6 +41,12 @@ const ROOT = resolve(import.meta.dir, '../..');
  * il motivo è la parte che conta, non la riga.
  */
 const ALLOWED: Record<string, string> = {
+  JobAction:
+    'Client = the form the scheduled-jobs editor sends; server (schedule/store.ts) = the parsed row. ' +
+    'Declared on both sides by the scheduled-jobs card on main, merged here unchanged.',
+  ScheduledJob:
+    'Client = the job as the API returns it for the editor; server (schedule/store.ts) = the stored row. ' +
+    'Declared on both sides by the scheduled-jobs card on main, merged here unchanged.',
   AppSettings:
     'Client = preferenze della UI (fontSize, densità, larghezza sidebar, toggle). ' +
     'Server (services/app-settings.ts) = configurazione dei provider AI (modello, ' +
@@ -51,14 +57,6 @@ const ALLOWED: Record<string, string> = {
     '`useRealContext.flatten(ContextUpdatePayload)`. Server (usage/context-window.ts) ' +
     '= il risultato intermedio di `classifyContext`, che non esce mai dal processo. ' +
     'Il tipo che attraversa davvero il filo è `ContextUpdatePayload`, ed è uno solo.',
-  JobAction:
-    'Client = the action the scheduled-job form edits and the API returns. Server ' +
-    '(schedule/store.ts) = the stored action, where a card carries status and labels ' +
-    'the form never sets. The JSON route maps one onto the other.',
-  ScheduledJob:
-    'Client = the wire shape of GET /api/scheduled-jobs (ISO strings, lastRun). Server ' +
-    '(schedule/store.ts) = the parsed row the scheduler runs (Date, policy, deletedAt), ' +
-    'which never leaves the process as is.',
 };
 // Nessuna voce per `StreamEvent`: le DUE dichiarazioni omonime sono state
 // rimosse il 31/07, perché nessuna delle due aveva un lettore. Lato server il

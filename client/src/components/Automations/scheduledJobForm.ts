@@ -23,7 +23,7 @@ export interface JobDraft {
   deliver: 'app' | 'owner';
 }
 
-export const browserTimeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+export const browserTimeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Rome'; // tz-fixed: last-resort fallback when the browser reports no zone
 
 export function emptyDraft(): JobDraft {
   return {
