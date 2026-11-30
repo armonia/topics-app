@@ -80,13 +80,15 @@ const CARD_WORKING_MB = 1700;
 
 /**
  * Cards a machine may run now: the declared slots (default by kind), cut down
- * when a node reports its free RAM, to what that RAM can hold.
+ * when a node reports its free RAM, to the cards running plus what that RAM can still hold.
  */
-export function effectiveSlots(m: OverflowMachine): number {
+export function effectiveSlots(m: OverflowMachine, running = 0): number {
   const declared = m.slots ?? OVERFLOW_SLOTS[m.kind];
   if (m.kind !== "node" || m.freeMemoryMb === undefined) return declared;
-  const byRam = Math.floor((m.freeMemoryMb - NODE_RESERVE_MB) / CARD_WORKING_MB);
-  return Math.max(0, Math.min(declared, byRam));
+  // The reported free RAM already excludes the cards running now, so it only says how many MORE fit:
+  // the seats are those running plus those extra, never fewer than what runs and never above the declared.
+  const extra = Math.max(0, Math.floor((m.freeMemoryMb - NODE_RESERVE_MB) / CARD_WORKING_MB));
+  return Math.min(declared, Math.max(0, running) + extra);
 }
 
 /**
@@ -158,7 +160,7 @@ export function pickOverflowMachine(
   machines: readonly OverflowMachine[],
   opts: OverflowChoice,
 ): OverflowMachine | null {
-  const room = (m: OverflowMachine) => opts.load(m.id) < effectiveSlots(m);
+  const room = (m: OverflowMachine) => opts.load(m.id) < effectiveSlots(m, opts.load(m.id));
   // A machine with a breaker open is never chosen, ONLINE included and the cloud
   // included: the heartbeat says the machine answers, not that a run starts there
   // (14/11: a cloud node online with a refusing hook, one card bounced 542 times
