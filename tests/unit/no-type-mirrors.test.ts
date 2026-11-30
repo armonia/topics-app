@@ -51,6 +51,14 @@ const ALLOWED: Record<string, string> = {
     '`useRealContext.flatten(ContextUpdatePayload)`. Server (usage/context-window.ts) ' +
     '= il risultato intermedio di `classifyContext`, che non esce mai dal processo. ' +
     'Il tipo che attraversa davvero il filo è `ContextUpdatePayload`, ed è uno solo.',
+  ScheduledJob:
+    'Client = the JSON the /api/scheduled-jobs route returns (ISO strings, lastRun, ' +
+    'deliver). Server (schedule/store.ts) = the parsed DB row with Date fields and the ' +
+    'policy block. The route maps one into the other, so they are two shapes, not a copy.',
+  JobAction:
+    'Client = what the job form writes (optional command fields, no card status or ' +
+    'labels). Server (schedule/store.ts) = the stored action with every field resolved ' +
+    'and the agent variant. The server validates the form input again, so the shapes differ.',
 };
 // Nessuna voce per `StreamEvent`: le DUE dichiarazioni omonime sono state
 // rimosse il 31/07, perché nessuna delle due aveva un lettore. Lato server il

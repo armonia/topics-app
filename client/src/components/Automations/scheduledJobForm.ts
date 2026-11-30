@@ -23,7 +23,7 @@ export interface JobDraft {
   deliver: 'app' | 'owner';
 }
 
-export const browserTimeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Rome';
+export const browserTimeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
 export function emptyDraft(): JobDraft {
   return {
