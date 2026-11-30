@@ -3965,8 +3965,6 @@ const IT: Dict = {
   'home.tools': 'Strumenti MCP',
   'home.toolsRow': 'Strumenti',
   'home.calendar': 'Calendario',
-  'home.mailRules': 'Regole sulla posta',
-  'home.palette.mailRules': 'Regole che avvisano, aprono una card o preparano una bozza quando arriva una mail. Non inviano mai.',
   'home.machines': 'Macchine',
   'home.worktrees': 'Worktree',
   'home.palette.worktrees': 'Dove stanno le worktree degli agenti, quante tenerne e il pavimento del disco',
