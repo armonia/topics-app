@@ -1,6 +1,6 @@
 /**
  * The periodic opener: fires the alert hook once per pause, skips a failed read.
- * @covers USAGE-29
+ * @covers USAGE-32, USAGE-30
  */
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
