@@ -2,6 +2,8 @@
  * @covers KEEPAWAKE-01
  */
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createKeepAwake, helperCommand } from "./keep-awake";
 
 function fakeHelper() {
@@ -38,6 +40,23 @@ describe("keep-awake cycle", () => {
     await k.tick();
     expect(f.kills.length).toBe(1);
     expect(k.held()).toBe(false);
+  });
+
+  test("release() (called at shutdown) kills the helper while turns are still in flight, and is idempotent", async () => {
+    const f = fakeHelper();
+    const k = createKeepAwake({ enabled: () => true, working: async () => true, platform: "darwin", serverPid: 42, start: f.start });
+    await k.tick();
+    expect(k.held()).toBe(true);
+    k.release();
+    expect(f.kills.length).toBe(1);
+    expect(k.held()).toBe(false);
+    k.release();
+    expect(f.kills.length).toBe(1);
+  });
+
+  test("the graceful shutdown calls keepAwake.release() and stops its timer", () => {
+    const src = readFileSync(join(import.meta.dir, "../boot/timers-shutdown.ts"), "utf8");
+    expect(src).toMatch(/clearInterval\(keepAwakeTimer\);\s*keepAwake\.release\(\);/);
   });
 
   test("the switch off releases at once and never acquires again", async () => {
