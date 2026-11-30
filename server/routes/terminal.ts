@@ -726,7 +726,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         // `$HOME` for every chat: 55 children out of 55 spawned without `cwd`
         // landed there, projects and card worktrees included.
         let cwd = typeof body.cwd === "string" && body.cwd ? body.cwd : (parent?.cwd || topicCwd || process.env.HOME || "/");
-        // PROJECT QUOTA BRAKE (limiti-consumo-progetto, USAGE-29), before any // allow-italian: openspec change name
+        // PROJECT QUOTA BRAKE (limiti-consumo-progetto, USAGE-32), before any // allow-italian: openspec change name
         // worktree or process is paid for. The project is the one of whoever
         // LAUNCHES (the parent chat or tab), never the folder the child is
         // pointed at: the same work aimed elsewhere would dodge the brake.
