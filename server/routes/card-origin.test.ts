@@ -43,7 +43,10 @@ describe("card origin and agent-card contract", () => {
   // A session door is called by that session's own bridge, so it carries the
   // session token (`lib/session-token.ts`); board doors are left as given.
   const post = async (path: string, body: unknown, headers?: HeadersInit) => {
-    const res = (await rawCall(router, "POST", path, body, withOwnSessionToken(path, headers)))!;
+    // These tests are about origin and the card contract, not about the ceiling on
+    // automatic cards: a board POST declares a product defect so the gate lets it through.
+    const gated = /^\/api\/boards\/[^/]+\/tasks$/.test(path) && body && typeof body === "object" ? { kind: "product", ...(body as object) } : body;
+    const res = (await rawCall(router, "POST", path, gated, withOwnSessionToken(path, headers)))!;
     return { status: res.status, body: await res.json() };
   };
 
