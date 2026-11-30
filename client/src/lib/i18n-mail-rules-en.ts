@@ -2,6 +2,8 @@
 import type { Dict } from './i18n-types';
 
 const MAIL_RULES_EN: Dict = {
+  'home.mailRules': 'Mail rules',
+  'home.palette.mailRules': 'Rules that alert, open a card or prepare a draft when a mail arrives. They never send.',
   'mailRules.intro': 'Rules handle the mail of a mailbox on their own. They alert you, open a card in the backlog or prepare a draft. They never send.',
   'mailRules.empty': 'No rules yet.',
   'mailRules.noMailbox': 'No mailbox has rules turned on.',

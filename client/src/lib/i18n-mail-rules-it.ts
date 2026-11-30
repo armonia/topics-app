@@ -2,6 +2,8 @@
 import type { Dict } from './i18n-types';
 
 const MAIL_RULES_IT: Dict = {
+  'home.mailRules': 'Regole sulla posta',
+  'home.palette.mailRules': 'Regole che avvisano, aprono una card o preparano una bozza quando arriva una mail. Non inviano mai.',
   'mailRules.intro': 'Le regole gestiscono da sole la posta di una casella. Ti avvisano, aprono una card nel backlog o preparano una bozza. Non inviano mai.',
   'mailRules.empty': 'Ancora nessuna regola.',
   'mailRules.noMailbox': 'Nessuna casella ha le regole attive.',
