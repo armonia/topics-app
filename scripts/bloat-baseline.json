@@ -295,7 +295,7 @@
   "min_clone_lines": 20,
   "duplicated_lines": 290,
   "clone_groups": 11,
-  "max_over_files": 155,
+  "max_over_files": 156,
   "files": {
     "client/src/App.tsx": 1140,
 
@@ -606,12 +606,8 @@
 
     "server/routes/outbound.test.ts": 1049,
 
-    "server/routes/tasks-board.ts": {
-      "lines": 1732,
-      "why": [
-        "2026-11-30, 1605 -> 1732. Grown on origin/main by other cards without its baseline entry, which left main red on check:bloat; recorded while realigning card 2b26f002, which does not touch this file."
-      ]
-    },
+    "server/routes/tasks-board.ts": 1732,
+    "server/lib/primary-switch.ts": 806,
     "server/routes/tasks-ci-phase.ts": {
       "lines": 858,
       "why": [
@@ -622,8 +618,8 @@
     "server/routes/tasks-land.ts": {
       "lines": 1199,
       "why": [
-        "2026-11-26, scheduled review of technical cards (card fe59766e): 917 on main -> 1077, +160. The wiring of the clock-driven pass (due check, one pass at a time, the verdict applied as land or send-back), the CI-phase gate that lands only with the reviewer's line on the commit, and the agent's question kept until the send-back happens. The judgement itself lives in services/scheduled-review*.ts.",
-        "2026-11-30, 1077 -> 1199. Grown on origin/main by other cards without its baseline entry, which left main red on check:bloat; recorded while realigning card 2b26f002, which does not touch this file."
+        "2026-11-30, card 1cc597e2 realigned onto origin/main: the growth comes from card lands already on the local main, none from this card.",
+        "2026-11-26, scheduled review of technical cards (card fe59766e): 917 on main -> 1077, +160. The wiring of the clock-driven pass (due check, one pass at a time, the verdict applied as land or send-back), the CI-phase gate that lands only with the reviewer's line on the commit, and the agent's question kept until the send-back happens. The judgement itself lives in services/scheduled-review*.ts."
       ]
     },
 
@@ -657,12 +653,7 @@
 
     "server/services/task-automerge.test.ts": 1103,
 
-    "server/services/task-automerge.ts": {
-      "lines": 2246,
-      "why": [
-        "2026-11-30, 2026 -> 2246. Grown on origin/main by other cards without its baseline entry, which left main red on check:bloat; recorded while realigning card 2b26f002, which does not touch this file."
-      ]
-    },
+    "server/services/task-automerge.ts": 2246,
 
     "server/services/task-dispatcher-admission.test.ts": 812,
 
@@ -784,12 +775,16 @@
   },
 
   "exceptions": {
+    "server/lib/primary-switch.ts": {
+      "why": "806 lines after the media working set (#2059); to split along sender and receiver when T18 touches it. Raised by card 1cc597e2 when it realigned onto origin/main: the growth comes from card lands already on the local main and not yet published, none from that card. Clears once the base ref catches up.",
+      "expires": "2026-12-31"
+    },
     "server/routes/tasks-board.ts": {
-      "why": "1605 -> 1732. Grown on origin/main by other cards past its entry, leaving main red on check:bloat; raised while realigning card 2b26f002, which does not touch it. Split it before the expiry.",
+      "why": "Raised by card 1cc597e2 when it realigned onto origin/main: the growth comes from card lands already on the local main and not yet published, none from that card. Clears once the base ref catches up.",
       "expires": "2026-12-31"
     },
     "server/routes/tasks-land.ts": {
-      "why": "1077 -> 1199. Grown on origin/main by other cards past its entry, leaving main red on check:bloat; raised while realigning card 2b26f002, which does not touch it. Split it before the expiry.",
+      "why": "Raised by card 1cc597e2 when it realigned onto origin/main: the growth comes from card lands already on the local main and not yet published, none from that card. Clears once the base ref catches up.",
       "expires": "2026-12-31"
     },
     "client/src/lib/i18n-it.ts": {
@@ -810,7 +805,7 @@
       "expires": "2026-12-31"
     },
     "server/services/task-automerge.ts": {
-      "why": "Land no longer refuses a checkout for any modified file, only an overlap with what the merge changes (card d6b0fdf4); the foreign-ancestry probe moved to a scratch worktree so it never resets a live checkout: raised 1765 -> 1895 across this card's commits. Raised again 1895 -> 2026 by card d0594aca: the manual-merge manifest repair must report back through onRealigned, or the foreign-commits gate recounts ahead against a stale total. The exception clears once this branch is in main and the base ref catches up.",
+      "why": "Land no longer refuses a checkout for any modified file, only an overlap with what the merge changes (card d6b0fdf4); the foreign-ancestry probe moved to a scratch worktree so it never resets a live checkout: raised 1765 -> 1895 across this card's commits. Raised again 1895 -> 2026 by card d0594aca: the manual-merge manifest repair must report back through onRealigned, or the foreign-commits gate recounts ahead against a stale total. The exception clears once this branch is in main and the base ref catches up. 2026 -> 2246 by the local-main lands card 1cc597e2 realigned with.",
       "expires": "2026-12-15"
     },
 

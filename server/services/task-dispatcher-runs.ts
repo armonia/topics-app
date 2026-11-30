@@ -28,6 +28,7 @@ export function createRunTracking(ctx: DispatcherCtx) {
     deliveryLanded: deps.deliveryLanded,
     repoPathOfTask: deps.repoPathOfTask,
     mainIsRed: deps.mainIsRed,
+    now: deps.now,
   });
   function drainBlock(): string | null {
     return shared.draining

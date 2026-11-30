@@ -236,6 +236,9 @@ const hourLabel = (ms: number): string => new Date(ms).toLocaleTimeString("it-IT
 /** Longest wait for a node to archive one retired mirror: past it, the next round tries again. */
 export const MIRROR_CANCEL_TIMEOUT_MS = 10_000;
 
+/** How long a mirror the node refused (an HTTP verdict, e.g. 409) waits before the sweep asks again. */
+export const MIRROR_REFUSED_RETRY_MS = 10 * 60_000;
+
 function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`no answer in ${ms} ms`)), ms); });
@@ -269,6 +272,8 @@ export interface RemoteNodeHost {
   /** The host capability itself. Absent = this server cannot talk to nodes. */
   client?: NodeDeps;
   svc: TaskService;
+  /** Clock; absent = the wall clock. */
+  now?: () => number;
   broadcast: (message: OutboundMessage) => void;
   captureDelivery?: (taskId: string) => Promise<boolean>;
   /** Measure the planted branch's bar and offer the card to the automatic land (fire and forget). */
@@ -1922,6 +1927,9 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
    * A card in review here is NOT retired: a review sent back resumes from the branch.
    */
   let mirrorSweep: Promise<void> | null = null;
+  // Runs the node answered with a verdict (409 and the like): when to ask again. A refusal is about
+  // that one mirror, so it never silences the node, and it is logged once, not every round.
+  const mirrorRefusedUntil = new Map<string, number>();
   async function retireClosedMirrors(): Promise<void> {
     const client = host.client;
     // One failed node is skipped for the rest of the round: 39 cancels to a dead PC would
@@ -1935,6 +1943,7 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
       if (inFlight.has(row.taskId) || launching.has(row.taskId) || proving.has(row.taskId)) continue;
       if (!row.machineId) { lastNodeRun.delete(row.taskId); continue; }
       if (silent.has(row.machineId)) continue;
+      if ((mirrorRefusedUntil.get(row.runId) ?? 0) > (host.now ?? Date.now)()) continue;
       const baseUrl = client.baseUrlOf(row.machineId);
       const policy = row.capabilityId ? host.delegatedPolicyForTask?.(row.taskId) ?? null : null;
       const token = policy
@@ -1952,11 +1961,21 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
         }), MIRROR_CANCEL_TIMEOUT_MS);
       } catch (err) {
         if (!(isNodeError(err) && err.status === 404)) {
+          if (isNodeError(err) && err.status !== null) {
+            // The node answered: only this row is refused, the rest of its mirrors still go.
+            if (!mirrorRefusedUntil.has(row.runId)) {
+              log(`node: mirror of run ${row.runId} (card ${row.taskId}) refused by the node, retrying every ${MIRROR_REFUSED_RETRY_MS / 60_000} min`, err);
+            }
+            mirrorRefusedUntil.set(row.runId, (host.now ?? Date.now)() + MIRROR_REFUSED_RETRY_MS);
+            continue;
+          }
+          // Network error or timeout: the node is mute, skip it for the rest of the round.
           silent.add(row.machineId);
           log(`node: mirror of run ${row.runId} (card ${row.taskId}) not archived, retrying next round`, err);
           continue;
         }
       }
+      mirrorRefusedUntil.delete(row.runId);
       // Only clear the id that was cancelled: a new dispatch may have written another meanwhile.
       if (lastNodeRun.get(row.taskId) === row.runId) lastNodeRun.delete(row.taskId);
     }
