@@ -20,7 +20,7 @@ Allora accanto al Mac c'è lo scudo giallo e accanto al nodo lo scudo verde
 E aprendo la riga del Mac vedo i quattro check con la loro frase e l'ora della misura
 E a 375 px la riga non va a capo e lo scudo resta un bersaglio da 44 px
 
-## Scenario: un check diventa rosso (MACHINE-07)
+## Scenario: un check diventa rosso (MACHINE-10)
 Dato il check `access` del nodo cloud che passa da `ok` a `problem` («porta 5432 aperta verso internet»)
 Quando gira il presidio
 Allora sulla board nasce UNA card «Nodo cloud 1: porta 5432 aperta verso internet» con la chiave `security:<macchina>:access`
@@ -38,4 +38,4 @@ Quando il turno viene salvato
 Allora nel DB e nel giro dopo verso il modello l'argomento è `sshpass -p '[oscurato]' ssh root@host`
 
 ## Prova
-Video di MACHINE-09 e MACHINE-07, screenshot a 375, 768, 1440 e 3440 px accanto alla versione prima, uscite dei comandi sopra.
+Video di MACHINE-09 e MACHINE-10, screenshot a 375, 768, 1440 e 3440 px accanto alla versione prima, uscite dei comandi sopra.

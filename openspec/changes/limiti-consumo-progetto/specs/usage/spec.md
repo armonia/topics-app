@@ -1,6 +1,6 @@
 ## ADDED Requirements
 
-### Requirement: USAGE-28 — Il consumo di un progetto si legge in quota della settimana, dalla salita vera degli account
+### Requirement: USAGE-31 — Il consumo di un progetto si legge in quota della settimana, dalla salita vera degli account
 
 `GET /api/usage/projects/quota` SHALL dire, per progetto, quanti punti della settimana Claude (100 = un account intero per una settimana) ha speso nelle ultime 24 ore e negli ultimi 7 giorni. I punti SHALL venire dalla regola di USAGE-27: la salita oraria della quota settimanale di ogni account Claude (un calo è un reset e conta il valore nuovo) divisa sulle chiamate di quell'ora per peso. Una chiamata SHALL appartenere al progetto della cartella in cui gira (chat native, sottoagenti, card, transcript di Claude Code anche aperti fuori da Topics, `usage_records`); una worktree conta per il suo progetto; ciò che non è di nessun progetto resta «fuori dai progetti». Il peso di una chiamata SHALL essere il suo prezzo di listino per il modello che l'ha servita. Una card SHALL restare sul progetto del suo task anche se la sua worktree non esiste più, e due scritture della stessa cartella SHALL essere un progetto solo. Ogni chiamata SHALL portare la sua superficie (card, chat, sottoagenti di card, sottoagenti di chat, fuori da Topics, chiamate singole) e la risposta SHALL dare per progetto punti 24h e 7gg, limite, divisione per superficie e le chat più pesanti. Il progetto SHALL mostrare «punti/limite» sulla sua riga nella sidebar (ambra dall'80% del limite, rosso sopra) e in una tabella nella Dashboard, senza nessuna pausa.
 
@@ -13,7 +13,7 @@
 - **GIVEN** nessun file di storia
 - **THEN** la risposta SHALL dire `quotaHistory: false` e dare i token pesati, senza punti
 
-### Requirement: USAGE-29 — Ogni progetto può avere un limite, e superarlo chiede una conferma esplicita
+### Requirement: USAGE-32 — Ogni progetto può avere un limite, e superarlo chiede una conferma esplicita
 
 Il limite (nessuno per un progetto non configurato finché non arriva la formula della card 64b1f052; cambiabile per progetto dal suo menu, «Nessuno» per toglierlo) è della consegna 1 e si legge nel misuratore; la pausa che ne segue è della consegna 2.
 
