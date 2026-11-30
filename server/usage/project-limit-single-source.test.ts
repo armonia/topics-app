@@ -1,5 +1,5 @@
 /**
- * @covers USAGE-29
+ * @covers USAGE-32
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
