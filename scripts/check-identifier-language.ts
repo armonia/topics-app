@@ -86,8 +86,10 @@ const ROOTS = ["client/src", "server", "shared", "scripts", "tests"];
  * itself.
  */
 export const PROJECT_WORDS = new Set([
-  "nfd", // Unicode normalization form D, in a path-citation test on main
-  "longest", // longestExistingFile in primary-switch-files, left unlisted on main
+  // nfd: Unicode Normalization Form D, the decomposed form a file name takes on macOS (`server/lib/primary-switch-files-citations.test.ts`).
+  "nfd",
+  // longest: a plain English superlative the dictionary lacks (`longestExistingFile` in `server/lib/primary-switch-files.ts`).
+  "longest",
   // ndjson: newline-delimited JSON, the streaming format of the readable-view route (`server/routes/readable-view.ts`); the dictionary lacks it.
   "ndjson",
   // prefs: the everyday short form of "preferences" in a state module name (`client/src/state/readableViewPrefs.ts`, card db3c451c).
