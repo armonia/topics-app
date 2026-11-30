@@ -4,12 +4,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { restoreTimeZone, systemShortDate } from "../../tests/helpers/system-clock";
 import {
-  clip, composeAccess, countFailedLogins, findDeclaredPrivate, iptablesBlocksInput, lastMacSecurityUpdate, lastXProtect, nftBlocksInput, parseAptHistory,
+  clip, composeAccess, countFailedLogins, findDeclaredPrivate, lastMacSecurityUpdate, lastXProtect, parseAptHistory,
   parseAptSecurityPending, parseAutopatchLog, parseFileVault, parseGocryptfsMounts, parseKeyValueLines, parseMacFirewall,
-  parseMacInstallHistory, parseMacPendingUpdates, parseNetstatListening, parseSshdConfig, parseSshdT, parseSsListening,
+  parseMacInstallHistory, parseMacPendingUpdates, parseNetstatListening, parseSshdConfig, parseSshdT,
   powershellArgv, probeMachineSecurity, probeUnavailableReport, whyNoAnswer, worstStatus, DETAIL_MAX, FAILED_LOGIN_PATTERN,
   shortDate, type ProbeEnv, type RunResult,
 } from "./machine-security";
+import { iptablesBlocksInput, nftBlocksInput } from "./machine-firewall";
 
 // The dates in the sentences are the user's calendar days (`deviceTimeZone()`, here $TZ): the
 // recorded fixtures below are in UTC, so the device zone is fixed on UTC for the file.
@@ -218,10 +219,6 @@ describe("parser macOS", () => {
 });
 
 describe("parser Linux e comuni", () => {
-  test("ss: scarta loopback e resolver locale", () => {
-    expect(parseSsListening(SS)).toEqual([22, 8080]);
-  });
-
   test("sshd -T e file di configurazione", () => {
     expect(parseSshdT("port 22\npasswordauthentication no\nkbdinteractiveauthentication no")).toBe(false);
     expect(parseSshdT("passwordauthentication yes")).toBe(true);
