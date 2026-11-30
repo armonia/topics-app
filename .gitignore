@@ -441,6 +441,7 @@ tools/out/win/probe/
 # licence, topic memory, cloud runs, VAPID keys). tests/unit/primary-switch-gitignore.test.ts
 # fails when a switch leaves anything git would see.
 /primary-incoming/
+/primary-precopy/
 /primary-outgoing/
 /*.prima-*
 # Instance files of server/lib/instance-files.ts kept under STATE_DIR, the checkout root
