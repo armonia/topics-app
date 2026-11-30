@@ -29,7 +29,7 @@ export function localReceiver(dirs: ReceiverDirs, opts: LocalReceiverOptions) {
   let booted = false;
   return {
     async alreadyThere(files: SwitchManifest["files"]): Promise<string[]> {
-      return namesAlreadyCopied(dirs.stateDir, files);
+      return namesAlreadyCopied(dirs.stateDir, files, dirs);
     },
     async commit(manifest: SwitchManifest): Promise<CommitAnswer> {
       booted = false;

@@ -23,8 +23,7 @@ export interface JobDraft {
   deliver: 'app' | 'owner';
 }
 
-// tz-fixed: last-resort fallback when the browser cannot name its own zone
-export const browserTimeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Rome';
+export const browserTimeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Rome'; // tz-fixed: last-resort fallback when the browser reports no zone
 
 export function emptyDraft(): JobDraft {
   return {
