@@ -119,7 +119,7 @@ export function readProjectLimitSetting(db: Database, projectId: string, nowMs: 
   };
 }
 
-/** Every project's limit by id, in the measure unit; a project missing from the map has no limit. */
+/** @internal Every project's limit by id, in the measure unit; a project missing from the map has no limit. */
 export function readProjectLimits(db: Database, nowMs: number = Date.now()): { byProject: Map<string, number | null>; unitOf: (id: string) => LimitUnit; defaultLimit: number | null } {
   const ctx = limitContext(db, nowMs);
   const rows = db.query("SELECT project_id, limit_24h_pct, limit_none, limit_unit FROM project_quota").all() as Array<Required<LimitRowShape>>;
