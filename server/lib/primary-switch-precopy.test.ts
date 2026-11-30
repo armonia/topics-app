@@ -11,7 +11,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPrimaryRole } from "./primary-role";
 import { localReceiver } from "./primary-switch-test-support";
-import { DB_NAME, PRECOPY_DIR, writeIncomingChunk } from "./primary-switch";
+import { DB_NAME, writeIncomingChunk } from "./primary-switch";
+
+const PRECOPY_DIR = "primary-precopy";
 import { runPrimarySwitch } from "../services/primary-switch-run";
 
 const roots: string[] = [];
