@@ -612,3 +612,39 @@ describe("the daily reading's card", () => {
     expect(h.cures.openDaily({ boardId: "inv", perDay: 1 }, "t2", "b")).toEqual({ outcome: "capped", cardId: null });
   });
 });
+
+describe("a silent machine leaves the chosen machines and comes back", () => {
+  const HOUR = 3_600_000;
+  const machine = (online: boolean, silentHours: number) => ({ id: "m9", name: "Box", online, slots: 2, cards: 1, heartbeatAt: NOW - silentHours * HOUR });
+  const withMachines = (machines: Sample["machines"]): Sample => ({ ...sample(), machines });
+  const board = (db: Database) => db.run("INSERT OR REPLACE INTO board_settings (project_id, dispatch_machine_id) VALUES ('work', 'm9')");
+  const boardMachine = (db: Database) => (db.query("SELECT dispatch_machine_id AS m FROM board_settings WHERE project_id = 'work'").get() as { m: string | null }).m;
+
+  test("past the threshold the board's choice is paused, and restored when the machine answers", () => {
+    const h = setup(); board(h.db);
+    expect(h.cures.run(withMachines([machine(false, T.silentNodeHours + 1)]), T, OFF).map((r) => r.key)).toEqual(["silent-node:board:work"]);
+    expect(boardMachine(h.db)).toBeNull();
+    h.cures.run(withMachines([machine(true, 0)]), T, OFF);
+    expect(boardMachine(h.db)).toBe("m9");
+  });
+  test("under the threshold nothing moves", () => {
+    const h = setup(); board(h.db); h.card("a", "m9");
+    expect(h.cures.run(withMachines([machine(false, 0.5)]), T, OFF)).toEqual([]);
+    expect(boardMachine(h.db)).toBe("m9");
+  });
+  test("a card pinned by a person is paused with a line, then gets its machine back; a system pin is just cleared", () => {
+    const h = setup(); h.card("mine", "m9", "todo", 0, false); h.card("auto", "m9");
+    h.cures.run(withMachines([machine(false, 5)]), T, OFF);
+    const pin = (id: string) => (h.db.query("SELECT machine_id AS m FROM tasks WHERE id = ?").get(id) as { m: string | null }).m;
+    expect(pin("mine")).toBeNull();
+    expect(pin("auto")).toBeNull();
+    expect(h.lines("mine").join(" ")).toContain("Box");
+    expect(h.lines("mine").join(" ")).toContain("5 h");
+    h.cures.run(withMachines([machine(true, 0)]), T, OFF);
+    expect(pin("mine")).toBe("m9");
+    expect(pin("auto")).toBeNull();
+  });
+  test("the threshold is a setting", () => {
+    expect(parseSettings(JSON.stringify({ thresholds: { silentNodeHours: 9 } })).thresholds.silentNodeHours).toBe(9);
+  });
+});
