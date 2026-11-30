@@ -1,7 +1,7 @@
 /**
  * Which security checks open or close an alert card, round after round.
  *
- * @covers MACHINE-07
+ * @covers MACHINE-10
  */
 import { describe, expect, test } from "bun:test";
 import type { CheckKey, CheckMsg, CheckStatus } from "../../shared/machine-health";
@@ -28,7 +28,7 @@ function play(steps: Array<[CheckStatus, number]>) {
   return { opened, closed };
 }
 
-describe("securityAlerts (MACHINE-07)", () => {
+describe("securityAlerts (MACHINE-10)", () => {
   test("two problem rounds in a row open one card with the stable key", () => {
     expect(play([["problem", 0], ["problem", H]]).opened).toEqual([KEY]);
   });

@@ -91,6 +91,28 @@ describe("scheduled review: the decision", () => {
   });
 });
 
+describe("scheduled review: a commit already judged is not judged twice", () => {
+  test("a held card whose commit has its row asks the land again and runs no test and no reviewer", async () => {
+    let inspected = 0; let sensed = 0;
+    const { deps, calls } = harness({ kind: "green", tested: [] }, undefined, {
+      inspect: async () => { inspected += 1; return { kind: "green", tested: [] }; },
+      sense: async () => { sensed += 1; return { kind: "ok", note: "fine" }; },
+    });
+    expect(await reviewScheduled(card({ judgedCommit: true }), deps)).toBe("landed");
+    expect(inspected).toBe(0);
+    expect(sensed).toBe(0);
+    expect(calls.cleared).toEqual([]);
+    expect(calls.landAsked).toBe(1);
+  });
+
+  test("every verdict leaves one log line with the card, the commit and the verdict", async () => {
+    const lines: string[] = [];
+    const { deps } = harness({ kind: "green", tested: [] }, undefined, { log: (l) => lines.push(l) });
+    await reviewScheduled(card(), deps);
+    expect(lines.some((l) => /^\[scheduled-review\] \S{8} \S{8} landed$/.test(l))).toBe(true);
+  });
+});
+
 describe("scheduled review: judgement of sense and history (25/11)", () => {
   test("green tests but a diff that does the opposite of the card: sent back with the reviewer's reason, never cleared", async () => {
     const { deps, calls } = harness({ kind: "green", tested: ["server/a.test.ts"] }, undefined, {
@@ -249,6 +271,12 @@ describe("scheduled review: when a card is due", () => {
   test("due once the interval has passed since the last pass", () => {
     expect(scheduledReviewDue(card({ lastPassAt: hoursAgo(3) }), NOW, 120)).toBe(true);
     expect(scheduledReviewDue(card({ lastPassAt: hoursAgo(1) }), NOW, 120)).toBe(false);
+  });
+  test("a bar that just turned green does not wait for half the interval", () => {
+    const fresh = card({ reviewAt: hoursAgo(0) });
+    expect(scheduledReviewDue(fresh, NOW, 120)).toBe(false);
+    expect(scheduledReviewDue(fresh, NOW, 120, { immediate: true })).toBe(true);
+    expect(scheduledReviewDue(card({ lastPassAt: hoursAgo(0) }), NOW, 120, { immediate: true })).toBe(false);
   });
   test("a card with no delivery of its own is never due", () => {
     expect(scheduledReviewDue(card({ deliveryCommit: null }), NOW, 120)).toBe(false);
