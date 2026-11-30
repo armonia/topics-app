@@ -3,7 +3,7 @@
  * attachments a chat, a task or a view actually points at, plus whatever
  * changed in the last few days. The rest of the folder is agent working
  * trees, render passes and git clones — it stays on the machine that holds
- * it, decided by Attilio on 2026-11-30.
+ * it, decided on 2026-11-30.
  *
  * Both the bundle (`collectAttachmentFiles` in `primary-switch.ts`) and the
  * stand-alone script (`scripts/primary-working-set.ts`, for
@@ -29,8 +29,16 @@ import { decodeCol } from "../../shared/message-blob";
 export const MEDIA_RECENT_DAYS = 3;
 const MEDIA_RECENT_MS = MEDIA_RECENT_DAYS * 24 * 60 * 60 * 1000;
 
-/** What ends a path token wherever it starts: whitespace, a quote, a backtick, `)` or `]` — a line ends it too. */
-const TOKEN_TAIL_RE = /^[^\s"'`)\]]*/;
+/**
+ * What ends a path token: a line break, a double quote or a backtick. Spaces,
+ * apostrophes and parentheses do NOT end it (`Screenshot 2026-11-28 at
+ * 10.30.00.png`, `image(1).png`, `it's.png` are real names): the tail is cut
+ * back to the longest real file by `longestExistingFile`, not by a delimiter.
+ */
+const TOKEN_TAIL_RE = /^[^\r\n"`]*/;
+
+/** The files under the media folder, keyed by NFC name: a citation is NFC, the name on disk may be NFD. */
+type FileIndex = ReadonlyMap<string, string>;
 
 /** The two forms an absolute path under `mediaDir` is written in: itself, and with `~` for the home directory. */
 function mediaPrefixes(mediaDir: string, homeDir: string): string[] {
@@ -40,33 +48,25 @@ function mediaPrefixes(mediaDir: string, homeDir: string): string[] {
 }
 
 /**
- * The longest prefix of `tail` that names a real FILE under `mediaDir`, never
- * a folder: a folder named in prose is not a reference to everything in it.
- * Caps the scan at a generous file-name length so one run-on line of prose
- * cannot turn into thousands of `stat` calls.
+ * The longest prefix of `tail` that names a real FILE under the media folder
+ * (looked up in `index`), never a folder: a folder named in prose is not a
+ * reference to everything in it. Caps the scan at a generous file-name length.
+ * Returns the name as it is on disk.
  */
-function longestExistingFile(mediaDir: string, tail: string): string | null {
+function longestExistingFile(index: FileIndex, tail: string): string | null {
   const max = Math.min(tail.length, 400);
   for (let i = max; i > 0; i--) {
-    const candidate = tail.slice(0, i);
-    try {
-      if (statSync(join(mediaDir, ...candidate.split("/"))).isFile()) return candidate;
-    } catch {
-      // not this prefix: keep trimming
-    }
+    const found = index.get(tail.slice(0, i));
+    if (found !== undefined) return found;
   }
   return null;
 }
 
-/** `absPath`, relative to `mediaDir` with forward slashes, or null when it is outside it or not a file. */
-function relativeIfMediaFile(absPath: string, mediaDir: string): string | null {
+/** `absPath`, relative to `mediaDir`, as a file of `index` (the name as on disk), or null. */
+function relativeIfMediaFile(absPath: string, mediaDir: string, index: FileIndex): string | null {
   const rel = relative(mediaDir, absPath);
   if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) return null;
-  try {
-    return statSync(join(mediaDir, rel)).isFile() ? rel.split(sep).join("/") : null;
-  } catch {
-    return null;
-  }
+  return index.get(rel.split(sep).join("/").normalize("NFC")) ?? null;
 }
 
 function expandTilde(p: string, homeDir: string): string {
@@ -109,10 +109,10 @@ function tailsAfter(line: string, anchor: string): string[] {
 }
 
 /** Every reference to a file under `mediaDir` found in one already-decoded line. */
-function refsInLine(line: string, mediaDir: string, prefixes: readonly string[]): string[] {
+function refsInLine(line: string, index: FileIndex, prefixes: readonly string[]): string[] {
   const out: string[] = [];
   const addRelative = (tail: string) => {
-    const found = longestExistingFile(mediaDir, tail);
+    const found = longestExistingFile(index, tail);
     if (found) out.push(found);
   };
   const addAbsolute = (abs: string) => {
@@ -134,52 +134,84 @@ function refsInLine(line: string, mediaDir: string, prefixes: readonly string[])
  * split by LINE before matching: a capture that crossed a line break would
  * eat the reference on the line after it, since `matchAll` never overlaps.
  */
-export function mediaRefsInText(text: string | null | undefined, mediaDir: string, prefixes: readonly string[]): string[] {
+export function mediaRefsInText(text: string | null | undefined, index: FileIndex, prefixes: readonly string[]): string[] {
   if (!text) return [];
   const normalized = text.normalize("NFC").replace(/\\\//g, "/");
   const out: string[] = [];
-  for (const line of normalized.split("\n")) out.push(...refsInLine(line, mediaDir, prefixes));
+  for (const line of normalized.split("\n")) out.push(...refsInLine(line, index, prefixes));
   return out;
 }
 
-function tryQuery<T>(db: Pick<Database, "query">, sql: string): T[] {
-  try {
-    return db.query(sql).all() as T[];
-  } catch {
-    // An older or synthetic DB without this table: nothing to cite from it.
-    return [];
-  }
+/** A zstd frame starts with this magic number: the only blobs `decodeCol` can read. */
+function isCompressedBlob(v: unknown): v is Uint8Array {
+  return v instanceof Uint8Array && v.length > 4 && v[0] === 0x28 && v[1] === 0xb5 && v[2] === 0x2f && v[3] === 0xfd;
 }
 
-/** Every file under `mediaDir` a chat, a task or a view cites, read off the whole DB once. */
-export function citedMediaRelativePaths(db: Pick<Database, "query">, mediaDir: string, homeDir: string = homedir()): Set<string> {
+/** A SQL identifier, quoted. */
+const quoteName = (name: string) => `"${name.replace(/"/g, '""')}"`;
+
+/** A virtual table (full-text index) and the shadow tables it keeps: derived data, never a citation of its own. */
+function derivedTableNames(db: Pick<Database, "query">): Set<string> {
+  const skip = new Set<string>();
+  for (const row of db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND sql LIKE 'CREATE VIRTUAL TABLE%'").all() as { name: string }[]) {
+    skip.add(row.name);
+    for (const suffix of ["data", "idx", "content", "docsize", "config"]) skip.add(`${row.name}_${suffix}`);
+  }
+  return skip;
+}
+
+/**
+ * Every file under `mediaDir` a chat, a task or a view cites, read off the
+ * whole DB once. EVERY text column of EVERY table is read, streamed row by row
+ * (`.iterate()`, never `.all()`: a real DB is gigabytes), because a citation
+ * lives in more places than the chat tables (open panels in `ui_state.value`,
+ * `tasks.preview_rejected`, `topics.browser_state`, `messages.thinking`...).
+ * A query that fails THROWS: a copy of a WAL DB without its `-shm` must stop
+ * the run, not pass for a DB that cites nothing.
+ */
+export function citedMediaRelativePaths(
+  db: Pick<Database, "query">, mediaDir: string, homeDir: string = homedir(), index: FileIndex = buildFileIndex(mediaDir),
+): Set<string> {
   const prefixes = mediaPrefixes(mediaDir, homeDir);
   const out = new Set<string>();
-  const addText = (text: unknown) => { for (const r of mediaRefsInText(typeof text === "string" ? text : null, mediaDir, prefixes)) out.add(r); };
-  const addPath = (p: unknown) => { if (typeof p === "string" && p) { const r = relativeIfMediaFile(expandTilde(p, homeDir), mediaDir); if (r) out.add(r); } };
+  if (index.size === 0) return out;
+  const addText = (text: string | null) => { for (const r of mediaRefsInText(text, index, prefixes)) out.add(r); };
+  const addPath = (p: unknown) => { if (typeof p === "string" && p) { const r = relativeIfMediaFile(expandTilde(p, homeDir), mediaDir, index); if (r) out.add(r); } };
+  const addValue = (v: unknown) => {
+    if (typeof v === "string") addText(v);
+    else if (isCompressedBlob(v)) addText(decodeCol(v));
+  };
 
-  for (const row of tryQuery<{ content: string | null; blocks: unknown; tool_calls: unknown }>(db, "SELECT content, blocks, tool_calls FROM messages")) {
-    addText(row.content);
-    addText(decodeCol(row.blocks));
-    addText(decodeCol(row.tool_calls));
-  }
-  for (const row of tryQuery<{ body: unknown }>(db, "SELECT body FROM message_tool_outputs")) addText(decodeCol(row.body));
-  for (const row of tryQuery<{ text: string | null; description: string | null; preview_image: string | null }>(
-    db, "SELECT text, description, preview_image FROM tasks",
-  )) {
-    addText(row.text);
-    addText(row.description);
-    addPath(row.preview_image);
-  }
-  for (const row of tryQuery<{ content: string | null; media: string | null }>(db, "SELECT content, media FROM task_comments")) {
-    addText(row.content);
-    if (row.media) {
-      let parsed: unknown;
-      try { parsed = JSON.parse(row.media); } catch { parsed = null; }
-      if (Array.isArray(parsed)) for (const p of parsed) addPath(p);
+  const derived = derivedTableNames(db);
+  const tables = (db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as { name: string }[])
+    .map((t) => t.name).filter((name) => !derived.has(name));
+  for (const table of tables) {
+    const columns = (db.query(`PRAGMA table_info(${quoteName(table)})`).all() as { name: string }[]).map((c) => c.name);
+    if (columns.length === 0) continue;
+    const select = columns.map(quoteName).join(", ");
+    const isPreview = (col: string) => table === "tasks" && col === "preview_image";
+    const isMediaList = (col: string) => table === "task_comments" && col === "media";
+    for (const row of db.query(`SELECT ${select} FROM ${quoteName(table)}`).iterate() as Iterable<Record<string, unknown>>) {
+      for (const col of columns) {
+        const v = row[col];
+        if (isPreview(col)) addPath(v);
+        else if (isMediaList(col) && typeof v === "string") {
+          let parsed: unknown;
+          try { parsed = JSON.parse(v); } catch { parsed = null; }
+          if (Array.isArray(parsed)) for (const p of parsed) addPath(p);
+        }
+        addValue(v);
+      }
     }
   }
   return out;
+}
+
+/** Every file under the media folder keyed by its NFC name, valued by its name as on disk. */
+export function buildFileIndex(mediaDir: string): Map<string, string> {
+  const index = new Map<string, string>();
+  for (const rel of walkRelativeFiles(mediaDir)) index.set(rel.normalize("NFC"), rel);
+  return index;
 }
 
 /** Every file under `root`, relative to it with forward slashes. Symbolic links are never followed. */
@@ -206,9 +238,10 @@ export function workingSetMediaRelativePaths(
   db: Pick<Database, "query">, mediaDir: string, opts: { now?: number; homeDir?: string } = {},
 ): string[] {
   const now = opts.now ?? Date.now();
-  const cited = citedMediaRelativePaths(db, mediaDir, opts.homeDir ?? homedir());
+  const index = buildFileIndex(mediaDir);
+  const cited = citedMediaRelativePaths(db, mediaDir, opts.homeDir ?? homedir(), index);
   const out: string[] = [];
-  for (const rel of walkRelativeFiles(mediaDir)) {
+  for (const rel of index.values()) {
     if (cited.has(rel) || now - statSync(join(mediaDir, ...rel.split("/"))).mtimeMs <= MEDIA_RECENT_MS) out.push(rel);
   }
   return out.sort();
