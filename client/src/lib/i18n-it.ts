@@ -1304,6 +1304,11 @@ const IT: Dict = {
   'board.task.addDesc': '+ descrizione…',
   'board.task.descChars': '{n} caratteri',
   'board.task.descExpandTitle': 'Apri la descrizione',
+  'board.task.barLabel': 'Barra eseguibile',
+  'board.task.barPlaceholder': 'Come si vede che è finita: un comando o una misura…',
+  'board.task.editBarTitle': 'Clicca per modificare la barra',
+  'board.task.addBar': '+ barra eseguibile (manca)…',
+  'board.task.barExpandTitle': 'Apri la barra',
   'board.task.previewRetired': 'Anteprima ritirata',
   /** Consegna senza evidenza e senza un motivo scritto: lo slot lo dice invece
    *  di restare muto, e nomina il bottone che gliela può dare. */
