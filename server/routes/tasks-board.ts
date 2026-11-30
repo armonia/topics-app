@@ -980,19 +980,15 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         if (isPublishActionLabel(comment)) {
           const { projectId, taskId } = bReview;
           // Publishing is landing plus the push: same gate, all the more so
-          // (this is where the work leaves the machine). NO approval here:
-          // publishing IS landing plus pushing, and the land closes the card
-          // once main confirms it (`settleLanded`). Approving now would be
-          // declaring the outcome before the facts again.
+          // (this is where the work leaves the machine). NO approval here: publishing IS landing plus
+          // pushing, and the land closes the card once main confirms it (`settleLanded`).
           const gated = gateThenLoadBeforeLand({ checksRedGate, svc, json }, projectId, taskId, body?.force);
           if ("response" in gated) return gated.response;
           // Land + push nello STESSO turno di coda: la pubblicazione spinge il
           // ramo corrente del checkout, quindi non deve mai partire mentre un
           // altro land ci sta mergiando sopra.
           // Publishing is the explicit "online now": it skips the CI phase (the push runs the CI on main).
-          // It is also the explicit gesture for a CI that gave NO verdict (docs/board-protocol.md): the
-          // label is picked by a person, on one card, to put THIS work online, so it carries `force` and
-          // the land does not hold it waiting for a CI that answered nothing. Every other land waits.
+          // Also the explicit gesture for a CI with NO verdict (docs/board-protocol.md): it carries `force`.
           const ticket = landDirect(projectId, taskId, { force: true });
           void landings.whenSettled(taskId)?.then(async (t) => {
             if (t.phase !== "settled") return; // il land è fallito: ha già parlato lui
