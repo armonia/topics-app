@@ -1,5 +1,5 @@
 /**
- * @covers CHAT-COMPACT-01
+ * @covers CHAT-COMPACT-01, CHAT-COMPACT-07
  */
 import { describe, expect, test } from "bun:test";
 import { parseCompactBoundary, isCompactBoundary } from "./compaction";

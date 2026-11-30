@@ -226,3 +226,47 @@ describe("check-untraced-tests: the `A+B` form is a declaration", () => {
     expect(out).toContain("scripts/probe.test.ts");
   });
 });
+
+describe("check-spec-coverage: R8, an id ADDED twice", () => {
+  const added = (id: string) => `## ADDED Requirements\n\n### Requirement: ${id} — something new\nThe app SHALL do it.\n\n#### Scenario: it\n- **THEN** it SHALL\n`;
+
+  test("a change that ADDS an id already archived goes red and names both", async () => {
+    const root = fixtureRoot();
+    write(root, "openspec/specs/demo/spec.md", BASE_SPEC);
+    write(root, "scripts/base.test.ts", BASE_TEST);
+    write(root, "openspec/changes/new-wave/specs/demo/spec.md", added("BASE-01"));
+
+    const { code, out } = await run(root);
+    expect(code).toBe(1);
+    expect(out).toContain("R8");
+    expect(out).toContain("new-wave");
+  });
+
+  test("two open changes that ADD the same id go red", async () => {
+    const root = fixtureRoot();
+    write(root, "openspec/specs/demo/spec.md", BASE_SPEC);
+    write(root, "scripts/base.test.ts", BASE_TEST);
+    write(root, "openspec/changes/wave-a/specs/demo/spec.md", added("DEMO-02"));
+    write(root, "openspec/changes/wave-b/specs/demo/spec.md", added("DEMO-02"));
+
+    const { code, out } = await run(root);
+    expect(code).toBe(1);
+    expect(out).toContain("R8");
+    expect(out).toContain("DEMO-02");
+  });
+
+  test("a MODIFIED requirement names an archived id on purpose and stays green", async () => {
+    const root = fixtureRoot();
+    write(root, "openspec/specs/demo/spec.md", BASE_SPEC);
+    write(root, "scripts/base.test.ts", BASE_TEST);
+    write(
+      root,
+      "openspec/changes/tweak/specs/demo/spec.md",
+      `## MODIFIED Requirements\n\n### Requirement: BASE-01 — already archived\nThe app SHALL do the base thing, better.\n`,
+    );
+
+    const { code, out } = await run(root);
+    expect(code).toBe(0);
+    expect(out).not.toContain("R8");
+  });
+});
