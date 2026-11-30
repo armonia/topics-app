@@ -58,6 +58,8 @@ export interface Thresholds {
   queueMovedHours: number;
   /** Wall-clock cap of one proof's command. */
   checkTimeoutSec: number;
+  /** A machine that has not answered for this many hours leaves the chosen machines until it answers again. */
+  silentNodeHours: number;
 }
 
 /** Where the cures open an investigation card, and how many a day. Off while `boardId` is empty. */
@@ -67,7 +69,7 @@ export interface TopicsCheckSettings { thresholds: Thresholds; checks: CheckSpec
 
 export const DEFAULT_THRESHOLDS: Thresholds = {
   todoStuckHours: 1, progressStuckHours: 2, cardMoves: 4, cardMovesWindowMin: 60,
-  totalMoves: 10, seatsWindowHours: 12, seatsRedHours: 1, nodeSilentMin: 15, queueMovedHours: 1, checkTimeoutSec: 30,
+  totalMoves: 10, seatsWindowHours: 12, seatsRedHours: 1, nodeSilentMin: 15, queueMovedHours: 1, checkTimeoutSec: 30, silentNodeHours: 2,
 };
 
 /** Reads the JSON setting; anything unreadable or out of range falls back to the default. */
