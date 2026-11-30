@@ -148,8 +148,7 @@
       "senzaCommenti"
     ],
     "client/src/components/Board/reviewNotes.ts": [
-      "isCommentable",
-      "longest"
+      "isCommentable"
     ],
     "client/src/components/Board/taskActionError.test.ts": [
       "detto"
