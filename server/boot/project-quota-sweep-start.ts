@@ -1,5 +1,5 @@
 /**
- * Starts the periodic opener of project pauses (USAGE-29/30) and fans a
+ * Starts the periodic opener of project pauses (USAGE-32/30) and fans a
  * transition out to everyone who has to see it: the `project:quota` frame to
  * every window, one bell row per pause, and the owner's own channel outside
  * the app (silent unless `TOPICS_OWNER_ALERT_COMMAND` is configured).
