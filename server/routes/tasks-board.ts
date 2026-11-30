@@ -881,7 +881,15 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         if (gate) return gate;
         // "Done for me" means it goes to main. On a board with the CI phase an approval of a card whose
         // branch is not on main yet is a land: it enters the phase and closes when main confirms it.
-        const cur = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task;
+        let cur = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task;
+        // A card in review with no delivery but a `prior_branch` (sent back to the queue, then returned to
+        // review by hand) still holds that work: without the branch the approve skipped the CI phase and
+        // closed `done` with the code off main (card af67140e). Put the branch back; the capture below
+        // reads its commit, and an unreadable branch answers 409.
+        if (cur && cur.status === "review" && !cur.deliveryBranch && cur.priorBranch?.trim() && body?.superseded !== true) {
+          svc.setDeliveryBranch(bReview.taskId, cur.priorBranch.trim());
+          cur = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? cur;
+        }
         // `force` is the person overriding a red: an explicit gesture, it does not go through the phase's bounce.
         // An approval WITH a comment is still an approval: it went done and landed straight, past the
         // phase (2882b9fb, 14/11, main red on the bundle). Only "Landa e pubblica" goes online directly.
