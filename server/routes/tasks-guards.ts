@@ -12,7 +12,8 @@ import { isBlankLikeImage } from "../services/image-shape";
 import { parseTaskPatch, unapplicableFieldsBody, checkConstraintBody, type FieldRead } from "./task-patch";
 import { getTerminalSessionById } from "./terminal";
 import { AUTO_PROJECT_ID, commentAsksHuman, projectIdForPath, TaskServiceError, UNASSIGNED_PROJECT_ID, type Task } from "../services/tasks";
-import { clampLegMs } from "../services/checks-gate";
+import { clampLegMs, createChecksGate } from "../services/checks-gate";
+import { checksLanes } from "./tasks-checks-delivery";
 import { type TaskAttempt } from "../services/task-attempts";
 import { getEligibleGlobalOrchestratorSessionBySessionKey, isGlobalOrchestratorSession } from "../services/global-orchestrator-session";
 import { ERROR_STATUS, emitReviewReadyEdge, requestCardProcessStop } from "./tasks-shared";
@@ -26,7 +27,37 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
   const tellChatAboutChecksWait: TasksLate["tellChatAboutChecksWait"] = (...args) => late.tellChatAboutChecksWait(...args);
   const rememberDelivery: TasksLate["rememberDelivery"] = (...args) => late.rememberDelivery(...args);
   const forgetDeliveryMemo: TasksLate["forgetDeliveryMemo"] = (...args) => late.forgetDeliveryMemo(...args);
+  const settleDelivery: TasksLate["settleDelivery"] = (...args) => late.settleDelivery(...args);
   const captureDelivery: TasksLate["captureDelivery"] = (...args) => late.captureDelivery(...args);
+
+  /**
+   * THE PREVIEW STEP, OUTSIDE THE REQUEST TOO — same shape as the checks gate
+   * just below it (`checks-gate.ts`), and for the same reason: booting a
+   * preview can mean install/build steps and a readiness wait that run to
+   * minutes (measured: one delivery held the request 18 minutes before
+   * answering "no preview, memory under the floor"). A single HTTP leg must
+   * never hold that: it answers `pending` and the MCP client
+   * (`callUpdateTask`) retries, exactly like it already does for the checks
+   * run. The REQUIREMENT ITSELF IS UNCHANGED — a `visibile` card still needs a
+   * real preview to enter review — only the wait for it got a leg, PLUS one
+   * more thing a leg needs that a plain `await` did not: a rejection must
+   * `previewGate.forget(taskId)` (just below), or the retained `ok: false`
+   * outcome answers every retry within `CHECKS_RESULT_RETAIN_MS` with the same
+   * stale 409 instead of booting the preview again.
+   */
+  // SERIALIZING IT WOULD BE A REGRESSION OF ITS OWN: before this gate existed
+  // every PATCH booted its own preview inline, so N cards moving to review at
+  // once booted N dev servers at once. `createChecksGate()`'s default
+  // (`maxConcurrent: 1`) is tuned for the CPU-bound test suite below, where a
+  // sixth parallel run saturates the same 12 cores every other run needs; a
+  // preview boot is mostly install/network/readiness wait, not CPU, so there is
+  // no equivalent argument for queuing one 18-minute boot in front of every
+  // other card's. `checksLanes() * 4` keeps the same cores-aware shape without
+  // reintroducing that queue.
+  const previewGate = createChecksGate({ maxConcurrent: checksLanes() * 4 });
+  // So `settleDelivery` (tasks-checks-delivery.ts) knows a remembered PATCH
+  // must wait for THIS gate too, not just the checks one — see its leg below.
+  late.registerDeliveryGate((id) => previewGate.isRunning(id));
 
   /**
    * SECURITY: attachment paths are stored AND later handed to the agent as
@@ -547,11 +578,52 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
       // manual action use) ONCE: it boots the card's own worktree and shoots
       // it independently of any agent-side browser. Only if THAT still comes
       // back empty is the refusal the honest answer.
+      //
+      // IN A LEG, like the checks run right below: `previewGate.leg` starts
+      // (or joins) the one `preparePreview` run for this card and waits at
+      // most `legMs`. Still going ⇒ `pending`, and the caller returns 202
+      // instead of holding the socket for whatever a dev-server boot costs.
       if (!preview && opts?.preparePreview) {
-        try { await opts.preparePreview(taskId); } catch { /* best-effort */ }
-        preview = (svc.get(taskId, { projectId })?.task.previewImage ?? "").trim();
+        const previewLeg = await previewGate.leg(taskId, {
+          commit: null,
+          legMs,
+          run: async () => {
+            try { await opts.preparePreview!(taskId); } catch { /* best-effort */ }
+            const shot = (svc.get(taskId, { projectId })?.task.previewImage ?? "").trim();
+            // THE CLIENT MAY ALREADY BE GONE: a remembered PATCH (`rememberDelivery`
+            // above) only gets re-issued by something calling `settleDelivery` once
+            // this leg ends. The checks round below does that for ITSELF; this leg
+            // must too, or a client that stops polling after the first 202 leaves
+            // the card `in_progress` forever once the preview is ready.
+            settleDelivery(taskId);
+            return { ok: !!shot, comment: shot };
+          },
+        }).catch(() => null);
+        if (previewLeg && "pending" in previewLeg) {
+          if (body && typeof body === "object") rememberDelivery(taskId, pathname, body as Record<string, unknown>);
+          return json({
+            pending: true,
+            code: "review_preview_running",
+            legMs,
+            status: reviewGateTask?.task.status ?? null,
+          }, 202);
+        }
+        if (previewLeg && "ok" in previewLeg) preview = previewLeg.comment;
       }
       if (!preview) {
+        // A REJECTED DELIVERY MUST NOT COME BACK BY ITSELF. Without this the
+        // remembered row (`rememberDelivery` above, if the preview leg itself
+        // went pending first) would survive the 409: a boot after the rejection
+        // would reissue the PATCH and reboot the preview of a card the agent
+        // never redelivered, exactly like `forgetDeliveryMemo` below does for
+        // the checks gate's own 409 (`review_needs_green_checks`). The preview
+        // gate itself must forget too: `leg()` is called with `commit: null`
+        // above (the preview is not tied to one commit), so a retained `ok:
+        // false` outcome (`CHECKS_RESULT_RETAIN_MS`, 5 min) would otherwise
+        // read as "the same delivery, asked again" and answer every retry
+        // with the SAME stale 409 instead of booting the preview again.
+        previewGate.forget(taskId);
+        forgetDeliveryMemo(taskId);
         return json({
           error:
             "this card is labelled `visibile` (it touches client/src), so the reviewer " +
