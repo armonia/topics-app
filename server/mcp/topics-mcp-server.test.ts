@@ -1250,6 +1250,26 @@ describe("callListProcesses", () => {
     expect(text).toContain("[done] test id=p2 pid=11 exit=0");
   });
 
+  test("appends the ports in use after the scripts", async () => {
+    const portsInUse = [{ port: 5173, host: "127.0.0.1", command: "vite", project: "repo/wt-a" }];
+    const fetchImpl = stubFetch(async () => new Response(JSON.stringify({
+      scripts: [{ status: "running", scriptName: "dev", processId: "p1", pid: 10 }],
+      portsInUse,
+    }), { status: 200 }));
+    const text = await callListProcesses({ baseUrl: "http://x", sessionKey: "s" }, {}, fetchImpl);
+    expect(text).toContain("[running] dev id=p1 pid=10");
+    expect(text).toContain("Ports already in use");
+    expect(text).toContain("5173 repo/wt-a (vite)");
+  });
+
+  test("shows the ports in use even with no scripts of its own", async () => {
+    const portsInUse = [{ port: 3000, host: "::", command: "node", project: null }];
+    const fetchImpl = stubFetch(async () => new Response(JSON.stringify({ scripts: [], portsInUse }), { status: 200 }));
+    const text = await callListProcesses({ baseUrl: "http://x", sessionKey: "s" }, {}, fetchImpl);
+    expect(text).toContain("No processes running or recent.");
+    expect(text).toContain("3000 not launched by Topics (node)");
+  });
+
   test("handles empty list", async () => {
     const fetchImpl = stubFetch(async () => new Response(JSON.stringify({ scripts: [] }), { status: 200 }));
     const text = await callListProcesses({ baseUrl: "http://x", sessionKey: "s" }, {}, fetchImpl);
