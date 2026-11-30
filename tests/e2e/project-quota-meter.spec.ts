@@ -142,7 +142,7 @@ test.describe("project quota meter", () => {
     await expect(studio.getByTestId("project-quota-day")).toHaveText("12");
     await expect(studio).toHaveAttribute("data-tone", "over");
     await expect(acme).toContainText("21");
-    await expect(acme).toContainText("10");
+    await expect(acme).toContainText("70%");
 
     await acme.getByRole("button").click();
     const detail = acme.getByTestId("project-quota-detail");
