@@ -1,4 +1,4 @@
--- 20261129100000-mail-rules.sql
+-- 20261129190000-mail-rules.sql
 --
 -- Automatic rules on incoming mail (change posta-per-gli-agenti, rule P9).
 --
