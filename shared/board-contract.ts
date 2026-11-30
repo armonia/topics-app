@@ -179,6 +179,36 @@ export function isCiEvidenceCheck(check: { cmd: string }): boolean {
   return check.cmd.trim().startsWith(CI_EVIDENCE_PREFIX);
 }
 
+/**
+ * A BROKEN CI IS NOT A GREEN ONE, and this is the shape that says so: the bar
+ * ended `unknown` and at least one CI evidence row never got a verdict.
+ *
+ * On 29/11/2026 GitHub Actions answered every run of this repo with zero jobs
+ * for 57 minutes. The three CI rows of the board came back `notMeasured`, the
+ * card's verdict was `unknown`, and an approve on a board in `after` mode
+ * merged the branch onto main 73 seconds later: nothing had measured that
+ * commit, and nothing refused. `fail` was the only state any gate looked at.
+ *
+ * It is here, in the contract, because the land (`unmeasuredStop` in
+ * server/routes/tasks-land.ts) and the two buttons that offer the exception
+ * (`acceptOverride`/`landOverride` in the client) have to read the SAME shape:
+ * the word on the button promising "anyway" while the server refuses anyway is
+ * the defect those two already paid for once with the red-checks gate.
+ *
+ * `skipped` rows are not a missing verdict: that one says there was nothing of
+ * its own to measure. A board whose rows do not travel in the payload (the
+ * list projection drops `checks_json`) reads `false` here, which is the
+ * careful direction for a WORD on a button: the drawer, which has the rows,
+ * is where the exception is offered.
+ */
+export function ciVerdictMissing(task: {
+  checksState?: "running" | "pass" | "fail" | "unknown" | null;
+  checks?: Array<Pick<CheckRun, "cmd" | "notMeasured" | "skipped">> | null;
+}): boolean {
+  if (task.checksState !== "unknown") return false;
+  return (task.checks ?? []).some((r) => isCiEvidenceCheck(r) && r.notMeasured === true && r.skipped !== true);
+}
+
 /** `github-ci:<workflow-file>.yml/<job>`: the workflow file is part of the declaration. */
 const WORKFLOW_JOB = /^([^/\s]+\.ya?ml)\/(.+)$/;
 
