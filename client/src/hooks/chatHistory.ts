@@ -268,7 +268,7 @@ export function useHistoryLoader(ctx: HistoryLoaderCtx) {
         markHistoryComplete(sessionKey);
       }
 
-      // Compaction dividers (CHAT-COMPACT-01) — replace the session's set with
+      // Compaction dividers (CHAT-COMPACT-07) — replace the session's set with
       // the server's authoritative list on every history load.
       const markers = (response as { compactionMarkers?: CompactionMarker[] }).compactionMarkers;
       if (Array.isArray(markers)) {

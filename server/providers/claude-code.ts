@@ -2898,7 +2898,7 @@ export class ClaudeCodeProvider implements AIProvider {
       handler = pp.streamHandler;
     }
 
-    // Compaction boundary (CHAT-COMPACT-01): lift it out BEFORE the generic
+    // Compaction boundary (CHAT-COMPACT-07): lift it out BEFORE the generic
     // `system` drop below. Skip during reattach replay (replayMute scan /
     // replaySilent fold) so re-reading the store never double-fires the marker.
     if (line.kind === "compaction") {

@@ -1,5 +1,5 @@
 /**
- * THE PROJECT QUOTA METER (project quota, USAGE-28).
+ * THE PROJECT QUOTA METER (project quota, USAGE-31).
  *
  * Each project row in the sidebar carries «points/limit» for the last 24
  * hours («7/10»), calm under 80% of the limit, amber from 80%, red above it.
@@ -19,7 +19,7 @@
  *
  * Video on: the recording is the proof.
  *
- * @covers USAGE-28
+ * @covers USAGE-31
  */
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
