@@ -48,6 +48,24 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
   // reference, and nothing calls it before the router is finished being built.
   try { opts?.onChecksGate?.(checksGate, { settleDelivery: (taskId) => settleDelivery(taskId) }); } catch { /* best-effort */ }
 
+  /**
+   * OTHER GATES A DELIVERY CAN BE WAITING ON, besides `checksGate` itself.
+   *
+   * `previewGate` (tasks-guards.ts) is built after this module and runs
+   * BEFORE the checks round, so `settleDelivery` must not treat "the checks
+   * gate isn't running" as "nothing is running": a round that only ever
+   * reached the preview leg would be re-issued while that leg is still
+   * booting a dev server, landing the same PATCH twice. `createTasksGuards`
+   * registers its gate's `isRunning` here once it exists.
+   */
+  const extraRunningGates: Array<(taskId: string) => boolean> = [];
+  function registerDeliveryGate(isRunning: (taskId: string) => boolean): void {
+    extraRunningGates.push(isRunning);
+  }
+  function deliveryStillRunning(taskId: string): boolean {
+    return checksGate.isRunning(taskId) || extraRunningGates.some((isRunning) => isRunning(taskId));
+  }
+
   // WITHOUT A PREDICATE, and only here: this is the one instant when the gate's
   // registry is EMPTY by construction, so every «running» left in the database
   // belongs to a dead process. The periodic sweep (`sweepStaleChecksLights` in
@@ -201,7 +219,7 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
     // The run's promise settles a microtask after `run` returns; a timer is
     // enough to land after it, and a run still marked live simply waits.
     setTimeout(() => {
-      if (checksGate.isRunning(taskId)) {
+      if (deliveryStillRunning(taskId)) {
         if (attempt < 20) settleDelivery(taskId, attempt + 1);
         return;
       }
@@ -767,5 +785,5 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
   }
 
   const checksRunning = () => checksGate.runningCount();
-  return { checksGate, checksRunning, rememberDelivery, forgetDeliveryMemo, tellChatAboutChecksWait, settleDelivery, reissueDelivery, giveUpOnDelivery, resumePendingDeliveries, stillDelivering, runChecksGate, pendingDeliveries, roundCommit, restoredDeliveries, checksWaitSince } satisfies Partial<TasksLate> & Record<string, unknown>;
+  return { checksGate, checksRunning, rememberDelivery, forgetDeliveryMemo, tellChatAboutChecksWait, settleDelivery, registerDeliveryGate, reissueDelivery, giveUpOnDelivery, resumePendingDeliveries, stillDelivering, runChecksGate, pendingDeliveries, roundCommit, restoredDeliveries, checksWaitSince } satisfies Partial<TasksLate> & Record<string, unknown>;
 }

@@ -136,6 +136,7 @@ export type SideCallPurpose =
   | "task-plan"
   | "chat-reply"
   | "voice-call"
+  | "readable-view"
   | "topics-check"
   | "backlog-triage";
 

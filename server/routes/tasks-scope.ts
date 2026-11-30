@@ -52,6 +52,12 @@ export interface TasksLate {
     task: { checksProgress?: { done: number; total: number } | null } | undefined,
   ): void;
   rememberDelivery(taskId: string, pathname: string, body: Record<string, unknown>): void;
+  /** Re-issues a remembered PATCH once nothing this card's delivery depends on is still running
+   *  (the checks gate, or any gate registered with `registerDeliveryGate`). A no-op if nothing was remembered. */
+  settleDelivery(taskId: string): void;
+  /** Lets another gate (e.g. `previewGate` in tasks-guards.ts) count as "still running"
+   *  for `settleDelivery`'s purposes, so it does not re-issue a PATCH while that gate is mid-leg. */
+  registerDeliveryGate(isRunning: (taskId: string) => boolean): void;
   checksWaitSince: Map<string, number>;
   /** Checks running right now in the gate's lanes (the scheduled review reads it to stay under the same cap). */
   checksRunning(): number;
