@@ -22,7 +22,6 @@ import { providerHoldKey } from "../../shared/provider-hold";
 import { rememberCodexHoldLogin } from "../lib/codex-login-watch";
 import type { ChatTurnScope } from "./chat-turn-scope";
 import { failedToolText } from "../lib/tool-finalize-status";
-import { withReasoningTranslation } from "../reasoning-translation/turn";
 
 /** Builds the provider stream handler of a turn. */
 export function createStreamHandler(turn: ChatTurnScope): void {
@@ -807,5 +806,5 @@ export function createStreamHandler(turn: ChatTurnScope): void {
       void finalizeStream("aborted", undefined, message?.turnEnd).catch(warnIfBusy(`finalize (aborted) of ${sessionKey}`));
     },
   }, () => turn.streamState === "finalized", late), heardCarry);
-  turn.handler = withReasoningTranslation(handler, turn);
+  turn.handler = handler;
 }
