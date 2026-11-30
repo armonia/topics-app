@@ -14,8 +14,9 @@ function launch(
   call: Record<string, unknown>,
   parent: { model: string | null; effort: string | null; belongsToTask?: boolean } = sonnetParent,
   profileMap: ReadonlyMap<string, AgentProfile> = profiles,
+  taskSubagentModel?: string | null,
 ) {
-  const r = resolveSubagentLaunch({ call, profiles: profileMap, parent });
+  const r = resolveSubagentLaunch({ call, profiles: profileMap, parent, taskSubagentModel });
   if (!r.ok) throw new Error(r.error);
   return r.launch;
 }
@@ -94,6 +95,26 @@ describe("resolveSubagentLaunch", () => {
   test("an explicit call model still beats the chat default for worker", () => {
     const l = launch({ agentType: "worker", model: "opus" });
     expect(l).toMatchObject({ model: "opus", modelSource: "call" });
+  });
+
+  test("a configured task floor overrides the worker profile's Sonnet inside a board task", () => {
+    const l = launch({ agentType: "worker" }, { ...sonnetParent, belongsToTask: true }, profiles, "opus");
+    expect(l).toMatchObject({ model: "opus", modelSource: "task" });
+  });
+
+  test("the task floor is ignored outside a board task", () => {
+    const l = launch({ agentType: "worker" }, sonnetParent, profiles, "opus");
+    expect(l).toMatchObject({ model: "claude-sonnet-5-5[1m]", modelSource: "parent" });
+  });
+
+  test("an explicit call model still beats the task floor", () => {
+    const l = launch({ agentType: "worker", model: "sonnet" }, { ...sonnetParent, belongsToTask: true }, profiles, "opus");
+    expect(l).toMatchObject({ model: "sonnet", modelSource: "call" });
+  });
+
+  test("the task floor also lifts a plain chat with no profile at all", () => {
+    const l = launch({}, { ...sonnetParent, belongsToTask: true }, profiles, "opus");
+    expect(l).toMatchObject({ model: "opus", modelSource: "task" });
   });
 
   test("what counts as a Claude model", () => {

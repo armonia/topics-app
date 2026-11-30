@@ -10,12 +10,12 @@
  * parent topic's override because the child was created with no topic.
  */
 import type { AgentProfile } from "./agent-profiles";
+import { SUBAGENT_MODELS, SUBAGENT_EFFORTS } from "../../shared/subagent-models";
 
-export const SUBAGENT_MODELS = ["inherit", "sonnet", "opus", "fable", "haiku"] as const;
-export const SUBAGENT_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export { SUBAGENT_MODELS, SUBAGENT_EFFORTS };
 
-/** Where the model came from: the call, the profile, the parent (`inherit`), or nowhere (CLI default). */
-export type ModelSource = "call" | "profile" | "parent" | "default";
+/** Where the model came from: the call, the board task floor, the profile, the parent (`inherit`), or nowhere (CLI default). */
+export type ModelSource = "call" | "task" | "profile" | "parent" | "default";
 export type EffortSource = "call" | "profile" | "parent";
 
 export interface SubagentLaunch {
@@ -70,6 +70,16 @@ export function resolveSubagentLaunch(input: {
      */
     belongsToTask?: boolean;
   };
+  /**
+   * The installation's floor for a sub-agent spawned inside a board task
+   * (Settings → `resolveTaskSubagentModel`). Applies only when `parent.
+   * belongsToTask` is true, and only below an explicit `call.model`: a
+   * profile that would otherwise pick something else (the "worker"
+   * convention's Sonnet, say) is overridden, because a card's own work is not
+   * the human-watched chat that convention was written for. Null/undefined =
+   * never configured = the profile decides as before.
+   */
+  taskSubagentModel?: string | null;
 }): { ok: true; launch: SubagentLaunch } | { ok: false; error: string } {
   const { call, profiles, parent } = input;
 
@@ -105,9 +115,18 @@ export function resolveSubagentLaunch(input: {
   const workerSonnetOutsideWorkflow =
     profile?.name === "worker" && profile.source === "user" && !parent.belongsToTask;
   const profileModel = profile?.model && profile.model !== "inherit" && !workerSonnetOutsideWorkflow ? profile.model : null;
+  // Rule zero for a board task: a configured floor overrides whatever the
+  // profile would otherwise pick, because the profile's choice (the "worker"
+  // convention's Sonnet, say) is tuned for a human-watched chat, not for the
+  // work a card hands a sub-agent. An explicit call model still wins over it.
+  const configuredTaskModel = str(input.taskSubagentModel);
+  const taskModel = parent.belongsToTask && configuredTaskModel && configuredTaskModel !== "inherit" ? configuredTaskModel : null;
   if (callModel && callModel !== "inherit") {
     model = callModel;
     modelSource = "call";
+  } else if (!callModel && taskModel) {
+    model = taskModel;
+    modelSource = "task";
   } else if (!callModel && profileModel) {
     model = profileModel;
     modelSource = "profile";
