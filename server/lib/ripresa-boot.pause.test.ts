@@ -2,7 +2,7 @@
  * Door B2 of the project pause: the boot resume of a cut turn does not start
  * while the project of the chat is paused; it is parked and goes again, for
  * that chat alone, on "Continua".
- * @covers USAGE-29
+ * @covers USAGE-32, USAGE-30
  */
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
