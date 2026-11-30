@@ -164,3 +164,63 @@ describe("workingSetMediaRelativePaths: cited or recent, nothing else", () => {
     teardown(ctx);
   });
 });
+
+describe("the four defects of card dcf85590", () => {
+  test("D1: a name with spaces, parentheses or an apostrophe is still found", () => {
+    const ctx = setup();
+    const a = ctx.put("Screenshot 2026-11-28 alle 10.30.00.png");
+    ctx.put("image(1).png");
+    ctx.put("it's.png");
+    ctx.db.query("INSERT INTO messages (id, content) VALUES ('m1', ?)").run(
+      `MEDIA:${a}\nMEDIA:${join(ctx.mediaDir, "image(1).png")}\nMEDIA:${join(ctx.mediaDir, "it's.png")}`,
+    );
+    expect(citedMediaRelativePaths(ctx.db, ctx.mediaDir, ctx.home)).toEqual(
+      new Set(["Screenshot 2026-11-28 alle 10.30.00.png", "image(1).png", "it's.png"]),
+    );
+    teardown(ctx);
+  });
+
+  test("D2: a file saved in NFD and cited in NFC ships under its on-disk name", () => {
+    const ctx = setup();
+    const nfd = "città/foto.png";
+    ctx.put(nfd);
+    ctx.db.query("INSERT INTO messages (id, content) VALUES ('m1', ?)").run(`MEDIA:${ctx.mediaDir}/${nfd.normalize("NFC")}`);
+    expect(citedMediaRelativePaths(ctx.db, ctx.mediaDir, ctx.home)).toEqual(new Set([nfd]));
+    teardown(ctx);
+  });
+
+  test("D3: columns outside the chat tables are read too", () => {
+    const ctx = setup();
+    ctx.db.exec("CREATE TABLE ui_state (key TEXT PRIMARY KEY, value TEXT); CREATE TABLE topics (id TEXT PRIMARY KEY, browser_state TEXT);");
+    const a = ctx.put("panel.png");
+    const b = ctx.put("browser.png");
+    const c = ctx.put("thinking.png");
+    ctx.db.query("INSERT INTO ui_state VALUES ('k', ?)").run(JSON.stringify({ panes: [{ url: `file://${a}` }] }));
+    ctx.db.query("INSERT INTO topics VALUES ('t', ?)").run(compress(`{"u":"${b}","pad":"${"x".repeat(600)}"}`));
+    ctx.db.exec("ALTER TABLE messages ADD COLUMN thinking TEXT");
+    ctx.db.query("INSERT INTO messages (id, thinking) VALUES ('m1', ?)").run(`saved to ${c}`);
+    expect(citedMediaRelativePaths(ctx.db, ctx.mediaDir, ctx.home)).toEqual(new Set(["panel.png", "browser.png", "thinking.png"]));
+    teardown(ctx);
+  });
+
+  test("D4: a failing query stops the run instead of citing nothing", () => {
+    const ctx = setup();
+    ctx.put("a.png");
+    const broken = { query: () => { throw new Error("unable to open database file"); } };
+    expect(() => citedMediaRelativePaths(broken as never, ctx.mediaDir, ctx.home)).toThrow("unable to open database file");
+    teardown(ctx);
+  });
+
+  test("the scan streams rows with iterate(), never all()", () => {
+    const ctx = setup();
+    ctx.put("a.png");
+    ctx.db.query("INSERT INTO messages (id, content) VALUES ('m1', 'x')").run();
+    const real = ctx.db.query.bind(ctx.db);
+    const used: string[] = [];
+    const spy = { query: (sql: string) => { const q = real(sql); if (sql.startsWith("SELECT") && sql.includes("FROM \"")) { const it = q.iterate.bind(q); const all = q.all.bind(q); q.iterate = ((...a: never[]) => { used.push("iterate"); return it(...a); }) as never; q.all = ((...a: never[]) => { used.push("all"); return all(...a); }) as never; } return q; } };
+    citedMediaRelativePaths(spy as never, ctx.mediaDir, ctx.home);
+    expect(used.length).toBeGreaterThan(0);
+    expect(used.every((u) => u === "iterate")).toBe(true);
+    teardown(ctx);
+  });
+});
