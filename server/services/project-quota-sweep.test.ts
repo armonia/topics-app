@@ -19,7 +19,7 @@ function makeDb(): Database {
 }
 
 function quotaOf(rows: Array<{ projectId: string | null; points24h: number | null; projectPath?: string | null }>) {
-  return () => ({ quotaHistory: true, projects: rows.map((r) => ({ projectPath: r.projectPath ?? null, points7d: null, weighted24h: 0, weighted7d: 0, limit: null, surfaces: {} as ProjectQuotaRow["surfaces"], topChats: [], ...r })) });
+  return () => ({ quotaHistory: true, projects: rows.map((r) => ({ projectPath: r.projectPath ?? null, points7d: null, weighted24h: 0, weighted7d: 0, limit: null, surfaces: {} as ProjectQuotaRow["surfaces"], topChats: [], measured24h: r.points24h, limitUnit: "points" as const, limitValue: null, brakePoints24h: r.points24h, brakeCents24h: 0, ...r })) });
 }
 
 describe("runProjectQuotaPauseSweep", () => {
