@@ -97,7 +97,7 @@ export function createNodePrimaryRouter(ctx: AppContext, deps: NodePrimaryDeps):
       if (method !== "POST") return json({ error: "method not allowed" }, 405);
       const body = await readJSON(req) as { files?: SwitchManifest["files"] };
       if (!Array.isArray(body?.files)) return json({ error: "files must be a list", code: "invalid_input" }, 400);
-      return json({ have: await namesAlreadyCopied(deps.stateDir, body.files) });
+      return json({ have: await namesAlreadyCopied(deps.stateDir, body.files, deps.receive) });
     }
 
     if (pathname === NODE_PRIMARY_INCOMING_PATH) {
