@@ -52,8 +52,29 @@ export function evaluateBranchChange(input: BranchGuardInput, git: BranchGuardGi
     return true;
   };
 
+  // A heredoc body is data for another program, never a command: drop it.
+  const stripHeredocs = (command: string): string => {
+    const kept: string[] = [];
+    let delimiter: string | null = null;
+    let allowTabs = false;
+    for (const line of command.split("\n")) {
+      if (delimiter !== null) {
+        const candidate = allowTabs ? line.replace(/^\t+/, "") : line;
+        if (candidate.replace(/\r$/, "") === delimiter) delimiter = null;
+        continue;
+      }
+      kept.push(line);
+      const opener = line.match(/<<(-?)\s*(?:'([^']+)'|"([^"]+)"|\\?([\w.-]+))/);
+      if (opener && !line.includes("<<<")) {
+        allowTabs = opener[1] === "-";
+        delimiter = opener[2] ?? opener[3] ?? opener[4];
+      }
+    }
+    return kept.join("\n");
+  };
+
   let dir = input.cwd;
-  for (const segment of input.command.split(/&&|\|\||;|\||\n/)) {
+  for (const segment of stripHeredocs(input.command).split(/&&|\|\||;|\||\n/)) {
     const tokens = (segment.trim().match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map(unquote);
     if (tokens[0] === "cd" && tokens[1]) {
       dir = join(dir, tokens[1]);
