@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPrimaryRole } from "./primary-role";
@@ -14,6 +14,21 @@ import { localReceiver } from "./primary-switch-test-support";
 import { DB_NAME, writeIncomingChunk } from "./primary-switch";
 
 const PRECOPY_DIR = "primary-precopy";
+
+/** Whether this system lets the process create file links (Windows without the privilege does not). */
+function canLinkFiles(): boolean {
+  const dir = mkdtempSync(join(tmpdir(), "primary-precopy-probe-"));
+  try {
+    writeFileSync(join(dir, "a"), "x");
+    symlinkSync(join(dir, "a"), join(dir, "b"), "file");
+    return true;
+  } catch {
+    return false;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+const linksAllowed = canLinkFiles();
 import { runPrimarySwitch } from "../services/primary-switch-run";
 
 const roots: string[] = [];
@@ -97,7 +112,8 @@ describe("primary switch: files copied ahead of time", () => {
     expect(readFileSync(join(to.appDataDir, "media", "changed.png.prima-2"), "utf-8")).toBe("old bytes!");
   });
 
-  test("a link in the receiver's media folder pointing outside the folder is never adopted", async () => {
+  // Skipped, never silently green, where the system refuses to create links: the guard cannot be exercised there.
+  test.skipIf(!linksAllowed)("a link in the receiver's media folder pointing outside the folder is never adopted", async () => {
     const from = computer("old"); const to = computer("new");
     const outside = mkdtempSync(join(tmpdir(), "primary-precopy-outside-"));
     roots.push(outside);
@@ -106,10 +122,10 @@ describe("primary switch: files copied ahead of time", () => {
     put(join(outside, "target.png"), "same bytes");
     put(join(outside, "inner.png"), "same bytes");
     mkdirSync(join(to.appDataDir, "media"), { recursive: true });
-    try {
-      symlinkSync(join(outside, "target.png"), join(to.appDataDir, "media", "file-link.png"), "file");
-      symlinkSync(outside, join(to.appDataDir, "media", "dir-link"), "junction");
-    } catch { return; }
+    symlinkSync(join(outside, "target.png"), join(to.appDataDir, "media", "file-link.png"), "file");
+    symlinkSync(outside, join(to.appDataDir, "media", "dir-link"), "junction");
+    expect(lstatSync(join(to.appDataDir, "media", "file-link.png")).isSymbolicLink()).toBe(true);
+    expect(lstatSync(join(to.appDataDir, "media", "dir-link")).isSymbolicLink()).toBe(true);
     const uploaded = await move(from, to);
     expect(uploaded).toContain("media/file-link.png");
     expect(uploaded).toContain("media/dir-link/inner.png");
