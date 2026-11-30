@@ -479,15 +479,15 @@ describe("board router (human, project-scoped)", () => {
     // The interface cannot be talked out of being a person, whatever the body says.
     expect(ui.createdBy).toBe("human");
 
-    const named = await (await rawCall(router, "POST", "/api/boards/pX/tasks", { text: "from jarvis", createdBy: "agent:jarvis" }))!.json();
+    const named = await (await rawCall(router, "POST", "/api/boards/pX/tasks", { kind: "product", text: "from jarvis", createdBy: "agent:jarvis" }))!.json();
     expect(named.createdBy).toBe("agent:jarvis");
-    const cron = await (await rawCall(router, "POST", "/api/boards/pX/tasks", { text: "from a cron", createdBy: "cron:nightly" }))!.json();
+    const cron = await (await rawCall(router, "POST", "/api/boards/pX/tasks", { kind: "product", text: "from a cron", createdBy: "cron:nightly" }))!.json();
     expect(cron.createdBy).toBe("cron:nightly");
 
     // Nobody named, or a malformed name: still automation, never an empty label.
-    const anon = await (await rawCall(router, "POST", "/api/boards/pX/tasks", { text: "from curl" }))!.json();
+    const anon = await (await rawCall(router, "POST", "/api/boards/pX/tasks", { kind: "product", text: "from curl" }))!.json();
     expect(anon.createdBy).toBe("agent:api");
-    const bad = await (await rawCall(router, "POST", "/api/boards/pX/tasks", { text: "bad name", createdBy: "x; DROP" }))!.json();
+    const bad = await (await rawCall(router, "POST", "/api/boards/pX/tasks", { kind: "product", text: "bad name", createdBy: "x; DROP" }))!.json();
     expect(bad.createdBy).toBe("agent:api");
 
     // And it is on the card when read back.
