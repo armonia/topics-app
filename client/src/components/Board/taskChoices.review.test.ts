@@ -5,7 +5,7 @@
  */
 import { describe, it, expect } from 'bun:test';
 import { choiceForText, reviewFaceExclude, reviewMenuExclude, taskChoices, taskChoiceState, usableQuestionOptions, VERDICT_CHOICES, type TaskChoiceId } from './taskChoices';
-import { acceptWord, drawerSurfaceLabels, landWord, reviewDecisionButtons, sendBackWord, taskActionWord } from './taskActionWords';
+import { acceptOverride, acceptWord, drawerSurfaceLabels, forcesChecksGate, landOverride, landWord, reviewDecisionButtons, sendBackWord, taskActionWord } from './taskActionWords';
 import { LAND_ACTION_LABEL } from '../../lib/board';
 import { t as translate, ensureLocaleLoaded } from '../../lib/i18n';
 import { readFileSync } from 'node:fs';
@@ -134,6 +134,28 @@ describe('review brought by the system: the choices are not those of a delivery'
     expect(acceptWord('unfinished').title).not.toBe(acceptWord('checks-red').title);
     expect(acceptWord('unfinished').title).toContain(sendBackWord('unfinished').label);
     expect(acceptWord('checks-red').title).toContain(taskActionWord('send-back').label);
+  });
+
+  it('la CI senza verdetto e\' la terza ragione per dire «comunque», e manda force', () => {
+    // The CI closed its runs with zero jobs: the rows are there and measured
+    // nothing, the verdict is `unknown`, and the LAND now waits. So the two
+    // buttons have to offer the exception, and carry `force` with it, or the
+    // merge simply never happens (card ac99c1f4, 29/11/2026).
+    const silent = (cmd: string) => ({ name: cmd, cmd, ok: false, code: 97, ms: 1, timedOut: false, notMeasured: true, tail: '' });
+    const held = drawerTask({ checksState: 'unknown', checks: [silent('github-ci:unit')] });
+    expect(acceptOverride(held)).toBe('ci-no-verdict');
+    expect(landOverride(held)).toBe('ci-no-verdict');
+    expect(forcesChecksGate(held)).toBe(true);
+    const words = reviewDecisionButtons(held);
+    expect(words.accept.label).toBe(acceptWord('ci-no-verdict').label);
+    expect(words.land!.label).toBe(landWord('ci-no-verdict').label);
+    // The word is the same as the red one, the sentence is not: nothing was judged here.
+    expect(acceptWord('ci-no-verdict').title).not.toBe(acceptWord('checks-red').title);
+    expect(landWord('ci-no-verdict').title).not.toBe(landWord('checks-red').title);
+    // A green CI row, or a bar with no rows at all (the board feed drops them), is no exception.
+    expect(acceptOverride(drawerTask({ checksState: 'unknown' }))).toBeNull();
+    expect(forcesChecksGate(drawerTask({ checksState: 'unknown' }))).toBe(false);
+    expect(forcesChecksGate(drawerTask({ checksState: 'fail' }))).toBe(true);
   });
 
   it('nel drawer il verde si sposta, e le tre uscite restano tutte', () => {

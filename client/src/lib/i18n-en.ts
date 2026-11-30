@@ -298,6 +298,12 @@ const EN = {
   'tool.shell.silent': 'Running for {elapsed} · no output shown',
   'tool.shell.sleepLeft': ' · sleep: {left} left',
   'tool.result.showAll': 'Show all ({size})',
+  'tool.readable.readable': 'Readable',
+  'tool.readable.original': 'Original',
+  'tool.readable.switchLabel': 'Result view',
+  'settings.readableView.label': 'Readable tool results from a model',
+  'settings.readableView.blurb': 'For a JSON result Topics has never seen, a cheap model picks a layout once per shape. It only names which fields to show, never a value. Off: unknown shapes stay as the original text.',
+  'settings.readableView.model': 'Model for readable views',
   'tool.result.showLess': 'Show less',
   'kpi.noSource': 'Data unavailable: no source for this metric',
   'dev.newerBuild': 'A newer build is ready',
@@ -1136,10 +1142,16 @@ const EN = {
   'board.action.land.anyway': 'Land it anyway',
   'board.action.land.anyway.title': 'No agent delivered this branch: merging it puts work nobody called finished onto main. Look at the diff first. LOCAL main: no push, so no release until you publish.',
   'board.action.land.checks.title': 'The pre-review checks are red: landing puts already-judged work onto main. The normal path is «{sendBack}», which sends the output back to the agent. LOCAL main: no push until you publish.',
+  // The CI answered nothing (a run that closed with zero jobs, GitHub Actions
+  // broken for an hour on 29/11/2026): the land HOLDS the card until a verdict
+  // comes, so this button is the only way through, and it has to say what it
+  // skips.
+  'board.action.land.ciNoVerdict.title': 'The CI gave no verdict on this commit, so the land is waiting for it: landing now puts onto main code no bar has measured. Left alone the card measures it again and lands by itself on a green. LOCAL main: no push until you publish.',
   'board.action.accept': 'Approve',
   'board.action.accept.title': 'Accept the delivery and close the task. It does NOT merge: to bring the branch onto main use «{land}».',
   'board.action.accept.anyway': 'Approve anyway',
   'board.action.accept.anyway.title': 'The pre-review checks are red: approving accepts it anyway. The normal path is «{sendBack}», which sends the output back to the agent.',
+  'board.action.accept.ciNoVerdict.title': 'The CI gave no verdict on this commit: approving accepts a delivery no bar has measured. It does NOT merge. The normal path is to wait: the card measures it again by itself.',
   'board.action.accept.unfinished.title': 'Nobody delivered: approving closes the task as it stands, and there may be nothing under it. The normal path is «{sendBack}», which lets it carry on.',
   'board.action.sendBack': 'Send it back',
   'board.action.sendBack.title': 'Back to the agent, which restarts on the same tab. Write in the field below to give it a direction.',

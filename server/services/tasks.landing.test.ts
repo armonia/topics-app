@@ -15,6 +15,7 @@ import { test, expect, describe, beforeEach } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createTaskService, type TaskService } from "./tasks";
 import { SETTLED_LANDING_RECHECK_MS } from "./landing-candidates";
+import { auditLandings } from "./landing-audit";
 import { freshDb, svc, PID } from "./tasks-test-db";
 
 /**
@@ -621,5 +622,83 @@ describe("uscita da done: la traccia sulla card e chi può riaprirla", () => {
     expect(after.status).toBe("todo");
     expect(after.reopenedActor).toBe("system");
     expect(after.deliveryCommit).not.toBeNull();
+  });
+});
+
+describe("audit candidates: a done card holding only a prior branch", () => {
+  test("counts a done card with prior_branch, no delivery and no landing verdict", () => {
+    const db = freshDb(); const svc = createTaskService(db);
+    const t = svc.create({ projectId: "pX", text: "x" });
+    db.prepare("UPDATE tasks SET status = 'done', delivery_branch = NULL, delivery_commit = NULL, landing_state = NULL, prior_branch = 'topics/smooth-specter' WHERE id = ?").run(t.id);
+    const c = svc.listLandingAuditCandidates().find((x) => x.id === t.id);
+    expect(c).toBeUndefined();
+  });
+
+  const verdictFor = async (priorCommit: string | null, onMain: boolean) => {
+    const db = freshDb(); const svc = createTaskService(db);
+    const t = svc.create({ projectId: "pX", text: "x" });
+    db.prepare("UPDATE tasks SET status = 'done', delivery_branch = NULL, delivery_commit = NULL, landing_state = NULL, prior_branch = 'topics/smooth-specter', prior_commit = ? WHERE id = ?").run(priorCommit, t.id);
+    const recorded: Array<[string, string]> = [];
+    const asked: string[] = [];
+    const summary = await auditLandings({
+      listCandidates: () => svc.listLandingAuditCandidates(),
+      repoPath: () => "/repo",
+      commitStatus: async (_repo, commit) => { asked.push(commit); return onMain ? "merged" : "unmerged"; },
+      previousState: () => null,
+      record: (id, state) => { recorded.push([id, state]); },
+      now: () => new Date().toISOString(),
+      log: () => {},
+    });
+    return { summary, recorded, asked };
+  };
+
+  test("the verdict is unlanded when prior_commit is outside main", async () => {
+    const r = await verdictFor("abc1234", false);
+    expect(r.asked).toEqual(["abc1234"]);
+    expect(r.summary.unlanded).toBe(1);
+  });
+
+  test("the verdict is landed, never a false debt, when prior_commit is on main", async () => {
+    const r = await verdictFor("abc1234", true);
+    expect(r.summary.landed).toBe(1);
+    expect(r.summary.unlanded).toBe(0);
+  });
+
+  test("a prior-only card without prior_commit is skipped, not accused", async () => {
+    const r = await verdictFor(null, false);
+    expect(r.summary.checked).toBe(0);
+    expect(r.recorded).toEqual([]);
+  });
+
+  test("a second pass does not withdraw the debt it just wrote", async () => {
+    // Once marked 'unlanded', the card stopped being PRIOR_ONLY (that read
+    // required `landing_state IS NULL`), so the next pass's query handed the
+    // audit NULL branch/commit again and `auditLandings` collapsed the verdict
+    // to 'unverifiable', quietly retracting an accusation nobody disproved.
+    const db = freshDb(); const svc = createTaskService(db);
+    const t = svc.create({ projectId: "pX", text: "x" });
+    db.prepare(
+      "UPDATE tasks SET status = 'done', delivery_branch = NULL, delivery_commit = NULL, landing_state = NULL, prior_branch = 'topics/smooth-specter', prior_commit = 'abc1234' WHERE id = ?",
+    ).run(t.id);
+    const states = new Map<string, string>();
+    const asked: string[] = [];
+    const pass = () => auditLandings({
+      listCandidates: () => svc.listLandingAuditCandidates(),
+      repoPath: () => "/repo",
+      commitStatus: async (_repo, commit) => { asked.push(commit); return "unmerged"; },
+      previousState: (id) => (states.get(id) as never) ?? null,
+      record: (id, state) => { states.set(id, state); },
+      now: () => new Date().toISOString(),
+      log: () => {},
+    });
+
+    const first = await pass();
+    expect(first.unlanded).toBe(1);
+    expect(states.get(t.id)).toBe("unlanded");
+
+    const second = await pass();
+    expect(asked).toEqual(["abc1234", "abc1234"]);
+    expect(states.get(t.id)).toBe("unlanded");
+    expect(second.unverifiable).toBe(0);
   });
 });
