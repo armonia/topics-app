@@ -231,6 +231,37 @@ function readOpenChangeRequirementIds(changesDir: string): Set<string> {
   return ids;
 }
 
+/**
+ * R8: the ids an open change ADDS, each with the change adding it. Only the `## ADDED Requirements`
+ * section counts: MODIFIED, REMOVED and RENAMED name an id that is meant to exist already.
+ */
+function readOpenChangeAddedIds(changesDir: string): Array<{ id: string; change: string }> {
+  const out: Array<{ id: string; change: string }> = [];
+  let entries: string[];
+  try {
+    entries = readdirSync(changesDir);
+  } catch {
+    return out;
+  }
+  const heading = new RegExp(REQUIREMENT_HEADING.source);
+  for (const name of entries) {
+    if (name === "archive") continue;
+    for (const f of walk(join(changesDir, name, "specs"))) {
+      if (!f.endsWith(".md")) continue;
+      let section = "";
+      for (const line of readFileSync(f, "utf8").split("\n")) {
+        const s = /^##\s+([A-Za-z]+)\s+Requirements\b/.exec(line);
+        if (s) section = s[1]!.toUpperCase();
+        else if (section === "ADDED") {
+          const m = heading.exec(line);
+          if (m) out.push({ id: m[1]!, change: name });
+        }
+      }
+    }
+  }
+  return out;
+}
+
 /** One test file: what it claims to cover, and the ids it names its scenarios with. */
 function readTests(): FileTest[] {
   const out: FileTest[] = [];
@@ -626,6 +657,23 @@ if (muteAnnotations.length) {
   console.log(`\nR7 — annotazioni \`spec\` che non nominano nessun requisito (${muteAnnotations.length}):`);
   for (const a of muteAnnotations) console.log(`  ${a.desc.padEnd(30)} in ${a.file}`);
   console.log("  → non dichiarano niente e non lo dice nessuno: o l'id e' sbagliato, o va tolta l'annotazione.");
+}
+// R8 - an id ADDED by an open change must not exist already in the archived specs, nor be added by
+// another open change: once archived they would be two requirements under one name, and the tests
+// claiming it would prove different things. Measured 2026-11-29: MACHINE-08 had three meanings
+// (archived replica health, an SSH probe, a tray menu), each claimed by its own test.
+const addedBy = new Map<string, Set<string>>();
+for (const a of readOpenChangeAddedIds(CHANGES)) addedBy.set(a.id, (addedBy.get(a.id) ?? new Set()).add(a.change));
+const reusedIds = [...addedBy].filter(([id, changes]) => requirementById.has(id) || changes.size > 1);
+if (reusedIds.length) {
+  red = true;
+  console.log(`\nR8 — una change AGGIUNGE un id che esiste gia' (${reusedIds.length}):`);
+  for (const [id, changes] of reusedIds) {
+    const archived = requirementById.get(id);
+    const where = archived ? `archiviato in ${archived.capability} («${archived.title.slice(0, 50)}»)` : "aggiunto da piu' change";
+    console.log(`  ${id.padEnd(14)} ${where} · aggiunto da: ${[...changes].join(", ")}`);
+  }
+  console.log("  → dai all'id della change il primo numero libero della capability, e correggi i test che lo rivendicano.");
 }
 if (newDangling.length) {
   red = true;

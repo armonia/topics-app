@@ -6,7 +6,7 @@
 
 Un giro quotidiano SHALL rilanciare l'audit delle dipendenze sui lockfile di main contro la
 baseline accettata; un avviso nuovo SHALL far uscire il giro non zero nominando pacchetto e
-avviso, e SHALL aprire la card come MACHINE-07. Sui server Linux, `reboot-required` presente da
+avviso, e SHALL aprire la card come MACHINE-10. Sui server Linux, `reboot-required` presente da
 più di 24 ore SHALL dare `warn` nel check `updates`.
 
 MISURA: `bun run check:security --only=dependencies` esce 0 su main; test del parser `reboot-required`.

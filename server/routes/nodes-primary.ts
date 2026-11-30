@@ -18,12 +18,14 @@ import { hostname } from "node:os";
 import type { AppContext, RouteHandler } from "../types";
 import { getPrimaryRole, guardNodesCall } from "../lib/primary-role";
 import {
-  clearRestoreStatus, commitIncoming, confirmsRestore, discardIncoming, isSafeBundleName, readRestoreStatus, writeIncomingChunk,
+  clearRestoreStatus, commitIncoming, confirmsRestore, discardIncoming, isSafeBundleName, namesAlreadyCopied, readRestoreStatus, writeIncomingChunk,
   type ReceiveChecks, type SwitchManifest,
 } from "../lib/primary-switch";
 
 export const NODE_PRIMARY_INCOMING_PATH = "/api/nodes/primary/incoming";
 export const NODE_PRIMARY_COMMIT_PATH = "/api/nodes/primary/commit";
+/** POST {files}: which of them this node already holds pre-copied with the same size and hash. */
+export const NODE_PRIMARY_HAVE_PATH = "/api/nodes/primary/have";
 /**
  * GET: where the restore of the last commit stands. POST: drop a restore that
  * failed, so the sender can stay the primary. Both answer only to the one-time
@@ -84,12 +86,19 @@ export function createNodePrimaryRouter(ctx: AppContext, deps: NodePrimaryDeps):
 
   return async function nodePrimaryRouter(req, url, pathname, method) {
     if (isPrimaryConfirmPath(pathname)) return answerConfirm(req, method);
-    if (pathname !== NODE_PRIMARY_INCOMING_PATH && pathname !== NODE_PRIMARY_COMMIT_PATH) return null;
+    if (pathname !== NODE_PRIMARY_INCOMING_PATH && pathname !== NODE_PRIMARY_COMMIT_PATH && pathname !== NODE_PRIMARY_HAVE_PATH) return null;
     const identity = ctx.requestIdentity?.(req) ?? null;
     const denied = authorizePrimaryReceive(identity);
     if (denied) return json(denied, 403);
     const stale = guardNodesCall(req, identity);
     if (stale) return stale;
+
+    if (pathname === NODE_PRIMARY_HAVE_PATH) {
+      if (method !== "POST") return json({ error: "method not allowed" }, 405);
+      const body = await readJSON(req) as { files?: SwitchManifest["files"] };
+      if (!Array.isArray(body?.files)) return json({ error: "files must be a list", code: "invalid_input" }, 400);
+      return json({ have: await namesAlreadyCopied(deps.stateDir, body.files, deps.receive) });
+    }
 
     if (pathname === NODE_PRIMARY_INCOMING_PATH) {
       if (method !== "PUT") return json({ error: "method not allowed" }, 405);
