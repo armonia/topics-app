@@ -47,7 +47,7 @@ A fourth, softer gap: for full CLI fidelity some users want an **allow/deny perm
 
 ## Impact
 
-- **Specs (delta)**: `chat/` — ADDED CHAT-COMPACT-01, CHAT-SLASH-01, CHAT-PERM-01, CHAT-OOT-01, CHAT-PROC-01, CHAT-TODO-01; MODIFIED CHAT-01 (message lifecycle admits system/compaction rows) and CHAT-TOOL-01 (tool rows cover Monitor/background + permission states).
+- **Specs (delta)**: `chat/` — ADDED CHAT-COMPACT-07, CHAT-SLASH-01, CHAT-PERM-01, CHAT-OOT-01, CHAT-PROC-01, CHAT-TODO-01; MODIFIED CHAT-01 (message lifecycle admits system/compaction rows) and CHAT-TOOL-01 (tool rows cover Monitor/background + permission states).
 - **Server**: `providers/claude-code.ts` (compaction intercept, control protocol, out-of-turn channel, `/clear` session rotation, defensive tail read), `providers/types.ts` (new `StreamHandler` hooks), `routes/chat.ts` (new `stream:compaction` / `stream:permission_required` / out-of-turn broadcasts), `routes/topics.ts` (`/api/command` un-wired from the gateway + new commands), `lib/claude-session-tracker.ts` (capped tail read), `services/app-settings.ts` (per-topic permission flag resolution), `services/transcript-usage.ts` (feed `/context`/`/cost`).
 - **Client**: `hooks/useChat.ts` (new stream events), `components/Chat/` — new compaction divider, permission card in `ToolCallRow`/`ToolInputForm`, out-of-turn system entry in `MessageList`/`MessageContent`, sticky todo strip in `ChatPane`, refreshed slash allowlist in `ChatInput`/`ChatPane`.
 - **DB**: one migration — per-topic `permission_prompts` flag; compaction / out-of-turn markers stored as `messages` rows with a distinguishing `role`/kind (no new table).
