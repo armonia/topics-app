@@ -83,6 +83,18 @@ describe("main's CI watch", () => {
     expect(s.redCards()).toHaveLength(1);
   }, 30_000);
 
+  test("a card settled `asked` (its own measure never got a verdict) does not own the red that follows (29/11)", async () => {
+    const s = await setup();
+    const owner = svc.create({ projectId: s.projectId, text: "card landata con check unknown, CI dopo il land senza esito" });
+    db.prepare("UPDATE tasks SET ci_after = ? WHERE id = ?").run(
+      JSON.stringify({ commit: "feedface", who: "human", repo: null, at: new Date().toISOString(), settled: "asked" }),
+      owner.id,
+    );
+    enters = [SHA];
+    await sweep!();
+    expect(s.redCards()).toHaveLength(1); // without the fix this reads "owned" and opens nothing
+  }, 30_000);
+
   test("a board without CI rows, or with the CI turned off, is not looked at", async () => {
     const s = await setup(false);
     await sweep!();
