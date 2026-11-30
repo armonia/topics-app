@@ -10,7 +10,7 @@ import { POPOVER_ITEM } from '@/lib/popoverStyles';
 import { STATUS_CHIP } from '@/lib/statusVisual';
 import { TaskSessionWeight } from './TaskSessionWeight';
 import { CardConsumption } from '../Processes/SessionConsumption';
-import { SectionHeader } from './sectionAccordion';
+import { SectionHeader, useSectionOpen } from './sectionAccordion';
 import { ChatMarkdown } from '../ChatMarkdown';
 import { TaskModelSelector } from '../Shared/ModelSelector/TaskModelSelector';
 import { machineLabel } from '../../state/machinesStore';
@@ -455,6 +455,66 @@ export function DescriptionCard({ cancelKey, descDraft, descOpen, editingDesc, l
   );
 }
 
+/**
+ * The card's acceptance bar, between its description and its steps.
+ *
+ * Same section as the description (handle, editing on click, Esc cancels), and
+ * the draft lives here: nothing else in the drawer reads it. Plain text and not
+ * Markdown on purpose: a bar is mostly a command, where `*` and `_` are part of
+ * what has to be run.
+ */
+function BarCard({ cancelKey, saveBar, task, tr }: {
+  cancelKey: (e: React.KeyboardEvent) => void;
+  saveBar: (draft: string) => Promise<void>;
+  task: BoardTask;
+  tr: (key: string, vars?: Record<string, string | number>) => string;
+}) {
+  const [open, toggleOpen] = useSectionOpen('Bar');
+  const [draft, setDraft] = useState<string | null>(null);
+  const edit = () => setDraft(task.bar ?? '');
+  return (
+    <div className="shrink-0 border-b border-app-border px-3 py-2" data-testid="task-bar">
+      {draft !== null ? (
+        <textarea
+          autoFocus value={draft} rows={1} ref={autoGrow}
+          onChange={(e) => { setDraft(e.target.value); autoGrow(e.currentTarget); }}
+          onBlur={() => { setDraft(null); void saveBar(draft); }}
+          // Claimed here, or the drawer's own Esc closes the whole card: its
+          // guard knows the title and the description, not this draft.
+          onKeyDown={(e) => { if (e.key === 'Escape') e.preventDefault(); cancelKey(e); }}
+          aria-label={tr('board.task.barLabel')}
+          placeholder={tr('board.task.barPlaceholder')}
+          className="block w-full resize-none overflow-hidden rounded-sm bg-app-inset px-1.5 py-0.5 text-body-lg leading-5 text-app-text-heading outline-none"
+        />
+      ) : task.bar ? (
+        <>
+          <SectionHeader open={open} onToggle={toggleOpen} label={tr('board.task.barLabel')} testId="task-section-bar" />
+          {open ? (
+            <div
+              data-testid="task-bar-body"
+              onClick={edit}
+              title={tr('board.task.editBarTitle')}
+              className="reveal-in mt-1.5 cursor-text whitespace-pre-wrap break-words rounded-sm px-1.5 py-0.5 text-body-lg leading-5 text-app-text-heading hover:bg-app-hover"
+            >{task.bar}</div>
+          ) : (
+            <p
+              onClick={toggleOpen}
+              title={tr('board.task.barExpandTitle')}
+              className="mt-1 cursor-pointer truncate text-compact leading-5 text-app-text-secondary hover:text-app-text-heading"
+            >{task.bar}</p>
+          )}
+        </>
+      ) : (
+        <button
+          onClick={edit}
+          data-testid="task-bar-missing"
+          className="flex w-full items-center gap-1 text-mini font-semibold uppercase tracking-wide text-app-text-faint hover:text-app-text-secondary"
+        >{tr('board.task.addBar')}</button>
+      )}
+    </div>
+  );
+}
+
 export function SubtasksCard({ addSubtask, addingSub, children, doneCount, onOpenTask, projectId, setSubDraft, subDraft, subtaskComposerOpen, subtasksOpen, toggleSubtasksOpen, tr }: {
   addSubtask: () => Promise<void>;
   addingSub: boolean;
@@ -512,7 +572,7 @@ export function SubtasksCard({ addSubtask, addingSub, children, doneCount, onOpe
   );
 }
 
-export function TaskDetailsPanel({ addSubtask, addingSub, boardDispatchModel, busy, cancelKey, changeAutoMergeIntent, changeModel, changeNode, changePriority, changeTopicsRouting, children, descDraft, descOpen, detailsOpen, doneCount, drawerRouting, editingDesc, labelBtnRef, labelMenuOpen, locale, machines, modelBtnRef, modelMenuOpen, modelTrigger, nodeBtnRef, nodeMenuOpen, nodePickerLocked, nodes, onOpenTask, prioBtnRef, prioMenuOpen, projectId, saveDesc, setDescDraft, setEditingDesc, setLabelMenuOpen, setModelMenuOpen, setNodeMenuOpen, setPrioMenuOpen, setSubDraft, shownEffort, subDraft, subtaskComposerOpen, subtasksOpen, task, toggleDescOpen, toggleLabel, toggleStayLocal, toggleSubtasksOpen, tr, workAncestorId, workChip }: {
+export function TaskDetailsPanel({ addSubtask, addingSub, boardDispatchModel, busy, cancelKey, changeAutoMergeIntent, changeModel, changeNode, changePriority, changeTopicsRouting, children, descDraft, descOpen, detailsOpen, doneCount, drawerRouting, editingDesc, labelBtnRef, labelMenuOpen, locale, machines, modelBtnRef, modelMenuOpen, modelTrigger, nodeBtnRef, nodeMenuOpen, nodePickerLocked, nodes, onOpenTask, prioBtnRef, prioMenuOpen, projectId, saveBar, saveDesc, setDescDraft, setEditingDesc, setLabelMenuOpen, setModelMenuOpen, setNodeMenuOpen, setPrioMenuOpen, setSubDraft, shownEffort, subDraft, subtaskComposerOpen, subtasksOpen, task, toggleDescOpen, toggleLabel, toggleStayLocal, toggleSubtasksOpen, tr, workAncestorId, workChip }: {
   addSubtask: () => Promise<void>;
   addingSub: boolean;
   boardDispatchModel: string | null;
@@ -545,6 +605,7 @@ export function TaskDetailsPanel({ addSubtask, addingSub, boardDispatchModel, bu
   prioBtnRef: RefObject<HTMLButtonElement | null>;
   prioMenuOpen: boolean;
   projectId: string;
+  saveBar: (draft: string) => Promise<void>;
   saveDesc: () => Promise<void>;
   setDescDraft: Dispatch<SetStateAction<string>>;
   setEditingDesc: Dispatch<SetStateAction<boolean>>;
@@ -582,6 +643,7 @@ detailsOpen && task ? (
         toggleStayLocal={toggleStayLocal} tr={tr} workAncestorId={workAncestorId} workChip={workChip} />
       <DescriptionCard cancelKey={cancelKey} descDraft={descDraft} descOpen={descOpen} editingDesc={editingDesc} locale={locale} saveDesc={saveDesc}
         setDescDraft={setDescDraft} setEditingDesc={setEditingDesc} task={task} toggleDescOpen={toggleDescOpen} tr={tr} />
+      <BarCard key={task.id} cancelKey={cancelKey} saveBar={saveBar} task={task} tr={tr} />
       <SubtasksCard addSubtask={addSubtask} addingSub={addingSub} children={children} doneCount={doneCount} onOpenTask={onOpenTask}
         projectId={projectId} setSubDraft={setSubDraft} subDraft={subDraft} subtaskComposerOpen={subtaskComposerOpen} subtasksOpen={subtasksOpen}
         toggleSubtasksOpen={toggleSubtasksOpen} tr={tr} />
