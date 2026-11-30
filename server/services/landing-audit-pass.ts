@@ -23,6 +23,8 @@ import { auditLandings, classifyLandingEsito, type AuditTask, type LandingState 
 import { branchExistsInRepo, commitIsAncestor, commitStatusFromRepo, publishedMainRef } from "./branch-status";
 import { classifyBranchLanding, classifyCommitLanding, indiceRigheMain } from "./landing-verdict";
 import { landedMergeRange } from "./task-diff-range";
+import { squashLandedOnMain } from "./squash-landed";
+import { listOwnCommits } from "./own-commits";
 import { changeUndoneOn } from "./change-undone";
 import { buildProjectCandidates, resolveProjectPath } from "./project-path-resolver";
 import type { ProjectStore } from "./project-store";
@@ -113,10 +115,28 @@ function landingAuditDeps(deps: AuditWiring, listCandidates: () => AuditTask[], 
       const mainRef = await mainRefOf(repoPath);
       // Col ramo ancora vivo si può chiedere tutto (patch inversa, conflitto,
       // supersessione); potato il ramo resta la sola domanda sul contenuto.
-      const verdetto = task.deliveryBranch && (await branchExistsInRepo(repoPath, task.deliveryBranch))
-        ? await classifyBranchLanding(repoPath, task.deliveryBranch, { indiceMain, mainRef })
+      const branchAlive = task.deliveryBranch && (await branchExistsInRepo(repoPath, task.deliveryBranch));
+      const verdetto = branchAlive
+        ? await classifyBranchLanding(repoPath, task.deliveryBranch!, { indiceMain, mainRef })
         : await classifyCommitLanding(repoPath, task.deliveryCommit ?? "", { indiceMain, mainRef });
-      return classifyLandingEsito(verdetto.esito);
+      const state = classifyLandingEsito(verdetto.esito);
+      // Not on main by line content is not the last word: a squash commit can carry
+      // this card's tag or its branch name in its subject, or the identical
+      // patch can already be on main under ANOTHER card's name
+      // (`squashLandedOnMain`). Asked here, and only to RETIRE "unlanded" or a
+      // "superato" (someone else's later commit on the same files) that is
+      // actually the SAME patch landed under that other card's name: never to
+      // produce an accusation, so a coincidence of wording cannot create a debt.
+      if (state === "unlanded" || verdetto.esito === "superato") {
+        const own = branchAlive
+          ? await listOwnCommits(repoPath, task.deliveryBranch!, { mainRef })
+          : task.deliveryCommit ? [task.deliveryCommit] : [];
+        if (own && own.length > 0
+          && await squashLandedOnMain(repoPath, { taskId: task.id, branchName: task.deliveryBranch, ownCommits: own }, { mainRef })) {
+          return "landed";
+        }
+      }
+      return state;
     },
     // LA TERZA MANIGLIA, e l'unica che risponde quando le altre due sono
     // sparite: il merge che il land scrive su main porta il nome della card

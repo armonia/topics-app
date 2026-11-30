@@ -140,6 +140,10 @@ export interface TasksRouterOpts {
    * board does not watch main.
    */
   mainCiPort?: (projectId: string) => Promise<import("../services/main-ci-watch").MainCiPort | null>;
+  /** Tests: replaces the GitHub calls the zero-job rerun (`services/ci-zero-job-rerun.ts`) makes for the sweep. */
+  zeroJobRerunPort?: import("../services/ci-zero-job-rerun").ZeroJobRerunPort;
+  /** Tests: replaces the `owner/name` lookup (`gh`) the zero-job rerun's ask does on a card's checkout. */
+  zeroJobRerunRepoName?: (repoPath: string) => Promise<string | null>;
   /** Tests: replaces the git + CI measure of an integration batch. */
   integrationMeasure?: (projectId: string, taskIds: string[]) => Promise<IntegrationMeasure>;
   /** Tests: how long an idle integration queue collects cards before measuring. */
@@ -199,6 +203,8 @@ export interface TasksRouterOpts {
   onAutoLand?: (api: {
     /** Measure a node delivery's bar, then land it by itself if the verdict allows. */
     measureNodeDelivery: (taskId: string) => Promise<void>;
+    /** The bar measured while the card is still with its agent: the red to hand back, or null. */
+    measureNodeDeliveryBeforeReview: (taskId: string) => Promise<string | null | undefined>;
     /** Re-run the verdict over every review card: lost timers do not strand a card. */
     sweepAutoLand: () => Promise<number>;
     /** A bar that just turned green: start the scheduled review pass now instead of at the next sweep. */

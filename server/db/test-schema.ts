@@ -223,6 +223,10 @@ export const TASKS_DDL = `CREATE TABLE IF NOT EXISTS tasks (
   remeasure_at INTEGER NOT NULL DEFAULT 0,
   -- 20261128110000: card snooze. The backlog card's own wake instant.
   wake_at TEXT DEFAULT NULL,
+  -- 20261129050000: the zero-job CI reruns asked for the delivered commit.
+  ci_rerun_commit TEXT,
+  ci_rerun_tries INTEGER NOT NULL DEFAULT 0,
+  ci_rerun_at INTEGER NOT NULL DEFAULT 0,
   -- 20261129120000: when the brief of that run was cut.
   node_run_briefed_at TEXT
 )`;
