@@ -343,7 +343,7 @@ export function createHistoryRouter(ctx: AppContext, deps: HistoryDeps): RouteHa
       const stripped = wantsAll
         ? (cappedRead ? hydrateMessageBodies(capped, { withToolOutputs: false }) : capped).map(shapeForWire)
         : tailWithinBudget(capped, HISTORY_PAGE_MAX_BYTES, (m) => shapeForWire(hydrateOne(m)));
-      // Compaction dividers (CHAT-COMPACT-01) — display-only, folded into the
+      // Compaction dividers (CHAT-COMPACT-07) — display-only, folded into the
       // timeline client-side by `afterMessageId`. Cheap query; empty for the
       // vast majority of sessions.
       const compactionMarkers = getCompactionMarkersBySession(ctx.db, sessionKey);

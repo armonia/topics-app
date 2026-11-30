@@ -552,7 +552,7 @@ export function createStreamHandler(turn: ChatTurnScope): void {
     },
 
     onCompaction: (marker) => {
-      // CHAT-COMPACT-01: surface + persist a context-compaction boundary
+      // CHAT-COMPACT-01, CHAT-COMPACT-07: surface + persist a context-compaction boundary
       // as a display-only divider. Render-only — no model resume, and
       // the marker never re-enters provider history (separate table).
       try {
