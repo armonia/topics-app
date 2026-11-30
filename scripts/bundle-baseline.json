@@ -890,9 +890,10 @@
     "2026-11-22 (card ce9ec8e3, System page): measured locally entry_eager 1.106.087 raw and total_assets 10.249.996 against ceilings of 1.102.210 and 10.218.993. Bought by the sidebar row with its number (`SystemRow`, `state/systemHealth`, `systemNav`, two five-key dictionaries) in the entry; the page itself (Health, Harness, Tools, Memories, Log and their dictionaries) is a lazy chunk. Ceilings follow the measure; CI re-measures.",
     "2026-11-22 (card 7f029c1a, Permessi: agent permissions route plus the stopped-turns register): measured with `bun run build:client && bun run check:bundle`, total_assets 10.229.459 raw against a ceiling of 10.218.993 (10.018.621 +2%), entry_eager unchanged at 1.102.179 (within tolerance of the 1.080.598 baseline). Bought by the AgentConfigure/AgentDetail Permessi section and its four new reason labels in the already-lazy AgentsPane chunk. Ceiling follows the measure: total_assets 10.018.621 -> 10.230.000.",
     "2026-11-22 (card ac6d1cad, credit-exhausted banner): CI measured entry_eager 1.102.443 raw against a ceiling of 1.102.210 (+233 bytes). Bought by the shared credit-exhausted rule and the banner sentence in both catalogues; the 2% tolerance was already used up by main. Ceiling follows the CI measure.",
-    "2026-11-27 (tab and sidebar round 3, PR 1723): CI measured entry_eager 1.129.931 raw on the merge with main against a ceiling of 1.128.209; main alone measured 1.127.311 the same night. Bought by the archived row's two-step exit (`lib/rowExit` and the hold in `useSidebarRowFlip`), the project column that closes with its last island and the one-step title row with its traffic-lights row: sidebar and layout, eager by nature. Ceiling follows the CI measure."
+    "2026-11-27 (tab and sidebar round 3, PR 1723): CI measured entry_eager 1.129.931 raw on the merge with main against a ceiling of 1.128.209; main alone measured 1.127.311 the same night. Bought by the archived row's two-step exit (`lib/rowExit` and the hold in `useSidebarRowFlip`), the project column that closes with its last island and the one-step title row with its traffic-lights row: sidebar and layout, eager by nature. Ceiling follows the CI measure.",
+    "2026-11-30 (card dfcd88d4, sub-agent model floor in Settings): measured locally total_assets 10.468.960 raw against a ceiling of 10.454.996. Bought by the Worktree settings row and its dictionary leaf, part of the settings chunk; the rest of the drift is main. Ceiling follows the measure."
   ],
-  "updated": "2026-11-27",
+  "updated": "2026-11-30",
   "tolerance_pct": 2,
   "entry_eager": {
     "raw": 1129931,
@@ -904,6 +905,6 @@
     "files": 5
   },
   "total_assets": {
-    "raw": 10249996
+    "raw": 10468960
   }
 }
