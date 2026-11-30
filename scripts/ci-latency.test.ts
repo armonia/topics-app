@@ -1,3 +1,6 @@
+/**
+ * @covers GATE-26
+ */
 import { describe, expect, it } from "bun:test";
 import { percentile, verdictMinutes } from "./ci-latency.ts";
 
