@@ -40,6 +40,7 @@ import { ProviderDefaultModel } from './ProviderDefaultModel';
 import { AgentRuntimeChoice } from './AgentRuntimeChoice';
 import { TurnCheckpointsChoice } from './TurnCheckpointsChoice';
 import { KeepAwakeChoice } from './KeepAwakeChoice';
+import { ReadableViewChoice } from './ReadableViewChoice';
 import { ClaudePlanUsage } from './ClaudePlanUsage';
 import { Spinner } from '../Shared/Spinner';
 
@@ -379,6 +380,7 @@ export function ProviderDetail(props: ProviderDetailProps) {
                 />
                 <TurnCheckpointsChoice settings={settings} saving={props.saving} onSave={props.onSave} />
                 <KeepAwakeChoice settings={settings} saving={props.saving} onSave={props.onSave} />
+                <ReadableViewChoice />
               </div>
             )}
           </>
