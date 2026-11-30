@@ -1,4 +1,5 @@
 /** Shared pieces of the inbox tests: a file database with the real migrations, a clock, a scripted adapter. */
+import { afterEach } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,7 +8,7 @@ import type { ContractMessage, ListAdapter, ListRequest, ListResponse } from "./
 import type { Mailbox } from "./mailboxes";
 
 const MIGRATIONS = join(import.meta.dir, "../../db/migrations");
-const FILES = ["20261126100000-scheduled-delivery.sql", "20261128100000-mail-inbox.sql", "20261128140000-mail-waits.sql"];
+const FILES = ["20261126100000-scheduled-delivery.sql", "20261128100000-mail-inbox.sql", "20261128140000-mail-waits.sql", "20261129100000-mail-rules.sql"];
 // The settings column belongs to the real migration chain; the tables are what is under test.
 export const MAIL_SQL = FILES.map((file) => readFileSync(join(MIGRATIONS, file), "utf8").replace(/ALTER TABLE app_settings[^;]*;/g, "")).join("\n");
 
@@ -28,6 +29,13 @@ export function createTestDb(): TestDb {
   return { path, open, dispose: () => { for (const db of opened) { try { db.close(true); } catch { /* closed */ } } rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); } };
 }
 
+/** Hands out file databases and disposes of every one after each test. Call once at the top of a test file. */
+export function withFileDatabases(): () => TestDb {
+  const opened: TestDb[] = [];
+  afterEach(() => { for (const db of opened.splice(0)) db.dispose(); });
+  return () => { const t = createTestDb(); opened.push(t); return t; };
+}
+
 export const clock = (start = "2026-11-28T10:00:00.000Z") => {
   const state = { at: new Date(start) };
   return { now: () => state.at, advance: (ms: number) => { state.at = new Date(state.at.getTime() + ms); } };
@@ -35,7 +43,7 @@ export const clock = (start = "2026-11-28T10:00:00.000Z") => {
 
 export const mailbox = (patch: Partial<Mailbox> = {}): Mailbox => ({
   name: "box", addresses: ["me@example.test"], adapter: { argv: ["/bin/adapter"], env: {} }, trustedAuthserv: "mx.example.test",
-  agentsMayWait: true, rulesEnabled: false, windowHours: 72, fromEnv: false, ...patch,
+  agentsMayWait: true, rulesEnabled: false, classifier: null, windowHours: 72, fromEnv: false, ...patch,
 });
 
 export const message = (id: string, receivedAt: string, patch: Partial<ContractMessage> = {}): ContractMessage => ({

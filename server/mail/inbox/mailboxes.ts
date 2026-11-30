@@ -6,7 +6,8 @@
  *   [{ "name": "work", "addresses": ["me@example.com"],
  *      "adapter": { "argv": ["/abs/adapter"], "env": {} },
  *      "trustedAuthserv": "mx.example.com",
- *      "agentsMayWait": true, "rulesEnabled": false, "windowHours": 72 }]
+ *      "agentsMayWait": true, "rulesEnabled": false, "windowHours": 72,
+ *      "classifier": { "argv": ["/abs/cheap-model-command"], "env": {} } }]
  *
  * Nothing here names an account or a person: whoever installs the app writes
  * the list. The send-side environment variables still describe mailboxes that
@@ -16,7 +17,12 @@
  */
 import type { MailAccount } from "../../lib/outbound-config";
 
-export interface MailboxAdapter { argv: string[]; env: Record<string, string> }
+export interface MailboxAdapter {
+  argv: string[];
+  env: Record<string, string>;
+  /** The adapter answers the optional `draft` op (rule P9: a draft rule is refused when this is not true). */
+  canDraft?: boolean;
+}
 
 export interface Mailbox {
   name: string;
@@ -27,6 +33,11 @@ export interface Mailbox {
   trustedAuthserv: string;
   agentsMayWait: boolean;
   rulesEnabled: boolean;
+  /**
+   * The cheap model of the rules, as a command: the request is JSON on stdin (headers and snippet only), the answer
+   * `{"class":"<one of the asked classes>"}` on stdout. Null = no model: a rule with a class condition is refused.
+   */
+  classifier: MailboxAdapter | null;
   /** How far back a read goes when the cursor is gone. */
   windowHours: number;
   /** True when the entry only exists in the environment (send side). */
@@ -44,7 +55,7 @@ function adapterOf(value: unknown): MailboxAdapter | null {
   if (!Array.isArray(argv) || !argv.length || !argv.every((item) => typeof item === "string") || !(argv[0] as string).trim()) return null;
   const clean: Record<string, string> = {};
   for (const [name, item] of Object.entries((env ?? {}) as Record<string, unknown>)) if (typeof item === "string") clean[name] = item;
-  return { argv: argv as string[], env: clean };
+  return { argv: argv as string[], env: clean, canDraft: (value as { canDraft?: unknown }).canDraft === true };
 }
 
 /** Reads the setting text. A broken text or entry is skipped, never thrown: the app must boot. */
@@ -70,6 +81,7 @@ export function parseMailboxes(raw: string | null | undefined): Mailbox[] {
       trustedAuthserv: text(item.trustedAuthserv),
       agentsMayWait: item.agentsMayWait === true,
       rulesEnabled: item.rulesEnabled === true,
+      classifier: adapterOf(item.classifier),
       windowHours: Number.isFinite(hours) && hours >= 1 ? Math.min(hours, MAX_WINDOW_HOURS) : DEFAULT_WINDOW_HOURS,
       fromEnv: false,
     });
@@ -84,7 +96,7 @@ export function mergeMailboxes(declared: Mailbox[], envAccounts: MailAccount[]):
     .filter((account) => !names.has(account.name))
     .map((account) => ({
       name: account.name, addresses: [account.address], adapter: null, trustedAuthserv: "",
-      agentsMayWait: false, rulesEnabled: false, windowHours: DEFAULT_WINDOW_HOURS, fromEnv: true,
+      agentsMayWait: false, rulesEnabled: false, classifier: null, windowHours: DEFAULT_WINDOW_HOURS, fromEnv: true,
     }));
   return [...declared, ...extra];
 }
