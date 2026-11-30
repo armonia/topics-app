@@ -549,7 +549,7 @@ describe("Linux firewall written straight into the kernel", () => {
   test("ufw inactive but iptables drops: the access facts say firewall on and the check is ok", async () => {
     const on = await probeMachineSecurity(envOf("linux", NODE_ANSWERS));
     expect(on.access_facts?.firewall).toBe(true);
-    expect(on.checks.find((c) => c.key === "access")).toMatchObject({ status: "ok", detail: "Solo chiave SSH, 8 porte aperte, firewall acceso" });
+    expect(on.checks.find((c) => c.key === "access")).toMatchObject({ status: "ok", detail: "Solo chiave SSH, nessuna porta aperta, firewall iptables" });
     // Readable rules that let everything in: the firewall is off, not unknown.
     const off = await probeMachineSecurity(envOf("linux", { ...NODE_ANSWERS, "iptables -S": OPEN, "ip6tables -S": OPEN }));
     expect(off.access_facts?.firewall).toBe(false);
@@ -563,6 +563,110 @@ describe("Linux firewall written straight into the kernel", () => {
     const bothFamilies = "table inet filter {\n\tchain input {\n\t\ttype filter hook input priority filter; policy drop;\n\t}\n}\n";
     const native = await probeMachineSecurity(envOf("linux", { ...NODE_ANSWERS, "iptables -S": OPEN, "ip6tables -S": OPEN, "nft list ruleset": res(bothFamilies) }));
     expect(native.access_facts?.firewall).toBe(true);
+  });
+});
+
+describe("Linux exposure: what is reachable, not what listens", () => {
+  // `ss -tulnp` of a hosted server: SSH and IMAPS on every address, a panel on IPv6 only, loopback sockets.
+  const SS_HOST = [
+    "Netid State  Recv-Q Send-Q Local Address:Port  Peer Address:Port Process",
+    'tcp   LISTEN 0      128          0.0.0.0:22         0.0.0.0:*     users:(("sshd",pid=1,fd=3))',
+    'tcp   LISTEN 0      128             [::]:22            [::]:*     users:(("sshd",pid=1,fd=4))',
+    "tcp   LISTEN 0      100          0.0.0.0:993        0.0.0.0:*",
+    "tcp   LISTEN 0      100             [::]:993           [::]:*",
+    "tcp   LISTEN 0      100             [::]:8443          [::]:*",
+    "tcp   LISTEN 0      511        127.0.0.1:3306        0.0.0.0:*",
+    "tcp   LISTEN 0      511        127.0.0.1:5432        0.0.0.0:*",
+    "tcp   LISTEN 0      128            [::1]:631            [::]:*",
+    "udp   UNCONN 0      0         127.0.0.54:53         0.0.0.0:*",
+  ].join("\n");
+  // iptables of that server: ufw inactive, INPUT policy DROP, SSH and IMAPS accepted, the panel port not.
+  const RULES_V4_DROP = [
+    "-P INPUT DROP", "-P FORWARD DROP", "-P OUTPUT ACCEPT",
+    "-A INPUT -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
+    "-A INPUT -p tcp -m tcp --dport 22 -j ACCEPT",
+    "-A INPUT -p tcp -m tcp --dport 993 -j ACCEPT",
+  ].join("\n");
+  const RULES_V6_OPEN = ["-P INPUT ACCEPT", "-P FORWARD ACCEPT", "-P OUTPUT ACCEPT"].join("\n");
+  const ADDR6_GLOBAL = [
+    "2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP qlen 1000",
+    "    inet6 2001:db8:1::10/64 scope global",
+    "       valid_lft forever preferred_lft forever",
+    "    inet6 fe80::1/64 scope link",
+  ].join("\n");
+  const HOST = {
+    "sshd -T": res("passwordauthentication no\n"),
+    "ss -ltnH": res(SS_HOST),
+    "ufw status": res("Status: inactive\n"),
+    "iptables -S": res(RULES_V4_DROP),
+    "ip6tables -S": res(RULES_V6_OPEN),
+    "ip -6 addr": res(ADDR6_GLOBAL),
+  };
+  const access = async (answers: Record<string, RunResult>) => {
+    const r = await probeMachineSecurity(envOf("linux", answers));
+    return { facts: r.access_facts, check: r.checks.find((c) => c.key === "access") };
+  };
+
+  test("ufw inactive, iptables INPUT DROP on IPv4: the firewall is not off, and the detail names it", async () => {
+    const r = await access({ ...HOST, "ip -6 addr": res("") });
+    expect(r.facts?.firewall).toBe(true);
+    expect(r.facts?.firewallBy).toEqual(["iptables"]);
+    expect(r.check?.detail).toContain("firewall iptables");
+  });
+
+  test("a global IPv6 address with ip6tables accepting everything warns", async () => {
+    const r = await access(HOST);
+    expect(r.facts?.ipv6Open).toBe(true);
+    expect(r.facts?.firewall).toBe(false);
+    expect(r.check?.status).toBe("warn");
+    expect(r.check?.detail).toContain("IPv6 pubblico senza filtro");
+  });
+
+  test("IPv6 that is dropped, or only link-local and private addresses, does not warn", async () => {
+    const dropped = await access({ ...HOST, "ip6tables -S": res(RULES_V4_DROP) });
+    expect(dropped.facts?.ipv6Open).toBe(false);
+    expect(dropped.facts?.firewall).toBe(true);
+    const privateOnly = await access({ ...HOST, "ip -6 addr": res("    inet6 fe80::1/64 scope link\n    inet6 fd00::5/64 scope global\n") });
+    expect(privateOnly.facts?.ipv6Open).toBe(false);
+    expect(privateOnly.facts?.firewall).toBe(true);
+  });
+
+  test("ports: loopback sockets and ports the policy drops are not counted, v4 and v6 are told apart", async () => {
+    // 3306, 5432 and 631 are loopback; on v4 only 993 is accepted; on v6 nothing filters, so the panel on 8443 answers too.
+    const open = await access(HOST);
+    expect(open.facts?.ports).toEqual([993, 8443]);
+    expect(open.facts?.ports6).toEqual([993, 8443]);
+    const filtered = await access({ ...HOST, "ip6tables -S": res(RULES_V4_DROP) });
+    expect(filtered.facts?.ports).toEqual([993]);
+    expect(filtered.facts?.ports6).toEqual([993]);
+  });
+
+  test("a port bound on every address but dropped by the policy is not exposed", async () => {
+    const r = await access({ ...HOST, "ss -ltnH": res(`${SS_HOST}\ntcp LISTEN 0 4096 0.0.0.0:9000 0.0.0.0:*`), "ip6tables -S": res(RULES_V4_DROP) });
+    expect(r.facts?.ports).not.toContain(9000);
+  });
+
+  test("ufw active: only the allowed ports count, per family", async () => {
+    const ufw = [
+      "Status: active", "", "To                         Action      From", "--                         ------      ----",
+      "22/tcp                     ALLOW       Anywhere", "993/tcp                    ALLOW       Anywhere",
+      "22/tcp (v6)                ALLOW       Anywhere (v6)",
+    ].join("\n");
+    const r = await access({ ...HOST, "ufw status": res(ufw), "iptables -S": res(RULES_V6_OPEN) });
+    expect(r.facts?.firewallBy).toEqual(["ufw"]);
+    expect(r.facts?.ports).toEqual([993]);
+    expect(r.facts?.ports6).toEqual([]);
+  });
+
+  test("an nft input policy drop counts as a firewall and names nft", async () => {
+    const nft = [
+      "table inet filter {", "\tchain input {", "\t\ttype filter hook input priority filter; policy drop;",
+      "\t\ttcp dport { 22, 993 } accept", "\t}", "}",
+    ].join("\n");
+    const r = await access({ ...HOST, "iptables -S": res(RULES_V6_OPEN), "nft list ruleset": res(nft) });
+    expect(r.facts?.firewallBy).toEqual(["nft"]);
+    expect(r.facts?.firewall).toBe(true);
+    expect(r.facts?.ports).toEqual([993]);
   });
 });
 
