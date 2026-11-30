@@ -18,6 +18,7 @@
  */
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
+import { isRegularFileOfSize, linkOrCopy, precopyPath } from "./primary-precopy";
 import {
   chmodSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync,
   readSync, realpathSync, renameSync, rmSync, statfsSync, statSync, writeFileSync, writeSync,
@@ -295,6 +296,29 @@ export function discardIncoming(stateDir: string): void {
   rmSync(join(stateDir, INCOMING_DIR), { recursive: true, force: true });
 }
 
+/** True when the pre-copied file has this size and hash (a link or a short file never does). */
+async function precopyMatches(stateDir: string, f: ManifestFile): Promise<boolean> {
+  if (!isSafeBundleName(f.name)) return false;
+  const path = precopyPath(stateDir, f.name);
+  return isRegularFileOfSize(path, f.size) && (await sha256File(path)) === f.sha256;
+}
+
+/** The names among `files` the receiver already holds pre-copied, verified by size then hash. */
+export async function namesAlreadyCopied(stateDir: string, files: readonly ManifestFile[]): Promise<string[]> {
+  const out: string[] = [];
+  for (const f of files) if (await precopyMatches(stateDir, f)) out.push(f.name);
+  return out;
+}
+
+/** Makes a verified pre-copied file part of the staging folder. */
+function adoptPrecopy(stateDir: string, name: string): void {
+  const to = stagedPath(stateDir, name);
+  ensurePrivateDir(join(stateDir, INCOMING_DIR));
+  ensurePrivateDir(dirname(to));
+  rmSync(to, { force: true });
+  linkOrCopy(precopyPath(stateDir, name), to);
+}
+
 /** Where a staged file lives on the receiver. */
 function stagedPath(stateDir: string, name: string): string {
   return join(stateDir, INCOMING_DIR, ...name.split("/"));
@@ -394,6 +418,8 @@ export async function commitIncoming(
   }
   for (const f of manifest.files) {
     const path = stagedPath(stateDir, f.name);
+    // A file the sender did not ship is taken from the pre-copy, only if it matches the manifest.
+    if (!existsSync(path) && (await precopyMatches(stateDir, f))) adoptPrecopy(stateDir, f.name);
     if (!existsSync(path) || statSync(path).size !== f.size) return { ok: false, code: "incomplete", error: `${f.name} is missing or short` };
     if ((await sha256File(path)) !== f.sha256) return { ok: false, code: "hash_mismatch", error: `${f.name} does not match its hash` };
   }
