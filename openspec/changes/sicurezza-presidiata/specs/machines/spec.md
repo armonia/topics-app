@@ -22,7 +22,7 @@ MISURA: `bunx playwright test tests/e2e/machine-security-view.spec.ts` verde, vi
 - **GIVEN** il PC senza nessun giro
 - **THEN** il suo segno SHALL essere `unknown`
 
-### Requirement: MACHINE-07 — Un check rosso apre una card sola, e la chiude quando torna verde
+### Requirement: MACHINE-10 — Un check rosso apre una card sola, e la chiude quando torna verde
 
 Un check che passa a `problem`, o resta `warn` per più di 24 ore, SHALL aprire UNA card con chiave
 `security:<macchina>:<check>` sulla board scelta nelle impostazioni; un giro successivo con lo
@@ -39,7 +39,7 @@ MISURA: `bun test server/lib/machine-security-alerts.test.ts` verde; togliere la
 - **GIVEN** la card aperta e il check di nuovo `ok`
 - **THEN** la card SHALL andare in done
 
-### Requirement: MACHINE-08 — Un server senza Topics si misura via SSH in sola lettura
+### Requirement: MACHINE-11 — Un server senza Topics si misura via SSH in sola lettura
 
 Un server elencato nelle impostazioni (host, porta, utente) SHALL essere misurato con le stesse
 sonde di MACHINE-05 eseguite via SSH non interattivo, senza installare nulla e senza modificare
