@@ -242,6 +242,8 @@ export interface AppBehaviorSettings {
    *  `null` or `false` = OFF: it writes objects into the user's repository on
    *  every turn, so it is turned on by hand or not at all. */
   turnCheckpointsEnabled: boolean | null;
+  /** Hold off idle sleep while an agent works. `null` = on. */
+  keepAwakeEnabled: boolean | null;
   /** The calendar sync (card aa641133). `null` or `false` = off, and nothing
    *  is fetched. */
   calendarEnabled: boolean | null;

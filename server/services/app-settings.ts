@@ -97,6 +97,8 @@ export interface AppSettings {
    *  objects into somebody else's repository on every turn, so it has to arrive
    *  without touching anyone until they switch it on. */
   turnCheckpointsEnabled: boolean | null;
+  /** Hold off idle sleep while an agent works. NULL = never touched = ON. */
+  keepAwakeEnabled: boolean | null;
   /** The calendar feed the sidebar reads (card aa641133). NULL = never touched
    *  = OFF, and nothing is fetched: see the migration on why an integration
    *  cannot start reading a calendar just because the app was installed. */
@@ -181,6 +183,7 @@ const EMPTY: AppSettings = {
   profilePublishCost: null,
   profileShareToken: null,
   turnCheckpointsEnabled: null,
+  keepAwakeEnabled: null,
   calendarEnabled: null,
   calendarFeedUrl: null,
   calendarRefreshMinutes: null,
@@ -227,6 +230,7 @@ interface Row {
   profile_publish_cost: number | null;
   profile_share_token: string | null;
   turn_checkpoints_enabled: number | null;
+  keep_awake_enabled: number | null;
   calendar_enabled: number | null;
   calendar_feed_url: string | null;
   calendar_refresh_minutes: number | null;
@@ -278,6 +282,8 @@ function rowToSettings(r: Row): AppSettings {
     profileShareToken: r.profile_share_token ?? null,
     turnCheckpointsEnabled:
       r.turn_checkpoints_enabled == null ? null : r.turn_checkpoints_enabled === 1,
+    keepAwakeEnabled:
+      r.keep_awake_enabled == null ? null : r.keep_awake_enabled === 1,
     calendarEnabled: r.calendar_enabled == null ? null : r.calendar_enabled === 1,
     calendarFeedUrl: r.calendar_feed_url ?? null,
     calendarRefreshMinutes: r.calendar_refresh_minutes ?? null,
@@ -327,7 +333,7 @@ export function readAppSettings(): AppSettings {
                 claude_code_permission_mode, codex_approval_mode, claude_code_enabled,
                 output_language, discord_presence_enabled, discord_detail_level,
                 agent_runtime, profile_publish_cost, profile_share_token,
-                turn_checkpoints_enabled, agent_bin_paths,
+                turn_checkpoints_enabled, keep_awake_enabled, agent_bin_paths,
                 calendar_enabled, calendar_feed_url,
                 calendar_refresh_minutes, calendar_horizon_days,
                 browser_store_cache_reap_enabled, browser_store_reap_enabled,
@@ -376,6 +382,7 @@ const COLUMNS: Record<keyof AppSettings, string> = {
   profilePublishCost: "profile_publish_cost",
   profileShareToken: "profile_share_token",
   turnCheckpointsEnabled: "turn_checkpoints_enabled",
+  keepAwakeEnabled: "keep_awake_enabled",
   calendarEnabled: "calendar_enabled",
   calendarFeedUrl: "calendar_feed_url",
   calendarRefreshMinutes: "calendar_refresh_minutes",
@@ -423,6 +430,7 @@ export function updateAppSettings(patch: Partial<AppSettings>): AppSettings {
       key === "discordPresenceEnabled" ||
       key === "profilePublishCost" ||
       key === "turnCheckpointsEnabled" ||
+      key === "keepAwakeEnabled" ||
       key === "calendarEnabled" ||
       key === "browserStoreCacheReapEnabled" ||
       key === "browserStoreReapEnabled"
@@ -652,6 +660,11 @@ export function resolveAgentRuntime(s = getAppSettings()): AgentRuntime {
  */
 export function resolveTurnCheckpointsEnabled(s = getAppSettings()): boolean {
   return s.turnCheckpointsEnabled === true;
+}
+
+/** Keep-awake switch: NULL (never touched) is ON, only an explicit off disables it. */
+export function resolveKeepAwakeEnabled(s = getAppSettings()): boolean {
+  return s.keepAwakeEnabled !== false;
 }
 
 // ---------------------------------------------------------------------------
