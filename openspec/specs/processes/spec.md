@@ -999,3 +999,17 @@ A command relaunched with `wake:false` by a child, with the same name as a stopp
 - **GIVEN** a parent whose service was stopped by its child
 - **WHEN** the child relaunches the same command with `wake:false`
 - **THEN** the process belongs to the parent and archiving the child leaves it running
+
+### Requirement: PORTS-IN-USE-01 — An agent sees which ports are taken and by which project
+
+Two cards working in parallel on different worktrees can start a dev server on the same port, and the second one fails or tests against the other's server. The process listing an agent reads before starting a server SHALL include the TCP ports in use on the machine, each with the project or worktree that holds it. System ports SHALL be left out, and no port or project is hardcoded. The task kickoff SHALL tell the agent to pick a free port.
+
+#### Scenario: two worktrees run a server
+- **GIVEN** two worktrees of one project, each with a server listening on a different port
+- **WHEN** an agent calls `list_processes`
+- **THEN** both ports are listed, each with the project that owns it
+
+#### Scenario: a port has no known owner
+- **GIVEN** a port in use by a process outside any project
+- **WHEN** the listing is built
+- **THEN** the port is listed without a project, and system ports are not listed
