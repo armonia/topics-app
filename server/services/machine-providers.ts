@@ -84,6 +84,7 @@ const HETZNER_API = "https://api.hetzner.cloud/v1";
 interface HetznerLocation { name?: string; city?: string; country?: string }
 interface HetznerPrice { location: string; price_hourly: { gross: string }; price_monthly: { gross: string } }
 interface HetznerServer {
+  id?: number;
   name: string;
   status: string;
   created: string;
@@ -135,6 +136,7 @@ export const hetznerAdapter: ProviderAdapter = {
           location: location?.city ? (location.country ? `${location.city}, ${location.country}` : location.city) : (place ?? null),
           serverType: s.server_type?.name ?? null,
           createdAt: Number.isFinite(created) ? created : null,
+          serverId: typeof s.id === "number" ? String(s.id) : null,
         },
       };
     });
