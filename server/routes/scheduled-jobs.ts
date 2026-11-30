@@ -16,6 +16,7 @@
  */
 import type { AppContext, RouteHandler } from "../types";
 import { JobsError, type createJobsService } from "../schedule/jobs-service";
+import { readJsonObject } from "../lib/json-body";
 
 export interface StartsControl {
   pauseStarts(): void;
@@ -26,12 +27,7 @@ export interface StartsControl {
 
 export function createScheduledJobsRouter(ctx: AppContext, jobs: ReturnType<typeof createJobsService>, starts: StartsControl): RouteHandler {
   const { json } = ctx;
-  const body = async (req: Request): Promise<Record<string, unknown>> => {
-    try {
-      const parsed = await req.json();
-      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-    } catch { return {}; }
-  };
+  const body = readJsonObject;
   const state = () => ({ startsPaused: starts.isPaused(), inFlight: starts.inFlight() });
 
   return async function scheduledJobsRouter(req, url, pathname, method) {

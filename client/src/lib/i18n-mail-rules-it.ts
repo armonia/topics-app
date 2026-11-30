@@ -1,0 +1,43 @@
+/** The strings of the mail rules panel in Italian, the mirror of `i18n-mail-rules-en.ts`. A leaf: it imports only its type. */
+import type { Dict } from './i18n-types';
+
+const MAIL_RULES_IT: Dict = {
+  'home.mailRules': 'Regole sulla posta',
+  'home.palette.mailRules': 'Regole che avvisano, aprono una card o preparano una bozza quando arriva una mail. Non inviano mai.',
+  'mailRules.intro': 'Le regole gestiscono da sole la posta di una casella. Ti avvisano, aprono una card nel backlog o preparano una bozza. Non inviano mai.',
+  'mailRules.empty': 'Ancora nessuna regola.',
+  'mailRules.noMailbox': 'Nessuna casella ha le regole attive.',
+  'mailRules.rules': 'Regole',
+  'mailRules.history': 'Cosa hanno fatto le regole',
+  'mailRules.historyEmpty': 'Ancora niente.',
+  'mailRules.from': 'da {value}',
+  'mailRules.subject': 'oggetto con «{value}»',
+  'mailRules.class': 'classe {value}',
+  'mailRules.always': 'ogni mail',
+  'mailRules.action.alert': 'Avvisami',
+  'mailRules.action.card': 'Apri una card',
+  'mailRules.action.draft': 'Prepara una bozza',
+  'mailRules.stop': 'ferma le regole dopo di lei',
+  'mailRules.disabled': 'spenta',
+  'mailRules.up': 'Sposta su',
+  'mailRules.down': 'Sposta giù',
+  'mailRules.enable': 'Accendi',
+  'mailRules.disable': 'Spegni',
+  'mailRules.remove': 'Elimina',
+  'mailRules.new': 'Nuova regola',
+  'mailRules.field.mailbox': 'Casella',
+  'mailRules.field.name': 'Nome',
+  'mailRules.field.from': 'Mittente verificato',
+  'mailRules.field.subject': 'L’oggetto contiene',
+  'mailRules.field.class': 'Classe (data dal modello)',
+  'mailRules.field.project': 'Progetto della card',
+  'mailRules.field.stop': 'Ferma le regole dopo questa',
+  'mailRules.save': 'Salva la regola',
+  'mailRules.saveFailed': 'La regola non è stata salvata.',
+  'mailRules.loadFailed': 'Non riesco a leggere le regole.',
+  'mailRules.status.pending': 'in attesa',
+  'mailRules.status.done': 'fatta',
+  'mailRules.status.failed': 'fallita',
+};
+
+export default MAIL_RULES_IT;
