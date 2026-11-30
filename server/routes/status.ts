@@ -223,7 +223,7 @@ export function createStatusRouter(ctx: AppContext): RouteHandler {
     // `worktreeStandard: 1` tells a primary this server speaks the worktree routes
     // (`routes/nodes-worktrees.ts`); a node without it is skipped, never asked.
     if (method === "GET" && pathname === "/api/version") {
-      return new Response(JSON.stringify({ version: readAppVersion(), worktreeStandard: 1, hostname: os.hostname() }), {
+      return new Response(JSON.stringify({ version: readAppVersion(), worktreeStandard: 1, hostname: os.hostname(), freeMemoryMb: Math.floor(os.freemem() / (1024 * 1024)) }), {
         headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
       });
     }

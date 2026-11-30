@@ -42,7 +42,7 @@ export interface NodeProbeDeps {
   onRefreshed: (machine: Machine) => void;
   isCloud: (baseUrl: string | null) => boolean;
   /** Stores what the node reported about itself (version, models); the probe reads both best-effort. */
-  recordReported?: (machineId: string, input: { version?: string | null; models?: string[] | null }) => Machine | null;
+  recordReported?: (machineId: string, input: { version?: string | null; models?: string[] | null; freeMemoryMb?: number | null }) => Machine | null;
   /**
    * Stores the node's worktree summary (T12). A node whose version does not declare
    * `worktreeStandard` is recorded as unsupported and never asked; one whose version could
@@ -77,7 +77,7 @@ async function probeOnce(deps: NodeProbeDeps): Promise<number> {
           deps.client.readVersion?.({ baseUrl: node.baseUrl, token }).catch(() => null),
           deps.client.codingModels?.({ baseUrl: node.baseUrl, token }).catch(() => null),
         ]);
-        if (version?.version || models) row = deps.recordReported(node.id, { version: version?.version ?? null, models }) ?? row;
+        if (version?.version || models) row = deps.recordReported(node.id, { version: version?.version ?? null, models, freeMemoryMb: version?.freeMemoryMb ?? null }) ?? row;
         // Only a row still keyed by its URL host (the tunnel address) is renamed; a real name stays.
         if (version?.hostname && deps.renameHost && version.hostname !== node.hostname && node.hostname === urlHost(node.baseUrl)) {
           row = deps.renameHost(node.id, version.hostname) ?? row;

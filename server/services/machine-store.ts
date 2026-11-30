@@ -68,7 +68,7 @@ export interface MachineStore {
    * What a node said about itself on the last probe: its real version (written to the row) and the
    * coding models it can run (kept in memory, re-read every probe). `null` when the row is gone.
    */
-  recordReported(id: string, input: { version?: string | null; models?: string[] | null }): Machine | null;
+  recordReported(id: string, input: { version?: string | null; models?: string[] | null; freeMemoryMb?: number | null }): Machine | null;
   /**
    * Say a node is offline NOW, whatever its last heartbeat: the cloud row has
    * no heartbeat of its own, and an account without an active cloud environment
@@ -163,6 +163,9 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
 
   // Models a node reported: volatile on purpose, the next probe (30 s) refills it.
   const reportedModels = new Map<string, string[]>();
+  // Free RAM a node reported: volatile too. A probe that gets no figure clears it, so a stale
+  // number never keeps a node's seats cut after it stopped reporting.
+  const reportedFreeMemory = new Map<string, number>();
 
   // Prepared on first use: a database older than the column answers null instead of failing the store.
   let reportStatements: { get: ReturnType<Database["prepare"]>; set: ReturnType<Database["prepare"]> } | null = null;
@@ -201,6 +204,7 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
       baseUrl: row.base_url ?? null,
       slots: row.slots ?? null,
       ...(reportedModels.has(row.id) ? { models: reportedModels.get(row.id)! } : {}),
+      ...(reportedFreeMemory.has(row.id) ? { freeMemoryMb: reportedFreeMemory.get(row.id)! } : {}),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -296,6 +300,8 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
     recordReported(id, input) {
       if (input.version) stmts.setVersion.run(input.version, id);
       if (input.models) reportedModels.set(id, [...input.models]);
+      if (input.freeMemoryMb != null) reportedFreeMemory.set(id, input.freeMemoryMb);
+      else if (input.freeMemoryMb === null) reportedFreeMemory.delete(id);
       const row = stmts.getById.get(id);
       return row ? rowToMachine(row) : null;
     },
