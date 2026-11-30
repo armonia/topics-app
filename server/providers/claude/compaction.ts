@@ -1,5 +1,5 @@
 /**
- * Compaction-boundary parser (CHAT-COMPACT-01).
+ * Compaction-boundary parser (CHAT-COMPACT-01, CHAT-COMPACT-07).
  *
  * The Claude Code CLI emits a `{ type: "system", subtype: "compact_boundary" }`
  * frame when it auto-compacts (or the user runs `/compact`) mid-session. The

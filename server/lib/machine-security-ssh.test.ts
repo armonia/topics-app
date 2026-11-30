@@ -1,5 +1,5 @@
 /**
- * @covers MACHINE-08
+ * @covers MACHINE-11
  */
 import { describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
@@ -54,7 +54,7 @@ const UBUNTU: Record<string, RunResult> = {
   [["journalctl", "-u", "ssh", "-u", "sshd", "--since", "24 hours ago", "--no-pager", "--grep", FAILED_LOGIN_PATTERN].map(shellQuote).join(" ")]: done(JOURNAL),
 };
 
-describe("MACHINE-08 server list", () => {
+describe("MACHINE-11 server list", () => {
   test("keeps well formed servers and drops anything that looks like an ssh option", () => {
     const list = parseSshServers([
       { host: "a.example.test", user: "u", port: 22 },
@@ -73,7 +73,7 @@ describe("MACHINE-08 server list", () => {
   });
 });
 
-describe("MACHINE-08 ssh command line", () => {
+describe("MACHINE-11 ssh command line", () => {
   test("non interactive, one remote word per argument, host after the separator", () => {
     const argv = sshArgv(server, ["cat", "/etc/it's"]);
     expect(argv.slice(0, 3)).toEqual(["ssh", "-o", "BatchMode=yes"]);
@@ -153,7 +153,7 @@ describe("MACHINE-08 ssh command line", () => {
   });
 });
 
-describe("MACHINE-08 round on a recorded Ubuntu", () => {
+describe("MACHINE-11 round on a recorded Ubuntu", () => {
   test("the same probes give a report with the four checks", async () => {
     const now = () => Date.parse("2026-11-20T12:00:00Z");
     const report = await probeSshServer(server, recorded(UBUNTU), null, null, now);
@@ -205,7 +205,7 @@ describe("MACHINE-08 round on a recorded Ubuntu", () => {
   });
 });
 
-describe("MACHINE-08 control dir safety", () => {
+describe("MACHINE-11 control dir safety", () => {
   test("a directory of ours, created private, is accepted", () => {
     const parent = scratch("ssh-control-ok-");
     try {
@@ -246,7 +246,7 @@ describe("MACHINE-08 control dir safety", () => {
   });
 });
 
-describe("MACHINE-08 servers file", () => {
+describe("MACHINE-11 servers file", () => {
   test("a missing file is an empty list and ids carry no more than the address", async () => {
     const { readSshServers, sshServerId } = await import("./machine-security-ssh");
     expect(readSshServers("/nonexistent")).toEqual([]);

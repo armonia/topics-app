@@ -1,6 +1,6 @@
 /**
  * The project quota brake: default limit, the two confirmations, fail-open.
- * @covers USAGE-29
+ * @covers USAGE-32, USAGE-30
  */
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -215,7 +215,7 @@ describe("projectPauseInfo", () => {
   });
 });
 
-describe("integrazione: il freno nel dispatcher (USAGE-29)", () => {
+describe("integrazione: il freno nel dispatcher (USAGE-32)", () => {
   // Same harness shape as task-dispatcher-spend-cap.test.ts's `harness()`, the
   // analogous brake already measured that way: a real `createTaskService` +
   // `createTaskDispatcher`, ticked, with the project_quota table alongside
