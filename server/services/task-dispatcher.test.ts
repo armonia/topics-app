@@ -3486,6 +3486,22 @@ describe("task-dispatcher — rete di sicurezza sulla liveness", () => {
 // `PREVIEW_RULE` in shared/board.ts e questi test sono ciò che impedisce alla
 // sesta copia di nascere.
 // ─────────────────────────────────────────────────────────────────────────────
+describe("kickoff: shared ports line", () => {
+  it("tells the agent to read list_processes and pick a free port, in under 220 chars", async () => {
+    const h = harness();
+    h.svc.updateBoardSettings(PID, { autoDispatch: true });
+    seedTask(h.db, { id: "t1", status: "todo" });
+    await h.dispatcher.tick(PID);
+    await flush();
+
+    const line = h.turns[0].content.split(/\r?\n/).find((l) => l.startsWith("- PORTS ARE SHARED"));
+    expect(line).toBeDefined();
+    expect(line).toContain("list_processes");
+    expect(line).toContain("free one");
+    expect(line!.length).toBeLessThan(220);
+  });
+});
+
 describe("PREVIEW_RULE — una stringa sola, in tutti gli envelope", () => {
   it("il kickoff porta la regola VERBATIM (tre rami, non due)", async () => {
     const h = harness();
