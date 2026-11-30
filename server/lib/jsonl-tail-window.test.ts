@@ -77,4 +77,22 @@ describe("readTailWindow", () => {
       expect(skipped).toBe(2048);
     });
   });
+
+  test("a file shorter than the size passed (truncated after the stat) returns instead of looping", async () => {
+    for (const content of ["no newline here", "ab\ncd"]) {
+      await withFile(content, async (fh, real) => {
+        let reads = 0;
+        const capped = new Proxy(fh, {
+          get(target, prop) {
+            if (prop === "read") return (...a: unknown[]) => { if (++reads > 20) throw new Error("readTailWindow is looping"); return (target.read as (...x: unknown[]) => unknown)(...a); };
+            const v = Reflect.get(target, prop) as unknown;
+            return typeof v === "function" ? (v as (...x: unknown[]) => unknown).bind(target) : v;
+          },
+        });
+        const w = await readTailWindow(capped, 0, real + 1000, { windowBytes: 4 });
+        expect(w.consumedBytes).toBeLessThanOrEqual(content.lastIndexOf("\n") + 1);
+        expect(reads).toBeLessThanOrEqual(20);
+      });
+    }
+  });
 });
