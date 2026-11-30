@@ -18,8 +18,7 @@
  */
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
-import { adoptPrecopy, precopyMatches } from "./primary-precopy";
-export { namesAlreadyCopied } from "./primary-precopy";
+import { isRegularFileOfSize, linkOrCopy, precopyPath } from "./primary-precopy";
 import {
   chmodSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync,
   readSync, realpathSync, renameSync, rmSync, statfsSync, statSync, writeFileSync, writeSync,
@@ -60,7 +59,7 @@ export const DB_NAME = LIVE_DB_NAME;
 const SECRET_FILE_MODE = 0o600;
 const SECRET_DIR_MODE = 0o700;
 
-export function ensurePrivateDir(dir: string): void {
+function ensurePrivateDir(dir: string): void {
   mkdirSync(dir, { recursive: true, mode: SECRET_DIR_MODE });
   chmodSync(dir, SECRET_DIR_MODE);
 }
@@ -297,8 +296,31 @@ export function discardIncoming(stateDir: string): void {
   rmSync(join(stateDir, INCOMING_DIR), { recursive: true, force: true });
 }
 
+/** True when the pre-copied file has this size and hash (a link or a short file never does). */
+async function precopyMatches(stateDir: string, f: ManifestFile): Promise<boolean> {
+  if (!isSafeBundleName(f.name)) return false;
+  const path = precopyPath(stateDir, f.name);
+  return isRegularFileOfSize(path, f.size) && (await sha256File(path)) === f.sha256;
+}
+
+/** The names among `files` the receiver already holds pre-copied, verified by size then hash. */
+export async function namesAlreadyCopied(stateDir: string, files: readonly ManifestFile[]): Promise<string[]> {
+  const out: string[] = [];
+  for (const f of files) if (await precopyMatches(stateDir, f)) out.push(f.name);
+  return out;
+}
+
+/** Makes a verified pre-copied file part of the staging folder. */
+function adoptPrecopy(stateDir: string, name: string): void {
+  const to = stagedPath(stateDir, name);
+  ensurePrivateDir(join(stateDir, INCOMING_DIR));
+  ensurePrivateDir(dirname(to));
+  rmSync(to, { force: true });
+  linkOrCopy(precopyPath(stateDir, name), to);
+}
+
 /** Where a staged file lives on the receiver. */
-export function stagedPath(stateDir: string, name: string): string {
+function stagedPath(stateDir: string, name: string): string {
   return join(stateDir, INCOMING_DIR, ...name.split("/"));
 }
 
