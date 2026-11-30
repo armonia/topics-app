@@ -83,6 +83,20 @@ describe("primary switch: files copied ahead of time", () => {
     }
   });
 
+  test("a file already in the receiver's own media folder is adopted, a changed one is replaced and set aside", async () => {
+    const from = computer("old"); const to = computer("new");
+    put(join(from.appDataDir, "media", "same.png"), "same bytes");
+    put(join(from.appDataDir, "media", "changed.png"), "new bytes!");
+    put(join(to.appDataDir, "media", "same.png"), "same bytes");
+    put(join(to.appDataDir, "media", "changed.png"), "old bytes!");
+    const uploaded = await move(from, to);
+    expect(uploaded).not.toContain("media/same.png");
+    expect(uploaded).toContain("media/changed.png");
+    expect(readFileSync(join(to.appDataDir, "media", "same.png"), "utf-8")).toBe("same bytes");
+    expect(readFileSync(join(to.appDataDir, "media", "changed.png"), "utf-8")).toBe("new bytes!");
+    expect(readFileSync(join(to.appDataDir, "media", "changed.png.prima-2"), "utf-8")).toBe("old bytes!");
+  });
+
   test("a receiver that cannot answer the lookup gets everything", async () => {
     const from = computer("old"); const to = computer("new");
     put(join(from.appDataDir, "media", "same.png"), "same bytes");

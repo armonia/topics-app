@@ -308,27 +308,47 @@ export function discardIncoming(stateDir: string): void {
   rmSync(join(stateDir, INCOMING_DIR), { recursive: true, force: true });
 }
 
-/** True when the pre-copied file has this size and hash (a link or a short file never does). */
-async function precopyMatches(stateDir: string, f: ManifestFile): Promise<boolean> {
-  if (!isSafeBundleName(f.name)) return false;
-  const path = precopyPath(stateDir, f.name);
-  return isRegularFileOfSize(path, f.size) && (await sha256File(path)) === f.sha256;
+/**
+ * The file this computer already holds for a manifest entry, when it has the
+ * size and hash the manifest declares: first the pre-copy folder, then (given
+ * the receiver's folders) the live file of an attachment or transcript at its
+ * restore location, which is how a computer that gets the primary role back
+ * keeps the attachments it never lost. Null when nothing matches (a link or a
+ * short file never does).
+ */
+async function adoptableSource(
+  stateDir: string, f: ManifestFile, receive?: Omit<ReceiveChecks, "replica">,
+): Promise<string | null> {
+  if (!isSafeBundleName(f.name)) return null;
+  const candidates = [precopyPath(stateDir, f.name)];
+  const target = bundleTarget(f.name);
+  if (receive && target && target.kind !== "db" && (target.kind in ATTACHMENT_ROOTS || target.kind === "transcripts")) {
+    const root = restoreRoots({ stateDir, ...receive })[target.kind];
+    const live = join(root, ...target.path);
+    if (!escapesRoot(live, root)) candidates.push(live);
+  }
+  for (const path of candidates) {
+    if (isRegularFileOfSize(path, f.size) && (await sha256File(path)) === f.sha256) return path;
+  }
+  return null;
 }
 
-/** The names among `files` the receiver already holds pre-copied, verified by size then hash. */
-export async function namesAlreadyCopied(stateDir: string, files: readonly ManifestFile[]): Promise<string[]> {
+/** The names among `files` the receiver already holds, verified by size then hash. */
+export async function namesAlreadyCopied(
+  stateDir: string, files: readonly ManifestFile[], receive?: Omit<ReceiveChecks, "replica">,
+): Promise<string[]> {
   const out: string[] = [];
-  for (const f of files) if (await precopyMatches(stateDir, f)) out.push(f.name);
+  for (const f of files) if (await adoptableSource(stateDir, f, receive)) out.push(f.name);
   return out;
 }
 
-/** Makes a verified pre-copied file part of the staging folder. */
-function adoptPrecopy(stateDir: string, name: string): void {
+/** Makes a verified file already on this computer part of the staging folder. */
+function adoptFile(stateDir: string, name: string, from: string): void {
   const to = stagedPath(stateDir, name);
   ensurePrivateDir(join(stateDir, INCOMING_DIR));
   ensurePrivateDir(dirname(to));
   rmSync(to, { force: true });
-  linkOrCopy(precopyPath(stateDir, name), to);
+  linkOrCopy(from, to);
 }
 
 /** Where a staged file lives on the receiver. */
@@ -431,7 +451,10 @@ export async function commitIncoming(
   for (const f of manifest.files) {
     const path = stagedPath(stateDir, f.name);
     // A file the sender did not ship is taken from the pre-copy, only if it matches the manifest.
-    if (!existsSync(path) && (await precopyMatches(stateDir, f))) adoptPrecopy(stateDir, f.name);
+    if (!existsSync(path)) {
+      const source = await adoptableSource(stateDir, f, local.receive);
+      if (source) adoptFile(stateDir, f.name, source);
+    }
     if (!existsSync(path) || statSync(path).size !== f.size) return { ok: false, code: "incomplete", error: `${f.name} is missing or short` };
     if ((await sha256File(path)) !== f.sha256) return { ok: false, code: "hash_mismatch", error: `${f.name} does not match its hash` };
   }
