@@ -42,11 +42,11 @@ const ROOT = resolve(import.meta.dir, '../..');
  */
 const ALLOWED: Record<string, string> = {
   JobAction:
-    'Client = the shape the automations form edits, read over HTTP. Server (schedule/store.ts) = the stored ' +
-    'union with its own validation. Moving both into shared/ belongs to the scheduled-jobs card.',
+    'Client = the form the scheduled-jobs editor sends; server (schedule/store.ts) = the parsed row. ' +
+    'Declared on both sides by the scheduled-jobs card on main, merged here unchanged.',
   ScheduledJob:
-    'Client = the row the automations list renders, read over HTTP. Server (schedule/store.ts) = the stored ' +
-    'record. Moving both into shared/ belongs to the scheduled-jobs card.',
+    'Client = the job as the API returns it for the editor; server (schedule/store.ts) = the stored row. ' +
+    'Declared on both sides by the scheduled-jobs card on main, merged here unchanged.',
   AppSettings:
     'Client = preferenze della UI (fontSize, densità, larghezza sidebar, toggle). ' +
     'Server (services/app-settings.ts) = configurazione dei provider AI (modello, ' +
