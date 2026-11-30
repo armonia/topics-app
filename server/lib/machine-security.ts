@@ -12,7 +12,7 @@
  * error that breaks the round.
  */
 import { coded, WHY_CODE } from "./machine-security-msgs";
-import { assessFirewall, hasGlobalIpv6, iptablesBlocksInput, nftBlocksInput, parseListenSockets, type FirewallVerdict, type ListenSocket } from "./machine-firewall";
+import { assessFirewall, hasGlobalIpv6, parseListenSockets, type FirewallVerdict, type ListenSocket } from "./machine-firewall";
 import { zonedParts } from "./device-time-zone";
 import { compareVersions } from "../../shared/modelMergeKey";
 import type { CheckMsg, AccessFacts, CheckKey, CheckStatus, MachineSecurityReport, SecurityCheck, SecurityStatus } from "../../shared/machine-health";
@@ -227,23 +227,6 @@ export function parseSshdConfig(text: string): boolean {
     if (m) return m[1].toLowerCase() === "yes";
   }
   return true;
-}
-
-export { iptablesBlocksInput, nftBlocksInput };
-
-/** `ss -ltnH`: the listening ports that are not loopback-only. */
-export function parseSsListening(text: string): number[] {
-  const ports = new Set<number>();
-  for (const line of text.split("\n")) {
-    const cols = line.trim().split(/\s+/);
-    if (cols[0] !== "LISTEN" || cols.length < 4) continue;
-    const local = cols[3];
-    const m = /^(.*):(\d+)$/.exec(local);
-    if (!m) continue;
-    if (/^(127\.|\[?::1\]?$)/.test(m[1])) continue;
-    ports.add(Number(m[2]));
-  }
-  return [...ports].sort((a, b) => a - b);
 }
 
 /** macOS `netstat -an -p tcp`: listening ports that are not loopback-only (`*.7000`, `127.0.0.1.3535`, `::1.5421`). */
