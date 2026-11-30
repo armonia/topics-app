@@ -71,6 +71,18 @@ export function nodeConfirms(state: NodeEpochState, ours: { epoch: number; machi
 }
 
 /**
+ * The nodes the boot hold waits for: rows with a real address and a token, never this machine's own
+ * row (it cannot confirm itself) and never a cloud row.
+ */
+export function pairedNodesForHold<T extends { id: string; baseUrl: string | null }>(
+  list: T[], localId: string, tokenOf: (id: string) => string | null,
+  isCloud: (baseUrl: string) => boolean = () => false,
+): Array<T & { baseUrl: string }> {
+  return list.filter((m): m is T & { baseUrl: string } =>
+    m.id !== localId && !!m.baseUrl && !isCloud(m.baseUrl) && tokenOf(m.id) !== null);
+}
+
+/**
  * The decision, pure: release only when every expected node is among the confirmed ones.
  * With no node left to ask (all of them unpaired) there is nobody whose answer could change it.
  */
