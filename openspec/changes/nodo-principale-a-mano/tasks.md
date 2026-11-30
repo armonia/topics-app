@@ -1,6 +1,6 @@
 # Tracce
 
-Ore = mie, prova inclusa, ±30%, non misurate. Totale ≈ 175 h. Dipendenze fra parentesi. Ogni traccia chiude solo con la sua barra eseguibile; ciò che è verde resta verde (`task-dispatcher-remote-node.test.ts`, `node-pool --selftest`, `test_node_pool.py`).
+Ore = mie, prova inclusa, ±30%, non misurate. Totale ≈ 175 h, più ≈ 110 h per T11-T19. Dipendenze fra parentesi. Ogni traccia chiude solo con la sua barra eseguibile; ciò che è verde resta verde (`task-dispatcher-remote-node.test.ts`, `node-pool --selftest`, `test_node_pool.py`).
 
 - [ ] T0 Riattacco della corsa al riavvio (8 h, nessuna dipendenza, **vale da sola**). `queueAfterRestart` rilegge `node_run_id` sul nodo: corsa viva o finita = ricrea lo slot e il giro la porta a consegna, senza `cancelRun` né `createRun`; nodo muto = la card aspetta e la corsa resta; corsa sparita (404) = coda come oggi. I commenti scritti sul nodo a Mac spento arrivano (`seen` riletto da `createdAt`, oggi `remote-node.ts:879-905` li salta). Barra: test della corsia con nodo finto: (1) corsa in review col ramo → consegna, 0 `cancelRun`/`createRun`; (2) nodo muto al boot → corsa intatta; (3) 404 → coda; mutazione: togliere il riattacco fa rosso (1).
 - [ ] T1 Ruolo ed epoca (12 h). Impostazione `primary` (id macchina), epoca nel DB e in un file di stato scritto per primo; un server non principale parte con dispatcher, cron e hub spenti; `/api/nodes/*`, il proxy modelli e il tunnel respingono un'epoca più bassa con codice proprio. Niente nomi nel codice: l'id viene da `machines`. Barra: test con due server finti: il vecchio principale scrive dopo il passaggio e viene respinto; un server che riparte con `role=secondary` non assegna card.
@@ -15,9 +15,21 @@ Ore = mie, prova inclusa, ±30%, non misurate. Totale ≈ 175 h. Dipendenze fra 
   - Attesa al boot: un primario che riparte a epoca > 0 con nodi accoppiati non scrive finché TUTTI i nodi accoppiati non hanno confermato (header `x-topics-epoch` e `x-topics-primary` sulle risposte di `/api/nodes/*`, anche 403 e 404) di riconoscerlo a quella epoca; un nodo a epoca più alta risponde 409 e il primario si ritira. Nessun timer. Uscita a mano quando un nodo non tornerà: il banner in cima all'app («Scrivi comunque»), `POST /api/machines/primary-hold/release` dal computer stesso, oppure `bun run primary release`. Lo stato (nodi confermati e mancanti) è in `GET /api/machines/primary-hold` e nel corpo del 503 `primary_waiting_for_nodes`.
 - [ ] T10 Prove e misura (14 h, dopo tutte). Passaggio vero Mac → server → Mac con una card in volo, un messaggio WhatsApp, un turno su un account Claude, il DB confrontato prima e dopo; Mac fermo 10 minuti e 8 ore simulate; occupazione di CPU e memoria del nodo permanente con CI, card e principale insieme (decide la scelta 3). Barra: esito scritto con i comandi e le uscite, video del passaggio, misura di carico con `sar`/`memlog` allegata.
 
+### Tutto sul server (29/11): una traccia per requisito, la barra è la MISURA del requisito
+
+- [ ] T11 Cartelle dei progetti per macchina (MACHINE-15, 14 h). Percorso per (progetto, macchina) nelle impostazioni, con default vuoto; turno, card e sotto-agente partono solo dove la cartella si risolve; clone a mano sul principale. **Prima del primo principale vero che serve chat**: oggi i 37 progetti hanno tutti un percorso `/Users/...`.
+- [ ] T12 Ingresso per app e telefono (MACHINE-16, 16 h, dopo T1). Punto di ingresso configurabile con TLS e accoppiamento; VAPID nello stato del passaggio (assorbe ad0aed33).
+- [ ] T13 Replica del principale fuori dal Mac (MACHINE-17, 10 h, dopo T3 e T4; aspetta che 4c9304b3 chiuda il ripristino corrotto).
+- [ ] T14 Guardiano e aggiornamento sul principale (MACHINE-18, 8 h, dopo T6).
+- [ ] T15 Browser e lavori pesanti sul principale (MACHINE-19, 12 h). Chromium nella ricetta del nodo, tetto di memoria separato dalla CI, i pesanti a un nodo (assorbe 3996520c e 0bf25a71).
+- [ ] T16 Capacità per macchina (MACHINE-20, 16 h). Sostituisce la regex `MAC_ONLY_PATH` per ciò che è dichiarato; controllo dei segreti prima del passaggio (assorbe b4d6aa88).
+- [ ] T17 Terminali al passaggio (MACHINE-21, 8 h, dopo T4; i 7 test rossi di pty-bridge, 47ba5697, prima).
+- [ ] T18 Pre-copia di ritorno (MACHINE-22, 6 h, dopo e5c42872, con lo stesso confronto).
+- [ ] T19 Chat sui nodi (MACHINE-23, 20 h, dopo T11 e T16).
+
 ## Ordine
 
-T0 (subito, da solo) → T1 → {T2 prima prova account, T3} → T4 → {T5, T6} → T7 → T8 → T9 → T10. T2 e T3 possono partire insieme a T1.
+T0 (subito, da solo) → T1 → {T2 prima prova account, T3} → T4 → {T5, T6} → T7 → T8 → T9 → T10. T2 e T3 possono partire insieme a T1. Le tracce T11-T19: T11 e T16 per prime (servono a T19), T12-T15 e T17-T18 indipendenti fra loro.
 
 ## Spesa
 
