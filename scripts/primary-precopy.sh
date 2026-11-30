@@ -6,6 +6,10 @@
 #
 #   PRECOPY_DEST=user@host:/path/to/state/primary-precopy/media/   (required)
 #   PRECOPY_SRC=<attachment folder>        default: $APP_DATA_DIR/media or ~/.topics/media
+#   PRECOPY_FILES_FROM=<path>              a list of names relative to PRECOPY_SRC, one per line
+#                                           (`bun run scripts/primary-working-set.ts`): only those
+#                                           copy, with `rsync --files-from`. Unset = the whole folder,
+#                                           as before.
 #   PRECOPY_BWLIMIT_KBPS=1200              rsync --bwlimit
 #   PRECOPY_WINDOW=23-07                   local hours the copy may run in (start-end); empty = any time
 #   PRECOPY_GATE_CMD='...'                 optional: copy only when this command exits 0
@@ -28,6 +32,7 @@ if [ -n "${PRECOPY_WINDOW:-}" ]; then
 fi
 args="-a --partial --inplace --bwlimit=$BW --stats"
 [ "${PRECOPY_DRY_RUN:-}" = 1 ] && args="$args --dry-run"
+[ -n "${PRECOPY_FILES_FROM:-}" ] && args="$args --files-from=$PRECOPY_FILES_FROM"
 # --size-only is not used: a changed file with the same size must be copied again (rsync compares mtime too).
 if [ -n "$secs" ]; then
   out=$(perl -e 'alarm shift; exec @ARGV' "$secs" rsync $args "$SRC/" "$PRECOPY_DEST" 2>&1); code=$?

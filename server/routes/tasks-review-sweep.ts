@@ -5,6 +5,7 @@
  * `tasks-land.ts`.
  */
 import type { Database } from "bun:sqlite";
+import { sqliteRetryCeilingStore } from "../services/retry-ceiling-store";
 import type { Task } from "../services/tasks";
 import type { createCiPhase } from "./tasks-ci-phase";
 import type { TasksCore, TasksLate } from "./tasks-scope";
@@ -35,17 +36,7 @@ export interface RemeasureStore {
 
 /** The store backed by the `remeasure_*` columns of `tasks`. */
 export function sqliteRemeasureStore(db: Database): RemeasureStore {
-  return {
-    get: (id) => {
-      // `commit` is a reserved word in SQLite, so the alias must be something else.
-      const r = db.query("SELECT remeasure_commit AS lastCommit, remeasure_tries AS tries, remeasure_at AS at FROM tasks WHERE id = ?")
-        .get(id) as { lastCommit: string | null; tries: number; at: number } | null;
-      return r?.lastCommit ? { commit: r.lastCommit, tries: r.tries, at: r.at } : undefined;
-    },
-    set: (id, rec) => {
-      db.run("UPDATE tasks SET remeasure_commit = ?, remeasure_tries = ?, remeasure_at = ? WHERE id = ?", [rec.commit, rec.tries, rec.at, id]);
-    },
-  };
+  return sqliteRetryCeilingStore(db, { commit: "remeasure_commit", tries: "remeasure_tries", at: "remeasure_at" });
 }
 
 /** No verdict about the commit this card delivers: never measured on it, or measured with no outcome. */
