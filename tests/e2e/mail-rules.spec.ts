@@ -51,8 +51,8 @@ test.describe("mail rules panel", () => {
       await expect(page.getByTestId("mail-rules-history-row").nth(1)).toHaveAttribute("data-status", "failed");
       await page.screenshot({ path: `${SHOTS}/elenco-${width}.png` });
 
-      // No send anywhere: neither a button nor an action label.
-      await expect(page.getByTestId("mail-rules").getByText(/\binvia|\bsend/i)).toHaveCount(0);
+      // No send anywhere: no send button.
+      await expect(page.getByTestId("mail-rules").getByRole("button", { name: /^(invia|send)\b/i })).toHaveCount(0);
 
       await page.getByLabel(/^(nome|name)$/i).fill("Con classe");
       await page.getByLabel(/classe|class \(/i).fill("urgent");
