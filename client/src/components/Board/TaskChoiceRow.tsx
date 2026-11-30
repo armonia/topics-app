@@ -11,6 +11,7 @@ import { Spinner } from '../Shared/Spinner';
 import { POPOVER_ITEM, POPOVER_ITEM_DANGER } from '../../lib/popoverStyles';
 import { sendBackComment, taskChoices, type TaskChoice, type TaskChoiceId } from './taskChoices';
 import { TASK_ACTION_ICON, TASK_ACTION_ICON_TONE } from './taskActionIcons';
+import { forcesChecksGate } from './taskActionWords';
 
 /**
  * Le SCELTE di una card che non è chiusa, in due forme.
@@ -99,10 +100,13 @@ function useTaskChoiceRunner(task: BoardTask, { exclude, onDone, onError, onNeed
   /**
    * The checks gate is only overridden when the button SAYS so. The words
    * («Approva comunque», «Landa comunque») and this `force` come from the same
-   * field: were they ever to diverge, the button would promise an exception and
-   * the server would answer 409, which is the exact defect this line comes from.
+   * place (`taskActionWords`): were they ever to diverge, the button would
+   * promise an exception and the server would answer 409, which is the exact
+   * defect this line comes from. Two reasons go through here now, red checks
+   * and a CI that gave no verdict; on a card of the BOARD feed the rows do not
+   * travel, so the second one only ever shows in the drawer, which has them.
    */
-  const forcesChecks = task.checksState === 'fail';
+  const forcesChecks = forcesChecksGate(task);
 
   const run = async (choice: TaskChoice) => {
     if (running) return;
