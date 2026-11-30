@@ -106,7 +106,7 @@ describe("primary switch: files copied ahead of time", () => {
     put(join(from.appDataDir, "media", "changed.png"), "new bytes!");
     put(join(to.appDataDir, "media", "same.png"), "same bytes");
     put(join(to.appDataDir, "media", "changed.png"), "old bytes!");
-    const uploaded = await move(from, to);
+    const { uploaded } = await move(from, to);
     expect(uploaded).not.toContain("media/same.png");
     expect(uploaded).toContain("media/changed.png");
     expect(readFileSync(join(to.appDataDir, "media", "same.png"), "utf-8")).toBe("same bytes");
@@ -128,7 +128,7 @@ describe("primary switch: files copied ahead of time", () => {
     symlinkSync(outside, join(to.appDataDir, "media", "dir-link"), "junction");
     expect(lstatSync(join(to.appDataDir, "media", "file-link.png")).isSymbolicLink()).toBe(true);
     expect(lstatSync(join(to.appDataDir, "media", "dir-link")).isSymbolicLink()).toBe(true);
-    const uploaded = await move(from, to);
+    const { uploaded } = await move(from, to);
     expect(uploaded).toContain("media/file-link.png");
     expect(uploaded).toContain("media/dir-link/inner.png");
   });
