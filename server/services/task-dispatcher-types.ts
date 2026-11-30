@@ -64,6 +64,8 @@ export interface DispatcherDeps {
   captureDelivery?: (taskId: string) => Promise<boolean>;
   /** Measure a planted node delivery's bar and offer it to the automatic land (`services/node-delivery-meter.ts`). */
   measureDelivery?: (taskId: string) => Promise<void>;
+  /** Writes the D20 visual proof on a planted node branch; answers the new branch tip, or `null` when nothing was added (`services/node-delivery-proof.ts`). */
+  proveDelivery?: (taskId: string, branch: string) => Promise<string | null>;
   /** The same bar measured before the card enters review: the red the agent must read, or null. */
   measureBeforeReview?: (taskId: string) => Promise<string | null | undefined>;
   /** Wall-clock ceiling of that measure (default 90 minutes). */
