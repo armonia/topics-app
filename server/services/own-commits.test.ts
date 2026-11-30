@@ -13,6 +13,9 @@ import {
   splitAheadCommits,
   type GitRunResult,
 } from "./own-commits";
+import { defaultRunGit, type GitRunner } from "./own-commits";
+import { defaultRunGit as landRunGit } from "./task-automerge";
+import { gitRunner as drawerRunGit } from "../routes/tasks-git";
 import { deriveKind } from "../../shared/task-labels";
 import { RESIDUE_SUBJECT } from "./worktree-residue";
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "fs";
@@ -30,6 +33,15 @@ function commit(repo: string, file: string, body: string, msg: string): void {
   writeFileSync(join(repo, file), body);
   git(repo, "add", "-A");
   git(repo, "commit", "-q", "-m", msg);
+}
+
+function initRepo(prefix: string): string {
+  const repo = mkdtempSync(join(tmpdir(), prefix));
+  git(repo, "init", "-q", "-b", "main");
+  git(repo, "config", "user.email", "t@t.t");
+  git(repo, "config", "user.name", "t");
+  commit(repo, "a.txt", "base\n", "base");
+  return repo;
 }
 
 const subject = (repo: string, sha: string) => git(repo, "log", "-1", "--format=%s", sha);
@@ -299,8 +311,10 @@ describe("own-commits — su git vero", () => {
 
 describe("own-commits — il runner iniettato", () => {
   const calls: string[][] = [];
-  const run = async (_cwd: string, args: string[]): Promise<GitRunResult> => {
+  const stdins: (string | undefined)[] = [];
+  const run = async (_cwd: string, args: string[], o?: { stdin?: string }): Promise<GitRunResult> => {
     calls.push(args);
+    stdins.push(o?.stdin);
     if (args[0] === "for-each-ref") return { code: 0, stdout: "refs/heads/main\nrefs/heads/altro\nrefs/heads/mio\n", stderr: "" };
     return { code: 0, stdout: args.includes("--count") ? "1\n" : "a".repeat(40) + "\n", stderr: "" };
   };
@@ -310,10 +324,11 @@ describe("own-commits — il runner iniettato", () => {
     const n = await countOwnCommits("/repo", "mio", { runGit: run, others: ["refs/heads/altro"] });
     expect(n).toBe(1);
     expect(calls.some((c) => c[0] === "for-each-ref")).toBe(false);
-    expect(calls[0]).toEqual(["rev-list", "--count", ...SENZA_RESIDUI, "refs/heads/main..refs/heads/mio", "--not", "refs/heads/altro"]);
+    expect(calls[0]).toEqual(["rev-list", "--count", ...SENZA_RESIDUI, "refs/heads/main..refs/heads/mio", "--stdin"]);
+    expect(stdins[0]).toBe("^refs/heads/altro\n");
   });
 
-  test("senza altri branch il `--not` non compare affatto", async () => {
+  test("senza altri branch niente `--stdin`", async () => {
     calls.length = 0;
     await listOwnCommits("/repo", "mio", { runGit: run, others: [] });
     expect(calls[0]).toEqual(["rev-list", ...SENZA_RESIDUI, "refs/heads/main..refs/heads/mio"]);
@@ -324,7 +339,7 @@ describe("own-commits — il runner iniettato", () => {
     const withOther = await splitAheadCommits("/repo", "mio", { runGit: run, others: ["refs/heads/altro"] });
     expect(calls.map((c) => c.join(" "))).toEqual([
       `rev-list ${SENZA_RESIDUI.join(" ")} refs/heads/main..refs/heads/mio`,
-      `rev-list ${SENZA_RESIDUI.join(" ")} refs/heads/main..refs/heads/mio --not refs/heads/altro`,
+      `rev-list ${SENZA_RESIDUI.join(" ")} refs/heads/main..refs/heads/mio --stdin`,
     ]);
     expect(withOther!.others).toEqual(["refs/heads/altro"]);
 
@@ -652,5 +667,73 @@ describe("resolveMainRef — the base a card's own branch is measured against", 
     expect(own).toEqual([ownCommit]);
     const pointer = await deliveryPointer(repo, "topics/velvet-quasar", { mainRef });
     expect(pointer).toEqual({ branch: "topics/velvet-quasar", commit: ownCommit });
+  });
+});
+
+describe("own-commits: argv limit of Windows", () => {
+  test("a thousand other branches do not overflow the command line", async () => {
+    const repo = initRepo("own-commits-argv-");
+    try {
+      const base = git(repo, "rev-parse", "HEAD");
+      git(repo, "checkout", "-q", "-b", "topics/card");
+      commit(repo, "m.txt", "m", "card work");
+      const m = git(repo, "rev-parse", "HEAD");
+      git(repo, "checkout", "-q", "main");
+      const updates = Array.from(
+        { length: 1100 },
+        (_, i) => `create refs/heads/topics/altro-${i}-${"x".repeat(20)} ${base}
+`,
+      ).join("");
+      const r = Bun.spawnSync(["git", "-C", repo, "update-ref", "--stdin"], {
+        stdin: new TextEncoder().encode(updates),
+        env: gitEnv(),
+      });
+      expect(r.exitCode).toBe(0);
+      // Imitates the Windows limit: a spawn above 32,767 characters fails.
+      const windows: GitRunner = (cwd, args, o) =>
+        ["git", "-C", cwd, ...args].join(" ").length > 32767
+          ? Promise.resolve({ code: 1, stdout: "", stderr: "ENAMETOOLONG" })
+          : defaultRunGit(cwd, args, o);
+      expect(await listOwnCommits(repo, "topics/card", { runGit: windows })).toEqual([m]);
+      expect(await countOwnCommits(repo, "topics/card", { runGit: windows })).toBe(1);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("own-commits: the land's real runner forwards stdin", () => {
+  test("a commit shared with another local branch is not counted as the card's own", async () => {
+    const repo = initRepo("own-commits-landrunner-");
+    try {
+      git(repo, "checkout", "-q", "-b", "topics/other");
+      commit(repo, "f.txt", "f", "foreign work");
+      git(repo, "checkout", "-q", "-b", "topics/card");
+      commit(repo, "m.txt", "m", "card work");
+      const m = git(repo, "rev-parse", "HEAD");
+      git(repo, "checkout", "-q", "main");
+      expect(await listOwnCommits(repo, "topics/card", { runGit: landRunGit })).toEqual([m]);
+      expect(await countOwnCommits(repo, "topics/card", { runGit: landRunGit })).toBe(1);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("own-commits: the drawer's real runner forwards stdin", () => {
+  test("a commit shared with another local branch is not counted as the card's own", async () => {
+    const repo = initRepo("own-commits-drawerrunner-");
+    try {
+      git(repo, "checkout", "-q", "-b", "topics/other");
+      commit(repo, "f.txt", "f", "foreign work");
+      git(repo, "checkout", "-q", "-b", "topics/card");
+      commit(repo, "m.txt", "m", "card work");
+      const m = git(repo, "rev-parse", "HEAD");
+      git(repo, "checkout", "-q", "main");
+      expect(await listOwnCommits(repo, "topics/card", { runGit: drawerRunGit })).toEqual([m]);
+      expect(await countOwnCommits(repo, "topics/card", { runGit: drawerRunGit })).toBe(1);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 });

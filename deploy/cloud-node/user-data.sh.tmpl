@@ -26,7 +26,10 @@ apt-get install -y -qq @APT@ lsof curl ca-certificates
 # node con la major del Mac, come offload-hetzner
 b=https://nodejs.org/dist/latest-v@NODE_MAJOR@.x
 f=$(curl -fsSL $b/SHASUMS256.txt | awk '/linux-x64.tar.xz/{print $2}')
-curl -fsSL $b/$f | tar -xJ -C /usr/local --strip-components=1
+# --no-same-owner: Node's tarball ships its files as uid 1001, which on the node is the first
+# CI runner user (ci0). Without it /usr/local/bin and lib/node_modules become that user's, and a
+# CI job can replace the node or claude that root and the agent turns run (found 2026-11-30).
+curl -fsSL $b/$f | tar -xJ --no-same-owner -C /usr/local --strip-components=1
 npm install -g --silent @NPM@ || true
 # WebKit's OS libs (the preview screenshot's browser, see preview-browser.ts):
 # without this a card dispatched here never gets a live screenshot, it just

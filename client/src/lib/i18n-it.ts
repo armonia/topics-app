@@ -302,6 +302,12 @@ const IT: Dict = {
   'tool.shell.silent': 'In esecuzione da {elapsed} · nessun output visibile',
   'tool.shell.sleepLeft': ' · sleep: mancano {left}',
   'tool.result.showAll': 'Mostra tutto ({size})',
+  'tool.readable.readable': 'Leggibile',
+  'tool.readable.original': 'Originale',
+  'tool.readable.switchLabel': 'Vista del risultato',
+  'settings.readableView.label': 'Risultati dei tool leggibili con un modello',
+  'settings.readableView.blurb': "Per un risultato JSON mai visto, un modello economico sceglie l'impaginazione una volta per forma. Dice solo quali campi mostrare, mai un valore. Spento: le forme ignote restano il testo originale.",
+  'settings.readableView.model': 'Modello per le viste leggibili',
   'tool.result.showLess': 'Mostra meno',
   'kpi.noSource': 'Dato non disponibile: nessuna fonte per questa metrica',
   'dev.newerBuild': 'Build più recente pronta',
@@ -1171,6 +1177,7 @@ const IT: Dict = {
   // already judged it. Landing puts it on main all the same, so the sentence
   // names the normal road instead of explaining a merge again.
   'board.action.land.checks.title': "I checks pre-review sono rossi: landando porti su main lavoro gia' giudicato. La strada normale e' «{sendBack}», che rimanda l'output all'agent. Main LOCALE: nessun push finche' non pubblichi.",
+  'board.action.land.ciNoVerdict.title': "La CI non ha dato un verdetto su questo commit, e il land la sta aspettando: fondendo adesso porti su main codice che nessuna barra ha misurato. Lasciata stare, la card rimisura da sola e atterra appena e' verde. Main LOCALE: nessun push finche' non pubblichi.",
   'board.action.accept': 'Approva',
   // `{land}` is the `land` label taken from this same table: naming the other
   // button by copying its text by hand is how two words drift apart again.
@@ -1181,9 +1188,8 @@ const IT: Dict = {
   // comunque» stand next to the identical real button (which instead rejects).
   'board.action.accept.anyway': 'Approva comunque',
   'board.action.accept.anyway.title': "I checks pre-review sono rossi: approvando lo accetti comunque. La strada normale è «{sendBack}», che rimanda l'output all'agent.",
-  // Stessa parola, altra ragione: qui non c'è nessun output da giudicare, il
-  // turno è finito e basta. Il tooltip nomina la strada normale, che in questo
-  // caso è farlo continuare, non rimandargli indietro qualcosa.
+  'board.action.accept.ciNoVerdict.title': "La CI non ha dato un verdetto su questo commit: approvando accetti una consegna che nessuna barra ha misurato. NON fa il merge. La strada normale e' aspettare: la card rimisura da sola.",
+  // Nothing delivered: the normal road is to let it continue, not to send output back.
   'board.action.accept.unfinished.title': "Nessuno ha consegnato: approvando chiudi il task com'è, e sotto può non esserci niente. La strada normale è «{sendBack}», che lo fa continuare.",
   'board.action.sendBack': 'Rimanda indietro',
   'board.action.sendBack.title': "Torna all'agente, che riparte sullo stesso tab. Scrivi nel campo qui sotto per dargli un'indicazione.",
@@ -1327,7 +1333,7 @@ const IT: Dict = {
   'board.task.landUnverifiableRest': ": la fusione è uscita zero ma main non si è potuto rileggere. Controlla prima di darlo per atterrato.",
   'board.task.archivedChip': 'Archiviata',
   'board.task.archivedBanner': "Archiviata: è uscita dalla board. Lo stato che aveva prima non è più in vigore: per riaverla premi «Ripristina».",
-  'board.task.approveLeavesBranchOut': "Il codice resta fuori da main: «{approve}» chiude la card senza fonderlo. Per unirlo usa «{land}».",
+  'board.task.approveLeavesBranchOut': "Il codice resta fuori da main: «{approve}» non lo fonde e non chiude la card. Per unirlo usa «{land}».",
   'board.task.deployProposed': "La board propone il deploy: conferma per lanciarlo nel checkout main.",
   'board.task.deployNow': 'Deploya ora',
   'board.task.deployRunning': 'Deploy in corso…',
@@ -2889,7 +2895,7 @@ const IT: Dict = {
   // ── I DISPOSITIVI autorizzati. Superficie migrata al dizionario insieme
   //    all'area account/gruppi: prima era interamente in italiano in chiaro,
   //    accanto a pannelli inglesi, e i due si vedevano nella stessa finestra.
-  'devices.hubSpend': '{eur} € su {cap} € questo mese',
+  'devices.hubSpend': '{eur} € su {cap} € questo mese', 'devices.nodeSlots': '{n} posti',
   'devices.hubActionFailed': 'Non riuscito: {why}',
   'devices.nodeOnline': 'in linea',
   'devices.nodeSeen': 'ultimo battito {when}',

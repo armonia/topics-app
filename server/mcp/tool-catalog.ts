@@ -180,7 +180,7 @@ export const TOOLS = [
   {
     name: "list_processes",
     description:
-      "List processes started via run_script or run_command (running + recent) with status, processId, pid, exit code and any listening ports.",
+      "List processes started via run_script or run_command (running + recent) with status, processId, pid, exit code and any listening ports. Also lists the ports in use on this machine with the project holding each: read it before starting a server.",
     inputSchema: { type: "object", properties: {} },
     annotations: SOLA_LETTURA,
   },

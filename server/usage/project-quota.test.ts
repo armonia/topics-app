@@ -2,7 +2,7 @@
  * The project's share of the weekly quota: the count (nested transcripts,
  * model weight, a card that outlives its worktree, one folder under two
  * spellings, one-shot calls), the surfaces, the limit, and the sum.
- * @covers USAGE-28
+ * @covers USAGE-31
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";

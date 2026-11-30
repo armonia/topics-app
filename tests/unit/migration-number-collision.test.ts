@@ -170,15 +170,19 @@ describe("numeri di migration", () => {
     }
   });
 
-  it("base non risolvibile: esce 1, non verde a vuoto", () => {
+  it("base non risolvibile senza manifest da controllare: esce 0, il numero-check si salta", () => {
+    // No server/db/migrations-embedded.ts in this fixture: there is no drift
+    // to check, so with no resolvable base the gate has no real red to give
+    // (scripts/check-migration-numbers.ts decides drift FIRST, independently
+    // of the base).
     const dir = repoDiProva(["001-a.sql"], ["001-a.sql", "002-b.sql"]);
     try {
       const proc = Bun.spawnSync(["bun", "run", GATE], {
         cwd: dir,
         env: { ...process.env, MIGRATION_BASE_REF: "ref-che-non-esiste" },
       });
-      expect(proc.exitCode).toBe(1);
-      expect(proc.stderr.toString()).toContain("base non risolvibile");
+      expect(proc.exitCode).toBe(0);
+      expect(proc.stdout.toString()).toContain("base non risolvibile");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

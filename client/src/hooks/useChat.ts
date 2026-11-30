@@ -97,7 +97,7 @@ export function useChat() {
     replaceAllMessages(fromCopy);
     noteLocalCopyRows(Object.keys(fromCopy));
   }
-  // Compaction dividers per session (CHAT-COMPACT-01): display-only, merged
+  // Compaction dividers per session (CHAT-COMPACT-07): display-only, merged
   // into the transcript by afterMessageId in MessageList. Populated live via
   // stream:compaction and on reload from /api/history.
   const [compactionMarkers, setCompactionMarkers] = useState<Record<string, CompactionMarker[]>>({});

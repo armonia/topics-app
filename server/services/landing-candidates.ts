@@ -44,9 +44,27 @@ interface CandidateRow {
   status: string;
 }
 
+// No `landing_state IS NULL` here on purpose: the FIRST pass to call this card
+// "unlanded" used to stop being PRIOR_ONLY from the next pass on, so the two
+// fallback columns below went NULL again. `auditLandings` then read "no
+// commit" as "unverifiable" and withdrew its own accusation a pass after
+// making it. The debt is real until something CHANGES it (a new delivery, or
+// `superseded`), both already filtered elsewhere in this query, so a settled
+// 'unlanded' keeps handing out prior_branch/prior_commit exactly like the
+// never-asked card did.
+const PRIOR_ONLY =
+  "(status = 'done' AND COALESCE(delivery_branch, '') = '' AND COALESCE(prior_branch, '') <> '' AND COALESCE(prior_commit, '') <> '')";
+
 export function listLandingAuditCandidates(db: Database, nowIso: string): LandingAuditCandidate[] {
   return db.prepare<CandidateRow, [string]>(
-    `SELECT id, project_id, delivery_branch, delivery_commit, status
+    `SELECT id, project_id,
+            -- A closed card with no delivery of its own but a branch kept as prior_branch (a round trip
+            -- through the queue emptied the delivery, then an approve closed it: card af67140e) is asked
+            -- about that branch, so the unlanded work still shows.
+            COALESCE(NULLIF(delivery_branch, ''), CASE WHEN ${PRIOR_ONLY} THEN prior_branch END) AS delivery_branch,
+            -- Its commit is prior_commit too: without a commit the audit skips the card, so a card
+            -- with no prior_commit is not a candidate at all (nothing to check, nothing to claim).
+            COALESCE(NULLIF(delivery_commit, ''), CASE WHEN ${PRIOR_ONLY} THEN prior_commit END) AS delivery_commit, status
        FROM tasks
       WHERE archived = 0
         -- A BRANCH IS A DELIVERY, no less than a commit is. debtVerdict
@@ -70,6 +88,7 @@ export function listLandingAuditCandidates(db: Database, nowIso: string): Landin
         AND (
           delivery_commit IS NOT NULL
           OR (delivery_branch IS NOT NULL AND delivery_branch <> '')
+          OR ${PRIOR_ONLY}
           OR landing_state = 'unlanded'
         )
         AND status IN ('review', 'done')

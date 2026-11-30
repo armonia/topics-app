@@ -3,7 +3,7 @@
  * `spawn_agent` and `send_to_agent` belong to the project of whoever LAUNCHES
  * (the parent chat), not the folder the child is pointed at. A paused project
  * starts no child turn: a spawn is refused (429), a send is HELD and goes out
- * on "Continua". @covers USAGE-29
+ * on "Continua". @covers USAGE-32, USAGE-30
  */
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import * as net from "net";

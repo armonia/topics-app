@@ -8,6 +8,7 @@ import type { Machine } from '../../types';
 import { canDecideReview } from '../../../../shared/board';
 import { ReviewDecisionRow } from './TaskDeliveryBand';
 import { TaskChoiceRow } from './TaskChoiceRow';
+import { forcesChecksGate } from './taskActionWords';
 
 type Tr = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -114,7 +115,7 @@ export function TaskHeadStrip({ busy, commentRef, decide, deliveryOpen, detailsO
             <div className="flex w-full flex-wrap items-center gap-1.5" data-testid="task-review-actions">
               <ReviewDecisionRow
                 task={task} busy={busy || sending}
-                onAccept={() => decide('approve', { force: task.checksState === 'fail' })}
+                onAccept={() => decide('approve', { force: forcesChecksGate(task) })}
                 onSendBack={() => void sendBack()}
                 onLand={doLand}
               />

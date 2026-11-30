@@ -222,3 +222,67 @@ describe("primary switch: attachments, uploads, views and kept transcripts", () 
     expect(Buffer.from(readFileSync(join(to.stateDir, "uploads", "scan.pdf"))).equals(Buffer.from(png))).toBe(true);
   });
 });
+
+describe("primary switch: MACHINE-24 — only the working set of `media/` travels", () => {
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 1, 2]);
+  const FOUR_DAYS = 4 * 24 * 60 * 60 * 1000;
+  const ONE_DAY = 24 * 60 * 60 * 1000;
+
+  function dbWithTasks(dbPath: string) {
+    const db = new Database(dbPath);
+    open.push(db);
+    db.exec(`CREATE TABLE tasks (id TEXT PRIMARY KEY, project_id TEXT, text TEXT, description TEXT, preview_image TEXT);
+      CREATE TABLE topics (id TEXT PRIMARY KEY, session_key TEXT);
+      CREATE TABLE messages (id INTEGER PRIMARY KEY, session_key TEXT, content TEXT, blocks BLOB, tool_calls BLOB);
+      CREATE TABLE message_tool_outputs (message_id TEXT PRIMARY KEY, body BLOB);
+      CREATE TABLE task_comments (id TEXT PRIMARY KEY, task_id TEXT, content TEXT, media TEXT);`);
+    return db;
+  }
+
+  test("an attachment the DB cites travels, an uncited old one does not, an uncited file from yesterday does", async () => {
+    const from = computer("old"); const to = computer("new");
+    const mediaDir = join(from.appDataDir, "media");
+    const now = Date.now();
+    // `cited.png` is old too: it must travel because the DB cites it, not because it is recent.
+    write(join(mediaDir, "cited.png"), png, now - FOUR_DAYS);
+    write(join(mediaDir, "old-agent-render.png"), png, now - FOUR_DAYS);
+    write(join(mediaDir, "yesterday.png"), png, now - ONE_DAY);
+    const db = dbWithTasks(from.dbPath);
+    db.exec(readFileSync(join(import.meta.dir, "../db/migrations/20261118110000-primary-state.sql"), "utf-8"));
+    db.query("INSERT INTO topics (id, session_key) VALUES ('topic-1', 'topic:topic-1')").run();
+    db.query("INSERT INTO messages (id, session_key, content) VALUES (1, 'topic:topic-1', ?)")
+      .run(`here is the shot\nMEDIA:${join(mediaDir, "cited.png")}\n`);
+    db.exec(`CREATE TABLE claude_code_sessions (session_key TEXT PRIMARY KEY, claude_session_id TEXT)`);
+    const role = createPrimaryRole({ db, stateFile: join(from.appDataDir, "primary-state.json"), localMachineId: () => "m-old", log: () => {} });
+    role.adopt({ primaryMachineId: "m-old", epoch: 1 });
+    let booted: unknown = null;
+    const report = await runPrimarySwitch({
+      db, stateDir: from.stateDir, secretsDir: from.secretsDir, appDataDir: from.appDataDir, projectsDir: from.projectsDir,
+      dataDir: from.dataDir, role, localMachineId: "m-old", target: { id: "m-new", hostname: "new-host", name: "server" },
+      drain: () => {}, undrain: () => {}, stillWorking: () => [], park: async () => {}, setFence: () => {},
+      upload: async (name, offset, bytes) => { writeIncomingChunk(to.stateDir, name, offset, bytes); },
+      ...localReceiver(to, { hostname: "new-host", onBoot: (outcome) => { booted = outcome; } }),
+      restartSelf: () => {}, sleep: async () => {}, pollMs: 0, chunkBytes: 4096, log: () => {},
+    });
+    expect(report.outcome).toBe("switched");
+    expect(booted).toBe("restored");
+    expect(existsSync(join(to.appDataDir, "media", "cited.png"))).toBe(true);
+    expect(existsSync(join(to.appDataDir, "media", "yesterday.png"))).toBe(true);
+    expect(existsSync(join(to.appDataDir, "media", "old-agent-render.png"))).toBe(false);
+  });
+
+  test("the mutation 'ship every attachment' is caught: without the working set the old file arrives too", () => {
+    const from = computer("old");
+    const mediaDir = join(from.appDataDir, "media");
+    write(join(mediaDir, "old-agent-render.png"), png, Date.now() - FOUR_DAYS);
+    const db = dbWithTasks(from.dbPath);
+    // collectAttachmentFiles WITHOUT a `db` is the pre-MACHINE-24 behaviour (everything ships);
+    // this asserts that path is still reachable, so a regression that always takes it would not
+    // be caught by the test above, which always passes `db`.
+    const names = collectAttachmentFiles({ stateDir: from.stateDir, appDataDir: from.appDataDir, dataDir: from.dataDir }).map((f) => f.name);
+    expect(names).toContain("media/old-agent-render.png");
+    // With `db`, the same old file is excluded: this is the branch the switch itself takes.
+    const filtered = collectAttachmentFiles({ stateDir: from.stateDir, appDataDir: from.appDataDir, dataDir: from.dataDir }, [], db).map((f) => f.name);
+    expect(filtered).not.toContain("media/old-agent-render.png");
+  });
+});
