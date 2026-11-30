@@ -280,6 +280,8 @@ export interface RemoteNodeHost {
   captureDelivery?: (taskId: string) => Promise<boolean>;
   /** Measure the planted branch's bar and offer the card to the automatic land (fire and forget). */
   measureDelivery?: (taskId: string) => Promise<void>;
+  /** Writes the D20 visual proof on the planted branch before the card reaches review; the new tip, or `null`. */
+  proveDelivery?: (taskId: string, branch: string) => Promise<string | null>;
   /**
    * The bar measured before the card enters review (see `node-delivery-meter.ts`): null = green, a string = the red
    * the agent must read, undefined = not measured (another measure of the card is running).
@@ -415,6 +417,12 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
    * so a launch that outlives its park never clears the entry of the next one.
    */
   const launching = new Map<string, LaunchEntry>();
+  /**
+   * Cards whose delivery is being landed here (bundle, plant, visual proof, review). The run's slot
+   * is gone from the first step, so without this the restart passes would take the card for an
+   * orphan and launch it again on the node while the proof is still being written.
+   */
+  const proving = new Set<string>();
   /** Cards whose delivery is being measured before review: no run is open, but nobody else may take them. */
   const measuringBeforeReview = new Set<string>();
 
@@ -976,6 +984,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
   ): Promise<void> | null {
     const claimedTask = svc.get(taskId)?.task;
     if (!claimedTask?.machineId || claimedTask.machineId === localMachineId()) return null;
+    // Its run is over and its visual proof is being written: launching it now would start the work over.
+    if (proving.has(taskId)) return Promise.resolve();
     if (!host.client) {
       parkNodeCard(
         claimedTask,
@@ -1249,6 +1259,13 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
    * exists on the node and a person has to be able to read what stopped it.
    */
   async function landNodeDelivery(taskId: string, node: NodeSlot, report: NodeRunReport): Promise<void> {
+    // The slot goes inside, the review comes at the end, and the proof in between can take minutes:
+    // nobody may launch the card again in that window.
+    proving.add(taskId);
+    try { await landNodeDeliveryUnguarded(taskId, node, report); } finally { proving.delete(taskId); }
+  }
+
+  async function landNodeDeliveryUnguarded(taskId: string, node: NodeSlot, report: NodeRunReport): Promise<void> {
     const client = host.client;
     if (!client) return;
     const name = nodeName(node.machineId);
@@ -1289,6 +1306,14 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         return;
       }
       if (planted.planted) {
+        // The visual proof goes on the branch BEFORE the delivery is recorded, so the card's
+        // tip already carries it. Never blocks the delivery: a failure leaves a note on the card.
+        if (host.proveDelivery) {
+          try {
+            const proven = await host.proveDelivery(taskId, branch);
+            if (proven) planted = { ...planted, commit: proven };
+          } catch (err) { log(`nodo: prova visiva di ${taskId} non scritta`, err); }
+        }
         try {
           // `recordDelivery` and not `setDeliveryBranch` alone: the commit and
           // the diffstat come from the node, and a card in review with a branch
@@ -1666,7 +1691,7 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
     // Pinned to THIS machine: not a node card, the local recovery resumes it (same test as `remoteLaunch`).
     if (task.machineId === localMachineId()) return null;
     // Still being launched by this process: not an orphan of a restart.
-    if (launching.has(task.id) || measuringBeforeReview.has(task.id)) return false;
+    if (launching.has(task.id) || proving.has(task.id) || measuringBeforeReview.has(task.id)) return false;
     // The chip is no sign of an orphan: a remote card's chip is copied from the node by the poll
     // (needs_input, waiting...). What persists is whether a run is still open on the node. A card a
     // human closed and dragged back to In Progress has none: nothing to relaunch, leave it be.
@@ -1746,7 +1771,7 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
   function stillOursToHandle(taskId: string, expectedRunId: string | null): boolean {
     const fresh = svc.get(taskId)?.task;
     if (!fresh || fresh.status !== "in_progress") return false;
-    if (inFlight.has(taskId) || launching.has(taskId) || measuringBeforeReview.has(taskId)) return false;
+    if (inFlight.has(taskId) || launching.has(taskId) || proving.has(taskId) || measuringBeforeReview.has(taskId)) return false;
     if (expectedRunId !== null && svc.nodeRunOf(taskId) !== expectedRunId) return false;
     return true;
   }
@@ -1918,7 +1943,7 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
     try { rows = svc.retiredNodeRuns(); } catch (err) { log("node: retired mirrors not read", err); return; }
     for (const row of rows) {
       // A live slot belongs to retireDoneRun or the restart path, not to this sweep.
-      if (inFlight.has(row.taskId) || launching.has(row.taskId)) continue;
+      if (inFlight.has(row.taskId) || launching.has(row.taskId) || proving.has(row.taskId)) continue;
       if (!row.machineId) { lastNodeRun.delete(row.taskId); continue; }
       if (silent.has(row.machineId)) continue;
       if ((mirrorRefusedUntil.get(row.runId) ?? 0) > (host.now ?? Date.now)()) continue;
