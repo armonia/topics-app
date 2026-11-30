@@ -1,3 +1,7 @@
+/**
+ * Heavy job placement: free node, queue with reason, refusal above the ceiling.
+ * @covers MACHINE-19
+ */
 import { describe, expect, test } from "bun:test";
 import type { OverflowMachine } from "../services/dispatch-overflow";
 import { placeHeavyJob } from "./heavy-placement";
