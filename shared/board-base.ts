@@ -331,6 +331,13 @@ export const VERSION_BUMP_RULE =
   "A VERSION BUMP IS ONE COMMAND, never the files by hand. The name you read in `package.json` (here `bun run bump [patch|X.Y.Z]`, and `bun run bump sync` to realign a tree that already drifted). The number is written in SEVERAL places and one of them is a GENERATED file (a lockfile): it is the only one nobody ever opens by hand, so it is the only one a manual bump forgets. It has already happened twice in one night. AND ON A CARD YOU DO NOT BUMP AT ALL: the number moves once per release, at landing, by whoever lands. Read on 2026-09-04: with fourteen cards in flight, the first one delivered carried its own bump, and every card bumping in parallel collides on all four files at land time.";
 
 /**
+ * What precedes a card's acceptance bar (`tasks.bar`) wherever an AGENT reads it:
+ * the kickoff envelope, `get_task`, `get_global_task`. One string, so the agent
+ * meets the same words in the brief and when it reads the card again.
+ */
+export const ACCEPTANCE_BAR_LABEL = "Acceptance bar (how this card is known to be done):";
+
+/**
  * How an agent offers a choice to the human on the board: its own pick first, marked.
  *
  * Measured on 2026-09-15 over 2,486 agent comments (45 days): 78 decisions went out
