@@ -1103,3 +1103,41 @@ dopo il push.
 #### Scenario: Dopo averlo aggiunto all'indice
 - **WHEN** il file viene aggiunto all'indice
 - **THEN** la riga torna verde e i cancelli lo leggono
+
+### Requirement: GATE-25 — I job Linux leggeri girano su un runner nostro quando c'e', su GitHub quando non c'e'
+
+Il 29/11/2026 la CI era ferma sul tetto di 20 job ospitati del piano Free di GitHub (20 in
+corso, 35 in coda) mentre 10 dei 16 runner e2e del nodo fisso stavano a vuoto: solo
+`prepare-e2e` ed `e2e` passavano dal nodo fisso, ogni altro job Linux (`changes`, `unit`,
+`gates`, `gates-2`, `growth`, `check`, `client-bundle`, `living-doc` e la riga `ubuntu` di
+`process-groups`/`tauri`) girava solo su `ubuntu-24.04`/`ubuntu-latest`.
+
+`scripts/light-placement.sh` SHALL dire, per ogni run, se un runner `permanent-light` del nodo
+fisso e' online E LIBERO (non occupato da un altro job) e SHALL restituire la sua label solo in
+quel caso, stringa vuota altrimenti.
+Il job `changes` (o chi decide per primo) SHALL leggere quella label anche quando il pool e'
+spento, SHALL cadere su `ubuntu-24.04` quando e' vuota, e NON SHALL restare in coda in
+attesa di un runner che non arrivera' mai. macOS e Windows NON SHALL usare questo pool.
+
+Il repo e' PUBBLICO: un job di una pull request da un FORK NON SHALL mai ricevere la label
+`permanent-light`, solo un push su main o una pull request dallo stesso repo possono.
+
+#### Scenario: pool `permanent-light` online e libero
+- **GIVEN** almeno un runner online e non occupato con la label `permanent-light`
+- **WHEN** gira un job leggero su un push a main o una PR dallo stesso repo
+- **THEN** il job SHALL girare su un runner `permanent-light`
+
+#### Scenario: pool `permanent-light` spento
+- **GIVEN** nessun runner online con la label `permanent-light`
+- **WHEN** gira un job leggero
+- **THEN** il job SHALL girare su `ubuntu-24.04` e NON SHALL restare in coda in attesa del pool
+
+#### Scenario: pool `permanent-light` online ma pieno
+- **GIVEN** uno o piu' runner online con la label `permanent-light`, tutti occupati da un altro job
+- **WHEN** gira un job leggero
+- **THEN** il job SHALL girare su `ubuntu-24.04` invece di accodarsi dietro il lavoro altrui
+
+#### Scenario: pull request da un fork
+- **GIVEN** una pull request aperta da un fork del repo
+- **WHEN** gira un job leggero
+- **THEN** il job NON SHALL ricevere la label `permanent-light`, in nessuna condizione del pool
