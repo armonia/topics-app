@@ -82,8 +82,8 @@ export function primaryTransport(baseUrl: string, token: string, doFetch: typeof
       });
       if (!res.ok) throw new Error(`upload of ${name} at ${offset}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
     },
-    /** Asks which files the receiver holds already; an old receiver or any failure answers nothing, and everything ships. */
-    async alreadyThere(files: SwitchManifest["files"]): Promise<string[]> {
+    /** Asks which files the receiver holds already; a refusal or any failure answers nothing and everything ships, but `note` says why. */
+    async alreadyThere(files: SwitchManifest["files"], note?: (line: string) => void): Promise<string[]> {
       const have: string[] = [];
       for (let i = 0; i < files.length; i += 500) {
         try {
@@ -91,10 +91,14 @@ export function primaryTransport(baseUrl: string, token: string, doFetch: typeof
             method: "POST", body: JSON.stringify({ files: files.slice(i, i + 500) }), headers: headers({ "content-type": "application/json" }),
             signal: AbortSignal.timeout(COMMIT_TIMEOUT_MS),
           });
-          if (!res.ok) return [];
+          if (!res.ok) {
+            note?.(`the receiver refused the lookup of pre-copied files (HTTP ${res.status}); every file ships again`);
+            return [];
+          }
           const body = await res.json().catch(() => null) as { have?: string[] } | null;
           have.push(...(body?.have ?? []));
-        } catch {
+        } catch (err) {
+          note?.(`the lookup of pre-copied files failed (${err instanceof Error ? err.message : String(err)}); every file ships again`);
           return [];
         }
       }

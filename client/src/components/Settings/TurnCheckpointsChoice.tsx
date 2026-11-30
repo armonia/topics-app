@@ -1,6 +1,5 @@
 import { type AppBehaviorSettings } from '../../lib/api';
-import { ToggleRow } from './ToggleRow';
-import { useT } from '@/hooks/useT';
+import { BehaviorToggle } from './BehaviorToggle';
 
 /**
  * The switch for automatic per-turn checkpoints.
@@ -27,18 +26,13 @@ export function TurnCheckpointsChoice({
   saving: boolean;
   onSave: (patch: Partial<AppBehaviorSettings>) => Promise<void>;
 }) {
-  const tr = useT();
   return (
-    <div className="border-t border-app-border pt-2">
-      <ToggleRow
-        label={tr('settings.turnCheckpoints.label')}
-        description={tr('settings.turnCheckpoints.blurb')}
-        value={settings.turnCheckpointsEnabled === true}
-        onChange={(v) => {
-          void onSave({ turnCheckpointsEnabled: v }).catch(() => { /* the section renders the error */ });
-        }}
-      />
-      {saving && <div className="pb-1 text-mini text-app-text-muted">{tr('settings.turnCheckpoints.saving')}</div>}
-    </div>
+    <BehaviorToggle
+      i18nKey="settings.turnCheckpoints"
+      field="turnCheckpointsEnabled"
+      value={settings.turnCheckpointsEnabled === true}
+      saving={saving}
+      onSave={onSave}
+    />
   );
 }
