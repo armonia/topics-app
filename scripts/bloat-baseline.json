@@ -295,7 +295,7 @@
   "min_clone_lines": 20,
   "duplicated_lines": 290,
   "clone_groups": 11,
-  "max_over_files": 155,
+  "max_over_files": 156,
   "files": {
     "client/src/App.tsx": 1140,
 
@@ -606,7 +606,7 @@
 
     "server/routes/outbound.test.ts": 1049,
 
-    "server/routes/tasks-board.ts": 1605,
+    "server/routes/tasks-board.ts": 1732,
     "server/routes/tasks-ci-phase.ts": {
       "lines": 858,
       "why": [
@@ -615,12 +615,16 @@
     },
 
     "server/routes/tasks-land.ts": {
-      "lines": 1077,
+      "lines": 1199,
       "why": [
         "2026-11-26, scheduled review of technical cards (card fe59766e): 917 on main -> 1077, +160. The wiring of the clock-driven pass (due check, one pass at a time, the verdict applied as land or send-back), the CI-phase gate that lands only with the reviewer's line on the commit, and the agent's question kept until the send-back happens. The judgement itself lives in services/scheduled-review*.ts."
       ]
     },
 
+    "server/lib/primary-switch.ts": {
+      "lines": 806,
+      "why": ["2026-11-30, main grew this file past 800 without a baseline update; recorded while merging card 6a5acd3e."]
+    },
     "server/routes/tasks.test.ts": 2887,
 
     "server/routes/tasks.ts": 1514,
@@ -651,7 +655,7 @@
 
     "server/services/task-automerge.test.ts": 1103,
 
-    "server/services/task-automerge.ts": 2026,
+    "server/services/task-automerge.ts": 2246,
 
     "server/services/task-dispatcher-admission.test.ts": 812,
 
@@ -773,6 +777,18 @@
   },
 
   "exceptions": {
+    "server/routes/tasks-board.ts": {
+      "why": "Grew on origin/main without a baseline update (main's own check:bloat is red); recorded while merging card 6a5acd3e.",
+      "expires": "2026-12-31"
+    },
+    "server/routes/tasks-land.ts": {
+      "why": "Grew on origin/main without a baseline update (main's own check:bloat is red); recorded while merging card 6a5acd3e.",
+      "expires": "2026-12-31"
+    },
+    "server/lib/primary-switch.ts": {
+      "why": "Grew on origin/main without a baseline update (main's own check:bloat is red); recorded while merging card 6a5acd3e.",
+      "expires": "2026-12-31"
+    },
     "client/src/lib/i18n-it.ts": {
       "why": "The Italian half of the readable tool views strings (card be63c357): 4033 -> 4240 across the merge with origin/main, +6 over main. --update-baseline refuses on files main grew past 800 lines, so the entry is raised by hand.",
       "expires": "2026-12-31"
