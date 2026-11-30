@@ -33,6 +33,7 @@ import {
   CONTEXT_FILES, MEDIA, UPLOADS, VIEWS, type InstanceDirs, type InstanceEntry, type InstanceKind,
 } from "./instance-files";
 import { findCliTranscript } from "./subagent-migration";
+import { workingSetMediaRelativePaths } from "./primary-switch-files";
 
 /** The tables whose row counts must be identical before and after the move. */
 export const SWITCH_TABLES = ["tasks", "messages", "topics"] as const;
@@ -237,16 +238,27 @@ const ATTACHMENT_ROOTS: Partial<Record<InstanceKind, InstanceEntry>> = {
  * same file under a second name, so it stays out of the bundle. Symbolic links
  * are never followed (`walkFiles` lists regular files only), and a name the
  * receiver's closed list refuses stays behind, like for the other kinds.
+ *
+ * `media/` alone is narrowed to its working set (MACHINE-24: what the DB
+ * cites, plus what changed in the last `MEDIA_RECENT_DAYS` days) whenever `db`
+ * is given — uploads, context files and views always travel whole. Without a
+ * `db` (a caller that has none, e.g. a test of the other kinds) `media/`
+ * travels whole too, as it always has.
  */
-export function collectAttachmentFiles(dirs: AttachmentDirs, shipped: readonly BundleSource[] = []): BundleSource[] {
+export function collectAttachmentFiles(
+  dirs: AttachmentDirs, shipped: readonly BundleSource[] = [], db?: Pick<Database, "query">,
+): BundleSource[] {
   const shippedTranscriptIds = new Set(shipped.filter((f) => f.name.startsWith("transcripts/")).map((f) => f.name.split("/").pop()));
   const out: BundleSource[] = [];
   for (const entry of Object.values(ATTACHMENT_ROOTS)) {
-    const { prefix } = entry;
+    const { prefix, kind } = entry;
     const root = instanceEntryPath(entry, dirs);
+    const workingSet = kind === "media" && db ? new Set(workingSetMediaRelativePaths(db, root)) : null;
     for (const source of walkFiles(root)) {
       if (prefix === "claude-transcripts" && shippedTranscriptIds.has(relative(root, source))) continue;
-      out.push({ name: `${prefix}/${toBundlePath(relative(root, source))}`, source });
+      const bundlePath = toBundlePath(relative(root, source));
+      if (workingSet && !workingSet.has(bundlePath)) continue;
+      out.push({ name: `${prefix}/${bundlePath}`, source });
     }
   }
   return out.filter((f) => bundleTarget(f.name) !== null);
