@@ -1,0 +1,20 @@
+/**
+ * The kickoff envelope must name the checks that sent cards back in review.
+ * @covers PREVENV-01
+ */
+import { describe, expect, test } from "bun:test";
+import { CODE_GATES_RULE } from "../../shared/board";
+import { readDispatcherSource } from "../helpers/dispatcher-source";
+
+describe("kickoff names the delivery checks", () => {
+  test("the rule carries the four commands", () => {
+    for (const cmd of ["check:spec-coverage", "check:migrations", "gen-migrations-manifest", "git cat-file -e"]) {
+      expect(CODE_GATES_RULE).toContain(cmd);
+    }
+    expect(CODE_GATES_RULE).toContain("RED on the base");
+  });
+
+  test("buildKickoff injects that rule", () => {
+    expect(readDispatcherSource()).toContain("`- ${CODE_GATES_RULE}`");
+  });
+});
