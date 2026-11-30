@@ -701,7 +701,7 @@ export interface WSStreamErrorMessage {
   sessionKey: string;
   error?: string;
 }
-/** Marker di confine di compattazione (CHAT-COMPACT-01), come arriva da
+/** Marker di confine di compattazione (CHAT-COMPACT-07), come arriva da
  *  `GET /api/history`. UNA dichiarazione in shared/types.ts: la copia locale
  *  ometteva `topicId` e `sessionKey`, che il server manda comunque. */
 export type { StoredCompactionMarker as CompactionMarker } from '../../../shared/types';
