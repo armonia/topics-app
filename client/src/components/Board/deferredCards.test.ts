@@ -1,3 +1,6 @@
+/**
+ * @covers BOARD-DEFER-01
+ */
 import { describe, expect, test } from 'bun:test';
 import { isDeferred, parseDeferHorizon, splitDeferred } from './deferredCards';
 
