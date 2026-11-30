@@ -696,3 +696,36 @@ motivo reale.
 - **GIVEN** nessuna PR, oppure una testa diversa, oppure main locale avanti
 - **WHEN** il land parte
 - **THEN** SHALL ricadere sul merge locale
+
+### Requirement: LAND-22 — Una CI senza verdetto trattiene il land, non lo passa per verde
+
+Su una board in `ciPhase: after`, un land chiesto da una persona (bottone, quick
+reply, trascinamento in Done, `POST …/land`) SHALL aspettare quando il verdetto
+è `unknown` e almeno una riga `github-ci:*` è `notMeasured`: niente merge, il
+`land_intent` SHALL restare, e la card SHALL portare una nota che nomina il
+commit. Il controllo SHALL stare nel collo di bottiglia comune a tutti questi
+gesti, non in `checksRedGate`, che accusa solo `fail`. SHALL restare esenti: un
+`force` esplicito, `superseded`, la card che ripara una `main-ci-red`, il modo
+`before` e una board senza righe CI. Le run completate senza nessun job sul
+commit consegnato SHALL essere rilanciate da sole, al massimo un tentativo ogni
+dieci minuti e sei per commit, contati sulla card; una run con job, rossa
+inclusa, NON SHALL essere rilanciata.
+
+#### Scenario: check muti, approve umano
+- **GIVEN** una card in review con verdetto `unknown` e una riga `github-ci:*` `notMeasured`
+- **WHEN** una persona approva, manda `POST …/land` o la trascina in Done
+- **THEN** NON SHALL fondere nulla; la card SHALL restare con `land_intent` e la nota
+
+#### Scenario: il gesto esplicito passa comunque
+- **GIVEN** la stessa card
+- **WHEN** il gesto è `POST …/land` con `force: true` (bottone «Landa comunque» o «Landa e pubblica»)
+- **THEN** SHALL fondere
+
+#### Scenario: «Approva comunque» non promette un merge
+- **GIVEN** la stessa card, su una board in `ciPhase: after`
+- **WHEN** una persona manda `POST …/review` con `approve` e `force: true` («Approva comunque»)
+- **THEN** la nota della trattenuta NON SHALL indicare questo gesto come la via per fondere: la via è «Landa comunque»
+
+#### Scenario: le esenzioni restano esenti
+- **GIVEN** una card `superseded`, una card `main-ci-red:`, una board in modo `before`, o una board senza righe CI
+- **THEN** NON SHALL applicarsi questa trattenuta
