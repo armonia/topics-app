@@ -89,17 +89,17 @@ describe("ci.yml: a job waits only for the jobs whose result it reads", () => {
     expect(idle).toEqual([]);
   });
 
-  // `changes` only, and only to skip a tree a pull request run already judged: it
-  // ends a median 15 s after `gates` starts (80 runs, 23/11/2026), not the 14
-  // minutes of `unit` this test was written against.
-  it("the measuring job starts with the run: it needs only the 15-second `changes`", () => {
-    expect(needsOf("gates")).toEqual(["changes"]);
+  // `changes` and `light-placement`, both fast (a median 15 s and under 2 minutes),
+  // and only to skip a tree a pull request run already judged or to pick the runner:
+  // not the 14 minutes of `unit` this test was written against.
+  it("the measuring job starts with the run: it needs only the fast `changes` and `light-placement`", () => {
+    expect(needsOf("gates").sort()).toEqual(["changes", "light-placement"]);
     expect(jobBody("gates")).toMatch(/^ {4}if: \$\{\{ !cancelled\(\) && needs\.changes\.outputs\.proven != 'true' \}\}$/m);
     expect(stepsOf("gates").length).toBeGreaterThanOrEqual(10);
   });
 
   it(`the board's job \`${UNIT_JOB}\` needs the unit jobs and the gates, and runs even when they are red`, () => {
-    expect(needsOf(UNIT_JOB).sort()).toEqual(["changes", "gates", "gates-2", "unit"]);
+    expect(needsOf(UNIT_JOB).sort()).toEqual(["changes", "gates", "gates-2", "light-placement", "unit"]);
     expect(jobBody(UNIT_JOB)).toMatch(/^ {4}if: \$\{\{ !cancelled\(\) && needs\.changes\.outputs\.proven != 'true' \}\}$/m);
   });
 
