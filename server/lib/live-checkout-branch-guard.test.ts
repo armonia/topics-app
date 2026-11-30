@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { buildClaudeArgs } from "../providers/claude/args";
-import { LIVE_CHECKOUT_GUARD_CMD } from "./live-checkout-branch-guard";
+import { evaluateBranchChange, LIVE_CHECKOUT_GUARD_CMD } from "./live-checkout-branch-guard";
 
 const sh = (cwd: string, cmd: string) => spawnSync("sh", ["-c", cmd], { cwd, encoding: "utf-8" });
 const git = (cwd: string, args: string) => sh(cwd, `git ${args}`);
@@ -68,6 +68,17 @@ describe("live checkout branch guard", () => {
       `git -C ${live} checkout -b x`, `cd ${live} && git checkout -B x`, "echo hi; git checkout card"]) {
       expect(runHook(c, c.includes(live) ? root : live).status).toBe(2);
     }
+  });
+
+  it("ignores heredoc bodies but still sees commands around them", () => {
+    // Every directory is a live checkout: only the command text decides.
+    const liveGit = () => "/r/.git\n/r/.git";
+    const check = (command: string) => evaluateBranchChange({ command, cwd: "/r" }, liveGit);
+    const body = "cat <<'EOF' > notes.md\ngit checkout main\ngit switch -c x\nEOF";
+    expect(check(body)).toBeNull();
+    expect(check("cat <<-EOF\n\tgit checkout card\n\tEOF")).toBeNull();
+    expect(check(`${body}\ngit checkout card`)).not.toBeNull();
+    expect(check("git checkout card <<EOF\nx\nEOF")).not.toBeNull();
   });
 
   it("leaves a linked worktree and file restores alone", () => {
