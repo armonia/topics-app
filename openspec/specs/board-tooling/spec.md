@@ -188,3 +188,20 @@ SHALL dire che la versione manca.
 #### Scenario: nessuna versione fissata
 - **WHEN** la cartella non ha `.bun-version`
 - **THEN** il PATH del figlio non cambia
+
+### Requirement: PREVIEW-DATA-01 — Ogni avvio dell'anteprima parte da un database nuovo
+
+La cartella dati dell'anteprima di una card (`/tmp/topics-preview-<porta>/data`)
+SHALL essere azzerata prima di lanciare il server, così che un database lasciato
+da un'altra card su quella porta non raggiunga mai il server nuovo. Il bundle
+del client nella stessa cartella radice NON è dati e SHALL restare in cache fra
+un avvio e l'altro.
+
+#### Scenario: la porta ha il database di un'altra card
+- **WHEN** l'anteprima riparte su una porta la cui cartella dati contiene
+  `topics.db` di un'altra card (con migration che questo ramo non ha)
+- **THEN** quel file non esiste più quando il nuovo server legge la cartella
+
+#### Scenario: il bundle resta
+- **WHEN** l'anteprima riparte sulla stessa porta
+- **THEN** il bundle già costruito nella cartella radice non viene toccato
