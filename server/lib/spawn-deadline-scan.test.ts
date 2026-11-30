@@ -23,6 +23,7 @@ const SERVER = join(ROOT, "server");
 
 /** Calls that have NO deadline by choice. `snippet` is a piece of the call's line. */
 const LONG_LIVED: Array<{ file: string; snippet: string; why: string }> = [
+  { file: "server/services/keep-awake.ts", snippet: "spawn(c.cmd, c.args", why: "the sleep-inhibit helper: held for as long as a turn is in flight, released by us or by its own pid watch when the server dies" },
   { file: "server/webrtc-bridge.ts", snippet: "spawn(bin, [\"--socket\"", why: "WebRTC bridge daemon: lives as long as the server" },
   { file: "server/providers/exec-turn.ts", snippet: "spawn(bin, args", why: "the one-shot completion child (Codex, Muse): killed by its own timer, armed right after the spawn, at the caller's `timeoutMs` capped by PROVIDER_TURN_TIMEOUT_MS" },
   { file: "server/providers/muse.ts", snippet: "spawn(bin, args", why: "an agent turn: governed by the turn's abort, not by a fixed deadline" },
