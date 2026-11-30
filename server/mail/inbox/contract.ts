@@ -4,11 +4,11 @@
  *   {"op":"list","cursor":<text|null>,"sinceMs":<epoch ms>,"limit":<n>}
  *     -> {"messages":[Message...],"cursor":<text|null>,"more":<bool>,"expired":<bool>}
  *   {"op":"read","id":"..."}  -> {"body":"..."}
- *   {"op":"draft",...}        -> {"id":"..."}   (optional)
+ *   {"op":"draft","key":"...","replyTo":"<message id>"} -> {"id":"..."}   (optional; the key never repeats a draft)
  *
  * `expired: true` means the cursor is no longer known to the provider: the core
  * asks again with no cursor and a window start (`sinceMs`), never "from now".
- * `list` feeds the receiving round; `read` is the one call of `read_mail` (mail/read); `draft` belongs to a later track.
+ * `list` feeds the receiving round; `read` is the one call of `read_mail` (mail/read); `draft` is called by the rules (P9) and never sends anything.
  */
 import { createSpawnAdapter, type AdapterResult, type AdapterRunner } from "../../schedule/deliver/adapter";
 import { withoutGatewayToken } from "../../lib/child-env";
@@ -121,4 +121,17 @@ export function commandListAdapter(box: Mailbox, runner: AdapterRunner = default
 
 export function commandReadAdapter(box: Mailbox, runner: AdapterRunner = defaultRunner()): ReadAdapter {
   return async (id) => parseReadResponse(await runAdapter(box, runner, { op: "read", id }));
+}
+
+/** The optional `draft` op: an empty reply draft for a message. The key is the same on every try, so the adapter can drop a repeat. */
+export function commandDraft(box: Mailbox, runner: AdapterRunner = defaultRunner()) {
+  return async (request: { key: string; replyTo: string }): Promise<string> => {
+    if (!box.adapter?.canDraft) throw new AdapterError(`mailbox ${box.name} cannot prepare drafts`);
+    const stdout = await runAdapter(box, runner, { op: "draft", ...request });
+    try {
+      const id = (JSON.parse(stdout) as { id?: unknown }).id;
+      if (typeof id === "string" && id) return id;
+    } catch { /* falls to the error below */ }
+    throw new AdapterError("the adapter answered no draft id");
+  };
 }
