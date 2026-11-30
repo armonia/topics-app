@@ -1,0 +1,65 @@
+/**
+ * Starts the periodic opener of project pauses (USAGE-32/30) and fans a
+ * transition out to everyone who has to see it: the `project:quota` frame to
+ * every window, one bell row per pause, and the owner's own channel outside
+ * the app (silent unless `TOPICS_OWNER_ALERT_COMMAND` is configured).
+ */
+import { recordSystemNotice } from "../attention/system-notices";
+import { sendOwnerAlert, parseOwnerAlertCommand } from "../services/project-pause-alerts";
+import { announcePauseOpened } from "../services/project-pause-announce";
+import { sendPushToAll } from "../push-service";
+import { projectQuota } from "../usage/project-quota";
+import { projectPauseInfo } from "../services/project-pause";
+import { runProjectQuotaPauseSweep } from "../services/project-quota-sweep";
+import { fireProjectResumed } from "../services/turn-gate";
+import type { AppContext } from "../types";
+
+const SWEEP_EVERY_MS = 60_000;
+const SWEEP_DELAY_MS = 45_000;
+
+export function startProjectQuotaSweep(ctx: AppContext, baseUrl: string): void {
+  const nameOf = (projectId: string): string => {
+    try {
+      return (ctx.db.query("SELECT name FROM projects WHERE id = ?").get(projectId) as { name?: string } | null)?.name || projectId;
+    } catch { return projectId; }
+  };
+  const broadcast = (projectId: string, points24h: number | null): void => {
+    const info = projectPauseInfo(ctx.db, projectId, points24h);
+    ctx.broadcastToAll({ type: "project:quota", projectId, paused: info.paused, reason: info.reason, limit: info.limit, points24h: info.points24h });
+  };
+
+  const topChatsOf = (projectId: string) => {
+    const row = projectQuota(ctx.db).projects.find((p) => p.projectId === projectId);
+    return (row?.topChats ?? []).slice(0, 2).map((c) => ({ title: c.title, surface: c.surface, points24h: c.points24h, model: c.model ?? null }));
+  };
+
+  function run(): void {
+    try {
+      runProjectQuotaPauseSweep(ctx.db, {
+        onPauseOpened: (projectId, points24h) => {
+          broadcast(projectId, points24h);
+          announcePauseOpened({
+            baseUrl,
+            nameOf,
+            limitOf: (id, points) => projectPauseInfo(ctx.db, id, points).limit,
+            topChats: topChatsOf,
+            recordNotice: recordSystemNotice,
+            sendAlert: (text) => { void sendOwnerAlert(parseOwnerAlertCommand(), text); },
+            sendPush: (p) => { sendPushToAll(p as never).catch((err) => console.warn("[project-pause] push failed:", err?.message || err)); },
+          }, projectId, points24h);
+        },
+        onPauseClosed: (projectId, points24h) => {
+          broadcast(projectId, points24h);
+          fireProjectResumed(projectId);
+        },
+      });
+    } catch (err) {
+      console.warn("[project-quota] sweep round skipped:", (err as Error).message);
+    }
+  }
+
+  setTimeout(() => {
+    run();
+    setInterval(run, SWEEP_EVERY_MS).unref?.();
+  }, SWEEP_DELAY_MS).unref?.();
+}

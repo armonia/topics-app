@@ -2,27 +2,75 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.45 — 2026-11-30
+
+### Correzioni
+- **review-sweep** · interrupted measures no longer consume a review try
+- **review-sweep** · pause after an interrupted measure too, not only after a verdict
+
+### Sotto il cofano
+- Model token rotation: drained-node one-shot, root-only env file, settings written as topics, real health check, flock; no server change
+- force (approve anyway) clears the red-checks gate only, not the merge-off hold
+- Spec-flow come mappa unica: requisiti per «tutto sul server» e id senza doppioni (#2027)
+
+## 2.5.44 — 2026-11-29
+
+### Sotto il cofano
+- Uno stop macchina su un turno vuoto di un lavoro programmato lascia la nota di stop: la ripresa al riavvio non rimanda il prompt
+
 ## 2.5.43 — 2026-11-29
 
 ### Sotto il cofano
+- **e2e** · chat-rows-layout keeps the reading the poll accepted instead of measuring again
+- Ripasso a orario: cede al freno risorse e a un tetto giornaliero di giudizi
 - Lavori agente: un turno chiuso con avviso (rifiuto, max_tokens, vuoto) chiude in errore, non ok
+- Ripasso a orario: corsia condivisa col cancello dei check e tetto giornaliero dei giudizi nel DB
+- Test the router's node checkout wiring through an exported factory
+- approve closes a card the audit shows on main (witnessed or not), same reading as hasDeliveryToMerge
+- Ripasso a orario: tabella dei giudizi in migrazione, test della corsia occupata, commento sul tetto reale
+- Declare the requirement covered by the router node checkout test
+- Lavori programmati 5/8: ritenti, tetto di durata e freni per i lavori con agente
+- **e2e** · chat-rows-layout scrolls the live row in one atomic page read
+- Test that tryLand writes the stale-checks note only for checks on another commit
+- Ripasso a orario: il trigger sul verde parte dopo che la gamba ha rilasciato la corsia
 - Repair-order realign reports back through onRealigned
+- name the cause when the continuous copy dies
+- Dà al beforeAll della porta chat un tetto di 60 s contro i rossi sotto carico
+- write D20 visual proof for 6 file(s)
+- Il tetto di durata chiude il giro timeout dall'esito del drain, non da turnOpen dopo lo stop
+- Declare KANBAN-LAND-NODE-CHECKOUT-01 in the kanban spec
+- approve waits for the land only when hasCodeToLand (shared with the client's land button)
+- rename evidence type
+- Il tetto di durata ferma il turno dalla route di abort (uccide il processo del provider), non dal solo controller
+- check-design-system back to --changed on pull requests until node cards get a visual proof
+- Pause gate: a scheduled job body is an automation; one shared definition of a machine turn
+- declare MACHINE-08, the requirement replica-doctor proves
+- Model proxy token: root-only EnvironmentFile, two-token rotation with detached swap, real-call health check and rollback
+- Hand the reorder commit to the realign caller
 
 ## 2.5.42 — 2026-11-29
 
 ### Correzioni
 - **chat** · an answered question that still reads running keeps its one-line recap instead of auto-opening its card
 
+### Sotto il cofano
+- pin the kind of the land note in a test; fix the approve note wording (it/en)
+- **e2e** · chat-rows-layout reads the rows in one atomic page read, not through detachable handles
+- Ripasso a orario più rapido: 3 posti, parte al verde, un verdetto per commit, log per verdetto
+- il goal giudicato durante la pausa riparte con Continua; baseline bloat unita
+
 ## 2.5.41 — 2026-11-29
 
 ### Sotto il cofano
 - nodes/runs: a backlog copy blocked by a live dependent stays claimable, blocks the resend too
 - Mail in attesa: la spec chiude il cassetto sul telefono e accetta l'etichetta in elenco
+- dup baseline: +7 righe dal cancello di pausa
 - Realign su origin/main; test dei lavori agent riusano migratedDb, runsOf e insertJob dei comandi (check:dup sotto baseline)
 
 ## 2.5.40 — 2026-11-29
 
 ### Sotto il cofano
+- approve on a not-merged branch with auto-merge off keeps the card in review
 - Mail read: read_mail through the adapter, search_mail over received headers, text in a frame it cannot close
 - Mail read: one MAIL_TOOLS spread keeps tool-catalog under the bloat threshold
 - Mail in attesa: banner su card e chat, elenco delle attese aperte, stati visibili (P6)
@@ -43,8 +91,11 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 
 ### Correzioni
 - renumber D20 visual-proof requirement to KANBAN-129 after merge clash with the snooze feature's KANBAN-128
+- **review** · approve on a board with auto-merge off keeps the card in review unless the work is already on main; land-button words queue the land
 
 ### Sotto il cofano
+- Fix with a route test: a message sent by an agent is not a person's turn
+- Dichiara cosa copre il test fromAgent
 - Node row takes the hostname the node reports, so a primary switch finds a node paired through a tunnel
 - **design** · pin spec-flow 0.8.1 and record the native-tag debt
 - Revert «Merge pull request #1893»: PANE-03b rosso su main solo con questo ramo
@@ -69,12 +120,14 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Il riallineamento riordina il manifest delle migration anche quando main è già dentro il ramo (fusione a mano con merge=union)
 - Re-run CI for the node hostname and identity fixes
 - Riporta sotto i tetti di bloat il riordino del manifest
+- Test the real nodeDeliveryCheckout closure, not a stand-in
 - Il riordino del manifest migration funziona anche sui rami piantati senza worktree
 - Lavori programmati: porta della chat vera per l'azione agent, esecutore registrato al boot, testo finale su stdout_tail, archivio al spegnimento
 - Il riordino del manifest migration controlla il commit e la rigenerazione, e lo dice nel log
 - Re-run CI: e2e chat red unrelated to the node hostname and identity changes
 - Realign su origin/main; agent-chat-door test dichiara @covers SCHED-05
 - Bound the group scan's mkdir retry so a dead TMPDIR cannot spin a leader forever
+- Auto-land and node meter say why a card is stuck on stale checks
 - a live body follows its content height instead of stepping; swap-exhausted test waits for the round, not a clock
 - the content follower keeps its height across renders
 - keep the callback ref in an effect (lint)
@@ -114,6 +167,8 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Time zone follows the user: local schedules, long-lived processes, clock line in every envelope, setting in Appearance
 - ciclo di vita: le 14 perdite trovate dalla revisione, e l'invio tagliato resta aperto per Attilio
 - Recalculate local cron schedules when the zone changes; read hour histogram and floating iCal times in the user's zone
+- Release held turns together, announce owner alert asynchronously, pin agent messages vs check-ins and quota routes in sw.js
+- Record the size of i18n-en and tasks/status after the pause strings, with live exceptions
 - @covers MACHINE-08 on the primary tray test, add the delta spec
 - Renumber the time zone migration: 20261128110000 was taken by the card snooze on main, so the live DB would have skipped it
 - Fix CI reds: outbound set with primary:hold, deadline on claim command, banner without raw px
@@ -126,6 +181,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - **board** · asse memoria, il padding sinistro cresce con le cifre del massimo
 
 ### Sotto il cofano
+- Follow the branch tip for a node checkout when deliveryCommit is stale
 - niente fusione su un file in parte in stage, niente scritture sopra un agente
 - wiring test for the 15 s beat
 - node-pool: il bundle porta al nodo solo i commit che origin non ha
@@ -148,9 +204,13 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 
 ### Sotto il cofano
 - node-pool: handover gate on Linux, best-effort local machine id write (T5 review)
+- Fix sweep remeasure losing the realign's commit for a planted node branch
 - Mail waits: realign with origin/main, record status.ts growth and dup baseline after merge
+- continuations are automations (hookNudge gated), push buttons and alert ranking, check-in gate test, restart caveat, minor fixes
 - record D20 visual-proof wiring growth in the bloat baseline
+- Rename ranking identifiers to English words
 - Mail waits: use example.* domains in address.ts RFC 5322 comment
+- Keep client/public/sw.js identical to public/sw.js
 - Mail waits: add wait_for_mail and cancel_mail_wait to TOPICS_BRIDGE_TOOLS
 - ciclo di vita senza perdite, sette tracce e una barra sola
 - il viaggio dentro la barra (altra rete, sonno, fuso)
@@ -174,13 +234,18 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Mark the two test-only exports of the primary claim internal, so production dead code stays at zero after the merge with main
 - visual proof for the popover (card-snooze)
 - Etichetta famiglia: il figlio in piccolo (token mini), la madre a token compact
+- Regenerate migrations manifest after merging main
 - Mail waits: RFC 5322 sender, DMARC bound to the sender's domain, claim held on the wait, cancel releases the card
+- Visual proof of the pause strip at 375/768/1440/3440 for the touched UI files
+- Test del cablaggio del riallineamento sul checkout di nodo e conteggio deriva senza i commit di main
 - Mail waits: claim hold on the scheduled_by line, English comment and name in mail-wait tools, lower dup baseline
 - Regenerate the embedded migrations manifest after the wake_at rename
 - send_mail chat confirmation: end-to-end wiring test, prefer the pending twin, one entry for question and answer, 400 on an empty answer
 - Pastiglie riga Board: il nome della madre viene dall'indice completo, mai dall'id nudo
 - Mail waits: tag the right rules, catalog the two new MCP tools, test the forged-sender parser
 - Fix gates-ci red on the agent action of scheduled jobs
+- Test del drift falso dopo due riallineamenti (card f8d676eb): i commit di main non contano come aggiunti dopo
+- Fix type narrowing on RealignOutcome.commit for the unmeasured-gates fallthrough
 - UTC-normalized wake, fresh mandate on release, beat wiring tested, sturdier sweep tests
 - trim status.ts under the bloat ceiling
 
@@ -194,6 +259,9 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - viewer-zone chip, primitives in the popover, KANBAN-127
 - send_mail chat confirmation after a restart: the click is bound to the message (digest), not to the chat row
 - node-pool: role from the server's own machine id, no empty-registry primary, tunnel liveness tied to our ssh (T5 review)
+- Project quota: limit_none arrives by its own additive migration (table is live since 20261119); test from the live schema
+- Drop unused join imports
+- Trace live-schema test to USAGE-29
 
 ## 2.5.31 — 2026-11-28
 
@@ -206,6 +274,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - send_mail chat click on a row the register already settled: answer done, touch nothing (no error painted on a sent mail)
 - Land gates: install ceiling is a total budget, tests follow runBounded, route unmeasured path tested
 - **e2e** · aggiorna durate shard dal nightly del 2026-11-28 [skip ci]
+- Move noteStaleChecks out of tasks-ci-phase.ts to clear the bloat gate
 - Mail waits: wait_for_mail writes one row, one wake, one deadline
 
 ## 2.5.30 — 2026-11-28
@@ -217,6 +286,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Land gates: unmeasured is not a conflict in the pre-review realign, install has a ceiling, wiring tested
 - Pane store snapshot: exit flush always writes, dedupe tests, LEAK-03 spec describes the real mechanism
 - send_mail confirmation in chat after a restart: the click on the panel sends from the register row
+- Node meter: reattach the checkout to the realigned commit before measuring
 - node-pool: one writer on the primary, the Mac as a node through its own outbound tunnel (T5)
 - **board** · move the workflow-row tests to their own file (bloat ceiling)
 
@@ -259,12 +329,16 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Pane store snapshot: write on every sequence tick but skip identical content (fixes remote updates not persisting)
 - Primary switch: the receiver refuses before the commit a replica it cannot stop or a folder it cannot write, a failed replica stop throws before anything moves, and the sender retires only once the new primary confirms its restore; a failed restore is dropped and the sender stays the primary
 - Pane store snapshot: leave the lastSeq counter out of the content comparison
+- Project pause: no limit for rowless projects until 64b1f052 (single point: resolveProjectLimit)
 - design-baseline: registra TopSessionsSection (debito di un file nuovo di main)
 - node-pool: resolve HERE through symlinks, slots from env
 - Mail inbox: declared mailboxes, a receiving round with a cursor, a Gmail reference adapter
+- use design-system primitives (gate)
 - Node delivery meter runs up to 3 checkouts at once; review remeasure count persists on the card
 - Primary switch: the receiver asks again after the replica stop and right before the rename whether anyone holds the DB, the CLI prints a switch warning and exits 3, the legacy VAPID keys are copied and left in place, and the owner-only restore test runs on the new flow
 - il selettore del dropdown segue la classe max-h-75
+- Revert "TopSessionsSection: use design-system primitives (gate)"
+- Design baseline: TopSessionsSection raw controls (primitives would raise deadcode-prod)
 - Sidebar top sessions: use design-system Button and TextField, clearing the red design gate on main
 - Review checks: put the repo's pinned Bun first in the child PATH
 - Declare what the pinned-bun test covers
@@ -274,6 +348,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Mark the ui kit exports that the production graph now reaches but does not use
 - Remeasure store: fix reserved-word alias, add real-DB test, regenerate manifest, order TASKS_DDL columns
 - Record pre-existing design-system debt for TopSessionsSection (main merge)
+- Pause tests: explicit 10 point limit row (no row means no limit)
 - Mail inbox tests declare the requirements they cover
 - Primary switch: the tests import the replica settings and the restore status file from their own modules, so production keeps no export only a test reads
 - Revert "fix(design-system): TopSessionsSection uses Button/TextField primitives"
@@ -281,9 +356,11 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Solo Mac vince sul machine_id lasciato da un nodo; test del pin alla creazione
 - Review sweep: remeasure store is required, tasks.test fixture covers remeasure columns
 - Mail inbox: Gmail reads in chunks, the lease outlasts the longest round, tests catch doubles
+- Project quota: meter shows spend with no limit; brake-born rows leave the limit unset (limit_none); docs aligned
 - Land gates: install deps in the realign worktree, unmeasured verdict, pre-review gates
 - Primary switch: after the rename the copy set aside is asked who holds it, and a replica a supervisor restarted while lsof answered undoes the rename and refuses
 - baseline follows the scores that rose tonight [skip ci]
+- Drop DEFAULT_LIMIT_24H_PCT (unused in production)
 
 ## 2.5.28 — 2026-11-28
 
@@ -498,6 +575,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ### Sotto il cofano
 - **dispatch** · the resting-seat tests fit under the file's bloat ceiling
 - Prioritize human-confirmed lands in the review remeasure sweep
+- Re-measure on origin/main 542bacb7d: remaining reds reproduce on a clean checkout of it
 - Etichetta «madre · figlio» per i sottoprogetti accorpati
 - rerun the touched-test check after a load-induced relay flake
 - **relay** · retry tsc file listing once under load before judging the program
@@ -636,11 +714,14 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - primary-role-two-servers: boot the children with the worktree opt-out
 - Pace the fake CLI of two re-adoption tests with an in-process timer
 - pty-bridge-mjs: attach the probe listeners before connecting
+- Project limit: one function the pause gate, the meter and the menu all read
+- Declare what the single-source limit test covers
 - late-scan-route-grace: keep the daemon socket under Bun's 104 byte limit
 - the refusal to archive names the card, and stops refusing for a blocker that stays
 - Child watch: skip the stale sweep while the database is closed
 - task-diff-file git-hung: give the complete-blob case a long git deadline
 - git-watcher test: widen the wait for a broadcast with the machine's time slack
+- Re-measure: late-scan and pty-bridge are red on origin/main 63d80238c too
 - cache-keepalive test: turn the event loop while settling, the token read is real I/O
 - numbered fake CLI: English name for the line end index
 - no new command starts while the Mac load is over 2 per core (card 9fecea98)
@@ -840,6 +921,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Lock the lower duplication count in the bloat baseline
 - Toglie il re-export morto dei parse dei check e fissa la duplicazione a 290
 - e2e-video-size test: spawn the running bun binary so it also works on Windows
+- Align bloat baseline and drop dead re-exports after merging main
 - La spazzata del land-push spinge main una volta per repo, e ripete un rifiuto solo se cambia
 - Una corsa vecchia che il nodo non ha più non si scrive come errore
 - Un transcript troppo grande per cercarci un fork si dice una volta, non a ogni giro
@@ -849,6 +931,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Land refuses an unmeasured delivery on every path, not only the automatic one
 - merge main inside a sibling worktree that already has it open
 - Traccia il test dell'adozione da parte del genitore con il requisito PROCESS-13
+- Point three contract tests at the modules main split out of tasks/shared.ts
 - declare BROWSER-LOGIN-01, move the login branch out of browser-bridge (card 2d18548c)
 - Drop unused imports from tasks/shared-constants.ts (lint red on main)
 - Land through the pull request only when its head is the commit to land
@@ -882,9 +965,13 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - **restart-gate** · the vacuum and the auto-land read what WORKS, a parked card is not working
 
 ### Sotto il cofano
+- Fix imports after merge
 - serialize process-groups and tauri macOS legs
+- Wire the project quota sweep at boot: frame, bell row, owner alert, resume on close
 - Disk budget: fix deadcode-prod/untraced-tests gates, make legacy transcript readers gz-aware
 - tauri runs whatever process-groups ends with
+- Re-measure the delivery: the red files are environment failures that also fail on a clean main
+- Re-measure the delivery under lower load
 - **restart-gate** · the wiring test reads the split stream count
 - **restart-gate** · English name for the vacuum test db
 - Replace real names in the client with fictitious ones (ORBIT, Alfa Impianti)
@@ -1395,25 +1482,42 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ## 2.4.62 — 2026-11-21
 
 ### Sotto il cofano
+- Project pause: engine on top of the quota meter (reconcile both ways, turn gate core, routes, sweep)
+- Project pause: gate the goal nudge/judge, fix test typecheck, topic-project helper
+- Project pause: closing tests on the gate read, burned-since-open log line in the sweep
 - a capo vero nella condizione del prep fermo (un \n letterale passava «n» come argomento in più)
 - Le righe CI portano la testa del loro giro: un verde della testa precedente non diventa pass della nuova
 - Fondi 4 copie di sleep con timer unref in server/lib/unref-sleep
 - Land senza niente da fondere: chiude la card solo se il ramo è verificato vuoto; la decisione non si riprova (logica in tasks-land-nothing.ts)
+- Project pause: client store, strips in chat and board, red meter, project link
 - tasks-land-nothing: tipo del broadcast dal core
+- Project pause: gate the boot resume and the command, sub-agent and card wakes (parked, released on Continua)
+- Project pause: gate send_to_agent, spawn_agent, agent chat and the /api/chat door (hold, not drop)
+- Project pause: English comments and identifiers in the engine files
+- Project pause: dispatcher resume gate, queue reason project-paused, node runs refuse a paused project
 - Daily dependency audit workflow and 24h reboot-required warning (SEC-01 T4)
+- Project pause: keep client types comment in English
 - MACHINE-08: servers without Topics measured over read-only SSH
 - SEC-02: mask secrets in tool arguments and output before storing and before replaying to the model
 - Un check di sicurezza rosso apre una card sola e la chiude quando torna verde (MACHINE-07)
+- Project pause: declare test coverage, record bloat baseline for the node tests
 - Singular day in reboot-required warning (SEC-01 T4)
 - runsOf restituisce RunRow invece di Record<string, any>
+- Mark the test-support row type as allowed any (budget)
 - --production gives a credible verdict, with a ratchet gate (check:deadcode-prod)
 - Una riga CI di un'altra testa si rilegge sulla testa nuova invece di chiudere il giro
 - I tipi dei lavori programmati hanno un nome loro, non quello di un tipo del client
 - La pulizia dei segreti cerca il DB dove sta davvero
+- Project pause: register project:quota, rename the server pause type, deadline on the owner alert
+- Declare coverage on the machine security alert tests (gates:fast)
 - La pulizia dei segreti non riporta indietro le righe scritte nel frattempo
 - move test-only exclusions from ignore to production-only project negations
+- Allow fixture words ubuntu, aws, pem in the identifier check
 - I test degli avvisi di sicurezza dichiarano MACHINE-07
+- Identifier baseline: pem is now an allowed word
+- Project pause e2e: shoot each width on a fresh page, 1440 is the hard check
 - pem, aws e ubuntu sono parole del progetto per il cancello dei nomi
+- Project pause e2e: 1440 shot reuses the open windows, narrow widths on fresh pages
 - Nomi inglesi nel test dell'oscuramento dei segreti
 - Nodo fisso: la CI ha la precedenza sulla CPU (ci.slice 500, Topics 100) anche in un nodo rifatto da zero
 

@@ -173,7 +173,7 @@ interface MessageListProps {
   isMobile: boolean;
   topic: Topic;
   currentMessages: ChatMessage[];
-  /** Compaction dividers for this session (CHAT-COMPACT-01); folded into the
+  /** Compaction dividers for this session (CHAT-COMPACT-07); folded into the
    *  transcript by afterMessageId. */
   compactionMarkers?: CompactionMarker[];
   currentLoading: boolean;
@@ -595,7 +595,7 @@ export function MessageList({
   /** The row that was first before a merge keeps its head (divider, date) until the new range is drawn (`rowHolder`). */
   const [headKept, setHeadKept] = useState<string | null>(null);
 
-  // Position compaction dividers within the visible transcript (CHAT-COMPACT-01).
+  // Position compaction dividers within the visible transcript (CHAT-COMPACT-07).
   // Sui messaggi VISIBILI, non sugli item: un marker ancorato a un messaggio
   // assorbito dev'essere ancora trovabile (altrimenti `partitionMarkers` lo
   // butta in cima, che è la sua rete di sicurezza, non il posto giusto).

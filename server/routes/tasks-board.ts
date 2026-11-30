@@ -15,6 +15,7 @@ import { findDuplicateGroups } from "../../shared/task-similarity";
 import { landedOnMain } from "./tasks-ci-phase";
 import { parseTaskPatch, unapplicableFieldsBody, type FieldRead } from "./task-patch";
 import { answerRoutedAsk, pendingRoutedAsk, DEAD_QUESTION_LINE, type AskRoutingDeps } from "../services/board-ask-routing";
+import { PERSON } from "../services/turn-gate";
 import { answerPendingMailFromThread } from "../lib/outbound-mail-ledger";
 import { isLandActionLabel, isPublishActionLabel, projectIdForPath, TaskServiceError, UNASSIGNED_PROJECT_ID, type Task, type TaskService } from "../services/tasks";
 import { interceptBoardAction } from "../services/board-actions";
@@ -23,7 +24,7 @@ import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { LandingQueue, LandingTicket } from "../services/landing-queue";
 import { checkDispatchMachine } from "../services/board-dispatch-machine";
 import { canonicalProjectIdentity } from "../lib/project-identity";
-import { ciEvidenceNamesAJob } from "../../shared/board";
+import { ciEvidenceNamesAJob, hasCodeToLand } from "../../shared/board";
 import { MAX_CHECKS, STATIC_RAILS_CHECK, parseReviewChecks } from "../services/review-checks";
 import { linkNotes, proposeLink, type LinkKind } from "../services/task-intake";
 import { isTaskLabel } from "../../shared/task-labels";
@@ -686,7 +687,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
               if (root && root.status === "review" && root.assignedTopicId) {
                 const rejected = svc.reviewDecision({ taskId: root.id, by: "user", decision: "reject", projectId, origin: actionOrigin });
                 broadcastToAll({ type: "task:updated", projectId, task: rejected });
-                dispatcher.resume(root.id, `L'umano ha aggiunto un nuovo step al tuo task: "${task.text.slice(0, 80)}" (id=${task.id}). Lavoralo e marcalo done prima della consegna.`)
+                dispatcher.resume(root.id, `L'umano ha aggiunto un nuovo step al tuo task: "${task.text.slice(0, 80)}" (id=${task.id}). Lavoralo e marcalo done prima della consegna.`, { origin: PERSON })
                   .catch((err) => console.warn(`[Tasks] resume after add-step failed for ${root.id}:`, err));
               }
             }
@@ -883,6 +884,38 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // phase (2882b9fb, 14/11, main red on the bundle). Only "Landa e pubblica" goes online directly.
         const said = typeof body?.comment === "string" ? body.comment.trim() : "";
         // "Already on main" is a merge a land saw, not a deduced `landed` (c2908b93): that one enters the phase.
+        // Merge switch off and code to land: the card waits in review with the land spelled out. Shared by
+        // the normal approve and by `force` (the red-checks override clears the checks gate only, never this).
+        const holdForLand = (c: NonNullable<typeof cur>): Response | null => {
+        const codeToLand = hasCodeToLand(c);
+        if (codeToLand && !isLandActionLabel(said)) {
+          let autoMergeOn = true;
+          try { autoMergeOn = svc.getBoardSettings(bReview.projectId).dispatchAutoMerge; }
+          catch (err) { console.warn("[review] board settings unreadable for", bReview.projectId, err); autoMergeOn = false; }
+          if (!autoMergeOn) {
+            try {
+              svc.addComment({
+                taskId: bReview.taskId, author: "system", kind: "comment",
+                replaces: "Pronta per il land:",
+                content:
+                  "Pronta per il land: il merge automatico è spento per questa board " +
+                  "(impostazioni della board, «Fondi su main quando la card arriva in Done»). " +
+                  `Il lavoro resta sul branch \`${c.deliveryBranch}\`. ` +
+                  "Premi «Landa su main» sulla card per fonderlo: la card chiude da sola quando main lo confermerà.",
+              });
+            } catch { /* the card stays in review below either way */ }
+            const noted = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? c;
+            broadcastToAll({ type: "task:updated", projectId: bReview.projectId, task: noted });
+            return json(noted, 202);
+          }
+        }
+          return null;
+        };
+        if (cur && cur.status === "review" && cur.deliveryBranch && body?.force === true
+          && body?.superseded !== true && !isPublishActionLabel(said)) {
+          const held = holdForLand(cur);
+          if (held) return held;
+        }
         if (cur && cur.status === "review" && cur.deliveryBranch && !landedOnMain(ctx.db, cur)
           && !isPublishActionLabel(said) && body?.force !== true
           // `superseded` says "this branch will never land": the CI phase would land it (card 619e3a6d,
@@ -921,6 +954,18 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           if (enterCiPhase(bReview.projectId, bReview.taskId)) {
             return json(svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? curForCi, 202);
           }
+          // `enterCiPhase` declined because this board's merge switch is off (`boardCiMode` reads
+          // `dispatchAutoMerge` before anything else): the card still carries a commit nobody merged.
+          // Falling through to the plain approve below would close it `done` with the work parked on
+          // the branch and only a comment saying so — the drag-to-done path is guarded by
+          // `enqueueLandOnDone` for exactly this switch, this one was not. The card stays in review,
+          // with the land spelled out, same words as that guard's note.
+          // Nothing to land (already on main, superseded, an empty or unfinished branch, a card with no
+          // session) closes as before: `hasCodeToLand` is the SAME reading the client makes for the land
+          // button, so a card never waits in review for a button nobody draws. The words of the land
+          // button are the person asking for the land itself, which `interceptBoardAction` below queues.
+          const held = holdForLand(curForCi);
+          if (held) return held;
         }
       }
       try {
@@ -1024,7 +1069,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // is not ("the work is on the node, not here"). It goes back to todo, where the dispatcher launches
         // it again on its node with the thread (the comments route already does this for the same card).
         if (dispatcher && decision === "reject" && task.assignedTopicId && !isNodeCard(task)) {
-          dispatcher.resume(bReview.taskId, comment ?? "", rejectCommentId ? { commentIds: [rejectCommentId] } : undefined)
+          dispatcher.resume(bReview.taskId, comment ?? "", rejectCommentId ? { commentIds: [rejectCommentId], origin: PERSON } : { origin: PERSON })
             .catch((err) => console.warn(`[Tasks] resume after reject failed for ${bReview.taskId}:`, err));
         } else if (dispatcher && decision === "reject") {
           // No session to resume: the binding was released (a restart with
@@ -1467,7 +1512,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
               // The envelope carries the id of the comment it delivers: those
               // words are already a row in the thread, and the anchor is what
               // lets a reader draw them once instead of twice.
-              dispatcher.resume(root.id, msg, { commentIds: [comment.id] })
+              dispatcher.resume(root.id, msg, { commentIds: [comment.id], origin: PERSON })
                 .catch((err) => console.warn(`[Tasks] resume after comment failed for ${root.id}:`, err));
               delivery = 'queued';
             }
