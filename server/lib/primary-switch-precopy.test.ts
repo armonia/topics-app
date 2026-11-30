@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPrimaryRole } from "./primary-role";
@@ -14,6 +14,21 @@ import { localReceiver } from "./primary-switch-test-support";
 import { DB_NAME, writeIncomingChunk } from "./primary-switch";
 
 const PRECOPY_DIR = "primary-precopy";
+
+/** Whether this system lets the process create file links (Windows without the privilege does not). */
+function canLinkFiles(): boolean {
+  const dir = mkdtempSync(join(tmpdir(), "primary-precopy-probe-"));
+  try {
+    writeFileSync(join(dir, "a"), "x");
+    symlinkSync(join(dir, "a"), join(dir, "b"), "file");
+    return true;
+  } catch {
+    return false;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+const linksAllowed = canLinkFiles();
 import { runPrimarySwitch } from "../services/primary-switch-run";
 
 const roots: string[] = [];
@@ -81,6 +96,39 @@ describe("primary switch: files copied ahead of time", () => {
     for (const f of ["same.png", "changed.png", "missing.png"]) {
       expect(readFileSync(join(to.appDataDir, "media", f), "utf-8")).toBe(readFileSync(join(from.appDataDir, "media", f), "utf-8"));
     }
+  });
+
+  test("a file already in the receiver's own media folder is adopted, a changed one is replaced and set aside", async () => {
+    const from = computer("old"); const to = computer("new");
+    put(join(from.appDataDir, "media", "same.png"), "same bytes");
+    put(join(from.appDataDir, "media", "changed.png"), "new bytes!");
+    put(join(to.appDataDir, "media", "same.png"), "same bytes");
+    put(join(to.appDataDir, "media", "changed.png"), "old bytes!");
+    const uploaded = await move(from, to);
+    expect(uploaded).not.toContain("media/same.png");
+    expect(uploaded).toContain("media/changed.png");
+    expect(readFileSync(join(to.appDataDir, "media", "same.png"), "utf-8")).toBe("same bytes");
+    expect(readFileSync(join(to.appDataDir, "media", "changed.png"), "utf-8")).toBe("new bytes!");
+    expect(readFileSync(join(to.appDataDir, "media", "changed.png.prima-2"), "utf-8")).toBe("old bytes!");
+  });
+
+  // Skipped, never silently green, where the system refuses to create links: the guard cannot be exercised there.
+  test.skipIf(!linksAllowed)("a link in the receiver's media folder pointing outside the folder is never adopted", async () => {
+    const from = computer("old"); const to = computer("new");
+    const outside = mkdtempSync(join(tmpdir(), "primary-precopy-outside-"));
+    roots.push(outside);
+    put(join(from.appDataDir, "media", "file-link.png"), "same bytes");
+    put(join(from.appDataDir, "media", "dir-link", "inner.png"), "same bytes");
+    put(join(outside, "target.png"), "same bytes");
+    put(join(outside, "inner.png"), "same bytes");
+    mkdirSync(join(to.appDataDir, "media"), { recursive: true });
+    symlinkSync(join(outside, "target.png"), join(to.appDataDir, "media", "file-link.png"), "file");
+    symlinkSync(outside, join(to.appDataDir, "media", "dir-link"), "junction");
+    expect(lstatSync(join(to.appDataDir, "media", "file-link.png")).isSymbolicLink()).toBe(true);
+    expect(lstatSync(join(to.appDataDir, "media", "dir-link")).isSymbolicLink()).toBe(true);
+    const uploaded = await move(from, to);
+    expect(uploaded).toContain("media/file-link.png");
+    expect(uploaded).toContain("media/dir-link/inner.png");
   });
 
   test("a receiver that cannot answer the lookup gets everything", async () => {
