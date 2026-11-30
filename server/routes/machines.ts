@@ -461,7 +461,11 @@ export function createMachinesRouter(ctx: AppContext, opts: { revocations?: Dele
           // nowhere else.
           const nodeHost = new URL(pending.baseUrl).host;
           const name = stripCtrl(outcome.name) || nodeHost;
-          const machine = machineStore.upsertNode({ hostname: nodeHost, name, baseUrl: pending.baseUrl });
+          // What the node calls itself lets a machine paired before it had an address be found again.
+          const reportedName = await nodeClient
+            .readVersion({ baseUrl: pending.baseUrl, token: outcome.token })
+            .then((v) => v.hostname, () => null);
+          const machine = machineStore.upsertNode({ hostname: nodeHost, name, baseUrl: pending.baseUrl, reportedHostname: reportedName });
           writeNodeToken(ctx.STATE_DIR, machine.id, outcome.token);
           emit("machine:upserted", machine);
           return json({ state: "approved", machine });
