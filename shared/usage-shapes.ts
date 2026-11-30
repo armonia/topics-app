@@ -155,7 +155,7 @@ export interface SessionUsageResponse {
 
 /**
  * One project's share of the weekly Claude quota (project quota
- *, USAGE-28): 100 points = one whole
+ *, USAGE-31): 100 points = one whole
  * account for one week, the same unit `server/usage/person-usage.ts` reports
  * per person, grouped by project instead.
  */

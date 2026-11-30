@@ -1,5 +1,5 @@
 /**
- * "Context compacted" divider (CHAT-COMPACT-01).
+ * "Context compacted" divider (CHAT-COMPACT-07).
  *
  * Display-only marker that the Claude Code CLI compacted the conversation
  * context here. Rendered inline in the transcript (positioned by the message

@@ -4,7 +4,7 @@
  * an object, never `null`: with no primary ever chosen `primaryMachineId` inside it is `null`,
  * which is the real contract the tray's `primary_nodes` reads (an empty string or absent id, not
  * an absent `primary` key).
- * @covers MACHINE-08
+ * @covers MACHINE-12
  */
 
 import { afterEach, describe, expect, test } from "bun:test";
