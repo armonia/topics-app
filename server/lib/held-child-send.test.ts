@@ -1,7 +1,7 @@
 /**
  * Door B4 of the project pause, the parking half: a message to a child while the
  * project is paused is kept, joined with the others for the same child, and goes
- * out on "Continua". @covers USAGE-29
+ * out on "Continua". @covers USAGE-32, USAGE-30
  */
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
