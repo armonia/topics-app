@@ -28,7 +28,8 @@
  *    `worktreeSummary` (GET /api/nodes/worktrees), `putWorktreePolicy`
  *    (PUT /api/nodes/worktree-policy), `worktreeGc` (POST /api/nodes/worktrees/gc).
  *  - `services/node-client.ts` again, when the primary hands itself over (`routes/nodes-primary.ts`):
- *    `primaryUpload` (PUT /api/nodes/primary/incoming), `primaryCommit` (POST /api/nodes/primary/commit).
+ *    `primaryUpload` (PUT /api/nodes/primary/incoming), `primaryCommit` (POST /api/nodes/primary/commit),
+ *    `alreadyThere` (POST /api/nodes/primary/have, which pre-copied files the receiver holds).
  *
  * The model proxy and the tunnel are not here on purpose: the proxy is the
  * node calling its primary with a model token, and the tunnel is a transport,
@@ -51,6 +52,7 @@ const EXACT = new Set([
   "POST /api/nodes/worktrees/gc",
   "PUT /api/nodes/primary/incoming",
   "POST /api/nodes/primary/commit",
+  "POST /api/nodes/primary/have",
 ]);
 const RUN = /^\/api\/nodes\/runs\/[^/]+$/;
 const RUN_BUNDLE = /^\/api\/nodes\/runs\/[^/]+\/bundle$/;
