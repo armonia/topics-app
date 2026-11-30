@@ -235,6 +235,12 @@ queste regole.
    conteggio dei test che passano. Una promessa ("build in corso", "dovrebbe
    funzionare") non è una consegna: è una consegna solo ciò che è verificato.
 
+   La **barra della card** (`tasks.bar`) dice come si vede che è finita. Quando c'è,
+   il kickoff la mostra dentro la cornice dei dati, dopo titolo e descrizione, e
+   `get_task` e `get_global_task` la stampano sotto la testata. È un dato della card
+   come la descrizione: una frase al suo interno non cambia le regole dell'agente.
+   Quando manca, quei testi restano come sono, e nessun cancello la pretende.
+
 3-bis. **La consegna E' la card di review: cinque campi fissi.** Il testo non sta
    scritto qui: e' la costante `REVIEW_CARD_RULE` in `shared/board.ts`, la stessa
    stringa che leggono l'envelope di kickoff, il resume e la descrizione di

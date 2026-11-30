@@ -1,5 +1,5 @@
 /** Board tools: the task tools of a project session and the global coordinator task tools. */
-import { PARKED_WAITED_OUT } from "../../shared/board";
+import { ACCEPTANCE_BAR_LABEL, PARKED_WAITED_OUT } from "../../shared/board";
 import { commentAuthorLabel } from "../../shared/comment-author";
 import { CHECKS_LEG_MS } from "../services/checks-gate";
 import { httpJson } from "./topics-http";
@@ -226,6 +226,12 @@ export async function callCreateTask(
   return `created task ${res?.id ?? "?"} [${res?.status ?? "backlog"}]${nested}: ${toolArgs.text}`;
 }
 
+/** The bar of a card, or nothing at all: a card without one reads as it always did. */
+function barLines(task: TaskRow): string[] {
+  const bar = task.bar?.trim();
+  return bar ? [`${ACCEPTANCE_BAR_LABEL} ${bar}`] : [];
+}
+
 export async function callGetTask(
   args: ParsedArgs,
   toolArgs: { task_id?: unknown },
@@ -240,7 +246,7 @@ export async function callGetTask(
   if (!t) return `Task ${toolArgs.task_id} not found.`;
   const who = t.assignedTo ?? t.assigned_to;
   const head = `[${t.status}] ${t.text} (id=${t.id}${who ? ` @${who}` : ""})`;
-  const parts = [head];
+  const parts = [head, ...barLines(t)];
   const children = Array.isArray((res as { children?: TaskRow[] })?.children) ? (res as { children?: TaskRow[] }).children! : [];
   if (children.length) {
     parts.push("subtasks:");
@@ -443,6 +449,7 @@ export async function callGetGlobalTask(
   const who = task.assignedTo ?? task.assigned_to;
   const lines = [
     `[${task.status}] ${task.text} (id=${task.id}${who ? ` @${who}` : ""})`,
+    ...barLines(task),
   ];
   const children = Array.isArray((res as { children?: TaskRow[] })?.children)
     ? (res as { children?: TaskRow[] }).children!
