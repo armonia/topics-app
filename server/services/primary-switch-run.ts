@@ -212,6 +212,7 @@ export async function runPrimarySwitch(deps: PrimarySwitchDeps): Promise<SwitchR
     const attachments = collectAttachmentFiles(
       { stateDir: deps.stateDir, appDataDir: deps.appDataDir, dataDir: deps.dataDir ?? resolveDataDir(deps.stateDir) },
       transcripts,
+      deps.db,
     );
     const sources: BundleSource[] = [{ name: DB_NAME, source: dbCopy }, ...collectStateFiles({ stateDir: deps.stateDir, secretsDir: deps.secretsDir, appDataDir: deps.appDataDir, dataDir: deps.dataDir ?? resolveDataDir(deps.stateDir) }), ...transcripts, ...attachments];
     const files: SwitchManifest["files"] = [];
