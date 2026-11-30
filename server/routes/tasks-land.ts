@@ -730,7 +730,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
             : noCiVerdict
               ? `CI senza verdetto su ${commit}: il land aspetta che risponda. ` +
                 "Una CI guasta non vale come verde, quindi niente è stato fuso; la decisione di atterrare è tenuta e la card " +
-                "atterra da sola appena la CI dà un esito verde. Per fondere comunque, salta l'attesa dal bottone «comunque» sulla card."
+                "atterra da sola appena la CI dà un esito verde. Per fondere comunque, usa «Landa comunque» sulla card."
               : `Land rifiutato prima del merge: ${unmeasured}. La card resta in review.`,
         });
         const fresh = svc.get(taskId, { projectId })?.task;

@@ -122,6 +122,40 @@ describe("the land with the CI without a verdict", () => {
     expect(merges).toEqual([id]);
   });
 
+  test("the hold points at «Landa comunque», the gesture that merges, never at «Approva comunque»", async () => {
+    // «Approva comunque» is an approve with `force`: it skips the CI wait without merging. The note on a
+    // held card must not send the person there to merge, or the card closes with the code off main.
+    const id = await card({ state: "unknown", rows: NO_VERDICT });
+    await call(router, "PATCH", `/api/boards/pX/tasks/${id}`, { status: "done" });
+    await settle();
+    expect(thread(id)).toContain("«Landa comunque»");
+    expect(thread(id)).not.toMatch(/fondere comunque, usa «Approva comunque»/);
+    const held = await card({ state: "unknown", rows: NO_VERDICT });
+    await call(router, "POST", `/api/boards/pX/tasks/${held}/land`, {});
+    await settle();
+    expect(thread(held)).toContain("«Landa comunque»");
+    // The approve with `force` does not merge, so no note may promise that it does.
+    const approved = await card({ state: "unknown", rows: NO_VERDICT });
+    await call(router, "POST", `/api/boards/pX/tasks/${approved}/review`, { decision: "approve", force: true });
+    await settle();
+    expect(merges).not.toContain(approved);
+    expect(thread(approved)).not.toMatch(/fondere comunque, usa «Approva comunque»/);
+    // The gesture the note names does merge.
+    await call(router, "POST", `/api/boards/pX/tasks/${held}/land`, { force: true });
+    await settle();
+    expect(merges).toContain(held);
+  });
+
+  test("`before` mode: dragging into Done is not held by the silent-CI hold, the CI phase takes it", async () => {
+    setCiPhaseMode(db, "before");
+    router = newRouter();
+    const id = await card({ state: "unknown", rows: NO_VERDICT });
+    await call(router, "PATCH", `/api/boards/pX/tasks/${id}`, { status: "done" });
+    await settle();
+    expect(thread(id)).not.toContain("CI senza verdetto");
+    expect(db.prepare("SELECT land_intent AS who FROM tasks WHERE id = ?").get(id)).toEqual({ who: null });
+  });
+
   test("a `superseded` approval closes the card without merging, as before", async () => {
     const id = await card({ state: "unknown", rows: NO_VERDICT });
     await call(router, "POST", `/api/boards/pX/tasks/${id}/review`, { decision: "approve", superseded: true });

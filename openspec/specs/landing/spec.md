@@ -718,8 +718,13 @@ inclusa, NON SHALL essere rilanciata.
 
 #### Scenario: il gesto esplicito passa comunque
 - **GIVEN** la stessa card
-- **WHEN** il gesto porta `force: true` (bottone «comunque» o «Landa e pubblica»)
+- **WHEN** il gesto è `POST …/land` con `force: true` (bottone «Landa comunque» o «Landa e pubblica»)
 - **THEN** SHALL fondere
+
+#### Scenario: «Approva comunque» non promette un merge
+- **GIVEN** la stessa card, su una board in `ciPhase: after`
+- **WHEN** una persona manda `POST …/review` con `approve` e `force: true` («Approva comunque»)
+- **THEN** la nota della trattenuta NON SHALL indicare questo gesto come la via per fondere: la via è «Landa comunque»
 
 #### Scenario: le esenzioni restano esenti
 - **GIVEN** una card `superseded`, una card `main-ci-red:`, una board in modo `before`, o una board senza righe CI

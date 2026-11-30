@@ -102,7 +102,7 @@ export function createSilentDoneHold(deps: UnmeasuredStopDeps & { alreadyLanded(
       deps.svc.addComment({
         taskId, author: "system", kind: "service", replaces: "CI senza verdetto su",
         content: `CI senza verdetto su ${t.deliveryCommit ? `\`${t.deliveryCommit.slice(0, 8)}\`` : "il commit consegnato"}: la card resta in review e atterra da sola appena la CI dà un esito verde. ` +
-          "Per fondere comunque, usa «Approva comunque» sulla card.",
+          "Per fondere comunque, usa «Landa comunque» sulla card: «Approva comunque» chiude senza fondere.",
       });
     } catch { /* the intent is what matters */ }
     return true;
