@@ -56,7 +56,7 @@ const put = (path: string, content: string) => {
 };
 
 /** Runs a switch and returns the names of the files whose bytes were uploaded. */
-async function move(from: Computer, to: Computer, withLookup = true): Promise<string[]> {
+async function move(from: Computer, to: Computer, withLookup = true, refusal?: string) {
   const db = new Database(from.dbPath);
   open.push(db);
   db.exec(`CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT);
@@ -67,6 +67,7 @@ async function move(from: Computer, to: Computer, withLookup = true): Promise<st
   const role = createPrimaryRole({ db, stateFile: join(from.appDataDir, "primary-state.json"), localMachineId: () => "m-old", log: () => {} });
   role.adopt({ primaryMachineId: "m-old", epoch: 1 });
   const uploaded = new Set<string>();
+  const logged: string[] = [];
   const receiver = localReceiver(to, { hostname: "new-host" });
   const report = await runPrimarySwitch({
     db, stateDir: from.stateDir, secretsDir: from.secretsDir, appDataDir: from.appDataDir, projectsDir: from.projectsDir,
@@ -75,10 +76,11 @@ async function move(from: Computer, to: Computer, withLookup = true): Promise<st
     upload: async (name, offset, bytes) => { uploaded.add(name); writeIncomingChunk(to.stateDir, name, offset, bytes); },
     ...receiver,
     ...(withLookup ? {} : { alreadyThere: undefined }),
-    restartSelf: () => {}, sleep: async () => {}, pollMs: 0, chunkBytes: 4096, log: () => {},
+    ...(refusal ? { alreadyThere: async (_files: unknown, note?: (line: string) => void) => { note?.(refusal); return []; } } : {}),
+    restartSelf: () => {}, sleep: async () => {}, pollMs: 0, chunkBytes: 4096, log: (line: string) => { logged.push(line); },
   });
   expect(report.outcome).toBe("switched");
-  return [...uploaded];
+  return { uploaded: [...uploaded], report, logged };
 }
 
 describe("primary switch: files copied ahead of time", () => {
@@ -89,7 +91,7 @@ describe("primary switch: files copied ahead of time", () => {
     put(join(from.appDataDir, "media", "missing.png"), "never copied");
     put(join(to.stateDir, PRECOPY_DIR, "media", "same.png"), "same bytes");
     put(join(to.stateDir, PRECOPY_DIR, "media", "changed.png"), "old bytes!");
-    const uploaded = await move(from, to);
+    const { uploaded } = await move(from, to);
     expect(uploaded).toContain("media/changed.png");
     expect(uploaded).toContain("media/missing.png");
     expect(uploaded).not.toContain("media/same.png");
@@ -135,7 +137,26 @@ describe("primary switch: files copied ahead of time", () => {
     const from = computer("old"); const to = computer("new");
     put(join(from.appDataDir, "media", "same.png"), "same bytes");
     put(join(to.stateDir, PRECOPY_DIR, "media", "same.png"), "same bytes");
-    const uploaded = await move(from, to, false);
+    const { uploaded } = await move(from, to, false);
     expect(uploaded).toContain("media/same.png");
+  });
+});
+
+describe("primary switch: a refused lookup of pre-copied files", () => {
+  test("shows up in the switch report and in the log", async () => {
+    const from = computer("old"); const to = computer("new");
+    put(join(from.appDataDir, "media", "a.png"), "bytes");
+    const { report, logged } = await move(from, to, true, "lookup of pre-copied files refused (HTTP 403)");
+    expect(report.lookupNote).toContain("HTTP 403");
+    expect(logged.join(" ")).toContain("lookup of pre-copied files refused (HTTP 403)");
+  });
+
+  test("is reported to the caller and not turned into a silent empty answer", async () => {
+    const { primaryTransport } = await import("../routes/primary-switch-trigger");
+    const refuse = (async () => new Response("no", { status: 403 })) as unknown as typeof fetch;
+    const notes: string[] = [];
+    const have = await primaryTransport("https://node.test", "tok", refuse).alreadyThere([{ name: "media/a.png", size: 1, sha256: "x", mtimeMs: 0 }], (l) => notes.push(l));
+    expect(have).toEqual([]);
+    expect(notes.join(" ")).toContain("HTTP 403");
   });
 });
