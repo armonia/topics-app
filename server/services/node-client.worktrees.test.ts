@@ -39,9 +39,9 @@ const SUMMARY: WorktreeSummary = {
 describe("the capability and the three calls", () => {
   test("readVersion says whether the node speaks the worktree routes", async () => {
     const now = recordingClient(() => json({ version: "2.9.0", worktreeStandard: 1 }));
-    expect(await now.c.readVersion({ baseUrl: BASE, token: "t" })).toEqual({ version: "2.9.0", worktreeStandard: true, hostname: null });
+    expect(await now.c.readVersion({ baseUrl: BASE, token: "t" })).toEqual({ version: "2.9.0", worktreeStandard: true, hostname: null, freeMemoryMb: null });
     const old = recordingClient(() => json({ version: "2.8.0" }));
-    expect(await old.c.readVersion({ baseUrl: BASE, token: "t" })).toEqual({ version: "2.8.0", worktreeStandard: false, hostname: null });
+    expect(await old.c.readVersion({ baseUrl: BASE, token: "t" })).toEqual({ version: "2.8.0", worktreeStandard: false, hostname: null, freeMemoryMb: null });
   });
 
   test("summary, policy and cleanup go to the node routes with the node cookie and never a delegation", async () => {

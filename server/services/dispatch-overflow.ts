@@ -68,6 +68,8 @@ export interface OverflowMachine {
   refused?: boolean;
   /** Free RAM the node last reported, in MB (optional heartbeat field). */
   freeMemoryMb?: number;
+  /** A node only: says the machine's line carries no RAM figure, so its declared slots apply (never zero in silence). */
+  ramNote?: string;
   /** Coding model ids the node reported it runs; absent = not reported, which never excludes it. */
   models?: readonly string[];
 }
@@ -285,7 +287,12 @@ export interface OverflowMachineRow {
   slots?: number | null;
   /** Models the node reported on its last probe. */
   models?: readonly string[] | null;
+  /** Free RAM the node reported on its last probe, in MB; absent = not reported. */
+  freeMemoryMb?: number | null;
 }
+
+/** The note on a node's line when it reported no free RAM. */
+export const RAM_NOT_REPORTED = "RAM non riportata"; // allow-italian: the text a person reads
 
 /**
  * THE WIRING of `DispatcherDeps.overflowMachines` (server.ts): the store's rows
@@ -307,7 +314,7 @@ export function overflowMachinesFrom(input: {
     if (!m.baseUrl) continue;
     out.push(input.isCloud(m.baseUrl)
       ? { id: m.id, name: m.name, kind: "cloud", online: input.cloudEnabled && m.status === "online" && input.environmentOk !== false, ...(input.environmentOk === false ? { refused: true } : {}) }
-      : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}) });
+      : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramNote: RAM_NOT_REPORTED }) });
   }
   return out;
 }
