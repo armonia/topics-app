@@ -46,6 +46,14 @@ function req(id: string, title: string): string {
 const NOTE = "## Note\n\nUnchanged capability text.\n";
 
 /**
+ * Built at runtime, not typed as one literal: `check-spec-coverage.ts` reads this very file as
+ * TEXT, so spelling the marker whole right next to a fixture id below would register as a real
+ * declaration of a requirement that does not exist — the exact R1 false positive this constant
+ * avoids.
+ */
+const COVERS = "@" + "covers";
+
+/**
  * A repo where the branch and main INDEPENDENTLY pick the same "next free
  * id" for a new requirement, each inserting it at a different spot in the
  * file (the branch BEFORE the unchanged note, main AFTER): that is what keeps
@@ -62,7 +70,7 @@ function repoWithParallelIds(opts: { mainTitle: string; branchTitle: string }): 
 
   git(dir, "switch", "-q", "-c", BRANCH);
   commit(dir, SPEC, req("X-128", "Requisito esistente") + "\n" + req("X-129", opts.branchTitle) + "\n" + NOTE, "ramo: nuovo requisito");
-  commit(dir, "tests/widget.test.ts", `/** @covers X-129 */\nimport { test } from "bun:test";\ntest("X-129: comportamento del ramo", () => {});\n`, "ramo: test");
+  commit(dir, "tests/widget.test.ts", `/** ${COVERS} X-129 */\nimport { test } from "bun:test";\ntest("X-129: comportamento del ramo", () => {});\n`, "ramo: test");
 
   git(dir, "switch", "-q", "main");
   commit(dir, SPEC, req("X-128", "Requisito esistente") + "\n" + NOTE + "\n" + req("X-129", opts.mainTitle), "main: nuovo requisito");
@@ -86,14 +94,14 @@ describe("il riallineamento rinumera l'id di spec duplicato del ramo", () => {
     expect(spec).toContain("### Requirement: X-130 — Requisito del ramo");
     expect(spec).not.toContain("### Requirement: X-129 — Requisito del ramo");
     const test_ = git(repo, "show", `${BRANCH}:tests/widget.test.ts`);
-    expect(test_).toContain("@covers X-130");
+    expect(test_).toContain(`${COVERS} X-130`);
     expect(test_).toContain("X-130: comportamento del ramo");
     expect(test_).not.toContain("X-129");
     // One extra commit on the branch: the realign merge, amended in place.
     expect(git(repo, "log", "--format=%s", BRANCH)).toContain("Riporta main nel ramo prima del land");
   }, WITH_REAL_GIT);
 
-  test("file toccato da entrambi i lati: solo la riga @covers del ramo si rinumera, quella di main resta X-129", async () => {
+  test("file toccato da entrambi i lati: solo la riga @covers del ramo si rinumera: quella di main resta X-129", async () => {
     const dir = mkdtempSync(join(tmpdir(), "spec-dup-shared-file-"));
     created.push(dir);
     git(dir, "init", "-q", "-b", "main");
@@ -106,11 +114,11 @@ describe("il riallineamento rinumera l'id di spec duplicato del ramo", () => {
 
     git(dir, "switch", "-q", "-c", BRANCH);
     commit(dir, SPEC, req("X-128", "Requisito esistente") + "\n" + req("X-129", "Requisito del ramo") + "\n" + NOTE, "ramo: nuovo requisito");
-    commit(dir, TEST_FILE, "/** @covers X-129 ramo */\nimport { test } from \"bun:test\";\n", "ramo: covers in testa al file condiviso");
+    commit(dir, TEST_FILE, `/** ${COVERS} X-129 ramo */\nimport { test } from "bun:test";\n`, "ramo: covers in testa al file condiviso");
 
     git(dir, "switch", "-q", "main");
     commit(dir, SPEC, req("X-128", "Requisito esistente") + "\n" + NOTE + "\n" + req("X-129", "Requisito di main"), "main: nuovo requisito");
-    commit(dir, TEST_FILE, "import { test } from \"bun:test\";\n/** @covers X-129 main */\n", "main: covers in coda al file condiviso");
+    commit(dir, TEST_FILE, `import { test } from "bun:test";\n/** ${COVERS} X-129 main */\n`, "main: covers in coda al file condiviso");
 
     const res = await landOn(dir).realign("t1");
 
@@ -120,9 +128,9 @@ describe("il riallineamento rinumera l'id di spec duplicato del ramo", () => {
     expect(spec).toContain("### Requirement: X-129 — Requisito di main");
     expect(spec).toContain("### Requirement: X-130 — Requisito del ramo");
     const test_ = git(dir, "show", `${BRANCH}:${TEST_FILE}`);
-    expect(test_).toContain("@covers X-130 ramo");
-    expect(test_).toContain("@covers X-129 main");
-    expect(test_).not.toContain("@covers X-130 main");
+    expect(test_).toContain(`${COVERS} X-130 ramo`);
+    expect(test_).toContain(`${COVERS} X-129 main`);
+    expect(test_).not.toContain(`${COVERS} X-130 main`);
   }, WITH_REAL_GIT);
 
   test("collisione di numeri di migration scoperta al riallineamento: merge annullato, il reason la nomina", async () => {
@@ -198,11 +206,11 @@ describe("il riallineamento rinumera l'id di spec duplicato del ramo", () => {
 
     git(dir, "switch", "-q", "-c", BRANCH);
     commit(dir, SPEC, req("X-128", "Requisito esistente") + "\n" + req("X-129", "Requisito del ramo") + "\n" + NOTE, "ramo: nuovo requisito");
-    commit(dir, TEST_FILE, "/** @covers X-129 */\nimport { test } from \"bun:test\";\n", "ramo: covers identico in testa");
+    commit(dir, TEST_FILE, `/** ${COVERS} X-129 */\nimport { test } from "bun:test";\n`, "ramo: covers identico in testa");
 
     git(dir, "switch", "-q", "main");
     commit(dir, SPEC, req("X-128", "Requisito esistente") + "\n" + NOTE + "\n" + req("X-129", "Requisito di main"), "main: nuovo requisito");
-    commit(dir, TEST_FILE, "import { test } from \"bun:test\";\n/** @covers X-129 */\n", "main: covers identico in coda");
+    commit(dir, TEST_FILE, `import { test } from "bun:test";\n/** ${COVERS} X-129 */\n`, "main: covers identico in coda");
 
     const res = await landOn(dir).realign("t1");
 
@@ -212,9 +220,9 @@ describe("il riallineamento rinumera l'id di spec duplicato del ramo", () => {
     expect(spec).toContain("### Requirement: X-129 — Requisito di main");
     expect(spec).toContain("### Requirement: X-130 — Requisito del ramo");
     const lines = git(dir, "show", `${BRANCH}:${TEST_FILE}`).split("\n");
-    expect(lines[0]).toBe("/** @covers X-130 */");
+    expect(lines[0]).toBe(`/** ${COVERS} X-130 */`);
     expect(lines[1]).toBe("import { test } from \"bun:test\";");
-    expect(lines[2]).toBe("/** @covers X-129 */");
+    expect(lines[2]).toBe(`/** ${COVERS} X-129 */`);
   }, WITH_REAL_GIT);
 
   test("righe vicine aggiunte da main e dal ramo: lo spostamento di offset non inganna la rinumerazione", async () => {
@@ -232,7 +240,7 @@ describe("il riallineamento rinumera l'id di spec duplicato del ramo", () => {
     commit(dir, SPEC, req("X-128", "Requisito esistente") + "\n" + req("X-129", "Requisito del ramo") + "\n" + NOTE, "ramo: nuovo requisito");
     commit(
       dir, TEST_FILE,
-      "// ramo setup 1\n// ramo setup 2\n/** @covers X-129 */\nimport { test } from \"bun:test\";\n",
+      `// ramo setup 1\n// ramo setup 2\n/** ${COVERS} X-129 */\nimport { test } from "bun:test";\n`,
       "ramo: covers dopo due righe di setup",
     );
 
@@ -240,7 +248,7 @@ describe("il riallineamento rinumera l'id di spec duplicato del ramo", () => {
     commit(dir, SPEC, req("X-128", "Requisito esistente") + "\n" + NOTE + "\n" + req("X-129", "Requisito di main"), "main: nuovo requisito");
     commit(
       dir, TEST_FILE,
-      "import { test } from \"bun:test\";\n// main setup\n/** @covers X-129 */\n",
+      `import { test } from "bun:test";\n// main setup\n/** ${COVERS} X-129 */\n`,
       "main: covers dopo una riga di setup",
     );
 
@@ -249,8 +257,8 @@ describe("il riallineamento rinumera l'id di spec duplicato del ramo", () => {
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     const lines = git(dir, "show", `${BRANCH}:${TEST_FILE}`).split("\n");
-    expect(lines[2]).toBe("/** @covers X-130 */");
-    expect(lines[5]).toBe("/** @covers X-129 */");
+    expect(lines[2]).toBe(`/** ${COVERS} X-130 */`);
+    expect(lines[5]).toBe(`/** ${COVERS} X-129 */`);
   }, WITH_REAL_GIT);
 
   test("il ramo MODIFICA una riga esistente (non solo la aggiunge): la rinumerazione segue la riga cambiata, non il suo testo", async () => {
@@ -268,16 +276,16 @@ describe("il riallineamento rinumera l'id di spec duplicato del ramo", () => {
     commit(dir, SPEC, req("X-128", "Requisito esistente") + "\n" + req("X-129", "Requisito del ramo") + "\n" + NOTE, "ramo: nuovo requisito");
     commit(
       dir, TEST_FILE,
-      "/** @covers X-129 */\nimport { test } from \"bun:test\";\n/** TODO main */\n",
-      "ramo: trasforma il TODO in @covers",
+      `/** ${COVERS} X-129 */\nimport { test } from "bun:test";\n/** TODO main */\n`,
+      `ramo: trasforma il TODO in ${COVERS}`,
     );
 
     git(dir, "switch", "-q", "main");
     commit(dir, SPEC, req("X-128", "Requisito esistente") + "\n" + NOTE + "\n" + req("X-129", "Requisito di main"), "main: nuovo requisito");
     commit(
       dir, TEST_FILE,
-      "/** TODO ramo */\nimport { test } from \"bun:test\";\n/** @covers X-129 */\n",
-      "main: trasforma il TODO in @covers",
+      `/** TODO ramo */\nimport { test } from "bun:test";\n/** ${COVERS} X-129 */\n`,
+      `main: trasforma il TODO in ${COVERS}`,
     );
 
     const res = await landOn(dir).realign("t1");
@@ -285,8 +293,8 @@ describe("il riallineamento rinumera l'id di spec duplicato del ramo", () => {
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     const lines = git(dir, "show", `${BRANCH}:${TEST_FILE}`).split("\n");
-    expect(lines[0]).toBe("/** @covers X-130 */");
-    expect(lines[2]).toBe("/** @covers X-129 */");
+    expect(lines[0]).toBe(`/** ${COVERS} X-130 */`);
+    expect(lines[2]).toBe(`/** ${COVERS} X-129 */`);
   }, WITH_REAL_GIT);
 
   test("main e il ramo inseriscono la stessa riga @covers nello STESSO punto: git la fonde in una sola, ambiguo, merge annullato", async () => {
@@ -306,12 +314,12 @@ describe("il riallineamento rinumera l'id di spec duplicato del ramo", () => {
 
     git(dir, "switch", "-q", "-c", BRANCH);
     commit(dir, SPEC, req("X-128", "Requisito esistente") + "\n" + req("X-129", "Requisito del ramo") + "\n" + NOTE, "ramo: nuovo requisito");
-    commit(dir, TEST_FILE, "/** @covers X-129 */\nimport { test } from \"bun:test\";\n", "ramo: covers in testa, stesso punto");
+    commit(dir, TEST_FILE, `/** ${COVERS} X-129 */\nimport { test } from "bun:test";\n`, "ramo: covers in testa, stesso punto");
     const branchBefore = git(dir, "rev-parse", BRANCH).trim();
 
     git(dir, "switch", "-q", "main");
     commit(dir, SPEC, req("X-128", "Requisito esistente") + "\n" + NOTE + "\n" + req("X-129", "Requisito di main"), "main: nuovo requisito");
-    commit(dir, TEST_FILE, "/** @covers X-129 */\nimport { test } from \"bun:test\";\n", "main: covers in testa, stesso punto");
+    commit(dir, TEST_FILE, `/** ${COVERS} X-129 */\nimport { test } from "bun:test";\n`, "main: covers in testa, stesso punto");
     const mainBefore = git(dir, "rev-parse", "main").trim();
 
     const res = await landOn(dir).realign("t1");
