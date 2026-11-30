@@ -198,7 +198,7 @@ export function familyGuard(family: Family, input: FirewallInputs): FamilyGuard 
 
 export interface ListenSocket {
   port: number;
-  /** Reachable over IPv4 / IPv6 (a wildcard `*` is both), loopback excluded. */
+  /** Reachable over IPv4 / IPv6 (a star host `*` is both), loopback excluded. */
   v4: boolean;
   v6: boolean;
 }
@@ -216,9 +216,9 @@ export function parseListenSockets(text: string): ListenSocket[] {
     if (!m) continue;
     const host = m[1].replace(/%[^:\]]*$/, "").replace(/^\[|\]$/g, "");
     if (/^127\./.test(host) || host === "::1" || /^::ffff:127\./i.test(host) || /^fe80:/i.test(host)) continue;
-    const wildcard = host === "*";
-    const v6 = wildcard || host.includes(":");
-    const v4 = wildcard || !host.includes(":");
+    const anyHost = host === "*";
+    const v6 = anyHost || host.includes(":");
+    const v4 = anyHost || !host.includes(":");
     const known = byPort.get(Number(m[2]));
     if (known) { known.v4 ||= v4; known.v6 ||= v6; } else byPort.set(Number(m[2]), { port: Number(m[2]), v4, v6 });
   }
