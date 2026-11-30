@@ -47,7 +47,7 @@ let undoFake: (() => void) | null = null;
 let workspace = "";
 
 test.describe("the reasoning shows in the language of the chat", () => {
-  test.describe.configure({ timeout: 90_000 });
+  test.describe.configure({ timeout: 120_000 });
 
   test.beforeAll(async () => {
     // Long enough to read the row and press the control while it is live, then the answer.
@@ -86,7 +86,8 @@ test.describe("the reasoning shows in the language of the chat", () => {
     await expect(body).toContainText("First I need to read the failing test", { timeout: 15_000 });
     await expect(toggle).toHaveCount(0);
     await expect(page.getByText("ANSWER-TRANSLATED").last()).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByTestId("chat-streaming-indicator")).toHaveCount(0);
+    // The fake model holds the turn open after the text, so give the loader time to go.
+    await expect(page.getByTestId("chat-streaming-indicator")).toHaveCount(0, { timeout: 45_000 });
     const frames = await framesOf(page);
     judge("translated", frames, { row: true });
 
