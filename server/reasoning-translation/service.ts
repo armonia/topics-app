@@ -3,7 +3,9 @@
  *
  * The model's reasoning summary often arrives in English even when the chat is
  * in another language. This service turns it into the chat language, sentence by
- * sentence, with whatever `ReasoningTranslator` the machine offers, and keeps
+ * sentence when a person opens a settled block (never while the model writes: every
+ * sentence is a call to the system translation daemon, which reports telemetry
+ * that piled up to gigabytes, card 6c40f660), with whatever `ReasoningTranslator` the machine offers, and keeps
  * every translated sentence so a reload never translates twice.
  *
  * Rules that keep it harmless:
@@ -135,11 +137,6 @@ export class ReasoningTranslationService {
     return { available: true, target, sentences };
   }
 
-  /** The live path: sentences are translated as they close while the model writes. */
-  createStream(emit: (sentence: TranslatedSentence & { index: number }) => void): ReasoningTranslationStream {
-    return new ReasoningTranslationStream(this, emit);
-  }
-
   private async pairReady(from: string, to: string): Promise<boolean> {
     const key = `${from}>${to}`;
     const memo = this.pairMemo.get(key);
@@ -152,59 +149,5 @@ export class ReasoningTranslationService {
     }
     this.pairMemo.set(key, { ready, at: Date.now() });
     return ready;
-  }
-}
-
-/**
- * One reasoning block while it streams. `push` takes each delta; a sentence is
- * translated once the next one has started (it is closed), and the last one when
- * `end` is called. Work is chained, so sentences leave in order and a slow
- * translation never overlaps the next.
- */
-export class ReasoningTranslationStream {
-  private text = "";
-  private done = 0;
-  private from: string | null | undefined;
-  private target: string | null = null;
-  private chain: Promise<void> = Promise.resolve();
-
-  constructor(
-    private readonly service: ReasoningTranslationService,
-    private readonly emit: (sentence: TranslatedSentence & { index: number }) => void,
-  ) {}
-
-  push(delta: string): void {
-    if (!delta) return;
-    this.text += delta;
-    this.schedule(false);
-  }
-
-  /** The block is over: translate what is left, and resolve when every sentence has been emitted. */
-  end(): Promise<void> {
-    this.schedule(true);
-    return this.chain;
-  }
-
-  private schedule(final: boolean): void {
-    this.chain = this.chain.then(() => this.work(final)).catch(() => {});
-  }
-
-  private async work(final: boolean): Promise<void> {
-    this.target ??= this.service.target();
-    if (this.from === undefined) {
-      // Decide once per block, as soon as there is enough text to name a language.
-      if (this.text.trim().length < MIN_DETECT_CHARS && !final) return;
-      this.from = await this.service.sourceLanguageToTranslate(this.text, this.target);
-    }
-    if (!this.from) return;
-    const parts = splitSentences(this.text);
-    // The last segment may still be growing: only the ones before it are closed.
-    const closed = final ? parts.length : parts.length - 1;
-    for (; this.done < closed; this.done++) {
-      const source = parts[this.done]!.trim();
-      if (!isTranslatableSentence(source)) continue;
-      const text = await this.service.translateSentence(source, this.from, this.target);
-      if (text !== null) this.emit({ index: this.done, source, text });
-    }
   }
 }
