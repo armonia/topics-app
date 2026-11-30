@@ -195,6 +195,10 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   // own zone, which is the default; a name is checked against the runtime's
   // ICU data before it is written, so a typo cannot reach a formatter later.
   timeZone: { kind: "string", normalize: normalizeTimeZone },
+  // What a project nobody configured gets: a bounded number (a share is 1..100,
+  // read by the limit code) and a closed set of units.
+  quotaDefaultLimit: { kind: "int", clamp: (n) => Math.min(100000, Math.max(1, Math.round(n))) },
+  quotaDefaultUnit: { kind: "string", allow: new Set<string>(["pct", "points", "currency"]) },
 };
 
 /** Coerce+validate an incoming patch. Returns the clean patch or errors. */
