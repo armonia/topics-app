@@ -224,3 +224,33 @@ appeso. Spec-flow: scenario con video `videos/machines/MACHINE-23.webm`.
 #### Scenario: il nodo sparisce a metà turno
 - **WHEN** il nodo non risponde più durante un turno remoto
 - **THEN** il turno SHALL chiudersi con «il nodo non risponde», e la chat SHALL poter ripartire
+
+<!-- Requisito aggiunto il 30/11: il passaggio di oggi (1cc597e2) aspetta questo requisito, decisione di Attilio del 30/11 sulla card 6fedb863. -->
+
+### Requirement: MACHINE-24 — Il principale porta con sé solo l'insieme di lavoro
+
+Il passaggio SHALL portare solo l'insieme di lavoro: il DB, sempre; i transcript delle sessioni
+legate a un topic (MACHINE-07); i file d'istanza (token dei nodi, licenza, memoria, ...); e di
+`media/` SHALL portare solo gli allegati che il DB cita (un messaggio, un commento, un kickoff o
+un risultato di tool, anche nei blob zstd di `messages.blocks`, `messages.tool_calls` e
+`message_tool_outputs.body`) più quelli modificati negli ultimi 3 giorni. Uploads,
+context-files e views SHALL restare come oggi, walked whole. Memorie, tool, skill e hook non
+viaggiano nel pacchetto: arrivano dal clone git di ogni macchina. Il resto di `media/` (cartelle
+di lavoro degli agenti, render, cloni git) SHALL restare sulla macchina che lo ha. Una cartella
+citata in prosa non è un riferimento a tutto il suo contenuto.
+
+MISURA: `bun test server/lib/primary-switch-files.test.ts server/lib/primary-switch-files-citations.test.ts`
+verde: un allegato citato entra, uno non citato e vecchio di 4 giorni non entra, uno non citato di
+ieri entra; la mutazione che spedisce ogni allegato di `media/` fa rosso. `bun run
+scripts/primary-working-set.ts` stampa la stessa lista usata dal pacchetto, per
+`rsync --files-from`.
+
+#### Scenario: un allegato citato viaggia, uno di lavoro no
+- **GIVEN** un allegato che un messaggio cita e un file di lavoro di un agente vecchio di una settimana nella stessa cartella `media/`
+- **WHEN** parte il passaggio del principale
+- **THEN** il pacchetto SHALL contenere l'allegato citato e SHALL non contenere il file di lavoro
+
+#### Scenario: un'immagine vecchia e non copiata si vede, non si rompe
+- **GIVEN** un'immagine di una chat vecchia che il passaggio non ha portato perché non citata e non recente
+- **WHEN** una chat la riapre dopo il passaggio
+- **THEN** la vista SHALL mostrare «sta su <macchina>» con il percorso, mai un'immagine rotta senza spiegazione (traccia T20, non per il passaggio di oggi)
