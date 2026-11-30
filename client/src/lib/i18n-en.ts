@@ -2615,6 +2615,7 @@ const EN = {
   'auth.err.bad_person_id': 'The person given is not in a valid shape.',
   'auth.err.unknown_level': 'That access level does not exist.',
   'devices.hubSpend': '{eur} € of {cap} € this month',
+  'devices.nodeSlots': '{n} seats',
   'devices.hubActionFailed': 'Not done: {why}',
   'devices.nodeOnline': 'online',
   'devices.nodeSeen': 'last beat {when}',
