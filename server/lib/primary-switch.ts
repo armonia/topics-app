@@ -239,10 +239,15 @@ const ATTACHMENT_ROOTS: Partial<Record<InstanceKind, InstanceEntry>> = {
  * are never followed (`walkFiles` lists regular files only), and a name the
  * receiver's closed list refuses stays behind, like for the other kinds.
  *
- * With a `db`, `media/` alone travels as its working set (MACHINE-24: what the DB cites plus what changed in
- * the last `MEDIA_RECENT_DAYS` days); without one it travels whole, like uploads, context files and views.
+ * `media/` alone is narrowed to its working set (MACHINE-24: what the DB
+ * cites, plus what changed in the last `MEDIA_RECENT_DAYS` days) whenever `db`
+ * is given — uploads, context files and views always travel whole. Without a
+ * `db` (a caller that has none, e.g. a test of the other kinds) `media/`
+ * travels whole too, as it always has.
  */
-export function collectAttachmentFiles(dirs: AttachmentDirs, shipped: readonly BundleSource[] = [], db?: Pick<Database, "query">): BundleSource[] {
+export function collectAttachmentFiles(
+  dirs: AttachmentDirs, shipped: readonly BundleSource[] = [], db?: Pick<Database, "query">,
+): BundleSource[] {
   const shippedTranscriptIds = new Set(shipped.filter((f) => f.name.startsWith("transcripts/")).map((f) => f.name.split("/").pop()));
   const out: BundleSource[] = [];
   for (const entry of Object.values(ATTACHMENT_ROOTS)) {
@@ -260,7 +265,9 @@ export function collectAttachmentFiles(dirs: AttachmentDirs, shipped: readonly B
 }
 
 /** Where a bundle file lands on the receiver. */
-export type BundleTarget = { kind: "db" } | { kind: InstanceKind | "transcripts"; path: string[] };
+export type BundleTarget =
+  | { kind: "db" }
+  | { kind: InstanceKind | "transcripts"; path: string[] };
 
 /** One path segment of a transcript folder: no leading dot, so never `.`, `..` or a hidden file. */
 const SEGMENT = "[A-Za-z0-9_@+-][A-Za-z0-9._@+-]{0,200}";
