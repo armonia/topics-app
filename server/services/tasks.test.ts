@@ -2444,7 +2444,9 @@ describe("la lista e il dettaglio dicono la stessa cosa, campo per campo", () =>
          -- list/detail comparison covers all three columns.
          remeasure_commit = 'abc1234', remeasure_tries = 2, remeasure_at = 1700000000000,
          -- 20261128110000: «Rimanda a». Same reason as the columns above.
-         wake_at = '2020-01-01T00:00:00.000Z'
+         wake_at = '2020-01-01T00:00:00.000Z',
+         -- 20261129050000: the zero-job CI reruns asked for the delivered commit.
+         ci_rerun_commit = 'abc1234', ci_rerun_tries = 1, ci_rerun_at = 1700000000000
        WHERE id = ?`,
       [
         // UNA DESCRIZIONE CON CARATTERI FUORI DAL PIANO BASE. `substr` di SQLite
