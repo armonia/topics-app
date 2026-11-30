@@ -3,7 +3,7 @@
  * `POST /api/chat` is where the turns of agents (`send_chat_message`), channels
  * and scheduled jobs come in. In a paused project every one of them is HELD (202,
  * zero turns started) and goes out on "Continua"; a person's message, which the
- * app's composer sends with none of the markers, always starts. @covers USAGE-29
+ * app's composer sends with none of the markers, always starts. @covers USAGE-32, USAGE-30
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
