@@ -10,6 +10,7 @@
  */
 import type { Task } from "./task-shapes";
 import type { TaskService } from "./tasks-service-types";
+import { AUTOMATION_CARD_REFUSAL, automationCardReason } from "../../shared/agent-card-contract";
 
 export interface RepeatedRequest {
   projectId: string;
@@ -93,4 +94,62 @@ export function absorbRepeatedRequest(
     kind: "similar",
     twins: near.map((n) => ({ id: n.task.id, text: n.task.text, score: Number(n.score.toFixed(3)) })),
   };
+}
+
+/** What a caller declared about a card born from automation. */
+export interface AutomationCardRequest extends Omit<RepeatedRequest, "by"> {
+  createdBy: string;
+  fingerprint?: string | null;
+  blocks?: string | null;
+  source?: string | null;
+  kind?: string | null;
+  /** Monitored causes (`cron:*` with a fingerprint) are exempt from the reason test: the cause IS the reason. */
+  allowDuplicate?: boolean;
+}
+
+export type AutomationVerdict =
+  | { kind: "proceed" }
+  | { kind: "merged"; task: Task }
+  | { kind: "refused"; error: string; code: string; status: number };
+
+/** Anything that is not the interface is automation. */
+export function isAutomationCreator(createdBy: string | null | undefined): boolean {
+  return !!createdBy && createdBy !== "human";
+}
+
+/**
+ * THE GATE OF AUTOMATIC BIRTH. Interface cards pass untouched. For automation:
+ * a repeat (same declared cause, same normalized title) of an open card becomes
+ * a quiet comment on it; otherwise the card must declare why it exists.
+ */
+export function gateAutomationCard(
+  svc: Pick<TaskService, "findOpenTwin" | "addComment" | "get">,
+  req: AutomationCardRequest,
+): AutomationVerdict {
+  if (!isAutomationCreator(req.createdBy)) return { kind: "proceed" };
+  const text = req.text.trim();
+  const fingerprint = (req.fingerprint ?? "").trim();
+  if (!req.allowDuplicate && (text || fingerprint)) {
+    const twin = svc.findOpenTwin({
+      projectId: req.projectId, text, fingerprint, idempotencyKey: req.idempotencyKey, rootsOnly: req.rootsOnly,
+    });
+    if (twin) {
+      svc.addComment({
+        taskId: twin.id, author: "system", kind: "service", quiet: true, projectId: req.projectId,
+        content: repeatedRequestNote({ text, description: req.description, by: req.createdBy }),
+      });
+      return { kind: "merged", task: twin };
+    }
+  }
+  const monitored = req.createdBy.startsWith("cron:") && !!fingerprint;
+  if (!monitored && !automationCardReason({ blocks: req.blocks, source: req.source, kind: req.kind })) {
+    return { kind: "refused", error: AUTOMATION_CARD_REFUSAL, code: "no_reason", status: 409 };
+  }
+  const blocks = (req.blocks ?? "").trim();
+  if (blocks) {
+    let target: ReturnType<TaskService["get"]> | null = null;
+    try { target = svc.get(blocks, { projectId: req.projectId }); } catch { target = null; }
+    if (!target) return { kind: "refused", error: `\`blocks\` names card ${blocks}, which is not on this board.`, code: "unknown_blocks", status: 409 };
+  }
+  return { kind: "proceed" };
 }

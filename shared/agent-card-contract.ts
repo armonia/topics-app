@@ -46,3 +46,35 @@ export const INCOMPLETE_CARD_NOTICE_PREFIX = "Incomplete card:";
 export function incompleteCardNotice(gaps: readonly AgentCardGap[]): string {
   return `${INCOMPLETE_CARD_NOTICE_PREFIX} an agent opened it without ${gaps.map((g) => GAP_SENTENCES[g]).join("; ")}. It was accepted for now; the creation will be refused once the callers send these fields.`;
 }
+
+/**
+ * THE CEILING ON AUTOMATIC CARDS. A card opened by automation (`agent:*`,
+ * `cron:*`) has to say why it exists: it blocks another card, it comes from a
+ * person's request, or it is a defect users see. A cure that blocks nothing is
+ * a comment on the card that causes it, or a line in the report.
+ */
+export type AutomationCardReason = "blocks" | "request" | "product";
+
+/** Prefixes of a `source` that points at a person's own message or reminder. */
+export const PERSON_SOURCE_PREFIXES = ["message:", "reminder:"] as const;
+
+export interface AutomationCardFacts {
+  blocks?: string | null;
+  source?: string | null;
+  kind?: string | null;
+}
+
+/** The reason a card of automation declares, or `null` when it declares none. */
+export function automationCardReason(card: AutomationCardFacts): AutomationCardReason | null {
+  if ((card.blocks ?? "").trim()) return "blocks";
+  const source = (card.source ?? "").trim().toLowerCase();
+  if (PERSON_SOURCE_PREFIXES.some((p) => source.startsWith(p) && source.length > p.length)) return "request";
+  if ((card.kind ?? "").trim().toLowerCase() === "product") return "product";
+  return null;
+}
+
+/** The 409 text: it says what to send, so the caller never has to guess. */
+export const AUTOMATION_CARD_REFUSAL =
+  "No card without a reason. An automated card is born only if it blocks another card (`blocks`: the id), "
+  + "comes from a person's request (`source`: `message:<id>` or `reminder:<id>`), or is a defect users see (`kind: \"product\"`). "
+  + "A cure that blocks nothing is not a card: note it in your report, or comment on the card that causes it.";
