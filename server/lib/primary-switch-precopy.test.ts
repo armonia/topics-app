@@ -91,3 +91,14 @@ describe("primary switch: files copied ahead of time", () => {
     expect(uploaded).toContain("media/same.png");
   });
 });
+
+describe("primary switch: a refused lookup of pre-copied files", () => {
+  test("is reported to the caller and not turned into a silent empty answer", async () => {
+    const { primaryTransport } = await import("../routes/primary-switch-trigger");
+    const refuse = (async () => new Response("no", { status: 403 })) as unknown as typeof fetch;
+    const notes: string[] = [];
+    const have = await primaryTransport("https://node.test", "tok", refuse).alreadyThere([{ name: "media/a.png", size: 1, sha256: "x", mtimeMs: 0 }], (l) => notes.push(l));
+    expect(have).toEqual([]);
+    expect(notes.join(" ")).toContain("HTTP 403");
+  });
+});
