@@ -29,4 +29,17 @@ describe("a small node does not promise seats it does not have", () => {
     expect(node.ramNote).toBe(RAM_NOT_REPORTED);
     expect(effectiveSlots(node)).toBe(6);
   });
+
+  it("a loaded node: the reported RAM is what is LEFT, so running cards add to it", () => {
+    // RAM left for 1 more card on a node that already runs 2: the node holds 3, not 1
+    const node = from({ freeMemoryMb: 4096 + 1 * 1700 });
+    expect(effectiveSlots(node, 0)).toBe(1);
+    expect(effectiveSlots(node, 1)).toBe(2);
+    expect(effectiveSlots(node, 2)).toBe(3);
+  });
+
+  it("an empty-RAM node still keeps the cards it runs, and the declared slots stay the ceiling", () => {
+    expect(effectiveSlots(from({ freeMemoryMb: 100 }), 3)).toBe(3);
+    expect(effectiveSlots(from({ freeMemoryMb: 64 * 1024 }), 5)).toBe(6);
+  });
 });

@@ -165,7 +165,15 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
   const reportedModels = new Map<string, string[]>();
   // Free RAM a node reported: volatile too. A probe that gets no figure clears it, so a stale
   // number never keeps a node's seats cut after it stopped reporting.
-  const reportedFreeMemory = new Map<string, number>();
+  const reportedFreeMemory = new Map<string, { mb: number; at: number }>();
+  /** A RAM reading older than this is dropped: declared slots apply again. */
+  const FREE_MEMORY_TTL_MS = 3 * 60_000;
+  const freshFreeMemory = (id: string): number | undefined => {
+    const r = reportedFreeMemory.get(id);
+    if (!r) return undefined;
+    if (Date.now() - r.at > FREE_MEMORY_TTL_MS) { reportedFreeMemory.delete(id); return undefined; }
+    return r.mb;
+  };
 
   // Prepared on first use: a database older than the column answers null instead of failing the store.
   let reportStatements: { get: ReturnType<Database["prepare"]>; set: ReturnType<Database["prepare"]> } | null = null;
@@ -204,7 +212,7 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
       baseUrl: row.base_url ?? null,
       slots: row.slots ?? null,
       ...(reportedModels.has(row.id) ? { models: reportedModels.get(row.id)! } : {}),
-      ...(reportedFreeMemory.has(row.id) ? { freeMemoryMb: reportedFreeMemory.get(row.id)! } : {}),
+      ...(freshFreeMemory(row.id) !== undefined ? { freeMemoryMb: freshFreeMemory(row.id)! } : {}),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -300,7 +308,7 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
     recordReported(id, input) {
       if (input.version) stmts.setVersion.run(input.version, id);
       if (input.models) reportedModels.set(id, [...input.models]);
-      if (input.freeMemoryMb != null) reportedFreeMemory.set(id, input.freeMemoryMb);
+      if (input.freeMemoryMb != null) reportedFreeMemory.set(id, { mb: input.freeMemoryMb, at: Date.now() });
       else if (input.freeMemoryMb === null) reportedFreeMemory.delete(id);
       const row = stmts.getById.get(id);
       return row ? rowToMachine(row) : null;
