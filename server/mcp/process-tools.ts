@@ -1,4 +1,5 @@
 /** Process tools: run_script and the list, read, wait and stop of tracked processes. */
+import { formatPortsInUse } from "../lib/occupied-ports";
 import { httpJson } from "./topics-http";
 import type { ParsedArgs } from "./topics-http";
 import type { ProcessOutputResp, ProcessWaitResp, RunScriptResp, ScriptRow, ScriptsResp } from "./bridge-shared";
@@ -27,12 +28,14 @@ export async function callListProcesses(
   const path = `/api/sessions/${encodeURIComponent(args.sessionKey)}/scripts`;
   const body = await httpJson<ScriptsResp>(args, "GET", path, undefined, fetchImpl);
   const scripts = Array.isArray(body?.scripts) ? body.scripts : [];
-  if (!scripts.length) return "No processes running or recent.";
-  return scripts.map((s: ScriptRow) => {
+  const inUse = formatPortsInUse(Array.isArray(body?.portsInUse) ? body.portsInUse : []);
+  const withPorts = (text: string) => (inUse ? `${text}\n\n${inUse}` : text);
+  if (!scripts.length) return withPorts("No processes running or recent.");
+  return withPorts(scripts.map((s: ScriptRow) => {
     const ports = Array.isArray(s.ports) && s.ports.length ? ` ports=${s.ports.join(",")}` : "";
     const exit = s.exitCode !== undefined && s.exitCode !== null ? ` exit=${s.exitCode}` : "";
     return `[${s.status}] ${s.scriptName} id=${s.processId} pid=${s.pid ?? "?"}${ports}${exit}`;
-  }).join("\n");
+  }).join("\n"));
 }
 
 export async function callReadProcessOutput(
