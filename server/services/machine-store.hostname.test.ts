@@ -81,3 +81,42 @@ describe("the probe and the node's own name", () => {
     expect(machines.get(node.id)?.hostname).toBe("chosen-name");
   });
 });
+
+describe("pairing a machine the server already knew without an address", () => {
+  function withBareRow(host: string) {
+    const db = new Database(":memory:");
+    db.run("PRAGMA foreign_keys = ON");
+    for (const m of EMBEDDED_MIGRATIONS) db.run(m.sql);
+    const machines = createMachineStore(db, process.cwd());
+    const now = new Date().toISOString();
+    db.run(
+      `INSERT INTO machines (id, name, hostname, arch, platform, daemon_version, status, last_heartbeat_at, last_seen_at, base_url, created_at, updated_at)
+       VALUES ('old-id', ?, ?, '', '', '0.0.0', 'offline', ?, ?, NULL, ?, ?)`,
+      [host, host, now, now, now, now],
+    );
+    return machines;
+  }
+
+  it("reuses the row with no address when the node reports its hostname", () => {
+    const machines = withBareRow("old-primary");
+    const out = machines.upsertNode({ hostname: "127.0.0.1:3302", name: "Old", baseUrl: "http://127.0.0.1:3302", reportedHostname: "old-primary" });
+    expect(out.id).toBe("old-id");
+    expect(out.baseUrl).toBe("http://127.0.0.1:3302");
+    expect(machines.getByHostname("127.0.0.1:3302")).toBeNull();
+  });
+
+  it("inserts a new row when the reported name is this machine's own", () => {
+    const machines = store();
+    const local = machines.upsertLocal();
+    const out = machines.upsertNode({ hostname: "127.0.0.1:3302", name: "N", baseUrl: "http://127.0.0.1:3302", reportedHostname: local.hostname });
+    expect(out.id).not.toBe(local.id);
+  });
+
+  it("inserts a new row when the reported name belongs to an already paired row", () => {
+    const machines = store();
+    const paired = machines.upsertNode({ hostname: "paired-host", name: "P", baseUrl: "http://127.0.0.1:3401" });
+    const out = machines.upsertNode({ hostname: "127.0.0.1:3302", name: "N", baseUrl: "http://127.0.0.1:3302", reportedHostname: "paired-host" });
+    expect(out.id).not.toBe(paired.id);
+    expect(machines.getByHostname("127.0.0.1:3302")?.id).toBe(out.id);
+  });
+});
