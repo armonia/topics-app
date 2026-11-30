@@ -298,22 +298,16 @@
   "max_over_files": 155,
   "files": {
     "client/src/App.tsx": 1140,
-
     "client/src/components/Board/Card.tsx": 2350,
-
     "client/src/components/Board/FloatingTaskComposer.tsx": {
       "lines": 908,
       "why": [
         "2026-10-30, overflow dispatch (card 6d60b323): 790 on main -> 808, +18 the \"this Mac only\" mark settable when the card is created (the composer's menu), next to the machine choice it qualifies."
       ]
     },
-
     "client/src/components/Board/KanbanBoardPane.tsx": 1561,
-
     "client/src/components/Board/TaskDetail.tsx": 1471,
-
     "client/src/components/Browser/RemoteBrowserPanel.tsx": 1379,
-
     "client/src/components/Chat/ChatInput.tsx": {
       "lines": 2089,
       "why": [
@@ -321,7 +315,6 @@
         "2026-10-03, merged with main 5125e396b (tornata 3b): 2085 measured. Main 1930 -> 1944 bought +14 (the /model completion, the pinned model handed to the chip, the ⌘⇧M door); this branch +141 on top (the grouped menu, /resume host, control doors, and the /model completion rows typed as menu rows)."
       ]
     },
-
     "client/src/components/Chat/ChatPane.tsx": {
       "lines": 1313,
       "why": [
@@ -329,63 +322,39 @@
         "2026-10-03, merged with main 5125e396b (tornata 3b): 2092 measured. Main 1969 -> 1986 bought +17 (⌘F: the find bar and the chat finder, the pinned model for the route); this branch +106 on top (the command card replaces the old banner, the commands listed above)."
       ]
     },
-
     "client/src/components/Chat/MessageList.tsx": 2525,
-
     "client/src/components/Layout/GroupLayout.tsx": 1890,
-
     "client/src/components/Layout/PaneTabBar.tsx": 1718,
-
     "client/src/components/Layout/PanelGrid.tsx": 2944,
-
     "client/src/components/Layout/StandaloneChatGroup.tsx": 1277,
-
     "client/src/components/Layout/hooks/usePaneOrdering.ts": 820,
-
     "client/src/components/Layout/hooks/useProjectLayout.ts": 2002,
-
     "client/src/components/MessageContent.tsx": {
       "lines": 1263,
       "why": [
         "2026-10-03, commands-ui: +5 on main (1537), the command mark drawn only for a name a menu knows."
       ]
     },
-
     "client/src/components/Project/FileExplorer.tsx": 1724,
-
     "client/src/components/Project/GitChanges.tsx": 1859,
-
     "client/src/components/Project/ProjectSidebar.tsx": 1379,
-
     "client/src/components/Shared/CommandPalette.tsx": 1085,
-
     "client/src/components/Shared/ModelSelector/ModelList.tsx": 811,
-
     "client/src/components/Sidebar/PinnedTiles.tsx": 1207,
-
     "client/src/components/Sidebar/TopicTree.tsx": 3290,
-
     "client/src/components/Terminal/SingleTerminalPane.tsx": 1620,
-
     "client/src/hooks/useChat.ts": 1189,
-
     "client/src/hooks/usePanelLifecycle.ts": 2894,
-
     "client/src/hooks/useRemoteBrowser.ts": {
       "lines": 1683,
       "why": [
         "2026-10-15, D4a mirror in pieces: 1661 measured. Main grew 1535 -> 1655 since the record; this branch +6, a large mirror event joined from its pieces (NATIVE-HOST-05). The joining itself lives in lib/domEventJoiner.ts, not here."
       ]
     },
-
     "client/src/hooks/useTauriBrowser.ts": 2212,
-
     "client/src/lib/board.ts": 1488,
-
     "client/src/lib/buildSidebarItems.test.ts": 1073,
-
     "client/src/lib/buildSidebarItems.ts": 1067,
-
     "client/src/lib/i18n-en.ts": {
       "lines": 3860,
       "why": [
@@ -395,7 +364,6 @@
         "2026-10-03, merged with main 5125e396b (tornata 3b): 2863 measured. Main 2790 -> 2806 bought +16 (the model selector, find-in-page and command-run strings); this branch +57 on top (the same commands-ui keys)."
       ]
     },
-
     "client/src/lib/i18n-it.ts": {
       "lines": 4240,
       "why": [
@@ -405,72 +373,41 @@
         "2026-10-03, merged with main 5125e396b (tornata 3b): 3220 measured. Main 3147 -> 3163 bought +16 (the model selector, find-in-page and command-run strings); this branch +57 on top (the same commands-ui keys)."
       ]
     },
-
     "client/src/lib/selectionStyles.ts": 1171,
-
     "client/src/lib/tabLink.test.ts": 1016,
-
     "client/src/lib/tabLink.ts": 1050,
-
     "client/src/state/pane/reducers/panes.test.ts": 1188,
-
     "client/src/state/pane/reducers/panes.ts": 891,
-
     "client/src/state/signals.ts": 1089,
-
     "client/src/types/index.ts": {
       "lines": 1696,
       "why": [
         "2026-10-04, notifications-redesign (client half): 1647 on main, +23 measured. The two attention frames in the WS union (attention:init, attention:updated) and PhaseTier split from AttentionTier, which now has three lit tiers (needs-you, error, done)."
       ]
     },
-
     "client/src/ui-gallery/app/Container.tsx": 858,
-
     "client/src/ui/fixtures/nocera-org/cards.ts": 1737,
-
     "client/src/ui/fixtures/nocera-org/knowledge.ts": 1114,
-
     "client/src/ui/fixtures/orbit-org/cards.ts": 1648,
-
     "client/src/ui/fixtures/orbit-org/knowledge.ts": 1045,
-
     "desktop-tauri/pty-bridge/src/bridge.rs": 1275,
-
     "desktop-tauri/src-tauri/src/browser_panes.rs": 5608,
-
     "desktop-tauri/src-tauri/src/os_integration.rs": 1031,
-
     "desktop-tauri/src-tauri/src/perf_metrics.rs": 1059,
-
     "desktop-tauri/src-tauri/src/sidecar_boot.rs": 3337,
-
     "desktop-tauri/src-tauri/src/window_chrome.rs": 2150,
-
     "playwright.config.ts": 879,
-
     "relay/ponte-ws.test.ts": 969,
-
     "relay/ponte.test.ts": 809,
-
     "relay/src/ponte.ts": 933,
-
     "scripts/board-arms.ts": 1136,
-
     "scripts/board-baseline.ts": 1222,
-
     "scripts/board-cases.ts": 1750,
-
     "scripts/board-doctor.test.ts": 1056,
-
     "scripts/board-doctor.ts": 1624,
-
     "scripts/board-vs-chat.ts": 1959,
-
     "scripts/check-identifier-language.ts": 868,
-
     "scripts/check-route-latency.ts": 1069,
-
     "scripts/check-route-shadowing.test.ts": {
       "lines": 1398,
       "why": [
@@ -482,7 +419,6 @@
         "2026-10-24, review follow-ups of PR #424: 757 -> 885, the reviewer's 27 cases (switch on the method before the literal and around it, fallthrough, defaults that serve or refuse, ternaries, opaque method tests) transcribed one test per id, the boolean helper H1, the stale filter read from the environment and the script run on its own tree without ROUTE_SHADOWING_ROOT; each case is one row of router lines, so the file grows by rows, not by code."
       ]
     },
-
     "scripts/check-route-shadowing.ts": {
       "lines": 1434,
       "why": [
@@ -493,89 +429,62 @@
         "2026-10-24, route-shadowing-gate (PR #424): 505 on main -> 1017, the check inside one router (findInnerShadows): it follows one request per method through the router's code (pathname and method only when they are the request's parameters, every name looked up the way the language scopes it, the earlier condition evaluated on the literal path, any return, throw, break or continue as leaving, a switch whose every case leaves, a match bound through a ternary on the method, a gate with no path test as the reason a method is not served, the methods the literal's own ifs, case or body refuse or switch on). It shares the path helpers and KNOWN with the claims, so it stays in this file."
       ]
     },
-
     "server/attention/store.ts": {
       "lines": 1298,
       "why": [
         "2026-10-04, notifications-redesign: new, the ONE writer of subject_attention (design 2.2, checked by server/attention/boundary.test.ts). Its pure parts already live apart (compose.ts, background-tasks.ts, the words in push-triggers.ts); splitting the writer would open a second door on the table."
       ]
     },
-
     "server/browser-service.ts": 2486,
-
     "server/browser-tools-handler.ts": 813,
-
     "server/context/assemble.test.ts": 1244,
-
     "server/context/assemble.ts": 1140,
-
     "server/lib/claude-session-state.test.ts": 963,
-
     "server/lib/claude-session-state.ts": 1025,
-
     "server/lib/claude-session-tracker.test.ts": 1266,
-
     "server/lib/claude-session-tracker.ts": 1199,
-
     "server/lib/machine-security.ts": 813,
-
     "server/lib/native-subagents.ts": 1128,
-
     "server/lib/ripresa-boot.test.ts": 937,
-
     "server/lib/ripresa-boot.ts": 1252,
-
     "server/lib/tab-resolver.ts": 1018,
-
     "server/mcp/topics-mcp-server.test.ts": 2573,
-
     "server/providers/acp.ts": 917,
-
     "server/providers/claude-code.ts": 3847,
-
     "server/providers/codex.ts": 1347,
-
     "server/providers/index.ts": {
       "lines": 841,
       "why": [
         "2026-10-06, muse-provider: new offender at 803, the muse case in createProvider plus the detect+register init block."
       ]
     },
-
     "server/providers/muse.ts": {
       "lines": 1048,
       "why": [
         "2026-10-06, muse-provider: new file, the Muse chat provider as a deliberate CodexProvider mirror (one-shot exec + sid resume, JSONL mapping, abort, usage). The mirror is also the +113 duplicated lines / +5 clone groups recorded above."
       ]
     },
-
     "server/providers/native/agent-loop.ts": 1370,
-
     "server/providers/native/auth.ts": 891,
-
     "server/providers/native/provider.ts": {
       "lines": 1523,
       "why": [
         "2026-11-07, lossless-restart: +180, the native turn runs in its own process under the AI broker (detached-turn.ts, turn-host.ts). What stays here is the provider contract that process needs: stop() detaching instead of aborting, reattach(), hasLiveSession(), the Stop that reaches a re-adopted turn, and the turn spec built from the same per-turn reads as the in-process path. The journal, the host and the broker client live in their own files."
       ]
     },
-
     "server/providers/native/tools.ts": {
       "lines": 852,
       "why": [
         "2026-10-22, topics/gateway-token-secretref: +1 on main (800), the native bash tool spawns with agentBaseEnv(): with no env Bun hands the child the server's launch environment, secrets included."
       ]
     },
-
     "server/providers/types.ts": {
       "lines": 885,
       "why": [
         "2026-10-03, commands-ui: 800 on main -> 818, CommandAnswerPayload and StreamHandler.onCommandAnswer, the contract every provider shares."
       ]
     },
-
     "server/routes/auth.ts": 1791,
-
     "server/routes/browser-bridge.test.ts": {
       "lines": 1854,
       "why": [
@@ -586,26 +495,18 @@
         "2026-10-24, #429 follow-ups round 2, 1723 -> 1777 (+54): the 500 goes out on all four catches (list-tabs, generic, import-chrome, open-pane) whatever was thrown, as one table of four reasons, the open-pane TypeError(\"\") logging its name, and the name fallback for a null, undefined or throwing message. Same harness, same describe."
       ]
     },
-
     "server/routes/chat-handler.ts": 811,
-
     "server/routes/chat.outage-direct-answer.test.ts": 1159,
-
     "server/routes/chat.ts": 1113,
-
     "server/routes/e2e.ts": 1053,
-
     "server/routes/files.ts": 1636,
-
     "server/routes/nodes.ts": {
       "lines": 833,
       "why": [
         "2026-11-19, node pairing scope (card d665f0ba): 800 on main -> 825, +25 only the device holding the node's channel creates runs, and each caller reads, bundles and cancels only the runs it created."
       ]
     },
-
     "server/routes/outbound.test.ts": 1049,
-
     "server/routes/tasks-board.ts": 1605,
     "server/routes/tasks-ci-phase.ts": {
       "lines": 858,
@@ -613,50 +514,30 @@
         "2026-11-29, inherited red (card 01fa491e): crossed 800 with the wait for a red main shows too, instead of a bounce."
       ]
     },
-
     "server/routes/tasks-land.ts": {
       "lines": 1077,
       "why": [
         "2026-11-26, scheduled review of technical cards (card fe59766e): 917 on main -> 1077, +160. The wiring of the clock-driven pass (due check, one pass at a time, the verdict applied as land or send-back), the CI-phase gate that lands only with the reviewer's line on the commit, and the agent's question kept until the send-back happens. The judgement itself lives in services/scheduled-review*.ts."
       ]
     },
-
     "server/routes/tasks.test.ts": 2887,
-
     "server/routes/tasks.ts": 1514,
-
     "server/routes/terminal.ts": 1216,
-
     "server/routes/topics.control.test.ts": 869,
-
     "server/routes/topics.ts": 1380,
-
     "server/services/ci-evidence.test.ts": 821,
-
     "server/services/ci-evidence.ts": 1215,
-
     "server/services/dispatch-capacity.ts": 1248,
-
     "server/services/external-proxy.ts": 926,
-
     "server/services/preview-manager.test.ts": 982,
-
     "server/services/preview-manager.ts": 1098,
-
     "server/services/relay-client.ts": 1300,
-
     "server/services/review-checks-brakes.test.ts": 1001,
-
     "server/services/review-checks.ts": 1035,
-
     "server/services/task-automerge.test.ts": 1103,
-
     "server/services/task-automerge.ts": 2026,
-
     "server/services/task-dispatcher-admission.test.ts": 812,
-
     "server/services/task-dispatcher-held-resume-quiet.test.ts": 818,
-
     "server/services/task-dispatcher-overflow.test.ts": {
       "lines": 1631,
       "why": [
@@ -665,7 +546,6 @@
         "2026-11-27, CI-red bounce cards (2c7a9d21 and its follow-up): 1715 -> 1891, +176, cases on the file's own harness for the bounce only while main is red."
       ]
     },
-
     "server/services/task-dispatcher-remote-node.test.ts": {
       "lines": 1920,
       "why": [
@@ -677,7 +557,6 @@
         "2026-10-26, pc-nodo (PR #457): 750 on main -> 899, +149 the node-run hook's cases (green light, veto deferred like a silent node with no attempt burned, a runner that throws, the hook before the cancel of the old run, the payload) on the lane's own fake node and clock, which a second file would have to copy."
       ]
     },
-
     "server/services/task-dispatcher-remote-node.ts": {
       "lines": 1986,
       "why": [
@@ -690,88 +569,54 @@
         "2026-10-26, pc-nodo (PR #457): 797 on main -> 831, +34 the node-run hook that wakes a sleeping node before any call to it (two optional NodeDeps fields, the call and its veto). The hook runner lives in server/services/lifecycle-hooks.ts; the lane stays whole in one file as its header says."
       ]
     },
-
     "server/services/task-dispatcher.test.ts": 5166,
-
     "server/services/tasks-service-types.ts": 882,
-
     "server/services/tasks.delivery.test.ts": 1088,
-
     "server/services/tasks.test.ts": 2865,
-
     "server/services/tasks.ts": 910,
-
-
     "server/services/tasks/status.ts": 1969,
-
     "server/services/voice-call/call.test.ts": 816,
-
     "server/services/worktree-gc.test.ts": 919,
-
     "server/services/worktree-gc.ts": 871,
-
     "server/utils.ts": 1459,
-
     "shared/board.test.ts": 1313,
-
     "shared/relay-protocol.ts": 1098,
-
     "shared/types.ts": 1740,
-
     "shared/ws-outbound.ts": {
       "lines": 1785,
       "why": [
         "2026-10-03, commands-ui: +15 on main (1600), the stream:command-answer frame schema."
       ]
     },
-
     "tests/e2e/board-drawer-scroll.spec.ts": 856,
-
     "tests/e2e/board.spec.ts": 1049,
-
     "tests/e2e/browser-tab-chrome.spec.ts": 1020,
-
     "tests/e2e/chat.spec.ts": 927,
-
     "tests/e2e/grid-split.spec.ts": 949,
-
     "tests/e2e/helpers/api-fixtures.ts": 986,
-
     "tests/e2e/layout-edge-cases.spec.ts": 967,
-
     "tests/e2e/pane-zoom.spec.ts": 1772,
-
     "tests/e2e/sidebar-pinned-tiles.spec.ts": 2774,
-
     "tests/e2e/sidebar-touch-audit.spec.ts": 898,
-
     "tests/e2e/sidebar.spec.ts": 1008,
-
     "tests/e2e/split-dnd-matrix.spec.ts": 1643,
-
     "tests/e2e/topic-browser-window.spec.ts": 1836,
-
     "tests/integration/auth-routes.test.ts": 1734,
-
     "tests/integration/nodes-routes.test.ts": {
       "lines": 809,
       "why": [
         "2026-11-22, corsa sul nodo che sopravvive al riavvio (card 4a1a6d3d): 789 on main -> 809, +20 the GET of an archived run, plain and delegated, answers `archived` with the status still in_progress, which is what tells a restart on the origin side apart a run still going from a card archived over here. Its bench is one node checkout and one origin board booted in beforeAll, which a second file would boot again."
       ]
     },
-
     "tests/integration/primary-role-two-servers.test.ts": {
       "lines": 878,
       "why": [
         "2026-11-19, node pairing scope (card d665f0ba): 616 on main -> 832, the two and three server proofs with real pairing, (a) node cookie refused, (a2) runs confined to the channel, (b) the primary still runs a card, (c) the owner phone unchanged. They share one fleet booted in beforeAll, so splitting the file would boot it twice."
       ]
     },
-
     "tests/integration/process-run-command.test.ts": 836,
-
     "tests/unit/ws-outbound-schema.test.ts": 946
   },
-
   "exceptions": {
     "client/src/lib/i18n-it.ts": {
       "why": "The Italian half of the readable tool views strings (card be63c357): 4033 -> 4240 across the merge with origin/main, +6 over main. --update-baseline refuses on files main grew past 800 lines, so the entry is raised by hand.",
@@ -781,7 +626,6 @@
       "why": "deferForWait parks a card on a mail wait's own deadline instead of the 24-hour cap (mail wait tracks E2, card 748359f4), plus the paused-by-project-limit queue reason (card 79ab687d): raised 1840 -> 1969 across the merge with origin/main and this card's commits; the exception clears once this branch is in main and the base ref catches up.",
       "expires": "2026-12-15"
     },
-
     "client/src/lib/i18n-en.ts": {
       "why": "The English half of the time-zone strings (PR 1903) took it 3673 -> 3860 on main; readable tool views (card 7f91c9fd) add +6 strings for the Readable/Original switch and the model setting: 3860 -> 3866. --update-baseline refuses on files main grew past 800 lines, so the entry is raised by hand.",
       "expires": "2026-12-31"
@@ -794,40 +638,49 @@
       "why": "Land no longer refuses a checkout for any modified file, only an overlap with what the merge changes (card d6b0fdf4); the foreign-ancestry probe moved to a scratch worktree so it never resets a live checkout: raised 1765 -> 1895 across this card's commits. Raised again 1895 -> 2026 by card d0594aca: the manual-merge manifest repair must report back through onRealigned, or the foreign-commits gate recounts ahead against a stale total. The exception clears once this branch is in main and the base ref catches up.",
       "expires": "2026-12-15"
     },
-
     "server/services/task-dispatcher-remote-node.test.ts": {
       "why": "Node attachments on the primary and delivery mainRef (card 990222b0): raised 1507 -> 1651 in the same commit; the exception clears once this branch is in main and the base ref catches up.",
       "expires": "2026-12-15"
     },
-
     "server/services/task-dispatcher-remote-node.ts": {
       "why": "An attachment the node answers `null` for (gone for good) was retried forever instead of mirrored without it (card a16ec772): raised 1671 -> 1799 in the same commit; the exception clears once this branch is in main and the base ref catches up.",
       "expires": "2026-12-15"
     },
-
     "server/routes/tasks-ci-phase.ts": {
       "why": "Inherited red held as a wait with its own wait_reason instead of a bounce (card 01fa491e): crossed 800 lines in the same commit; the exception clears once this branch is in main and the base ref catches up.",
       "expires": "2026-12-15"
     },
-
     "server/routes/chat-handler.ts": {
       "why": "Entered main over the threshold before this gate could refuse it (card f3c5a186); to be split in its own card.",
       "expires": "2026-12-31"
     },
-
     "server/providers/native/auth.ts": {
       "why": "Entered main over the threshold before this gate could refuse it (card f3c5a186); to be split in its own card.",
       "expires": "2026-12-31"
     },
-
     "server/services/preview-manager.ts": {
       "why": "D20 visual proof wired into every exit branch (own evidence, placeholder/503, blank shot), not only the happy path (card 2acf8de5): raised 925 -> 1098 in the same commit; the exception clears once this branch is in main and the base ref catches up.",
       "expires": "2026-12-15"
     },
-
     "server/services/preview-manager.test.ts": {
       "why": "New tests for the three D20 exit branches that used to skip the visual proof silently (card 2acf8de5): new offender at 982 in the same commit; the exception clears once this branch is in main and the base ref catches up.",
       "expires": "2026-12-15"
+    },
+    "server/routes/tasks-board.ts": {
+      "why": "Grown on origin/main by other cards before this branch (card 64b1f052 does not touch this file); recorded by hand because --update-baseline refuses files main grew past 800 lines. Clears when the owner splits it.",
+      "expires": "2026-12-31"
+    },
+    "server/routes/tasks-land.ts": {
+      "why": "Grown on origin/main by other cards before this branch (card 64b1f052 does not touch this file); recorded by hand because --update-baseline refuses files main grew past 800 lines. Clears when the owner splits it.",
+      "expires": "2026-12-31"
+    },
+    "server/lib/primary-switch.ts": {
+      "why": "Grown on origin/main by other cards before this branch (card 64b1f052 does not touch this file); recorded by hand because --update-baseline refuses files main grew past 800 lines. Clears when the owner splits it.",
+      "expires": "2026-12-31"
+    },
+    "server/lib/machine-security.ts": {
+      "why": "Grown on origin/main by other cards before this branch (card 64b1f052 does not touch this file); recorded by hand because --update-baseline refuses files main grew past 800 lines. Clears when the owner splits it.",
+      "expires": "2026-12-31"
     }
   }
 }
