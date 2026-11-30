@@ -5,7 +5,7 @@
  * new_topic). The route must not treat it as typed by a person: that would settle
  * the answers the relay still owes to the model, and clear goal check-ins. The
  * observable is the answer relay: a person's turn takes what is owed, an agent's
- * does not. Drives the real route with a spy relay. @covers USAGE-29
+ * does not. Drives the real route with a spy relay. @covers SUBAGENT-19
  */
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
