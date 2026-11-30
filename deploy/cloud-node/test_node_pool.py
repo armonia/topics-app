@@ -567,6 +567,16 @@ class PermanentNodeGetsTheGovernor(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.join(HERE, "..", "permanent-node", f)))
 
 
+class ModelProbeSendsApiVersion(unittest.TestCase):
+    """rotate-model's last check calls count_tokens: without anthropic-version upstream answers 400 even
+    for a valid token, so the rotation always ended in failure with the node left drained (30/11)."""
+    def test_probe_carries_the_version_header(self):
+        script = np.wire_script()
+        probe = [l for l in script.splitlines() if "count_tokens" in l]
+        self.assertEqual(len(probe), 1)
+        self.assertIn('header = "anthropic-version: ', probe[0])
+
+
 class DeleteForgetsMachine(unittest.TestCase):
     """A deleted hourly server leaves no «Nodo cloud N» row behind; the permanent node keeps its own."""
     def setUp(self):
