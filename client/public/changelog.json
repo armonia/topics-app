@@ -1,5 +1,251 @@
 [
   {
+    "version": "2.5.45",
+    "date": "2026-11-30",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "interrupted measures no longer consume a review try",
+          "en": "",
+          "scope": "review-sweep",
+          "breaking": false
+        },
+        {
+          "it": "pause after an interrupted measure too, not only after a verdict",
+          "en": "",
+          "scope": "review-sweep",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Model token rotation: drained-node one-shot, root-only env file, settings written as topics, real health check, flock; no server change",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "force (approve anyway) clears the red-checks gate only, not the merge-off hold",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Spec-flow come mappa unica: requisiti per «tutto sul server» e id senza doppioni (#2027)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.44",
+    "date": "2026-11-29",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Uno stop macchina su un turno vuoto di un lavoro programmato lascia la nota di stop: la ripresa al riavvio non rimanda il prompt",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.43",
+    "date": "2026-11-29",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "chat-rows-layout keeps the reading the poll accepted instead of measuring again",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "Ripasso a orario: cede al freno risorse e a un tetto giornaliero di giudizi",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Lavori agente: un turno chiuso con avviso (rifiuto, max_tokens, vuoto) chiude in errore, non ok",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Ripasso a orario: corsia condivisa col cancello dei check e tetto giornaliero dei giudizi nel DB",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test the router's node checkout wiring through an exported factory",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "approve closes a card the audit shows on main (witnessed or not), same reading as hasDeliveryToMerge",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Ripasso a orario: tabella dei giudizi in migrazione, test della corsia occupata, commento sul tetto reale",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Declare the requirement covered by the router node checkout test",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Lavori programmati 5/8: ritenti, tetto di durata e freni per i lavori con agente",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "chat-rows-layout scrolls the live row in one atomic page read",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "Test that tryLand writes the stale-checks note only for checks on another commit",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Ripasso a orario: il trigger sul verde parte dopo che la gamba ha rilasciato la corsia",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Repair-order realign reports back through onRealigned",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "name the cause when the continuous copy dies",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Dà al beforeAll della porta chat un tetto di 60 s contro i rossi sotto carico",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "write D20 visual proof for 6 file(s)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Il tetto di durata chiude il giro timeout dall'esito del drain, non da turnOpen dopo lo stop",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Declare KANBAN-LAND-NODE-CHECKOUT-01 in the kanban spec",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "approve waits for the land only when hasCodeToLand (shared with the client's land button)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "rename evidence type",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Il tetto di durata ferma il turno dalla route di abort (uccide il processo del provider), non dal solo controller",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "check-design-system back to --changed on pull requests until node cards get a visual proof",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Pause gate: a scheduled job body is an automation; one shared definition of a machine turn",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "declare MACHINE-08, the requirement replica-doctor proves",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Model proxy token: root-only EnvironmentFile, two-token rotation with detached swap, real-call health check and rollback",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Hand the reorder commit to the realign caller",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.42",
+    "date": "2026-11-29",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "an answered question that still reads running keeps its one-line recap instead of auto-opening its card",
+          "en": "",
+          "scope": "chat",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "pin the kind of the land note in a test; fix the approve note wording (it/en)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "chat-rows-layout reads the rows in one atomic page read, not through detachable handles",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "Ripasso a orario più rapido: 3 posti, parte al verde, un verdetto per commit, log per verdetto",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "il goal giudicato durante la pausa riparte con Continua; baseline bloat unita",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.41",
     "date": "2026-11-29",
     "sections": {
@@ -9,6 +255,21 @@
       "internal": [
         {
           "it": "nodes/runs: a backlog copy blocked by a live dependent stays claimable, blocks the resend too",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail in attesa: la spec chiude il cassetto sul telefono e accetta l'etichetta in elenco",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "dup baseline: +7 righe dal cancello di pausa",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Realign su origin/main; test dei lavori agent riusano migratedDb, runsOf e insertJob dei comandi (check:dup sotto baseline)",
           "en": "",
           "scope": null
         }
@@ -24,6 +285,12 @@
       "perf": [],
       "internal": [
         {
+          "it": "approve on a not-merged branch with auto-merge off keeps the card in review",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "Mail read: read_mail through the adapter, search_mail over received headers, text in a frame it cannot close",
           "en": "",
           "scope": null
@@ -34,10 +301,71 @@
           "scope": null
         },
         {
+          "it": "Mail in attesa: banner su card e chat, elenco delle attese aperte, stati visibili (P6)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "lo step native git status parity manca --timeout, muore a 5s su Windows lento",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Mail in attesa: rotte della UI in un modulo a parte, nomi in inglese per i gate",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "aggiorna durate shard dal nightly del 2026-11-29 [skip ci]",
           "en": "",
           "scope": "e2e",
           "breaking": false
+        },
+        {
+          "it": "Re-measure: webkit ask-user-question failed under load 47 on a spec this branch does not touch",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Prova visiva del banner di attesa mail a 375, 768, 1440 e 3440 px",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail in attesa: pulsante annulla con il Button della board",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail in attesa: il test delle rotte dichiara il requisito",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail in attesa: i cataloghi nell'elenco dei cataloghi di traduzione",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Re-measure: browser-host-away and topics-check failed on specs this branch does not touch",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail in attesa: il test delle rotte copre MAIL-06",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Re-measure: webkit ask-user-question multi-client flake, a spec this branch does not touch",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail in attesa: la spec e2e cerca Annulla dal suo contenitore",
+          "en": "",
+          "scope": null
         }
       ]
     }
@@ -47,9 +375,32 @@
     "date": "2026-11-29",
     "sections": {
       "new": [],
-      "fixes": [],
+      "fixes": [
+        {
+          "it": "renumber D20 visual-proof requirement to KANBAN-129 after merge clash with the snooze feature's KANBAN-128",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "approve on a board with auto-merge off keeps the card in review unless the work is already on main; land-button words queue the land",
+          "en": "",
+          "scope": "review",
+          "breaking": false
+        }
+      ],
       "perf": [],
       "internal": [
+        {
+          "it": "Fix with a route test: a message sent by an agent is not a person's turn",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Dichiara cosa copre il test fromAgent",
+          "en": "",
+          "scope": null
+        },
         {
           "it": "Node row takes the hostname the node reports, so a primary switch finds a node paired through a tunnel",
           "en": "",
@@ -84,6 +435,54 @@
           "breaking": false
         },
         {
+          "it": "Drawer del task: dettagli e consegna in testa, conversazione sotto",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "drawer del task con testa compatta, conversazione sempre di default",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "commenti e porta del pannello consegna allineati alla testa compatta",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Re-measure the pre-review gate: primary-role-two-servers fails to boot its child servers here, no server or shared file in this diff",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "primary-role-two-servers: the spawned servers opt out of worktree isolation so the tunnel port survives when the suite runs from an agent worktree",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "video setting moved to file level, Playwright refuses it in a describe group",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Head strip: one open region at a time, capped at 30vh; decision buttons keep the touch target on coarse pointers",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Head strip no longer closes the workspace when a region opens (side by side they coexist)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "primary-role-two-servers: drop the duplicate worktree opt-out main already carries",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "e2e F02: the slow tool runs 1200 ms, past the 250 ms anti-flash delay, and the wait names whether the body never opened or never closed",
           "en": "",
           "scope": null
@@ -104,7 +503,17 @@
           "scope": null
         },
         {
+          "it": "Re-measure the delivery: the previous commit got no CI verdict",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Mail waits: regenerate migrations manifest in version order after merging main",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Il riallineamento riordina il manifest delle migration anche quando main è già dentro il ramo (fusione a mano con merge=union)",
           "en": "",
           "scope": null
         },
@@ -114,7 +523,47 @@
           "scope": null
         },
         {
+          "it": "Riporta sotto i tetti di bloat il riordino del manifest",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test the real nodeDeliveryCheckout closure, not a stand-in",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Il riordino del manifest migration funziona anche sui rami piantati senza worktree",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Lavori programmati: porta della chat vera per l'azione agent, esecutore registrato al boot, testo finale su stdout_tail, archivio al spegnimento",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Il riordino del manifest migration controlla il commit e la rigenerazione, e lo dice nel log",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Re-run CI: e2e chat red unrelated to the node hostname and identity changes",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Realign su origin/main; agent-chat-door test dichiara @covers SCHED-05",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Bound the group scan's mkdir retry so a dead TMPDIR cannot spin a leader forever",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Auto-land and node meter say why a card is stuck on stale checks",
           "en": "",
           "scope": null
         },
@@ -137,10 +586,20 @@
           "breaking": false
         },
         {
+          "it": "Head strip: the one «more» toggle is a known raw control in the design baseline",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "follow a content change in the layout phase of its render",
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Rilancia la CI: l'unico rosso e' F02 di chat-transcript-motion, che questo ramo non tocca",
+          "en": "",
+          "scope": null
         },
         {
           "it": "the open/close animation starts from its first painted frame",
@@ -172,6 +631,11 @@
         },
         {
           "it": "swap-exhausted test: the third round is a third registered run, not a marker file the shell may touch twice",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Re-measure: F02 chat-transcript-motion failed on a commit this branch does not touch",
           "en": "",
           "scope": null
         },
@@ -290,6 +754,16 @@
           "scope": null
         },
         {
+          "it": "Release held turns together, announce owner alert asynchronously, pin agent messages vs check-ins and quota routes in sw.js",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Record the size of i18n-en and tasks/status after the pause strings, with live exceptions",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "@covers MACHINE-08 on the primary tray test, add the delta spec",
           "en": "",
           "scope": null,
@@ -334,6 +808,11 @@
       ],
       "perf": [],
       "internal": [
+        {
+          "it": "Follow the branch tip for a node checkout when deliveryCommit is stale",
+          "en": "",
+          "scope": null
+        },
         {
           "it": "niente fusione su un file in parte in stage, niente scritture sopra un agente",
           "en": "",
@@ -406,9 +885,27 @@
       "new": [],
       "fixes": [
         {
+          "it": "D20 proof runs even behind own evidence or a dead page, git identity covered",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "lint:design-system --changed uses a lone comma, not an empty string",
           "en": "",
           "scope": "land",
+          "breaking": false
+        },
+        {
+          "it": "close review gaps on the agent job action (R15-R20)",
+          "en": "",
+          "scope": "schedule",
+          "breaking": false
+        },
+        {
+          "it": "red CI static guards after D20 merge -- reuse holdsOwnEvidence, drop stale sync-spawn-scan entries",
+          "en": "",
+          "scope": null,
           "breaking": false
         }
       ],
@@ -420,12 +917,39 @@
           "scope": null
         },
         {
+          "it": "Fix sweep remeasure losing the realign's commit for a planted node branch",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Mail waits: realign with origin/main, record status.ts growth and dup baseline after merge",
           "en": "",
           "scope": null
         },
         {
+          "it": "continuations are automations (hookNudge gated), push buttons and alert ranking, check-in gate test, restart caveat, minor fixes",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "record D20 visual-proof wiring growth in the bloat baseline",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Rename ranking identifiers to English words",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Mail waits: use example.* domains in address.ts RFC 5322 comment",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Keep client/public/sw.js identical to public/sw.js",
           "en": "",
           "scope": null
         },
@@ -494,6 +1018,12 @@
           "breaking": false
         },
         {
+          "it": "D20 visual proof self-commits, costs less, and the PR gate reads its real base",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "static design-system gate matches ci.yml's --changed \"\" form",
           "en": "",
           "scope": "land",
@@ -526,7 +1056,27 @@
           "breaking": false
         },
         {
+          "it": "Etichetta famiglia: il figlio in piccolo (token mini), la madre a token compact",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Regenerate migrations manifest after merging main",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Mail waits: RFC 5322 sender, DMARC bound to the sender's domain, claim held on the wait, cancel releases the card",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Visual proof of the pause strip at 375/768/1440/3440 for the touched UI files",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test del cablaggio del riallineamento sul checkout di nodo e conteggio deriva senza i commit di main",
           "en": "",
           "scope": null
         },
@@ -546,7 +1096,27 @@
           "scope": null
         },
         {
+          "it": "Pastiglie riga Board: il nome della madre viene dall'indice completo, mai dall'id nudo",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Mail waits: tag the right rules, catalog the two new MCP tools, test the forged-sender parser",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Fix gates-ci red on the agent action of scheduled jobs",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test del drift falso dopo due riallineamenti (card f8d676eb): i commit di main non contano come aggiunti dopo",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Fix type narrowing on RealignOutcome.commit for the unmeasured-gates fallthrough",
           "en": "",
           "scope": null
         },
@@ -608,6 +1178,21 @@
           "it": "node-pool: role from the server's own machine id, no empty-registry primary, tunnel liveness tied to our ssh (T5 review)",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "Project quota: limit_none arrives by its own additive migration (table is live since 20261119); test from the live schema",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Drop unused join imports",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Trace live-schema test to USAGE-29",
+          "en": "",
+          "scope": null
         }
       ]
     }
@@ -616,7 +1201,14 @@
     "version": "2.5.31",
     "date": "2026-11-28",
     "sections": {
-      "new": [],
+      "new": [
+        {
+          "it": "write visual-proof.json automatically on delivery, re-enable the PR form of check-design-system",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ],
       "fixes": [],
       "perf": [],
       "internal": [
@@ -646,6 +1238,11 @@
           "en": "",
           "scope": "e2e",
           "breaking": false
+        },
+        {
+          "it": "Move noteStaleChecks out of tasks-ci-phase.ts to clear the bloat gate",
+          "en": "",
+          "scope": null
         },
         {
           "it": "Mail waits: wait_for_mail writes one row, one wake, one deadline",
@@ -682,6 +1279,11 @@
         },
         {
           "it": "send_mail confirmation in chat after a restart: the click on the panel sends from the register row",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Node meter: reattach the checkout to the realigned commit before measuring",
           "en": "",
           "scope": null
         },
@@ -862,6 +1464,11 @@
           "scope": null
         },
         {
+          "it": "Add the agent action to the scheduled-jobs engine",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "trace the auto-merge intent spec to KANBAN-127",
           "en": "",
           "scope": "board",
@@ -883,6 +1490,11 @@
           "scope": null
         },
         {
+          "it": "Project pause: no limit for rowless projects until 64b1f052 (single point: resolveProjectLimit)",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "design-baseline: registra TopSessionsSection (debito di un file nuovo di main)",
           "en": "",
           "scope": null
@@ -896,6 +1508,12 @@
           "it": "Mail inbox: declared mailboxes, a receiving round with a cursor, a Gmail reference adapter",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "use design-system primitives (gate)",
+          "en": "",
+          "scope": null,
+          "breaking": false
         },
         {
           "it": "Node delivery meter runs up to 3 checkouts at once; review remeasure count persists on the card",
@@ -912,6 +1530,16 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Revert \"TopSessionsSection: use design-system primitives (gate)\"",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Design baseline: TopSessionsSection raw controls (primitives would raise deadcode-prod)",
+          "en": "",
+          "scope": null
         },
         {
           "it": "Sidebar top sessions: use design-system Button and TextField, clearing the red design gate on main",
@@ -961,6 +1589,11 @@
           "scope": null
         },
         {
+          "it": "Pause tests: explicit 10 point limit row (no row means no limit)",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Mail inbox tests declare the requirements they cover",
           "en": "",
           "scope": null
@@ -996,6 +1629,11 @@
           "scope": null
         },
         {
+          "it": "Project quota: meter shows spend with no limit; brake-born rows leave the limit unset (limit_none); docs aligned",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Land gates: install deps in the realign worktree, unmeasured verdict, pre-review gates",
           "en": "",
           "scope": null
@@ -1010,6 +1648,11 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Drop DEFAULT_LIMIT_24H_PCT (unused in production)",
+          "en": "",
+          "scope": null
         }
       ]
     }
@@ -1029,6 +1672,11 @@
       ],
       "perf": [],
       "internal": [
+        {
+          "it": "Spec project-merge: la colonna progetto della tabella vive solo nella vista di tutte le board, coperta da project-family-label",
+          "en": "",
+          "scope": null
+        },
         {
           "it": "Extract chat preview flow into preview-chat.ts",
           "en": "",
@@ -1119,6 +1767,11 @@
           "en": "",
           "scope": "schedule",
           "breaking": false
+        },
+        {
+          "it": "Dichiara il requisito coperto dai test dell'etichetta madre · figlio",
+          "en": "",
+          "scope": null
         },
         {
           "it": "Primary switch: context files and agent engine settings travel with the instance list, a no_space refusal leaves the sender the primary (test), the probe resumes by session id and asks the real door",
@@ -1753,6 +2406,12 @@
       "new": [],
       "fixes": [
         {
+          "it": "resolve a merged parent's name in the cross-project table too",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        },
+        {
           "it": "fall back to the planted branch when the delivered commit is not resolvable yet",
           "en": "",
           "scope": "node-meter",
@@ -1833,6 +2492,16 @@
         },
         {
           "it": "Prioritize human-confirmed lands in the review remeasure sweep",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Re-measure on origin/main 542bacb7d: remaining reds reproduce on a clean checkout of it",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Etichetta «madre · figlio» per i sottoprogetti accorpati",
           "en": "",
           "scope": null
         },
@@ -2003,6 +2672,24 @@
           "it": "Revisione del round 3: cancelli statici verdi, colonna che riapre l'isola giusta, semafori dalla sola finestra principale",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "striscia A3 cumulata, una cifra per provider, orologio sul primo reset, righe attenuate, inchiostro chiaro/scuro (card a123eed9)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "versione fissa del test non coincide più con quella reale (card a123eed9)",
+          "en": "",
+          "scope": "bump",
+          "breaking": false
+        },
+        {
+          "it": "correzione del major atteso (card a123eed9)",
+          "en": "",
+          "scope": "bump",
+          "breaking": false
         },
         {
           "it": "Riga archiviata in due tempi: prima esce, poi le righe sotto risalgono",
@@ -2430,6 +3117,16 @@
           "scope": null
         },
         {
+          "it": "Project limit: one function the pause gate, the meter and the menu all read",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Declare what the single-source limit test covers",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "late-scan-route-grace: keep the daemon socket under Bun's 104 byte limit",
           "en": "",
           "scope": null
@@ -2452,6 +3149,11 @@
         },
         {
           "it": "git-watcher test: widen the wait for a broadcast with the machine's time slack",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Re-measure: late-scan and pty-bridge are red on origin/main 63d80238c too",
           "en": "",
           "scope": null
         },
@@ -3326,6 +4028,11 @@
           "scope": null
         },
         {
+          "it": "Align bloat baseline and drop dead re-exports after merging main",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "La spazzata del land-push spinge main una volta per repo, e ripete un rifiuto solo se cambia",
           "en": "",
           "scope": null
@@ -3371,6 +4078,11 @@
         },
         {
           "it": "Traccia il test dell'adozione da parte del genitore con il requisito PROCESS-13",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Point three contract tests at the modules main split out of tasks/shared.ts",
           "en": "",
           "scope": null
         },
@@ -3506,10 +4218,20 @@
       "perf": [],
       "internal": [
         {
+          "it": "Fix imports after merge",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "serialize process-groups and tauri macOS legs",
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Wire the project quota sweep at boot: frame, bell row, owner alert, resume on close",
+          "en": "",
+          "scope": null
         },
         {
           "it": "Disk budget: fix deadcode-prod/untraced-tests gates, make legacy transcript readers gz-aware",
@@ -3521,6 +4243,16 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Re-measure the delivery: the red files are environment failures that also fail on a clean main",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Re-measure the delivery under lower load",
+          "en": "",
+          "scope": null
         },
         {
           "it": "the wiring test reads the split stream count",
@@ -5701,6 +6433,21 @@
       "perf": [],
       "internal": [
         {
+          "it": "Project pause: engine on top of the quota meter (reconcile both ways, turn gate core, routes, sweep)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Project pause: gate the goal nudge/judge, fix test typecheck, topic-project helper",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Project pause: closing tests on the gate read, burned-since-open log line in the sweep",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "a capo vero nella condizione del prep fermo (un \\n letterale passava «n» come argomento in più)",
           "en": "",
           "scope": null,
@@ -5722,12 +6469,42 @@
           "scope": null
         },
         {
+          "it": "Project pause: client store, strips in chat and board, red meter, project link",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "tasks-land-nothing: tipo del broadcast dal core",
           "en": "",
           "scope": null
         },
         {
+          "it": "Project pause: gate the boot resume and the command, sub-agent and card wakes (parked, released on Continua)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Project pause: gate send_to_agent, spawn_agent, agent chat and the /api/chat door (hold, not drop)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Project pause: English comments and identifiers in the engine files",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Project pause: dispatcher resume gate, queue reason project-paused, node runs refuse a paused project",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Daily dependency audit workflow and 24h reboot-required warning (SEC-01 T4)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Project pause: keep client types comment in English",
           "en": "",
           "scope": null
         },
@@ -5747,12 +6524,22 @@
           "scope": null
         },
         {
+          "it": "Project pause: declare test coverage, record bloat baseline for the node tests",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Singular day in reboot-required warning (SEC-01 T4)",
           "en": "",
           "scope": null
         },
         {
           "it": "runsOf restituisce RunRow invece di Record<string, any>",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mark the test-support row type as allowed any (budget)",
           "en": "",
           "scope": null
         },
@@ -5778,6 +6565,16 @@
           "scope": null
         },
         {
+          "it": "Project pause: register project:quota, rename the server pause type, deadline on the owner alert",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Declare coverage on the machine security alert tests (gates:fast)",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "La pulizia dei segreti non riporta indietro le righe scritte nel frattempo",
           "en": "",
           "scope": null
@@ -5789,12 +6586,32 @@
           "breaking": false
         },
         {
+          "it": "Allow fixture words ubuntu, aws, pem in the identifier check",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "I test degli avvisi di sicurezza dichiarano MACHINE-07",
           "en": "",
           "scope": null
         },
         {
+          "it": "Identifier baseline: pem is now an allowed word",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Project pause e2e: shoot each width on a fresh page, 1440 is the hard check",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "pem, aws e ubuntu sono parole del progetto per il cancello dei nomi",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Project pause e2e: 1440 shot reuses the open windows, narrow widths on fresh pages",
           "en": "",
           "scope": null
         },

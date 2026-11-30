@@ -155,16 +155,13 @@ export interface SessionUsageResponse {
 
 /**
  * One project's share of the weekly Claude quota (project quota
- *, USAGE-28): 100 points = one whole
+ *, USAGE-31): 100 points = one whole
  * account for one week, the same unit `server/usage/person-usage.ts` reports
  * per person, grouped by project instead.
  */
 
 /** The steps the project menu's 24h limit selector offers (`null` = no limit). One list for the route that validates and the menu that draws. */
 export const QUOTA_LIMIT_CHOICES: ReadonlyArray<number | null> = [null, 5, 10, 15, 20, 30];
-
-/** What a project's limit is when nobody chose one. */
-export const DEFAULT_QUOTA_LIMIT = 10;
 
 /** Where a call came from, so a project's points can be read as "who spent them". */
 export type QuotaSurface =
@@ -192,6 +189,8 @@ export interface QuotaChatRow extends QuotaPoints {
   title: string;
   /** `card` when the chat is a board card's agent, `chat` otherwise. */
   surface: 'card' | 'chat';
+  /** The model the chat is set to, `null` when it follows the default. */
+  model?: string | null;
 }
 
 export interface ProjectQuotaRow extends QuotaPoints {
