@@ -29,7 +29,7 @@
  */
 
 import { t as translate, FALLBACK_LOCALE } from '../../lib/i18n';
-import { hasDeliveryToMerge, isUnfinishedReview, LAND_ACTION_LABEL, type BoardTask, type TaskLandingEvidence } from '../../lib/board';
+import { ciVerdictMissing, hasDeliveryToMerge, isUnfinishedReview, LAND_ACTION_LABEL, type BoardTask, type TaskLandingEvidence } from '../../lib/board';
 
 /**
  * Everything a task surface can offer. Same id space as `TaskChoiceId` in
@@ -151,13 +151,33 @@ export function unblockWord(blockerName: string | null, tr: Translate = fallback
  * bottone è la stessa nei due casi, quindi la precedenza non toglie niente allo
  * schermo: sceglie solo quale frase spiega la scelta.
  */
-export type AcceptOverride = 'checks-red' | 'unfinished' | null;
+export type AcceptOverride = 'checks-red' | 'ci-no-verdict' | 'unfinished' | null;
 
 export function acceptOverride(
-  task: Pick<BoardTask, 'status' | 'deliveredBy' | 'deliveredReason' | 'checksState'>,
+  // `checks` is OPTIONAL on purpose: the board feed drops `checks_json` from
+  // the payload (it weighed 217 KB), so a card row has no rows to read and the
+  // CI-without-a-verdict word only appears in the drawer, which fetches them.
+  task: Pick<BoardTask, 'status' | 'deliveredBy' | 'deliveredReason' | 'checksState'> & Partial<Pick<BoardTask, 'checks'>>,
 ): AcceptOverride {
   if (isUnfinishedReview(task)) return 'unfinished';
-  return task.checksState === 'fail' ? 'checks-red' : null;
+  if (task.checksState === 'fail') return 'checks-red';
+  // The third reason, and it is not a shade of the red one: the CI broke down
+  // and measured nothing (29/11/2026, every run of the repo closing with zero
+  // jobs). Red says "this code is broken"; no verdict says "nobody knows", and
+  // the land now WAITS for it, so going ahead has to be said out loud.
+  return ciVerdictMissing(task) ? 'ci-no-verdict' : null;
+}
+
+/**
+ * Does this gesture have to carry `force`, i.e. does the server hold it back
+ * without it? Separate from the WORD above because the word has a precedence
+ * (the "nobody delivered" sentence wins) while the gate does not care which
+ * sentence won: an unfinished card with red checks still needs the override.
+ */
+export function forcesChecksGate(
+  task: Pick<BoardTask, 'checksState'> & Partial<Pick<BoardTask, 'checks'>>,
+): boolean {
+  return task.checksState === 'fail' || ciVerdictMissing(task);
 }
 
 /**
@@ -181,12 +201,18 @@ export function acceptWord(override: AcceptOverride, tr: Translate = fallbackTra
   const normalPath = override === 'unfinished'
     ? sendBackWord('unfinished', tr).label
     : tr(KEYS['send-back'].label);
+  // The CI that gave no verdict has its own sentence: there is nothing to send
+  // back (the code was never judged) and the normal path is to WAIT, which the
+  // card does by itself. Pointing at the send-back button here would name a
+  // gesture that does not fit what happened.
+  const titleKey = override === 'unfinished'
+    ? 'board.action.accept.unfinished.title'
+    : override === 'ci-no-verdict'
+      ? 'board.action.accept.ciNoVerdict.title'
+      : 'board.action.accept.anyway.title';
   return {
     label: tr('board.action.accept.anyway'),
-    title: tr(
-      override === 'unfinished' ? 'board.action.accept.unfinished.title' : 'board.action.accept.anyway.title',
-      { sendBack: normalPath },
-    ),
+    title: tr(titleKey, { sendBack: normalPath }),
   };
 }
 
@@ -199,10 +225,10 @@ export function acceptWord(override: AcceptOverride, tr: Translate = fallbackTra
  * Same precedence as `acceptOverride`: "nobody delivered" comes before red
  * checks, which on a turn that never finished have usually not even run.
  */
-export type LandOverride = 'checks-red' | 'unfinished' | null;
+export type LandOverride = 'checks-red' | 'ci-no-verdict' | 'unfinished' | null;
 
 export function landOverride(
-  task: Pick<BoardTask, 'status' | 'deliveredBy' | 'deliveredReason' | 'checksState'>,
+  task: Pick<BoardTask, 'status' | 'deliveredBy' | 'deliveredReason' | 'checksState'> & Partial<Pick<BoardTask, 'checks'>>,
 ): LandOverride {
   return acceptOverride(task);
 }
@@ -225,6 +251,13 @@ export function landWord(override: LandOverride, tr: Translate = fallbackTransla
       label: tr('board.action.land.anyway'),
       title: tr('board.action.land.checks.title', { sendBack: tr(KEYS['send-back'].label) }),
     };
+  }
+  // Landing with the CI silent is the one exception the land itself holds back:
+  // without this word the merge simply never happens, so the tooltip says what
+  // is being skipped (a commit nothing measured goes onto main) and what the
+  // card does if left alone (it waits, and lands by itself on a green).
+  if (override === 'ci-no-verdict') {
+    return { label: tr('board.action.land.anyway'), title: tr('board.action.land.ciNoVerdict.title') };
   }
   return { label: tr('board.action.land.anyway'), title: tr('board.action.land.anyway.title') };
 }
@@ -331,7 +364,8 @@ export interface ReviewDecisionButtons {
  * «Approva», quindi il gemello che RIGETTA è tornato accanto al bottone vero.
  */
 export function reviewDecisionButtons(
-  task: Pick<BoardTask, 'status' | 'assignedTopicId' | 'checksState' | 'deliveredBy' | 'deliveredReason'> & TaskLandingEvidence,
+  // `checks` optional, like in `acceptOverride`: the drawer has the rows, the board feed does not.
+  task: Pick<BoardTask, 'status' | 'assignedTopicId' | 'checksState' | 'deliveredBy' | 'deliveredReason'> & Partial<Pick<BoardTask, 'checks'>> & TaskLandingEvidence,
   tr: Translate = fallbackTranslate,
 ): ReviewDecisionButtons {
   const unfinished = isUnfinishedReview(task);

@@ -107,6 +107,11 @@ function agentWritesMigration(repo: string, slug: string): string {
   // osservabile, che è quello che farebbe l'agente subito dopo.
   const file = creati[0]!;
   writeFileSync(join(repo, MIGRATIONS_DIR, file), sqlDi(file), { flag: "a" });
+  // The generator embeds the file EMPTY at creation time; writing the real SQL
+  // right after it (what an agent does next) leaves the manifest stale unless
+  // it regenerates too — exactly the drift scripts/check-migration-numbers.ts
+  // now catches.
+  Bun.spawnSync(["bun", "run", join(repo, "scripts", "gen-migrations-manifest.ts")], { cwd: repo });
   return file;
 }
 
