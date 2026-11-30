@@ -57,7 +57,7 @@ export function ReasoningRow({ content, partial, defaultCollapsed = true, messag
   const translated = applyReasoningTranslations(content);
   const hasTranslation = translated.count > 0;
   // A settled block that a person opens is translated on demand; the live one
-  // gets its sentences from the stream as they close.
+  // is left in the original: nothing translates while the model is writing.
   useEffect(() => {
     if (!collapsed && !live && content) void requestReasoningTranslation(content);
   }, [collapsed, live, content]);
