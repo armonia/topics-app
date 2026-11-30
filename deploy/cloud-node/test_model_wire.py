@@ -9,6 +9,7 @@ loader = importlib.machinery.SourceFileLoader("node_pool_wire", os.path.join(HER
 np = importlib.util.module_from_spec(importlib.util.spec_from_loader("node_pool_wire", loader))
 loader.exec_module(np)
 TOKEN = "tmt_SECRETVALUE"
+REAL_SLOT_BUSY = np.slot_busy
 
 FAKES = {
     "systemctl": '#!/bin/sh\necho "systemctl $*" >> "$LOG"\ncase "$1" in restart) exit "${FAKE_RESTART_RC:-0}";; is-active) exit "${FAKE_ACTIVE_RC:-0}";; esac\n',
@@ -104,15 +105,32 @@ class Guard(unittest.TestCase):
     def test_busy_or_undrained_node_is_untouched(self):
         for slots, busy in ((2, 0), (0, 1)):
             np.mac = lambda m, p, b=None, timeout=30, s=slots: {"slots": s}
-            np.slot_busy = lambda mid, running_only=False, b=busy: b
+            np.slot_busy = lambda mid, running_only=False, with_queued=False, b=busy: b
             self.assertEqual(np.rotate_model(), 1)
         self.assertEqual(self.calls, [])
 
     def test_drained_node_rotates_and_restores_slots(self):
         np.mac = lambda m, p, b=None, timeout=30: {"slots": 0}
-        np.slot_busy = lambda mid, running_only=False: 0
+        np.slot_busy = lambda mid, running_only=False, with_queued=False: 0
         self.assertEqual(np.rotate_model(), 0)
         self.assertEqual(self.calls, [3])
+
+    def test_queued_card_on_the_node_blocks_the_rotation(self):
+        # The real query on a throwaway Mac database: the node's own queue cannot be read here,
+        # so a `queued` card counts as a turn and the node must not be rewired under it.
+        import sqlite3
+        d = tempfile.mkdtemp(dir=tempfile.gettempdir())
+        db = os.path.join(d, "mac.db")
+        con = sqlite3.connect(db)
+        con.execute("create table tasks (id text, machine_id text, status text, dispatch_state text)")
+        con.execute("insert into tasks values ('q1', 'm1', 'in_progress', 'queued')")
+        con.commit()
+        con.close()
+        np.MAC_DB = db
+        np.slot_busy = REAL_SLOT_BUSY
+        np.mac = lambda m, p, b=None, timeout=30: {"slots": 0}
+        self.assertEqual(np.rotate_model(), 1)
+        self.assertEqual(self.calls, [])
 
 
 if __name__ == "__main__":

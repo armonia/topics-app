@@ -1,4 +1,9 @@
-## ADDED Requirements
+# lifecycle-lossless Specification
+
+## Purpose
+Ogni passaggio del ciclo di vita di Topics (aggiornamento, riavvio, stop, ripresa, migrazione, land) finisce senza perdite e senza un passo umano. Nata dalla change ciclo-di-vita-lossless (`openspec/changes/archive/2026-11-29-ciclo-di-vita-lossless/`). Il suo LOSSLESS-07, il rientro da solo di jarvis-channels da un aggiornamento rotto, vive nel repo jarvis (test `handoff` e `persona_fallback`): qui non c'è codice che lo eserciti.
+
+## Requirements
 
 ### Requirement: LOSSLESS-01 — Un contatore unico delle perdite del ciclo di vita
 
@@ -27,6 +32,21 @@ Il giro di `node-pool` SHALL rendere il riavvio del server del nodo senza perdit
 - **WHEN** il giro gira
 - **THEN** il nodo SHALL arrivare al commit del Mac appena i turni di quel momento finiscono, e ogni riallineamento dopo SHALL avvenire subito senza abbassare i posti
 
+#### Scenario: il nodo ha una coda sua
+- **GIVEN** il nodo che aspetta il riavvio a posti 0, con card già consegnate che aspettano nella sua coda (29/11: tre, e una è partita appena finito l'ultimo turno)
+- **WHEN** l'ultimo turno in volo finisce
+- **THEN** nessuna card della coda del nodo SHALL partire prima del riavvio (le sue board sono in pausa sul nodo per la durata dell'attesa, e una card in coda non conta come turno in volo), il riavvio SHALL arrivare al giro dopo, e dopo il riavvio la coda SHALL ripartire da sola, anche se il nodo rifiuta la prima ripresa
+
+#### Scenario: il riavvio non taglia la card appena partita
+- **GIVEN** il nodo in attesa del riavvio, una pausa della sua coda che fallisce e una card che parte dalla coda in quel momento (il Mac la legge ancora `queued` fino al poll)
+- **WHEN** la pausa riesce al giro dopo, oppure la coda del nodo non si legge
+- **THEN** il riavvio SHALL non cadere nel giro della pausa e SHALL aspettare 30 s dalla pausa riuscita; con la coda illeggibile una card che il Mac legge `queued` SHALL contare come turno; in entrambi i casi la card SHALL finire prima del riavvio
+
+#### Scenario: una pausa che nessuno toglie
+- **GIVEN** la coda del nodo in pausa per l'attesa
+- **WHEN** l'attesa finisce in un modo che non è il riavvio riuscito: il riavvio fallisce, il riallineamento fallisce, il pool muore subito dopo una pausa, il server del nodo non risponde ancora dopo il riavvio, oppure riparte da solo durante l'attesa; oppure lo stato del Mac perde l'attesa (l'hook riscrive lo stato, il posto viene staccato, cambia il principale, il nodo diventa principale)
+- **THEN** ogni board messa in pausa dall'attesa SHALL ripartire senza che nessuno intervenga: al giro stesso, o al primo giro in cui il server del nodo risponde (28/11: la coda spenta dal freno dei consumi è rimasta ferma tre ore e nessuno l'ha vista)
+
 ### Requirement: LOSSLESS-04 — Il freno delle accensioni cede alla prova di vita
 
 Il freno delle accensioni SHALL considerarsi chiuso quando la macchina ha un battito proprio più recente dell'ultimo fallimento e più giovane di 90 s; un veto della preparazione del nodo con battito fresco SHALL non contare come fallimento d'accensione; la preparazione SHALL provare il tunnel prima di lanciare la sveglia.
@@ -53,15 +73,6 @@ Prima di toccare una cartella viva con lavoro non committato il land SHALL fotog
 - **GIVEN** una casa con 5 file in stage che il ramo non tocca
 - **WHEN** la card atterra
 - **THEN** il merge SHALL essere su main, i 5 file SHALL restare in stage col loro contenuto e lo stash SHALL restare com'era
-
-### Requirement: LOSSLESS-07 — jarvis-channels rientra da solo da un aggiornamento rotto
-
-Un'installazione il cui binario nuovo non è in salute SHALL rimettere da sola in servizio la copia di prima; il ripiego del motore SHALL leggere anche le regole spostate fuori dal SOUL.
-
-#### Scenario: binario che non parte
-- **GIVEN** un binario nuovo che fallisce il controllo di salute
-- **WHEN** l'installazione finisce
-- **THEN** il binario in servizio SHALL essere uguale alla copia di prima e l'uscita SHALL essere 1 con «rientrato»
 
 ### Requirement: LOSSLESS-08 — Una mail tagliata riprende da sola, senza doppioni
 

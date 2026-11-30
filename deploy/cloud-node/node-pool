@@ -48,12 +48,11 @@ tranne la 22 dal Mac: il Mac ci parla da un tunnel ssh (-L 3401 -> 3341 del nodo
 che vuole l'appaiamento; -R 3301 -> 3391 del Mac, il solo proxy dei modelli: sul nodo nessun login di
 Claude).
 """
-import base64, shlex, datetime, json, math, os, signal, ssl, subprocess, sys, time, urllib.request
+import base64, shlex, datetime, json, math, os, re, signal, ssl, subprocess, sys, time, urllib.request
 
 HOME = os.path.expanduser("~")
 HERE = os.path.dirname(os.path.realpath(__file__))  # realpath: launchd runs a symlink to this file
 API = "https://api.hetzner.cloud/v1"
-MAC = os.environ.get("NODE_POOL_MAC", "https://127.0.0.1:3333")
 MAC_DB = os.environ.get("NODE_POOL_MAC_DB", os.path.join(HOME, "Projects/topics-app/data/topics.db"))
 APP_DIR = os.environ.get("NODE_POOL_APP_DIR", os.path.join(HOME, "Projects/topics-app"))
 ST = os.path.join(HOME, ".topics/node-pool")
@@ -256,8 +255,22 @@ def http_json(base, method, path, body=None, timeout=30):
         return json.loads(r.read() or b"{}")
 
 
+def mac_base():
+    """This computer's own Topics server, whichever computer holds the primary role right now (`giro` runs
+    on the primary, module docstring): `giro` on the permanent node once it is primary talks to ITS OWN
+    server here, not literally "the Mac". That server runs plain http when NO_TLS=1
+    (deploy/cloud-node/user-data.sh.tmpl, the node's own systemd unit): an explicit override still wins,
+    the port is overridable for a test that cannot bind 3333, the scheme never is."""
+    base = os.environ.get("NODE_POOL_MAC")
+    if base:
+        return base
+    scheme = "http" if os.environ.get("NO_TLS") else "https"
+    port = os.environ.get("NODE_POOL_MAC_PORT", "3333")
+    return f"{scheme}://127.0.0.1:{port}"
+
+
 def mac(method, path, body=None, timeout=30):
-    return http_json(MAC, method, path, body, timeout)
+    return http_json(mac_base(), method, path, body, timeout)
 
 
 def port_open(port, host="127.0.0.1", timeout=2):
@@ -323,21 +336,43 @@ def machine_row(slot):
         db.close()
 
 
-def slot_busy(machine_id, running_only=False):
+def slot_busy(machine_id, running_only=False, with_queued=False):
     """Card vive del posto sul Mac: in coda o al lavoro con questa macchina. While draining only
-    the running ones count: queued cards cannot start with slots 0, they wait for the realign.
-    A card waiting for a human answer (needs_input) has no turn in flight: counting it kept the
-    node drained 3 h out of 4 for two days (21/11, one card unanswered since 19/11). A deferred card
-    (`waiting`, it waits for a condition) has no turn either: on 26/11 one held the drain past midnight."""
+    the turns in flight count. A card waiting for a human answer (needs_input) has no turn in flight:
+    counting it kept the node drained 3 h out of 4 for two days (21/11, one card unanswered since 19/11).
+    A deferred card (`waiting`, it waits for a condition) has no turn either: on 26/11 one held the drain
+    past midnight. Nor has a `queued` one: the chip is the node's own queue, copied by the poll, and on
+    29/11 three of them kept the node at 0 seats behind the Mac for hours (`hold_node_queue` keeps them
+    from starting while the node waits for its restart). The tray (`running_only` False) still counts them.
+    `with_queued`: a `queued` card counts as a turn too, the rule for a node whose own queue cannot be read."""
     if not machine_id:
         return 0
     import sqlite3
     db = sqlite3.connect(f"file:{MAC_DB}?mode=ro", uri=True, timeout=5)
     try:
         states = "('in_progress')" if running_only else "('todo','in_progress')"
+        idle = "('needs_input', 'waiting', 'queued')" if running_only and not with_queued else "('needs_input', 'waiting')"
         return db.execute(f"select count(*) from tasks where machine_id=? and status in {states}"
-                          " and coalesce(dispatch_state, '') not in ('needs_input', 'waiting')",
+                          f" and coalesce(dispatch_state, '') not in {idle}",
                           (machine_id,)).fetchone()[0]
+    finally:
+        db.close()
+
+
+def queued_on_paused_boards(machine_id):
+    """`hold_node_queue`'s fallback when the node's own probe is broken trusts `slot_busy(with_queued=True)`,
+    which counts a `queued` card as a turn. On a board a PERSON paused (not the pool's own hold) that card
+    will never start, so it must not count against the restart for as long as the probe stays broken
+    (caso limite, review #1927)."""
+    if not machine_id:
+        return 0
+    import sqlite3
+    db = sqlite3.connect(f"file:{MAC_DB}?mode=ro", uri=True, timeout=5)
+    try:
+        return db.execute(
+            "select count(*) from tasks t join board_settings b on b.project_id = t.project_id"
+            " where t.machine_id = ? and t.status = 'in_progress' and coalesce(t.dispatch_state, '') = 'queued'"
+            " and b.dispatch_paused = 1", (machine_id,)).fetchone()[0]
     finally:
         db.close()
 
@@ -607,7 +642,8 @@ def rotate_model():
             log("rotate-model: ssh al nodo non risponde, non tocco niente")
             return 1
         slots = mac("GET", f"/api/machines/{sl['machine_id']}").get("slots")
-        busy = slot_busy(sl["machine_id"], running_only=True)
+        # `queued` counts here: a card of the node's own queue can still start while the token is swapped.
+        busy = slot_busy(sl["machine_id"], running_only=True, with_queued=True)
         if slots != 0 or busy:
             log(f"rotate-model: nodo non svuotato (slots={slots}, turni in corso={busy}), non tocco niente")
             return 1
@@ -902,13 +938,14 @@ def ensure_commit_on_node(ip, c):
     return True, ""
 
 
-def hold_seats(sl, key, running, persist=None):
+def hold_seats(sl, ip, key, running, persist=None):
     """No new cards while the node waits for a restart that would cut the turns: seats go to 0 (the
     server's meaning: no new cards, the running turns finish). Following the running count down is not
     enough: a seat freed between two laps is refilled by the dispatcher's 10 s poll while a queue waits,
     so the node never drains. `capped` is written to the state BEFORE the seats move (`persist`): a
     crash of the pool between laps finds the hold and either goes on or gives the seats back.
-    True when the seats are closed."""
+    The seats stop the Mac only: the cards already handed to the node wait in its own queue, so that
+    queue is held too (`hold_node_queue`). True when both are closed."""
     if not sl.get("machine_id"):
         return True   # no machine row, no cards to keep out
     if not sl.get("capped"):
@@ -916,9 +953,218 @@ def hold_seats(sl, key, running, persist=None):
     sl["capped"] = True
     if persist:
         persist()
-    if sl.get("slots") == 0:
-        return True
-    return set_slots(sl, key, 0)
+    seats = sl.get("slots") == 0 or set_slots(sl, key, 0)
+    return hold_node_queue(sl, ip, key, persist) and seats
+
+
+# The node's tick reads `dispatchPaused` before it claims a card of that board (task-dispatcher-tick.ts),
+# and the running turns and the boot's resume never read it: it stops starts and nothing else. The global
+# `autoDispatch` would not do: with it off the boot does not resume the cards it cut.
+# After a pause the Mac still shows a card that started just before it as `queued` until its next poll
+# (10 s): the restart trusts the count of turns only once the last pause is this old, and never in the lap
+# of a pause, whatever the clock says.
+QUEUE_SETTLE_S = 30
+BOARD_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
+# Boards with a card the Mac handed to the node (`node-run:`) not finished yet, minus the boards already
+# paused: a person's pause stays when the hold ends, and a board the pool paused is in its mark.
+QUEUE_BOARDS_SQL = (
+    "select distinct project_id from tasks where status in ('todo', 'in_progress')"
+    " and claude_task_id like 'node-run:%'"
+    " and project_id not in (select project_id from board_settings where dispatch_paused = 1)"
+    " order by project_id"
+)
+# The boards the pool paused, one per line, on the node next to its daemon-state. The node keeps this list,
+# not the Mac: a state written over by the hook, a slot detached by `delete` or a new primary all lose what
+# this state knew, and the probe never names a paused board again, so a pause known only here would stay
+# on for ever.
+QUEUE_MARK = "/home/topics/.topics/node-pool-queue-held"
+QUEUE_SEP = "--- coda del nodo ---"
+# A card already running there, whatever its board's pause says: pausing a board stops a NEW start, not
+# a turn already in flight. Read straight off the node at every lap, this is never stale the way the
+# Mac's poll can be (a stalled tunnel or Mac server leaves `queue_paused_at` alone for ever, cutting a
+# turn the fixed QUEUE_SETTLE_S clock would have trusted as over).
+# A card in flight that declared a wait (`waiting`) or asks a person (`needs_input`) holds no turn: counting
+# it kept the node at 0 seats with its queue paused until somebody answered (the 21/11 defect `slot_busy`
+# already excludes; RESTING_RUN_SQL in server/services/tasks/status.ts is the same rule on the server).
+QUEUE_RUNNING_SQL = ("select count(*) from tasks where status = 'in_progress' and claude_task_id like 'node-run:%'"
+                     " and coalesce(dispatch_state, '') not in ('needs_input', 'waiting')")
+QUEUE_RUNNING_SEP = "--- card in volo sul nodo ---"
+
+
+def node_api(path, curl_args=""):
+    """A command that calls the node's own server as root over ssh: the token and port of its daemon-state,
+    https first, then http (the transport of `LOSSLESS_PROBE`)."""
+    extra = f" {curl_args}" if curl_args else ""
+    return ("su - topics -c 'd=\"$HOME/.topics/daemon-state.json\"; "
+            "t=$(sed -n \"s/.*\\\"token\\\"[[:space:]]*:[[:space:]]*\\\"\\([0-9a-f]\\{64\\}\\)\\\".*/\\1/p\" \"$d\" | head -1); "
+            "p=$(sed -n \"s/.*\\\"port\\\"[[:space:]]*:[[:space:]]*\\([0-9]\\{1,5\\}\\).*/\\1/p\" \"$d\" | head -1); "
+            f"for s in https http; do curl -sk -m 5 -H \"Authorization: Bearer $t\"{extra} $s://127.0.0.1:$p{path} && break; done'")
+
+
+def queue_boards_probe():
+    """Read-only, on the node's own database: the boards whose node cards could still start there."""
+    sql = QUEUE_BOARDS_SQL.replace("'", "\\\\x27")
+    return ("su - topics -c 'python3 -I -c \"import sqlite3; "
+            "db = sqlite3.connect(\\\"file:topics-app/data/topics.db?mode=ro\\\", uri=True); "
+            f"print(chr(10).join(r[0] for r in db.execute(\\\"{sql}\\\")))\"'")
+
+
+def read_mark():
+    """The pool's mark on the node; no mark is an empty list, exit 0."""
+    return f"test ! -e {QUEUE_MARK} || cat {QUEUE_MARK}"
+
+
+def queue_running_probe():
+    """Read-only, same node database as `queue_boards_probe`: cards already in flight there, whatever
+    their board's pause says."""
+    sql = QUEUE_RUNNING_SQL.replace("'", "\\\\x27")
+    return ("su - topics -c 'python3 -I -c \"import sqlite3; "
+            "db = sqlite3.connect(\\\"file:topics-app/data/topics.db?mode=ro\\\", uri=True); "
+            f"print(db.execute(\\\"{sql}\\\").fetchone()[0])\"'")
+
+
+def queue_read():
+    """One ssh per lap of a hold: the mark, then the two probes. A mark that cannot be read leaves no
+    separator."""
+    return (f"{read_mark()} && echo '{QUEUE_SEP}' && " + queue_boards_probe()
+            + f" && echo '{QUEUE_RUNNING_SEP}' && " + queue_running_probe())
+
+
+def parse_queue_read(out):
+    """(boards in the mark, boards that can still start a card, cards already running there), or
+    (None, None, None) when the read broke halfway."""
+    head, sep, tail = (out or "").partition(QUEUE_SEP + "\n")
+    if not sep:
+        return None, None, None
+    boards_part, sep2, running_part = tail.partition(QUEUE_RUNNING_SEP + "\n")
+    if not sep2:
+        return None, None, None
+    try:
+        running = int(running_part.strip() or 0)
+    except ValueError:
+        return None, None, None
+    return set(head.split()), sorted(set(boards_part.split())), running
+
+
+def mark_held(ip, boards):
+    """Adds the boards to the mark on the node, atomically: a crash leaves the old list or the new one, never
+    half of it. No pipe, so that a failed read of the old list stops the chain instead of dropping it."""
+    if not all(BOARD_ID.fullmatch(b) for b in boards):
+        log(f"board del nodo con un nome inatteso, coda non segnata: {boards!r}")
+        return False
+    r = ssh(ip, f"( {read_mark()} ) > {QUEUE_MARK}.new && printf '%s\\n' {' '.join(boards)} >> {QUEUE_MARK}.new"
+                f" && sort -u -o {QUEUE_MARK}.new {QUEUE_MARK}.new && mv {QUEUE_MARK}.new {QUEUE_MARK}", timeout=30)
+    return r.returncode == 0
+
+
+def set_node_paused(ip, board, paused):
+    """Pause or resume one board's starts on the node. True only when the node answers with the new value."""
+    if not BOARD_ID.fullmatch(board):
+        log(f"board del nodo con un nome inatteso, non toccata: {board!r}")
+        return False
+    value = "true" if paused else "false"
+    body = f"-X PATCH -H \"Content-Type: application/json\" -d \"{{\\\"dispatchPaused\\\":{value}}}\""
+    r = ssh(ip, node_api(f"/api/boards/{board}/settings", body), timeout=30)
+    return r.returncode == 0 and f'"dispatchPaused":{value}' in (r.stdout or "")
+
+
+def hold_node_queue(sl, ip, key, persist=None):
+    """The node starts the cards it already has from its own queue whatever the seats on the Mac say: on
+    29/11 a card of that queue started the minute the last turn ended, and the node never drained. So at
+    every lap of the hold each board that can still start a card there goes in the mark on the node, then
+    in pause; `release_hold` resumes what the mark says. True when nothing can start there unseen: no
+    board left to pause, and the last pause older than QUEUE_SETTLE_S and not of this lap.
+    A queue that cannot be read leaves it to the Mac's copy of that queue: no card of the node queued."""
+    r = ssh(ip, queue_read(), timeout=30)
+    marked, boards, running = parse_queue_read(r.stdout) if r.returncode == 0 else (None, None, None)
+    if boards is None:
+        log(f"posto {key}: coda del nodo non letta (exit {r.returncode}): {(r.stderr or '').strip()[-200:]};"
+            " vale la coda che vede il Mac")
+        busy = slot_busy(sl.get("machine_id"), running_only=True, with_queued=True)
+        # A card the Mac still reads `queued` on a board a PERSON paused never starts: it must not keep
+        # the node at 0 seats for ever just because this probe stays broken (caso limite, review #1927).
+        return busy <= queued_on_paused_boards(sl.get("machine_id"))
+    if boards:
+        if not mark_held(ip, boards):
+            log(f"posto {key}: coda del nodo non segnata, niente pausa: riprovo al prossimo giro")
+            return False
+        if not all([set_node_paused(ip, b, True) for b in boards]):
+            log(f"posto {key}: pausa della coda del nodo non applicata, riprovo al prossimo giro")
+            return False
+        sl["queue_paused_at"] = time.time()
+        if persist:
+            persist()
+        log(f"posto {key}: coda del nodo ferma per il riavvio ({', '.join(boards)})")
+        return False
+    if running:
+        # A card started right at the pause, read straight off the node and not through a Mac poll that
+        # may be stalled (tunnel or Mac server down): the fixed QUEUE_SETTLE_S clock trusts it is over
+        # once it has run long enough for a poll, not once it actually has. This is the real signal.
+        log(f"posto {key}: {running} card ancora in volo sul nodo, aspetto che finiscano")
+        return False
+    if marked and not sl.get("queue_paused_at"):
+        # paused by a lap whose state is gone: the clock starts again here
+        sl["queue_paused_at"] = time.time()
+        if persist:
+            persist()
+        return False
+    return not marked or time.time() - sl["queue_paused_at"] >= QUEUE_SETTLE_S
+
+
+def release_hold(sl, ip, key, ci_busy):
+    """The end of a hold: the boards in the mark on the node start again, then the seats come back. The mark
+    is read at every end of a hold, also when this state knows of no pause: it may have lost it."""
+    r = ssh(ip, read_mark(), timeout=30)
+    raw = sorted(set((r.stdout or "").split())) if r.returncode == 0 else None
+    if raw is None:
+        log(f"posto {key}: segno della coda del nodo non letto (exit {r.returncode}), riprovo al prossimo giro")
+    else:
+        # A name the mark should never hold (BOARD_ID rejects it before it is written): dropped for good,
+        # not retried forever, or it would keep this mark from ever clearing and un-pause every valid
+        # board next to it at every lap, including a pause a person set after this hold ended.
+        marked = [b for b in raw if BOARD_ID.fullmatch(b)]
+        bad = [b for b in raw if b not in marked]
+        if bad:
+            log(f"posto {key}: segno della coda con nomi inattesi, scartati per sempre: {bad!r}")
+        if marked and not all([set_node_paused(ip, b, False) for b in marked]):
+            log(f"posto {key}: coda del nodo non ripartita, riprovo al prossimo giro")
+        elif not raw or ssh(ip, f"rm -f {QUEUE_MARK}", timeout=30).returncode == 0:
+            if marked:
+                log(f"posto {key}: coda del nodo ripartita ({', '.join(marked)})")
+            sl.pop("queue_paused_at", None)
+        else:
+            log(f"posto {key}: coda del nodo non ripartita, riprovo al prossimo giro")
+    if sl.pop("capped", None) and sl.get("machine_id"):
+        set_slots(sl, key, permanent_slots(ci_busy))
+
+
+def release_own_queue():
+    """The pool never manages the permanent node from the node itself: on the node as primary a mark left by
+    the pool of the computer that was primary before would keep those boards paused for ever. They start
+    again here, through this computer's own server."""
+    try:
+        with open(QUEUE_MARK) as f:
+            boards = sorted(set(f.read().split()))
+    except FileNotFoundError:
+        return
+    # A name the mark should never hold is dropped for good, as in `release_hold`: keeping it would keep the
+    # mark for ever and repeat every PATCH at each lap, undoing a pause a person set afterwards.
+    bad = [b for b in boards if not BOARD_ID.fullmatch(b)]
+    if bad:
+        log(f"board con un nome inatteso nel segno della coda, scartate per sempre: {bad!r}")
+    boards = [b for b in boards if b not in bad]
+    ok = True
+    for b in boards:
+        try:
+            answer = mac("PATCH", f"/api/boards/{b}/settings", {"dispatchPaused": False}) or {}
+            ok = ok and answer.get("dispatchPaused") is False
+        except Exception as e:
+            log(f"coda di questo computer: board {b} non ripresa: {e}")
+            ok = False
+    if ok:
+        os.remove(QUEUE_MARK)
+        if boards:
+            log(f"coda di questo computer ripartita ({', '.join(boards)}): la pausa era del pool di prima")
 
 
 def adopt_lossless(sl, ip, key, ci_busy=0, persist=None):
@@ -931,9 +1177,9 @@ def adopt_lossless(sl, ip, key, ci_busy=0, persist=None):
         return False
     running = slot_busy(sl.get("machine_id"), running_only=True)
     if running:
-        hold_seats(sl, key, running, persist)
+        hold_seats(sl, ip, key, running, persist)
         return True
-    if not hold_seats(sl, key, 0, persist):
+    if not hold_seats(sl, ip, key, 0, persist):
         return True
     if slot_busy(sl.get("machine_id"), running_only=True):
         return True   # a card slipped in: keep holding until it ends
@@ -941,8 +1187,7 @@ def adopt_lossless(sl, ip, key, ci_busy=0, persist=None):
     if r.returncode != 0:
         log(f"posto {key}: riavvio per il broker fallito (exit {r.returncode})")
         # do not leave the node closed behind a restart that keeps failing
-        if sl.pop("capped", None):
-            set_slots(sl, key, permanent_slots(ci_busy))
+        release_hold(sl, ip, key, ci_busy)
         return True
     log(f"posto {key}: server del nodo permanente riavviato col broker")
     sl.pop("lossless_pending", None)
@@ -970,8 +1215,7 @@ def align_permanent(sl, ip, key, c, ci_busy, now=None, dropin=False, persist=Non
         if not c or sl.get("aligned") == c:
             sl.pop("behind_since", None)
         sl["draining"] = False
-        if sl.pop("capped", None) and sl.get("machine_id"):
-            set_slots(sl, key, permanent_slots(ci_busy))
+        release_hold(sl, ip, key, ci_busy)
         # un fallimento è del commit che non è passato: se il nodo è già a quello del Mac non ce n'è più
         # (la tray lo leggeva per sempre come «riallineamento fallito»)
         if sl.get("aligned") == c:
@@ -991,23 +1235,24 @@ def align_permanent(sl, ip, key, c, ci_busy, now=None, dropin=False, persist=Non
         lossless = node_lossless(ip)
         if not lossless:
             if dropin and sl.get("lossless_pending") and sl.get("machine_id"):
-                hold_seats(sl, key, running, persist)
+                hold_seats(sl, ip, key, running, persist)
             elif now - sl["behind_since"] >= BEHIND_S and sl.get("machine_id"):
                 # no new cards: the slots follow the running ones down (never up: a hold at 0 stays), so
-                # the node frees up and realigns
+                # the node frees up and realigns; its own queue waits too, or it never frees up
                 if not sl.get("capped"):
                     log(f"posto {key}: nodo indietro da {int((now - sl['behind_since']) / 60)} min, niente card nuove ({running} in corso)")
                 sl["capped"] = True
                 if sl.get("slots") is None or running < sl["slots"]:
                     set_slots(sl, key, running)
+                hold_node_queue(sl, ip, key, persist)
             return
     if lossless is None:
         lossless = node_lossless(ip)
     # A restart that is not lossless cuts the turns that start while fetch, checkout and `bun install`
     # run (up to 10 minutes): seats to 0 BEFORE any of it, the turns counted again right before the restart.
     closed = not lossless and bool(sl.get("machine_id"))
-    if closed and not hold_seats(sl, key, 0, persist):
-        return   # seats not closed (API down): next lap
+    if closed and not hold_seats(sl, ip, key, 0, persist):
+        return   # seats or the node's queue not closed yet: next lap
     # restart only if the checkout succeeded: a commit of the Mac not yet on origin would
     # otherwise restart Topics every minute; a failed commit is not retried until the next one
     have, err = ensure_commit_on_node(ip, c)
@@ -1036,8 +1281,7 @@ def align_permanent(sl, ip, key, c, ci_busy, now=None, dropin=False, persist=Non
     global _REALIGNED
     _REALIGNED = _REALIGNED or rc == 0
     log(f"posto {key}: nodo permanente riallineato a {c[:10]} (exit {rc})" + (f": {sl['align_error']}" if rc else ""))
-    if sl.pop("capped", None):
-        set_slots(sl, key, permanent_slots(ci_busy))
+    release_hold(sl, ip, key, ci_busy)
 
 
 # Files copied to the permanent node before ci-runners.sh runs: the runners script and the CI governor.
@@ -1273,7 +1517,6 @@ def pid_alive(pid):
 
 def listening_pids(port):
     """Pids holding a loopback listener on the port (lsof, else ss), the same on macOS and Linux. Empty = unknown."""
-    import re
     for argv in (["lsof", "-t", "-nP", f"-iTCP@127.0.0.1:{port}", "-sTCP:LISTEN"],
                  ["ss", "-H", "-ltnp", f"sport = :{port}"]):
         try:
@@ -1428,7 +1671,18 @@ def giro():
     with Lock("giro"):
         state = load_state()
         now = time.time()
-        fx = permanent_server()
+        # Local, no Hetzner needed: a missing token (the .service's expected case without a secret-store
+        # entry, token() raising SystemExit) must never skip this, or a mark from before the handover
+        # never lifts.
+        try:
+            release_own_queue()
+        except Exception as e:
+            log(f"coda di questo computer: {e}")
+        try:
+            fx = permanent_server()
+        except (SystemExit, Exception) as e:
+            log(f"nodo permanente: server non letto ({e})")
+            fx = None
         if fx and not is_this_host(fx):
             try:
                 ensure_permanent(state, fx)
