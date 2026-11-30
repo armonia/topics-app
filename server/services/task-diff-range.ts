@@ -31,7 +31,7 @@
  * guardare», che sul drawer erano lo stesso silenzio.
  */
 
-import { listOwnCommits, otherLocalBranches, defaultRunGit, type GitRunner } from "./own-commits";
+import { excludeStdin, listOwnCommits, otherLocalBranches, defaultRunGit, type GitRunner } from "./own-commits";
 import type { DiffRevs } from "../../shared/diff-revs";
 
 /** Da dove viene la gamma — il drawer lo mostra, perché cambia cosa stai leggendo. */
@@ -230,7 +230,10 @@ export async function deliveryCommitRange(
   const others = await otherLocalBranches(repoPath, delivery.branch ?? mainRef, { mainRef, runGit: run });
   if (others === null) return null;
 
-  const rl = await run(repoPath, ["rev-list", "--parents", sha, "--not", mainRef, ...others]);
+  // The exclusions go through stdin: a thousand branches overflow argv on Windows.
+  const rl = await run(repoPath, ["rev-list", "--parents", sha, "--stdin"], {
+    stdin: excludeStdin([mainRef, ...others]),
+  });
   if (rl.code !== 0) return null;
   const parentsOf = new Map(lines(rl.stdout).map((l) => {
     const [commit, ...parents] = l.split(" ");
