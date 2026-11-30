@@ -20,7 +20,7 @@ export function createRunTracking(ctx: DispatcherCtx) {
    * requeue after a restart.
    */
   const remote: ReturnType<typeof createRemoteNodeLane> = createRemoteNodeLane({
-    client: deps.node, svc: deps.svc, broadcast: deps.broadcast, captureDelivery: deps.captureDelivery, measureDelivery: deps.measureDelivery, saveNodeMedia: deps.saveNodeMedia,
+    client: deps.node, svc: deps.svc, broadcast: deps.broadcast, captureDelivery: deps.captureDelivery, measureDelivery: deps.measureDelivery, measureDeliveryRed: deps.measureBeforeReview, measureCeilingMs: deps.measureBeforeReviewCeilingMs, saveNodeMedia: deps.saveNodeMedia,
     log, emit: (...args) => ctx.queue.emit(...args), inFlight, beginRun, endRun, ownsRun, bindRunSession, releaseAndEmit: (...args) => ctx.queue.releaseAndEmit(...args), deferWait: (...args) => ctx.events.deferWait(...args),
     delegatedPolicyForTask: deps.delegatedPolicyForTask,
     recordDelegatedPhase: deps.recordDelegatedPhase,
@@ -28,6 +28,7 @@ export function createRunTracking(ctx: DispatcherCtx) {
     deliveryLanded: deps.deliveryLanded,
     repoPathOfTask: deps.repoPathOfTask,
     mainIsRed: deps.mainIsRed,
+    now: deps.now,
   });
   function drainBlock(): string | null {
     return shared.draining
