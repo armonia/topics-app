@@ -108,7 +108,7 @@ async function router(naming?: () => unknown): Promise<Router> {
 }
 
 async function creaTask(router: Router, projectId: string, text: string, description?: string): Promise<string> {
-  const res = await call(router, "POST", `/api/boards/${projectId}/tasks`, { text, description });
+  const res = await call(router, "POST", `/api/boards/${projectId}/tasks`, { text, description, kind: "product" });
   expect(res.status, await res.clone().text()).toBeLessThan(300);
   return ((await res.json()) as { id: string }).id;
 }

@@ -4,6 +4,7 @@
  * that is green again closes it. The board is a setting; without one, nothing
  * happens.
  */
+import { gateAutomationCard } from "../services/card-dedupe";
 import { readFile } from "node:fs/promises";
 import type { AppContext } from "../types";
 import type { MachineSecurity } from "../../shared/machine-health";
@@ -48,7 +49,13 @@ export function createSecurityAlertsRound(deps: AlertBoardDeps) {
 
     const plan = securityAlerts(prev, machines, new Set(idByKey.keys()), deps.now());
     for (const a of plan.open) {
+      // A recurrence of the same cause is a comment on the card that is still open.
+      const gate = gateAutomationCard(deps.svc, {
+        projectId, text: a.title, description: a.detail, createdBy: "cron:machine-security", fingerprint: a.key,
+      });
+      if (gate.kind === "merged") continue;
       const task = deps.svc.create({
+        fingerprint: a.key,
         projectId, text: a.title, status: "todo", createdBy: "cron:machine-security",
         idempotencyKey: `${a.key}${EPISODE_SEP}${deps.now()}`,
         description: `A security check reported: ${a.detail}\n\nThe card closes by itself when the check is green again.`,

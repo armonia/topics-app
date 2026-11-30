@@ -320,6 +320,8 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
         bornSource, input.originTopicId?.trim() || null, input.channelTopicId?.trim() || null, bornBar, bornGaps ? bornGaps.join(",") : null,
         bornAutoMergeIntent,
       );
+      const bornFingerprint = (input.fingerprint ?? "").trim();
+      if (bornFingerprint) db.prepare("UPDATE tasks SET fingerprint = ? WHERE id = ?").run(bornFingerprint.slice(0, 200), id);
       if (bornGaps?.length) {
         try {
           service.addComment({ taskId: id, author: "system", content: incompleteCardNotice(bornGaps), projectId: input.projectId });
@@ -481,13 +483,20 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       );
     },
 
-    findOpenTwin({ projectId, text, idempotencyKey, rootsOnly }): Task | null {
+    findOpenTwin({ projectId, text, idempotencyKey, fingerprint, rootsOnly }): Task | null {
       const body = (text ?? "").trim();
-      if (!projectId || (!body && !idempotencyKey)) return null;
+      const cause = (fingerprint ?? "").trim();
+      if (!projectId || (!body && !idempotencyKey && !cause)) return null;
       // Open means alive on the board: not archived, not done. A finished card
       // is history, and a repeated request after it is new work.
       const openClause = "project_id = ? AND archived = 0 AND status != 'done'";
       const rootClause = rootsOnly ? " AND parent_task_id IS NULL" : "";
+      if (cause) {
+        const byCause = db.prepare(
+          `SELECT id FROM tasks WHERE ${openClause}${rootClause} AND fingerprint = ? ORDER BY created_at ASC LIMIT 1`,
+        ).get(projectId, cause) as { id: string } | undefined;
+        if (byCause) return rowToTask(getTaskRow(byCause.id));
+      }
       if (idempotencyKey) {
         const byKey = db.prepare(
           `SELECT id FROM tasks WHERE ${openClause}${rootClause} AND claude_task_id = ?`,
