@@ -603,6 +603,7 @@ const IT: Dict = {
   'downloads.save': 'Scarica {name}',
   'downloads.open': 'Apri {path}',
   'downloads.reveal': 'Mostra nel Finder',
+  'downloads.folderDenied': 'Nessun accesso alla cartella Download: salvato in {path}',
   'downloads.remove': "Togli dall'elenco",
   'downloads.clear': "Svuota l'elenco",
   'picker.searchOrCreate': 'Cerca o crea…',

@@ -54,6 +54,17 @@ describe('applyDownloadEvent', () => {
     expect(list.find((d) => d.id === '2')!.state).toBe('progressing');
   });
 
+  test('a done whose file stayed outside Downloads closes the entry and keeps the note', () => {
+    let list = applyDownloadEvent([], ev({ id: '8', savedPath: '/app/downloads-staging/8/report.zip' }));
+    list = applyDownloadEvent(list, ev({
+      kind: 'done', id: '8', success: true, state: 'completed',
+      savedPath: '/app/downloads-staging/8/report.zip', note: 'downloads-folder-denied',
+    }));
+    expect(list[0]).toMatchObject({ state: 'completed', note: 'downloads-folder-denied', savedPath: '/app/downloads-staging/8/report.zip' });
+    const plain = applyDownloadEvent(applyDownloadEvent([], ev({ id: '9' })), ev({ kind: 'done', id: '9', success: true, state: 'completed', note: '' }));
+    expect(plain[0].note).toBeUndefined();
+  });
+
   test('il done fallito diventa uno stato visibile, non un silenzio', () => {
     let list = applyDownloadEvent([], ev({ id: '7' }));
     list = applyDownloadEvent(list, ev({ kind: 'done', id: '7', success: false, state: 'interrupted' }));

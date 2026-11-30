@@ -153,6 +153,8 @@ pub(crate) struct DownloadEventMsg {
     pub(crate) state: String, // done: "completed" | "interrupted"
     #[serde(rename = "savedPath")]
     pub(crate) saved_path: String,
+    /// Empty, or DOWNLOAD_NOTE_FOLDER_DENIED: the client words it.
+    pub(crate) note: String,
     // Pane this download belongs to. The queue is a single GLOBAL Vec shared by
     // every open browser webview, so draining it whole (the old behaviour) let
     // whichever pane's Download menu happened to poll first steal every other pane's
@@ -163,8 +165,160 @@ pub(crate) struct DownloadEventMsg {
 }
 
 pub(crate) static DOWNLOAD_EVENTS: std::sync::Mutex<Vec<DownloadEventMsg>> = std::sync::Mutex::new(Vec::new());
-pub(crate) static DOWNLOAD_PENDING: std::sync::Mutex<Vec<(String, i64, String, String, String)>> = std::sync::Mutex::new(Vec::new()); // (url, id, savedPath, paneId, filename)
+/// A download between its Requested and its Finished.
+#[derive(Clone, Debug)]
+pub(crate) struct DownloadPending {
+    pub(crate) url: String,
+    pub(crate) id: i64,
+    /// Where WKDownload is writing right now (the staged path on macOS).
+    pub(crate) saved: String,
+    pub(crate) pane_id: String,
+    pub(crate) filename: String,
+    /// The folder the finished file is moved into, when it was staged first.
+    pub(crate) deliver_to: Option<std::path::PathBuf>,
+}
+
+pub(crate) static DOWNLOAD_PENDING: std::sync::Mutex<Vec<DownloadPending>> = std::sync::Mutex::new(Vec::new());
 pub(crate) static DOWNLOAD_ID: AtomicI64 = AtomicI64::new(1);
+
+/// `note` of a done event whose file could not be moved into the Downloads
+/// folder: the file is complete, but it stayed in the staging folder.
+pub(crate) const DOWNLOAD_NOTE_FOLDER_DENIED: &str = "downloads-folder-denied";
+
+// WHY A DOWNLOAD IS STAGED BEFORE IT REACHES ~/Downloads (card 1d74f506).
+//
+// On macOS the Downloads folder is TCC protected, and the app is signed ad hoc:
+// every new build is a new identity, so the first download after an update asks
+// "allow access to the Downloads folder?" again. WebKit asks while issuing the
+// sandbox extension for the destination, INSIDE the completion handler wry calls
+// on the main thread, and the call blocks until the dialog is answered. Measured
+// with a wry 0.57.1 probe: the main thread parked in `_sandbox_extension_issue`,
+// tccd logged AUTHREQ_PROMPTING for SystemPolicyDownloadsFolder, no Finished ever
+// came, and the same probe writing to /tmp finished in under a second. So the
+// download menu spun forever and the file never arrived.
+//
+// WebKit therefore writes into a folder of the app's own, which needs no
+// permission, and the finished file is moved into Downloads off the main
+// thread. A pending or refused permission now costs a background thread, never
+// the UI, and a refusal ends as a done event that says where the file is.
+
+/// Per-download staging folder: one folder per id, so two downloads with the
+/// same name never collide (WKDownload refuses to overwrite).
+pub(crate) fn download_staging_dir(root: &std::path::Path, id: i64) -> std::path::PathBuf {
+    root.join("downloads-staging").join(id.to_string())
+}
+
+/// Point `destination` into the staging folder `staging`, keeping the file
+/// name wry proposed. Returns the folder the file has to be delivered to, or
+/// None when staging is not possible (the destination is left untouched).
+pub(crate) fn stage_download_destination(
+    staging: &std::path::Path,
+    destination: &mut std::path::PathBuf,
+) -> Option<std::path::PathBuf> {
+    let name = destination.file_name()?.to_os_string();
+    let deliver_to = destination.parent()?.to_path_buf();
+    std::fs::create_dir_all(staging).ok()?;
+    *destination = staging.join(name);
+    Some(deliver_to)
+}
+
+/// First free `name`, `name (1).ext`, `name (2).ext`... in `dir`: the same
+/// rule wry applies when it proposes a destination.
+pub(crate) fn free_download_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let (base, ext) = name
+        .split_once('.')
+        .map(|(b, e)| (b.to_string(), format!(".{e}")))
+        .unwrap_or_else(|| (name.to_string(), String::new()));
+    let mut candidate = dir.join(name);
+    let mut counter = 1;
+    while candidate.symlink_metadata().is_ok() {
+        candidate = dir.join(format!("{base} ({counter}){ext}"));
+        counter += 1;
+    }
+    candidate
+}
+
+/// Move a finished staged file into `dir`. Rename first (same volume, atomic);
+/// copy and remove when the two folders sit on different volumes.
+pub(crate) fn deliver_download(staged: &std::path::Path, dir: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+    let name = staged
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "download".to_string());
+    let target = free_download_path(dir, &name);
+    if std::fs::rename(staged, &target).is_err() {
+        std::fs::copy(staged, &target)?;
+        let _ = std::fs::remove_file(staged);
+    }
+    if let Some(folder) = staged.parent() {
+        // Only the per-id folder, and only when empty: remove_dir refuses otherwise.
+        let _ = std::fs::remove_dir(folder);
+    }
+    Ok(target)
+}
+
+/// Push a download event, bounded like every per-pane queue in this file.
+pub(crate) fn push_download_event(msg: DownloadEventMsg) {
+    let mut v = DOWNLOAD_EVENTS.lock().unwrap_or_else(|e| e.into_inner());
+    if v.len() >= 64 {
+        let overflow = v.len() - 63;
+        v.drain(0..overflow);
+    }
+    v.push(msg);
+}
+
+/// The Finished path: match the pending entry, deliver the staged file, queue
+/// the done event. It may block on the file move (a permission dialog), so the
+/// webview callback runs it on its own thread, never on the main one.
+pub(crate) fn finish_download(url: &str, success: bool, fallback_pane: &str) {
+    let pending = {
+        let mut p = DOWNLOAD_PENDING.lock().unwrap_or_else(|e| e.into_inner());
+        p.iter().position(|d| d.url == url).map(|pos| p.remove(pos))
+    };
+    let Some(d) = pending else {
+        push_download_event(DownloadEventMsg {
+            kind: "done".into(),
+            id: DOWNLOAD_ID.fetch_add(1, Ordering::SeqCst).to_string(),
+            url: url.to_string(),
+            filename: String::new(),
+            success,
+            state: if success { "completed".into() } else { "interrupted".into() },
+            saved_path: String::new(),
+            note: String::new(),
+            pane_id: fallback_pane.to_string(),
+        });
+        return;
+    };
+    let mut saved = d.saved.clone();
+    let mut note = String::new();
+    if success {
+        if let Some(dir) = &d.deliver_to {
+            match deliver_download(std::path::Path::new(&d.saved), dir) {
+                Ok(target) => saved = target.to_string_lossy().to_string(),
+                Err(e) => {
+                    eprintln!("[download] {} not moved into {}: {e}", d.saved, dir.display());
+                    note = DOWNLOAD_NOTE_FOLDER_DENIED.to_string();
+                }
+            }
+        }
+    }
+    let filename = std::path::Path::new(&saved)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .filter(|n| !n.is_empty())
+        .unwrap_or(d.filename);
+    push_download_event(DownloadEventMsg {
+        kind: "done".into(),
+        id: d.id.to_string(),
+        url: d.url,
+        filename,
+        success,
+        state: if success { "completed".into() } else { "interrupted".into() },
+        saved_path: saved,
+        note,
+        pane_id: d.pane_id,
+    });
+}
 
 /// Drain queued download start/done events for `id`'s Download menu to apply.
 /// Scoped to that pane — other panes' events stay queued for their own poll.
@@ -215,8 +369,8 @@ pub(crate) fn browser_download_progress(id: String) -> Vec<DownloadProgressMsg> 
     let pending: Vec<(i64, String)> = match DOWNLOAD_PENDING.lock() {
         Ok(p) => p
             .iter()
-            .filter(|(_, _, _, pane, _)| *pane == id)
-            .map(|(_, did, saved, _, _)| (*did, saved.clone()))
+            .filter(|d| d.pane_id == id)
+            .map(|d| (d.id, d.saved.clone()))
             .collect(),
         Err(_) => return Vec::new(),
     };
@@ -1672,13 +1826,23 @@ pub(crate) fn browser_open_inner(
                                     *destination = std::path::PathBuf::from(home).join("Downloads").join(name);
                                 }
                             }
-                            let saved = destination.to_string_lossy().to_string();
                             let filename = destination
                                 .file_name()
                                 .map(|n| n.to_string_lossy().to_string())
                                 .filter(|s| !s.is_empty())
                                 .unwrap_or_else(|| "download".to_string());
                             let id = DOWNLOAD_ID.fetch_add(1, Ordering::SeqCst);
+                            // See "WHY A DOWNLOAD IS STAGED": WebKit writes into a
+                            // folder of the app, the Downloads folder only receives
+                            // the finished file, off the main thread.
+                            #[cfg(target_os = "macos")]
+                            let deliver_to = tauri::Manager::path(&_webview)
+                                .app_data_dir()
+                                .ok()
+                                .and_then(|root| stage_download_destination(&download_staging_dir(&root, id), destination));
+                            #[cfg(not(target_os = "macos"))]
+                            let deliver_to: Option<std::path::PathBuf> = None;
+                            let saved = destination.to_string_lossy().to_string();
                             if let Ok(mut p) = DOWNLOAD_PENDING.lock() {
                                 // Bound the pending set: an orphaned Requested (cancelled /
                                 // redirected URL / no matching Finished) would otherwise leak
@@ -1688,58 +1852,33 @@ pub(crate) fn browser_open_inner(
                                     let overflow = p.len() - 63;
                                     p.drain(0..overflow);
                                 }
-                                p.push((url_s.clone(), id, saved.clone(), dl_pane_id.clone(), filename.clone()));
-                            }
-                            if let Ok(mut v) = DOWNLOAD_EVENTS.lock() {
-                                // Bounded like DOWNLOAD_PENDING: a pane that downloads
-                                // and closes before anyone polls its id must not leak.
-                                if v.len() >= 64 {
-                                    let overflow = v.len() - 63;
-                                    v.drain(0..overflow);
-                                }
-                                v.push(DownloadEventMsg {
-                                    kind: "start".into(),
-                                    id: id.to_string(),
-                                    url: url_s,
-                                    filename,
-                                    success: false,
-                                    state: "progressing".into(),
-                                    saved_path: saved,
+                                p.push(DownloadPending {
+                                    url: url_s.clone(),
+                                    id,
+                                    saved: saved.clone(),
                                     pane_id: dl_pane_id.clone(),
+                                    filename: filename.clone(),
+                                    deliver_to,
                                 });
                             }
+                            push_download_event(DownloadEventMsg {
+                                kind: "start".into(),
+                                id: id.to_string(),
+                                url: url_s,
+                                filename,
+                                success: false,
+                                state: "progressing".into(),
+                                saved_path: saved,
+                                note: String::new(),
+                                pane_id: dl_pane_id.clone(),
+                            });
                         }
                         DownloadEvent::Finished { url, path: _, success } => {
+                            // Off the main thread: delivering the file may wait on
+                            // the macOS permission dialog for the Downloads folder.
                             let url_s = url.to_string();
-                            let (id, saved, pane_id, name) = {
-                                let mut p = DOWNLOAD_PENDING.lock().unwrap_or_else(|e| e.into_inner());
-                                if let Some(pos) = p.iter().position(|(u, _, _, _, _)| *u == url_s) {
-                                    let (_, i, s, pid, n) = p.remove(pos);
-                                    (i, s, pid, n)
-                                } else {
-                                    (DOWNLOAD_ID.fetch_add(1, Ordering::SeqCst), String::new(), dl_pane_id.clone(), String::new())
-                                }
-                            };
-                            if let Ok(mut v) = DOWNLOAD_EVENTS.lock() {
-                                if v.len() >= 64 {
-                                    let overflow = v.len() - 63;
-                                    v.drain(0..overflow);
-                                }
-                                v.push(DownloadEventMsg {
-                                    kind: "done".into(),
-                                    // Il nome viaggia anche nel «done»: se la pane è
-                                    // stata ricreata fra i due eventi il client non ha
-                                    // più lo «start» da cui prenderlo, e una voce senza
-                                    // nome è una voce che non dice niente.
-                                    id: id.to_string(),
-                                    url: url_s,
-                                    filename: name,
-                                    success,
-                                    state: if success { "completed".into() } else { "interrupted".into() },
-                                    saved_path: saved,
-                                    pane_id,
-                                });
-                            }
+                            let pane = dl_pane_id.clone();
+                            std::thread::spawn(move || finish_download(&url_s, success, &pane));
                         }
                         _ => {}
                     }
@@ -5679,5 +5818,109 @@ mod corner_plan_tests {
     fn un_isola_senza_raggio_resta_alla_regola_della_finestra() {
         let mid = (400.0, 300.0, 200.0, 200.0);
         assert_eq!(corner_plan(mid, WIN, 16.0, 0.0, true), (0, 16.0));
+    }
+}
+
+#[cfg(test)]
+mod download_finish_tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+
+    /// A fresh folder per test: the queues are process-global, so every test
+    /// also uses its own pane id and URL.
+    fn scratch(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("dl-finish-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("Downloads")).unwrap();
+        dir
+    }
+
+    /// What the Requested callback does: stage, write the bytes WKDownload
+    /// would write, register the pending entry.
+    fn requested(root: &Path, id: i64, url: &str, pane: &str, name: &str) -> String {
+        let mut destination = root.join("Downloads").join(name);
+        let deliver_to = stage_download_destination(&download_staging_dir(root, id), &mut destination);
+        assert_eq!(deliver_to.as_deref(), Some(root.join("Downloads").as_path()));
+        std::fs::write(&destination, b"payload").unwrap();
+        let saved = destination.to_string_lossy().to_string();
+        DOWNLOAD_PENDING.lock().unwrap().push(DownloadPending {
+            url: url.into(),
+            id,
+            saved: saved.clone(),
+            pane_id: pane.into(),
+            filename: name.into(),
+            deliver_to,
+        });
+        saved
+    }
+
+    #[test]
+    fn finished_delivers_the_file_into_downloads_and_reports_where() {
+        let root = scratch("ok");
+        let staged = requested(&root, 9001, "https://x.test/report.zip", "pane-ok", "report.zip");
+        assert!(!staged.starts_with(&*root.join("Downloads").to_string_lossy()));
+        finish_download("https://x.test/report.zip", true, "pane-ok");
+        let ev = browser_take_download_events("pane-ok".into());
+        assert_eq!(ev.len(), 1);
+        let done = &ev[0];
+        assert_eq!((done.kind.as_str(), done.success, done.state.as_str()), ("done", true, "completed"));
+        let final_path = root.join("Downloads").join("report.zip");
+        assert_eq!(done.saved_path, final_path.to_string_lossy());
+        assert_eq!(done.filename, "report.zip");
+        assert!(done.note.is_empty());
+        assert_eq!(std::fs::read(&final_path).unwrap(), b"payload");
+        assert!(!download_staging_dir(&root, 9001).exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_name_already_in_downloads_gets_a_counter() {
+        let root = scratch("dup");
+        std::fs::write(root.join("Downloads").join("report.zip"), b"old").unwrap();
+        requested(&root, 9002, "https://x.test/dup.zip", "pane-dup", "report.zip");
+        finish_download("https://x.test/dup.zip", true, "pane-dup");
+        let ev = browser_take_download_events("pane-dup".into());
+        assert!(ev[0].saved_path.ends_with("report (1).zip"));
+        assert_eq!(std::fs::read(root.join("Downloads").join("report.zip")).unwrap(), b"old");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_refused_downloads_folder_ends_the_spinner_and_says_where_the_file_is() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = scratch("denied");
+        let downloads = root.join("Downloads");
+        let staged = requested(&root, 9003, "https://x.test/denied.pdf", "pane-denied", "denied.pdf");
+        std::fs::set_permissions(&downloads, std::fs::Permissions::from_mode(0o555)).unwrap();
+        finish_download("https://x.test/denied.pdf", true, "pane-denied");
+        std::fs::set_permissions(&downloads, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let ev = browser_take_download_events("pane-denied".into());
+        assert_eq!(ev.len(), 1);
+        assert_eq!(ev[0].state, "completed");
+        assert_eq!(ev[0].note, DOWNLOAD_NOTE_FOLDER_DENIED);
+        assert_eq!(ev[0].saved_path, staged);
+        assert!(Path::new(&staged).exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_failed_download_is_interrupted_and_not_moved() {
+        let root = scratch("fail");
+        let staged = requested(&root, 9004, "https://x.test/fail.bin", "pane-fail", "fail.bin");
+        finish_download("https://x.test/fail.bin", false, "pane-fail");
+        let ev = browser_take_download_events("pane-fail".into());
+        assert_eq!((ev[0].success, ev[0].state.as_str()), (false, "interrupted"));
+        assert_eq!(ev[0].saved_path, staged);
+        assert!(!root.join("Downloads").join("fail.bin").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_finished_without_its_request_still_closes_an_entry() {
+        finish_download("https://x.test/orphan", true, "pane-orphan");
+        let ev = browser_take_download_events("pane-orphan".into());
+        assert_eq!(ev.len(), 1);
+        assert_eq!((ev[0].kind.as_str(), ev[0].state.as_str()), ("done", "completed"));
     }
 }
