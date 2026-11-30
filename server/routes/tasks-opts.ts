@@ -140,6 +140,10 @@ export interface TasksRouterOpts {
    * board does not watch main.
    */
   mainCiPort?: (projectId: string) => Promise<import("../services/main-ci-watch").MainCiPort | null>;
+  /** Tests: replaces the GitHub calls the zero-job rerun (`services/ci-zero-job-rerun.ts`) makes for the sweep. */
+  zeroJobRerunPort?: import("../services/ci-zero-job-rerun").ZeroJobRerunPort;
+  /** Tests: replaces the `owner/name` lookup (`gh`) the zero-job rerun's ask does on a card's checkout. */
+  zeroJobRerunRepoName?: (repoPath: string) => Promise<string | null>;
   /** Tests: replaces the git + CI measure of an integration batch. */
   integrationMeasure?: (projectId: string, taskIds: string[]) => Promise<IntegrationMeasure>;
   /** Tests: how long an idle integration queue collects cards before measuring. */
