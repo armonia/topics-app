@@ -139,6 +139,6 @@ describe("what a node reports about itself", () => {
     });
     probe();
     await new Promise<void>((resolve) => setTimeout(resolve, 20));
-    expect(recorded).toEqual([["a", { version: "1.2.3", models: ["claude-sonnet-5-5"] }]]);
+    expect(recorded).toEqual([["a", { version: "1.2.3", models: ["claude-sonnet-5-5"], freeMemoryMb: null }]]);
   });
 });
