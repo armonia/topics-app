@@ -7,7 +7,7 @@
  * at the boundary: no call follows in it, so the divider kept «~445k token
  * before» for good (10 manual markers of 10 on the prod DB, 24/09, all without
  * a post count). The next turn's first measurement is that number.
- * @covers CHAT-COMPACT-01
+ * @covers CHAT-COMPACT-01, CHAT-COMPACT-07
  */
 import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { setupTestDataDir, createTestAppContext, testTmpDir } from "./helpers";

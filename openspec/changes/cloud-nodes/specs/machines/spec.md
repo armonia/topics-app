@@ -2,7 +2,7 @@
 
 ## ADDED Requirements
 
-### Requirement: MACHINE-05 — Un nodo dice cosa è, quanto lavora e quanto costa, e ciò che nessuno ha letto si scrive «non dichiarato»
+### Requirement: MACHINE-13 — Un nodo dice cosa è, quanto lavora e quanto costa, e ciò che nessuno ha letto si scrive «non dichiarato»
 
 Ogni riga di un nodo SHALL portare la capacità (vCPU e RAM) con la sua fonte
 («dichiarata dal fornitore» o «letta dal nodo»), l'uso (corse in volo sul tetto del
@@ -34,7 +34,7 @@ dichiarato», mai come zero.
 - **WHEN** si apre il popover del carico della board
 - **THEN** la riga di questa macchina SHALL contare tre agenti e quella del nodo due corse sul suo tetto
 
-### Requirement: MACHINE-06 — Lo stato di un nodo viene dai suoi poll e dal pool, non dal battito di questa macchina
+### Requirement: MACHINE-14 — Lo stato di un nodo viene dai suoi poll e dal pool, non dal battito di questa macchina
 
 La spazzata delle macchine ferme (MACHINE-01) NON SHALL rendere non disponibile un
 nodo il cui ultimo poll è riuscito (KANBAN-77). Un nodo del pool SHALL mostrare

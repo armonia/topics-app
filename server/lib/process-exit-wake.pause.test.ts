@@ -2,7 +2,7 @@
  * Door B3a of the project pause: the wake of a finished `run_command` starts no
  * turn while the project of the topic is paused. It is parked (one slot per
  * command) and goes out on "Continua".
- * @covers USAGE-29
+ * @covers USAGE-32, USAGE-30
  */
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
