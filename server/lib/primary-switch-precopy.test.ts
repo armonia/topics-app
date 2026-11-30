@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPrimaryRole } from "./primary-role";
@@ -95,6 +95,24 @@ describe("primary switch: files copied ahead of time", () => {
     expect(readFileSync(join(to.appDataDir, "media", "same.png"), "utf-8")).toBe("same bytes");
     expect(readFileSync(join(to.appDataDir, "media", "changed.png"), "utf-8")).toBe("new bytes!");
     expect(readFileSync(join(to.appDataDir, "media", "changed.png.prima-2"), "utf-8")).toBe("old bytes!");
+  });
+
+  test("a link in the receiver's media folder pointing outside the folder is never adopted", async () => {
+    const from = computer("old"); const to = computer("new");
+    const outside = mkdtempSync(join(tmpdir(), "primary-precopy-outside-"));
+    roots.push(outside);
+    put(join(from.appDataDir, "media", "file-link.png"), "same bytes");
+    put(join(from.appDataDir, "media", "dir-link", "inner.png"), "same bytes");
+    put(join(outside, "target.png"), "same bytes");
+    put(join(outside, "inner.png"), "same bytes");
+    mkdirSync(join(to.appDataDir, "media"), { recursive: true });
+    try {
+      symlinkSync(join(outside, "target.png"), join(to.appDataDir, "media", "file-link.png"), "file");
+      symlinkSync(outside, join(to.appDataDir, "media", "dir-link"), "junction");
+    } catch { return; }
+    const uploaded = await move(from, to);
+    expect(uploaded).toContain("media/file-link.png");
+    expect(uploaded).toContain("media/dir-link/inner.png");
   });
 
   test("a receiver that cannot answer the lookup gets everything", async () => {
