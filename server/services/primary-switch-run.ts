@@ -81,6 +81,8 @@ export interface PrimarySwitchDeps {
   setFence: (retired: RetiredState | null) => void;
   upload: (name: string, offset: number, bytes: Uint8Array) => Promise<void>;
   commit: (manifest: SwitchManifest) => Promise<CommitAnswer>;
+  /** Names the receiver already holds pre-copied with the same size and hash: those are not shipped again. Absent = ship everything. */
+  alreadyThere?: (files: SwitchManifest["files"]) => Promise<string[]>;
   /** Asks the receiver how its restore went, with the commit's secret. */
   confirm: (secret: string) => Promise<ConfirmAnswer>;
   /** Tells the receiver to drop a restore that failed; true once it did. */
@@ -228,7 +230,9 @@ export async function runPrimarySwitch(deps: PrimarySwitchDeps): Promise<SwitchR
     };
 
     step = "upload";
-    for (const s of sources) await shipFile(deps, s.name, s.source, deps.chunkBytes ?? DEFAULT_CHUNK);
+    const skip = new Set(deps.alreadyThere ? await deps.alreadyThere(files) : []);
+    // The DB is never skipped: its first chunk is what clears the staging folder.
+    for (const s of sources) if (s.name === DB_NAME || !skip.has(s.name)) await shipFile(deps, s.name, s.source, deps.chunkBytes ?? DEFAULT_CHUNK);
 
     step = "seal";
     // On disk BEFORE the commit leaves: from here a crash, a lost answer or a restart boots fenced and as a secondary.
