@@ -607,6 +607,7 @@
     "server/routes/outbound.test.ts": 1049,
 
     "server/routes/tasks-board.ts": 1732,
+    "server/lib/primary-switch.ts": 806,
     "server/routes/tasks-ci-phase.ts": {
       "lines": 858,
       "why": [
@@ -617,14 +618,11 @@
     "server/routes/tasks-land.ts": {
       "lines": 1199,
       "why": [
+        "2026-11-30, card 1cc597e2 realigned onto origin/main: the growth comes from card lands already on the local main, none from this card.",
         "2026-11-26, scheduled review of technical cards (card fe59766e): 917 on main -> 1077, +160. The wiring of the clock-driven pass (due check, one pass at a time, the verdict applied as land or send-back), the CI-phase gate that lands only with the reviewer's line on the commit, and the agent's question kept until the send-back happens. The judgement itself lives in services/scheduled-review*.ts."
       ]
     },
 
-    "server/lib/primary-switch.ts": {
-      "lines": 806,
-      "why": ["2026-11-30, main grew this file past 800 without a baseline update; recorded while merging card 6a5acd3e."]
-    },
     "server/routes/tasks.test.ts": 2887,
 
     "server/routes/tasks.ts": 1514,
@@ -777,16 +775,16 @@
   },
 
   "exceptions": {
+    "server/lib/primary-switch.ts": {
+      "why": "806 lines after the media working set (#2059); to split along sender and receiver when T18 touches it. Raised by card 1cc597e2 when it realigned onto origin/main: the growth comes from card lands already on the local main and not yet published, none from that card. Clears once the base ref catches up.",
+      "expires": "2026-12-31"
+    },
     "server/routes/tasks-board.ts": {
-      "why": "Grew on origin/main without a baseline update (main's own check:bloat is red); recorded while merging card 6a5acd3e.",
+      "why": "Raised by card 1cc597e2 when it realigned onto origin/main: the growth comes from card lands already on the local main and not yet published, none from that card. Clears once the base ref catches up.",
       "expires": "2026-12-31"
     },
     "server/routes/tasks-land.ts": {
-      "why": "Grew on origin/main without a baseline update (main's own check:bloat is red); recorded while merging card 6a5acd3e.",
-      "expires": "2026-12-31"
-    },
-    "server/lib/primary-switch.ts": {
-      "why": "Grew on origin/main without a baseline update (main's own check:bloat is red); recorded while merging card 6a5acd3e.",
+      "why": "Raised by card 1cc597e2 when it realigned onto origin/main: the growth comes from card lands already on the local main and not yet published, none from that card. Clears once the base ref catches up.",
       "expires": "2026-12-31"
     },
     "client/src/lib/i18n-it.ts": {
@@ -802,17 +800,12 @@
       "why": "The English half of the time-zone strings (PR 1903) took it 3673 -> 3860 on main; readable tool views (card 7f91c9fd) add +6 strings for the Readable/Original switch and the model setting: 3860 -> 3866. --update-baseline refuses on files main grew past 800 lines, so the entry is raised by hand.",
       "expires": "2026-12-31"
     },
-
-    "client/src/lib/i18n-it.ts": {
-      "why": "card 854110cb, keep-awake toggle: raised 4033 -> 4237 across the merge with origin/main (the shared BehaviorToggle i18n keys this branch added, plus main's own growth); --update-baseline refuses on files main grew past 800 lines, so this entry is raised by hand. The exception clears once this branch is in main and the base ref catches up.",
-      "expires": "2026-12-31"
-    },
     "server/services/ci-evidence.ts": {
       "why": "A redelivery of the identical commit on a new branch now looks up and reuses the card's own open pull request instead of pushing and opening a draft (KANBAN-115, card 6e51d86e): 1090 -> 1215.",
       "expires": "2026-12-31"
     },
     "server/services/task-automerge.ts": {
-      "why": "Land no longer refuses a checkout for any modified file, only an overlap with what the merge changes (card d6b0fdf4); the foreign-ancestry probe moved to a scratch worktree so it never resets a live checkout: raised 1765 -> 1895 across this card's commits. Raised again 1895 -> 2026 by card d0594aca: the manual-merge manifest repair must report back through onRealigned, or the foreign-commits gate recounts ahead against a stale total. The exception clears once this branch is in main and the base ref catches up.",
+      "why": "Land no longer refuses a checkout for any modified file, only an overlap with what the merge changes (card d6b0fdf4); the foreign-ancestry probe moved to a scratch worktree so it never resets a live checkout: raised 1765 -> 1895 across this card's commits. Raised again 1895 -> 2026 by card d0594aca: the manual-merge manifest repair must report back through onRealigned, or the foreign-commits gate recounts ahead against a stale total. The exception clears once this branch is in main and the base ref catches up. 2026 -> 2246 by the local-main lands card 1cc597e2 realigned with.",
       "expires": "2026-12-15"
     },
 
