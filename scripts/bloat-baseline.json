@@ -397,8 +397,9 @@
     },
 
     "client/src/lib/i18n-it.ts": {
-      "lines": 4033,
+      "lines": 4240,
       "why": [
+        "2026-11-29, merged with main (card be63c357): 4240 measured. +6 over the 4234 ceiling are the readable-view strings of this card.",
         "2026-10-15, live-terminals-launchd: 3393 measured on main 703294a85. The last +12 (over the 3381 ceiling) are the liveTerminals.* strings of #331, the menu of the terminals live on the Mac; the other +161 came in under the ceiling through D5f, D6a and D6d. Recorded by hand, this row only.",
         "2026-10-03, commands-ui: +56 on main (3147), the strings of the three menu groups, /resume, the command card, /fast /rename /export, the week bar, the pinned line and the board hint.",
         "2026-10-03, merged with main 5125e396b (tornata 3b): 3220 measured. Main 3147 -> 3163 bought +16 (the model selector, find-in-page and command-run strings); this branch +57 on top (the same commands-ui keys)."
@@ -772,13 +773,17 @@
   },
 
   "exceptions": {
+    "client/src/lib/i18n-it.ts": {
+      "why": "The Italian half of the readable tool views strings (card be63c357): 4033 -> 4240 across the merge with origin/main, +6 over main. --update-baseline refuses on files main grew past 800 lines, so the entry is raised by hand.",
+      "expires": "2026-12-31"
+    },
     "server/services/tasks/status.ts": {
       "why": "deferForWait parks a card on a mail wait's own deadline instead of the 24-hour cap (mail wait tracks E2, card 748359f4), plus the paused-by-project-limit queue reason (card 79ab687d): raised 1840 -> 1969 across the merge with origin/main and this card's commits; the exception clears once this branch is in main and the base ref catches up.",
       "expires": "2026-12-15"
     },
 
     "client/src/lib/i18n-en.ts": {
-      "why": "The English half of the time-zone strings (PR 1903, fuso-del-dispositivo): raised 3673 -> 3860, of which 3854 is main and +6 this branch; --update-baseline refuses on files main grew past 800 lines, so this entry is raised by hand. The exception clears once this branch is in main and the base ref catches up.",
+      "why": "The English half of the time-zone strings (PR 1903) took it 3673 -> 3860 on main; readable tool views (card 7f91c9fd) add +6 strings for the Readable/Original switch and the model setting: 3860 -> 3866. --update-baseline refuses on files main grew past 800 lines, so the entry is raised by hand.",
       "expires": "2026-12-31"
     },
     "server/services/ci-evidence.ts": {
