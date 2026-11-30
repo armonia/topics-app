@@ -24,8 +24,9 @@
  *    never block the land of the card), released with `discardWorktree` and
  *    swept at boot by `sweepScratch`;
  *  - `node_modules` is linked from the repo's own checkout, never installed;
- *  - the whole preparation has a deadline: past it the server is torn down, the
- *    checkout removed and a note says so.
+ *  - the whole preparation has a deadline: past it the run is aborted, which kills
+ *    the process tree it started (booting or registered, never a newer one of the
+ *    card), and only once that is dead the checkout is removed and a note says so.
  */
 import { existsSync, symlinkSync, unlinkSync } from "node:fs";
 import { randomBytes } from "node:crypto";
@@ -47,8 +48,10 @@ export interface NodeProofDeps {
   touchesUi(taskId: string, repo: string, branch: string): boolean;
   /** Makes the card's worktree lookup answer with `wt` until the returned function runs. */
   lend(taskId: string, wt: PreviewWorktree): () => void;
-  /** The preview manager's own review preparation: boots, photographs, writes and commits the proof. */
-  prepare(taskId: string): Promise<void>;
+  /** The preview manager's own review preparation: boots, photographs, writes and commits the proof. `signal` is aborted at the deadline. */
+  prepare(taskId: string, signal: AbortSignal): Promise<void>;
+  /** Resolves once what the abort of `signal` killed is dead: the server, registered or still booting, and a running prepare step. */
+  abortSettled(signal: AbortSignal): Promise<void>;
   /** Stops the preview server the preparation started. */
   stopPreview(taskId: string): Promise<void>;
   /** The server is gone: the card must not keep its address or its "live on <url>" note. */
@@ -192,14 +195,16 @@ export function createNodeProver(deps: NodeProofDeps, opts: NodeProofOptions = {
 
       prepared = true;
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const prepRun = deps.prepare(taskId);
+      const abort = new AbortController();
+      const prepRun = deps.prepare(taskId, abort.signal);
       const outcome = await Promise.race([
         prepRun.then(() => "done" as const),
         new Promise<"timeout">((resolve) => { timer = setTimeout(() => resolve("timeout"), proveTimeoutMs); }),
       ]).finally(() => clearTimeout(timer));
       if (outcome === "timeout") {
-        // The preparation is only abandoned, not cancelled: a server it registers after the deadline would live forever.
-        prepRun.then(() => undefined, () => undefined).then(() => deps.stopPreview(taskId)).catch((err) => deps.log(`[node-proof] late stop ${taskId}`, err));
+        // The abort kills this run's process tree wherever the boot is; the checkout goes only after it is dead.
+        abort.abort();
+        await deps.abortSettled(abort.signal).catch((err) => deps.log(`[node-proof] abort ${taskId}`, err));
         note(`La preparazione dell'anteprima ha superato ${Math.round(proveTimeoutMs / 60_000)} minuti: server chiuso, checkout rimosso. Rimanda la card al nodo (todo) per riprovare.`);
         return null;
       }

@@ -145,10 +145,14 @@ export function bootPreviewDelivery(scope: AfterQuiescence) {
         collectTail(child.stdout, out);
         collectTail(child.stderr, out);
         const timer = setTimeout(() => { try { child.kill(); } catch { /* already gone */ } }, opts.timeoutMs);
+        // An aborted preparation kills the step's whole tree (an install or a build spawns its own children).
+        const onAbort = () => { void killProcessTree(child.pid).catch(() => undefined).finally(() => { try { child.kill(); } catch { /* already gone */ } }); };
+        if (opts.signal?.aborted) onAbort();
+        else opts.signal?.addEventListener("abort", onAbort, { once: true });
         try {
           const code = await child.exited;
           return { ok: code === 0, tail: out.text };
-        } finally { clearTimeout(timer); }
+        } finally { clearTimeout(timer); opts.signal?.removeEventListener("abort", onAbort); }
       } catch (err) {
         return { ok: false, tail: String(err instanceof Error ? err.message : err) };
       }
@@ -308,7 +312,8 @@ export function bootPreviewDelivery(scope: AfterQuiescence) {
       { cwd: repo, baseRef: proofBaseRef(dispatcherSvc.get(id)?.task.baseBranch) },
     ),
     lend: lending.lend,
-    prepare: (id) => late.previewManager!.prepareForReview(id),
+    prepare: (id, signal) => late.previewManager!.prepareForReview(id, { signal }),
+    abortSettled: (signal) => late.previewManager!.abortSettled(signal),
     stopPreview: (id) => late.previewManager!.teardown(id),
     closeCard: (id) => {
       const pid = dispatcherSvc.get(id)?.task.projectId;

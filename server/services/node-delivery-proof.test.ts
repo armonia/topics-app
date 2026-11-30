@@ -11,7 +11,7 @@ import { discardWorktree } from "../lib/worktree-discard";
 import { createNodeProver, createWorktreeLending, type NodeProofDeps, type NodeProofOptions } from "./node-delivery-proof";
 import { scratchDir, sweepScratch } from "./worktree-scratch";
 import { gitDiffNames, hasTouchedUiFiles, writeVisualProof } from "./visual-proof";
-import type { PreviewWorktree } from "./preview-manager";
+import { createPreviewManager, type PreviewManagerDeps, type PreviewProcess, type PreviewWorktree } from "./preview-manager";
 
 function git(cwd: string, ...args: string[]): string {
   const r = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "pipe", env: gitEnv() });
@@ -64,6 +64,7 @@ function harness(repo: string, over: Partial<NodeProofDeps> = {}, opts: NodeProo
         { cwd: lent!.absPath, baseRef: "origin/main", url: "http://127.0.0.1:3400", branchName: lent!.branchName },
       );
     },
+    abortSettled: async () => {},
     stopPreview: async () => { events.push("stop"); },
     closeCard: () => { events.push("close"); },
     note: (_id, content) => { notes.push(content); },
@@ -163,25 +164,6 @@ describe("createNodeProver", () => {
     expect(readdirSync(root)).toEqual([]);
   });
 
-  test("a server registered after the deadline is stopped too", async () => {
-    const repo = plantedRepo(true);
-    let live = false;
-    let finishPrepare: () => void = () => {};
-    const stops: boolean[] = [];
-    const { prove } = harness(
-      repo,
-      {
-        prepare: () => new Promise<void>((resolve) => { finishPrepare = () => { live = true; resolve(); }; }),
-        stopPreview: async () => { stops.push(live); },
-      },
-      { proveTimeoutMs: 30 },
-    );
-    expect(await prove()).toBeNull();
-    finishPrepare();
-    await new Promise((r) => setTimeout(r, 20));
-    expect(stops).toContain(true);
-  });
-
   test("the checkout is removed even when the preparation throws, and a note says why", async () => {
     const repo = plantedRepo(true);
     const { notes, root, prove } = harness(repo, { prepare: async () => { throw new Error("no browser here"); } });
@@ -232,8 +214,8 @@ describe("createNodeProver", () => {
     const repo = plantedRepo(true);
     const base = harness(repo);
     const { notes, prove } = harness(repo, {
-      prepare: async (id) => {
-        await base.deps.prepare(id);
+      prepare: async (id, signal) => {
+        await base.deps.prepare(id, signal);
         git(repo, "update-ref", "refs/heads/topics/from-node", "main");
       },
       lend: (id, wt) => base.deps.lend(id, wt),
@@ -277,5 +259,127 @@ describe("createWorktreeLending", () => {
     const lending = createWorktreeLending();
     lending.lend("t1", wt("lent"));
     expect(lending.resolve("t1", wt("own"))?.id).toBe("own");
+  });
+});
+
+/**
+ * The deadline against the REAL `bootPreview`: only spawn, readiness and the
+ * owner probe are fake, so what is proven is that the abort reaches a process
+ * the manager started, whether `live` holds it or not.
+ */
+describe("node proof deadline through the real preview manager", () => {
+  type Proc = PreviewProcess & { pid: number; killed: boolean; cwd: string };
+
+  function wired(repo: string, over: Partial<PreviewManagerDeps> = {}) {
+    const lending = createWorktreeLending();
+    const procs: Proc[] = [];
+    const killed: { pid: number; checkoutAlive: boolean }[] = [];
+    const registered: number[] = [];
+    let nextPid = 5000;
+    const pm = createPreviewManager({
+      portRange: [3400, 3450],
+      worktreeOf: (id) => lending.resolve(id, null),
+      resolveCommand: () => ({ cmd: ["bun", "run", "dev"], deepLinkPath: "/" }),
+      spawn: (_cmd, opts) => {
+        const proc: Proc = { pid: nextPid++, killed: false, cwd: opts.cwd, alive() { return !this.killed; }, kill() { this.killed = true; } };
+        procs.push(proc);
+        return proc;
+      },
+      killTree: async (pid) => {
+        const proc = procs.find((p) => p.pid === pid)!;
+        killed.push({ pid, checkoutAlive: existsSync(proc.cwd) });
+        proc.killed = true;
+      },
+      registerProcess: (e) => { if (e.pid) registered.push(e.pid); },
+      probe: async () => true,
+      screenshot: async () => true,
+      currentOutputUrl: () => null,
+      setOutputUrl: () => {},
+      setPreviewImage: () => {},
+      addReviewNote: () => {},
+      mediaDir: tmpdir(),
+      ensureMediaDir: () => {},
+      portFree: async () => true,
+      readyPollMs: 5,
+      readyTimeoutMs: 10 * 60_000,
+      ...over,
+    });
+    const h = harness(
+      repo,
+      {
+        lend: lending.lend,
+        prepare: (id, signal) => pm.prepareForReview(id, { signal }),
+        abortSettled: (signal) => pm.abortSettled(signal),
+        stopPreview: (id) => pm.teardown(id),
+      },
+      { proveTimeoutMs: 60 },
+    );
+    return { ...h, pm, procs, killed, registered };
+  }
+
+  test("A: the deadline falls while the process is born but not ready: it is killed before the checkout goes", async () => {
+    const repo = plantedRepo(true);
+    const w = wired(repo, { probe: async () => false });
+
+    expect(await w.prove()).toBeNull();
+
+    expect(w.procs).toHaveLength(1);
+    expect(w.procs[0].killed).toBe(true);
+    expect(w.killed).toEqual([{ pid: w.procs[0].pid, checkoutAlive: true }]);
+    expect(existsSync(w.procs[0].cwd)).toBe(false);
+    expect(w.registered).toEqual([]);
+    expect(w.pm.list()).toEqual([]);
+    expect(w.notes[0]).toContain("minuti");
+  });
+
+  test("B: the server would register after the deadline: it is killed and never lands in live", async () => {
+    const repo = plantedRepo(true);
+    let answer: (pid: number | null) => void = () => {};
+    const w = wired(repo, {
+      // The owner probe is the last await before `live.set`: it answers only after the deadline.
+      listenerPid: () => new Promise((resolve) => { answer = resolve; }),
+      processCwd: async () => null,
+    });
+
+    expect(await w.prove()).toBeNull();
+    expect(w.procs[0].killed).toBe(true);
+    expect(w.killed[0].checkoutAlive).toBe(true);
+    answer(w.procs[0].pid);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(w.registered).toEqual([]);
+    expect(w.pm.list()).toEqual([]);
+  });
+
+  test("the abandoned boot of an old proof never touches the newer proof of the same card", async () => {
+    const repo = plantedRepo(true);
+    let answerFirst: (pid: number | null) => void = () => {};
+    let calls = 0;
+    let newerAlive = null as boolean | null;
+    let liveDuringNewer = -1;
+    const w = wired(repo, {
+      listenerPid: () => {
+        calls += 1;
+        if (calls === 1) return new Promise((resolve) => { answerFirst = resolve; });
+        return Promise.resolve(null);
+      },
+      processCwd: async () => null,
+      screenshot: async () => {
+        // The newer proof is live: now the old boot wakes up past its deadline.
+        answerFirst(w.procs[0].pid);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        newerAlive = w.procs[1].alive();
+        liveDuringNewer = w.pm.list().length;
+        return true;
+      },
+    });
+
+    expect(await w.prove()).toBeNull();
+    await w.prove();
+
+    expect(w.procs).toHaveLength(2);
+    expect(newerAlive).toBe(true);
+    expect(liveDuringNewer).toBe(1);
+    expect(w.killed.map((k) => k.pid)).toEqual([w.procs[0].pid, w.procs[1].pid]);
   });
 });
