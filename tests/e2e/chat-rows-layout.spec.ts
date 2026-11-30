@@ -106,7 +106,13 @@ test.describe("Chat rows: one grid, no row without words", () => {
     await page.getByRole("treeitem", { name: new RegExp(topicName) }).first().click();
     const row = (id: string) => page.locator(`[data-testid="tool-call-row-${id}"]`);
     await expect(row("rw-run")).toBeVisible({ timeout: 15_000 });
-    await row("rw-run").scrollIntoViewIfNeeded();
+    // One atomic page read per try: a handle from a locator can detach when the list remounts the row.
+    const scrollRunRow = () => expect.poll(() => page.evaluate(() => {
+      const el = document.querySelector('[data-testid="tool-call-row-rw-run"]');
+      el?.scrollIntoView({ block: "nearest" });
+      return el !== null;
+    }), { timeout: 15_000 }).toBe(true);
+    await scrollRunRow();
 
     const shoot = async (width: number) => {
       const dir = process.env.ROWS_SHOT_DIR;
@@ -118,7 +124,7 @@ test.describe("Chat rows: one grid, no row without words", () => {
     // The photos at the two narrower widths, on the same page, then back to 1440 for the measures.
     for (const width of [768, 375, 1440]) {
       await page.setViewportSize({ width, height: 900 });
-      await row("rw-run").scrollIntoViewIfNeeded();
+      await scrollRunRow();
       if (width !== 1440) await shoot(width);
     }
 
@@ -135,22 +141,44 @@ test.describe("Chat rows: one grid, no row without words", () => {
     await expect.soft(row("rw-card-empty").getByTestId("task-card-phase")).toBeVisible();
     await expect.soft(row("rw-card-empty").getByTestId("task-card-title"), "«Card» over a second «Card»").toHaveCount(0);
 
-    // The running tool is flat and on the column of its neighbours.
-    const run = await row("rw-run").evaluate((el) => {
-      const s = getComputedStyle(el);
-      return { bg: s.backgroundColor, shadow: s.boxShadow, left: el.getBoundingClientRect().left, siblingLeft: document.querySelector('[data-testid="tool-call-row-rw-read"]')!.getBoundingClientRect().left };
+    // The list may remount a row while the page settles (a live row re-renders), so a
+    // handle taken from a locator can detach before it is read. Each measure is one
+    // atomic read inside the page, retried until the rows are there.
+    const measure = () => page.evaluate(() => {
+      const byId = (id: string) => document.querySelector(`[data-testid="tool-call-row-${id}"]`);
+      const run = byId("rw-run");
+      const sibling = byId("rw-read");
+      if (!run || !sibling) return null;
+      const s = getComputedStyle(run);
+      const kind = (id: string) => {
+        const el = byId(id);
+        if (!el) return null;
+        return {
+          kind: el.getAttribute("data-work-kind"),
+          icon: el.querySelector("svg")?.getAttribute("class") ?? "",
+          label: el.querySelector('[data-testid="tool-call-name"]')?.textContent ?? "",
+        };
+      };
+      const kinds = ["rw-sub-ok", "rw-spawn-empty", "rw-bg-cmd", "rw-bg-bash"].map(kind);
+      if (kinds.some((k) => !k)) return null;
+      return {
+        bg: s.backgroundColor,
+        shadow: s.boxShadow,
+        left: run.getBoundingClientRect().left,
+        siblingLeft: sibling.getBoundingClientRect().left,
+        kinds: kinds as NonNullable<ReturnType<typeof kind>>[],
+      };
     });
-    expect.soft(run.bg, "no tint").toBe("rgba(0, 0, 0, 0)");
-    expect.soft(run.shadow, "no ring").toBe("none");
-    expect.soft(run.left, "same column as the rows around it").toBe(run.siblingLeft);
+    // Keep the reading the poll accepted; a second read could miss a row again.
+    let seen: Awaited<ReturnType<typeof measure>> = null;
+    await expect.poll(async () => (seen = await measure()), { timeout: 15_000 }).not.toBeNull();
+    const m = seen!;
+    expect.soft(m.bg, "no tint").toBe("rgba(0, 0, 0, 0)");
+    expect.soft(m.shadow, "no ring").toBe("none");
+    expect.soft(m.left, "same column as the rows around it").toBe(m.siblingLeft);
 
     // A sub-agent and a background job do not look alike.
-    const read = (id: string) => row(id).evaluate((el) => ({
-      kind: el.getAttribute("data-work-kind"),
-      icon: el.querySelector("svg")?.getAttribute("class") ?? "",
-      label: el.querySelector('[data-testid="tool-call-name"]')?.textContent ?? "",
-    }));
-    const [sub, spawn, cmd, bash] = await Promise.all(["rw-sub-ok", "rw-spawn-empty", "rw-bg-cmd", "rw-bg-bash"].map(read));
+    const [sub, spawn, cmd, bash] = m.kinds;
     expect.soft([sub.kind, spawn.kind, cmd.kind, bash.kind]).toEqual(["subagent", "subagent", "background", "background"]);
     expect.soft([sub.label, cmd.label, bash.label]).toEqual(["Sub-agent", "Background", "Background"]);
     expect.soft(sub.icon, "another icon").not.toBe(cmd.icon);

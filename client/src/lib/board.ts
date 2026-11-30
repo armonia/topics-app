@@ -953,6 +953,7 @@ export interface CreateTaskBody {
 // di tipo esiste per impedire.
 export type { LinkProposal } from '../../../shared/board';
 import type { LinkProposal } from '../../../shared/board';
+import { hasCodeToLand } from '../../../shared/board';
 
 export interface UpdateTaskBody {
   /** Move under this task; null = back to the root. Same board only. */
@@ -1169,12 +1170,7 @@ export type TaskLandingEvidence = Pick<BoardTask, 'assignedTopicId' | 'deliveryB
 
 /** A session or an empty analysis branch is not a delivery to merge. */
 export function hasDeliveryToMerge(task: TaskLandingEvidence): boolean {
-  if (!task.assignedTopicId || !task.deliveryBranch) return false;
-  if (task.landingState === 'landed' || task.landingState === 'superseded' || task.landingState === 'unpushed') return false;
-  // Outstanding edits block the server's merge; send the task back to finish.
-  if ((task.deliveryUncommittedFiles ?? 0) > 0) return false;
-  if (task.deliveryFilesChanged != null) return task.deliveryFilesChanged > 0;
-  return !!task.deliveryCommit;
+  return hasCodeToLand(task);
 }
 
 /**
