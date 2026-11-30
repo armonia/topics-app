@@ -248,6 +248,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       if (await bounceRed(projectId, taskId)) return;
       return afterDelivery(projectId, taskId);
     },
+    // The red the agent reads before review: only the card's own, an inherited one is no reason to hold it back.
+    redComment: (taskId) => ciPhase.redCommentOf(taskId),
     note: (taskId, text) => {
       try { svc.addComment({ taskId, author: "system", kind: "service", content: text }); }
       catch { /* best-effort: the log line is the fallback record */ }
@@ -472,7 +474,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     return asked;
   }
   try {
-    opts?.onAutoLand?.({ measureNodeDelivery: (taskId) => nodeMeter.measure(taskId), sweepAutoLand, startScheduledPassOnGreen });
+    opts?.onAutoLand?.({ measureNodeDelivery: (taskId) => nodeMeter.measure(taskId), measureNodeDeliveryBeforeReview: (taskId) => nodeMeter.measureBeforeReview(taskId), sweepAutoLand, startScheduledPassOnGreen });
   } catch { /* the host wiring is best-effort */ }
 
   /**
