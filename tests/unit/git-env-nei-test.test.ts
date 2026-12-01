@@ -239,5 +239,6 @@ describe("i test che lanciano git si portano l'ambiente isolato", () => {
     // to keep out the hooks of the machine of whoever runs it, which otherwise
     // fire on every commit of your test repo.
     expect(offenders).toEqual([]);
-  });
+    // Scans every tracked test file: past the 30s default on slow filesystems.
+  }, 120_000);
 });
