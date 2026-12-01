@@ -60,6 +60,12 @@
           "scope": null
         },
         {
+          "it": "change «ti aspetta, un solo conto» (una regola, un elenco, un numero, un revisore)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "card-forma-minima T1: the bar reaches a card worked by a node",
           "en": "",
           "scope": null
