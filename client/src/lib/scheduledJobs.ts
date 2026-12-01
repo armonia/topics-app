@@ -37,6 +37,8 @@ export interface ScheduledJob {
   action: JobAction;
   deliver: unknown;
   enabled: boolean;
+  /** Imported on trial: it only records what it would run, and the external engine still owns it. */
+  shadow?: boolean;
   nextRunAt: string | null;
   createdBy: string;
   lastRun: JobRun | null;

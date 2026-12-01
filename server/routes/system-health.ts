@@ -36,8 +36,8 @@ function soulHoldsRules(workspace: string): boolean {
   return planSoulSplit(readFileSync(soul, "utf8"), readFileSync(BASE_SOUL, "utf8"), []).moved.length > 0;
 }
 
-function jobsInput(db: AppContext["db"]): HealthInput["jobs"] {
-  const rows = db.query("SELECT id, name, action_json FROM scheduled_jobs WHERE deleted_at IS NULL").all() as Array<{ id: string; name: string; action_json: string }>;
+export function jobsInput(db: AppContext["db"]): HealthInput["jobs"] {
+  const rows = db.query("SELECT id, name, action_json FROM scheduled_jobs WHERE deleted_at IS NULL AND shadow = 0").all() as Array<{ id: string; name: string; action_json: string }>;
   const jobs: HealthInput["jobs"] = [];
   for (const row of rows) {
     let action: Record<string, unknown>;

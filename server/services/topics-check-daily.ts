@@ -137,7 +137,7 @@ export function jobsWithoutProof(db: Database, proofNames: readonly string[]): L
     `SELECT j.name AS name,
             COALESCE((SELECT r.status FROM scheduled_job_runs r WHERE r.job_id = j.id ORDER BY r.created_at DESC LIMIT 1), 'never ran') AS lastStatus,
             (SELECT r.reason FROM scheduled_job_runs r WHERE r.job_id = j.id ORDER BY r.created_at DESC LIMIT 1) AS lastReason
-       FROM scheduled_jobs j WHERE j.enabled = 1 AND j.deleted_at IS NULL ORDER BY j.name`,
+       FROM scheduled_jobs j WHERE j.enabled = 1 AND j.shadow = 0 AND j.deleted_at IS NULL ORDER BY j.name`,
   ).all() as { name: string; lastStatus: string; lastReason: string | null }[];
   const proven = new Set(proofNames);
   return listed(jobs.filter((j) => !proven.has(j.name)));
