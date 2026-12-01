@@ -18,6 +18,9 @@ describe("the node scope", () => {
       ["GET", "/api/nodes/worktrees"],
       ["PUT", "/api/nodes/worktree-policy"],
       ["POST", "/api/nodes/worktrees/gc"],
+      ["PUT", "/api/nodes/primary/incoming"],
+      ["POST", "/api/nodes/primary/commit"],
+      ["POST", "/api/nodes/primary/have"],
     ];
     for (const [m, p] of calls) expect(isNodeAllowedRequest(p, m), `${m} ${p}`).toBe(true);
   });

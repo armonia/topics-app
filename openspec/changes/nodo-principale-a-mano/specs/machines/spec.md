@@ -1,0 +1,256 @@
+# Delta: machines — tray menu names who is primary and lets a person hand it over by hand
+
+## ADDED Requirements
+
+### Requirement: MACHINE-12 — The tray's "Nodo principale" submenu shows who commands and offers a hand-over with confirmation
+
+The tray SHALL carry a "Nodo principale" submenu built from `GET /api/machines`: one row names
+who is primary and since when (a plain duration, never a parsed date). A primary whose heartbeat
+is older than the silence threshold SHALL show "non risponde da N minuti" together with a
+"Prendi tu" action; a primary that is responding SHALL show neither. Only the machine that is
+currently primary SHALL offer one "Passa a <machine>" row per other known machine, since handing
+over is the primary's own act and the list of targets to send it to exists only there; choosing
+one SHALL ask "Passa a <machine>?" before sending `POST /__daemon/primary-switch`. With no
+primary chosen yet, or an empty/malformed machines reply, the submenu SHALL render no rows at
+all.
+
+MISURA: `cargo test --lib tray_primary` verde (`desktop-tauri/src-tauri/src/tray_menu_tests.rs`);
+`bun test server/routes/machines.primary.test.ts` verde.
+
+#### Scenario: the primary is answering
+- **GIVEN** the primary's heartbeat is recent
+- **THEN** its row SHALL show who it is and since when, with no silence warning
+
+#### Scenario: the primary has gone silent
+- **GIVEN** the primary's heartbeat is older than the silence threshold
+- **THEN** its row SHALL show "non risponde da N minuti" and a "Prendi tu" action
+
+#### Scenario: handing over asks first
+- **GIVEN** this machine is the current primary
+- **WHEN** a person picks another machine from "Passa a ..."
+- **THEN** the tray SHALL ask "Passa a <machine>?" before calling `/__daemon/primary-switch`
+
+#### Scenario: no choice, no row
+- **GIVEN** `/api/machines` answers with no primary chosen, or an empty or malformed body
+- **THEN** the submenu SHALL render no rows
+
+<!-- Requisiti aggiunti il 29/11 dalla mappa «cosa gira solo sul Mac» (decisione di Attilio delle 22:30: un server Hetzner può fare da principale e, come nodo, oltre alle card ci deve poter girare tutto). Ognuno ha la sua traccia in tasks.md (T11-T19). -->
+
+### Requirement: MACHINE-15 — La cartella di un progetto si risolve per macchina, e un turno non parte in una cartella che non c'è
+
+Ogni progetto SHALL avere, per ogni macchina, il percorso in cui vive lì, oppure nessun
+percorso. È un'impostazione per macchina con un default vuoto, che usa `projects.path` solo
+sulla macchina che l'ha creato; mai un percorso scritto nel codice. Un turno di chat, un
+sotto-agente o una card SHALL partire solo su una macchina dove la cartella del progetto si
+risolve. Dove non si risolve, il turno NON SHALL partire in una cartella vuota né nella casa
+dell'utente: SHALL dire su quali macchine vive il progetto e restare in attesa. Il principale
+SHALL poter clonare un progetto git nel proprio percorso, con un'azione esplicita.
+
+MISURA: `bun test server/lib/project-path-per-machine.test.ts` verde. Ci sono tre casi:
+progetto risolto, progetto senza percorso su questa macchina, progetto git clonato. La
+mutazione «turno nella casa dell'utente» SHALL fare rosso. Prova dal vivo: dal principale, un
+turno nativo su un progetto vero scrive un file nella sua cartella.
+
+#### Scenario: un progetto che vive solo sul Mac
+- **GIVEN** un progetto con il percorso solo per il Mac, e il principale su un server
+- **WHEN** parte un turno di chat su quel progetto
+- **THEN** il turno NON SHALL partire sul server
+- **AND** la chat SHALL dire «questo progetto vive su <macchina>» e aspettare quella macchina
+
+#### Scenario: un progetto git clonato sul principale
+- **GIVEN** un progetto git e il suo clone nel percorso del principale
+- **WHEN** parte un turno sul principale
+- **THEN** il turno SHALL leggere e scrivere i file del clone
+
+### Requirement: MACHINE-16 — App e telefono raggiungono il principale da fuori rete, cifrati e autenticati
+
+Quando il principale è un server senza porte aperte verso internet (Topics su `127.0.0.1`,
+solo ssh in ingresso), l'app desktop e il telefono SHALL raggiungerlo da un punto di ingresso
+configurabile nelle impostazioni, con TLS e con l'accoppiamento che i dispositivi usano già. La
+porta dei turni NON SHALL essere esposta in chiaro. Un dispositivo iscritto alle notifiche
+prima del passaggio SHALL riceverle dal nuovo principale senza iscriversi di nuovo: le chiavi
+VAPID viaggiano con lo stato.
+
+MISURA: `bun test server/lib/primary-ingress.test.ts` verde. Una richiesta senza token è
+rifiutata (401) e il canale in chiaro non è accettato. Prova dal vivo: un telefono in 4G, fuori
+dalla rete del Mac, si accoppia al principale, apre una chat e riceve un turno in streaming;
+dopo il passaggio, un push di prova arriva a un dispositivo iscritto prima.
+
+#### Scenario: telefono fuori rete
+- **GIVEN** il principale su un server e il Mac spento
+- **WHEN** il telefono, su una rete mobile, apre l'app
+- **THEN** SHALL accoppiarsi al principale e ricevere i turni in streaming
+
+#### Scenario: richiesta senza credenziali
+- **WHEN** una richiesta senza token arriva al punto di ingresso
+- **THEN** SHALL essere rifiutata con 401
+
+### Requirement: MACHINE-17 — Il DB del principale ha una replica che non dipende dal Mac, e il ripristino esce integro
+
+Il principale SHALL replicare il suo DB in continuo verso una destinazione che una macchina
+Linux può leggere. La destinazione e la chiave stanno nelle impostazioni e nel deposito dei
+segreti (MACHINE-06), mai in una cartella che esiste solo sul Mac. Dopo un passaggio la replica
+del vecchio principale SHALL fermarsi e quella del nuovo SHALL partire. Un ripristino dalla
+replica SHALL superare `PRAGMA integrity_check` prima di essere usato. Un ripristino che non lo
+supera NON SHALL essere usato.
+
+MISURA: `bun test server/lib/primary-replica-target.test.ts` verde. Una destinazione che esiste
+solo sul Mac fa rosso, e la mutazione «la replica del vecchio continua» fa rosso. Prova dal vivo:
+restore su una macchina pulita, con `integrity_check` ok e la perdita misurata in secondi.
+
+#### Scenario: il server muore durante il viaggio
+- **GIVEN** il principale su un server, con la replica attiva
+- **WHEN** il server sparisce e un'altra macchina fa `primary claim`
+- **THEN** il claim SHALL ripristinare dalla replica del server, non da quella del Mac
+
+#### Scenario: ripristino rotto
+- **GIVEN** una replica il cui ripristino non supera `integrity_check`
+- **THEN** il claim SHALL fermarsi con il motivo, senza avviare un principale su quel DB
+
+### Requirement: MACHINE-18 — Il principale si guarda e si aggiorna da solo, senza il Mac
+
+Sul principale SHALL esserci un guardiano che controlla che il loop del server risponda e che
+le unità attese siano attive. L'elenco delle unità sta nella configurazione, non nel codice.
+Quando una cosa manca, SHALL avvisare sul canale del principale. Un commit scelto SHALL poter
+andare in produzione sul principale con il riavvio che aspetta i turni, lo stesso meccanismo del
+Mac (`restart-when-idle`). Mai un SIGKILL.
+
+MISURA: `bun test server/lib/primary-watchdog.test.ts` verde. Un processo congelato produce un
+avviso, e un'unità attesa mancante fa uscire il controllo non-zero. Prova dal vivo: un
+aggiornamento a un commit di prova sul principale, con zero turni tagliati.
+
+#### Scenario: server muto con il Mac chiuso
+- **GIVEN** il principale su un server e il suo loop fermo da più di 2 minuti
+- **THEN** il guardiano SHALL avvisare sul canale del principale entro 3 minuti
+
+### Requirement: MACHINE-19 — Browser headless e lavori pesanti girano sul principale con un tetto, e i pesanti vanno a un nodo
+
+Il principale SHALL avere installati i browser che i turni usano (Chromium e WebKit di
+Playwright). Il server e i suoi figli SHALL girare sotto un tetto di memoria separato da quello
+della CI. Una suite, una build o un browser lanciati da una chat SHALL andare a un nodo libero
+quando ce n'è uno. Senza un nodo libero restano in coda con il motivo, senza saturare il
+principale. La regola segue il ruolo di principale, non il nome di una macchina.
+
+MISURA: `bun test server/lib/heavy-placement.test.ts` verde. Ci sono i casi «nodo libero → nodo»,
+«nessun nodo → coda con motivo» e «principale sopra il tetto → non parte». Prova dal vivo: sul
+principale un turno apre Chromium e WebKit e salva uno screenshot, e a fine turno non resta
+nessun browser orfano.
+
+#### Scenario: una chat lancia una suite
+- **GIVEN** il principale su un server e un nodo libero
+- **WHEN** una chat lancia una suite di test
+- **THEN** la suite SHALL girare sul nodo e l'esito SHALL tornare alla chat
+
+#### Scenario: un turno con browser sul principale
+- **WHEN** un turno sul principale apre un browser headless
+- **THEN** il browser SHALL partire, perché è installato, e SHALL chiudersi a fine turno
+
+### Requirement: MACHINE-20 — Ogni macchina dichiara cosa sa fare, e un lavoro che chiede altro aspetta con il motivo
+
+Ogni macchina SHALL dichiarare le sue capacità in `machines`: sistema (macOS, Linux, Windows),
+strumenti e nomi dei segreti presenti, mai i valori. Una card, un lavoro programmato o uno
+strumento SHALL poter dichiarare ciò che gli serve. Il dispatcher e il motore dei lavori SHALL
+mandarli solo su una macchina che lo ha. Se nessuna lo ha, SHALL aspettare con il motivo
+(«serve macOS: aspetta il Mac») invece di partire e fallire. Questa regola sostituisce la regex
+sui testi (`MAC_ONLY_PATH`) per ciò che è dichiarato. Uno strumento solo macOS chiamato su Linux
+SHALL rispondere con un errore leggibile, non andare in crash. Prima di un passaggio, un
+controllo SHALL elencare i lavori del principale a cui manca un segreto o uno strumento.
+
+MISURA: `bun test server/services/machine-capabilities.test.ts` verde. Una card con «serve
+macOS» aspetta sul server, e la mutazione che la lascia partire fa rosso. Il controllo prima del
+passaggio esce non-zero con un segreto mancante.
+
+#### Scenario: una card che serve macOS con il Mac spento
+- **GIVEN** il principale su un server, il Mac spento e una card che dichiara «serve macOS»
+- **THEN** la card SHALL restare in coda con «serve macOS: aspetta il Mac»
+- **AND** SHALL partire quando il Mac torna come nodo
+
+#### Scenario: segreto mancante prima del passaggio
+- **GIVEN** un lavoro del principale che dichiara un segreto assente dal deposito del server
+- **WHEN** parte il controllo prima del passaggio
+- **THEN** SHALL uscire non-zero con il nome del segreto e del lavoro
+
+### Requirement: MACHINE-21 — Terminali e sessioni vive al cambio di principale: avviso, chiusura pulita, nuovi sul principale
+
+Al drain di un passaggio, ogni terminale e ogni sessione viva aperti sul vecchio principale
+SHALL ricevere un avviso. Poi SHALL chiudersi in modo pulito, oppure, quando la macchina resta
+come nodo, restare legati a quella macchina. In entrambi i casi la app SHALL mostrare dove
+vivono, e nessuno SHALL restare orfano senza una riga nella app. Dopo il passaggio un terminale
+nuovo SHALL aprirsi sul principale.
+
+MISURA: `bun test server/lib/pty-bridge-handover.test.ts` verde, insieme ai test esistenti di
+pty-bridge. Prova dal vivo, durante il passaggio: un terminale aperto prima riceve l'avviso, e un
+terminale aperto dopo risponde a `echo ok` dal principale.
+
+#### Scenario: terminale aperto durante il passaggio
+- **GIVEN** un terminale aperto sul Mac principale
+- **WHEN** parte il drain di un passaggio
+- **THEN** il terminale SHALL ricevere un avviso e SHALL chiudersi, oppure restare legato al Mac nodo, visibile nella app
+
+### Requirement: MACHINE-22 — Il ritorno al Mac porta solo la differenza
+
+Mentre il Mac è nodo, il principale SHALL pre-copiare verso di lui, in modo incrementale e
+riprendibile, gli allegati e i transcript nuovi, con lo stesso confronto per hash del verso
+Mac → server. Il pacchetto finale del ritorno SHALL portare solo ciò che è cambiato dopo
+l'ultima pre-copia.
+
+MISURA: `bun test server/lib/primary-switch-precopy.test.ts` verde: un allegato con lo stesso
+hash non si rispedisce, uno diverso sì, e la mutazione che toglie il confronto fa rosso. Prova
+dal vivo: il pacchetto del ritorno, dopo la pre-copia, pesa meno di 2 GB.
+
+#### Scenario: ritorno dopo una settimana di viaggio
+- **GIVEN** il Mac nodo acceso, che ha ricevuto le pre-copie
+- **WHEN** parte il ritorno del principale al Mac
+- **THEN** il pacchetto SHALL contenere solo gli allegati e i transcript nati dopo l'ultima pre-copia
+
+### Requirement: MACHINE-23 — Una chat può girare su un nodo, come una card
+
+Un turno di chat o un sotto-agente SHALL poter girare su un nodo quando lì vive la cartella del
+suo progetto (MACHINE-15) e il nodo ha le capacità richieste (MACHINE-20). Il principale tiene
+il discorso e lo stato, il nodo esegue, e il flusso del turno torna alla chat come per un turno
+locale. Senza nodo adatto il turno resta sul principale. Questa regola sostituisce lo scenario
+«una chat non va mai al nodo» di KANBAN-130 (change `cloud-nodes`), per decisione di Attilio del
+29/11.
+
+MISURA: `bun test server/services/chat-remote-turn.test.ts` verde. Il turno remoto rispecchia il
+flusso e la fine, e un nodo che sparisce a metà lascia il turno chiuso con un motivo, mai
+appeso. Spec-flow: scenario con video `videos/machines/MACHINE-23.webm`.
+
+#### Scenario: chat su un progetto che vive sul nodo
+- **GIVEN** un progetto che vive solo su un nodo
+- **WHEN** parte un turno di chat
+- **THEN** il turno SHALL girare sul nodo e lo streaming SHALL arrivare alla chat
+
+#### Scenario: il nodo sparisce a metà turno
+- **WHEN** il nodo non risponde più durante un turno remoto
+- **THEN** il turno SHALL chiudersi con «il nodo non risponde», e la chat SHALL poter ripartire
+
+<!-- Requisito aggiunto il 30/11: il passaggio di oggi (1cc597e2) aspetta questo requisito, decisione di Attilio del 30/11 sulla card 6fedb863. -->
+
+### Requirement: MACHINE-24 — Il principale porta con sé solo l'insieme di lavoro
+
+Il passaggio SHALL portare solo l'insieme di lavoro: il DB, sempre; i transcript delle sessioni
+legate a un topic (MACHINE-07); i file d'istanza (token dei nodi, licenza, memoria, ...); e di
+`media/` SHALL portare solo gli allegati che il DB cita (un messaggio, un commento, un kickoff o
+un risultato di tool, anche nei blob zstd di `messages.blocks`, `messages.tool_calls` e
+`message_tool_outputs.body`) più quelli modificati negli ultimi 3 giorni. Uploads,
+context-files e views SHALL restare come oggi, walked whole. Memorie, tool, skill e hook non
+viaggiano nel pacchetto: arrivano dal clone git di ogni macchina. Il resto di `media/` (cartelle
+di lavoro degli agenti, render, cloni git) SHALL restare sulla macchina che lo ha. Una cartella
+citata in prosa non è un riferimento a tutto il suo contenuto.
+
+MISURA: `bun test server/lib/primary-switch-files.test.ts server/lib/primary-switch-files-citations.test.ts`
+verde: un allegato citato entra, uno non citato e vecchio di 4 giorni non entra, uno non citato di
+ieri entra; la mutazione che spedisce ogni allegato di `media/` fa rosso. `bun run
+scripts/primary-working-set.ts` stampa la stessa lista usata dal pacchetto, per
+`rsync --files-from`.
+
+#### Scenario: un allegato citato viaggia, uno di lavoro no
+- **GIVEN** un allegato che un messaggio cita e un file di lavoro di un agente vecchio di una settimana nella stessa cartella `media/`
+- **WHEN** parte il passaggio del principale
+- **THEN** il pacchetto SHALL contenere l'allegato citato e SHALL non contenere il file di lavoro
+
+#### Scenario: un'immagine vecchia e non copiata si vede, non si rompe
+- **GIVEN** un'immagine di una chat vecchia che il passaggio non ha portato perché non citata e non recente
+- **WHEN** una chat la riapre dopo il passaggio
+- **THEN** la vista SHALL mostrare «sta su <macchina>» con il percorso, mai un'immagine rotta senza spiegazione (traccia T20, non per il passaggio di oggi)

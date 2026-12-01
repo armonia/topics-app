@@ -79,8 +79,7 @@
       "escGuardRef",
       "openProjMenu",
       "prioBtnRef",
-      "projChipRef",
-      "saveDesc"
+      "projChipRef"
     ],
     "client/src/components/Board/cardComments.taglio.test.ts": [
       "consegna",
@@ -148,8 +147,7 @@
       "senzaCommenti"
     ],
     "client/src/components/Board/reviewNotes.ts": [
-      "isCommentable",
-      "longest"
+      "isCommentable"
     ],
     "client/src/components/Board/taskActionError.test.ts": [
       "detto"
@@ -1063,7 +1061,6 @@
     ],
     "client/src/hooks/usePushNotifications.ts": [
       "arr",
-      "setDevicePrefs",
       "urlBase64ToUint8Array"
     ],
     "client/src/hooks/useRemoteBrowser.ts": [
@@ -1712,9 +1709,6 @@
       "__getUnackedTombstoneSyncKeys",
       "loc",
       "unackedJson"
-    ],
-    "client/src/state/pane/devOverlay/MutationLogOverlay.tsx": [
-      "ndjson"
     ],
     "client/src/state/pane/middleware/serverHydrated.test.ts": [
       "applicato",

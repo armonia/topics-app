@@ -7,6 +7,7 @@
  * Review column (approve → done / reject → in_progress). Talks only to the
  * project-scoped board API (client/src/lib/board.ts).
  */
+import { ProjectPauseStrip } from '../Shared/ProjectPauseStrip';
 import { useHeldDraft } from './useHeldDraft';
 import { DraftCard } from './DraftCard';
 import { useCreatedFlash } from './useCreatedFlash';
@@ -847,6 +848,9 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     [boardColumns, showDone, showArchived, byColumn],
   );
   const groupSource = useMemo(() => shownColumns.flatMap((c) => byColumn.get(c.id) ?? []), [shownColumns, byColumn]);
+  // The family label needs the PARENT's name too, and a parent with no task
+  // of its own in this view never shows up in `tasks` — so the id set to
+  // resolve is every known project (the index), not just the visible ones.
   const projectNameById = useMemo(
     () => projectNamesForBoard(tasks.map((t) => t.projectId), projectParent.values(), projectIndex),
     [tasks, projectIndex, projectParent],
@@ -1344,6 +1348,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       {/* La striscia dice DUE cose, e la seconda è quella che mancava: dove sta
           il gesto. Un archivio in cui si guarda soltanto è il punto da cui
           siamo partiti. */}
+      {hasProject && <ProjectPauseStrip projectPath={projectPath} surface="board" />}
       {showArchived && mode === 'project' && (
         <div data-testid="board-archived-banner" className="flex shrink-0 items-center gap-2 bg-amber-400/10 px-3 py-1.5 text-compact leading-4 text-amber-200">
           <Archive className="h-3.5 w-3.5 shrink-0" />
@@ -1410,7 +1415,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
             <BoardTable
               tasks={groupSource} columns={shownColumns} groups={groups} levels={groupLevels}
               collapsed={collapsedProjects} onToggle={toggleProjectCollapsed}
-              nameById={projectNameById} pathById={projectPathById} labelOf={groupLabel}
+              nameById={projectNameById} pathById={projectPathById} parentOf={projectParent} labelOf={groupLabel}
               draftAbove={draftAbove} showProject={mode === 'all' && !groupLevels.includes('project')}
               personName={personName} onOpen={openTask}
             />

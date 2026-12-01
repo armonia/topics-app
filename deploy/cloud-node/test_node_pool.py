@@ -567,6 +567,16 @@ class PermanentNodeGetsTheGovernor(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.join(HERE, "..", "permanent-node", f)))
 
 
+class ModelProbeSendsApiVersion(unittest.TestCase):
+    """rotate-model's last check calls count_tokens: without anthropic-version upstream answers 400 even
+    for a valid token, so the rotation always ended in failure with the node left drained (30/11)."""
+    def test_probe_carries_the_version_header(self):
+        script = np.wire_script()
+        probe = [l for l in script.splitlines() if "count_tokens" in l]
+        self.assertEqual(len(probe), 1)
+        self.assertIn('header = "anthropic-version: ', probe[0])
+
+
 class DeleteForgetsMachine(unittest.TestCase):
     """A deleted hourly server leaves no «Nodo cloud N» row behind; the permanent node keeps its own."""
     def setUp(self):
@@ -869,6 +879,7 @@ class FakePrimary:
     def __init__(self, mac_pending):
         import http.server, json as j, threading
         self.machines, self.pairings, self.patches, self.mac_pending = {}, {}, [], mac_pending
+        self.hold = False  # the boot hold: writes other than the pairing get 503
         outer = self
 
         class H(http.server.BaseHTTPRequestHandler):
@@ -916,6 +927,8 @@ class FakePrimary:
             def do_PATCH(self):
                 mid = self.path.rsplit("/", 1)[1]
                 b = self.body()
+                if outer.hold:
+                    return self.reply(503, {"error": "primary hold"})
                 outer.patches.append((mid, b))
                 outer.machines.get(mid, {}).update(b)
                 self.reply(200, outer.machines.get(mid, {}))
@@ -1065,6 +1078,37 @@ class Uplink(unittest.TestCase):
             np.os.kill = saved_kill
         self.assertEqual(killed, [1000])
         self.assertNotIn("pid", self.state())
+
+    def write_conf(self, **kw):
+        with open(np.UPLINK_CONF, "w") as f:
+            json.dump({**self.conf, **kw}, f)
+
+    def test_default_node_port_is_outside_the_agent_browser_and_previews(self):
+        conf = {k: v for k, v in self.conf.items() if k != "node_port"}
+        with open(np.UPLINK_CONF, "w") as f:
+            json.dump(conf, f)
+        np.uplink_giro("secondary")
+        argv = self.spawned[0]
+        self.assertTrue(argv[argv.index("-R") + 1].startswith("127.0.0.1:3300:"))
+
+    def test_slots_zero_is_sent_as_zero(self):
+        self.write_conf(slots=0)
+        np.uplink_giro("secondary")
+        mid = self.state()["machine_id"]
+        self.assertIn((mid, {"slots": 0}), self.primary.patches)
+
+    def test_patches_refused_by_the_boot_hold_are_sent_again_without_pairing_again(self):
+        self.write_conf(slots=0, name="laptop")
+        self.primary.hold = True
+        with self.assertRaises(Exception):
+            np.uplink_giro("secondary")
+        mid = self.state()["machine_id"]
+        self.assertEqual(self.primary.patches, [])
+        self.primary.hold = False
+        np.uplink_giro("secondary")
+        self.assertEqual(len(self.primary.pairings), 1)
+        self.assertEqual(self.primary.machines[mid]["slots"], 0)
+        self.assertEqual(self.primary.machines[mid]["name"], "laptop")
 
     def test_no_config_is_off(self):
         os.remove(np.UPLINK_CONF)

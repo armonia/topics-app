@@ -35,6 +35,63 @@ import { installWorktreeDeps } from "../lib/worktree-install-deps";
 import { scratchDir } from "./worktree-scratch";
 import type { NodeDeliveryCheckout } from "./node-delivery-meter";
 
+/**
+ * What commit a node checkout should pin itself on: `deliveryCommit`, unless
+ * the branch's own tip has already moved past it (a pre-review realign that
+ * landed before a server restart, with the task row never recaptured to
+ * follow). card a9093b8e (28/11): the row stayed on the pre-realign sha, the
+ * meter kept measuring it, and the card never left review.
+ *
+ * `isAncestor(deliveryCommit, tip)` answers `null` when git cannot tell
+ * (unknown ref, unreadable repo): that is not a "yes", so the call keeps the
+ * row's own commit rather than guessing a target that might not even exist.
+ */
+export async function resolveNodeCheckoutTarget(
+  deps: {
+    resolveCommit: (repoPath: string, ref: string) => Promise<string | null>;
+    isAncestor: (repoPath: string, commit: string, ref: string) => Promise<boolean | null>;
+  },
+  repoPath: string,
+  branch: string,
+  deliveryCommit: string,
+): Promise<string> {
+  const tip = await deps.resolveCommit(repoPath, branch).catch(() => null);
+  if (!tip || tip === deliveryCommit) return deliveryCommit;
+  const ahead = await deps.isAncestor(repoPath, deliveryCommit, tip).catch(() => null);
+  return ahead === true ? tip : deliveryCommit;
+}
+
+/**
+ * The lease `boot/tasks-router.ts` hands `node-delivery-meter.ts`: a node
+ * checkout opened on `commit`, reattached onto the branch tip first when
+ * `resolveNodeCheckoutTarget` says it has moved ahead (the restart case right
+ * above). Pulled out of the router so the restart scenario can be driven
+ * through the REAL closure in a test, not a stand-in that re-implements it
+ * (card a9093b8e, giro 3: the stand-in never exercised the production code).
+ */
+export async function openNodeDeliveryCheckout(
+  deps: {
+    open(input: { repoPath: string; commit: string; branch?: string | null; taskId: string }): Promise<NodeDeliveryCheckout | null>;
+    resolveCommit: (repoPath: string, ref: string) => Promise<string | null>;
+    isAncestor: (repoPath: string, commit: string, ref: string) => Promise<boolean | null>;
+  },
+  args: { repoPath: string; branch: string; commit: string; taskId: string },
+): Promise<NodeDeliveryCheckout | null> {
+  const lease = await deps.open({ repoPath: args.repoPath, commit: args.commit, branch: args.branch, taskId: args.taskId });
+  if (!lease) return null;
+  // The row can be stale (a realign already moved the branch, but a restart
+  // cut the measure before `recapture` wrote it back): reattach onto the tip
+  // when it is actually ahead of the delivered commit, never behind — the
+  // same move `reattach` does right after a realign that ran inside THIS
+  // measure.
+  const target = await resolveNodeCheckoutTarget(
+    { resolveCommit: deps.resolveCommit, isAncestor: deps.isAncestor },
+    args.repoPath, args.branch, args.commit,
+  );
+  if (target !== args.commit && lease.reattach) await lease.reattach(target).catch(() => undefined);
+  return lease;
+}
+
 export interface NodeCheckWorktreeInput {
   git: DiscardGit;
   repoPath: string;
@@ -123,6 +180,12 @@ export async function openNodeCheckWorktree(input: NodeCheckWorktreeInput): Prom
   return {
     cwd: path,
     head: () => input.resolveHead(path),
+    // Moves the SAME detached worktree onto another commit of this same repo:
+    // no new `worktree add`, no dependency reinstall. Used right after a
+    // pre-review realign advances the real branch in a DIFFERENT worktree (see
+    // `task-automerge.ts`'s `realign()`), so the check measures what just
+    // landed there instead of the commit this checkout was opened on.
+    reattach: async (commit) => (await git(path, ["checkout", "--detach", commit])).code === 0,
     release: () => discardWorktree(git, repoPath, path, input.discard),
   };
 }

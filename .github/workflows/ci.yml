@@ -36,6 +36,54 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # WHERE THE LIGHT LINUX JOBS RUN (changes, unit, gates, gates-2, growth, check,
+  # client-bundle, living-doc, and the ubuntu leg of process-groups and tauri): a
+  # `permanent-light` runner of the permanent node when the pool is online, GitHub
+  # (ubuntu-24.04 / the matrix's ubuntu-latest) otherwise.
+  #
+  # Measured 29/11/2026 (card e2e2c6c9): GitHub's Free-plan 20-concurrent-hosted-job cap
+  # stalled every one of these jobs (changes itself queued on 3 runs, main waited 85
+  # minutes) while 10 of our 16 e2e shard runners sat idle, because only prepare-e2e and
+  # e2e used the permanent node. Fewer hosted jobs per run means fewer of them competing
+  # for that cap in the first place.
+  #
+  # Unlike `hcloud` (the e2e shard map) there is NO booking here: the permanent-light
+  # runners are persistent (deploy/permanent-node/ci-runners.sh) and shared by every
+  # concurrent run, so a label shared across runs is fine, each runner just takes the
+  # next queued job of its label once free. scripts/light-placement.sh only asks whether
+  # the pool is online at ALL: a job sent to it while the pool is off would queue on
+  # GitHub forever (no self-hosted runner there ever claims it), so this is what keeps
+  # `changes` (and everything after it) from waiting on a pool that is down.
+  #
+  # ubuntu-latest, never a runner of ours: the decision has to run even when the
+  # permanent node is unreachable, and it executes nothing of the branch but the one
+  # placement script (sparse checkout), same rule as `hcloud`.
+  #
+  # The repository is PUBLIC (hcloud has the full rule, below): self-hosted only for a
+  # push to main or a pull request from this repository; a fork's pull request never
+  # reaches a machine of ours, because this `if` is false and the label stays empty.
+  light-placement:
+    name: light job placement
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    if: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && (vars.PERMANENT_NODE_CI || '1') != '0' }}
+    continue-on-error: true
+    outputs:
+      label: ${{ steps.place.outputs.label }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: scripts/light-placement.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Is the permanent-light pool online?
+        id: place
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ secrets.RUNNER_ADMIN_TOKEN }}
+        run: echo "label=$(bash scripts/light-placement.sh)" >> "$GITHUB_OUTPUT"
+
   # WHICH HEAVY JOBS THIS CHANGE CAN REACH. The rule and the measurements are in
   # scripts/ci-changes.ts; this job only runs it and hands the answer on.
   #
@@ -60,7 +108,9 @@ jobs:
   # on main is not green (see the header of the script for why that last one).
   changes:
     timeout-minutes: 10
-    runs-on: ubuntu-24.04
+    needs: light-placement
+    if: ${{ !cancelled() }}
+    runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
     permissions:
       contents: read
       pull-requests: read
@@ -171,9 +221,9 @@ jobs:
   unit:
     timeout-minutes: 20
     # Only to skip a tree already judged (the `changes` job): ~15 s after the start.
-    needs: changes
+    needs: [changes, light-placement]
     if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v5
 
@@ -220,8 +270,11 @@ jobs:
         if: ${{ github.event_name != 'pull_request' }}
         run: git fetch --no-tags --depth=1 origin +main:refs/remotes/origin/main
 
-      # The secret store tests drive the real age and age-keygen binaries.
+      # The secret store tests drive the real age and age-keygen binaries. Already
+      # installed at the system level on our own runners (deploy/permanent-node/ci-runners.sh):
+      # their users have no sudo, and this step would turn the job red there.
       - name: Install age
+        if: ${{ runner.environment == 'github-hosted' }}
         run: |
           for attempt in 1 2 3; do
             sudo apt-get update -qq && sudo apt-get install -y -qq age && exit 0
@@ -242,7 +295,8 @@ jobs:
       # setup select the whole suite). The push to main and the nightly run all of it.
       - name: Unit + integration tests of the files this pull request touches
         if: ${{ github.event_name == 'pull_request' }}
-        run: bun run scripts/test-touched.ts --base "origin/${{ github.base_ref }}"
+        # --budget: fails past 10 minutes and names the slowest files
+        run: bun run scripts/test-touched.ts --base "origin/${{ github.base_ref }}" --budget=600
 
       - name: Unit + integration tests (one process per file)
         if: ${{ github.event_name != 'pull_request' }}
@@ -273,13 +327,15 @@ jobs:
   # or docs-only change). The board does not read this job by name.
   process-groups:
     timeout-minutes: 15
-    needs: changes
-    if: ${{ needs.changes.outputs.process_groups != 'false' }}
+    needs: [changes, light-placement]
+    if: ${{ !cancelled() && needs.changes.outputs.process_groups != 'false' }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    # The ubuntu leg to a permanent-light runner when the pool is online; macos-latest
+    # stays on GitHub (card e2e2c6c9: macOS and Windows are out of scope).
+    runs-on: ${{ (matrix.os == 'ubuntu-latest' && needs.light-placement.outputs.label != '') && needs.light-placement.outputs.label || matrix.os }}
     steps:
       - uses: actions/checkout@v5
 
@@ -326,9 +382,9 @@ jobs:
   gates:
     timeout-minutes: 25
     # Only to skip a tree already judged (the `changes` job): ~15 s after the start.
-    needs: changes
+    needs: [changes, light-placement]
     if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v5
 
@@ -588,15 +644,31 @@ jobs:
           node_modules/.bin/spec-flow check-intersections
           # spec-flow D20, design system: DESIGN.md lints clean, every UI file stays inside the
           # tokens and primitives declared in `designSystem` (spec-flow.completeness.json) against
-          # the recorded debt (spec-flow.design-baseline.json). It runs only once the installed
+          # the recorded debt (spec-flow.design-baseline.json), and on a pull request every touched
+          # UI file carries its visual proof at 375/768/1440/3440 px. It runs only once the installed
           # package has the command, so the dependency bump to the release that ships it turns it on
           # without another edit here.
-          # 0.8.0's `--base` mode also requires a `visual-proof.json` (375/768/1440/3440px) per
-          # touched UI file, which nothing produces yet, so pull requests still run the same
-          # `--changed ""` form as the push: switch to `--base` once a delivery writes that proof
-          # (see card "Prova visiva dei file UI toccati: la scrive la consegna, poi si accende in PR").
+          # A card delivered from a node has no worktree here, so the proof is written on its
+          # planted branch by a throwaway worktree (server/services/node-delivery-proof.ts, card
+          # 5e7adbea): the base mode needs no exemption for node cards.
           if node_modules/.bin/spec-flow --help | grep -q check-design-system; then
-            node_modules/.bin/spec-flow check-design-system --changed ""
+            if [ "${{ github.event_name }}" = "pull_request" ]; then
+              # There is no `--base` flag on this script: the base it diffs against
+              # comes ONLY from `designSystem.base` in spec-flow.completeness.json
+              # (default `origin/main`), so a PR against another branch needs that
+              # key pointed at its REAL base, transiently, never committed.
+              node -e "const fs=require('fs');const p='spec-flow.completeness.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));j.designSystem.base='origin/${{ github.base_ref }}';fs.writeFileSync(p,JSON.stringify(j,null,2)+'\n');"
+              git fetch --no-tags --depth=300 origin "${{ github.base_ref }}" "${{ github.sha }}"
+              # A merge-base outside the fetched window makes the script exit 2
+              # with no files to compare: widen the fetch until git can see it,
+              # rather than let a long-lived branch read as "could not measure".
+              if ! git merge-base "origin/${{ github.base_ref }}" HEAD > /dev/null 2>&1; then
+                git fetch --no-tags --deepen=2000 origin "${{ github.base_ref }}" || git fetch --no-tags --unshallow origin "${{ github.base_ref }}"
+              fi
+              node_modules/.bin/spec-flow check-design-system
+            else
+              node_modules/.bin/spec-flow check-design-system --changed ""
+            fi
           fi
           # `check:untraced-tests` guarda nella direzione OPPOSTA a
           # `check:spec-coverage`: quello parte dalle spec e cerca i test, questo
@@ -901,9 +973,9 @@ jobs:
   gates-2:
     timeout-minutes: 25
     # Only to skip a tree already judged (the `changes` job): ~15 s after the start.
-    needs: changes
+    needs: [changes, light-placement]
     if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v5
 
@@ -989,6 +1061,13 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/ci-permanent-reserve.test.sh
 
+      # Where the light Linux jobs run. The failure it guards: a job sent to our
+      # label while the permanent-light pool is off, which would queue on GitHub
+      # forever (no self-hosted runner there ever claims it).
+      - name: Posto dei job Linux leggeri (light-placement)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/light-placement.test.sh
+
       # Where a worktree made outside Topics is born: the Claude Code
       # WorktreeCreate / WorktreeRemove hook and `topics-worktree`. The failures
       # they guard: a worktree outside the root nobody cleans, a removal with no
@@ -1022,8 +1101,9 @@ jobs:
   # nothing else applies this budget (the nightly only records the measure).
   growth:
     timeout-minutes: 25
+    needs: light-placement
     if: ${{ !cancelled() && github.event_name == 'push' }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v5
 
@@ -1078,9 +1158,9 @@ jobs:
 
   check:
     timeout-minutes: 30
-    needs: [changes, unit, gates, gates-2]
+    needs: [changes, unit, gates, gates-2, light-placement]
     if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
     steps:
       - name: Unit + integration tests
         env:
@@ -1303,9 +1383,9 @@ jobs:
   client-bundle:
     timeout-minutes: 22
     continue-on-error: true
-    needs: changes
-    if: ${{ needs.changes.outputs.e2e != 'false' }}
-    runs-on: ubuntu-24.04
+    needs: [changes, light-placement]
+    if: ${{ !cancelled() && needs.changes.outputs.e2e != 'false' }}
+    runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
     permissions:
       contents: read
     steps:
@@ -1848,9 +1928,9 @@ jobs:
   # Two pushes close together publish in the order they FINISH: an older run
   # with slower shards can land after a newer one, until the next push.
   living-doc:
-    needs: [changes, unit, e2e]
+    needs: [changes, unit, e2e, light-placement]
     if: ${{ !cancelled() && github.event_name == 'push' && needs.changes.outputs.e2e != 'false' && (needs.e2e.result == 'success' || needs.e2e.result == 'failure') }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
     timeout-minutes: 15
     # The job can be red (its own row says so) without turning the run red:
     # auto-bump ships only a green run, and a living-doc that could not be
@@ -1949,7 +2029,7 @@ jobs:
     # below ignores process-groups' result (skipped, failed or green): the implicit
     # success() of a plain `if` would skip tauri whenever process-groups is skipped
     # or red, so the status is spelled out here, and only a cancelled run stops it.
-    needs: [changes, process-groups]
+    needs: [changes, process-groups, light-placement]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.tauri != 'false' }}
     strategy:
       fail-fast: false
@@ -1957,7 +2037,9 @@ jobs:
         # An empty answer cannot happen after a green `changes`; the fallback is the
         # old matrix, so a missing output costs minutes and hides nothing.
         os: ${{ fromJSON(needs.changes.outputs.tauri_systems || '["macos-latest","windows-latest","ubuntu-latest"]') }}
-    runs-on: ${{ matrix.os }}
+    # The ubuntu leg to a permanent-light runner when the pool is online; macOS and
+    # Windows stay on GitHub (card e2e2c6c9: out of scope).
+    runs-on: ${{ (matrix.os == 'ubuntu-latest' && needs.light-placement.outputs.label != '') && needs.light-placement.outputs.label || matrix.os }}
     steps:
       - uses: actions/checkout@v5
 
@@ -1992,15 +2074,17 @@ jobs:
       # ripristinava i file ma non i link -dev (run 42844534396: «unable to
       # find library -lcairo»).
       - name: Cache Linux webview .deb
-        if: matrix.os == 'ubuntu-latest'
+        if: ${{ matrix.os == 'ubuntu-latest' && runner.environment == 'github-hosted' }}
         uses: actions/cache@v4
         with:
           path: ~/apt-debs
           key: apt-webview-${{ runner.os }}-${{ hashFiles('.github/workflows/ci.yml') }}
           restore-keys: apt-webview-${{ runner.os }}-
 
+      # Already installed at the system level on our own runners (deploy/permanent-node/ci-runners.sh):
+      # their users have no sudo, and this step would turn the job red there.
       - name: Install Linux webview deps
-        if: matrix.os == 'ubuntu-latest'
+        if: ${{ matrix.os == 'ubuntu-latest' && runner.environment == 'github-hosted' }}
         run: |
           mkdir -p ~/apt-debs/partial
           sudo rm -f /var/lib/man-db/auto-update
@@ -2026,7 +2110,17 @@ jobs:
         run: scripts/build-native-addon.sh
 
       - name: Native git status parity
-        run: bun test native/parity.test.ts server/lib/git-status.native.test.ts
+        # Two files, and `bun test` without `--timeout` only raises the default
+        # for whichever one the preload is loading at that moment: the SECOND
+        # file (git-status.native.test.ts) stayed on bun's hardcoded 5000ms, and
+        # a slow Windows runner spawning real git processes for three repo
+        # shapes ran past it. Every other multi-file `bun test` in this repo
+        # already carries this flag (see tests/setup/bun-test-preload.ts); this
+        # step was the one outlier. Run 44988011790, windows-latest, 2026-11-22.
+        # `shell: bash` explicit: the default on windows-latest is pwsh, which
+        # does not expand `${VAR:-default}`.
+        shell: bash
+        run: bun test --timeout ${TOPICS_TEST_TIMEOUT_MS:-30000} native/parity.test.ts server/lib/git-status.native.test.ts
 
       - name: Install Bun x64 compile runtime
         if: runner.os == 'macOS'

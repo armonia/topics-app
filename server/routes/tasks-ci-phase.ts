@@ -17,7 +17,8 @@ import { measureIntegration } from "../services/integration-measure";
 import { describeMainRed, MAIN_RED_MODEL, mainRedKey, mainRedTitle, watchMainCi, type MainCiOutcome, type MainCiPort } from "../services/main-ci-watch";
 import { personPlace, scheduledReviewCmd } from "../services/auto-land";
 import { readWorkflowRules } from "../services/board-workflow";
-import { MAIN_RED_NOTE, MAX_AUTO_BOUNCES, bouncesSinceHuman, redBounceMessage, redBounceVerdict, scheduledBounceMessage } from "../services/red-bounce";
+import { createStaleChecksNoter } from "../services/stale-checks-note";
+import { INHERITED_RED_WAIT, INHERITED_RED_WINDOW_MS, MAIN_RED_NOTE, MAX_AUTO_BOUNCES, inheritedRed, inheritedRedCheck, mainShowsCheckRed, bouncesSinceHuman, redBounceMessage, redBounceVerdict, scheduledBounceMessage } from "../services/red-bounce";
 import { claimedMainShas, commitsSinceMain, deliveryClaimWords, landIsDeniedInWords, falseMainClaims, mainClaimReviewNote } from "../services/scheduled-review-sense";
 import { formatChecksComment } from "../services/review-checks";
 import type { TaskDispatcher } from "../services/task-dispatcher";
@@ -50,7 +51,7 @@ export interface CiPhaseDeps {
   filesBetween?: (taskId: string, from: string, to: string) => Promise<string[] | null>;
 }
 
-type LandRunOpts = { recheck?: unknown };
+type LandRunOpts = { recheck?: unknown; /** Forwarded to the land: the explicit gesture that merges with the CI silent. */ force?: boolean };
 
 /**
  * Is this card's work ON MAIN, as far as closing it goes? Only a `landed` a land WITNESSED (it saw the
@@ -64,6 +65,78 @@ export function landedOnMain(db: CiPhaseDeps["db"], task: Pick<Task, "id" | "lan
 }
 
 export function createCiPhase(deps: CiPhaseDeps) {
+  /** The jobs red on the newest commit of main whose CI has concluded (pending ones are skipped): [] = green, null = unknown. */
+  async function mainFailedJobs(projectId: string): Promise<string[] | null> {
+    if (!deps.mainCiPort) return null;
+    const port = await deps.mainCiPort(projectId).catch(() => null);
+    if (!port) return null;
+    try {
+      for (const c of await port.recent()) {
+        const v = await port.verdict(c.sha);
+        if (v.state === "pending" || v.state === "none") continue;
+        return v.state === "pass" ? [] : v.failed;
+      }
+    } catch { /* unknown stays unknown */ }
+    return null;
+  }
+
+  /** How many OTHER cards of the project are red on this check right now, inside the window. */
+  function otherCardsRedOn(projectId: string, taskId: string, check: string): number {
+    let rows: Array<{ checks_json: string | null; updated_at: string }> = [];
+    try {
+      rows = deps.db.query("SELECT checks_json, updated_at FROM tasks WHERE project_id = ? AND id <> ? AND archived = 0 AND status = 'review' AND checks_state = 'fail'").all(projectId, taskId) as typeof rows;
+    } catch { return 0; }
+    const since = Date.now() - INHERITED_RED_WINDOW_MS;
+    let n = 0;
+    for (const r of rows) {
+      if (Date.parse(r.updated_at) < since) continue;
+      try {
+        const parsed = JSON.parse(r.checks_json ?? "[]") as Array<{ name?: string; ok?: boolean }>;
+        if (Array.isArray(parsed) && parsed.some((c) => c.ok === false && c.name === check)) n += 1;
+      } catch { /* unreadable row: not counted */ }
+    }
+    return n;
+  }
+
+  /** The card's own red as a comment for the agent, or null when green or inherited (no reason to hold it back). */
+  async function redCommentOf(taskId: string): Promise<string | null> {
+    const t = deps.svc.get(taskId)?.task;
+    if (!t || t.checksState !== "fail") return null;
+    if (await inheritedRedOf(t.projectId, t).catch(() => null)) return null;
+    return formatChecksComment(t.checks ?? [], { commit: t.checksCommit });
+  }
+
+  /** The failing check of this card that main (or three other cards) shows red too, or null. */
+  async function inheritedRedOf(projectId: string, t: Task, known?: string[] | null): Promise<string | null> {
+    const mainFailed = known === undefined ? await mainFailedJobs(projectId) : known;
+    const failed = (t.checks ?? []).filter((r) => !r.ok).map((r) => r.name);
+    return inheritedRed(failed, mainFailed ?? [], (name) => otherCardsRedOn(projectId, t.id, name));
+  }
+
+  /**
+   * A red that is not the card's own waits instead of bouncing (`INHERITED_RED_WAIT`). The wait is released
+   * when main no longer shows that check red: the card is then measured again from scratch, which realigns it.
+   * `true` = the card stays put (waiting), so the caller must not bounce it.
+   */
+  async function holdInheritedRed(projectId: string, t: Task): Promise<boolean> {
+    const waited = inheritedRedCheck(t.waitReason);
+    const mainFailed = await mainFailedJobs(projectId);
+    if (waited) {
+      if (mainFailed === null || mainShowsCheckRed(waited, mainFailed)) return true;
+      deps.db.run("UPDATE tasks SET wait_reason = NULL, wait_since = NULL, wait_streak = 0, checks_state = NULL, checks_commit = NULL WHERE id = ?", [t.id]);
+      const fresh = deps.svc.get(t.id, { projectId })?.task;
+      if (fresh) deps.broadcast({ type: "task:updated", projectId, task: fresh });
+      return true;
+    }
+    const check = await inheritedRedOf(projectId, t, mainFailed);
+    if (!check) return false;
+    deps.db.run("UPDATE tasks SET wait_reason = ?, wait_since = ?, wait_streak = 0 WHERE id = ?", [INHERITED_RED_WAIT + check, new Date().toISOString(), t.id]);
+    const fresh = deps.svc.get(t.id, { projectId })?.task;
+    if (fresh) deps.broadcast({ type: "task:updated", projectId, task: fresh });
+    console.warn(`[red-bounce] ${t.id.slice(0, 8)} in attesa: rosso ereditato (${check})`);
+    return true;
+  }
+
   /**
    * A RED CARD GOES BACK TO ITS AGENT BY ITSELF (`services/red-bounce.ts`).
    * The same moves a person's reject makes: the review decision, then the
@@ -90,6 +163,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
       }
       return false;
     }
+    if (await holdInheritedRed(projectId, t)) return false;
     const message = redBounceMessage(verdict.round, formatChecksComment(t.checks ?? [], { commit: t.checksCommit }));
     return sendBackToAgent(projectId, taskId, message);
   }
@@ -144,6 +218,8 @@ export function createCiPhase(deps: CiPhaseDeps) {
 
   /** The commit each card was measured on in the CI phase: it lands only if it still delivers that one. */
   const ciMeasured = new Map<string, string>();
+
+  const noteStaleChecks = createStaleChecksNoter(deps.svc);
 
   /**
    * The board's CI mode as far as it can act: `off` unless the board has what the phase needs (CI rows, a
@@ -350,8 +426,11 @@ export function createCiPhase(deps: CiPhaseDeps) {
 
   /**
    * `settled` says how the measure ended and the mark STAYS: a red push CI of main on the very sha this
-   * card carried is the card's own business (`bounced`, `asked`), and the watch of main must not open a
-   * second card for it. A `green` card does not hold a red back: the measure said green, the push said red.
+   * card carried is the card's own business when the card's measure actually found it (`bounced`), and
+   * the watch of main must not open a second card for it. A `green` card does not hold a red back: the
+   * measure said green, the push said red. `asked` means the card's own measure never reached a verdict
+   * (CI stayed silent, or rounds of real red ran out and a person was asked): it does NOT own a later red,
+   * since nothing ever proved this card's commit guilty — `watchMain` still opens a card for it.
    */
   type AfterMark = { commit: string; who: "human" | "auto" | null; repo: string | null; at: string; settled?: "green" | "bounced" | "asked" | "faulted" };
 
@@ -600,7 +679,14 @@ export function createCiPhase(deps: CiPhaseDeps) {
     log: (line) => console.warn(line),
   });
 
-  /** Does a card of the `after` rule already carry this red? Its own measure tells it; a second card would be a duplicate. */
+  /**
+   * Does a card of the `after` rule already carry this red? Its own measure tells it; a second card
+   * would be a duplicate. `asked` is NOT ownership: it means the card's own measure never reached a
+   * verdict (the CI stayed silent, or a person was asked after rounds nobody could close) — a mystery
+   * red on a commit it carries is not proven to be its fault, and `watchMain` must still open a card for
+   * it (29/11: `bffa15cf19` landed with `unknown` checks, its mark settled `asked`, and the red main then
+   * showed went unopened because this read it as owned).
+   */
   async function ownedByAfterCard(projectId: string, sha: string, port: MainCiPort): Promise<boolean> {
     let rows: Array<{ ci_after: string }> = [];
     try { rows = deps.db.query("SELECT ci_after FROM tasks WHERE project_id = ? AND ci_after IS NOT NULL").all(projectId) as typeof rows; } catch { return false; }
@@ -608,7 +694,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
     for (const r of rows) {
       let mark: AfterMark;
       try { mark = JSON.parse(r.ci_after) as AfterMark; } catch { continue; }
-      if (mark.settled === "green" || mark.settled === "faulted" || !mark.commit || Date.parse(mark.at) < recent) continue;
+      if (mark.settled === "green" || mark.settled === "faulted" || mark.settled === "asked" || !mark.commit || Date.parse(mark.at) < recent) continue;
       if (await port.entersAt(mark.commit, sha).catch(() => false)) return true;
     }
     return false;
@@ -706,7 +792,10 @@ export function createCiPhase(deps: CiPhaseDeps) {
     const from = t.landIntentCommit ?? null;
     if (from && from !== t.deliveryCommit) {
       // A delivery other than the one approved must be measured green on its own commit first.
-      if (t.checksState !== "pass" || t.checksCommit !== t.deliveryCommit) return "no";
+      if (t.checksState !== "pass" || t.checksCommit !== t.deliveryCommit) {
+        noteStaleChecks(taskId, t.checksCommit ?? null, t.deliveryCommit);
+        return "no";
+      }
       const files = deps.filesBetween ? await deps.filesBetween(taskId, from, t.deliveryCommit).catch(() => null) : [];
       let extra: ReturnType<typeof readWorkflowRules>["personPaths"] | null = null;
       try { extra = readWorkflowRules(deps.db, projectId).personPaths; } catch { extra = null; }
@@ -771,7 +860,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
   }
 
   return {
-    bounceRed, bounceWithReason, enterCiPhase, afterDelivery, returnToCiPhase, boardHasCiPhase, boardCiMode, landThenMeasure, resumeAfterMeasures, watchMain, watchMainAll, sweepAfterLand,
+    bounceRed, inheritedRedOf, redCommentOf, bounceWithReason, enterCiPhase, afterDelivery, returnToCiPhase, boardHasCiPhase, boardCiMode, landThenMeasure, resumeAfterMeasures, watchMain, watchMainAll, sweepAfterLand,
     pending: (projectId: string) => integration.pending(projectId),
     pendingAfter: (projectId: string) => afterQueue.pending(projectId),
     idleAfter: (projectId: string) => afterQueue.idle(projectId),
