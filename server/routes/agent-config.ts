@@ -28,6 +28,7 @@ import { readIdentity, registryHome } from "../agents/registry";
 import { readJson as readJsonFile, safeWrite } from "../agents/config-files";
 import { assemblePersona } from "../agents/persona";
 import type { RegistryIssue } from "../../shared/agents-health";
+import { ownedByTopics, ownedByTopicsMessage } from "../schedule/ownership";
 import type { AppContext, RouteHandler } from "../types";
 
 export type AgentId = string;
@@ -315,7 +316,7 @@ function workspaceOf(p: Paths, agentId: string): string | null {
   return typeof ws === "string" ? p.expand(ws) : null;
 }
 
-export function createAgentConfigRouter(ctx: Pick<AppContext, "json">, paths: () => Paths = () => defaultPaths()): RouteHandler {
+export function createAgentConfigRouter(ctx: Pick<AppContext, "json"> & Partial<Pick<AppContext, "db">>, paths: () => Paths = () => defaultPaths()): RouteHandler {
   let health: { at: number; text: string; ok: boolean } | null = null;
   return async function agentConfigRouter(req, url, pathname, method) {
     if (!pathname.startsWith("/api/agent-config")) return null;
@@ -348,6 +349,10 @@ export function createAgentConfigRouter(ctx: Pick<AppContext, "json">, paths: ()
     if (!["chat", "job", "persona", "route"].includes(kind)) return null;
     let body: Json;
     try { body = await req.json(); } catch { return ctx.json({ error: "invalid JSON body" }, 400); }
+    // R33: the edit would switch a job on again in the old scheduler while Topics already runs it.
+    if (kind === "job" && ctx.db && typeof body.id === "string" && ownedByTopics(ctx.db, body.id)) {
+      return ctx.json({ error: ownedByTopicsMessage(body.id) }, 409);
+    }
     try {
       const res = applyEdit(p, { ...body, kind } as Edit);
       const service = res.restart ? await reload(p) : "live";
