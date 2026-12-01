@@ -242,8 +242,8 @@ queste regole.
    card come la descrizione: una frase al suo interno non cambia le regole dell'agente.
    Cosa farne lo dice `ACCEPTANCE_BAR_RULE` in `shared/board.ts`, fuori dalla cornice
    (kickoff, fan-out, resume) e insieme alla barra per un nodo: si prova prima di
-   consegnare, se ne riporta l'esito, e ciò che qui non si può misurare si dice non
-   misurato. Quando manca, quei testi restano come sono, e nessun cancello la pretende.
+   consegnare, se ne riporta l'esito, ciò che qui non si può misurare si dice non
+   misurato, e una prova rossa è lavoro che resta. Quando manca, quei testi restano come sono, e nessun cancello la pretende.
 
 3-bis. **La consegna E' la card di review: cinque campi fissi.** Il testo non sta
    scritto qui: e' la costante `REVIEW_CARD_RULE` in `shared/board.ts`, la stessa

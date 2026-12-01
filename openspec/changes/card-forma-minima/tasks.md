@@ -11,7 +11,7 @@ Lo stato lo dice git e il test, non la casella.
 - **Barra**: le tre righe T1 di `specs/acceptance.md`.
 
 ## T2 La barra si vede
-- [ ] 2.1 `client/src/components/Board/TaskMetadata.tsx`: la barra prima della descrizione, senza piega; scrittura dalla PATCH che c'è già.
+- [ ] 2.1 `client/src/components/Board/TaskMetadata.tsx`: la barra per prima, senza piega; scrittura dalla PATCH che c'è già.
 - [ ] 2.2 `client/src/components/Shared/InlineTextArea.tsx`: un campo solo per barra e descrizione. Esc annulla e non chiude la card, un campo aperto e non toccato non scrive niente.
 - [ ] 2.3 `client/src/components/Board/TaskHeadStrip.tsx`: in review la barra accanto ai bottoni.
 - [ ] 2.4 Skill `ui-design`, prima e dopo affiancati; si chiude con la conferma di chi usa l'app.

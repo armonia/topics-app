@@ -346,10 +346,10 @@ export function createKickoff(ctx: DispatcherCtx) {
         ...(ciUnit ? ["- The full unit suite runs on GitHub CI for the attempt that is chosen, never here: run only targeted `bun test <file>`."] : []),
         "- Lean context: Grep to find, Read in slices (offset/limit) on files over ~400 lines.",
         `- ${longCommandsRule()}`,
-        ...(task.bar ? [`- ${ACCEPTANCE_BAR_RULE}`] : []),
         // A wake that came after the turn would reach an attempt already judged.
         "- Your attempt is this ONE turn and it is judged the moment the turn ends: the rule above keeps every command you start inside it.",
-        "- Close the turn with 2-3 sentences: which route you chose, what you changed and where to look. It is the only thing the human reads of you in the comparison — write it well.",
+        ...(task.bar ? [`- ${ACCEPTANCE_BAR_RULE}`] : []),
+        `- Close the turn with 2-3 sentences${task.bar ? ", plus the outcome of the acceptance bar" : ""}: which route you chose, what you changed and where to look. It is the only thing the human reads of you in the comparison — write it well.`,
         `- ${userClockLine()}`,
         ...languageLine(langFor(task.projectId)),
         "Start now.",
