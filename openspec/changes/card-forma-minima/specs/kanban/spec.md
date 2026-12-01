@@ -29,8 +29,7 @@ Quando la barra manca, quei testi SHALL restare come prima, senza righe vuote.
 
 ### Requirement: KANBAN-135 — La barra della card si vede e si scrive dal drawer
 
-I dettagli di una card SHALL mostrare il testo della barra per intero, prima della descrizione, e
-SHALL permettere a una persona di scriverla o correggerla. Una card ancora aperta senza barra SHALL
+I dettagli di una card SHALL mostrare il testo della barra per intero e per primo, e SHALL permettere a una persona di scriverla o correggerla. Una card ancora aperta senza barra SHALL
 offrire di scriverla; una chiusa no. Quando una consegna aspetta una decisione, la barra SHALL
 leggersi accanto ai bottoni, senza aprire niente.
 
@@ -62,7 +61,8 @@ leggersi accanto ai bottoni, senza aprire niente.
 ### Requirement: KANBAN-136 — L'agente prova la barra prima di consegnare
 
 Con la barra l'agente SHALL ricevere la regola di consegna: provarla prima di consegnare, riportarne
-l'esito, dichiarare non misurato ciò che lì non si può misurare. Nel kickoff, nel fan-out e nella
+l'esito, dichiarare non misurato ciò che lì non si può misurare, non consegnare come finita una prova
+rossa. Nel kickoff, nel fan-out e nella
 ripresa la regola SHALL stare fuori dalla cornice dei dati e non citare il testo della barra. Una card
 senza barra non la riceve.
 

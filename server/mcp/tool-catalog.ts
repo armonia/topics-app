@@ -356,7 +356,7 @@ export const TOOLS = [
         assignee: { type: "string", description: "Agent/person to assign." },
         output_url: { type: "string", description: "LEGACY — seeds the task's first browser tab; prefer open_browser_pane, which opens the tab directly. Empty string clears it." },
         text: { type: "string", description: "Rewrite the task title (clear + concise) — use it to polish a raw composer-born title." },
-        bar: { type: "string", description: "Executable acceptance bar (a command or a test); add it to a card that was flagged incomplete. Never rewrite it to fit the result of the card you are working." },
+        bar: { type: "string", description: "Executable acceptance bar (a command or a test); add it to a card that was flagged incomplete." },
         source: { type: "string", description: "Where the card comes from (the session or channel opening it); add it to a card that was flagged incomplete." },
         description: { type: "string", description: "Rewrite/fill the task description." },
         // La descrizione È `PREVIEW_RULE`, verbatim: lo schema del tool è uno
@@ -491,7 +491,7 @@ export const TOOLS = [
           type: "string",
           description: "The question for the PERSON that goes with a delivery: what they have to look at or decide.",
         },
-        bar: { type: "string", description: "Executable acceptance bar (a command or a test); add it to a card that was flagged incomplete. Never rewrite it to fit the result of the card you are working." },
+        bar: { type: "string", description: "Executable acceptance bar (a command or a test); add it to a card that was flagged incomplete." },
         source: { type: "string", description: "Where the card comes from (the session or channel opening it); add it to a card that was flagged incomplete." },
       },
       required: ["task_id"],

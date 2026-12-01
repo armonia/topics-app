@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react';
+import { useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { AlertTriangle, ChevronRight, Check, ChevronDown, Clock, ListTree, Server, Sparkles, Tag, Timer, UserRound } from 'lucide-react';
 import { Spinner } from '../Shared/Spinner';
@@ -451,9 +451,9 @@ export function DescriptionCard({ descOpen, locale, saveField, task, toggleDescO
 }
 
 /**
- * How one sees that the card is done (`tasks.bar`). Before the description: the
- * details open in a low scroller, and the short field that says when the work
- * ends must not be under a text of a thousand characters.
+ * How one sees that the card is done (`tasks.bar`). First of the details: they
+ * open in a low scroller, and what a working card costs, its settings and a
+ * description of a thousand characters would each push it under the fold.
  *
  * Nothing to fold: it is a line or two, and its END is usually the part that
  * says what has to come out. Plain text and not Markdown on purpose: it is
@@ -604,6 +604,7 @@ export function TaskDetailsPanel({ addSubtask, addingSub, boardDispatchModel, bu
   return (
 detailsOpen && task ? (
     <div data-testid="task-brief-scroll" className="border-b border-app-border">
+      <BarCard saveField={saveField} task={task} tr={tr} />
       {/* What the running session costs (tokens, tokens per second, CPU, memory), read from the
           same answer as the load screen and the Processes view. Nothing while it is not running. */}
       {task.status === 'in_progress' && <div className="px-3 pt-3"><CardConsumption cardId={task.id} /></div>}
@@ -615,11 +616,7 @@ detailsOpen && task ? (
         prioBtnRef={prioBtnRef} prioMenuOpen={prioMenuOpen} setLabelMenuOpen={setLabelMenuOpen} setModelMenuOpen={setModelMenuOpen}
         setNodeMenuOpen={setNodeMenuOpen} setPrioMenuOpen={setPrioMenuOpen} shownEffort={shownEffort} task={task} toggleLabel={toggleLabel}
         toggleStayLocal={toggleStayLocal} tr={tr} workAncestorId={workAncestorId} workChip={workChip} />
-      {/* The key is the card: a draft belongs to one, and the drawer can change card in place. */}
-      <Fragment key={task.id}>
-        <BarCard saveField={saveField} task={task} tr={tr} />
-        <DescriptionCard descOpen={descOpen} locale={locale} saveField={saveField} task={task} toggleDescOpen={toggleDescOpen} tr={tr} />
-      </Fragment>
+      <DescriptionCard descOpen={descOpen} locale={locale} saveField={saveField} task={task} toggleDescOpen={toggleDescOpen} tr={tr} />
       <SubtasksCard addSubtask={addSubtask} addingSub={addingSub} children={children} doneCount={doneCount} onOpenTask={onOpenTask}
         projectId={projectId} setSubDraft={setSubDraft} subDraft={subDraft} subtaskComposerOpen={subtaskComposerOpen} subtasksOpen={subtasksOpen}
         toggleSubtasksOpen={toggleSubtasksOpen} tr={tr} />
