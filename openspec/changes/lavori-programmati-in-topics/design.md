@@ -85,3 +85,8 @@ Ogni regola ha un numero: le tracce e i test la citano. Dove una regola nasce da
 
 ## Regola del prodotto
 Niente nomi, percorsi, account, canali o servizi di una persona nel codice. La vista Automazioni funziona anche senza l'hub personale: i lavori di Topics si leggono da `/api/scheduled-jobs`.
+
+## Agent, model and machine of an agent job (card 8e6cb7db)
+
+- `agentId` and `model` are optional fields of the `agent` action. Empty means what it meant before: an ordinary chat of the project, the project's own model resolution. An unknown agent or model is a 400 that names it. The model rides on the chat request like a person's per-message override; the agent is the chat living in that agent's own workspace.
+- The machine is NOT a field. A job runs where the engine runs, on the primary of the paired machines, and moving the primary already moves its jobs. A per-job host would need a second executor on another machine with its own ownership and duplicate-run rules, for a case nobody has: it is not built until a job really has to run on a machine other than the primary.
