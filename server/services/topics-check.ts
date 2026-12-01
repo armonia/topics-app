@@ -449,11 +449,11 @@ export function roundState(samples: readonly { at: number }[], now: number): { s
 }
 
 /** What the last round's cures did, by problem key. The ones that did nothing are left out. */
-export interface CureSummary { cured: string[]; investigated: string[]; capped: string[] }
+export interface CureSummary { cured: string[]; investigated: string[]; capped: string[]; /** Service lines of cures with no card to write on. */ notes: string[] }
 
 export function summarizeCures(reports: readonly CureReport[] = []): CureSummary {
   const keys = (o: CureOutcome) => reports.filter((r) => r.outcome === o).map((r) => r.key);
-  return { cured: keys("cured"), investigated: keys("investigated"), capped: keys("capped") };
+  return { cured: keys("cured"), investigated: keys("investigated"), capped: keys("capped"), notes: reports.flatMap((r) => (r.note ? [r.note] : [])) };
 }
 
 export interface TopicsCheckRound {
