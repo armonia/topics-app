@@ -648,6 +648,11 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
               return v === "yes" || v === "no" ? v : undefined;
             })(),
           });
+          if (gate.kind === "proceed" && gate.warning) {
+            try {
+              svc.addComment({ taskId: task.id, author: "system", kind: "service", quiet: true, projectId: effectiveProjectId, content: gate.warning });
+            } catch (err) { console.warn(`[Tasks] gate warning note failed for ${task.id}:`, err); }
+          }
           // The card says which one it blocks: the note is where that card's thread learns it.
           const blocksId = typeof body?.blocks === "string" ? body.blocks.trim() : "";
           if (blocksId && isAutomationCreator(createdBy)) {

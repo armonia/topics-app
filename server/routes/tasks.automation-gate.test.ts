@@ -4,7 +4,7 @@
  * never touched.
  * @covers KANBAN-05
  */
-import { test, expect, describe, beforeEach } from "bun:test";
+import { test, expect, describe, beforeEach, afterEach } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createTasksRouter } from "./tasks";
 import { freshDb, makeCtx, call } from "./tasks-test-support";
@@ -15,9 +15,19 @@ const AUTO = { "X-Topics-Agent": "tester" };
 describe("automation card gate", () => {
   let db: Database; let router: ReturnType<typeof createTasksRouter>;
   const post = (body: Record<string, unknown>, headers: HeadersInit = AUTO) => call(router, "POST", PATH, body, headers) as Promise<Response>;
-  beforeEach(() => { db = freshDb(); router = createTasksRouter(makeCtx(db, [])); });
+  beforeEach(() => { delete process.env.TOPICS_AUTOMATION_GATE; db = freshDb(); router = createTasksRouter(makeCtx(db, [])); });
+  afterEach(() => { delete process.env.TOPICS_AUTOMATION_GATE; });
 
-  test("a cure that declares no reason is refused with what to send", async () => {
+  test("by default a card without a reason is born with a warning note, not refused", async () => {
+    const r = await post({ text: "Fix the flaky thing" });
+    expect(r.status).toBe(201);
+    const card = await r.json();
+    const note = db.query("SELECT content FROM task_comments WHERE task_id = ? AND content LIKE 'Born without a declared reason%'").get(card.id);
+    expect(note).toBeTruthy();
+  });
+
+  test("enforce mode: a cure that declares no reason is refused with what to send", async () => {
+    process.env.TOPICS_AUTOMATION_GATE = "enforce";
     const r = await post({ text: "Fix the flaky thing" });
     expect(r.status).toBe(409);
     const body = await r.json();
@@ -39,7 +49,8 @@ describe("automation card gate", () => {
     expect(note).toBeTruthy();
   });
 
-  test("a card that blocks a card not on the board is refused", async () => {
+  test("a card that blocks a card not on the board is refused in enforce mode", async () => {
+    process.env.TOPICS_AUTOMATION_GATE = "enforce";
     const r = await post({ text: "Unblock ghost", blocks: "nope" });
     expect(r.status).toBe(409);
     expect((await r.json()).code).toBe("unknown_blocks");

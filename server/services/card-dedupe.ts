@@ -105,12 +105,27 @@ export interface AutomationCardRequest extends Omit<RepeatedRequest, "by"> {
   kind?: string | null;
   /** Monitored causes (`cron:*` with a fingerprint) are exempt from the reason test: the cause IS the reason. */
   allowDuplicate?: boolean;
+  /** Refuse (409) instead of warning. Defaults to `automationGateEnforced()`. */
+  enforce?: boolean;
 }
 
 export type AutomationVerdict =
-  | { kind: "proceed" }
+  | { kind: "proceed"; warning?: string }
   | { kind: "merged"; task: Task }
   | { kind: "refused"; error: string; code: string; status: number };
+
+/**
+ * The reason test starts as a WARNING: the card is born and a note says what the
+ * caller should have sent. It becomes a 409 only when callers send `kind`,
+ * `blocks` or `source` and a dry replay on the real board refuses no card a
+ * person asked for. Flip it with `TOPICS_AUTOMATION_GATE=enforce`.
+ */
+export function automationGateEnforced(): boolean {
+  return (process.env.TOPICS_AUTOMATION_GATE ?? "").trim().toLowerCase() === "enforce";
+}
+
+/** The note written on a card born without a reason while the gate only warns. */
+export const AUTOMATION_WARNING_PREFIX = "Born without a declared reason.";
 
 /** Anything that is not the interface is automation. */
 export function isAutomationCreator(createdBy: string | null | undefined): boolean {
@@ -142,14 +157,21 @@ export function gateAutomationCard(
     }
   }
   const monitored = req.createdBy.startsWith("cron:") && !!fingerprint;
+  const enforce = req.enforce ?? automationGateEnforced();
+  let warning: string | undefined;
   if (!monitored && !automationCardReason({ blocks: req.blocks, source: req.source, kind: req.kind })) {
-    return { kind: "refused", error: AUTOMATION_CARD_REFUSAL, code: "no_reason", status: 409 };
+    if (enforce) return { kind: "refused", error: AUTOMATION_CARD_REFUSAL, code: "no_reason", status: 409 };
+    warning = `${AUTOMATION_WARNING_PREFIX} ${AUTOMATION_CARD_REFUSAL} It was accepted for now; the creation will be refused once the callers send these fields.`;
   }
   const blocks = (req.blocks ?? "").trim();
   if (blocks) {
     let target: ReturnType<TaskService["get"]> | null = null;
     try { target = svc.get(blocks, { projectId: req.projectId }); } catch { target = null; }
-    if (!target) return { kind: "refused", error: `\`blocks\` names card ${blocks}, which is not on this board.`, code: "unknown_blocks", status: 409 };
+    if (!target) {
+      const error = `\`blocks\` names card ${blocks}, which is not on this board.`;
+      if (enforce) return { kind: "refused", error, code: "unknown_blocks", status: 409 };
+      warning = `${warning ? `${warning} ` : ""}${error}`;
+    }
   }
-  return { kind: "proceed" };
+  return warning ? { kind: "proceed", warning } : { kind: "proceed" };
 }
