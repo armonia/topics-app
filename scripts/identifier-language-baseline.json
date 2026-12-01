@@ -79,8 +79,7 @@
       "escGuardRef",
       "openProjMenu",
       "prioBtnRef",
-      "projChipRef",
-      "saveDesc"
+      "projChipRef"
     ],
     "client/src/components/Board/cardComments.taglio.test.ts": [
       "consegna",
