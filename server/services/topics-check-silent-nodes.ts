@@ -68,14 +68,14 @@ export function createSilentNodeCure(deps: SilentNodeDeps) {
         const since = silentH === null ? "da sempre" : `da ${hoursText(silentH)}`; // allow-italian: board comment
         const line = `«${m.name}» non risponde ${since}: lo tolgo dalle macchine scelte, rientra da solo appena risponde.`; // allow-italian: board comment
         // A person's board choice: paused, restored on return.
-        const boards = db.query("SELECT project_id AS id FROM board_settings WHERE dispatch_machine_id = ?").all(m.id) as { id: string }[];
+        const boards = db.query("SELECT project_id AS id FROM board_settings WHERE dispatch_machine_id = ? AND COALESCE(dispatch_stay_local, 0) = 0").all(m.id) as { id: string }[];
         for (const b of boards) {
           pause("board", b.id, m.id);
           db.query("UPDATE board_settings SET dispatch_machine_id = NULL WHERE project_id = ?").run(b.id);
           reports.push({ key: `silent-node:board:${b.id}`, outcome: "cured" });
         }
         const cards = db.query(
-          "SELECT id, overflowed_at AS overflowed FROM tasks WHERE machine_id = ? AND status = 'todo' AND COALESCE(archived, 0) = 0 AND node_run_open IS NOT 1 AND delegated_start_capability_id IS NULL AND COALESCE(claude_task_id, '') NOT LIKE 'node-run:%'",
+          "SELECT id, overflowed_at AS overflowed FROM tasks WHERE machine_id = ? AND COALESCE(stay_local, 0) = 0 AND status = 'todo' AND COALESCE(archived, 0) = 0 AND node_run_open IS NOT 1 AND delegated_start_capability_id IS NULL AND COALESCE(claude_task_id, '') NOT LIKE 'node-run:%'",
         ).all(m.id) as { id: string; overflowed: string | null }[];
         for (const c of cards) {
           if (!c.overflowed) pause("card", c.id, m.id);
