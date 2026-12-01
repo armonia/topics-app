@@ -702,11 +702,13 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
     try { await boardApi.update(projectId, taskId, { description: v || null }); setError(null); await load(); onChanged(); }
     catch (e) { showError(e); }
   };
-  const saveBar = async (draft: string) => {
+  // Compared with the text the person STARTED from, not with the card as it is
+  // now: a field opened and left alone must not undo a bar written meanwhile.
+  const saveBar = async (draft: string, from: string) => {
     if (editCancelled.current) { editCancelled.current = false; return; }
     if (!task) return;
     const v = draft.trim();
-    if (v === (task.bar ?? '')) return;
+    if (v === from) return;
     try { await boardApi.update(projectId, taskId, { bar: v || null }); setError(null); await load(); onChanged(); }
     catch (e) { showError(e); }
   };
