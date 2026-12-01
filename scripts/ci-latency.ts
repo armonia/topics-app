@@ -39,15 +39,15 @@ export function percentile(sorted: number[], p: number): number {
 }
 
 export function verdictMinutes(run: Run, jobs: Job[]): number | null {
-  const deciding = jobs.filter(
+  const verdictJobs = jobs.filter(
     (j) =>
       j.completed_at &&
       j.conclusion !== "skipped" &&
       j.conclusion !== "cancelled" &&
       !NON_VERDICT.test(j.name),
   );
-  if (deciding.length === 0) return null;
-  const end = Math.max(...deciding.map((j) => Date.parse(j.completed_at as string)));
+  if (verdictJobs.length === 0) return null;
+  const end = Math.max(...verdictJobs.map((j) => Date.parse(j.completed_at as string)));
   return (end - Date.parse(run.created_at)) / 60000;
 }
 
