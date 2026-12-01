@@ -12,6 +12,7 @@
 import type { Database } from "bun:sqlite";
 import { isRepeatedWallTime, nextOccurrence, zoneUsedBy, type JobSchedule } from "../../shared/schedule";
 import { deviceTimeZone } from "../lib/device-time-zone";
+import { recordWouldRun } from "./shadow";
 import { parseJob, parseRun, type ScheduledJobRow, type RunRow, type ScheduledJob, type ScheduledRun, type RunStatus, type MissedCause, type JobAction } from "./store";
 
 export const TICK_INTERVAL_MS = 15_000;
@@ -127,6 +128,11 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
       finish(run.id, "cancelled", at, "The job was turned off or deleted before the run started.");
       return null;
     }
+    // R32: a shadow job never launches, a manual run included.
+    if (job?.shadow) {
+      finish(run.id, "cancelled", at, "The job is in shadow mode: it only records what it would run.");
+      return null;
+    }
     // R26: a job an agent made waits for a person; no door, a manual run included, starts it before that.
     if (job && awaitingOwner(job.id)) {
       finish(run.id, "cancelled", at, "The job waits for the owner to turn it on.");
@@ -192,6 +198,14 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
       const executor = options.executors[job.action.kind];
       const first = job.nextRunAt;
       const { list, truncated } = dueOccurrences(job.schedule, first, instant);
+      if (job.shadow) {
+        // R32: the occurrences are counted and written down, nothing is launched and no run row exists.
+        recordWouldRun(db, job.id, list, instant);
+        const following = job.schedule.kind === "at" ? null : slotAfter(job.schedule, first, instant);
+        db.prepare("UPDATE scheduled_jobs SET next_run_at = ?, next_run_zone = ?, enabled = ?, updated_at = ? WHERE id = ?")
+          .run(following ? following.toISOString() : null, zoneUsedBy(job.schedule, resolveLocal), job.schedule.kind === "at" ? 0 : 1, instant.toISOString(), job.id);
+        return;
+      }
       const cause: MissedCause = !previousTick || instant.getTime() - previousTick.getTime() > 2 * TICK_INTERVAL_MS ? "down" : "stall";
 
       // Which occurrence runs. The others are lost and counted, never replayed.
@@ -370,7 +384,7 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
   /** R5: `run now` has its own key and never moves `next_run_at`. */
   function runNow(jobId: string): ScheduledRun | null {
     const job = readJob(jobId);
-    if (!job || job.deletedAt || awaitingOwner(jobId)) return null;
+    if (!job || job.deletedAt || job.shadow || awaitingOwner(jobId)) return null;
     const at = now();
     const run = insertRun(job, `manual:${crypto.randomUUID()}`, at, "pending", {}, at);
     if (!run) return null;
