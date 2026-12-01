@@ -145,10 +145,13 @@ export async function returnEmptyNodeRunToTodo(deps: EmptyRunDeps, task: Task, n
   if (macOnly) {
     try {
       deps.releaseAndEmit({ taskId: task.id, requeue: true, rollbackAttempt: true });
-      // Like every other pin the dispatcher writes, this one expires (6 hours,
-      // as the bounce cure's): a pin born after boot must not outlive its
-      // reason until the next restart. If the card still names this Mac's
-      // files, the next empty run pins it again.
+      // THE ONE PLACE THE DISPATCHER ITSELF pins a card for good: every other
+      // pin the dispatcher writes (and the overflow's own skip, below) carries
+      // an expiry, because it answers a condition that can lift (a tool gets
+      // installed, a node comes back online). A mac-only path does not: the
+      // files it names live on this Mac and nowhere else, so there is no
+      // future tick where sending this card elsewhere would work, and no
+      // expiry to write that would ever be honest.
       //
       // NOT the one place in the whole codebase. A person can set the same
       // permanent shape by hand — the PATCH route (`task-patch.ts`), the
@@ -157,10 +160,10 @@ export async function returnEmptyNodeRunToTodo(deps: EmptyRunDeps, task: Task, n
       // included) gets its reason written to the thread (`stayLocalReason`,
       // or a generic line when nobody typed one) — see `scripts/stay-local-audit.ts`
       // for how that reason is told apart from this file's own.
-      deps.emit(deps.svc.update({ taskId: task.id, actor: "agent", by: "dispatcher", patch: { machineId: null, stayLocal: true, stayLocalUntil: new Date(Date.now() + EMPTY_RUN_PIN_MS).toISOString() } }));
+      deps.emit(deps.svc.update({ taskId: task.id, actor: "agent", by: "dispatcher", patch: { machineId: null, stayLocal: true } }));
       deps.svc.addComment({
         taskId: task.id, author: "system", kind: "service",
-        content: `La corsa su «${nodeName}» è finita senza nessun commit: la card usa file che stanno solo su questo Mac. La rimetto in coda qui, «solo Mac» per 6 ore.`,
+        content: `La corsa su «${nodeName}» è finita senza nessun commit: la card usa file che stanno solo su questo Mac. La rimetto in coda qui, «solo Mac».`,
       });
       return true;
     } catch (err) {
