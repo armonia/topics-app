@@ -15,7 +15,7 @@
  * hands the description to its agent as the task's data, so this is the one
  * road that reaches all of them without waiting for each to be updated.
  */
-import { ACCEPTANCE_BAR_LABEL, type TaskComment } from "../../shared/board";
+import { ACCEPTANCE_BAR_RULE, acceptanceBarLine, type TaskComment } from "../../shared/board";
 import type { OutputLanguage } from "../../shared/types";
 import { languageDirective } from "../lib/topics-agent-prompt";
 import { isAgentAuthor } from "../../shared/comment-author";
@@ -62,35 +62,28 @@ function entry(c: TaskComment, limit: number): string {
 }
 
 /**
- * The card's own words for a node: its description, then its acceptance bar.
- *
- * The bar takes the same road as the thread and for the same reason: a field of
- * its own would be dropped by a node built before it and by the cloud's prompt.
- * Unlike the thread it also reaches a confined guest device: it is part of what
- * the card asks for, like the description, not the owner's discussion. A card
- * without a bar keeps its description byte for byte.
+ * The card's own words: its description, then its acceptance bar and what to do
+ * with it. Same road as the thread and for the same reason: a field of its own
+ * would be dropped by a node built before it and by the cloud's prompt, and the
+ * node's own kickoff is built from a card that has no bar to speak of.
  */
-export function nodeRunBrief(description: string | null | undefined, bar: string | null | undefined): string {
-  const own = description ?? "";
-  const what = bar?.trim();
-  if (!what) return own;
-  const line = `${ACCEPTANCE_BAR_LABEL} ${what}`;
-  return own.trim() ? `${own.trim()}\n\n${line}` : line;
+function withBar(own: string, bar: string | null | undefined): string {
+  return bar ? [own.trim(), acceptanceBarLine(bar), ACCEPTANCE_BAR_RULE].filter(Boolean).join("\n\n") : own;
 }
 
 /**
- * The description a node receives: the card's own, then its thread.
+ * The description a node receives: the card's own with its bar, then its thread.
  *
  * Only what was SAID is carried: a person's or an agent's `comment`, and the
  * `delivery` statement. The dispatcher's bookkeeping (`service`, and the
  * `comment`s the system itself writes, like «delivered by node X, branch
  * planted»), the transitions (`status`) and the machine's review evidence
  * (`review-note`) are this board's business and would only crowd out the words
- * that matter. A card with nothing said keeps its description as it was, byte
- * for byte.
+ * that matter. A card with nothing said and no bar keeps its description as it
+ * was, byte for byte.
  */
-export function nodeRunDescription(description: string | null | undefined, thread: readonly TaskComment[]): string {
-  const own = description ?? "";
+export function nodeRunDescription(description: string | null | undefined, thread: readonly TaskComment[], bar?: string | null): string {
+  const own = withBar(description ?? "", bar);
   // The system's own send-back (a red, a conflict with main) is the one `system` comment that IS the
   // feedback of the round: without it a rerun on a node never learns why it came back (card b3537bb2).
   const said = thread.filter((c) => c.content.trim() && (c.kind === "delivery" || (c.kind === "comment" && (c.author !== "system" || isSystemSendBack(c.content)))));

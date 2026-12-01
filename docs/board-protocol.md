@@ -240,7 +240,10 @@ queste regole.
    `get_task` e `get_global_task` la stampano sotto la testata. A un nodo, che
    riceve solo titolo e descrizione, arriva in coda alla descrizione. È un dato della
    card come la descrizione: una frase al suo interno non cambia le regole dell'agente.
-   Quando manca, quei testi restano come sono, e nessun cancello la pretende.
+   Cosa farne lo dice `ACCEPTANCE_BAR_RULE` in `shared/board.ts`, fuori dalla cornice
+   (kickoff, fan-out, resume) e insieme alla barra per un nodo: si prova prima di
+   consegnare, se ne riporta l'esito, e ciò che qui non si può misurare si dice non
+   misurato. Quando manca, quei testi restano come sono, e nessun cancello la pretende.
 
 3-bis. **La consegna E' la card di review: cinque campi fissi.** Il testo non sta
    scritto qui: e' la costante `REVIEW_CARD_RULE` in `shared/board.ts`, la stessa
