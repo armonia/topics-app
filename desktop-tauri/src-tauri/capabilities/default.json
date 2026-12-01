@@ -10,7 +10,7 @@
     "opener:allow-open-url",
     {
       "identifier": "opener:allow-open-path",
-      "allow": [{ "path": "$DOWNLOAD/*" }, { "path": "$DOWNLOAD/**" }]
+      "allow": [{ "path": "$DOWNLOAD/*" }, { "path": "$DOWNLOAD/**" }, { "path": "$APPDATA/downloads-staging/**" }]
     },
     "process:default",
     "process:allow-restart",
