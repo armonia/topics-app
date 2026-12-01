@@ -72,7 +72,7 @@ export function createSilentNodeCure(deps: SilentNodeDeps) {
         for (const b of boards) {
           pause("board", b.id, m.id);
           db.query("UPDATE board_settings SET dispatch_machine_id = NULL WHERE project_id = ?").run(b.id);
-          reports.push({ key: `silent-node:board:${b.id}`, outcome: "cured" });
+          reports.push({ key: `silent-node:board:${b.id}`, outcome: "cured", note: `${line} La scelta della board era tua: la rimetto com'era quando risponde.` }); // allow-italian: board comment
         }
         const cards = db.query(
           "SELECT id, overflowed_at AS overflowed FROM tasks WHERE machine_id = ? AND COALESCE(stay_local, 0) = 0 AND status = 'todo' AND COALESCE(archived, 0) = 0 AND node_run_open IS NOT 1 AND delegated_start_capability_id IS NULL AND COALESCE(claude_task_id, '') NOT LIKE 'node-run:%'",
