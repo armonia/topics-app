@@ -18,7 +18,7 @@ import { TextField } from '../../ui/primitives/Field';
 import { STATUS_GLYPH_PX, STATUS_LABEL, blockedByChip, boardApi, commentAuthorLabel, isAgentWorking, isProjectlessId, dueDateChip, scheduledChip, wakeChip, nothingDeliveredWins, parseQuestionBlock, reopenedChip, showsLandingDebt, subtaskWorkChip, systemDeliveryChip, waitingOnThisChip, whoCloses, type BoardSettings, type BoardTask, type TaskStatus, priorityAwaitingAgent } from '../../lib/board';
 import { columnSlice, COLUMN_PAGE } from '../../lib/boardOrder';
 import { DeferredRow } from './DeferredRow';
-import { canFoldIn, splitDeferred, useDeferHorizon, writeDeferHorizon } from './deferredCards';
+import { DEFAULT_DEFER_HORIZON_HOURS, canFoldIn, splitDeferred, useDeferHorizon, writeDeferHorizon } from './deferredCards';
 import { recallColumnPages, rememberColumnPages } from '../../lib/columnPages';
 import { cardCommentsFromRow, cardDetailNeed, isMachineVoice, selectCardComments, showsCardThread, type CardComments } from './cardComments';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -170,11 +170,13 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
     const timer = window.setInterval(() => setClock(Date.now()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
-  const { tasks, later } = useMemo(() => {
-    if (archived) return { tasks: allTasks, later: [] as BoardTask[] };
+  const { tasks, later, foldable } = useMemo(() => {
+    if (archived || !canFoldIn(status)) return { tasks: allTasks, later: [] as BoardTask[], foldable: 0 };
     const split = splitDeferred(allTasks, tasksById, horizon, clock);
-    return { tasks: split.active, later: split.later };
-  }, [allTasks, tasksById, horizon, archived, clock]);
+    // With folding off, count what the default horizon would fold: that is when the way back is worth a row.
+    const foldable = horizon === 0 ? splitDeferred(allTasks, tasksById, DEFAULT_DEFER_HORIZON_HOURS, clock).later.length : split.later.length;
+    return { tasks: split.active, later: split.later, foldable };
+  }, [allTasks, tasksById, horizon, archived, clock, status]);
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState('');
   const submit = () => { const v = text.trim(); if (v) { onCreate(v); } setText(''); setAdding(false); };
@@ -391,7 +393,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
             {tr('board.column.showMore', { n: Math.min(slice.hidden, COLUMN_PAGE), left: slice.hidden })}
           </button>
         )}
-        <DeferredRow colKey={colKey} tasks={later} horizonHours={horizon} canFold={canFoldIn(status)} onHorizon={(h) => writeDeferHorizon(paneBoardId, h)} renderCard={renderLaterCard} />
+        <DeferredRow colKey={colKey} tasks={later} horizonHours={horizon} foldable={foldable} onHorizon={(h) => writeDeferHorizon(paneBoardId, h)} renderCard={renderLaterCard} />
         {!canCreate ? null : adding ? (
           <div className="rounded-md border border-app-border bg-black/5 dark:bg-white/5 p-2">
             <textarea
