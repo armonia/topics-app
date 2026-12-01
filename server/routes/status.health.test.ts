@@ -75,9 +75,10 @@ describe("GET /api/version", () => {
   test("carries the free RAM in MB, which a primary turns into seats", async () => {
     const router = makeRouter();
     const response = await router(new Request("http://topics/api/version"), new URL("http://topics/api/version"), "/api/version", "GET");
-    const body = (await response!.json()) as { freeMemoryMb: number; worktreeStandard: number };
-    expect(Number.isInteger(body.freeMemoryMb)).toBe(true);
-    expect(body.freeMemoryMb).toBeGreaterThan(0);
+    const body = (await response!.json()) as { freeMemoryMb?: number; worktreeStandard: number };
+    // Absent on a platform with no reliable figure; never the raw os.freemem(), which reads ~0 on macOS.
+    if (process.platform === "linux") expect(body.freeMemoryMb).toBeGreaterThan(0);
+    if (body.freeMemoryMb !== undefined) expect(Number.isInteger(body.freeMemoryMb)).toBe(true);
     expect(body.worktreeStandard).toBe(1);
   });
 });
