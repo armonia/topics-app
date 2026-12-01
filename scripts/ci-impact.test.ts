@@ -45,9 +45,9 @@ describe("scopeE2e", () => {
     if (scope.kind === "reduced") expect(scope.files).toEqual(["billing.spec.ts", "chat.spec.ts", "sidebar.spec.ts", "terminal.spec.ts", "topics-archive-boot.spec.ts"]);
   });
 
-  test("a source file no spec is linked to falls back to the whole tier", () => {
+  test("a source file no spec is linked to runs the smoke only", () => {
     const read = () => "export const x = 1;";
-    expect(scopeE2e(["server/services/orphan.ts"], SPECS, read).kind).toBe("full");
+    expect(scopeE2e(["server/services/orphan.ts"], SPECS, read).kind).toBe("reduced");
   });
 
   test("a file every spec reads falls back to the whole tier", () => {
@@ -72,10 +72,10 @@ describe("scopeE2e", () => {
     expect(scope.kind === "reduced" && scope.files).toHaveLength(4);
   });
 
-  test("a css, sql or shell file is traced to no spec and runs the whole tier", () => {
+  test("a css, sql or shell file is traced to no spec and runs the smoke only", () => {
     const read = () => "x";
     for (const f of ["client/src/index.css", "server/migrations/001_init.sql", "scripts/start-test-server.sh"]) {
-      expect(scopeE2e([f], SPECS, read).kind).toBe("full");
+      expect(scopeE2e([f], SPECS, read).kind).toBe("reduced");
     }
   });
 
