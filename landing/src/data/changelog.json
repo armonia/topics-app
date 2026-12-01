@@ -1,5 +1,19 @@
 [
   {
+    "version": "2.5.50",
+    "date": "2026-12-01",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "IPv4 filtered keeps the firewall on, IPv6 gap is its own warning",
+          "scope": "security"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.45",
     "date": "2026-11-30",
     "sections": {
