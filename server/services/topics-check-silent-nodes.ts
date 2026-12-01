@@ -27,6 +27,21 @@ export interface SilentNodeDeps {
 
 const hoursText = (h: number) => (h < 1 ? "meno di un'ora" : `${Math.round(h)} h`); // allow-italian: board comment
 
+/**
+ * Standing service lines for the board choices still paused. The round's report
+ * lives one sample; the pause lasts until the machine answers, so the view reads
+ * it from the table every time it is asked.
+ */
+export function pausedBoardNotes(db: Database, at: number = Date.now()): string[] {
+  const rows = db.query(
+    "SELECT p.paused_at AS pausedAt, COALESCE(m.name, p.machine_id) AS name FROM topics_check_paused_pins p LEFT JOIN machines m ON m.id = p.machine_id WHERE p.kind = 'board' ORDER BY p.paused_at",
+  ).all() as { pausedAt: string; name: string }[];
+  return rows.map((r) => {
+    const h = (at - Date.parse(r.pausedAt)) / HOUR_MS;
+    return `«${r.name}» non risponde: la scelta della board è in pausa da ${hoursText(Number.isFinite(h) ? h : 0)}, la rimetto com'era appena risponde.`; // allow-italian: board comment
+  });
+}
+
 export function createSilentNodeCure(deps: SilentNodeDeps) {
   const { db, svc } = deps;
   const now = deps.now ?? Date.now;
