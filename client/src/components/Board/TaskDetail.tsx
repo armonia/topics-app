@@ -28,7 +28,7 @@ import { nodesOf, useMachines } from '../../state/machinesStore';
 import { writeCursor, restoreCursor } from '../../lib/composerCursor';
 import { landingBand } from './landingBand';
 import { useLandingTicket } from './useLandingTicket';
-import { boardApi, isUnfinishedReview, isAgentWorking, isThreadSpeech, parseQuestionBlock, isProjectlessId, boardDrafts, hasDeliveryToMerge, blockedByChip, subtaskWorkChip, reopenedChip, type TaskLabel, type BoardTask, type TaskStatus, type TaskComment, type BoardProjectRef } from '../../lib/board';
+import { boardApi, isUnfinishedReview, isAgentWorking, isThreadSpeech, parseQuestionBlock, isProjectlessId, boardDrafts, hasDeliveryToMerge, blockedByChip, subtaskWorkChip, reopenedChip, type TaskLabel, type BoardTask, type TaskStatus, type TaskComment, type BoardProjectRef, type UpdateTaskBody } from '../../lib/board';
 import { collectTaskMediaPaths } from './taskMedia';
 import { taskActionErrorMessage } from './taskActionError';
 import { usableQuestionOptions } from './taskChoices';
@@ -176,8 +176,6 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   // that follows becomes a no-op.
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
-  const [editingDesc, setEditingDesc] = useState(false);
-  const [descDraft, setDescDraft] = useState('');
   const editCancelled = useRef(false);
   // Action errors surfaced HERE, in the detail — the board's error bar sits
   // behind the drawer. The 409 open_subtasks on Approva is the load-bearing
@@ -685,35 +683,19 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
     finally { setAddingSub(false); }
   };
 
+  const saveField = async (patch: UpdateTaskBody) => {
+    try { await boardApi.update(projectId, taskId, patch); setError(null); await load(); onChanged(); }
+    catch (e) { showError(e); }
+  };
   const saveTitle = async () => {
     setEditingTitle(false);
     if (editCancelled.current) { editCancelled.current = false; return; }
     const v = titleDraft.trim();
     if (!task || !v || v === task.text) return;
-    try { await boardApi.update(projectId, taskId, { text: v }); setError(null); await load(); onChanged(); }
-    catch (e) { showError(e); }
-  };
-  const saveDesc = async () => {
-    setEditingDesc(false);
-    if (editCancelled.current) { editCancelled.current = false; return; }
-    if (!task) return;
-    const v = descDraft.trim();
-    if (v === (task.description ?? '')) return;
-    try { await boardApi.update(projectId, taskId, { description: v || null }); setError(null); await load(); onChanged(); }
-    catch (e) { showError(e); }
-  };
-  // Compared with the text the person STARTED from, not with the card as it is
-  // now: a field opened and left alone must not undo a bar written meanwhile.
-  const saveBar = async (draft: string, from: string) => {
-    if (editCancelled.current) { editCancelled.current = false; return; }
-    if (!task) return;
-    const v = draft.trim();
-    if (v === from) return;
-    try { await boardApi.update(projectId, taskId, { bar: v || null }); setError(null); await load(); onChanged(); }
-    catch (e) { showError(e); }
+    await saveField({ text: v });
   };
   const cancelKey = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') { editCancelled.current = true; (e.target as HTMLElement).blur(); }
+    if (e.key === 'Escape') { e.preventDefault(); editCancelled.current = true; (e.target as HTMLElement).blur(); }
   };
 
   // Status selector (header chip): the drawer can move the task directly, with
@@ -1027,12 +1009,12 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   // inline title/desc edit (Esc cancels the edit) or an open menu (Esc closes
   // the menu). Menus use useDismissable (capture + stopPropagation on document)
   // so they already swallow Esc before it reaches this window-level listener;
-  // the state guard also covers the edit textareas, whose onKeyDown neither
-  // stops nor prevents the event. Refs keep the listener registered once while
+  // an inline edit claims its own with `preventDefault` (a state guard came too
+  // late: the blur had already cleared it). Refs keep the listener registered once while
   // reading the latest guard/close on each keystroke.
   const escGuardRef = useRef<() => boolean>(() => false);
   escGuardRef.current = () =>
-    editingTitle || editingDesc || statusMenuOpen || prioMenuOpen || projMenuOpen || blockerMenuOpen || modelMenuOpen || nodeMenuOpen || optionsMenuOpen;
+    statusMenuOpen || prioMenuOpen || projMenuOpen || blockerMenuOpen || modelMenuOpen || nodeMenuOpen || optionsMenuOpen;
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   useEffect(() => {
@@ -1404,14 +1386,14 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
               stickRef={stickRef} task={task} tr={tr}
               expandedDetails={detailsOpen ? <div className="max-h-[30vh] overflow-y-auto border-t border-app-border-subtle">
                   <TaskDetailsPanel addSubtask={addSubtask} addingSub={addingSub} boardDispatchModel={boardDispatchModel} busy={busy}
-                    cancelKey={cancelKey} changeModel={changeModel} changeNode={changeNode} changePriority={changePriority}
+                    changeModel={changeModel} changeNode={changeNode} changePriority={changePriority}
                     changeAutoMergeIntent={changeAutoMergeIntent}
-                    changeTopicsRouting={changeTopicsRouting} children={children} descDraft={descDraft} descOpen={descOpen} detailsOpen={detailsOpen}
-                    doneCount={doneCount} drawerRouting={drawerRouting} editingDesc={editingDesc} labelBtnRef={labelBtnRef}
+                    changeTopicsRouting={changeTopicsRouting} children={children} descOpen={descOpen} detailsOpen={detailsOpen}
+                    doneCount={doneCount} drawerRouting={drawerRouting} labelBtnRef={labelBtnRef}
                     labelMenuOpen={labelMenuOpen} locale={locale} machines={machines} modelBtnRef={modelBtnRef} modelMenuOpen={modelMenuOpen}
                     modelTrigger={modelTrigger} nodeBtnRef={nodeBtnRef} nodeMenuOpen={nodeMenuOpen} nodePickerLocked={nodePickerLocked} nodes={nodes}
-                    onOpenTask={onOpenTask} prioBtnRef={prioBtnRef} prioMenuOpen={prioMenuOpen} projectId={projectId} saveBar={saveBar} saveDesc={saveDesc}
-                    setDescDraft={setDescDraft} setEditingDesc={setEditingDesc} setLabelMenuOpen={setLabelMenuOpen} setModelMenuOpen={setModelMenuOpen}
+                    onOpenTask={onOpenTask} prioBtnRef={prioBtnRef} prioMenuOpen={prioMenuOpen} projectId={projectId} saveField={saveField}
+                    setLabelMenuOpen={setLabelMenuOpen} setModelMenuOpen={setModelMenuOpen}
                     setNodeMenuOpen={setNodeMenuOpen} setPrioMenuOpen={setPrioMenuOpen} setSubDraft={setSubDraft} shownEffort={shownEffort}
                     subDraft={subDraft} subtaskComposerOpen={subtaskComposerOpen} subtasksOpen={subtasksOpen} task={task}
                     toggleDescOpen={toggleDescOpen} toggleLabel={toggleLabel} toggleStayLocal={toggleStayLocal} toggleSubtasksOpen={toggleSubtasksOpen}
