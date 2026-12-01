@@ -13,6 +13,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Database } from "bun:sqlite";
 import { createCronRouter, jarvisChannelsCron, readJobList, type CronCliResult } from "./cron";
 
 const json = (data: unknown, status = 200) =>
@@ -30,6 +31,13 @@ function matchRoute(pathname: string, pattern: string): Record<string, string> |
   return params;
 }
 
+/** An engine table with no job in it: nothing here belongs to Topics. */
+function noTopicsJobs() {
+  const db = new Database(":memory:");
+  db.run("CREATE TABLE scheduled_jobs (id TEXT PRIMARY KEY, deleted_at TEXT)");
+  return db;
+}
+
 function routerWith(answer: (args: string[]) => CronCliResult) {
   const calls: string[][] = [];
   const broadcasts: unknown[] = [];
@@ -38,6 +46,7 @@ function routerWith(answer: (args: string[]) => CronCliResult) {
     json,
     matchRoute,
     broadcastToAll: (msg: unknown) => { broadcasts.push(msg); },
+    db: noTopicsJobs(),
   } as never, async (args) => { calls.push(args); return answer(args); });
   const send = async (method: string, path: string, body?: unknown) => {
     const url = new URL(`http://x${path}`);
