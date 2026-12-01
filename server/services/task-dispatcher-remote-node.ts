@@ -754,7 +754,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
           // confined guest device: the owner's discussion is not part of what it was granted.
           // The board's language rides last: the node has no role prompt and no envelope of ours.
           description: withNodeRunLanguage(
-            policy ? task.description ?? "" : nodeRunDescription(task.description, svc.get(task.id)?.comments ?? []),
+            nodeRunDescription(task.description, policy ? [] : svc.get(task.id)?.comments ?? [], task.bar),
             host.languageOf?.(task.projectId),
           ),
           model: policy?.model ?? task.model ?? settings.model ?? null,

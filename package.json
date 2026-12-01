@@ -1,6 +1,6 @@
 {
   "name": "topics-app",
-  "version": "2.5.46",
+  "version": "2.5.48",
   "description": "Desktop workspace for coding agents: editor, diff viewer, terminal, browser and a task board, one topic at a time. Agents run inside Topics, not one process each: 200 sessions answering at once fit in 162 MB.",
   "author": "Armonia",
   "license": "MIT",
@@ -200,6 +200,7 @@
   "overrides": {
     "zod": "^4.6.6",
     "qs": "^6.16.1",
-    "minimatch": "^11.0.8"
+    "minimatch": "^11.0.8",
+    "cross-spawn": "^7.1.0"
   }
 }
