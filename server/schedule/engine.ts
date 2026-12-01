@@ -249,6 +249,26 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
     }).immediate();
   }
 
+  /** Calendar day of an instant in a zone, as YYYY-MM-DD. */
+  const dayIn = (at: Date, zone: string) => new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
+
+  /**
+   * The occurrence to store after the zone changed, with one run per calendar day
+   * of the new zone: a day already served there is not served twice (Rome to
+   * London would fire 19:20Z and again 20:20Z).
+   */
+  function rebaseLocalOccurrence(jobId: string, schedule: JobSchedule, zone: string, instant: Date): Date | null {
+    const served = db.query(`SELECT MAX(scheduled_for) AS at FROM scheduled_job_runs
+      WHERE job_id = ? AND status != 'missed' AND occurrence_key NOT LIKE 'manual:%'`).get(jobId) as { at: string | null } | null;
+    const lastServedDay = served?.at ? dayIn(new Date(served.at), zone) : null;
+    let next = nextOccurrence(schedule, instant, resolveLocal);
+    if (!next) return null;
+    for (let guard = 0; next && lastServedDay && dayIn(next, zone) === lastServedDay && guard < 3; guard++) {
+      next = nextOccurrence(schedule, next, resolveLocal);
+    }
+    return next;
+  }
+
   /**
    * A `local` cron follows the user, but `next_run_at` is an instant fixed when it
    * was calculated. When the zone resolved now differs from the one saved next to
@@ -268,7 +288,7 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
         const zone = zoneUsedBy(schedule, resolveLocal);
         if (!zone || zone === row.next_run_zone) continue;
         // Not the zone it was calculated in, and not known: only the label moves.
-        const next = row.next_run_zone === null ? null : nextOccurrence(schedule, instant, resolveLocal);
+        const next = row.next_run_zone === null ? null : rebaseLocalOccurrence(row.id, schedule, zone, instant);
         db.prepare("UPDATE scheduled_jobs SET next_run_at = COALESCE(?, next_run_at), next_run_zone = ?, updated_at = ? WHERE id = ?")
           .run(next ? next.toISOString() : null, zone, instant.toISOString(), row.id);
       } catch (error) {
