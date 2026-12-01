@@ -10,7 +10,7 @@
 import { describe, test, expect } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { admissionVerdictText, dispatchLoadReading, gateCoreNumbers, limitDerivation, loadAdvice, loadToneClass, loadWordKey, verdictSentence } from './dispatchLoad';
+import { admissionVerdictText, dispatchLoadReading, nodeStatusLine, gateCoreNumbers, limitDerivation, loadAdvice, loadToneClass, loadWordKey, verdictSentence } from './dispatchLoad';
 import { t } from '../../lib/i18n';
 import type { GlobalDispatchCapState } from '../../state/globalDispatchCap';
 import type { DispatchAdmission, DispatchCapacity } from '../../lib/board';
@@ -404,8 +404,7 @@ describe('limitDerivation', () => {
 });
 
 describe('nodeStatusLine RAM note', () => {
-  test('a node that reported no RAM says so on its line', async () => {
-    const { nodeStatusLine } = await import('./dispatchLoad');
+  test('a node that reported no RAM says so on its line', () => {
     const tr = (k: string, v?: Record<string, string | number>) => `${k}:${v?.name}`;
     expect(nodeStatusLine([{ name: 'PC', online: true, slots: 4, used: 1, ramNote: 'RAM non riportata' }], tr)).toBe('board.gauge.nodeFree:PC (RAM non riportata)'); // allow-italian: the text a person reads
     expect(nodeStatusLine([{ name: 'PC', online: true, slots: 4, used: 1 }], tr)).toBe('board.gauge.nodeFree:PC');
