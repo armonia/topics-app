@@ -85,6 +85,8 @@ test.describe("Rimanda a · menu della card", () => {
   });
 
   test.beforeEach(async ({ page }) => {
+    // These tests are not about folding: keep blocked and snoozed cards in their column.
+    await page.addInitScript((id) => localStorage.setItem(`topics.board.deferHorizonHours:${id}`, "0"), PROJECT_ID);
     await resetPaneStore(page.request, []);
     await resetProjectPanes(page.request, PROJECT_PATH);
     await seedProjectPane(page.request, PROJECT_PATH);
