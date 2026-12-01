@@ -63,9 +63,15 @@ export interface MachinesHealthFile {
  */
 export interface AccessFacts {
   ssh: { kind: "on"; password: boolean | null } | { kind: "off" } | { kind: "unknown"; why: string };
-  /** Ports the machine listens on besides 22, loopback excluded; `null` if they could not be read. */
+  /** Ports reachable from the network besides 22 (listening on a non-loopback address and not dropped by the firewall); `null` if they could not be read. */
   ports: number[] | null;
+  /** Ports reachable over IPv6 (a subset of `ports`); lets the report tell v4 from v6. */
+  ports6?: number[];
   firewall: boolean | "unknown" | null;
+  /** The firewalls that filter inbound traffic: `ufw`, `iptables`, `nft`. */
+  firewallBy?: string[];
+  /** A global IPv6 address and nothing filtering IPv6. */
+  ipv6Open?: boolean;
   /** A Linux server with no open ports has nothing to filter: a firewall that is off is not a warning. */
   linuxServer: boolean;
   /** Ports measured from OUTSIDE (a TCP connection from another computer); set only by the collector. */
