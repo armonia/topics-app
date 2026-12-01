@@ -124,15 +124,14 @@ describe("a schedule in the zone «local»", () => {
     zone = "Asia/Kolkata";
     setClock("2026-11-28T06:00:15.000Z");
     engine.tick();
-    expect(nextRun("j")).toBe("2026-11-29T03:30:00.000Z");
+    // Kolkata's 09:00 of today already passed unserved, so the stored occurrence is kept: the day is not lost.
+    expect(nextRun("j")).toBe("2026-11-28T08:00:00.000Z");
     expect(zoneOf("j")).toBe("Asia/Kolkata");
-    // Rome's 09:00 passes with no run; Kolkata's 09:00 runs.
     setClock("2026-11-28T08:00:10.000Z");
     engine.tick();
-    expect(runs("j")).toHaveLength(0);
-    setClock("2026-11-29T03:30:10.000Z");
-    engine.tick();
-    expect(runs("j").map(r => r.scheduled_for)).toEqual(["2026-11-29T03:30:00.000Z"]);
+    expect(runs("j").map(r => r.scheduled_for)).toEqual(["2026-11-28T08:00:00.000Z"]);
+    // After it, the next one is counted in Kolkata.
+    expect(nextRun("j")).toBe("2026-11-29T03:30:00.000Z");
   });
 
   test("the zone did not change: the stored occurrence is left alone, a postponed one included", () => {
@@ -227,6 +226,32 @@ describe("a trip across zones keeps one run per calendar day", () => {
   test("Dubai back to Rome the same day: no second run", () => {
     const got = trip("Asia/Dubai", "2026-12-01T19:30:00.000Z", { zone: "Europe/Rome", at: "2026-12-02T08:00:00.000Z" });
     expect(new Set(perDay(got, "Europe/Rome")).size).toBe(got.length);
+  });
+});
+
+describe("a trip across zones, other shapes", () => {
+  function run(expr: string, zoneTo: string, first: string, landAt: string, until: string) {
+    let zone = "Europe/Rome";
+    const { executor } = fakeCommand();
+    const engine = createScheduleEngine(db, { executors: { command: executor }, now: () => clock, resolveLocal: () => zone });
+    addJob("j", { kind: "cron", expr, tz: "local" }, COMMAND, first);
+    db.prepare("UPDATE scheduled_jobs SET next_run_zone = 'Europe/Rome' WHERE id = 'j'").run();
+    const step = (iso: string) => { setClock(iso); engine.tick(); for (const r of db.query("SELECT id FROM scheduled_job_runs WHERE status = 'running'").all() as { id: string }[]) engine.finishRun(r.id, "ok"); };
+    step(landAt);
+    zone = zoneTo;
+    for (let at = Date.parse(landAt) + 60_000; at <= Date.parse(until); at += 60_000 * 10) step(new Date(at).toISOString());
+    return runs("j").filter(r => r.status === "ok").map(r => r.scheduled_for as string);
+  }
+
+  test("a twice-a-day cron keeps every slot after Rome to London", () => {
+    // Rome 09:00 and 21:00 = 08:00Z and 20:00Z; the 09:00 ran, then the zone changes: London's own 09:00 and 21:00 follow.
+    const got = run("0 9,21 * * *", "Europe/London", "2026-12-01T08:00:00.000Z", "2026-12-01T08:05:00.000Z", "2026-12-02T12:00:00.000Z");
+    expect(got).toEqual(["2026-12-01T08:00:00.000Z", "2026-12-01T09:00:00.000Z", "2026-12-01T21:00:00.000Z", "2026-12-02T09:00:00.000Z"]);
+  });
+
+  test("Rome to Dubai before the evening run: today's occurrence is not lost", () => {
+    const got = run("20 20 * * *", "Asia/Dubai", "2026-12-02T19:20:00.000Z", "2026-12-02T17:00:00.000Z", "2026-12-03T20:00:00.000Z");
+    expect(got.slice(0, 2)).toEqual(["2026-12-02T19:20:00.000Z", "2026-12-03T16:20:00.000Z"]);
   });
 });
 
