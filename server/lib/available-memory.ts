@@ -6,12 +6,12 @@ const MB = 1024 * 1024;
 /** The platform bits the reading needs, injectable so each platform is testable from any host. */
 export interface AvailableMemoryDeps {
   platform: NodeJS.Platform;
-  readMeminfo: () => string | null;
+  readLinuxMemory: () => string | null;
   readVmStat: () => string | null;
 }
 
 /** `MemAvailable` of /proc/meminfo, in MB: what can be handed to new work without swapping. */
-export function parseMeminfo(text: string): number | null {
+export function parseLinuxMemory(text: string): number | null {
   const m = /^MemAvailable:\s+(\d+)\s*kB/m.exec(text);
   return m ? Math.floor(Number(m[1]) / 1024) : null;
 }
@@ -38,8 +38,8 @@ export function parseVmStat(text: string): number | null {
 export function readAvailableMemoryMb(deps: AvailableMemoryDeps = realDeps()): number | null {
   try {
     if (deps.platform === "linux") {
-      const text = deps.readMeminfo();
-      return text ? parseMeminfo(text) : null;
+      const text = deps.readLinuxMemory();
+      return text ? parseLinuxMemory(text) : null;
     }
     if (deps.platform === "darwin") {
       const text = deps.readVmStat();
@@ -52,9 +52,9 @@ export function readAvailableMemoryMb(deps: AvailableMemoryDeps = realDeps()): n
 function realDeps(): AvailableMemoryDeps {
   return {
     platform: os.platform(),
-    readMeminfo: () => fs.readFileSync("/proc/meminfo", "utf8"),
+    readLinuxMemory: () => fs.readFileSync("/proc/meminfo", "utf8"),
     readVmStat: () => {
-      const out = Bun.spawnSync(["vm_stat"], { stdout: "pipe", stderr: "ignore" });
+      const out = Bun.spawnSync(["vm_stat"], { stdout: "pipe", stderr: "ignore", timeout: 2000 });
       return out.exitCode === 0 ? out.stdout.toString() : null;
     },
   };
