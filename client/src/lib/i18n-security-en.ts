@@ -73,6 +73,8 @@ const SECURITY_EN: Dict = {
   'security.msg.access.ports': '{n} open ports',
   'security.msg.access.ports.one': '1 open port',
   'security.msg.access.firewallOn': 'firewall on',
+  'security.msg.access.firewallOnBy': 'firewall on ({by})',
+  'security.msg.access.ipv6Open': 'public IPv6 with no filter',
   'security.msg.access.firewallOff': 'firewall off',
   'security.msg.access.firewallUnreadable': 'firewall not readable',
   'security.status.ok': 'all good',
