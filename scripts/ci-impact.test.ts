@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MAX_REDUCED, TREE_GUARD_TESTS, coversOf, failedImpact, planFiles, scopeE2e, specFilesOfList, withTreeGuards } from "./ci-impact";
+import { INTEGRATION_BRANCH_PREFIX, MAX_REDUCED, impactOf, TREE_GUARD_TESTS, coversOf, failedImpact, planFiles, scopeE2e, specFilesOfList, withTreeGuards } from "./ci-impact";
 
 // Split so the spec-coverage gate does not read these fixtures as this file's own declarations.
 const COVERS = "@" + "covers";
@@ -120,5 +120,14 @@ describe("withTreeGuards", () => {
     expect(out.filter((t) => t === "tests/unit/any-budget.test.ts")).toHaveLength(1);
     expect(out).toContain("a.test.ts");
     for (const g of TREE_GUARD_TESTS) expect(out).toContain(g);
+  });
+});
+
+describe("integration lot", () => {
+  test("runs the whole tier and may leave the judged mark", () => {
+    const impact = impactOf("origin/main", process.cwd(), `${INTEGRATION_BRANCH_PREFIX}abcd1234`);
+    expect(impact.e2e.kind).toBe("full");
+    expect(impact.unit.kind).toBe("full");
+    expect(impact.reduced).toBe(false);
   });
 });

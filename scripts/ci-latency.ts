@@ -21,6 +21,7 @@ interface Run {
   created_at: string;
   conclusion: string | null;
   run_attempt: number;
+  head_branch: string | null;
 }
 
 const headers: Record<string, string> = { Accept: "application/vnd.github+json" };
@@ -58,7 +59,10 @@ async function main() {
     "actions/workflows/ci.yml/runs?event=pull_request&status=completed&per_page=60",
   );
   // A cancelled run was superseded by a push: it never produced a verdict.
-  const runs = list.workflow_runs.filter((r) => r.conclusion !== "cancelled" && r.run_attempt === 1).slice(0, want);
+  // The board's integration lots run the whole tier on purpose, before a land: they are not a push verdict.
+  const runs = list.workflow_runs
+    .filter((r) => r.conclusion !== "cancelled" && r.run_attempt === 1 && !r.head_branch?.startsWith("topics/integrazione-"))
+    .slice(0, want);
   const minutes: number[] = [];
   for (const run of runs) {
     const { jobs } = await api<{ jobs: Job[] }>(`actions/runs/${run.id}/jobs?per_page=100`);
