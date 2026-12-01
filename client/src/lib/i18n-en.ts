@@ -2149,6 +2149,7 @@ const EN = {
   'board.later.horizon': 'Fold horizon',
   'board.later.horizonTitle': 'Cards waking or scheduled past this, or waiting on an open card, fold into this row',
   'board.later.never': 'Never fold',
+  'board.later.fold': 'Fold later cards',
   'board.later.hours': 'Past {n} h',
   'board.columns.single': 'One',
   'board.columns.splitTitle': 'Separate columns per status',

@@ -2365,6 +2365,7 @@ const IT: Dict = {
   'board.later.horizon': 'Orizzonte',
   'board.later.horizonTitle': 'Le card che si svegliano o partono oltre questo tempo, o che aspettano una card aperta, stanno in questa riga',
   'board.later.never': 'Non raccogliere',
+  'board.later.fold': 'Raccogli le card più avanti',
   'board.later.hours': 'Oltre {n} h',
   'board.columns.single': 'Una',
   'board.columns.splitTitle': 'Una colonna per stato',

@@ -74,32 +74,42 @@ test.describe("Board: the deferred row", () => {
     await seedProjectPane(page.request, PROJECT_PATH);
   });
 
-  test("one card in the column, the other two fold into an expandable row", async ({ page, request }) => {
-    const seed = async (text: string, blockedByTaskId?: string): Promise<string> => {
-      const res = await request.post(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks`, {
-        data: { text, status: "todo", ...(blockedByTaskId ? { blockedByTaskId } : {}) },
-      });
+  test("a plain card stays, a far-scheduled and a blocked one fold into an expandable row", async ({ page, request }) => {
+    const seed = async (text: string, extra: Record<string, unknown> = {}): Promise<string> => {
+      const res = await request.post(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks`, { data: { text, status: "todo", ...extra } });
       expect(res.ok()).toBe(true);
       const { id } = (await res.json()) as { id: string };
       createdTasks.push(`${PROJECT_ID}:${id}`);
       return id;
     };
-    const blocker = await seed("Defer blocker");
-    const waitingA = await seed("Defer waiting A", blocker);
-    const waitingB = await seed("Defer waiting B", blocker);
+    const plain = await seed("Defer plain");
+    const scheduled = await seed("Defer scheduled");
+    const patch = await request.patch(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks/${scheduled}`, {
+      data: { scheduled: { by: "e2e", at: new Date(Date.now() + 30 * 86_400_000).toISOString() } },
+    });
+    expect(patch.ok()).toBe(true);
+    const blocked = await seed("Defer blocked", { blockedByTaskId: plain });
 
     await page.goto("/");
     await openProjectBoard(page);
 
     const body = page.getByTestId("kanban-column-body-todo");
-    await expect(body.locator(`[data-task-card="${blocker}"]`)).toBeVisible({ timeout: 20_000 });
-    await expect(page.locator(`[data-task-card="${waitingA}"]`)).toHaveCount(0);
-    await expect(page.locator(`[data-task-card="${waitingB}"]`)).toHaveCount(0);
+    await expect(body.locator(`[data-task-card="${plain}"]`)).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator(`[data-task-card="${scheduled}"]`)).toHaveCount(0);
+    await expect(page.locator(`[data-task-card="${blocked}"]`)).toHaveCount(0);
 
     const toggle = page.getByTestId("kanban-column-later-toggle-todo");
     await expect(toggle).toContainText("2");
     await toggle.getByRole("button").click();
-    await expect(page.locator(`[data-task-card="${waitingA}"]`)).toBeVisible();
-    await expect(page.locator(`[data-task-card="${waitingB}"]`)).toBeVisible();
+    await expect(page.locator(`[data-task-card="${scheduled}"]`)).toBeVisible();
+    await expect(page.locator(`[data-task-card="${blocked}"]`)).toBeVisible();
+
+    // Folding off: the cards come back and one quiet row keeps the way back to folding.
+    await page.getByTestId("kanban-column-later-horizon-todo").click();
+    await page.getByRole("option", { name: /Non raccogliere|Never fold/ }).click();
+    await expect(body.locator(`[data-task-card="${scheduled}"]`)).toBeVisible();
+    await page.getByTestId("kanban-column-later-resume-todo").getByRole("button").click();
+    await expect(page.locator(`[data-task-card="${scheduled}"]`)).toHaveCount(0);
+    await expect(page.getByTestId("kanban-column-later-toggle-todo")).toContainText("2");
   });
 });
