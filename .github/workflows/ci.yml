@@ -295,7 +295,8 @@ jobs:
       # setup select the whole suite). The push to main and the nightly run all of it.
       - name: Unit + integration tests of the files this pull request touches
         if: ${{ github.event_name == 'pull_request' }}
-        run: bun run scripts/test-touched.ts --base "origin/${{ github.base_ref }}"
+        # --budget: fails past 10 minutes and names the slowest files
+        run: bun run scripts/test-touched.ts --base "origin/${{ github.base_ref }}" --budget=600
 
       - name: Unit + integration tests (one process per file)
         if: ${{ github.event_name != 'pull_request' }}

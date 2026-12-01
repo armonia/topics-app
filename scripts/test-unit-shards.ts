@@ -267,6 +267,20 @@ export function aggregateVerdict(exitCodes: number[]): number {
   return failed ?? 0;
 }
 
+/** Wall-clock budget in seconds from `--budget=N`, or null when absent or invalid. */
+export function wallBudgetOf(argv: readonly string[]): number | null {
+  const arg = argv.find((a) => a.startsWith("--budget="));
+  const n = arg ? Number(arg.slice("--budget=".length)) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/** Non-zero message naming the slowest files when the run outlasted its budget; null when within it. */
+export function budgetOverrun(totalWallS: number, budgetS: number | null, results: ReadonlyArray<{ file: string; wallS: number }>, top = 10): string | null {
+  if (budgetS === null || totalWallS <= budgetS) return null;
+  const slowest = [...results].sort((a, b) => b.wallS - a.wallS).slice(0, top);
+  return `wall ${totalWallS.toFixed(0)}s over the budget of ${budgetS}s; slowest files: ${slowest.map((r) => `${r.file} ${r.wallS.toFixed(1)}s`).join(", ")}`;
+}
+
 /** The test names bun prints on a red file: `(fail) describe > name [12.00ms]`. */
 export function redTestNames(output: string): string[] {
   return [...output.matchAll(/^\(fail\) (.+?)(?: \[[\d.]+m?s\])?$/gm)].map((m) => m[1]!);
@@ -620,7 +634,9 @@ if (import.meta.main) {
   // left alive turns a green run red.
   const strays = await strayAiBridges(runId);
   await reportAndEndStrays(strays);
-  const verdict = aggregateVerdict([...results.map((r) => r.code), escaped.length > 0 ? 1 : 0, strays.length > 0 ? 1 : 0]);
+  const overrun = budgetOverrun(totalWallS, wallBudgetOf(argv), results);
+  if (overrun) console.error(`TIME BUDGET EXCEEDED: ${overrun}`);
+  const verdict = aggregateVerdict([...results.map((r) => r.code), escaped.length > 0 ? 1 : 0, strays.length > 0 ? 1 : 0, overrun ? 1 : 0]);
   console.log(`  ${verdict === 0 ? "PASS" : "FAIL"}  ${files.length} file (${parallel.length} par / ${serial.length} ser) in ${N} shard  wall ${totalWallS.toFixed(1)}s` + (verdict === 0 ? "" : `  (exit ${verdict})`));
 
   // Rewrite the measured durations only on request (merged over the old ones: a

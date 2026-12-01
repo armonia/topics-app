@@ -1,0 +1,29 @@
+/**
+ * The unit runner fails a run that outlasts its wall budget and names the slowest files.
+ *
+ * @covers GATE-12
+ */
+import { describe, expect, test } from "bun:test";
+import { budgetOverrun, wallBudgetOf } from "../../scripts/test-unit-shards";
+
+describe("unit run wall budget", () => {
+  test("reads --budget and ignores junk", () => {
+    expect(wallBudgetOf(["--budget=600"])).toBe(600);
+    expect(wallBudgetOf(["--budget=x"])).toBeNull();
+    expect(wallBudgetOf([])).toBeNull();
+  });
+
+  test("passes within budget or without one", () => {
+    expect(budgetOverrun(100, 600, [])).toBeNull();
+    expect(budgetOverrun(9999, null, [])).toBeNull();
+  });
+
+  test("fails past budget and names the slowest files first", () => {
+    const msg = budgetOverrun(700, 600, [
+      { file: "a.test.ts", wallS: 1 },
+      { file: "slow.test.ts", wallS: 90 },
+    ]);
+    expect(msg).toContain("over the budget of 600s");
+    expect(msg!.indexOf("slow.test.ts")).toBeLessThan(msg!.indexOf("a.test.ts"));
+  });
+});
