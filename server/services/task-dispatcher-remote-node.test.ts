@@ -1636,6 +1636,7 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     hostExtra: { measureBeforeReviewCeilingMs?: number } = {},
     // While `hold.on` is set the cancel of the previous run never answers: a launch stays open with the old run id still on the card.
     hold: { on: boolean } = { on: false },
+    prove?: (taskId: string, branch: string) => Promise<string | null>,
   ) {
     let created = 0;
     let capture: DeliveryCapture | null = null;
@@ -1650,6 +1651,7 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     }, {
       captureDelivery: (id) => (capture ? capture(id) : Promise.resolve(false)),
       measureDelivery: async (id) => { measured.push({ taskId: id, commit: h.task().deliveryCommit }); },
+      ...(prove ? { proveDelivery: prove } : {}),
       ...(measureBeforeReview ? { measureBeforeReview } : {}),
       ...hostExtra,
     });
@@ -1675,6 +1677,31 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     expect(h.task().labels.map((l) => l.label)).toContain("invisibile");
     // The bar is asked once the card is in review, on the commit that was planted.
     expect(measured).toEqual([{ taskId: TASK, commit: "c0ffeec0ffee" }]);
+  });
+
+  it("la prova visiva si scrive prima di registrare la consegna, e la card porta il commit provato", async () => {
+    const seen: Array<{ taskId: string; branch: string; statusThen: string }> = [];
+    const { h, measured } = plantedHarness(
+      { commit: "9e0f9e0f9e0f", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, undefined, {}, { on: false },
+      async (taskId, branch) => { seen.push({ taskId, branch, statusThen: h.task().status }); return "9e0f9e0f9e0f"; },
+    );
+    h.seed();
+    await dispatch(h);
+    await poll(h);
+    expect(seen.map((s) => [s.taskId, s.branch])).toEqual([[TASK, BRANCH]]);
+    expect(seen[0]!.statusThen).not.toBe("review");
+    expect(h.task().status).toBe("review");
+    expect(h.task().deliveryCommit).toBe("9e0f9e0f9e0f");
+    expect(measured).toEqual([{ taskId: TASK, commit: "9e0f9e0f9e0f" }]);
+  });
+
+  it("una prova visiva che scoppia non ferma la consegna: resta il commit piantato", async () => {
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [] }, undefined, 1, undefined, {}, { on: false }, async () => { throw new Error("browser assente"); });
+    h.seed();
+    await dispatch(h);
+    await poll(h, 2);
+    expect(h.task().status).toBe("review");
+    expect(h.task().deliveryCommit).toBe("c0ffeec0ffee");
   });
 
   it("una consegna con i check rossi non arriva in review: torna all'agente con il rosso e nessun giro di review è speso", async () => {
