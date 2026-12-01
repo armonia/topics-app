@@ -21,6 +21,9 @@ const projectId = projectIdForPath(projectPath);
 const tasks: string[] = [];
 const topics: string[] = [];
 
+/** As long as the longest one on a card in review: the head is measured with it. */
+const BAR = 'The chart names its source next to the title, the source opens in one tap from a phone, and the number of rows read matches the registry of today: `bun test chart-source.test.ts` exits 0.';
+
 async function post(request: APIRequestContext, path: string, data: unknown) {
   const response = await request.post(path, { data });
   expect(response.ok(), `${path}: ${response.status()}`).toBe(true);
@@ -35,7 +38,7 @@ async function post(request: APIRequestContext, path: string, data: unknown) {
 async function seed(request: APIRequestContext, text: string, status: 'review' | 'in_progress') {
   const topic = await createTopic(request, text, { projectPath });
   topics.push(topic.id);
-  const task = await post(request, `/api/boards/${projectId}/tasks`, { text, description: 'Explain which source supplies the chart.' });
+  const task = await post(request, `/api/boards/${projectId}/tasks`, { text, description: 'Explain which source supplies the chart.', bar: BAR });
   tasks.push(task.id);
   expect((await request.patch(`/api/boards/${projectId}/tasks/${task.id}`, { data: { status } })).ok()).toBe(true);
   await post(request, `/api/test/tasks/${task.id}/bind-topic`, { topicId: topic.id });
@@ -90,6 +93,8 @@ test.describe('the head of the task drawer', () => {
       await expect(band.getByTestId(id)).toBeInViewport();
     }
     await expect(drawer.getByTestId('task-review-actions')).toBeVisible();
+    await expect(band.getByTestId('task-head-bar'), 'what the delivery is judged on').toContainText(BAR);
+    await expect(band.getByTestId('task-head-bar')).toBeInViewport();
     // Nothing was opened: the panels are closed and the decisions are not inside them.
     await expect(drawer.getByTestId('task-delivery-panel')).toHaveCount(0);
     await expect(drawer.getByTestId('task-brief-scroll')).toHaveCount(0);
