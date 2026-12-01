@@ -6,9 +6,9 @@
  * lives in `machine-security.ts`.
  */
 
-export type Family = "ip" | "ip6";
+type Family = "ip" | "ip6";
 /** Inclusive port ranges. */
-export type PortRanges = Array<[number, number]>;
+type PortRanges = Array<[number, number]>;
 
 /**
  * A rule of `iptables -S` (words after `-A <chain>`): its target, whether it is
@@ -90,7 +90,7 @@ export function nftBlocksInput(text: string, family: "ip" | "ip6"): boolean {
   return false;
 }
 
-export function inRanges(ranges: PortRanges, port: number): boolean {
+function inRanges(ranges: PortRanges, port: number): boolean {
   return ranges.some(([from, to]) => port >= from && port <= to);
 }
 
@@ -111,7 +111,7 @@ function parsePortList(text: string): PortRanges {
  * not count; an interface condition does (the probe cannot tell the public
  * interface from a private one).
  */
-export function iptablesAcceptedPorts(text: string): PortRanges {
+function iptablesAcceptedPorts(text: string): PortRanges {
   const chains = new Map<string, string[]>();
   for (const line of text.split("\n")) {
     const m = /^-A (\S+) (.*)$/.exec(line.replace(/\s-m comment --comment (?:"(?:[^"\\]|\\.)*"|\S+)/g, "").trim());
@@ -142,7 +142,7 @@ export function iptablesAcceptedPorts(text: string): PortRanges {
 }
 
 /** The ports the input-hook chains of an `nft list ruleset` accept from anywhere (`tcp dport { 22, 80 } accept`). */
-export function nftAcceptedPorts(text: string, family: Family): PortRanges {
+function nftAcceptedPorts(text: string, family: Family): PortRanges {
   const out: PortRanges = [];
   for (const table of text.split(/^table\s+/m).slice(1)) {
     const kind = table.split(/\s/, 1)[0];
@@ -161,7 +161,7 @@ export function nftAcceptedPorts(text: string, family: Family): PortRanges {
 }
 
 /** `ufw status` while active: the ports allowed from anywhere, per family (the `(v6)` rows are IPv6). */
-export function ufwAcceptedPorts(text: string, family: Family): PortRanges {
+function ufwAcceptedPorts(text: string, family: Family): PortRanges {
   const out: PortRanges = [];
   for (const line of text.split("\n")) {
     const m = /^(\d+(?::\d+)?)(?:\/(tcp|udp))?(\s+\(v6\))?\s+ALLOW\s+Anywhere/i.exec(line.trim());
@@ -172,7 +172,7 @@ export function ufwAcceptedPorts(text: string, family: Family): PortRanges {
 }
 
 /** What the commands answered, `null` for one that could not be read (missing, no permission, timeout). */
-export interface FirewallInputs {
+interface FirewallInputs {
   ufw: string | null;
   iptables4: string | null;
   iptables6: string | null;
@@ -180,13 +180,13 @@ export interface FirewallInputs {
 }
 
 /** A filtered family: who filters it and the ports that still get through. */
-export interface FamilyGuard {
+interface FamilyGuard {
   by: string[];
   accepted: PortRanges;
 }
 
 /** `null` = nothing filters this family. */
-export function familyGuard(family: Family, input: FirewallInputs): FamilyGuard | null {
+function familyGuard(family: Family, input: FirewallInputs): FamilyGuard | null {
   if (input.ufw !== null && /Status:\s*active/i.test(input.ufw)) return { by: ["ufw"], accepted: ufwAcceptedPorts(input.ufw, family) };
   const iptables = family === "ip" ? input.iptables4 : input.iptables6;
   const by: string[] = [];
