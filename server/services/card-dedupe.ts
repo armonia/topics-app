@@ -120,6 +120,11 @@ export type AutomationVerdict =
  * `blocks` or `source` and a dry replay on the real board refuses no card a
  * person asked for. Flip it with `TOPICS_AUTOMATION_GATE=enforce`.
  */
+/** `TOPICS_AUTOMATION_GATE=off` skips the whole gate (test servers seed repeated titles). */
+export function automationGateOff(): boolean {
+  return (process.env.TOPICS_AUTOMATION_GATE ?? "").trim().toLowerCase() === "off";
+}
+
 export function automationGateEnforced(): boolean {
   return (process.env.TOPICS_AUTOMATION_GATE ?? "").trim().toLowerCase() === "enforce";
 }
@@ -141,7 +146,7 @@ export function gateAutomationCard(
   svc: Pick<TaskService, "findOpenTwin" | "findDuplicates" | "addComment" | "get">,
   req: AutomationCardRequest,
 ): AutomationVerdict {
-  if (!isAutomationCreator(req.createdBy)) return { kind: "proceed" };
+  if (!isAutomationCreator(req.createdBy) || automationGateOff()) return { kind: "proceed" };
   const text = req.text.trim();
   const fingerprint = (req.fingerprint ?? "").trim();
   if (!req.allowDuplicate && (text || fingerprint)) {
