@@ -402,3 +402,12 @@ describe('limitDerivation', () => {
     expect(limitDerivation(stateWith(2, { cap: { auto: false, max: 0, mode: 'count', budgetShare: 0.8 } }))).toBe(null);
   });
 });
+
+describe('nodeStatusLine RAM note', () => {
+  test('a node that reported no RAM says so on its line', async () => {
+    const { nodeStatusLine } = await import('./dispatchLoad');
+    const tr = (k: string, v?: Record<string, string | number>) => `${k}:${v?.name}`;
+    expect(nodeStatusLine([{ name: 'PC', online: true, slots: 4, used: 1, ramNote: 'RAM non riportata' }], tr)).toBe('board.gauge.nodeFree:PC (RAM non riportata)'); // allow-italian: the text a person reads
+    expect(nodeStatusLine([{ name: 'PC', online: true, slots: 4, used: 1 }], tr)).toBe('board.gauge.nodeFree:PC');
+  });
+});

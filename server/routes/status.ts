@@ -3,6 +3,7 @@ import { existsSync, statSync, readFileSync } from "fs";
 import { join } from "path";
 import net from "net";
 import type { AppContext, RouteHandler } from "../types";
+import { readAvailableMemoryMb } from "../lib/available-memory";
 import { getFleetUsage } from "../lib/fleet-usage";
 import { machineSharesNow } from "../services/dispatch-capacity";
 import { serverSpawnCounts } from "../lib/spawn-metrics";
@@ -223,7 +224,9 @@ export function createStatusRouter(ctx: AppContext): RouteHandler {
     // `worktreeStandard: 1` tells a primary this server speaks the worktree routes
     // (`routes/nodes-worktrees.ts`); a node without it is skipped, never asked.
     if (method === "GET" && pathname === "/api/version") {
-      return new Response(JSON.stringify({ version: readAppVersion(), worktreeStandard: 1, hostname: os.hostname(), freeMemoryMb: Math.floor(os.freemem() / (1024 * 1024)) }), {
+      // Left out when the platform has no reliable figure: the primary then keeps the declared seats.
+      const freeMemoryMb = readAvailableMemoryMb();
+      return new Response(JSON.stringify({ version: readAppVersion(), worktreeStandard: 1, hostname: os.hostname(), ...(freeMemoryMb !== null ? { freeMemoryMb } : {}) }), {
         headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
       });
     }
