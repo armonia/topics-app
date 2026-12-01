@@ -555,7 +555,7 @@ describe("Linux firewall written straight into the kernel", () => {
   test("a firewall on IPv4 alone stays on, while the ports bound on every address answer over IPv6", async () => {
     const v4only = await probeMachineSecurity(envOf("linux", { ...NODE_ANSWERS, "ip6tables -S": OPEN }));
     expect(v4only.access_facts?.firewall).toBe(true);
-    expect(v4only.checks.find((c) => c.key === "access")).toMatchObject({ status: "warn", detail: "Firewall spento, solo chiave SSH, 8 porte aperte" });
+    expect(v4only.checks.find((c) => c.key === "access")).toMatchObject({ status: "ok", detail: "Solo chiave SSH, 8 porte aperte, firewall iptables" });
     // An nftables table of the inet family guards both, with nothing in iptables.
     const bothFamilies = "table inet filter {\n\tchain input {\n\t\ttype filter hook input priority filter; policy drop;\n\t}\n}\n";
     const native = await probeMachineSecurity(envOf("linux", { ...NODE_ANSWERS, "iptables -S": OPEN, "ip6tables -S": OPEN, "nft list ruleset": res(bothFamilies) }));
