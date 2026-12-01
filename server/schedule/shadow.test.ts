@@ -14,6 +14,8 @@ import { listWouldRun } from "./shadow";
 import { createCronRouter } from "../routes/cron";
 import { createAgentConfigRouter, type Paths } from "../routes/agent-config";
 import { freshDb, PID } from "../services/tasks-test-db";
+import { jobsInput } from "../routes/system-health";
+import { jobsWithoutProof } from "../services/topics-check-daily";
 
 const MIGRATIONS = join(import.meta.dir, "../db/migrations");
 const FILES = ["20261014225051-scheduled-cards.sql", "20261121105631-scheduled-jobs.sql", "20261126180000-scheduled-delivery-guards.sql", "20261128222054-scheduled-jobs-next-run-zone.sql", "20261129120000-scheduled-jobs-shadow.sql"];
@@ -126,5 +128,82 @@ describe("old routes refuse an id that lives in Topics", () => {
     const res = (await router(new Request(url, { method: "POST", body: JSON.stringify({ id: "mine", paused: false }) }), url, url.pathname, "POST"))!;
     expect(res.status).toBe(409);
     expect(((await res.json()) as { error: string }).error).toContain("/api/scheduled-jobs/mine");
+  });
+});
+
+describe("a trial job does not own its id (R33)", () => {
+  const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+  const matchRoute = (pathname: string, pattern: string): Record<string, string> | null => {
+    const p = pattern.split("/"), a = pathname.split("/");
+    if (p.length !== a.length) return null;
+    const params: Record<string, string> = {};
+    for (let i = 0; i < p.length; i++) {
+      if (p[i]!.startsWith(":")) params[p[i]!.slice(1)] = decodeURIComponent(a[i]!);
+      else if (p[i] !== a[i]) return null;
+    }
+    return params;
+  };
+
+  test("the old routes still manage a shadow id and the list keeps it", async () => {
+    addJob("trial", 1);
+    const calls: string[][] = [];
+    const list = JSON.stringify({ jobs: [{ id: "trial", name: "trial" }] });
+    const router = createCronRouter({ readJSON: (r: Request) => r.json(), json, matchRoute, broadcastToAll: () => {}, db } as never,
+      async (args) => { calls.push(args); return { ok: true, stdout: list }; });
+    const send = async (method: string, path: string, body?: unknown) => {
+      const url = new URL(`http://x${path}`);
+      return (await router(new Request(url, body === undefined ? { method } : { method, body: JSON.stringify(body) }), url, url.pathname, method))!;
+    };
+    expect((await send("PATCH", "/api/cron/jobs/trial", { enabled: true })).status).toBe(200);
+    for (const [method, path] of [["POST", "/api/cron/jobs/trial/run"], ["DELETE", "/api/cron/jobs/trial"]] as const) {
+      const res = await send(method, path);
+      expect(JSON.stringify(await res.json())).not.toContain("/api/scheduled-jobs/trial");
+    }
+    const listed = (await (await send("GET", "/api/cron/jobs")).json()) as { jobs: { id: string }[] };
+    expect(listed.jobs.map((j) => j.id)).toEqual(["trial"]);
+    expect(calls.length).toBeGreaterThan(0);
+  });
+
+  test("agent-config job write does not answer 409 for a shadow id", async () => {
+    addJob("trial", 1);
+    const router = createAgentConfigRouter({ json, db } as never, () => ({ home: "/nonexistent" }) as unknown as Paths);
+    const url = new URL("http://x/api/agent-config/job");
+    const res = (await router(new Request(url, { method: "POST", body: JSON.stringify({ id: "trial", paused: false }) }), url, url.pathname, "POST"))!;
+    expect(res.status).not.toBe(409);
+  });
+
+  test("health and the daily reading skip a shadow job", () => {
+    addJob("trial", 1);
+    db.prepare("UPDATE scheduled_jobs SET action_json = ? WHERE id = 'trial'").run(JSON.stringify({ kind: "agent" }));
+    addJob("real", 0);
+    db.prepare("UPDATE scheduled_jobs SET action_json = ? WHERE id = 'real'").run(JSON.stringify({ kind: "agent" }));
+    expect(jobsInput(db as never).map((j) => j.id)).toEqual(["real"]);
+    expect(jobsWithoutProof(db, []).items.map((j) => j.name)).toEqual(["real"]);
+  });
+
+  test("a deleted shadow id can be created again, a deleted real one cannot", () => {
+    const service = createJobsService(db, { engine: createScheduleEngine(db, { executors: {}, now: () => clock }), now: () => clock } as never);
+    const input = { name: "n", schedule: { kind: "every", minutes: 10 }, action: COMMAND, shadow: true, id: "again" };
+    service.create(input as never);
+    service.remove("again");
+    expect(service.create(input as never).id).toBe("again");
+    service.create({ ...input, id: "solid", shadow: false } as never);
+    service.remove("solid");
+    expect(() => service.create({ ...input, id: "solid", shadow: false } as never)).toThrow();
+  });
+
+  test("leaving shadow needs a handover reason", () => {
+    const service = createJobsService(db, { engine: createScheduleEngine(db, { executors: {}, now: () => clock }), now: () => clock } as never);
+    service.create({ name: "n", schedule: { kind: "every", minutes: 10 }, action: COMMAND, shadow: true, id: "x1" } as never);
+    expect(() => service.update("x1", { shadow: false } as never)).toThrow();
+    expect(service.update("x1", { shadow: false, handoverReason: "trial passed" } as never).shadow).toBe(false);
+  });
+
+  test("history pruning drops old shadow runs", () => {
+    const engine = createScheduleEngine(db, { executors: { command: executor }, now: () => clock });
+    addJob("trial", 1);
+    db.prepare("INSERT INTO scheduled_shadow_runs (id, job_id, occurrence_key, scheduled_for, created_at) VALUES ('old', 'trial', 'k', '2020-01-01T00:00:00.000Z', '2020-01-01T00:00:00.000Z')").run();
+    engine.tick();
+    expect(db.query("SELECT 1 FROM scheduled_shadow_runs WHERE id = 'old'").get()).toBeNull();
   });
 });
