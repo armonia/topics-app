@@ -215,9 +215,7 @@ export function createCures(deps: CureDeps) {
     if (investigated(p, inv.boardId)) return "skipped";
     const opened = openedToday(inv.boardId, day);
     if (opened >= inv.perDay) {
-      const line = `Tetto di ${inv.perDay} indagini al giorno raggiunto: non apro un'altra card per questo problema.`; // allow-italian: board comment
-      // The cap stays in the report for as long as it holds; the line on the card is written once a day.
-      if (!db.query("SELECT 1 FROM task_comments WHERE task_id = ? AND content = ? AND substr(created_at, 1, 10) = ?").get(p.taskId, line, day)) note(p.taskId, line);
+      // The cap is in the report only: a line on the card was noise on cards in review.
       return "capped";
     }
     const card = svc.create({
