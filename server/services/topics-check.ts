@@ -16,6 +16,7 @@ import { hostname } from "node:os";
 import { getAppSettings } from "./app-settings";
 import { runBounded } from "../lib/machine-security-env";
 import { NODE_UNREACHABLE_ERROR, statusEventEnters, WAITING_MEMORY_REASON, type QueueReason, type QueueReasonKind } from "../../shared/board";
+import { pausedBoardNotes } from "./topics-check-silent-nodes";
 import { createTasksShared } from "./tasks/shared";
 import { PLAN_SPENT_NOTE } from "./task-dispatcher-support";
 
@@ -456,6 +457,13 @@ export function summarizeCures(reports: readonly CureReport[] = []): CureSummary
   return { cured: keys("cured"), investigated: keys("investigated"), capped: keys("capped"), notes: reports.flatMap((r) => (r.note ? [r.note] : [])) };
 }
 
+/** The paused board choices outlive the round that paused them: add their standing lines, once each. */
+function withPausedNotes(c: CureSummary, db: Database, at: number): CureSummary {
+  let standing: string[] = [];
+  try { standing = pausedBoardNotes(db, at); } catch { /* table absent on an old schema: nothing paused */ }
+  return { ...c, notes: [...new Set([...c.notes, ...standing])] };
+}
+
 export interface TopicsCheckRound {
   /** One round: sample, run the proofs, store, trim. Returns the voices. A round already in flight is joined, never doubled. */
   tick(): Promise<Voice[]>;
@@ -493,7 +501,7 @@ export function createTopicsCheck(opts: { db: Database; now?: () => number; sett
       const at = now();
       const lastAt = (db.query("SELECT MAX(at) AS at FROM topics_check_samples").get() as { at: number | null }).at;
       const window = readSamples(db, oldestUsed(at, s));
-      return { at: lastAt, ...roundState(lastAt === null ? [] : [{ at: lastAt }], at), voices: voices(window, s), cures: summarizeCures(window.at(-1)?.cures) };
+      return { at: lastAt, ...roundState(lastAt === null ? [] : [{ at: lastAt }], at), voices: voices(window, s), cures: withPausedNotes(summarizeCures(window.at(-1)?.cures), db, at) };
     },
   };
 }
