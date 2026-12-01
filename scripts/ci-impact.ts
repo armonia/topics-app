@@ -183,7 +183,16 @@ export function withTreeGuards(tests: string[], cwd: string): string[] {
   return [...new Set([...tests, ...TREE_GUARD_TESTS.filter((t) => existsSync(join(cwd, t)))])];
 }
 
-export function impactOf(base: string, cwd: string = process.cwd()): Impact {
+/** The branch prefix of the board's integration measure (server/services/own-commits.ts). */
+export const INTEGRATION_BRANCH_PREFIX = "topics/integrazione-";
+
+export function impactOf(base: string, cwd: string = process.cwd(), headRef: string = process.env.GITHUB_HEAD_REF ?? ""): Impact {
+  // The integration lot is the gate before a land: it runs the whole tier, like main, and so
+  // it may leave the judged mark. A pull request reduced to its diff is only the fast verdict.
+  if (headRef.startsWith(INTEGRATION_BRANCH_PREFIX)) {
+    const reason = "integration lot: the whole tier runs before the land";
+    return { e2e: { kind: "full", reason }, unit: { kind: "full", reason }, reduced: false };
+  }
   const diff = changedFiles(base, cwd);
   if (!diff) {
     const reason = "no merge base with the base branch";
