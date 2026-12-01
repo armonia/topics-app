@@ -59,6 +59,8 @@ test.describe("Board: a frame's field reaches the card", () => {
     const other = await seed(page, otherText);
     for (let i = 0; i < 4; i++) await seed(page, `Live ${label} filler ${i} ${stamp}`);
     await resetPaneStore(page.request, ["__board__"]);
+    // These tests are about live fields, not folding: a blocked card must stay in the column.
+    await page.addInitScript((id) => localStorage.setItem(`topics.board.deferHorizonHours:${id}`, "0"), BOARD_ID);
     await page.goto("/");
     await page.waitForSelector('[aria-label="Topics sidebar"]', { state: "visible", timeout: 20_000 });
     await page.locator('[data-pane-id="__board__"]').first().click();

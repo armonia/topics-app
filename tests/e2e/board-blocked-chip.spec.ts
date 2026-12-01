@@ -22,6 +22,11 @@ import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 
+/** A card blocked by an open one is folded into the «more ahead» row: open it. */
+async function openLaterRow(page: Page, column = "todo") {
+  await page.getByTestId(`kanban-column-later-toggle-${column}`).getByRole("button").click();
+}
+
 hermetic(test);
 
 const BASE = E2E_BASE;
@@ -118,6 +123,7 @@ test.describe("Chip «aspetta: …» · bloccante fuori dalla lista", () => {
     await page.goto("/");
     await openProjectBoard(page);
 
+    await openLaterRow(page);
     const card = page.locator(`[data-task-card="${dipendente.id}"]`);
     await expect(card).toBeVisible({ timeout: 10000 });
     // The board carries TWO cards (the epic and the dependent one): the blocker
@@ -190,6 +196,7 @@ test.describe("Chip «aspetta: …» · bloccante fuori dalla lista", () => {
     await page.goto("/");
     await openProjectBoard(page);
 
+    await openLaterRow(page);
     const card = page.locator(`[data-task-card="${blocked.id}"]`);
     await expect(card).toBeVisible({ timeout: 10000 });
     await expect(card.getByTestId("card-blocked-by")).toContainText(`aspetta: ${SHORT_BLOCKER}`);
