@@ -283,6 +283,29 @@ export function purgeTopicFromUiState(
 }
 
 /**
+ * A pinned project is the `project:<path>` key in `sidebar-state.pinnedItems`.
+ * The sidebar seeds a row for every such key whether or not a project still
+ * lives at that path, so a project archived or deleted while pinned stayed on
+ * screen forever (card 51cb029a). Archiving or deleting the project drops its
+ * pin; `pinnedLayout` reconciles against `pinnedItems` on the client.
+ */
+export function removeProjectPinFromUiStateValue(parsed: any, projectPath: string): boolean {
+  if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.pinnedItems)) return false;
+  const key = `project:${projectPath}`;
+  if (!parsed.pinnedItems.includes(key)) return false;
+  parsed.pinnedItems = parsed.pinnedItems.filter((id: unknown) => id !== key);
+  return true;
+}
+
+export function unpinProjectFromUiState(
+  db: import("bun:sqlite").Database,
+  broadcastToAll: (msg: any) => void,
+  projectPath: string,
+): { ok: true } | { ok: false; error: string } {
+  return mutateAllUiState(db, broadcastToAll, "unpinProjectFromUiState", projectPath, removeProjectPinFromUiStateValue);
+}
+
+/**
  * Unarchive: retract the close markers left by the purge. Best-effort by
  * design — unlike the purge, a failure here can't leave the topic in a
  * half-archived state, so it must never turn a successful unarchive into a
