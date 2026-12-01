@@ -35,7 +35,7 @@ import { setProviderHold } from "../lib/provider-hold";
 import { BRANCH_NOWHERE_REASON, carriedBranch, UNPLANTED_DELIVERY_COMMIT } from "./branch-on-origin";
 import type { BundleReach } from "./branch-on-origin";
 import { defaultLifecycleHooks, type HookOutcome, type LifecycleHookRunner } from "./lifecycle-hooks";
-import { nodeRunDescription, withNodeRunLanguage } from "./node-run-brief";
+import { nodeRunBrief, nodeRunDescription, withNodeRunLanguage } from "./node-run-brief";
 import type { OutputLanguage } from "../../shared/types";
 import { createRunWithBundle } from "./node-bundle-ladder";
 import { type LaunchEntry, launchesInFlight, type ParkDeps, parkRun, runsOn } from "./task-dispatcher-remote-node-park";
@@ -733,6 +733,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         }
         lastNodeRun.delete(task.id);
       }
+      const brief = nodeRunBrief(task.description, task.bar);
       const runInput: Parameters<typeof node.createRun>[0] = {
         baseUrl,
         token,
@@ -750,7 +751,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
           // confined guest device: the owner's discussion is not part of what it was granted.
           // The board's language rides last: the node has no role prompt and no envelope of ours.
           description: withNodeRunLanguage(
-            policy ? task.description ?? "" : nodeRunDescription(task.description, svc.get(task.id)?.comments ?? []),
+            policy ? brief : nodeRunDescription(brief, svc.get(task.id)?.comments ?? []),
             host.languageOf?.(task.projectId),
           ),
           model: policy?.model ?? task.model ?? settings.model ?? null,

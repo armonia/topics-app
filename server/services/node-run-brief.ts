@@ -15,7 +15,7 @@
  * hands the description to its agent as the task's data, so this is the one
  * road that reaches all of them without waiting for each to be updated.
  */
-import type { TaskComment } from "../../shared/board";
+import { ACCEPTANCE_BAR_LABEL, type TaskComment } from "../../shared/board";
 import type { OutputLanguage } from "../../shared/types";
 import { languageDirective } from "../lib/topics-agent-prompt";
 import { isAgentAuthor } from "../../shared/comment-author";
@@ -59,6 +59,23 @@ function entry(c: TaskComment, limit: number): string {
   // Files live on this machine: the node cannot open them, but it must know they exist.
   const files = c.media?.length ? `\n[+${c.media.length} attached file(s), not carried to this machine]` : "";
   return `[${who}, ${c.createdAt}]\n${clip(c.content, limit)}${files}`;
+}
+
+/**
+ * The card's own words for a node: its description, then its acceptance bar.
+ *
+ * The bar takes the same road as the thread and for the same reason: a field of
+ * its own would be dropped by a node built before it and by the cloud's prompt.
+ * Unlike the thread it also reaches a confined guest device: it is part of what
+ * the card asks for, like the description, not the owner's discussion. A card
+ * without a bar keeps its description byte for byte.
+ */
+export function nodeRunBrief(description: string | null | undefined, bar: string | null | undefined): string {
+  const own = description ?? "";
+  const what = bar?.trim();
+  if (!what) return own;
+  const line = `${ACCEPTANCE_BAR_LABEL} ${what}`;
+  return own.trim() ? `${own.trim()}\n\n${line}` : line;
 }
 
 /**
