@@ -963,7 +963,7 @@ export interface UpdateTaskBody {
   assignee?: string | null;
   text?: string;
   description?: string | null;
-  /** The executable acceptance bar; null clears it. */
+  /** How one sees the card is done (its acceptance bar); null clears it. */
   bar?: string | null;
   kanbanOrder?: number;
   /** «Rimanda a»: a future ISO instant that returns the card from `backlog`
