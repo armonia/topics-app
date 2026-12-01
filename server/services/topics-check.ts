@@ -104,7 +104,12 @@ export interface Move { id: string; at: number; to: string; silent: boolean }
 export interface ProofResult { name: string; ok: boolean; reason: string | null }
 
 export type CureOutcome = "cured" | "investigated" | "capped" | "off" | "skipped";
-export interface CureReport { key: string; outcome: CureOutcome }
+export interface CureReport {
+  key: string;
+  outcome: CureOutcome;
+  /** Service line for cures with no card to write on (machine, silence, how it returns). */
+  note?: string;
+}
 
 export interface Sample {
   at: number;
