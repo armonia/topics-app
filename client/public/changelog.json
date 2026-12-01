@@ -1,5 +1,29 @@
 [
   {
+    "version": "2.5.50",
+    "date": "2026-12-01",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "IPv4 filtered keeps the firewall on, IPv6 gap is its own warning",
+          "en": "",
+          "scope": "security",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "v4-only firewall stays on",
+          "en": "",
+          "scope": "security",
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.48",
     "date": "2026-12-01",
     "sections": {
@@ -16,6 +40,12 @@
           "it": "cross-spawn 7.1: avviso critico nuovo che rendeva rossa la CI",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "niente avviso IPv6 con regole illeggibili, porte dei profili ufw",
+          "en": "",
+          "scope": null,
+          "breaking": false
         },
         {
           "it": "card-forma-minima: the approval of the drawer, recorded where taste is kept",
@@ -38,6 +68,11 @@
       "fixes": [],
       "perf": [],
       "internal": [
+        {
+          "it": "git-env gate: explicit timeout for the repo-wide scan",
+          "en": "",
+          "scope": null
+        },
         {
           "it": "card-forma-minima, la barra arriva a chi lavora la card e le tabelle morte vanno via",
           "en": "",
@@ -111,6 +146,11 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "machine-firewall: unexport unused helpers, tidy bloat baseline",
+          "en": "",
+          "scope": null
         }
       ]
     }
@@ -363,6 +403,11 @@
           "scope": null
         },
         {
+          "it": "Firewall check: reachable ports per IP family, public IPv6 without filter, firewall named in the detail",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "node port 3300 inside the CI firewall, slots 0 honoured, PATCHes retried after a boot hold",
           "en": "",
           "scope": null,
@@ -370,6 +415,16 @@
         },
         {
           "it": "precopy test: read uploaded from move()'s result object",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Machine security: drop dead re-export and parseSsListening, tests import from machine-firewall",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Rename local to pass identifier-language gate",
           "en": "",
           "scope": null
         },
