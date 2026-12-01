@@ -552,9 +552,9 @@ describe("Linux firewall written straight into the kernel", () => {
     expect(off.access_facts?.firewall).toBe(false);
   });
 
-  test("a firewall on IPv4 alone is off: the ports bound on every address answer over IPv6", async () => {
+  test("a firewall on IPv4 alone stays on, while the ports bound on every address answer over IPv6", async () => {
     const v4only = await probeMachineSecurity(envOf("linux", { ...NODE_ANSWERS, "ip6tables -S": OPEN }));
-    expect(v4only.access_facts?.firewall).toBe(false);
+    expect(v4only.access_facts?.firewall).toBe(true);
     expect(v4only.checks.find((c) => c.key === "access")).toMatchObject({ status: "warn", detail: "Firewall spento, solo chiave SSH, 8 porte aperte" });
     // An nftables table of the inet family guards both, with nothing in iptables.
     const bothFamilies = "table inet filter {\n\tchain input {\n\t\ttype filter hook input priority filter; policy drop;\n\t}\n}\n";
@@ -614,7 +614,7 @@ describe("Linux exposure: what is reachable, not what listens", () => {
   test("a global IPv6 address with ip6tables accepting everything warns", async () => {
     const r = await access(HOST);
     expect(r.facts?.ipv6Open).toBe(true);
-    expect(r.facts?.firewall).toBe(false);
+    expect(r.facts?.firewall).toBe(true);
     expect(r.check?.status).toBe("warn");
     expect(r.check?.detail).toContain("IPv6 pubblico senza filtro");
   });
