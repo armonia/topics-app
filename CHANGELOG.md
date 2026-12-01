@@ -2,6 +2,43 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.50 — 2026-12-01
+
+### Correzioni
+- **security** · IPv4 filtered keeps the firewall on, IPv6 gap is its own warning
+
+### Sotto il cofano
+- **security** · v4-only firewall stays on
+
+## 2.5.48 — 2026-12-01
+
+### Sotto il cofano
+- Sonda heap: censimento del DOM staccato e corsa lunga configurabile
+- cross-spawn 7.1: avviso critico nuovo che rendeva rossa la CI
+- niente avviso IPv6 con regole illeggibili, porte dei profili ufw
+- card-forma-minima: the approval of the drawer, recorded where taste is kept
+- card-forma-minima: every task done, the drawer approved
+
+## 2.5.47 — 2026-12-01
+
+### Sotto il cofano
+- git-env gate: explicit timeout for the repo-wide scan
+- card-forma-minima, la barra arriva a chi lavora la card e le tabelle morte vanno via
+- card-forma-minima T1: the card's bar reaches whoever works it
+- card-forma-minima T3: drop three card tables nobody reads
+- card-forma-minima T2: the bar is read and written in the card's drawer
+- change «ti aspetta, un solo conto» (una regola, un elenco, un numero, un revisore)
+- card-forma-minima T1: the bar reaches a card worked by a node
+- card-forma-minima T2: a bar field left alone does not undo one written meanwhile
+- card-forma-minima T1: the agent checks the bar before it delivers
+- card-forma-minima T2: the bar is read first, and where the delivery is decided
+- card-forma-minima T2: one Italian name less in the baseline
+- card-forma-minima T2: the field test proves that nothing was saved
+- card-forma-minima: first of the details, and a red clause is work left
+- tetto di 10 minuti alla suite dei file toccati, con i file più lenti nominati
+- dichiara cosa copre il tetto di durata
+- machine-firewall: unexport unused helpers, tidy bloat baseline
+
 ## 2.5.46 — 2026-11-30
 
 ### Sotto il cofano
@@ -33,6 +70,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Identifier gate: lock in the lower baseline
 - Bloat baseline: record the sizes already on main after the realign
 - Register the words main left out of the identifier-language list
+- Tail window: a short read is the end of the file, never loop on it
 - A 409 on one retired mirror no longer stops the sweep of the whole node (#2065)
 - topics/neat-ocean (card 37db7d1a) (#2050)
 - topics/olive-stone (card c78fe0c8) (#2051)
@@ -48,8 +86,11 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - topics/harmonic-eagle (card f33c9d38) (#2094)
 - Rigenera il manifest delle migration dopo il riporto
 - Fix server typecheck: destructure uploaded in primary-switch-precopy test
+- Firewall check: reachable ports per IP family, public IPv6 without filter, firewall named in the detail
 - node port 3300 inside the CI firewall, slots 0 honoured, PATCHes retried after a boot hold
 - precopy test: read uploaded from move()'s result object
+- Machine security: drop dead re-export and parseSsListening, tests import from machine-firewall
+- Rename local to pass identifier-language gate
 - topics/lucid-pyre (card 5e7adbea) (#2069)
 
 ## 2.5.45 — 2026-11-30
@@ -176,7 +217,10 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Node row takes the hostname the node reports, so a primary switch finds a node paired through a tunnel
 - Devices level: one row per physical machine, hub and board data merged on stable host
 - **design** · pin spec-flow 0.8.1 and record the native-tag debt
+- Bound the transcript tail reads of the session tracker to a 16 MB window
+- Declare the tail window requirement and what covers it
 - Revert «Merge pull request #1893»: PANE-03b rosso su main solo con questo ramo
+- Rename two identifiers the language gate rejects
 - slow topics list ignores a cancelled GET; undo of a closed tab refocuses it in the store
 - Rimette #1893 su main: PANE-03b non era suo
 - fix the 3 review-blocking defects on "Nodo principale" (T8)
@@ -193,8 +237,10 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Re-pairing finds a renamed node by address; credentials-dir identity accepts the ACL mask; reported hostname is cleaned
 - Rename new identifiers to English words
 - Mail waits: raise dup baseline 5397 -> 5406 after merging main's drift
+- Tail window: tighten the log threshold comment
 - Re-measure the delivery: the previous commit got no CI verdict
 - Mail waits: regenerate migrations manifest in version order after merging main
+- Re-measure: previous CI run had no jobs
 - Il riallineamento riordina il manifest delle migration anche quando main è già dentro il ramo (fusione a mano con merge=union)
 - Re-run CI for the node hostname and identity fixes
 - Riporta sotto i tetti di bloat il riordino del manifest
@@ -205,6 +251,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Lavori programmati: porta della chat vera per l'azione agent, esecutore registrato al boot, testo finale su stdout_tail, archivio al spegnimento
 - Il riordino del manifest migration controlla il commit e la rigenerazione, e lo dice nel log
 - Rilancia la CI: F02 (animazione tool in chat) rosso a vuoto, estraneo a Dispositivi
+- Re-measure: e2e F02 red on an unrelated spec
 - Re-run CI: e2e chat red unrelated to the node hostname and identity changes
 - Realign su origin/main; agent-chat-door test dichiara @covers SCHED-05
 - Bound the group scan's mkdir retry so a dead TMPDIR cannot spin a leader forever
