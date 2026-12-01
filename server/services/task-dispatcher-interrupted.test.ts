@@ -24,6 +24,7 @@ import { createTaskDispatcher, type DispatcherDeps } from "./task-dispatcher";
 import { createTaskAttemptStore } from "./task-attempts";
 import type { TurnEndInfo } from "../providers/stop-reason";
 import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL } from "../db/test-schema";
+import { ACCEPTANCE_BAR_RULE } from "../../shared/board";
 
 const PID = "alpha-abc123";
 
@@ -265,6 +266,21 @@ describe("il recupero di una card che un umano ha bocciato", () => {
     expect(said).not.toContain("was interrupted");
     // And the card says so, instead of narrating a restart mid-turn.
     expect(h.note("t1").some((c) => c.includes("con la tua bocciatura"))).toBe(true);
+    // This card has no acceptance bar: the resume says nothing about one.
+    expect(said).not.toContain(ACCEPTANCE_BAR_RULE);
+  });
+
+  // The resume is the only message in front of an agent that comes back: the rule about the bar
+  // rides it like the rest of the delivery contract. @covers KANBAN-136
+  it("a card with an acceptance bar repeats what to do with it", async () => {
+    const h = harness();
+    seedRejected(h, "t1", "Manca ancora la riga del totale.");
+    h.db.run("UPDATE tasks SET bar = 'the total is on the last line' WHERE id = 't1'");
+
+    await h.dispatcher.reconcile();
+    await flush();
+
+    expect(h.turns[0]!.content).toContain(`\n${ACCEPTANCE_BAR_RULE}\n`);
   });
 
   it("senza `reopened_actor = 'human'` resta il sollecito di prima", async () => {
