@@ -627,6 +627,14 @@ describe("a silent machine leaves the chosen machines and comes back", () => {
     h.cures.run(withMachines([machine(true, 0)]), T, OFF);
     expect(boardMachine(h.db)).toBe("m9");
   });
+  test("a stay-local card and board keep their silent machine", () => {
+    const h = setup(); board(h.db); h.card("sl", "m9");
+    h.db.run("UPDATE tasks SET stay_local = 1 WHERE id = 'sl'");
+    h.db.run("UPDATE board_settings SET dispatch_stay_local = 1 WHERE project_id = 'work'");
+    expect(h.cures.run(withMachines([machine(false, T.silentNodeHours + 1)]), T, OFF)).toEqual([]);
+    expect(boardMachine(h.db)).toBe("m9");
+    expect((h.db.query("SELECT machine_id AS m FROM tasks WHERE id = 'sl'").get() as { m: string }).m).toBe("m9");
+  });
   test("under the threshold nothing moves", () => {
     const h = setup(); board(h.db); h.card("a", "m9");
     expect(h.cures.run(withMachines([machine(false, 0.5)]), T, OFF)).toEqual([]);
