@@ -740,6 +740,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         // the child is asked to start from; an isolated child's worktree is a
         // checkout of the same project, with the same `.claude/agents`.
         const resolved = resolveSubagentLaunch({
+          prompt,
           call: { model: body.model, agentType: body.agent_type ?? body.agentType, effort: body.effort },
           profiles: agentProfilesFor(cwd),
           parent: {
