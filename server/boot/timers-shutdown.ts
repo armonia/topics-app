@@ -6,6 +6,8 @@ import { startToolOutputBackfill } from "../lib/tool-output-store";
 import { releaseLock } from "../services/daemon-state";
 import { giroIdleGc, IDLE_GC_EVERY_MS } from "../lib/idle-gc";
 import { runIncrementalVacuum, INCREMENTAL_VACUUM_EVERY_MS } from "../lib/db-incremental-vacuum";
+import { createKeepAwake } from "../services/keep-awake";
+import { resolveKeepAwakeEnabled } from "../services/app-settings";
 import { startLoopLagSampler } from "../lib/loop-lag-sampler";
 import { disconnectBridge } from "../routes/terminal";
 import { procFootprintKB } from "../lib/fleet-usage";
@@ -87,6 +89,20 @@ export function bootTimersShutdown(scope: AfterRelay) {
 
 
   /**
+   * The computer does not idle-sleep while a turn is in flight: same signal as
+   * `/__daemon/idle` (`working`), switch in Settings (on by default). The helper
+   * is tied to this process, so a crash releases the assertion too.
+   */
+  const keepAwake = createKeepAwake({
+    enabled: () => resolveKeepAwakeEnabled(),
+    working: async () => (await whatIsStillWorking()).working,
+    log: (line) => console.log(line),
+  });
+  const keepAwakeTimer = setInterval(() => { void keepAwake.tick(); }, 5_000);
+  keepAwakeTimer.unref?.();
+
+
+  /**
    * WHEN THIS PROCESS STOPS ANSWERING, ONE LINE SAYS WHAT WAS TRUE OF IT.
    *
    * The `[HTTP]` line above measures a request from the moment the loop is free
@@ -133,6 +149,8 @@ export function bootTimersShutdown(scope: AfterRelay) {
     clearInterval(relayLicenzaTimer);
     clearInterval(idleGcTimer);
     clearInterval(incrementalVacuumTimer);
+    clearInterval(keepAwakeTimer);
+    keepAwake.release();
     clearInterval(loopLagTimer);
     // First of all: the state file goes away and the port is freed for the next process.
     late.externalProxyStopped = true;
