@@ -46,7 +46,10 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Fix two guard tests red on main's scheduled-jobs files
 - **e2e** · aggiorna durate shard dal nightly del 2026-11-30 [skip ci]
 - topics/harmonic-eagle (card f33c9d38) (#2094)
+- Rigenera il manifest delle migration dopo il riporto
 - Fix server typecheck: destructure uploaded in primary-switch-precopy test
+- node port 3300 inside the CI firewall, slots 0 honoured, PATCHes retried after a boot hold
+- precopy test: read uploaded from move()'s result object
 - topics/lucid-pyre (card 5e7adbea) (#2069)
 
 ## 2.5.45 — 2026-11-30
@@ -59,11 +62,14 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Declare what the occupied-ports test covers
 - Bloat baseline: one more file over 800 lines (tasks-ci-phase.ts) after the realign
 - Model token rotation: drained-node one-shot, root-only env file, settings written as topics, real health check, flock; no server change
+- Lavori programmati 7/8: modo ombra e convivenza col motore esterno
 - Carry bloat/dup baselines through the merge with origin/main (KEEPAWAKE-01)
 - force (approve anyway) clears the red-checks gate only, not the merge-off hold
 - Specify the ports-in-use requirement the occupied-ports test covers
+- Rigenera il manifest delle migration (modo ombra)
 - Riporta origin/main: redComment spostato in ci-phase, soglie aggiornate
 - Primary switch: skip attachments already pre-copied on the receiver (same size and hash)
+- Aggiunge la migration del modo ombra alle liste dei test
 - Primary switch: move the pre-copy helpers to their own module
 - Misura prima della review: il checkout segue il commit riallineato; test del cablaggio e JSDoc sistemati
 - Primary switch: drop an unused import
