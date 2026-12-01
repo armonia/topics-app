@@ -13,7 +13,7 @@ import { initPrimaryRole } from "../lib/primary-role";
 import { countRows, INCOMING_DIR, sha256File, snapshotDatabase, type SwitchManifest } from "../lib/primary-switch";
 import { RESTORE_STATUS_FILE } from "../lib/primary-switch-markers";
 import {
-  createNodePrimaryRouter, isPrimaryConfirmPath, NODE_PRIMARY_COMMIT_PATH, NODE_PRIMARY_CONFIRM_PATH, NODE_PRIMARY_INCOMING_PATH, PRIMARY_CONFIRM_HEADER,
+  createNodePrimaryRouter, isPrimaryConfirmPath, NODE_PRIMARY_COMMIT_PATH, NODE_PRIMARY_CONFIRM_PATH, NODE_PRIMARY_HAVE_PATH, NODE_PRIMARY_INCOMING_PATH, PRIMARY_CONFIRM_HEADER,
 } from "./nodes-primary";
 import type { AppContext } from "../types";
 
@@ -64,6 +64,19 @@ describe("nodes-primary routes", () => {
       expect(res.status).toBe(403);
       expect(((await res.json()) as { code: string }).code).toBe("not_channel");
     }
+  });
+
+  test("a file that exists only in the receiver's own media folder is listed as already there", async () => {
+    const s = setup("dev-primary");
+    const file = join(s.root, "app-data", "media", "held.png");
+    mkdirSync(join(file, ".."), { recursive: true });
+    writeFileSync(file, "held bytes");
+    const files = [
+      { name: "media/held.png", size: 10, sha256: createHash("sha256").update("held bytes").digest("hex") },
+      { name: "media/absent.png", size: 10, sha256: createHash("sha256").update("held bytes").digest("hex") },
+    ];
+    const res = await s.call(NODE_PRIMARY_HAVE_PATH, "POST", JSON.stringify({ files }));
+    expect(((await res.json()) as { have: string[] }).have).toEqual(["media/held.png"]);
   });
 
   test("a bad name or an out of order chunk is refused", async () => {

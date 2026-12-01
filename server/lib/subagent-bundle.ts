@@ -41,7 +41,7 @@ import type { GitRunner } from "../services/own-commits";
  * `commit-tree` on a machine that has none.
  */
 const snapshotGit: GitRunner = (cwd, args, opts) =>
-  runGit(cwd, args, { timeoutMs: SPAWN_TIMEOUT.commit, identity: true, env: { GIT_TERMINAL_PROMPT: "0", ...opts?.env } });
+  runGit(cwd, args, { timeoutMs: SPAWN_TIMEOUT.commit, identity: true, env: { GIT_TERMINAL_PROMPT: "0", ...opts?.env }, ...(opts?.stdin !== undefined ? { stdin: opts.stdin } : {}) });
 
 export interface ParentSnapshotInput {
   /** The parent's own checkout. Never written to beyond a ref that is removed before returning. */

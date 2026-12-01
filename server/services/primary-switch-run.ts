@@ -81,6 +81,8 @@ export interface PrimarySwitchDeps {
   setFence: (retired: RetiredState | null) => void;
   upload: (name: string, offset: number, bytes: Uint8Array) => Promise<void>;
   commit: (manifest: SwitchManifest) => Promise<CommitAnswer>;
+  /** Names the receiver already holds pre-copied with the same size and hash: those are not shipped again. Absent = ship everything. */
+  alreadyThere?: (files: SwitchManifest["files"], note?: (line: string) => void) => Promise<string[]>;
   /** Asks the receiver how its restore went, with the commit's secret. */
   confirm: (secret: string) => Promise<ConfirmAnswer>;
   /** Tells the receiver to drop a restore that failed; true once it did. */
@@ -104,6 +106,8 @@ export interface SwitchReport {
   error?: string;
   /** A switch that succeeded with something for a person to fix on the new primary (its replica did not start). */
   warning?: string;
+  /** Set when the lookup of pre-copied files failed and everything was shipped again. */
+  lookupNote?: string;
   epoch?: number;
   target: SwitchTarget;
   counts?: RowCounts;
@@ -140,6 +144,7 @@ export async function runPrimarySwitch(deps: PrimarySwitchDeps): Promise<SwitchR
   const now = deps.now ?? (() => new Date().toISOString());
   const { target } = deps;
   const parked: string[] = [];
+  let lookupNote: string | undefined;
   const base = { target, parked };
 
   if (!deps.role.isPrimary()) return { ...base, ok: false, outcome: "refused", step: "check", error: "this server is not the primary" };
@@ -210,6 +215,7 @@ export async function runPrimarySwitch(deps: PrimarySwitchDeps): Promise<SwitchR
     const attachments = collectAttachmentFiles(
       { stateDir: deps.stateDir, appDataDir: deps.appDataDir, dataDir: deps.dataDir ?? resolveDataDir(deps.stateDir) },
       transcripts,
+      deps.db,
     );
     const sources: BundleSource[] = [{ name: DB_NAME, source: dbCopy }, ...collectStateFiles({ stateDir: deps.stateDir, secretsDir: deps.secretsDir, appDataDir: deps.appDataDir, dataDir: deps.dataDir ?? resolveDataDir(deps.stateDir) }), ...transcripts, ...attachments];
     const files: SwitchManifest["files"] = [];
@@ -228,7 +234,9 @@ export async function runPrimarySwitch(deps: PrimarySwitchDeps): Promise<SwitchR
     };
 
     step = "upload";
-    for (const s of sources) await shipFile(deps, s.name, s.source, deps.chunkBytes ?? DEFAULT_CHUNK);
+    const skip = new Set(deps.alreadyThere ? await deps.alreadyThere(files, (line) => { lookupNote = line; log(`[primary] switch to ${target.name}: ${line}`); }) : []);
+    // The DB is never skipped: its first chunk is what clears the staging folder.
+    for (const s of sources) if (s.name === DB_NAME || !skip.has(s.name)) await shipFile(deps, s.name, s.source, deps.chunkBytes ?? DEFAULT_CHUNK);
 
     step = "seal";
     // On disk BEFORE the commit leaves: from here a crash, a lost answer or a restart boots fenced and as a secondary.
@@ -272,7 +280,7 @@ export async function runPrimarySwitch(deps: PrimarySwitchDeps): Promise<SwitchR
     log(`[primary] handed over to ${target.name} at epoch ${epoch}: ${JSON.stringify(counts)}, ${transcripts.length} transcript files; restarting to set this DB aside`);
     if (warning) log(`[primary] the new primary ${target.name} needs a hand: ${warning}`);
     deps.restartSelf();
-    return { ...base, ok: true, outcome: "switched", step, epoch, counts, files: files.length, transcripts: transcripts.length, bytes, ...(warning ? { warning } : {}) };
+    return { ...base, ok: true, outcome: "switched", step, epoch, counts, files: files.length, transcripts: transcripts.length, bytes, ...(warning ? { warning } : {}), ...(lookupNote ? { lookupNote } : {}) };
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
     // Before the commit was sent nothing left this computer for good: undo. During or after it, do not guess.

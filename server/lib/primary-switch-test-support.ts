@@ -5,7 +5,7 @@
  * (the moment the receiver would have restarted).
  */
 import {
-  applyPendingPrimaryChange, clearRestoreStatus, commitIncoming, confirmsRestore, discardIncoming, readRestoreStatus,
+  applyPendingPrimaryChange, clearRestoreStatus, commitIncoming, confirmsRestore, discardIncoming, namesAlreadyCopied, readRestoreStatus,
   type ReceiveChecks, type SwitchManifest,
 } from "./primary-switch";
 import type { CommitAnswer, ConfirmAnswer } from "../services/primary-switch-run";
@@ -28,6 +28,9 @@ export function localReceiver(dirs: ReceiverDirs, opts: LocalReceiverOptions) {
   const replica = opts.replica ?? {};
   let booted = false;
   return {
+    async alreadyThere(files: SwitchManifest["files"]): Promise<string[]> {
+      return namesAlreadyCopied(dirs.stateDir, files, dirs);
+    },
     async commit(manifest: SwitchManifest): Promise<CommitAnswer> {
       booted = false;
       const v = await commitIncoming(dirs.stateDir, manifest, {

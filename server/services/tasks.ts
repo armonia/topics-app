@@ -704,7 +704,9 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
         now(),
         taskId,
       );
-      return rowToTask(getTaskRow(taskId));
+      const recorded = rowToTask(getTaskRow(taskId));
+      if (state === "pass") { try { opts.onChecksPass?.(recorded); } catch { /* a listener never breaks the write */ } }
+      return recorded;
     },
 
     clearChecksCommit(taskId): boolean {

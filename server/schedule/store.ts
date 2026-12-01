@@ -16,11 +16,21 @@ export interface CommandJobAction {
   timeoutSec: number;
 }
 
-/** `agent` arrives in a later track; the engine already carries its kind. */
+/** What an `agent` job runs: one turn of a chat per occurrence (rules R15 to R20). */
+export interface AgentJobAction {
+  kind: "agent";
+  /** The text the agent reads, WITHOUT the rules block: the engine adds that at send time. */
+  prompt: string;
+  /** `fresh`: a new chat every occurrence (default). `keep`: the same chat across occurrences. */
+  chatMode: "fresh" | "keep";
+  /** Longest a turn may run before it is stopped and the run closes `timeout` (R19). Absent: the engine's default. */
+  timeoutMs?: number;
+}
+
 export type JobAction =
   | { kind: "card"; text: string; status: ScheduledStatus; labels: string[] }
   | CommandJobAction
-  | { kind: "agent"; [key: string]: unknown };
+  | AgentJobAction;
 
 export interface JobPolicy {
   /** Overrides the default catch-up window for this job. */
@@ -37,6 +47,8 @@ export interface ScheduledJobRow {
   awaiting_owner: number;
   /** When the job got its delivery block: older runs are never delivered. */
   deliver_since: string | null;
+  /** 1: the job only writes `would_run` rows and launches nothing (R32). */
+  shadow: number;
 }
 
 export interface RunRow {
@@ -48,7 +60,7 @@ export interface RunRow {
 
 export interface ScheduledJob {
   id: string; name: string; projectId: string | null; schedule: JobSchedule; action: JobAction; policy: JobPolicy;
-  enabled: boolean; nextRunAt: Date | null; deletedAt: string | null;
+  enabled: boolean; nextRunAt: Date | null; deletedAt: string | null; shadow: boolean;
 }
 
 export interface ScheduledRun {
@@ -66,6 +78,7 @@ export function parseJob(row: ScheduledJobRow): ScheduledJob {
     enabled: row.enabled === 1,
     nextRunAt: row.next_run_at ? new Date(row.next_run_at) : null,
     deletedAt: row.deleted_at,
+    shadow: row.shadow === 1,
   };
 }
 

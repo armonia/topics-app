@@ -7,7 +7,8 @@
  */
 import { describe, expect, test } from "bun:test";
 import { E2E_CI_CHECK } from "../../shared/board";
-import { createNodeDeliveryMeter } from "./node-delivery-meter";
+import { createNodeDeliveryMeter, type NodeDeliveryCheckout } from "./node-delivery-meter";
+import { createAutoLander, type AutoLandCard } from "./auto-land";
 import type { ChecksLeg } from "./checks-gate";
 
 const TASK = "card-pc";
@@ -144,6 +145,108 @@ describe("node delivery meter", () => {
     expect(events).toEqual(["checkout", "release"]);
     expect(events.some((e) => e.startsWith("gate"))).toBe(false);
   });
+
+  /**
+   * card a9093b8e (28/11): a node delivery approved for landing, realigned on
+   * main while it was being measured. The realign moves the REAL branch in a
+   * worktree of its own (`taskAutoMerge.realign`); this checkout is detached,
+   * opened on whatever `deliveryCommit` was before that merge. Without
+   * `reattach`, the gate keeps measuring the stale commit and `checksCommit`
+   * never matches `deliveryCommit` again, so the card never lands on its own.
+   */
+  test("a realign mid-measure moves this SAME checkout, not a fresh one: the gate measures the merge, then the card is offered to land", async () => {
+    const events: string[] = [];
+    let onDisk = "pre-realign-sha";
+    let reattachCalls = 0;
+    const checkout: NodeDeliveryCheckout = {
+      cwd: "/tmp/wt",
+      head: async () => onDisk,
+      reattach: async (commit) => { reattachCalls += 1; onDisk = commit; return true; },
+      release: async () => { events.push("release"); },
+    };
+    const m = createNodeDeliveryMeter({
+      readTask: () => inReview,
+      declaredChecks: () => [{ name: E2E_CI_CHECK.name, cmd: E2E_CI_CHECK.cmd }],
+      checkout: async () => checkout,
+      // Stands in for `runChecksGate`: asks the checkout BEFORE the realign
+      // (the stale commit), then again with the commit the realign just
+      // produced — exactly what `tasks-checks-delivery.ts` does once
+      // `taskAutoMerge.realign` answers with a new `commit`.
+      runGate: async (_id, _p, _leg, at) => {
+        const before = await at();
+        events.push(`before@${before?.commit}`);
+        const after = await at("post-realign-sha");
+        events.push(`measured@${after?.commit}`);
+        return { ok: true, comment: "" } as unknown as ChecksLeg;
+      },
+      recapture: async () => { events.push("recapture"); },
+      tryLand: async () => { events.push("land"); },
+      existsSync: () => true,
+    });
+    await m.measure(TASK);
+    expect(reattachCalls).toBe(1);
+    expect(events).toEqual(["before@pre-realign-sha", "measured@post-realign-sha", "release", "recapture", "land"]);
+  });
+
+  /**
+   * card a9093b8e, point 4: the verification the card itself asks for, run
+   * against the REAL `createAutoLander` (the real `autoLandVerdict`), not a
+   * `tryLand` stub that records "land" unconditionally. `recapture` plays the
+   * part of `capturaConsegna`, writing the measured commit back onto the row;
+   * without that write `checksCommit` stays on the pre-realign sha and the
+   * real verdict refuses with `STALE_CHECKS_REASON` instead of landing.
+   */
+  test("a node delivery approved, realigned mid-measure, measured green: lands by itself through the real verdict", async () => {
+    const events: string[] = [];
+    const card: AutoLandCard & { id: string; projectId: string } = {
+      status: "review", labels: [{ label: "invisibile" }],
+      checksState: null, checksCommit: null, checks: null,
+      deliveryBranch: "topics/x", deliveryCommit: "pre-realign-sha",
+      id: TASK, projectId: "p",
+    };
+    const autoLander = createAutoLander({
+      read: () => ({ task: card, comments: [] }),
+      board: () => ({ autoMerge: true, declaredChecks: 1 }),
+      land: () => { events.push("land"); },
+      note: () => {},
+      files: async () => [],
+      personPaths: () => [],
+    });
+    let onDisk = "pre-realign-sha";
+    const checkout: NodeDeliveryCheckout = {
+      cwd: "/tmp/wt",
+      head: async () => onDisk,
+      reattach: async (commit) => { onDisk = commit; return true; },
+      release: async () => { events.push("release"); },
+    };
+    const m = createNodeDeliveryMeter({
+      readTask: () => ({ status: card.status, projectId: card.projectId, deliveryBranch: card.deliveryBranch, deliveryCommit: card.deliveryCommit }),
+      declaredChecks: () => [{ name: E2E_CI_CHECK.name, cmd: E2E_CI_CHECK.cmd }],
+      checkout: async () => checkout,
+      // The realign a pre-review check runs (`task-automerge.ts`'s `realign`) moves
+      // the branch AND the row's `deliveryCommit` before the gate measures again,
+      // same as `tasks-checks-delivery.ts` does for real.
+      runGate: async (_id, _p, _leg, at) => {
+        await at();
+        card.deliveryCommit = "post-realign-sha";
+        await at("post-realign-sha");
+        return { ok: true, comment: "" } as unknown as ChecksLeg;
+      },
+      // What `capturaConsegna` does: the commit actually measured becomes the
+      // card's `checksCommit`, green.
+      recapture: async () => {
+        card.checksCommit = await checkout.head();
+        card.checksState = "pass";
+        card.checks = [{ ok: true, cmd: E2E_CI_CHECK.cmd }];
+      },
+      tryLand: (projectId, taskId) => autoLander.tryLand(projectId, taskId).then(() => undefined),
+      existsSync: () => true,
+    });
+    await m.measure(TASK);
+    expect(card.checksCommit).toBe("post-realign-sha");
+    expect(card.deliveryCommit).toBe("post-realign-sha");
+    expect(events).toEqual(["release", "land"]);
+  });
 });
 
 describe("node delivery meter parallelism", () => {
@@ -173,5 +276,34 @@ describe("node delivery meter parallelism", () => {
     expect(started).toEqual(["a", "b", "c", "d"]);
     for (const id of ["b", "c", "d"]) gates.get(id)!();
     await Promise.all(all);
+  });
+});
+
+describe("node delivery meter, before review", () => {
+  function pre(red: string | null) {
+    const events: string[] = [];
+    const m = createNodeDeliveryMeter({
+      readTask: () => ({ ...inReview, status: "in_progress" }),
+      declaredChecks: () => [{ name: "gates:fast", cmd: "bun run gates:fast" }],
+      checkout: async () => ({ cwd: "/tmp/wt", head: async () => "abc1234", release: async () => { events.push("release"); } }),
+      runGate: async () => { events.push("gate"); return { ok: red === null, comment: "" } as unknown as ChecksLeg; },
+      recapture: async () => { events.push("recapture"); },
+      tryLand: async () => { events.push("land"); },
+      redComment: async () => red,
+      legMs: 1,
+      existsSync: () => true,
+    });
+    return { m, events };
+  }
+
+  test("a red bar is handed back to the agent, and nothing is offered to the land", async () => {
+    const { m, events } = pre("gates:fast rosso");
+    expect(await m.measureBeforeReview(TASK)).toBe("gates:fast rosso");
+    expect(events).not.toContain("land");
+  });
+
+  test("a green bar answers null so the card goes on to review", async () => {
+    const { m } = pre(null);
+    expect(await m.measureBeforeReview(TASK)).toBeNull();
   });
 });

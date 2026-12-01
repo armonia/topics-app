@@ -1117,10 +1117,10 @@ export function defaultDbPath(): string {
 }
 
 /** Git, e SOLO in lettura: il doctor non tocca l'albero di nessuno (regola 4). */
-function git(cwd: string, args: string[]): { code: number; out: string } {
+function git(cwd: string, args: string[], stdin?: string): { code: number; out: string } {
   const verb = args[0] ?? "";
   if (!GIT_READ_VERBS.has(verb)) throw new Error(`git '${verb}' non e' di sola lettura`);
-  const res = spawnSync("git", args, { cwd, encoding: "utf8" });
+  const res = spawnSync("git", args, { cwd, encoding: "utf8", ...(stdin !== undefined ? { input: stdin } : {}) });
   return { code: res.status ?? 1, out: typeof res.stdout === "string" ? res.stdout : "" };
 }
 
@@ -1131,8 +1131,8 @@ function git(cwd: string, args: string[]): { code: number; out: string } {
  * Il cancello di sola-lettura resta quello di sopra — l'helper non decide cosa
  * il doctor puo' eseguire.
  */
-const doctorGitRunner: GitRunner = async (cwd, args) => {
-  const r = git(cwd, args);
+const doctorGitRunner: GitRunner = async (cwd, args, opts) => {
+  const r = git(cwd, args, opts?.stdin);
   return { code: r.code, stdout: r.out };
 };
 

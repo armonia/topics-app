@@ -11,7 +11,7 @@ import { isMirrorCard, CHIP_QUEUED, CHIP_BLOCKED, parkedEdgeEvent } from "./task
 import type { DispatcherCtx } from "./task-dispatcher-context";
 
 export function createBoardEvents(ctx: DispatcherCtx) {
-  const { commandWaits, deps, evaluateNight, graceMs, graceTimers, heldWritten, inFlight, log, pendingResume, recordDelegated, retryWaits, slotWaits, spendHeldNoted, waitingForSlot, shared } = ctx.core;
+  const { commandWaits, deps, evaluateNight, graceMs, graceTimers, heldWritten, inFlight, log, pendingResume, projectPauseHeldNoted, recordDelegated, retryWaits, slotWaits, spendHeldNoted, waitingForSlot, shared } = ctx.core;
 
   function onEnterTodo(projectId: string, taskId: string): void {
     // A fresh entry into Todo is a fresh wait: the overflow's clock starts over.
@@ -82,11 +82,11 @@ export function createBoardEvents(ctx: DispatcherCtx) {
     ctx.queue.notifyMemoryQueue();
   }
 
-  function deferWait(taskId: string, reason: string, minutes?: number, source: "agent" | "machine" = "agent"): Task {
+  function deferWait(taskId: string, reason: string, minutes?: number, source: "agent" | "machine" = "agent", mail?: { until: string; waitId: string }): Task {
     // A pending grace timer would re-tick this task the moment it lands in todo,
     // defeating the wait — clear it (harmless if none is set).
     ctx.queue.clearGrace(taskId);
-    const t = deps.svc.deferForWait({ taskId, reason, minutes, by: "agent", source });
+    const t = deps.svc.deferForWait({ taskId, reason, minutes, by: "agent", source, ...(mail ? { until: mail.until, mailWaitId: mail.waitId } : {}) });
     ctx.queue.emit(t);
     // Il park dell'attesa sfondata è l'UNICO park terminale che non passa da
     // `releaseAndEmit`: lo decide il service, guardando i tetti della serie, e
@@ -138,7 +138,9 @@ export function createBoardEvents(ctx: DispatcherCtx) {
    */
   function markInterrupted(by: string): number {
     try {
-      const ids = [...inFlight.keys()];
+      // A card measured before review has no open run and no slot, but the cut is the same:
+      // without the mark the boot reads it as dragged by hand and leaves it in progress.
+      const ids = [...new Set([...inFlight.keys(), ...ctx.runs.remote.measuringIds()])];
       if (!ids.length) return 0;
       const marcate = deps.svc.markInterrupted({ taskIds: ids, by });
       if (marcate > 0) {
@@ -218,11 +220,13 @@ export function createBoardEvents(ctx: DispatcherCtx) {
     waitingForSlot.clear();
     heldWritten.clear();
     spendHeldNoted.clear();
+    projectPauseHeldNoted.clear();
     pendingResume.clear();
     // Senza questa riga un dispatcher spento resterebbe iscritto e continuerebbe
     // a scrivere chip su un DB che non è più il suo — e i test, che ne creano
     // uno per caso, si passerebbero gli ascoltatori a vicenda.
     ctx.runs.unsubscribeHumanHold();
+    ctx.resume.dispose();
   }
 
   /**

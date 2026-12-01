@@ -1,0 +1,62 @@
+[
+  {
+    "component": "client/src/components/Board/TaskDetail.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "No earlier version: the mail wait banner and list are new (rule P6). Shots come from tests/e2e/mail-wait.spec.ts, run on CI."
+  },
+  {
+    "component": "client/src/components/Chat/ChatPane.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "No earlier version: the mail wait banner and list are new (rule P6). Shots come from tests/e2e/mail-wait.spec.ts, run on CI."
+  },
+  {
+    "component": "client/src/components/MailWaits/MailWaitBanner.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "No earlier version: the mail wait banner and list are new (rule P6). Shots come from tests/e2e/mail-wait.spec.ts, run on CI."
+  },
+  {
+    "component": "client/src/components/MailWaits/MailWaitRow.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "No earlier version: the mail wait banner and list are new (rule P6). Shots come from tests/e2e/mail-wait.spec.ts, run on CI."
+  },
+  {
+    "component": "client/src/components/MailWaits/MailWaitsList.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "No earlier version: the mail wait banner and list are new (rule P6). Shots come from tests/e2e/mail-wait.spec.ts, run on CI."
+  },
+  {
+    "component": "client/src/components/Sidebar/InboxPanel.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "No earlier version: the mail wait banner and list are new (rule P6). Shots come from tests/e2e/mail-wait.spec.ts, run on CI."
+  }
+]
