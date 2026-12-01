@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { AlertTriangle, ChevronRight, Check, ChevronDown, Clock, ListTree, Server, Sparkles, Tag, Timer, UserRound } from 'lucide-react';
 import { Spinner } from '../Shared/Spinner';
@@ -465,20 +465,21 @@ export function DescriptionCard({ cancelKey, descDraft, descOpen, editingDesc, l
  */
 function BarCard({ cancelKey, saveBar, task, tr }: {
   cancelKey: (e: React.KeyboardEvent) => void;
-  saveBar: (draft: string) => Promise<void>;
+  saveBar: (draft: string, from: string) => Promise<void>;
   task: BoardTask;
   tr: (key: string, vars?: Record<string, string | number>) => string;
 }) {
   const [open, toggleOpen] = useSectionOpen('Bar');
   const [draft, setDraft] = useState<string | null>(null);
-  const edit = () => setDraft(task.bar ?? '');
+  const from = useRef('');
+  const edit = () => { from.current = task.bar ?? ''; setDraft(from.current); };
   return (
     <div className="shrink-0 border-b border-app-border px-3 py-2" data-testid="task-bar">
       {draft !== null ? (
         <textarea
           autoFocus value={draft} rows={1} ref={autoGrow}
           onChange={(e) => { setDraft(e.target.value); autoGrow(e.currentTarget); }}
-          onBlur={() => { setDraft(null); void saveBar(draft); }}
+          onBlur={() => { setDraft(null); void saveBar(draft, from.current); }}
           // Claimed here, or the drawer's own Esc closes the whole card: its
           // guard knows the title and the description, not this draft.
           onKeyDown={(e) => { if (e.key === 'Escape') e.preventDefault(); cancelKey(e); }}
@@ -605,7 +606,7 @@ export function TaskDetailsPanel({ addSubtask, addingSub, boardDispatchModel, bu
   prioBtnRef: RefObject<HTMLButtonElement | null>;
   prioMenuOpen: boolean;
   projectId: string;
-  saveBar: (draft: string) => Promise<void>;
+  saveBar: (draft: string, from: string) => Promise<void>;
   saveDesc: () => Promise<void>;
   setDescDraft: Dispatch<SetStateAction<string>>;
   setEditingDesc: Dispatch<SetStateAction<boolean>>;

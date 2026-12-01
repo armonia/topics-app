@@ -140,3 +140,20 @@ test("a card without a bar says so, and a person writes it, corrects it and clea
   await expect(section.getByTestId("task-bar-missing")).toBeVisible();
   await expect.poll(() => barOnServer(request, id)).toBeUndefined();
 });
+
+test("a field opened and left alone does not undo the bar an agent writes meanwhile", async ({ page, request }) => {
+  const id = await createCard(request, "Riordinare i contratti per scadenza");
+  const section = await openDetails(page, id);
+  await section.getByTestId("task-bar-missing").click();
+  await expect(section.getByRole("textbox")).toBeFocused();
+
+  // The drawer has the new card in hand before the person leaves the field.
+  const refreshed = page.waitForResponse((r) => r.request().method() === "GET" && new URL(r.url()).pathname.endsWith(`/tasks/${id}`));
+  const bar = "I contratti sono in ordine di scadenza";
+  expect((await request.patch(`/api/boards/${projectId}/tasks/${id}`, { data: { bar } })).ok()).toBe(true);
+  await (await refreshed).finished();
+
+  await section.getByRole("textbox").blur();
+  await expect(section.getByTestId("task-bar-body")).toHaveText(bar);
+  expect(await barOnServer(request, id)).toBe(bar);
+});
