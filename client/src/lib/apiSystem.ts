@@ -286,6 +286,7 @@ export interface AppBehaviorSettings {
   /** `off` | `topics`: the worktree hooks in the Claude sessions Topics launches. `null` = topics. */
   claudeWorktreeHooks: 'off' | 'topics' | null;
   worktreeQuarantineDays: number | null;
+  commandMaxMinutes: number | null;
   /** IANA zone every time shown to the user is written in. `null` = the device's own zone. */
   timeZone: string | null;
 }
