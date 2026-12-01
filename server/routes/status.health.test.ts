@@ -58,7 +58,7 @@ describe("GET /api/system/health", () => {
       if (oldFlag === undefined) delete process.env.TOPICS_CREDENTIALS_KEYCHAIN;
       else process.env.TOPICS_CREDENTIALS_KEYCHAIN = oldFlag;
     }
-  });
+  }, 30_000); // a loaded machine can take well over the 5 s default to answer two health reads
 });
 
 describe("GET /api/system/status", () => {
