@@ -4,7 +4,7 @@
 import { describe, expect, it } from "bun:test";
 import { percentile, verdictMinutes } from "./ci-latency.ts";
 
-const run = { id: 1, created_at: "2026-11-30T10:00:00Z", conclusion: "success", run_attempt: 1 };
+const run = { id: 1, created_at: "2026-11-30T10:00:00Z", conclusion: "success", run_attempt: 1, head_branch: "topics/example" };
 
 describe("ci-latency", () => {
   it("ends at the last job that decides, ignoring cleanup and skipped jobs", () => {
