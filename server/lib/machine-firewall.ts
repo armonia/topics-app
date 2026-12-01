@@ -252,7 +252,7 @@ export function hasGlobalIpv6(text: string): boolean {
 }
 
 export interface FirewallVerdict {
-  /** On when every family that can be reached is filtered. */
+  /** On when IPv4 is filtered; an unfiltered IPv6 is reported apart by `ipv6Open`. */
   on: boolean;
   /** The firewalls found: `ufw`, `iptables`, `nft`; empty when none filters. */
   by: string[];
@@ -277,5 +277,5 @@ export function assessFirewall(input: FirewallInputs, sockets: ListenSocket[] | 
   const open4 = (sockets ?? []).filter((s) => s.v4 && reach(g4, s.port)).map((s) => s.port);
   const open6 = v6Reachable ? (sockets ?? []).filter((s) => s.v6 && reach(g6, s.port)).map((s) => s.port) : [];
   const by = [...new Set([...(g4?.by ?? []), ...(g6?.by ?? [])])];
-  return { on: g4 !== null && (g6 !== null || !v6Reachable), by, ipv6Open: globalV6 === true && g6 === null && v6Readable, open4, open6 };
+  return { on: g4 !== null, by, ipv6Open: globalV6 === true && g6 === null && v6Readable, open4, open6 };
 }
