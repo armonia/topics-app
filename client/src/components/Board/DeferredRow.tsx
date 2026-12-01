@@ -7,17 +7,17 @@ import { Select } from '../Shared/Select';
 import { DEFAULT_DEFER_HORIZON_HOURS, DEFER_HORIZON_CHOICES } from './deferredCards';
 
 /** The quiet foot of a column: the cards that cannot move yet, folded into one row that opens in place. */
-export function DeferredRow({ colKey, tasks, horizonHours, onHorizon, canFold, renderCard }: {
-  colKey: string; tasks: readonly BoardTask[]; horizonHours: number; canFold: boolean;
+export function DeferredRow({ colKey, tasks, horizonHours, onHorizon, foldable, renderCard }: {
+  colKey: string; tasks: readonly BoardTask[]; horizonHours: number; foldable: number;
   onHorizon: (hours: number) => void; renderCard: (t: BoardTask) => ReactNode;
 }) {
   const tr = useT();
   const [open, setOpen] = useState(false);
   // Folding is off: keep one quiet way back, otherwise the choice could not be undone from the board.
-  if (tasks.length === 0 && horizonHours === 0 && canFold) {
+  if (tasks.length === 0 && horizonHours === 0 && foldable > 0) {
     return (
       <div data-testid={`kanban-column-later-resume-${colKey}`} className="pt-1">
-        <Button variant="ghost" size="sm" onClick={() => onHorizon(DEFAULT_DEFER_HORIZON_HOURS)} className="w-full justify-start">
+        <Button variant="ghost" size="sm" onClick={() => { setOpen(false); onHorizon(DEFAULT_DEFER_HORIZON_HOURS); }} className="w-full justify-start">
           <span className="truncate">{tr('board.later.fold')}</span>
         </Button>
       </div>
