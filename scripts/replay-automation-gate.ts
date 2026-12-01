@@ -19,7 +19,7 @@ import { Database } from "bun:sqlite";
 import { copyFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { normalizeTaskText } from "../shared/task-similarity";
+import { compareTasks, normalizeTaskText } from "../shared/task-similarity";
 import { automationCardReason } from "../shared/agent-card-contract";
 
 interface Row {
@@ -30,7 +30,7 @@ interface Row {
 
 const args = process.argv.slice(2);
 const source = args.find((a) => !a.startsWith("--"));
-if (!source) { console.error("usage: replay-automation-gate.ts <db-path> [--days N] [--product id,id]"); process.exit(2); }
+if (!source) { console.error("usage: replay-automation-gate.ts <db-path> [--days N] [--product id,id] [--expect-born id,id] [--expect-merged id,id]"); process.exit(2); }
 const flag = (name: string) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 const days = Number(flag("--days") ?? 8);
 const product = new Set((flag("--product") ?? "").split(",").filter(Boolean));
@@ -59,7 +59,7 @@ try {
     if (r.parent_task_id) { born.push(r.id); continue; }
     const text = normalizeTaskText(r.text ?? "");
     const twin = rows.find((o) => o.id !== r.id && !dropped.has(o.id) && o.project_id === r.project_id && !o.parent_task_id
-      && aliveAt(o, r.created_at) && (normalizeTaskText(o.text ?? "") === text || (!!keyOf(o) && keyOf(o) === keyOf(r))));
+      && aliveAt(o, r.created_at) && (normalizeTaskText(o.text ?? "") === text || (!!keyOf(o) && keyOf(o) === keyOf(r)) || compareTasks(r.text ?? "", o.text ?? "").duplicate));
     if (twin) { merged.push({ id: r.id, into: twin.id }); dropped.add(r.id); continue; }
     const reason = automationCardReason({
       blocks: r.blocked_by_task_id ? r.id : null, source: r.created_source,
@@ -74,8 +74,23 @@ try {
   console.log(`would be refused (no reason declared): ${refused.length}`);
   const asked = refused.filter((x) => x.person).length;
   console.log(`refused cards a person asked for: ${asked} (enforce only at 0)`);
+  console.log(`default (warn) mode: ${born.length + refused.length} born, ${merged.length} merged, 0 refused`);
+  // Opt-in assertions: ids (prefixes) that must be born, or must fold into a comment, in warn mode.
+  let failed = false;
+  const check = (name: string, want: "born" | "merged") => {
+    for (const p of (flag(name) ?? "").split(",").filter(Boolean)) {
+      const row = rows.find((x) => x.id.startsWith(p));
+      const isMerged = merged.some((m) => m.id.startsWith(p));
+      const ok = !!row && (want === "merged" ? isMerged : !isMerged);
+      if (!ok) failed = true;
+      console.log(`${ok ? "ok" : "FAIL"} ${p}: expected ${want}, ${row ? (isMerged ? "merged" : "born") : "not found"}`);
+    }
+  };
+  check("--expect-born", "born");
+  check("--expect-merged", "merged");
   for (const m of merged.slice(0, 10)) console.log(`  merged ${m.id.slice(0, 8)} -> ${m.into.slice(0, 8)}`);
   db.close();
+  if (failed) process.exitCode = 1;
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
