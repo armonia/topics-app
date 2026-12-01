@@ -21,8 +21,9 @@
  * a reduced pull request does NOT mark its tree as judged (ci.yml): main
  * runs it in full.
  *
- * FAILS OPEN. A changed source file that no spec is linked to, a config or
- * helper that every spec reads, more than MAX_REDUCED specs: `full`.
+ * FAILS OPEN on what every spec reads (config, helpers, workflows) and on more
+ * than MAX_REDUCED specs: `full`. A file no spec is linked to adds only the smoke
+ * on the PR; the push to main and the nightly run the whole tier.
  *
  * USAGE
  *   bun run scripts/ci-impact.ts --base origin/main [--github-output] [--out file.json]
@@ -69,9 +70,6 @@ const EVERYTHING_PATTERNS: readonly RegExp[] = [
 /** Paths a source change can be traced from, to the specs that draw them. */
 const LINKABLE_SOURCE = /^(client\/src|server|shared|relay|cli)\/.*\.(ts|tsx)$/;
 
-/** Tracked files no spec can read: prose and assets. Anything else unlinked is blamed, never skipped. */
-const INERT_FILE = /\.(md|mdx|txt|png|jpe?g|gif|svg|ico|webp|woff2?)$/i;
-
 export type E2eScope = { kind: "full"; reason: string } | { kind: "reduced"; files: string[]; reason: string };
 
 const isTestFile = (f: string) => /\.test\.tsx?$/.test(f);
@@ -113,14 +111,13 @@ export function scopeE2e(
     }
     if (!LINKABLE_SOURCE.test(file)) {
       // A css, sql or shell file is read by the bundle or the test server, with no import path to a spec.
-      if (INERT_FILE.test(file) || read(file) === null) continue;
-      return { kind: "full", reason: `${file} is not traceable to a spec` };
+      // No spec can be named for it: the smoke stands for it on the PR, the push to main runs the whole tier.
+      continue;
     }
     const linked = selectSpecs([file], specs as { file: string; text: string }[]);
     if (linked.length === 0) {
-      // Deleted files and pure type files have no DOM to trace: only a file that still exists is blamed.
-      if (read(file) === null) continue;
-      return { kind: "full", reason: `${file} is linked to no spec (testid, import or area)` };
+      // A file no spec reaches adds nothing to the plan beyond the smoke; the push to main runs the whole tier.
+      continue;
     }
     for (const l of linked) picked.add(l.file);
   }
