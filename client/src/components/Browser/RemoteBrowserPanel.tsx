@@ -301,9 +301,7 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
       id: d.id,
       filename: d.filename,
       state: d.state,
-      detail: d.note === 'downloads-folder-denied'
-        ? tr('downloads.folderDenied', { path: d.savedPath ?? '' })
-        : (d.state === 'progressing' ? formatProgress(d) : undefined) ?? d.savedPath,
+      detail: (d.state === 'progressing' ? formatProgress(d) : undefined) ?? d.savedPath,
       savedPath: d.savedPath,
       percent: d.state === 'progressing' ? downloadPercent(d) : undefined,
     })),
@@ -313,7 +311,7 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
     onClear: dl.clear,
     onOpen: dl.openFile,
     onReveal: dl.reveal,
-  }), [dl, tr]);
+  }), [dl]);
   useReportBrowserActivity(contextId, browser.loading || browser.agentActive);
   // Tab di un task con un login salvato dall'agente: rimettilo, così il reviewer
   // atterra dentro invece che sul muro del login. Solo a pane viva (una URL
