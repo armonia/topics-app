@@ -117,7 +117,19 @@ export async function previewPass(ctx: PassesCtx, opts: { weigh?: boolean } = {}
   const scanned = ctx.canScanRoot() ? await previewRoot(ctx.rootDeps()) : null;
   const population = await ctx.population({ repair: false });
   const outcomes = await planSweep(ctx.previewDeps(population, settings), population.map(asGc));
-  const idByPath = new Map(population.map((w) => [canonicalPath(w.absPath), w.id]));
+  // La passata sui worktree esterni (gc_foreign = merged) nel piano: la stessa
+  // funzione di quella vera, con la rimozione sostituita da un «sì» che annota.
+  // Senza questo il piano mostrava `keep` su voci che il giro poi rimuove.
+  const foreignPlanned = new Set<string>();
+  if (settings.gcForeign === "merged") {
+    await removeMergedForeign(ctx.rows(), {
+      ...ctx.removeForeign,
+      remove: async (id) => { foreignPlanned.add(id); return true; },
+      log: () => undefined,
+    });
+  }
+  for (const id of foreignPlanned) outcomes.set(id, { action: "reap", reason: "worktree esterno già su main, pulito e senza nessuno dentro", slim: false });
+  const idByPath = new Map([...ctx.rows(), ...population].map((w) => [canonicalPath(w.absPath), w.id]));
   const base: RootPlanEntry[] = scanned?.plan ?? population.map((w) => ({
     cls: "tracked", action: "judge", reason: "judged by the sweep",
     absPath: canonicalPath(w.absPath), projectId: w.projectId, rowId: w.id, bytes: null,

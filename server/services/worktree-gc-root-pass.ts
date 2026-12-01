@@ -205,7 +205,7 @@ export interface ForeignDeps {
 /**
  * `gc_foreign = merged`: the adopted worktrees (made by another tool) whose branch
  * is merged into main and whose tree is clean, nobody inside, older than 24 h. The
- * default is `off` and then this never runs. The branch is never touched, and git
+ * default is `merged`; with an explicit `off` this never runs. The branch is never touched, and git
  * itself refuses a dirty or locked folder.
  */
 export async function removeMergedForeign(rows: readonly ForeignRow[], d: ForeignDeps, now: number = Date.now()): Promise<number> {
