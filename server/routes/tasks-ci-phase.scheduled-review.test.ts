@@ -112,4 +112,15 @@ describe("the reviewer's answer to the agent's question", () => {
     expect(said).toContain("ripasso a orario");
     expect(said).not.toContain("i check sono rossi");
   });
+  test("a comment from a controller over the API does not reset the count of automatic send-backs", () => {
+    const { phase, task } = setup();
+    for (let round = 1; round <= 3; round++) {
+      reviewCard(task.id, "abc1234def", []);
+      expect(phase.bounceWithReason(task.projectId, task.id, `red ${round}`)).toBe(true);
+    }
+    svc.addComment({ taskId: task.id, author: "user", content: "hub review note", projectId: task.projectId, origin: "api" });
+    reviewCard(task.id, "abc1234def", []);
+    expect(phase.bounceWithReason(task.projectId, task.id, "red 4")).toBe(false);
+    expect(svc.get(task.id)!.task.status).toBe("review");
+  });
 });
