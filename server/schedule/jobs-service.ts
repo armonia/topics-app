@@ -6,6 +6,7 @@
  * changing or postponing a recurring job never changes its kind, and nothing
  * here archives a recurring job on its own. A job leaves only through `remove`.
  */
+import { listWouldRun } from "./shadow";
 import type { Database } from "bun:sqlite";
 import { firstOccurrence, nextOccurrence, ScheduleError, validateSchedule, zoneUsedBy, type JobSchedule } from "../../shared/schedule";
 import { normalizeCommandAction } from "./command-spec";
@@ -47,13 +48,13 @@ export const AGENT_CREATOR_PREFIX = "agent:";
 
 export interface CreateInput {
   id?: unknown; name?: unknown; projectId?: unknown; schedule?: unknown; action?: unknown;
-  deliver?: unknown; policy?: unknown; enabled?: unknown; createdBy?: unknown;
+  deliver?: unknown; policy?: unknown; enabled?: unknown; createdBy?: unknown; shadow?: unknown;
 }
 export type UpdateInput = Omit<CreateInput, "id" | "createdBy">;
 
 export interface ScheduledJobView {
   id: string; name: string; projectId: string | null; schedule: JobSchedule; action: JobAction; deliver: unknown;
-  policy: JobPolicy; enabled: boolean; nextRunAt: string | null; createdBy: string; createdAt: string; updatedAt: string;
+  policy: JobPolicy; enabled: boolean; shadow: boolean; nextRunAt: string | null; createdBy: string; createdAt: string; updatedAt: string;
   lastRun: RunView | null;
 }
 export interface RunView {
@@ -112,7 +113,7 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
     const last = lastRunOf(row.id);
     return {
       id: job.id, name: job.name, projectId: job.projectId, schedule: job.schedule, action: job.action,
-      deliver: row.deliver_json ? JSON.parse(row.deliver_json) : null, policy: job.policy, enabled: job.enabled,
+      deliver: row.deliver_json ? JSON.parse(row.deliver_json) : null, policy: job.policy, enabled: job.enabled, shadow: job.shadow,
       nextRunAt: row.next_run_at, createdBy: row.created_by, createdAt: row.created_at, updatedAt: row.updated_at,
       lastRun: last ? runView(last) : null,
     };
@@ -149,6 +150,12 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
   const projectOf = (value: unknown): string | null => {
     if (value === undefined || value === null || value === "") return null;
     if (typeof value !== "string") throw new JobsError("projectId must be text.");
+    return value;
+  };
+
+  const shadowOf = (value: unknown, fallback: boolean): boolean => {
+    if (value === undefined) return fallback;
+    if (typeof value !== "boolean") throw new JobsError("shadow must be true or false.");
     return value;
   };
 
@@ -194,10 +201,11 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       const at = now();
       const next = enabled ? firstOccurrence(schedule, at, resolveLocal) : null;
       const deliver = deliverOf(input.deliver);
-      db.prepare(`INSERT INTO scheduled_jobs (id, name, project_id, schedule_json, action_json, deliver_json, deliver_since, policy_json, enabled, awaiting_owner, next_run_at, next_run_zone, created_by, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      const shadow = shadowOf(input.shadow, false);
+      db.prepare(`INSERT INTO scheduled_jobs (id, name, project_id, schedule_json, action_json, deliver_json, deliver_since, policy_json, enabled, awaiting_owner, next_run_at, next_run_zone, created_by, created_at, updated_at, shadow)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(id, name, projectId, JSON.stringify(schedule), JSON.stringify(action), deliver, deliver ? at.toISOString() : null, JSON.stringify(policyOf(input.policy)),
-          enabled ? 1 : 0, pausedByAgent ? 1 : 0, next?.toISOString() ?? null, next ? zoneUsedBy(schedule, resolveLocal) : null, createdBy, at.toISOString(), at.toISOString());
+          enabled ? 1 : 0, pausedByAgent ? 1 : 0, next?.toISOString() ?? null, next ? zoneUsedBy(schedule, resolveLocal) : null, createdBy, at.toISOString(), at.toISOString(), shadow ? 1 : 0);
       if (pausedByAgent) options.onPausedByAgent?.({ id, name });
       return view(read(id)!);
     },
@@ -232,8 +240,9 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       const deliverSince = !deliver ? null : deliver === row.deliver_json ? row.deliver_since : at.toISOString();
       // A person turning the job on is the answer R26 waits for.
       const awaitingOwner = enabled ? 0 : row.awaiting_owner;
-      db.prepare("UPDATE scheduled_jobs SET name=?, project_id=?, schedule_json=?, action_json=?, deliver_json=?, deliver_since=?, policy_json=?, enabled=?, awaiting_owner=?, next_run_at=?, next_run_zone=?, updated_at=? WHERE id=?")
-        .run(name, projectId, JSON.stringify(schedule), JSON.stringify(action), deliver, deliverSince, JSON.stringify(policy), enabled ? 1 : 0, awaitingOwner, next, nextZone, at.toISOString(), id);
+      const shadow = shadowOf(input.shadow, current.shadow);
+      db.prepare("UPDATE scheduled_jobs SET name=?, project_id=?, schedule_json=?, action_json=?, deliver_json=?, deliver_since=?, policy_json=?, enabled=?, awaiting_owner=?, next_run_at=?, next_run_zone=?, updated_at=?, shadow=? WHERE id=?")
+        .run(name, projectId, JSON.stringify(schedule), JSON.stringify(action), deliver, deliverSince, JSON.stringify(policy), enabled ? 1 : 0, awaitingOwner, next, nextZone, at.toISOString(), shadow ? 1 : 0, id);
       if (current.enabled && !enabled) turnedOff(current);
       return view(read(id)!);
     },
@@ -249,6 +258,7 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
 
     runNow(id: string): RunView {
       if (live(id).awaiting_owner) throw new JobsError("This job was created by an agent and waits for the owner to turn it on.", 409);
+      if (live(id).shadow) throw new JobsError("This job is in shadow mode: it only records what it would run.", 409);
       const run = options.engine.runNow(id);
       if (!run) throw new JobsError("The run could not be created.", 409);
       return runView(db.query("SELECT * FROM scheduled_job_runs WHERE id = ?").get(run.id) as RunRow);
@@ -283,7 +293,13 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
     runs(id: string, limit?: number): RunView[] {
       const bounded = Math.min(Math.max(Math.floor(limit ?? DEFAULT_HISTORY_LIMIT) || DEFAULT_HISTORY_LIMIT, 1), MAX_HISTORY_LIMIT);
       if (!read(id)) throw new JobsError("Job not found.", 404);
-      return (db.query("SELECT * FROM scheduled_job_runs WHERE job_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?").all(id, bounded) as RunRow[]).map(runView);
+      const real = (db.query("SELECT * FROM scheduled_job_runs WHERE job_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?").all(id, bounded) as RunRow[]).map(runView);
+      // R32: what a shadow job would have run sits next to its real runs, as `would_run`.
+      const shadow: RunView[] = listWouldRun(db, id, bounded).map((row) => ({
+        id: row.id, jobId: row.job_id, occurrenceKey: row.occurrence_key, scheduledFor: row.scheduled_for, status: row.status, cause: null, reason: null,
+        missedCount: 0, processRef: null, startedAt: null, finishedAt: null, exitCode: null, stdout: null, stderr: null, delivery: null,
+      }));
+      return [...real, ...shadow].slice(0, bounded);
     },
   };
 }
