@@ -1,0 +1,22 @@
+[
+  {
+    "component": "client/src/components/Board/Card.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/DeferredRow.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  }
+]
