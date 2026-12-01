@@ -145,6 +145,8 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   // also the default: it writes git objects into the user's repository on every
   // turn, so it is turned on by hand or not at all.
   turnCheckpointsEnabled: { kind: "bool" },
+  // Keep the computer awake while an agent works. `null` = on (the default).
+  keepAwakeEnabled: { kind: "bool" },
   // The calendar (card aa641133). The switch and the address are two settings
   // on purpose: turning the sync off must not throw away the URL, or every
   // pause costs a trip back to the calendar provider to copy the secret
