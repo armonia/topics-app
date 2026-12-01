@@ -108,7 +108,7 @@ export interface AgentActionOptions {
 const PROMPT_MAX = 20_000;
 
 /** What an `agent` job may say, checked at the API door (R15). */
-export function normalizeAgentAction(input: unknown): AgentJobAction {
+export function normalizeAgentAction(input: unknown, known: KnownAgentChoices = {}): AgentJobAction {
   const value = (input ?? {}) as Record<string, unknown>;
   const prompt = typeof value.prompt === "string" ? value.prompt.trim() : "";
   if (!prompt) throw new ScheduleError("An agent job needs a prompt.");
@@ -119,7 +119,24 @@ export function normalizeAgentAction(input: unknown): AgentJobAction {
   if (timeoutMs !== undefined && timeoutMs !== null && (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs < 60_000)) {
     throw new ScheduleError("timeoutMs must be at least one minute.");
   }
-  return { kind: "agent", prompt, chatMode, ...(typeof timeoutMs === "number" ? { timeoutMs } : {}) };
+  const agentId = optionalName(value.agentId, "agentId");
+  if (agentId && known.agents && !known.agents().includes(agentId)) throw new ScheduleError(`Unknown agent "${agentId}".`);
+  const model = optionalName(value.model, "model");
+  return {
+    kind: "agent", prompt, chatMode, ...(typeof timeoutMs === "number" ? { timeoutMs } : {}),
+    ...(agentId ? { agentId } : {}), ...(model ? { model } : {}),
+  };
+}
+
+/** The agent ids a job may name. A missing list accepts any value (callers with no registry, tests). Models are checked at the route, which can ask the providers. */
+export interface KnownAgentChoices {
+  agents?: () => string[];
+}
+
+function optionalName(value: unknown, field: string): string | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (typeof value !== "string" || !value.trim() || value.length > 200) throw new ScheduleError(`${field} must be a non-empty string.`);
+  return value.trim();
 }
 
 /** `job:<jobId>:<occurrenceKey>`: the anti-duplicate key of one occurrence's turn (R15). */
@@ -202,6 +219,7 @@ export function createAgentAction(db: Database, door: AgentEngineDoor, options: 
             sessionKey,
             messages: [{ role: "user", content: `${AGENT_JOB_RULES_BLOCK}\n\n${action.prompt}` }],
             clientMessageId,
+            ...(action.model ? { model: action.model } : {}),
             scheduledJob: { jobId: job.id, runId: run.id },
           }),
         }),
