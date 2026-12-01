@@ -1,7 +1,7 @@
 /**
  * board-card-bar.spec.ts: how one sees that a card is done (its acceptance bar)
- * is read and written in the drawer, before the description, and read again next
- * to the buttons that decide on a delivery.
+ * is read and written in the drawer, first of its details, and read again next to
+ * the buttons that decide on a delivery.
  *
  * It records video because writing is a behaviour: the field is empty, the
  * person types, the card is opened again and the text is there.
@@ -91,6 +91,8 @@ test("a card with a bar shows it whole, as plain text, without scrolling past th
     // Plain text: the stars and underscores of a command are not Markdown.
     await expect(body).toHaveText(BAR);
     await expect(body, `the whole bar is on screen at ${width}`).toBeInViewport({ ratio: 1 });
+    // Nothing above it: on a card at work, what the session costs takes the whole fold.
+    await expect(page.getByTestId("task-brief-scroll").locator("> *").first()).toHaveAttribute("data-testid", "task-bar");
     // The text wraps: nothing in the section is wider than the section.
     expect(await section.evaluate((el) => el.scrollWidth - el.clientWidth), `overflow at ${width}`).toBeLessThanOrEqual(0);
     await testInfo.attach(`bar-${width}`, { body: await page.screenshot({ path: testInfo.outputPath(`bar-${width}.png`) }), contentType: "image/png" });

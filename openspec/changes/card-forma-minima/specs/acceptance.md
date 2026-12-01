@@ -19,5 +19,5 @@ I file di test segnati (nuovo) nascono con la traccia. Ogni comando esce non-zer
 
 ## Mutazioni (devono diventare rosse)
 - T1: togliere la barra dal kickoff; toglierla da `get_task`; toglierla da ciò che va al nodo; stamparla fuori dalla cornice; stampare una riga anche quando manca; togliere la regola da kickoff, fan-out, ripresa o nodo; darla anche a una card senza barra.
-- T2: togliere la riga della barra dal drawer; rimetterla dopo la descrizione; toglierla da sopra i bottoni; invitare a scriverla su una card chiusa; confrontare la bozza con la card di adesso invece che col testo di partenza; lasciare Esc al drawer.
+- T2: togliere la riga della barra dal drawer; toglierla dal primo posto; toglierla da sopra i bottoni; invitare a scriverla su una card chiusa; confrontare la bozza con la card di adesso invece che col testo di partenza; lasciare Esc al drawer.
 - T3: togliere la DROP di una delle tre tabelle.
