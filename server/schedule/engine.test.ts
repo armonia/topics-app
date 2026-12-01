@@ -183,6 +183,53 @@ describe("a schedule in the zone «local»", () => {
   });
 });
 
+describe("a trip across zones keeps one run per calendar day", () => {
+  const WORK = { kind: "cron", expr: "20 20 * * *", tz: "local" } as const;
+  /** Rome serves the 20:20 of the first day (19:20Z), then the user lands in `to`; returns the run instants after two more days. */
+  function trip(to: string, landAt: string, back?: { zone: string; at: string }) {
+    let zone = "Europe/Rome";
+    const { executor } = fakeCommand();
+    const engine = createScheduleEngine(db, { executors: { command: executor }, now: () => clock, resolveLocal: () => zone });
+    addJob("j", WORK, COMMAND, "2026-12-01T19:20:00.000Z");
+    db.prepare("UPDATE scheduled_jobs SET next_run_zone = 'Europe/Rome' WHERE id = 'j'").run();
+    const step = (iso: string) => { setClock(iso); engine.tick(); for (const r of db.query("SELECT id FROM scheduled_job_runs WHERE status = 'running'").all() as { id: string }[]) engine.finishRun(r.id, "ok"); };
+    step("2026-12-01T19:20:05.000Z");
+    zone = to;
+    step(landAt);
+    for (let h = 0; h < 72; h++) {
+      const at = new Date(Date.parse(landAt) + (h + 1) * 3_600_000);
+      if (back && at.toISOString() >= back.at && zone !== back.zone) { zone = back.zone; }
+      step(at.toISOString());
+    }
+    return runs("j").filter(r => r.status === "ok").map(r => r.scheduled_for as string);
+  }
+  const perDay = (instants: string[], zone: string) => instants.map(i => new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(new Date(i)));
+
+  test("Rome to London: the evening already served is not served again", () => {
+    const got = trip("Europe/London", "2026-12-01T19:30:00.000Z");
+    expect(got).toEqual(["2026-12-01T19:20:00.000Z", "2026-12-02T20:20:00.000Z", "2026-12-03T20:20:00.000Z", "2026-12-04T20:20:00.000Z"].slice(0, got.length));
+    expect(new Set(perDay(got, "Europe/London")).size).toBe(got.length);
+  });
+
+  test("Rome to New York: one run per day, none doubled", () => {
+    const got = trip("America/New_York", "2026-12-01T19:30:00.000Z");
+    expect(got[0]).toBe("2026-12-01T19:20:00.000Z");
+    expect(got[1]).toBe("2026-12-03T01:20:00.000Z");
+    expect(new Set(perDay(got, "America/New_York")).size).toBe(got.length);
+  });
+
+  test("Rome to Dubai after the evening run: the next day is served, once", () => {
+    const got = trip("Asia/Dubai", "2026-12-01T19:30:00.000Z");
+    expect(got.slice(0, 2)).toEqual(["2026-12-01T19:20:00.000Z", "2026-12-02T16:20:00.000Z"]);
+    expect(new Set(perDay(got, "Asia/Dubai")).size).toBe(got.length);
+  });
+
+  test("Dubai back to Rome the same day: no second run", () => {
+    const got = trip("Asia/Dubai", "2026-12-01T19:30:00.000Z", { zone: "Europe/Rome", at: "2026-12-02T08:00:00.000Z" });
+    expect(new Set(perDay(got, "Europe/Rome")).size).toBe(got.length);
+  });
+});
+
 describe("states", () => {
   test("a launch that fails is failed_to_start and the next occurrence runs anyway", () => {
     const bad = fakeCommand("fail");
