@@ -17,6 +17,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - card-forma-minima T1: the card's bar reaches whoever works it
 - card-forma-minima T3: drop three card tables nobody reads
 - card-forma-minima T2: the bar is read and written in the card's drawer
+- change «ti aspetta, un solo conto» (una regola, un elenco, un numero, un revisore)
 - card-forma-minima T1: the bar reaches a card worked by a node
 - card-forma-minima T2: a bar field left alone does not undo one written meanwhile
 - card-forma-minima T1: the agent checks the bar before it delivers
