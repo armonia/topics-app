@@ -634,6 +634,16 @@ describe("a silent machine leaves the chosen machines and comes back", () => {
     expect(rep.note).toContain(`${T.silentNodeHours + 1} h`);
     expect(rep.note).toContain("quando risponde");
   });
+  test("the paused board line outlives the round: the view still carries it later, and drops it when the machine is back", () => {
+    const h = setup(); board(h.db);
+    h.cures.run(withMachines([machine(false, T.silentNodeHours + 1)]), T, OFF);
+    h.db.run("INSERT INTO machines (id, name, hostname, arch, platform, daemon_version, last_heartbeat_at, last_seen_at, created_at, updated_at) VALUES ('m9', 'Box', 'box', 'x64', 'linux', '1', 0, 0, 0, 0)");
+    const view = () => createTopicsCheck({ db: h.db, now: () => NOW + 3 * HOUR, run: (async () => undefined) as never }).current().cures.notes;
+    expect(view().join(" ")).toContain("Box");
+    expect(view().join(" ")).toContain("appena risponde"); // allow-italian: board comment
+    h.cures.run(withMachines([machine(true, 0)]), T, OFF);
+    expect(view()).toEqual([]);
+  });
   test("a stay-local card and board keep their silent machine", () => {
     const h = setup(); board(h.db); h.card("sl", "m9");
     h.db.run("UPDATE tasks SET stay_local = 1 WHERE id = 'sl'");
