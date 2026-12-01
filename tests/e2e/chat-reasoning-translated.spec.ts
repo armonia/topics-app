@@ -49,9 +49,11 @@ let workspace = "";
 test.describe("the reasoning shows in the language of the chat", () => {
   test.describe.configure({ timeout: 120_000 });
 
+  // The fake model keeps the turn open this long after the answer text, so the loader leaves no earlier.
+  const HOLD_MS = 20_000;
   test.beforeAll(async () => {
     // Long enough to read the row and press the control while it is live, then the answer.
-    fake = await startFakeAnthropic({ translated: [{ thinking: REASONING_EN, afterThinkingMs: 4_000, text: ANSWER, holdMs: 20_000 }] });
+    fake = await startFakeAnthropic({ translated: [{ thinking: REASONING_EN, afterThinkingMs: 4_000, text: ANSWER, holdMs: HOLD_MS }] });
     undoFake = installFakeAnthropic(E2E_HOME, fake.baseUrl);
     workspace = mkdtempSync(join(tmpdir(), "reasoning-translated-"));
     expect(await nativeRuntime({ on: true, workspace })).toEqual({ ok: true, connected: true });
@@ -87,7 +89,7 @@ test.describe("the reasoning shows in the language of the chat", () => {
     await expect(toggle).toHaveCount(0);
     await expect(page.getByText("ANSWER-TRANSLATED").last()).toBeVisible({ timeout: 30_000 });
     // The fake model holds the turn open after the text, so give the loader time to go.
-    await expect(page.getByTestId("chat-streaming-indicator")).toHaveCount(0, { timeout: 45_000 });
+    await expect(page.getByTestId("chat-streaming-indicator")).toHaveCount(0, { timeout: HOLD_MS + 10_000 });
     const frames = await framesOf(page);
     judge("translated", frames, { row: true });
 
