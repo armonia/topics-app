@@ -6,8 +6,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { topicsHome } from "../services/daemon-state";
-import { pruneOldBackups, purgeTrash } from "./backup-prune";
-import { backupKeepCount, expiredBackupEntries } from "./backup-retention";
+import { pruneOldBackups, pruneRestartCopies, purgeTrash } from "./backup-prune";
+import { backupKeepCount, expiredBackupEntries, expiredRestartCopies } from "./backup-retention";
 
 const e = (name: string, mtimeMs: number) => ({ id: name, name, mtimeMs });
 const auto = (hash: string, day: string) => `topics-pre-${hash}-${day}.db`;
@@ -91,6 +91,70 @@ describe("pruneOldBackups on a fake home", () => {
       writeFileSync(join(dir, auto("aaaaaaa", "20261101")), "x");
       writeFileSync(join(dir, auto("bbbbbbb", "20261102")), "");
       expect(pruneOldBackups(home, { TOPICS_BACKUP_KEEP: "1" }, Date.UTC(2026, 10, 30))).toEqual([]);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("pre-restart copies in data/backups", () => {
+  const e = (name: string) => ({ id: name, name });
+  const now = Date.UTC(2026, 11, 1);
+  const names = [
+    "topics-2026-11-09-0242-pre-03af6f444a.db.zst",
+    "topics-2026-11-17-0033-pre-4c5aa519bb.db.zst",
+    "topics-2026-11-21-1953-pre-2bce11e847.db.zst",
+    "topics-2026-11-25-0420-pre-0abca04261.db.zst",
+    "topics-2026-11-30-1947-pre-51ce1eba92.db",
+    // mai candidati: snapshot giornaliero, copia nominata a mano, altra famiglia
+    "topics-2026-11-01.db.zst",
+    "topics-2026-11-08-1624-pre-conversazione-condivisa.db.zst",
+    "topics-2026-10-26-pre-465-473.db.zst",
+    "pre-riavvio-2026-10-27-1725.db.zst",
+  ];
+
+  test("le ultime 3 restano, le più vecchie di 7 giorni scadono, gli altri nomi mai", () => {
+    expect(expiredRestartCopies(names.map(e), 3, now).sort()).toEqual([
+      "topics-2026-11-09-0242-pre-03af6f444a.db.zst",
+      "topics-2026-11-17-0033-pre-4c5aa519bb.db.zst",
+    ]);
+  });
+
+  test("mai sotto i 7 giorni, anche oltre le ultime 3", () => {
+    const recent = ["01", "02", "03", "04", "05"].map((h) => e(`topics-2026-11-29-${h}00-pre-abcdef1234.db`));
+    expect(expiredRestartCopies(recent, 3, now)).toEqual([]);
+  });
+
+  test(".db e .db.zst dello stesso nome sono una copia sola", () => {
+    const pair = [e("topics-2026-11-01-0100-pre-abcdef1234.db"), e("topics-2026-11-01-0100-pre-abcdef1234.db.zst")];
+    expect(expiredRestartCopies([...pair, ...names.slice(2, 5).map(e)], 3, now).sort()).toEqual(pair.map((p) => p.id).sort());
+  });
+
+  test("sposta nel cestino interno, con --dry-run non tocca niente", () => {
+    const home = mkdtempSync(join(tmpdir(), "restart-prune-"));
+    try {
+      const dir = join(home, "data-backups");
+      mkdirSync(dir, { recursive: true });
+      for (const n of names) writeFileSync(join(dir, n), "x");
+      const dry = pruneRestartCopies(dir, home, {}, now, { dryRun: true });
+      expect(dry.length).toBe(2);
+      expect(existsSync(join(home, "trash"))).toBe(false);
+      const moved = pruneRestartCopies(dir, home, {}, now);
+      expect(moved.sort()).toEqual(dry.sort());
+      expect(existsSync(join(home, "trash", "20261201", "topics-2026-11-09-0242-pre-03af6f444a.db.zst"))).toBe(true);
+      for (const n of names.slice(2)) expect(existsSync(join(dir, n))).toBe(true);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test("niente si sposta se una copia tenuta è vuota", () => {
+    const home = mkdtempSync(join(tmpdir(), "restart-prune-"));
+    try {
+      const dir = join(home, "b");
+      mkdirSync(dir, { recursive: true });
+      for (const n of names.slice(0, 5)) writeFileSync(join(dir, n), n.endsWith("51ce1eba92.db") ? "" : "x");
+      expect(pruneRestartCopies(dir, home, {}, now)).toEqual([]);
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
