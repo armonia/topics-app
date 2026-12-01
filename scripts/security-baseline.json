@@ -14,15 +14,15 @@
     "06/11: minimatch GHSA-g3hv-75wg-m249 era gia' accettato; npm ha solo cambiato l'id dell'avviso (1244012 -> 1244623). Arriva da typescript-eslint (solo lint): nemmeno typescript-eslint 8.72.1 esce dal range vulnerabile (chiede ^10.2.2, la patch e' 11.0.1).",
     "17/11: accettato picomatch GHSA-fc5q-39xc-vjpf (radice, client, landing). Nessuna versione corretta esiste (<= 4.0.7, first_patched_version null). Arriva solo da tooling di build e lint (knip, tinyglobby, vite, astro, anymatch): nessun pattern glob viene da input di un utente, condizione dell'avviso. Si toglie appena esce la 4.0.8."
   ],
-  "updated": "2026-12-01",
+  "updated": "2026-11-17",
   "advisories": {
     ".": [
       {
-        "package": "cross-spawn",
-        "id": 1250823,
-        "severity": "critical",
-        "title": "cross-spawn: Command injection on Windows when spawning batch files",
-        "url": "https://github.com/advisories/GHSA-ghv9-86vm-4v8m"
+        "package": "picomatch",
+        "id": 1247710,
+        "severity": "high",
+        "title": "picomatch vulnerable to ReDoS through single-branch repeated extglobs",
+        "url": "https://github.com/advisories/GHSA-fc5q-39xc-vjpf"
       },
       {
         "package": "smol-toml",
@@ -33,13 +33,6 @@
       }
     ],
     "client": [
-      {
-        "package": "cross-spawn",
-        "id": 1250823,
-        "severity": "critical",
-        "title": "cross-spawn: Command injection on Windows when spawning batch files",
-        "url": "https://github.com/advisories/GHSA-ghv9-86vm-4v8m"
-      },
       {
         "package": "katex",
         "id": 1241206,
@@ -55,6 +48,13 @@
         "url": "https://github.com/advisories/GHSA-g3hv-75wg-m249"
       },
       {
+        "package": "picomatch",
+        "id": 1247710,
+        "severity": "high",
+        "title": "picomatch vulnerable to ReDoS through single-branch repeated extglobs",
+        "url": "https://github.com/advisories/GHSA-fc5q-39xc-vjpf"
+      },
+      {
         "package": "source-map-js",
         "id": 1241209,
         "severity": "high",
@@ -63,6 +63,13 @@
       }
     ],
     "landing": [
+      {
+        "package": "picomatch",
+        "id": 1247710,
+        "severity": "high",
+        "title": "picomatch vulnerable to ReDoS through single-branch repeated extglobs",
+        "url": "https://github.com/advisories/GHSA-fc5q-39xc-vjpf"
+      },
       {
         "package": "sharp",
         "id": 1241331,
