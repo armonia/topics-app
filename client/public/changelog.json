@@ -1,5 +1,251 @@
 [
   {
+    "version": "2.5.46",
+    "date": "2026-11-30",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Primary switch: break the import cycle between switch and pre-copy helpers",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Nodo cloud: Node si scompatta con --no-same-owner (#2035)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/happy-ruby (card 50d5f97c) (#2017)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/tangled-rampart (card a876f46b) (#2001)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "la stringa dei posti sulla stessa riga, per non far crescere i18n-it",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "posti relativi su ogni macchina, inventario per sessione, congela e sposta (#2044)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Reorder the migrations manifest after the merge",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/weighty-apple (card 868a88bf) (#2042)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/free-jackal (card 530d7271) (#2049)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "name the four delivery checks that sent cards back (#2046)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Cancello del checkout vivo: ignora il corpo di un heredoc (#2047)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Modelli Claude: un CLI trovato solo sul PATH si scansiona davvero (#2053)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/dusty-equator (card 136e04ec) (#2036)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/comely-acorn (card 45ea106d) (#2045)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/genial-snow (card 4d320826) (#2039)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/casual-hedge (card 938de9c6) (#2013)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/fabled-beacon (card 7befe38f) (#1997)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Ship only the primary switch's media working set, not the whole folder (#2059)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/pristine-midge (card fbe1beb5) Renumber duplicate spec ids on realign (#2060)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "write D20 visual proof for 2 file(s)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Allow the keep-awake helper in the spawn-deadline list",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "node-pool: send anthropic-version in the model token probe",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Record the bloat growth main left unrecorded",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "node-pool: test that the model token probe sends anthropic-version",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Identifier gate: know nfd and longest, used by the primary switch working set",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Identifier gate: lock in the lower baseline",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Bloat baseline: record the sizes already on main after the realign",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Register the words main left out of the identifier-language list",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "A 409 on one retired mirror no longer stops the sweep of the whole node (#2065)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/neat-ocean (card 37db7d1a) (#2050)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/olive-stone (card c78fe0c8) (#2051)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "write D20 visual proof for 4 file(s)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Bundle budget: total_assets follows the CI measure of main (10.468.005)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Pairing reuses the machine the server already knew; the boot hold skips the local row",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Open POST /api/nodes/primary/have to the node cookie and surface a refused lookup",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Attachment delivery: long names, NFD, every column, streamed scan",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test keep-awake release at shutdown",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test that a refused pre-copy lookup reaches the switch report and the log",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Fix two guard tests red on main's scheduled-jobs files",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "aggiorna durate shard dal nightly del 2026-11-30 [skip ci]",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "topics/harmonic-eagle (card f33c9d38) (#2094)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Fix server typecheck: destructure uploaded in primary-switch-precopy test",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/lucid-pyre (card 5e7adbea) (#2069)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.45",
     "date": "2026-11-30",
     "sections": {
@@ -21,7 +267,22 @@
       "perf": [],
       "internal": [
         {
+          "it": "Declare what the occupied-ports test covers",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Bloat baseline: one more file over 800 lines (tasks-ci-phase.ts) after the realign",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Model token rotation: drained-node one-shot, root-only env file, settings written as topics, real health check, flock; no server change",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Carry bloat/dup baselines through the merge with origin/main (KEEPAWAKE-01)",
           "en": "",
           "scope": null
         },
@@ -32,7 +293,47 @@
           "breaking": false
         },
         {
+          "it": "Specify the ports-in-use requirement the occupied-ports test covers",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Riporta origin/main: redComment spostato in ci-phase, soglie aggiornate",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Primary switch: skip attachments already pre-copied on the receiver (same size and hash)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Primary switch: move the pre-copy helpers to their own module",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Misura prima della review: il checkout segue il commit riallineato; test del cablaggio e JSDoc sistemati",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Primary switch: drop an unused import",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Spec-flow come mappa unica: requisiti per «tutto sul server» e id senza doppioni (#2027)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Primary switch: ignore the pre-copy folder, document RSYNC_RSH",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Primary switch: keep the pre-copy folder name private to its module",
           "en": "",
           "scope": null
         }
@@ -47,6 +348,17 @@
       "fixes": [],
       "perf": [],
       "internal": [
+        {
+          "it": "Declare keep-awake spec (KEEPAWAKE-01), share the behaviour toggle, rebase dup baseline after merge",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "a measure verdict that answers during a new launch of the card is dropped",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
         {
           "it": "Uno stop macchina su un turno vuoto di un lavoro programmato lascia la nota di stop: la ripresa al riavvio non rimanda il prompt",
           "en": "",
@@ -101,6 +413,11 @@
           "scope": null
         },
         {
+          "it": "Bloat and duplication baselines for the node delivery measure; one shared gate leg",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Declare the requirement covered by the router node checkout test",
           "en": "",
           "scope": null
@@ -118,6 +435,11 @@
         },
         {
           "it": "Test that tryLand writes the stale-checks note only for checks on another commit",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Inherited red: map card checks to main's real job names; read the last concluded commit of main",
           "en": "",
           "scope": null
         },
@@ -149,7 +471,22 @@
           "breaking": false
         },
         {
+          "it": "Agents see the ports other projects already hold (list_processes + kickoff line)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Node delivery: measure before review detached from the reconcile pass, verdict applied when it answers",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Il tetto di durata chiude il giro timeout dall'esito del drain, non da turnOpen dopo lo stop",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Keep the computer awake while an agent works (setting on by default)",
           "en": "",
           "scope": null
         },
@@ -170,6 +507,21 @@
           "scope": null
         },
         {
+          "it": "Cover the ports wiring: pure owner map, list_processes and kickoff tests, shorter kickoff line",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Pre-review measure: stale verdict dropped, shutdown marks measuring cards, wall-clock ceiling, unmeasured is not green",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Regenerate migrations manifest; log keep-awake hold once per busy period",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Il tetto di durata ferma il turno dalla route di abort (uccide il processo del provider), non dal solo controller",
           "en": "",
           "scope": null
@@ -182,6 +534,16 @@
         },
         {
           "it": "Pause gate: a scheduled job body is an automation; one shared definition of a machine turn",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Regenerate the MCP tool surface golden for the list_processes description",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Pre-review measure: unmeasured answer concludes instead of leaving the card in progress, verdict guard checks inFlight/launching, restart guard test",
           "en": "",
           "scope": null
         },
@@ -241,6 +603,11 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Rosso ereditato in attesa invece del rimando; consegna dal nodo misurata prima della review",
+          "en": "",
+          "scope": null
         }
       ]
     }
@@ -407,6 +774,11 @@
           "scope": null
         },
         {
+          "it": "Devices level: one row per physical machine, hub and board data merged on stable host",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "pin spec-flow 0.8.1 and record the native-tag debt",
           "en": "",
           "scope": "design",
@@ -533,6 +905,18 @@
           "scope": null
         },
         {
+          "it": "una macchina fisica, una riga, abbinata sull'id del server del provider o sull'host riportato dal nodo",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "start every card preview from an empty database",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "Il riordino del manifest migration funziona anche sui rami piantati senza worktree",
           "en": "",
           "scope": null
@@ -544,6 +928,11 @@
         },
         {
           "it": "Il riordino del manifest migration controlla il commit e la rigenerazione, e lo dice nel log",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Rilancia la CI: F02 (animazione tool in chat) rosso a vuoto, estraneo a Dispositivi",
           "en": "",
           "scope": null
         },
@@ -566,6 +955,12 @@
           "it": "Auto-land and node meter say why a card is stuck on stale checks",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "trace the empty-database test to a spec requirement",
+          "en": "",
+          "scope": null,
+          "breaking": false
         },
         {
           "it": "a live body follows its content height instead of stepping; swap-exhausted test waits for the round, not a clock",
@@ -636,6 +1031,11 @@
         },
         {
           "it": "Re-measure: F02 chat-transcript-motion failed on a commit this branch does not touch",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Rilancia la CI sul main aggiornato: i rossi e2e sono estranei a Dispositivi",
           "en": "",
           "scope": null
         },
