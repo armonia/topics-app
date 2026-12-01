@@ -29,6 +29,11 @@
  *   (ricaricare la finestra, poi lasciarla ferma quindici minuti)
  *   curl -sk https://localhost:3333/api/ui-state/dev-heap-probe-result
  *
+ * For a leak that takes hours, arm with `{"armed":true,"minutes":180}`: one
+ * sample every five minutes (see `samplingPlan`). Every sample also carries
+ * `detached`, the subtrees that left the document and are still alive
+ * (`lib/detachedCensus.ts`), which is the half of the DOM `dom` cannot see.
+ *
  * Ogni campione porta anche un CENSIMENTO DEL DOM (`dom`): quanti `<svg>` sono
  * vivi e sotto quale `data-testid` stanno. I proprietari registrati dicono chi
  * tiene la heap JS; il censimento dice chi tiene i layer del compositore, che
@@ -36,7 +41,8 @@
  */
 
 import { collectFeatureWeights } from './featureWeight';
-import { readProbeFlag, writeProbeState } from './devProbeProtocol';
+import { readProbeArming, writeProbeState } from './devProbeProtocol';
+import { DetachedTracker, observeDetached, type DetachedReport } from './detachedCensus';
 
 const FLAG_KEY = 'dev-heap-probe';
 const RESULT_KEY = 'dev-heap-probe-result';
@@ -141,6 +147,23 @@ export function collectHeapReport(): Record<string, HeapReport & { error?: strin
 const SAMPLE_EVERY_MS = 30_000;
 const SAMPLES = 31;
 
+/**
+ * A long run, for a leak that takes hours (card f63aed23: +1.5 GB in three
+ * hours of use). Arm with `{"armed": true, "minutes": 180}`. Past the default
+ * fifteen minutes the interval stretches to five minutes: the whole series is
+ * rewritten into ui-state at every sample, and 361 samples at 30 s would turn
+ * the probe into a growing write of its own.
+ */
+const LONG_SAMPLE_EVERY_MS = 300_000;
+const MAX_MINUTES = 24 * 60;
+
+/** How often and how many times to sample, from the `minutes` of the flag. */
+export function samplingPlan(minutes: unknown): { everyMs: number; samples: number } {
+  const m = typeof minutes === 'number' && Number.isFinite(minutes) ? Math.min(minutes, MAX_MINUTES) : 0;
+  if (m <= 15) return { everyMs: SAMPLE_EVERY_MS, samples: SAMPLES };
+  return { everyMs: LONG_SAMPLE_EVERY_MS, samples: Math.floor((m * 60_000) / LONG_SAMPLE_EVERY_MS) + 1 };
+}
+
 /** One snapshot, right now: DOM census plus every registered owner's weight. */
 export function heapSnapshot(): { dom: DomCensus; owners: Record<string, HeapReport> } {
   return { dom: domCensus(), owners: collectHeapReport() };
@@ -161,29 +184,37 @@ export function heapSnapshot(): { dom: DomCensus; owners: Record<string, HeapRep
 export function initDevHeapProbe(): () => void {
   let timer: ReturnType<typeof setInterval> | null = null;
   let stopped = false;
+  let stopObserver: (() => void) | null = null;
 
   (window as unknown as { __topicsHeapSnapshot?: typeof heapSnapshot }).__topicsHeapSnapshot = heapSnapshot;
 
-  void readProbeFlag(FLAG_KEY).then((armed) => {
-    if (!armed || stopped) return;
+  void readProbeArming(FLAG_KEY).then((arming) => {
+    if (!arming || stopped) return;
     void writeProbeState(FLAG_KEY, { armed: false }); // one-shot: mai due giri di fila
-    const series: { at: string; dom: DomCensus; owners: Record<string, HeapReport> }[] = [];
+    const plan = samplingPlan(arming.minutes);
+    const tracker = new DetachedTracker();
+    stopObserver = observeDetached(document.body, tracker);
+    const series: { at: string; dom: DomCensus; detached: DetachedReport; owners: Record<string, HeapReport> }[] = [];
     let n = 0;
     const tick = (): void => {
-      series.push({ at: new Date().toISOString(), dom: domCensus(), owners: collectHeapReport() });
+      series.push({ at: new Date().toISOString(), dom: domCensus(), detached: tracker.report(), owners: collectHeapReport() });
       n += 1;
-      void writeProbeState(RESULT_KEY, { samples: n, series });
-      if (n >= SAMPLES && timer) {
+      void writeProbeState(RESULT_KEY, { samples: n, everyMs: plan.everyMs, series });
+      if (n >= plan.samples && timer) {
         clearInterval(timer);
         timer = null;
+        stopObserver?.();
+        stopObserver = null;
       }
     };
     tick();
-    timer = setInterval(tick, SAMPLE_EVERY_MS);
+    timer = setInterval(tick, plan.everyMs);
   });
 
   return () => {
     stopped = true;
+    stopObserver?.();
+    stopObserver = null;
     if (timer) {
       clearInterval(timer);
       timer = null;
