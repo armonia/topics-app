@@ -1,5 +1,5 @@
 /** Board tools: the task tools of a project session and the global coordinator task tools. */
-import { PARKED_WAITED_OUT } from "../../shared/board";
+import { PARKED_WAITED_OUT, acceptanceBarLine } from "../../shared/board";
 import { commentAuthorLabel } from "../../shared/comment-author";
 import { CHECKS_LEG_MS } from "../services/checks-gate";
 import { httpJson } from "./topics-http";
@@ -240,7 +240,7 @@ export async function callGetTask(
   if (!t) return `Task ${toolArgs.task_id} not found.`;
   const who = t.assignedTo ?? t.assigned_to;
   const head = `[${t.status}] ${t.text} (id=${t.id}${who ? ` @${who}` : ""})`;
-  const parts = [head];
+  const parts = [head, ...(t.bar ? [acceptanceBarLine(t.bar)] : [])];
   const children = Array.isArray((res as { children?: TaskRow[] })?.children) ? (res as { children?: TaskRow[] }).children! : [];
   if (children.length) {
     parts.push("subtasks:");
@@ -443,6 +443,7 @@ export async function callGetGlobalTask(
   const who = task.assignedTo ?? task.assigned_to;
   const lines = [
     `[${task.status}] ${task.text} (id=${task.id}${who ? ` @${who}` : ""})`,
+    ...(task.bar ? [acceptanceBarLine(task.bar)] : []),
   ];
   const children = Array.isArray((res as { children?: TaskRow[] })?.children)
     ? (res as { children?: TaskRow[] }).children!
