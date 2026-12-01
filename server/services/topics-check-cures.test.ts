@@ -568,7 +568,7 @@ describe("what the view says", () => {
       cure: () => [{ key: "offline:a", outcome: "cured" }, { key: "memory:m", outcome: "investigated" }, { key: "memory:n", outcome: "capped" }, { key: "x", outcome: "skipped" }],
     });
     await round.tick();
-    expect(round.current().cures).toEqual({ cured: ["offline:a"], investigated: ["memory:m"], capped: ["memory:n"] });
+    expect(round.current().cures).toEqual({ cured: ["offline:a"], investigated: ["memory:m"], capped: ["memory:n"], notes: [] });
   });
   test("the cap stays in the view on the round after it was reached, with the real cures", async () => {
     const h = setup(); h.card("1"); h.card("2");
@@ -585,8 +585,8 @@ describe("what the view says", () => {
     expect(round.current().cures.capped).toEqual(["memory:2"]);
   });
   test("summarizeCures leaves out what did nothing", () => {
-    expect(summarizeCures([{ key: "a", outcome: "off" }, { key: "b", outcome: "skipped" }])).toEqual({ cured: [], investigated: [], capped: [] });
-    expect(summarizeCures()).toEqual({ cured: [], investigated: [], capped: [] });
+    expect(summarizeCures([{ key: "a", outcome: "off" }, { key: "b", outcome: "skipped" }])).toEqual({ cured: [], investigated: [], capped: [], notes: [] });
+    expect(summarizeCures()).toEqual({ cured: [], investigated: [], capped: [], notes: [] });
   });
 });
 
@@ -661,5 +661,17 @@ describe("a silent machine leaves the chosen machines and comes back", () => {
   });
   test("the threshold is a setting", () => {
     expect(parseSettings(JSON.stringify({ thresholds: { silentNodeHours: 9 } })).thresholds.silentNodeHours).toBe(9);
+  });
+});
+
+describe("a silent machine and the problems the sample saw for its cards", () => {
+  test("a card the silent-node cure detached opens no investigation, and the board note reaches the summary", () => {
+    const h = setup(); h.card("a", "m9");
+    h.db.run("INSERT OR REPLACE INTO board_settings (project_id, dispatch_machine_id) VALUES ('work', 'm9')");
+    const machines = [{ id: "m9", name: "Box", online: false, slots: 2, cards: 1, heartbeatAt: NOW - 5 * 3_600_000 }];
+    const reports = h.cures.run({ ...sample([stuck("a", "offline")]), machines }, T, ON_BOARD);
+    expect(h.opened()).toEqual([]);
+    expect(reports.map((r) => r.outcome)).not.toContain("investigated");
+    expect(summarizeCures(reports).notes.join(" ")).toContain("Box");
   });
 });
