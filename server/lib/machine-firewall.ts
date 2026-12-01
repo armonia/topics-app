@@ -160,13 +160,31 @@ function nftAcceptedPorts(text: string, family: Family): PortRanges {
   return out;
 }
 
-/** `ufw status` while active: the ports allowed from anywhere, per family (the `(v6)` rows are IPv6). */
+/** Ports of the common application profiles (`/etc/ufw/applications.d`), as `ufw status` lists them by name. */
+const UFW_PROFILE_PORTS: Record<string, string> = {
+  openssh: "22", "nginx http": "80", "nginx https": "443", "nginx full": "80,443",
+  "apache": "80", "apache secure": "443", "apache full": "80,443",
+  postfix: "25", "postfix smtps": "465", "postfix submission": "587",
+  "dovecot imap": "143", "dovecot secure imap": "993", "dovecot pop3": "110", "dovecot secure pop3": "995",
+};
+
+/**
+ * `ufw status` while active: the ports allowed from anywhere, per family (the `(v6)` rows are IPv6).
+ * A profile row (`Nginx Full  ALLOW  Anywhere`) is expanded by name; an unknown profile counts as every port,
+ * since hiding what it opens would be worse than over-reporting.
+ */
 function ufwAcceptedPorts(text: string, family: Family): PortRanges {
   const out: PortRanges = [];
-  for (const line of text.split("\n")) {
-    const m = /^(\d+(?::\d+)?)(?:\/(tcp|udp))?(\s+\(v6\))?\s+ALLOW\s+Anywhere/i.exec(line.trim());
-    if (!m || m[2]?.toLowerCase() === "udp") continue;
-    if ((m[3] !== undefined) === (family === "ip6")) out.push(...parsePortList(m[1]));
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^(.+?)(\s+\(v6\))?\s+ALLOW(?:\s+IN)?\s+Anywhere/i.exec(line.trim());
+    if (!m || (m[2] !== undefined) !== (family === "ip6")) continue;
+    const target = /^(\d+(?::\d+)?)(?:\/(tcp|udp))?$/i.exec(m[1]);
+    if (target) {
+      if (target[2]?.toLowerCase() !== "udp") out.push(...parsePortList(target[1]));
+      continue;
+    }
+    const profile = UFW_PROFILE_PORTS[m[1].trim().toLowerCase()];
+    if (profile) out.push(...parsePortList(profile)); else out.push([1, 65535]);
   }
   return out;
 }
@@ -253,9 +271,11 @@ export function assessFirewall(input: FirewallInputs, sockets: ListenSocket[] | 
   const g4 = familyGuard("ip", input);
   const g6 = familyGuard("ip6", input);
   const v6Reachable = globalV6 !== false;
+  // No readable IPv6 rule set (not root): "unfiltered" would be a guess, so the warning stays off.
+  const v6Readable = input.iptables6 !== null || input.nft !== null;
   const reach = (guard: FamilyGuard | null, port: number) => guard === null || inRanges(guard.accepted, port);
   const open4 = (sockets ?? []).filter((s) => s.v4 && reach(g4, s.port)).map((s) => s.port);
   const open6 = v6Reachable ? (sockets ?? []).filter((s) => s.v6 && reach(g6, s.port)).map((s) => s.port) : [];
   const by = [...new Set([...(g4?.by ?? []), ...(g6?.by ?? [])])];
-  return { on: g4 !== null && (g6 !== null || !v6Reachable), by, ipv6Open: globalV6 === true && g6 === null, open4, open6 };
+  return { on: g4 !== null && (g6 !== null || !v6Reachable), by, ipv6Open: globalV6 === true && g6 === null && v6Readable, open4, open6 };
 }
