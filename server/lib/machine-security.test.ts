@@ -655,6 +655,31 @@ describe("Linux exposure: what is reachable, not what listens", () => {
     expect(r.facts?.ports6).toEqual([]);
   });
 
+  test("ufw profile rows open their ports; an unknown profile counts as every port", async () => {
+    const ufw = [
+      "Status: active", "", "To                         Action      From", "--                         ------      ----",
+      "OpenSSH                    ALLOW       Anywhere", "Nginx Full                 ALLOW       Anywhere",
+      "Nginx Full (v6)            ALLOW       Anywhere (v6)",
+    ].join("\n");
+    const ss = [SS_HOST, "tcp   LISTEN 0      511          0.0.0.0:80         0.0.0.0:*", "tcp   LISTEN 0      511          0.0.0.0:443        0.0.0.0:*"].join("\n");
+    const r = await access({ ...HOST, "ss -ltnH": res(ss), "ufw status": res(ufw) });
+    expect(r.facts?.ports).toEqual([80, 443]);
+    expect(r.facts?.ports6).toEqual([]);
+    const custom = await access({ ...HOST, "ufw status": res(ufw.replace("Nginx Full  ", "Custom App  ")) });
+    expect(custom.facts?.ports).toEqual([993]);
+  });
+
+  test("unreadable IPv6 rules (not root, ufw.conf fallback) never raise the IPv6 warning", async () => {
+    const denied = res("", { code: 1, stderr: "Permission denied (you must be root)" });
+    const env = envOf("linux", {
+      "sshd -T": res("passwordauthentication no\n"), "ss -ltnH": res(SS_HOST),
+      "ufw status": denied, "iptables -S": denied, "ip6tables -S": denied, "nft list ruleset": denied, "ip -6 addr": res(ADDR6_GLOBAL),
+    }, { "/etc/ufw/ufw.conf": "ENABLED=yes\n" });
+    const r = await probeMachineSecurity(env);
+    expect(r.access_facts?.firewall).toBe(true);
+    expect(r.access_facts?.ipv6Open).toBe(false);
+  });
+
   test("an nft input policy drop counts as a firewall and names nft", async () => {
     const nft = [
       "table inet filter {", "\tchain input {", "\t\ttype filter hook input priority filter; policy drop;",
