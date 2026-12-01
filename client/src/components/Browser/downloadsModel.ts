@@ -26,6 +26,9 @@ export interface DownloadEntry {
   filename: string;
   state: DownloadState;
   savedPath?: string;
+  /** Set when the file is complete but could not reach the Downloads folder
+   *  (the macOS permission was refused): `savedPath` then says where it is. */
+  note?: 'downloads-folder-denied';
   /** Byte gia' sul disco. Il Rust li legge dalla dimensione del file che
    *  WKDownload sta scrivendo, quindi non c'e' nessuna seconda richiesta al
    *  server. Assente = non ancora misurati. */
@@ -52,6 +55,8 @@ export interface DownloadEventIn {
   success: boolean;
   state: string;
   savedPath: string;
+  /** '' or 'downloads-folder-denied'. Absent from older shells. */
+  note?: string;
 }
 
 export const MAX_DOWNLOAD_ENTRIES = 20;
@@ -108,6 +113,7 @@ export function applyDownloadEvent(list: DownloadEntry[], ev: DownloadEventIn): 
       filename: displayName(ev),
       state,
       savedPath: ev.savedPath || undefined,
+      ...(ev.note === 'downloads-folder-denied' ? { note: ev.note } : {}),
     };
     return capDownloads([entry, ...list]);
   }
@@ -117,6 +123,7 @@ export function applyDownloadEvent(list: DownloadEntry[], ev: DownloadEventIn): 
           ...d,
           state,
           savedPath: ev.savedPath || d.savedPath,
+          ...(ev.note === 'downloads-folder-denied' ? { note: ev.note } : {}),
           filename: d.filename || displayName(ev),
         }
       : d,
