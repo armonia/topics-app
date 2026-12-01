@@ -232,7 +232,23 @@
           "breaking": false
         },
         {
+          "it": "Rigenera il manifest delle migration dopo il riporto",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Fix server typecheck: destructure uploaded in primary-switch-precopy test",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "node port 3300 inside the CI firewall, slots 0 honoured, PATCHes retried after a boot hold",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "precopy test: read uploaded from move()'s result object",
           "en": "",
           "scope": null
         },
@@ -282,6 +298,11 @@
           "scope": null
         },
         {
+          "it": "Lavori programmati 7/8: modo ombra e convivenza col motore esterno",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Carry bloat/dup baselines through the merge with origin/main (KEEPAWAKE-01)",
           "en": "",
           "scope": null
@@ -298,12 +319,22 @@
           "scope": null
         },
         {
+          "it": "Rigenera il manifest delle migration (modo ombra)",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Riporta origin/main: redComment spostato in ci-phase, soglie aggiornate",
           "en": "",
           "scope": null
         },
         {
           "it": "Primary switch: skip attachments already pre-copied on the receiver (same size and hash)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Aggiunge la migration del modo ombra alle liste dei test",
           "en": "",
           "scope": null
         },
