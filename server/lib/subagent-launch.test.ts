@@ -1,7 +1,7 @@
 /** @covers SUBAGENT-08, SUBAGENT-09, SUBAGENT-10 */
 import { describe, expect, test } from "bun:test";
 import type { AgentProfile } from "./agent-profiles";
-import { isClaudeModel, resolveSubagentLaunch } from "./subagent-launch";
+import { isClaudeModel, isTasteWork, resolveSubagentLaunch } from "./subagent-launch";
 
 const scout: AgentProfile = { name: "scout", description: "Sweep.", model: "sonnet", effort: "low", source: "user", path: "/h/scout.md" };
 const oracle: AgentProfile = { name: "oracle", description: "Hard question.", model: null, effort: "max", source: "user", path: "/h/oracle.md" };
@@ -115,6 +115,31 @@ describe("resolveSubagentLaunch", () => {
   test("the task floor also lifts a plain chat with no profile at all", () => {
     const l = launch({}, { ...sonnetParent, belongsToTask: true }, profiles, "opus");
     expect(l).toMatchObject({ model: "opus", modelSource: "task" });
+  });
+
+  const tasteLaunch = (call: Record<string, unknown>, prompt: string, belongsToTask: boolean, floor: string | null = null) => {
+    const r = resolveSubagentLaunch({ call, profiles, parent: { ...sonnetParent, belongsToTask }, taskSubagentModel: floor, prompt });
+    if (!r.ok) throw new Error(r.error);
+    return r.launch;
+  };
+
+  test("a taste task inside a card starts on Opus even through the worker profile, with no setting", () => {
+    const l = tasteLaunch({ agentType: "worker" }, "rifai la grafica della slide 3", true);
+    expect(l).toMatchObject({ model: "opus", modelSource: "taste" });
+    expect(l.args.slice(0, 2)).toEqual(["--model", "opus"]);
+  });
+
+  test("a taste task inside a card lifts an explicit sonnet call", () => {
+    expect(tasteLaunch({ model: "sonnet" }, "redesign the landing layout", true)).toMatchObject({ model: "opus" });
+  });
+
+  test("a mechanical task inside a card keeps the worker profile's model", () => {
+    expect(tasteLaunch({ agentType: "worker" }, "rename the helper and update the imports", true)).toMatchObject({ model: "sonnet", modelSource: "profile" });
+  });
+
+  test("taste detection only applies inside a card", () => {
+    expect(tasteLaunch({ agentType: "worker" }, "rifai la grafica della slide 3", false)).toMatchObject({ modelSource: "parent" });
+    expect(isTasteWork("fix the retry loop")).toBe(false);
   });
 
   test("what counts as a Claude model", () => {
