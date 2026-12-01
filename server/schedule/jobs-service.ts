@@ -48,7 +48,7 @@ export const AGENT_CREATOR_PREFIX = "agent:";
 
 export interface CreateInput {
   id?: unknown; name?: unknown; projectId?: unknown; schedule?: unknown; action?: unknown;
-  deliver?: unknown; policy?: unknown; enabled?: unknown; createdBy?: unknown; shadow?: unknown;
+  deliver?: unknown; policy?: unknown; enabled?: unknown; createdBy?: unknown; shadow?: unknown; handoverReason?: unknown;
 }
 export type UpdateInput = Omit<CreateInput, "id" | "createdBy">;
 
@@ -196,7 +196,10 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       if (input.id === undefined) id = crypto.randomUUID();
       else if (typeof input.id === "string" && JOB_ID.test(input.id)) {
         id = input.id;
-        if (read(id)) throw new JobsError("A job with this id already exists.", 409);
+        const existing = read(id);
+        // A trial (shadow) job that was deleted does not keep its id: the tombstone goes, with its runs (cascade).
+        if (existing?.deleted_at && existing.shadow === 1) db.prepare("DELETE FROM scheduled_jobs WHERE id = ?").run(id);
+        else if (existing) throw new JobsError("A job with this id already exists.", 409);
       } else throw new JobsError("The id is not valid.");
       const at = now();
       const next = enabled ? firstOccurrence(schedule, at, resolveLocal) : null;
@@ -241,6 +244,10 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       // A person turning the job on is the answer R26 waits for.
       const awaitingOwner = enabled ? 0 : row.awaiting_owner;
       const shadow = shadowOf(input.shadow, current.shadow);
+      // Leaving shadow turns the job on at the next tick, so it is a declared handover with a reason, not a plain field.
+      if (current.shadow && !shadow && (typeof input.handoverReason !== "string" || !input.handoverReason.trim())) {
+        throw new JobsError("Taking a job out of shadow mode needs a handoverReason.", 409);
+      }
       db.prepare("UPDATE scheduled_jobs SET name=?, project_id=?, schedule_json=?, action_json=?, deliver_json=?, deliver_since=?, policy_json=?, enabled=?, awaiting_owner=?, next_run_at=?, next_run_zone=?, updated_at=?, shadow=? WHERE id=?")
         .run(name, projectId, JSON.stringify(schedule), JSON.stringify(action), deliver, deliverSince, JSON.stringify(policy), enabled ? 1 : 0, awaitingOwner, next, nextZone, at.toISOString(), shadow ? 1 : 0, id);
       if (current.enabled && !enabled) turnedOff(current);
