@@ -138,16 +138,27 @@ export function isAutomationCreator(createdBy: string | null | undefined): boole
  * a quiet comment on it; otherwise the card must declare why it exists.
  */
 export function gateAutomationCard(
-  svc: Pick<TaskService, "findOpenTwin" | "addComment" | "get">,
+  svc: Pick<TaskService, "findOpenTwin" | "findDuplicates" | "addComment" | "get">,
   req: AutomationCardRequest,
 ): AutomationVerdict {
   if (!isAutomationCreator(req.createdBy)) return { kind: "proceed" };
   const text = req.text.trim();
   const fingerprint = (req.fingerprint ?? "").trim();
   if (!req.allowDuplicate && (text || fingerprint)) {
-    const twin = svc.findOpenTwin({
+    let twin = svc.findOpenTwin({
       projectId: req.projectId, text, fingerprint, idempotencyKey: req.idempotencyKey, rootsOnly: req.rootsOnly,
     });
+    // Automation re-words the same cause ("main CI red" / "CI of main failing"):
+    // for it a near-identical title on a card still open is a repeat too. The
+    // text is kept as a comment, so a wrong merge loses nothing.
+    if (!twin && text) {
+      for (const near of svc.findDuplicates({ projectId: req.projectId, text, limit: 3, rootsOnly: req.rootsOnly })) {
+        if (!near.duplicate) continue;
+        let card: Task | null = null;
+        try { card = svc.get(near.task.id, { projectId: req.projectId })?.task ?? null; } catch { card = null; }
+        if (card !== null && card.status !== "done") { twin = card as Task; break; }
+      }
+    }
     if (twin) {
       svc.addComment({
         taskId: twin.id, author: "system", kind: "service", quiet: true, projectId: req.projectId,
