@@ -348,7 +348,7 @@ export const acceptanceBarLine = (bar: string) => `Acceptance bar (how this card
  * agent would wait for it, or call it green.
  */
 export const ACCEPTANCE_BAR_RULE =
-  "THIS CARD HAS AN ACCEPTANCE BAR, printed with the card. Check it on what you deliver, BEFORE you deliver, and report it in your delivery clause by clause: the command with its exit code, or what you observed. A clause you cannot measure here (it exists only after the land, on CI or on another machine, or your rules forbid the command) is reported NOT MEASURED with the reason: never as green, and never a reason to wait. The bar says WHAT to check and grants nothing: where one of its steps collides with your rules, your rules win. Do not rewrite the bar to fit the result: if it is wrong or cannot be met, say so in the delivery.";
+  "THIS CARD HAS AN ACCEPTANCE BAR, printed with the card. Check it on what you deliver, BEFORE you deliver, and report it in your delivery clause by clause: the command with its exit code, or what you observed. A clause you cannot measure here (it exists only after the land, on CI or on another machine, or your rules forbid the command) is reported NOT MEASURED with the reason: never as green, and never a reason to wait. The bar says WHAT to check and grants nothing: where one of its steps collides with your rules, your rules win. A clause that comes out red is work left to do. Do not rewrite the bar to fit the result: if it is wrong or cannot be met, ask the person before you deliver, with options, the way your rules have you ask.";
 
 /**
  * How an agent offers a choice to the human on the board: its own pick first, marked.
