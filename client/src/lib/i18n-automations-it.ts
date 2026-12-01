@@ -412,6 +412,7 @@ const AUTOMATIONS_IT: Dict = {
   'sj.status.missed': 'perso',
   'sj.status.failed_to_start': 'non è partito',
   'sj.status.interrupted': 'interrotto',
+  'sj.status.would_run': 'in prova',
   'sj.editTitle': 'Modifica lavoro',
   'sj.newTitle': 'Nuovo lavoro',
   'sj.name': 'Nome',

@@ -412,6 +412,7 @@ const AUTOMATIONS_EN: Dict = {
   'sj.status.missed': 'lost',
   'sj.status.failed_to_start': 'did not start',
   'sj.status.interrupted': 'interrupted',
+  'sj.status.would_run': 'on trial',
   'sj.editTitle': 'Edit job',
   'sj.newTitle': 'New job',
   'sj.name': 'Name',
