@@ -177,6 +177,9 @@ test("a closed card without a bar is not asked for one", async ({ page, request 
 for (const field of ["bar", "description"] as const) {
   test(`the ${field} field: Esc is its own, and left alone it does not undo what an agent writes meanwhile`, async ({ page, request }) => {
     const id = await createCard(request, "Riordinare i contratti per scadenza", { bar: "Sono in ordine" });
+    // Nobody saves in this test: the text on screen says it too late, a save is already gone by then.
+    const saves: string[] = [];
+    page.on("request", (r) => { if (r.method() === "PATCH" && r.url().endsWith(`/tasks/${id}`)) saves.push(r.postData() ?? ""); });
     const section = await openDetails(page, id);
     const brief = page.getByTestId("task-brief-scroll");
     const body = { bar: brief.getByTestId("task-bar-body"), description: brief.getByTestId("task-desc-body") };
@@ -201,5 +204,6 @@ for (const field of ["bar", "description"] as const) {
     await brief.getByRole("textbox").blur();
     await expect(body[field]).toHaveText(written[field]);
     expect(await onServer(request, id)).toMatchObject(written);
+    expect(saves).toEqual([]);
   });
 }
