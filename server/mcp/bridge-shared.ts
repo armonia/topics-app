@@ -42,6 +42,8 @@ export interface TaskRow {
   assigned_to?: string;
   parentTaskId?: string | null;
   parent_task_id?: string | null;
+  /** The acceptance bar of the card, absent when nobody wrote one. */
+  bar?: string;
 }
 export interface TasksResp { tasks?: TaskRow[] }
 /**
