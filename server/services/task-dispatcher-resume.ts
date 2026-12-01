@@ -5,7 +5,7 @@
  * itself and the reattach of a turn that survived a restart.
  */
 import { LAND_ACTION_LABEL, type Task } from "./tasks";
-import { PREVIEW_RULE, RECOMMENDED_OPTION_RULE, REVIEW_CARD_RULE } from "../../shared/board";
+import { ACCEPTANCE_BAR_RULE, PREVIEW_RULE, RECOMMENDED_OPTION_RULE, REVIEW_CARD_RULE } from "../../shared/board";
 import { type ResourceFloorKind } from "./dispatch-capacity";
 import { daySpendSentence, heldResumeBlock, setHeldResumeBlock, type DispatchBlockKind } from "./dispatch-block-signal";
 import { classifyTurnError, type TurnEndInfo } from "../providers/stop-reason";
@@ -51,6 +51,8 @@ export function createResume(ctx: DispatcherCtx) {
       // Same string as the kickoff: the resume is the only message in front of
       // an agent that comes back, and it writes the review card from it.
       REVIEW_CARD_RULE,
+      // `get_task`, which this message opens with, prints the bar.
+      ...(task.bar ? [ACCEPTANCE_BAR_RULE] : []),
       // Stessa costante del kickoff, non un riassunto: il resume è l'unico
       // messaggio davanti all'agente che riprende, e la versione «corta» che
       // stava qui aveva già perso per strada il ramo del diagramma.
