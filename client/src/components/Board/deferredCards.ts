@@ -4,8 +4,9 @@
  * folds them into one quiet row at the bottom. A pure view rule: nothing about
  * status, dispatch or data changes.
  */
+import { useSyncExternalStore } from 'react';
 import type { BoardTask, TaskStatus } from '../../lib/board';
-import { boardStorageKey } from './boardGeometry';
+import { boardStorageKey, writeBoardPreference } from './boardGeometry';
 
 /** Per-board storage key of the horizon, in hours. */
 export const BOARD_DEFER_HORIZON_STORAGE_KEY = 'topics.board.deferHorizonHours';
@@ -25,6 +26,30 @@ export function parseDeferHorizon(raw: string | null | undefined): number {
 export function readDeferHorizon(boardId: string): number {
   try { return parseDeferHorizon(localStorage.getItem(boardStorageKey(BOARD_DEFER_HORIZON_STORAGE_KEY, boardId))); }
   catch { return DEFAULT_DEFER_HORIZON_HOURS; }
+}
+
+/** True for the columns whose cards can fold into the row. */
+export function canFoldIn(status: TaskStatus): boolean { return FOLDING_STATUSES.has(status); }
+
+const HORIZON_EVENT = 'topics:board-defer-horizon';
+
+/** Writes the horizon and tells every column of the page, so they all fold the same way. */
+export function writeDeferHorizon(boardId: string, hours: number): void {
+  writeBoardPreference(boardStorageKey(BOARD_DEFER_HORIZON_STORAGE_KEY, boardId), String(hours));
+  window.dispatchEvent(new Event(HORIZON_EVENT));
+}
+
+/** The horizon of a board, shared by all its columns. */
+export function useDeferHorizon(boardId: string): number {
+  return useSyncExternalStore(
+    (cb) => {
+      window.addEventListener(HORIZON_EVENT, cb);
+      window.addEventListener('storage', cb);
+      return () => { window.removeEventListener(HORIZON_EVENT, cb); window.removeEventListener('storage', cb); };
+    },
+    () => readDeferHorizon(boardId),
+    () => DEFAULT_DEFER_HORIZON_HOURS,
+  );
 }
 
 type Deferrable = Pick<BoardTask, 'status' | 'wakeAt' | 'scheduled' | 'blockedByTaskId' | 'blockedBy'>;
