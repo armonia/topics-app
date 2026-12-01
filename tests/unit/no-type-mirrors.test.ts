@@ -42,19 +42,11 @@ const ROOT = resolve(import.meta.dir, '../..');
  */
 const ALLOWED: Record<string, string> = {
   JobAction:
-<<<<<<< HEAD
-    'Client = the loose wire shape the automations form reads (card has only a text). ' +
-    'Server (schedule/store.ts) = the stored action with card status and labels.',
-  ScheduledJob:
-    'Client = the JSON the route returns (ISO strings, lastRun). Server (schedule/store.ts) = ' +
-    'the parsed row with Date fields and the policy.',
-=======
     'Client = the form the scheduled-jobs editor sends; server (schedule/store.ts) = the parsed row. ' +
     'Declared on both sides by the scheduled-jobs card on main, merged here unchanged.',
   ScheduledJob:
     'Client = the job as the API returns it for the editor; server (schedule/store.ts) = the stored row. ' +
     'Declared on both sides by the scheduled-jobs card on main, merged here unchanged.',
->>>>>>> origin/main
   AppSettings:
     'Client = preferenze della UI (fontSize, densità, larghezza sidebar, toggle). ' +
     'Server (services/app-settings.ts) = configurazione dei provider AI (modello, ' +
