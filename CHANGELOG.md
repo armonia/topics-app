@@ -2,6 +2,53 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.46 — 2026-11-30
+
+### Sotto il cofano
+- Primary switch: break the import cycle between switch and pre-copy helpers
+- Nodo cloud: Node si scompatta con --no-same-owner (#2035)
+- topics/happy-ruby (card 50d5f97c) (#2017)
+- topics/tangled-rampart (card a876f46b) (#2001)
+- la stringa dei posti sulla stessa riga, per non far crescere i18n-it
+- posti relativi su ogni macchina, inventario per sessione, congela e sposta (#2044)
+- Reorder the migrations manifest after the merge
+- topics/weighty-apple (card 868a88bf) (#2042)
+- topics/free-jackal (card 530d7271) (#2049)
+- name the four delivery checks that sent cards back (#2046)
+- Cancello del checkout vivo: ignora il corpo di un heredoc (#2047)
+- Modelli Claude: un CLI trovato solo sul PATH si scansiona davvero (#2053)
+- topics/dusty-equator (card 136e04ec) (#2036)
+- topics/comely-acorn (card 45ea106d) (#2045)
+- topics/genial-snow (card 4d320826) (#2039)
+- topics/casual-hedge (card 938de9c6) (#2013)
+- topics/fabled-beacon (card 7befe38f) (#1997)
+- Ship only the primary switch's media working set, not the whole folder (#2059)
+- topics/pristine-midge (card fbe1beb5) Renumber duplicate spec ids on realign (#2060)
+- write D20 visual proof for 2 file(s)
+- Allow the keep-awake helper in the spawn-deadline list
+- node-pool: send anthropic-version in the model token probe
+- Record the bloat growth main left unrecorded
+- node-pool: test that the model token probe sends anthropic-version
+- Identifier gate: know nfd and longest, used by the primary switch working set
+- Identifier gate: lock in the lower baseline
+- Bloat baseline: record the sizes already on main after the realign
+- Register the words main left out of the identifier-language list
+- A 409 on one retired mirror no longer stops the sweep of the whole node (#2065)
+- topics/neat-ocean (card 37db7d1a) (#2050)
+- topics/olive-stone (card c78fe0c8) (#2051)
+- write D20 visual proof for 4 file(s)
+- Bundle budget: total_assets follows the CI measure of main (10.468.005)
+- Pairing reuses the machine the server already knew; the boot hold skips the local row
+- Open POST /api/nodes/primary/have to the node cookie and surface a refused lookup
+- Attachment delivery: long names, NFD, every column, streamed scan
+- Test keep-awake release at shutdown
+- Test that a refused pre-copy lookup reaches the switch report and the log
+- Fix two guard tests red on main's scheduled-jobs files
+- **e2e** · aggiorna durate shard dal nightly del 2026-11-30 [skip ci]
+- topics/harmonic-eagle (card f33c9d38) (#2094)
+- Fix server typecheck: destructure uploaded in primary-switch-precopy test
+- topics/lucid-pyre (card 5e7adbea) (#2069)
+
 ## 2.5.45 — 2026-11-30
 
 ### Correzioni
@@ -9,13 +56,26 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - **review-sweep** · pause after an interrupted measure too, not only after a verdict
 
 ### Sotto il cofano
+- Declare what the occupied-ports test covers
+- Bloat baseline: one more file over 800 lines (tasks-ci-phase.ts) after the realign
 - Model token rotation: drained-node one-shot, root-only env file, settings written as topics, real health check, flock; no server change
+- Carry bloat/dup baselines through the merge with origin/main (KEEPAWAKE-01)
 - force (approve anyway) clears the red-checks gate only, not the merge-off hold
+- Specify the ports-in-use requirement the occupied-ports test covers
+- Riporta origin/main: redComment spostato in ci-phase, soglie aggiornate
+- Primary switch: skip attachments already pre-copied on the receiver (same size and hash)
+- Primary switch: move the pre-copy helpers to their own module
+- Misura prima della review: il checkout segue il commit riallineato; test del cablaggio e JSDoc sistemati
+- Primary switch: drop an unused import
 - Spec-flow come mappa unica: requisiti per «tutto sul server» e id senza doppioni (#2027)
+- Primary switch: ignore the pre-copy folder, document RSYNC_RSH
+- Primary switch: keep the pre-copy folder name private to its module
 
 ## 2.5.44 — 2026-11-29
 
 ### Sotto il cofano
+- Declare keep-awake spec (KEEPAWAKE-01), share the behaviour toggle, rebase dup baseline after merge
+- a measure verdict that answers during a new launch of the card is dropped
 - Uno stop macchina su un turno vuoto di un lavoro programmato lascia la nota di stop: la ripresa al riavvio non rimanda il prompt
 
 ## 2.5.43 — 2026-11-29
@@ -28,22 +88,32 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Test the router's node checkout wiring through an exported factory
 - approve closes a card the audit shows on main (witnessed or not), same reading as hasDeliveryToMerge
 - Ripasso a orario: tabella dei giudizi in migrazione, test della corsia occupata, commento sul tetto reale
+- Bloat and duplication baselines for the node delivery measure; one shared gate leg
 - Declare the requirement covered by the router node checkout test
 - Lavori programmati 5/8: ritenti, tetto di durata e freni per i lavori con agente
 - **e2e** · chat-rows-layout scrolls the live row in one atomic page read
 - Test that tryLand writes the stale-checks note only for checks on another commit
+- Inherited red: map card checks to main's real job names; read the last concluded commit of main
 - Ripasso a orario: il trigger sul verde parte dopo che la gamba ha rilasciato la corsia
 - Repair-order realign reports back through onRealigned
 - name the cause when the continuous copy dies
 - Dà al beforeAll della porta chat un tetto di 60 s contro i rossi sotto carico
 - write D20 visual proof for 6 file(s)
+- Agents see the ports other projects already hold (list_processes + kickoff line)
+- Node delivery: measure before review detached from the reconcile pass, verdict applied when it answers
 - Il tetto di durata chiude il giro timeout dall'esito del drain, non da turnOpen dopo lo stop
+- Keep the computer awake while an agent works (setting on by default)
 - Declare KANBAN-LAND-NODE-CHECKOUT-01 in the kanban spec
 - approve waits for the land only when hasCodeToLand (shared with the client's land button)
 - rename evidence type
+- Cover the ports wiring: pure owner map, list_processes and kickoff tests, shorter kickoff line
+- Pre-review measure: stale verdict dropped, shutdown marks measuring cards, wall-clock ceiling, unmeasured is not green
+- Regenerate migrations manifest; log keep-awake hold once per busy period
 - Il tetto di durata ferma il turno dalla route di abort (uccide il processo del provider), non dal solo controller
 - check-design-system back to --changed on pull requests until node cards get a visual proof
 - Pause gate: a scheduled job body is an automation; one shared definition of a machine turn
+- Regenerate the MCP tool surface golden for the list_processes description
+- Pre-review measure: unmeasured answer concludes instead of leaving the card in progress, verdict guard checks inFlight/launching, restart guard test
 - declare MACHINE-08, the requirement replica-doctor proves
 - Model proxy token: root-only EnvironmentFile, two-token rotation with detached swap, real-call health check and rollback
 - Hand the reorder commit to the realign caller
@@ -58,6 +128,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - **e2e** · chat-rows-layout reads the rows in one atomic page read, not through detachable handles
 - Ripasso a orario più rapido: 3 posti, parte al verde, un verdetto per commit, log per verdetto
 - il goal giudicato durante la pausa riparte con Continua; baseline bloat unita
+- Rosso ereditato in attesa invece del rimando; consegna dal nodo misurata prima della review
 
 ## 2.5.41 — 2026-11-29
 
@@ -97,6 +168,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Fix with a route test: a message sent by an agent is not a person's turn
 - Dichiara cosa copre il test fromAgent
 - Node row takes the hostname the node reports, so a primary switch finds a node paired through a tunnel
+- Devices level: one row per physical machine, hub and board data merged on stable host
 - **design** · pin spec-flow 0.8.1 and record the native-tag debt
 - Revert «Merge pull request #1893»: PANE-03b rosso su main solo con questo ramo
 - slow topics list ignores a cancelled GET; undo of a closed tab refocuses it in the store
@@ -121,13 +193,17 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Re-run CI for the node hostname and identity fixes
 - Riporta sotto i tetti di bloat il riordino del manifest
 - Test the real nodeDeliveryCheckout closure, not a stand-in
+- una macchina fisica, una riga, abbinata sull'id del server del provider o sull'host riportato dal nodo
+- start every card preview from an empty database
 - Il riordino del manifest migration funziona anche sui rami piantati senza worktree
 - Lavori programmati: porta della chat vera per l'azione agent, esecutore registrato al boot, testo finale su stdout_tail, archivio al spegnimento
 - Il riordino del manifest migration controlla il commit e la rigenerazione, e lo dice nel log
+- Rilancia la CI: F02 (animazione tool in chat) rosso a vuoto, estraneo a Dispositivi
 - Re-run CI: e2e chat red unrelated to the node hostname and identity changes
 - Realign su origin/main; agent-chat-door test dichiara @covers SCHED-05
 - Bound the group scan's mkdir retry so a dead TMPDIR cannot spin a leader forever
 - Auto-land and node meter say why a card is stuck on stale checks
+- trace the empty-database test to a spec requirement
 - a live body follows its content height instead of stepping; swap-exhausted test waits for the round, not a clock
 - the content follower keeps its height across renders
 - keep the callback ref in an effect (lint)
@@ -141,6 +217,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - swap-exhausted test: dump the state when the third round does not start (temporary diagnostic)
 - swap-exhausted test: the third round is a third registered run, not a marker file the shell may touch twice
 - Re-measure: F02 chat-transcript-motion failed on a commit this branch does not touch
+- Rilancia la CI sul main aggiornato: i rossi e2e sono estranei a Dispositivi
 - nodes/runs: an idle backlog or changed-request copy is replaced by the new run instead of replayed
 - nodes/runs: a queued todo copy whose archive is refused is an error, not a second run
 
