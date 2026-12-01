@@ -75,6 +75,7 @@
     "@humanfs/node": "^0.16.8",
     "fflate": "0.4.9",
     "dompurify": "^3.4.17",
-    "zod": "^4.6.6"
+    "zod": "^4.6.6",
+    "cross-spawn": "^7.1.0"
   }
 }
