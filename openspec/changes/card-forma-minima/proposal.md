@@ -8,7 +8,7 @@ Una card ha senso se dice quattro cose: il lavoro (titolo), come si vede che è 
 - **Struttura senza lettori.** `task_dependencies`, `scheduled_cards` e `scheduled_card_instances` hanno 0 righe e nessun riferimento vivo: la dipendenza vera è `blocked_by_task_id`, le programmate stanno in `scheduled_jobs`.
 
 ## Cosa cambia
-- **T1. La barra arriva a chi lavora.** Se la card ha una barra, il kickoff la mostra accanto alla descrizione, incorniciata come dato; `get_task` e `get_global_task` la stampano. Senza barra, le uscite restano uguali a oggi.
+- **T1. La barra arriva a chi lavora.** Se la card ha una barra, il kickoff la mostra accanto alla descrizione, incorniciata come dato; `get_task` e `get_global_task` la stampano, e a un nodo arriva dentro la descrizione, che è tutto ciò che riceve. Senza barra, le uscite restano uguali a oggi.
 - **T2. La barra si vede.** Il drawer mostra il testo della barra accanto ai dettagli che già ci sono, e una persona può scriverla.
 - **T3. Via le tabelle morte.** Una migration toglie le tre tabelle.
 

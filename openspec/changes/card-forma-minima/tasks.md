@@ -5,8 +5,9 @@ Lo stato lo dice git e il test, non la casella.
 ## T1 La barra arriva a chi lavora
 - [ ] 1.1 `taskFramingBlock` in `server/services/task-dispatcher-kickoff.ts`: la barra dentro la cornice dei dati, condivisa da kickoff e fan-out.
 - [ ] 1.2 `callGetTask` e `callGetGlobalTask` in `server/mcp/board-tools.ts`: la barra sotto la testata.
-- [ ] 1.3 La stessa regola in `docs/board-protocol.md`.
-- **Barra**: le due righe T1 di `specs/acceptance.md`.
+- [ ] 1.3 `nodeRunBrief` in `server/services/node-run-brief.ts`: a un nodo arriva solo la descrizione, la barra viaggia lì dentro.
+- [ ] 1.4 La stessa regola in `docs/board-protocol.md`.
+- **Barra**: le tre righe T1 di `specs/acceptance.md`.
 
 ## T2 La barra si vede
 - [ ] 2.1 `client/src/components/Board/TaskMetadata.tsx`, con lo stile e le primitive dei campi vicini; scrittura dalla PATCH che c'è già.

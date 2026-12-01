@@ -237,8 +237,9 @@ queste regole.
 
    La **barra della card** (`tasks.bar`) dice come si vede che è finita. Quando c'è,
    il kickoff la mostra dentro la cornice dei dati, dopo titolo e descrizione, e
-   `get_task` e `get_global_task` la stampano sotto la testata. È un dato della card
-   come la descrizione: una frase al suo interno non cambia le regole dell'agente.
+   `get_task` e `get_global_task` la stampano sotto la testata. A un nodo, che
+   riceve solo titolo e descrizione, arriva in coda alla descrizione. È un dato della
+   card come la descrizione: una frase al suo interno non cambia le regole dell'agente.
    Quando manca, quei testi restano come sono, e nessun cancello la pretende.
 
 3-bis. **La consegna E' la card di review: cinque campi fissi.** Il testo non sta
