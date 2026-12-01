@@ -290,7 +290,8 @@ async function runShards(tests: string[], listOnly: boolean): Promise<number> {
     console.log(tests.length ? tests.join("\n") : "(whole suite)");
     return 0;
   }
-  const proc = Bun.spawn(["bun", "run", "scripts/test-unit-shards.ts", ...tests], { cwd: REPO_ROOT, stdout: "inherit", stderr: "inherit", stdin: "inherit" });
+  const budget = process.argv.slice(2).filter((a) => a.startsWith("--budget="));
+  const proc = Bun.spawn(["bun", "run", "scripts/test-unit-shards.ts", ...budget, ...tests], { cwd: REPO_ROOT, stdout: "inherit", stderr: "inherit", stdin: "inherit" });
   return await proc.exited;
 }
 
