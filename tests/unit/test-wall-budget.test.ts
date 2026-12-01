@@ -1,3 +1,8 @@
+/**
+ * The unit runner fails a run that outlasts its wall budget and names the slowest files.
+ *
+ * @covers GATE-12
+ */
 import { describe, expect, test } from "bun:test";
 import { budgetOverrun, wallBudgetOf } from "../../scripts/test-unit-shards";
 
