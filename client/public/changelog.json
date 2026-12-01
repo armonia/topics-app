@@ -1,5 +1,115 @@
 [
   {
+    "version": "2.5.48",
+    "date": "2026-12-01",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Sonda heap: censimento del DOM staccato e corsa lunga configurabile",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "cross-spawn 7.1: avviso critico nuovo che rendeva rossa la CI",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "card-forma-minima: the approval of the drawer, recorded where taste is kept",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "card-forma-minima: every task done, the drawer approved",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.47",
+    "date": "2026-12-01",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "card-forma-minima, la barra arriva a chi lavora la card e le tabelle morte vanno via",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "card-forma-minima T1: the card's bar reaches whoever works it",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "card-forma-minima T3: drop three card tables nobody reads",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "card-forma-minima T2: the bar is read and written in the card's drawer",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "card-forma-minima T1: the bar reaches a card worked by a node",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "card-forma-minima T2: a bar field left alone does not undo one written meanwhile",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "card-forma-minima T1: the agent checks the bar before it delivers",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "card-forma-minima T2: the bar is read first, and where the delivery is decided",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "card-forma-minima T2: one Italian name less in the baseline",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "card-forma-minima T2: the field test proves that nothing was saved",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "card-forma-minima: first of the details, and a red clause is work left",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "tetto di 10 minuti alla suite dei file toccati, con i file più lenti nominati",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "dichiara cosa copre il tetto di durata",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.46",
     "date": "2026-11-30",
     "sections": {
@@ -162,6 +272,11 @@
           "scope": null
         },
         {
+          "it": "Tail window: a short read is the end of the file, never loop on it",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "A 409 on one retired mirror no longer stops the sweep of the whole node (#2065)",
           "en": "",
           "scope": null
@@ -232,7 +347,23 @@
           "breaking": false
         },
         {
+          "it": "Rigenera il manifest delle migration dopo il riporto",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Fix server typecheck: destructure uploaded in primary-switch-precopy test",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "node port 3300 inside the CI firewall, slots 0 honoured, PATCHes retried after a boot hold",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "precopy test: read uploaded from move()'s result object",
           "en": "",
           "scope": null
         },
@@ -282,6 +413,11 @@
           "scope": null
         },
         {
+          "it": "Lavori programmati 7/8: modo ombra e convivenza col motore esterno",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Carry bloat/dup baselines through the merge with origin/main (KEEPAWAKE-01)",
           "en": "",
           "scope": null
@@ -298,12 +434,22 @@
           "scope": null
         },
         {
+          "it": "Rigenera il manifest delle migration (modo ombra)",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Riporta origin/main: redComment spostato in ci-phase, soglie aggiornate",
           "en": "",
           "scope": null
         },
         {
           "it": "Primary switch: skip attachments already pre-copied on the receiver (same size and hash)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Aggiunge la migration del modo ombra alle liste dei test",
           "en": "",
           "scope": null
         },
@@ -785,7 +931,22 @@
           "breaking": false
         },
         {
+          "it": "Bound the transcript tail reads of the session tracker to a 16 MB window",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Declare the tail window requirement and what covers it",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Revert «Merge pull request #1893»: PANE-03b rosso su main solo con questo ramo",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Rename two identifiers the language gate rejects",
           "en": "",
           "scope": null
         },
@@ -875,12 +1036,22 @@
           "scope": null
         },
         {
+          "it": "Tail window: tighten the log threshold comment",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Re-measure the delivery: the previous commit got no CI verdict",
           "en": "",
           "scope": null
         },
         {
           "it": "Mail waits: regenerate migrations manifest in version order after merging main",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Re-measure: previous CI run had no jobs",
           "en": "",
           "scope": null
         },
@@ -933,6 +1104,11 @@
         },
         {
           "it": "Rilancia la CI: F02 (animazione tool in chat) rosso a vuoto, estraneo a Dispositivi",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Re-measure: e2e F02 red on an unrelated spec",
           "en": "",
           "scope": null
         },
