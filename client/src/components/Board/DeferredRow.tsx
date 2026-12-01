@@ -4,16 +4,25 @@ import { useT } from '../../hooks/useT';
 import type { BoardTask } from '../../lib/board';
 import { Button } from '../../ui/primitives/Button';
 import { Select } from '../Shared/Select';
-import { boardStorageKey, writeBoardPreference } from './boardGeometry';
-import { BOARD_DEFER_HORIZON_STORAGE_KEY, DEFER_HORIZON_CHOICES } from './deferredCards';
+import { DEFAULT_DEFER_HORIZON_HOURS, DEFER_HORIZON_CHOICES } from './deferredCards';
 
 /** The quiet foot of a column: the cards that cannot move yet, folded into one row that opens in place. */
-export function DeferredRow({ colKey, boardId, tasks, horizonHours, onHorizon, renderCard }: {
-  colKey: string; boardId: string; tasks: readonly BoardTask[]; horizonHours: number;
+export function DeferredRow({ colKey, tasks, horizonHours, onHorizon, canFold, renderCard }: {
+  colKey: string; tasks: readonly BoardTask[]; horizonHours: number; canFold: boolean;
   onHorizon: (hours: number) => void; renderCard: (t: BoardTask) => ReactNode;
 }) {
   const tr = useT();
   const [open, setOpen] = useState(false);
+  // Folding is off: keep one quiet way back, otherwise the choice could not be undone from the board.
+  if (tasks.length === 0 && horizonHours === 0 && canFold) {
+    return (
+      <div data-testid={`kanban-column-later-resume-${colKey}`} className="pt-1">
+        <Button variant="ghost" size="sm" onClick={() => onHorizon(DEFAULT_DEFER_HORIZON_HOURS)} className="w-full justify-start">
+          <span className="truncate">{tr('board.later.fold')}</span>
+        </Button>
+      </div>
+    );
+  }
   if (tasks.length === 0) return null;
   return (
     <div data-testid={`kanban-column-later-${colKey}`} data-open={open || undefined} className="pt-1">
@@ -34,11 +43,7 @@ export function DeferredRow({ colKey, boardId, tasks, horizonHours, onHorizon, r
             options={[...new Set([...DEFER_HORIZON_CHOICES, horizonHours])].sort((a, b) => a - b).map((h) => ({
               value: String(h), label: h === 0 ? tr('board.later.never') : tr('board.later.hours', { n: h }),
             }))}
-            onChange={(v) => {
-              const hours = Number(v);
-              writeBoardPreference(boardStorageKey(BOARD_DEFER_HORIZON_STORAGE_KEY, boardId), String(hours));
-              onHorizon(hours);
-            }}
+            onChange={(v) => onHorizon(Number(v))}
             className="shrink-0 text-compact leading-4 text-app-text-secondary"
           />
         )}

@@ -18,7 +18,7 @@ import { TextField } from '../../ui/primitives/Field';
 import { STATUS_GLYPH_PX, STATUS_LABEL, blockedByChip, boardApi, commentAuthorLabel, isAgentWorking, isProjectlessId, dueDateChip, scheduledChip, wakeChip, nothingDeliveredWins, parseQuestionBlock, reopenedChip, showsLandingDebt, subtaskWorkChip, systemDeliveryChip, waitingOnThisChip, whoCloses, type BoardSettings, type BoardTask, type TaskStatus, priorityAwaitingAgent } from '../../lib/board';
 import { columnSlice, COLUMN_PAGE } from '../../lib/boardOrder';
 import { DeferredRow } from './DeferredRow';
-import { readDeferHorizon, splitDeferred } from './deferredCards';
+import { canFoldIn, splitDeferred, useDeferHorizon, writeDeferHorizon } from './deferredCards';
 import { recallColumnPages, rememberColumnPages } from '../../lib/columnPages';
 import { cardCommentsFromRow, cardDetailNeed, isMachineVoice, selectCardComments, showsCardThread, type CardComments } from './cardComments';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -164,7 +164,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
 }) {
   const tr = useT();
   // Cards that cannot move yet (far wake, far schedule, open blocker) fold into one row at the foot.
-  const [horizon, setHorizon] = useState(() => readDeferHorizon(paneBoardId));
+  const horizon = useDeferHorizon(paneBoardId);
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setClock(Date.now()), 60_000);
@@ -391,7 +391,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
             {tr('board.column.showMore', { n: Math.min(slice.hidden, COLUMN_PAGE), left: slice.hidden })}
           </button>
         )}
-        <DeferredRow colKey={colKey} boardId={paneBoardId} tasks={later} horizonHours={horizon} onHorizon={setHorizon} renderCard={renderLaterCard} />
+        <DeferredRow colKey={colKey} tasks={later} horizonHours={horizon} canFold={canFoldIn(status)} onHorizon={(h) => writeDeferHorizon(paneBoardId, h)} renderCard={renderLaterCard} />
         {!canCreate ? null : adding ? (
           <div className="rounded-md border border-app-border bg-black/5 dark:bg-white/5 p-2">
             <textarea
