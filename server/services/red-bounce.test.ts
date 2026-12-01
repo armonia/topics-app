@@ -41,6 +41,18 @@ describe("redBounceVerdict", () => {
     expect(bouncesSinceHuman(three)).toBe(MAX_AUTO_BOUNCES);
   });
 
+  test("a comment written through the API or MCP is not a person and does not reset the count", () => {
+    const three = [note(1), note(2), note(3)];
+    for (const origin of ["api", "mcp"]) {
+      const withBot = [...three, { author: "user", kind: "comment", origin, content: "check" }];
+      expect(bouncesSinceHuman(withBot)).toBe(MAX_AUTO_BOUNCES);
+      expect(redBounceVerdict(red, withBot, { turnLive: false })).toMatchObject({ bounce: false, exhausted: true });
+    }
+    for (const origin of ["interface", null]) {
+      expect(bouncesSinceHuman([...three, { author: "user", kind: "comment", origin, content: "ok" }])).toBe(0);
+    }
+  });
+
   test("the message carries the round and the failing output", () => {
     const m = redBounceMessage(2, "**Checks pre-review ROSSI**: `gates:fast` exit 1.");
     expect(m.startsWith(RED_BOUNCE_NOTE)).toBe(true);
