@@ -61,6 +61,15 @@ describe("automation card gate", () => {
     expect(r.status).toBe(201);
   });
 
+  test("a re-worded title of the same cause becomes a comment too", async () => {
+    const first = await (await post({ text: "Main CI is red: the unit suite fails on the shard step", kind: "product" })).json();
+    const r = await post({ text: "Main CI red: unit suite fails on the shard step again", kind: "product" });
+    expect(r.status).toBe(200);
+    const body = await r.json();
+    expect(body.merged).toBe(true);
+    expect(body.id).toBe(first.id);
+  });
+
   test("same normalized title becomes a comment on the open card", async () => {
     const first = await (await post({ text: "CI is red on main", kind: "product" })).json();
     const r = await post({ text: "  ci is RED on main ", description: "second sighting", kind: "product" });
