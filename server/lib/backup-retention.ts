@@ -4,7 +4,7 @@
  * named the way Topics writes them (`topics-pre-<hash>[-<hash>]-<date>[-<time>].db`)
  * are candidates; anything else (named copies made by hand before an
  * irreversible operation, lists, recovery folders) is never listed as expired.
- * `backups` is not pruned at all. A SQLite copy is a `.db` plus optional
+ * In `data/backups` only the pre-restart copies are candidates (`expiredRestartCopies`). A SQLite copy is a `.db` plus optional
  * `-wal` / `-shm` siblings: they form ONE copy and go together. Recency comes
  * from the date in the NAME, never from file mtimes (a `-shm` touched later
  * would make an old copy look recent).
@@ -51,6 +51,28 @@ function stampMs(stamp: string): number {
   return Date.UTC(n(0, 4), n(4, 6) - 1, n(6, 8), n(8, 10), n(10, 12), n(12, 14));
 }
 
+/**
+ * Le copie che `topics-riavvio-unico` scrive in `data/backups` prima di ogni
+ * riavvio: `topics-YYYY-MM-DD-hhmm-pre-<hash esadecimale>.db`, poi magari
+ * compressa in `.db.zst`. Fino a 4 al giorno e nessuna scadenza: 23 file e
+ * 9,9 GB il 01/12. Il nome vuole un hash esadecimale: una copia fatta a mano
+ * (`…-pre-conversazione-condivisa.db.zst`) non è mai candidata, e nemmeno gli
+ * snapshot giornalieri `topics-YYYY-MM-DD.db.zst`, che hanno la loro regola
+ * (14 giornalieri + 8 lunedì, `scripts/db-snapshot.ts`).
+ */
+const RESTART_COPY = /^topics-(\d{4})-(\d{2})-(\d{2})-(\d{4})-pre-[0-9a-f]{7,40}\.db(?:\.zst|-wal|-shm)?$/;
+
+/** `YYYYMMDDhhmmss` di una copia pre-riavvio, o null se il nome non è di quella forma. */
+export function restartCopyStamp(name: string): string | null {
+  const m = RESTART_COPY.exec(name);
+  return m ? `${m[1]}${m[2]}${m[3]}${m[4]}00` : null;
+}
+
+/** La copia a cui appartiene un file: `.db`, `.db.zst`, `-wal` e `-shm` dello stesso nome sono UNA copia. */
+function restartCopyName(name: string): string {
+  return name.replace(/(\.zst|-wal|-shm)$/, "");
+}
+
 /** The ids of the automatic copies beyond the newest `keep` and older than `minAgeDays`. Empty when `keep` is not positive. */
 export function expiredBackupEntries(
   entries: readonly BackupEntryStat[],
@@ -58,12 +80,33 @@ export function expiredBackupEntries(
   now: number = Date.now(),
   minAgeDays: number = BACKUP_MIN_AGE_DAYS,
 ): string[] {
+  return expiredByStamp(entries, keep, now, minAgeDays, copyStamp, copyName);
+}
+
+/** Come `expiredBackupEntries`, per le copie pre-riavvio di `data/backups`: le ultime `keep`, mai sotto i 7 giorni. */
+export function expiredRestartCopies(
+  entries: readonly BackupEntryStat[],
+  keep: number,
+  now: number = Date.now(),
+  minAgeDays: number = BACKUP_MIN_AGE_DAYS,
+): string[] {
+  return expiredByStamp(entries, keep, now, minAgeDays, restartCopyStamp, restartCopyName);
+}
+
+function expiredByStamp(
+  entries: readonly BackupEntryStat[],
+  keep: number,
+  now: number,
+  minAgeDays: number,
+  stampOf: (name: string) => string | null,
+  keyOf: (name: string) => string,
+): string[] {
   if (keep <= 0) return [];
   const copies = new Map<string, { stamp: string; ids: string[] }>();
   for (const e of entries) {
-    const stamp = copyStamp(e.name);
+    const stamp = stampOf(e.name);
     if (stamp === null) continue;
-    const key = copyName(e.name);
+    const key = keyOf(e.name);
     const c = copies.get(key) ?? { stamp, ids: [] };
     c.ids.push(e.id);
     copies.set(key, c);

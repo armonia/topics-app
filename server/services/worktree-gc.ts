@@ -122,6 +122,19 @@ function isAbandoned(input: WorktreeReapInput): boolean {
   return true;
 }
 
+/** Motivo del free-checkout di una card in review già su main: il chiamante lo riconosce e non scrive sulla card. */
+export const REVIEW_ON_MAIN_REASON = "card in review con il ramo già su main: checkout liberato, branch conservato";
+
+/**
+ * Una card in review non possiede più la sua cartella quando tutto ciò che la
+ * cartella contiene è già su main: nessuna modifica non committata, cartella
+ * ancora registrata, ramo proprio ancora vivo (il free-checkout lo conserva).
+ */
+function isReviewAlreadyOnMain(input: WorktreeReapInput): boolean {
+  return input.taskStatus === "review" && !input.taskArchived && input.mergedIntoMain
+    && !input.hasRealDirt && !input.unregistered && input.mode === "branch" && !input.branchGone;
+}
+
 /**
  * The safety contract. Pure. Order matters — each guard is a reason NOT to
  * destroy, checked before any reap is allowed.
@@ -135,6 +148,12 @@ export function decideWorktreeReap(input: WorktreeReapInput): WorktreeReapDecisi
     // so this frees a checkout and never a commit.
     if (isAbandoned(input)) {
       return { action: "abandon", reason: `task fermo in 'in_progress' da ${Math.floor(input.idleDays!)} giorni` };
+    }
+    // Card in review col ramo già su origin/main e la cartella pulita: il
+    // checkout è una copia in più di ciò che main ha già (5 casi, ~3 GB il
+    // 01/12). Si libera la cartella, il ramo resta e la card non cambia stato.
+    if (isReviewAlreadyOnMain(input)) {
+      return { action: "free-checkout", reason: REVIEW_ON_MAIN_REASON };
     }
     return { action: "keep", reason: `task '${input.taskStatus}' attivo` };
   }
@@ -608,7 +627,7 @@ export async function sweepWorktrees(deps: WorktreeGcDeps): Promise<WorktreeGcSu
    * «liberato lo spazio» e «perso il lavoro» si assomigliano troppo. Restituisce
    * `false` quando non si è potuto fare, così il chiamante ripiega su `keep`.
    */
-  async function freeCheckout(wt: GcWorktree, taskId: string | null, reason: string): Promise<boolean> {
+  async function freeCheckout(wt: GcWorktree, taskId: string | null, reason: string, opts: { silent?: boolean } = {}): Promise<boolean> {
     if (!deps.freeCheckout) return false;
     // PRIMA di liberare, non dopo: dopo, il ramo non è più nominabile da nessuno
     // (la riga `worktrees` sparisce e con lei l'unico modo che la card ha di
@@ -622,7 +641,8 @@ export async function sweepWorktrees(deps: WorktreeGcDeps): Promise<WorktreeGcSu
     if (!ok) return false;
     summary.freed += 1;
     deps.log(`[worktree-gc] checkout liberato ${wt.branchName ?? wt.id} — ${reason} (branch conservato)`);
-    if (taskId && wt.branchName) {
+    // `silent`: la card in review non si tocca, niente commento nel suo thread.
+    if (taskId && wt.branchName && !opts.silent) {
       deps.noteOnTask?.(
         taskId,
         `🧹 Cartella del worktree liberata per fare spazio: ${reason}. ` +
@@ -800,7 +820,7 @@ export async function sweepWorktrees(deps: WorktreeGcDeps): Promise<WorktreeGcSu
       }
 
       if (decision.action === "free-checkout") {
-        if (!(await freeCheckout(wt, taskId, decision.reason))) {
+        if (!(await freeCheckout(wt, taskId, decision.reason, { silent: decision.reason === REVIEW_ON_MAIN_REASON }))) {
           keep(decision.reason);
           // Il `free-checkout` non è riuscito (l'host non sa farlo, o git ha
           // rifiutato): la cartella resta, e allora almeno non resta piena.

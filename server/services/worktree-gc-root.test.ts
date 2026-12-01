@@ -442,6 +442,21 @@ describe("the root pass of the worktree GC, on real git", () => {
     expect(existsSync(outside)).toBe(true);
   });
 
+  // disk-frugality: il piano deve dire ciò che il giro farà. Prima un esterno
+  // già su main compariva come `keep` nel piano e poi spariva nel giro vero.
+  test("gc_foreign=merged: the plan shows the merged foreign worktree as removed, and removes nothing", async () => {
+    const outside = join(base, "adopted-merged");
+    expect(git(repo, "worktree", "add", "-q", "-b", "side-merged", outside, "main").code).toBe(0);
+    rows.push({ id: "adopted-m", projectId: "p1", absPath: outside, branchName: "side-merged", mode: "reuse", status: "ready", createdAt: new Date(Date.now() - 9 * DAY).toISOString() });
+    const plan = await runner({ settings: () => ({ abandonDays: 7, gcForeign: "merged", maxPerProject: 50 }) }).planWorktreeGc();
+    const entry = plan!.entries.find((e) => e.rowId === "adopted-m" || e.absPath.endsWith("/adopted-merged"));
+    expect(entry?.planned?.action).toBe("reap");
+    expect(deleted).toEqual([]);
+    expect(existsSync(outside)).toBe(true);
+    const off = await runner({ settings: () => ({ abandonDays: 7, gcForeign: "off", maxPerProject: 50 }) }).planWorktreeGc();
+    expect(off!.entries.find((e) => e.absPath.endsWith("/adopted-merged"))?.planned?.action).not.toBe("reap");
+  });
+
   test("the by-hand relocation asks the same busy check: a chat mid-turn on the row, or an external session", async () => {
     const outside = join(base, "relocate-busy");
     mkdirSync(outside, { recursive: true });
