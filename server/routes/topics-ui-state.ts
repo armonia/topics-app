@@ -289,7 +289,7 @@ export function purgeTopicFromUiState(
  * screen forever (card 51cb029a). Archiving or deleting the project drops its
  * pin; `pinnedLayout` reconciles against `pinnedItems` on the client.
  */
-export function removeProjectPinFromUiStateValue(parsed: any, projectPath: string): boolean {
+export function removeProjectPinFromUiStateValue(parsed: { pinnedItems?: unknown } | null, projectPath: string): boolean {
   if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.pinnedItems)) return false;
   const key = `project:${projectPath}`;
   if (!parsed.pinnedItems.includes(key)) return false;
@@ -299,7 +299,7 @@ export function removeProjectPinFromUiStateValue(parsed: any, projectPath: strin
 
 export function unpinProjectFromUiState(
   db: import("bun:sqlite").Database,
-  broadcastToAll: (msg: any) => void,
+  broadcastToAll: Parameters<typeof mutateAllUiState>[1],
   projectPath: string,
 ): { ok: true } | { ok: false; error: string } {
   return mutateAllUiState(db, broadcastToAll, "unpinProjectFromUiState", projectPath, removeProjectPinFromUiStateValue);
