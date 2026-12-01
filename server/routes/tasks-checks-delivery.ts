@@ -48,6 +48,24 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
   // reference, and nothing calls it before the router is finished being built.
   try { opts?.onChecksGate?.(checksGate, { settleDelivery: (taskId) => settleDelivery(taskId) }); } catch { /* best-effort */ }
 
+  /**
+   * OTHER GATES A DELIVERY CAN BE WAITING ON, besides `checksGate` itself.
+   *
+   * `previewGate` (tasks-guards.ts) is built after this module and runs
+   * BEFORE the checks round, so `settleDelivery` must not treat "the checks
+   * gate isn't running" as "nothing is running": a round that only ever
+   * reached the preview leg would be re-issued while that leg is still
+   * booting a dev server, landing the same PATCH twice. `createTasksGuards`
+   * registers its gate's `isRunning` here once it exists.
+   */
+  const extraRunningGates: Array<(taskId: string) => boolean> = [];
+  function registerDeliveryGate(isRunning: (taskId: string) => boolean): void {
+    extraRunningGates.push(isRunning);
+  }
+  function deliveryStillRunning(taskId: string): boolean {
+    return checksGate.isRunning(taskId) || extraRunningGates.some((isRunning) => isRunning(taskId));
+  }
+
   // WITHOUT A PREDICATE, and only here: this is the one instant when the gate's
   // registry is EMPTY by construction, so every «running» left in the database
   // belongs to a dead process. The periodic sweep (`sweepStaleChecksLights` in
@@ -201,7 +219,7 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
     // The run's promise settles a microtask after `run` returns; a timer is
     // enough to land after it, and a run still marked live simply waits.
     setTimeout(() => {
-      if (checksGate.isRunning(taskId)) {
+      if (deliveryStillRunning(taskId)) {
         if (attempt < 20) settleDelivery(taskId, attempt + 1);
         return;
       }
@@ -422,7 +440,10 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
     legMs: number,
     // A delivery planted from another machine has no worktree of its own: the
     // meter (`node-delivery-meter.ts`) hands in a throwaway checkout instead.
-    checkout?: () => Promise<{ cwd: string; commit: string | null } | null>,
+    // `target`, when given, is the commit the realign just produced: a local
+    // worktree already sits on it (the merge ran right there), but the node
+    // meter's checkout is a separate, detached one that needs telling.
+    checkout?: (target?: string) => Promise<{ cwd: string; commit: string | null } | null>,
     fresh = false,
   ): Promise<ChecksLeg> {
     if (fresh) checksGate.forget(taskId);
@@ -455,6 +476,17 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
     // IS the verdict: not a single command runs, and the agent gets the file
     // list instead of a timeout.
     const before = await checkoutRef().catch(() => null);
+    // No `checkout` override and the fallback already answers null: this is a
+    // planted branch with no worktree of its own (`taskCheckoutRef` returns
+    // null for it), and the second `checkoutRef(realignedCommit)` below would
+    // answer null too, since the fallback ignores its argument. Realigning
+    // here would still move the real branch, but the commit it produces has
+    // nowhere to land in THIS call: it is read back from `null`, discarded,
+    // and the delivery row never hears about it (card a9093b8e, 28/11:
+    // `checksCommit` stuck on the pre-realign commit while `deliveryCommit`
+    // moved on). Bail out before realigning and let the node meter's own
+    // call, with its `reattach`-carrying checkout, do the whole thing once.
+    if (!checkout && !before) return null;
     // A round the swap brake interrupted restarts as the SAME delivery: realigned
     // again, two `git merge main` in one worktree (a server re-issue and a client
     // leg) race on index.lock and write a failed realign as a red.
@@ -471,6 +503,13 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
     const sameDelivery = checksGate.isRunning(taskId) || checksGate.verdictFor(taskId, before?.commit ?? null)
       || swapInterruptedDelivery(taskId, before?.commit ?? null)
       || (restoredDeliveries.has(taskId) && restoredCommit === (before?.commit ?? null));
+    // The commit a successful realign actually produced (undefined when
+    // nothing was behind): passed to the second `checkoutRef()` below so a
+    // detached checkout measuring the branch ELSEWHERE (the node meter's) is
+    // re-pinned on it, instead of staying on the commit it had before the
+    // merge (card a9093b8e, 28/11: `checksCommit` stuck on the pre-realign
+    // commit while `deliveryCommit` moved to the merge, forever mismatched).
+    let realignedCommit: string | undefined;
     if (opts.realignForChecks && !sameDelivery) {
       const re = await opts.realignForChecks(taskId)
         .catch((err): RealignOutcome => ({ ok: false, reason: `riallineamento fallito: ${err instanceof Error ? err.message : String(err)}` })); // allow-italian: board notes are written in Italian like every other service comment
@@ -497,8 +536,9 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
         try { svc.addComment({ taskId, author: "system", kind: "service", content: `Riallineato su main prima dei check: ${re.note}` }); } // allow-italian: board notes are written in Italian like every other service comment
         catch { /* a trace, not the gate */ }
       }
+      realignedCommit = re.ok ? re.commit : undefined;
     }
-    const ref = await checkoutRef().catch(() => null);
+    const ref = await checkoutRef(realignedCommit).catch(() => null);
     if (!ref) return null;
     // Past the realign, on a known checkout: from here on THIS is the commit
     // the delivery is measuring, and the one a restart has to carry over.
@@ -744,5 +784,6 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
     });
   }
 
-  return { checksGate, rememberDelivery, forgetDeliveryMemo, tellChatAboutChecksWait, settleDelivery, reissueDelivery, giveUpOnDelivery, resumePendingDeliveries, stillDelivering, runChecksGate, pendingDeliveries, roundCommit, restoredDeliveries, checksWaitSince } satisfies Partial<TasksLate> & Record<string, unknown>;
+  const checksRunning = () => checksGate.runningCount();
+  return { checksGate, checksRunning, rememberDelivery, forgetDeliveryMemo, tellChatAboutChecksWait, settleDelivery, registerDeliveryGate, reissueDelivery, giveUpOnDelivery, resumePendingDeliveries, stillDelivering, runChecksGate, pendingDeliveries, roundCommit, restoredDeliveries, checksWaitSince } satisfies Partial<TasksLate> & Record<string, unknown>;
 }

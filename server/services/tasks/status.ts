@@ -12,8 +12,10 @@ import { agentWaitWindowMinutes } from "../../../shared/agent-wait-cap";
 import { PARKED_CHILDREN_CANDIDATES_SQL, PARKED_IN_SERIES_SQL, UNOWNED_BACKLOG_SQL, QUEUED_ROOT_BOARDS_SQL } from "../../lib/task-timer-reads";
 import { UNOWNED_BACKLOG_MS } from "../../../shared/created-by";
 import { readGlobalCap, readSpendCaps, readChecksMemFloorGB } from "../dispatch-capacity";
+import { projectIsPaused } from "../project-pause";
 import { isNodeChildRun } from "../node-child-run";
 import { checksMemFloorGB } from "../../../shared/checks-memory-floor";
+import { mailWaitHoldSql } from "../../mail/waits/claim-hold";
 
 /**
  * A run that holds no seat on its machine: in progress, and its chip says it
@@ -23,7 +25,7 @@ import { checksMemFloorGB } from "../../../shared/checks-memory-floor";
  */
 const RESTING_RUN_SQL = "(status = 'in_progress' AND COALESCE(dispatch_state, '') IN ('waiting', 'needs_input'))";
 
-export function createStatusMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "update" | "hasHeavyInFlight" | "liveAgents" | "overflowToMachine" | "countOnMachine" | "countRunningOnMachine" | "restingOnMachine" | "claim" | "bumpDispatchAttempt" | "listBlockedBy" | "isDispatchBlocked" | "release" | "deferForWait" | "askParkedChildren" | "sweepParkedChildren" | "waitedOutIfCapped" | "sweepMachineWaitedOut" | "sweepUnresolvedProjectParked" | "sweepWaitedOut" | "sweepUnownedBacklog" | "resolveParkedChildren" | "setDispatchState" | "setDispatchWeight" | "boardsWithQueuedTodos" | "taskIdOfTopic" | "getGlobalAutoDispatch" | "setGlobalAutoDispatch" | "getGlobalCap" | "setGlobalCap" | "getSpendCaps" | "setSpendCaps" | "getChecksMemFloorGB" | "setChecksMemFloorGB" | "agentSpend" | "agentSpendClearsAt"> {
+export function createStatusMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "update" | "hasHeavyInFlight" | "liveAgents" | "overflowToMachine" | "countOnMachine" | "countRunningOnMachine" | "restingOnMachine" | "claim" | "bumpDispatchAttempt" | "listBlockedBy" | "isDispatchBlocked" | "release" | "deferForWait" | "askParkedChildren" | "sweepParkedChildren" | "waitedOutIfCapped" | "sweepMachineWaitedOut" | "sweepUnresolvedProjectParked" | "sweepWaitedOut" | "sweepUnownedBacklog" | "resolveParkedChildren" | "setDispatchState" | "setDispatchWeight" | "boardsWithQueuedTodos" | "taskIdOfTopic" | "getGlobalAutoDispatch" | "setGlobalAutoDispatch" | "getGlobalCap" | "setGlobalCap" | "getSpendCaps" | "setSpendCaps" | "projectPaused" | "getChecksMemFloorGB" | "setChecksMemFloorGB" | "agentSpend" | "agentSpendClearsAt"> {
   const {
     agentAskOnThread,
     annotateDeliveryClaims,
@@ -685,9 +687,8 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
         // Stessa lista che azzera `recordDelivery`: la TESTIMONIANZA cade col
         // suo commit, altrimenti il prossimo verdetto nascerebbe già «visto».
         if ((current === "done" || current === "review") && patch.status !== "done" && patch.status !== "review") {
-          // The branch outlives its snapshot: the next run, here or on another
-          // machine, starts FROM it (df5fd8c5 restarted from main without it).
-          // A branch already on main is no base: main itself is newer.
+          // The branch outlives its snapshot: the next run, here or on another machine, starts FROM it
+          // (df5fd8c5 restarted from main without it). A branch already on main is no base.
           if (row.delivery_branch) put("prior_branch", branchStillAhead(row) ? row.delivery_branch : null);
           // The tip that was sent back: a resumed turn handing in this same commit did no work.
           if (row.delivery_commit) put("prior_commit", row.delivery_commit);
@@ -698,6 +699,7 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
           for (const col of DELIVERY_SNAPSHOT_COLUMNS) put(col, null);
           put("landing_state", null); put("landing_checked_at", null); put("landing_witnessed", 0);
         }
+        if (patch.status === "review" && current !== "review" && !row.delivery_branch && row.prior_branch) put("delivery_branch", row.prior_branch); // queued work is still the delivery
         // A card leaving the flow keeps no live chip: dragging review → done
         // used to strand "delivered"/"serve te" on a closed card (only
         // reviewDecision cleared it).
@@ -1054,7 +1056,7 @@ claim({ taskId, cap, maxAttempts, agentId, scope, machineIdle, noCheckExemption,
           WHERE id = ? AND status = 'todo' AND assigned_topic_id IS NULL AND dispatch_attempts < ?
             AND (dispatch_deferred_until IS NULL OR dispatch_deferred_until <= ?)
             -- A scheduled run outside Topics does this card's work: an agent on top would do it twice.
-            AND scheduled_by IS NULL
+            AND scheduled_by IS NULL ${mailWaitHoldSql(db)}
             AND (blocked_by_task_id IS NULL OR EXISTS (
                   SELECT 1 FROM tasks bk
                    WHERE bk.id = tasks.blocked_by_task_id AND (bk.status = 'done' OR bk.archived = 1)))`,
@@ -1166,11 +1168,36 @@ release(this: TaskService, { taskId, requeue, reason, by, parkState, rollbackAtt
       return rowToTask(getTaskRow(taskId));
     },
 
-deferForWait(this: TaskService, { taskId, reason, minutes, by, source }): Task {
+deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, mailWaitId }): Task {
       const row = getTaskRow(taskId);
       if (!row) throw new TaskServiceError("not_found", `task ${taskId} not found`);
       // A done card waits for nothing: same rule as `release`.
       if (row.status === "done") return rowToTask(row);
+      // A WAIT FOR A MAIL IS PARKED ON THE WAIT ITSELF (rule P4 of the mail change): it lasts until the wait's own
+      // deadline, not the 24-hour cap, and opens no turn; `wait_reason` names the wait so the wake matches only THAT one.
+      if (mailWaitId && until) {
+        const ts = now();
+        const untilMs = Date.parse(until);
+        if (!Number.isFinite(untilMs)) throw new TaskServiceError("invalid_input", "until is not a date");
+        const note = (reason?.trim() || "In attesa di una mail") + `. La card resta ferma fino all'arrivo della mail o alla scadenza (${until}), senza turni a vuoto.`;
+        try { this.addComment({ taskId, author: by ?? "agent", content: note }); } catch { /* dedupe/best-effort */ }
+        let branchKept: string | null = null;
+        try {
+          const root = row.assigned_topic_id
+            ? _opts.repoRootFor?.({ taskId, projectId: row.project_id as string | undefined, assignedTopicId: row.assigned_topic_id as string })
+            : null;
+          branchKept = root ? (_opts.branchAheadOf?.(root) ?? null) : null;
+        } catch { /* best-effort: the wait itself must not fail */ }
+        db.prepare(
+          `UPDATE tasks SET assigned_topic_id = NULL, assigned_agent_id = NULL, dispatch_attempts = MAX(dispatch_attempts - 1, 0),
+              status = 'todo', dispatch_state = 'waiting', dispatch_error = ?, dispatch_deferred_until = ?,
+              prior_branch = COALESCE(?, prior_branch), wait_streak = 0, wait_reason = ?, wait_since = NULL, wait_source = 'agent', updated_at = ?
+            WHERE id = ?`,
+        ).run(note, new Date(untilMs).toISOString(), branchKept, `mail-wait:${mailWaitId}`, ts, taskId);
+        if (row.status !== "todo") logStatus(taskId, row.status, "todo", by ?? "agent");
+        markReopened(taskId, row.status, "todo", "agent", by ?? "agent");
+        return rowToTask(getTaskRow(taskId));
+      }
       const askedMins = clampInt(minutes ?? 15, 1, 1440);
       const ts = now();
       const detto = reason && reason.trim() ? reason.trim() : "";
@@ -1877,6 +1904,11 @@ getSpendCaps(): { perTaskCents: number; perDayCents: number } {
       // (and NULL, on a db that does not have the column yet) = unlimited, which
       // is the state a fresh install is born in.
       return readSpendCaps(db);
+    },
+
+projectPaused(projectId: string | null): boolean {
+      // One indexed row read, never a quota recomputation (project quota brake).
+      return projectIsPaused(db, projectId);
     },
 
 setSpendCaps(patch: { perTaskCents?: number; perDayCents?: number }): { perTaskCents: number; perDayCents: number } {

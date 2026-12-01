@@ -6163,6 +6163,37 @@ leaving it in review with no photo and no explanation.
 - **GIVEN** a launch that answers that the browser executable does not exist
 - **THEN** the browser SHALL be downloaded once, and a failed download SHALL leave a one-line reason for the card
 
+### Requirement: KANBAN-129 — A delivery that touches a `.tsx` writes its own visual proof
+
+`check-design-system` (spec-flow D20) requires a `visual-proof.json` entry at
+375/768/1440/3440 px for every UI file a change touches, with a non-empty
+`reference`. No agent SHALL be asked to author that entry by hand: when the
+review preview capture succeeds for a task whose branch touches a `.tsx` under
+the consumer's declared `designSystem.uiRoots`, the system SHALL write or update
+one entry per touched file in a `visual-proof.json` — inside the touched
+`openspec/changes/<name>/` when there is one, else in a generic folder named
+after the branch — with one shared capture of the preview at each of the four
+widths and the consumer's `designFile` as the reference. A capture that fails at
+any width SHALL abandon the round rather than write a proof with a missing
+image. A consumer with no `designSystem` configured, or a delivery that touches
+no UI file, SHALL leave no trace.
+
+#### Scenario: a touched `.tsx` gets its proof
+- **GIVEN** a review preview capture that succeeds, for a branch that touched one `.tsx` under a declared UI root
+- **THEN** `visual-proof.json` SHALL gain an entry for that file with all four widths and a non-empty reference
+
+#### Scenario: an existing openspec change is reused
+- **GIVEN** a touched `.tsx` and a touched `openspec/changes/<name>/` file in the same diff
+- **THEN** the proof SHALL be written inside that change's own folder
+
+#### Scenario: no UI touched, no proof
+- **GIVEN** a diff with no file under the declared UI roots
+- **THEN** no `visual-proof.json` SHALL be written or modified
+
+#### Scenario: a failed capture abandons the round
+- **GIVEN** the screenshot at one of the four widths fails
+- **THEN** no entry SHALL be written for that round, rather than one missing an image
+
 ### Requirement: KANBAN-128 — «Rimanda a <data>» snoozes a card to backlog and it wakes itself back to todo
 
 A card's menu SHALL offer «Rimanda a <data>» (snooze to a date): picking a date
@@ -6191,3 +6222,12 @@ A card SHALL carry an auto-merge intent of `board` (default), `yes` or `no`, cha
 #### Scenario: the drawer shows the three choices
 - **GIVEN** an open task drawer
 - **THEN** the three choices SHALL sit next to the "Mac only" switch at phone and desktop widths
+
+### Requirement: KANBAN-LAND-NODE-CHECKOUT-01 — A node delivery is measured on the commit that is really the delivery
+
+When the meter takes a checkout on a node delivery, the router SHALL open it on the row's commit and re-attach it to the realigned tip when the delivery moved past that commit, so the green is written on the commit that is the delivery. A card with a land intent that stays still because its checks sit on another commit SHALL say so on the card, with both shas.
+
+#### Scenario: the router wires the checkout
+- **GIVEN** a node delivery whose commit is an ancestor of the realigned tip
+- **WHEN** the router builds the delivery checkout
+- **THEN** it SHALL open the checkout with the handed-in open on the row commit, ask whether the commit is an ancestor of the tip in that order, and re-attach the checkout to the tip

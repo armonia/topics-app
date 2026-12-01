@@ -1,6 +1,6 @@
 {
   "name": "topics-app",
-  "version": "2.5.37",
+  "version": "2.5.50",
   "description": "Desktop workspace for coding agents: editor, diff viewer, terminal, browser and a task board, one topic at a time. Agents run inside Topics, not one process each: 200 sessions answering at once fit in 162 MB.",
   "author": "Armonia",
   "license": "MIT",
@@ -85,7 +85,7 @@
     "check:security": "bun run scripts/check-security.ts",
     "check:spec-coverage": "bun run scripts/check-spec-coverage.ts",
     "check:untraced-tests": "bun run scripts/check-untraced-tests.ts",
-    "gates:fast": "bun run check:untraced-tests && bun run check:sleeps && bun run check:bloat && bun run check:dup && bun run check:comment-language && bun test tests/unit/git-env-nei-test.test.ts",
+    "gates:fast": "bun run check:untraced-tests && bun run check:sleeps && bun run check:bloat && bun run check:dup && bun run check:comment-language && bun run check:migrations && bun test tests/unit/git-env-nei-test.test.ts",
     "obscura:check": "bun run scripts/obscura-track.ts check",
     "obscura:status": "bun run scripts/obscura-track.ts status",
     "obscura:build": "bun run scripts/obscura-track.ts build",
@@ -200,6 +200,7 @@
   "overrides": {
     "zod": "^4.6.6",
     "qs": "^6.16.1",
-    "minimatch": "^11.0.8"
+    "minimatch": "^11.0.8",
+    "cross-spawn": "^7.1.0"
   }
 }

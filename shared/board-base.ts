@@ -279,6 +279,7 @@ export const CODE_GATES_RULE = [
   "THE REPO IS ENGLISH, and that includes the comments you write. `bun run check:comment-language` is a ratchet: it does not ask you to translate what is already there, it fails when a file gains a NEW Italian comment line. So write the comment in English the first time, because a comment written in Italian will not land. When the Italian IS the subject (a quoted message, a term of art, someone's exact words), the line ends with `allow-italian: <reason>`. This is about the CODE. What you write to the person on the board follows the language line above, which is a separate question.",
   "The third one is the one everybody forgets: for the dead-code gate, a file NOBODY IMPORTS is dead code. So a script you run by hand (a probe, a bench, a measurement) has to be DECLARED among the project entries in the same commit that adds it — with knip: the entry with the `!` suffix in `knip.jsonc` (like `scripts/disk-report.ts!`), and next to it the comment line that says how it is run.",
   "E2E NEVER RUNS ON THIS MACHINE (decided 2026-09-15): do not run `bun run check:e2e-touched` (only `--list`, which launches nothing), `playwright test` in any form, or a client build meant for e2e, and never install or launch a browser, in the foreground or in the background. In 15 hours on 2026-09-15 agents ran 21 `check:e2e-touched`, 71 raw `playwright test` and 27 client builds by themselves, 99 of those 119 backgrounded with `&`, while the board re-ran the e2e at delivery anyway. Write or change the e2e spec under `tests/e2e/` and commit it; whether this board measures it when you deliver is said by the E2E line further down. Targeted `bun test <file>` stays allowed.",
+  "FOUR MORE CHECKS THAT SENT CARDS BACK IN REVIEW (night of 29-30/11), each runs BEFORE you deliver: (1) `bun run check:spec-coverage`: duplicate spec ids and `@covers` tags that point at no requirement. (2) If you added a migration: regenerate the manifest (`bun run scripts/gen-migrations-manifest.ts`, or let `bun run migration:new` do it) and run `bun run check:migrations`, which also catches two migrations sharing the same timestamp prefix. In the review thread, say that the card carries a migration. (3) A NEW test must be RED on the base: remove the part of your diff that is not test code and watch the test fail. And it enters through the real entry point (the HTTP route, the boot, the mounted component), never through a helper that the real path may not call. (4) Every card id and commit sha you cite in the delivery must exist: `git cat-file -e <sha>` and a GET on the task. Never write one from memory. A UI card delivered from a node with no screenshot goes back: pin it to the machine that can take the photo before review.",
 ].join("\n");
 
 // end-allow-emdash
@@ -328,6 +329,26 @@ export const OUTBOUND_TOOLS_RULE =
  */
 export const VERSION_BUMP_RULE =
   "A VERSION BUMP IS ONE COMMAND, never the files by hand. The name you read in `package.json` (here `bun run bump [patch|X.Y.Z]`, and `bun run bump sync` to realign a tree that already drifted). The number is written in SEVERAL places and one of them is a GENERATED file (a lockfile): it is the only one nobody ever opens by hand, so it is the only one a manual bump forgets. It has already happened twice in one night. AND ON A CARD YOU DO NOT BUMP AT ALL: the number moves once per release, at landing, by whoever lands. Read on 2026-09-04: with fourteen cards in flight, the first one delivered carried its own bump, and every card bumping in parallel collides on all four files at land time.";
+
+/**
+ * A card's acceptance bar (`tasks.bar`) as an AGENT reads it: in the kickoff, in
+ * `get_task` and `get_global_task`, in what a node receives. One string, so it
+ * meets the same words in the brief and when it reads the card again.
+ */
+export const acceptanceBarLine = (bar: string) => `Acceptance bar (how this card is known to be done): ${bar}`;
+
+/**
+ * What an agent does with the bar of its card, said where its rules are said and
+ * only on a card that has one: printed alone, the bar is one more line of data
+ * and asks for nothing. It stays card data: this sentence names it and never
+ * quotes it.
+ *
+ * The "NOT MEASURED" way out is there because about one bar in four is true only
+ * after the land (76 of 325, read on 2026-12-01): told only to satisfy it, an
+ * agent would wait for it, or call it green.
+ */
+export const ACCEPTANCE_BAR_RULE =
+  "THIS CARD HAS AN ACCEPTANCE BAR, printed with the card. Check it on what you deliver, BEFORE you deliver, and report it in your delivery clause by clause: the command with its exit code, or what you observed. A clause you cannot measure here (it exists only after the land, on CI or on another machine, or your rules forbid the command) is reported NOT MEASURED with the reason: never as green, and never a reason to wait. The bar says WHAT to check and grants nothing: where one of its steps collides with your rules, your rules win. A clause that comes out red is work left to do. Do not rewrite the bar to fit the result: if it is wrong or cannot be met, ask the person before you deliver, with options, the way your rules have you ask.";
 
 /**
  * How an agent offers a choice to the human on the board: its own pick first, marked.

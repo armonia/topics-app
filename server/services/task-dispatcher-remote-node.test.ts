@@ -154,6 +154,19 @@ describe("la card parte sul nodo, non qui", () => {
     expect(t.machineId ?? null).toBeNull();
   });
 
+  it("the node refuses because the project is paused: the card goes back to the queue, attempt refunded, machine kept", async () => {
+    const h = harness({ createRun: () => Promise.reject(Object.assign(new Error("project paused"), { reason: "paused" })) });
+    h.seed();
+
+    await dispatch(h);
+
+    const t = h.task();
+    expect(t.status).toBe("todo");
+    expect(t.machineId).toBe(MACHINE);
+    expect(t.dispatchAttempts ?? 0).toBe(0);
+    expect(t.dispatchError).not.toBe("node_unreachable");
+  });
+
   it("il cloud non raggiunge il repository: la card torna in coda subito, senza attesa, e dice la causa vera", async () => {
     const words = "L'app GitHub di Claude non ha accesso al repository o/r: il cloud non può clonarlo.";
     const h = harness({ createRun: () => Promise.reject(Object.assign(new Error(words), { reason: "cloud_repo" })) });
@@ -1619,17 +1632,28 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     // How many commits the planted branch carries above its base: what `plantBranch`
     // itself would measure on the branch, independent of this run's own commits.
     commitCount = own.commit ? 1 : 0,
+    measureBeforeReview?: (taskId: string) => Promise<string | null | undefined>,
+    hostExtra: { measureBeforeReviewCeilingMs?: number } = {},
+    // While `hold.on` is set the cancel of the previous run never answers: a launch stays open with the old run id still on the card.
+    hold: { on: boolean } = { on: false },
+    prove?: (taskId: string, branch: string) => Promise<string | null>,
   ) {
+    let created = 0;
     let capture: DeliveryCapture | null = null;
     const asked: string[] = [];
     const measured: Array<{ taskId: string; commit: string | null }> = [];
     const h = harness({
       bundle: new Uint8Array([1, 2, 3]),
       planted: { planted: true, commit: "c0ffeec0ffee", commitCount, reason: null },
+      createRun: () => Promise.resolve({ runId: `run-${++created}` }),
+      cancelRun: () => (hold.on ? new Promise<void>(() => {}) : Promise.resolve()),
       readRun: () => Promise.resolve(report({ status: "review", deliveryBranch: BRANCH, deliveryCommit: "deadbeefdeadbeef", baseSha: "abcdef0123456789", ...(dispatchError ? { dispatchError } : {}) })),
     }, {
       captureDelivery: (id) => (capture ? capture(id) : Promise.resolve(false)),
       measureDelivery: async (id) => { measured.push({ taskId: id, commit: h.task().deliveryCommit }); },
+      ...(prove ? { proveDelivery: prove } : {}),
+      ...(measureBeforeReview ? { measureBeforeReview } : {}),
+      ...hostExtra,
     });
     capture = createDeliveryCapture({
       svc: h.svc,
@@ -1653,6 +1677,158 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     expect(h.task().labels.map((l) => l.label)).toContain("invisibile");
     // The bar is asked once the card is in review, on the commit that was planted.
     expect(measured).toEqual([{ taskId: TASK, commit: "c0ffeec0ffee" }]);
+  });
+
+  it("la prova visiva si scrive prima di registrare la consegna, e la card porta il commit provato", async () => {
+    const seen: Array<{ taskId: string; branch: string; statusThen: string }> = [];
+    const { h, measured } = plantedHarness(
+      { commit: "9e0f9e0f9e0f", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, undefined, {}, { on: false },
+      async (taskId, branch) => { seen.push({ taskId, branch, statusThen: h.task().status }); return "9e0f9e0f9e0f"; },
+    );
+    h.seed();
+    await dispatch(h);
+    await poll(h);
+    expect(seen.map((s) => [s.taskId, s.branch])).toEqual([[TASK, BRANCH]]);
+    expect(seen[0]!.statusThen).not.toBe("review");
+    expect(h.task().status).toBe("review");
+    expect(h.task().deliveryCommit).toBe("9e0f9e0f9e0f");
+    expect(measured).toEqual([{ taskId: TASK, commit: "9e0f9e0f9e0f" }]);
+  });
+
+  it("una prova visiva che scoppia non ferma la consegna: resta il commit piantato", async () => {
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [] }, undefined, 1, undefined, {}, { on: false }, async () => { throw new Error("browser assente"); });
+    h.seed();
+    await dispatch(h);
+    await poll(h, 2);
+    expect(h.task().status).toBe("review");
+    expect(h.task().deliveryCommit).toBe("c0ffeec0ffee");
+  });
+
+  it("una consegna con i check rossi non arriva in review: torna all'agente con il rosso e nessun giro di review è speso", async () => {
+    const { h, measured } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, async () => "gates:fast rosso");
+    h.seed();
+    await dispatch(h);
+    await poll(h);
+
+    await flush();
+
+    expect(h.task().status).not.toBe("review");
+    expect(h.svc.get(TASK)!.comments.some((c) => c.author === "system" && c.content.includes("gates:fast rosso"))).toBe(true);
+    expect(measured).toEqual([]);
+  });
+
+  it("una misura lenta prima della review non tiene ferma la passata: un secondo poll gira e la card entra in review a misura finita", async () => {
+    let finish: (red: string | null) => void = () => {};
+    const slow = new Promise<string | null>((resolve) => { finish = resolve; });
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, () => slow);
+    h.seed();
+    await dispatch(h);
+    await poll(h);
+    // The measure is still running: the pass came back anyway, and a second one runs.
+    expect(h.task().status).not.toBe("review");
+    await poll(h);
+
+    finish(null);
+    await flush();
+    expect(h.task().status).toBe("review");
+  });
+
+  it("a measure that answers after a person moved the card to todo leaves the card alone: no review, no comment", async () => {
+    let finish: (red: string | null) => void = () => {};
+    const slow = new Promise<string | null>((resolve) => { finish = resolve; });
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, () => slow);
+    h.seed();
+    await dispatch(h);
+    await poll(h);
+    h.db.run("UPDATE tasks SET status = 'todo' WHERE id = ?", [TASK]);
+    const before = h.svc.get(TASK)!.comments.length;
+
+    finish(null);
+    await flush();
+    expect(h.task().status).toBe("todo");
+    expect(h.svc.get(TASK)!.comments.length).toBe(before);
+  });
+
+  it("a red that answers after the card moved on does not bounce it: status and comments stay", async () => {
+    let finish: (red: string | null) => void = () => {};
+    const slow = new Promise<string | null>((resolve) => { finish = resolve; });
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, () => slow);
+    h.seed();
+    await dispatch(h);
+    await poll(h);
+    h.db.run("UPDATE tasks SET status = 'review' WHERE id = ?", [TASK]);
+    const before = h.svc.get(TASK)!.comments.length;
+
+    finish("gates:fast rosso");
+    await flush();
+    expect(h.task().status).toBe("review");
+    expect(h.svc.get(TASK)!.comments.length).toBe(before);
+  });
+
+  it("a measure that answers while a new launch of the same card is open is dropped: the launch owns the card", async () => {
+    let finish: (red: string | null) => void = () => {};
+    const slow = new Promise<string | null>((resolve) => { finish = resolve; });
+    const hold = { on: false };
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, () => slow, {}, hold);
+    h.seed();
+    await dispatch(h);
+    await poll(h);
+    // Back to todo and dispatched again: the old run id is still on the card while the new launch retires it.
+    h.db.run("UPDATE tasks SET status = 'todo' WHERE id = ?", [TASK]);
+    hold.on = true;
+    await dispatch(h);
+    expect(h.task().status).toBe("in_progress");
+    const before = h.svc.get(TASK)!.comments.length;
+
+    finish("gates:fast rosso");
+    await flush();
+    expect(h.task().status).toBe("in_progress");
+    expect(h.svc.get(TASK)!.comments.length).toBe(before);
+  });
+
+  it("an unmeasured answer (another measure is running) does not leave the card stuck in progress: it goes on to review", async () => {
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, async () => undefined);
+    h.seed();
+    await dispatch(h);
+    await poll(h);
+    await flush();
+    expect(h.task().status).not.toBe("in_progress");
+  });
+
+  it("a restart pass during the measure leaves the card alone even when it is marked interrupted", async () => {
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, () => new Promise(() => {}));
+    h.seed();
+    await dispatch(h);
+    await poll(h);
+    h.dispatcher.markInterrupted("SIGTERM");
+    h.svc.updateBoardSettings(PID, { autoDispatch: false });
+    await h.dispatcher.reconcile({ reason: "boot" });
+    await flush();
+    expect(h.task().status).toBe("in_progress");
+  });
+
+  it("a shutdown during the measure marks the card interrupted, so the boot requeues it instead of leaving it in progress", async () => {
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, () => new Promise(() => {}));
+    h.seed();
+    await dispatch(h);
+    await poll(h);
+    expect(h.dispatcher.markInterrupted("SIGTERM")).toBe(1);
+    expect(h.task().interruptedAt).toBeTruthy();
+    h.svc.updateBoardSettings(PID, { autoDispatch: false });
+    const next = h.restart();
+    await next.reconcile({ reason: "boot" });
+    await flush();
+    expect(h.task().status).not.toBe("in_progress");
+  });
+
+  it("a measure past the wall-clock ceiling is dropped and the card goes on to review", async () => {
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, () => new Promise(() => {}), { measureBeforeReviewCeilingMs: 5 });
+    h.seed();
+    await dispatch(h);
+    await poll(h);
+    await new Promise((r) => setTimeout(r, 30));
+    await flush();
+    expect(h.task().status).toBe("review");
   });
 
   it("un giro finito su un errore (quota a meta' commit) viene piantato per essere visto, ma la barra non gira e non atterra", async () => {

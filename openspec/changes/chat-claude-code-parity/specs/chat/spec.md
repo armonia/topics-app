@@ -34,7 +34,7 @@ The system SHALL persist message-row fields with field-isolated writes so that a
 - **THEN** the turn-duration timeout is reset (a working turn is not killed at a fixed 30-minute wall-clock)
 - **AND** only a genuinely silent, non-progressing turn is bounded by the cap
 
-### Requirement: CHAT-COMPACT-01 — Compaction is surfaced, persisted, and rendered
+### Requirement: CHAT-COMPACT-07 — Compaction is surfaced, persisted, and rendered
 
 The system SHALL detect Claude Code context compaction from the CLI's `system`/`compact_boundary` stream event (parsed before the generic `system`-event drop), broadcast it as a `stream:compaction` event, persist it as a first-class display-only marker in the topic thread, and render it in the chat as a distinct "context compacted" divider. During the silent compaction window the chat SHALL show an explicit compaction/optimization state rather than the generic streaming spinner. Compaction SHALL NOT truncate or remove any previously-shown message from the chat (the SQLite thread stays authoritative), and the marker SHALL be excluded from the history assembled back into the model's context.
 
@@ -214,7 +214,7 @@ The chat client SHALL keep the UI responsive during high-rate streaming and on l
 
 ### Requirement: CHAT-01 — Message Lifecycle
 
-The system SHALL support sending messages, receiving streamed responses, loading conversation history, and aborting in-progress streams. The message lifecycle SHALL additionally admit **display-only system rows** — compaction markers (CHAT-COMPACT-01) and out-of-turn completion entries (CHAT-OOT-01) — which render in the transcript, persist and rehydrate with history, and are excluded from the context assembled back into the model.
+The system SHALL support sending messages, receiving streamed responses, loading conversation history, and aborting in-progress streams. The message lifecycle SHALL additionally admit **display-only system rows** — compaction markers (CHAT-COMPACT-07) and out-of-turn completion entries (CHAT-OOT-01) — which render in the transcript, persist and rehydrate with history, and are excluded from the context assembled back into the model.
 
 #### Scenario: Send message and receive streamed response
 - **GIVEN** the message input is visible in an active topic

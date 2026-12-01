@@ -19,6 +19,8 @@ import type { DeliveryCapture } from "../services/task-delivery-capture";
 import type { BootedExternalProxy } from "../services/external-proxy";
 import type { CtxRipresa } from "../lib/ripresa-boot";
 import type { createTaskDispatcher } from "../services/task-dispatcher";
+import type { MailWaits } from "../mail/waits/service";
+import type { MailWait } from "../mail/waits/store";
 
 export const late = {
   scheduledCardTestNow: null as Date | null,
@@ -40,6 +42,10 @@ export const late = {
    * land). Forward reference, same reasoning as `capturaConsegna`.
    */
   misuraConsegnaNodo: null as ((taskId: string) => Promise<void>) | null,
+  /** Writes the visual proof on a planted node branch (assigned where the preview manager exists); the new tip or `null`. */
+  proveNodeDelivery: null as ((taskId: string, branch: string) => Promise<string | null>) | null,
+  /** The same measure taken before the card enters review: the red for the agent, or null. */
+  misuraConsegnaNodoPrima: null as ((taskId: string) => Promise<string | null | undefined>) | null,
   /**
    * I file lasciati nel worktree e mai committati, per la consegna forzata.
    *
@@ -91,5 +97,9 @@ export const late = {
   restartAtZeroTurns: false,
   // Built later than the closures that read them; the stage that owns each assigns it right after it is declared.
   taskDispatcher: undefined as unknown as ReturnType<typeof createTaskDispatcher>,
+  /** The wake of a chat that waits for a mail: filled once the boot has the chat route (`reattach.ts`); until then the wake stays owed. */
+  mailWakeChat: null as ((wait: MailWait) => Promise<"done" | "retry" | "gone">) | null,
+  /** The waits for a mail, for the routes and tools that create and cancel them. */
+  mailWaits: null as MailWaits | null,
   resumeCtx: undefined as unknown as CtxRipresa,
 };

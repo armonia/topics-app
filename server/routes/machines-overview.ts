@@ -150,6 +150,7 @@ export function createMachinesOverviewRoute(ctx: AppContext, opts: { registry?: 
         provider: server?.facts ?? null,
         ...(agents.get(m.id) ? { agents: agents.get(m.id) } : {}),
         providerError: !server && Object.keys(errors).length > 0 && !isLocal ? Object.values(errors)[0] : adapterId && errors[adapterId] ? errors[adapterId] : null,
+        ...(identity?.hostname ? { reportedHostname: identity.hostname } : {}),
         at: now(),
       };
     }));

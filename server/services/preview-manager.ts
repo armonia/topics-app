@@ -34,7 +34,7 @@
 import { join } from "path";
 import net from "net";
 import { chatSourceId, createChatPreviews, isChatSource, CHAT_SOURCE_PREFIX } from "./preview-chat";
-import { holdsOwnEvidence, isDurablePreviewEvidence } from "./preview-own-evidence";
+import { holdsOwnEvidence } from "./preview-own-evidence";
 
 /**
  * Every note about the preview opens with this, and that is what makes them ONE
@@ -69,6 +69,15 @@ export const LEGACY_PREVIEW_PREFIXES = [
 
 /** Every opening this slot answers to. */
 export const PREVIEW_NOTE_SLOT = [PREVIEW_NOTE_PREFIX, ...LEGACY_PREVIEW_PREFIXES];
+
+/**
+ * D20 writer note: its OWN slot, separate from `PREVIEW_NOTE_SLOT` above. The
+ * two report on different things (one the card's own thumbnail, this one the
+ * `visual-proof.json` `check-design-system` reads), so one replacing the
+ * other would erase whichever ran second.
+ */
+export const VISUAL_PROOF_NOTE_PREFIX = "Prova visiva D20:";
+export const VISUAL_PROOF_NOTE_SLOT = [VISUAL_PROOF_NOTE_PREFIX];
 
 /** The task's branch worktree — the cwd the preview server runs in. */
 export interface PreviewWorktree {
@@ -154,7 +163,7 @@ export interface PreviewManagerDeps {
    * = the last lines of output. Absent => steps are skipped (the boot goes on
    * anyway, as before).
    */
-  runStep?(cmd: string[], opts: { cwd: string; env: Record<string, string>; timeoutMs: number }): Promise<{ ok: boolean; tail: string }>;
+  runStep?(cmd: string[], opts: { cwd: string; env: Record<string, string>; timeoutMs: number; signal?: AbortSignal }): Promise<{ ok: boolean; tail: string }>;
   /** Reads the deep-link file of `PreviewCommand.deepLinkFile`: its trimmed text, or null when absent. */
   readDeepLink?(file: string): string | null;
   /**
@@ -205,6 +214,26 @@ export interface PreviewManagerDeps {
   emptyAppShell?(url: string): Promise<boolean>;
   /** Render a PNG of `url` at `width` px to `outPath`. Best-effort → boolean. */
   screenshot(url: string, outPath: string, opts: { width: number }): Promise<boolean>;
+  /**
+   * D20, visual proof: best-effort writes the `visual-proof.json` entry
+   * (375/768/1440/3440 px) for every `.tsx` the task's branch touches under
+   * the consumer's declared UI roots — the file `check-design-system --base`
+   * reads instead of the old `--changed ""` placeholder. Called whenever
+   * `needsVisualProof` says there is something to prove, even when the
+   * thumbnail question is answered separately (own evidence kept, placeholder
+   * page, blank shot): `url` is `null` when no page worth photographing was
+   * reachable, and `unavailableReason` says why, for the caller to leave a
+   * note instead of silently doing nothing. Absent ⇒ off (no proof written).
+   */
+  writeVisualProof?(args: { taskId: string; wt: PreviewWorktree; url: string | null; unavailableReason?: string }): Promise<{ failure: string } | void>;
+  /**
+   * Cheap precheck (no boot, no screenshot): does this worktree touch any
+   * `.tsx` under the D20 UI roots since its base branch? Decides whether a
+   * card with its own durable evidence, or one whose live page never came up
+   * usefully, still needs a `url` resolved JUST to feed `writeVisualProof`.
+   * Absent ⇒ never (no behaviour change for a host that doesn't wire D20).
+   */
+  needsVisualProof?(taskId: string, wt: PreviewWorktree): boolean;
   /**
    * Why the last capture produced nothing, in one line. A machine with no
    * browser installed failed mute, and the card reached review with no photo
@@ -317,6 +346,12 @@ interface LivePreview {
  */
 export interface PrepareOptions {
   explain?: boolean;
+  /**
+   * Aborted at the caller's deadline. Kills the server THIS run started, whether
+   * it is still booting or already registered, and stops the run before it
+   * registers a server or writes the proof. `abortSettled(signal)` waits for that kill.
+   */
+  signal?: AbortSignal;
 }
 
 export interface ChatPreviewOptions {
@@ -343,6 +378,8 @@ export interface PreviewManager {
   ensurePreview(taskId: string): Promise<{ url: string; port: number } | null>;
   /** Kill + forget the task's preview server. Idempotent, never throws. */
   teardown(taskId: string): Promise<void>;
+  /** Resolves once everything the abort of `signal` killed is dead (server tree, running prepare step). Never throws. */
+  abortSettled(signal: AbortSignal): Promise<void>;
   /** Tear every preview down (shutdown). */
   teardownAll(): Promise<void>;
   /**
@@ -484,6 +521,31 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
    */
   const reserved = new Set<number>();
 
+  /** What an aborted `PrepareOptions.signal` set in motion: the kills and the prepare step it cut. */
+  const aborts = new WeakMap<AbortSignal, Promise<unknown>[]>();
+  function onAbort(signal: AbortSignal | undefined, work: () => Promise<unknown>): () => void {
+    if (!signal) return () => {};
+    const run = () => {
+      const list = aborts.get(signal) ?? [];
+      list.push(work().catch((err) => log("[preview] abort", err)));
+      aborts.set(signal, list);
+    };
+    if (signal.aborted) { run(); return () => {}; }
+    signal.addEventListener("abort", run, { once: true });
+    return () => signal.removeEventListener("abort", run);
+  }
+  async function abortSettled(signal: AbortSignal): Promise<void> {
+    // A kill can queue another one (the step that was running), so the list is drained until it stops growing.
+    let seen = 0;
+    for (;;) {
+      const list = aborts.get(signal) ?? [];
+      if (list.length === seen) return;
+      const batch = list.slice(seen);
+      seen = list.length;
+      await Promise.all(batch);
+    }
+  }
+
   function usedPorts(): Set<number> {
     const used = new Set(Array.from(live.values()).map((p) => p.port));
     for (const p of reserved) used.add(p);
@@ -508,9 +570,9 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
    * del pool è di un altro progetto, il figlio esce subito (EADDRINUSE) e la
    * risposta dello sconosciuto passava per «server pronto».
    */
-  async function waitReady(url: string, proc: PreviewProcess, timeoutMs: number): Promise<boolean> {
+  async function waitReady(url: string, proc: PreviewProcess, timeoutMs: number, signal?: AbortSignal): Promise<boolean> {
     const deadline = now() + timeoutMs;
-    while (now() < deadline) {
+    while (now() < deadline && !signal?.aborted) {
       if (!proc.alive()) return false;
       if (await deps.probe(url)) return proc.alive();
       await sleep(readyPollMs);
@@ -560,7 +622,7 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
     return deps.worktreeOf(sourceId);
   }
 
-  async function bootPreview(taskId: string): Promise<{ preview: { url: string; port: number } | null; reason: string | null; attempted: boolean }> {
+  async function bootPreview(taskId: string, signal?: AbortSignal): Promise<{ preview: { url: string; port: number } | null; reason: string | null; attempted: boolean }> {
     // `attempted` = we really tried to start something. It tells a project with
     // no interface (no command: silence is right) from one that has one and did
     // not come up (say so, with the reason).
@@ -583,6 +645,8 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
     if (!command || command.cmd.length === 0) return no("nessun comando di avvio riconosciuto per questo progetto (né script `dev`/`start` né override)");
 
     attempted = true;
+    const cancelled = "annullata: la scadenza di chi l'aveva chiesta è passata";
+    if (signal?.aborted) return no(cancelled);
     const port = await pickPort();
     if (port == null) {
       log(`[preview] no free port in ${range[0]}-${range[1]} for ${taskId}`);
@@ -609,22 +673,36 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
         if (deps.runStep) {
           for (const step of command.prepare ?? []) {
             const stepArgv = withPort(step);
-            const res = await deps.runStep(stepArgv, { cwd: wt.absPath, env: childEnv, timeoutMs: command.prepareTimeoutMs ?? 300_000 });
+            const stepRun = deps.runStep(stepArgv, { cwd: wt.absPath, env: childEnv, timeoutMs: command.prepareTimeoutMs ?? 300_000, signal });
+            // The step's child is killed by `runStep` through the signal: the abort waits for it to be gone.
+            const forget = onAbort(signal, () => stepRun);
+            const res = await stepRun.finally(forget);
+            if (signal?.aborted) return no(cancelled);
             if (!res.ok) {
               log(`[preview] prepare step failed for ${taskId}: ${stepArgv.join(" ")}`);
               return no(`il passo \`${stepArgv.join(" ")}\` non è riuscito${tailOf(res.tail)}`);
             }
           }
         }
+        if (signal?.aborted) return no(cancelled);
         proc = deps.spawn(argv, { cwd: wt.absPath, env: childEnv });
       } catch (err) {
         log(`[preview] spawn failed for ${taskId}`, err);
         return no(`avvio fallito: \`${argv.join(" ")}\` non è partito`);
       }
 
+      // From here the process exists, registered or not: an abort kills THIS one,
+      // through `live` only while `live` still holds it, so it never reaches a newer server of the card.
+      const spawned = proc;
+      onAbort(signal, async () => {
+        if (live.get(taskId)?.proc === spawned) await teardown(taskId);
+        else await spegniAlbero(spawned, taskId);
+      });
+
       const probeUrl = `http://127.0.0.1:${port}/`;
       const waitMs = command.readyTimeoutMs ?? readyTimeoutMs;
-      const ready = await waitReady(probeUrl, proc, waitMs);
+      const ready = await waitReady(probeUrl, proc, waitMs, signal);
+      if (signal?.aborted) return no(cancelled);
       if (!ready) {
         const exited = !proc.alive();
         const tail = proc.tail?.() ?? "";
@@ -660,10 +738,11 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
           let found: string | null = null;
           try { found = deps.readDeepLink(deepLinkFile); } catch { found = null; }
           if (found && found.startsWith("/")) { deepLink = found; announced = true; break; }
-          if (!proc.alive() || now() >= until) break;
+          if (!proc.alive() || now() >= until || signal?.aborted) break;
           await sleep(readyPollMs);
         }
       }
+      if (signal?.aborted) return no(cancelled);
       // Which page we are about to call the preview, and who chose it: the only
       // line that makes the next blank photo readable in the log.
       log(`[preview] deep link for ${taskId} on :${port}: ${deepLink} (${announced ? "announced by the command" : promised ? "fallback, never announced" : "declared by the project"})`);
@@ -684,6 +763,8 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
           "(i dati di esempio non sono stati creati): fotografare la `/` nuda darebbe l'app senza nessun topic aperto, cioè un'evidenza falsa",
         );
       }
+      // Aborted while booting: the listener already killed the process, and it must never land in `live`.
+      if (signal?.aborted) return no(cancelled);
       const url = `http://localhost:${port}${deepLink}`;
       live.set(taskId, { taskId, port, url, proc, worktreePath: wt.absPath, startedAt: now() });
       try {
@@ -726,7 +807,33 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
     const explain = opts?.explain === true;
     try {
       const existing = deps.currentPreviewImage?.(taskId);
-      if (!explain && isDurablePreviewEvidence(existing, deps.previewEvidenceExists)) { log(`[preview] preserving durable evidence for ${taskId}; live capture not needed`); return; }
+      const keepsOwnEvidence = holdsOwnEvidence(existing, explain, deps.previewEvidenceExists);
+      // D20 is a DIFFERENT question than the card's thumbnail, and it must be
+      // asked even when the thumbnail question is already settled (own
+      // evidence kept) or answers badly (placeholder, blank shot, empty app
+      // shell): those three cases used to skip `writeVisualProof` entirely, so
+      // a `.tsx` behind an agent's own evidence, or behind a worktree that
+      // never served a useful page, never got proven. `needsProof` decides
+      // ONCE whether it is worth resolving a `url` at all for a card that has
+      // nothing to prove — the common case, where nothing below changes.
+      const wt = deps.worktreeOf(taskId);
+      const needsProof = Boolean(wt && deps.needsVisualProof?.(taskId, wt));
+      async function tryWriteProof(url: string | null, unavailableReason: string | null): Promise<void> {
+        if (!wt || !needsProof || !deps.writeVisualProof || opts?.signal?.aborted) return;
+        try {
+          const outcome = await deps.writeVisualProof({ taskId, wt, url, unavailableReason: unavailableReason ?? undefined });
+          if (outcome && "failure" in outcome) {
+            deps.addReviewNote(taskId, {
+              kind: "service",
+              replaces: VISUAL_PROOF_NOTE_SLOT,
+              content: `${VISUAL_PROOF_NOTE_PREFIX} non scritta. ${outcome.failure}.`,
+            });
+          }
+        } catch (err) {
+          log(`[preview] writeVisualProof failed for ${taskId}`, err);
+        }
+      }
+      if (keepsOwnEvidence && !needsProof) { log(`[preview] preserving durable evidence for ${taskId}; live capture not needed`); return; }
       const cur = deps.currentOutputUrl(taskId);
 
       // If the agent already left a LIVE local server (its own run_script dev
@@ -760,7 +867,8 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
       // porta che abbiamo aperto noi in un worktree senza bundle è la normalità.
       let nostro = false;
       if (!url) {
-        const res = await bootPreview(taskId);
+        const res = await bootPreview(taskId, opts?.signal);
+        if (opts?.signal?.aborted) return;
         if (res.preview) { url = res.preview.url; nostro = true; deps.setOutputUrl(taskId, url); }
         else { bootFailure = res.reason; bootAttempted = res.attempted; }
       }
@@ -799,6 +907,7 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
             content: `${PREVIEW_NOTE_PREFIX} non avviata. ${bootFailure}.`,
           });
         }
+        await tryWriteProof(null, bootFailure ?? "nessuna anteprima disponibile per questo worktree");
         return;
       }
 
@@ -838,6 +947,20 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
             : `${PREVIEW_NOTE_PREFIX} ⚠️ nessuna evidenza allegata. ${url} ${why}. ` +
               "Un'evidenza falsa è peggio di nessuna evidenza. Se il worktree serve un bundle, costruiscilo (`cd client && bun run build`) e allega tu l'anteprima.",
         });
+        await tryWriteProof(null, `l'anteprima viva ${why}`);
+        return;
+      }
+
+      // D20 wants its own shot even when the thumbnail question is already
+      // settled by the card's own evidence: run the proof capture off the
+      // real `url`, then stop before touching the thumbnail at all.
+      if (keepsOwnEvidence) {
+        await tryWriteProof(url, null);
+        log(`[preview] preserving durable evidence for ${taskId}; proof captured separately`);
+        deps.addReviewNote(taskId, {
+          content: `${PREVIEW_NOTE_PREFIX} viva su ${url}, ma la card ha già un'evidenza propria: non la sostituisco.`,
+          replaces: PREVIEW_NOTE_SLOT,
+        });
         return;
       }
 
@@ -873,6 +996,7 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
           replaces: PREVIEW_NOTE_SLOT,
           content: `${PREVIEW_NOTE_PREFIX} ritirata. ${url} ha risposto e la foto e' venuta, ma e' una pagina bianca: un'evidenza falsa e' peggio di nessuna evidenza.`,
         });
+        await tryWriteProof(null, "lo scatto e' una pagina bianca, non il lavoro della card");
         return;
       }
 
@@ -891,26 +1015,21 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
           replaces: PREVIEW_NOTE_SLOT,
           content: `${PREVIEW_NOTE_PREFIX} ritirata. ${url} ha risposto e la foto e' venuta, ma mostra la schermata vuota dell'app: un'evidenza falsa e' peggio di nessuna evidenza.`,
         });
+        await tryWriteProof(null, "lo scatto mostra l'app vuota (nessun topic aperto), non il lavoro della card");
         return;
       }
 
       if (shot) {
-        // Evidence somebody chose is not replaced: `preview-own-evidence.ts`.
-        const isOwnEvidence = holdsOwnEvidence(deps.currentPreviewImage?.(taskId), explain, deps.previewEvidenceExists);
-        if (isOwnEvidence) {
-          log(`[preview] not overwriting ${taskId}'s own evidence with the auto-capture`);
-          deps.addReviewNote(taskId, {
-            content: `${PREVIEW_NOTE_PREFIX} viva su ${url}, ma la card ha già un'evidenza propria: non la sostituisco.`,
-            replaces: PREVIEW_NOTE_SLOT,
-          });
-        } else {
-          try { deps.setPreviewImage(taskId, outPath); } catch (err) { log(`[preview] setPreviewImage failed for ${taskId}`, err); }
-          deps.addReviewNote(taskId, {
-            content: `${PREVIEW_NOTE_PREFIX} viva e pronta su ${url}`,
-            media: [outPath],
-            replaces: PREVIEW_NOTE_SLOT,
-          });
-        }
+        // `keepsOwnEvidence` already handled above and returned: by the time we
+        // get here there is no own evidence left to protect, so the capture
+        // always becomes the card's evidence.
+        await tryWriteProof(url, null);
+        try { deps.setPreviewImage(taskId, outPath); } catch (err) { log(`[preview] setPreviewImage failed for ${taskId}`, err); }
+        deps.addReviewNote(taskId, {
+          content: `${PREVIEW_NOTE_PREFIX} viva e pronta su ${url}`,
+          media: [outPath],
+          replaces: PREVIEW_NOTE_SLOT,
+        });
       } else {
         const why = deps.screenshotFailure?.() ?? null;
         deps.addReviewNote(taskId, {
@@ -1028,5 +1147,5 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
     return Array.from(live.values()).filter((p) => !isChatSource(p.taskId)).map((p) => ({ taskId: p.taskId, port: p.port, url: p.url }));
   }
 
-  return { prepareForReview, ensureForChat: chats.ensureForChat, noteChatTurn: chats.noteChatTurn, ensurePreview, teardown, teardownAll, sweepOrphans, list: listPreviews, listChats: chats.listChats };
+  return { prepareForReview, ensureForChat: chats.ensureForChat, noteChatTurn: chats.noteChatTurn, ensurePreview, teardown, abortSettled, teardownAll, sweepOrphans, list: listPreviews, listChats: chats.listChats };
 }

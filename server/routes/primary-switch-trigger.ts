@@ -12,7 +12,7 @@ import { getPrimaryRole } from "../lib/primary-role";
 import { reclaimPrimary, restartThisServerSoon, setPrimaryFence } from "../lib/primary-fence";
 import { resolveSecretsDir } from "../lib/data-dir";
 import type { RowCounts, SwitchManifest } from "../lib/primary-switch";
-import { NODE_PRIMARY_COMMIT_PATH, NODE_PRIMARY_CONFIRM_PATH, NODE_PRIMARY_INCOMING_PATH, PRIMARY_CONFIRM_HEADER } from "./nodes-primary";
+import { NODE_PRIMARY_COMMIT_PATH, NODE_PRIMARY_CONFIRM_PATH, NODE_PRIMARY_HAVE_PATH, NODE_PRIMARY_INCOMING_PATH, PRIMARY_CONFIRM_HEADER } from "./nodes-primary";
 import { NODE_SESSION_COOKIE, readNodeToken } from "../services/node-client";
 import { isNodeSessionKey } from "../services/task-dispatcher-remote-node";
 import { runPrimarySwitch, type CommitAnswer, type ConfirmAnswer, type SwitchTarget, type WorkInFlight } from "../services/primary-switch-run";
@@ -81,6 +81,28 @@ export function primaryTransport(baseUrl: string, token: string, doFetch: typeof
         signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
       });
       if (!res.ok) throw new Error(`upload of ${name} at ${offset}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+    },
+    /** Asks which files the receiver holds already; a refusal or any failure answers nothing and everything ships, but `note` says why. */
+    async alreadyThere(files: SwitchManifest["files"], note?: (line: string) => void): Promise<string[]> {
+      const have: string[] = [];
+      for (let i = 0; i < files.length; i += 500) {
+        try {
+          const res = await doFetch(`${baseUrl}${NODE_PRIMARY_HAVE_PATH}`, {
+            method: "POST", body: JSON.stringify({ files: files.slice(i, i + 500) }), headers: headers({ "content-type": "application/json" }),
+            signal: AbortSignal.timeout(COMMIT_TIMEOUT_MS),
+          });
+          if (!res.ok) {
+            note?.(`the receiver refused the lookup of pre-copied files (HTTP ${res.status}); every file ships again`);
+            return [];
+          }
+          const body = await res.json().catch(() => null) as { have?: string[] } | null;
+          have.push(...(body?.have ?? []));
+        } catch (err) {
+          note?.(`the lookup of pre-copied files failed (${err instanceof Error ? err.message : String(err)}); every file ships again`);
+          return [];
+        }
+      }
+      return have;
     },
     async commit(manifest: SwitchManifest): Promise<CommitAnswer> {
       let res: Response;
@@ -209,6 +231,7 @@ export async function handlePrimarySwitch(req: Request, deps: PrimarySwitchTrigg
       setFence: setPrimaryFence,
       upload: transport.upload,
       commit: transport.commit,
+      alreadyThere: transport.alreadyThere,
       confirm: transport.confirm,
       abandon: transport.abandon,
       restartSelf: restartThisServerSoon,

@@ -51,6 +51,8 @@ export interface ServiceOpts {
    * host sends the card again, or an open board or drawer never shows the note.
    */
   onLateDeliveryNote?: (taskId: string, projectId: string | undefined) => void;
+  /** Called after `recordChecks` wrote a green bar, so a review pass can start without waiting for a sweep. */
+  onChecksPass?: (task: Task) => void;
 }
 
 /** Cosa e' stato spostato da una fusione. I conti servono a chi la annuncia. */
@@ -660,7 +662,7 @@ export interface TaskService {
    * machine's wait (`source: "machine"`, the silent node) opens no turn and
    * keeps the wide cap (`WAIT_STREAK_CAP`).
    */
-  deferForWait(args: { taskId: string; reason: string; minutes?: number; by?: string; source?: "agent" | "machine" }): Task;
+  deferForWait(args: { taskId: string; reason: string; minutes?: number; by?: string; source?: "agent" | "machine"; until?: string; mailWaitId?: string }): Task;
   /** Overwrite the topic binding of a claimed task (dispatcher: placeholder → real topic). */
   bindTopic(args: { taskId: string; topicId: string; freshSession?: boolean }): Task;
   /** The run this card last created on a paired node (persisted, survives a restart), or null. */
@@ -889,6 +891,8 @@ export interface TaskService {
   getSpendCaps(): { perTaskCents: number; perDayCents: number };
   /** Write the caps (a PERSON does this, from the settings). Zero clears one. */
   setSpendCaps(patch: { perTaskCents?: number; perDayCents?: number }): { perTaskCents: number; perDayCents: number };
+  /** Whether the project is paused by its quota brake (USAGE-32): one indexed row read, fail-open, never a recomputation on the dispatcher tick. */
+  projectPaused(projectId: string | null): boolean;
   /**
    * HOW MUCH FREE MEMORY A NEW CHECK COMMAND NEEDS, in whole GB, from the same
    * reserved row '*'. It used to be a constant borrowed from the agent admission

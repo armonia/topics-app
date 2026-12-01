@@ -2,7 +2,7 @@
  * @covers KANBAN-23
  */
 import { describe, it, expect } from "bun:test";
-import { createPreviewManager, previewPortRange, isLocalUrl, isEvidencePage, isPlaceholderPage, type PreviewManagerDeps, type PreviewProcess, type PreviewWorktree, PREVIEW_NOTE_PREFIX, PREVIEW_NOTE_SLOT } from "./preview-manager";
+import { createPreviewManager, previewPortRange, isLocalUrl, isEvidencePage, isPlaceholderPage, type PreviewManagerDeps, type PreviewProcess, type PreviewWorktree, PREVIEW_NOTE_PREFIX, PREVIEW_NOTE_SLOT, VISUAL_PROOF_NOTE_PREFIX, VISUAL_PROOF_NOTE_SLOT } from "./preview-manager";
 
 // ── Fakes ────────────────────────────────────────────────────────────────────
 
@@ -681,6 +681,198 @@ describe("uno scatto DENSO ma dell'APP VUOTA non si allega", () => {
     const pm = createPreviewManager(h.deps);
     await pm.prepareForReview("t1");
     expect(h.previewImage).not.toBe("");
+  });
+});
+
+/** @covers KANBAN-129 */
+describe("D20, scrittura della prova visiva al momento della consegna", () => {
+  it("un scatto buono chiama writeVisualProof con il task, il worktree e la url giusti", async () => {
+    const calls: Array<{ taskId: string; url: string | null }> = [];
+    const h = harness({
+      fetchPage: async () => ({ status: 200, body: "<div id=root></div>" }),
+      screenshot: async () => true,
+      blankShot: () => false,
+      needsVisualProof: () => true,
+      writeVisualProof: async ({ taskId, wt, url }) => { calls.push({ taskId, url }); expect(wt).toBe(WT); },
+    });
+    const pm = createPreviewManager(h.deps);
+    await pm.prepareForReview("t1");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.taskId).toBe("t1");
+    expect(calls[0]!.url).not.toBeNull();
+  });
+
+  it("senza .tsx toccati (needsVisualProof assente o false) non chiama mai writeVisualProof", async () => {
+    let called = false;
+    const h = harness({
+      fetchPage: async () => ({ status: 200, body: "<div id=root></div>" }),
+      screenshot: async () => true,
+      blankShot: () => false,
+      writeVisualProof: async () => { called = true; },
+    });
+    const pm = createPreviewManager(h.deps);
+    await pm.prepareForReview("t1");
+    expect(called).toBe(false);
+  });
+
+  it("un fallimento di writeVisualProof non blocca il resto della consegna", async () => {
+    const h = harness({
+      fetchPage: async () => ({ status: 200, body: "<div id=root></div>" }),
+      screenshot: async () => true,
+      blankShot: () => false,
+      needsVisualProof: () => true,
+      writeVisualProof: async () => { throw new Error("boom"); },
+    });
+    const pm = createPreviewManager(h.deps);
+    await pm.prepareForReview("t1");
+    expect(h.previewImage).not.toBe("");
+    expect(h.reviewNotes.at(-1)!.media?.length).toBe(1);
+  });
+
+  it("una prova visiva senza foto scrive una nota di servizio dedicata, senza toccare quella dell'anteprima", async () => {
+    const h = harness({
+      fetchPage: async () => ({ status: 200, body: "<div id=root></div>" }),
+      screenshot: async () => true,
+      blankShot: () => false,
+      needsVisualProof: () => true,
+      writeVisualProof: async () => ({ failure: "screenshot at 768px failed" }),
+    });
+    const pm = createPreviewManager(h.deps);
+    await pm.prepareForReview("t1");
+    expect(h.previewImage).not.toBe(""); // the card's own preview is unaffected
+    const proofNote = h.reviewNotes.find((n) => n.content.includes(VISUAL_PROOF_NOTE_PREFIX));
+    expect(proofNote?.content).toContain("768px failed");
+    const previewNote = h.reviewNotes.find((n) => n.content.startsWith(PREVIEW_NOTE_PREFIX));
+    expect(previewNote?.media?.length).toBe(1);
+  });
+
+  // Before this card, `isDurablePreviewEvidence` / a placeholder page / a
+  // blank shot / the empty app shell all returned BEFORE ever reaching the
+  // block that called `writeVisualProof`: zero calls in three branches out of
+  // four, measured on 106 cards over 28 days. Each of the following is red
+  // without the fix.
+  it("l'evidenza propria non blocca la prova: si scatta comunque alle 4 larghezze", async () => {
+    const calls: Array<string | null> = [];
+    const h = harness({
+      fetchPage: async () => ({ status: 200, body: "<div id=root></div>" }),
+      screenshot: async () => true,
+      blankShot: () => false,
+      needsVisualProof: () => true,
+      writeVisualProof: async ({ url }) => { calls.push(url); },
+    });
+    h.previewImage = "/media/task-attachments/screenshot-scuro.png";
+    const pm = createPreviewManager(h.deps);
+    await pm.prepareForReview("t1");
+    // The thumbnail is untouched (own evidence wins), but the proof capture ran.
+    expect(h.previewImage).toBe("/media/task-attachments/screenshot-scuro.png");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).not.toBeNull();
+  });
+
+  it("pagina placeholder/503 con .tsx toccati: nessuno scatto per la prova, una nota col motivo", async () => {
+    const calls: Array<string | null> = [];
+    const h = harness({
+      fetchPage: async () => ({ status: 503, body: "Bundle not built yet" }),
+      retirePreview: () => {},
+      needsVisualProof: () => true,
+      writeVisualProof: async ({ url, unavailableReason }) => { calls.push(url); return url ? undefined : { failure: unavailableReason ?? "motivo mancante" }; },
+    });
+    const pm = createPreviewManager(h.deps);
+    await pm.prepareForReview("t1");
+    expect(calls).toEqual([null]);
+    const proofNote = h.reviewNotes.find((n) => n.content.includes(VISUAL_PROOF_NOTE_PREFIX));
+    expect(proofNote?.content).toContain("non scritta");
+  });
+
+  it("scatto bianco con .tsx toccati: nessuno scatto per la prova, una nota col motivo", async () => {
+    const calls: Array<string | null> = [];
+    const h = harness({
+      fetchPage: async () => ({ status: 200, body: "<div id=root></div>" }),
+      screenshot: async () => true,
+      blankShot: () => true,
+      needsVisualProof: () => true,
+      writeVisualProof: async ({ url, unavailableReason }) => { calls.push(url); return url ? undefined : { failure: unavailableReason ?? "motivo mancante" }; },
+    });
+    const pm = createPreviewManager(h.deps);
+    await pm.prepareForReview("t1");
+    expect(calls).toEqual([null]);
+    const proofNote = h.reviewNotes.find((n) => n.content.includes(VISUAL_PROOF_NOTE_PREFIX));
+    expect(proofNote?.content).toContain("non scritta");
+  });
+
+  it("empty app shell con .tsx toccati: nessuno scatto per la prova, una nota col motivo", async () => {
+    const calls: Array<string | null> = [];
+    const h = harness({
+      fetchPage: async () => ({ status: 200, body: "<div id=root></div>" }),
+      screenshot: async () => true,
+      blankShot: () => false,
+      emptyAppShell: async () => true,
+      needsVisualProof: () => true,
+      writeVisualProof: async ({ url, unavailableReason }) => { calls.push(url); return url ? undefined : { failure: unavailableReason ?? "motivo mancante" }; },
+    });
+    const pm = createPreviewManager(h.deps);
+    await pm.prepareForReview("t1");
+    expect(calls).toEqual([null]);
+    const proofNote = h.reviewNotes.find((n) => n.content.includes(VISUAL_PROOF_NOTE_PREFIX));
+    expect(proofNote?.content).toContain("non scritta");
+  });
+
+  it("nessuna anteprima avviabile con .tsx toccati: niente boot per la prova, una nota col motivo", async () => {
+    const calls: Array<string | null> = [];
+    const h = harness({
+      resolveCommand: () => null, // boot never succeeds, same as "no start command"
+      needsVisualProof: () => true,
+      writeVisualProof: async ({ url, unavailableReason }) => { calls.push(url); return url ? undefined : { failure: unavailableReason ?? "motivo mancante" }; },
+    });
+    const pm = createPreviewManager(h.deps);
+    await pm.prepareForReview("t1");
+    expect(calls).toEqual([null]);
+    const proofNote = h.reviewNotes.find((n) => n.content.includes(VISUAL_PROOF_NOTE_PREFIX));
+    expect(proofNote?.content).toContain("non scritta");
+  });
+
+  // `addReviewNote`'s `replaces` is what the real `addComment` (server/services/tasks/comments.ts)
+  // reads to empty a slot before writing: same author, same kind, any of the
+  // `replaces` openings. Two failed rounds collapse to one note, and a later
+  // success note replaces the failure note, ONLY IF every call here keeps
+  // using `VISUAL_PROOF_NOTE_SLOT`. This harness logs calls, not the real
+  // collapsing (covered separately in `tasks/comments.test.ts`), so what it can
+  // prove is that the slot is never dropped across repeated or recovering rounds.
+  it("due consegne fallite di seguito usano lo stesso slot (una sola nota una volta collassato)", async () => {
+    const h = harness({
+      fetchPage: async () => ({ status: 503, body: "Bundle not built yet" }),
+      retirePreview: () => {},
+      needsVisualProof: () => true,
+      writeVisualProof: async ({ unavailableReason }) => ({ failure: unavailableReason ?? "motivo mancante" }),
+    });
+    const pm = createPreviewManager(h.deps);
+    await pm.prepareForReview("t1");
+    await pm.prepareForReview("t1");
+    const proofNotes = h.reviewNotes.filter((n) => n.content.includes(VISUAL_PROOF_NOTE_PREFIX));
+    expect(proofNotes).toHaveLength(2);
+    expect(proofNotes.every((n) => n.content.includes("non scritta"))).toBe(true);
+    expect(proofNotes.every((n) => JSON.stringify(n.replaces) === JSON.stringify(VISUAL_PROOF_NOTE_SLOT))).toBe(true);
+  });
+
+  it("un round fallito seguito da un round riuscito usa lo stesso slot per entrambe le note", async () => {
+    let fail = true;
+    const h = harness({
+      fetchPage: async () => ({ status: 200, body: "<div id=root></div>" }),
+      screenshot: async () => true,
+      blankShot: () => false,
+      needsVisualProof: () => true,
+      writeVisualProof: async () => (fail ? { failure: "screenshot at 768px failed" } : undefined),
+    });
+    const pm = createPreviewManager(h.deps);
+    await pm.prepareForReview("t1");
+    fail = false;
+    await pm.prepareForReview("t1");
+    const proofNotes = h.reviewNotes.filter((n) => n.content.includes(VISUAL_PROOF_NOTE_PREFIX));
+    // Only the failed round writes a failure note; the successful round
+    // writes nothing new on this slot, which is exactly what lets the real
+    // `addComment` leave the slot empty (the failure note gone) after it.
+    expect(proofNotes).toHaveLength(1);
+    expect(JSON.stringify(proofNotes[0]!.replaces)).toBe(JSON.stringify(VISUAL_PROOF_NOTE_SLOT));
   });
 });
 

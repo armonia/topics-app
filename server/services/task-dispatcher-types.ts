@@ -9,6 +9,7 @@ import type { HeldMemory } from "./mem-signal";
 import type { DispatchMemoryHistoryPoint } from "./dispatch-memory-history";
 import type { OutboundMessage } from "../../shared/ws-outbound";
 import { type TurnEndInfo } from "../providers/stop-reason";
+import type { TurnOrigin } from "./turn-gate";
 import { type NodeDeps } from "./task-dispatcher-remote-node";
 import { type OverflowMachine } from "./dispatch-overflow";
 import { type DispatchWork } from "../../shared/provider-hold";
@@ -63,6 +64,12 @@ export interface DispatcherDeps {
   captureDelivery?: (taskId: string) => Promise<boolean>;
   /** Measure a planted node delivery's bar and offer it to the automatic land (`services/node-delivery-meter.ts`). */
   measureDelivery?: (taskId: string) => Promise<void>;
+  /** Writes the D20 visual proof on a planted node branch; answers the new branch tip, or `null` when nothing was added (`services/node-delivery-proof.ts`). */
+  proveDelivery?: (taskId: string, branch: string) => Promise<string | null>;
+  /** The same bar measured before the card enters review: the red the agent must read, or null. */
+  measureBeforeReview?: (taskId: string) => Promise<string | null | undefined>;
+  /** Wall-clock ceiling of that measure (default 90 minutes). */
+  measureBeforeReviewCeilingMs?: number;
   /** Land one of a node's own attachments under this machine's own media. See `RemoteNodeHost.saveNodeMedia`. */
   saveNodeMedia?: (input: { taskId: string; commentId: string; nodePath: string; bytes: Uint8Array }) => string | null;
   /**
@@ -543,7 +550,7 @@ export interface TaskDispatcher {
    * opens no turn, so it keeps the wide streak cap, while an agent's wait stops
    * at the second one (`AGENT_WAIT_STREAK_CAP`).
    */
-  deferWait(taskId: string, reason: string, minutes?: number, source?: "agent" | "machine"): Task;
+  deferWait(taskId: string, reason: string, minutes?: number, source?: "agent" | "machine", mail?: { until: string; waitId: string }): Task;
   /**
    * Lo stato della modalità notturna della board, per l'interfaccia. Sola
    * lettura, e passa dallo STESSO calcolo del gate del `tick`: la card delle
@@ -585,8 +592,11 @@ export interface TaskDispatcher {
    * or a review rejection). The caller has already moved the task back to
    * `in_progress` (via reviewDecision); this resumes the same agent tab so the
    * conversation continues instead of spawning a fresh one.
+   *
+   * `origin: PERSON` marks a message a person wrote: a paused project never
+   * holds it. Every other caller is automated and waits for "Continua".
    */
-  resume(taskId: string, humanMessage: string, opts?: { commentIds?: string[] }): Promise<void>;
+  resume(taskId: string, humanMessage: string, opts?: { commentIds?: string[]; origin?: TurnOrigin }): Promise<void>;
   /**
    * Boot + periodic sweep. Three passes:
    *  0. LIVENESS: a turn we still believe is running but whose agent process is

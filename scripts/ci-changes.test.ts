@@ -508,17 +508,21 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
   it("only unit, gates, gates-2, check and changes never wait for a path", () => {
     const needsOf = (j: Job) => [j.needs ?? []].flat();
     for (const name of ["unit", "gates", "gates-2"]) {
-      expect(needsOf(jobs[name]!), name).toEqual(["changes"]);
+      // `light-placement` only feeds `runs-on` (which runner to use), not the `if`
+      // that decides whether the job runs at all.
+      expect(needsOf(jobs[name]!), name).toEqual(["changes", "light-placement"]);
       expect(jobs[name]!.if, name).toBe("${{ !cancelled() && needs.changes.outputs.proven != 'true' }}");
     }
-    expect(needsOf(jobs.check!).sort()).toEqual(["changes", "gates", "gates-2", "unit"]);
-    expect(needsOf(jobs.changes!)).toEqual([]);
+    expect(needsOf(jobs.check!).sort()).toEqual(["changes", "gates", "gates-2", "light-placement", "unit"]);
+    // `changes` itself routes to the light pool (also sparse-checkout, also leaving a job stuck
+    // on GitHub's hosted cap if it did not), so it waits on `light-placement` too — nothing else.
+    expect(needsOf(jobs.changes!)).toEqual(["light-placement"]);
     for (const name of ["prepare-e2e", "e2e", "process-groups", "tauri"]) expect(needsOf(jobs[name]!), name).toContain("changes");
   });
 
   it("a documents-only pull request: no heavy step runs, and the two jobs the board reads still end success", () => {
     const run = plan(answerOf(["docs/board-protocol.md"]), "pull_request");
-    expect(Object.keys(run).sort()).toEqual(["changes", "check", "e2e", "gates", "gates-2", "prepare-e2e", "unit"]);
+    expect(Object.keys(run).sort()).toEqual(["changes", "check", "e2e", "gates", "gates-2", "light-placement", "prepare-e2e", "unit"]);
     expect(run["prepare-e2e"]).toEqual([{ leg: "", steps: [EXEMPT] }]);
     // ONE leg named `e2e (0)`: the board matches /^e2e( \(\d+\))?$/ and wants every one of them success
     expect(run.e2e).toEqual([{ leg: "0", steps: [EXEMPT] }]);
@@ -578,7 +582,7 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
   it("a push to main whose tree a pull request run already judged: no suite, no heavy step", () => {
     const judged = changesOutputs(answerOf(["server/index.ts"]), "true");
     const run = plan(judged, "push");
-    expect(Object.keys(run).sort()).toEqual(["changes", "e2e", "growth", "prepare-e2e"]);
+    expect(Object.keys(run).sort()).toEqual(["changes", "e2e", "growth", "light-placement", "prepare-e2e"]);
     expect(run.e2e).toEqual([{ leg: "0", steps: [EXEMPT] }]);
   });
 
