@@ -25,10 +25,32 @@ import { defaultLifecycleHooks } from "../services/lifecycle-hooks";
 import { getAppSettings, resolveOutputLanguage, resolveDiscordPresenceEnabled, resolveDiscordDetailLevel } from "../services/app-settings";
 import { startDiscordPresence } from "../services/discord-presence";
 import { computePresenceCounts } from "../services/profile-stats";
-import { createNodeCheckWorktrees, nodeCheckRoot } from "../services/node-check-worktree";
+import { createNodeCheckWorktrees, nodeCheckRoot, openNodeDeliveryCheckout } from "../services/node-check-worktree";
 import { legacyNodeCheckRoot, sweepScratch } from "../services/worktree-scratch";
 import type { AfterPreviewDelivery } from "./scope";
 import { late } from "./late";
+
+type NodeCheckoutDeps = Parameters<typeof openNodeDeliveryCheckout>[0];
+
+/**
+ * The router's `nodeDeliveryCheckout` closure, built from its dependencies so a
+ * test can drive the real wiring: which ref and commit are asked for, and that
+ * `open` / `isAncestor` are the ones handed in.
+ */
+export function nodeDeliveryCheckoutFor(deps: NodeCheckoutDeps & {
+  resolveRef: (taskId: string) => Promise<{ repoPath: string; branch: string } | null>;
+  deliveryCommitOf: (taskId: string) => string | null | undefined;
+}) {
+  return async (taskId: string) => {
+    const ref = await deps.resolveRef(taskId).catch(() => null);
+    const commit = deps.deliveryCommitOf(taskId);
+    if (!ref || !commit) return null;
+    return openNodeDeliveryCheckout(
+      { open: deps.open, resolveCommit: deps.resolveCommit, isAncestor: deps.isAncestor },
+      { repoPath: ref.repoPath, branch: ref.branch, commit, taskId },
+    );
+  };
+}
 
 export function bootTasksRouter(scope: AfterPreviewDelivery) {
   const { DISPATCH_WORKSPACE_DIR, abortHeadlessTurn, activeStreams, auditOneLanding, autoLandTurnCount, browserService, ctx, db, deliveryBranchDeps, dispatchExtraPaths, dispatcherSvc, landingQueue, listKnownDeliveryRepoRoots, listSelectableProjectDirs, memSignal, repoRootForCard, scheduledCards, taskAutoMerge, taskCheckoutRef, taskDeliveryRef, taskDispatcher, worktreeOfTask } = scope;
@@ -49,6 +71,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     .then((gone) => { if (gone.length) console.warn(`[node-checks] ${gone.length} checkout del vecchio posto (temp), tolti`); })
     .catch((err) => console.warn("[node-checks] spazzata del vecchio posto fallita", err));
   const tasksRouter = createTasksRouter(ctx, taskDispatcher, {
+    mailWaits: () => late.mailWaits,
     scheduledCards,
     taskModelSnapshot: () => {
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- lazy to preserve provider startup order
@@ -170,14 +193,16 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     // Detached on the DELIVERED COMMIT, not on the branch tip: the branch can
     // move (a land, a new delivery) while the measure is running, and a
     // checkout attached to it would follow HEAD without updating its files.
-    nodeDeliveryCheckout: async (taskId) => {
-      const ref = await resolveDeliveryBranch(deliveryBranchDeps(), taskId).catch(() => null);
-      const commit = dispatcherSvc.get(taskId)?.task.deliveryCommit;
-      if (!ref || !commit) return null;
-      return nodeChecks.open({ repoPath: ref.repoPath, commit, branch: ref.branch, taskId });
-    },
+    nodeDeliveryCheckout: nodeDeliveryCheckoutFor({
+      resolveRef: (taskId) => resolveDeliveryBranch(deliveryBranchDeps(), taskId),
+      deliveryCommitOf: (taskId) => dispatcherSvc.get(taskId)?.task.deliveryCommit,
+      open: nodeChecks.open,
+      resolveCommit,
+      isAncestor: commitIsAncestor,
+    }),
     onAutoLand: (api) => {
       late.misuraConsegnaNodo = api.measureNodeDelivery;
+      late.misuraConsegnaNodoPrima = api.measureNodeDeliveryBeforeReview;
       // A wait for zero turns lives in memory and a reload loses it: the verdict
       // is asked again at boot and every ten minutes, so no card is stranded.
       const sweep = () => { void api.sweepAutoLand().catch((err) => console.warn("[auto-land] spazzata fallita", err)); };

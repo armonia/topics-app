@@ -41,7 +41,9 @@ export interface TasksLate {
   triggerUrlProbe(taskId: string, outputUrl: string | null, projectId?: string): void;
   runChecksGate(
     taskId: string, projectId: string, legMs: number,
-    checkout?: () => Promise<{ cwd: string; commit: string | null } | null>,
+    /** `target`, when given, is the commit a pre-review realign just produced: a node delivery's detached
+     *  checkout reattaches onto it instead of staying on the commit it had before. */
+    checkout?: (target?: string) => Promise<{ cwd: string; commit: string | null } | null>,
     /** Drop a retained verdict first: the caller wants this commit measured again, not the last answer. */
     fresh?: boolean,
   ): Promise<ChecksLeg>;
@@ -50,9 +52,17 @@ export interface TasksLate {
     task: { checksProgress?: { done: number; total: number } | null } | undefined,
   ): void;
   rememberDelivery(taskId: string, pathname: string, body: Record<string, unknown>): void;
+  /** Re-issues a remembered PATCH once nothing this card's delivery depends on is still running
+   *  (the checks gate, or any gate registered with `registerDeliveryGate`). A no-op if nothing was remembered. */
+  settleDelivery(taskId: string): void;
+  /** Lets another gate (e.g. `previewGate` in tasks-guards.ts) count as "still running"
+   *  for `settleDelivery`'s purposes, so it does not re-issue a PATCH while that gate is mid-leg. */
+  registerDeliveryGate(isRunning: (taskId: string) => boolean): void;
   checksWaitSince: Map<string, number>;
+  /** Checks running right now in the gate's lanes (the scheduled review reads it to stay under the same cap). */
+  checksRunning(): number;
   enterCiPhase: ReturnType<typeof createCiPhase>["enterCiPhase"];
-  landDirect(projectId: string, taskId: string): LandingTicket;
+  landDirect(projectId: string, taskId: string, landOpts?: { force?: boolean }): LandingTicket;
   afterDelivery: ReturnType<typeof createCiPhase>["afterDelivery"];
   enqueueLandOnDone(projectId: string, taskId: string, branch: string): LandingTicket | null;
   autoLander: ReturnType<typeof createAutoLander>;

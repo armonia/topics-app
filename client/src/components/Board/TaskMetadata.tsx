@@ -3,7 +3,8 @@ import { useT } from '../../hooks/useT';
 import { AlertTriangle, ChevronRight, Check, ChevronDown, Clock, ListTree, Server, Sparkles, Tag, Timer, UserRound } from 'lucide-react';
 import { Spinner } from '../Shared/Spinner';
 import { boardApi, subtaskWorkChip, type TaskLabel, type BoardTask, STATUS_GLYPH_PX, STATUS_LABEL, subtaskQueueChip, subtaskOpenable, priorityAwaitingAgent, CLOSER_LABELS, KIND_LABELS } from '../../lib/board';
-import { autoGrow, fmtMs, fmtTok, fmtUpdatedAt, descSummary, fmtCount } from './format';
+import { fmtMs, fmtTok, fmtUpdatedAt, descSummary, fmtCount } from './format';
+import { InlineTextArea } from '../Shared/InlineTextArea';
 import { Menu } from '../Shared/Menu';
 import { StatusIcon, QueueReasonChip } from './atoms';
 import { POPOVER_ITEM } from '@/lib/popoverStyles';
@@ -18,7 +19,7 @@ import { COMPACT_MD_CLS, PRIORITY_DOT, PRIORITY_LABEL, PRIORITY_ORDER } from './
 import type { RefObject, Dispatch, SetStateAction } from 'react';
 import type { Machine } from '../../types';
 import type { Locale } from '../../lib/i18n';
-import type { SubtaskWork } from '../../lib/board';
+import type { SubtaskWork, UpdateTaskBody } from '../../lib/board';
 
 /**
  * One node of the subtask tree. Direct children arrive with the parent task;
@@ -373,33 +374,27 @@ export function MetadataCard({ boardDispatchModel, busy, changeAutoMergeIntent, 
   );
 }
 
-export function DescriptionCard({ cancelKey, descDraft, descOpen, editingDesc, locale, saveDesc, setDescDraft, setEditingDesc, task, toggleDescOpen, tr }: {
-  cancelKey: (e: React.KeyboardEvent) => void;
-  descDraft: string;
+export function DescriptionCard({ descOpen, locale, saveField, task, toggleDescOpen, tr }: {
   descOpen: boolean;
-  editingDesc: boolean;
   locale: Locale;
-  saveDesc: () => Promise<void>;
-  setDescDraft: Dispatch<SetStateAction<string>>;
-  setEditingDesc: Dispatch<SetStateAction<boolean>>;
+  saveField: (patch: UpdateTaskBody) => Promise<void>;
   task: BoardTask | null;
   toggleDescOpen: () => void;
   tr: (key: string, vars?: Record<string, string | number>) => string;
 }) {
+  const [editing, setEditing] = useState(false);
   return (
     <>
       {/* Description: accordion consistent with Subtasks/Changes: same
           container (px-3 py-2), same label (chevron + uppercase), body at
           mt-1.5. Equal space above and below the label (the container's py-2). */}
       <div className="shrink-0 border-b border-app-border px-3 py-2">
-        {editingDesc ? (
-          <textarea
-            autoFocus value={descDraft} rows={1} ref={autoGrow}
-            onChange={(e) => { setDescDraft(e.target.value); autoGrow(e.currentTarget); }}
-            onBlur={saveDesc}
-            onKeyDown={cancelKey}
+        {editing ? (
+          <InlineTextArea
+            value={task?.description ?? ''}
+            onDone={(next) => { setEditing(false); if (next !== null) void saveField({ description: next || null }); }}
+            label={tr('board.task.descLabel')}
             placeholder={tr('board.task.descPlaceholder')}
-            className="block w-full resize-none overflow-hidden rounded bg-black/5 dark:bg-white/5 px-1.5 py-0.5 text-body-lg leading-5 text-app-text-heading outline-none"
           />
         ) : task?.description ? (
           <>
@@ -433,7 +428,7 @@ export function DescriptionCard({ cancelKey, descDraft, descOpen, editingDesc, l
             {descOpen && (
               <div
                 data-testid="task-desc-body"
-                onClick={() => { setDescDraft(task.description ?? ''); setEditingDesc(true); }}
+                onClick={() => setEditing(true)}
                 title={tr('board.task.editDescTitle')}
                 className={`reveal-in mt-1.5 cursor-text rounded px-1.5 py-0.5 text-body-lg leading-5 text-app-text-heading hover:bg-black/5 dark:hover:bg-white/5 ${COMPACT_MD_CLS}`}
               ><ChatMarkdown components={{}}>{task.description}</ChatMarkdown></div>
@@ -441,7 +436,7 @@ export function DescriptionCard({ cancelKey, descDraft, descOpen, editingDesc, l
           </>
         ) : (
           <button
-            onClick={() => { setDescDraft(''); setEditingDesc(true); }}
+            onClick={() => setEditing(true)}
             className="flex w-full items-center gap-1 text-mini font-semibold uppercase tracking-wide text-app-text-faint hover:text-app-text-secondary"
           >{tr('board.task.addDesc')}</button>
         )}
@@ -452,6 +447,51 @@ export function DescriptionCard({ cancelKey, descDraft, descOpen, editingDesc, l
 
       </div>
     </>
+  );
+}
+
+/**
+ * How one sees that the card is done (`tasks.bar`). First of the details: they
+ * open in a low scroller, and what a working card costs, its settings and a
+ * description of a thousand characters would each push it under the fold.
+ *
+ * Nothing to fold: it is a line or two, and its END is usually the part that
+ * says what has to come out. Plain text and not Markdown on purpose: it is
+ * often a command, where `*` and `_` are part of what has to be run.
+ */
+function BarCard({ saveField, task, tr }: {
+  saveField: (patch: UpdateTaskBody) => Promise<void>;
+  task: BoardTask;
+  tr: (key: string, vars?: Record<string, string | number>) => string;
+}) {
+  const [editing, setEditing] = useState(false);
+  // A closed card is not asked for one: nobody is going to work it.
+  if (!task.bar && !editing && (task.archived || task.status === 'done')) return null;
+  const edit = () => setEditing(true);
+  return (
+    <div className="shrink-0 border-b border-app-border px-3 py-2" data-testid="task-bar">
+      {editing ? (
+        <InlineTextArea
+          value={task.bar ?? ''}
+          onDone={(next) => { setEditing(false); if (next !== null) void saveField({ bar: next || null }); }}
+          label={tr('board.task.barLabel')}
+          placeholder={tr('board.task.barPlaceholder')}
+        />
+      ) : (
+        <>
+          <SectionHeader open chevron={false} onToggle={edit}
+            label={tr(task.bar ? 'board.task.barLabel' : 'board.task.addBar')} testId={task.bar ? 'task-section-bar' : 'task-bar-missing'} />
+          {task.bar && (
+            <div
+              data-testid="task-bar-body"
+              onClick={edit}
+              title={tr('board.task.editBarTitle')}
+              className="mt-1.5 cursor-text whitespace-pre-wrap break-words rounded-sm px-1.5 py-0.5 text-body-lg leading-5 text-app-text-heading hover:bg-app-hover"
+            >{task.bar}</div>
+          )}
+        </>
+      )}
+    </div>
   );
 }
 
@@ -512,24 +552,21 @@ export function SubtasksCard({ addSubtask, addingSub, children, doneCount, onOpe
   );
 }
 
-export function TaskDetailsPanel({ addSubtask, addingSub, boardDispatchModel, busy, cancelKey, changeAutoMergeIntent, changeModel, changeNode, changePriority, changeTopicsRouting, children, descDraft, descOpen, detailsOpen, doneCount, drawerRouting, editingDesc, labelBtnRef, labelMenuOpen, locale, machines, modelBtnRef, modelMenuOpen, modelTrigger, nodeBtnRef, nodeMenuOpen, nodePickerLocked, nodes, onOpenTask, prioBtnRef, prioMenuOpen, projectId, saveDesc, setDescDraft, setEditingDesc, setLabelMenuOpen, setModelMenuOpen, setNodeMenuOpen, setPrioMenuOpen, setSubDraft, shownEffort, subDraft, subtaskComposerOpen, subtasksOpen, task, toggleDescOpen, toggleLabel, toggleStayLocal, toggleSubtasksOpen, tr, workAncestorId, workChip }: {
+export function TaskDetailsPanel({ addSubtask, addingSub, boardDispatchModel, busy, changeAutoMergeIntent, changeModel, changeNode, changePriority, changeTopicsRouting, children, descOpen, detailsOpen, doneCount, drawerRouting, labelBtnRef, labelMenuOpen, locale, machines, modelBtnRef, modelMenuOpen, modelTrigger, nodeBtnRef, nodeMenuOpen, nodePickerLocked, nodes, onOpenTask, prioBtnRef, prioMenuOpen, projectId, saveField, setLabelMenuOpen, setModelMenuOpen, setNodeMenuOpen, setPrioMenuOpen, setSubDraft, shownEffort, subDraft, subtaskComposerOpen, subtasksOpen, task, toggleDescOpen, toggleLabel, toggleStayLocal, toggleSubtasksOpen, tr, workAncestorId, workChip }: {
   addSubtask: () => Promise<void>;
   addingSub: boolean;
   boardDispatchModel: string | null;
   busy: boolean;
-  cancelKey: (e: React.KeyboardEvent) => void;
   changeAutoMergeIntent: (next: 'board' | 'yes' | 'no') => Promise<void>;
   changeModel: (model: string | null) => Promise<void>;
   changeNode: (machineId: string | null) => Promise<void>;
   changePriority: (p: number) => Promise<void>;
   changeTopicsRouting: (next: boolean) => Promise<void>;
   children: BoardTask[];
-  descDraft: string;
   descOpen: boolean;
   detailsOpen: boolean;
   doneCount: number;
   drawerRouting: boolean;
-  editingDesc: boolean;
   labelBtnRef: RefObject<HTMLButtonElement | null>;
   labelMenuOpen: boolean;
   locale: Locale;
@@ -545,9 +582,7 @@ export function TaskDetailsPanel({ addSubtask, addingSub, boardDispatchModel, bu
   prioBtnRef: RefObject<HTMLButtonElement | null>;
   prioMenuOpen: boolean;
   projectId: string;
-  saveDesc: () => Promise<void>;
-  setDescDraft: Dispatch<SetStateAction<string>>;
-  setEditingDesc: Dispatch<SetStateAction<boolean>>;
+  saveField: (patch: UpdateTaskBody) => Promise<void>;
   setLabelMenuOpen: Dispatch<SetStateAction<boolean>>;
   setModelMenuOpen: Dispatch<SetStateAction<boolean>>;
   setNodeMenuOpen: Dispatch<SetStateAction<boolean>>;
@@ -568,7 +603,8 @@ export function TaskDetailsPanel({ addSubtask, addingSub, boardDispatchModel, bu
 }) {
   return (
 detailsOpen && task ? (
-    <div data-testid="task-brief-scroll" className="-mx-3 -mt-3 mb-3 border-b border-app-border">
+    <div data-testid="task-brief-scroll" className="border-b border-app-border">
+      <BarCard saveField={saveField} task={task} tr={tr} />
       {/* What the running session costs (tokens, tokens per second, CPU, memory), read from the
           same answer as the load screen and the Processes view. Nothing while it is not running. */}
       {task.status === 'in_progress' && <div className="px-3 pt-3"><CardConsumption cardId={task.id} /></div>}
@@ -580,8 +616,7 @@ detailsOpen && task ? (
         prioBtnRef={prioBtnRef} prioMenuOpen={prioMenuOpen} setLabelMenuOpen={setLabelMenuOpen} setModelMenuOpen={setModelMenuOpen}
         setNodeMenuOpen={setNodeMenuOpen} setPrioMenuOpen={setPrioMenuOpen} shownEffort={shownEffort} task={task} toggleLabel={toggleLabel}
         toggleStayLocal={toggleStayLocal} tr={tr} workAncestorId={workAncestorId} workChip={workChip} />
-      <DescriptionCard cancelKey={cancelKey} descDraft={descDraft} descOpen={descOpen} editingDesc={editingDesc} locale={locale} saveDesc={saveDesc}
-        setDescDraft={setDescDraft} setEditingDesc={setEditingDesc} task={task} toggleDescOpen={toggleDescOpen} tr={tr} />
+      <DescriptionCard descOpen={descOpen} locale={locale} saveField={saveField} task={task} toggleDescOpen={toggleDescOpen} tr={tr} />
       <SubtasksCard addSubtask={addSubtask} addingSub={addingSub} children={children} doneCount={doneCount} onOpenTask={onOpenTask}
         projectId={projectId} setSubDraft={setSubDraft} subDraft={subDraft} subtaskComposerOpen={subtaskComposerOpen} subtasksOpen={subtasksOpen}
         toggleSubtasksOpen={toggleSubtasksOpen} tr={tr} />

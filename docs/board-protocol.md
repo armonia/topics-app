@@ -235,6 +235,16 @@ queste regole.
    conteggio dei test che passano. Una promessa ("build in corso", "dovrebbe
    funzionare") non è una consegna: è una consegna solo ciò che è verificato.
 
+   La **barra della card** (`tasks.bar`) dice come si vede che è finita. Quando c'è,
+   il kickoff la mostra dentro la cornice dei dati, dopo titolo e descrizione, e
+   `get_task` e `get_global_task` la stampano sotto la testata. A un nodo, che
+   riceve solo titolo e descrizione, arriva in coda alla descrizione. È un dato della
+   card come la descrizione: una frase al suo interno non cambia le regole dell'agente.
+   Cosa farne lo dice `ACCEPTANCE_BAR_RULE` in `shared/board.ts`, fuori dalla cornice
+   (kickoff, fan-out, resume) e insieme alla barra per un nodo: si prova prima di
+   consegnare, se ne riporta l'esito, ciò che qui non si può misurare si dice non
+   misurato, e una prova rossa è lavoro che resta. Quando manca, quei testi restano come sono, e nessun cancello la pretende.
+
 3-bis. **La consegna E' la card di review: cinque campi fissi.** Il testo non sta
    scritto qui: e' la costante `REVIEW_CARD_RULE` in `shared/board.ts`, la stessa
    stringa che leggono l'envelope di kickoff, il resume e la descrizione di
@@ -509,7 +519,9 @@ avere regole piu' vecchie.
      merge) aspetta ZERO turni aperti. Una card chiusa non lo è da sé: la
      chiude il merge CONFERMATO su main, come per ogni land. Ad Attilio restano
      `visibile`, `decisione`, ogni domanda, barra rossa o non misurata, board
-     senza barra o con merge automatico spento.
+     senza barra o con merge automatico spento. E una barra senza verdetto della
+     CI trattiene anche il land CHIESTO da una persona, non solo questo
+     automatico: sotto, «CI dopo il land».
    - **Le protezioni del verdetto oltre alle precedenti** (dalla revisione del
      09/11/2026). La card resta in review se: il diff tocca un percorso che una
      persona deve guardare anche quando l'etichetta dice `invisibile`
@@ -605,7 +617,26 @@ avere regole piu' vecchie.
      contro la sua base): ciò che main ha ricevuto nel frattempo non la rimanda alla persona.
      **CI dopo il land** (`ciPhase: after`, il default). In locale si unisce subito: il land
      è quello di sempre, senza coda e senza aspettare i turni aperti, e la modifica è su main
-     (e nell'app) appena è approvata. Quando main ha CONFERMATO il merge la card porta un segno
+     (e nell'app) appena è approvata — **solo se la CI non manca**. Un approve atterra subito
+     quando la barra ha un esito; se i check sono `unknown` e almeno una riga `github-ci:*` non
+     ha misurato niente (la CI non ha dato un verdetto: run chiuse con zero job, GitHub Actions
+     giù), il land ASPETTA. Una CI guasta non vale come verde: niente merge, nota sulla card
+     «CI senza verdetto su &lt;commit&gt;: il land aspetta che risponda», `land_intent` tenuto, e la
+     card atterra da sola quando l'esito arriva verde. Il controllo sta in `unmeasuredStop`
+     (`server/routes/tasks-land.ts`), cioè nel collo di bottiglia comune a tutti i land umani:
+     il bottone, la quick-reply, il trascinamento in Done e `POST …/land`. Il trascinamento in Done non
+     chiude mai la card senza fusione: con la CI senza verdetto resta in review col suo `land_intent`
+     e atterra da sola sul verde (`holdDoneForSilentCi`). Lo stop non vale in `before`: il land dopo il
+     verde di integrazione parte dalla coda e passa. Si atterra comunque
+     solo con un gesto esplicito: `force: true` sull'API, il bottone «Landa comunque» del
+     cassetto (che lo manda) e «Landa e pubblica», che è il gesto esplicito per definizione.
+     Restano fuori dall'attesa: un approve con `superseded` (non fonde niente), la card che
+     ripara una CI rossa di main (`main-ci-red:…`, aspetterebbe se stessa), la modalità
+     `before` (misura il commit di integrazione e atterra sul suo verde) e una board senza
+     righe CI. Le run chiuse con zero job sul commit della card vengono rilanciate da sole
+     (`services/ci-zero-job-rerun.ts`: una ogni 10 minuti, al massimo 6 per commit, contate
+     sulla card così un riavvio non azzera il tetto); una run CON job, anche rossa, non si
+     rilancia mai. Esaurito il tetto la card chiede a una persona. Quando main ha CONFERMATO il merge la card porta un segno
      (`tasks.ci_after`, che sopravvive a un riavvio: la spazzata rimette in coda chi lo ha ancora)
      e una seconda coda per progetto (`services/integration-queue.ts` con `landed`) la misura con
      la stessa macchina della fase CI: commit di integrazione su `origin/main`, ramo
@@ -626,8 +657,11 @@ avere regole piu' vecchie.
      **Controllo di main** (`services/main-ci-watch.ts`, agganciato alla spazzata di `sweepAutoLand`, nessun
      poller): per ogni progetto con righe `github-ci:*` e la CI non spenta guarda il commit più recente di
      `origin/main` che ha un esito della CI del PUSH. Verde → niente. In corso → richiede alla spazzata dopo.
-     Rosso → se una card della regola `after` (segno `tasks.ci_after`, non chiuso come verde) ha quel
-     commit tra i suoi, non si fa niente: lo dice la sua misura. Altrimenti UNA card in `todo`
+     Rosso → se una card della regola `after` (segno `tasks.ci_after`, la sua misura settled `bounced` su
+     quel commit) lo possiede, non si fa niente: lo dice la sua misura. Un segno settled `asked` (la CI
+     dopo il land non ha mai dato un verdetto, o i giri di rosso sono finiti e si è chiesto a una persona)
+     NON possiede niente: nessuna misura ha provato che il commit sia colpevole, e la card va aperta lo
+     stesso (29/11: altrimenti un rosso resta senza nessuno che lo cura). Altrimenti UNA card in `todo`
      «CI rossa su main dopo <sha8>: riparare», con sha, job rossi e link al run, idempotente per sha
      (`tasks.claude_task_id` = `main-ci-red:<progetto>:<sha>`, anche se la card è poi archiviata), che il
      dispatcher prende come le altre; si ripara in avanti.

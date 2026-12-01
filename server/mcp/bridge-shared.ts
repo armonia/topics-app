@@ -8,6 +8,7 @@
  * each caller guards what it actually uses.
  */
 export interface RunScriptResp { processId?: string; pid?: number }
+import type { PortInUse } from "../lib/occupied-ports";
 export interface ScriptRow {
   status?: string;
   scriptName?: string;
@@ -16,7 +17,7 @@ export interface ScriptRow {
   ports?: number[];
   exitCode?: number | null;
 }
-export interface ScriptsResp { scripts?: ScriptRow[] }
+export interface ScriptsResp { scripts?: ScriptRow[]; portsInUse?: PortInUse[] }
 export interface ProcessOutputResp {
   output?: string;
   offset?: number;
@@ -41,6 +42,8 @@ export interface TaskRow {
   assigned_to?: string;
   parentTaskId?: string | null;
   parent_task_id?: string | null;
+  /** The acceptance bar of the card, absent when nobody wrote one. */
+  bar?: string;
 }
 export interface TasksResp { tasks?: TaskRow[] }
 /**

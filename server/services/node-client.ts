@@ -19,6 +19,7 @@
  */
 import type { ProvidersSnapshot } from "../../shared/types";
 import { CLAUDE_CODING_PROVIDERS } from "../../shared/task-coding-models";
+import { stripCtrl } from "../lib/strip-ctrl";
 import { getPrimaryRole, reportStaleAnswer } from "../lib/primary-role";
 import { noteNodeAnswer } from "../lib/primary-boot-hold";
 import type { WorktreePlanEntryPayload } from "../../shared/worktree-plan";
@@ -41,6 +42,7 @@ export type NodeFailureReason =
   | "payload_too_large"
   | "rejected"
   | "model_rejected"
+  | "paused"
   | "not_found"
   | "server_error";
 
@@ -149,6 +151,8 @@ export interface CreateRunBody {
    * way `BundleResult` brings the delivery back.
    */
   branchBundle?: string;
+  /** The ORIGIN project is paused by its quota limit: the node starts nothing for it. */
+  originPaused?: boolean;
 }
 
 /** Immutable authority envelope for the confined delegated-node path. */
@@ -267,9 +271,17 @@ export interface NodeClient {
   worktreeGc(input: { baseUrl: string; token: string; dryRun?: boolean }): Promise<Record<string, unknown>>;
 }
 
+/** A name a node gives itself comes from outside: control characters out, and a DNS-sized ceiling. */
+function cleanReportedName(raw: unknown): string | null {
+  const text = stripCtrl(raw)?.slice(0, 253);
+  return text ? text : null;
+}
+
 export interface NodeVersion {
   version: string | null;
   worktreeStandard: boolean;
+  /** The name the node gives itself; `null` on a node built before it said so. */
+  hostname: string | null;
 }
 
 export interface NodeWorktreeReport {
@@ -399,6 +411,8 @@ async function nodeErrorFromResponse(res: Response, what: string, url: string): 
   // The node read the request and refused its content (a model outside its
   // catalog, an invalid field): the same body is refused every time, so this is
   // a verdict, not a silence.
+  // The origin project (or the node's own) is paused: nothing started, the card waits for "Continua".
+  if (body.code === "project_paused") return new NodeError("paused", msg, res.status);
   if (body.code === "invalid_task_model") return new NodeError("model_rejected", msg, res.status);
   if (res.status === 400 || res.status === 422) return new NodeError("rejected", msg, res.status);
   return new NodeError("server_error", msg, res.status);
@@ -676,7 +690,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
     },
 
     async readVersion({ baseUrl, token }) {
-      const out = await callJson<{ version?: unknown; worktreeStandard?: unknown }>(
+      const out = await callJson<{ version?: unknown; worktreeStandard?: unknown; hostname?: unknown }>(
         `${baseUrl}/api/version`,
         { method: "GET", headers: headersFor(token) },
         "read version",
@@ -684,6 +698,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
       return {
         version: typeof out.version === "string" && out.version ? out.version : null,
         worktreeStandard: out.worktreeStandard === 1,
+        hostname: cleanReportedName(out.hostname),
       };
     },
 

@@ -30,6 +30,7 @@ import { createMachineSecurityRoute } from "./machine-security";
 import { createMachineHealthRoute } from "./machine-health";
 import { MACHINES_HEALTH_FILE, sharedToolingDir } from "../boot/machine-health";
 import { join } from "node:path";
+import { getPrimaryRole } from "../lib/primary-role";
 
 const NAME_MAX = 200;
 
@@ -107,6 +108,7 @@ const UPSTREAM_STATUS: Record<NodeFailureReason, number> = {
   payload_too_large: 502,
   rejected: 502,
   model_rejected: 502,
+  paused: 409,
   not_found: 502,
   server_error: 502,
 };
@@ -183,7 +185,7 @@ export function createMachinesRouter(ctx: AppContext, opts: { revocations?: Dele
         if (!projectId || !repositoryKey) return json({ error: "project repository unresolved", code: "repository_unresolved" }, 409);
         try {
           const opened = await nodeClient.openDelegatedRequest(machine.baseUrl, {
-            purpose: "catalog", repositoryKey, originMachineId: machineStore.upsertLocal().id,
+            purpose: "catalog", repositoryKey, originMachineId: machineStore.getLocal()?.id ?? "",
           });
           const now = Date.now();
           const id = crypto.randomUUID();
@@ -275,7 +277,7 @@ export function createMachinesRouter(ctx: AppContext, opts: { revocations?: Dele
         const opened = await nodeClient.openDelegatedRequest(row.base_url, row.purpose === "catalog" ? {
           purpose: "catalog",
           repositoryKey: row.repository_key,
-          originMachineId: machineStore.upsertLocal().id,
+          originMachineId: machineStore.getLocal()?.id ?? "",
         } : {
           purpose: "authorization",
           capabilityId: row.capability_id!,
@@ -290,7 +292,7 @@ export function createMachinesRouter(ctx: AppContext, opts: { revocations?: Dele
           fanout: 1,
           originPersonId: row.origin_person_id,
           originDeviceId: row.origin_device_id,
-          originMachineId: machineStore.upsertLocal().id,
+          originMachineId: machineStore.getLocal()?.id ?? "",
         });
         const now = Date.now();
         ctx.db.query(`UPDATE delegated_node_requests SET remote_request_id=?,claim_secret=?,code=?,state='pending',
@@ -401,7 +403,16 @@ export function createMachinesRouter(ctx: AppContext, opts: { revocations?: Dele
     if (hold) return hold;
 
     if (method === "GET" && pathname === "/api/machines") {
-      return json({ machines: machineStore.list() });
+      // The chosen primary rides along so a menu can show who commands and since when (null on a single computer),
+      // with the times as numbers: the menu never parses a date.
+      // Read-only on purpose: a GET must still answer under the primary-switch fence
+      // (`query_only` ON), where `upsertLocal()`'s UPDATE would throw SQLITE_READONLY.
+      const state = getPrimaryRole()?.state() ?? null;
+      return json({
+        machines: machineStore.list().map((m) => ({ ...m, lastHeartbeatMs: Date.parse(m.lastHeartbeatAt) || null })),
+        primary: state && { ...state, sinceMs: state.since ? Date.parse(state.since) || null : null },
+        localMachineId: machineStore.getLocal()?.id ?? "",
+      });
     }
 
     if (method === "POST" && pathname === "/api/machines/pair") {
@@ -450,7 +461,11 @@ export function createMachinesRouter(ctx: AppContext, opts: { revocations?: Dele
           // nowhere else.
           const nodeHost = new URL(pending.baseUrl).host;
           const name = stripCtrl(outcome.name) || nodeHost;
-          const machine = machineStore.upsertNode({ hostname: nodeHost, name, baseUrl: pending.baseUrl });
+          // What the node calls itself lets a machine paired before it had an address be found again.
+          const reportedName = await nodeClient
+            .readVersion({ baseUrl: pending.baseUrl, token: outcome.token })
+            .then((v) => v.hostname, () => null);
+          const machine = machineStore.upsertNode({ hostname: nodeHost, name, baseUrl: pending.baseUrl, reportedHostname: reportedName });
           writeNodeToken(ctx.STATE_DIR, machine.id, outcome.token);
           emit("machine:upserted", machine);
           return json({ state: "approved", machine });

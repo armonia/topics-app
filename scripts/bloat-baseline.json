@@ -295,7 +295,7 @@
   "min_clone_lines": 20,
   "duplicated_lines": 290,
   "clone_groups": 11,
-  "max_over_files": 153,
+  "max_over_files": 156,
   "files": {
     "client/src/App.tsx": 1140,
 
@@ -397,8 +397,9 @@
     },
 
     "client/src/lib/i18n-it.ts": {
-      "lines": 4033,
+      "lines": 4240,
       "why": [
+        "2026-11-29, merged with main (card be63c357): 4240 measured. +6 over the 4234 ceiling are the readable-view strings of this card.",
         "2026-10-15, live-terminals-launchd: 3393 measured on main 703294a85. The last +12 (over the 3381 ceiling) are the liveTerminals.* strings of #331, the menu of the terminals live on the Mac; the other +161 came in under the ceiling through D5f, D6a and D6d. Recorded by hand, this row only.",
         "2026-10-03, commands-ui: +56 on main (3147), the strings of the three menu groups, /resume, the command card, /fast /rename /export, the week bar, the pinned line and the board hint.",
         "2026-10-03, merged with main 5125e396b (tornata 3b): 3220 measured. Main 3147 -> 3163 bought +16 (the model selector, find-in-page and command-run strings); this branch +57 on top (the same commands-ui keys)."
@@ -516,8 +517,6 @@
 
     "server/lib/claude-session-tracker.ts": 1199,
 
-    "server/lib/machine-security.ts": 813,
-
     "server/lib/native-subagents.ts": 1128,
 
     "server/lib/ripresa-boot.test.ts": 937,
@@ -605,11 +604,19 @@
 
     "server/routes/outbound.test.ts": 1049,
 
-    "server/routes/tasks-board.ts": 1605,
+    "server/routes/tasks-board.ts": 1732,
+    "server/lib/primary-switch.ts": 806,
+    "server/routes/tasks-ci-phase.ts": {
+      "lines": 858,
+      "why": [
+        "2026-11-29, inherited red (card 01fa491e): crossed 800 with the wait for a red main shows too, instead of a bounce."
+      ]
+    },
 
     "server/routes/tasks-land.ts": {
-      "lines": 1077,
+      "lines": 1199,
       "why": [
+        "2026-11-30, card 1cc597e2 realigned onto origin/main: the growth comes from card lands already on the local main, none from this card.",
         "2026-11-26, scheduled review of technical cards (card fe59766e): 917 on main -> 1077, +160. The wiring of the clock-driven pass (due check, one pass at a time, the verdict applied as land or send-back), the CI-phase gate that lands only with the reviewer's line on the commit, and the agent's question kept until the send-back happens. The judgement itself lives in services/scheduled-review*.ts."
       ]
     },
@@ -632,7 +639,9 @@
 
     "server/services/external-proxy.ts": 926,
 
-    "server/services/preview-manager.ts": 925,
+    "server/services/preview-manager.test.ts": 982,
+
+    "server/services/preview-manager.ts": 1098,
 
     "server/services/relay-client.ts": 1300,
 
@@ -642,7 +651,7 @@
 
     "server/services/task-automerge.test.ts": 1103,
 
-    "server/services/task-automerge.ts": 1895,
+    "server/services/task-automerge.ts": 2246,
 
     "server/services/task-dispatcher-admission.test.ts": 812,
 
@@ -658,8 +667,9 @@
     },
 
     "server/services/task-dispatcher-remote-node.test.ts": {
-      "lines": 1742,
+      "lines": 1920,
       "why": [
+        "2026-11-29, a verdict that goes stale during the pre-review measure (card c6069b16): 1742 -> 1920, +178 the cases for a card moved by a person mid-measure, an unmeasured answer, the wall-clock ceiling and the shutdown mark, on the lane own fake node which a second file would have to copy.",
         "2026-11-27, `null` is absence, not a hiccup (card a16ec772): 1651 -> 1742, +91 the three cases a `fetchMedia` answering `null` must land once without that attachment and never be retried, an exception retried up to NODE_MEDIA_RETRY_POLLS before giving up the same way, and a transient throw healing before the cap, on the lane's own fake node and clock.",
         "2026-11-27, node attachments on the primary and delivery mainRef (card 990222b0): 1507 on main -> 1651, +144 (plus the 30 the file already picked up from the two red-bounce cards that landed in between, 03c40cd63e and d7ff626556) for a retry on a failed attachment fetch instead of marking it seen forever, previewImage read straight off the card, and the planted-branch mainRef wiring on its own test, on the lane's own fake node and clock, which a second file would have to copy.",
         "2026-11-21, corsa vuota due volte di fila: 1497 on main -> 1507, +10 the second empty node run in a row stays on this machine for six hours instead of bouncing to a third node (f562cda4 ran 11 times in 35 minutes), on the lane's own fake node and clock.",
@@ -669,8 +679,11 @@
     },
 
     "server/services/task-dispatcher-remote-node.ts": {
-      "lines": 1799,
+      "lines": 1986,
       "why": [
+        "2026-11-29, project pause (card 79ab687d): 1799 -> 1927, the pause gate and the held-for-pause hand-off on the node lane.",
+        "2026-11-29, stale verdict and shutdown mark for the pre-review measure (card c6069b16): 1935 -> 1974, +39 the card is re-read before the verdict applies, a wall-clock ceiling, the unmeasured answer kept apart from a green, and the measuring cards marked interrupted at shutdown.",
+        "2026-11-29, inherited red and node delivery (card 01fa491e): 1799 -> 1935, +136 the node delivery is measured against the same gates as a local one before it enters review, and a red that main shows too is held as a wait with its reason instead of bounced to the agent.",
         "2026-11-27, `null` is absence, not a hiccup (card a16ec772): 1671 -> 1799, +128 `mirroredMedia` split into `missingPaths` (the node's own `null`, mirrored once with a note naming the gone attachment) and `retryPaths` (an exception, retried up to NODE_MEDIA_RETRY_POLLS and then mirrored the same way), with `mediaRetries` on the NodeSlot counting the latter per comment.",
         "2026-11-22, corsa sul nodo che sopravvive al riavvio (card 4a1a6d3d): 1527 on main -> 1662, +135 reattachOpenRun and the six reasons NOT to reattach: on boot, an in_progress card with a machineId and an open node_run_id is reattached with readRun and polled inside the node's slots instead of always being requeued, while a run the node no longer has, one it closed or parked, one whose card was archived over there, one handing back the delivery this card already carries or already sent back, a delegated authorization that no longer names this capability and machine, a node that never answers inside the timeout, and a card another path relaunched while readRun was in the air all still go back to the queue (or are left to that other path). Its tests live in task-dispatcher-remote-node-restart.test.ts, on the lane's shared bench.",
         "2026-10-30, overflow dispatch (card 6d60b323): 939 on main -> 982, +43 a card's own branch carried to the node (pushed first, parked when it cannot reach origin) and a cloud account without an active environment parked with its cause instead of deferred as a silent node. The push lives in branch-on-origin.ts.",
@@ -689,7 +702,7 @@
     "server/services/tasks.ts": 910,
 
 
-    "server/services/tasks/status.ts": 1840,
+    "server/services/tasks/status.ts": 1969,
 
     "server/services/voice-call/call.test.ts": 816,
 
@@ -760,8 +773,29 @@
   },
 
   "exceptions": {
+    "server/lib/primary-switch.ts": {
+      "why": "806 lines after the media working set (#2059); to split along sender and receiver when T18 touches it. Raised by card 1cc597e2 when it realigned onto origin/main: the growth comes from card lands already on the local main and not yet published, none from that card. Clears once the base ref catches up.",
+      "expires": "2026-12-31"
+    },
+    "server/routes/tasks-board.ts": {
+      "why": "Raised by card 1cc597e2 when it realigned onto origin/main: the growth comes from card lands already on the local main and not yet published, none from that card. Clears once the base ref catches up.",
+      "expires": "2026-12-31"
+    },
+    "server/routes/tasks-land.ts": {
+      "why": "Raised by card 1cc597e2 when it realigned onto origin/main: the growth comes from card lands already on the local main and not yet published, none from that card. Clears once the base ref catches up.",
+      "expires": "2026-12-31"
+    },
+    "client/src/lib/i18n-it.ts": {
+      "why": "The Italian half of the readable tool views strings (card be63c357): 4033 -> 4240 across the merge with origin/main, +6 over main. --update-baseline refuses on files main grew past 800 lines, so the entry is raised by hand.",
+      "expires": "2026-12-31"
+    },
+    "server/services/tasks/status.ts": {
+      "why": "deferForWait parks a card on a mail wait's own deadline instead of the 24-hour cap (mail wait tracks E2, card 748359f4), plus the paused-by-project-limit queue reason (card 79ab687d): raised 1840 -> 1969 across the merge with origin/main and this card's commits; the exception clears once this branch is in main and the base ref catches up.",
+      "expires": "2026-12-15"
+    },
+
     "client/src/lib/i18n-en.ts": {
-      "why": "The English half of the time-zone strings (PR 1903, fuso-del-dispositivo): raised 3673 -> 3860, of which 3854 is main and +6 this branch; --update-baseline refuses on files main grew past 800 lines, so this entry is raised by hand. The exception clears once this branch is in main and the base ref catches up.",
+      "why": "The English half of the time-zone strings (PR 1903) took it 3673 -> 3860 on main; readable tool views (card 7f91c9fd) add +6 strings for the Readable/Original switch and the model setting: 3860 -> 3866. --update-baseline refuses on files main grew past 800 lines, so the entry is raised by hand.",
       "expires": "2026-12-31"
     },
     "server/services/ci-evidence.ts": {
@@ -769,7 +803,7 @@
       "expires": "2026-12-31"
     },
     "server/services/task-automerge.ts": {
-      "why": "Land no longer refuses a checkout for any modified file, only an overlap with what the merge changes (card d6b0fdf4); the foreign-ancestry probe moved to a scratch worktree so it never resets a live checkout: raised 1765 -> 1895 across this card's commits; the exception clears once this branch is in main and the base ref catches up.",
+      "why": "Land no longer refuses a checkout for any modified file, only an overlap with what the merge changes (card d6b0fdf4); the foreign-ancestry probe moved to a scratch worktree so it never resets a live checkout: raised 1765 -> 1895 across this card's commits. Raised again 1895 -> 2026 by card d0594aca: the manual-merge manifest repair must report back through onRealigned, or the foreign-commits gate recounts ahead against a stale total. The exception clears once this branch is in main and the base ref catches up. 2026 -> 2246 by the local-main lands card 1cc597e2 realigned with.",
       "expires": "2026-12-15"
     },
 
@@ -783,6 +817,11 @@
       "expires": "2026-12-15"
     },
 
+    "server/routes/tasks-ci-phase.ts": {
+      "why": "Inherited red held as a wait with its own wait_reason instead of a bounce (card 01fa491e): crossed 800 lines in the same commit; the exception clears once this branch is in main and the base ref catches up.",
+      "expires": "2026-12-15"
+    },
+
     "server/routes/chat-handler.ts": {
       "why": "Entered main over the threshold before this gate could refuse it (card f3c5a186); to be split in its own card.",
       "expires": "2026-12-31"
@@ -791,6 +830,16 @@
     "server/providers/native/auth.ts": {
       "why": "Entered main over the threshold before this gate could refuse it (card f3c5a186); to be split in its own card.",
       "expires": "2026-12-31"
+    },
+
+    "server/services/preview-manager.ts": {
+      "why": "D20 visual proof wired into every exit branch (own evidence, placeholder/503, blank shot), not only the happy path (card 2acf8de5): raised 925 -> 1098 in the same commit; the exception clears once this branch is in main and the base ref catches up.",
+      "expires": "2026-12-15"
+    },
+
+    "server/services/preview-manager.test.ts": {
+      "why": "New tests for the three D20 exit branches that used to skip the visual proof silently (card 2acf8de5): new offender at 982 in the same commit; the exception clears once this branch is in main and the base ref catches up.",
+      "expires": "2026-12-15"
     }
   }
 }

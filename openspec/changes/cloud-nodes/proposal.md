@@ -16,9 +16,9 @@ Col sì: Fase 0 su un server a ore poi cancellato (meno di 1 €); progetto Hetz
 
 | # | Scelta | Requisito |
 |---|--------|-----------|
-| 1 | da sole le card pesanti o ferme per memoria; chat, sessioni e `spawn_agent` mai | `KANBAN-96` (primo paragrafo e scenari «pesante», «ferma per memoria», «una chat»); `KANBAN-76` modificato (paragrafo sulla scelta umana); design §D2 |
+| 1 | da sole le card pesanti o ferme per memoria; chat, sessioni e `spawn_agent` mai (superato il 29/11: Attilio vuole che sui nodi possa girare tutto, chat comprese → MACHINE-23 in `nodo-principale-a-mano`) | `KANBAN-130` (primo paragrafo e scenari «pesante», «ferma per memoria», «una chat»); `KANBAN-76` modificato (paragrafo sulla scelta umana); design §D2 |
 | 2 | Fase 1 su un cx43 permanente, solo quando Hetzner lo vende | design §D4 (tipo del nodo permanente) e §Fasi; tasks §1.1 |
-| 3 | nessun nodo libero → coda del Mac | `KANBAN-96` (scenario «nessun nodo libero»); `POOL-02` e `POOL-07` (ripiego); design §D3 |
+| 3 | nessun nodo libero → coda del Mac | `KANBAN-130` (scenario «nessun nodo libero»); `POOL-02` e `POOL-07` (ripiego); design §D3 |
 | 4 | pool on demand: 3 nodi col nodo permanente, 10 €/mese oltre il nodo permanente, cancellazione a fine ora pagata | `POOL-01`, `POOL-02`; design §D5 |
 
 ---
@@ -113,7 +113,7 @@ snapshot. Nel repo entra solo la ricetta (`cloud-init`, unit systemd) e l'esito
 scritto nel design.
 
 **Fase 1: un nodo permanente.**
-1. **Instradamento** (KANBAN-96, KANBAN-97, KANBAN-76 modificato). Una card senza
+1. **Instradamento** (KANBAN-130, KANBAN-131, KANBAN-76 modificato). Una card senza
    `machine_id` va da sola al nodo se è pesante (`dispatch_weight = heavy`, che
    esiste già) o se il Mac la terrebbe ferma per memoria, purché il nodo sia pronto,
    abbia un posto libero e conosca il suo repository. Il nodo scelto vale per quel
@@ -121,7 +121,7 @@ scritto nel design.
    una voce del picker che c'è già. Una pesante sul nodo non ferma i claim del Mac.
 2. **Ripiego.** Senza un nodo libero, la card resta nella coda del Mac con le regole
    di oggi.
-3. **Il nodo è una macchina tracciata** (MACHINE-05, MACHINE-06). Vengono mostrati:
+3. **Il nodo è una macchina tracciata** (MACHINE-13, MACHINE-14). Vengono mostrati:
    - vCPU e RAM, con la fonte;
    - corse in volo sul suo tetto;
    - €/h e tetto mensile dal listino;
@@ -156,8 +156,8 @@ scritto nel design.
 - `node-pool`: nodi Linux affittati a ore, creati da un'immagine preparata e cancellati quando non servono, con la spesa sotto un tetto e nessun segreto durevole fuori dal Mac.
 
 ### Modified Capabilities
-- `kanban`: KANBAN-76 lascia instradare una card senza `machine_id` a un nodo (KANBAN-96); KANBAN-97 conta il peso dove gira.
-- `machines`: un nodo porta capacità, uso, costo e quota (MACHINE-05), e il suo stato viene dai poll (MACHINE-06).
+- `kanban`: KANBAN-76 lascia instradare una card senza `machine_id` a un nodo (KANBAN-130); KANBAN-131 conta il peso dove gira.
+- `machines`: un nodo porta capacità, uso, costo e quota (MACHINE-13), e il suo stato viene dai poll (MACHINE-14).
 
 ## Fuori
 
@@ -296,13 +296,13 @@ punto non è chiuso.
    e `dispatchedTaskCount` (`server/services/agent-census.ts:116-127`) non
    filtrano `machine_id`, e una card remota è `in_progress`/`working`
    (`task-dispatcher-remote-node.ts:426`). Se la contano, una pesante sul nodo
-   ferma ogni claim del Mac, cioè il contrario di KANBAN-97.
+   ferma ogni claim del Mac, cioè il contrario di KANBAN-131.
 9. **Su Linux non c'è il pavimento di memoria** (`server/services/dispatch-capacity.ts:460-475`).
    Resta solo il tetto `max_agents`. Quanti agenti e quanti shard reggono 16 GB non
    è misurato.
 10. **La riga del nodo vista dal Mac.** Dopo 5 minuti risulta `offline`, perché il
     battito è solo locale (`server.ts:2965`). Per la corsia non cambia niente, ma
-    nella vista è sbagliato (MACHINE-06).
+    nella vista è sbagliato (MACHINE-14).
 11. **Quanta RAM sposta davvero un nodo.** Nei minuti di swap misurati la board era
     ferma, e il tooling al netto del tsserver delle chat ha mediana 0 GB. La quota
     delle card si misura sulle righe `[memsig]` con `inFlight>0`, quando la board

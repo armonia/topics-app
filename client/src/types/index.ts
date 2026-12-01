@@ -701,7 +701,7 @@ export interface WSStreamErrorMessage {
   sessionKey: string;
   error?: string;
 }
-/** Marker di confine di compattazione (CHAT-COMPACT-01), come arriva da
+/** Marker di confine di compattazione (CHAT-COMPACT-07), come arriva da
  *  `GET /api/history`. UNA dichiarazione in shared/types.ts: la copia locale
  *  ometteva `topicId` e `sessionKey`, che il server manda comunque. */
 export type { StoredCompactionMarker as CompactionMarker } from '../../../shared/types';
@@ -982,6 +982,15 @@ export interface WSProjectIconMessage {
   type: 'project:icon';
   path: string;
   version: string | null;
+}
+/** A project's pause opened or closed (USAGE-30). */
+export interface WSProjectQuotaMessage {
+  type: 'project:quota';
+  projectId: string;
+  paused: boolean;
+  reason: 'limit' | 'hold-until-tomorrow' | null;
+  limit: number | null;
+  points24h: number | null;
 }
 /** Scripts list (package.json scripts etc.) changed. */
 export interface WSScriptsUpdatedMessage {
@@ -1327,6 +1336,7 @@ export type WSMessage =
   | WSGitStatusMessage
   | WSFilesChangedMessage
   | WSProjectIconMessage
+  | WSProjectQuotaMessage
   | WSScriptsUpdatedMessage
   | WSBrowserNavigateMessage
   | WSBrowserOpenNearPaneMessage

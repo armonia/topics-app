@@ -48,7 +48,7 @@ tranne la 22 dal Mac: il Mac ci parla da un tunnel ssh (-L 3401 -> 3341 del nodo
 che vuole l'appaiamento; -R 3301 -> 3391 del Mac, il solo proxy dei modelli: sul nodo nessun login di
 Claude).
 """
-import base64, datetime, json, math, os, signal, ssl, subprocess, sys, time, urllib.request
+import base64, shlex, datetime, json, math, os, signal, ssl, subprocess, sys, time, urllib.request
 
 HOME = os.path.expanduser("~")
 HERE = os.path.dirname(os.path.realpath(__file__))  # realpath: launchd runs a symlink to this file
@@ -504,31 +504,117 @@ def pair(sl):
     raise RuntimeError("appaiamento: nessuna risposta")
 
 
-def wire_model(sl):
-    """Il CLI del nodo usa i modelli del Mac dal tunnel -R: nessun login sul nodo."""
+MODEL_ENV_FILE = "/etc/topics/model.env"
+WIRE_LOCK = "/run/topics-model-wire.lock"
+
+# Runs on the node. The token reaches it on stdin and lives only in the environment of its own
+# processes (never in argv: any local user can read /proc/*/cmdline). model.env and the drop-in are
+# written as root into root-owned directories; settings.json is written AS THE topics USER, so root
+# never follows a link planted inside a directory that user owns.
+WIRE_REMOTE = r"""set -euo pipefail
+ETC=@ETC@; HOMEDIR=@HOME@
+exec 9>@LOCK@
+flock -n 9 || { echo "another model wiring is running" >&2; exit 75; }
+PAYLOAD=$(cat); export PAYLOAD ETC HOMEDIR
+PY=$(cat <<'PYEOF'
+import json, os, sys
+p = json.loads(os.environ["PAYLOAD"])
+def put(path, text, mode):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    try:
+        os.unlink(tmp)
+    except FileNotFoundError:
+        pass
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+if sys.argv[1] == "root":
+    put(os.environ["ETC"] + "/topics/model.env", p["envfile"], 0o600)
+    put(os.environ["ETC"] + "/systemd/system/topics.service.d/model.conf", p["dropin"], 0o644)
+else:
+    put(os.environ["HOMEDIR"] + "/.claude/settings.json", p["settings"], 0o600)
+PYEOF
+)
+python3 -c "$PY" root
+runuser -u topics -- python3 -c "$PY" user
+unset PAYLOAD
+systemctl daemon-reload
+systemctl restart topics.service
+ok=0
+for i in $(seq 1 60); do
+  if systemctl is-active --quiet topics.service; then
+    h=$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:3333/__daemon/healthz || true)
+    if [ -n "$h" ] && [ "$h" != 000 ]; then ok=1; break; fi
+  fi
+  sleep 2
+done
+[ "$ok" = 1 ] || { echo "topics.service is not healthy" >&2; exit 1; }
+tok=$(sed -n 's/^ANTHROPIC_AUTH_TOKEN=//p' "$ETC/topics/model.env")
+base=$(sed -n 's/^Environment=ANTHROPIC_BASE_URL=//p' "$ETC/systemd/system/topics.service.d/model.conf")
+# Upstream answers 400 without anthropic-version even for a valid token; a refused token is 401.
+code=000
+for i in $(seq 1 10); do
+  code=$(printf 'header = "Authorization: Bearer %s"\nheader = "Content-Type: application/json"\nheader = "anthropic-version: 2023-06-01"\n' "$tok" | curl -s -m 15 -o /dev/null -w '%{http_code}' -K - -d '{"model":"claude-sonnet-4-5","messages":[{"role":"user","content":"ping"}]}' "$base/v1/messages/count_tokens?beta=true" || true)
+  [ "$code" = 200 ] && break
+  sleep 2
+done
+[ "$code" = 200 ] || { echo "the installed token is refused by the model proxy: $code" >&2; exit 1; }
+"""
+
+
+def wire_script(etc="/etc", home="/home/topics", lock=WIRE_LOCK):
+    return WIRE_REMOTE.replace("@ETC@", etc).replace("@HOME@", home).replace("@LOCK@", lock)
+
+
+def wire_model(sl, restore_slots=SLOTS_PER_NODE):
+    """Il CLI del nodo usa i modelli del Mac dal tunnel -R: nessun login sul nodo. Rerunnable: it mints
+    again and rewrites every file, there is no half state a rerun makes worse."""
     tok = mac("POST", f"/api/machines/{sl['machine_id']}/model-token")["token"]
-    env = {"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{rport(sl)}", "ANTHROPIC_AUTH_TOKEN": tok}
-    settings = json.dumps({"env": env})
-    dropin = "[Service]\n" + "".join(f"Environment={k}={v}\n" for k, v in env.items())
-    script = (f"mkdir -p /home/topics/.claude /etc/systemd/system/topics.service.d && "
-              f"echo {base64.b64encode(settings.encode()).decode()} | base64 -d > /home/topics/.claude/settings.json && "
-              f"echo {base64.b64encode(dropin.encode()).decode()} | base64 -d > /etc/systemd/system/topics.service.d/model.conf && "
-              f"chmod 600 /etc/systemd/system/topics.service.d/model.conf && chown -R topics:topics /home/topics/.claude && "
-              f"systemctl daemon-reload && systemctl restart topics.service")
-    r = ssh(sl["ip"], script, timeout=60)
+    base = f"http://127.0.0.1:{rport(sl)}"
+    # The token lives in a root-only EnvironmentFile: `systemctl show -p Environment` prints every
+    # Environment= value to any local user, while an EnvironmentFile shows only its path.
+    payload = {
+        "settings": json.dumps({"env": {"ANTHROPIC_BASE_URL": base, "ANTHROPIC_AUTH_TOKEN": tok}}),
+        "dropin": f"[Service]\nEnvironment=ANTHROPIC_BASE_URL={base}\nEnvironmentFile={MODEL_ENV_FILE}\n",
+        "envfile": f"ANTHROPIC_AUTH_TOKEN={tok}\n",
+    }
+    r = ssh(sl["ip"], f"bash -c {shlex.quote(wire_script())}", timeout=400, inp=json.dumps(payload))
     if r.returncode != 0:
         raise RuntimeError(f"modello sul nodo: {r.stderr.strip()[-200:]}")
-    for _ in range(60):
-        r = ssh(sl["ip"], "curl -s -m 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:3333/__daemon/healthz", timeout=20)
-        if r.stdout.strip() not in ("", "000"):
-            break
-        time.sleep(2)
-    ssh(sl["ip"], "curl -s -m 5 -X PATCH -H 'Content-Type: application/json' -d '{\"autoDispatch\":true}' http://127.0.0.1:3333/api/all-boards/settings", timeout=20)
+    r = ssh(sl["ip"], "curl -s -m 5 -f -X PATCH -H 'Content-Type: application/json' -d '{\"autoDispatch\":true}' http://127.0.0.1:3333/api/all-boards/settings", timeout=20)
+    if r.returncode != 0:
+        raise RuntimeError(f"autoDispatch non impostato: {r.stderr.strip()[-200:]}")
     try:
         mac("PATCH", f"/api/machines/{sl['machine_id']}", {"name": f"Nodo cloud {sl['n']}"})
-        mac("PATCH", f"/api/machines/{sl['machine_id']}", {"slots": SLOTS_PER_NODE})
+        mac("PATCH", f"/api/machines/{sl['machine_id']}", {"slots": restore_slots})
     except Exception as e:
         log(f"posto {sl['n']}: slots non impostati: {e}")
+
+
+def rotate_model():
+    """One-shot rotation of the node's model token, run by hand on the operator machine. It starts only
+    on a drained node (slots 0, no turn running) and touches nothing otherwise. Order: ssh check, then
+    mint, then files, restart and a check with the installed token. Safe to rerun."""
+    with Lock("rotate-model"):
+        sl = load_state()["slots"].get(str(PERMANENT_SLOT)) or {}
+        if not (sl.get("ip") and sl.get("machine_id")):
+            log("rotate-model: il nodo permanente non ha ip o macchina nello stato")
+            return 1
+        if ssh(sl["ip"], "true", timeout=30).returncode != 0:
+            log("rotate-model: ssh al nodo non risponde, non tocco niente")
+            return 1
+        slots = mac("GET", f"/api/machines/{sl['machine_id']}").get("slots")
+        busy = slot_busy(sl["machine_id"], running_only=True)
+        if slots != 0 or busy:
+            log(f"rotate-model: nodo non svuotato (slots={slots}, turni in corso={busy}), non tocco niente")
+            return 1
+        restore = sl["slots"] if sl.get("slots") is not None else permanent_slots(0)
+        wire_model(sl, restore_slots=restore)
+        log("rotate-model: token ruotato, nodo sano")
+        return 0
 
 
 def bring_up(state, n, reason):
@@ -1047,13 +1133,15 @@ def run_harness_sync(targets, force=False):
 #   -L <api_port> here            -> the primary's main server, on its loopback: drives the pairing
 #   -L <hub_port> here            -> the primary's model hub, so ANTHROPIC_BASE_URL keeps its local address
 # Everything that varies between installations lives in UPLINK_CONF (absent = off):
-#   {"ssh": "<ssh destination>", "listener_port": N, "key": "...", "node_port": 3302, "api_port": 3502,
+#   {"ssh": "<ssh destination>", "listener_port": N, "key": "...", "node_port": 3300, "api_port": 3502,
 #    "api_remote_port": 3333, "api_scheme": "https|http", "listener_scheme": "http|https",
 #    "hub_port": N, "hub_remote_port": N, "slots": N, "name": "..."}
 
 UPLINK_CONF = os.environ.get("NODE_POOL_UPLINK", os.path.join(ST, "uplink.json"))
 # api_port stays out of 3400-3450, the preview pool: a preview server there would pass for the tunnel.
-UPLINK_DEFAULTS = {"node_port": 3302, "api_port": 3502, "api_remote_port": 3333, "listener_scheme": "http"}
+# node_port is 3300: privileged (only the root sshd binds it) and inside the CI-OUT reject of
+# deploy/permanent-node/ci-runners.sh. 3302 is the node's agent browser (CDP), 3303-3340 its previews.
+UPLINK_DEFAULTS = {"node_port": 3300, "api_port": 3502, "api_remote_port": 3333, "listener_scheme": "http"}
 
 
 def local_machine_id():
@@ -1287,17 +1375,27 @@ def ensure_uplink_paired(up, c):
     if mid:
         try:
             primary_api(c, "GET", f"/api/machines/{mid}")
-            return mid
+            if up.get("configured"):
+                return mid
         except urllib.error.HTTPError as e:
             if e.code != 404:
                 raise
             log("uplink: il principale non conosce questo computer, lo riaccoppio")
-    import socket
-    mid = pair_uplink(c)
-    up["machine_id"] = mid
-    primary_api(c, "PATCH", f"/api/machines/{mid}", {"name": c.get("name") or socket.gethostname().split(".")[0]})
-    primary_api(c, "PATCH", f"/api/machines/{mid}", {"slots": int(c.get("slots") or SLOTS_PER_NODE)})
-    log(f"uplink: accoppiato al principale come nodo {mid}")
+            mid = None
+            up.pop("configured", None)
+    if not mid:
+        mid = pair_uplink(c)
+        up["machine_id"] = mid
+    if not up.get("configured"):
+        # A primary still in its boot hold accepts the pairing and refuses the PATCHes (503): the raise
+        # leaves "configured" unset, so the next giro sends them again instead of keeping default slots.
+        import socket
+        primary_api(c, "PATCH", f"/api/machines/{mid}", {"name": c.get("name") or socket.gethostname().split(".")[0]})
+        # 0 is a real answer (draining: a laptop that will close its lid takes no card), not "unset".
+        slots = c.get("slots")
+        primary_api(c, "PATCH", f"/api/machines/{mid}", {"slots": SLOTS_PER_NODE if slots is None else int(slots)})
+        up["configured"] = True
+        log(f"uplink: accoppiato al principale come nodo {mid}")
     return mid
 
 
@@ -1573,5 +1671,5 @@ def spegni():
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "stato"
     sys.exit({"giro": giro, "hook": hook, "snapshot": snapshot, "stato": stato, "spegni": spegni, "permanent-ci": permanent_ci,
-              "uplink": lambda: uplink_giro(local_role()), "handover-check": handover_check,
+              "uplink": lambda: uplink_giro(local_role()), "handover-check": handover_check, "rotate-model": rotate_model,
               "--selftest": selftest}.get(cmd, stato)() or 0)
