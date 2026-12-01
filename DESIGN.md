@@ -182,6 +182,9 @@ barra dei menu.
 - La prima riga della colonna sul telefono (27/11 «Sì, va bene», #1731): a riposo sta un passo (6)
   sotto la riga compatta del titolo, mai dietro il suo velo; il velo serve solo alle righe che
   scorrono sotto.
+- «Finita quando» nella scheda del task (01/12 «Sì, unisci» sulle foto prima e dopo, #2127): la riga
+  è la prima dei dettagli, sopra la descrizione e mai ripiegata, si scrive toccandola; in review sta
+  anche sopra i bottoni che decidono. Sulle card chiuse o archiviate, se è vuota, non c'è.
 
 ## Feedback di Attilio
 
@@ -284,3 +287,7 @@ barra dei menu.
   sidebar progetto» → chiusa l'ultima isola aperta (File, Git, Processi; Git conta solo quando ha
   qualcosa da mostrare) si chiude anche la colonna del progetto; riaprendola torna l'isola chiusa
   per ultima, con lo stesso scorrimento e ciò che c'era dentro.
+- 01/12 «valuta però se puoi fare di meglio» (sulla condizione di fine della scheda del task) → si
+  prova con un testo lungo quanto quelli veri: sotto la descrizione la riga non si vedeva, quindi
+  sta per prima. Si chiama «Finita quando», perché «barra» nella board sono già i controlli
+  automatici. Esc in un campo annulla quel campo e non chiude la scheda.
