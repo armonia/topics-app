@@ -151,9 +151,12 @@ export function gateAutomationCard(
     // Automation re-words the same cause ("main CI red" / "CI of main failing"):
     // for it a near-identical title on a card still open is a repeat too. The
     // text is kept as a comment, so a wrong merge loses nothing.
-    if (!twin && text) {
+    // Short titles and titles that differ in a number ("Card 1" / "Card 2") are
+    // distinct work, never a re-wording: only long, same-numbered titles qualify.
+    if (!twin && text && text.split(/\s+/).length >= 5) {
+      const digitsOf = (value: string): string => (value.match(/\d+/g) ?? []).join(",");
       for (const near of svc.findDuplicates({ projectId: req.projectId, text, limit: 3, rootsOnly: req.rootsOnly })) {
-        if (!near.duplicate) continue;
+        if (!near.duplicate || digitsOf(near.task.text) !== digitsOf(text)) continue;
         let card: Task | null = null;
         try { card = svc.get(near.task.id, { projectId: req.projectId })?.task ?? null; } catch { card = null; }
         if (card !== null && card.status !== "done") { twin = card as Task; break; }
