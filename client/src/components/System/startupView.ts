@@ -124,7 +124,9 @@ export function startupView(
   const measured = new Set<string>();
 
   for (const layer of latest.layers) {
-    const row: StartupRow = { key: layer.id, kind: layer.kind, label: layer.label, tokens: layer.tokens, percent: percentOf(layer.tokens, total) };
+    // A server known by an opaque id reads the name learned from any measured session, not only this one.
+    const named = layer.kind === 'tool-server' || layer.kind === 'mcp-instructions' ? serverNames[layer.label] : undefined;
+    const row: StartupRow = { key: layer.id, kind: layer.kind, label: named ?? layer.label, tokens: layer.tokens, percent: percentOf(layer.tokens, total) };
     if (layer.path) row.path = layer.path;
     if (layer.deny) {
       measured.add(layer.deny);
