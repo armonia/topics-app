@@ -14,22 +14,22 @@
     "06/11: minimatch GHSA-g3hv-75wg-m249 era gia' accettato; npm ha solo cambiato l'id dell'avviso (1244012 -> 1244623). Arriva da typescript-eslint (solo lint): nemmeno typescript-eslint 8.72.1 esce dal range vulnerabile (chiede ^10.2.2, la patch e' 11.0.1).",
     "17/11: accettato picomatch GHSA-fc5q-39xc-vjpf (radice, client, landing). Nessuna versione corretta esiste (<= 4.0.7, first_patched_version null). Arriva solo da tooling di build e lint (knip, tinyglobby, vite, astro, anymatch): nessun pattern glob viene da input di un utente, condizione dell'avviso. Si toglie appena esce la 4.0.8."
   ],
-  "updated": "2026-11-17",
+  "updated": "2026-12-01",
   "advisories": {
     ".": [
-      {
-        "package": "picomatch",
-        "id": 1247710,
-        "severity": "high",
-        "title": "picomatch vulnerable to ReDoS through single-branch repeated extglobs",
-        "url": "https://github.com/advisories/GHSA-fc5q-39xc-vjpf"
-      },
       {
         "package": "smol-toml",
         "id": 1241205,
         "severity": "moderate",
         "title": "smol-toml: Quadratic-time parse() from parseKey rescanning to end of document on each key line",
         "url": "https://github.com/advisories/GHSA-r4xh-jqrq-34v2"
+      },
+      {
+        "package": "ws",
+        "id": 1251030,
+        "severity": "high",
+        "title": "ws: Memory exhaustion DoS via unbounded automatic pong responses",
+        "url": "https://github.com/advisories/GHSA-37g9-w4hg-h9qr"
       }
     ],
     "client": [
@@ -48,11 +48,11 @@
         "url": "https://github.com/advisories/GHSA-g3hv-75wg-m249"
       },
       {
-        "package": "picomatch",
-        "id": 1247710,
-        "severity": "high",
-        "title": "picomatch vulnerable to ReDoS through single-branch repeated extglobs",
-        "url": "https://github.com/advisories/GHSA-fc5q-39xc-vjpf"
+        "package": "minimatch",
+        "id": 1251034,
+        "severity": "moderate",
+        "title": "minimatch: minimatch.escape() output matches more or less than the literal input",
+        "url": "https://github.com/advisories/GHSA-c859-jr93-m5j4"
       },
       {
         "package": "source-map-js",
@@ -63,13 +63,6 @@
       }
     ],
     "landing": [
-      {
-        "package": "picomatch",
-        "id": 1247710,
-        "severity": "high",
-        "title": "picomatch vulnerable to ReDoS through single-branch repeated extglobs",
-        "url": "https://github.com/advisories/GHSA-fc5q-39xc-vjpf"
-      },
       {
         "package": "sharp",
         "id": 1241331,
