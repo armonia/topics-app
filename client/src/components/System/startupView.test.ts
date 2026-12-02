@@ -97,6 +97,23 @@ describe('startupView: tool switches from the deny list', () => {
     const tools = toolsOf(startupView(STARTUP, { ...SETTINGS, deny: [`mcp__${id}`] }, new Set(), names));
     expect(tools.rows.find((r) => r.deny === `mcp__${id}`)!.label).toBe('Claude Docs');
   });
+
+  test('a measured server known by an id reads the name another session taught, its instructions too', () => {
+    const id = '1a59c906-04da-521d-bda7-7f71b9f9e01c';
+    const measured: Startup = {
+      ...STARTUP,
+      layers: [
+        ...STARTUP.layers,
+        layer('tools', 'tool-server', `tools:${id}`, 658, { label: id, deny: `mcp__${id}` }),
+        layer('listings', 'mcp-instructions', `listings:mcp:${id}`, 90, { label: id }),
+      ],
+    };
+    const v = startupView(measured, SETTINGS, new Set(), { [id]: 'Claude Docs' });
+    expect(toolsOf(v).rows.find((r) => r.key === `tools:${id}`)!.label).toBe('Claude Docs');
+    expect(v.groups.find((g) => g.group === 'listings')!.rows.find((r) => r.key === `listings:mcp:${id}`)!.label).toBe('Claude Docs');
+    // Without a learned name the id stays: a name is never made up.
+    expect(toolsOf(startupView(measured, SETTINGS)).rows.find((r) => r.key === `tools:${id}`)!.label).toBe(id);
+  });
 });
 
 describe('startupView: skill states from skillOverrides', () => {
