@@ -2,17 +2,36 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.54 — 2026-12-01
+
+### Correzioni
+- **schedule** · zone-change guard only for once-a-day crons, keep a day not yet served
+
+## 2.5.53 — 2026-12-02
+
+### Sotto il cofano
+- Test sul chiamante: il tracker drena un transcript da 40 MB una finestra per giro (card 59f8c4a0, causa dei 9 GB non provata)
+- Test sul chiamante importSessionTail: transcript adottato da 40 MB importato una finestra per giro (card 59f8c4a0, causa dei 9 GB non provata)
+- le PR non prenotano il nodo condiviso per gli shard e2e, vanno sui runner ospitati
+
 ## 2.5.52 — 2026-12-02
+
+### Correzioni
+- **schedule** · one run per calendar day after a zone change for local crons
 
 ### Sotto il cofano
 - **disk-budget** · la scadenza dei backup rispetta il minimo di 3 copie
+- light-placement fork-safety: eight jobs on the node after check and client-bundle moved to hosted runners
 - Test unpushed-lands-settle: tag @covers LAND-14
+- Taste floor also lifts full Sonnet/Haiku ids, with tests
+- **deps** · ws 8.23.1 e minimatch 11 sotto typescript-estree, via le due voci accettate
 
 ## 2.5.51 — 2026-12-02
 
 ### Novità
 - **processes** · time cap on background run_command, services exempt
 - **schedule** · command concurrency cap 32 by default, setting TOPICS_SCHEDULE_MAX_COMMANDS
+- **agents** · turn persona composed fully in Topics (walled, owner, private)
 
 ### Correzioni
 - **schedule** · wall-clock watchdog for scheduled commands, sleep included
@@ -25,6 +44,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - disk-frugality: GC dei worktree esterni già su main di default, card in review già su main liberate, scadenza delle copie DB pre-riavvio, disk-budget-check --dry-run
 - disk-frugality: commenti in inglese come vuole il cancello del repo
 - disk-frugality: niente percorsi del harness nella change
+- ci-impact: a wide PR change is cut to 24 specs (smoke + most reached) instead of the whole e2e tier; the lot runs the rest
 - disk-frugality: nessuna cartella rimossa o liberata con file ignorati suoi, commento sulla card in review liberata, TOPICS_BACKUP_KEEP minimo 3
 - Sessioni autonome: compattazione a 200k (CLAUDE_CODE_AUTO_COMPACT_WINDOW)
 - tetto di 15 min e GOMAXPROCS=4 sul typecheck (tsc nativi appesi saturavano il runner Hetzner)
@@ -36,8 +56,10 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - disk-frugality: niente percorsi del harness nel commento del controllo
 - Sweep delle card unpushed: ognuna giudicata su origin/main, landed+chiusa o unlanded
 - Il bundle del nodo non si scarta più per una verifica uccisa dal tempo
+- check and client-bundle run on GitHub-hosted runners, off the shared node queue
 - Main di nuovo verde: fast-xml-parser 5.12.1 nella landing (GHSA-7cfw-w2rf-f3jc)
 - **processes** · declare the requirement covered by the command cap test
+- Taste floor lifts only sonnet/haiku, tighter taste words, not switchable by design
 
 ## 2.5.50 — 2026-12-01
 
@@ -47,11 +69,14 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ### Sotto il cofano
 - **security** · v4-only firewall stays on
 - Test sotto carico: import statico in dispatchLoad e timeout largo sul test del cache login
+- ci-impact: the integration lot runs the whole tier before the land; ci-latency leaves lots out
+- ci-latency test: fixture carries head_branch so the server typecheck stays at 0
 
 ## 2.5.48 — 2026-12-01
 
 ### Sotto il cofano
 - Rimbalzi automatici: i commenti api/mcp non azzerano il conto; niente riga di tetto indagini sulla card
+- ci-impact: a file no spec reaches runs the smoke on the PR, the whole tier stays on main
 - Node reports available RAM per platform (vm_stat, MemAvailable), no figure when unreliable; RAM note reaches the capacity line (posti-relativi T1)
 - Baseline sicurezza: accetta l'avviso cross-spawn (solo Windows), picomatch risolto
 - La pausa della board per un nodo muto scrive la riga di servizio nel report
@@ -69,12 +94,14 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ## 2.5.47 — 2026-12-01
 
 ### Sotto il cofano
+- measure PR verdict latency, give runners back outside the run's verdict
 - git-env gate: explicit timeout for the repo-wide scan
 - card-forma-minima, la barra arriva a chi lavora la card e le tabelle morte vanno via
 - card-forma-minima T1: the card's bar reaches whoever works it
 - card-forma-minima T3: drop three card tables nobody reads
 - card-forma-minima T2: the bar is read and written in the card's drawer
 - change «ti aspetta, un solo conto» (una regola, un elenco, un numero, un revisore)
+- declare what ci-latency test covers (GATE-26)
 - card-forma-minima T1: the bar reaches a card worked by a node
 - card-forma-minima T2: a bar field left alone does not undo one written meanwhile
 - card-forma-minima T1: the agent checks the bar before it delivers
@@ -82,10 +109,13 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - card-forma-minima T2: one Italian name less in the baseline
 - card-forma-minima T2: the field test proves that nothing was saved
 - card-forma-minima: first of the details, and a red clause is work left
+- Taste work inside a card starts on Opus: detect it from the sub-agent prompt
+- Take main's version of the unrelated files
 - tetto di 10 minuti alla suite dei file toccati, con i file più lenti nominati
 - dichiara cosa copre il tetto di durata
 - machine-firewall: unexport unused helpers, tidy bloat baseline
 - Un nodo muto non sgancia le card e le board solo Mac
+- ci-latency: rename a variable for the identifier-language gate
 
 ## 2.5.46 — 2026-11-30
 
@@ -100,7 +130,9 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - topics/tangled-rampart (card a876f46b) (#2001)
 - la stringa dei posti sulla stessa riga, per non far crescere i18n-it
 - posti relativi su ogni macchina, inventario per sessione, congela e sposta (#2044)
+- Move the task sub-agent model strings to their own i18n leaf to stay under the bloat ceiling
 - Reorder the migrations manifest after the merge
+- Register the task-model i18n leaves with the UI language scan
 - topics/weighty-apple (card 868a88bf) (#2042)
 - topics/free-jackal (card 530d7271) (#2049)
 - name the four delivery checks that sent cards back (#2046)
@@ -117,6 +149,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Allow the keep-awake helper in the spawn-deadline list
 - node-pool: send anthropic-version in the model token probe
 - Record the bloat growth main left unrecorded
+- Rename the task-model migration so the subagent sweep test does not pick it up
 - node-pool: test that the model token probe sends anthropic-version
 - Identifier gate: know nfd and longest, used by the primary switch working set
 - Identifier gate: lock in the lower baseline
@@ -128,12 +161,15 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - topics/olive-stone (card c78fe0c8) (#2051)
 - write D20 visual proof for 4 file(s)
 - Bundle budget: total_assets follows the CI measure of main (10.468.005)
+- Raise the total_assets bundle ceiling for the sub-agent model setting row
 - Pairing reuses the machine the server already knew; the boot hold skips the local row
 - Open POST /api/nodes/primary/have to the node cookie and surface a refused lookup
+- Allow the two scheduled-job wire types and mark the browser zone fallback
 - Attachment delivery: long names, NFD, every column, streamed scan
 - Test keep-awake release at shutdown
 - Nodes report free RAM and the overflow cuts their seats to it (posti-relativi T1)
 - **dispatch-overflow** · dichiara @covers KANBAN-132
+- write D20 visual proof for 1 file(s)
 - Test that a refused pre-copy lookup reaches the switch report and the log
 - Fix two guard tests red on main's scheduled-jobs files
 - **e2e** · aggiorna durate shard dal nightly del 2026-11-30 [skip ci]
@@ -161,6 +197,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ### Sotto il cofano
 - Declare what the occupied-ports test covers
 - Bloat baseline: one more file over 800 lines (tasks-ci-phase.ts) after the realign
+- Fix the drifted migrations manifest and finish the taskSubagentModel setting
 - Model token rotation: drained-node one-shot, root-only env file, settings written as topics, real health check, flock; no server change
 - Lavori programmati 7/8: modo ombra e convivenza col motore esterno
 - Carry bloat/dup baselines through the merge with origin/main (KEEPAWAKE-01)
@@ -218,6 +255,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Renumber the node-comment requirement to KANBAN-130 (KANBAN-129 is now taken on main)
 - Cover the ports wiring: pure owner map, list_processes and kickoff tests, shorter kickoff line
 - Pre-review measure: stale verdict dropped, shutdown marks measuring cards, wall-clock ceiling, unmeasured is not green
+- Add a configurable model floor for sub-agents spawned inside a board task
 - Regenerate migrations manifest; log keep-awake hold once per busy period
 - Il tetto di durata ferma il turno dalla route di abort (uccide il processo del provider), non dal solo controller
 - check-design-system back to --changed on pull requests until node cards get a visual proof
