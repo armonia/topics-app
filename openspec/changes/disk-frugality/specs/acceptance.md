@@ -5,7 +5,7 @@
 bun test server/services/worktree-gc.test.ts server/services/worktree-gc-root.test.ts \
   server/lib/backup-retention.test.ts server/services/app-settings.test.ts \
   server/routes/app-settings.test.ts server/routes/nodes.worktrees.test.ts   # exit 0
-~/.claude/jarvis/scripts/topics-gates-ci .                                     # exit 0
+topics-gates-ci .                                                    # exit 0
 DATA_DIR=<live>/data bun run scripts/disk-budget-check.ts --dry-run           # elenca, non tocca
 ```
 
