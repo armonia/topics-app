@@ -23,7 +23,9 @@ import { randomBytes } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { defaultRunGit, type GitRunner } from "./own-commits";
+import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
+import { GIT_TIMEOUT_CODE } from "../lib/run-git";
+import { defaultRunGit, type GitRunner, type GitRunResult } from "./own-commits";
 
 export interface PlantBranchInput {
   /** The board project the card belongs to: it resolves to the local checkout. */
@@ -57,6 +59,28 @@ export interface NodeBranchPlantDeps {
   runGit?: GitRunner;
   /** Where the bundle bytes land before `git fetch` reads them. */
   writeBundle?: (bytes: Uint8Array) => Promise<{ file: string; cleanup: () => Promise<void> }>;
+}
+
+/**
+ * Every git call that reads the bundle or the network gets the LONG deadline.
+ * Under the 30 s query deadline a loaded machine (load above 3 per core, 01/12)
+ * killed a `git bundle verify` that had already printed "is okay", and two
+ * valid deliveries were thrown away with that very text as the reason. These
+ * calls run once per delivery, off any hot route: a slow answer costs nothing,
+ * a lost delivery costs a whole agent run.
+ */
+const BUNDLE_GIT = { timeoutMs: SPAWN_TIMEOUT.long } as const;
+
+/**
+ * The reason a refused git call goes on the card with: exit code, whether the
+ * deadline fired, and how long it took. Without them "<file> is okay" read as a
+ * contradiction, and nobody could tell a broken bundle from a killed git.
+ */
+function gitFailure(r: GitRunResult, startedAt: number): string {
+  const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
+  const how = r.code === GIT_TIMEOUT_CODE ? `scaduto dopo ${seconds} s` : `uscito con ${r.code} dopo ${seconds} s`;
+  const said = (r.stderr ?? "").trim();
+  return said ? `${how}: ${said}` : how;
 }
 
 /** A ref that starts with "-" would be read by git as an option, on our own subprocess. */
@@ -172,7 +196,7 @@ export function createNodeBranchPlanter(deps: NodeBranchPlantDeps): NodeBranchPl
         // missing here only because this clone is behind. ONE bounded fetch of
         // origin (never a prompt, never a full-history bundle from the node),
         // then the check is asked again.
-        await runGit(repo, ["fetch", "--no-tags", "origin"], { env: { GIT_TERMINAL_PROMPT: "0" } });
+        await runGit(repo, ["fetch", "--no-tags", "origin"], { ...BUNDLE_GIT, env: { GIT_TERMINAL_PROMPT: "0" } });
         known = await hasBase();
       }
       if (!known) {
@@ -202,15 +226,18 @@ export function createNodeBranchPlanter(deps: NodeBranchPlantDeps): NodeBranchPl
       }
       const { file, cleanup } = await writeBundle(bundle);
       try {
-        const verified = await runGit(repo, ["bundle", "verify", file]);
+        const verifyStart = Date.now();
+        const verified = await runGit(repo, ["bundle", "verify", file], BUNDLE_GIT);
         if (verified.code !== 0) {
-          return { planted: false, commit: null, commitCount: 0, reason: `il bundle del nodo non è valido: ${(verified.stderr ?? "").trim()}` };
+          const what = verified.code === GIT_TIMEOUT_CODE ? "la verifica del bundle del nodo non ha risposto" : "il bundle del nodo non è valido";
+          return { planted: false, commit: null, commitCount: 0, reason: `${what} (git ${gitFailure(verified, verifyStart)})` };
         }
         // No `+`: a fetch that is not a fast-forward is REFUSED instead of
         // rewriting a branch of the same name that already carries work here.
-        const fetched = await runGit(repo, ["fetch", file, `${branch}:refs/heads/${branch}`]);
+        const fetchStart = Date.now();
+        const fetched = await runGit(repo, ["fetch", file, `${branch}:refs/heads/${branch}`], BUNDLE_GIT);
         if (fetched.code !== 0) {
-          const baseReason = `git fetch dal bundle è fallito: ${(fetched.stderr ?? "").trim()}`;
+          const baseReason = `git fetch dal bundle è fallito (${gitFailure(fetched, fetchStart)})`;
           // The branch restarted on the node from its OWN bundle base, without
           // the realign merge the board had put on the local branch before the
           // previous round (KANBAN-76 follow-up). Non-fast-forward is still the
@@ -223,14 +250,14 @@ export function createNodeBranchPlanter(deps: NodeBranchPlantDeps): NodeBranchPl
           // which is one slot per checkout and can be overwritten by a second
           // delivery (another card, another node) landing on this same repo at
           // the same time (review of the first round of this card).
-          const headsOut = await runGit(repo, ["bundle", "list-heads", file, `refs/heads/${branch}`]);
+          const headsOut = await runGit(repo, ["bundle", "list-heads", file, `refs/heads/${branch}`], BUNDLE_GIT);
           const newTip = (headsOut.stdout.trim().split("\n")[0] ?? "").split(/\s+/)[0] ?? "";
           if (headsOut.code !== 0 || !newTip) return { planted: false, commit: null, commitCount: 0, reason: baseReason };
           // Pull the objects onto a ref of our own, never FETCH_HEAD, for the
           // same reason as above.
           const tempRef = `refs/topics/incoming/${randomBytes(6).toString("hex")}`;
           try {
-            const tempFetch = await runGit(repo, ["fetch", file, `${branch}:${tempRef}`]);
+            const tempFetch = await runGit(repo, ["fetch", file, `${branch}:${tempRef}`], BUNDLE_GIT);
             if (tempFetch.code !== 0) return { planted: false, commit: null, commitCount: 0, reason: baseReason };
             const extrasOut = await runGit(repo, ["rev-list", `${newTip}..${localTip}`]);
             const extras = extrasOut.code === 0 ? extrasOut.stdout.trim().split("\n").filter(Boolean) : null;
