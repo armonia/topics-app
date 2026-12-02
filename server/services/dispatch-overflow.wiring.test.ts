@@ -37,7 +37,7 @@ describe("overflowMachinesFrom: the machine list the server hands the dispatcher
   it("only rows with an address; the cloud online with its environment, a sleeping PC wakeable by the hook", () => {
     expect(overflowMachinesFrom({ rows, isCloud, cloudEnabled: true, environmentOk: true, wakeable: true })).toEqual([
       { id: "cloud", name: "Cloud Claude", kind: "cloud", online: true },
-      { id: "pc", name: "PC Windows", kind: "node", online: false, wakeable: true },
+      { id: "pc", name: "PC Windows", kind: "node", online: false, wakeable: true, ramNote: "RAM non riportata" }, // allow-italian: the text a person reads
     ]);
   });
 

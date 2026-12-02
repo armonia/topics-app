@@ -2,6 +2,24 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.51 — 2026-12-02
+
+### Novità
+- **schedule** · command concurrency cap 32 by default, setting TOPICS_SCHEDULE_MAX_COMMANDS
+
+### Correzioni
+- **schedule** · wall-clock watchdog for scheduled commands, sleep included
+
+### Sotto il cofano
+- Rinumera la migration briefed-at: versione già usata su main
+- Verifica di Topics: la riga della pausa di una board resta finché la macchina non risponde (letta da topics_check_paused_pins)
+- **e2e** · aggiorna durate shard dal nightly del 2026-12-01 [skip ci]
+- **security** · accetta in baseline gli avvisi ws e minimatch comparsi il 01/12
+- Sessioni autonome: compattazione a 200k (CLAUDE_CODE_AUTO_COMPACT_WINDOW)
+- tetto di 15 min e GOMAXPROCS=4 sul typecheck (tsc nativi appesi saturavano il runner Hetzner)
+- Commenti in inglese, tipo dell'env
+- Main di nuovo verde: fast-xml-parser 5.12.1 nella landing (GHSA-7cfw-w2rf-f3jc)
+
 ## 2.5.50 — 2026-12-01
 
 ### Correzioni
@@ -9,13 +27,23 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 
 ### Sotto il cofano
 - **security** · v4-only firewall stays on
+- Test sotto carico: import statico in dispatchLoad e timeout largo sul test del cache login
 
 ## 2.5.48 — 2026-12-01
 
 ### Sotto il cofano
+- Rimbalzi automatici: i commenti api/mcp non azzerano il conto; niente riga di tetto indagini sulla card
+- Node reports available RAM per platform (vm_stat, MemAvailable), no figure when unreliable; RAM note reaches the capacity line (posti-relativi T1)
+- Baseline sicurezza: accetta l'avviso cross-spawn (solo Windows), picomatch risolto
+- La pausa della board per un nodo muto scrive la riga di servizio nel report
+- Deadline on the vm_stat read, scan lists, rename Linux memory parser
 - Sonda heap: censimento del DOM staccato e corsa lunga configurabile
 - cross-spawn 7.1: avviso critico nuovo che rendeva rossa la CI
 - niente avviso IPv6 con regole illeggibili, porte dei profili ufw
+- Revert "Baseline sicurezza: accetta l'avviso cross-spawn (solo Windows), picomatch risolto"
+- Test dalla route: un commento via API non azzera i rimbalzi automatici
+- La cura del nodo muto non apre indagini per le card sganciate e la nota arriva nel report
+- write D20 visual proof for 1 file(s)
 - card-forma-minima: the approval of the drawer, recorded where taste is kept
 - card-forma-minima: every task done, the drawer approved
 
@@ -38,8 +66,13 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - tetto di 10 minuti alla suite dei file toccati, con i file più lenti nominati
 - dichiara cosa copre il tetto di durata
 - machine-firewall: unexport unused helpers, tidy bloat baseline
+- Un nodo muto non sgancia le card e le board solo Mac
 
 ## 2.5.46 — 2026-11-30
+
+### Correzioni
+- **tests** · zone fallback marker and two same-name types allowed (red on main)
+- **test** · primary-switch-precopy destructures the move result (typecheck red on main)
 
 ### Sotto il cofano
 - Primary switch: break the import cycle between switch and pre-copy helpers
@@ -80,17 +113,24 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Open POST /api/nodes/primary/have to the node cookie and surface a refused lookup
 - Attachment delivery: long names, NFD, every column, streamed scan
 - Test keep-awake release at shutdown
+- Nodes report free RAM and the overflow cuts their seats to it (posti-relativi T1)
+- **dispatch-overflow** · dichiara @covers KANBAN-132
 - Test that a refused pre-copy lookup reaches the switch report and the log
 - Fix two guard tests red on main's scheduled-jobs files
 - **e2e** · aggiorna durate shard dal nightly del 2026-11-30 [skip ci]
 - topics/harmonic-eagle (card f33c9d38) (#2094)
 - Rigenera il manifest delle migration dopo il riporto
+- Rinumera il requisito del commento tardivo a KANBAN-133 (130 preso da una change aperta)
+- Seats count the running cards on top of the free RAM; stale reading expires (posti-relativi T1)
 - Fix server typecheck: destructure uploaded in primary-switch-precopy test
 - Firewall check: reachable ports per IP family, public IPv6 without filter, firewall named in the detail
 - node port 3300 inside the CI firewall, slots 0 honoured, PATCHes retried after a boot hold
+- Corregge il tipo del risultato nei test del precopy (typecheck:server rosso su main)
 - precopy test: read uploaded from move()'s result object
 - Machine security: drop dead re-export and parseSsListening, tests import from machine-firewall
 - Rename local to pass identifier-language gate
+- rerun (flaky watchdog TERM test and Cargo PTY test red on main)
+- Un nodo spento da ore esce da solo dalle macchine scelte e rientra quando risponde
 - topics/lucid-pyre (card 5e7adbea) (#2069)
 
 ## 2.5.45 — 2026-11-30
@@ -132,15 +172,18 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Ripasso a orario: cede al freno risorse e a un tetto giornaliero di giudizi
 - Lavori agente: un turno chiuso con avviso (rifiuto, max_tokens, vuoto) chiude in errore, non ok
 - Ripasso a orario: corsia condivisa col cancello dei check e tetto giornaliero dei giudizi nel DB
+- A quiet note never requeues a node card, and Stop during cancelRun never undoes itself
 - Test the router's node checkout wiring through an exported factory
 - approve closes a card the audit shows on main (witnessed or not), same reading as hasDeliveryToMerge
 - Ripasso a orario: tabella dei giudizi in migrazione, test della corsia occupata, commento sul tetto reale
 - Bloat and duplication baselines for the node delivery measure; one shared gate leg
+- Share the person-speech predicate between auto-land and the node's late-comment gate, and guard requeue against a run already replaced during the cancel await
 - Declare the requirement covered by the router node checkout test
 - Lavori programmati 5/8: ritenti, tetto di durata e freni per i lavori con agente
 - **e2e** · chat-rows-layout scrolls the live row in one atomic page read
 - Test that tryLand writes the stale-checks note only for checks on another commit
 - Inherited red: map card checks to main's real job names; read the last concluded commit of main
+- Fix the type of isPersonSpeech's author field, and the test's host casts
 - Ripasso a orario: il trigger sul verde parte dopo che la gamba ha rilasciato la corsia
 - Repair-order realign reports back through onRealigned
 - name the cause when the continuous copy dies
@@ -153,6 +196,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Declare KANBAN-LAND-NODE-CHECKOUT-01 in the kanban spec
 - approve waits for the land only when hasCodeToLand (shared with the client's land button)
 - rename evidence type
+- Renumber the node-comment requirement to KANBAN-130 (KANBAN-129 is now taken on main)
 - Cover the ports wiring: pure owner map, list_processes and kickoff tests, shorter kickoff line
 - Pre-review measure: stale verdict dropped, shutdown marks measuring cards, wall-clock ceiling, unmeasured is not green
 - Regenerate migrations manifest; log keep-awake hold once per busy period
@@ -184,6 +228,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Mail in attesa: la spec chiude il cassetto sul telefono e accetta l'etichetta in elenco
 - dup baseline: +7 righe dal cancello di pausa
 - Realign su origin/main; test dei lavori agent riusano migratedDb, runsOf e insertJob dei comandi (check:dup sotto baseline)
+- Never treat the Stop button's own note as a late person comment
 
 ## 2.5.40 — 2026-11-29
 
@@ -213,15 +258,18 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 
 ### Sotto il cofano
 - Fix with a route test: a message sent by an agent is not a person's turn
+- Il controllo del commento tardivo esce in un file a parte: il dispatcher del nodo resta sotto il tetto
 - Dichiara cosa copre il test fromAgent
 - Node row takes the hostname the node reports, so a primary switch finds a node paired through a tunnel
 - Devices level: one row per physical machine, hub and board data merged on stable host
 - **design** · pin spec-flow 0.8.1 and record the native-tag debt
 - Bound the transcript tail reads of the session tracker to a 16 MB window
 - Declare the tail window requirement and what covers it
+- import di harness alla revisione 2807e6a
 - Revert «Merge pull request #1893»: PANE-03b rosso su main solo con questo ramo
 - Rename two identifiers the language gate rejects
 - slow topics list ignores a cancelled GET; undo of a closed tab refocuses it in the store
+- Dichiara il requisito del test sul flusso di rilascio e riallinea main
 - Rimette #1893 su main: PANE-03b non era suo
 - fix the 3 review-blocking defects on "Nodo principale" (T8)
 - Drawer del task: dettagli e consegna in testa, conversazione sotto
@@ -239,18 +287,22 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Mail waits: raise dup baseline 5397 -> 5406 after merging main's drift
 - Tail window: tighten the log threshold comment
 - Re-measure the delivery: the previous commit got no CI verdict
+- Rilancia la CI: l'ultima corsa non ha avviato i job
 - Mail waits: regenerate migrations manifest in version order after merging main
 - Re-measure: previous CI run had no jobs
 - Il riallineamento riordina il manifest delle migration anche quando main è già dentro il ramo (fusione a mano con merge=union)
 - Re-run CI for the node hostname and identity fixes
 - Riporta sotto i tetti di bloat il riordino del manifest
 - Test the real nodeDeliveryCheckout closure, not a stand-in
+- Il commento tardivo e la sua nota escono dal dispatcher del nodo: il file torna sotto il tetto
 - una macchina fisica, una riga, abbinata sull'id del server del provider o sull'host riportato dal nodo
 - start every card preview from an empty database
 - Il riordino del manifest migration funziona anche sui rami piantati senza worktree
 - Lavori programmati: porta della chat vera per l'azione agent, esecutore registrato al boot, testo finale su stdout_tail, archivio al spegnimento
+- Il commento tardivo vale anche dopo un riavvio del server; le corse delegate non vengono cancellate
 - Il riordino del manifest migration controlla il commit e la rigenerazione, e lo dice nel log
 - Rilancia la CI: F02 (animazione tool in chat) rosso a vuoto, estraneo a Dispositivi
+- Regenerate the embedded migrations manifest for node_run_briefed_at
 - Re-measure: e2e F02 red on an unrelated spec
 - Re-run CI: e2e chat red unrelated to the node hostname and identity changes
 - Realign su origin/main; agent-chat-door test dichiara @covers SCHED-05
@@ -267,6 +319,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - a fold uses a curve that is gentle at the start, so a late first frame does not step
 - the fold clock starts two frames after the fold is made
 - Re-run CI on top of main with the e2e fixes
+- Place node_run_briefed_at at the end of TASKS_DDL and fill it in the all-columns fixture
 - swap-exhausted test: dump the state when the third round does not start (temporary diagnostic)
 - swap-exhausted test: the third round is a third registered run, not a marker file the shell may touch twice
 - Re-measure: F02 chat-transcript-motion failed on a commit this branch does not touch
@@ -282,6 +335,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - retirePreviousRun legge node_run_id dal DB; test corsa solo nella colonna
 - la card a calendario sceglie il fuso fisso dal controllo a segmenti
 - check-bloat: i18n-en.ts registrato a 3860 con le stringhe del fuso
+- Il requisito del commento sul nodo diventa KANBAN-129: il 128 era gia' preso dal rinvio
 
 ## 2.5.36 — 2026-11-28
 
@@ -291,10 +345,12 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Boot wait of a returning primary: every paired node must confirm the epoch, pairing stays open, and the wait is visible with a way out
 - Name the fake node behavior in American English, as the identifier gate expects
 - Show the boot wait of a returning primary at the top of the app, with the way out by hand
+- Il nodo cancella e riaccoda la corsa se una persona commenta dopo la nascita del brief
 - Fix the two gate findings of the boot wait: a test typed its fake identity too narrowly, and a store name the identifier gate does not know
 - Name the requirement the boot-wait tests prove, so the spec coverage sees them
 - il pin vale solo per le card in todo
 - Time zone follows the user: local schedules, long-lived processes, clock line in every envelope, setting in Appearance
+- Dichiara il requisito KANBAN-128 per il test del commento sul nodo
 - ciclo di vita: le 14 perdite trovate dalla revisione, e l'invio tagliato resta aperto per Attilio
 - Recalculate local cron schedules when the zone changes; read hour histogram and floating iCal times in the user's zone
 - Release held turns together, announce owner alert asynchronously, pin agent messages vs check-ins and quota routes in sw.js
