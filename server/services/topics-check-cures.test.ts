@@ -568,7 +568,7 @@ describe("what the view says", () => {
       cure: () => [{ key: "offline:a", outcome: "cured" }, { key: "memory:m", outcome: "investigated" }, { key: "memory:n", outcome: "capped" }, { key: "x", outcome: "skipped" }],
     });
     await round.tick();
-    expect(round.current().cures).toEqual({ cured: ["offline:a"], investigated: ["memory:m"], capped: ["memory:n"] });
+    expect(round.current().cures).toEqual({ cured: ["offline:a"], investigated: ["memory:m"], capped: ["memory:n"], notes: [] });
   });
   test("the cap stays in the view on the round after it was reached, with the real cures", async () => {
     const h = setup(); h.card("1"); h.card("2");
@@ -585,8 +585,8 @@ describe("what the view says", () => {
     expect(round.current().cures.capped).toEqual(["memory:2"]);
   });
   test("summarizeCures leaves out what did nothing", () => {
-    expect(summarizeCures([{ key: "a", outcome: "off" }, { key: "b", outcome: "skipped" }])).toEqual({ cured: [], investigated: [], capped: [] });
-    expect(summarizeCures()).toEqual({ cured: [], investigated: [], capped: [] });
+    expect(summarizeCures([{ key: "a", outcome: "off" }, { key: "b", outcome: "skipped" }])).toEqual({ cured: [], investigated: [], capped: [], notes: [] });
+    expect(summarizeCures()).toEqual({ cured: [], investigated: [], capped: [], notes: [] });
   });
 });
 
@@ -610,5 +610,78 @@ describe("the daily reading's card", () => {
     expect(h.cures.openDaily(OFF, "t", "b")).toEqual({ outcome: "off", cardId: null });
     h.cures.openDaily({ boardId: "inv", perDay: 1 }, "t", "b");
     expect(h.cures.openDaily({ boardId: "inv", perDay: 1 }, "t2", "b")).toEqual({ outcome: "capped", cardId: null });
+  });
+});
+
+describe("a silent machine leaves the chosen machines and comes back", () => {
+  const HOUR = 3_600_000;
+  const machine = (online: boolean, silentHours: number) => ({ id: "m9", name: "Box", online, slots: 2, cards: 1, heartbeatAt: NOW - silentHours * HOUR });
+  const withMachines = (machines: Sample["machines"]): Sample => ({ ...sample(), machines });
+  const board = (db: Database) => db.run("INSERT OR REPLACE INTO board_settings (project_id, dispatch_machine_id) VALUES ('work', 'm9')");
+  const boardMachine = (db: Database) => (db.query("SELECT dispatch_machine_id AS m FROM board_settings WHERE project_id = 'work'").get() as { m: string | null }).m;
+
+  test("past the threshold the board's choice is paused, and restored when the machine answers", () => {
+    const h = setup(); board(h.db);
+    expect(h.cures.run(withMachines([machine(false, T.silentNodeHours + 1)]), T, OFF).map((r) => r.key)).toEqual(["silent-node:board:work"]);
+    expect(boardMachine(h.db)).toBeNull();
+    h.cures.run(withMachines([machine(true, 0)]), T, OFF);
+    expect(boardMachine(h.db)).toBe("m9");
+  });
+  test("a paused board choice reports machine, silence and how it returns", () => {
+    const h = setup(); board(h.db);
+    const [rep] = h.cures.run(withMachines([machine(false, T.silentNodeHours + 1)]), T, OFF);
+    expect(rep.note).toContain("Box");
+    expect(rep.note).toContain(`${T.silentNodeHours + 1} h`);
+    expect(rep.note).toContain("quando risponde");
+  });
+  test("the paused board line outlives the round: the view still carries it later, and drops it when the machine is back", () => {
+    const h = setup(); board(h.db);
+    h.cures.run(withMachines([machine(false, T.silentNodeHours + 1)]), T, OFF);
+    h.db.run("INSERT INTO machines (id, name, hostname, arch, platform, daemon_version, last_heartbeat_at, last_seen_at, created_at, updated_at) VALUES ('m9', 'Box', 'box', 'x64', 'linux', '1', 0, 0, 0, 0)");
+    const view = () => createTopicsCheck({ db: h.db, now: () => NOW + 3 * HOUR, run: (async () => undefined) as never }).current().cures.notes;
+    expect(view().join(" ")).toContain("Box");
+    expect(view().join(" ")).toContain("appena risponde"); // allow-italian: board comment
+    h.cures.run(withMachines([machine(true, 0)]), T, OFF);
+    expect(view()).toEqual([]);
+  });
+  test("a stay-local card and board keep their silent machine", () => {
+    const h = setup(); board(h.db); h.card("sl", "m9");
+    h.db.run("UPDATE tasks SET stay_local = 1 WHERE id = 'sl'");
+    h.db.run("UPDATE board_settings SET dispatch_stay_local = 1 WHERE project_id = 'work'");
+    expect(h.cures.run(withMachines([machine(false, T.silentNodeHours + 1)]), T, OFF)).toEqual([]);
+    expect(boardMachine(h.db)).toBe("m9");
+    expect((h.db.query("SELECT machine_id AS m FROM tasks WHERE id = 'sl'").get() as { m: string }).m).toBe("m9");
+  });
+  test("under the threshold nothing moves", () => {
+    const h = setup(); board(h.db); h.card("a", "m9");
+    expect(h.cures.run(withMachines([machine(false, 0.5)]), T, OFF)).toEqual([]);
+    expect(boardMachine(h.db)).toBe("m9");
+  });
+  test("a card pinned by a person is paused with a line, then gets its machine back; a system pin is just cleared", () => {
+    const h = setup(); h.card("mine", "m9", "todo", 0, false); h.card("auto", "m9");
+    h.cures.run(withMachines([machine(false, 5)]), T, OFF);
+    const pin = (id: string) => (h.db.query("SELECT machine_id AS m FROM tasks WHERE id = ?").get(id) as { m: string | null }).m;
+    expect(pin("mine")).toBeNull();
+    expect(pin("auto")).toBeNull();
+    expect(h.lines("mine").join(" ")).toContain("Box");
+    expect(h.lines("mine").join(" ")).toContain("5 h");
+    h.cures.run(withMachines([machine(true, 0)]), T, OFF);
+    expect(pin("mine")).toBe("m9");
+    expect(pin("auto")).toBeNull();
+  });
+  test("the threshold is a setting", () => {
+    expect(parseSettings(JSON.stringify({ thresholds: { silentNodeHours: 9 } })).thresholds.silentNodeHours).toBe(9);
+  });
+});
+
+describe("a silent machine and the problems the sample saw for its cards", () => {
+  test("a card the silent-node cure detached opens no investigation, and the board note reaches the summary", () => {
+    const h = setup(); h.card("a", "m9");
+    h.db.run("INSERT OR REPLACE INTO board_settings (project_id, dispatch_machine_id) VALUES ('work', 'm9')");
+    const machines = [{ id: "m9", name: "Box", online: false, slots: 2, cards: 1, heartbeatAt: NOW - 5 * 3_600_000 }];
+    const reports = h.cures.run({ ...sample([stuck("a", "offline")]), machines }, T, ON_BOARD);
+    expect(h.opened()).toEqual([]);
+    expect(reports.map((r) => r.outcome)).not.toContain("investigated");
+    expect(summarizeCures(reports).notes.join(" ")).toContain("Box");
   });
 });
