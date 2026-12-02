@@ -154,8 +154,8 @@ export function resolveSubagentLaunch(input: {
   }
 
   // Taste work never runs below Opus: lift only the cheaper tiers (and an
-  // unknown model), so a higher pick such as `fable` is left alone.
-  if (tasteInCard && (!model || model === "sonnet" || model === "haiku")) {
+  // unknown model), by alias or full id, so a higher pick such as `fable` is left alone.
+  if (tasteInCard && (!model || /sonnet|haiku/i.test(model))) {
     model = "opus";
     modelSource = "taste";
     modelNote = undefined;
