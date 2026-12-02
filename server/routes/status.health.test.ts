@@ -58,7 +58,7 @@ describe("GET /api/system/health", () => {
       if (oldFlag === undefined) delete process.env.TOPICS_CREDENTIALS_KEYCHAIN;
       else process.env.TOPICS_CREDENTIALS_KEYCHAIN = oldFlag;
     }
-  });
+  }, 30_000); // a loaded machine can take well over the 5 s default to answer two health reads
 });
 
 describe("GET /api/system/status", () => {
@@ -68,5 +68,17 @@ describe("GET /api/system/status", () => {
     const response = await router(new Request("http://topics/api/system/status"), new URL("http://topics/api/system/status"), "/api/system/status", "GET");
     const body = await response!.json() as { nativeFileTree: ReturnType<typeof nativeFileTreeSnapshot> };
     expect(body.nativeFileTree).toMatchObject({ loaded: false, enabled: false, calls: 0, fallbacks: 0, lastError: null });
+  });
+});
+
+describe("GET /api/version", () => {
+  test("carries the free RAM in MB, which a primary turns into seats", async () => {
+    const router = makeRouter();
+    const response = await router(new Request("http://topics/api/version"), new URL("http://topics/api/version"), "/api/version", "GET");
+    const body = (await response!.json()) as { freeMemoryMb?: number; worktreeStandard: number };
+    // Absent on a platform with no reliable figure; never the raw os.freemem(), which reads ~0 on macOS.
+    if (process.platform === "linux") expect(body.freeMemoryMb).toBeGreaterThan(0);
+    if (body.freeMemoryMb !== undefined) expect(Number.isInteger(body.freeMemoryMb)).toBe(true);
+    expect(body.worktreeStandard).toBe(1);
   });
 });

@@ -23,6 +23,7 @@ const SERVER = join(ROOT, "server");
 const SYNC_CALL = /(?<![\w])(Bun\.spawnSync|spawnSync|execSync|execFileSync)\(/;
 
 const ALLOWED: Array<{ file: string; snippet: string; why: string }> = [
+  { file: "server/lib/available-memory.ts", snippet: "Bun.spawnSync([\"vm_stat\"]", why: "the node's free-RAM reading on macOS: one short local read, 2 s timeout, at most once per heartbeat" },
   { file: "server/schedule/deliver/adapter.ts", snippet: "Bun.spawnSync([\"taskkill\"", why: "Windows only: the tree kill of a timed-out delivery adapter, a short local call that runs once, after the time limit" },
   { file: "server/lib/secret-store.ts", snippet: "Bun.spawnSync([cmd, ...args]", why: "the secret store's `security` calls (Keychain backend): a short local read or write, 15 s timeout, never on a timer or in a request path" },
   { file: "server/lib/live-checkout-branch-guard.ts", snippet: "spawnSync(\"git\"", why: "the live checkout branch guard: a short local git read that must answer before the agent's command is allowed to run" },
