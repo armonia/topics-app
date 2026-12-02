@@ -198,7 +198,7 @@ export function createLaunch(ctx: DispatcherCtx) {
         const carried = await resolveCarriedWorktree({
           taskId, projectStoreId: resolved.projectStoreId, baseBranch: task.baseBranch,
           attempts: attemptStore, createWorktree: deps.createWorktree, worktreeBranch: deps.worktreeBranch,
-          resumeProbe: deps.resumeProbe, pruneWorktrees: deps.pruneWorktrees, log,
+          resumeProbe: deps.resumeProbe, log,
         });
         worktreeId = carried.worktreeId;
         carriedBranch = carried.carriedBranch;

@@ -43,7 +43,6 @@ async function relaunch(n: number, carry: boolean, opts: { prunedBetween?: boole
         taskId: "t", projectStoreId: "p", attempts, createWorktree, worktreeBranch: (id) => live.get(id) ?? null,
         // Fake manager: the branch always passes; a pruned worktree reads as gone.
         resumeProbe: ({ worktreeId }) => ({ pendingOp: null, landed: false, base: "main", worktreeGone: !worktreeId || !live.has(worktreeId) }),
-        pruneWorktrees: () => {},
       })).worktreeId
       : await createWorktree("p");
     const a = attempts.create({ taskId: "t", idx: i, model: null });
@@ -66,9 +65,9 @@ describe("a new attempt starts from the previous one", () => {
     expect(new Set(attempts.list("t").map((a) => a.worktreeId)).size).toBe(1);
   });
 
-  test("a pruned worktree is reborn from the previous branch, not from main", async () => {
+  test("a pruned worktree is not resumed: every relaunch starts fresh from the card's base", async () => {
     const { created } = await relaunch(3, true, { prunedBetween: true });
-    expect(created).toEqual([{}, { baseBranch: "topics/branch-1" }, { baseBranch: "topics/branch-2" }]);
+    expect(created).toEqual([{}, {}, {}]);
   });
 
   test("a vanished branch falls back to a fresh worktree", async () => {
@@ -78,11 +77,12 @@ describe("a new attempt starts from the previous one", () => {
     let calls = 0;
     const r = await resolveCarriedWorktree({
       taskId: "t", projectStoreId: "p", attempts, worktreeBranch: () => null,
-      resumeProbe: () => ({ pendingOp: null, landed: false, base: "main", worktreeGone: true }), pruneWorktrees: () => {},
-      createWorktree: async (_p, o) => { calls++; if (o?.baseBranch === "topics/gone") throw new Error("no branch"); return "fresh"; },
+      resumeProbe: () => ({ pendingOp: null, landed: false, base: "main", worktreeGone: true }),
+      createWorktree: async () => { calls++; return "fresh"; },
     });
     expect(r).toMatchObject({ worktreeId: "fresh", carriedBranch: null, reused: false });
-    expect(calls).toBe(2);
+    expect(r.freshReason).toContain("`topics/gone`");
+    expect(calls).toBe(1);
   });
 
   test("a discarded fan-out loser is never picked up", () => {
@@ -139,7 +139,6 @@ async function resumeWith(g: ReturnType<typeof gitRepo>, opts: { baseBranch?: st
   attempts.bind(a.id, { worktreeId: "prev", branch: "topics/prev" });
   attempts.finish(a.id, { state: "delivered" });
   const created: Array<{ baseBranch?: string }> = [];
-  const pruned: string[] = [];
   const r = await resolveCarriedWorktree({
     taskId: "t", projectStoreId: "p", attempts, baseBranch: opts.baseBranch ?? "main",
     worktreeBranch: (id) => (id === "prev" ? "topics/prev" : null),
@@ -147,9 +146,8 @@ async function resumeWith(g: ReturnType<typeof gitRepo>, opts: { baseBranch?: st
     resumeProbe: ({ branch, baseBranch }) => probeResumeGit({
       repoPath: opts.repoPath ?? g.repo, worktreePath: g.wt, branch, baseBranch, recordedBase: opts.recordedBase ?? "origin/main",
     }),
-    pruneWorktrees: () => { pruned.push("p"); g.run(g.repo, "worktree", "prune"); },
   });
-  return { r, created, pruned };
+  return { r, created };
 }
 
 describe("resume only a branch that is safe to resume", () => {
@@ -226,16 +224,20 @@ describe("resume only a branch that is safe to resume", () => {
 });
 
 describe("fail-closed: when in doubt, from scratch", () => {
-  test("worktree directory gone → git worktree prune, then reborn from the branch after the same checks", async () => {
+  test("worktree directory gone with an unpushed local commit → from scratch, reason names the branch, branch untouched", async () => {
     const g = gitRepo();
     try {
+      // topics/prev has a commit that was never pushed: only the local branch has it.
+      const tip = g.run(g.repo, "rev-parse", "topics/prev").trim();
       rmSync(g.wt, { recursive: true, force: true });
-      const { r, created, pruned } = await resumeWith(g);
-      expect(r).toMatchObject({ worktreeId: "fresh", reused: false, carriedBranch: "topics/prev" });
-      expect(pruned).toEqual(["p"]);
-      expect(created).toEqual([{ baseBranch: "topics/prev" }]);
-      // The stale registration is gone, so the branch can be checked out again.
-      expect(g.run(g.repo, "worktree", "list")).not.toContain(g.wt);
+      const { r, created } = await resumeWith(g);
+      expect(r).toMatchObject({ worktreeId: "fresh", reused: false, carriedBranch: null });
+      expect(created).toEqual([{ baseBranch: "main" }]);
+      expect(r.freshReason).toContain("previous worktree folder is gone");
+      expect(r.freshReason).toContain("`topics/prev`");
+      expect(r.freshReason).toContain("git log main..topics/prev");
+      expect(g.run(g.repo, "rev-parse", "topics/prev").trim()).toBe(tip);
+      expect(g.run(g.repo, "log", "-1", "--format=%s", "topics/prev").trim()).toBe("work");
     } finally { g.cleanup(); }
   });
 
@@ -272,7 +274,7 @@ describe("fail-closed: when in doubt, from scratch", () => {
     attempts.bind(a.id, { worktreeId: "prev", branch: "topics/prev" });
     const r = await resolveCarriedWorktree({
       taskId: "t", projectStoreId: "p", attempts, worktreeBranch: () => "topics/prev",
-      createWorktree: async () => "fresh", resumeProbe: () => { throw new Error("boom"); }, pruneWorktrees: () => {},
+      createWorktree: async () => "fresh", resumeProbe: () => { throw new Error("boom"); },
     });
     expect(r).toMatchObject({ worktreeId: "fresh", reused: false, carriedBranch: null });
     expect(r.freshReason).toBeTruthy();

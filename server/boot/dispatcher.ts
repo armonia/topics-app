@@ -281,12 +281,6 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       const wt = worktreeId ? ctx.worktreeStore.get(worktreeId) : null;
       return probeResumeGit({ repoPath, worktreePath: wt?.absPath ?? null, branch, baseBranch, recordedBase: wt?.baseRef ?? null });
     },
-    pruneWorktrees: (projectStoreId) => {
-      const repoPath = ctx.projectStore.get(projectStoreId)?.path;
-      if (!repoPath) throw new Error("project not found");
-      const r = Bun.spawnSync(["git", "worktree", "prune"], { cwd: repoPath, stdout: "pipe", stderr: "pipe" });
-      if (r.exitCode !== 0) throw new Error(`git worktree prune failed: ${r.stderr.toString().trim()}`);
-    },
     // Potatura dei topic dei tentativi a fine task. Passa dal servizio condiviso,
     // non da una terza implementazione: qui si archiviava e basta, e ogni task
     // dispacciato lasciava dietro un badge di non letti su una conversazione non

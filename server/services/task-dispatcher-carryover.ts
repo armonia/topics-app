@@ -9,8 +9,9 @@
  *
  * Where the new attempt's worktree comes from:
  * 1. the previous attempt's worktree, when it still exists (same branch);
- * 2. else a worktree born from the previous branch, when the branch exists;
- * 3. else from scratch, as before.
+ * 2. else from scratch, as before. A folder that is gone is NOT reborn from its
+ *    branch: the local branch may be ahead of origin, so the kickoff names it and
+ *    the agent picks what is still needed (rare: folders go away once landed).
  * Fail-closed: when in doubt, from scratch with the reason in the kickoff. An
  * interrupted rebase/merge/cherry-pick, a branch already in the base (checked
  * after a fetch), a different or unknown base, any git error.
@@ -43,7 +44,7 @@ export interface ResumeFacts {
   uncommitted?: string[];
   /** The previous worktree's directory, as registered. */
   worktreePath?: string | null;
-  /** The registered directory no longer exists: only the branch can be resumed. */
+  /** The registered directory no longer exists: nothing is resumed, the kickoff names the branch. */
   worktreeGone?: boolean;
   /** A git check failed or could not run: fail-closed, nothing is resumed. */
   error?: string | null;
@@ -160,11 +161,9 @@ export async function resolveCarriedWorktree(input: {
   worktreeBranch?: (worktreeId: string) => string | null;
   /** Absent = nothing is resumed (fail-closed). */
   resumeProbe?: ResumeProbe;
-  /** `git worktree prune` before a worktree is reborn from the branch; absent = the branch is not resumed. */
-  pruneWorktrees?: (projectStoreId: string) => Promise<unknown> | unknown;
   log?: (msg: string, err?: unknown) => void;
 }): Promise<CarriedWorktree> {
-  const { taskId, projectStoreId, attempts, createWorktree, worktreeBranch, resumeProbe, pruneWorktrees, log } = input;
+  const { taskId, projectStoreId, attempts, createWorktree, worktreeBranch, resumeProbe, log } = input;
   const baseBranch = input.baseBranch || "main";
   const fresh = async (freshReason: string | null): Promise<CarriedWorktree> => {
     if (freshReason) log?.(`not resuming previous attempt for ${taskId}: ${freshReason}`);
@@ -188,19 +187,11 @@ export async function resolveCarriedWorktree(input: {
   if (!facts) return fresh("the checks on the previous branch could not run");
   const reason = resumeBlockReason(facts, baseBranch);
   if (reason) return fresh(reason);
-  if (registeredBranch && !facts.worktreeGone) {
-    return { worktreeId: prev.worktreeId, carriedBranch: branch, reused: true, freshReason: null, uncommitted: facts.uncommitted ?? [] };
+  if (facts.worktreeGone || !registeredBranch) {
+    return fresh(`the previous worktree folder is gone; its branch \`${branch}\` is still in the repo: ` +
+      `inspect it with \`git log ${baseBranch}..${branch}\` and cherry-pick what is still needed`);
   }
-  // The directory is gone: the branch passed the same checks, git forgets the stale worktree, a new one is born from it.
-  if (!pruneWorktrees) return fresh("the previous worktree is gone and stale worktrees cannot be pruned");
-  try {
-    await pruneWorktrees(projectStoreId);
-    const worktreeId = await createWorktree(projectStoreId, { baseBranch: branch });
-    return { worktreeId, carriedBranch: branch, reused: false, freshReason: null };
-  } catch (err) {
-    log?.(`resume from branch ${branch} failed for ${taskId}`, err);
-    return fresh(`the worktree could not be recreated from ${branch}`);
-  }
+  return { worktreeId: prev.worktreeId, carriedBranch: branch, reused: true, freshReason: null, uncommitted: facts.uncommitted ?? [] };
 }
 
 /** A launch deferred after the worktree was resolved: only a worktree born for THIS launch is cleaned. */
