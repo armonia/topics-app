@@ -65,6 +65,24 @@ export interface ClaudeSpawnArgsOptions {
    */
   toolSearch?: string | null;
   /**
+   * The auto-compact threshold to FORCE on the session, in tokens
+   * (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`), or null to keep the CLI's own.
+   *
+   * AUTONOMOUS sessions only (card agents, fan-out attempts, spawn_agent
+   * children): the caller decides. Measured over 7 days: 80% of Claude input
+   * came from turns with context above 200k, 33 sessions went past 300k,
+   * because on `opus[1m]` the CLI compacts near 1M.
+   *
+   * Why this variable and not `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`: both exist in
+   * CLI 2.1.332, but the latter is a PERCENTAGE of the model window (20 = 200k
+   * on 1M, 40k on a 200k model), so the right value would depend on the
+   * topic's model. This one is absolute ("Auto-compact runs as the context
+   * nears this size, or your model's maximum context window if that is
+   * smaller", minimum 100k): 200000 means 200k on every model. It rides the
+   * `--settings` env block for the same reason as `toolSearch`.
+   */
+  autoCompactWindow?: number | null;
+  /**
    * Vieta a QUESTA sessione di tirare immagini e video dentro il contesto con
    * `Read` (hook `PreToolUse`, exit 2 = rifiuto con la ragione al modello).
    *
@@ -457,7 +475,7 @@ export function buildClaudeArgs(opts: ClaudeSpawnArgsOptions): string[] {
     // farebbe sparire in silenzio il primo dei due (il deferral degli schemi
     // vale −71,5% di prefisso: perderlo per l'elenco delle skill sarebbe uno
     // scambio in perdita). Chi aggiunge una leva la aggiunge QUI DENTRO.
-    ...(opts.toolSearch || opts.slimSkillListing || opts.mcpOutputTokens || opts.blockImageReads || opts.guardLiveCheckout || opts.hooksScriptPath || opts.delegationHookPath || opts.worktreeHooksScriptPath || opts.noAttribution
+    ...(opts.toolSearch || opts.autoCompactWindow || opts.slimSkillListing || opts.mcpOutputTokens || opts.blockImageReads || opts.guardLiveCheckout || opts.hooksScriptPath || opts.delegationHookPath || opts.worktreeHooksScriptPath || opts.noAttribution
       ? ["--settings", JSON.stringify({
           // The two `hooks` blocks MERGED event by event: the guard and ours
           // both sit on `PreToolUse`, and a spread would keep only one.
@@ -478,7 +496,7 @@ export function buildClaudeArgs(opts: ClaudeSpawnArgsOptions): string[] {
                 ),
               }
             : {}),
-          ...(opts.toolSearch || opts.mcpOutputTokens
+          ...(opts.toolSearch || opts.mcpOutputTokens || opts.autoCompactWindow
             ? {
                 env: {
                   ...(opts.toolSearch ? { ENABLE_TOOL_SEARCH: opts.toolSearch } : {}),
@@ -489,6 +507,9 @@ export function buildClaudeArgs(opts: ClaudeSpawnArgsOptions): string[] {
                   // passiamo allo spawn. La CLI vuole una stringa.
                   ...(opts.mcpOutputTokens
                     ? { MAX_MCP_OUTPUT_TOKENS: String(opts.mcpOutputTokens) }
+                    : {}),
+                  ...(opts.autoCompactWindow
+                    ? { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(opts.autoCompactWindow) }
                     : {}),
                 },
               }
@@ -580,4 +601,19 @@ export function buildClaudeOneshotArgs(opts: ClaudeOneshotArgsOptions): string[]
     "--tools", "",
     "--output-format", "json",
   ];
+}
+
+/** The compact threshold of autonomous sessions (see `autoCompactWindow`). */
+export const AUTONOMOUS_COMPACT_WINDOW = 200_000;
+
+/**
+ * The threshold to force on a session: 200k if autonomous, null (CLI default)
+ * for a live chat or when `TOPICS_AUTONOMOUS_COMPACT=off`.
+ */
+export function autonomousCompactWindow(
+  autonomous: boolean,
+  env: Record<string, string | undefined> = process.env,
+): number | null {
+  if (!autonomous || env.TOPICS_AUTONOMOUS_COMPACT === "off") return null;
+  return AUTONOMOUS_COMPACT_WINDOW;
 }
