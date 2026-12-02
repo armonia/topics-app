@@ -31,7 +31,7 @@ import { formatMb, parseSlimSkip, slimWorktree } from "./worktree-slim";
 import { alreadyArchived, archiveBranchRef } from "./worktree-archive";
 import { commitWorktreeResidue } from "./worktree-residue";
 import { isTopicsSpawned } from "../lib/ghost-script";
-import { findOwnIgnoredFile, ownIgnoredReason } from "../lib/own-ignored-file";
+import { ownIgnoredAt } from "../lib/own-ignored-file";
 import { anyInsideDir, isInsideDir } from "../lib/path-containment";
 import { topicSessionKey } from "./agent-census";
 import { taskIdleDays, transcriptMtime } from "./worktree-task-idle";
@@ -623,7 +623,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
       // Solo la cartella. `deleteBranch: false` è tutta la differenza con `reap`
       // qui sotto: i commit restano raggiungibili dal ref, e il worktree smette di
       // occupare ~400 MB per una copia di lavoro che nessuno riaprirà.
-      ownIgnored: async (w) => ownIgnoredReason(await findOwnIgnoredFile(w.absPath, deps.projectStore.get(w.projectId)?.path ?? null)),
+      ownIgnored: (w) => ownIgnoredAt(w.absPath, deps.projectStore.get(w.projectId)?.path ?? null),
       freeCheckout: async (worktreeId) => {
         const row = population.find((w) => w.id === worktreeId);
         if (row && !(await pinBeforeFree(row))) return false;
@@ -758,7 +758,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
         const dirt = await worktreeDirtProbe(w.absPath);
         return dirt.ok && dirt.paths.length === 0 && dirt.unregistered !== true;
       },
-      ownIgnored: async (w) => ownIgnoredReason(await findOwnIgnoredFile(w.absPath, deps.projectStore.get(w.projectId)?.path ?? null)),
+      ownIgnored: (w) => ownIgnoredAt(w.absPath, deps.projectStore.get(w.projectId)?.path ?? null),
       remove: (id) => deps.worktreeManager.delete(id, { deleteBranch: false, includeForeign: true }).then(Boolean),
       log: (msg) => console.log(msg),
     },

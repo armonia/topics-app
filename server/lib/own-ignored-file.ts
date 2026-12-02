@@ -55,3 +55,8 @@ export function ownIgnoredReason(r: OwnIgnoredResult): string | null {
   if (!r.ok) return "file ignorati illeggibili: git status non ha risposto";
   return r.path ? `file ignorato suo: ${r.path}` : null;
 }
+
+/** `findOwnIgnoredFile` turned into the GC's keep reason, or null when the folder may go. */
+export async function ownIgnoredAt(worktreePath: string, mainPath: string | null): Promise<string | null> {
+  return ownIgnoredReason(await findOwnIgnoredFile(worktreePath, mainPath));
+}
