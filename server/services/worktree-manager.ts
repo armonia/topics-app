@@ -56,6 +56,7 @@ import type { NotificationRecordInput } from "../../shared/notification-log";
 import { SPAWN_TIMEOUT, spawnBounded } from "../lib/bounded-spawn";
 import { copyWorktreeIncludes, readWorktreeProjectConfig, runWorktreeCommand, worktreePort, type WorktreeSetupResult } from "./worktree-ready";
 import { defaultRunGit } from "./own-commits";
+import { guardBranchDelete, worktreeHasUncommitted } from "./branch-custody";
 import { lockLiftRule, lockOwned, unlockOwned, writeOwnerMarker } from "./worktree-owner";
 import { resolveWorktreeAbandonDays } from "./app-settings";
 
@@ -104,6 +105,13 @@ export interface DeleteWorktreeOptions {
    * row is only forgotten and its folder is left to whoever made it.
    */
   includeForeign?: boolean;
+  /**
+   * A human's EXPLICIT discard (the UI's DELETE): no guards, as always. Without
+   * it the removal is automatic and the 2026-12-02 rule holds: a folder with
+   * uncommitted changes stays, and a branch with commits outside the base is
+   * deleted only after its custody ref (`branch-custody.ts`).
+   */
+  discard?: boolean;
 }
 
 export interface WorktreeManager {
@@ -688,6 +696,11 @@ export function createWorktreeManager(
       }
       // Best-effort: remove from disk, then the branch if we own it.
       if (project && existsSync(wt.absPath)) {
+        // Automatic: no `--force` over uncommitted work (`null` = unknown = present); the GC has its own contract.
+        const fallback = { repoPath: project.path, branch: wt.mode === "branch" ? wt.branchName : null };
+        if (!opts.discard && (await worktreeHasUncommitted(wt.absPath, undefined, fallback)) !== false) {
+          throw new WorktreeOperationError(`worktree has uncommitted changes: ${wt.absPath}`, "git status --porcelain non vuoto o illeggibile: rimozione automatica rifiutata", null);
+        }
         const archive = readWorktreeProjectConfig(project.path).archive;
         const archiveResult = await runWorktreeCommand(wt.absPath, archive, portForPath(wt.absPath));
         if (archiveResult.status === "failed" || archiveResult.status === "timed-out") {
@@ -733,7 +746,13 @@ export function createWorktreeManager(
         // keep the branch (a branch drags a whole worktree behind it) but a ref
         // of 41 bytes, planted when the delivery is RECORDED:
         // `services/delivery-ref-keep.ts`, LAND-09.
-        try {
+        // Guard before the automatic `-D`: merged -> deleted as always; commits
+        // outside the base -> custody ref on the tip, then deleted; git error -> kept.
+        const guard = opts.discard ? null : await guardBranchDelete({ repoPath: project.path, branch: wt.branchName, baseRef: wt.baseRef });
+        if (guard?.verdict === "kept") console.log(`[WorktreeManager] ramo ${wt.branchName} non unito: custodia ${guard.ref} -> ${guard.sha}`);
+        if (guard?.verdict === "refuse") {
+          console.warn(`[WorktreeManager] ramo ${wt.branchName} conservato: ${guard.reason}`);
+        } else try {
           await runGit(project.path, ["branch", "-D", wt.branchName]);
         } catch (err: any) {
           // Branch may already be gone (e.g. user deleted it manually).
