@@ -53,12 +53,12 @@ export type ResumeProbe = (ref: {
 export function resumeBlockReason(facts: ResumeFacts, baseBranch: string): string | null {
   if (facts.pendingOp) return `an interrupted ${facts.pendingOp} was left in the previous worktree`;
   if (facts.landed) return `the previous branch is already in ${baseBranch}`;
-  // Base sconosciuta (sha, ramo ereditato da un tentativo precedente): non blocca.
+  // Unknown base (a sha, a branch inherited from an earlier attempt): does not block.
   if (facts.base && facts.base !== baseBranch) return `the previous branch was based on ${facts.base}, the card asks for ${baseBranch}`;
   return null;
 }
 
-/** Normalizza un baseRef salvato: `origin/main` → `main`; sha o rami di tentativi → sconosciuta. */
+/** Normalizes a stored baseRef: `origin/main` → `main`; a sha or an attempt branch → unknown. */
 export function normalizeBaseRef(ref: string | null | undefined): string | null {
   if (!ref) return null;
   const name = ref.replace(/^refs\/remotes\//, "").replace(/^refs\/heads\//, "").replace(/^origin\//, "");
@@ -66,7 +66,7 @@ export function normalizeBaseRef(ref: string | null | undefined): string | null 
   return name;
 }
 
-/** Le tre domande a git, sul repo vero. Ogni errore di lettura = «non so», che non blocca. */
+/** The three questions to git, on the real repo. A read error means unknown, which does not block. */
 export function probeResumeGit(input: {
   repoPath: string;
   worktreePath: string | null;
@@ -101,7 +101,7 @@ export function probeResumeGit(input: {
       landed = lines.length > 0 && !lines.some((l) => l.startsWith("+"));
     }
   }
-  // Un ramo senza commit propri è «antenato» della base, ma le modifiche non committate non sono in main.
+  // A branch with no own commits is an ancestor of the base, but its uncommitted changes are not in main.
   if (uncommitted && uncommitted.length > 0) landed = false;
   return { pendingOp, landed, base: normalizeBaseRef(input.recordedBase), uncommitted };
 }
@@ -122,7 +122,7 @@ export async function resolveCarriedWorktree(input: {
   attempts?: TaskAttemptStore;
   createWorktree: (projectStoreId: string, opts?: { baseBranch?: string }) => Promise<string>;
   worktreeBranch?: (worktreeId: string) => string | null;
-  /** Assente = nessun controllo (comportamento dei test storici). */
+  /** Absent = no check (legacy behaviour). */
   resumeProbe?: ResumeProbe;
   log?: (msg: string, err?: unknown) => void;
 }): Promise<CarriedWorktree> {
@@ -131,7 +131,7 @@ export async function resolveCarriedWorktree(input: {
   let freshReason: string | null = null;
   let prev: TaskAttempt | null = null;
   try { prev = attempts ? previousAttemptWithWorktree(attempts.list(taskId)) : null; } catch { prev = null; }
-  // Le tre condizioni (rebase a metà, ramo già unito, base diversa): una sola basta a ripartire da zero.
+  // Any one of the three (half-done rebase, already landed, different base) means start from scratch.
   const blocked = async (worktreeId: string | null, branch: string): Promise<{ reason: string | null; facts: ResumeFacts | null }> => {
     if (!resumeProbe) return { reason: null, facts: null };
     let facts: ResumeFacts | null = null;
@@ -169,7 +169,7 @@ export async function releaseDeferredWorktree(
   carried: CarriedWorktree,
   cleanup: (worktreeId: string) => Promise<unknown>,
 ): Promise<void> {
-  // Il worktree ripreso è il lavoro del tentativo precedente: il rinvio non lo tocca.
+  // A reused worktree is the previous attempt's work: a deferral never touches it.
   if (carried.reused) return;
   await cleanup(carried.worktreeId);
 }
