@@ -233,6 +233,41 @@ test("vedere da cosa parte una sessione (STARTUP-01)", async ({ page }, info) =>
   await keepClip(page, "STARTUP-01");
 });
 
+test("nella colonna più stretta i nomi restano leggibili e niente esce di lato (STARTUP-01)", async ({ page }, info) => {
+  test.info().annotations.push({ type: "spec", description: "CTX-START-01" });
+  // 768 px with the sidebar open leaves the section about 250 px: forced here, so the case does not
+  // depend on the sidebar's state in this run.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await stage(page);
+  await page.addStyleTag({ content: '[data-testid="startup"] { max-width: 252px; }' });
+  for (const kind of ["skills", "builtin-tools"]) {
+    const expand = page.getByTestId(`startup-expand-${kind}`).getByRole("button");
+    await expand.click();
+    await expect(expand).toHaveAttribute("aria-expanded", "true");
+  }
+  const measure = await page.getByTestId("startup").evaluate((root) => {
+    const box = root.getBoundingClientRect();
+    const outside = [...root.querySelectorAll("*")].filter((e) => {
+      const r = e.getBoundingClientRect();
+      return r.width > 0 && (r.right > box.right + 1 || r.left < box.left - 1);
+    }).length;
+    const labels = [...root.querySelectorAll('[data-testid^="startup-expand-"] button span.min-w-0')].map((e) => e.getBoundingClientRect().width);
+    return { width: box.width, scrolls: root.scrollWidth > root.clientWidth, outside, labels };
+  });
+  expect(measure.width).toBeLessThanOrEqual(252);
+  expect(measure.scrolls).toBe(false);
+  expect(measure.outside).toBe(0);
+  // The name of an expandable row keeps room for its words, not a sliver.
+  for (const w of measure.labels) expect(w).toBeGreaterThan(90);
+  // The three skill states stay whole on their own line.
+  const states = page.locator('[data-testid="startup-skill"][data-skill="pdf"] [role="radio"]');
+  for (let i = 0; i < 3; i++) {
+    expect(await states.nth(i).evaluate((e) => { const t = e.querySelector(".truncate") ?? e; return t.scrollWidth <= t.clientWidth; })).toBe(true);
+  }
+  await page.getByTestId("startup").evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await page.screenshot({ path: info.outputPath("avvio-sessioni-colonna-stretta.jpg"), type: "jpeg", quality: 80 });
+});
+
 test("senza una richiesta registrata dice che la misura manca (STARTUP-01)", async ({ page }) => {
   test.info().annotations.push({ type: "spec", description: "CTX-START-01" });
   await page.setViewportSize({ width: 1440, height: 900 });

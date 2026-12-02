@@ -147,12 +147,12 @@ export function SystemStartup() {
   const figures = (tokenCount: number | null, share: number | null, muted: boolean) => (
     <>
       <span data-testid="startup-row-tokens" className={`flex-shrink-0 text-mini tabular-nums ${muted ? 'text-app-text-muted' : 'text-app-text-secondary'}`}>{tokenCount === null ? '' : tokens(tokenCount)}</span>
-      <span className="w-11 flex-shrink-0 text-right text-mini tabular-nums text-app-text-muted">{share === null ? '' : percent(share)}</span>
+      <span className="w-11 flex-shrink-0 text-right text-mini tabular-nums text-app-text-muted @max-xs:hidden">{share === null ? '' : percent(share)}</span>
     </>
   );
 
   const skillList = (row: StartupRow) => (
-    <ul data-testid="startup-skills" className="mt-1.5 space-y-1.5 pl-5">
+    <ul data-testid="startup-skills" className="mt-1.5 space-y-1.5 pl-5 @max-xs:pl-0">
       {row.skills!.map((skill) => (
         <li key={skill.name} data-testid="startup-skill" data-skill={skill.name} data-state={skill.state ?? 'other'}>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -161,6 +161,7 @@ export function SystemStartup() {
             {savingLine(`skill:${skill.name}`)}
             <Segmented<SkillState>
               testId={`startup-skill-state-${skill.name}`}
+              className="@max-xs:w-full @max-xs:[&>[role=radio]]:px-1"
               value={skill.state ?? 'on'}
               unset={skill.state === null}
               disabled={saving !== null}
@@ -176,7 +177,7 @@ export function SystemStartup() {
   );
 
   const toolList = (row: StartupRow) => (
-    <ul data-testid="startup-tools" className="mt-1.5 space-y-1 pl-5">
+    <ul data-testid="startup-tools" className="mt-1.5 space-y-1 pl-5 @max-xs:pl-0">
       {row.tools!.map((tool) => (
         <li key={tool.name} data-testid="startup-tool" data-tool={tool.name} data-on={String(tool.on)}>
           <div className="flex min-w-0 items-center gap-2">
@@ -207,7 +208,7 @@ export function SystemStartup() {
           <Button
             variant="ghost" icon={expanded ? ChevronDown : ChevronRight} expanded={expanded} onClick={() => toggle(row.key)}
             className="-ml-2.5 max-w-full"
-            trailing={<span className="flex-shrink-0 font-normal text-mini text-app-text-muted">{tr(row.skills ? 'system.startup.skillsCount' : 'system.startup.toolsCount', { n: list.length })}</span>}
+            trailing={<span className="flex-shrink-0 font-normal text-mini text-app-text-muted @max-xs:hidden">{tr(row.skills ? 'system.startup.skillsCount' : 'system.startup.toolsCount', { n: list.length })}</span>}
           >
             <span className="min-w-0 truncate">{rowLabel(row)}</span>
           </Button>
@@ -241,7 +242,9 @@ export function SystemStartup() {
   };
 
   return (
-    <div data-testid="startup" data-session={latest.session} className="space-y-3">
+    // A container: in the narrowest column (768 px with the sidebar open, about 250 px) the rows drop the
+    // share and the count and the skill control takes a line of its own, instead of hiding the names.
+    <div data-testid="startup" data-session={latest.session} className="@container space-y-3">
       {header}
       <p className="text-prose text-app-text-secondary">{tr('system.startup.intro')}</p>
       {answer.settingsInvalid && (
@@ -288,7 +291,7 @@ export function SystemStartup() {
               {dot(g.group)}
               <h4 className="min-w-0 flex-1 truncate text-prose font-medium text-app-text">{groupName(g.group)}</h4>
               <span data-testid="startup-group-tokens" className="flex-shrink-0 text-mini tabular-nums text-app-text-secondary">{tokens(g.tokens)}</span>
-              <span className="w-11 flex-shrink-0 text-right text-mini tabular-nums text-app-text-muted">{percent(g.percent)}</span>
+              <span className="w-11 flex-shrink-0 text-right text-mini tabular-nums text-app-text-muted @max-xs:hidden">{percent(g.percent)}</span>
             </div>
             {!(g.rows.length === 1 && WHOLE_GROUP_KINDS.has(g.rows[0].kind)) && (
               <ul className="mt-2 space-y-1.5">{g.rows.map((row) => rowView(g.group, row))}</ul>

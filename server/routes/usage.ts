@@ -24,8 +24,8 @@ import { getSessionConsumption } from "../services/session-consumption-wiring";
 import type { SessionUsageResponse } from "../../shared/usage-shapes";
 import type { Database } from "bun:sqlite";
 import { computeCalls, peopleUsage, personDetail, type Computed } from "../usage/person-usage";
-import { projectQuota, withLimits } from "../usage/project-quota";
-import type { ProjectQuotaResponse, ProjectQuotaResult } from "../../shared/usage-shapes";
+import { sharedProjectQuota, withLimits } from "../usage/project-quota";
+import type { ProjectQuotaResponse } from "../../shared/usage-shapes";
 import { claudeProjectsRoot, topSessions } from "../usage/top-sessions";
 import { sendToSession } from "../usage/top-sessions-send";
 import type { WaitingStore } from "../attention/waiting-items";
@@ -47,9 +47,6 @@ import { authorForSender, mergeChannelPerson, parseSender, senderAllowed, type S
  */
 const PROJECT_TTL_MS = 60_000;
 
-/** A transcript scan costs enough that every reader shares one reading; a minute keeps the meter within a minute of the truth. */
-const PROJECT_QUOTA_TTL_MS = 60_000;
-
 /** One transcript scan is shared by every reader for a minute. */
 const TOP_SESSIONS_TTL_MS = 60_000;
 
@@ -59,7 +56,6 @@ export function createUsageRouter(ctx: AppContext, deps: { waiting?: WaitingStor
 
   let cached: { at: number; days: number | null; data: ProjectUsageResult } | null = null;
   let peopleCache: { at: number; days: number; data: Computed } | null = null;
-  let projectQuotaCache: { at: number; data: ProjectQuotaResult } | null = null;
 
   return async function usageRouter(
     _req: Request,
@@ -215,11 +211,8 @@ export function createUsageRouter(ctx: AppContext, deps: { waiting?: WaitingStor
     // question, see the header of this file).
     if (method === "GET" && pathname === "/api/usage/projects/quota") {
       try {
-        const now = Date.now();
-        if (!projectQuotaCache || now - projectQuotaCache.at >= PROJECT_QUOTA_TTL_MS) {
-          projectQuotaCache = { at: now, data: projectQuota(db, { now }) };
-        }
-        const body: ProjectQuotaResponse = { cachedAt: new Date(projectQuotaCache.at).toISOString(), ...withLimits(db, projectQuotaCache.data) };
+        const reading = sharedProjectQuota(db);
+        const body: ProjectQuotaResponse = { cachedAt: new Date(reading.at).toISOString(), ...withLimits(db, reading.data) };
         return json(body);
       } catch (err) {
         console.error("[Usage] project quota failed:", err);
