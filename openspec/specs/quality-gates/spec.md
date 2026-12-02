@@ -1141,3 +1141,14 @@ Il repo e' PUBBLICO: un job di una pull request da un FORK NON SHALL mai ricever
 - **GIVEN** una pull request aperta da un fork del repo
 - **WHEN** gira un job leggero
 - **THEN** il job NON SHALL ricevere la label `permanent-light`, in nessuna condizione del pool
+
+### Requirement: GATE-26 — La latenza del verdetto CI di una PR si misura e ha un tetto
+
+`bun run ci:latency` SHALL leggere con `gh api` le ultime 20 corse CI di PR, misurare dalla creazione
+della corsa all'ultimo job che decide il verdetto (i job di pulizia dei runner e quelli saltati NON
+SHALL contare) e uscire non-zero quando il p50 supera 15 minuti o il p90 supera 25.
+
+#### Scenario: un job di pulizia finisce dopo il verdetto
+- **GIVEN** una corsa il cui job di pulizia dei runner termina dopo tutti gli altri
+- **WHEN** si calcola la latenza
+- **THEN** il verdetto SHALL finire all'ultimo job che decide, non al job di pulizia

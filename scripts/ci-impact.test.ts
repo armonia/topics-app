@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MAX_REDUCED, TREE_GUARD_TESTS, coversOf, failedImpact, planFiles, scopeE2e, specFilesOfList, withTreeGuards } from "./ci-impact";
+import { INTEGRATION_BRANCH_PREFIX, MAX_REDUCED, impactOf, TREE_GUARD_TESTS, coversOf, failedImpact, planFiles, scopeE2e, specFilesOfList, withTreeGuards } from "./ci-impact";
 
 // Split so the spec-coverage gate does not read these fixtures as this file's own declarations.
 const COVERS = "@" + "covers";
@@ -45,9 +45,9 @@ describe("scopeE2e", () => {
     if (scope.kind === "reduced") expect(scope.files).toEqual(["billing.spec.ts", "chat.spec.ts", "sidebar.spec.ts", "terminal.spec.ts", "topics-archive-boot.spec.ts"]);
   });
 
-  test("a source file no spec is linked to falls back to the whole tier", () => {
+  test("a source file no spec is linked to runs the smoke only", () => {
     const read = () => "export const x = 1;";
-    expect(scopeE2e(["server/services/orphan.ts"], SPECS, read).kind).toBe("full");
+    expect(scopeE2e(["server/services/orphan.ts"], SPECS, read).kind).toBe("reduced");
   });
 
   test("a file every spec reads falls back to the whole tier", () => {
@@ -72,10 +72,10 @@ describe("scopeE2e", () => {
     expect(scope.kind === "reduced" && scope.files).toHaveLength(4);
   });
 
-  test("a css, sql or shell file is traced to no spec and runs the whole tier", () => {
+  test("a css, sql or shell file is traced to no spec and runs the smoke only", () => {
     const read = () => "x";
     for (const f of ["client/src/index.css", "server/migrations/001_init.sql", "scripts/start-test-server.sh"]) {
-      expect(scopeE2e([f], SPECS, read).kind).toBe("full");
+      expect(scopeE2e([f], SPECS, read).kind).toBe("reduced");
     }
   });
 
@@ -84,9 +84,11 @@ describe("scopeE2e", () => {
     expect(scopeE2e(["scripts/gone.sh"], SPECS, noFile).kind).toBe("reduced");
   });
 
-  test("a change that reaches more than the cap is the whole tier", () => {
-    const many = Array.from({ length: MAX_REDUCED + 1 }, (_, i) => `tests/e2e/spec-${i}.spec.ts`);
-    expect(scopeE2e(many, SPECS, noFile).kind).toBe("full");
+  test("a change that reaches more than the cap is cut to the cap, changed specs first", () => {
+    const many = Array.from({ length: MAX_REDUCED + 5 }, (_, i) => `tests/e2e/spec-${i}.spec.ts`);
+    const r = scopeE2e(many, SPECS, noFile);
+    expect(r.kind).toBe("reduced");
+    if (r.kind === "reduced") expect(r.files.length).toBe(MAX_REDUCED);
   });
 });
 
@@ -120,5 +122,14 @@ describe("withTreeGuards", () => {
     expect(out.filter((t) => t === "tests/unit/any-budget.test.ts")).toHaveLength(1);
     expect(out).toContain("a.test.ts");
     for (const g of TREE_GUARD_TESTS) expect(out).toContain(g);
+  });
+});
+
+describe("integration lot", () => {
+  test("runs the whole tier and may leave the judged mark", () => {
+    const impact = impactOf("origin/main", process.cwd(), `${INTEGRATION_BRANCH_PREFIX}abcd1234`);
+    expect(impact.e2e.kind).toBe("full");
+    expect(impact.unit.kind).toBe("full");
+    expect(impact.reduced).toBe(false);
   });
 });
