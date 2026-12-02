@@ -14,6 +14,7 @@ import { EMPTY_RUN_PIN_MS } from "./task-dispatcher-remote-node-empty";
 import { isAgentWorking, PARKED_STOPPED, statusEventEnters } from "../../shared/board";
 import { AGENT_ASSIGNEE, CAUSE_TEXT, pingPongCards, type CureOutcome, type CureReport, type InvestigationSettings, type Move, type Sample, type StuckCause, type Thresholds } from "./topics-check";
 import type { Task, TaskService } from "./tasks";
+import { createSilentNodeCure } from "./topics-check-silent-nodes";
 
 export type ProblemCause = StuckCause | "bounce";
 export interface Problem { key: string; cause: ProblemCause; taskId: string }
@@ -85,6 +86,7 @@ export function createCures(deps: CureDeps) {
   const { db, svc } = deps;
   const now = deps.now ?? Date.now;
   const breaker = deps.breaker ?? hangBreaker;
+  const silentNodes = createSilentNodeCure({ db, svc, emit: deps.emit, now: deps.now });
   /** Cured last round: still red this round means the cure did not work. */
   const cured = new Set<string>();
 
@@ -245,10 +247,16 @@ export function createCures(deps: CureDeps) {
     openDaily,
     /** One round over the last sample. A failure on one problem never stops the others. */
     run(sample: Sample, t: Thresholds, inv: InvestigationSettings): CureReport[] {
+      // First the silent machines leave the chosen ones: the per-card cures below then see the board as it is now.
       const reports: CureReport[] = [];
+      try { reports.push(...silentNodes.run(sample, t)); } catch (err) { console.warn("[topics-check] silent-node cure failed:", err instanceof Error ? err.message : err); }
+      // A card the silent-node cure just detached is already cured: the offline/seats problem the sample saw
+      // for it is stale, and must not open an investigation.
+      const detached = new Set(reports.filter((r) => r.key.startsWith("silent-node:card:")).map((r) => r.key.slice("silent-node:card:".length)));
       const seen = new Set<string>();
       const problems: { p: Problem; state: CardState }[] = [];
       for (const raw of problemsOf(sample, t, curedAtOf(sample))) {
+        if (detached.has(raw.taskId) && (raw.cause === "offline" || raw.cause === "seats" || raw.cause === "hung-node")) continue;
         const state = read(raw.taskId);
         // A bounce is only a problem for a card that is still waiting in todo.
         if (!state || (raw.cause === "bounce" && state.task.status !== "todo")) continue;
