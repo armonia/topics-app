@@ -5,6 +5,10 @@
     "sections": {
       "new": [
         {
+          "text": "time cap on background run_command, services exempt",
+          "scope": "processes"
+        },
+        {
           "text": "command concurrency cap 32 by default, setting TOPICS_SCHEDULE_MAX_COMMANDS",
           "scope": "schedule"
         }
