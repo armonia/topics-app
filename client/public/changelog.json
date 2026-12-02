@@ -12,6 +12,11 @@
           "en": "",
           "scope": "disk-budget",
           "breaking": false
+        },
+        {
+          "it": "Test unpushed-lands-settle: tag @covers LAND-14",
+          "en": "",
+          "scope": null
         }
       ]
     }
@@ -124,6 +129,11 @@
         },
         {
           "it": "disk-frugality: niente percorsi del harness nel commento del controllo",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Sweep delle card unpushed: ognuna giudicata su origin/main, landed+chiusa o unlanded",
           "en": "",
           "scope": null
         },
