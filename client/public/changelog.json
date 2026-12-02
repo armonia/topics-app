@@ -1,5 +1,28 @@
 [
   {
+    "version": "2.5.56",
+    "date": "2026-12-02",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "un file prezioso (.env*, *.sqlite*, *.pem…) tiene il worktree anche dentro una cartella rigenerabile",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "commenti in inglese e git dei test con l'ambiente isolato",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.54",
     "date": "2026-12-02",
     "sections": {
