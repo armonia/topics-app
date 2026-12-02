@@ -753,6 +753,28 @@ describe('ClaudeSessionTracker — message import sweep (adopted sessions)', () 
     `).run(sessionKey, csid, new Date(T0).toISOString(), new Date(T0).toISOString(), new Date(T0).toISOString(), path, importOffset);
   }
 
+  it('an adopted transcript far over the tail window is imported one bounded window per sweep', async () => {
+    const db = freshDb();
+    const fake = makeSink();
+    const path = tmpTranscript();
+    const line = jline({ type: 'user', message: { role: 'user', content: 'x'.repeat(4000) } }) + '\n';
+    const lineBytes = Buffer.byteLength(line, 'utf-8');
+    const lineCount = Math.ceil((40 * 1024 * 1024) / lineBytes);
+    writeFileSync(path, line.repeat(lineCount));
+    const total = lineBytes * lineCount;
+    seedAdopted(db, 'topic-big', 'cli-big', path, 0);
+    const tracker = makeTracker(db, makeRecorder(), { importSink: fake.sink });
+
+    await tracker.importOnce();
+    const offset = () => (db.prepare(`SELECT import_offset FROM claude_code_sessions WHERE session_key = 'topic-big'`).get() as any).import_offset as number;
+    // One sweep takes at most one window, never the whole 40 MB backlog.
+    expect(offset()).toBeGreaterThan(0);
+    expect(offset()).toBeLessThanOrEqual(TAIL_WINDOW_BYTES);
+    expect(offset()).toBeLessThan(total);
+    for (let i = 0; i < 5 && offset() < total; i++) await tracker.importOnce();
+    expect(offset()).toBe(total);
+  });
+
   it('appends a terminal turn that lands after adoption, advancing import_offset', async () => {
     const db = freshDb();
     const rec = makeRecorder();
