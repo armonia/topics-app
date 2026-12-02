@@ -16,6 +16,7 @@ export interface ScriptRow {
   pid?: number;
   ports?: number[];
   exitCode?: number | null;
+  timedOut?: boolean;
 }
 export interface ScriptsResp { scripts?: ScriptRow[]; portsInUse?: PortInUse[] }
 export interface ProcessOutputResp {
@@ -24,6 +25,8 @@ export interface ProcessOutputResp {
   status?: string;
   done?: boolean;
   exitCode?: number | null;
+  /** Set when the time cap stopped the command: the cap in minutes. */
+  capStopMinutes?: number;
 }
 export interface ProcessWaitResp extends ProcessOutputResp {
   reason?: string;
