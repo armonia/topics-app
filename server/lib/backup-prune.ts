@@ -43,7 +43,7 @@ export function pruneOldBackups(home: string, env: NodeJS.ProcessEnv, now: numbe
 }
 
 export interface PruneOptions {
-  /** Solo l'elenco di ciò che si sposterebbe: niente cartelle create, niente file mossi. */
+  /** Only the list of what would move: no folder created, no file moved. */
   dryRun?: boolean;
 }
 
@@ -58,10 +58,10 @@ function filesIn(dir: string): { id: string; name: string }[] {
 }
 
 /**
- * Le copie pre-riavvio in `backupsDir` (`data/backups` del checkout vivo) oltre
- * le ultime `TOPICS_BACKUP_KEEP` e più vecchie di 7 giorni, spostate nel
- * cestino interno `<home>/trash/<giorno>` come quelle di `db-backups`. Niente
- * si sposta se una copia tenuta è vuota: non potrebbe fare da ripiego.
+ * The pre-restart copies in `backupsDir` (`data/backups` of the live checkout)
+ * beyond the newest `TOPICS_BACKUP_KEEP` and older than 7 days, moved to the
+ * internal trash `<home>/trash/<day>` like those of `db-backups`. Nothing moves
+ * while a kept copy is empty: it could not be a fallback.
  */
 export function pruneRestartCopies(backupsDir: string, home: string, env: NodeJS.ProcessEnv, now: number = Date.now(), opts: PruneOptions = {}): string[] {
   if (!existsSync(backupsDir)) return [];

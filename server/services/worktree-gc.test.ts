@@ -37,8 +37,8 @@ describe("decideWorktreeReap — safety contract", () => {
     });
   }
 
-  // disk-frugality: una card in review il cui ramo è già su main tiene una
-  // cartella che non contiene niente di suo. Si libera la cartella, mai il ramo.
+  // disk-frugality: a review card whose branch is already on main holds a folder
+  // with nothing of its own. The folder goes, never the branch.
   test("review + clean + merged → free-checkout (branch conservato)", () => {
     expect(decideWorktreeReap({ ...base, taskStatus: "review" })).toEqual({ action: "free-checkout", reason: REVIEW_ON_MAIN_REASON });
   });
