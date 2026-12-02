@@ -122,13 +122,13 @@ function isAbandoned(input: WorktreeReapInput): boolean {
   return true;
 }
 
-/** Motivo del free-checkout di una card in review già su main: il chiamante lo riconosce e non scrive sulla card. */
+/** Reason of the free-checkout of a review card already on main: the caller recognises it and writes nothing on the card. */
 export const REVIEW_ON_MAIN_REASON = "card in review con il ramo già su main: checkout liberato, branch conservato";
 
 /**
- * Una card in review non possiede più la sua cartella quando tutto ciò che la
- * cartella contiene è già su main: nessuna modifica non committata, cartella
- * ancora registrata, ramo proprio ancora vivo (il free-checkout lo conserva).
+ * A review card no longer owns its folder when everything the folder holds is
+ * already on main: no uncommitted change, folder still registered, own branch
+ * still alive (the free-checkout keeps it).
  */
 function isReviewAlreadyOnMain(input: WorktreeReapInput): boolean {
   return input.taskStatus === "review" && !input.taskArchived && input.mergedIntoMain
@@ -149,9 +149,9 @@ export function decideWorktreeReap(input: WorktreeReapInput): WorktreeReapDecisi
     if (isAbandoned(input)) {
       return { action: "abandon", reason: `task fermo in 'in_progress' da ${Math.floor(input.idleDays!)} giorni` };
     }
-    // Card in review col ramo già su origin/main e la cartella pulita: il
-    // checkout è una copia in più di ciò che main ha già (5 casi, ~3 GB il
-    // 01/12). Si libera la cartella, il ramo resta e la card non cambia stato.
+    // A review card whose branch is already on main, with a clean folder: the
+    // checkout is a spare copy of what main holds (5 cases, ~3 GB on 2026-12-01).
+    // The folder goes, the branch stays, the card keeps its status.
     if (isReviewAlreadyOnMain(input)) {
       return { action: "free-checkout", reason: REVIEW_ON_MAIN_REASON };
     }
@@ -641,7 +641,7 @@ export async function sweepWorktrees(deps: WorktreeGcDeps): Promise<WorktreeGcSu
     if (!ok) return false;
     summary.freed += 1;
     deps.log(`[worktree-gc] checkout liberato ${wt.branchName ?? wt.id} — ${reason} (branch conservato)`);
-    // `silent`: la card in review non si tocca, niente commento nel suo thread.
+    // `silent`: the review card is left alone, no comment in its thread.
     if (taskId && wt.branchName && !opts.silent) {
       deps.noteOnTask?.(
         taskId,

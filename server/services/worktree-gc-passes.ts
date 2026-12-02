@@ -117,9 +117,9 @@ export async function previewPass(ctx: PassesCtx, opts: { weigh?: boolean } = {}
   const scanned = ctx.canScanRoot() ? await previewRoot(ctx.rootDeps()) : null;
   const population = await ctx.population({ repair: false });
   const outcomes = await planSweep(ctx.previewDeps(population, settings), population.map(asGc));
-  // La passata sui worktree esterni (gc_foreign = merged) nel piano: la stessa
-  // funzione di quella vera, con la rimozione sostituita da un «sì» che annota.
-  // Senza questo il piano mostrava `keep` su voci che il giro poi rimuove.
+  // The foreign pass (gc_foreign = merged) in the plan: the same function as the
+  // real one, with removal swapped for a "yes" that records the id. Without it
+  // the plan showed `keep` on entries the real pass then removes.
   const foreignPlanned = new Set<string>();
   if (settings.gcForeign === "merged") {
     await removeMergedForeign(ctx.rows(), {
@@ -128,7 +128,7 @@ export async function previewPass(ctx: PassesCtx, opts: { weigh?: boolean } = {}
       log: () => undefined,
     });
   }
-  for (const id of foreignPlanned) outcomes.set(id, { action: "reap", reason: "worktree esterno già su main, pulito e senza nessuno dentro", slim: false });
+  for (const id of foreignPlanned) outcomes.set(id, { action: "reap", reason: "foreign worktree already on main, clean, nobody inside", slim: false });
   const idByPath = new Map([...ctx.rows(), ...population].map((w) => [canonicalPath(w.absPath), w.id]));
   const base: RootPlanEntry[] = scanned?.plan ?? population.map((w) => ({
     cls: "tracked", action: "judge", reason: "judged by the sweep",
