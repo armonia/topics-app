@@ -1,0 +1,31 @@
+-- 20261129185508-app-settings-task-subagent-model.sql
+--
+-- Il prefisso è un timestamp UTC (YYYYMMDDHHMMSS), non un contatore: è quello
+-- che rende impossibile la collisione fra card in parallelo. Non rinominarlo.
+--
+-- Scrivi qui SOTTO cosa cambia e perché. Poi:
+--   bun run scripts/gen-migrations-manifest.ts   (se hai toccato il nome)
+--   bun run check:migrations
+
+-- app_settings.task_subagent_model: the model a sub-agent starts with when it is
+-- spawned INSIDE a board task's own session or one of its children
+-- (`belongsToTask`, see `server/lib/subagent-launch.ts`), overriding whatever its
+-- agent profile would otherwise pick.
+--
+-- Why: a worker profile installed for a human-watched chat (`~/.claude/agents/
+-- worker.md`, source "user") names a cheap model for mechanical stages on
+-- purpose, and that choice is still right for a board task's OWN mechanical
+-- work. But a card can also carry work a cheap model should never do (visual
+-- judgment, "taste"), and today nothing inside a board task can tell the two
+-- apart from the profile alone -- the profile wins either way. This setting is
+-- the generic, configurable escape hatch: when set, it is the model EVERY
+-- sub-agent spawned inside a board task uses instead of its profile's choice
+-- (an explicit `model` on the spawn call itself still wins, since that is a
+-- deliberate ask from whoever is calling). One installation can point every
+-- card at its best model; another never has to set it at all.
+--
+-- NULL = never touched = unchanged behaviour: the profile decides as it always
+-- has. No CHECK on purpose: validated against `SUBAGENT_MODELS` in
+-- `server/lib/subagent-launch.ts`, not in SQL, so the two never drift apart.
+ALTER TABLE app_settings ADD COLUMN task_subagent_model TEXT;
+
