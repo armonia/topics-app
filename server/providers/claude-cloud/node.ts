@@ -365,8 +365,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
   /** The environment id, or a `CloudSetupError` (the lane parks the card with its words). */
   async function environmentId(): Promise<{ id: string; account: string | null }> {
     try {
-      const id = await deps.api.defaultEnvironmentId();
-      const account = deps.api.lastAccount;
+      const { id, account } = await deps.api.defaultEnvironmentId();
       syncAccount(account);
       envReady = { ok: true, reason: "", account: currentAccount };
       return { id, account };

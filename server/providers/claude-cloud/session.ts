@@ -47,8 +47,9 @@ export class CloudSessionRunner {
     let s = this.sessions.get(sessionKey);
     if (!s) {
       if (!this.envId) {
-        this.envId = await this.api.defaultEnvironmentId();
-        this.envPin = this.api.lastAccount ?? undefined;
+        const env = await this.api.defaultEnvironmentId();
+        this.envId = env.id;
+        this.envPin = env.account ?? undefined;
       }
       const pin = this.envPin;
       const sid = await this.api.createSession({

@@ -35,9 +35,9 @@ describe("account bound to the session", () => {
   test("events and stop use the folder that launched it, after the ranking flips", async () => {
     let best = "folder-a";
     const seen: Array<{ path: string; auth: string }> = [];
-    const creds = async (pin?: string): Promise<CloudCredentials> => {
+    const readLogin = async (pin?: string): Promise<CloudCredentials> => {
       const dir = pin ?? best;
-      return { accessToken: `tok-${dir}`, orgUuid: "o", accountId: dir };
+      return { accessToken: `bearer-${dir}`, orgUuid: "o", accountId: dir };
     };
     const f: FetchLike = async (url, init) => {
       const path = url.replace(/^https?:\/\/[^/]+/, "");
@@ -49,9 +49,9 @@ describe("account bound to the session", () => {
       return json({});
     };
     const dir = join(root, "state.json");
-    const node = createCloudNodeClient({ api: new CloudApi(creds, f), repoPathOfTask: () => null, git: fakeGit, statePath: dir });
+    const node = createCloudNodeClient({ api: new CloudApi(readLogin, f), repoPathOfTask: () => null, git: fakeGit, statePath: dir });
     const { runId } = await node.createRun({ body: { originTaskId: "abcdef1234567890", text: "t", description: "", model: "claude-code:sonnet", effort: "low", originUrl: "https://github.com/o/r" } });
-    expect(seen.find((s) => s.path === "/v1/sessions")?.auth).toBe("Bearer tok-folder-a");
+    expect(seen.find((s) => s.path === "/v1/sessions")?.auth).toBe("Bearer bearer-folder-a");
 
     best = "folder-b";
     await node.readRun({ runId });
@@ -59,18 +59,18 @@ describe("account bound to the session", () => {
     await node.cancelRun({ runId });
     const after = seen.filter((s) => s.path.startsWith("/v1/sessions/sess_1"));
     expect(after.length).toBeGreaterThan(2);
-    for (const c of after) expect(c.auth).toBe("Bearer tok-folder-a");
+    for (const c of after) expect(c.auth).toBe("Bearer bearer-folder-a");
 
     // A new session goes to the folder that ranks first now.
     const second = await node.createRun({ body: { originTaskId: "fedcba0987654321", text: "t", description: "", model: "claude-code:sonnet", effort: "low", originUrl: "https://github.com/o/r" } });
     expect(second.runId).toBe("sess_1");
-    expect(seen.filter((s) => s.path === "/v1/sessions").at(-1)?.auth).toBe("Bearer tok-folder-b");
+    expect(seen.filter((s) => s.path === "/v1/sessions").at(-1)?.auth).toBe("Bearer bearer-folder-b");
   });
 
   test("a restart keeps the folder: the persisted run carries it", async () => {
     let best = "folder-a";
     const seen: string[] = [];
-    const creds = async (pin?: string): Promise<CloudCredentials> => ({ accessToken: `tok-${pin ?? best}`, orgUuid: "o", accountId: pin ?? best });
+    const readLogin = async (pin?: string): Promise<CloudCredentials> => ({ accessToken: `bearer-${pin ?? best}`, orgUuid: "o", accountId: pin ?? best });
     const f: FetchLike = async (url, init) => {
       const path = url.replace(/^https?:\/\/[^/]+/, "");
       const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
@@ -80,7 +80,7 @@ describe("account bound to the session", () => {
       return json({});
     };
     const statePath = join(root, "state2.json");
-    const mk = () => createCloudNodeClient({ api: new CloudApi(creds, f), repoPathOfTask: () => null, git: fakeGit, statePath });
+    const mk = () => createCloudNodeClient({ api: new CloudApi(readLogin, f), repoPathOfTask: () => null, git: fakeGit, statePath });
     const b = { originTaskId: "1111111122222222", text: "t", description: "", model: "claude-code:sonnet", effort: "low", originUrl: "https://github.com/o/r" };
     const { runId } = await mk().createRun({ body: b });
     best = "folder-b";
@@ -89,6 +89,21 @@ describe("account bound to the session", () => {
     await reborn.readRun({ runId });
     await reborn.readRun({ runId });
     expect(seen.length).toBeGreaterThan(0);
-    expect(seen.every((a) => a === "Bearer tok-folder-a")).toBe(true);
+    expect(seen.every((a) => a === "Bearer bearer-folder-a")).toBe(true);
+  });
+
+  test("concurrent environment lookups each get their own account", async () => {
+    const readLogin = async (pin?: string): Promise<CloudCredentials> => {
+      await new Promise((r) => setTimeout(r, pin === "A" ? 20 : 1));
+      return { accessToken: `bearer-${pin}`, orgUuid: "o", accountId: pin };
+    };
+    const f: FetchLike = async (_url, init) => {
+      const bearer = String((init?.headers as Record<string, string>).Authorization).replace("Bearer bearer-", "");
+      return new Response(JSON.stringify({ environments: [{ environment_id: `env-of-${bearer}`, kind: "anthropic_cloud", state: "active" }] }), { status: 200 });
+    };
+    const api = new CloudApi(readLogin, f);
+    const [a, b] = await Promise.all([api.defaultEnvironmentId("A"), api.defaultEnvironmentId("B")]);
+    expect(a).toEqual({ id: "env-of-A", account: "A" });
+    expect(b).toEqual({ id: "env-of-B", account: "B" });
   });
 });

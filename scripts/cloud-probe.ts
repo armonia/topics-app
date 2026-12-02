@@ -40,7 +40,7 @@ export async function probeDir(dir: string): Promise<ProbeLine> {
   const api = new CloudApi(async () => ({ accessToken: login.accessToken, orgUuid: profile.organization.uuid, accountId: dir }));
   try {
     const env = await api.defaultEnvironmentId();
-    return { dir, ok: true, detail: `active environment ${env}; repos: ${await reachableRepos(login.accessToken, profile.organization.uuid)}` };
+    return { dir, ok: true, detail: `active environment ${env.id}; repos: ${await reachableRepos(login.accessToken, profile.organization.uuid)}` };
   } catch (err) {
     return { dir, ok: false, detail: err instanceof Error ? err.message : String(err) };
   }
