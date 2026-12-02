@@ -96,7 +96,7 @@ describe("ci.yml: a job waits only for the jobs whose result it reads", () => {
   });
 
   it(`the board's job \`${UNIT_JOB}\` needs the unit jobs and the gates, and runs even when they are red`, () => {
-    expect(needsOf(UNIT_JOB).sort()).toEqual(["changes", "gates", "gates-2", "light-placement", "unit"]);
+    expect(needsOf(UNIT_JOB).sort()).toEqual(["changes", "gates", "gates-2", "unit"]);
     expect(jobBody(UNIT_JOB)).toMatch(/^ {4}if: \$\{\{ !cancelled\(\) && needs\.changes\.outputs\.proven != 'true' \}\}$/m);
   });
 
