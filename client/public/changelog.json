@@ -1,5 +1,73 @@
 [
   {
+    "version": "2.5.51",
+    "date": "2026-12-02",
+    "sections": {
+      "new": [
+        {
+          "it": "command concurrency cap 32 by default, setting TOPICS_SCHEDULE_MAX_COMMANDS",
+          "en": "",
+          "scope": "schedule",
+          "breaking": false
+        }
+      ],
+      "fixes": [
+        {
+          "it": "wall-clock watchdog for scheduled commands, sleep included",
+          "en": "",
+          "scope": "schedule",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Rinumera la migration briefed-at: versione già usata su main",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Verifica di Topics: la riga della pausa di una board resta finché la macchina non risponde (letta da topics_check_paused_pins)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "aggiorna durate shard dal nightly del 2026-12-01 [skip ci]",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "accetta in baseline gli avvisi ws e minimatch comparsi il 01/12",
+          "en": "",
+          "scope": "security",
+          "breaking": false
+        },
+        {
+          "it": "Sessioni autonome: compattazione a 200k (CLAUDE_CODE_AUTO_COMPACT_WINDOW)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "tetto di 15 min e GOMAXPROCS=4 sul typecheck (tsc nativi appesi saturavano il runner Hetzner)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Commenti in inglese, tipo dell'env",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Main di nuovo verde: fast-xml-parser 5.12.1 nella landing (GHSA-7cfw-w2rf-f3jc)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.50",
     "date": "2026-12-01",
     "sections": {
@@ -19,6 +87,11 @@
           "en": "",
           "scope": "security",
           "breaking": false
+        },
+        {
+          "it": "Test sotto carico: import statico in dispatchLoad e timeout largo sul test del cache login",
+          "en": "",
+          "scope": null
         }
       ]
     }
@@ -32,6 +105,31 @@
       "perf": [],
       "internal": [
         {
+          "it": "Rimbalzi automatici: i commenti api/mcp non azzerano il conto; niente riga di tetto indagini sulla card",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Node reports available RAM per platform (vm_stat, MemAvailable), no figure when unreliable; RAM note reaches the capacity line (posti-relativi T1)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Baseline sicurezza: accetta l'avviso cross-spawn (solo Windows), picomatch risolto",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "La pausa della board per un nodo muto scrive la riga di servizio nel report",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Deadline on the vm_stat read, scan lists, rename Linux memory parser",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Sonda heap: censimento del DOM staccato e corsa lunga configurabile",
           "en": "",
           "scope": null
@@ -43,6 +141,27 @@
         },
         {
           "it": "niente avviso IPv6 con regole illeggibili, porte dei profili ufw",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Revert \"Baseline sicurezza: accetta l'avviso cross-spawn (solo Windows), picomatch risolto\"",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test dalla route: un commento via API non azzera i rimbalzi automatici",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "La cura del nodo muto non apre indagini per le card sganciate e la nota arriva nel report",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "write D20 visual proof for 1 file(s)",
           "en": "",
           "scope": null,
           "breaking": false
@@ -151,6 +270,11 @@
           "it": "machine-firewall: unexport unused helpers, tidy bloat baseline",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "Un nodo muto non sgancia le card e le board solo Mac",
+          "en": "",
+          "scope": null
         }
       ]
     }
@@ -160,7 +284,20 @@
     "date": "2026-11-30",
     "sections": {
       "new": [],
-      "fixes": [],
+      "fixes": [
+        {
+          "it": "zone fallback marker and two same-name types allowed (red on main)",
+          "en": "",
+          "scope": "tests",
+          "breaking": false
+        },
+        {
+          "it": "primary-switch-precopy destructures the move result (typecheck red on main)",
+          "en": "",
+          "scope": "test",
+          "breaking": false
+        }
+      ],
       "perf": [],
       "internal": [
         {
@@ -371,6 +508,17 @@
           "scope": null
         },
         {
+          "it": "Nodes report free RAM and the overflow cuts their seats to it (posti-relativi T1)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "dichiara @covers KANBAN-132",
+          "en": "",
+          "scope": "dispatch-overflow",
+          "breaking": false
+        },
+        {
           "it": "Test that a refused pre-copy lookup reaches the switch report and the log",
           "en": "",
           "scope": null
@@ -398,6 +546,16 @@
           "scope": null
         },
         {
+          "it": "Rinumera il requisito del commento tardivo a KANBAN-133 (130 preso da una change aperta)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Seats count the running cards on top of the free RAM; stale reading expires (posti-relativi T1)",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Fix server typecheck: destructure uploaded in primary-switch-precopy test",
           "en": "",
           "scope": null
@@ -414,6 +572,11 @@
           "breaking": false
         },
         {
+          "it": "Corregge il tipo del risultato nei test del precopy (typecheck:server rosso su main)",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "precopy test: read uploaded from move()'s result object",
           "en": "",
           "scope": null
@@ -425,6 +588,17 @@
         },
         {
           "it": "Rename local to pass identifier-language gate",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "rerun (flaky watchdog TERM test and Cargo PTY test red on main)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Un nodo spento da ore esce da solo dalle macchine scelte e rientra quando risponde",
           "en": "",
           "scope": null
         },
@@ -604,6 +778,11 @@
           "scope": null
         },
         {
+          "it": "A quiet note never requeues a node card, and Stop during cancelRun never undoes itself",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Test the router's node checkout wiring through an exported factory",
           "en": "",
           "scope": null
@@ -621,6 +800,11 @@
         },
         {
           "it": "Bloat and duplication baselines for the node delivery measure; one shared gate leg",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Share the person-speech predicate between auto-land and the node's late-comment gate, and guard requeue against a run already replaced during the cancel await",
           "en": "",
           "scope": null
         },
@@ -647,6 +831,11 @@
         },
         {
           "it": "Inherited red: map card checks to main's real job names; read the last concluded commit of main",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Fix the type of isPersonSpeech's author field, and the test's host casts",
           "en": "",
           "scope": null
         },
@@ -710,6 +899,11 @@
         },
         {
           "it": "rename evidence type",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Renumber the node-comment requirement to KANBAN-130 (KANBAN-129 is now taken on main)",
           "en": "",
           "scope": null
         },
@@ -846,6 +1040,11 @@
           "it": "Realign su origin/main; test dei lavori agent riusano migratedDb, runsOf e insertJob dei comandi (check:dup sotto baseline)",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "Never treat the Stop button's own note as a late person comment",
+          "en": "",
+          "scope": null
         }
       ]
     }
@@ -971,6 +1170,11 @@
           "scope": null
         },
         {
+          "it": "Il controllo del commento tardivo esce in un file a parte: il dispatcher del nodo resta sotto il tetto",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Dichiara cosa copre il test fromAgent",
           "en": "",
           "scope": null
@@ -1002,6 +1206,11 @@
           "scope": null
         },
         {
+          "it": "import di harness alla revisione 2807e6a",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Revert «Merge pull request #1893»: PANE-03b rosso su main solo con questo ramo",
           "en": "",
           "scope": null
@@ -1016,6 +1225,11 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Dichiara il requisito del test sul flusso di rilascio e riallinea main",
+          "en": "",
+          "scope": null
         },
         {
           "it": "Rimette #1893 su main: PANE-03b non era suo",
@@ -1107,6 +1321,11 @@
           "scope": null
         },
         {
+          "it": "Rilancia la CI: l'ultima corsa non ha avviato i job",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Mail waits: regenerate migrations manifest in version order after merging main",
           "en": "",
           "scope": null
@@ -1137,6 +1356,11 @@
           "scope": null
         },
         {
+          "it": "Il commento tardivo e la sua nota escono dal dispatcher del nodo: il file torna sotto il tetto",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "una macchina fisica, una riga, abbinata sull'id del server del provider o sull'host riportato dal nodo",
           "en": "",
           "scope": null,
@@ -1159,12 +1383,22 @@
           "scope": null
         },
         {
+          "it": "Il commento tardivo vale anche dopo un riavvio del server; le corse delegate non vengono cancellate",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Il riordino del manifest migration controlla il commit e la rigenerazione, e lo dice nel log",
           "en": "",
           "scope": null
         },
         {
           "it": "Rilancia la CI: F02 (animazione tool in chat) rosso a vuoto, estraneo a Dispositivi",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Regenerate the embedded migrations manifest for node_run_briefed_at",
           "en": "",
           "scope": null
         },
@@ -1257,6 +1491,11 @@
           "scope": null
         },
         {
+          "it": "Place node_run_briefed_at at the end of TASKS_DDL and fill it in the all-columns fixture",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "swap-exhausted test: dump the state when the third round does not start (temporary diagnostic)",
           "en": "",
           "scope": null
@@ -1322,6 +1561,11 @@
           "it": "check-bloat: i18n-en.ts registrato a 3860 con le stringhe del fuso",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "Il requisito del commento sul nodo diventa KANBAN-129: il 128 era gia' preso dal rinvio",
+          "en": "",
+          "scope": null
         }
       ]
     }
@@ -1360,6 +1604,11 @@
           "scope": null
         },
         {
+          "it": "Il nodo cancella e riaccoda la corsa se una persona commenta dopo la nascita del brief",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Fix the two gate findings of the boot wait: a test typed its fake identity too narrowly, and a store name the identifier gate does not know",
           "en": "",
           "scope": null
@@ -1377,6 +1626,11 @@
         },
         {
           "it": "Time zone follows the user: local schedules, long-lived processes, clock line in every envelope, setting in Appearance",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Dichiara il requisito KANBAN-128 per il test del commento sul nodo",
           "en": "",
           "scope": null
         },
