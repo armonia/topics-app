@@ -12,7 +12,7 @@
   * @covers CCLI-07, CCLI-13, CHAT-FORK-02
  */
 import { describe, expect, test } from "bun:test";
-import { buildClaudeArgs, buildClaudeOneshotArgs, resolveToolTrim, TRIMMED_TOOLS_CHAT, TRIMMED_TOOLS_DISPATCHED, HEADLESS_DISALLOWED_TOOLS, NATIVE_DELEGATION_TOOLS } from "./args";
+import { autonomousCompactWindow, buildClaudeArgs, buildClaudeOneshotArgs, resolveToolTrim, TRIMMED_TOOLS_CHAT, TRIMMED_TOOLS_DISPATCHED, HEADLESS_DISALLOWED_TOOLS, NATIVE_DELEGATION_TOOLS } from "./args";
 import { buildCodexArgs, buildCodexOneshotArgs } from "../codex/args";
 
 const BASE = {
@@ -603,5 +603,30 @@ describe("buildClaudeArgs: attribution off for card agents", () => {
   test("a chat (no flag) leaves the attribution to the user's settings", () => {
     const args = buildClaudeArgs({ ...BASE });
     expect(args).not.toContain("--settings");
+  });
+});
+
+describe("buildClaudeArgs — compattazione a 200k per le sessioni autonome", () => {
+  const envOf = (args: string[]) => {
+    const i = args.indexOf("--settings");
+    return i < 0 ? {} : (JSON.parse(args[i + 1]!).env ?? {});
+  };
+
+  test("una sessione autonoma porta CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000", () => {
+    const args = buildClaudeArgs({ ...BASE, toolSearch: "1", autoCompactWindow: autonomousCompactWindow(true, {}) });
+    expect(envOf(args).CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe("200000");
+  });
+
+  test("una chat interattiva non la porta", () => {
+    const args = buildClaudeArgs({ ...BASE, toolSearch: "1", autoCompactWindow: autonomousCompactWindow(false, {}) });
+    expect(envOf(args)).not.toHaveProperty("CLAUDE_CODE_AUTO_COMPACT_WINDOW");
+  });
+
+  test("TOPICS_AUTONOMOUS_COMPACT=off la spegne", () => {
+    expect(autonomousCompactWindow(true, { TOPICS_AUTONOMOUS_COMPACT: "off" })).toBeNull();
+  });
+
+  test("da sola apre comunque un --settings", () => {
+    expect(envOf(buildClaudeArgs({ ...BASE, autoCompactWindow: 200_000 })).CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe("200000");
   });
 });
