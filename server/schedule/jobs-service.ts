@@ -221,6 +221,11 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       if (kindOf(schedule) !== kindOf(current.schedule)) throw new JobsError("A job cannot change between recurring and one-time.");
       const action = input.action === undefined ? current.action : parseAction(input.action);
       if (action.kind !== current.action.kind) throw new JobsError("A job cannot change the kind of its action.");
+      // A kept chat lives in its agent's workspace: moving the job to another agent would keep running in the old one.
+      if (action.kind === "agent" && current.action.kind === "agent" && action.chatMode === "keep"
+        && (action.agentId ?? "") !== (current.action.agentId ?? "")) {
+        throw new JobsError("A job that keeps its chat cannot change agent: create a new job, or switch it to a fresh chat first.");
+      }
       const projectId = input.projectId === undefined ? current.projectId : projectOf(input.projectId);
       checkWhere(projectId, action);
       const enabled = input.enabled === undefined ? current.enabled : input.enabled;

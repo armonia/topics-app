@@ -239,4 +239,13 @@ describe("an agent job's agent and model", () => {
     const patched = await call("PATCH", `/api/scheduled-jobs/${good.id}`, { action: { kind: "agent", prompt: "Do it.", model: "no-such-model" } });
     expect(patched.status).toBe(400);
   });
+
+  test("a job that keeps its chat cannot change agent; a fresh one can", async () => {
+    const kept = (await agentJob({ chatMode: "keep", agentId: "known-agent" })).data;
+    const refused = await call("PATCH", `/api/scheduled-jobs/${kept.id}`, { action: { kind: "agent", prompt: "Do it.", chatMode: "keep" } });
+    expect(refused.status).toBe(400);
+    const fresh = (await agentJob({ agentId: "known-agent" })).data;
+    const moved = await call("PATCH", `/api/scheduled-jobs/${fresh.id}`, { action: { kind: "agent", prompt: "Do it." } });
+    expect(moved.status).toBe(200);
+  });
 });
