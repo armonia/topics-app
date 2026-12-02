@@ -1,3 +1,7 @@
+/**
+ * The check before the GC removes or frees a folder: ignored files of its own keep it.
+ * @covers WORKTREE-STD-03
+ */
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
