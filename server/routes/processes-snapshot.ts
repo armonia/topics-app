@@ -108,6 +108,7 @@ export function publicRow(sp: ScriptProcess) {
     ...(sp.cmd ? {
       topicId: sp.cmd.topicId,
       ...(sp.cmd.stopped ? { stopped: true as const } : {}),
+      ...(sp.cmd.timedOut ? { timedOut: true as const } : {}),
       ...(sp.cmd.closing ? { closing: true as const } : {}),
       ...(sp.cmd.stopFailed ? { stopFailed: true as const } : {}),
     } : {}),
