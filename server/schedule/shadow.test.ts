@@ -18,7 +18,7 @@ import { jobsInput } from "../routes/system-health";
 import { jobsWithoutProof } from "../services/topics-check-daily";
 
 const MIGRATIONS = join(import.meta.dir, "../db/migrations");
-const FILES = ["20261014225051-scheduled-cards.sql", "20261121105631-scheduled-jobs.sql", "20261126180000-scheduled-delivery-guards.sql", "20261128222054-scheduled-jobs-next-run-zone.sql", "20261129120000-scheduled-jobs-shadow.sql"];
+const FILES = ["20261014225051-scheduled-cards.sql", "20261121105631-scheduled-jobs.sql", "20261126180000-scheduled-delivery-guards.sql", "20261128222054-scheduled-jobs-next-run-zone.sql", "20261129120000-scheduled-jobs-shadow.sql", "20261202010151-scheduled-job-handovers.sql"];
 const COMMAND = { kind: "command", argv: ["echo"], stdin: null, cwd: "/tmp", env: {}, timeoutSec: 60 };
 
 let db: Database;
@@ -197,6 +197,17 @@ describe("a trial job does not own its id (R33)", () => {
     service.create({ name: "n", schedule: { kind: "every", minutes: 10 }, action: COMMAND, shadow: true, id: "x1" } as never);
     expect(() => service.update("x1", { shadow: false } as never)).toThrow();
     expect(service.update("x1", { shadow: false, handoverReason: "trial passed" } as never).shadow).toBe(false);
+  });
+
+  test("only a listed actor can leave shadow, and the handover is recorded", () => {
+    const service = createJobsService(db, { engine: createScheduleEngine(db, { executors: {}, now: () => clock }), now: () => clock } as never);
+    for (const id of ["h1", "h2"]) service.create({ name: id, schedule: { kind: "every", minutes: 10 }, action: COMMAND, shadow: true, id } as never);
+    expect(() => service.update("h1", { shadow: false, handoverReason: "ok", handoverBy: "agent:abc" } as never)).toThrow(/Only/);
+    expect(service.get("h1").shadow).toBe(true);
+    service.update("h1", { shadow: false, handoverReason: "  trial passed  ", handoverBy: "cutover" } as never);
+    service.update("h2", { shadow: false, handoverReason: "by hand" } as never);
+    const rows = db.query("SELECT job_id, actor, reason FROM scheduled_job_handovers ORDER BY id").all();
+    expect(rows).toEqual([{ job_id: "h1", actor: "cutover", reason: "trial passed" }, { job_id: "h2", actor: "user", reason: "by hand" }]);
   });
 
   test("history pruning drops old shadow runs", () => {
