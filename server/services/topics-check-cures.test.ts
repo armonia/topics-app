@@ -149,7 +149,7 @@ describe("what the cures cannot clear opens one card", () => {
     expect(outcomes).toEqual(["cured", "capped", "capped", "capped"]);
     expect(h.reassigned).toEqual(["a"]);
   });
-  test("a capped problem is asked again the next day, and says so only once a day", () => {
+  test("a capped problem is asked again the next day, and leaves no line on the card", () => {
     const h = setup(); h.card("1"); h.card("2");
     const db = h.db;
     const cures = createCures({ db, svc: h.svc, now: () => NOW, emit: () => {}, reassign: () => false });
@@ -157,7 +157,7 @@ describe("what the cures cannot clear opens one card", () => {
     const one = { boardId: "inv", perDay: 1 };
     expect(cures.run(s, T, one).map((o) => o.outcome)).toEqual(["investigated", "capped"]);
     expect(cures.run(s, T, one).map((o) => o.outcome)).toEqual(["skipped", "capped"]);
-    expect(h.lines("2")).toHaveLength(1);
+    expect(h.lines("2")).toHaveLength(0);
     NOW += DAY;
     expect(cures.run(s, T, one).map((o) => o.outcome)).toEqual(["skipped", "investigated"]);
   });
@@ -197,13 +197,13 @@ describe("what the cures cannot clear opens one card", () => {
     expect(h.cures.run(sample([stuck("m", "memory")]), T, OFF)).toEqual([{ key: "memory:m", outcome: "off" }]);
     expect(h.opened()).toHaveLength(0);
   });
-  test("the daily cap: the fourth problem opens no card and the line says so", () => {
+  test("the daily cap: the fourth problem opens no card and leaves no line on the card", () => {
     const h = setup();
     for (const id of ["1", "2", "3", "4"]) h.card(id);
     const out = h.cures.run(sample(["1", "2", "3", "4"].map((id) => stuck(id, "memory"))), T, ON_BOARD);
     expect(out.map((o) => o.outcome)).toEqual(["investigated", "investigated", "investigated", "capped"]);
     expect(h.opened()).toHaveLength(3);
-    expect(h.lines("4").join(" ")).toContain("Tetto di 3");
+    expect(h.lines("4").join(" ")).not.toContain("Tetto di");
   });
 });
 
@@ -461,16 +461,16 @@ describe("a restart forgets the memory, not the cards", () => {
     expect(h.lines("m").filter((l) => l.includes("Indagine aperta"))).toHaveLength(1);
     expect(h.lines("m").some((l) => l.includes("Tetto"))).toBe(false);
   });
-  test("the cap line is written once a day across restarts", () => {
+  test("the cap leaves no line on the card across restarts", () => {
     const h = setup(); h.card("1"); h.card("2");
     const start = () => createCures({ db: h.db, svc: h.svc, now: () => NOW, emit: () => {}, reassign: () => false });
     const s = sample([stuck("1", "memory"), stuck("2", "memory")]);
     for (const c of [start(), start(), start()]) { NOW += 15_000; c.run(s, T, { boardId: "inv", perDay: 1 }); }
-    expect(h.lines("2").filter((l) => l.includes("Tetto"))).toHaveLength(1);
+    expect(h.lines("2").filter((l) => l.includes("Tetto"))).toHaveLength(0);
     h.db.run("UPDATE tasks SET status = 'done' WHERE claude_task_id LIKE 'topics-check:%'");
     NOW += DAY;
     start().run(s, T, { boardId: "inv", perDay: 1 });
-    expect(h.lines("2").filter((l) => l.includes("Tetto"))).toHaveLength(2);
+    expect(h.lines("2").filter((l) => l.includes("Tetto"))).toHaveLength(0);
   });
   test("a bounce cured by one instance is not convicted by the next one on the same database", () => {
     const h = setup(); h.card("b", "m1");
