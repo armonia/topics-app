@@ -161,7 +161,7 @@ export function SystemStartup() {
             {savingLine(`skill:${skill.name}`)}
             <Segmented<SkillState>
               testId={`startup-skill-state-${skill.name}`}
-              className="@max-xs:w-full"
+              className="@max-xs:w-full @max-xs:[&>[role=radio]]:px-1"
               value={skill.state ?? 'on'}
               unset={skill.state === null}
               disabled={saving !== null}

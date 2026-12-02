@@ -72,7 +72,7 @@ const SYSTEM_EN: Dict = {
   'system.startup.toolsCount': '{n} tools',
   'system.startup.skill.on': 'Whole',
   'system.startup.skill.name-only': 'Name only',
-  'system.startup.skill.user-invocable-only': 'On command',
+  'system.startup.skill.user-invocable-only': 'Command',
   'system.startup.skillControl': 'How the skill {name} comes in',
   'system.startup.serverSwitch': 'Load {name} at startup',
   'system.startup.offNext': 'off, from the next session',
