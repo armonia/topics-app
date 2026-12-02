@@ -123,9 +123,10 @@ export function resolveSubagentLaunch(input: {
   } else if (!callModel && profileModel) {
     model = profileModel;
     modelSource = "profile";
-  } else if (isMechanicalAgentType(agentType)) {
+  } else if (isMechanicalAgentType(agentType) && isClaudeModel(parent.model)) {
     // An explicit "inherit" on a mechanical role counts as the default: models
-    // pass the enum value out of habit, not as a choice.
+    // pass the enum value out of habit, not as a choice. Only under a Claude
+    // parent: a Codex or other-provider parent keeps the inherit path below.
     model = MECHANICAL_DEFAULT_MODEL;
     modelSource = "role";
   } else if (parent.model && isClaudeModel(parent.model)) {

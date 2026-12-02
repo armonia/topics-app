@@ -11,8 +11,9 @@
  * 1. the previous attempt's worktree, when it still exists (same branch);
  * 2. else a worktree born from the previous branch, when the branch exists;
  * 3. else from scratch, as before.
- * Never resumed (from scratch, reason in the kickoff): an interrupted
- * rebase/merge/cherry-pick, a branch already in the base, a different base.
+ * Fail-closed: when in doubt, from scratch with the reason in the kickoff. An
+ * interrupted rebase/merge/cherry-pick, a branch already in the base (checked
+ * after a fetch), a different or unknown base, any git error.
  */
 import { existsSync } from "fs";
 import { join } from "path";
@@ -36,10 +37,16 @@ export interface ResumeFacts {
   pendingOp: string | null;
   /** The branch is already in the base (ancestor of origin/<base>, or `git cherry` with no «+»). */
   landed: boolean;
-  /** The base the branch was born from, normalized (e.g. `main`); null = unknown. */
+  /** The base the branch was born from, normalized (e.g. `main`); null = unknown, which blocks. */
   base: string | null;
   /** `git status --short` lines of the live worktree, when there is one. */
   uncommitted?: string[];
+  /** The previous worktree's directory, as registered. */
+  worktreePath?: string | null;
+  /** The registered directory no longer exists: only the branch can be resumed. */
+  worktreeGone?: boolean;
+  /** A git check failed or could not run: fail-closed, nothing is resumed. */
+  error?: string | null;
 }
 
 export type ResumeProbe = (ref: {
@@ -49,12 +56,18 @@ export type ResumeProbe = (ref: {
   baseBranch: string;
 }) => Promise<ResumeFacts | null> | ResumeFacts | null;
 
-/** Null = the branch can be resumed; else the reason to start from scratch. */
+/** Null = the branch can be resumed; else the reason to start from scratch. Fail-closed: when in doubt, block. */
 export function resumeBlockReason(facts: ResumeFacts, baseBranch: string): string | null {
+  if (facts.error) return `the checks on the previous branch failed (${facts.error})`;
   if (facts.pendingOp) return `an interrupted ${facts.pendingOp} was left in the previous worktree`;
+  if (facts.landed && facts.uncommitted?.length) {
+    return `the previous branch is already in ${baseBranch}, but its worktree \`${facts.worktreePath ?? "?"}\` still has uncommitted changes. ` +
+      "That worktree was left untouched: copy from it whatever is still needed. Its `git status --short`:\n" +
+      facts.uncommitted.slice(0, 30).map((l) => "    " + l).join("\n");
+  }
   if (facts.landed) return `the previous branch is already in ${baseBranch}`;
-  // Unknown base (a sha, a branch inherited from an earlier attempt): does not block.
-  if (facts.base && facts.base !== baseBranch) return `the previous branch was based on ${facts.base}, the card asks for ${baseBranch}`;
+  if (!facts.base) return "the previous branch's base is not a known branch";
+  if (facts.base !== baseBranch) return `the previous branch was based on ${facts.base}, the card asks for ${baseBranch}`;
   return null;
 }
 
@@ -66,44 +79,67 @@ export function normalizeBaseRef(ref: string | null | undefined): string | null 
   return name;
 }
 
-/** The three questions to git, on the real repo. A read error means unknown, which does not block. */
-export function probeResumeGit(input: {
+/** Short on purpose: a slow remote must not hold a launch, and a failed fetch only means «start from scratch». */
+export const RESUME_FETCH_TIMEOUT_MS = 10_000;
+
+/** The questions to git, on the real repo. Any failure is reported in `error` and blocks the resume. */
+export async function probeResumeGit(input: {
   repoPath: string;
   worktreePath: string | null;
   branch: string;
   baseBranch: string;
   recordedBase: string | null;
-}): ResumeFacts {
+  fetchTimeoutMs?: number;
+}): Promise<ResumeFacts> {
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
   const git = (cwd: string, args: string[]) => {
-    const r = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
-    return { ok: r.exitCode === 0, out: r.stdout.toString() };
-  };
-  let pendingOp: string | null = null;
-  let uncommitted: string[] | undefined;
-  if (input.worktreePath && existsSync(input.worktreePath)) {
-    const gd = git(input.worktreePath, ["rev-parse", "--absolute-git-dir"]);
-    if (gd.ok) {
-      const dir = gd.out.trim();
-      const ops: Array<[string, string]> = [["rebase-merge", "rebase"], ["rebase-apply", "rebase"], ["MERGE_HEAD", "merge"], ["CHERRY_PICK_HEAD", "cherry-pick"]];
-      for (const [file, op] of ops) if (existsSync(join(dir, file))) { pendingOp = op; break; }
+    try {
+      const r = Bun.spawnSync(["git", ...args], { cwd, env, stdout: "pipe", stderr: "pipe" });
+      return { code: r.exitCode, out: r.stdout.toString() };
+    } catch (err) {
+      return { code: -1, out: String(err) };
     }
-    const st = git(input.worktreePath, ["status", "--short"]);
-    if (st.ok) uncommitted = st.out.split("\n").filter((l) => l.trim());
+  };
+  const base = normalizeBaseRef(input.recordedBase);
+  const worktreeGone = !input.worktreePath || !existsSync(input.worktreePath);
+  const facts: ResumeFacts = { pendingOp: null, landed: false, base, worktreePath: input.worktreePath, worktreeGone };
+  const fail = (error: string): ResumeFacts => ({ ...facts, error });
+  // Unknown or different base: blocked already, no need to ask git anything else.
+  if (!base || base !== input.baseBranch) return facts;
+  if (!worktreeGone) {
+    const gd = git(input.worktreePath!, ["rev-parse", "--absolute-git-dir"]);
+    if (gd.code !== 0) return fail("cannot read the previous worktree's git dir");
+    const dir = gd.out.trim();
+    const ops: Array<[string, string]> = [["rebase-merge", "rebase"], ["rebase-apply", "rebase"], ["MERGE_HEAD", "merge"], ["CHERRY_PICK_HEAD", "cherry-pick"]];
+    for (const [file, op] of ops) if (existsSync(join(dir, file))) { facts.pendingOp = op; break; }
+    const st = git(input.worktreePath!, ["status", "--short"]);
+    if (st.code !== 0) return fail("git status failed in the previous worktree");
+    facts.uncommitted = st.out.split("\n").filter((l) => l.trim());
   }
-  let landed = false;
-  const upstream = git(input.repoPath, ["rev-parse", "--verify", "--quiet", `origin/${input.baseBranch}`]).ok
-    ? `origin/${input.baseBranch}` : input.baseBranch;
-  if (git(input.repoPath, ["merge-base", "--is-ancestor", input.branch, upstream]).ok) landed = true;
+  if (git(input.repoPath, ["rev-parse", "--verify", "--quiet", `refs/heads/${input.branch}`]).code !== 0) {
+    return fail(`branch ${input.branch} not found`);
+  }
+  // «Already in main» is only true against a fresh main: a stale origin/<base> would resume landed work.
+  try {
+    const p = Bun.spawn(["git", "fetch", "--quiet", "origin", input.baseBranch], {
+      cwd: input.repoPath, env, stdout: "ignore", stderr: "ignore", timeout: input.fetchTimeoutMs ?? RESUME_FETCH_TIMEOUT_MS,
+    });
+    if ((await p.exited) !== 0) return fail(`git fetch origin ${input.baseBranch} failed`);
+  } catch {
+    return fail(`git fetch origin ${input.baseBranch} failed`);
+  }
+  const upstream = `origin/${input.baseBranch}`;
+  if (git(input.repoPath, ["rev-parse", "--verify", "--quiet", upstream]).code !== 0) return fail(`${upstream} not found`);
+  const anc = git(input.repoPath, ["merge-base", "--is-ancestor", input.branch, upstream]).code;
+  if (anc === 0) facts.landed = true;
+  else if (anc !== 1) return fail("git merge-base failed");
   else {
     const ch = git(input.repoPath, ["cherry", upstream, input.branch]);
-    if (ch.ok) {
-      const lines = ch.out.split("\n").filter((l) => l.trim());
-      landed = lines.length > 0 && !lines.some((l) => l.startsWith("+"));
-    }
+    if (ch.code !== 0) return fail("git cherry failed");
+    const lines = ch.out.split("\n").filter((l) => l.trim());
+    facts.landed = lines.length > 0 && !lines.some((l) => l.startsWith("+"));
   }
-  // A branch with no own commits is an ancestor of the base, but its uncommitted changes are not in main.
-  if (uncommitted && uncommitted.length > 0) landed = false;
-  return { pendingOp, landed, base: normalizeBaseRef(input.recordedBase), uncommitted };
+  return facts;
 }
 
 /** The latest attempt with a worktree whose work still belongs to the card. */
@@ -122,46 +158,49 @@ export async function resolveCarriedWorktree(input: {
   attempts?: TaskAttemptStore;
   createWorktree: (projectStoreId: string, opts?: { baseBranch?: string }) => Promise<string>;
   worktreeBranch?: (worktreeId: string) => string | null;
-  /** Absent = no check (legacy behaviour). */
+  /** Absent = nothing is resumed (fail-closed). */
   resumeProbe?: ResumeProbe;
+  /** `git worktree prune` before a worktree is reborn from the branch; absent = the branch is not resumed. */
+  pruneWorktrees?: (projectStoreId: string) => Promise<unknown> | unknown;
   log?: (msg: string, err?: unknown) => void;
 }): Promise<CarriedWorktree> {
-  const { taskId, projectStoreId, attempts, createWorktree, worktreeBranch, resumeProbe, log } = input;
+  const { taskId, projectStoreId, attempts, createWorktree, worktreeBranch, resumeProbe, pruneWorktrees, log } = input;
   const baseBranch = input.baseBranch || "main";
-  let freshReason: string | null = null;
+  const fresh = async (freshReason: string | null): Promise<CarriedWorktree> => {
+    if (freshReason) log?.(`not resuming previous attempt for ${taskId}: ${freshReason}`);
+    const worktreeId = await createWorktree(projectStoreId, input.baseBranch ? { baseBranch: input.baseBranch } : undefined);
+    return { worktreeId, carriedBranch: null, reused: false, freshReason };
+  };
   let prev: TaskAttempt | null = null;
   try { prev = attempts ? previousAttemptWithWorktree(attempts.list(taskId)) : null; } catch { prev = null; }
-  // Any one of the three (half-done rebase, already landed, different base) means start from scratch.
-  const blocked = async (worktreeId: string | null, branch: string): Promise<{ reason: string | null; facts: ResumeFacts | null }> => {
-    if (!resumeProbe) return { reason: null, facts: null };
-    let facts: ResumeFacts | null = null;
-    try { facts = await resumeProbe({ projectStoreId, worktreeId, branch, baseBranch }); } catch (err) { log?.(`resume probe failed for ${taskId}`, err); }
-    return { reason: facts ? resumeBlockReason(facts, baseBranch) : null, facts };
-  };
-  if (prev?.worktreeId) {
-    let liveBranch: string | null = null;
-    try { liveBranch = worktreeBranch?.(prev.worktreeId) ?? null; } catch { liveBranch = null; }
-    if (liveBranch) {
-      const b = await blocked(prev.worktreeId, liveBranch);
-      if (!b.reason) return { worktreeId: prev.worktreeId, carriedBranch: liveBranch, reused: true, freshReason: null, uncommitted: b.facts?.uncommitted ?? [] };
-      freshReason = b.reason;
-    } else if (prev.branch) {
-      const b = await blocked(null, prev.branch);
-      if (b.reason) freshReason = b.reason;
-      else {
-        try {
-          const worktreeId = await createWorktree(projectStoreId, { baseBranch: prev.branch });
-          return { worktreeId, carriedBranch: prev.branch, reused: false, freshReason: null };
-        } catch (err) {
-          // Branch gone (pruned or landed): start from scratch, as before.
-          log?.(`resume from branch ${prev.branch} failed for ${taskId}`, err);
-        }
-      }
-    }
+  if (!prev?.worktreeId) return fresh(null);
+  if (!resumeProbe) return fresh("the resume checks are not available");
+  let registeredBranch: string | null = null;
+  try { registeredBranch = worktreeBranch?.(prev.worktreeId) ?? null; } catch { registeredBranch = null; }
+  const branch = registeredBranch ?? prev.branch;
+  if (!branch) return fresh("the previous branch is not known");
+  let facts: ResumeFacts | null = null;
+  try {
+    facts = await resumeProbe({ projectStoreId, worktreeId: prev.worktreeId, branch, baseBranch });
+  } catch (err) {
+    log?.(`resume probe failed for ${taskId}`, err);
   }
-  if (freshReason) log?.(`not resuming previous attempt for ${taskId}: ${freshReason}`);
-  const worktreeId = await createWorktree(projectStoreId, input.baseBranch ? { baseBranch: input.baseBranch } : undefined);
-  return { worktreeId, carriedBranch: null, reused: false, freshReason };
+  if (!facts) return fresh("the checks on the previous branch could not run");
+  const reason = resumeBlockReason(facts, baseBranch);
+  if (reason) return fresh(reason);
+  if (registeredBranch && !facts.worktreeGone) {
+    return { worktreeId: prev.worktreeId, carriedBranch: branch, reused: true, freshReason: null, uncommitted: facts.uncommitted ?? [] };
+  }
+  // The directory is gone: the branch passed the same checks, git forgets the stale worktree, a new one is born from it.
+  if (!pruneWorktrees) return fresh("the previous worktree is gone and stale worktrees cannot be pruned");
+  try {
+    await pruneWorktrees(projectStoreId);
+    const worktreeId = await createWorktree(projectStoreId, { baseBranch: branch });
+    return { worktreeId, carriedBranch: branch, reused: false, freshReason: null };
+  } catch (err) {
+    log?.(`resume from branch ${branch} failed for ${taskId}`, err);
+    return fresh(`the worktree could not be recreated from ${branch}`);
+  }
 }
 
 /** A launch deferred after the worktree was resolved: only a worktree born for THIS launch is cleaned. */
