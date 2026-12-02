@@ -169,3 +169,25 @@ describe("resolveSubagentLaunch", () => {
     for (const m of ["gpt-5.6-sol", "gemini-3-pro", "auto", "", null]) expect(isClaudeModel(m)).toBe(false);
   });
 });
+
+describe("mechanical roles default to sonnet only under a Claude parent", () => {
+  const explore: AgentProfile = { name: "explore", description: "Sweep, no model.", model: null, effort: null, source: "user", path: "/h/explore.md" };
+  const map = new Map([["explore", explore]]);
+
+  test("an explore child of an Opus chat starts on sonnet", () => {
+    const l = launch({ agentType: "explore" }, { model: "claude-opus-5", effort: "xhigh" }, map);
+    expect(l).toMatchObject({ model: "sonnet", modelSource: "role" });
+  });
+
+  test("an explore child of a Codex parent keeps the parent's path, no sonnet", () => {
+    const l = launch({ agentType: "explore", model: "inherit" }, { model: "gpt-5.6-sol", effort: "xhigh" }, map);
+    expect(l.model).toBeNull();
+    expect(l.modelSource).toBe("default");
+    expect(l.modelNote).toBe("default (parent model gpt-5.6-sol is not a Claude model)");
+  });
+
+  test("an explore child of a parent with an unknown model is not forced to sonnet", () => {
+    const l = launch({ agentType: "explore" }, { model: null, effort: null }, map);
+    expect(l.model).toBeNull();
+  });
+});
