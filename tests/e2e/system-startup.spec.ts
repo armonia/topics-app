@@ -46,12 +46,12 @@ const file = (path: string, tokens: number, kind: "instruction-file" | "memory-i
   layer(kind === "memory-index" ? "memory" : "instructions", kind, `${kind === "memory-index" ? "memory" : "instructions"}:${path}`, path.split("/").slice(-2).join("/"), tokens, { path });
 
 const SKILLS = [["pdf", 1640], ["xlsx", 1520], ["docx", 1400], ["pptx", 1320], ["deep-research", 1200], ["code-review", 840], ["simplify", 640]] as const;
-const BUILTIN = [["Agent", 3900], ["Bash", 3400], ["TodoWrite", 2100], ["Edit", 1500], ["Read", 1300], ["Write", 900], ["WebFetch", 700], ["Grep", 650], ["Glob", 450]] as const;
+const BASE_TOOLS = [["Agent", 3900], ["Bash", 3400], ["TodoWrite", 2100], ["Edit", 1500], ["Read", 1300], ["Write", 900], ["WebFetch", 700], ["Grep", 650], ["Glob", 450]] as const;
 
 /** Shaped on a real measure (02/12): 57 tools from 9 servers, 3 instruction files and a memory index. */
 const LAYERS: StartupLayer[] = [
   layer("harness", "harness", "harness", "harness", 16_200),
-  layer("tools", "builtin-tools", "tools:builtin", "builtin", 14_900, { items: BUILTIN.map(([name, tokens]) => ({ name, tokens })) }),
+  layer("tools", "builtin-tools", "tools:builtin", "builtin", 14_900, { items: BASE_TOOLS.map(([name, tokens]) => ({ name, tokens })) }),
   server("Claude_Browser", 8_020),
   server("claude-artifacts", 8_010),
   server("Simulator", 3_500),
@@ -175,7 +175,7 @@ async function keepClip(page: Page, name: string) {
 }
 
 const rowKeys = (page: Page, group: string) => page.locator(`[data-testid="startup-group-${group}"] [data-testid="startup-row"]`).evaluateAll((rows) => rows.map((r) => r.getAttribute("data-key")));
-const heaviestFirst = (group: string) => LAYERS.filter((l) => l.group === group).sort((a, b) => b.tokens - a.tokens).map((l) => l.id);
+const byWeight = (group: string) => LAYERS.filter((l) => l.group === group).sort((a, b) => b.tokens - a.tokens).map((l) => l.id);
 
 test("vedere da cosa parte una sessione (STARTUP-01)", async ({ page }, info) => {
   test.info().annotations.push({ type: "spec", description: "CTX-START-01" });
@@ -195,9 +195,9 @@ test("vedere da cosa parte una sessione (STARTUP-01)", async ({ page }, info) =>
   await expect(page.getByTestId("startup-legend")).toContainText("Strumenti");
 
   // One row per server, per instruction file and for the memory index, heaviest first.
-  expect(await rowKeys(page, "tools")).toEqual([...heaviestFirst("tools"), "deny:mcp__old-notes"]);
-  expect(await rowKeys(page, "instructions")).toEqual(heaviestFirst("instructions"));
-  expect(await rowKeys(page, "memory")).toEqual(heaviestFirst("memory"));
+  expect(await rowKeys(page, "tools")).toEqual([...byWeight("tools"), "deny:mcp__old-notes"]);
+  expect(await rowKeys(page, "instructions")).toEqual(byWeight("instructions"));
+  expect(await rowKeys(page, "memory")).toEqual(byWeight("memory"));
   const memory = page.locator('[data-testid="startup-group-memory"] [data-testid="startup-row"]');
   await expect(memory.getByTestId("startup-row-where")).toContainText("MEMORY.md");
   await expect(memory.getByTestId("startup-where-memory")).toBeVisible();
@@ -320,8 +320,8 @@ test("una scrittura rifiutata lo dice e non cambia niente (STARTUP-02)", async (
 
   await page.getByTestId("startup-expand-skills").getByRole("button").click();
   await page.getByTestId("startup-skill-state-xlsx-name-only").click();
-  const xlsx = page.locator('[data-testid="startup-skill"][data-skill="xlsx"]');
-  await expect(xlsx.getByTestId("startup-error")).toContainText("JSON");
-  await expect(xlsx).toHaveAttribute("data-state", "on");
+  const sheetSkill = page.locator('[data-testid="startup-skill"][data-skill="xlsx"]');
+  await expect(sheetSkill.getByTestId("startup-error")).toContainText("JSON");
+  await expect(sheetSkill).toHaveAttribute("data-state", "on");
   expect(settings()).toEqual(before);
 });

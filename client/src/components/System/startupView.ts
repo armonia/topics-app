@@ -17,7 +17,7 @@ import {
 } from '../../../../shared/harness-startup';
 
 /** The deny rules a switch may write: the two shapes the route accepts. */
-const SWITCHABLE = /^(mcp__[\w.-]+(__[\w.-]+)?|[A-Z][A-Za-z]+)$/;
+const SWITCH_RULE = /^(mcp__[\w.-]+(__[\w.-]+)?|[A-Z][A-Za-z]+)$/;
 
 export interface SkillRow {
   name: string;
@@ -101,7 +101,7 @@ function skillRows(items: { name: string; tokens: number }[], overrides: Record<
 function toolRows(items: { name: string; tokens: number }[], deny: ReadonlySet<string>): ToolRow[] {
   return items.map((i) => {
     const on = !deny.has(i.name);
-    return { name: i.name, tokens: i.tokens, ...(SWITCHABLE.test(i.name) ? { deny: i.name } : {}), on, nextSession: !on };
+    return { name: i.name, tokens: i.tokens, ...(SWITCH_RULE.test(i.name) ? { deny: i.name } : {}), on, nextSession: !on };
   }).sort(byWeight);
 }
 
@@ -140,7 +140,7 @@ export function startupView(
     add(layer.group, row);
   }
 
-  const unmeasured = [...new Set([...settings.deny, ...touched])].filter((rule) => SWITCHABLE.test(rule) && !measured.has(rule));
+  const unmeasured = [...new Set([...settings.deny, ...touched])].filter((rule) => SWITCH_RULE.test(rule) && !measured.has(rule));
   for (const rule of unmeasured) {
     const on = !deny.has(rule);
     add('tools', { key: `deny:${rule}`, kind: 'switched', label: ruleLabel(rule, serverNames), tokens: null, percent: null, deny: rule, on, nextSession: true });
