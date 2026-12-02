@@ -1486,6 +1486,8 @@ export interface Machine {
   slots: number | null;
   /** Coding model ids the node last reported it can run (heartbeat probe); absent = not reported yet. */
   models?: string[] | null;
+  /** Free RAM the node last reported, in MB (heartbeat probe); absent = not reported, so declared slots apply. */
+  freeMemoryMb?: number | null;
   createdAt: string;
   updatedAt: string;
 }
