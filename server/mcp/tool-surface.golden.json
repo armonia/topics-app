@@ -1460,7 +1460,19 @@
               "items": {
                 "type": "string"
               },
-              "description": "The argv to run, for example ['bun','run','report']. No shell is involved."
+              "description": "The argv to run, for example ['bun','run','report']. No shell is involved. Give `prompt` instead for an agent job."
+            },
+            "prompt": {
+              "type": "string",
+              "description": "Makes this an agent job: the text an agent turn reads on every occurrence. Use instead of `command`."
+            },
+            "agent_id": {
+              "type": "string",
+              "description": "Agent job only: the registry agent that runs it. Omit for an ordinary chat of the project."
+            },
+            "model": {
+              "type": "string",
+              "description": "Agent job only: the model its turns use. Omit for the project's own choice. An unknown id is refused."
             },
             "cwd": {
               "type": "string",
@@ -1485,8 +1497,7 @@
           },
           "required": [
             "name",
-            "schedule",
-            "command"
+            "schedule"
           ]
         },
         "annotations": {
@@ -3880,7 +3891,19 @@
               "items": {
                 "type": "string"
               },
-              "description": "The argv to run, for example ['bun','run','report']. No shell is involved."
+              "description": "The argv to run, for example ['bun','run','report']. No shell is involved. Give `prompt` instead for an agent job."
+            },
+            "prompt": {
+              "type": "string",
+              "description": "Makes this an agent job: the text an agent turn reads on every occurrence. Use instead of `command`."
+            },
+            "agent_id": {
+              "type": "string",
+              "description": "Agent job only: the registry agent that runs it. Omit for an ordinary chat of the project."
+            },
+            "model": {
+              "type": "string",
+              "description": "Agent job only: the model its turns use. Omit for the project's own choice. An unknown id is refused."
             },
             "cwd": {
               "type": "string",
@@ -3905,8 +3928,7 @@
           },
           "required": [
             "name",
-            "schedule",
-            "command"
+            "schedule"
           ]
         },
         "annotations": {
@@ -6187,7 +6209,19 @@
               "items": {
                 "type": "string"
               },
-              "description": "The argv to run, for example ['bun','run','report']. No shell is involved."
+              "description": "The argv to run, for example ['bun','run','report']. No shell is involved. Give `prompt` instead for an agent job."
+            },
+            "prompt": {
+              "type": "string",
+              "description": "Makes this an agent job: the text an agent turn reads on every occurrence. Use instead of `command`."
+            },
+            "agent_id": {
+              "type": "string",
+              "description": "Agent job only: the registry agent that runs it. Omit for an ordinary chat of the project."
+            },
+            "model": {
+              "type": "string",
+              "description": "Agent job only: the model its turns use. Omit for the project's own choice. An unknown id is refused."
             },
             "cwd": {
               "type": "string",
@@ -6212,8 +6246,7 @@
           },
           "required": [
             "name",
-            "schedule",
-            "command"
+            "schedule"
           ]
         },
         "annotations": {
@@ -8305,7 +8338,19 @@
               "items": {
                 "type": "string"
               },
-              "description": "The argv to run, for example ['bun','run','report']. No shell is involved."
+              "description": "The argv to run, for example ['bun','run','report']. No shell is involved. Give `prompt` instead for an agent job."
+            },
+            "prompt": {
+              "type": "string",
+              "description": "Makes this an agent job: the text an agent turn reads on every occurrence. Use instead of `command`."
+            },
+            "agent_id": {
+              "type": "string",
+              "description": "Agent job only: the registry agent that runs it. Omit for an ordinary chat of the project."
+            },
+            "model": {
+              "type": "string",
+              "description": "Agent job only: the model its turns use. Omit for the project's own choice. An unknown id is refused."
             },
             "cwd": {
               "type": "string",
@@ -8330,8 +8375,7 @@
           },
           "required": [
             "name",
-            "schedule",
-            "command"
+            "schedule"
           ]
         },
         "annotations": {
@@ -10461,7 +10505,19 @@
               "items": {
                 "type": "string"
               },
-              "description": "The argv to run, for example ['bun','run','report']. No shell is involved."
+              "description": "The argv to run, for example ['bun','run','report']. No shell is involved. Give `prompt` instead for an agent job."
+            },
+            "prompt": {
+              "type": "string",
+              "description": "Makes this an agent job: the text an agent turn reads on every occurrence. Use instead of `command`."
+            },
+            "agent_id": {
+              "type": "string",
+              "description": "Agent job only: the registry agent that runs it. Omit for an ordinary chat of the project."
+            },
+            "model": {
+              "type": "string",
+              "description": "Agent job only: the model its turns use. Omit for the project's own choice. An unknown id is refused."
             },
             "cwd": {
               "type": "string",
@@ -10486,8 +10542,7 @@
           },
           "required": [
             "name",
-            "schedule",
-            "command"
+            "schedule"
           ]
         },
         "annotations": {
@@ -12503,7 +12558,19 @@
               "items": {
                 "type": "string"
               },
-              "description": "The argv to run, for example ['bun','run','report']. No shell is involved."
+              "description": "The argv to run, for example ['bun','run','report']. No shell is involved. Give `prompt` instead for an agent job."
+            },
+            "prompt": {
+              "type": "string",
+              "description": "Makes this an agent job: the text an agent turn reads on every occurrence. Use instead of `command`."
+            },
+            "agent_id": {
+              "type": "string",
+              "description": "Agent job only: the registry agent that runs it. Omit for an ordinary chat of the project."
+            },
+            "model": {
+              "type": "string",
+              "description": "Agent job only: the model its turns use. Omit for the project's own choice. An unknown id is refused."
             },
             "cwd": {
               "type": "string",
@@ -12528,8 +12595,7 @@
           },
           "required": [
             "name",
-            "schedule",
-            "command"
+            "schedule"
           ]
         },
         "annotations": {
