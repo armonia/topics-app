@@ -19,6 +19,7 @@
 import { existsSync } from "fs";
 import { join } from "path";
 import type { TaskAttempt, TaskAttemptStore } from "./task-attempts";
+import { runBounded, SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 
 export interface CarriedWorktree {
   worktreeId: string;
@@ -93,13 +94,10 @@ export async function probeResumeGit(input: {
   fetchTimeoutMs?: number;
 }): Promise<ResumeFacts> {
   const env = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
-  const git = (cwd: string, args: string[]) => {
-    try {
-      const r = Bun.spawnSync(["git", ...args], { cwd, env, stdout: "pipe", stderr: "pipe" });
-      return { code: r.exitCode, out: r.stdout.toString() };
-    } catch (err) {
-      return { code: -1, out: String(err) };
-    }
+  const git = async (cwd: string, args: string[], timeoutMs: number = SPAWN_TIMEOUT.query) => {
+    const r = await runBounded(["git", ...args], { cwd, env, timeoutMs });
+    if (r.spawnFailed || r.timedOut || r.exitCode === null) return { code: -1, out: r.spawnError ?? r.stderr };
+    return { code: r.exitCode, out: r.stdout };
   };
   const base = normalizeBaseRef(input.recordedBase);
   const worktreeGone = !input.worktreePath || !existsSync(input.worktreePath);
@@ -108,34 +106,28 @@ export async function probeResumeGit(input: {
   // Unknown or different base: blocked already, no need to ask git anything else.
   if (!base || base !== input.baseBranch) return facts;
   if (!worktreeGone) {
-    const gd = git(input.worktreePath!, ["rev-parse", "--absolute-git-dir"]);
+    const gd = (await git(input.worktreePath!, ["rev-parse", "--absolute-git-dir"]));
     if (gd.code !== 0) return fail("cannot read the previous worktree's git dir");
     const dir = gd.out.trim();
     const ops: Array<[string, string]> = [["rebase-merge", "rebase"], ["rebase-apply", "rebase"], ["MERGE_HEAD", "merge"], ["CHERRY_PICK_HEAD", "cherry-pick"]];
     for (const [file, op] of ops) if (existsSync(join(dir, file))) { facts.pendingOp = op; break; }
-    const st = git(input.worktreePath!, ["status", "--short"]);
+    const st = (await git(input.worktreePath!, ["status", "--short"]));
     if (st.code !== 0) return fail("git status failed in the previous worktree");
     facts.uncommitted = st.out.split("\n").filter((l) => l.trim());
   }
-  if (git(input.repoPath, ["rev-parse", "--verify", "--quiet", `refs/heads/${input.branch}`]).code !== 0) {
+  if ((await git(input.repoPath, ["rev-parse", "--verify", "--quiet", `refs/heads/${input.branch}`])).code !== 0) {
     return fail(`branch ${input.branch} not found`);
   }
   // «Already in main» is only true against a fresh main: a stale origin/<base> would resume landed work.
-  try {
-    const p = Bun.spawn(["git", "fetch", "--quiet", "origin", input.baseBranch], {
-      cwd: input.repoPath, env, stdout: "ignore", stderr: "ignore", timeout: input.fetchTimeoutMs ?? RESUME_FETCH_TIMEOUT_MS,
-    });
-    if ((await p.exited) !== 0) return fail(`git fetch origin ${input.baseBranch} failed`);
-  } catch {
-    return fail(`git fetch origin ${input.baseBranch} failed`);
-  }
+  const fetched = await git(input.repoPath, ["fetch", "--quiet", "origin", input.baseBranch], input.fetchTimeoutMs ?? RESUME_FETCH_TIMEOUT_MS);
+  if (fetched.code !== 0) return fail(`git fetch origin ${input.baseBranch} failed`);
   const upstream = `origin/${input.baseBranch}`;
-  if (git(input.repoPath, ["rev-parse", "--verify", "--quiet", upstream]).code !== 0) return fail(`${upstream} not found`);
-  const ancestor = git(input.repoPath, ["merge-base", "--is-ancestor", input.branch, upstream]).code;
+  if ((await git(input.repoPath, ["rev-parse", "--verify", "--quiet", upstream])).code !== 0) return fail(`${upstream} not found`);
+  const ancestor = (await git(input.repoPath, ["merge-base", "--is-ancestor", input.branch, upstream])).code;
   if (ancestor === 0) facts.landed = true;
   else if (ancestor !== 1) return fail("git merge-base failed");
   else {
-    const ch = git(input.repoPath, ["cherry", upstream, input.branch]);
+    const ch = (await git(input.repoPath, ["cherry", upstream, input.branch]));
     if (ch.code !== 0) return fail("git cherry failed");
     const lines = ch.out.split("\n").filter((l) => l.trim());
     facts.landed = lines.length > 0 && !lines.some((l) => l.startsWith("+"));
