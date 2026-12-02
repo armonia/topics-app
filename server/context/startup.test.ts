@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, statSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { hookLabel, measureStartup, measureTranscript, readableServerName, readStartupLines, rescaleToTotal } from "./startup";
+import { hookLabel, measureStartup, measureTranscript, readableServerName, readStartupLines, scaleToTotal } from "./startup";
 
 const SYSTEM = "You are the harness. Follow the rules of the harness carefully and be helpful.";
 const USER_RULES = "# Rules\n- Always answer in Italian.\n- Never send an email without asking.\n";
@@ -226,11 +226,11 @@ describe("readStartupLines", () => {
   });
 });
 
-describe("rescaleToTotal", () => {
+describe("scaleToTotal", () => {
   test("one factor for every layer, the rounding remainder on the biggest", () => {
     // 2.5 + 2.5 + 5 rounds to 3 + 3 + 5 = 11: the extra token comes off the biggest.
-    expect(rescaleToTotal([1, 1, 2], 10)).toEqual([3, 3, 4]);
-    expect(rescaleToTotal([10.4, 20.4, 0.4, 30.4], 100)).toEqual([17, 33, 1, 49]);
+    expect(scaleToTotal([1, 1, 2], 10)).toEqual([3, 3, 4]);
+    expect(scaleToTotal([10.4, 20.4, 0.4, 30.4], 100)).toEqual([17, 33, 1, 49]);
   });
 });
 
