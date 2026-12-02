@@ -694,7 +694,7 @@ export function resolveCargoTargetMode(s = getAppSettings()): CargoTargetMode {
   return (CARGO_TARGET_MODES as readonly string[]).includes(raw) ? (raw as CargoTargetMode) : DEFAULT_CARGO_TARGET_MODE;
 }
 
-/** Anything but an explicit `merged` is `off`: removing what Topics did not make needs a yes. */
+/** An unknown or empty value falls back to the default (`merged`); only an explicit `off` looks without acting. */
 export function resolveGcForeign(s = getAppSettings()): GcForeignMode {
   const raw = (s.gcForeign ?? "").trim().toLowerCase();
   return (GC_FOREIGN_MODES as readonly string[]).includes(raw) ? (raw as GcForeignMode) : DEFAULT_GC_FOREIGN_MODE;
