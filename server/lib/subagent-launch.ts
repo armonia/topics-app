@@ -10,12 +10,12 @@
  * parent topic's override because the child was created with no topic.
  */
 import type { AgentProfile } from "./agent-profiles";
+import { SUBAGENT_MODELS, SUBAGENT_EFFORTS } from "../../shared/subagent-models";
 
-export const SUBAGENT_MODELS = ["inherit", "sonnet", "opus", "fable", "haiku"] as const;
-export const SUBAGENT_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export { SUBAGENT_MODELS, SUBAGENT_EFFORTS };
 
-/** Where the model came from: the call, the profile, the parent (`inherit`), or nowhere (CLI default). */
-export type ModelSource = "call" | "profile" | "parent" | "default";
+/** Where the model came from: the call, the board task floor, the profile, the parent (`inherit`), or nowhere (CLI default). */
+export type ModelSource = "call" | "taste" | "task" | "profile" | "parent" | "default";
 export type EffortSource = "call" | "profile" | "parent";
 
 export interface SubagentLaunch {
@@ -54,7 +54,20 @@ export function launchArgs(l: { model: string | null; agent: string | null; effo
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 
+/**
+ * Taste work: what a person looks at and judges (graphics, layout, copy,
+ * a logo, a slide). It never runs below Opus, whatever the profile says.
+ * Matched on the prompt of a sub-agent spawned inside a board task.
+ */
+const TASTE_WORK = /\b(grafic\w*|design\w*|layout|logo|slide|mockup|wireframe|ui\b|ux\b|css|stile|stilistic\w*|tipograf\w*|palette|colori|copy(?:writing)?|visual\w*|illustrazion\w*|redesign|restyl\w*|graphics?|typograph\w*|styling|polish)\b/i;
+
+export function isTasteWork(prompt: string | null | undefined): boolean {
+  return typeof prompt === "string" && TASTE_WORK.test(prompt);
+}
+
 export function resolveSubagentLaunch(input: {
+  /** The sub-agent's opening prompt; a taste task inside a card is pinned to Opus. */
+  prompt?: string | null;
   call: { model?: unknown; agentType?: unknown; effort?: unknown };
   profiles: ReadonlyMap<string, AgentProfile>;
   parent: {
@@ -70,6 +83,16 @@ export function resolveSubagentLaunch(input: {
      */
     belongsToTask?: boolean;
   };
+  /**
+   * The installation's floor for a sub-agent spawned inside a board task
+   * (Settings → `resolveTaskSubagentModel`). Applies only when `parent.
+   * belongsToTask` is true, and only below an explicit `call.model`: a
+   * profile that would otherwise pick something else (the "worker"
+   * convention's Sonnet, say) is overridden, because a card's own work is not
+   * the human-watched chat that convention was written for. Null/undefined =
+   * never configured = the profile decides as before.
+   */
+  taskSubagentModel?: string | null;
 }): { ok: true; launch: SubagentLaunch } | { ok: false; error: string } {
   const { call, profiles, parent } = input;
 
@@ -105,9 +128,23 @@ export function resolveSubagentLaunch(input: {
   const workerSonnetOutsideWorkflow =
     profile?.name === "worker" && profile.source === "user" && !parent.belongsToTask;
   const profileModel = profile?.model && profile.model !== "inherit" && !workerSonnetOutsideWorkflow ? profile.model : null;
-  if (callModel && callModel !== "inherit") {
+  // Rule zero for a board task: a configured floor overrides whatever the
+  // profile would otherwise pick, because the profile's choice (the "worker"
+  // convention's Sonnet, say) is tuned for a human-watched chat, not for the
+  // work a card hands a sub-agent. An explicit call model still wins over it.
+  const configuredTaskModel = str(input.taskSubagentModel);
+  const taskModel = parent.belongsToTask && configuredTaskModel && configuredTaskModel !== "inherit" ? configuredTaskModel : null;
+  const tasteInCard = parent.belongsToTask === true && isTasteWork(input.prompt);
+  if (tasteInCard) {
+    // Even an explicit lower model on the call is lifted: taste never runs below Opus.
+    model = "opus";
+    modelSource = callModel === "opus" ? "call" : "taste";
+  } else if (callModel && callModel !== "inherit") {
     model = callModel;
     modelSource = "call";
+  } else if (!callModel && taskModel) {
+    model = taskModel;
+    modelSource = "task";
   } else if (!callModel && profileModel) {
     model = profileModel;
     modelSource = "profile";

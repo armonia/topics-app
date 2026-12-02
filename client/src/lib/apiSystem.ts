@@ -288,6 +288,9 @@ export interface AppBehaviorSettings {
   worktreeQuarantineDays: number | null;
   /** IANA zone every time shown to the user is written in. `null` = the device's own zone. */
   timeZone: string | null;
+  /** The model every sub-agent spawned inside a board task uses instead of its
+   *  agent profile's own choice. `null` = never touched = the profile decides. */
+  taskSubagentModel: string | null;
 }
 
 /**
