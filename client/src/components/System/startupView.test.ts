@@ -56,8 +56,8 @@ describe('startupView: tool switches from the deny list', () => {
   });
 
   test('the built-in tools open into one switch per tool, heaviest first', () => {
-    const builtin = toolsOf(startupView(STARTUP, { ...SETTINGS, deny: ['Read'] })).rows.find((r) => r.key === 'tools:builtin')!;
-    expect(builtin.tools).toEqual([
+    const baseTools = toolsOf(startupView(STARTUP, { ...SETTINGS, deny: ['Read'] })).rows.find((r) => r.key === 'tools:builtin')!;
+    expect(baseTools.tools).toEqual([
       { name: 'Bash', tokens: 200, deny: 'Bash', on: true, nextSession: false },
       { name: 'Read', tokens: 50, deny: 'Read', on: false, nextSession: true },
     ]);

@@ -76,17 +76,17 @@ export async function readStartupLines(path: string): Promise<{ lines: Json[]; b
   try {
     for await (const chunk of stream as AsyncIterable<Buffer>) {
       bytesRead += chunk.length;
-      const buf: Buffer = carry.length ? Buffer.concat([carry, chunk]) : chunk;
+      const block: Buffer = carry.length ? Buffer.concat([carry, chunk]) : chunk;
       let start = 0;
       let nl: number;
-      while ((nl = buf.indexOf(10, start)) !== -1) {
-        const line = parseLine(buf.subarray(start, nl));
+      while ((nl = block.indexOf(10, start)) !== -1) {
+        const line = parseLine(block.subarray(start, nl));
         start = nl + 1;
         if (!line || !KEPT_TYPES.has(asString(line.type))) continue;
         lines.push(line);
         if (line.type === "assistant") return { lines, bytesRead };
       }
-      carry = buf.subarray(start);
+      carry = block.subarray(start);
     }
     const last = parseLine(carry);
     if (last && KEPT_TYPES.has(asString(last.type))) lines.push(last);
@@ -381,7 +381,7 @@ function messageRemainder(messages: Json[], attributed: string[]): { harness: nu
  * Scales the estimates by one factor so they add up to `total` exactly:
  * each is rounded, and what rounding leaves over goes to the biggest one.
  */
-export function rescaleToTotal(estimates: number[], total: number): number[] {
+export function scaleToTotal(estimates: number[], total: number): number[] {
   const sum = estimates.reduce((a, b) => a + b, 0);
   if (!estimates.length || sum <= 0) return estimates.map(() => 0);
   const out = estimates.map((e) => Math.round((e * total) / sum));
@@ -442,7 +442,7 @@ export function measureStartup(lines: Json[], session = ""): Startup | null {
   const all = [...pieces.byId.values()];
   const estimates = all.map((p) => p.chars / CHARS_PER_TOKEN[p.ratio]);
   const exact = answerTotal(answer);
-  const tokens = exact === null ? estimates.map((e) => Math.round(e)) : rescaleToTotal(estimates, exact);
+  const tokens = exact === null ? estimates.map((e) => Math.round(e)) : scaleToTotal(estimates, exact);
 
   const layers: StartupLayer[] = all.map((p, i) => {
     const named = p.kind === "tool-server" || p.kind === "mcp-instructions" ? serverNames[p.label] : undefined;
