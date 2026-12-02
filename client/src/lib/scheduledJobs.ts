@@ -100,12 +100,6 @@ export function splitCommand(line: string): string[] {
   return words;
 }
 
-/** The agent and model an agent job declares, for the list row (empty = the defaults, nothing to show). */
-export function agentActionLabel(action: JobAction): string {
-  if (action.kind !== 'agent') return '';
-  return [action.agentId, action.model].filter(Boolean).join(' · ');
-}
-
 /** The inverse of `splitCommand`, for showing an argv in one line. */
 export function joinCommand(argv: string[]): string {
   return argv.map((word) => (/\s/.test(word) || word === '' ? `"${word}"` : word)).join(' ');
