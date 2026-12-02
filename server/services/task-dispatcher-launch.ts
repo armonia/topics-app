@@ -1,6 +1,7 @@
 /**
  * task-dispatcher-launch.ts: turning a claimed card into a running turn.
  */
+import { carryOverKickoffNote, freshStartKickoffNote, releaseDeferredWorktree, liveAttemptSession, resolveCarriedWorktree } from "./task-dispatcher-carryover";
 import { reusedSessionRouteConflict, reusedSessionRouting, taskModelMatchesSession, taskModelSelection, taskModelValue } from "../../shared/task-coding-models";
 import { classifyTurnError, type TurnEndInfo } from "../providers/stop-reason";
 import { effectiveDelegatedSettings, runWithDelegatedDeadline } from "./task-dispatcher-delegated";
@@ -66,6 +67,9 @@ export function createLaunch(ctx: DispatcherCtx) {
     }
     const runId = ctx.runs.beginRun(taskId, "");
     let worktreeId: string | undefined;
+    let carriedBranch: string | null = null;
+    let carriedUncommitted: string[] = [];
+    let freshReason: string | null = null;
     // LO STORICO DEL TENTATIVO. `task_attempts` esisteva con diciannove colonne
     // e ZERO righe: la scriveva solo il fan-out, e il dispatch normale — cioe'
     // la quasi totalita' dei lanci — non lasciava traccia. Il costo si e' visto
@@ -82,6 +86,18 @@ export function createLaunch(ctx: DispatcherCtx) {
     try {
       const task = deps.svc.get(taskId)?.task;
       if (!task) return;
+
+      // Never two live attempts on one card: while the previous turn runs,
+      // this launch goes back to the queue instead of doubling the spend.
+      let liveKey: string | null = null;
+      try { liveKey = attemptStore ? liveAttemptSession(attemptStore.list(taskId), deps.isSessionBusy) : null; } catch { liveKey = null; }
+      if (liveKey) {
+        ctx.queue.releaseAndEmit({
+          taskId, requeue: true, rollbackAttempt: true,
+          reason: "Il tentativo precedente su questa card sta ancora lavorando: non ne parte un secondo.",
+        });
+        return;
+      }
 
       // Context reuse (opt-in on the task): ride the BLOCKER agent's topic —
       // same conversation, same worktree/cwd the topic already carries — so
@@ -177,14 +193,26 @@ export function createLaunch(ctx: DispatcherCtx) {
           });
           return;
         }
-        worktreeId = await deps.createWorktree(resolved.projectStoreId, task.baseBranch ? { baseBranch: task.baseBranch } : undefined);
+        // The new attempt resumes from the previous branch, not from main
+        // (task-dispatcher-carryover.ts: the top token cost of the cards).
+        const carried = await resolveCarriedWorktree({
+          taskId, projectStoreId: resolved.projectStoreId, baseBranch: task.baseBranch,
+          attempts: attemptStore, createWorktree: deps.createWorktree, worktreeBranch: deps.worktreeBranch,
+          resumeProbe: deps.resumeProbe, log,
+        });
+        worktreeId = carried.worktreeId;
+        carriedBranch = carried.carriedBranch;
+        carriedUncommitted = carried.uncommitted ?? [];
+        freshReason = carried.freshReason ?? null;
         if (ctx.hold.deferHeldLaunch(task, chosenModel)) {
-          await ctx.fanout.cleanupWorktree(worktreeId, { preserveWork: true });
+          await releaseDeferredWorktree(carried, (id) => ctx.fanout.cleanupWorktree(id, { preserveWork: true }));
           return;
         }
       }
 
       let kickoff = ctx.kickoff.buildKickoff(task);
+      if (carriedBranch) kickoff = carryOverKickoffNote(carriedBranch, carriedUncommitted) + kickoff;
+      else if (freshReason) kickoff = freshStartKickoffNote(freshReason) + kickoff;
       if (reuseTopicId) {
         kickoff =
           "New task in the SAME session as the previous one: the context you built is shared on purpose, reuse it where it helps.\n\n" + kickoff;
