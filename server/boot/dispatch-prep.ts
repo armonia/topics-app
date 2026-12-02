@@ -6,7 +6,7 @@ import { join } from "path";
 import { branchAheadOfMain } from "../services/own-branch";
 import { resolveStateDir } from "../lib/data-dir";
 import { setCloudCapacityReader } from "../providers/claude-cloud/capacity";
-import { cloudConfigDirs } from "../providers/claude-cloud/creds";
+import { cloudConfigDirs, cloudQuotaLeft } from "../providers/claude-cloud/creds";
 import { CLAUDE_CLOUD_RUNS, instanceEntryPath } from "../lib/instance-files";
 import { createSwapFreezeLedger, fileLedgerIo, thawLedgerAtBoot } from "../services/swap-freeze-ledger";
 import { createMemoryPressureSignal } from "../services/memory-pressure";
@@ -469,6 +469,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   // What the tray reads on the cloud row: live sessions and, when it is off, why.
   setCloudCapacityReader(() => ({
     liveSessions: cloudNode.liveCount(),
+    quotaLeft: cloudQuotaLeft(),
     offReason: cloudEnabled ? null
       : process.env.TOPICS_CLAUDE_CLOUD === "0" ? "switched off by setting"
       : cloudConfigDirs().length > 0 ? "no dedicated login can open cloud sessions"

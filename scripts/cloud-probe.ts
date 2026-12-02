@@ -6,12 +6,29 @@
  * Exit 0 only when every account can; 1 otherwise (or when there is no account).
  */
 import { CloudApi } from "../server/providers/claude-cloud/api";
-import { cloudConfigDirs, readDirLogin, dirLoginCanOpenSessions, SESSION_SCOPES } from "../server/providers/claude-cloud/creds";
+import { cloudConfigDirs, renewedDirLogin, dirLoginCanOpenSessions, SESSION_SCOPES } from "../server/providers/claude-cloud/creds";
 
 export interface ProbeLine { dir: string; ok: boolean; detail: string }
 
+/** Repositories the account's GitHub app reaches; informational, an unreadable list never fails the probe. */
+async function reachableRepos(token: string, org: string): Promise<string> {
+  try {
+    const res = await fetch(`https://api.anthropic.com/api/oauth/organizations/${org}/code/repos`, {
+      headers: { Authorization: `Bearer ${token}`, "anthropic-version": "2023-06-01", "anthropic-beta": "oauth-2025-04-20" },
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!res.ok) return `list unavailable (${res.status})`;
+    const j = (await res.json()) as { repos?: Array<{ name?: string; full_name?: string }> } | Array<{ name?: string; full_name?: string }>;
+    const list = (Array.isArray(j) ? j : j.repos ?? []).map((r) => r.full_name ?? r.name).filter(Boolean);
+    return list.length ? list.join(", ") : "none";
+  } catch {
+    return "list unreachable";
+  }
+}
+
 export async function probeDir(dir: string): Promise<ProbeLine> {
-  const login = readDirLogin(dir);
+  // The official CLI renews the pair in that folder when it is near its end; never the proxy.
+  const login = await renewedDirLogin(dir);
   if (!login) return { dir, ok: false, detail: "no credentials: run `CLAUDE_CONFIG_DIR=<dir> claude auth login --claudeai`" };
   if (!dirLoginCanOpenSessions(login)) return { dir, ok: false, detail: `login without scopes ${SESSION_SCOPES.join("+")} (setup-token?)` };
   if (login.expiresAt !== null && login.expiresAt < Date.now()) return { dir, ok: false, detail: "token expired: any `claude` call in that folder renews it" };
@@ -23,7 +40,7 @@ export async function probeDir(dir: string): Promise<ProbeLine> {
   const api = new CloudApi(async () => ({ accessToken: login.accessToken, orgUuid: profile.organization.uuid, accountId: dir }));
   try {
     const env = await api.defaultEnvironmentId();
-    return { dir, ok: true, detail: `active environment ${env}` };
+    return { dir, ok: true, detail: `active environment ${env}; repos: ${await reachableRepos(login.accessToken, profile.organization.uuid)}` };
   } catch (err) {
     return { dir, ok: false, detail: err instanceof Error ? err.message : String(err) };
   }

@@ -7,7 +7,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cloudConfigDirs, pickDirLogin, resolveCloudAccount } from "./creds";
+import { chooseDirLogin, cloudConfigDirs, pickDirLogin, renewedDirLogin, resetDirQuotaCache, resolveCloudAccount } from "./creds";
 
 const FULL = ["user:inference", "user:profile", "user:sessions:claude_code"];
 
@@ -70,5 +70,50 @@ describe("dedicated login folders", () => {
     expect(pickDirLogin(["/nonexistent-dir"])).toBeNull();
     rmSync(inferenceOnly, { recursive: true });
     rmSync(full, { recursive: true });
+  });
+});
+
+function folder(token: string, expiresAt: number | null, scopes = FULL): string {
+  const d = mkdtempSync(join(tmpdir(), "cloud-dir-"));
+  writeFileSync(join(d, ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: token, scopes, expiresAt } }));
+  return d;
+}
+
+describe("dedicated login folders: renewal and choice", () => {
+  test("a near-expiry folder is renewed by the CLI run in that folder, then re-read", async () => {
+    const now = 1_000_000;
+    const d = folder("old", now + 60_000);
+    const seen: string[] = [];
+    const l = await renewedDirLogin(d, { now, renew: async (dir) => { seen.push(dir); writeFileSync(join(dir, ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: "new", scopes: FULL, expiresAt: now + 3_600_000 } })); } });
+    expect(seen).toEqual([d]);
+    expect(l?.accessToken).toBe("new");
+    rmSync(d, { recursive: true });
+  });
+
+  test("a fresh folder is not renewed", async () => {
+    const now = 1_000_000;
+    const d = folder("ok", now + 3_600_000);
+    let ran = false;
+    await renewedDirLogin(d, { now, renew: async () => { ran = true; } });
+    expect(ran).toBe(false);
+    rmSync(d, { recursive: true });
+  });
+
+  test("picks the account with most quota and skips the one at the weekly wall", async () => {
+    resetDirQuotaCache();
+    const now = 1_000_000;
+    const far = now + 3_600_000;
+    const walled = folder("walled", far), low = folder("low", far), high = folder("high", far);
+    const quotas: Record<string, { quotaLeft: number; weeklyWallUntilMs: number | null }> = {
+      walled: { quotaLeft: 0.9, weeklyWallUntilMs: now + 86_400_000 },
+      low: { quotaLeft: 0.2, weeklyWallUntilMs: null },
+      high: { quotaLeft: 0.7, weeklyWallUntilMs: null },
+    };
+    const c = await chooseDirLogin([walled, low, high], { now, fetchQuota: async (t) => quotas[t]! });
+    expect(c?.login.accessToken).toBe("high");
+    expect(c?.quotaLeft).toBe(0.7);
+    resetDirQuotaCache();
+    expect(await chooseDirLogin([walled], { now, fetchQuota: async (t) => quotas[t]! })).toBeNull();
+    for (const d of [walled, low, high]) rmSync(d, { recursive: true });
   });
 });
