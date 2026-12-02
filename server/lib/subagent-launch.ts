@@ -14,8 +14,20 @@ import { SUBAGENT_MODELS, SUBAGENT_EFFORTS } from "../../shared/subagent-models"
 
 export { SUBAGENT_MODELS, SUBAGENT_EFFORTS };
 
-/** Where the model came from: the call, the board task floor, the profile, the parent (`inherit`), or nowhere (CLI default). */
-export type ModelSource = "call" | "taste" | "task" | "profile" | "parent" | "default";
+/** Where the model came from: the call, the board task floor, the profile, the role default, the parent (`inherit`), or nowhere (CLI default). */
+export type ModelSource = "call" | "taste" | "task" | "profile" | "parent" | "default" | "role";
+
+/**
+ * Mechanical roles (sweeps, search, bulk reading): without an explicit model
+ * they start on the cheap model instead of inheriting the parent's (a scout
+ * child of an Opus chat stayed on Opus). oracle, verifier and judgement work
+ * are not listed and keep inherit.
+ */
+export const MECHANICAL_AGENT_TYPES = ["scout", "explore", "explorer", "research", "researcher", "reader", "search"] as const;
+export const MECHANICAL_DEFAULT_MODEL = "sonnet";
+export function isMechanicalAgentType(agentType: string | null | undefined): boolean {
+  return (MECHANICAL_AGENT_TYPES as readonly string[]).includes((agentType ?? "").trim().toLowerCase());
+}
 export type EffortSource = "call" | "profile" | "parent";
 
 export interface SubagentLaunch {
@@ -144,6 +156,12 @@ export function resolveSubagentLaunch(input: {
   } else if (!callModel && profileModel) {
     model = profileModel;
     modelSource = "profile";
+  } else if (isMechanicalAgentType(agentType) && isClaudeModel(parent.model)) {
+    // An explicit "inherit" on a mechanical role counts as the default: models
+    // pass the enum value out of habit, not as a choice. Only under a Claude
+    // parent: a Codex or other-provider parent keeps the inherit path below.
+    model = MECHANICAL_DEFAULT_MODEL;
+    modelSource = "role";
   } else if (parent.model && isClaudeModel(parent.model)) {
     model = parent.model;
     modelSource = "parent";

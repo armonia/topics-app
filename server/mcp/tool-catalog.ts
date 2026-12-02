@@ -634,7 +634,7 @@ export const TOOLS = [
         model: {
           type: "string",
           enum: ["inherit", "sonnet", "opus", "fable", "haiku"],
-          description: "'inherit' (default) runs it on this session's model. Name another one only when the task or the user calls for it; never haiku unless the user asks.",
+          description: "'inherit' (default) runs it on this session's model, except a mechanical agent_type (scout, explore, research, reader, search), which defaults to sonnet. Name another one only when the task or the user calls for it; never haiku unless the user asks.",
         },
         agent_type: { type: "string", description: AGENT_TYPE_PLACEHOLDER },
         effort: {
