@@ -2,6 +2,15 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.61 — 2026-12-02
+
+### Sotto il cofano
+- Avvio delle sessioni: anche il server misurato registrato con un id si legge col suo nome
+- Avvio delle sessioni: nella colonna stretta (768 px con la barra aperta) nomi leggibili e niente fuori dalla sezione
+- Progetti nuovi: le cartelle temporanee non votano dove nascono (#2264)
+- Avvio delle sessioni: nella colonna stretta i tre stati delle skill interi («Comando», meno margine nei pulsanti)
+- la pausa dei progetti legge la quota condivisa del minuto invece di ricalcolarla a ogni finestra
+
 ## 2.5.60 — 2026-12-02
 
 ### Sotto il cofano
