@@ -10,7 +10,7 @@
  */
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { backupKeepCount, expiredBackupEntries } from "./backup-retention";
+import { backupKeepCount, expiredBackupEntries, expiredRestartCopies, restartCopyStamp } from "./backup-retention";
 
 /** Days an expired copy waits in the trash before it is really removed. */
 export const TRASH_DAYS = 7;
@@ -32,23 +32,54 @@ function keptCopiesAreReadable(dir: string, expired: ReadonlySet<string>, names:
  * `TOPICS_BACKUP_KEEP` (and older than the policy's 7 days) to the trash.
  * Returns the original paths. Does nothing unless every kept copy is non-empty.
  */
-export function pruneOldBackups(home: string, env: NodeJS.ProcessEnv, now: number = Date.now()): string[] {
+export function pruneOldBackups(home: string, env: NodeJS.ProcessEnv, now: number = Date.now(), opts: PruneOptions = {}): string[] {
   const dir = join(home, "db-backups");
   if (!existsSync(dir)) return [];
   const names = readdirSync(dir);
-  const entries = names.flatMap((name) => {
+  const entries = filesIn(dir);
+  const expired = expiredBackupEntries(entries, backupKeepCount(env), now);
+  if (expired.length === 0 || !keptCopiesAreReadable(dir, new Set(expired), names)) return [];
+  return moveToTrash(home, dir, expired, now, opts);
+}
+
+export interface PruneOptions {
+  /** Only the list of what would move: no folder created, no file moved. */
+  dryRun?: boolean;
+}
+
+function filesIn(dir: string): { id: string; name: string }[] {
+  return readdirSync(dir).flatMap((name) => {
     try {
       return statSync(join(dir, name)).isFile() ? [{ id: join(dir, name), name }] : [];
     } catch {
       return [];
     }
   });
-  const expired = expiredBackupEntries(entries, backupKeepCount(env), now);
-  if (expired.length === 0 || !keptCopiesAreReadable(dir, new Set(expired), names)) return [];
+}
+
+/**
+ * The pre-restart copies in `backupsDir` (`data/backups` of the live checkout)
+ * beyond the newest `TOPICS_BACKUP_KEEP` and older than 7 days, moved to the
+ * internal trash `<home>/trash/<day>` like those of `db-backups`. Nothing moves
+ * while a kept copy is empty: it could not be a fallback.
+ */
+export function pruneRestartCopies(backupsDir: string, home: string, env: NodeJS.ProcessEnv, now: number = Date.now(), opts: PruneOptions = {}): string[] {
+  if (!existsSync(backupsDir)) return [];
+  const entries = filesIn(backupsDir);
+  const expired = expiredRestartCopies(entries, backupKeepCount(env), now);
+  if (expired.length === 0) return [];
+  const gone = new Set(expired);
+  const kept = entries.filter((e) => !gone.has(e.id) && restartCopyStamp(e.name) !== null && !/-(wal|shm)$/.test(e.name));
+  if (kept.length === 0 || !kept.every((e) => statSync(e.id).size > 0)) return [];
+  return moveToTrash(home, backupsDir, expired, now, opts);
+}
+
+function moveToTrash(home: string, dir: string, paths: readonly string[], now: number, opts: PruneOptions): string[] {
+  if (opts.dryRun) return [...paths];
   const trash = join(home, "trash", dayStamp(now));
   mkdirSync(trash, { recursive: true });
   const moved: string[] = [];
-  for (const path of expired) {
+  for (const path of paths) {
     try {
       renameSync(path, join(trash, path.slice(dir.length + 1)));
       moved.push(path);
@@ -58,13 +89,14 @@ export function pruneOldBackups(home: string, env: NodeJS.ProcessEnv, now: numbe
 }
 
 /** Removes the day folders under `<home>/trash` older than `TRASH_DAYS`. Only folders this module creates (`YYYYMMDD`). */
-export function purgeTrash(home: string, now: number = Date.now()): string[] {
+export function purgeTrash(home: string, now: number = Date.now(), opts: PruneOptions = {}): string[] {
   const root = join(home, "trash");
   if (!existsSync(root)) return [];
   const cutoff = dayStamp(now - TRASH_DAYS * 86_400_000);
   const purged: string[] = [];
   for (const name of readdirSync(root)) {
     if (!DAY_FOLDER.test(name) || name >= cutoff) continue;
+    if (opts.dryRun) { purged.push(name); continue; }
     try {
       rmSync(join(root, name), { recursive: true, force: true });
       purged.push(name);
