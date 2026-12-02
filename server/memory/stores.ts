@@ -28,6 +28,7 @@ import { parseFrontMatter } from "../lib/agent-profiles";
 import { MEMORY_INDEX_MAX_CHARS, MEMORY_INDEX_MAX_LINES } from "../lib/native-parity";
 import type { AgentRecord } from "../agents/registry";
 import { readJson, safeWrite } from "../agents/config-files";
+import { indexNearLimit, indexUsagePercent } from "./index-budget";
 
 export type MemoryStoreScope = "own" | "shared" | "readonly";
 
@@ -75,8 +76,10 @@ export interface MemoryStore {
 
 export interface MemoryStoreProblem {
   storeId: string;
-  kind: "unreceived" | "index-missing" | "index-over-limit";
+  kind: "unreceived" | "index-missing" | "index-over-limit" | "index-near-limit";
   text: string;
+  /** Share of the truncation limit, for `index-near-limit`. */
+  percent?: number;
 }
 
 const INDEX_FILE = "MEMORY.md";
@@ -260,6 +263,14 @@ export function storeProblems(store: MemoryStore): MemoryStoreProblem[] {
       storeId: store.id,
       kind: "index-over-limit",
       text: `l'indice di "${storeLabel(store)}" supera il limite (${MEMORY_INDEX_MAX_LINES} righe / ${MEMORY_INDEX_MAX_CHARS} caratteri)`,
+    });
+  } else if (store.index && indexNearLimit(store)) {
+    const percent = indexUsagePercent(store) ?? 0;
+    problems.push({
+      storeId: store.id,
+      kind: "index-near-limit",
+      percent,
+      text: `l'indice della memoria di "${storeLabel(store)}" è al ${percent}% del limite`,
     });
   }
   return problems;
