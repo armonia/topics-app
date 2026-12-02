@@ -17,16 +17,16 @@ export const DISPOSABLE_IGNORED =
   /(^|\/)(node_modules|\.next|\.turbo|target|dist|build|out|coverage|test-results|playwright-report|\.venv|venv|__pycache__|\.pytest_cache|\.cache|\.parcel-cache|\.svelte-kit|\.astro|\.vercel|\.wrangler|\.open-next|generated\/prisma|dist-[^/]+)(\/|$)|test-results\.json$|\.DS_Store$|\.tsbuildinfo$|\.log$|\.pyc$/;
 
 /**
- * Nomi «preziosi»: sono sempre lavoro del worktree, anche dentro una cartella
- * rigenerabile (`build/.env`, `dist/.env.local`, `.cache/x.sqlite`). `git status`
- * riporta `!! build/` come cartella intera, quindi senza questo controllo un
- * `.env` dentro `build/` sparirebbe con lei. Stesso elenco di `PRECIOUS` in wt-concluse.
+ * Precious names: always the worktree's own work, even inside a regenerable
+ * folder (`build/.env`, `dist/.env.local`, `.cache/x.sqlite`). `git status`
+ * reports `!! build/` as a whole folder, so without this check a `.env` inside
+ * `build/` would go with it. Same list as `PRECIOUS` in wt-concluse.
  */
 export const PRECIOUS_GLOBS = [
   ".env*", "*.local.json", "*.sqlite*", "*.db", "*.pem", "*.key", ".claude-task-summary.md", ".claude/settings.local.json",
 ] as const;
 
-/** Pathspec per `git ls-files`: ogni nome prezioso a qualunque profondità. */
+/** Pathspecs for `git ls-files`: every precious name at any depth. */
 export const PRECIOUS_PATHSPECS = PRECIOUS_GLOBS.map((g) => `:(glob)**/${g}`);
 
 const PRECIOUS_NAME = /(^|\/)(\.env[^/]*|[^/]*\.local\.json|[^/]*\.sqlite[^/]*|[^/]*\.db|[^/]*\.pem|[^/]*\.key|\.claude-task-summary\.md)$/;
@@ -69,8 +69,8 @@ export async function findOwnIgnoredFile(worktreePath: string, mainPath: string 
   if (r.exitCode !== 0) return { ok: false };
   const own = firstOwnIgnored(ignoredPaths(r.stdout), worktreePath, mainPath);
   if (own) return { ok: true, path: own };
-  // Seconda domanda, solo sui nomi preziosi: entra nelle cartelle che status riassume in `!! build/`.
-  // Fail-closed: errore o scadenza = la cartella resta.
+  // Second question, on precious names only: it enters the folders status sums up as `!! build/`.
+  // Fail-closed: an error or the deadline keeps the folder.
   const p = await runBounded(
     ["git", "-C", worktreePath, "ls-files", "-o", "-i", "--exclude-standard", "-z", "--", ...PRECIOUS_PATHSPECS],
     { stderr: "pipe", timeoutMs: 30_000 },
