@@ -14,7 +14,7 @@ import type { ProjectQuotaRow } from "../../shared/usage-shapes";
 import { createUsageRouter } from "../routes/usage";
 import { callWeight, listTranscripts } from "./project-calls";
 import { pointsPerHour, type QuotaHistorySample } from "./person-usage";
-import { projectQuota } from "./project-quota";
+import { PROJECT_QUOTA_TTL_MS, projectQuota, sharedProjectQuota } from "./project-quota";
 import { PROJECT_QUOTA_SCHEMA } from "../../tests/helpers/project-quota-schema";
 
 const QUOTA_MIGRATION = PROJECT_QUOTA_SCHEMA;
@@ -376,5 +376,22 @@ describe("a run on a node counts in the project of its card", () => {
     nodeCard(db, "node-task", idB, { tokens: 100_000 });
     const result = projectQuota(db, { now: NOW, historyFile: writeHistory(10), listTranscripts: NONE });
     expect(row(result.projects, "/proj/B")?.points7d).toBe(2.5);
+  });
+});
+
+describe("sharedProjectQuota", () => {
+  // A reader that only shows the quota must not recompute it: one run walks every
+  // transcript on the event loop, and the pause route asks once per project on
+  // every socket reconnect (2026-12-02: 203 runs in an hour, 10 s stalls).
+  test("one reading per minute per database, a fresh one after the minute", () => {
+    const db = makeDb();
+    const t0 = 1_800_000_000_000;
+    const first = sharedProjectQuota(db, t0);
+    expect(sharedProjectQuota(db, t0 + 30_000)).toBe(first);
+    expect(sharedProjectQuota(db, t0 + PROJECT_QUOTA_TTL_MS - 1)).toBe(first);
+    const later = sharedProjectQuota(db, t0 + PROJECT_QUOTA_TTL_MS);
+    expect(later).not.toBe(first);
+    expect(later.at).toBe(t0 + PROJECT_QUOTA_TTL_MS);
+    expect(sharedProjectQuota(makeDb(), t0)).not.toBe(later);
   });
 });
