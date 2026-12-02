@@ -12,6 +12,7 @@ import { Database } from 'bun:sqlite';
 import { readFileSync, readdirSync, mkdtempSync, writeFileSync, appendFileSync, mkdirSync, utimesSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
+import { TAIL_WINDOW_BYTES } from './jsonl-tail-window';
 import { createClaudeSessionTracker, type ClaudeSessionTracker } from './claude-session-tracker';
 
 const T0 = 1_700_000_000_000;
@@ -264,6 +265,31 @@ describe('ClaudeSessionTracker — JSONL recovery', () => {
     expect(s.jsonlOffset).toBe(events.length);
     await rec.waitForBroadcast();
     expect(rec.events.length).toBe(1);
+  });
+
+  it('a transcript far over the tail window is drained one bounded window per sweep, not loaded whole', async () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'tracker-jsonl-'));
+    const jsonlPath = join(tmp, 'session.jsonl');
+    const line = JSON.stringify({ type: 'user', message: { content: [{ type: 'text', text: 'x'.repeat(4000) }] } }) + '\n';
+    const lineBytes = Buffer.byteLength(line);
+    const lineCount = Math.ceil((40 * 1024 * 1024) / lineBytes);
+    writeFileSync(jsonlPath, line.repeat(lineCount));
+    const total = lineBytes * lineCount;
+
+    const db = freshDb();
+    seedSession(db, 'topic-a', 'cli-1', jsonlPath);
+    const trk = makeTracker(db, makeRecorder());
+
+    await trk.recoverFromJsonl(T0 + 10);
+    const afterFirst = trk.getSession('cli-1')!.jsonlOffset;
+    // One sweep consumes at most one window (16 MB), never the whole 40 MB backlog.
+    expect(afterFirst).toBeGreaterThan(0);
+    expect(afterFirst).toBeLessThanOrEqual(TAIL_WINDOW_BYTES);
+    expect(afterFirst).toBeLessThan(total);
+
+    // The backlog still drains completely over the following sweeps.
+    for (let i = 0; i < 5 && trk.getSession('cli-1')!.jsonlOffset < total; i++) await trk.recoverFromJsonl(T0 + 20 + i);
+    expect(trk.getSession('cli-1')!.jsonlOffset).toBe(total);
   });
 
   it('preserves a partial last line so it is consumed on the next call', async () => {
