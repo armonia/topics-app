@@ -63,9 +63,10 @@ describe("light-placement never reaches a fork PR", () => {
       expect(needsLine, `job "${job}" uses light-placement's label with no needs:`).not.toBeNull();
       expect(needsLine![1]).toContain("light-placement");
     }
-    // At least the nine light jobs this card moved (card e2e2c6c9): a regression that
+    // At least the eight light jobs still on the node (card e2e2c6c9 moved nine; card
+    // 2b82af89 took check and client-bundle to hosted runners): a regression that
     // strips every reference would pass this test for the wrong reason.
-    expect(checked).toBeGreaterThanOrEqual(9);
+    expect(checked).toBeGreaterThanOrEqual(8);
   });
 
   it("every job that needs light-placement carries a status function in its if:, never a bare success()", () => {
@@ -81,6 +82,6 @@ describe("light-placement never reaches a fork PR", () => {
       expect(ifLine, `job "${job}" needs light-placement but has no if:`).not.toBeNull();
       expect(ifLine![1]).toMatch(/\b(cancelled|success|failure|always)\(\)/);
     }
-    expect(checked).toBeGreaterThanOrEqual(9);
+    expect(checked).toBeGreaterThanOrEqual(8);
   });
 });
