@@ -43,9 +43,10 @@ export function createOverflow(ctx: DispatcherCtx) {
     try {
       const m = deps.overflowMachines().find((x) => x.id === task.machineId);
       if (!m || m.slots === undefined) return false;
-      const seats = effectiveSlots(m);
+      const running = deps.svc.countRunningOnMachine(task.machineId, task.id);
+      const seats = effectiveSlots(m, running);
       if (seats <= 0) return false;
-      return deps.svc.countRunningOnMachine(task.machineId, task.id) >= seats;
+      return running >= seats;
     } catch { return false; }
   }
   /**
@@ -145,7 +146,7 @@ export function createOverflow(ctx: DispatcherCtx) {
     if (!deps.overflowMachines) return false;
     let machines: OverflowMachine[] = [];
     try { machines = deps.overflowMachines(); } catch { return false; }
-    return machines.some((m) => m.id !== localId && !skipMachineIds?.includes(m.id) && m.online && machineLoad(m.id) < effectiveSlots(m));
+    return machines.some((m) => m.id !== localId && !skipMachineIds?.includes(m.id) && m.online && machineLoad(m.id) < effectiveSlots(m, machineLoad(m.id)));
   }
   function overflowBranchReady(t: Task): boolean | null {
     // A recorded branch that exists nowhere (the working tree is gone and it
