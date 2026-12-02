@@ -19,7 +19,7 @@ import { releaseWakingTasks } from "../services/tasks-wake";
 import { configureChannelOriginCards } from "../lib/channel-origin-cards";
 import { createCardAction } from "../schedule/card-action";
 import { createScheduledCardsService } from "../schedule/cards-service";
-import { createScheduleEngine, type TickResult } from "../schedule/engine";
+import { createScheduleEngine, DEFAULT_MAX_CONCURRENT, type TickResult } from "../schedule/engine";
 import { createCommandAction } from "../schedule/command-action";
 import { createAgentAction } from "../schedule/agent-action";
 import { createAgentChatDoor } from "../schedule/agent-chat-door";
@@ -199,6 +199,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   late.mailWaits = mailWaits;
   startMailInbox(ctx.db, scheduleDelivery.alert, scheduleNow, { onStored: mailWaits.onStored, nextWaitExpiry: mailWaits.nextExpiry, openWaits: mailWaits.openCount });
   const scheduleEngine = createScheduleEngine(ctx.db, {
+    maxConcurrent: () => { const set = Number(process.env.TOPICS_SCHEDULE_MAX_COMMANDS); return Number.isInteger(set) && set > 0 ? set : DEFAULT_MAX_CONCURRENT; },
     executors: { card: createCardAction(ctx.db, dispatcherSvc), command: commandAction.executor, ...(agentAction ? { agent: agentAction.executor } : {}) }, now: scheduleNow,
     // Outcomes leave the app and failures are counted after every tick (R22 to R24); the sweep never throws into the tick.
     onTick: () => { void scheduleDelivery.delivery.sweep().catch((error) => console.warn("[schedule] delivery sweep failed:", error)); },
