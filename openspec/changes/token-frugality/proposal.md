@@ -7,10 +7,10 @@ Ultimi 7 giorni (DB in sola lettura): 297 tentativi su 181 card, 56 card con pi�
 1. `task-dispatcher-carryover.ts`: un nuovo tentativo riprende il worktree del precedente, o un worktree nato dal suo ramo; il kickoff dice all'agente di continuare da `git log main..HEAD`.
 2. Guardia: se un tentativo `running` ha la sessione ancora occupata, il lancio torna in coda (niente doppioni).
 3. `subagent-launch.ts`: agent_type meccanici (scout, explore, research, reader, search) senza modello esplicito partono su sonnet; oracle, verifier e il resto restano su inherit.
-4. Fuori repo (`~/.claude/jarvis`, commit a parte): placement con attesa crescente e Codex leggero a Mac carico.
+4. Fuori repo (repo privato dell'harness, commit a parte): placement con attesa crescente e Codex leggero a Mac carico.
 
 ## Barra
-`bun test server/services/task-dispatcher-carryover.test.ts server/lib/subagent-launch.test.ts server/services/task-dispatcher*.test.ts` exit 0 · `~/.claude/jarvis/scripts/topics-gates-ci <dir>` exit 0.
+`bun test server/services/task-dispatcher-carryover.test.ts server/lib/subagent-launch.test.ts server/services/task-dispatcher*.test.ts` exit 0 · `topics-gates-ci <dir>` exit 0.
 
 ## Fuori
 Soglia di compattazione del contesto, modello delle risposte sui canali (decide Attilio). Fan-out (N tentativi paralleli voluti).
