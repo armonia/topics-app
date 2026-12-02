@@ -281,7 +281,7 @@ describe("worktree settings (worktree-standard T1)", () => {
     expect(resolveWorktreeMaxPerProject()).toBe(20);
     expect(resolveWorktreeDiskFloorGb()).toBe(12);
     expect(resolveCargoTargetMode()).toBe("shared");
-    expect(resolveGcForeign()).toBe("off");
+    expect(resolveGcForeign()).toBe("merged");
     expect(resolveWorktreeAbandonDays()).toBe(7);
   });
 
@@ -311,7 +311,7 @@ describe("worktree settings (worktree-standard T1)", () => {
     expect(resolveWorktreeMaxPerProject()).toBe(200);
     expect(resolveWorktreeDiskFloorGb()).toBe(1);
     expect(resolveCargoTargetMode()).toBe("shared");
-    expect(resolveGcForeign()).toBe("off");
+    expect(resolveGcForeign()).toBe("merged");
   });
 
   test("abandon days: setting, then the old env knob, then 7", () => {
