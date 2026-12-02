@@ -78,7 +78,7 @@ const SYSTEM_IT: Dict = {
   'system.startup.toolsCount': '{n} strumenti',
   'system.startup.skill.on': 'Intera',
   'system.startup.skill.name-only': 'Solo nome',
-  'system.startup.skill.user-invocable-only': 'Solo comando',
+  'system.startup.skill.user-invocable-only': 'Comando',
   'system.startup.skillControl': 'Come entra la skill {name}',
   'system.startup.serverSwitch': 'Carica {name} all’avvio',
   'system.startup.offNext': 'spento, dalla prossima sessione',
