@@ -2,6 +2,8 @@
  * The time cap of a background `run_command` lives in the wrapper: a watchdog
  * that stops a command at the deadline unless its group listens on a TCP port
  * (a service), and does nothing with no cap. Real shell, real processes.
+ *
+ * @covers RUNTIME-26
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
