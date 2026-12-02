@@ -10,6 +10,7 @@ import { clampBrowserStoreReapDays } from "../../shared/browser-store-reap";
 import { OUTPUT_LANGUAGES, DISCORD_DETAIL_LEVELS, AGENT_RUNTIMES } from "../../shared/types";
 import { normalizeWorktreeRoot, worktreeRootRefusal, type WorktreeRootRefusal } from "../lib/worktree-root-setting";
 import { normalizeTimeZone } from "../lib/device-time-zone";
+import { SUBAGENT_MODELS } from "../lib/subagent-launch";
 import { hasRootSentinel } from "../services/worktree-root-ledger";
 import { defaultWorktreeRootDir } from "../services/worktree-root";
 import { readdirSync } from "node:fs";
@@ -197,6 +198,11 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   // own zone, which is the default; a name is checked against the runtime's
   // ICU data before it is written, so a typo cannot reach a formatter later.
   timeZone: { kind: "string", normalize: normalizeTimeZone },
+  // Rule zero for a board task: the model every sub-agent spawned inside one
+  // uses instead of its agent profile's own choice (`resolveTaskSubagentModel`).
+  // Same closed set as `--model` on `spawn_agent` itself, so a typo cannot
+  // reach `resolveSubagentLaunch` as a silently-ignored string.
+  taskSubagentModel: { kind: "string", allow: new Set<string>(SUBAGENT_MODELS) },
 };
 
 /** Coerce+validate an incoming patch. Returns the clean patch or errors. */
