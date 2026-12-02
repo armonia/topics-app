@@ -72,6 +72,12 @@
           "breaking": false
         },
         {
+          "it": "domande a git asincrone e con scadenza (runBounded), golden MCP aggiornato",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "light-placement fork-safety: eight jobs on the node after check and client-bundle moved to hosted runners",
           "en": "",
           "scope": null
@@ -152,7 +158,24 @@
           "breaking": false
         },
         {
+          "it": "il nuovo tentativo riparte dal ramo del precedente, niente doppi lanci, scout su sonnet",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "disk-frugality: GC dei worktree esterni già su main di default, card in review già su main liberate, scadenza delle copie DB pre-riavvio, disk-budget-check --dry-run",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "carryover dichiara cosa copre",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Commenti in inglese come vuole il gate del repo",
           "en": "",
           "scope": null
         },
@@ -160,6 +183,12 @@
           "it": "disk-frugality: commenti in inglese come vuole il cancello del repo",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "niente percorsi dell'harness",
+          "en": "",
+          "scope": null,
+          "breaking": false
         },
         {
           "it": "disk-frugality: niente percorsi del harness nella change",
@@ -193,7 +222,24 @@
           "scope": null
         },
         {
+          "it": "si riprende un tentativo solo se il ramo è sicuro, il rinvio non pulisce il worktree ripreso",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "disk-frugality: nome in inglese riconosciuto dal cancello",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "commenti in inglese come vuole il gate",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "test carryover: git con l'ambiente isolato",
           "en": "",
           "scope": null
         },
@@ -218,9 +264,27 @@
           "scope": null
         },
         {
+          "it": "ripresa fail-closed, nel dubbio si riparte dalla base; scout sonnet solo sotto un genitore Claude",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "nome in inglese per il gate",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "Sweep delle card unpushed: ognuna giudicata su origin/main, landed+chiusa o unlanded",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "cartella del worktree sparita = si riparte da zero, il motivo nomina il ramo locale",
+          "en": "",
+          "scope": null,
+          "breaking": false
         },
         {
           "it": "Il bundle del nodo non si scarta più per una verifica uccisa dal tempo",

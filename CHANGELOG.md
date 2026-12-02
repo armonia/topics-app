@@ -24,6 +24,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 
 ### Sotto il cofano
 - **disk-budget** · la scadenza dei backup rispetta il minimo di 3 copie
+- domande a git asincrone e con scadenza (runBounded), golden MCP aggiornato
 - light-placement fork-safety: eight jobs on the node after check and client-bundle moved to hosted runners
 - Test unpushed-lands-settle: tag @covers LAND-14
 - Taste floor also lifts full Sonnet/Haiku ids, with tests
@@ -44,20 +45,30 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Verifica di Topics: la riga della pausa di una board resta finché la macchina non risponde (letta da topics_check_paused_pins)
 - **e2e** · aggiorna durate shard dal nightly del 2026-12-01 [skip ci]
 - **security** · accetta in baseline gli avvisi ws e minimatch comparsi il 01/12
+- il nuovo tentativo riparte dal ramo del precedente, niente doppi lanci, scout su sonnet
 - disk-frugality: GC dei worktree esterni già su main di default, card in review già su main liberate, scadenza delle copie DB pre-riavvio, disk-budget-check --dry-run
+- carryover dichiara cosa copre
+- Commenti in inglese come vuole il gate del repo
 - disk-frugality: commenti in inglese come vuole il cancello del repo
+- niente percorsi dell'harness
 - disk-frugality: niente percorsi del harness nella change
 - ci-impact: a wide PR change is cut to 24 specs (smoke + most reached) instead of the whole e2e tier; the lot runs the rest
 - disk-frugality: nessuna cartella rimossa o liberata con file ignorati suoi, commento sulla card in review liberata, TOPICS_BACKUP_KEEP minimo 3
 - Sessioni autonome: compattazione a 200k (CLAUDE_CODE_AUTO_COMPACT_WINDOW)
 - tetto di 15 min e GOMAXPROCS=4 sul typecheck (tsc nativi appesi saturavano il runner Hetzner)
 - Commenti in inglese, tipo dell'env
+- si riprende un tentativo solo se il ramo è sicuro, il rinvio non pulisce il worktree ripreso
 - disk-frugality: nome in inglese riconosciuto dal cancello
+- commenti in inglese come vuole il gate
+- test carryover: git con l'ambiente isolato
 - disk-frugality: test del controllo dei file ignorati legato a WORKTREE-STD-03, scenari aggiornati
 - disk-frugality: test della card in review compattati, eccezione di dimensione motivata per il runner del GC
 - disk-frugality: runner del GC di nuovo entro 800 righe, niente eccezione
 - disk-frugality: niente percorsi del harness nel commento del controllo
+- ripresa fail-closed, nel dubbio si riparte dalla base; scout sonnet solo sotto un genitore Claude
+- nome in inglese per il gate
 - Sweep delle card unpushed: ognuna giudicata su origin/main, landed+chiusa o unlanded
+- cartella del worktree sparita = si riparte da zero, il motivo nomina il ramo locale
 - Il bundle del nodo non si scarta più per una verifica uccisa dal tempo
 - check and client-bundle run on GitHub-hosted runners, off the shared node queue
 - Main di nuovo verde: fast-xml-parser 5.12.1 nella landing (GHSA-7cfw-w2rf-f3jc)
