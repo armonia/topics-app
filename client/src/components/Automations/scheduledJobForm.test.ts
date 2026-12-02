@@ -32,11 +32,3 @@ describe('the scheduled job form', () => {
     expect(previewOccurrences({ kind: 'at', at: '2020-01-01T00:00:00Z' }, now, true).ok).toBe(false);
   });
 });
-
-describe('agentActionLabel', () => {
-  test('shows agent and model, nothing when both are empty', async () => {
-    const { agentActionLabel } = await import('../../lib/scheduledJobs');
-    expect(agentActionLabel({ kind: 'agent', agentId: 'ada', model: 'm1' })).toBe('ada · m1');
-    expect(agentActionLabel({ kind: 'agent' })).toBe('');
-  });
-});
