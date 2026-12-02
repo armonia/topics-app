@@ -19,6 +19,7 @@ import { isPidAlive } from "../lib/pid-liveness";
 import { topicIdOfSubject } from "../../shared/attention";
 import { addToRecent, endFollow, followLog, followOf, pumpTail, startFollow } from "./processes-output";
 import { existsSync } from "fs";
+import { resolveCommandMaxMinutes } from "../services/app-settings";
 import { exitPathOf, loadProcessRegistry, logPathOf, pidStartTime, saveState, stderrPathOf, stdinPathOf, timeoutMarkPathOf } from "./processes-persist";
 import { broadcastScriptsUpdate, lastLineOf } from "./processes-snapshot";
 import { type ScriptProcess, isJobRun, isPersonRun, recentScripts, runningScripts, _broadcastCtx } from "./processes-state";
@@ -38,6 +39,7 @@ export function finishCommand(sp: ScriptProcess, how: { foundDead?: boolean } = 
   sp.tail = undefined;
   endFollow(sp);
   const code = readExitCode(exitPathOf(sp.processId));
+  if (cmd.capMinutes && !cmd.stopped && existsSync(timeoutMarkPathOf(sp.processId))) cmd.timedOut = true;
   if (cmd.stopped) { sp.status = "error"; sp.exitCode = -1; }
   else if (code === null) { sp.status = "error"; sp.exitCode = undefined; }
   else { sp.status = code === 0 ? "done" : "error"; sp.exitCode = code; }
@@ -263,6 +265,7 @@ export function requestWakeFor(sp: ScriptProcess): void {
     topicId: cmd.topicId,
     label: sp.scriptName,
     exitCode: sp.exitCode ?? null,
+    ...(cmd.timedOut && cmd.capMinutes ? { timedOutAfterMinutes: cmd.capMinutes } : {}),
     startedAt: sp.startedAt,
     durationMs: ended - Date.parse(sp.startedAt),
     lines: sp.output.slice(-WAKE_TAIL_LINES),
@@ -321,7 +324,9 @@ export function startCommandProcess(input: {
 }): { processId: string; scriptName: string; pid: number | null; startedAt: string; wake: boolean } | null {
   const o = adoptedByParent(input);
   const processId = crypto.randomUUID();
-  const argv = commandArgv(o.command, exitPathOf(processId), commandProcessGroupStopPath(processId));
+  // A person's run is theirs to end; the cap is for what an agent starts.
+  const capMinutes = o.origin === "person" ? 0 : resolveCommandMaxMinutes();
+  const argv = commandArgv(o.command, exitPathOf(processId), commandProcessGroupStopPath(processId), process.platform, { markPath: timeoutMarkPathOf(processId), seconds: capMinutes * 60 });
   if (!argv) return null; // no POSIX shell here (Windows)
   // The environment of the agent's own Bash, not the server's: its secrets
   // would reach the log, the panel and the wake row (`lib/agent-env.ts`).
@@ -367,7 +372,7 @@ export function startCommandProcess(input: {
     processId, scriptName: commandLabel(o.command, o.description), command: o.command, projectPath: o.projectPath,
     status: "running", pid: proc.pid, pidLstart: pidStartTime(proc.pid), startedAt,
     output: [], outputBytes: 0, proc, source: "command",
-    cmd: { sessionKey: o.sessionKey, topicId: o.topicId, wake: o.wake && !!o.topicId, ...(o.origin ? { origin: o.origin } : {}), ...stdoutFile },
+    cmd: { sessionKey: o.sessionKey, topicId: o.topicId, wake: o.wake && !!o.topicId, ...(capMinutes ? { capMinutes } : {}), ...(o.origin ? { origin: o.origin } : {}), ...stdoutFile },
   };
   runningScripts.set(processId, sp);
   followLog(sp, logPath, 0);
