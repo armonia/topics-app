@@ -247,6 +247,7 @@
         "scripts/test-junit.ts",
     "scripts/disk-report.ts",        // `bun run report:disk`
     "scripts/cloud-probe.ts",        // `bun scripts/cloud-probe.ts [dir...]`, exit 0 when every cloud login can open sessions
+    "scripts/ci-latency.ts",         // `bun run ci:latency`: p50/p90 of the CI verdict over the last 20 PR runs
     "scripts/primary.ts",            // `bun run primary switch <machine>`: hands the primary over
     "scripts/primary-switch-probe.ts", // `bun scripts/primary-switch-probe.ts --db <copy>`: the switch bar on a copy of a real DB
     "scripts/primary-working-set.ts", // `bun run scripts/primary-working-set.ts [--db <path>] [--media <dir>]`: the media list for `rsync --files-from`
