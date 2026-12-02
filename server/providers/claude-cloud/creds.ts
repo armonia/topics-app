@@ -66,6 +66,40 @@ export function resolveCloudAccount(
   return alt;
 }
 
+/** Dedicated login folders (`CLAUDE_CONFIG_DIR=<dir> claude auth login --claudeai`), colon separated. Empty = none. */
+export function cloudConfigDirs(env: NodeJS.ProcessEnv = process.env): string[] {
+  return (env.TOPICS_CLAUDE_CLOUD_CONFIG_DIRS ?? "").split(":").map((d) => d.trim()).filter(Boolean);
+}
+
+export interface DirLogin {
+  dir: string;
+  accessToken: string;
+  scopes: string[];
+  expiresAt: number | null;
+}
+
+/** Reads the credentials the official CLI keeps in a folder of its own. The CLI renews them, never Topics. */
+export function readDirLogin(dir: string): DirLogin | null {
+  try {
+    const j = JSON.parse(readFileSync(join(dir, ".credentials.json"), "utf8")).claudeAiOauth;
+    if (!j?.accessToken) return null;
+    return { dir, accessToken: j.accessToken, scopes: j.scopes ?? [], expiresAt: typeof j.expiresAt === "number" ? j.expiresAt : null };
+  } catch {
+    return null;
+  }
+}
+
+export const dirLoginCanOpenSessions = (l: DirLogin | null): l is DirLogin => !!l && hasSessionScopes(l.scopes);
+
+/** The first folder whose login can open sessions. */
+export function pickDirLogin(dirs: string[]): DirLogin | null {
+  for (const d of dirs) {
+    const l = readDirLogin(d);
+    if (dirLoginCanOpenSessions(l)) return l;
+  }
+  return null;
+}
+
 const orgCache = new Map<string, string>();
 
 async function orgFor(account: string | undefined, token: string): Promise<string> {
@@ -89,6 +123,12 @@ export function credentialsFor(account?: string): () => Promise<CloudCredentials
   return async () => {
     // A fake API (e2e) never sees the real token.
     if (!cloudApiIsReal()) return { accessToken: "e2e-fake", orgUuid: "e2e-fake", accountId: "e2e-fake" };
+    const dirs = cloudConfigDirs();
+    if (dirs.length > 0) {
+      const l = pickDirLogin(dirs);
+      if (!l) throw new Error("nessuna cartella di login dedicata può aprire sessioni cloud");
+      return { accessToken: l.accessToken, orgUuid: await orgFor(l.dir, l.accessToken), accountId: l.dir };
+    }
     const chosen = resolveCloudAccount(account);
     const { accessToken } = chosen ? accountOAuth(chosen) : await keychainOAuth();
     return { accessToken, orgUuid: await orgFor(chosen, accessToken), accountId: chosen ?? "keychain" };

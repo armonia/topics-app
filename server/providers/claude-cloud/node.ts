@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import type { BundleResult, CreateRunBody, NodeRunComment, NodeRunReport } from "../../services/node-client";
 import { CloudApi, CloudRepoAccessError, CloudSetupError, cloudApiIsReal, type CloudEvent } from "./api";
 import { isPermissionAsk } from "./events";
+import { cloudConfigDirs, pickDirLogin } from "./creds";
 import { runBounded } from "../../lib/bounded-spawn";
 import { runGit } from "../../lib/run-git";
 
@@ -26,6 +27,9 @@ export const CLOUD_NODE_TOKEN = "claude-cloud";
  * same credential `claude --cloud` uses. `TOPICS_CLAUDE_CLOUD=0` switches it off.
  */
 export function cloudCredentialsPresent(): boolean {
+  if (process.env.TOPICS_CLAUDE_CLOUD === "0") return false;
+  // Dedicated login folders (setting): the Keychain is not involved, so any platform will do.
+  if (cloudConfigDirs().length > 0) return pickDirLogin(cloudConfigDirs()) !== null;
   if (process.platform !== "darwin" || process.env.TOPICS_CLAUDE_CLOUD === "0") return false;
   // The test server does not read the login Keychain (test-server.ts): no cloud there.
   if (process.env.TOPICS_CREDENTIALS_KEYCHAIN === "0") return false;
@@ -381,6 +385,8 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
     ({ id, author: "system", kind: "service", createdAt: new Date().toISOString(), content });
 
   return {
+    /** Sessions this server started that are not finished: what the tray counts as live. */
+    liveCount(): number { return [...runs.values()].filter((r) => !r.done && !r.finished && !r.refused).length; },
     /** The last definite answer on the account's cloud environment: `null` = none yet. */
     environmentReady(): { ok: boolean; reason: string } | null {
       return envReady ? { ok: envReady.ok, reason: envReady.reason } : null;

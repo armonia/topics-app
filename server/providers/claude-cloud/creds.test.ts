@@ -7,7 +7,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { resolveCloudAccount } from "./creds";
+import { cloudConfigDirs, pickDirLogin, resolveCloudAccount } from "./creds";
 
 const FULL = ["user:inference", "user:profile", "user:sessions:claude_code"];
 
@@ -47,5 +47,28 @@ describe("resolveCloudAccount", () => {
 
   test("no configured account: Keychain login", () => {
     expect(resolveCloudAccount(undefined, "/nonexistent")).toBeUndefined();
+  });
+});
+
+describe("dedicated login folders", () => {
+  const login = (scopes: string[], accessToken = "tok") => {
+    const d = mkdtempSync(join(tmpdir(), "cloud-dir-"));
+    writeFileSync(join(d, ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken, scopes, expiresAt: 1 } }));
+    return d;
+  };
+
+  test("the list comes from the setting, empty by default", () => {
+    expect(cloudConfigDirs({})).toEqual([]);
+    expect(cloudConfigDirs({ TOPICS_CLAUDE_CLOUD_CONFIG_DIRS: "/a: /b::" })).toEqual(["/a", "/b"]);
+  });
+
+  test("a setup-token folder is skipped, the first full login wins", () => {
+    const inferenceOnly = login(["user:inference"]);
+    const full = login(FULL, "full");
+    expect(pickDirLogin([inferenceOnly, full])?.accessToken).toBe("full");
+    expect(pickDirLogin([inferenceOnly])).toBeNull();
+    expect(pickDirLogin(["/nonexistent-dir"])).toBeNull();
+    rmSync(inferenceOnly, { recursive: true });
+    rmSync(full, { recursive: true });
   });
 });
