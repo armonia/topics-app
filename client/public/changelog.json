@@ -1,9 +1,32 @@
 [
   {
+    "version": "2.5.52",
+    "date": "2026-12-02",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "la scadenza dei backup rispetta il minimo di 3 copie",
+          "en": "",
+          "scope": "disk-budget",
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.51",
     "date": "2026-12-02",
     "sections": {
       "new": [
+        {
+          "it": "time cap on background run_command, services exempt",
+          "en": "",
+          "scope": "processes",
+          "breaking": false
+        },
         {
           "it": "command concurrency cap 32 by default, setting TOPICS_SCHEDULE_MAX_COMMANDS",
           "en": "",
@@ -44,6 +67,26 @@
           "breaking": false
         },
         {
+          "it": "disk-frugality: GC dei worktree esterni già su main di default, card in review già su main liberate, scadenza delle copie DB pre-riavvio, disk-budget-check --dry-run",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "disk-frugality: commenti in inglese come vuole il cancello del repo",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "disk-frugality: niente percorsi del harness nella change",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "disk-frugality: nessuna cartella rimossa o liberata con file ignorati suoi, commento sulla card in review liberata, TOPICS_BACKUP_KEEP minimo 3",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Sessioni autonome: compattazione a 200k (CLAUDE_CODE_AUTO_COMPACT_WINDOW)",
           "en": "",
           "scope": null
@@ -60,9 +103,45 @@
           "scope": null
         },
         {
+          "it": "disk-frugality: nome in inglese riconosciuto dal cancello",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "disk-frugality: test del controllo dei file ignorati legato a WORKTREE-STD-03, scenari aggiornati",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "disk-frugality: test della card in review compattati, eccezione di dimensione motivata per il runner del GC",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "disk-frugality: runner del GC di nuovo entro 800 righe, niente eccezione",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "disk-frugality: niente percorsi del harness nel commento del controllo",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Il bundle del nodo non si scarta più per una verifica uccisa dal tempo",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Main di nuovo verde: fast-xml-parser 5.12.1 nella landing (GHSA-7cfw-w2rf-f3jc)",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "declare the requirement covered by the command cap test",
+          "en": "",
+          "scope": "processes",
+          "breaking": false
         }
       ]
     }
