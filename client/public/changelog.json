@@ -1,5 +1,37 @@
 [
   {
+    "version": "2.5.60",
+    "date": "2026-12-02",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "contesto-e-memoria, avvio delle sessioni misurato e governato da Topics, memoria in un sistema solo",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "openspec contesto-e-memoria: anche gli strumenti, con peso, uso misurato e leva in Sistema › Strumenti (T4)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Sistema › Harness: avvio delle sessioni misurato strato per strato, con gli interruttori (T1 di contesto-e-memoria)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Avvio delle sessioni: nomi che il cancello dei nomi riconosce come inglesi (scaleToTotal, SWITCH_RULE, block, baseTools, byWeight)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.59",
     "date": "2026-12-02",
     "sections": {
