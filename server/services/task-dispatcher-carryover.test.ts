@@ -2,6 +2,9 @@
  * Riproduce il giro misurato a fine 2026-11: la card torna in coda dopo un
  * commit e ogni nuovo lancio apriva un worktree da zero. Prima: N lanci = N
  * worktree nuovi; dopo: N lanci = 1 worktree, ripreso.
+ *
+ * @covers KANBAN-07
+ * @covers WORKTREE-09
  */
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
