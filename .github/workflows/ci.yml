@@ -481,6 +481,11 @@ jobs:
       # invece di scoprirne una per giro.
       - name: Typecheck (client + server ratchet + e2e)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        # 02/12/2026: 4 tsc nativi (TS7) rimasti al 92-123% CPU per 1h42 e poi 12h
+        # sul runner Hetzner (load15 fino a 130): un tetto al passo li fa morire.
+        timeout-minutes: 15
+        env:
+          GOMAXPROCS: '4'
         run: bun run typecheck
 
       # The ROOT `lint`, run from the repo root, and both halves of that matter.

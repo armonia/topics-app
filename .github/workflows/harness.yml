@@ -1,0 +1,47 @@
+name: harness
+
+# The checks of the harness module, and only when it changes. The module has no
+# build and is never part of the app release: its proof is the hook test and the
+# workflow tests next to the files.
+
+on:
+  pull_request:
+    paths:
+      - "harness/**"
+      - ".github/workflows/harness.yml"
+  push:
+    branches: [main]
+    paths:
+      - "harness/**"
+      - ".github/workflows/harness.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: harness-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  harness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: harness
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Hooks
+        run: |
+          set -e
+          for t in harness/hooks/*-test.sh; do bash "$t"; done
+
+      - name: Workflows
+        run: |
+          set -e
+          for t in harness/workflows/*.test.mjs; do node "$t"; done

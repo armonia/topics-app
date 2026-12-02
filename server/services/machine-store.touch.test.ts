@@ -49,3 +49,18 @@ describe("markNodeOffline", () => {
     expect(machines.markNodeOffline("non-esiste")).toBeNull();
   });
 });
+
+describe("the reported free RAM", () => {
+  it("is kept, cleared by a null report, and dropped when too old", () => {
+    const { machines } = store();
+    const node = machines.upsertNode({ hostname: "pc:3394", name: "PC", baseUrl: "http://127.0.0.1:3394" });
+    expect(machines.recordReported(node.id, { freeMemoryMb: 9000 })!.freeMemoryMb).toBe(9000);
+    expect(machines.recordReported(node.id, { freeMemoryMb: null })!.freeMemoryMb).toBeUndefined();
+    machines.recordReported(node.id, { freeMemoryMb: 9000 });
+    const realNow = Date.now;
+    try {
+      Date.now = () => realNow() + 10 * 60_000;
+      expect(machines.recordReported(node.id, {})!.freeMemoryMb).toBeUndefined();
+    } finally { Date.now = realNow; }
+  });
+});

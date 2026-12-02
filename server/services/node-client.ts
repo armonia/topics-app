@@ -282,6 +282,8 @@ export interface NodeVersion {
   worktreeStandard: boolean;
   /** The name the node gives itself; `null` on a node built before it said so. */
   hostname: string | null;
+  /** Free RAM in MB the node reports; `null` on a node built before it said so. */
+  freeMemoryMb?: number | null;
 }
 
 export interface NodeWorktreeReport {
@@ -690,7 +692,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
     },
 
     async readVersion({ baseUrl, token }) {
-      const out = await callJson<{ version?: unknown; worktreeStandard?: unknown; hostname?: unknown }>(
+      const out = await callJson<{ version?: unknown; worktreeStandard?: unknown; hostname?: unknown; freeMemoryMb?: unknown }>(
         `${baseUrl}/api/version`,
         { method: "GET", headers: headersFor(token) },
         "read version",
@@ -699,6 +701,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
         version: typeof out.version === "string" && out.version ? out.version : null,
         worktreeStandard: out.worktreeStandard === 1,
         hostname: cleanReportedName(out.hostname),
+        freeMemoryMb: typeof out.freeMemoryMb === "number" && Number.isFinite(out.freeMemoryMb) && out.freeMemoryMb >= 0 ? out.freeMemoryMb : null,
       };
     },
 
