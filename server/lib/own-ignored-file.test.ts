@@ -7,12 +7,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
+import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { findOwnIgnoredFile, firstOwnIgnored, ignoredPaths } from "./own-ignored-file";
 
-// Repo vero in una cartella temporanea: `build/` e `node_modules/` ignorati come cartelle intere.
+// A real repo in a temp folder: `build/` and `node_modules/` ignored as whole folders.
 function repoWith(files: Record<string, string>): string {
   const d = mkdtempSync(join(tmpdir(), "own-ign-repo-"));
-  const git = (...a: string[]) => spawnSync("git", ["-C", d, ...a], { stdio: "ignore" });
+  const git = (...a: string[]) => spawnSync("git", ["-C", d, ...a], { stdio: "ignore", env: gitEnv() });
   git("init", "-q");
   writeFileSync(join(d, ".gitignore"), "build/\nnode_modules/\n.cache/\n");
   git("add", ".gitignore");
