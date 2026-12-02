@@ -14,7 +14,7 @@ import { CalendarClock, ChevronDown, ChevronRight, Pause, Pencil, Play, Plus, Tr
 import { useLocale, useT } from '../../hooks/useT';
 import { useConfirm } from '../../hooks/useConfirm';
 import { boardApi, type BoardProjectRef } from '../../lib/board';
-import { previewOccurrences, type JobRun, type ScheduledJob } from '../../lib/scheduledJobs';
+import { agentActionLabel, previewOccurrences, type JobRun, type ScheduledJob } from '../../lib/scheduledJobs';
 import { Segmented } from '../Shared/Segmented';
 import { Select } from '../Shared/Select';
 import { Button, IconButton } from '../../ui/primitives/Button';
@@ -96,7 +96,7 @@ function JobRow({ job, data, onEdit, onRemove }: { job: ScheduledJob; data: Sche
         <div className="min-w-0 flex-1 basis-48">
           <div className="truncate text-compact font-medium text-app-text" data-testid="sj-name">{job.name}</div>
           <div className="truncate text-mini text-app-text-muted">
-            {tr(`sj.action.${job.action.kind}`)} · {rule}
+            {tr(`sj.action.${job.action.kind}`)}{agentActionLabel(job.action) && <span data-testid="sj-agent"> {agentActionLabel(job.action)}</span>} · {rule}
             {' · '}{job.enabled ? (job.nextRunAt ? tr('sj.next', { when: when(job.nextRunAt) }) : tr('sj.noNext')) : tr('sj.paused')}
           </div>
         </div>

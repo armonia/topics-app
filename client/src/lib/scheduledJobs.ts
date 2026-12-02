@@ -12,7 +12,7 @@ export type { JobSchedule } from '../../../shared/schedule';
 export type JobAction =
   | { kind: 'command'; argv: string[]; cwd?: string | null; stdin?: string | null; env?: Record<string, string>; timeoutSec?: number }
   | { kind: 'card'; text: string }
-  | { kind: 'agent' };
+  | { kind: 'agent'; agentId?: string | null; model?: string | null };
 
 export interface JobRun {
   id: string;
@@ -98,6 +98,12 @@ export function splitCommand(line: string): string[] {
   const pattern = /"([^"]*)"|'([^']*)'|(\S+)/g;
   for (let m = pattern.exec(line); m; m = pattern.exec(line)) words.push(m[1] ?? m[2] ?? m[3] ?? '');
   return words;
+}
+
+/** The agent and model an agent job declares, for the list row (empty = the defaults, nothing to show). */
+export function agentActionLabel(action: JobAction): string {
+  if (action.kind !== 'agent') return '';
+  return [action.agentId, action.model].filter(Boolean).join(' · ');
 }
 
 /** The inverse of `splitCommand`, for showing an argv in one line. */
