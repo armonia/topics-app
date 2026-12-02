@@ -210,6 +210,23 @@ describe("worktree-manager.del(): la cartella prima della riga", () => {
     expect(deleted).toEqual(["w9"]);
   }, 10_000);
 
+  test("rinomina in stage da uno scarto a un file vero: la rimozione automatica rifiuta", async () => {
+    const absPath = mount("junk-rename");
+    mkdirSync(join(absPath, "graphify-out"), { recursive: true });
+    writeFileSync(join(absPath, "graphify-out", "a"), "lavoro vero\n");
+    git(absPath, "add", "-A");
+    git(absPath, "commit", "-q", "-m", "scarto tracciato");
+    expect(git(absPath, "mv", "graphify-out/a", "real.ts").code).toBe(0);
+    const { m, deleted } = manager({ id: "w10", absPath, branchName: "topics/junk-rename" });
+
+    let thrown: unknown = null;
+    try { await m.delete("w10"); } catch (err) { thrown = err; }
+
+    expect(thrown).toBeInstanceOf(WorktreeOperationError);
+    expect(readFileSync(join(absPath, "real.ts"), "utf-8")).toBe("lavoro vero\n");
+    expect(deleted).toEqual([]);
+  }, 10_000);
+
   test("lo scarto esplicito dell'umano (discard) resta com'era: cartella sporca e ramo vanno", async () => {
     const absPath = mount("human-discard");
     writeFileSync(join(absPath, "README.md"), "da buttare\n");
