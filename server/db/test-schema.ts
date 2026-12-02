@@ -318,7 +318,8 @@ export const APP_SETTINGS_DDL = `CREATE TABLE IF NOT EXISTS app_settings (
   claude_worktree_hooks TEXT,
   worktree_quarantine_days INTEGER,
   command_max_minutes INTEGER,
-  time_zone TEXT
+  time_zone TEXT,
+  task_subagent_model TEXT
 );
 INSERT OR IGNORE INTO app_settings (id, auto_dispatch) VALUES (1, 0);`;
 
