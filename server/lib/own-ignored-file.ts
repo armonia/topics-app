@@ -4,7 +4,7 @@
  * deletes ignored files, and some of them are the only copy (`.env*`,
  * `.claude/settings.local.json`, `.claude-task-summary.md`, test databases).
  *
- * Kept in sync with `~/.claude/jarvis/scripts/wt-concluse` (`REGEN`,
+ * Kept in sync with the `wt-concluse` script of the maintainer tools (`REGEN`,
  * `ignored_own`): same regenerable list, same "identical copy in the main
  * checkout does not count" rule. Change one, change the other.
  */
