@@ -1,6 +1,8 @@
 /**
  * A job on trial (shadow) belongs to the external engine: the agent tools list
  * it apart and refuse to pause or delete it (R33).
+ *
+ * @covers SCHED-01
  */
 import { describe, expect, test } from "bun:test";
 import { callDeleteScheduledJob, callListScheduledJobs, callPauseScheduledJob } from "./schedule-tools";
