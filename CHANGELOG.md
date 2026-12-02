@@ -2,6 +2,14 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.60 — 2026-12-02
+
+### Sotto il cofano
+- contesto-e-memoria, avvio delle sessioni misurato e governato da Topics, memoria in un sistema solo
+- openspec contesto-e-memoria: anche gli strumenti, con peso, uso misurato e leva in Sistema › Strumenti (T4)
+- Sistema › Harness: avvio delle sessioni misurato strato per strato, con gli interruttori (T1 di contesto-e-memoria)
+- Avvio delle sessioni: nomi che il cancello dei nomi riconosce come inglesi (scaleToTotal, SWITCH_RULE, block, baseTools, byWeight)
+
 ## 2.5.59 — 2026-12-02
 
 ### Sotto il cofano
