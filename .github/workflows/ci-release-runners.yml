@@ -1,0 +1,46 @@
+name: Release the CI runners
+
+# Gives the permanent node's runners (and the PC's idle ones) back once a CI run
+# has completed. It used to be a job of the CI run itself, which put a hosted-runner
+# queue wait inside the verdict: whoever waited for "all checks finished" waited
+# for a cleanup (card 342ba423). As its own workflow it is no check of the pull
+# request. A booking this misses is dropped by the next booking and by the hourly
+# sweeper (hcloud-sweeper.yml).
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: scripts/ci-permanent-reserve.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Give the runners of the finished run back
+        env:
+          GH_TOKEN: ${{ secrets.RUNNER_ADMIN_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -uo pipefail
+          lab="pn-${RUN_ID}-${RUN_ATTEMPT}"
+          bash scripts/ci-permanent-reserve.sh release "$lab"
+          bash scripts/ci-permanent-reserve.sh release "$lab-prep"
+          echo "permanent node runners released ($lab)"
+          # The PC's runners of this run that took no shard go too. An API hiccup is a
+          # warning, not a red job: the sweeper retries.
+          api="https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runners"
+          { curl -fsS -H "Authorization: Bearer $GH_TOKEN" "$api?per_page=100" \
+            | jq -r --arg q "pc-${RUN_ID}-" '.runners[] | select((.name | startswith($q)) and (.busy | not)) | .id' \
+            | while read -r id; do
+                curl -fsS -X DELETE -H "Authorization: Bearer $GH_TOKEN" "$api/$id" && echo "removed runner $id"
+              done; } || echo "::warning::PC runners of this run not removed: the sweeper does it"

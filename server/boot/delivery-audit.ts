@@ -8,6 +8,7 @@ import { releaseHoldIfEngineFree, releaseHoldIfFreed } from "../providers/native
 import { engineHasFreeAccount } from "../providers/native/base-url";
 import { existsSync } from "fs";
 import { projectIdForPath } from "../services/tasks";
+import { settleUnpushedCards } from "../services/unpushed-lands-settle";
 import { mainPushGit, sweepUnpushedMains } from "../services/main-on-origin";
 import { pruneDeliveryRefs, DELIVERY_REF_RETENTION_DAYS } from "../services/delivery-ref-keep";
 import { pruneLandCarryRefs } from "../services/land-carry";
@@ -173,21 +174,37 @@ export function bootDeliveryAudit(scope: AfterReattach) {
   const sweepUnpushedLands = async () => {
     const repos = new Set<string>();
     try { for (const d of listSelectableProjectDirs()) repos.add(d); } catch { /* best-effort */ }
+    const pendingAfter: Array<Promise<void>> = [];
     const pending = ctx.db.prepare(
-      "SELECT id, project_id FROM tasks WHERE landing_state = 'unpushed' AND archived = 0",
-    ).all() as Array<{ id: string; project_id: string }>;
-    await sweepUnpushedMains([...repos], (repo, n) => {
+      "SELECT id, project_id, delivery_commit FROM tasks WHERE landing_state = 'unpushed' AND archived = 0",
+    ).all() as Array<{ id: string; project_id: string; delivery_commit: string | null }>;
+    const afterPush = async (repo: string, n: number) => {
       const pid = projectIdForPath(repo);
       if (n > 0) console.log(`[land-push] ${n} commit di main portati su origin { repo: ${repo} }`);
-      for (const t of pending.filter((p) => p.project_id === pid)) {
-        dispatcherSvc.recordLandingState({ taskId: t.id, state: "landed", checkedAt: new Date().toISOString(), witnessed: true });
-        try {
-          dispatcherSvc.addComment({ taskId: t.id, author: "system", kind: "service", content: "Main portato su origin: il land ora è anche su GitHub." });
-        } catch { /* the line is a courtesy */ }
-        const cur = dispatcherSvc.get(t.id)?.task;
+      const cards = pending.filter((p) => p.project_id === pid).map((p) => ({ id: p.id, deliveryCommit: p.delivery_commit }));
+      const announce = (id: string, content: string) => {
+        try { dispatcherSvc.addComment({ taskId: id, author: "system", kind: "service", content }); } catch { /* the line is a courtesy */ }
+        const cur = dispatcherSvc.get(id)?.task;
         if (cur) broadcastToAll({ type: "task:updated", projectId: pid, task: cur } as Parameters<typeof broadcastToAll>[0]);
-      }
-    }, mainPushGit).then((out) => {
+      };
+      // Each card is judged against the main that is now on origin: a push of main does not prove the card's own merge is in it.
+      await settleUnpushedCards({
+        repo,
+        cards,
+        onLanded: (c) => {
+          const checkedAt = new Date().toISOString();
+          dispatcherSvc.recordLandingState({ taskId: c.id, state: "landed", checkedAt, witnessed: true });
+          dispatcherSvc.settleLanded({ taskId: c.id, by: "system", reason: "landed: the merge is on origin/main" });
+          announce(c.id, "Main portato su origin: il land ora è anche su GitHub.");
+        },
+        onUnlanded: (c) => {
+          dispatcherSvc.recordLandingState({ taskId: c.id, state: "unlanded", checkedAt: new Date().toISOString() });
+          announce(c.id, "Main è su origin, ma il merge di questa card non c'è: il lavoro non è su main. La card resta aperta.");
+        },
+      });
+    };
+    await sweepUnpushedMains([...repos], (repo, n) => { pendingAfter.push(afterPush(repo, n)); }, mainPushGit).then(async (out) => {
+      await Promise.all(pendingAfter.splice(0));
       for (const o of out) {
         const reason = o.result.ok ? "" : o.result.reason;
         if (reason && reason !== lastRefusal.get(o.repo)) console.warn(`[land-push] ${o.repo}: ${reason}`);

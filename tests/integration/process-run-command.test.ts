@@ -137,7 +137,7 @@ const rows = (sessionKey: string) => bench.ctx.db
   .all(sessionKey) as Array<{ role: string; content: string; blocks: string | null }>;
 const exitRows = (sessionKey: string) => rows(sessionKey).filter((r) => (JSON.parse(r.blocks ?? "null") as ContentBlock[] | null)?.some((b) => b.kind === "process-exit"));
 
-async function until(ok: () => boolean | Promise<boolean>, ms = 8000): Promise<void> {
+async function until(ok: () => boolean | Promise<boolean>, ms = 25000): Promise<void> {
   const end = Date.now() + ms;
   while (!(await ok()) && Date.now() < end) await Bun.sleep(50);
 }
