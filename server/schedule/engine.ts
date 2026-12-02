@@ -249,6 +249,35 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
     }).immediate();
   }
 
+  /** Calendar day of an instant in a zone, as YYYY-MM-DD. */
+  const dayIn = (at: Date, zone: string) => new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
+
+  /**
+   * The occurrence to store after the zone changed, with one run per calendar day
+   * of the new zone for crons that run at most once a day: a day already served
+   * there is not served twice (Rome to London would fire 19:20Z and again 20:20Z),
+   * and a day whose stored occurrence has not run yet is not lost (Rome to Dubai
+   * in the evening). A cron that runs several times a day keeps every slot.
+   */
+  function rebaseLocalOccurrence(jobId: string, schedule: JobSchedule, zone: string, instant: Date, storedNext: Date): Date | null {
+    let next = nextOccurrence(schedule, instant, resolveLocal);
+    if (!next) return null;
+    const probe = [next];
+    for (let i = 0; i < 2; i++) { const more = nextOccurrence(schedule, probe[probe.length - 1]!, resolveLocal); if (!more) break; probe.push(more); }
+    const severalPerDay = probe.some((at, i) => i > 0 && dayIn(at, zone) === dayIn(probe[i - 1]!, zone));
+    if (severalPerDay) return next;
+    const served = db.query(`SELECT MAX(scheduled_for) AS at FROM scheduled_job_runs
+      WHERE job_id = ? AND status != 'missed' AND occurrence_key NOT LIKE 'manual:%'`).get(jobId) as { at: string | null } | null;
+    const lastServedDay = served?.at ? dayIn(new Date(served.at), zone) : null;
+    for (let guard = 0; next && lastServedDay && dayIn(next, zone) === lastServedDay && guard < 3; guard++) {
+      next = nextOccurrence(schedule, next, resolveLocal);
+    }
+    // The stored occurrence still falls on a day of the new zone that has not run and the new one skips it: keep it.
+    const storedDay = dayIn(storedNext, zone);
+    if (next && storedDay !== lastServedDay && dayIn(next, zone) > storedDay) return storedNext;
+    return next;
+  }
+
   /**
    * A `local` cron follows the user, but `next_run_at` is an instant fixed when it
    * was calculated. When the zone resolved now differs from the one saved next to
@@ -259,16 +288,16 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
    * (written before the column) just adopts the current one.
    */
   function recalculateLocalCrons(instant: Date) {
-    const rows = db.query(`SELECT id, schedule_json, next_run_zone FROM scheduled_jobs
+    const rows = db.query(`SELECT id, schedule_json, next_run_zone, next_run_at FROM scheduled_jobs
       WHERE enabled = 1 AND deleted_at IS NULL AND next_run_at > ? AND json_extract(schedule_json, '$.kind') = 'cron'`)
-      .all(instant.toISOString()) as { id: string; schedule_json: string; next_run_zone: string | null }[];
+      .all(instant.toISOString()) as { id: string; schedule_json: string; next_run_zone: string | null; next_run_at: string }[];
     for (const row of rows) {
       try {
         const schedule = JSON.parse(row.schedule_json) as JobSchedule;
         const zone = zoneUsedBy(schedule, resolveLocal);
         if (!zone || zone === row.next_run_zone) continue;
         // Not the zone it was calculated in, and not known: only the label moves.
-        const next = row.next_run_zone === null ? null : nextOccurrence(schedule, instant, resolveLocal);
+        const next = row.next_run_zone === null ? null : rebaseLocalOccurrence(row.id, schedule, zone, instant, new Date(row.next_run_at));
         db.prepare("UPDATE scheduled_jobs SET next_run_at = COALESCE(?, next_run_at), next_run_zone = ?, updated_at = ? WHERE id = ?")
           .run(next ? next.toISOString() : null, zone, instant.toISOString(), row.id);
       } catch (error) {
