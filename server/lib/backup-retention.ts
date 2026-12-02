@@ -22,12 +22,16 @@ export interface BackupEntryStat {
 }
 
 const DEFAULT_KEEP = 3;
+/** Floor for a positive `TOPICS_BACKUP_KEEP`: never fewer than 3 copies (1 or 2 become 3). Zero or negative still disables pruning, which keeps everything. */
+export const MIN_KEEP = 3;
 
 export function backupKeepCount(env: NodeJS.ProcessEnv = process.env): number {
   const raw = env.TOPICS_BACKUP_KEEP;
   if (raw === undefined || raw === "") return DEFAULT_KEEP;
   const n = Number(raw);
-  return Number.isFinite(n) ? Math.floor(n) : DEFAULT_KEEP;
+  if (!Number.isFinite(n)) return DEFAULT_KEEP;
+  const k = Math.floor(n);
+  return k > 0 ? Math.max(MIN_KEEP, k) : k;
 }
 
 /** `topics-pre-<hex hash>[-<hex hash>]-<date>[-<time>].db` and its `-wal` / `-shm` siblings. */

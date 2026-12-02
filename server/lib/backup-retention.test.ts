@@ -28,6 +28,8 @@ describe("backup retention", () => {
     expect(backupKeepCount({})).toBe(3);
     expect(backupKeepCount({ TOPICS_BACKUP_KEEP: "5" })).toBe(5);
     expect(backupKeepCount({ TOPICS_BACKUP_KEEP: "x" })).toBe(3);
+    expect(backupKeepCount({ TOPICS_BACKUP_KEEP: "1" })).toBe(3);
+    expect(backupKeepCount({ TOPICS_BACKUP_KEEP: "2" })).toBe(3);
   });
   test("named copies, branch lists and recovery folders are never expired", () => {
     const names = [
@@ -64,15 +66,16 @@ describe("pruneOldBackups on a fake home", () => {
       process.env.TOPICS_HOME = home;
       const dir = join(home, "db-backups");
       mkdirSync(join(dir, "pre-filter-repo"), { recursive: true });
-      for (const name of ["pre-merge-20261117.db", "branches-deleted-1.txt", auto("aaaaaaa", "20261101"), auto("bbbbbbb", "20261102")]) {
+      for (const name of ["pre-merge-20261117.db", "branches-deleted-1.txt", auto("aaaaaaa", "20261101"), auto("bbbbbbb", "20261102"), auto("ccccccc", "20261103"), auto("ddddddd", "20261104")]) {
         writeFileSync(join(dir, name), "x");
       }
       const now = Date.UTC(2026, 10, 30);
+      // KEEP=1 is raised to the floor of 3: of four copies only the oldest goes.
       const moved = pruneOldBackups(topicsHome(), { TOPICS_BACKUP_KEEP: "1" }, now);
       expect(moved).toEqual([join(dir, auto("aaaaaaa", "20261101"))]);
       expect(existsSync(join(dir, auto("aaaaaaa", "20261101")))).toBe(false);
       expect(existsSync(join(home, "trash", "20261130", auto("aaaaaaa", "20261101")))).toBe(true);
-      for (const kept of ["pre-merge-20261117.db", "branches-deleted-1.txt", "pre-filter-repo", auto("bbbbbbb", "20261102")]) {
+      for (const kept of ["pre-merge-20261117.db", "branches-deleted-1.txt", "pre-filter-repo", auto("bbbbbbb", "20261102"), auto("ccccccc", "20261103"), auto("ddddddd", "20261104")]) {
         expect(existsSync(join(dir, kept))).toBe(true);
       }
       expect(purgeTrash(home, now)).toEqual([]);

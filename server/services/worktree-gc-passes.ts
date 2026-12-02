@@ -121,13 +121,16 @@ export async function previewPass(ctx: PassesCtx, opts: { weigh?: boolean } = {}
   // real one, with removal swapped for a "yes" that records the id. Without it
   // the plan showed `keep` on entries the real pass then removes.
   const foreignPlanned = new Set<string>();
+  const foreignKept = new Map<string, string>();
   if (settings.gcForeign === "merged") {
     await removeMergedForeign(ctx.rows(), {
       ...ctx.removeForeign,
       remove: async (id) => { foreignPlanned.add(id); return true; },
+      onKept: (id, reason) => { foreignKept.set(id, reason); },
       log: () => undefined,
     });
   }
+  for (const [id, reason] of foreignKept) outcomes.set(id, { action: "keep", reason, slim: false });
   for (const id of foreignPlanned) outcomes.set(id, { action: "reap", reason: "foreign worktree already on main, clean, nobody inside", slim: false });
   const idByPath = new Map([...ctx.rows(), ...population].map((w) => [canonicalPath(w.absPath), w.id]));
   const base: RootPlanEntry[] = scanned?.plan ?? population.map((w) => ({

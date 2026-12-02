@@ -234,19 +234,37 @@ function makeDeps(over: Partial<WorktreeGcDeps> = {}): WorktreeGcDeps {
 }
 
 describe("sweepWorktrees", () => {
-  test("card in review già su main: cartella liberata, ramo timbrato, nessuna nota sulla card", async () => {
+  test("card in review già su main: cartella liberata, ramo timbrato, commento sulla card col motivo e il ramo", async () => {
     const freed: string[] = [];
-    const notes: string[] = [];
+    const notes: Array<[string, string]> = [];
     const s = await sweepWorktrees(makeDeps({
       listWorktrees: () => [wt("rv")],
       resolveTask: () => ({ taskId: "t-review", status: "review", archived: false }),
+      ownIgnored: async () => null,
       freeCheckout: async (id) => { freed.push(id); return true; },
-      noteOnTask: (id) => { notes.push(id); },
+      noteOnTask: (id, text) => { notes.push([id, text]); },
       reap: async () => { throw new Error("mai reap su una card in review"); },
     }));
     expect(freed).toEqual(["rv"]);
     expect(s.freed).toBe(1);
-    expect(notes).toEqual([]);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]![0]).toBe("t-review");
+    expect(notes[0]![1]).toContain("origin/main");
+    expect(notes[0]![1]).toContain(`git switch ${wt("rv").branchName}`);
+  });
+
+  test("card in review già su main con un file ignorato suo: la cartella resta col motivo", async () => {
+    const freed: string[] = [];
+    const s = await sweepWorktrees(makeDeps({
+      listWorktrees: () => [wt("rv")],
+      resolveTask: () => ({ taskId: "t-review", status: "review", archived: false }),
+      ownIgnored: async () => "file ignorato suo: .env.local",
+      freeCheckout: async (id) => { freed.push(id); return true; },
+      reap: async () => { throw new Error("mai reap su una card in review"); },
+    }));
+    expect(freed).toEqual([]);
+    expect(s.kept).toBe(1);
+    expect(Object.keys(s.keptReasons)).toEqual(["file ignorato suo: .env.local"]);
   });
 
   test("reaps a done+clean+merged worktree", async () => {

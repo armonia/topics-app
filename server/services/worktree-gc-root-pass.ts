@@ -198,6 +198,10 @@ export interface ForeignDeps {
   mergedAndClean: (row: ForeignRow) => Promise<boolean>;
   /** A live session, a running turn, or a task still active holds the row. */
   held: (row: { id: string; absPath: string }) => boolean;
+  /** Why the folder must stay for its own ignored files (`server/lib/own-ignored-file.ts`), or null. */
+  ownIgnored: (row: ForeignRow) => Promise<string | null>;
+  /** Told when a merged, clean row stays anyway: the plan shows the reason. */
+  onKept?: (id: string, reason: string) => void;
   remove: (id: string) => Promise<boolean>;
   log: (msg: string) => void;
 }
@@ -217,6 +221,9 @@ export async function removeMergedForeign(rows: readonly ForeignRow[], d: Foreig
     try {
       if (d.held(w)) continue;
       if (!(await d.mergedAndClean(w))) continue;
+      // `git worktree remove` deletes ignored files without a word: check before, every time.
+      const own = await d.ownIgnored(w);
+      if (own) { d.onKept?.(w.id, own); d.log(`[worktree-gc] worktree esterno ${w.absPath} tenuto: ${own}`); continue; }
       if (await d.remove(w.id)) { removed++; d.log(`[worktree-gc] worktree esterno già su main, rimosso: ${w.absPath}`); }
     } catch (err) {
       d.log(`[worktree-gc] worktree esterno ${w.absPath}: ${(err as Error)?.message ?? err}`);
