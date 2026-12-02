@@ -201,7 +201,7 @@ export const TOOLS = [
   {
     name: "wait_for_process",
     description:
-      "WAIT for a background process instead of polling it: blocks until it exits, until a line matches `until`, or until `timeout_ms` elapses (default 120s, max 240s), then returns ONLY the new output plus the reason it stopped. Use it after run_script, or on a background shell (pass its shell id): one turn instead of a read_process_output every few seconds. A 'timeout' answer is not an error, it means still running — call again with the returned offset.",
+      "WAIT for a background process instead of polling it: blocks until it exits, until a line matches `until`, or until `timeout_ms` elapses (default 120s, max 240s), then returns ONLY the new output plus the reason it stopped. Use it after run_script, or on a background shell (pass its shell id): one turn instead of a read_process_output every few seconds. A 'timeout' answer is not an error, it means still running — call again with the returned offset. A run_command is stopped by the time cap (10 minutes by default, services holding a port excepted): the answer says so, and the fix is a shorter job or a schedule, not a longer wait.",
     inputSchema: {
       type: "object",
       properties: {

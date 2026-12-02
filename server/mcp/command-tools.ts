@@ -35,6 +35,7 @@ const RUN_COMMAND_WHAT =
 const RUN_COMMAND_REST =
   "Its stdout and stderr are already captured in that log, so do not redirect them to a file to read later; a file named literally on the command line (`> /tmp/x.log 2>&1`, `| tee f > /dev/null`) is followed into the log too, one built from a variable is not. Pass wake=false for things that are not meant to end, such as a dev server. "
   + BIND_LOOPBACK_NOTE
+  + " A command that is not a service is stopped by the time cap (10 minutes by default; a command holding a listening TCP port at the deadline is a service and keeps running): shorten it (run parts in parallel, offload, cut slow tests) or, if it waits for a time or an event, schedule it with the schedule tools instead of waiting here."
   + " Returns a processId for read_process_output / wait_for_process / stop_process. For a script declared in the project's manifest, run_script is the same thing by name.";
 
 /** `run_command` as a board card's agent reads it (`toolsForProfile`). */
@@ -45,7 +46,7 @@ export const COMMAND_TOOLS = [
   {
     name: "run_command",
     description:
-      `${RUN_COMMAND_WHAT}, and when it ends this topic receives one message with the exit code and the last 20 lines of output, which wakes you. Use it for long ad hoc waits and loops (a retry every 15 minutes, a one-off script) instead of Bash with run_in_background. ${RUN_COMMAND_REST}`,
+      `${RUN_COMMAND_WHAT}, and when it ends this topic receives one message with the exit code and the last 20 lines of output, which wakes you. Use it for ad hoc work longer than Bash allows (a one-off script, a build) instead of Bash with run_in_background; a wait for a time or an event is scheduled, not held here. ${RUN_COMMAND_REST}`,
     inputSchema: {
       type: "object",
       properties: {
