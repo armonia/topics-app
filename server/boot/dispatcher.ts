@@ -274,7 +274,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       return worktreeDiffStat(wt.absPath, { branch: wt.branchName ?? undefined });
     },
     worktreeBranch: (worktreeId) => ctx.worktreeStore.get(worktreeId)?.branchName ?? null,
-    // Prima di riprendere il ramo di un tentativo: rebase a metà, ramo già unito, base diversa.
+    // Before resuming an attempt's branch: half-done rebase, already landed, different base.
     resumeProbe: ({ projectStoreId, worktreeId, branch, baseBranch }) => {
       const repoPath = ctx.projectStore.get(projectStoreId)?.path;
       if (!repoPath) return null;
