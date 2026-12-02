@@ -442,6 +442,8 @@ export interface DispatcherDeps {
   worktreeBranch?: (worktreeId: string) => string | null;
   /** Git facts about a previous attempt's branch before resuming it (task-dispatcher-carryover.ts). */
   resumeProbe?: import("./task-dispatcher-carryover").ResumeProbe;
+  /** `git worktree prune` on the project's repo, before a worktree is reborn from a previous branch. */
+  pruneWorktrees?: (projectStoreId: string) => Promise<unknown> | unknown;
   /** Setup script outcome retained by WorktreeManager until the next restart. */
   worktreeSetupResult?: (worktreeId: string) => { status: "not-configured" | "succeeded" | "failed" | "timed-out"; exitCode: number | null; output: string[] } | null;
   /** Archivia il topic di un tentativo scartato (la sua chat esce dalle tab). */
