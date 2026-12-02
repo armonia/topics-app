@@ -137,6 +137,16 @@ describe("resolveSubagentLaunch", () => {
     expect(tasteLaunch({ agentType: "worker" }, "rename the helper and update the imports", true)).toMatchObject({ model: "sonnet", modelSource: "profile" });
   });
 
+  test("taste work never lowers a higher explicit pick", () => {
+    expect(tasteLaunch({ model: "fable" }, "redesign the landing layout", true)).toMatchObject({ model: "fable", modelSource: "call" });
+  });
+
+  test("ambiguous words are not taste work", () => {
+    for (const p of ["copy the file to the output dir", "fix the css build step", "polish the retry loop", "wire the ui test runner"]) {
+      expect(isTasteWork(p)).toBe(false);
+    }
+  });
+
   test("taste detection only applies inside a card", () => {
     expect(tasteLaunch({ agentType: "worker" }, "rifai la grafica della slide 3", false)).toMatchObject({ modelSource: "parent" });
     expect(isTasteWork("fix the retry loop")).toBe(false);
