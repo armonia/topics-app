@@ -251,6 +251,7 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       let handoverActor = "";
       let handoverReason = "";
       if (handover) {
+        // handoverBy is self-declared by the caller (no caller identity reaches this layer); the allow-list plus the recorded reason is the audit trail, not authentication.
         handoverActor = input.handoverBy === undefined ? "user" : String(input.handoverBy);
         if (!HANDOVER_ACTORS.includes(handoverActor)) throw new JobsError(`Only ${HANDOVER_ACTORS.join(" or ")} can take a job out of shadow mode.`, 403);
         handoverReason = typeof input.handoverReason === "string" ? input.handoverReason.trim().slice(0, 500) : "";
