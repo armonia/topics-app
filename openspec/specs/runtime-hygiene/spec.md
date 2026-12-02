@@ -1243,3 +1243,21 @@ Nel filo della card SHALL comparire una riga con quanti e quali.
 - **GIVEN** una corsa finita che ha lasciato `sleep` staccato con cwd nel worktree
 - **WHEN** il tentativo termina
 - **THEN** quel processo SHALL non esistere più, e un processo con cwd fuori dal worktree SHALL restare vivo
+
+### Requirement: RUNTIME-26 — A background command stops at a time cap unless it is a service
+
+A background `run_command` started by an agent SHALL be stopped by its own
+wrapper after `commandMaxMinutes` minutes (default 10, 0 = no cap), with the
+exit code and the `.timeout` mark written, so it holds with the server down.
+A command whose process group listens on a TCP port at the deadline SHALL stay
+alive. Whoever waits SHALL be told it was stopped by the cap and what to do.
+
+#### Scenario: a long sleep hits the cap
+- **GIVEN** a cap of 2 seconds and a command `sleep 30`
+- **WHEN** the deadline passes
+- **THEN** the command SHALL end within a few seconds with the mark and the exit code written
+
+#### Scenario: a server outlives the cap
+- **GIVEN** a command that listens on a TCP port
+- **WHEN** the deadline passes
+- **THEN** the command SHALL stay alive

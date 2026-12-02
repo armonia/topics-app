@@ -2,9 +2,15 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.52 — 2026-12-02
+
+### Sotto il cofano
+- **disk-budget** · la scadenza dei backup rispetta il minimo di 3 copie
+
 ## 2.5.51 — 2026-12-02
 
 ### Novità
+- **processes** · time cap on background run_command, services exempt
 - **schedule** · command concurrency cap 32 by default, setting TOPICS_SCHEDULE_MAX_COMMANDS
 
 ### Correzioni
@@ -15,10 +21,21 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Verifica di Topics: la riga della pausa di una board resta finché la macchina non risponde (letta da topics_check_paused_pins)
 - **e2e** · aggiorna durate shard dal nightly del 2026-12-01 [skip ci]
 - **security** · accetta in baseline gli avvisi ws e minimatch comparsi il 01/12
+- disk-frugality: GC dei worktree esterni già su main di default, card in review già su main liberate, scadenza delle copie DB pre-riavvio, disk-budget-check --dry-run
+- disk-frugality: commenti in inglese come vuole il cancello del repo
+- disk-frugality: niente percorsi del harness nella change
+- disk-frugality: nessuna cartella rimossa o liberata con file ignorati suoi, commento sulla card in review liberata, TOPICS_BACKUP_KEEP minimo 3
 - Sessioni autonome: compattazione a 200k (CLAUDE_CODE_AUTO_COMPACT_WINDOW)
 - tetto di 15 min e GOMAXPROCS=4 sul typecheck (tsc nativi appesi saturavano il runner Hetzner)
 - Commenti in inglese, tipo dell'env
+- disk-frugality: nome in inglese riconosciuto dal cancello
+- disk-frugality: test del controllo dei file ignorati legato a WORKTREE-STD-03, scenari aggiornati
+- disk-frugality: test della card in review compattati, eccezione di dimensione motivata per il runner del GC
+- disk-frugality: runner del GC di nuovo entro 800 righe, niente eccezione
+- disk-frugality: niente percorsi del harness nel commento del controllo
+- Il bundle del nodo non si scarta più per una verifica uccisa dal tempo
 - Main di nuovo verde: fast-xml-parser 5.12.1 nella landing (GHSA-7cfw-w2rf-f3jc)
+- **processes** · declare the requirement covered by the command cap test
 
 ## 2.5.50 — 2026-12-01
 
