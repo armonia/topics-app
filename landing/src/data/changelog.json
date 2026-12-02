@@ -1,5 +1,33 @@
 [
   {
+    "version": "2.5.54",
+    "date": "2026-12-02",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "zone-change guard only for once-a-day crons, keep a day not yet served",
+          "scope": "schedule"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.52",
+    "date": "2026-12-02",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "one run per calendar day after a zone change for local crons",
+          "scope": "schedule"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.51",
     "date": "2026-12-02",
     "sections": {
@@ -11,6 +39,10 @@
         {
           "text": "command concurrency cap 32 by default, setting TOPICS_SCHEDULE_MAX_COMMANDS",
           "scope": "schedule"
+        },
+        {
+          "text": "turn persona composed fully in Topics (walled, owner, private)",
+          "scope": "agents"
         }
       ],
       "fixes": [
