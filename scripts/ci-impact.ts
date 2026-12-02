@@ -51,7 +51,7 @@ export const TREE_GUARD_TESTS = [
 ] as const;
 
 /** More than this and the change is wide: the whole tier is the honest answer. */
-export const MAX_REDUCED = 60;
+export const MAX_REDUCED = 24;
 
 /**
  * Files every spec reads, directly or through the server and the bundle they
@@ -92,11 +92,13 @@ export function scopeE2e(
   smoke: readonly string[] = SMOKE_SPECS,
 ): E2eScope {
   const picked = new Set<string>();
+  const hits = new Map<string, number>();
   for (const file of changed) {
     const hit = EVERYTHING_PATTERNS.find((p) => p.test(file));
     if (hit) return { kind: "full", reason: `${file} is read by every spec` };
     if (isSpec(file)) {
       picked.add(file);
+      hits.set(file, Number.MAX_SAFE_INTEGER);
       continue;
     }
     // A helper or an e2e-side file: its dependents come from `--only-changed` in prepare-e2e.
@@ -119,10 +121,20 @@ export function scopeE2e(
       // A file no spec reaches adds nothing to the plan beyond the smoke; the push to main runs the whole tier.
       continue;
     }
-    for (const l of linked) picked.add(l.file);
+    for (const l of linked) {
+      picked.add(l.file);
+      hits.set(l.file, (hits.get(l.file) ?? 0) + 1);
+    }
   }
   for (const s of smoke) picked.add(`tests/e2e/${s}`);
-  if (picked.size > MAX_REDUCED) return { kind: "full", reason: `${picked.size} specs are reached: a wide change` };
+  if (picked.size > MAX_REDUCED) {
+    // A wide change keeps the smoke and the specs reached by the most changed files; the integration lot and
+    // the nightly run the whole tier, so the cut moves the coverage in time, it does not remove it.
+    const smokePaths = new Set(smoke.map((s) => `tests/e2e/${s}`));
+    const rest = [...picked].filter((f) => !smokePaths.has(f)).sort((a, b) => (hits.get(b) ?? 0) - (hits.get(a) ?? 0) || a.localeCompare(b));
+    const kept = [...smokePaths, ...rest.slice(0, Math.max(0, MAX_REDUCED - smokePaths.size))];
+    return { kind: "reduced", files: kept.map((f) => basename(f)).sort(), reason: `${kept.length} of ${picked.size} specs reached: a wide change, the lot runs the rest` };
+  }
   return { kind: "reduced", files: [...picked].map((f) => basename(f)).sort(), reason: `${picked.size} specs from ${changed.length} changed files` };
 }
 

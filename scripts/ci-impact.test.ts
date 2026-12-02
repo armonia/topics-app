@@ -84,9 +84,11 @@ describe("scopeE2e", () => {
     expect(scopeE2e(["scripts/gone.sh"], SPECS, noFile).kind).toBe("reduced");
   });
 
-  test("a change that reaches more than the cap is the whole tier", () => {
-    const many = Array.from({ length: MAX_REDUCED + 1 }, (_, i) => `tests/e2e/spec-${i}.spec.ts`);
-    expect(scopeE2e(many, SPECS, noFile).kind).toBe("full");
+  test("a change that reaches more than the cap is cut to the cap, changed specs first", () => {
+    const many = Array.from({ length: MAX_REDUCED + 5 }, (_, i) => `tests/e2e/spec-${i}.spec.ts`);
+    const r = scopeE2e(many, SPECS, noFile);
+    expect(r.kind).toBe("reduced");
+    if (r.kind === "reduced") expect(r.files.length).toBe(MAX_REDUCED);
   });
 });
 
