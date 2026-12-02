@@ -102,7 +102,7 @@ describe("no second attempt while one is alive", () => {
   });
 });
 
-// Un repo vero con origin/main, e il worktree del tentativo precedente sul ramo `topics/prev`.
+// A real repo with origin/main, and the previous attempt's worktree on branch `topics/prev`.
 function gitRepo() {
   const root = mkdtempSync(join(tmpdir(), "carryover-"));
   const repo = join(root, "repo");
@@ -164,7 +164,7 @@ describe("resume only a branch that is safe to resume", () => {
   test("branch squash-landed (git cherry has no +) → from scratch", async () => {
     const g = gitRepo();
     try {
-      // Stesso contenuto su main con un commit diverso: `git cherry` lo vede come già applicato.
+      // Same content on main with a different commit: `git cherry` sees it as applied.
       g.run(g.repo, "checkout", "-q", "-b", "squash", "main");
       writeFileSync(join(g.repo, "f.txt"), "work\n");
       g.run(g.repo, "commit", "-qam", "squash");
@@ -181,7 +181,7 @@ describe("resume only a branch that is safe to resume", () => {
       g.run(g.repo, "checkout", "-q", "-b", "other", "main");
       writeFileSync(join(g.repo, "f.txt"), "conflict\n");
       g.run(g.repo, "commit", "-qam", "other");
-      g.run(g.wt, "rebase", "other"); // conflitto: il rebase resta a metà
+      g.run(g.wt, "rebase", "other"); // conflict: the rebase stops halfway
       const { r } = await resumeWith(g);
       expect(r.reused).toBe(false);
       expect(r.freshReason).toContain("interrupted rebase");
