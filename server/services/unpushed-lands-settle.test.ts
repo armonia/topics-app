@@ -1,3 +1,4 @@
+/** @covers LAND-14 */
 /** An `unpushed` card is judged against the published main, one by one. */
 import { test, expect } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
