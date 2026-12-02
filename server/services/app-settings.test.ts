@@ -33,6 +33,7 @@ import {
   resolveCargoTargetMode,
   resolveGcForeign,
   resolveWorktreeAbandonDays,
+  resolveTaskSubagentModel,
 } from "./app-settings";
 
 let tmpRoot: string;
@@ -318,5 +319,23 @@ describe("worktree settings (worktree-standard T1)", () => {
     expect(resolveWorktreeAbandonDays(getAppSettings(), { TOPICS_WORKTREE_ABANDON_DAYS: "3" })).toBe(3);
     updateAppSettings({ worktreeAbandonDays: 10 });
     expect(resolveWorktreeAbandonDays(getAppSettings(), { TOPICS_WORKTREE_ABANDON_DAYS: "3" })).toBe(10);
+  });
+});
+
+describe("resolveTaskSubagentModel — rule zero for a sub-agent spawned inside a board task", () => {
+  test("never touched is null: the profile decides, unchanged", () => {
+    updateAppSettings({ taskSubagentModel: null });
+    expect(resolveTaskSubagentModel()).toBeNull();
+  });
+
+  test("a stored model round-trips through the real migration", () => {
+    updateAppSettings({ taskSubagentModel: "opus" });
+    expect(resolveTaskSubagentModel()).toBe("opus");
+  });
+
+  test("a value SUBAGENT_MODELS does not know is never written by the route, but a stale row still falls to null", () => {
+    updateAppSettings({ taskSubagentModel: null });
+    const s = getAppSettings();
+    expect(resolveTaskSubagentModel({ ...s, taskSubagentModel: "claude-4-legacy" })).toBeNull();
   });
 });
