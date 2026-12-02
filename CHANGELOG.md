@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.58 — 2026-12-02
+
+### Sotto il cofano
+- Hook worktree: un create alla volta per repository
+
 ## 2.5.56 — 2026-12-02
 
 ### Sotto il cofano
