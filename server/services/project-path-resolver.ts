@@ -24,7 +24,7 @@
  * `buildProjectCandidates` (fs + store reads) is assembled in server.ts.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "fs";
-import { homedir } from "os";
+import { homedir, tmpdir } from "os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "path";
 import { isInsideDir } from "../lib/path-containment";
 import { projectIdForPath } from "./tasks";
@@ -406,6 +406,9 @@ export function buildProjectCandidates(deps: {
  *    macchina con pochi progetti veri vincerebbero la conta. Un progetto che
  *    crei a mano non nasce in una dot-dir — e la regola copre da sola anche
  *    `<app data>/workspace`;
+ *  - no TEMPORARY folder (/tmp, /var/folders, the OS tmpdir): the OS empties
+ *    it, and scratch clones there are many enough to win the count (unless
+ *    the app data itself lives there, as in tests);
  *  - la cartella scelta deve ESISTERE. Dedotta da righe stantie (topic di un
  *    disco che non c'è più) puntava a un percorso immaginario, e la creazione
  *    moriva con un 500 invece di ricadere sul workspace;
@@ -415,6 +418,17 @@ export function buildProjectCandidates(deps: {
  * Resta una DEDUZIONE, quindi chi la usa deve MOSTRARE la cartella scelta
  * prima di creare: il client la stampa sulla riga «Crea "x"… in <cartella>».
  */
+/**
+ * Scratch roots that the OS or a cleaner empties on its own. A chat rooted in a
+ * throwaway clone there is still a known dir, and dozens of them outvoted the
+ * real projects: a new project scaffolded under /tmp then vanished.
+ */
+const TEMPORARY_ROOTS = ["/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp", "/var/folders", "/private/var/folders"];
+
+function isTemporaryPath(p: string): boolean {
+  return [...TEMPORARY_ROOTS, tmpdir()].some((root) => isInsideDir(p, root));
+}
+
 /** Any segment starting with a dot: a worktree, a cache or a config tree. */
 function hasHiddenSegment(p: string): boolean {
   return p.split(sep).some((segment) => segment.length > 1 && segment.startsWith("."));
@@ -427,6 +441,9 @@ export function newProjectParentDir(
   const ws = resolve(deps.workspaceDir);
   const home = resolve(deps.homeDir);
   const exists = deps.exists ?? existsSync;
+  // An app whose own data lives in a scratch dir (unit tests, the isolated e2e
+  // server) has nowhere else to put projects: there the rule would only break it.
+  const sandboxed = isTemporaryPath(ws);
   const counts = new Map<string, number>();
   const seen = new Set<string>();
   for (const raw of dirs) {
@@ -440,6 +457,7 @@ export function newProjectParentDir(
     // too broad to hold a new project, and so is the bare home dir.
     if (dirname(parent) === parent || parent === home) continue;
     if (hasHiddenSegment(parent)) continue; // dot-dir: worktree, cache, config
+    if (!sandboxed && isTemporaryPath(parent)) continue; // scratch dir: emptied behind our back
 
     counts.set(parent, (counts.get(parent) ?? 0) + 1);
   }

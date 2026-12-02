@@ -1105,7 +1105,13 @@ export function createTopicsRouter(
 
         const term = getTerminalSessionById(sk);
         if (!term) {
-          return json({ error: "move-to-project supports terminal tabs only; use bind-project for chat topics" }, 400);
+          // There is no bind-project route: a chat reaches a folder through
+          // open-project, which only takes a project Topics knows, so the hint
+          // names the registration step too.
+          return json({
+            error: "move-to-project supports terminal tabs only. For a chat topic use open_project (POST /api/sessions/:sessionKey/open-project with {ref}); a folder Topics does not know yet is registered first with POST /api/projects {name, path}.",
+            code: "not_a_terminal_tab",
+          }, 400);
         }
 
         const { paneId, membershipKey } = moveTerminalPaneToProject(term, dir);
