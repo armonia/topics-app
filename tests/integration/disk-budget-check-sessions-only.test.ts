@@ -52,7 +52,8 @@ describe("disk-budget-check: transcript compression", () => {
     mkdirSync(join(fakeOs, ".topics", "db-backups"), { recursive: true });
     mkdirSync(join(home, "db-backups"), { recursive: true });
     writeFileSync(join(data, "topics.db"), "x".repeat(4096));
-    for (const day of ["20261101", "20261102"]) {
+    // KEEP=1 is raised to the floor of 3, so four old copies leave exactly the oldest expired.
+    for (const day of ["20261101", "20261102", "20261103", "20261104"]) {
       writeFileSync(join(fakeOs, ".topics", "db-backups", `topics-pre-aaaaaaa-${day}.db`), "x");
       writeFileSync(join(home, "db-backups", `topics-pre-aaaaaaa-${day}.db`), "x");
     }
