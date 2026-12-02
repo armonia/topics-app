@@ -52,3 +52,11 @@ An index that a harness loads whole and truncates (Claude Code `MEMORY.md`: 25,0
 #### Scenario: an index at 82%
 - **GIVEN** a `MEMORY.md` of 20,471 characters
 - **THEN** Health lists «indice della memoria all'82% del limite» linking to that store
+
+### Requirement: CTX-TOOLS-01 — Every tool source shows its weight, its measured use and its lever
+System › Tools SHALL list every tool source of every known harness (user MCP servers, children of an MCP gateway with mounted or parked state, app connectors, built-in tools, skills, the on-demand tool catalog file), each with its startup weight (CTX-START-01), the number of sessions in the last 30 days that called it, and its lever where one exists (deny, park/mount of a gateway child, skill state). The usage count SHALL come from an incremental scan of the session records, cached per file, never computed on the request path.
+
+#### Scenario: a heavy server nobody calls
+- **GIVEN** a gateway child with 61 tools mounted at every start and no call in 30 days of sessions
+- **THEN** its row shows its tokens, «0 sessioni su 283 in 30 giorni» and the «parcheggia» switch
+- **AND** after parking it, the next measured session start has none of its tool names
