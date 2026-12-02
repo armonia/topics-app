@@ -513,7 +513,7 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
       expect(needsOf(jobs[name]!), name).toEqual(["changes", "light-placement"]);
       expect(jobs[name]!.if, name).toBe("${{ !cancelled() && needs.changes.outputs.proven != 'true' }}");
     }
-    expect(needsOf(jobs.check!).sort()).toEqual(["changes", "gates", "gates-2", "light-placement", "unit"]);
+    expect(needsOf(jobs.check!).sort()).toEqual(["changes", "gates", "gates-2", "unit"]);
     // `changes` itself routes to the light pool (also sparse-checkout, also leaving a job stuck
     // on GitHub's hosted cap if it did not), so it waits on `light-placement` too — nothing else.
     expect(needsOf(jobs.changes!)).toEqual(["light-placement"]);
