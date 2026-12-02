@@ -21,7 +21,8 @@ export const MAX_BASH_TIMEOUT_MS = 600_000;
  */
 export const BASH_TIMEOUT_HINT =
   `Pass a larger "timeout" (milliseconds, up to ${MAX_BASH_TIMEOUT_MS}), `
-  + "or start a longer command with run_command and follow it with wait_for_process.";
+  + "or start a longer command with run_command and follow it with wait_for_process. "
+  + "A background command is capped too (10 minutes by default): if that is not enough, shorten the work or schedule it.";
 
 /**
  * The deadline of one `bash` call: the model's `timeout` when it is a positive
@@ -36,7 +37,7 @@ export function resolveBashTimeoutMs(requested: unknown, fallbackMs: number): nu
 export const BASH_DESCRIPTION =
   "Run a shell command in the workspace. Use it for git, builds, tests, and any tool the machine already has. Output is captured (stdout+stderr) and truncated if huge. Non-interactive only: a command that waits for input will hit the timeout. "
   + `The command is killed after "timeout" milliseconds: ${DEFAULT_BASH_TIMEOUT_MS} by default, at most ${MAX_BASH_TIMEOUT_MS}. `
-  + "For anything longer, start it with run_command and follow it with wait_for_process.";
+  + "For anything longer, start it with run_command and follow it with wait_for_process: it is capped too (10 minutes by default, a service holding a port excepted), so shorten the work or schedule it if that is not enough.";
 
 /** The `timeout` field of the `bash` input schema. */
 export const BASH_TIMEOUT_PROPERTY = {

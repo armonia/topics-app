@@ -442,6 +442,52 @@ describe("the root pass of the worktree GC, on real git", () => {
     expect(existsSync(outside)).toBe(true);
   });
 
+  // disk-frugality: the plan must say what the pass will do. A foreign worktree
+  // already on main used to read `keep` in the plan and then go in the real pass.
+  test("gc_foreign=merged: the plan shows the merged foreign worktree as removed, and removes nothing", async () => {
+    const outside = join(base, "adopted-merged");
+    expect(git(repo, "worktree", "add", "-q", "-b", "side-merged", outside, "main").code).toBe(0);
+    rows.push({ id: "adopted-m", projectId: "p1", absPath: outside, branchName: "side-merged", mode: "reuse", status: "ready", createdAt: new Date(Date.now() - 9 * DAY).toISOString() });
+    const plan = await runner({ settings: () => ({ abandonDays: 7, gcForeign: "merged", maxPerProject: 50 }) }).planWorktreeGc();
+    const entry = plan!.entries.find((e) => e.rowId === "adopted-m" || e.absPath.endsWith("/adopted-merged"));
+    expect(entry?.planned?.action).toBe("reap");
+    expect(deleted).toEqual([]);
+    expect(existsSync(outside)).toBe(true);
+    const off = await runner({ settings: () => ({ abandonDays: 7, gcForeign: "off", maxPerProject: 50 }) }).planWorktreeGc();
+    expect(off!.entries.find((e) => e.absPath.endsWith("/adopted-merged"))?.planned?.action).not.toBe("reap");
+  });
+
+  // The check before `git worktree remove`: it deletes ignored files without a word.
+  test("gc_foreign=merged: an ignored file of its own keeps the foreign worktree, with the reason in the plan", async () => {
+    writeFileSync(join(repo, ".git", "info", "exclude"), ".env.local\nnode_modules/\n");
+    const outside = join(base, "adopted-env");
+    expect(git(repo, "worktree", "add", "-q", "-b", "side-env", outside, "main").code).toBe(0);
+    mkdirSync(join(outside, "node_modules", "x"), { recursive: true });
+    writeFileSync(join(outside, "node_modules", "x", "i.js"), "1");
+    writeFileSync(join(outside, ".env.local"), "SECRET=only-here\n");
+    rows.push({ id: "adopted-e", projectId: "p1", absPath: outside, branchName: "side-env", mode: "reuse", status: "ready", createdAt: new Date(Date.now() - 9 * DAY).toISOString() });
+    const merged = { settings: () => ({ abandonDays: 7, gcForeign: "merged" as const, maxPerProject: 50 }) };
+    const plan = await runner(merged).planWorktreeGc();
+    const entry = plan!.entries.find((e) => e.rowId === "adopted-e" || e.absPath.endsWith("/adopted-env"));
+    expect(entry?.planned).toMatchObject({ action: "keep", reason: "file ignorato suo: .env.local" });
+    const summary = await runner(merged).runWorktreeGc();
+    expect(summary!.foreignRemoved).toBe(0);
+    expect(deleted).toEqual([]);
+    expect(existsSync(join(outside, ".env.local"))).toBe(true);
+  });
+
+  test("gc_foreign=merged: only node_modules ignored, the foreign worktree goes", async () => {
+    writeFileSync(join(repo, ".git", "info", "exclude"), ".env.local\nnode_modules/\n");
+    const outside = join(base, "adopted-nm");
+    expect(git(repo, "worktree", "add", "-q", "-b", "side-nm", outside, "main").code).toBe(0);
+    mkdirSync(join(outside, "node_modules", "x"), { recursive: true });
+    writeFileSync(join(outside, "node_modules", "x", "i.js"), "1");
+    rows.push({ id: "adopted-n", projectId: "p1", absPath: outside, branchName: "side-nm", mode: "reuse", status: "ready", createdAt: new Date(Date.now() - 9 * DAY).toISOString() });
+    const summary = await runner({ settings: () => ({ abandonDays: 7, gcForeign: "merged", maxPerProject: 50 }) }).runWorktreeGc();
+    expect(summary!.foreignRemoved).toBe(1);
+    expect(deleted).toEqual(["adopted-n"]);
+  });
+
   test("the by-hand relocation asks the same busy check: a chat mid-turn on the row, or an external session", async () => {
     const outside = join(base, "relocate-busy");
     mkdirSync(outside, { recursive: true });
