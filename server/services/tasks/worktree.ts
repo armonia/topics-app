@@ -5,7 +5,7 @@ import type { createTasksShared } from "./shared";
 import { type Task } from "../task-shapes";
 import { TaskServiceError, VALID_EFFORT } from "./shared";
 
-export function createWorktreeMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "boardProjectForTopic" | "taskForTopic" | "bindTopic" | "recordAgentUsage" | "raiseAgentUsage" | "nodeRunOf" | "setNodeRun" | "nodeRunIsOpen" | "closeNodeRun" | "retiredNodeRuns" | "setModel"> {
+export function createWorktreeMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "boardProjectForTopic" | "taskForTopic" | "bindTopic" | "recordAgentUsage" | "raiseAgentUsage" | "nodeRunOf" | "nodeRunBriefedAt" | "setNodeRun" | "nodeRunIsOpen" | "closeNodeRun" | "retiredNodeRuns" | "setModel"> {
   const {
     archiveSubtree,
     assertNoLiveDependents,
@@ -281,8 +281,14 @@ nodeRunOf(taskId) {
       return row?.node_run_id ?? null;
     },
 
-setNodeRun(taskId, runId) {
-      db.prepare("UPDATE tasks SET node_run_id = ?, node_run_open = ? WHERE id = ?").run(runId, runId ? 1 : 0, taskId);
+nodeRunBriefedAt(taskId) {
+      const row = db.prepare("SELECT node_run_briefed_at AS at FROM tasks WHERE id = ?").get(taskId) as { at: string | null } | null;
+      return row?.at ?? null;
+    },
+
+setNodeRun(taskId, runId, briefedAt) {
+      db.prepare("UPDATE tasks SET node_run_id = ?, node_run_open = ?, node_run_briefed_at = ? WHERE id = ?")
+        .run(runId, runId ? 1 : 0, runId ? briefedAt ?? null : null, taskId);
     },
 
 nodeRunIsOpen(taskId) {
