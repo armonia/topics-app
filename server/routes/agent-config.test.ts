@@ -250,6 +250,21 @@ describe("GET /api/agent-config/persona", () => {
     expect(body.layers.every((l: { tokens: number }) => typeof l.tokens === "number")).toBe(true);
   });
 
+  test("?owner=1&private=1 adds the owner layer from engine.json settings", async () => {
+    const p = fixture();
+    writeFileSync(join(p.home, "owner-note.md"), "OWNER-NOTE");
+    const engineCfg = JSON.parse(readFileSync(join(p.home, "engine.json"), "utf8"));
+    engineCfg.agents.main.owner = { files: [join(p.home, "owner-note.md")], blocks: ["CORE-BLOCK"] };
+    writeFileSync(join(p.home, "engine.json"), JSON.stringify(engineCfg));
+    const router = createAgentConfigRouter(ctx(), () => p);
+    const get = async (q: string) => (await router!(new Request(`http://x/api/agent-config/persona?${q}`), new URL(`http://x/api/agent-config/persona?${q}`), "/api/agent-config/persona", "GET"))!.json();
+    const on = await get("agent=main&owner=1&private=1");
+    expect(on.layers.at(-1).name).toBe("owner");
+    expect(on.text).toContain("CORE-BLOCK");
+    expect((await get("agent=main&owner=1")).text).not.toContain("OWNER-NOTE");
+    expect((await get("agent=main&walled=1&owner=1&private=1")).text).not.toContain("OWNER-NOTE");
+  });
+
   test("?walled=1 returns identity and profile only", async () => {
     const p = fixture();
     writeFileSync(join(p.home, "USER.md"), "Works in Rome, Italy.");
