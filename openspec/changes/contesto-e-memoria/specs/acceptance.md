@@ -8,12 +8,14 @@ bun test client/src/components/System/startupView.test.ts  # T1: gruppi, percent
 bunx playwright test tests/e2e/system-startup.spec.ts      # T1: video in videos/system/STARTUP-01..02.webm
 bun test server/memory/roles.test.ts server/memory/handoff.test.ts server/memory/index-budget.test.ts   # T2
 bun test server/context/startup-harnesses.test.ts          # T3
+bun test server/context/tool-usage.test.ts server/routes/tool-sources.test.ts   # T4: uso misurato incrementale, una riga per fonte, leve
 bun run check:comment-language && bun run check:deadcode && bun run check:bloat
 ```
 Mutazioni che devono fare rosso:
 - T1: togliere il riscalamento → il test «la somma degli strati è il totale della prima risposta» fallisce.
 - T1: scrivere tutto l'oggetto delle impostazioni invece della sola chiave → il test «ogni altra chiave identica byte per byte» fallisce.
 - T2: consegnare il passaggio per cartella → lo scenario delle sei sessioni lo consegna a più di una.
+- T4: ricontare tutti i transcript a ogni richiesta → il test «la seconda lettura non riapre i file invariati» fallisce.
 - T2: alzare la soglia dell'indice al 90% → il test dell'indice all'82% non trova il problema.
 
 ## Scenario: vedere da cosa parte una sessione (STARTUP-01)
