@@ -130,9 +130,9 @@ export async function probeResumeGit(input: {
   }
   const upstream = `origin/${input.baseBranch}`;
   if (git(input.repoPath, ["rev-parse", "--verify", "--quiet", upstream]).code !== 0) return fail(`${upstream} not found`);
-  const anc = git(input.repoPath, ["merge-base", "--is-ancestor", input.branch, upstream]).code;
-  if (anc === 0) facts.landed = true;
-  else if (anc !== 1) return fail("git merge-base failed");
+  const ancestor = git(input.repoPath, ["merge-base", "--is-ancestor", input.branch, upstream]).code;
+  if (ancestor === 0) facts.landed = true;
+  else if (ancestor !== 1) return fail("git merge-base failed");
   else {
     const ch = git(input.repoPath, ["cherry", upstream, input.branch]);
     if (ch.code !== 0) return fail("git cherry failed");
