@@ -174,7 +174,7 @@ export async function chooseDirLogin(
   return found[0] ?? null;
 }
 
-/** Test seam: forget the usage answers. */
+/** Test seam: forget the usage answers. @knipignore */
 export function resetDirQuotaCache(): void { usageCache.clear(); lastQuotaLeft = null; }
 
 const orgCache = new Map<string, string>();
