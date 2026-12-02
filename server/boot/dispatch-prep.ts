@@ -12,7 +12,6 @@ import { createSwapFreezeLedger, fileLedgerIo, thawLedgerAtBoot } from "../servi
 import { createMemoryPressureSignal } from "../services/memory-pressure";
 import { readStartTimes } from "../lib/process-snapshot";
 import { existsSync } from "fs";
-import type { Topic } from "../../shared/types";
 import { setTerminalMemPressure, setChildAdmissionPreview, liveTerminalCwds } from "../routes/terminal";
 import { createTaskService, projectIdForPath } from "../services/tasks";
 import { releaseWakingTasks } from "../services/tasks-wake";
@@ -22,6 +21,7 @@ import { createScheduledCardsService } from "../schedule/cards-service";
 import { createScheduleEngine, type TickResult } from "../schedule/engine";
 import { createCommandAction } from "../schedule/command-action";
 import { createAgentAction } from "../schedule/agent-action";
+import { buildAgentJobTopic } from "../schedule/agent-job-topic";
 import { createAgentChatDoor } from "../schedule/agent-chat-door";
 import { getDefaultProviderName } from "../providers";
 import { createRegistryRunner } from "../schedule/command-runner";
@@ -159,21 +159,15 @@ export function bootDispatchPrep(scope: AfterRouters1) {
       chat: createAgentChatDoor({
         db: ctx.db, route: topicsRouter,
         turnLive: (sessionKey) => activeStreams.has(sessionKey) || turnLedger.isOpen(sessionKey, { ignore: ["boot"] }),
-        createChat: ({ name, projectId, agentId }) => {
-          // An agent job's chat lives in that agent's own workspace: that folder is what makes the chat the agent's (resolveAgentIdForWorkspace).
-          const agentWorkspace = agentId ? registryAgents().find((a) => a.id === agentId)?.workspace : undefined;
-          const id = crypto.randomUUID();
-          const at = scheduleNow().toISOString();
-          const sessionKey = "topic:" + id.slice(0, 8);
-          const projectPath = agentWorkspace ?? (projectId ? projectPathOfAnyId(ctx.db, (storeId) => ctx.projectStore.get(storeId)?.path, projectId) ?? undefined : undefined);
-          const topic: Topic = {
-            id, name, slug: ctx.slugify(name), parentId: null, links: [], sessionKey, color: "#5865f2", icon: "MessageSquare",
-            createdAt: at, updatedAt: at, archived: false, systemPrompt: "", contextFiles: [], pinnedMessages: [], sortOrder: 0, provider: null,
-            ...(projectPath ? { projectPath } : {}),
-          };
+        createChat: (input) => {
+          const topic = buildAgentJobTopic({
+            agents: registryAgents,
+            projectPathOf: (projectId) => projectPathOfAnyId(ctx.db, (storeId) => ctx.projectStore.get(storeId)?.path, projectId),
+            slugify: ctx.slugify, newId: () => crypto.randomUUID(), at: () => scheduleNow().toISOString(),
+          }, input);
           ctx.saveSingleTopic(topic);
           broadcastToAll({ type: "topic:created", topic });
-          return sessionKey;
+          return topic.sessionKey;
         },
         archiveChat: (sessionKey) => {
           const topic = ctx.getTopicBySessionKey(sessionKey);
