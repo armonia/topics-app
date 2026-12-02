@@ -116,6 +116,8 @@ export interface RedBounceCard {
 export interface RedBounceComment {
   author?: string | null;
   kind?: string | null;
+  /** Where the comment came from; `api` and `mcp` are automation writing as the user, not a person. */
+  origin?: string | null;
   content: string;
 }
 
@@ -134,7 +136,7 @@ export function bouncesSinceHuman(comments: readonly RedBounceComment[]): number
   let n = 0;
   for (let i = comments.length - 1; i >= 0; i--) {
     const c = comments[i]!;
-    if (c.author === HUMAN_AUTHOR && (c.kind ?? "comment") === "comment") break;
+    if (c.author === HUMAN_AUTHOR && c.origin !== "api" && c.origin !== "mcp" && (c.kind ?? "comment") === "comment") break;
     if (c.author === "system" && (c.content.startsWith(RED_BOUNCE_NOTE) || c.content.startsWith(SCHEDULED_BOUNCE_NOTE))) n += 1;
   }
   return n;
