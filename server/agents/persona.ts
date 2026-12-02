@@ -11,6 +11,7 @@
  *   5. agent     `<workspace>/SOUL.md` then     this agent's own additions
  *                `<workspace>/AGENTS.md`        and operating rules
  *
+ * `owner` + `private` add a sixth layer from settings (tools file, memory, core blocks), empty by default.
  * `walled: true` is the variant for guests behind the wall: identity and
  * profile only, as the channel engine always did. SOUL and AGENTS stay out on
  * purpose, and so do the base and the rules.
@@ -26,7 +27,9 @@ import { join } from "path";
 import type { Paths } from "../routes/agent-config";
 
 export const PERSONA_LAYER_NAMES = ["base", "rules", "profile", "identity", "agent"] as const;
-export type AgentPersonaLayerName = (typeof PERSONA_LAYER_NAMES)[number];
+/** Sixth layer, present only for the owner in a private chat. */
+export const PERSONA_OWNER_LAYER = "owner" as const;
+export type AgentPersonaLayerName = (typeof PERSONA_LAYER_NAMES)[number] | typeof PERSONA_OWNER_LAYER;
 
 export interface AgentPersonaLayer {
   name: AgentPersonaLayerName;
@@ -69,9 +72,23 @@ function readAll(...paths: string[]): { content: string; files: { name: string; 
   return { content: paths.map(readSafe).filter(Boolean).join("\n\n"), files };
 }
 
+/** What the owner's private chat adds, all from settings (`engine.json` `agents.<id>.owner`); empty by default. */
+export interface OwnerContext {
+  /** Files read in order (tools, memory...): absolute, `~/` or relative to the agent's workspace. */
+  files?: string[];
+  /** Fixed text blocks appended after the files. */
+  blocks?: string[];
+}
+
 export interface AssembleOptions {
   /** Guest behind the wall: identity and profile only. */
   walled?: boolean;
+  /** The caller is the owner of the agent. */
+  owner?: boolean;
+  /** The chat is a private one (not a group). */
+  private?: boolean;
+  /** Settings for the owner layer; with none, the owner layer is empty and omitted. */
+  ownerContext?: OwnerContext;
 }
 
 /**
@@ -85,7 +102,7 @@ export function assemblePersona(agentId: string, workspace: string, paths: Paths
   const identity = layer("identity", readSafe(join(workspace, "IDENTITY.md")));
   const layers: AgentPersonaLayer[] = opts.walled
     ? [layer("profile", profile), identity].sort(
-        (a, b) => PERSONA_LAYER_NAMES.indexOf(a.name) - PERSONA_LAYER_NAMES.indexOf(b.name),
+        (a, b) => (PERSONA_LAYER_NAMES as readonly string[]).indexOf(a.name) - (PERSONA_LAYER_NAMES as readonly string[]).indexOf(b.name),
       )
     : [
         layer("base", readSafe(BASE_SOUL_PATH)),
@@ -97,6 +114,13 @@ export function assemblePersona(agentId: string, workspace: string, paths: Paths
           return { ...layer("agent", content), files };
         })(),
       ];
+  if (!opts.walled && opts.owner && opts.private) {
+    const oc = opts.ownerContext ?? {};
+    const files = (oc.files ?? []).map((f) => (f.startsWith("/") || f.startsWith("~") ? paths.expand(f) : join(workspace, f)));
+    const { content, files: parts } = readAll(...files);
+    const body = [content, ...(oc.blocks ?? []).map((b) => b.trim())].filter(Boolean).join("\n\n");
+    if (body) layers.push({ ...layer(PERSONA_OWNER_LAYER, body), files: parts });
+  }
   const text = layers.filter((l) => l.content).map((l) => l.content).join("\n\n");
   return { agent: agentId, layers, text };
 }
