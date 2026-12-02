@@ -1,10 +1,61 @@
 [
   {
-    "version": "2.5.52",
+    "version": "2.5.54",
+    "date": "2026-12-01",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "zone-change guard only for once-a-day crons, keep a day not yet served",
+          "en": "",
+          "scope": "schedule",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": []
+    }
+  },
+  {
+    "version": "2.5.53",
     "date": "2026-12-02",
     "sections": {
       "new": [],
       "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Test sul chiamante: il tracker drena un transcript da 40 MB una finestra per giro (card 59f8c4a0, causa dei 9 GB non provata)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test sul chiamante importSessionTail: transcript adottato da 40 MB importato una finestra per giro (card 59f8c4a0, causa dei 9 GB non provata)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "le PR non prenotano il nodo condiviso per gli shard e2e, vanno sui runner ospitati",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.52",
+    "date": "2026-12-02",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "one run per calendar day after a zone change for local crons",
+          "en": "",
+          "scope": "schedule",
+          "breaking": false
+        }
+      ],
       "perf": [],
       "internal": [
         {
@@ -14,9 +65,25 @@
           "breaking": false
         },
         {
+          "it": "light-placement fork-safety: eight jobs on the node after check and client-bundle moved to hosted runners",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Test unpushed-lands-settle: tag @covers LAND-14",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "Taste floor also lifts full Sonnet/Haiku ids, with tests",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "ws 8.23.1 e minimatch 11 sotto typescript-estree, via le due voci accettate",
+          "en": "",
+          "scope": "deps",
+          "breaking": false
         }
       ]
     }
@@ -36,6 +103,12 @@
           "it": "command concurrency cap 32 by default, setting TOPICS_SCHEDULE_MAX_COMMANDS",
           "en": "",
           "scope": "schedule",
+          "breaking": false
+        },
+        {
+          "it": "turn persona composed fully in Topics (walled, owner, private)",
+          "en": "",
+          "scope": "agents",
           "breaking": false
         }
       ],
@@ -83,6 +156,11 @@
         },
         {
           "it": "disk-frugality: niente percorsi del harness nella change",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "ci-impact: a wide PR change is cut to 24 specs (smoke + most reached) instead of the whole e2e tier; the lot runs the rest",
           "en": "",
           "scope": null
         },
@@ -143,6 +221,12 @@
           "scope": null
         },
         {
+          "it": "check and client-bundle run on GitHub-hosted runners, off the shared node queue",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "Main di nuovo verde: fast-xml-parser 5.12.1 nella landing (GHSA-7cfw-w2rf-f3jc)",
           "en": "",
           "scope": null
@@ -152,6 +236,11 @@
           "en": "",
           "scope": "processes",
           "breaking": false
+        },
+        {
+          "it": "Taste floor lifts only sonnet/haiku, tighter taste words, not switchable by design",
+          "en": "",
+          "scope": null
         }
       ]
     }
@@ -181,6 +270,16 @@
           "it": "Test sotto carico: import statico in dispatchLoad e timeout largo sul test del cache login",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "ci-impact: the integration lot runs the whole tier before the land; ci-latency leaves lots out",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "ci-latency test: fixture carries head_branch so the server typecheck stays at 0",
+          "en": "",
+          "scope": null
         }
       ]
     }
@@ -195,6 +294,11 @@
       "internal": [
         {
           "it": "Rimbalzi automatici: i commenti api/mcp non azzerano il conto; niente riga di tetto indagini sulla card",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "ci-impact: a file no spec reaches runs the smoke on the PR, the whole tier stays on main",
           "en": "",
           "scope": null
         },
@@ -277,6 +381,12 @@
       "perf": [],
       "internal": [
         {
+          "it": "measure PR verdict latency, give runners back outside the run's verdict",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "git-env gate: explicit timeout for the repo-wide scan",
           "en": "",
           "scope": null
@@ -304,6 +414,12 @@
         },
         {
           "it": "change «ti aspetta, un solo conto» (una regola, un elenco, un numero, un revisore)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "declare what ci-latency test covers (GATE-26)",
           "en": "",
           "scope": null,
           "breaking": false
@@ -344,6 +460,16 @@
           "scope": null
         },
         {
+          "it": "Taste work inside a card starts on Opus: detect it from the sub-agent prompt",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Take main's version of the unrelated files",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "tetto di 10 minuti alla suite dei file toccati, con i file più lenti nominati",
           "en": "",
           "scope": null,
@@ -362,6 +488,11 @@
         },
         {
           "it": "Un nodo muto non sgancia le card e le board solo Mac",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "ci-latency: rename a variable for the identifier-language gate",
           "en": "",
           "scope": null
         }
@@ -424,7 +555,17 @@
           "breaking": false
         },
         {
+          "it": "Move the task sub-agent model strings to their own i18n leaf to stay under the bloat ceiling",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Reorder the migrations manifest after the merge",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Register the task-model i18n leaves with the UI language scan",
           "en": "",
           "scope": null
         },
@@ -519,6 +660,11 @@
           "scope": null
         },
         {
+          "it": "Rename the task-model migration so the subagent sweep test does not pick it up",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "node-pool: test that the model token probe sends anthropic-version",
           "en": "",
           "scope": null
@@ -577,12 +723,22 @@
           "scope": null
         },
         {
+          "it": "Raise the total_assets bundle ceiling for the sub-agent model setting row",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Pairing reuses the machine the server already knew; the boot hold skips the local row",
           "en": "",
           "scope": null
         },
         {
           "it": "Open POST /api/nodes/primary/have to the node cookie and surface a refused lookup",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Allow the two scheduled-job wire types and mark the browser zone fallback",
           "en": "",
           "scope": null
         },
@@ -605,6 +761,12 @@
           "it": "dichiara @covers KANBAN-132",
           "en": "",
           "scope": "dispatch-overflow",
+          "breaking": false
+        },
+        {
+          "it": "write D20 visual proof for 1 file(s)",
+          "en": "",
+          "scope": null,
           "breaking": false
         },
         {
@@ -728,6 +890,11 @@
         },
         {
           "it": "Bloat baseline: one more file over 800 lines (tasks-ci-phase.ts) after the realign",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Fix the drifted migrations manifest and finish the taskSubagentModel setting",
           "en": "",
           "scope": null
         },
@@ -1003,6 +1170,11 @@
         },
         {
           "it": "Pre-review measure: stale verdict dropped, shutdown marks measuring cards, wall-clock ceiling, unmeasured is not green",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Add a configurable model floor for sub-agents spawned inside a board task",
           "en": "",
           "scope": null
         },
