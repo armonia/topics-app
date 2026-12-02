@@ -196,12 +196,18 @@ async function orgFor(account: string | undefined, token: string): Promise<strin
   return org;
 }
 
-export function credentialsFor(account?: string): () => Promise<CloudCredentials> {
-  return async () => {
+export function credentialsFor(account?: string): (pin?: string) => Promise<CloudCredentials> {
+  return async (pin?: string) => {
     // A fake API (e2e) never sees the real token.
     if (!cloudApiIsReal()) return { accessToken: "e2e-fake", orgUuid: "e2e-fake", accountId: "e2e-fake" };
     const dirs = cloudConfigDirs();
     if (dirs.length > 0) {
+      // A session already launched stays with the folder that created it, whatever the quota ranking says now.
+      if (pin) {
+        const l = await renewedDirLogin(pin);
+        if (!dirs.includes(pin) || !dirLoginCanOpenSessions(l)) throw new Error(`la cartella di login ${pin} della sessione non è più leggibile`);
+        return { accessToken: l.accessToken, orgUuid: await orgFor(l.dir, l.accessToken), accountId: l.dir };
+      }
       const chosen = await chooseDirLogin(dirs);
       if (!chosen) throw new Error("nessuna cartella di login dedicata può aprire sessioni cloud (senza scope, al muro settimanale o non rinnovabile)");
       const l = chosen.login;

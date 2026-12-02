@@ -139,6 +139,7 @@ export interface CloudNodeDeps {
 
 interface CloudRun {
   taskId: string;
+  account?: string;
   originUrl: string;
   branch: string;
   cursor?: string;
@@ -162,7 +163,8 @@ interface CloudRun {
   bundle?: { base: string; result: BundleResult };
 }
 
-interface PersistedRun { taskId: string; originUrl: string; branch: string }
+/** `account`: the login folder that created the session; every later call goes through it. */
+interface PersistedRun { taskId: string; originUrl: string; branch: string; account?: string }
 
 function prompt(body: CreateRunBody, branch: string, revision: string): string {
   return [
@@ -245,9 +247,10 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
 
   /** Stops the session and stops following it. Best effort: the API does not say whether it stopped. */
   async function stop(sid: string) {
+    const pin = runs.get(sid)?.account ?? loadPersisted()[sid]?.account;
     runs.delete(sid);
     forget(sid);
-    try { await deps.api.stopSession(sid); } catch { /* already closed */ }
+    try { await deps.api.stopSession(sid, pin); } catch { /* already closed */ }
   }
 
   /**
@@ -360,12 +363,13 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
   }
 
   /** The environment id, or a `CloudSetupError` (the lane parks the card with its words). */
-  async function environmentId(): Promise<string> {
+  async function environmentId(): Promise<{ id: string; account: string | null }> {
     try {
       const id = await deps.api.defaultEnvironmentId();
-      syncAccount(deps.api.lastAccount);
+      const account = deps.api.lastAccount;
+      syncAccount(account);
       envReady = { ok: true, reason: "", account: currentAccount };
-      return id;
+      return { id, account };
     } catch (err) {
       if (err instanceof CloudSetupError) {
         if (err.reason === "cloud_account") accountRefused(err);
@@ -425,7 +429,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       }
       // The account first: without an active environment nothing can start, and the error is a
       // `CloudSetupError` the lane parks the card with, not a silent node it retries for half an hour.
-      const environment = await environmentId();
+      const { id: environment, account: launchAccount } = await environmentId();
       // A card that already has a branch starts from it, not from main: started from main, the
       // delivery lacked that branch's commits and conflicted with them at the land (df5fd8c5).
       const revision = body.baseBranch?.trim() || await defaultBranch(body.originUrl);
@@ -439,7 +443,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
         model: cloudModelFor(body.model),
         effort: body.effort ?? undefined,
         environmentId: environment,
-      }); } catch (err) {
+      }, launchAccount ?? undefined); } catch (err) {
         if (err instanceof CloudRepoAccessError && slug) {
           const account = err.account ?? currentAccount;
           syncAccount(account);
@@ -451,7 +455,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
         if (err instanceof CloudSetupError) accountRefused(err);
         throw err;
       }
-      const p = { taskId: body.originTaskId, originUrl: body.originUrl, branch };
+      const p: PersistedRun = { taskId: body.originTaskId, originUrl: body.originUrl, branch, ...(launchAccount ? { account: launchAccount } : {}) };
       runs.set(sid, newRun(p));
       persist(sid, p);
       return { runId: sid };
@@ -468,7 +472,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
         return { status: "review", dispatchState: "needs_input", dispatchError: "cloud_refused", comments: [note(`refused-${input.runId}`, `Non parte nel cloud: ${run.refused}.`)], reason: run.refused, ...EMPTY };
       }
       for (;;) {
-        const page = await deps.api.events(input.runId, run.cursor);
+        const page = await deps.api.events(input.runId, run.cursor, run.account);
         if (page.last_id) run.cursor = page.last_id;
         for (const ev of page.data) apply(run, ev);
         if (page.data.length) run.lastEventAt = now();
