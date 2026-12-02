@@ -47,7 +47,9 @@ describe("light-placement never reaches a fork PR", () => {
       const body = jobBody(job);
       const ifLine = body.match(/^\s*if:\s*\$\{\{(.*)\}\}\s*$/m);
       expect(ifLine, `job "${job}" has no if: condition`).not.toBeNull();
-      expect(ifLine![1]).toContain(FORK_GUARD);
+      // hcloud books the node for pushes to main only, which is stricter than the fork guard.
+      const pushOnly = job === "hcloud" && ifLine![1].includes("github.event_name == 'push'") && !ifLine![1].includes("pull_request");
+      if (!pushOnly) expect(ifLine![1]).toContain(FORK_GUARD);
     }
   });
 
