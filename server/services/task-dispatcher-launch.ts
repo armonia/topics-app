@@ -1,7 +1,7 @@
 /**
  * task-dispatcher-launch.ts: turning a claimed card into a running turn.
  */
-import { carryOverKickoffNote, liveAttemptSession, resolveCarriedWorktree } from "./task-dispatcher-carryover";
+import { carryOverKickoffNote, freshStartKickoffNote, releaseDeferredWorktree, liveAttemptSession, resolveCarriedWorktree } from "./task-dispatcher-carryover";
 import { reusedSessionRouteConflict, reusedSessionRouting, taskModelMatchesSession, taskModelSelection, taskModelValue } from "../../shared/task-coding-models";
 import { classifyTurnError, type TurnEndInfo } from "../providers/stop-reason";
 import { effectiveDelegatedSettings, runWithDelegatedDeadline } from "./task-dispatcher-delegated";
@@ -68,6 +68,8 @@ export function createLaunch(ctx: DispatcherCtx) {
     const runId = ctx.runs.beginRun(taskId, "");
     let worktreeId: string | undefined;
     let carriedBranch: string | null = null;
+    let carriedUncommitted: string[] = [];
+    let freshReason: string | null = null;
     // LO STORICO DEL TENTATIVO. `task_attempts` esisteva con diciannove colonne
     // e ZERO righe: la scriveva solo il fan-out, e il dispatch normale — cioe'
     // la quasi totalita' dei lanci — non lasciava traccia. Il costo si e' visto
@@ -195,18 +197,22 @@ export function createLaunch(ctx: DispatcherCtx) {
         // (task-dispatcher-carryover.ts: the top token cost of the cards).
         const carried = await resolveCarriedWorktree({
           taskId, projectStoreId: resolved.projectStoreId, baseBranch: task.baseBranch,
-          attempts: attemptStore, createWorktree: deps.createWorktree, worktreeBranch: deps.worktreeBranch, log,
+          attempts: attemptStore, createWorktree: deps.createWorktree, worktreeBranch: deps.worktreeBranch,
+          resumeProbe: deps.resumeProbe, log,
         });
         worktreeId = carried.worktreeId;
         carriedBranch = carried.carriedBranch;
+        carriedUncommitted = carried.uncommitted ?? [];
+        freshReason = carried.freshReason ?? null;
         if (ctx.hold.deferHeldLaunch(task, chosenModel)) {
-          await ctx.fanout.cleanupWorktree(worktreeId, { preserveWork: true });
+          await releaseDeferredWorktree(carried, (id) => ctx.fanout.cleanupWorktree(id, { preserveWork: true }));
           return;
         }
       }
 
       let kickoff = ctx.kickoff.buildKickoff(task);
-      if (carriedBranch) kickoff = carryOverKickoffNote(carriedBranch) + kickoff;
+      if (carriedBranch) kickoff = carryOverKickoffNote(carriedBranch, carriedUncommitted) + kickoff;
+      else if (freshReason) kickoff = freshStartKickoffNote(freshReason) + kickoff;
       if (reuseTopicId) {
         kickoff =
           "New task in the SAME session as the previous one: the context you built is shared on purpose, reuse it where it helps.\n\n" + kickoff;

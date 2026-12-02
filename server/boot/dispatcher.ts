@@ -9,6 +9,7 @@ import { createAgentWorktree, worktreeReadyMs } from "../services/worktree-for-a
 import { mainRedStop, realMainCiPort } from "../services/main-ci-watch";
 import { AGENT_COST_FLOOR_MEM_GB } from "../../shared/board";
 import { createTaskDispatcher } from "../services/task-dispatcher";
+import { probeResumeGit } from "../services/task-dispatcher-carryover";
 import { dispatcherLogLine } from "../services/task-dispatcher-support";
 import { budgetSample, computeDispatchCapacity } from "../services/dispatch-capacity";
 import { createDispatchResourceBlockFromInputs } from "../services/dispatch-memory-inputs";
@@ -273,6 +274,13 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       return worktreeDiffStat(wt.absPath, { branch: wt.branchName ?? undefined });
     },
     worktreeBranch: (worktreeId) => ctx.worktreeStore.get(worktreeId)?.branchName ?? null,
+    // Prima di riprendere il ramo di un tentativo: rebase a metà, ramo già unito, base diversa.
+    resumeProbe: ({ projectStoreId, worktreeId, branch, baseBranch }) => {
+      const repoPath = ctx.projectStore.get(projectStoreId)?.path;
+      if (!repoPath) return null;
+      const wt = worktreeId ? ctx.worktreeStore.get(worktreeId) : null;
+      return probeResumeGit({ repoPath, worktreePath: wt?.absPath ?? null, branch, baseBranch, recordedBase: wt?.baseRef ?? null });
+    },
     // Potatura dei topic dei tentativi a fine task. Passa dal servizio condiviso,
     // non da una terza implementazione: qui si archiviava e basta, e ogni task
     // dispacciato lasciava dietro un badge di non letti su una conversazione non
