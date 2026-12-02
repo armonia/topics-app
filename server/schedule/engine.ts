@@ -22,7 +22,8 @@ const COMMAND_WINDOW_MS = 6 * 3_600_000;
 const AT_WINDOW_MS = 24 * 3_600_000;
 /** An `at` job with an agent held by a brake waits this long for the brake to lift, then is skipped (R8). */
 const AT_AGENT_BRAKE_WAIT_MS = 12 * 3_600_000;
-const DEFAULT_MAX_CONCURRENT = 4;
+/** Commands running together; agent jobs are held by the plan and the budget, not by this cap. */
+export const DEFAULT_MAX_CONCURRENT = 32;
 /** Longest backlog the engine walks to count lost occurrences. */
 const MAX_COUNTED_OCCURRENCES = 1_000;
 /** The history of runs is kept this long (R14). */
@@ -287,7 +288,7 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
   function advancePending(instant: Date, out: TickResult) {
     const pending = db.query("SELECT * FROM scheduled_job_runs WHERE status = 'pending' ORDER BY scheduled_for, id").all() as RunRow[];
     let open = (db.query(`SELECT COUNT(*) AS n FROM scheduled_job_runs r JOIN scheduled_jobs j ON j.id = r.job_id
-      WHERE r.status IN ('starting','running') AND json_extract(j.action_json, '$.kind') != 'card'`).get() as { n: number }).n;
+      WHERE r.status IN ('starting','running') AND json_extract(j.action_json, '$.kind') = 'command'`).get() as { n: number }).n;
     const cap = maxConcurrent();
     for (const row of pending) {
       const job = readJob(row.job_id);
@@ -301,7 +302,7 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
         out.skipped.push(job.id);
         continue;
       }
-      if (job && job.action.kind !== "card") {
+      if (job && job.action.kind === "command") {
         if (open >= cap) continue;
         open += 1;
       }
