@@ -59,7 +59,7 @@ const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? 
  * a logo, a slide). It never runs below Opus, whatever the profile says.
  * Matched on the prompt of a sub-agent spawned inside a board task.
  */
-const TASTE_WORK = /\b(grafic\w*|design\w*|layout|logo|slide|mockup|wireframe|ui\b|ux\b|css|stile|stilistic\w*|tipograf\w*|palette|colori|copy(?:writing)?|visual\w*|illustrazion\w*|redesign|restyl\w*|graphics?|typograph\w*|styling|polish)\b/i;
+const TASTE_WORK = /\b(grafic\w*|design\w*|layout|logo|slide|mockup|wireframe|stile|stilistic\w*|tipograf\w*|palette|colori|visual\w*|illustrazion\w*|redesign|restyl\w*|graphics?|typograph\w*|styling|copywriting)\b/i;
 
 export function isTasteWork(prompt: string | null | undefined): boolean {
   return typeof prompt === "string" && TASTE_WORK.test(prompt);
@@ -135,11 +135,7 @@ export function resolveSubagentLaunch(input: {
   const configuredTaskModel = str(input.taskSubagentModel);
   const taskModel = parent.belongsToTask && configuredTaskModel && configuredTaskModel !== "inherit" ? configuredTaskModel : null;
   const tasteInCard = parent.belongsToTask === true && isTasteWork(input.prompt);
-  if (tasteInCard) {
-    // Even an explicit lower model on the call is lifted: taste never runs below Opus.
-    model = "opus";
-    modelSource = callModel === "opus" ? "call" : "taste";
-  } else if (callModel && callModel !== "inherit") {
+  if (callModel && callModel !== "inherit") {
     model = callModel;
     modelSource = "call";
   } else if (!callModel && taskModel) {
@@ -155,6 +151,14 @@ export function resolveSubagentLaunch(input: {
     modelNote = parent.model
       ? `default (parent model ${parent.model} is not a Claude model)`
       : "default (the parent's model is not known)";
+  }
+
+  // Taste work never runs below Opus: lift only the cheaper tiers (and an
+  // unknown model), so a higher pick such as `fable` is left alone.
+  if (tasteInCard && (!model || model === "sonnet" || model === "haiku")) {
+    model = "opus";
+    modelSource = "taste";
+    modelNote = undefined;
   }
 
   // The effort: the call, then the profile, then the parent's topic chain.
