@@ -54,7 +54,7 @@ import { applyRenumber, isAmbiguousPlan, isRenumberPlan, planDuplicateIds, rewri
 import { makeSerialQueue } from "../lib/serial-queue";
 import { bundleBreakageReason } from "../lib/client-bundle";
 import { SPAWN_TIMEOUT, runBounded } from "../lib/bounded-spawn";
-import { isWorktreeJunk } from "./worktree-junk";
+import { realDirtPaths } from "./worktree-junk";
 
 /** GitHub saying the pull request cannot merge because of a real conflict: the one refusal that stops the land. */
 const GITHUB_CONFLICT = /conflict|not mergeable|merge conflict/i;
@@ -2181,7 +2181,7 @@ export async function worktreeDirtProbe(
     return { ok: false, paths: [] };
   }
   if (st.code !== 0) return { ok: false, paths: [] };
-  return { ok: true, paths: parseDirtLines(st.stdout) };
+  return { ok: true, paths: realDirtPaths(st.stdout) };
 }
 
 /**
@@ -2211,14 +2211,6 @@ export function normalizePatch(diff: string): string | null {
   }
   const text = out.join("\n").trim();
   return text ? text : null;
-}
-
-function parseDirtLines(stdout: string): string[] {
-  return stdout
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => line.slice(3).replace(/^"|"$/g, ""))
-    .filter((p) => !isWorktreeJunk(p));
 }
 
 /**
