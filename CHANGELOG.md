@@ -2,6 +2,13 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.59 — 2026-12-02
+
+### Sotto il cofano
+- le pulizie automatiche non buttano lavoro non unito
+- gli scarti degli strumenti non contano come lavoro
+- una rinomina da uno scarto a un file vero resta lavoro
+
 ## 2.5.58 — 2026-12-02
 
 ### Sotto il cofano
