@@ -45,6 +45,8 @@ export interface StartupRow {
   tokens: number | null;
   percent: number | null;
   path?: string;
+  /** Contradictions between rules that name this file. */
+  conflicts?: string[];
   /** Tool server (or a switched tool): the rule its switch writes, and whether it is on. */
   deny?: string;
   on?: boolean;
@@ -128,6 +130,7 @@ export function startupView(
     const named = layer.kind === 'tool-server' || layer.kind === 'mcp-instructions' ? serverNames[layer.label] : undefined;
     const row: StartupRow = { key: layer.id, kind: layer.kind, label: named ?? layer.label, tokens: layer.tokens, percent: percentOf(layer.tokens, total) };
     if (layer.path) row.path = layer.path;
+    if (layer.conflicts?.length) row.conflicts = layer.conflicts;
     if (layer.deny) {
       measured.add(layer.deny);
       row.deny = layer.deny;
