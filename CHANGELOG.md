@@ -6,6 +6,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 
 ### Sotto il cofano
 - **disk-budget** · la scadenza dei backup rispetta il minimo di 3 copie
+- Test unpushed-lands-settle: tag @covers LAND-14
 
 ## 2.5.51 — 2026-12-02
 
@@ -33,6 +34,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - disk-frugality: test della card in review compattati, eccezione di dimensione motivata per il runner del GC
 - disk-frugality: runner del GC di nuovo entro 800 righe, niente eccezione
 - disk-frugality: niente percorsi del harness nel commento del controllo
+- Sweep delle card unpushed: ognuna giudicata su origin/main, landed+chiusa o unlanded
 - Il bundle del nodo non si scarta più per una verifica uccisa dal tempo
 - Main di nuovo verde: fast-xml-parser 5.12.1 nella landing (GHSA-7cfw-w2rf-f3jc)
 - **processes** · declare the requirement covered by the command cap test
