@@ -141,6 +141,18 @@ describe("resolveSubagentLaunch", () => {
     expect(tasteLaunch({ model: "fable" }, "redesign the landing layout", true)).toMatchObject({ model: "fable", modelSource: "call" });
   });
 
+  test("taste work lifts a full Sonnet or Haiku id too, from the parent", () => {
+    expect(tasteLaunch({}, "redesign the landing layout", true)).toMatchObject({ model: "opus", modelSource: "taste" });
+  });
+
+  test("taste work lifts a profile that names a full Sonnet id", () => {
+    const full = new Map(profiles);
+    full.set("worker", { ...profiles.get("worker")!, model: "claude-sonnet-5-5" });
+    const r = resolveSubagentLaunch({ call: { agentType: "worker" }, profiles: full, parent: { ...sonnetParent, belongsToTask: true }, taskSubagentModel: null, prompt: "redesign the landing layout" });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.launch).toMatchObject({ model: "opus", modelSource: "taste" });
+  });
+
   test("ambiguous words are not taste work", () => {
     for (const p of ["copy the file to the output dir", "fix the css build step", "polish the retry loop", "wire the ui test runner"]) {
       expect(isTasteWork(p)).toBe(false);
