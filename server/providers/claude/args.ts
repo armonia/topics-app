@@ -65,22 +65,21 @@ export interface ClaudeSpawnArgsOptions {
    */
   toolSearch?: string | null;
   /**
-   * La soglia di auto-compattazione da IMPORRE alla sessione, in token
-   * (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`), o null per lasciare quella della CLI.
+   * The auto-compact threshold to FORCE on the session, in tokens
+   * (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`), or null to keep the CLI's own.
    *
-   * Solo per le sessioni AUTONOME (agenti delle card, tentativi di fan-out,
-   * figli di spawn_agent): la decisione sta nel chiamante. Misurato sui 7
-   * giorni: l'80% dell'input Claude arrivava da turni con contesto oltre 200k,
-   * 33 sessioni oltre 300k, perché su `opus[1m]` la CLI compatta vicino a 1M.
+   * AUTONOMOUS sessions only (card agents, fan-out attempts, spawn_agent
+   * children): the caller decides. Measured over 7 days: 80% of Claude input
+   * came from turns with context above 200k, 33 sessions went past 300k,
+   * because on `opus[1m]` the CLI compacts near 1M.
    *
-   * Perché questa variabile e non `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`: entrambe
-   * esistono nella CLI 2.1.332, ma la seconda è una PERCENTUALE della finestra
-   * del modello (20 = 200k su 1M, ma 100k su un modello da 200k: il valore
-   * giusto cambierebbe col modello scelto dal topic). Questa è un numero
-   * assoluto («Auto-compact runs as the context nears this size, or your
-   * model's maximum context window if that is smaller», minimo 100k), quindi
-   * 200000 vuol dire 200k su ogni modello. Sta nel blocco `env` di
-   * `--settings` per la stessa ragione di `toolSearch`.
+   * Why this variable and not `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`: both exist in
+   * CLI 2.1.332, but the latter is a PERCENTAGE of the model window (20 = 200k
+   * on 1M, 40k on a 200k model), so the right value would depend on the
+   * topic's model. This one is absolute ("Auto-compact runs as the context
+   * nears this size, or your model's maximum context window if that is
+   * smaller", minimum 100k): 200000 means 200k on every model. It rides the
+   * `--settings` env block for the same reason as `toolSearch`.
    */
   autoCompactWindow?: number | null;
   /**
@@ -604,16 +603,16 @@ export function buildClaudeOneshotArgs(opts: ClaudeOneshotArgsOptions): string[]
   ];
 }
 
-/** La soglia di compattazione delle sessioni autonome (vedi `autoCompactWindow`). */
+/** The compact threshold of autonomous sessions (see `autoCompactWindow`). */
 export const AUTONOMOUS_COMPACT_WINDOW = 200_000;
 
 /**
- * La soglia da imporre a una sessione: 200k se autonoma, null (soglia della
- * CLI) se è una chat dal vivo o se `TOPICS_AUTONOMOUS_COMPACT=off`.
+ * The threshold to force on a session: 200k if autonomous, null (CLI default)
+ * for a live chat or when `TOPICS_AUTONOMOUS_COMPACT=off`.
  */
 export function autonomousCompactWindow(
   autonomous: boolean,
-  env: { TOPICS_AUTONOMOUS_COMPACT?: string | undefined } = process.env,
+  env: Record<string, string | undefined> = process.env,
 ): number | null {
   if (!autonomous || env.TOPICS_AUTONOMOUS_COMPACT === "off") return null;
   return AUTONOMOUS_COMPACT_WINDOW;

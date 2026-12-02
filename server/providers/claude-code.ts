@@ -1648,11 +1648,11 @@ export class ClaudeCodeProvider implements AIProvider {
       // `TOPICS_TOOL_SEARCH=off` lo spegne senza toccare il codice, per il
       // giorno in cui una release della CLI cambia il significato del valore.
       toolSearch: process.env.TOPICS_TOOL_SEARCH === "off" ? null : (process.env.TOPICS_TOOL_SEARCH || "1"),
-      // Compattazione a 200k per le sessioni AUTONOME, quelle dove nessuno
-      // scrive dal vivo: legate a un task (`dispatched`: card, revisioni,
-      // tentativi di fan-out) o figlie di spawn_agent (`subagentPolicy`, riga
-      // in `subagents`). La chat di Attilio resta sulla soglia della CLI.
-      // `TOPICS_AUTONOMOUS_COMPACT=off` la spegne senza release.
+      // Compact at 200k for AUTONOMOUS sessions, where nobody types live:
+      // bound to a task (`dispatched`: cards, reviews, fan-out attempts) or a
+      // spawn_agent child (`subagentPolicy`, a `subagents` row). A person's
+      // chat keeps the CLI threshold. `TOPICS_AUTONOMOUS_COMPACT=off` turns it
+      // off without a release.
       autoCompactWindow: autonomousCompactWindow(overrides.dispatched || subagentPolicy !== null),
       // Solo gli agenti del board: una chat può volere aprire un'immagine, un
       // agente che consegna una prova di review no — gli basta il path. È la
