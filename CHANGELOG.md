@@ -2,10 +2,13 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
-## 2.5.54 — 2026-12-01
+## 2.5.54 — 2026-12-02
 
 ### Correzioni
 - **schedule** · zone-change guard only for once-a-day crons, keep a day not yet served
+
+### Sotto il cofano
+- the process-run-command wait helper tolerates a loaded runner (8 s to 25 s)
 
 ## 2.5.53 — 2026-12-02
 
