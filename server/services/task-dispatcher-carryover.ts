@@ -1,31 +1,31 @@
 /**
- * Un nuovo tentativo sulla stessa card riparte dal lavoro del precedente.
+ * A new attempt on the same card starts from the previous attempt's work.
  *
- * Misurato su 7 giorni (fine 2026-11): 56 card con più tentativi bruciavano
- * 11,3M dei 19,4M token delle card. Il giro tipico: l'agente committa, dichiara
- * un'attesa (pre-review rosso per carico, quota), la card torna in `todo`, e il
- * lancio successivo apriva un worktree NUOVO da main con una chat nuova: il
- * nuovo agente rifaceva da zero lo stesso commit, anche nove volte di fila.
+ * Measured over 7 days (late 2026-11): 56 cards with several attempts burned
+ * 11.3M of the 19.4M card tokens. The usual loop: the agent commits, declares
+ * a wait (pre-review red under load, quota), the card goes back to `todo`, and
+ * the next launch opened a FRESH worktree from main with a fresh chat: the new
+ * agent redid the same commit from scratch, up to nine times in a row.
  *
- * Qui si sceglie da dove parte il worktree del nuovo tentativo:
- * 1. il worktree del tentativo precedente, se esiste ancora (stesso ramo);
- * 2. altrimenti un worktree nato dal ramo del precedente, se il ramo c'è;
- * 3. altrimenti da zero, come prima.
+ * Where the new attempt's worktree comes from:
+ * 1. the previous attempt's worktree, when it still exists (same branch);
+ * 2. else a worktree born from the previous branch, when the branch exists;
+ * 3. else from scratch, as before.
  */
 import type { TaskAttempt, TaskAttemptStore } from "./task-attempts";
 
 export interface CarriedWorktree {
   worktreeId: string;
-  /** Il ramo da cui il lavoro riparte; null = worktree nuovo da zero. */
+  /** The branch the work resumes from; null = fresh worktree. */
   carriedBranch: string | null;
-  /** true = stessa cartella del precedente, false = cartella nuova. */
+  /** true = the previous attempt's directory, false = a new one. */
   reused: boolean;
 }
 
-/** L'ultimo tentativo con un worktree il cui lavoro è ancora della card. */
+/** The latest attempt with a worktree whose work still belongs to the card. */
 export function previousAttemptWithWorktree(attempts: TaskAttempt[]): TaskAttempt | null {
   const usable = attempts
-    // scartato = l'umano ha scelto un altro tentativo: quel lavoro non si riprende.
+    // discarded = a person picked another attempt: that work is not resumed.
     .filter((a) => a.worktreeId && a.state !== "discarded")
     .sort((a, b) => b.idx - a.idx);
   return usable[0] ?? null;
@@ -52,8 +52,8 @@ export async function resolveCarriedWorktree(input: {
         const worktreeId = await createWorktree(projectStoreId, { baseBranch: prev.branch });
         return { worktreeId, carriedBranch: prev.branch, reused: false };
       } catch (err) {
-        // Ramo sparito (potato o atterrato): si riparte da zero, come prima.
-        log?.(`ripresa dal ramo ${prev.branch} non riuscita per ${taskId}`, err);
+        // Branch gone (pruned or landed): start from scratch, as before.
+        log?.(`resume from branch ${prev.branch} failed for ${taskId}`, err);
       }
     }
   }
@@ -61,16 +61,16 @@ export async function resolveCarriedWorktree(input: {
   return { worktreeId, carriedBranch: null, reused: false };
 }
 
-/** La riga che il nuovo agente legge per prima: c'è già lavoro, non rifarlo. */
+/** The first line the new agent reads: work exists, do not redo it. */
 export function carryOverKickoffNote(branch: string): string {
   return `A previous attempt on this card already worked on branch \`${branch}\` and its commits are in your working tree. ` +
     "Read `git log main..HEAD` and the card's comments first, then continue from there: do not redo work that is already committed.\n\n";
 }
 
 /**
- * Il tentativo precedente ha ancora un turno vivo? Allora un secondo lancio
- * sulla stessa card sarebbe un doppione: due agenti pagati per lo stesso
- * lavoro (e, con la ripresa del worktree, nella stessa cartella).
+ * Does the previous attempt still have a live turn? Then a second launch on
+ * the same card is a duplicate: two agents paid for the same work (and, with
+ * the worktree carried over, in the same directory).
  */
 export function liveAttemptSession(
   attempts: TaskAttempt[],
@@ -80,7 +80,7 @@ export function liveAttemptSession(
   for (const a of attempts) {
     if (a.state !== "running" || !a.topicId) continue;
     const key = "topic:" + a.topicId.slice(0, 8);
-    try { if (isSessionBusy(key)) return key; } catch { /* nel dubbio non si blocca */ }
+    try { if (isSessionBusy(key)) return key; } catch { /* when unsure, do not block */ }
   }
   return null;
 }

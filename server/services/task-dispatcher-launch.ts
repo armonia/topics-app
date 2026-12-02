@@ -85,8 +85,8 @@ export function createLaunch(ctx: DispatcherCtx) {
       const task = deps.svc.get(taskId)?.task;
       if (!task) return;
 
-      // Mai due tentativi vivi sulla stessa card: se il turno del precedente
-      // gira ancora, questo lancio torna in coda invece di raddoppiare la spesa.
+      // Never two live attempts on one card: while the previous turn runs,
+      // this launch goes back to the queue instead of doubling the spend.
       let liveKey: string | null = null;
       try { liveKey = attemptStore ? liveAttemptSession(attemptStore.list(taskId), deps.isSessionBusy) : null; } catch { liveKey = null; }
       if (liveKey) {
@@ -191,8 +191,8 @@ export function createLaunch(ctx: DispatcherCtx) {
           });
           return;
         }
-        // Il nuovo tentativo riparte dal ramo del precedente, non da main
-        // (task-dispatcher-carryover.ts: era la prima voce di spesa delle card).
+        // The new attempt resumes from the previous branch, not from main
+        // (task-dispatcher-carryover.ts: the top token cost of the cards).
         const carried = await resolveCarriedWorktree({
           taskId, projectStoreId: resolved.projectStoreId, baseBranch: task.baseBranch,
           attempts: attemptStore, createWorktree: deps.createWorktree, worktreeBranch: deps.worktreeBranch, log,
