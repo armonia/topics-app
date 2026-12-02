@@ -1163,9 +1163,12 @@ jobs:
 
   check:
     timeout-minutes: 30
-    needs: [changes, unit, gates, gates-2, light-placement]
+    needs: [changes, unit, gates, gates-2]
     if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' }}
-    runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
+    # GitHub-hosted on purpose, never the permanent-light pool: this job runs for seconds
+    # but queued 7-15 minutes behind the long jobs of every other run on the 7 shared
+    # runners (runs 46784761643 and 46781449405), and it is the last job the verdict waits for.
+    runs-on: ubuntu-24.04
     steps:
       - name: Unit + integration tests
         env:
@@ -1390,9 +1393,12 @@ jobs:
   client-bundle:
     timeout-minutes: 22
     continue-on-error: true
-    needs: [changes, light-placement]
+    needs: [changes]
     if: ${{ !cancelled() && needs.changes.outputs.e2e != 'false' }}
-    runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
+    # GitHub-hosted on purpose, never the permanent-light pool: this job runs for seconds
+    # but queued 7-15 minutes behind the long jobs of every other run on the 7 shared
+    # runners (runs 46784761643 and 46781449405), and all nine e2e shards wait for it.
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
