@@ -9,11 +9,11 @@
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createTaskAttemptStore } from "./task-attempts";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import {
-  carryOverKickoffNote, liveAttemptSession, previousAttemptWithWorktree, probeResumeGit,
+  carryOverKickoffNote, freshStartKickoffNote, liveAttemptSession, previousAttemptWithWorktree, probeResumeGit,
   releaseDeferredWorktree, resolveCarriedWorktree,
 } from "./task-dispatcher-carryover";
 
@@ -39,7 +39,12 @@ async function relaunch(n: number, carry: boolean, opts: { prunedBetween?: boole
   };
   for (let i = 1; i <= n; i++) {
     const wt = carry
-      ? (await resolveCarriedWorktree({ taskId: "t", projectStoreId: "p", attempts, createWorktree, worktreeBranch: (id) => live.get(id) ?? null })).worktreeId
+      ? (await resolveCarriedWorktree({
+        taskId: "t", projectStoreId: "p", attempts, createWorktree, worktreeBranch: (id) => live.get(id) ?? null,
+        // Fake manager: the branch always passes; a pruned worktree reads as gone.
+        resumeProbe: ({ worktreeId }) => ({ pendingOp: null, landed: false, base: "main", worktreeGone: !worktreeId || !live.has(worktreeId) }),
+        pruneWorktrees: () => {},
+      })).worktreeId
       : await createWorktree("p");
     const a = attempts.create({ taskId: "t", idx: i, model: null });
     attempts.bind(a.id, { worktreeId: wt, branch: live.get(wt) ?? null });
@@ -73,6 +78,7 @@ describe("a new attempt starts from the previous one", () => {
     let calls = 0;
     const r = await resolveCarriedWorktree({
       taskId: "t", projectStoreId: "p", attempts, worktreeBranch: () => null,
+      resumeProbe: () => ({ pendingOp: null, landed: false, base: "main", worktreeGone: true }), pruneWorktrees: () => {},
       createWorktree: async (_p, o) => { calls++; if (o?.baseBranch === "topics/gone") throw new Error("no branch"); return "fresh"; },
     });
     expect(r).toMatchObject({ worktreeId: "fresh", carriedBranch: null, reused: false });
@@ -102,41 +108,48 @@ describe("no second attempt while one is alive", () => {
   });
 });
 
-// A real repo with origin/main, and the previous attempt's worktree on branch `topics/prev`.
+// A real repo with a real (bare) origin, and the previous attempt's worktree on branch `topics/prev`.
 function gitRepo() {
   const root = mkdtempSync(join(tmpdir(), "carryover-"));
+  const origin = join(root, "origin.git");
   const repo = join(root, "repo");
   const wt = join(root, "wt");
   const run = (cwd: string, ...args: string[]) => {
     const r = Bun.spawnSync(["git", "-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd, env: process.env, stdout: "pipe", stderr: "pipe" });
     if (r.exitCode !== 0 && args[0] !== "rebase") throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+    return r.stdout.toString();
   };
   mkdirSync(repo, { recursive: true });
+  run(root, "init", "-q", "--bare", "-b", "main", origin);
   run(repo, "init", "-q", "-b", "main");
+  run(repo, "remote", "add", "origin", origin);
   writeFileSync(join(repo, "f.txt"), "base\n");
   run(repo, "add", "."); run(repo, "commit", "-qm", "base");
-  run(repo, "update-ref", "refs/remotes/origin/main", "HEAD");
+  run(repo, "push", "-q", "origin", "main");
+  run(repo, "fetch", "-q", "origin");
   run(repo, "worktree", "add", "-q", "-b", "topics/prev", wt);
   writeFileSync(join(wt, "f.txt"), "work\n");
   run(wt, "commit", "-qam", "work");
-  return { repo, wt, run, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+  return { root, origin, repo, wt, run, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 
-async function resumeWith(g: ReturnType<typeof gitRepo>, opts: { baseBranch?: string; recordedBase?: string } = {}) {
+async function resumeWith(g: ReturnType<typeof gitRepo>, opts: { baseBranch?: string; recordedBase?: string; repoPath?: string } = {}) {
   const attempts = store();
   const a = attempts.create({ taskId: "t", idx: 1, model: null });
   attempts.bind(a.id, { worktreeId: "prev", branch: "topics/prev" });
   attempts.finish(a.id, { state: "delivered" });
   const created: Array<{ baseBranch?: string }> = [];
+  const pruned: string[] = [];
   const r = await resolveCarriedWorktree({
     taskId: "t", projectStoreId: "p", attempts, baseBranch: opts.baseBranch ?? "main",
     worktreeBranch: (id) => (id === "prev" ? "topics/prev" : null),
     createWorktree: async (_p, o) => { created.push(o ?? {}); return "fresh"; },
     resumeProbe: ({ branch, baseBranch }) => probeResumeGit({
-      repoPath: g.repo, worktreePath: g.wt, branch, baseBranch, recordedBase: opts.recordedBase ?? "origin/main",
+      repoPath: opts.repoPath ?? g.repo, worktreePath: g.wt, branch, baseBranch, recordedBase: opts.recordedBase ?? "origin/main",
     }),
+    pruneWorktrees: () => { pruned.push("p"); g.run(g.repo, "worktree", "prune"); },
   });
-  return { r, created };
+  return { r, created, pruned };
 }
 
 describe("resume only a branch that is safe to resume", () => {
@@ -152,7 +165,8 @@ describe("resume only a branch that is safe to resume", () => {
   test("branch already in main → from scratch, reason given", async () => {
     const g = gitRepo();
     try {
-      g.run(g.repo, "update-ref", "refs/remotes/origin/main", "topics/prev");
+      // Landed on the real origin: only the fetch inside the probe can see it.
+      g.run(g.repo, "push", "-q", "origin", "topics/prev:main");
       const { r, created } = await resumeWith(g);
       expect(r.reused).toBe(false);
       expect(r.carriedBranch).toBeNull();
@@ -168,7 +182,7 @@ describe("resume only a branch that is safe to resume", () => {
       g.run(g.repo, "checkout", "-q", "-b", "squash", "main");
       writeFileSync(join(g.repo, "f.txt"), "work\n");
       g.run(g.repo, "commit", "-qam", "squash");
-      g.run(g.repo, "update-ref", "refs/remotes/origin/main", "squash");
+      g.run(g.repo, "push", "-q", "origin", "squash:main");
       const { r } = await resumeWith(g);
       expect(r.reused).toBe(false);
       expect(r.freshReason).toContain("already in main");
@@ -207,6 +221,100 @@ describe("resume only a branch that is safe to resume", () => {
       const note = carryOverKickoffNote(r.carriedBranch!, r.uncommitted);
       expect(note).toContain("git status --short");
       expect(note).toContain("?? new.txt");
+    } finally { g.cleanup(); }
+  });
+});
+
+describe("fail-closed: when in doubt, from scratch", () => {
+  test("worktree directory gone → git worktree prune, then reborn from the branch after the same checks", async () => {
+    const g = gitRepo();
+    try {
+      rmSync(g.wt, { recursive: true, force: true });
+      const { r, created, pruned } = await resumeWith(g);
+      expect(r).toMatchObject({ worktreeId: "fresh", reused: false, carriedBranch: "topics/prev" });
+      expect(pruned).toEqual(["p"]);
+      expect(created).toEqual([{ baseBranch: "topics/prev" }]);
+      // The stale registration is gone, so the branch can be checked out again.
+      expect(g.run(g.repo, "worktree", "list")).not.toContain(g.wt);
+    } finally { g.cleanup(); }
+  });
+
+  test("worktree directory gone and branch already in main → from scratch, not reborn", async () => {
+    const g = gitRepo();
+    try {
+      rmSync(g.wt, { recursive: true, force: true });
+      g.run(g.repo, "push", "-q", "origin", "topics/prev:main");
+      const { r, created } = await resumeWith(g);
+      expect(r.reused).toBe(false);
+      expect(r.carriedBranch).toBeNull();
+      expect(r.freshReason).toContain("already in main");
+      expect(created).toEqual([{ baseBranch: "main" }]);
+    } finally { g.cleanup(); }
+  });
+
+  test("a git check that fails → from scratch", async () => {
+    const g = gitRepo();
+    try {
+      // The repo path is not a git repo: every check in it fails.
+      const notRepo = join(g.root, "not-a-repo");
+      mkdirSync(notRepo);
+      const { r, created } = await resumeWith(g, { repoPath: notRepo });
+      expect(r.reused).toBe(false);
+      expect(r.carriedBranch).toBeNull();
+      expect(r.freshReason).toContain("checks on the previous branch failed");
+      expect(created).toEqual([{ baseBranch: "main" }]);
+    } finally { g.cleanup(); }
+  });
+
+  test("a probe that throws → from scratch", async () => {
+    const attempts = store();
+    const a = attempts.create({ taskId: "t", idx: 1, model: null });
+    attempts.bind(a.id, { worktreeId: "prev", branch: "topics/prev" });
+    const r = await resolveCarriedWorktree({
+      taskId: "t", projectStoreId: "p", attempts, worktreeBranch: () => "topics/prev",
+      createWorktree: async () => "fresh", resumeProbe: () => { throw new Error("boom"); }, pruneWorktrees: () => {},
+    });
+    expect(r).toMatchObject({ worktreeId: "fresh", reused: false, carriedBranch: null });
+    expect(r.freshReason).toBeTruthy();
+  });
+
+  test("git fetch origin <base> fails → from scratch", async () => {
+    const g = gitRepo();
+    try {
+      rmSync(g.origin, { recursive: true, force: true });
+      const { r, created } = await resumeWith(g);
+      expect(r.reused).toBe(false);
+      expect(r.freshReason).toContain("git fetch origin main failed");
+      expect(created).toEqual([{ baseBranch: "main" }]);
+    } finally { g.cleanup(); }
+  });
+
+  test("branch in main with uncommitted changes → from scratch, old worktree untouched, note cites path and status", async () => {
+    const g = gitRepo();
+    try {
+      g.run(g.repo, "push", "-q", "origin", "topics/prev:main");
+      writeFileSync(join(g.wt, "new.txt"), "dirty\n");
+      const before = g.run(g.wt, "status", "--short");
+      const { r, created } = await resumeWith(g);
+      expect(r.reused).toBe(false);
+      expect(r.carriedBranch).toBeNull();
+      expect(created).toEqual([{ baseBranch: "main" }]);
+      expect(existsSync(join(g.wt, "new.txt"))).toBe(true);
+      expect(g.run(g.wt, "status", "--short")).toBe(before);
+      const note = freshStartKickoffNote(r.freshReason!);
+      expect(note).toContain(g.wt);
+      expect(note).toContain("?? new.txt");
+    } finally { g.cleanup(); }
+  });
+
+  test("base recorded as a sha → from scratch", async () => {
+    const g = gitRepo();
+    try {
+      const sha = g.run(g.repo, "rev-parse", "main").trim();
+      const { r, created } = await resumeWith(g, { recordedBase: sha });
+      expect(r.reused).toBe(false);
+      expect(r.freshReason).toContain("base is not a known branch");
+      expect(created).toEqual([{ baseBranch: "main" }]);
     } finally { g.cleanup(); }
   });
 });
