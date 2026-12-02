@@ -108,7 +108,7 @@ function gitRepo() {
   const repo = join(root, "repo");
   const wt = join(root, "wt");
   const run = (cwd: string, ...args: string[]) => {
-    const r = Bun.spawnSync(["git", "-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+    const r = Bun.spawnSync(["git", "-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd, env: process.env, stdout: "pipe", stderr: "pipe" });
     if (r.exitCode !== 0 && args[0] !== "rebase") throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
   };
   mkdirSync(repo, { recursive: true });
