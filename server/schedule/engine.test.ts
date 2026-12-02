@@ -289,6 +289,17 @@ describe("overlap and cap", () => {
   });
 });
 
+describe("default concurrency", () => {
+  test("28 commands due at the same instant all start on the first tick", () => {
+    const { executor, launched } = fakeCommand();
+    const engine = createScheduleEngine(db, { executors: { command: executor }, now: () => clock });
+    for (let i = 0; i < 28; i++) addJob(`d${i}`, { kind: "cron", expr: "0 * * * *", tz: "UTC" }, COMMAND, "2026-01-01T01:00:00.000Z");
+    setClock("2026-01-01T01:00:05.000Z");
+    engine.tick();
+    expect(launched).toHaveLength(28);
+  });
+});
+
 describe("card action", () => {
   const cardAction = (): JobAction => ({ kind: "card", text: "Check the deploy", status: "backlog", labels: [] });
   const wire = () => createScheduleEngine(db, { executors: { card: createCardAction(db, createTaskService(db, { now: () => clock.toISOString() })) }, now: () => clock });
