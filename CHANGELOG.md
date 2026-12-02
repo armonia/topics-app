@@ -2,6 +2,12 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.56 — 2026-12-02
+
+### Sotto il cofano
+- un file prezioso (.env*, *.sqlite*, *.pem…) tiene il worktree anche dentro una cartella rigenerabile
+- commenti in inglese e git dei test con l'ambiente isolato
+
 ## 2.5.54 — 2026-12-02
 
 ### Correzioni
