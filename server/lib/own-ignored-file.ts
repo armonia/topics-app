@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { runBounded } from "./bounded-spawn";
 
 /** Ignored paths that rebuild themselves: losing them costs time, never work. */
-export const REGENERABLE_IGNORED =
+export const REBUILDABLE_IGNORED =
   /(^|\/)(node_modules|\.next|\.turbo|target|dist|build|out|coverage|test-results|playwright-report|\.venv|venv|__pycache__|\.pytest_cache|\.cache|\.parcel-cache|\.svelte-kit|\.astro|\.vercel|\.wrangler)(\/|$)|\.DS_Store$|\.tsbuildinfo$|\.log$|\.pyc$/;
 
 /** Parses `git status --porcelain --ignored=matching` into the ignored paths, trailing slash dropped. */
@@ -31,7 +31,7 @@ function sameFile(a: string, b: string): boolean {
 /** First ignored path in `paths` that is the worktree's own (not regenerable, not a byte copy from `mainPath`), or null. */
 export function firstOwnIgnored(paths: readonly string[], worktreePath: string, mainPath: string | null): string | null {
   for (const p of paths) {
-    if (REGENERABLE_IGNORED.test(p)) continue;
+    if (REBUILDABLE_IGNORED.test(p)) continue;
     if (mainPath && sameFile(join(worktreePath, p), join(mainPath, p))) continue;
     return p;
   }
