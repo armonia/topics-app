@@ -1,7 +1,7 @@
 [
   {
     "version": "2.5.54",
-    "date": "2026-12-01",
+    "date": "2026-12-02",
     "sections": {
       "new": [],
       "fixes": [
@@ -13,7 +13,14 @@
         }
       ],
       "perf": [],
-      "internal": []
+      "internal": [
+        {
+          "it": "the process-run-command wait helper tolerates a loaded runner (8 s to 25 s)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
     }
   },
   {
