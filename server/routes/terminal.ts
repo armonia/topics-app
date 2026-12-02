@@ -26,6 +26,7 @@ import { boardSpawnRefusal, boardTaskForSession } from "../services/agent-census
 import { automation, projectIdOfTopic, turnGate } from "../services/turn-gate";
 import { holdChildSend } from "../lib/held-child-send";
 import { projectIdOfFolder } from "../usage/project-folders";
+import { resolveTaskSubagentModel } from "../services/app-settings";
 import { resolveClaudeEffort, topicEffortFor } from "../lib/topics-agent-prompt";
 import { isGlobalOrchestratorSession } from "../services/global-orchestrator-session";
 import { createAgentWorktree, resolveAgentProject, worktreeReadyMs } from "../services/worktree-for-agent";
@@ -739,6 +740,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         // the child is asked to start from; an isolated child's worktree is a
         // checkout of the same project, with the same `.claude/agents`.
         const resolved = resolveSubagentLaunch({
+          prompt,
           call: { model: body.model, agentType: body.agent_type ?? body.agentType, effort: body.effort },
           profiles: agentProfilesFor(cwd),
           parent: {
@@ -746,6 +748,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
             effort: resolveClaudeEffort(topicEffortFor(getDatabase(), parentTopic?.id ?? parent?.topicId)),
             belongsToTask: boardTaskForSession(getDatabase(), parentKey) !== null,
           },
+          taskSubagentModel: resolveTaskSubagentModel(),
         });
         if (!resolved.ok) return errorResponse(400, resolved.error);
         const launch = resolved.launch;
