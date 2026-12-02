@@ -31,7 +31,7 @@ import { demoteAgentCli } from "./agent-cli-priority";
 import { SidechainTracker, isSubAgentToolName } from "./claude/sidechain-tracker";
 import { parseCompactBoundary } from "./claude/compaction";
 import { foldRowTurns, isDeliveryMark, isNotificationTurnEnd, isWakeMark, rowTurn, wakeMark } from "./claude/row-turn";
-import { buildClaudeArgs, resolveToolTrim } from "./claude/args";
+import { autonomousCompactWindow, buildClaudeArgs, resolveToolTrim } from "./claude/args";
 import { delegationHookPath, hookScriptPath, sessionWorktreeHookPath } from "../lib/topics-hook-script";
 import { nativeSubagentToolPolicy } from "../lib/subagent-tool-policy";
 import { checkClaudeCliCompat, type ClaudeCliCompat } from "./claude/cli-compat";
@@ -1578,7 +1578,8 @@ export class ClaudeCodeProvider implements AIProvider {
     const overrides = getTopicSpawnOverridesForSession(sessionKey);
     // A child at the depth cap: spawn_agent refuses it (`subagent-runtime.ts`),
     // so it gets neither the delegation policy nor the nudge.
-    const canDelegate = !nativeSubagentToolPolicy(sessionKey)?.noDelegation;
+    const subagentPolicy = nativeSubagentToolPolicy(sessionKey);
+    const canDelegate = !subagentPolicy?.noDelegation;
     // Il modello si RILEGGE a ogni spawn, come l'effort: `this.config.model` è
     // congelato alla costruzione del provider, quindi da solo faceva valere la
     // scelta fatta in Impostazioni solo dal riavvio del server dopo.
@@ -1647,6 +1648,12 @@ export class ClaudeCodeProvider implements AIProvider {
       // `TOPICS_TOOL_SEARCH=off` lo spegne senza toccare il codice, per il
       // giorno in cui una release della CLI cambia il significato del valore.
       toolSearch: process.env.TOPICS_TOOL_SEARCH === "off" ? null : (process.env.TOPICS_TOOL_SEARCH || "1"),
+      // Compact at 200k for AUTONOMOUS sessions, where nobody types live:
+      // bound to a task (`dispatched`: cards, reviews, fan-out attempts) or a
+      // spawn_agent child (`subagentPolicy`, a `subagents` row). A person's
+      // chat keeps the CLI threshold. `TOPICS_AUTONOMOUS_COMPACT=off` turns it
+      // off without a release.
+      autoCompactWindow: autonomousCompactWindow(overrides.dispatched || subagentPolicy !== null),
       // Solo gli agenti del board: una chat può volere aprire un'immagine, un
       // agente che consegna una prova di review no — gli basta il path. È la
       // voce di spesa più grossa misurata (25% del contesto dei task); il perché
