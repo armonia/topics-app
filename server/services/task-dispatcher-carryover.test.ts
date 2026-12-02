@@ -1,7 +1,7 @@
 /**
- * Riproduce il giro misurato a fine 2026-11: la card torna in coda dopo un
- * commit e ogni nuovo lancio apriva un worktree da zero. Prima: N lanci = N
- * worktree nuovi; dopo: N lanci = 1 worktree, ripreso.
+ * Reproduces the loop measured in late 2026-11: the card is requeued after a
+ * commit and every relaunch opened a worktree from scratch. Before: N launches
+ * = N fresh worktrees; after: N launches = 1 worktree, carried over.
  *
  * @covers KANBAN-07
  * @covers WORKTREE-09
@@ -20,7 +20,7 @@ function store() {
   return createTaskAttemptStore(db);
 }
 
-/** Simula N lanci in fila con un worktree manager finto. */
+/** N launches in a row against a fake worktree manager. */
 async function relaunch(n: number, carry: boolean, opts: { prunedBetween?: boolean } = {}) {
   const attempts = store();
   const live = new Map<string, string>();

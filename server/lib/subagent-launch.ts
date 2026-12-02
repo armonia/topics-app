@@ -18,10 +18,10 @@ export const SUBAGENT_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as con
 export type ModelSource = "call" | "profile" | "parent" | "default" | "role";
 
 /**
- * Ruoli meccanici (sweep, ricerca, lettura massiva): senza un modello esplicito
- * partono sul modello economico invece di ereditare quello del padre (un figlio
- * scout di una chat Opus restava su Opus). oracle, verifier e il lavoro di
- * giudizio non sono qui e restano su inherit.
+ * Mechanical roles (sweeps, search, bulk reading): without an explicit model
+ * they start on the cheap model instead of inheriting the parent's (a scout
+ * child of an Opus chat stayed on Opus). oracle, verifier and judgement work
+ * are not listed and keep inherit.
  */
 export const MECHANICAL_AGENT_TYPES = ["scout", "explore", "explorer", "research", "researcher", "reader", "search"] as const;
 export const MECHANICAL_DEFAULT_MODEL = "sonnet";
@@ -124,8 +124,8 @@ export function resolveSubagentLaunch(input: {
     model = profileModel;
     modelSource = "profile";
   } else if (isMechanicalAgentType(agentType)) {
-    // "inherit" esplicito su un ruolo meccanico vale come default: il valore
-    // d'enum lo passano i modelli per abitudine, non per scelta.
+    // An explicit "inherit" on a mechanical role counts as the default: models
+    // pass the enum value out of habit, not as a choice.
     model = MECHANICAL_DEFAULT_MODEL;
     modelSource = "role";
   } else if (parent.model && isClaudeModel(parent.model)) {
