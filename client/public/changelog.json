@@ -1,5 +1,42 @@
 [
   {
+    "version": "2.5.61",
+    "date": "2026-12-02",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Avvio delle sessioni: anche il server misurato registrato con un id si legge col suo nome",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Avvio delle sessioni: nella colonna stretta (768 px con la barra aperta) nomi leggibili e niente fuori dalla sezione",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Progetti nuovi: le cartelle temporanee non votano dove nascono (#2264)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Avvio delle sessioni: nella colonna stretta i tre stati delle skill interi («Comando», meno margine nei pulsanti)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "la pausa dei progetti legge la quota condivisa del minuto invece di ricalcolarla a ogni finestra",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.60",
     "date": "2026-12-02",
     "sections": {
