@@ -19,6 +19,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultRunGit, type GitRunner } from "./own-commits";
+import { isWorktreeJunk } from "./worktree-junk";
 
 export const CUSTODY_REF_PREFIX = "refs/topics/archive/custody/";
 
@@ -91,7 +92,7 @@ export async function worktreeHasUncommitted(
   fallback?: { repoPath: string; branch: string | null },
 ): Promise<boolean | null> {
   const r = await run(absPath, ["status", "--porcelain"]);
-  if (r.code === 0) return r.stdout.trim().length > 0;
+  if (r.code === 0) return realDirt(r.stdout).length > 0;
   if (!fallback?.branch) return null;
   return dirtyAgainstBranch(absPath, fallback.repoPath, fallback.branch, run);
 }
@@ -118,8 +119,22 @@ async function dirtyAgainstBranch(absPath: string, repoPath: string, branch: str
     if (changed.code !== 0) return null;
     const untracked = await run(repoPath, [...g, "ls-files", "--others", "--exclude-standard"], { env });
     if (untracked.code !== 0) return null;
-    return untracked.stdout.trim().length > 0;
+    return untracked.stdout.split("\n").filter((p) => p && !isWorktreeJunk(p)).length > 0;
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
+}
+
+/**
+ * Righe di `status --porcelain` che sono lavoro vero: tolti gli scarti degli
+ * strumenti (`.topics-daemon/`, `graphify-out/`, ...), che la review gia'
+ * considera puliti. Senza questo filtro il worktree di una card atterrata, con
+ * solo `.topics-daemon/` non ignorato, non si toglierebbe mai.
+ */
+function realDirt(porcelain: string): string[] {
+  return porcelain
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => line.slice(3).replace(/^"|"$/g, ""))
+    .filter((p) => !isWorktreeJunk(p));
 }

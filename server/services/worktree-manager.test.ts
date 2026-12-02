@@ -196,6 +196,20 @@ describe("worktree-manager.del(): la cartella prima della riga", () => {
     expect(git(repo, "rev-parse", "--verify", "--quiet", "refs/heads/topics/dirty-work").code).toBe(0);
   }, 10_000);
 
+  test("solo scarti degli strumenti (.topics-daemon/, graphify-out/): la rimozione automatica procede", async () => {
+    const absPath = mount("junk-only");
+    mkdirSync(join(absPath, ".topics-daemon"), { recursive: true });
+    writeFileSync(join(absPath, ".topics-daemon", "pid"), "123\n");
+    mkdirSync(join(absPath, "graphify-out"), { recursive: true });
+    writeFileSync(join(absPath, "graphify-out", "g.json"), "{}\n");
+    const { m, deleted } = manager({ id: "w9", absPath, branchName: "topics/junk-only" });
+
+    expect(await m.delete("w9")).toBe(true);
+
+    expect(existsSync(absPath)).toBe(false);
+    expect(deleted).toEqual(["w9"]);
+  }, 10_000);
+
   test("lo scarto esplicito dell'umano (discard) resta com'era: cartella sporca e ramo vanno", async () => {
     const absPath = mount("human-discard");
     writeFileSync(join(absPath, "README.md"), "da buttare\n");
