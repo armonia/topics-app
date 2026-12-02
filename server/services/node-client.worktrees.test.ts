@@ -39,9 +39,18 @@ const SUMMARY: WorktreeSummary = {
 describe("the capability and the three calls", () => {
   test("readVersion says whether the node speaks the worktree routes", async () => {
     const now = recordingClient(() => json({ version: "2.9.0", worktreeStandard: 1 }));
-    expect(await now.c.readVersion({ baseUrl: BASE, token: "t" })).toEqual({ version: "2.9.0", worktreeStandard: true, hostname: null });
+    expect(await now.c.readVersion({ baseUrl: BASE, token: "t" })).toEqual({ version: "2.9.0", worktreeStandard: true, hostname: null, freeMemoryMb: null });
     const old = recordingClient(() => json({ version: "2.8.0" }));
-    expect(await old.c.readVersion({ baseUrl: BASE, token: "t" })).toEqual({ version: "2.8.0", worktreeStandard: false, hostname: null });
+    expect(await old.c.readVersion({ baseUrl: BASE, token: "t" })).toEqual({ version: "2.8.0", worktreeStandard: false, hostname: null, freeMemoryMb: null });
+  });
+
+  test("readVersion reads the free RAM and ignores a figure that is not a plain number", async () => {
+    const ok = recordingClient(() => json({ version: "2.9.0", freeMemoryMb: 5120 }));
+    expect((await ok.c.readVersion({ baseUrl: BASE, token: "t" })).freeMemoryMb).toBe(5120);
+    for (const bad of ["5120", -1, null]) {
+      const c = recordingClient(() => json({ version: "2.9.0", freeMemoryMb: bad }));
+      expect((await c.c.readVersion({ baseUrl: BASE, token: "t" })).freeMemoryMb).toBeNull();
+    }
   });
 
   test("summary, policy and cleanup go to the node routes with the node cookie and never a delegation", async () => {
