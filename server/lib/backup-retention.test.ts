@@ -106,7 +106,7 @@ describe("pre-restart copies in data/backups", () => {
     "topics-2026-11-21-1953-pre-2bce11e847.db.zst",
     "topics-2026-11-25-0420-pre-0abca04261.db.zst",
     "topics-2026-11-30-1947-pre-51ce1eba92.db",
-    // mai candidati: snapshot giornaliero, copia nominata a mano, altra famiglia
+    // never candidates: daily snapshot, copy named by hand, another family
     "topics-2026-11-01.db.zst",
     "topics-2026-11-08-1624-pre-conversazione-condivisa.db.zst",
     "topics-2026-10-26-pre-465-473.db.zst",

@@ -442,8 +442,8 @@ describe("the root pass of the worktree GC, on real git", () => {
     expect(existsSync(outside)).toBe(true);
   });
 
-  // disk-frugality: il piano deve dire ciò che il giro farà. Prima un esterno
-  // già su main compariva come `keep` nel piano e poi spariva nel giro vero.
+  // disk-frugality: the plan must say what the pass will do. A foreign worktree
+  // already on main used to read `keep` in the plan and then go in the real pass.
   test("gc_foreign=merged: the plan shows the merged foreign worktree as removed, and removes nothing", async () => {
     const outside = join(base, "adopted-merged");
     expect(git(repo, "worktree", "add", "-q", "-b", "side-merged", outside, "main").code).toBe(0);

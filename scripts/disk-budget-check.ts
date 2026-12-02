@@ -17,7 +17,7 @@
  *     they are MOVED to `<home>/trash`, which empties itself after 7 days. Named copies and
  *     `backups` are never touched.
  *   - PRE-RESTART DB COPIES in `<data>/backups` (`topics-YYYY-MM-DD-hhmm-pre-<hash>.db[.zst]`,
- *     written by `topics-riavvio-unico`): same rule, newest `TOPICS_BACKUP_KEEP` and never under
+ *     written by the jarvis single-restart script): same rule, newest `TOPICS_BACKUP_KEEP` and never under
  *     7 days, moved to `<home>/trash`. The daily `topics-YYYY-MM-DD.db.zst` keep their own rule.
  *   - MEDIA stays opt-in (`server/lib/media-retention.ts`): a file here can be
  *     referenced by a live message or task preview, and this script never
@@ -44,7 +44,7 @@ import { backupKeepCount } from "../server/lib/backup-retention";
 import { pruneOldBackups, pruneRestartCopies, purgeTrash, TRASH_DAYS } from "../server/lib/backup-prune";
 import { expiredMediaFiles, mediaRetentionDays, type MediaFileStat } from "../server/lib/media-retention";
 
-/** `--dry-run`: ogni potatura elenca e basta, così il primo giro di un job appena installato si legge prima. */
+/** `--dry-run`: every prune only lists, so the first run of a freshly installed job can be read beforehand. */
 const DRY_RUN = process.argv.includes("--dry-run");
 
 function du(path: string): number {

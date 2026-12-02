@@ -52,23 +52,22 @@ function stampMs(stamp: string): number {
 }
 
 /**
- * Le copie che `topics-riavvio-unico` scrive in `data/backups` prima di ogni
- * riavvio: `topics-YYYY-MM-DD-hhmm-pre-<hash esadecimale>.db`, poi magari
- * compressa in `.db.zst`. Fino a 4 al giorno e nessuna scadenza: 23 file e
- * 9,9 GB il 01/12. Il nome vuole un hash esadecimale: una copia fatta a mano
- * (`…-pre-conversazione-condivisa.db.zst`) non è mai candidata, e nemmeno gli
- * snapshot giornalieri `topics-YYYY-MM-DD.db.zst`, che hanno la loro regola
- * (14 giornalieri + 8 lunedì, `scripts/db-snapshot.ts`).
+ * The copies the jarvis single-restart script writes to `data/backups` before every
+ * restart: `topics-YYYY-MM-DD-hhmm-pre-<hex hash>.db`, possibly compressed to
+ * `.db.zst`. Up to 4 a day and no expiry: 23 files and 9.9 GB on 2026-12-01.
+ * The name needs a hex hash: a copy named by hand (`...-pre-<words>.db.zst`)
+ * is never a candidate, nor are the daily `topics-YYYY-MM-DD.db.zst` snapshots,
+ * which have their own rule (14 daily + 8 Mondays, `scripts/db-snapshot.ts`).
  */
 const RESTART_COPY = /^topics-(\d{4})-(\d{2})-(\d{2})-(\d{4})-pre-[0-9a-f]{7,40}\.db(?:\.zst|-wal|-shm)?$/;
 
-/** `YYYYMMDDhhmmss` di una copia pre-riavvio, o null se il nome non è di quella forma. */
+/** `YYYYMMDDhhmmss` of a pre-restart copy, or null when the name is not of that shape. */
 export function restartCopyStamp(name: string): string | null {
   const m = RESTART_COPY.exec(name);
   return m ? `${m[1]}${m[2]}${m[3]}${m[4]}00` : null;
 }
 
-/** La copia a cui appartiene un file: `.db`, `.db.zst`, `-wal` e `-shm` dello stesso nome sono UNA copia. */
+/** The copy a file belongs to: `.db`, `.db.zst`, `-wal` and `-shm` of the same name are ONE copy. */
 function restartCopyName(name: string): string {
   return name.replace(/(\.zst|-wal|-shm)$/, "");
 }
@@ -83,7 +82,7 @@ export function expiredBackupEntries(
   return expiredByStamp(entries, keep, now, minAgeDays, copyStamp, copyName);
 }
 
-/** Come `expiredBackupEntries`, per le copie pre-riavvio di `data/backups`: le ultime `keep`, mai sotto i 7 giorni. */
+/** Like `expiredBackupEntries`, for the pre-restart copies of `data/backups`: the newest `keep` stay, never under 7 days. */
 export function expiredRestartCopies(
   entries: readonly BackupEntryStat[],
   keep: number,
