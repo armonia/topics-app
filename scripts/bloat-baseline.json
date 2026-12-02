@@ -773,6 +773,10 @@
   },
 
   "exceptions": {
+    "server/services/worktree-gc-runner.ts": {
+      "why": "disk-frugality: the ignored-files check before every foreign removal and review free-checkout wires two deps (+2 over 800). To split together with the GC passes.",
+      "expires": "2027-01-31"
+    },
     "server/lib/primary-switch.ts": {
       "why": "806 lines after the media working set (#2059); to split along sender and receiver when T18 touches it. Raised by card 1cc597e2 when it realigned onto origin/main: the growth comes from card lands already on the local main and not yet published, none from that card. Clears once the base ref catches up.",
       "expires": "2026-12-31"
