@@ -16,6 +16,9 @@
  *     newest `TOPICS_BACKUP_KEEP` (default 3) stay, and only copies at least 7 days old expire;
  *     they are MOVED to `<home>/trash`, which empties itself after 7 days. Named copies and
  *     `backups` are never touched.
+ *   - PRE-RESTART DB COPIES in `<data>/backups` (`topics-YYYY-MM-DD-hhmm-pre-<hash>.db[.zst]`,
+ *     written by the jarvis single-restart script): same rule, newest `TOPICS_BACKUP_KEEP` and never under
+ *     7 days, moved to `<home>/trash`. The daily `topics-YYYY-MM-DD.db.zst` keep their own rule.
  *   - MEDIA stays opt-in (`server/lib/media-retention.ts`): a file here can be
  *     referenced by a live message or task preview, and this script never
  *     opens the live database to check, so nothing is deleted unless an
@@ -24,6 +27,7 @@
  *
  * Usage:  bun run scripts/disk-budget-check.ts
  *         bun run scripts/disk-budget-check.ts --json
+ *         bun run scripts/disk-budget-check.ts --dry-run   lists what it would prune, touches nothing
  *
  * Exit code: 0 within budget, 1 over budget.
  */
@@ -37,8 +41,11 @@ import { diskBudgetConfig, evaluateDiskBudget, type DiskBudgetFolder, type DiskB
 import { expiredLogFiles, logRetentionDays } from "../server/lib/log-retention";
 import { filesToCompress, transcriptCompressDays, type TranscriptFileStat } from "../server/lib/transcript-retention";
 import { backupKeepCount } from "../server/lib/backup-retention";
-import { pruneOldBackups, purgeTrash, TRASH_DAYS } from "../server/lib/backup-prune";
+import { pruneOldBackups, pruneRestartCopies, purgeTrash, TRASH_DAYS } from "../server/lib/backup-prune";
 import { expiredMediaFiles, mediaRetentionDays, type MediaFileStat } from "../server/lib/media-retention";
+
+/** `--dry-run`: every prune only lists, so the first run of a freshly installed job can be read beforehand. */
+const DRY_RUN = process.argv.includes("--dry-run");
 
 function du(path: string): number {
   try {
@@ -80,6 +87,7 @@ function pruneExpiredLogs(dir: string, env: NodeJS.ProcessEnv): string[] {
     }
   });
   const expired = expiredLogFiles(files, Date.now(), retentionDays);
+  if (DRY_RUN) return expired;
   for (const path of expired) {
     try { unlinkSync(path); } catch { /* best effort: a concurrent writer wins */ }
   }
@@ -125,6 +133,7 @@ function compressExpiredTranscripts(agentsRoot: string, env: NodeJS.ProcessEnv):
     .map((path) => ({ id: path, mtimeMs: statSync(path).mtimeMs, compressed: path.endsWith(".gz") }));
   const compressDays = transcriptCompressDays(env);
   const toCompress = filesToCompress(files, Date.now(), compressDays);
+  if (DRY_RUN) return toCompress;
   for (const path of toCompress) {
     try {
       const gz = gzipSync(readFileSync(path));
@@ -141,6 +150,7 @@ function pruneExpiredMedia(mediaDir: string, env: NodeJS.ProcessEnv): string[] {
   if (retentionDays <= 0) return [];
   const files: MediaFileStat[] = walkFiles(mediaDir).map((path) => ({ id: path, mtimeMs: statSync(path).mtimeMs }));
   const expired = expiredMediaFiles(files, Date.now(), retentionDays);
+  if (DRY_RUN) return expired;
   for (const path of expired) {
     try { unlinkSync(path); } catch { /* best effort: a concurrent writer wins */ }
   }
@@ -167,8 +177,9 @@ if (dbBytes === 0) {
 
 const prunedLogs = pruneExpiredLogs(join(home, "logs"), process.env);
 const compressedTranscripts = compressExpiredTranscripts(join(appDataDir, "agents"), process.env);
-const prunedBackups = pruneOldBackups(home, process.env);
-const purgedTrash = purgeTrash(home);
+const prunedBackups = pruneOldBackups(home, process.env, Date.now(), { dryRun: DRY_RUN });
+const prunedRestartCopies = pruneRestartCopies(join(dataDir, "backups"), home, process.env, Date.now(), { dryRun: DRY_RUN });
+const purgedTrash = purgeTrash(home, Date.now(), { dryRun: DRY_RUN });
 const prunedMedia = pruneExpiredMedia(join(home, "media"), process.env);
 
 /**
@@ -184,6 +195,7 @@ const CANDIDATE_FOLDERS: [string, string][] = [
   ["media", join(home, "media")],
   ["backups", join(home, "backups")],
   ["db-backups", join(home, "db-backups")],
+  ["data-backups", join(dataDir, "backups")],
   ["ui-state-backups", join(home, "ui-state-backups")],
   ["trash", join(home, "trash")],
 ];
@@ -210,14 +222,14 @@ const config = diskBudgetConfig(process.env, folders.map((f) => f.name));
 const result = evaluateDiskBudget(dbBytes, folders, config, previous);
 
 // Sampled at most about once a day so "per day" compares against a stable baseline.
-if (Object.values(previous).every((p) => Date.now() - p.at >= 20 * 3_600_000)) {
+if (!DRY_RUN && Object.values(previous).every((p) => Date.now() - p.at >= 20 * 3_600_000)) {
   try {
     writeFileSync(historyPath, JSON.stringify({ at: Date.now(), folders: Object.fromEntries(folders.map((f) => [f.name, f.bytes])) }));
   } catch { /* history is a convenience, never a reason to fail the check */ }
 }
 
 if (process.argv.includes("--json")) {
-  console.log(JSON.stringify({ ...result, prunedLogs, compressedTranscripts, prunedMedia, prunedBackups, purgedTrash }));
+  console.log(JSON.stringify({ ...result, prunedLogs, compressedTranscripts, prunedMedia, prunedBackups, prunedRestartCopies, purgedTrash, dryRun: DRY_RUN }));
 } else {
   console.log(`database           ${human(result.dbBytes)}`);
   console.log(`outside database   ${human(result.outsideBytes)}  (ratio ${result.ratio.toFixed(2)}x, cap ${result.ratioCap}x)${result.ratioOverCap ? "  OVER BUDGET" : ""}`);
@@ -225,17 +237,24 @@ if (process.argv.includes("--json")) {
     const cap = f.capBytes !== null ? `, cap ${human(f.capBytes)}` : "";
     console.log(`  ${f.name.padEnd(18)} ${human(f.bytes).padStart(9)}${cap}${f.overCap ? "  OVER CAP" : ""}${growth(f.growthPerDay)}`);
   }
+  const verb = DRY_RUN ? "WOULD " : "";
+  if (DRY_RUN) console.log("\n--dry-run: nothing below was touched");
   if (prunedLogs.length > 0) {
-    console.log(`\npruned ${prunedLogs.length} log file(s) older than ${logRetentionDays(process.env)} days`);
+    console.log(`\n${verb}prune ${prunedLogs.length} log file(s) older than ${logRetentionDays(process.env)} days`);
   }
   if (compressedTranscripts.length > 0) {
-    console.log(`compressed ${compressedTranscripts.length} agent transcript(s) older than ${transcriptCompressDays(process.env)} days`);
+    console.log(`${verb}compress ${compressedTranscripts.length} agent transcript(s) older than ${transcriptCompressDays(process.env)} days`);
   }
   if (prunedBackups.length > 0) {
-    console.log(`moved ${prunedBackups.length} automatic database file(s) beyond the newest ${backupKeepCount(process.env)} (TOPICS_BACKUP_KEEP) to the trash, kept ${TRASH_DAYS} days`);
+    console.log(`${verb}move ${prunedBackups.length} automatic database file(s) beyond the newest ${backupKeepCount(process.env)} (TOPICS_BACKUP_KEEP) to the trash, kept ${TRASH_DAYS} days`);
   }
+  if (prunedRestartCopies.length > 0) {
+    console.log(`${verb}move ${prunedRestartCopies.length} pre-restart database file(s) in data/backups beyond the newest ${backupKeepCount(process.env)} to the trash, kept ${TRASH_DAYS} days`);
+    if (DRY_RUN) for (const p of prunedRestartCopies) console.log(`  ${p}`);
+  }
+  if (DRY_RUN && purgedTrash.length > 0) console.log(`WOULD empty ${purgedTrash.length} trash day folder(s) older than ${TRASH_DAYS} days`);
   if (prunedMedia.length > 0) {
-    console.log(`pruned ${prunedMedia.length} media file(s) older than ${mediaRetentionDays(process.env)} days (opt-in, TOPICS_MEDIA_RETENTION_DAYS set)`);
+    console.log(`${verb}prune ${prunedMedia.length} media file(s) older than ${mediaRetentionDays(process.env)} days (opt-in, TOPICS_MEDIA_RETENTION_DAYS set)`);
   }
   console.log(result.ok ? "\nwithin budget" : "\nOVER BUDGET");
 }
