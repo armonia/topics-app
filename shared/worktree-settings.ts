@@ -44,8 +44,8 @@ export const DEFAULT_CARGO_TARGET_MODE: CargoTargetMode = "shared";
 
 /**
  * What the cleanup may do with worktrees made outside the root: look only, or remove the merged ones.
- * Default `merged` (change disk-frugality): solo cartelle pulite, senza nessuno dentro, con il
- * contenuto già su main; il ramo resta sempre. `off` resta come scelta esplicita.
+ * Default `merged` (change disk-frugality): only clean folders, nobody inside, content already
+ * on main; the branch always stays. `off` remains as an explicit choice.
  */
 export const GC_FOREIGN_MODES = ["off", "merged"] as const;
 export type GcForeignMode = (typeof GC_FOREIGN_MODES)[number];
