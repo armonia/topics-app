@@ -17,6 +17,7 @@ import { continueProject } from "../services/project-pause";
 import { openPauseWithLimit } from "../../tests/helpers/paused-project";
 import { fireProjectResumed, heldCount, resetHeldForTests } from "../services/turn-gate";
 import { projectIdOfFolder } from "../usage/project-folders";
+import { setHubBudgetSnapshotForTests } from "../usage/hub-project-budget";
 import { createTerminalRouter, disconnectBridge } from "./terminal";
 import { _setPtyBridgeSocketPath } from "./terminal-bridge-socket";
 import type { AppContext } from "../types";
@@ -44,6 +45,7 @@ beforeEach(async () => {
   initDatabase(resolve(import.meta.dir, "../.."), tempRoot);
 });
 afterEach(() => {
+  setHubBudgetSnapshotForTests(null);
   try { closeDatabase(); } catch { /* best effort */ }
   fakeBridge?.close();
   fakeBridge = null;
@@ -162,4 +164,37 @@ test("spawn_agent: a parent in a running project is not refused because the chil
   const res = await call(router, `/api/sessions/${encodeURIComponent(PARENT_KEY)}/agents/spawn`, { cwd: pausedFolder, prompt: "do something", model: "no-such-model-xyz" });
   expect(res?.status).toBe(400);
   expect(JSON.stringify(await res?.json())).not.toContain("In pausa");
+});
+
+// 03/12: a night of sub-agents ran on in a project far past its weekly budget: only the 24-hour pause was asked.
+test("spawn_agent: a project past its weekly budget on the hub is refused (429), with the project named", async () => {
+  parentInProject("pawmart-remake");
+  setHubBudgetSnapshotForTests([{ name: "pawmart-remake", match: ["pawmart-remake"], budgetPct: 5, claudePct: 12 }]);
+  const router = createTerminalRouter(makeCtx());
+  const res = await call(router, `/api/sessions/${encodeURIComponent(PARENT_KEY)}/agents/spawn`, { prompt: "do something" });
+  expect(res?.status).toBe(429);
+  expect((await res?.json() as { error: string }).error).toStartWith("In pausa: il progetto pawmart-remake ha superato il suo budget settimanale");
+  expect(getDatabase().query("SELECT COUNT(*) AS n FROM subagents").get()).toEqual({ n: 0 });
+});
+
+test("spawn_agent: under its weekly budget the project is not refused by the brake", async () => {
+  parentInProject("pawmart-remake");
+  setHubBudgetSnapshotForTests([{ name: "pawmart-remake", match: ["pawmart-remake"], budgetPct: 5, claudePct: 2 }]);
+  const router = createTerminalRouter(makeCtx());
+  const res = await call(router, `/api/sessions/${encodeURIComponent(PARENT_KEY)}/agents/spawn`, { prompt: "do something", model: "no-such-model-xyz" });
+  expect(res?.status).toBe(400);
+  expect(JSON.stringify(await res?.json())).not.toContain("In pausa");
+});
+
+test("send_to_agent: past the weekly budget a message to a child is refused, not parked (nothing would release it)", async () => {
+  const { projectId } = parentInProject("pawmart-remake");
+  insertSubagent(getDatabase(), {
+    id: "child-over", parentSessionKey: PARENT_KEY, name: "worker", model: null, agentType: null, effort: null,
+    promptSnippet: "work", cwd: tempRoot, branch: null, claudeSessionId: null, createdAt: new Date().toISOString(), runtime: "topics",
+  });
+  setHubBudgetSnapshotForTests([{ name: "pawmart-remake", match: ["pawmart-remake"], budgetPct: 5, claudePct: 12 }]);
+  const router = createTerminalRouter(makeCtx());
+  const res = await call(router, `/api/sessions/${encodeURIComponent(PARENT_KEY)}/agents/child-over/send`, { input: "keep going" });
+  expect(res?.status).toBe(429);
+  expect(heldCount(projectId)).toBe(0);
 });

@@ -216,6 +216,20 @@ describe("dispatchControlToolCall — new_topic", () => {
 });
 
 describe("dispatchControlToolCall — create_project", () => {
+  test("tells the server a project was created (the hub defaults hang on it), never on a collision", async () => {
+    const h = makeDeps();
+    try {
+      const cur = makeTopic({ id: "cur" });
+      h.topics.set("cur", cur);
+      const created: string[] = [];
+      const deps = { ...h.deps, onProjectCreated: (_t: Topic, dir: string) => { created.push(dir); } };
+      await dispatchControlToolCall("create_project", { name: "FreshProj" }, cur, deps);
+      expect(created).toEqual([join(h.workspaceDir, "FreshProj")]);
+      await expect(dispatchControlToolCall("create_project", { name: "FreshProj" }, cur, deps)).rejects.toThrow();
+      expect(created).toHaveLength(1);
+    } finally { h.cleanup(); }
+  });
+
   test("scaffolds dir + CLAUDE.md, binds, broadcasts", async () => {
     const h = makeDeps();
     try {
