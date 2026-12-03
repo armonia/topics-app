@@ -2,6 +2,41 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.62 — 2026-12-03
+
+### Sotto il cofano
+- il server Hetzner non compare due volte quando il servizio risponde lento (#2266)
+- **e2e** · aggiorna durate shard dal nightly del 2026-12-03 [skip ci]
+
+## 2.5.61 — 2026-12-02
+
+### Sotto il cofano
+- Avvio delle sessioni: anche il server misurato registrato con un id si legge col suo nome
+- Avvio delle sessioni: nella colonna stretta (768 px con la barra aperta) nomi leggibili e niente fuori dalla sezione
+- Progetti nuovi: le cartelle temporanee non votano dove nascono (#2264)
+- Avvio delle sessioni: nella colonna stretta i tre stati delle skill interi («Comando», meno margine nei pulsanti)
+- la pausa dei progetti legge la quota condivisa del minuto invece di ricalcolarla a ogni finestra
+
+## 2.5.60 — 2026-12-02
+
+### Sotto il cofano
+- contesto-e-memoria, avvio delle sessioni misurato e governato da Topics, memoria in un sistema solo
+- openspec contesto-e-memoria: anche gli strumenti, con peso, uso misurato e leva in Sistema › Strumenti (T4)
+- Sistema › Harness: avvio delle sessioni misurato strato per strato, con gli interruttori (T1 di contesto-e-memoria)
+- Avvio delle sessioni: nomi che il cancello dei nomi riconosce come inglesi (scaleToTotal, SWITCH_RULE, block, baseTools, byWeight)
+
+## 2.5.59 — 2026-12-02
+
+### Sotto il cofano
+- le pulizie automatiche non buttano lavoro non unito
+- gli scarti degli strumenti non contano come lavoro
+- una rinomina da uno scarto a un file vero resta lavoro
+
+## 2.5.58 — 2026-12-02
+
+### Sotto il cofano
+- Hook worktree: un create alla volta per repository
+
 ## 2.5.56 — 2026-12-02
 
 ### Sotto il cofano
