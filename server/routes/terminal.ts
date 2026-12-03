@@ -23,7 +23,8 @@ import { childRuntimeFor, engineLaunchOf, liveNativeChildren, moveCliChildToEngi
 import { FOREGROUND_WAIT_MS, bootChildSweep, childPhase, holdForeground, noteChildSeeded, noteChildSteered, chatParentModel, parentTranscriptModel, readAgentOutput, releaseForeground, startChildWatch, subagentLimitRefusal, waitForegroundLeg } from "../lib/subagent-runtime";
 import { promptAsPaste } from "../lib/subagent-seed";
 import { boardSpawnRefusal, boardTaskForSession } from "../services/agent-census";
-import { automation, projectIdOfTopic, turnGate } from "../services/turn-gate";
+import { automation, projectFolderOfTopic, projectIdOfTopic, turnGate, type GateAnswer } from "../services/turn-gate";
+import { refreshHubProjectBudget } from "../usage/hub-project-budget";
 import { holdChildSend } from "../lib/held-child-send";
 import { projectIdOfFolder } from "../usage/project-folders";
 import { resolveTaskSubagentModel } from "../services/app-settings";
@@ -209,6 +210,15 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
       return projectIdOfTopic(db, topic?.id ?? parent?.topicId)
         ?? (parent?.cwd ? projectIdOfFolder(db, parent.cwd) : null)
         ?? (fallbackCwd ? projectIdOfFolder(db, fallbackCwd) : null);
+    } catch { return null; }
+  }
+
+  /** The launcher's folder, as `launcherProjectId` resolves the project: the hub's weekly budget matches folders. */
+  function launcherFolder(parentKey: string, fallbackCwd?: string | null): string | null {
+    try {
+      const parent = sessions.get(parentKey);
+      const topic = parentKey.startsWith("topic:") ? ctx.getTopicBySessionKey(parentKey) : null;
+      return projectFolderOfTopic(getDatabase(), topic?.id ?? parent?.topicId) ?? parent?.cwd ?? fallbackCwd ?? null;
     } catch { return null; }
   }
 
@@ -732,8 +742,12 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         // LAUNCHES (the parent chat or tab), never the folder the child is
         // pointed at: the same work aimed elsewhere would dodge the brake.
         // Fail-open: a resolution error never blocks a spawn.
-        if (!turnGate(getDatabase(), automation("agent-spawn"), launcherProjectId(parentKey, parent?.cwd ?? topicCwd ?? cwd)).allowed) {
-          return errorResponse(429, "In pausa: limite del progetto");
+        // The hub's weekly budget too (usage/hub-project-budget.ts): read at most once a minute, fail-open.
+        await refreshHubProjectBudget();
+        const launcherCwd = parent?.cwd ?? topicCwd ?? cwd;
+        const spawnGate = turnGate(getDatabase(), automation("agent-spawn"), launcherProjectId(parentKey, launcherCwd), Date.now(), { folder: launcherFolder(parentKey, launcherCwd) });
+        if (!spawnGate.allowed) {
+          return errorResponse(429, spawnGate.message ?? "In pausa: limite del progetto");
         }
         // Model, profile and effort (SUBAGENT-08/09/10), refused BEFORE any
         // process or worktree exists. The profiles are those of the directory
@@ -961,7 +975,15 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         if (input) {
           const projectId = launcherProjectId(parentKey);
           const ownsChild = getSubagent(getDatabase(), agentId)?.parentSessionKey === parentKey || !!resolveOwnedChild(parentKey, agentId);
-          if (projectId && ownsChild && !turnGate(getDatabase(), automation("child-send"), projectId).allowed) {
+          await refreshHubProjectBudget();
+          const sendGate: GateAnswer = ownsChild
+            ? turnGate(getDatabase(), automation("child-send"), projectId, Date.now(), { folder: launcherFolder(parentKey) })
+            : { allowed: true, reason: null };
+          // Past the weekly budget nothing would release a held message before the week turns: refused, not parked.
+          if (sendGate.reason === "project-over-budget") {
+            return errorResponse(429, sendGate.message ?? "In pausa: budget settimanale del progetto");
+          }
+          if (projectId && !sendGate.allowed) {
             const headers = new Headers(req.headers);
             headers.delete("content-length");
             holdChildSend(projectId, agentId, input, (joined) => terminalRouter(
