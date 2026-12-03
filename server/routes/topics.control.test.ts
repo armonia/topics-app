@@ -24,6 +24,7 @@ import { createTopicsRouter } from "./topics";
 import { registerProvider, removeProvider } from "../providers";
 import type { Topic } from "../types";
 import { projectHash } from "../../shared/project-keys";
+import { configureHubProjectBudget } from "../usage/hub-project-budget";
 
 // The terminal-tab fallback of open/create-project (and move-to-project) resolves
 // the caller via getTerminalSessionById, which is imported statically from
@@ -300,6 +301,24 @@ describe("POST /api/sessions/:sessionKey/new-topic", () => {
 });
 
 describe("POST /api/sessions/:sessionKey/create-project", () => {
+  // 03/12: a project a chat creates went to the hub at normal priority and without a budget.
+  test("a project a chat creates goes on the hub at low priority with a 5% weekly budget", async () => {
+    const h = makeHarness();
+    const posts: unknown[] = [];
+    const fakeHub = (async (url: unknown, init?: RequestInit) => {
+      if (init?.method === "POST") { posts.push({ url: String(url), body: JSON.parse(String(init.body)) }); return new Response("{}", { status: 200 }); }
+      return new Response(JSON.stringify({ projects: { Other: { match: ["Other"], budgetPct: 10 } } }), { status: 200 });
+    }) as unknown as typeof fetch;
+    configureHubProjectBudget({ base: () => "http://hub.test", fetchImpl: fakeHub });
+    try {
+      h.topics.set("cur", makeTopic({ id: "cur" }));
+      const resp = (await h.call("POST", "/api/sessions/topic:cur/create-project", { name: "FreshProj" }))!;
+      expect(resp.status).toBe(200);
+      for (let i = 0; i < 50 && posts.length === 0; i++) await new Promise((r) => setTimeout(r, 5));
+      expect(posts).toEqual([{ url: "http://hub.test/api/project-settings", body: { name: "FreshProj", priority: "bassa", budgetPct: 5 } }]);
+    } finally { configureHubProjectBudget(null); h.cleanup(); }
+  });
+
   test("scaffolds workspace dir + CLAUDE.md, binds the topic, broadcasts topic:updated + pane:focus-suggest", async () => {
     const h = makeHarness();
     try {

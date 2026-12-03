@@ -17,6 +17,8 @@ import { Button } from '../../ui/primitives/Button';
 import { TextField } from '../../ui/primitives/Field';
 import { STATUS_GLYPH_PX, STATUS_LABEL, blockedByChip, boardApi, commentAuthorLabel, isAgentWorking, isProjectlessId, dueDateChip, scheduledChip, wakeChip, nothingDeliveredWins, parseQuestionBlock, reopenedChip, showsLandingDebt, subtaskWorkChip, systemDeliveryChip, waitingOnThisChip, whoCloses, type BoardSettings, type BoardTask, type TaskStatus, priorityAwaitingAgent } from '../../lib/board';
 import { columnSlice, COLUMN_PAGE } from '../../lib/boardOrder';
+import { DeferredRow } from './DeferredRow';
+import { DEFAULT_DEFER_HORIZON_HOURS, canFoldIn, splitDeferred, useDeferHorizon, writeDeferHorizon } from './deferredCards';
 import { recallColumnPages, rememberColumnPages } from '../../lib/columnPages';
 import { cardCommentsFromRow, cardDetailNeed, isMachineVoice, selectCardComments, showsCardThread, type CardComments } from './cardComments';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -157,10 +159,24 @@ export type ColumnProps = {
   inLane?: boolean;
 };
 
-const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId }: ColumnProps & {
+const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId }: ColumnProps & {
   setNodeRef: (element: HTMLElement | null) => void; isOver: boolean; dragging: boolean;
 }) {
   const tr = useT();
+  // Cards that cannot move yet (far wake, far schedule, open blocker) fold into one row at the foot.
+  const horizon = useDeferHorizon(paneBoardId);
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const { tasks, later, foldable } = useMemo(() => {
+    if (archived || !canFoldIn(status)) return { tasks: allTasks, later: [] as BoardTask[], foldable: 0 };
+    const split = splitDeferred(allTasks, tasksById, horizon, clock);
+    // With folding off, count what the default horizon would fold: that is when the way back is worth a row.
+    const foldable = horizon === 0 ? splitDeferred(allTasks, tasksById, DEFAULT_DEFER_HORIZON_HOURS, clock).later.length : split.later.length;
+    return { tasks: split.active, later: split.later, foldable };
+  }, [allTasks, tasksById, horizon, archived, clock, status]);
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState('');
   const submit = () => { const v = text.trim(); if (v) { onCreate(v); } setText(''); setAdding(false); };
@@ -209,6 +225,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks, on
     return () => { resizeObserver.disconnect(); scroller.removeEventListener('scroll', update); };
   }, [virtualized, layout]);
   const renderCard = useCardRenderer({ onOpen, showProject, onRefetch, onOpenTopic, cardError, onCardError, resolveSession, paneBoardId, paneSettings, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived, density }, Card);
+  const renderLaterCard = useCardRenderer({ onOpen, showProject, onRefetch, onOpenTopic, cardError, onCardError, resolveSession, paneBoardId, paneSettings, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived, density, dragDisabled: true }, Card);
 
   // Responsive columns. The board is a scroll-snap carousel at EVERY breakpoint:
   // each column `snap-center`s to the middle as its own "slide", so whenever the
@@ -283,11 +300,11 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks, on
   // a vertical list (unlike the grid, where an empty column is still a visible
   // drop target): skip it, so when only one status is populated the list is
   // truly ONE column, not five headers.
-  if (layout === 'list' && tasks.length === 0 && !draft) return null;
+  if (layout === 'list' && allTasks.length === 0 && !draft) return null;
   // An empty column keeps its header and its box (same border width, so nothing
   // shifts) but paints no fill and no line, to lighten the board. While a card
   // is carried the frame comes back, so every column is visible as a target.
-  const bare = tasks.length === 0 && !draft && !dragging;
+  const bare = allTasks.length === 0 && !draft && !dragging;
   return (
     <div
       ref={setNodeRef}
@@ -299,7 +316,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks, on
       // diceva «qui» in un colore che nessun'altra superficie usava.
       data-drop-active={isOver ? 'into' : undefined}
       data-lane-column={inLane || undefined}
-      data-empty={tasks.length === 0 && !draft ? 'true' : undefined}
+      data-empty={allTasks.length === 0 && !draft ? 'true' : undefined}
       className={`${bare ? COLUMN_FRAME_BARE : COLUMN_FRAME} ${widthCls} ${layout === 'list' ? '' : 'shrink-0'} ${layout === 'list' || inLane ? '' : snapCls}`}
     >
       <div className="flex items-center justify-between px-3 py-2">
@@ -376,6 +393,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks, on
             {tr('board.column.showMore', { n: Math.min(slice.hidden, COLUMN_PAGE), left: slice.hidden })}
           </button>
         )}
+        <DeferredRow colKey={colKey} tasks={later} horizonHours={horizon} foldable={foldable} onHorizon={(h) => writeDeferHorizon(paneBoardId, h)} renderCard={renderLaterCard} />
         {!canCreate ? null : adding ? (
           <div className="rounded-md border border-app-border bg-black/5 dark:bg-white/5 p-2">
             <textarea

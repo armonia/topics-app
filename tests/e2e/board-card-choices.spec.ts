@@ -173,6 +173,8 @@ test.describe("Scelte sempre presenti sulla card", () => {
   });
 
   test.beforeEach(async ({ page }) => {
+    // These tests are not about folding: keep blocked and snoozed cards in their column.
+    await page.addInitScript((id) => localStorage.setItem(`topics.board.deferHorizonHours:${id}`, "0"), PROJECT_ID);
     await resetPaneStore(page.request, []);
     await resetProjectPanes(page.request, REPO);
     await seedProjectPane(page.request, REPO);

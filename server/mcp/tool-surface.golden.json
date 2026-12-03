@@ -657,7 +657,7 @@
       },
       {
         "name": "run_command",
-        "description": "Run ANY shell command (zsh on macOS, sh elsewhere) in the current topic's project as a tracked Topics process: it shows in the Processes panel with live logs, status and Stop, it keeps running if your CLI session restarts, and when it ends this topic receives one message with the exit code and the last 20 lines of output, which wakes you. Use it for long ad hoc waits and loops (a retry every 15 minutes, a one-off script) instead of Bash with run_in_background. Its stdout and stderr are already captured in that log, so do not redirect them to a file to read later; a file named literally on the command line (`> /tmp/x.log 2>&1`, `| tee f > /dev/null`) is followed into the log too, one built from a variable is not. Pass wake=false for things that are not meant to end, such as a dev server. Bind a server to 127.0.0.1, not 0.0.0.0, unless the person wants other devices to reach it: `--host 127.0.0.1`, and through npm `npm run dev -- --host 127.0.0.1` (without the `--` npm keeps the flag). Returns a processId for read_process_output / wait_for_process / stop_process. For a script declared in the project's manifest, run_script is the same thing by name.",
+        "description": "Run ANY shell command (zsh on macOS, sh elsewhere) in the current topic's project as a tracked Topics process: it shows in the Processes panel with live logs, status and Stop, it keeps running if your CLI session restarts, and when it ends this topic receives one message with the exit code and the last 20 lines of output, which wakes you. Use it for ad hoc work longer than Bash allows (a one-off script, a build) instead of Bash with run_in_background; a wait for a time or an event is scheduled, not held here. Its stdout and stderr are already captured in that log, so do not redirect them to a file to read later; a file named literally on the command line (`> /tmp/x.log 2>&1`, `| tee f > /dev/null`) is followed into the log too, one built from a variable is not. Pass wake=false for things that are not meant to end, such as a dev server. Bind a server to 127.0.0.1, not 0.0.0.0, unless the person wants other devices to reach it: `--host 127.0.0.1`, and through npm `npm run dev -- --host 127.0.0.1` (without the `--` npm keeps the flag). A command that is not a service is stopped by the time cap (10 minutes by default; a command holding a listening TCP port at the deadline is a service and keeps running): shorten it (run parts in parallel, offload, cut slow tests) or, if it waits for a time or an event, schedule it with the schedule tools instead of waiting here. Returns a processId for read_process_output / wait_for_process / stop_process. For a script declared in the project's manifest, run_script is the same thing by name.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -735,7 +735,7 @@
       },
       {
         "name": "wait_for_process",
-        "description": "WAIT for a background process instead of polling it: blocks until it exits, until a line matches `until`, or until `timeout_ms` elapses (default 120s, max 240s), then returns ONLY the new output plus the reason it stopped. Use it after run_script, or on a background shell (pass its shell id): one turn instead of a read_process_output every few seconds. A 'timeout' answer is not an error, it means still running — call again with the returned offset.",
+        "description": "WAIT for a background process instead of polling it: blocks until it exits, until a line matches `until`, or until `timeout_ms` elapses (default 120s, max 240s), then returns ONLY the new output plus the reason it stopped. Use it after run_script, or on a background shell (pass its shell id): one turn instead of a read_process_output every few seconds. A 'timeout' answer is not an error, it means still running — call again with the returned offset. A run_command is stopped by the time cap (10 minutes by default, services holding a port excepted): the answer says so, and the fix is a shorter job or a schedule, not a longer wait.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1460,7 +1460,19 @@
               "items": {
                 "type": "string"
               },
-              "description": "The argv to run, for example ['bun','run','report']. No shell is involved."
+              "description": "The argv to run, for example ['bun','run','report']. No shell is involved. Give `prompt` instead for an agent job."
+            },
+            "prompt": {
+              "type": "string",
+              "description": "Makes this an agent job: the text an agent turn reads on every occurrence. Use instead of `command`."
+            },
+            "agent_id": {
+              "type": "string",
+              "description": "Agent job only: the registry agent that runs it. Omit for an ordinary chat of the project."
+            },
+            "model": {
+              "type": "string",
+              "description": "Agent job only: the model its turns use. Omit for the project's own choice. An unknown id is refused."
             },
             "cwd": {
               "type": "string",
@@ -1485,8 +1497,7 @@
           },
           "required": [
             "name",
-            "schedule",
-            "command"
+            "schedule"
           ]
         },
         "annotations": {
@@ -2156,7 +2167,7 @@
                 "fable",
                 "haiku"
               ],
-              "description": "'inherit' (default) runs it on this session's model. Name another one only when the task or the user calls for it; never haiku unless the user asks."
+              "description": "'inherit' (default) runs it on this session's model, except a mechanical agent_type (scout, explore, research, reader, search), which defaults to sonnet. Name another one only when the task or the user calls for it; never haiku unless the user asks."
             },
             "agent_type": {
               "type": "string",
@@ -3155,7 +3166,7 @@
       },
       {
         "name": "wait_for_process",
-        "description": "WAIT for a background process instead of polling it: blocks until it exits, until a line matches `until`, or until `timeout_ms` elapses (default 120s, max 240s), then returns ONLY the new output plus the reason it stopped. Use it after run_script, or on a background shell (pass its shell id): one turn instead of a read_process_output every few seconds. A 'timeout' answer is not an error, it means still running — call again with the returned offset.",
+        "description": "WAIT for a background process instead of polling it: blocks until it exits, until a line matches `until`, or until `timeout_ms` elapses (default 120s, max 240s), then returns ONLY the new output plus the reason it stopped. Use it after run_script, or on a background shell (pass its shell id): one turn instead of a read_process_output every few seconds. A 'timeout' answer is not an error, it means still running — call again with the returned offset. A run_command is stopped by the time cap (10 minutes by default, services holding a port excepted): the answer says so, and the fix is a shorter job or a schedule, not a longer wait.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -3880,7 +3891,19 @@
               "items": {
                 "type": "string"
               },
-              "description": "The argv to run, for example ['bun','run','report']. No shell is involved."
+              "description": "The argv to run, for example ['bun','run','report']. No shell is involved. Give `prompt` instead for an agent job."
+            },
+            "prompt": {
+              "type": "string",
+              "description": "Makes this an agent job: the text an agent turn reads on every occurrence. Use instead of `command`."
+            },
+            "agent_id": {
+              "type": "string",
+              "description": "Agent job only: the registry agent that runs it. Omit for an ordinary chat of the project."
+            },
+            "model": {
+              "type": "string",
+              "description": "Agent job only: the model its turns use. Omit for the project's own choice. An unknown id is refused."
             },
             "cwd": {
               "type": "string",
@@ -3905,8 +3928,7 @@
           },
           "required": [
             "name",
-            "schedule",
-            "command"
+            "schedule"
           ]
         },
         "annotations": {
@@ -4576,7 +4598,7 @@
                 "fable",
                 "haiku"
               ],
-              "description": "'inherit' (default) runs it on this session's model. Name another one only when the task or the user calls for it; never haiku unless the user asks."
+              "description": "'inherit' (default) runs it on this session's model, except a mechanical agent_type (scout, explore, research, reader, search), which defaults to sonnet. Name another one only when the task or the user calls for it; never haiku unless the user asks."
             },
             "agent_type": {
               "type": "string",
@@ -5494,7 +5516,7 @@
       },
       {
         "name": "run_command",
-        "description": "Run ANY shell command (zsh on macOS, sh elsewhere) in the current topic's project as a tracked Topics process: it shows in the Processes panel with live logs, status and Stop, it keeps running if your CLI session restarts. Use it for long commands (build, test, install) instead of `&` or Bash with run_in_background, then get the outcome with wait_for_process in this SAME turn, calling it again while it answers 'timeout': the board judges your turn when it ends, so never end it while the command runs. Its stdout and stderr are already captured in that log, so do not redirect them to a file to read later; a file named literally on the command line (`> /tmp/x.log 2>&1`, `| tee f > /dev/null`) is followed into the log too, one built from a variable is not. Pass wake=false for things that are not meant to end, such as a dev server. Bind a server to 127.0.0.1, not 0.0.0.0, unless the person wants other devices to reach it: `--host 127.0.0.1`, and through npm `npm run dev -- --host 127.0.0.1` (without the `--` npm keeps the flag). Returns a processId for read_process_output / wait_for_process / stop_process. For a script declared in the project's manifest, run_script is the same thing by name.",
+        "description": "Run ANY shell command (zsh on macOS, sh elsewhere) in the current topic's project as a tracked Topics process: it shows in the Processes panel with live logs, status and Stop, it keeps running if your CLI session restarts. Use it for long commands (build, test, install) instead of `&` or Bash with run_in_background, then get the outcome with wait_for_process in this SAME turn, calling it again while it answers 'timeout': the board judges your turn when it ends, so never end it while the command runs. Its stdout and stderr are already captured in that log, so do not redirect them to a file to read later; a file named literally on the command line (`> /tmp/x.log 2>&1`, `| tee f > /dev/null`) is followed into the log too, one built from a variable is not. Pass wake=false for things that are not meant to end, such as a dev server. Bind a server to 127.0.0.1, not 0.0.0.0, unless the person wants other devices to reach it: `--host 127.0.0.1`, and through npm `npm run dev -- --host 127.0.0.1` (without the `--` npm keeps the flag). A command that is not a service is stopped by the time cap (10 minutes by default; a command holding a listening TCP port at the deadline is a service and keeps running): shorten it (run parts in parallel, offload, cut slow tests) or, if it waits for a time or an event, schedule it with the schedule tools instead of waiting here. Returns a processId for read_process_output / wait_for_process / stop_process. For a script declared in the project's manifest, run_script is the same thing by name.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -5572,7 +5594,7 @@
       },
       {
         "name": "wait_for_process",
-        "description": "WAIT for a background process instead of polling it: blocks until it exits, until a line matches `until`, or until `timeout_ms` elapses (default 120s, max 240s), then returns ONLY the new output plus the reason it stopped. Use it after run_script, or on a background shell (pass its shell id): one turn instead of a read_process_output every few seconds. A 'timeout' answer is not an error, it means still running — call again with the returned offset.",
+        "description": "WAIT for a background process instead of polling it: blocks until it exits, until a line matches `until`, or until `timeout_ms` elapses (default 120s, max 240s), then returns ONLY the new output plus the reason it stopped. Use it after run_script, or on a background shell (pass its shell id): one turn instead of a read_process_output every few seconds. A 'timeout' answer is not an error, it means still running — call again with the returned offset. A run_command is stopped by the time cap (10 minutes by default, services holding a port excepted): the answer says so, and the fix is a shorter job or a schedule, not a longer wait.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -6187,7 +6209,19 @@
               "items": {
                 "type": "string"
               },
-              "description": "The argv to run, for example ['bun','run','report']. No shell is involved."
+              "description": "The argv to run, for example ['bun','run','report']. No shell is involved. Give `prompt` instead for an agent job."
+            },
+            "prompt": {
+              "type": "string",
+              "description": "Makes this an agent job: the text an agent turn reads on every occurrence. Use instead of `command`."
+            },
+            "agent_id": {
+              "type": "string",
+              "description": "Agent job only: the registry agent that runs it. Omit for an ordinary chat of the project."
+            },
+            "model": {
+              "type": "string",
+              "description": "Agent job only: the model its turns use. Omit for the project's own choice. An unknown id is refused."
             },
             "cwd": {
               "type": "string",
@@ -6212,8 +6246,7 @@
           },
           "required": [
             "name",
-            "schedule",
-            "command"
+            "schedule"
           ]
         },
         "annotations": {
@@ -6861,7 +6894,7 @@
                 "fable",
                 "haiku"
               ],
-              "description": "'inherit' (default) runs it on this session's model. Name another one only when the task or the user calls for it; never haiku unless the user asks."
+              "description": "'inherit' (default) runs it on this session's model, except a mechanical agent_type (scout, explore, research, reader, search), which defaults to sonnet. Name another one only when the task or the user calls for it; never haiku unless the user asks."
             },
             "agent_type": {
               "type": "string",
@@ -7690,7 +7723,7 @@
       },
       {
         "name": "wait_for_process",
-        "description": "WAIT for a background process instead of polling it: blocks until it exits, until a line matches `until`, or until `timeout_ms` elapses (default 120s, max 240s), then returns ONLY the new output plus the reason it stopped. Use it after run_script, or on a background shell (pass its shell id): one turn instead of a read_process_output every few seconds. A 'timeout' answer is not an error, it means still running — call again with the returned offset.",
+        "description": "WAIT for a background process instead of polling it: blocks until it exits, until a line matches `until`, or until `timeout_ms` elapses (default 120s, max 240s), then returns ONLY the new output plus the reason it stopped. Use it after run_script, or on a background shell (pass its shell id): one turn instead of a read_process_output every few seconds. A 'timeout' answer is not an error, it means still running — call again with the returned offset. A run_command is stopped by the time cap (10 minutes by default, services holding a port excepted): the answer says so, and the fix is a shorter job or a schedule, not a longer wait.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -8305,7 +8338,19 @@
               "items": {
                 "type": "string"
               },
-              "description": "The argv to run, for example ['bun','run','report']. No shell is involved."
+              "description": "The argv to run, for example ['bun','run','report']. No shell is involved. Give `prompt` instead for an agent job."
+            },
+            "prompt": {
+              "type": "string",
+              "description": "Makes this an agent job: the text an agent turn reads on every occurrence. Use instead of `command`."
+            },
+            "agent_id": {
+              "type": "string",
+              "description": "Agent job only: the registry agent that runs it. Omit for an ordinary chat of the project."
+            },
+            "model": {
+              "type": "string",
+              "description": "Agent job only: the model its turns use. Omit for the project's own choice. An unknown id is refused."
             },
             "cwd": {
               "type": "string",
@@ -8330,8 +8375,7 @@
           },
           "required": [
             "name",
-            "schedule",
-            "command"
+            "schedule"
           ]
         },
         "annotations": {
@@ -8979,7 +9023,7 @@
                 "fable",
                 "haiku"
               ],
-              "description": "'inherit' (default) runs it on this session's model. Name another one only when the task or the user calls for it; never haiku unless the user asks."
+              "description": "'inherit' (default) runs it on this session's model, except a mechanical agent_type (scout, explore, research, reader, search), which defaults to sonnet. Name another one only when the task or the user calls for it; never haiku unless the user asks."
             },
             "agent_type": {
               "type": "string",
@@ -9768,7 +9812,7 @@
       },
       {
         "name": "run_command",
-        "description": "Run ANY shell command (zsh on macOS, sh elsewhere) in the current topic's project as a tracked Topics process: it shows in the Processes panel with live logs, status and Stop, it keeps running if your CLI session restarts. Use it for long commands (build, test, install) instead of `&` or Bash with run_in_background, then get the outcome with wait_for_process in this SAME turn, calling it again while it answers 'timeout': the board judges your turn when it ends, so never end it while the command runs. Its stdout and stderr are already captured in that log, so do not redirect them to a file to read later; a file named literally on the command line (`> /tmp/x.log 2>&1`, `| tee f > /dev/null`) is followed into the log too, one built from a variable is not. Pass wake=false for things that are not meant to end, such as a dev server. Bind a server to 127.0.0.1, not 0.0.0.0, unless the person wants other devices to reach it: `--host 127.0.0.1`, and through npm `npm run dev -- --host 127.0.0.1` (without the `--` npm keeps the flag). Returns a processId for read_process_output / wait_for_process / stop_process. For a script declared in the project's manifest, run_script is the same thing by name.",
+        "description": "Run ANY shell command (zsh on macOS, sh elsewhere) in the current topic's project as a tracked Topics process: it shows in the Processes panel with live logs, status and Stop, it keeps running if your CLI session restarts. Use it for long commands (build, test, install) instead of `&` or Bash with run_in_background, then get the outcome with wait_for_process in this SAME turn, calling it again while it answers 'timeout': the board judges your turn when it ends, so never end it while the command runs. Its stdout and stderr are already captured in that log, so do not redirect them to a file to read later; a file named literally on the command line (`> /tmp/x.log 2>&1`, `| tee f > /dev/null`) is followed into the log too, one built from a variable is not. Pass wake=false for things that are not meant to end, such as a dev server. Bind a server to 127.0.0.1, not 0.0.0.0, unless the person wants other devices to reach it: `--host 127.0.0.1`, and through npm `npm run dev -- --host 127.0.0.1` (without the `--` npm keeps the flag). A command that is not a service is stopped by the time cap (10 minutes by default; a command holding a listening TCP port at the deadline is a service and keeps running): shorten it (run parts in parallel, offload, cut slow tests) or, if it waits for a time or an event, schedule it with the schedule tools instead of waiting here. Returns a processId for read_process_output / wait_for_process / stop_process. For a script declared in the project's manifest, run_script is the same thing by name.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -9846,7 +9890,7 @@
       },
       {
         "name": "wait_for_process",
-        "description": "WAIT for a background process instead of polling it: blocks until it exits, until a line matches `until`, or until `timeout_ms` elapses (default 120s, max 240s), then returns ONLY the new output plus the reason it stopped. Use it after run_script, or on a background shell (pass its shell id): one turn instead of a read_process_output every few seconds. A 'timeout' answer is not an error, it means still running — call again with the returned offset.",
+        "description": "WAIT for a background process instead of polling it: blocks until it exits, until a line matches `until`, or until `timeout_ms` elapses (default 120s, max 240s), then returns ONLY the new output plus the reason it stopped. Use it after run_script, or on a background shell (pass its shell id): one turn instead of a read_process_output every few seconds. A 'timeout' answer is not an error, it means still running — call again with the returned offset. A run_command is stopped by the time cap (10 minutes by default, services holding a port excepted): the answer says so, and the fix is a shorter job or a schedule, not a longer wait.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -10461,7 +10505,19 @@
               "items": {
                 "type": "string"
               },
-              "description": "The argv to run, for example ['bun','run','report']. No shell is involved."
+              "description": "The argv to run, for example ['bun','run','report']. No shell is involved. Give `prompt` instead for an agent job."
+            },
+            "prompt": {
+              "type": "string",
+              "description": "Makes this an agent job: the text an agent turn reads on every occurrence. Use instead of `command`."
+            },
+            "agent_id": {
+              "type": "string",
+              "description": "Agent job only: the registry agent that runs it. Omit for an ordinary chat of the project."
+            },
+            "model": {
+              "type": "string",
+              "description": "Agent job only: the model its turns use. Omit for the project's own choice. An unknown id is refused."
             },
             "cwd": {
               "type": "string",
@@ -10486,8 +10542,7 @@
           },
           "required": [
             "name",
-            "schedule",
-            "command"
+            "schedule"
           ]
         },
         "annotations": {
@@ -11888,7 +11943,7 @@
       },
       {
         "name": "wait_for_process",
-        "description": "WAIT for a background process instead of polling it: blocks until it exits, until a line matches `until`, or until `timeout_ms` elapses (default 120s, max 240s), then returns ONLY the new output plus the reason it stopped. Use it after run_script, or on a background shell (pass its shell id): one turn instead of a read_process_output every few seconds. A 'timeout' answer is not an error, it means still running — call again with the returned offset.",
+        "description": "WAIT for a background process instead of polling it: blocks until it exits, until a line matches `until`, or until `timeout_ms` elapses (default 120s, max 240s), then returns ONLY the new output plus the reason it stopped. Use it after run_script, or on a background shell (pass its shell id): one turn instead of a read_process_output every few seconds. A 'timeout' answer is not an error, it means still running — call again with the returned offset. A run_command is stopped by the time cap (10 minutes by default, services holding a port excepted): the answer says so, and the fix is a shorter job or a schedule, not a longer wait.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -12503,7 +12558,19 @@
               "items": {
                 "type": "string"
               },
-              "description": "The argv to run, for example ['bun','run','report']. No shell is involved."
+              "description": "The argv to run, for example ['bun','run','report']. No shell is involved. Give `prompt` instead for an agent job."
+            },
+            "prompt": {
+              "type": "string",
+              "description": "Makes this an agent job: the text an agent turn reads on every occurrence. Use instead of `command`."
+            },
+            "agent_id": {
+              "type": "string",
+              "description": "Agent job only: the registry agent that runs it. Omit for an ordinary chat of the project."
+            },
+            "model": {
+              "type": "string",
+              "description": "Agent job only: the model its turns use. Omit for the project's own choice. An unknown id is refused."
             },
             "cwd": {
               "type": "string",
@@ -12528,8 +12595,7 @@
           },
           "required": [
             "name",
-            "schedule",
-            "command"
+            "schedule"
           ]
         },
         "annotations": {
