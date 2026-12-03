@@ -14,7 +14,7 @@
  * red; with the returning frame not applied, «Continua here clears there» is
  * red.
  *
- * Video on, and the strip is shot at 375, 768 and 1440 px in the chat and on
+ * Video on, and the strip is shot at 375, 1440 and 3440 px in the chat and on
  * the board: the files land in the test output folder.
  *
  * @covers USAGE-30
@@ -32,7 +32,7 @@ hermetic(test);
 test.use({ video: "on" });
 test.describe.configure({ mode: "serial", timeout: 150_000 });
 
-const WIDTHS = [375, 768, 1440] as const;
+const WIDTHS = [375, 1440, 3440] as const;
 
 async function openBoard(page: Page, projectName: string): Promise<void> {
   const row = projectRow(page, new RegExp(projectName));
