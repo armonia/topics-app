@@ -3,9 +3,9 @@
  *
  * TOOLS-01: System > Tools lists every source of tools with its weight, the
  * sessions of the last 30 days that called it and its lever. A gateway child
- * with a heavy weight and no call shows «0 sessioni su 283» and the mount
+ * with a heavy weight and no call shows the zero-of-283 count and the mount
  * switch; parking it is one write to `/api/tool-sources/park`, the row says
- * «parcheggiato», and the same row with the same switch is in System > Harness.
+ * the parked label, and the same row with the same switch is in System > Harness.
  *
  * `/api/tool-sources` is faked with an in-memory answer that keeps the parked
  * state, the way the real route does; the scan, the cache and the gateway call

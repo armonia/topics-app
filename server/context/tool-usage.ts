@@ -12,29 +12,29 @@ import { USAGE_WINDOW_DAYS } from "../../shared/tool-sources";
 
 const DAY_MS = 86_400_000;
 
-/** The tool names a transcript called, `Skill:<name>` for a skill, and the entrypoint that wrote it. */
+/** The tool names a transcript called, `Skill:<name>` for a skill, and the entryPoint that wrote it. */
 export interface FileUsage {
   size: number;
   mtimeMs: number;
   session: string;
   names: string[];
-  entrypoint: string | null;
+  entryPoint: string | null;
 }
 
-export type ReadUsage = (path: string) => Promise<{ names: string[]; entrypoint: string | null }>;
+export type ReadUsage = (path: string) => Promise<{ names: string[]; entryPoint: string | null }>;
 
 const COMMAND_NAME = /<command-name>\s*\/?([\w.:-]+)\s*<\/command-name>/;
 
 /** Reads one transcript line by line; only the lines that can hold a call are parsed. */
 export const readTranscriptUsage: ReadUsage = async (path) => {
   const names = new Set<string>();
-  let entrypoint: string | null = null;
+  let entryPoint: string | null = null;
   const rl = createInterface({ input: createReadStream(path, { encoding: "utf8" }), crlfDelay: Infinity });
   try {
     for await (const line of rl) {
-      if (entrypoint === null) {
+      if (entryPoint === null) {
         const m = /"entrypoint":"([^"]+)"/.exec(line);
-        if (m) entrypoint = m[1]!;
+        if (m) entryPoint = m[1]!;
       }
       if (line.includes('"tool_use"')) {
         let parsed: { message?: { content?: unknown } };
@@ -58,7 +58,7 @@ export const readTranscriptUsage: ReadUsage = async (path) => {
   } finally {
     rl.close();
   }
-  return { names: [...names], entrypoint };
+  return { names: [...names], entryPoint };
 };
 
 /** The source keys one tool name counts for. `gateways` are the configured servers whose tools are `mcp__<gateway>__<child>__<tool>`. */
@@ -113,8 +113,8 @@ export class ToolUsageIndex {
     let read = 0;
     for (const f of todo) {
       try {
-        const { names, entrypoint } = await this.read(f.path);
-        this.files.set(f.path, { size: f.size, mtimeMs: f.mtimeMs, session: f.session, names, entrypoint });
+        const { names, entryPoint } = await this.read(f.path);
+        this.files.set(f.path, { size: f.size, mtimeMs: f.mtimeMs, session: f.session, names, entryPoint });
         read++;
       } catch {
         // Gone or unreadable: it is retried on the next round, while it is listed.
