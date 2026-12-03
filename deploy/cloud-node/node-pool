@@ -1133,13 +1133,15 @@ def run_harness_sync(targets, force=False):
 #   -L <api_port> here            -> the primary's main server, on its loopback: drives the pairing
 #   -L <hub_port> here            -> the primary's model hub, so ANTHROPIC_BASE_URL keeps its local address
 # Everything that varies between installations lives in UPLINK_CONF (absent = off):
-#   {"ssh": "<ssh destination>", "listener_port": N, "key": "...", "node_port": 3302, "api_port": 3502,
+#   {"ssh": "<ssh destination>", "listener_port": N, "key": "...", "node_port": 3300, "api_port": 3502,
 #    "api_remote_port": 3333, "api_scheme": "https|http", "listener_scheme": "http|https",
 #    "hub_port": N, "hub_remote_port": N, "slots": N, "name": "..."}
 
 UPLINK_CONF = os.environ.get("NODE_POOL_UPLINK", os.path.join(ST, "uplink.json"))
 # api_port stays out of 3400-3450, the preview pool: a preview server there would pass for the tunnel.
-UPLINK_DEFAULTS = {"node_port": 3302, "api_port": 3502, "api_remote_port": 3333, "listener_scheme": "http"}
+# node_port is 3300: privileged (only the root sshd binds it) and inside the CI-OUT reject of
+# deploy/permanent-node/ci-runners.sh. 3302 is the node's agent browser (CDP), 3303-3340 its previews.
+UPLINK_DEFAULTS = {"node_port": 3300, "api_port": 3502, "api_remote_port": 3333, "listener_scheme": "http"}
 
 
 def local_machine_id():
@@ -1373,17 +1375,27 @@ def ensure_uplink_paired(up, c):
     if mid:
         try:
             primary_api(c, "GET", f"/api/machines/{mid}")
-            return mid
+            if up.get("configured"):
+                return mid
         except urllib.error.HTTPError as e:
             if e.code != 404:
                 raise
             log("uplink: il principale non conosce questo computer, lo riaccoppio")
-    import socket
-    mid = pair_uplink(c)
-    up["machine_id"] = mid
-    primary_api(c, "PATCH", f"/api/machines/{mid}", {"name": c.get("name") or socket.gethostname().split(".")[0]})
-    primary_api(c, "PATCH", f"/api/machines/{mid}", {"slots": int(c.get("slots") or SLOTS_PER_NODE)})
-    log(f"uplink: accoppiato al principale come nodo {mid}")
+            mid = None
+            up.pop("configured", None)
+    if not mid:
+        mid = pair_uplink(c)
+        up["machine_id"] = mid
+    if not up.get("configured"):
+        # A primary still in its boot hold accepts the pairing and refuses the PATCHes (503): the raise
+        # leaves "configured" unset, so the next giro sends them again instead of keeping default slots.
+        import socket
+        primary_api(c, "PATCH", f"/api/machines/{mid}", {"name": c.get("name") or socket.gethostname().split(".")[0]})
+        # 0 is a real answer (draining: a laptop that will close its lid takes no card), not "unset".
+        slots = c.get("slots")
+        primary_api(c, "PATCH", f"/api/machines/{mid}", {"slots": SLOTS_PER_NODE if slots is None else int(slots)})
+        up["configured"] = True
+        log(f"uplink: accoppiato al principale come nodo {mid}")
     return mid
 
 

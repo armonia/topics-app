@@ -40,6 +40,7 @@ import {
 } from './claude-session-state';
 import { createClaudeSessionRepo } from './claude-session-repo';
 import { findForkContinuation } from './transcript-fork';
+import { readTailWindow, noteBigTailRead } from './jsonl-tail-window';
 import { basename } from 'path';
 import { parseTranscriptDelta } from './claude-transcript-import';
 import type { StoredMessage } from '../types';
@@ -864,10 +865,8 @@ export function createClaudeSessionTracker(opts: ClaudeSessionTrackerOptions): C
       // fine on local SSD.
       const fh = await fsp.open(sess.jsonlPath, 'r');
       try {
-        const len = stat.size - sess.jsonlOffset;
-        const buf = Buffer.alloc(len);
-        await fh.read(buf, 0, len, sess.jsonlOffset);
-        const { lines, remainder } = splitJsonlChunk(buf.toString('utf-8'));
+        const { lines, consumedBytes, heldBytes } = await readTailWindow(fh, sess.jsonlOffset, stat.size, { onSkip: (n) => console.warn(`[claude-session-tracker] riga oltre il tetto saltata (${n} byte): ${sess.jsonlPath}`) });
+        noteBigTailRead(sess.jsonlPath, heldBytes);
         let cur = sess;
         const subject = subjectOf(sess);
         for (const line of lines) {
@@ -879,7 +878,6 @@ export function createClaudeSessionTracker(opts: ClaudeSessionTrackerOptions): C
         }
         if (subject) cur = settleWatching(cur, countingTasks(subject), transcriptEnds.drained(subject, t), t);
         // Persist offset = bytes consumed up to last newline.
-        const consumedBytes = len - Buffer.byteLength(remainder, 'utf-8');
         const nextOffset = sess.jsonlOffset + consumedBytes;
         if (cur === sess && nextOffset === sess.jsonlOffset) return null;
         return { ...cur, jsonlOffset: nextOffset, updatedAt: t };
@@ -1044,13 +1042,10 @@ export function createClaudeSessionTracker(opts: ClaudeSessionTrackerOptions): C
       }
       const fh = await fsp.open(sess.jsonlPath, 'r');
       try {
-        const len = stat.size - fromOffset;
-        const buf = Buffer.alloc(len);
-        await fh.read(buf, 0, len, fromOffset);
-        const { lines, remainder } = splitJsonlChunk(buf.toString('utf-8'));
+        const { lines, consumedBytes, heldBytes } = await readTailWindow(fh, fromOffset, stat.size, { onSkip: (n) => console.warn(`[claude-session-tracker] riga oltre il tetto saltata (${n} byte): ${sess.jsonlPath}`) });
+        noteBigTailRead(sess.jsonlPath, heldBytes);
         // Advance past complete lines only; the partial tail waits for the next
         // sweep (same rule the phase tail uses).
-        const consumedBytes = len - Buffer.byteLength(remainder, 'utf-8');
         nextOffset = fromOffset + consumedBytes;
         if (nextOffset === fromOffset) return 0; // no complete new line yet
         consumedText = lines.join('\n');

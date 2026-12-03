@@ -2,6 +2,7 @@
  * The cloud node recipe: sshd drop-ins and the commit identity (card 12f7522f).
  *
  * @covers LAND-13
+ * @covers MACHINE-19
  */
 import { describe, test, expect } from "bun:test";
 import { readFileSync, mkdtempSync, writeFileSync, rmSync } from "fs";
@@ -26,6 +27,18 @@ describe("cloud node recipe", () => {
     expect(recipe).toContain("ClientAliveCountMax 3");
     expect(recipe).toContain("sshd -t && systemctl reload ssh");
     expect(recipe.indexOf("DEBIAN_FRONTEND")).toBeLessThan(recipe.indexOf("10-keys-only.conf"));
+  });
+
+  test("installs the Chromium OS libs and binary next to WebKit (MACHINE-19)", () => {
+    expect(recipe).toContain('install-deps webkit chromium');
+    expect(recipe).toContain('"playwright@1.59.1" install webkit chromium');
+  });
+
+  test("gives the server its own memory ceiling in the systemd unit (MACHINE-19)", () => {
+    const unit = recipe.slice(recipe.indexOf("ExecStart=/bin/bash scripts/start-prod.sh"));
+    expect(unit).toMatch(/^MemoryHigh=\d+%$/m);
+    expect(unit).toMatch(/^MemoryMax=\d+%$/m);
+    expect(unit.indexOf("MemoryMax=")).toBeLessThan(unit.indexOf("[Install]"));
   });
 
   test("writes no identity at all: it is set per run, from the checkout the dispatcher reads (card 5d361c3d)", () => {

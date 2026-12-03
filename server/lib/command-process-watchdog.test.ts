@@ -7,8 +7,11 @@
  * @covers SCHED-04
  */
 import { describe, expect, test } from "bun:test";
-import { execSync, spawnSync } from "node:child_process";
-import { hasCommandShell, WATCHDOG_TERM_HANDLER } from "./command-process";
+import { execSync, spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { hasCommandShell, jobArgv, WATCHDOG_TERM_HANDLER, WATCHDOG_TICK_SEC } from "./command-process";
 
 const real = test.skipIf(!hasCommandShell());
 
@@ -28,6 +31,29 @@ describe("watchdog TERM handler", () => {
       expect(pidsRunning(`sleep ${seconds}`)).toEqual([]);
     } finally {
       for (const pid of pidsRunning(`sleep ${seconds}`)) { try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ } }
+    }
+  });
+});
+
+describe("watchdog deadline on the wall clock", () => {
+  real("a clock that jumps past the deadline (the machine slept) stops the command within one tick", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "wd-clock-"));
+    try {
+      // Fake `date +%s`: the first read is real, every later one is 1000 s ahead, as after a sleep.
+      const bin = join(dir, "bin");
+      mkdirSync(bin);
+      writeFileSync(join(bin, "date"), `#!/bin/sh\nif [ -e "${dir}/seen" ]; then echo $(( $(/bin/date +%s) + 1000 )); else : > "${dir}/seen"; /bin/date +%s; fi\n`, { mode: 0o755 });
+      const argv = jobArgv(["sleep", "300"], join(dir, "exit"), join(dir, "stop"), join(dir, "mark"), 120)!;
+      const started = Date.now();
+      // Detached: the wrapper signals its own group, so it has to lead one, as the real spawn makes it.
+      const child = spawn(argv[0]!, argv.slice(1), { detached: true, stdio: "ignore", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+      const killer = setTimeout(() => { try { process.kill(-child.pid!, "SIGKILL"); } catch { /* gone */ } }, 25_000);
+      await new Promise((done) => child.on("exit", done));
+      clearTimeout(killer);
+      expect(Date.now() - started).toBeLessThan((WATCHDOG_TICK_SEC + 5) * 1000);
+      expect(existsSync(join(dir, "mark"))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

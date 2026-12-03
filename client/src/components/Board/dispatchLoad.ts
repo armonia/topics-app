@@ -320,16 +320,17 @@ export function limitDerivation(s: GlobalDispatchCapState): { cores: number; lim
  * dispatcher sent them, or an older server).
  */
 export function nodeStatusLine(
-  nodes: { name: string; online: boolean; slots: number; used: number }[] | undefined,
+  nodes: { name: string; online: boolean; slots: number; used: number; ramNote?: string }[] | undefined,
   tr: (k: string, v?: Record<string, string | number>) => string,
 ): string | null {
   if (!nodes || nodes.length === 0) return null;
   return nodes
     .map((n) => {
       if (!n.online) return tr('board.gauge.nodeOffline', { name: n.name });
-      return n.used < n.slots
+      const line = n.used < n.slots
         ? tr('board.gauge.nodeFree', { name: n.name, used: n.used, slots: n.slots })
         : tr('board.gauge.nodeFull', { name: n.name });
+      return n.ramNote ? `${line} (${n.ramNote})` : line;
     })
     .join(' · ');
 }

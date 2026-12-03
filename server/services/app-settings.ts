@@ -23,6 +23,7 @@
 import { getDatabase } from "../db";
 import { warnDeprecatedEnv } from "../lib/env-alias";
 import { normalizeWorktreeRoot } from "../lib/worktree-root-setting";
+import { SUBAGENT_MODELS } from "../lib/subagent-launch";
 import {
   CARGO_TARGET_MODES,
   DEFAULT_CARGO_TARGET_MODE,
@@ -154,9 +155,17 @@ export interface AppSettings {
   claudeWorktreeHooks: string | null;
   /** Days a ghost folder moved to `{root}/.quarantine` is kept before it is deleted. NULL = the default, 7. */
   worktreeQuarantineDays: number | null;
+  /** Minutes a background `run_command` may run before the wrapper stops it (a service with a listening port is exempt). NULL = the default, 10; 0 = no cap. */
+  commandMaxMinutes: number | null;
   /** The IANA time zone every time of day shown to the user is written in. NULL =
    *  the device's own zone (`deviceTimeZone()`), which is the default that matters. */
   timeZone: string | null;
+  /** The model every sub-agent spawned inside a board task uses instead of its
+   *  agent profile's own choice (migration `app-settings-task-model`).
+   *  NULL = never touched = the profile decides, unchanged. One of
+   *  `SUBAGENT_MODELS` (`server/lib/subagent-launch.ts`); an explicit `model` on
+   *  the spawn call still wins over this. */
+  taskSubagentModel: string | null;
 }
 
 const EMPTY: AppSettings = {
@@ -201,7 +210,9 @@ const EMPTY: AppSettings = {
   worktreeAbandonDays: null,
   claudeWorktreeHooks: null,
   worktreeQuarantineDays: null,
+  commandMaxMinutes: null,
   timeZone: null,
+  taskSubagentModel: null,
 };
 
 interface Row {
@@ -246,7 +257,9 @@ interface Row {
   worktree_abandon_days: number | null;
   claude_worktree_hooks: string | null;
   worktree_quarantine_days: number | null;
+  command_max_minutes: number | null;
   time_zone: string | null;
+  task_subagent_model: string | null;
 }
 
 function rowToSettings(r: Row): AppSettings {
@@ -299,7 +312,9 @@ function rowToSettings(r: Row): AppSettings {
     worktreeAbandonDays: r.worktree_abandon_days ?? null,
     claudeWorktreeHooks: r.claude_worktree_hooks ?? null,
     worktreeQuarantineDays: r.worktree_quarantine_days ?? null,
+    commandMaxMinutes: r.command_max_minutes ?? null,
     timeZone: r.time_zone ?? null,
+    taskSubagentModel: r.task_subagent_model ?? null,
   };
 }
 
@@ -330,7 +345,7 @@ export function readAppSettings(): AppSettings {
                 browser_store_reap_after_days, first_run_done_at, security_alerts_project_id, topics_check_json, scheduled_delivery_json, mailboxes_json,
                 worktree_root, worktree_max_per_project, worktree_disk_floor_gb,
                 cargo_target_mode, gc_foreign, worktree_abandon_days, claude_worktree_hooks,
-                worktree_quarantine_days, time_zone
+                worktree_quarantine_days, command_max_minutes, time_zone, task_subagent_model
            FROM app_settings WHERE id = 1`,
     )
     .get() as Row | null;
@@ -394,7 +409,9 @@ const COLUMNS: Record<keyof AppSettings, string> = {
   worktreeAbandonDays: "worktree_abandon_days",
   claudeWorktreeHooks: "claude_worktree_hooks",
   worktreeQuarantineDays: "worktree_quarantine_days",
+  commandMaxMinutes: "command_max_minutes",
   timeZone: "time_zone",
+  taskSubagentModel: "task_subagent_model",
 };
 
 /**
@@ -688,10 +705,18 @@ export function resolveCargoTargetMode(s = getAppSettings()): CargoTargetMode {
   return (CARGO_TARGET_MODES as readonly string[]).includes(raw) ? (raw as CargoTargetMode) : DEFAULT_CARGO_TARGET_MODE;
 }
 
-/** Anything but an explicit `merged` is `off`: removing what Topics did not make needs a yes. */
+/** An unknown or empty value falls back to the default (`merged`); only an explicit `off` looks without acting. */
 export function resolveGcForeign(s = getAppSettings()): GcForeignMode {
   const raw = (s.gcForeign ?? "").trim().toLowerCase();
   return (GC_FOREIGN_MODES as readonly string[]).includes(raw) ? (raw as GcForeignMode) : DEFAULT_GC_FOREIGN_MODE;
+}
+
+/** Minutes a background command may run: the setting, else 10. 0 = no cap. */
+export const DEFAULT_COMMAND_MAX_MINUTES = 10;
+export function resolveCommandMaxMinutes(s = getAppSettings()): number {
+  const n = s.commandMaxMinutes;
+  if (n == null || !Number.isFinite(n) || n < 0) return DEFAULT_COMMAND_MAX_MINUTES;
+  return Math.min(Math.floor(n), 24 * 60);
 }
 
 export function resolveWorktreeQuarantineDays(s = getAppSettings()): number {
@@ -720,4 +745,17 @@ export function resolveWorktreeAbandonDays(s = getAppSettings(), env: NodeJS.Pro
 export function resolveClaudeWorktreeHooks(s = getAppSettings()): ClaudeWorktreeHookMode {
   const raw = (s.claudeWorktreeHooks ?? "").trim().toLowerCase();
   return (CLAUDE_WORKTREE_HOOK_MODES as readonly string[]).includes(raw) ? (raw as ClaudeWorktreeHookMode) : DEFAULT_CLAUDE_WORKTREE_HOOK_MODE;
+}
+
+/**
+ * The model that overrides a sub-agent's profile when it is spawned inside a
+ * board task (`resolveSubagentLaunch`'s `taskSubagentModel` input). Null when
+ * never set, or set to something `SUBAGENT_MODELS` does not know: an
+ * installation typing a stale alias into Settings must not silently floor
+ * every card's sub-agent onto the CLI default instead.
+ */
+export function resolveTaskSubagentModel(s = getAppSettings()): string | null {
+  const raw = (s.taskSubagentModel ?? "").trim();
+  if (!raw) return null;
+  return (SUBAGENT_MODELS as readonly string[]).includes(raw.toLowerCase()) ? raw.toLowerCase() : null;
 }
