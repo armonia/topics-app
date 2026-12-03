@@ -63,28 +63,28 @@ export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
 export class CloudApi {
   constructor(
-    private readonly creds: () => Promise<CloudCredentials>,
+    private readonly creds: (pin?: string) => Promise<CloudCredentials>,
     private readonly fetchImpl: FetchLike = fetch,
   ) {}
-
-  /** The account of the last call's credentials (null when they did not read). */
-  lastAccount: string | null = null;
 
   /** Which account would launch right now, or null when its credentials do not read. */
   async accountKey(): Promise<string | null> {
     try { return (await this.creds()).accountId ?? null; } catch { return null; }
   }
 
-  private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  private async call<T>(method: string, path: string, body?: unknown, pin?: string): Promise<T> {
+    return (await this.callWithAccount<T>(method, path, body, pin)).data;
+  }
+
+  /** Like `call`, but the account that served THIS call comes back with the answer (safe under concurrency). */
+  private async callWithAccount<T>(method: string, path: string, body?: unknown, pin?: string): Promise<{ data: T; account: string | null }> {
     // The base is read BEFORE asking for credentials, and the real token is requested only for
     // the real API: so no base change midway can carry it elsewhere.
     const base = apiBase;
     let c: CloudCredentials;
-    this.lastAccount = null;
-    try { c = base === DEFAULT_API ? await this.creds() : FAKE_CREDENTIALS; }
+    try { c = base === DEFAULT_API ? await this.creds(pin) : FAKE_CREDENTIALS; }
     catch (err) { throw new CloudSetupError(`credenziali del cloud non leggibili: ${err instanceof Error ? err.message : String(err)}`, { account: null }); }
     const account = c.accountId ?? null;
-    this.lastAccount = account;
     const res = await this.fetchImpl(base + path, {
       method,
       headers: {
@@ -111,20 +111,23 @@ export class CloudApi {
       }
       throw new CloudApiError(res.status, `${method} ${path.split("?")[0]} → ${res.status} ${text.slice(0, 200)}`);
     }
-    return (await res.json()) as T;
+    return { data: (await res.json()) as T, account };
   }
 
-  async defaultEnvironmentId(): Promise<string> {
-    const r = await this.call<{ environments: Array<{ environment_id: string; kind: string; state: string }> }>(
+  async defaultEnvironmentId(pin?: string): Promise<{ id: string; account: string | null }> {
+    const { data: r, account } = await this.callWithAccount<{ environments: Array<{ environment_id: string; kind: string; state: string }> }>(
       "GET",
       "/v1/environment_providers",
+      undefined,
+      pin,
     );
     const env = r.environments.find((e) => e.kind === "anthropic_cloud" && e.state === "active");
-    if (!env) throw new CloudSetupError("nessun ambiente cloud attivo sull'account", { account: this.lastAccount, refused: true });
-    return env.environment_id;
+    if (!env) throw new CloudSetupError("nessun ambiente cloud attivo sull'account", { account, refused: true });
+    return { id: env.environment_id, account };
   }
 
-  async createSession(input: CreateSessionInput): Promise<string> {
+  /** `pin`: the account (login folder) to launch on; unset = the one with the most quota now. */
+  async createSession(input: CreateSessionInput, pin?: string): Promise<string> {
     const r = await this.call<{ id: string }>("POST", "/v1/sessions", {
       title: input.title,
       events: [
@@ -148,46 +151,46 @@ export class CloudApi {
         ...(input.effort ? { effort_level: input.effort } : {}),
       },
       environment_id: input.environmentId,
-    });
+    }, pin);
     return r.id;
   }
 
-  getSession(sid: string): Promise<{ id: string; session_status: string; title?: string }> {
-    return this.call("GET", `/v1/sessions/${sid}`);
+  getSession(sid: string, pin?: string): Promise<{ id: string; session_status: string; title?: string }> {
+    return this.call("GET", `/v1/sessions/${sid}`, undefined, pin);
   }
 
   /** Events after `afterId` (uuid of the last one seen). Empty page = nothing new. */
-  events(sid: string, afterId?: string): Promise<EventsPage> {
+  events(sid: string, afterId?: string, pin?: string): Promise<EventsPage> {
     const q = `?limit=1000${afterId ? `&after_id=${encodeURIComponent(afterId)}` : ""}`;
-    return this.call("GET", `/v1/sessions/${sid}/events${q}`);
+    return this.call("GET", `/v1/sessions/${sid}/events${q}`, undefined, pin);
   }
 
-  async sendMessage(sid: string, text: string): Promise<void> {
+  async sendMessage(sid: string, text: string, pin?: string): Promise<void> {
     await this.call("POST", `/v1/sessions/${sid}/events`, {
       events: [
         { type: "user", uuid: crypto.randomUUID(), session_id: sid, parent_tool_use_id: null, message: { role: "user", content: text } },
       ],
-    });
+    }, pin);
   }
 
   /**
    * Stops the session: interrupts the running turn (the CLI's same `interrupt`) and
    * archives it, so it does not restart if someone writes to it. Either call also works alone.
    */
-  async stopSession(sid: string): Promise<void> {
+  async stopSession(sid: string, pin?: string): Promise<void> {
     const errors: unknown[] = [];
     await this.call("POST", `/v1/sessions/${sid}/events`, {
       events: [{ type: "control_request", uuid: crypto.randomUUID(), session_id: sid, request_id: crypto.randomUUID(), request: { subtype: "interrupt", cancel_queued: true } }],
-    }).catch((e) => errors.push(e));
+    }, pin).catch((e) => errors.push(e));
     // Like the CLI (`archiveSession`): 409 = already archived, which is fine.
-    await this.call("POST", `/v1/sessions/${sid}/archive`, {}).catch((e) => {
+    await this.call("POST", `/v1/sessions/${sid}/archive`, {}, pin).catch((e) => {
       if (!(e instanceof CloudApiError && e.status === 409)) errors.push(e);
     });
     if (errors.length === 2) throw errors[1];
   }
 
   /** Reply to a `control_request` (a tool permission). Same flow as `cloud-rispondi`. */
-  async respondPermission(sid: string, requestId: string, allow: boolean, message?: string): Promise<void> {
+  async respondPermission(sid: string, requestId: string, allow: boolean, message?: string, pin?: string): Promise<void> {
     const response = allow ? { behavior: "allow" } : { behavior: "deny", message: message ?? "negato da Topics" };
     await this.call("POST", `/v1/sessions/${sid}/events`, {
       events: [
@@ -198,7 +201,7 @@ export class CloudApi {
           response: { subtype: "success", request_id: requestId, response },
         },
       ],
-    });
+    }, pin);
   }
 }
 

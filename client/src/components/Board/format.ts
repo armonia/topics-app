@@ -12,6 +12,8 @@ import { TASK_STATUSES, attemptHasWork, type TaskAttempt, type TaskStatus } from
 import { friendlyModelLabel } from '../../lib/modelLabel';
 import { settledRects } from './settledRects';
 export { friendlyModelLabel };
+// Same reason: `Shared/InlineTextArea` sizes itself and has no board behind it.
+export { autoGrow } from '../../lib/autoGrow';
 
 /** La firma di `useT()`, per le funzioni che formattano fuori da un componente. */
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
@@ -44,17 +46,6 @@ export function attemptStat(a: TaskAttempt, tr: Translate): string {
   });
 }
 
-
-/**
- * Size a textarea to its content (and keep it sized while typing) so the
- * click-to-edit swap <p> ↔ <textarea> never shifts the layout: same font,
- * same padding, same height as the text it replaces.
- */
-export const autoGrow = (el: HTMLTextAreaElement | null) => {
-  if (!el) return;
-  el.style.height = 'auto';
-  el.style.height = `${el.scrollHeight}px`;
-};
 
 /**
  * Two-stage collision for a board that mixes BIG droppables (columns) with

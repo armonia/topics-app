@@ -116,3 +116,12 @@ describe("dispatcher: card pinned to a forbidden machine", () => {
     expect(h.task().machineId).toBe(FORBIDDEN);
   });
 });
+
+describe("nodeStatus carries the RAM note", () => {
+  it("a node with no RAM figure keeps its declared seats and the note reaches the capacity line", () => {
+    const h = setup(machines({ [ALLOWED]: { online: true, slots: 4, ramNote: "RAM non riportata" } })); // allow-italian: the text a person reads
+    const node = h.dispatcher.nodeStatus().find((n) => n.id === ALLOWED)!;
+    expect(node.slots).toBe(4);
+    expect(node.ramNote).toBe("RAM non riportata"); // allow-italian: the text a person reads
+  });
+});

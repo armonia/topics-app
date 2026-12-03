@@ -286,3 +286,15 @@ mod weight {
         within(strip_ink(Face::Sans, "ATTILIO", px), appkit_ink(false, 0.3, "ATTILIO", px), "sans semibold");
     }
 }
+
+/// A slow `/api/machines` keeps the last answer: without it the service's Hetzner card loses its caption, no longer
+/// matches the pool seat of the Topics node, and the menu shows the same server twice (02/12).
+#[test]
+fn a_timed_out_machines_reading_keeps_the_last_answer() {
+    let slot = std::sync::Mutex::new(None);
+    assert_eq!(super::keep_last(&slot, None), None);
+    assert_eq!(super::keep_last(&slot, Some("[1]".into())), Some("[1]".into()));
+    assert_eq!(super::keep_last(&slot, None), Some("[1]".into()));
+    assert_eq!(super::keep_last(&slot, Some("[2]".into())), Some("[2]".into()));
+    assert_eq!(super::keep_last(&slot, None), Some("[2]".into()));
+}

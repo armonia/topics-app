@@ -400,6 +400,32 @@ wt_name_held() { # common path branch
   printf '%s\n' "$_wl" | grep -Fxq -e "worktree $2" -e "worktree $(wt_native "$2")" -e "branch refs/heads/$3"
 }
 
+# Un create alla volta per repository: scelta del nome, `git worktree add` e
+# `git worktree lock` sotto un solo lock (`mkdir`, atomico) nella common dir.
+# Senza, due create concorrenti fanno girare git insieme e uno può uscire 1 su
+# un lock interno di git (CI di main, 12/2026). Un lock di un processo morto
+# (pid che non risponde) si toglie; l'attesa ha un tetto, poi si procede lo stesso.
+wt_create_lock() { # common
+  WT_CREATE_LOCK="$1/topics-create.lock"
+  _w=0
+  until mkdir "$WT_CREATE_LOCK" 2>/dev/null; do
+    _holder="$(cat "$WT_CREATE_LOCK/pid" 2>/dev/null)"
+    if [ -n "$_holder" ] && ! kill -0 "$_holder" 2>/dev/null; then
+      rm -rf "$WT_CREATE_LOCK"; continue
+    fi
+    _w=$((_w + 1))
+    if [ "$_w" -gt 600 ]; then wt_log "create lock still held after 60s: going on without it"; WT_CREATE_LOCK=""; return 0; fi
+    sleep 0.1 2>/dev/null || sleep 1
+  done
+  echo $$ > "$WT_CREATE_LOCK/pid"
+  trap 'wt_create_unlock' EXIT
+  trap 'wt_create_unlock; exit 1' INT TERM HUP
+}
+wt_create_unlock() {
+  [ -n "${WT_CREATE_LOCK:-}" ] && rm -rf "$WT_CREATE_LOCK"
+  WT_CREATE_LOCK=""
+}
+
 # $1 cwd, $2 wanted name, $3 creator, $4 session id, $5 transcript. Prints the path.
 wt_create() {
   _cwd="$1"; _creator="$3"; _sid="$4"; _tr="$5"
@@ -430,6 +456,7 @@ wt_create() {
   # as its target. A folder already there goes back only to the Claude Code
   # session its lock names; anything else takes the next free suffix, and so
   # does a name git still holds (`wt_name_held`).
+  wt_create_lock "$_common"
   _base="$_name"; _i=2
   while :; do
     _path="$_parent/$_name"
@@ -441,6 +468,7 @@ wt_create() {
     else
       [ -e "$_path" ] || wt_die "cannot create $_path"
       if [ "$_creator" = claude-code ] && wt_held_by_session "$_path" "$_common" "$_sid"; then
+        wt_create_unlock
         wt_print_path "$_path"
         return 0
       fi
@@ -461,6 +489,7 @@ wt_create() {
       wt_die "could not lock $_path: removed the half-made worktree"
     fi
   fi
+  wt_create_unlock
   # The proof the cleanup asks before it ever moves this folder, only now that
   # the checkout exists and holds (the fallback under the repository is not a root).
   if [ -n "$_owned_root" ]; then
