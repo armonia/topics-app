@@ -11,6 +11,7 @@ import { createClientTraceRouter } from "../routes/client-trace";
 import { createNotificationsRouter } from "../routes/notifications";
 import { createUiStateRouter } from "../routes/ui-state";
 import { createProvidersRouter } from "../routes/providers";
+import { getProvider, listProviders } from "../providers";
 import { createAppSettingsRouter } from "../routes/app-settings";
 import { createReasoningTranslationRouter } from "../routes/reasoning-translation";
 import { createReadableViewRouter } from "../routes/readable-view";
@@ -104,6 +105,10 @@ export function bootRoutersSecond(scope: AfterTasksRouter) {
   const scheduledJobsRouter = createScheduledJobsRouter(ctx, scheduledJobs, {
     pauseStarts: () => scheduleEngine.pauseStarts(), resumeStarts: () => scheduleEngine.resumeStarts(),
     isPaused: () => scheduleEngine.isPaused(), inFlight: () => scheduleEngine.inFlight(),
+  }, async () => {
+    // Every connected provider's catalog: a job's model is checked against what is really offered.
+    const lists = await Promise.all(listProviders().filter((p) => p.connected).map((p) => (getProvider(p.name).listModels?.() ?? Promise.resolve([] as string[])).catch(() => [] as string[])));
+    return [...new Set(lists.flat())];
   });
 
   // The titles of the agents' Discord and WhatsApp chats, read from jarvis-channels.

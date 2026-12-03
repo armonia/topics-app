@@ -12,7 +12,7 @@ export type { JobSchedule } from '../../../shared/schedule';
 export type JobAction =
   | { kind: 'command'; argv: string[]; cwd?: string | null; stdin?: string | null; env?: Record<string, string>; timeoutSec?: number }
   | { kind: 'card'; text: string }
-  | { kind: 'agent' };
+  | { kind: 'agent'; agentId?: string | null; model?: string | null };
 
 export interface JobRun {
   id: string;
