@@ -49,6 +49,19 @@ describe("one turn per occurrence (R15)", () => {
   });
 });
 
+describe("the job's model reaches the turn", () => {
+  test("a job with a model sends it on the chat request, one without sends none", async () => {
+    const chat = fakeChatDoor();
+    const { engine, action } = buildAgentEngine(db, chat.door, clock);
+    addAgentJob(db, clock, "with-model", { action: { model: "some-model-id" } });
+    addAgentJob(db, clock, "plain");
+    engine.tick();
+    await action.idle();
+    expect(chat.sent.find((m) => m.clientMessageId.startsWith("job:with-model:"))?.model).toBe("some-model-id");
+    expect(chat.sent.find((m) => m.clientMessageId.startsWith("job:plain:"))?.model).toBeUndefined();
+  });
+});
+
 describe("state read from the chat, not kept locally (R18)", () => {
   test("the run waits while the turn is open, and closes on its final text", async () => {
     const chat = fakeChatDoor();

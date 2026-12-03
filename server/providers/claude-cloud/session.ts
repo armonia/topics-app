@@ -36,8 +36,9 @@ const sleep = (ms: number, signal?: AbortSignal) =>
   });
 
 export class CloudSessionRunner {
-  private sessions = new Map<string, { sid: string; cursor?: string }>();
+  private sessions = new Map<string, { sid: string; cursor?: string; pin?: string }>();
   private envId?: string;
+  private envPin?: string;
 
   constructor(private readonly api: CloudApi) {}
 
@@ -45,7 +46,12 @@ export class CloudSessionRunner {
   async sendTurn(sessionKey: string, message: string, h: StreamHandler, o: CloudTurnOptions): Promise<CloudTurnResult> {
     let s = this.sessions.get(sessionKey);
     if (!s) {
-      this.envId ??= await this.api.defaultEnvironmentId();
+      if (!this.envId) {
+        const env = await this.api.defaultEnvironmentId();
+        this.envId = env.id;
+        this.envPin = env.account ?? undefined;
+      }
+      const pin = this.envPin;
       const sid = await this.api.createSession({
         title: o.title ?? message.slice(0, 60),
         prompt: message,
@@ -54,26 +60,26 @@ export class CloudSessionRunner {
         model: o.model,
         effort: o.effort,
         environmentId: this.envId,
-      });
-      s = { sid };
+      }, pin);
+      s = { sid, pin };
       this.sessions.set(sessionKey, s);
     } else {
       // Skip old events: the new turn starts after the last one seen.
       await this.drain(s);
-      await this.api.sendMessage(s.sid, message);
+      await this.api.sendMessage(s.sid, message, s.pin);
     }
     return this.follow(s, h, o);
   }
 
-  private async drain(s: { sid: string; cursor?: string }) {
+  private async drain(s: { sid: string; cursor?: string; pin?: string }) {
     for (;;) {
-      const page = await this.api.events(s.sid, s.cursor);
+      const page = await this.api.events(s.sid, s.cursor, s.pin);
       if (page.last_id) s.cursor = page.last_id;
       if (!page.has_more) return;
     }
   }
 
-  private async follow(s: { sid: string; cursor?: string }, h: StreamHandler, o: CloudTurnOptions): Promise<CloudTurnResult> {
+  private async follow(s: { sid: string; cursor?: string; pin?: string }, h: StreamHandler, o: CloudTurnOptions): Promise<CloudTurnResult> {
     const st: TurnState = newTurnState();
     const pollMs = o.pollMs ?? 2_000;
     const stallMs = o.stallMs ?? 15 * 60_000;
@@ -86,7 +92,7 @@ export class CloudSessionRunner {
       if (o.signal?.aborted) return { sessionId: s.sid, outcome: "aborted" };
       let page;
       try {
-        page = await this.api.events(s.sid, s.cursor);
+        page = await this.api.events(s.sid, s.cursor, s.pin);
       } catch {
         // A network error does not end the turn: it counts as silence, the stall handling takes care of it.
         page = { data: [], has_more: false };
@@ -101,7 +107,7 @@ export class CloudSessionRunner {
       while (asks.length) {
         const a = asks.shift()!;
         const d = o.onPermission ? await o.onPermission(a) : { allow: false, message: "nessuno risponde ai permessi" };
-        await this.api.respondPermission(s.sid, a.requestId, d.allow, d.message);
+        await this.api.respondPermission(s.sid, a.requestId, d.allow, d.message, s.pin);
       }
       if (st.done) break;
       if (Date.now() - lastNews > stallMs) return { sessionId: s.sid, outcome: "stalled", deliveredBranch: st.deliveredBranch };
