@@ -16,6 +16,7 @@ import { hostname } from "node:os";
 import { getAppSettings } from "./app-settings";
 import { runBounded } from "../lib/machine-security-env";
 import { NODE_UNREACHABLE_ERROR, statusEventEnters, WAITING_MEMORY_REASON, type QueueReason, type QueueReasonKind } from "../../shared/board";
+import { pausedBoardNotes } from "./topics-check-silent-nodes";
 import { createTasksShared } from "./tasks/shared";
 import { PLAN_SPENT_NOTE } from "./task-dispatcher-support";
 
@@ -58,6 +59,8 @@ export interface Thresholds {
   queueMovedHours: number;
   /** Wall-clock cap of one proof's command. */
   checkTimeoutSec: number;
+  /** A machine that has not answered for this many hours leaves the chosen machines until it answers again. */
+  silentNodeHours: number;
 }
 
 /** Where the cures open an investigation card, and how many a day. Off while `boardId` is empty. */
@@ -67,7 +70,7 @@ export interface TopicsCheckSettings { thresholds: Thresholds; checks: CheckSpec
 
 export const DEFAULT_THRESHOLDS: Thresholds = {
   todoStuckHours: 1, progressStuckHours: 2, cardMoves: 4, cardMovesWindowMin: 60,
-  totalMoves: 10, seatsWindowHours: 12, seatsRedHours: 1, nodeSilentMin: 15, queueMovedHours: 1, checkTimeoutSec: 30,
+  totalMoves: 10, seatsWindowHours: 12, seatsRedHours: 1, nodeSilentMin: 15, queueMovedHours: 1, checkTimeoutSec: 30, silentNodeHours: 2,
 };
 
 /** Reads the JSON setting; anything unreadable or out of range falls back to the default. */
@@ -102,7 +105,12 @@ export interface Move { id: string; at: number; to: string; silent: boolean }
 export interface ProofResult { name: string; ok: boolean; reason: string | null }
 
 export type CureOutcome = "cured" | "investigated" | "capped" | "off" | "skipped";
-export interface CureReport { key: string; outcome: CureOutcome }
+export interface CureReport {
+  key: string;
+  outcome: CureOutcome;
+  /** Service line for cures with no card to write on (machine, silence, how it returns). */
+  note?: string;
+}
 
 export interface Sample {
   at: number;
@@ -442,11 +450,18 @@ export function roundState(samples: readonly { at: number }[], now: number): { s
 }
 
 /** What the last round's cures did, by problem key. The ones that did nothing are left out. */
-export interface CureSummary { cured: string[]; investigated: string[]; capped: string[] }
+export interface CureSummary { cured: string[]; investigated: string[]; capped: string[]; /** Service lines of cures with no card to write on. */ notes: string[] }
 
 export function summarizeCures(reports: readonly CureReport[] = []): CureSummary {
   const keys = (o: CureOutcome) => reports.filter((r) => r.outcome === o).map((r) => r.key);
-  return { cured: keys("cured"), investigated: keys("investigated"), capped: keys("capped") };
+  return { cured: keys("cured"), investigated: keys("investigated"), capped: keys("capped"), notes: reports.flatMap((r) => (r.note ? [r.note] : [])) };
+}
+
+/** The paused board choices outlive the round that paused them: add their standing lines, once each. */
+function withPausedNotes(c: CureSummary, db: Database, at: number): CureSummary {
+  let standing: string[] = [];
+  try { standing = pausedBoardNotes(db, at); } catch { /* table absent on an old schema: nothing paused */ }
+  return { ...c, notes: [...new Set([...c.notes, ...standing])] };
 }
 
 export interface TopicsCheckRound {
@@ -486,7 +501,7 @@ export function createTopicsCheck(opts: { db: Database; now?: () => number; sett
       const at = now();
       const lastAt = (db.query("SELECT MAX(at) AS at FROM topics_check_samples").get() as { at: number | null }).at;
       const window = readSamples(db, oldestUsed(at, s));
-      return { at: lastAt, ...roundState(lastAt === null ? [] : [{ at: lastAt }], at), voices: voices(window, s), cures: summarizeCures(window.at(-1)?.cures) };
+      return { at: lastAt, ...roundState(lastAt === null ? [] : [{ at: lastAt }], at), voices: voices(window, s), cures: withPausedNotes(summarizeCures(window.at(-1)?.cures), db, at) };
     },
   };
 }

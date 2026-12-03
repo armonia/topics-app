@@ -18,6 +18,7 @@ import type { Dict } from './i18n-types';
 import SPEND_EN from './i18n-spend-en';
 import CHAT_EN from './i18n-chat-en';
 import FIND_EN from './i18n-find-en';
+import TASK_MODEL_EN from './i18n-task-model-en';
 import ATTENTION_EN from './i18n-attention-en';
 import SYSTEM_HEALTH_EN from './i18n-system-health-en';
 import PROCESSES_EN from './i18n-processes-en';
@@ -27,6 +28,7 @@ const EN = {
   ...SPEND_EN,
   ...CHAT_EN,
   ...FIND_EN,
+  ...TASK_MODEL_EN,
   ...ATTENTION_EN,
   ...SYSTEM_HEALTH_EN,
   ...PROCESSES_EN,
@@ -1249,6 +1251,10 @@ const EN = {
   'board.task.addDesc': '+ description…',
   'board.task.descChars': '{n} characters',
   'board.task.descExpandTitle': 'Open the description',
+  'board.task.barLabel': 'Done when',
+  'board.task.barPlaceholder': 'How this card is known to be done: a command or a measure…',
+  'board.task.editBarTitle': 'Click to edit',
+  'board.task.addBar': '+ done when…',
   'board.task.previewRetired': 'Preview withdrawn',
   'board.task.previewMissing': 'No evidence on this delivery. «{recapture}» shoots it again from the task worktree.',
   'board.task.openAsTabTitle': 'Open as a tab in the task workspace',
@@ -3187,7 +3193,7 @@ const EN = {
   'board.card.incompleteTitle': 'An agent opened this card without: {missing}',
   'board.card.missing.context': 'context',
   'board.card.missing.directory': 'working directory',
-  'board.card.missing.bar': 'acceptance bar',
+  'board.card.missing.bar': 'done condition',
   'board.card.missing.source': 'source',
   'board.owner.me': 'You',
   'board.owner.board': 'Board',

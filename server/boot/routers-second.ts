@@ -11,6 +11,7 @@ import { createClientTraceRouter } from "../routes/client-trace";
 import { createNotificationsRouter } from "../routes/notifications";
 import { createUiStateRouter } from "../routes/ui-state";
 import { createProvidersRouter } from "../routes/providers";
+import { getProvider, listProviders } from "../providers";
 import { createAppSettingsRouter } from "../routes/app-settings";
 import { createReasoningTranslationRouter } from "../routes/reasoning-translation";
 import { createReadableViewRouter } from "../routes/readable-view";
@@ -25,6 +26,7 @@ import { createAgentPermissionsRouter } from "../routes/agent-permissions";
 import { createAgentsRouter } from "../routes/agents";
 import { createMemoryStoresRouter } from "../routes/memory-stores";
 import { createSystemHealthRouter } from "../routes/system-health";
+import { createHarnessStartupRouter } from "../routes/harness-startup";
 import { createProfileRouter } from "../routes/profile";
 import { createPublicProfileHandler } from "../routes/public-profile";
 import { createClaudeHooksRouter } from "../routes/claude-hooks";
@@ -103,6 +105,10 @@ export function bootRoutersSecond(scope: AfterTasksRouter) {
   const scheduledJobsRouter = createScheduledJobsRouter(ctx, scheduledJobs, {
     pauseStarts: () => scheduleEngine.pauseStarts(), resumeStarts: () => scheduleEngine.resumeStarts(),
     isPaused: () => scheduleEngine.isPaused(), inFlight: () => scheduleEngine.inFlight(),
+  }, async () => {
+    // Every connected provider's catalog: a job's model is checked against what is really offered.
+    const lists = await Promise.all(listProviders().filter((p) => p.connected).map((p) => (getProvider(p.name).listModels?.() ?? Promise.resolve([] as string[])).catch(() => [] as string[])));
+    return [...new Set(lists.flat())];
   });
 
   // The rules on incoming mail and the history of their actions (P9).
@@ -126,6 +132,9 @@ export function bootRoutersSecond(scope: AfterTasksRouter) {
 
   // System health (T7): every problem of the agents system in one list.
   const systemHealthRouter = createSystemHealthRouter(ctx);
+
+  // What a new Claude Code session reads before its first word, and the switches that shrink it (CTX-START-01/02).
+  const harnessStartupRouter = createHarnessStartupRouter(ctx);
 
   const profileRouter = createProfileRouter(ctx);
 
@@ -258,5 +267,5 @@ export function bootRoutersSecond(scope: AfterTasksRouter) {
 
   void delegatedRevocations.tick({ force: true }).catch((err) => console.error("[delegated-revoke] boot retry failed", err));
 
-  return { agentChannelsRouter, agentConfigRouter, agentPermissionsRouter, agentsRouter, appSettingsRouter, calendarRouter, claudeHooksRouter, clientTraceRouter, delegatedRevocations, e2eRouter, heavySlotRouter, machineWorktreesRouter, machinesRouter, memoryStoresRouter, scheduledJobsRouter, mailRulesRouter, systemHealthRouter, nodePrimaryRouter, nodeWorktreesRouter, nodesRouter, notificationsRouter, openRouter, profileRouter, projectsRouter, providersRouter, publicProfileHandler, pushRouter, readableViewRouter, reasoningTranslationRouter, tabsRouter, topicsCheckRouter, uiStateRouter, viewsRouter, worktreesRouter };
+  return { agentChannelsRouter, agentConfigRouter, agentPermissionsRouter, agentsRouter, appSettingsRouter, calendarRouter, claudeHooksRouter, clientTraceRouter, delegatedRevocations, e2eRouter, harnessStartupRouter, mailRulesRouter, heavySlotRouter, machineWorktreesRouter, machinesRouter, memoryStoresRouter, scheduledJobsRouter, systemHealthRouter, nodePrimaryRouter, nodeWorktreesRouter, nodesRouter, notificationsRouter, openRouter, profileRouter, projectsRouter, providersRouter, publicProfileHandler, pushRouter, readableViewRouter, reasoningTranslationRouter, tabsRouter, topicsCheckRouter, uiStateRouter, viewsRouter, worktreesRouter };
 }

@@ -25,9 +25,20 @@ export interface StartsControl {
   inFlight(): number;
 }
 
-export function createScheduledJobsRouter(ctx: AppContext, jobs: ReturnType<typeof createJobsService>, starts: StartsControl): RouteHandler {
+export function createScheduledJobsRouter(
+  ctx: AppContext, jobs: ReturnType<typeof createJobsService>, starts: StartsControl,
+  /** Every model id the providers know right now; an empty answer means nothing can be checked. */
+  knownModels: () => Promise<string[]> = async () => [],
+): RouteHandler {
   const { json } = ctx;
   const body = readJsonObject;
+  /** A model an agent job names must be one a provider lists: unknown = 400 with the name. */
+  const checkModel = async (input: Record<string, unknown>) => {
+    const model = (input.action as { model?: unknown } | undefined)?.model;
+    if (typeof model !== "string" || !model.trim()) return;
+    const known = await knownModels();
+    if (known.length > 0 && !known.includes(model.trim())) throw new JobsError(`Unknown model "${model.trim()}".`);
+  };
   const state = () => ({ startsPaused: starts.isPaused(), inFlight: starts.inFlight() });
 
   return async function scheduledJobsRouter(req, url, pathname, method) {
@@ -36,7 +47,7 @@ export function createScheduledJobsRouter(ctx: AppContext, jobs: ReturnType<type
     try {
       if (parts.length === 0) {
         if (method === "GET") return json({ jobs: jobs.list({ projectId: url.searchParams.get("projectId") ?? undefined }), ...state() });
-        if (method === "POST") return json(jobs.create(await body(req)), 201);
+        if (method === "POST") { const input = await body(req); await checkModel(input); return json(jobs.create(input), 201); }
         return null;
       }
       if (parts[0] === "starts" && parts.length === 2 && method === "POST") {
@@ -48,7 +59,7 @@ export function createScheduledJobsRouter(ctx: AppContext, jobs: ReturnType<type
       const id = decodeURIComponent(parts[0]);
       if (parts.length === 1) {
         if (method === "GET") return json(jobs.get(id));
-        if (method === "PATCH") return json(jobs.update(id, await body(req)));
+        if (method === "PATCH") { const input = await body(req); await checkModel(input); return json(jobs.update(id, input)); }
         if (method === "DELETE") { jobs.remove(id); return json({ ok: true }); }
         return null;
       }

@@ -111,6 +111,14 @@ export function TaskHeadStrip({ busy, commentRef, decide, deliveryOpen, detailsO
             <span data-testid="task-head-files" className={CHIP}><FileText className="h-3 w-3 shrink-0 text-app-text-muted" />{tr('board.task.filesCount', { n: files })}</span>
           )}
           {deliveryToggle}
+          {/* What the delivery is judged on, next to the buttons that judge it: the details, where
+              it also stands, close when the delivery opens. Cut only past six lines, because its
+              end is usually the part that says what has to come out. */}
+          {decisions && task.bar && (
+            <p data-testid="task-head-bar" className="line-clamp-6 w-full break-words text-compact leading-4 text-app-text">
+              <span className="text-app-text-muted">{tr('board.task.barLabel')}:</span> {task.bar}
+            </p>
+          )}
           {decisions && (
             <div className="flex w-full flex-wrap items-center gap-1.5" data-testid="task-review-actions">
               <ReviewDecisionRow
