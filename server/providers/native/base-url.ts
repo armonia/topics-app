@@ -51,7 +51,7 @@ export function anthropicBaseUrl(): string {
  * header value is bytes, and a folder name is not always ASCII. Never sent to
  * api.anthropic.com: a local path is nobody's business there.
  */
-export const TOPICS_CWD_HEADER = "x-topics-cwd";
+const TOPICS_CWD_HEADER = "x-topics-cwd";
 
 export function workingDirectoryHeader(workspace: string | null | undefined, baseUrl: string = anthropicBaseUrl()): Record<string, string> {
   if (!workspace || baseUrl === DEFAULT_ANTHROPIC_BASE_URL) return {};
