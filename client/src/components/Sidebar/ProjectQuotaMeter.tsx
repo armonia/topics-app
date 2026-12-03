@@ -7,6 +7,7 @@
  * history, or a project with no limit and no spend. With spend but no limit it
  * shows the points alone, in the neutral tone.
  */
+import { ClaudeIcon } from '../Shared/ClaudeIcon';
 import { useT } from '../../hooks/useT';
 import { useProjectQuota } from '../../hooks/useProjectQuota';
 import { useProjectPause } from '../../hooks/useProjectPause';
@@ -15,6 +16,9 @@ import { formatPoints, quotaTone, type QuotaTone } from '../../lib/projectQuotaM
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { ON_FILL_TEXT_SOFT } from '../../lib/selectionStyles';
 
+
+/** The Claude mark before the points: the quota is the Claude plan's, so the bare number names its service. */
+const METER_ICON = 9;
 
 const TONE_INK: Record<QuotaTone, string> = { ok: 'text-app-text-faint/70', warn: WARNING_TEXT, over: DANGER_TEXT };
 
@@ -48,7 +52,7 @@ export function ProjectQuotaMeter({ projectPath, onFill }: { projectPath: string
         title={tr('projectQuota.meterNoLimit', { points: spent })}
         className={`ml-0.5 flex-shrink-0 text-mini leading-none tabular-nums ${onFill ? ON_FILL_TEXT_SOFT : TONE_INK.ok}`}
       >
-        {spent}
+        <ClaudeIcon size={METER_ICON} className={`mr-0.5 inline-block align-[-1px] ${onFill ? '' : 'text-[#D97757]'}`} />{spent}
       </span>
     );
   }
@@ -61,7 +65,7 @@ export function ProjectQuotaMeter({ projectPath, onFill }: { projectPath: string
       title={tr('projectQuota.meter', { points, limit: row.limit })}
       className={`ml-0.5 flex-shrink-0 text-mini leading-none tabular-nums ${onFill ? ON_FILL_TEXT_SOFT : TONE_INK[tone]}`}
     >
-      {points}/{row.limit}
+      <ClaudeIcon size={METER_ICON} className={`mr-0.5 inline-block align-[-1px] ${onFill ? '' : 'text-[#D97757]'}`} />{points}/{row.limit}
     </span>
   );
 }
