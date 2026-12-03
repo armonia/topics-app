@@ -41,6 +41,23 @@ export function anthropicBaseUrl(): string {
   return (fromEnv || fromSettings() || DEFAULT_ANTHROPIC_BASE_URL).replace(/\/+$/, "");
 }
 
+/**
+ * The header that tells the account switcher which folder a request works in
+ * (`x-topics-cwd`, read and stripped by the switcher, `proxy.rs` `caller_of`).
+ *
+ * Without it the switcher filed engine traffic under whichever Claude Code
+ * session was open at that moment: on 03/12 a night of sub-agents landed on a
+ * scratch session and no project budget saw it. Percent-encoded because a
+ * header value is bytes, and a folder name is not always ASCII. Never sent to
+ * api.anthropic.com: a local path is nobody's business there.
+ */
+export const TOPICS_CWD_HEADER = "x-topics-cwd";
+
+export function workingDirectoryHeader(workspace: string | null | undefined, baseUrl: string = anthropicBaseUrl()): Record<string, string> {
+  if (!workspace || baseUrl === DEFAULT_ANTHROPIC_BASE_URL) return {};
+  return { [TOPICS_CWD_HEADER]: encodeURIComponent(workspace) };
+}
+
 /** The Messages endpoint on that base URL. */
 export function anthropicMessagesUrl(): string {
   return `${anthropicBaseUrl()}/v1/messages`;
