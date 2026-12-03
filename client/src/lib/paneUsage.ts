@@ -224,7 +224,7 @@ export function formatProjectUsageLine(projectPath: string | null | undefined): 
   const u = getProjectUsage(projectPath);
   if (!u) return '';
   const proc = u.processCount === 1 ? '1 processo' : `${u.processCount} processi`;
-  return `\nConsumo del progetto: ${u.memoryMB} MB · ${proc}`;
+  return `\nConsumo del progetto: ${u.memoryMB} MB · ${proc}`; // allow-italian: tooltip copy in the app language of this file, tests compare it by value
 }
 
 /**
@@ -295,7 +295,7 @@ export function formatPaneUsageLine(
     const tree = getPaneUsage(chatSessionKey);
     if (tree) {
       const proc = tree.processCount === 1 ? '1 processo' : `${tree.processCount} processi`;
-      return `\nConsumo (sessione e processi lanciati): ${tree.memoryMB} MB · ${proc}`;
+      return `\nConsumo (sessione e processi lanciati): ${tree.memoryMB} MB · ${proc}`; // allow-italian: tooltip copy in the app language of this file, tests compare it by value
     }
     const n = chatSessionKey ? getSessionMessagesFromStore(chatSessionKey).length : 0;
     if (n > 0) {
