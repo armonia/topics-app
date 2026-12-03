@@ -85,6 +85,7 @@ function SessionActivityText({ subjectId, onFill, className = '' }: SessionActiv
   // motivo per cui questa riga non ne apre uno suo.
   const [tick, setTick] = useState(() => Date.now());
   const sharedNow = useSharedNow();
+  const tr = useT();
   // LA DIPENDENZA È IL BOOLEANO, non l'oggetto. `useSessionActivity` passa da
   // `useShallow`: il descrittore è ri-identificato a ogni cambio di campo, e il
   // campo che cambia più spesso è `tool`. Con `[activity]` l'effetto si
@@ -131,7 +132,8 @@ function SessionActivityText({ subjectId, onFill, className = '' }: SessionActiv
   } else if (activity.tier === 'input') {
     // `other` is the kind of a question (AskUserQuestion, the Topics question
     // tool): it names nothing, and the row read «Attende: other».
-    const base = activity.approvalKind && activity.approvalKind !== 'other' ? `Ti aspetta: ${activity.approvalKind}` : 'Ti aspetta';
+    const waiting = tr('sidebar.state.needsYou');
+    const base = activity.approvalKind && activity.approvalKind !== 'other' ? `${waiting}: ${activity.approvalKind}` : waiting;
     lead = elapsed ? `${base} · da ` : base;
   } else {
     // done-unseen — the turn finished and you haven't looked yet.
