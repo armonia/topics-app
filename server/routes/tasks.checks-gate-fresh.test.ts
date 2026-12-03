@@ -1,7 +1,7 @@
 /**
  * The red-checks gate reads the PR as it is NOW, not the verdict stored on the card.
  * A stored red with a PR that went green lets the land through; a PR that is red
- * today answers 409 naming the check that is red today.
+ * today answers 409 naming the check that is red today.  @covers LAND-05
  */
 import { test, expect, describe } from "bun:test";
 import { createTasksRouter } from "./tasks";
@@ -53,6 +53,16 @@ describe("checks gate: fresh PR read", () => {
     const res = (await call(router, "POST", `/api/boards/pX/tasks/${id}/land`, {}))!;
     expect(res.status).toBe(409);
     expect((await res.json()).error).toContain("e2e-ci");
+  });
+
+  test("approve with the PR green now goes through", async () => {
+    const { db, router } = setup({ kind: "green", head: "abc1234" });
+    const id = await redCard(db, router);
+    const res = (await call(router, "POST", `/api/boards/pX/tasks/${id}/review`, { decision: "approve" }))!;
+    // The fixture has no real branch, so a later gate may still refuse; the red-checks gate must not.
+    expect(await res.text()).not.toContain("e2e-ci");
+    const row = db.query("SELECT checks_state FROM tasks WHERE id = ?").get(id) as any;
+    expect(row.checks_state).toBe("pass");
   });
 
   test("approve reads the PR too", async () => {
