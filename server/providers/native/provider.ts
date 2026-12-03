@@ -1416,7 +1416,7 @@ export class NativeProvider implements AIProvider {
         const token = await getAccessToken();
         if (!token || !waiting() || expired()) return;
         const startedAt = Date.now();
-        const u = await pingPromptCache(opts, token);
+        const u = await pingPromptCache(opts, token, session.workspace);
         touchedAt = startedAt;
         pings++;
         console.log(

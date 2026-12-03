@@ -440,6 +440,8 @@ export interface DispatcherDeps {
   attemptStats?: (worktreeId: string) => Promise<{ commit: string | null; filesChanged: number; insertions: number; deletions: number } | null>;
   /** Il branch di un worktree (l'etichetta che l'umano riconosce nel confronto). */
   worktreeBranch?: (worktreeId: string) => string | null;
+  /** Git facts about a previous attempt's branch before resuming it (task-dispatcher-carryover.ts). */
+  resumeProbe?: import("./task-dispatcher-carryover").ResumeProbe;
   /** Setup script outcome retained by WorktreeManager until the next restart. */
   worktreeSetupResult?: (worktreeId: string) => { status: "not-configured" | "succeeded" | "failed" | "timed-out"; exitCode: number | null; output: string[] } | null;
   /** Archivia il topic di un tentativo scartato (la sua chat esce dalle tab). */
