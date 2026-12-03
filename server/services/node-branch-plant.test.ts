@@ -15,7 +15,9 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runBounded, SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { createNodeBranchPlanter } from "./node-branch-plant";
+import type { GitRunner } from "./own-commits";
 
 const GIT_ENV = {
   ...process.env,
@@ -294,5 +296,65 @@ describe("plantBranch, branch checked out in a linked worktree", () => {
     expect(r.planted).toBe(false);
     expect(r.reason).toContain("worktree sporco");
     expect(git(repo, "rev-parse", "card/work")).toBe(localTip);
+  }, T);
+});
+
+/**
+ * A loaded machine, scaled down 100 times: every deadline the planter asks for
+ * shrinks by the same factor, and `git bundle verify` keeps its process alive
+ * 0.8 s after printing its verdict, the way a git descheduled at load 3+ per core
+ * finished its work and did not exit in time (two deliveries lost on 01/12 with
+ * "<file> is okay" as the reason). Real git, real bundle, real deadline.
+ */
+const SCALE = 100;
+const loadedMachineGit: GitRunner = async (cwd, args, opts) => {
+  const timeoutMs = Math.max(50, Math.round((opts?.timeoutMs ?? SPAWN_TIMEOUT.query) / SCALE));
+  const lagsOnExit = args[0] === "bundle" && args[1] === "verify";
+  const argv = lagsOnExit
+    ? ["sh", "-c", 'git -C "$0" "$@"; rc=$?; sleep 0.8; exit $rc', cwd, ...args]
+    : ["git", "-C", cwd, ...args];
+  const r = await runBounded(argv, { stderr: "pipe", timeoutMs, env: { ...GIT_ENV, ...(opts?.env ?? {}) } });
+  return { code: r.exitCode ?? 124, stdout: r.stdout, stderr: r.stderr };
+};
+
+describe("plantBranch on a loaded machine", () => {
+  test("a valid bundle whose verify is slow to exit is planted, not refused as invalid", async () => {
+    const repo = freshMac("mac-loaded");
+    git(repo, "fetch", "-q", "origin");
+    const planter = createNodeBranchPlanter({ repoPathOf: () => repo, runGit: loadedMachineGit });
+    const r = await planter.plantBranch({ projectId: "p", branch: "card/work", baseSha, bundle: bundleBytes });
+    expect(r.reason).toBeNull();
+    expect(r).toEqual({ planted: true, commit: nodeTip, commitCount: 1, reason: null });
+    expect(git(repo, "rev-parse", "refs/heads/card/work")).toBe(nodeTip);
+  }, T);
+
+  test("a verify that does not answer says so, with the exit code and the time, never \"not valid\"", async () => {
+    const planter = createNodeBranchPlanter({
+      repoPathOf: () => "/repo",
+      runGit: async (_cwd, args) => {
+        if (args[0] === "cat-file") return { code: 0, stdout: "", stderr: "" };
+        if (args[0] === "bundle") return { code: 124, stdout: "", stderr: "/tmp/x.bundle is okay" };
+        return { code: 1, stdout: "", stderr: "" };
+      },
+    });
+    const r = await planter.plantBranch({ projectId: "p", branch: "card/work", baseSha, bundle: bundleBytes });
+    expect(r.planted).toBe(false);
+    expect(r.reason).toContain("non ha risposto");
+    expect(r.reason).toMatch(/scaduto dopo \d+\.\d s/);
+    expect(r.reason).not.toContain("non è valido");
+  }, T);
+
+  test("a bundle git rejects names the exit code", async () => {
+    const planter = createNodeBranchPlanter({
+      repoPathOf: () => "/repo",
+      runGit: async (_cwd, args) => {
+        if (args[0] === "cat-file") return { code: 0, stdout: "", stderr: "" };
+        if (args[0] === "bundle") return { code: 128, stdout: "", stderr: "error: not a bundle" };
+        return { code: 1, stdout: "", stderr: "" };
+      },
+    });
+    const r = await planter.plantBranch({ projectId: "p", branch: "card/work", baseSha, bundle: bundleBytes });
+    expect(r.reason).toContain("non è valido");
+    expect(r.reason).toMatch(/uscito con 128 dopo \d+\.\d s: error: not a bundle/);
   }, T);
 });
