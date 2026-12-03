@@ -72,6 +72,7 @@ export const API_ROUTER_ORDER = [
   "memoryStoresRouter",
   "systemHealthRouter",
   "harnessStartupRouter",
+  "toolSourcesRouter",
   "agentsRouter",
   "tabsRouter",
   "viewsRouter",
