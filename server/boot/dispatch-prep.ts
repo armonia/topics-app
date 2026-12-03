@@ -1,16 +1,19 @@
 /**
  * Everything the task dispatcher is built from: the task service, delivery hooks, node and cloud clients, memory signals.
  */
+import { readAgents, registryHome } from "../agents/registry";
+import { homedir } from "node:os";
 import { createLandingQueue } from "../services/landing-queue";
 import { join } from "path";
 import { branchAheadOfMain } from "../services/own-branch";
 import { resolveStateDir } from "../lib/data-dir";
+import { setCloudCapacityReader } from "../providers/claude-cloud/capacity";
+import { cloudConfigDirs, cloudQuotaLeft } from "../providers/claude-cloud/creds";
 import { CLAUDE_CLOUD_RUNS, instanceEntryPath } from "../lib/instance-files";
 import { createSwapFreezeLedger, fileLedgerIo, thawLedgerAtBoot } from "../services/swap-freeze-ledger";
 import { createMemoryPressureSignal } from "../services/memory-pressure";
 import { readStartTimes } from "../lib/process-snapshot";
 import { existsSync } from "fs";
-import type { Topic } from "../../shared/types";
 import { setTerminalMemPressure, setChildAdmissionPreview, liveTerminalCwds } from "../routes/terminal";
 import { createTaskService, projectIdForPath } from "../services/tasks";
 import { releaseWakingTasks } from "../services/tasks-wake";
@@ -20,6 +23,7 @@ import { createScheduledCardsService } from "../schedule/cards-service";
 import { createScheduleEngine, DEFAULT_MAX_CONCURRENT, type TickResult } from "../schedule/engine";
 import { createCommandAction } from "../schedule/command-action";
 import { createAgentAction } from "../schedule/agent-action";
+import { buildAgentJobTopic } from "../schedule/agent-job-topic";
 import { createAgentChatDoor } from "../schedule/agent-chat-door";
 import { getDefaultProviderName } from "../providers";
 import { createRegistryRunner } from "../schedule/command-runner";
@@ -130,6 +134,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   // Cards born from a channel chat follow that chat's turns (97e3951f).
   configureChannelOriginCards(ctx.db, dispatcherSvc);
 
+  const registryAgents = () => readAgents(registryHome(), (p) => p.replace(/^~(?=\/|$)/, homedir()));
   const scheduleNow = () => late.scheduledCardTestNow ?? new Date();
   const scheduledCards = createScheduledCardsService(ctx.db, scheduleNow);
   // The command action closes runs through the engine, which is built with the action: the door is read at call time.
@@ -156,19 +161,15 @@ export function bootDispatchPrep(scope: AfterRouters1) {
       chat: createAgentChatDoor({
         db: ctx.db, route: topicsRouter,
         turnLive: (sessionKey) => activeStreams.has(sessionKey) || turnLedger.isOpen(sessionKey, { ignore: ["boot"] }),
-        createChat: ({ name, projectId }) => {
-          const id = crypto.randomUUID();
-          const at = scheduleNow().toISOString();
-          const sessionKey = "topic:" + id.slice(0, 8);
-          const projectPath = projectId ? projectPathOfAnyId(ctx.db, (storeId) => ctx.projectStore.get(storeId)?.path, projectId) ?? undefined : undefined;
-          const topic: Topic = {
-            id, name, slug: ctx.slugify(name), parentId: null, links: [], sessionKey, color: "#5865f2", icon: "MessageSquare",
-            createdAt: at, updatedAt: at, archived: false, systemPrompt: "", contextFiles: [], pinnedMessages: [], sortOrder: 0, provider: null,
-            ...(projectPath ? { projectPath } : {}),
-          };
+        createChat: (input) => {
+          const topic = buildAgentJobTopic({
+            agents: registryAgents,
+            projectPathOf: (projectId) => projectPathOfAnyId(ctx.db, (storeId) => ctx.projectStore.get(storeId)?.path, projectId),
+            slugify: ctx.slugify, newId: () => crypto.randomUUID(), at: () => scheduleNow().toISOString(),
+          }, input);
           ctx.saveSingleTopic(topic);
           broadcastToAll({ type: "topic:created", topic });
-          return sessionKey;
+          return topic.sessionKey;
         },
         archiveChat: (sessionKey) => {
           const topic = ctx.getTopicBySessionKey(sessionKey);
@@ -212,6 +213,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     // A job an agent made waits in pause: the person is told on the bell, under the job's own subject (R26).
     onPausedByAgent: (job) => recordSubjectNotice({ subject: jobSubject(job.id), title: `An agent created the job "${job.name}"`, body: "It is paused until you turn it on.", dedupeKey: `agent-job:${job.id}`, lights: false }),
     projectPath: (projectId) => projectPathOfAnyId(ctx.db, (storeId) => ctx.projectStore.get(storeId)?.path, projectId) ?? null,
+    knownChoices: { agents: () => registryAgents().map((a) => a.id) },
   });
 
   /** Announces the cards a tick created, the same way a person's new card is. */
@@ -463,6 +465,16 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   ctx.remoteNode = remoteNodeRoad;
 
   const cloudEnabled = cloudCredentialsPresent();
+
+  // What the tray reads on the cloud row: live sessions and, when it is off, why.
+  setCloudCapacityReader(() => ({
+    liveSessions: cloudNode.liveCount(),
+    quotaLeft: cloudQuotaLeft(),
+    offReason: cloudEnabled ? null
+      : process.env.TOPICS_CLAUDE_CLOUD === "0" ? "switched off by setting"
+      : cloudConfigDirs().length > 0 ? "no dedicated login can open cloud sessions"
+      : "no cloud login on this machine",
+  }));
 
   if (cloudEnabled) {
     // Un nodo accoppiato che si chiama proprio «claude-cloud» resta suo: non gli si riscrive l'indirizzo.
