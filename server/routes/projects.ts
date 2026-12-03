@@ -40,13 +40,14 @@ import { installationOrgId, actingPersonId } from "../lib/orgs";
 import { clientProjectPathRefused, CLIENT_PROJECT_PATH_ERROR } from "../lib/client-project-path";
 import { isAbsoluteServerPath } from "../lib/absolute-path";
 import { stripCtrl } from "../lib/strip-ctrl";
-import { projectQuota } from "../usage/project-quota";
+import { projectQuota, sharedProjectQuota } from "../usage/project-quota";
 import { projectPauseInfo, continueProject, pauseUntilTomorrow, reconcilePause } from "../services/project-pause";
 import { fireProjectResumed } from "../services/turn-gate";
 import type { Database } from "bun:sqlite";
 import { projectIdOfFolder } from "../usage/project-folders";
 import { readProjectLimit, setProjectLimit } from "../usage/project-limit";
 import { QUOTA_LIMIT_CHOICES } from "../../shared/usage-shapes";
+import { unpinProjectFromUiState } from "./topics-ui-state";
 
 /** `project:quota` to everyone (no path or name in the payload, same shape rule as `project:deleted`). */
 export function broadcastQuotaState(ctx: AppContext, projectId: string, points24h: number | null): void {
@@ -54,9 +55,18 @@ export function broadcastQuotaState(ctx: AppContext, projectId: string, points24
   ctx.broadcastToAll({ type: "project:quota", projectId, paused: info.paused, reason: info.reason, limit: info.limit, points24h: info.points24h });
 }
 
-/** Live last-24h points of one project (a click, not a poll, so no cache). */
+/** Live last-24h points of one project, for a click that changes the pause (continue, hold). */
 function currentPoints24h(db: Database, projectId: string): number | null {
   try { return projectQuota(db).projects.find((p) => p.projectId === projectId)?.points24h ?? null; } catch { return null; }
+}
+
+/**
+ * Last-24h points of one project from the shared minute reading, for a window
+ * that only shows the pause. Every sidebar meter asks on mount and on every
+ * socket reconnect, so this is a poll, not a click.
+ */
+function shownPoints24h(db: Database, projectId: string): number | null {
+  try { return sharedProjectQuota(db).data.projects.find((p) => p.projectId === projectId)?.points24h ?? null; } catch { return null; }
 }
 
 const NAME_MAX = 200;
@@ -393,7 +403,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
     {
       const params = matchRoute(pathname, "/api/projects/:id/quota/pause");
       if (params && method === "GET") {
-        const info = projectPauseInfo(db, params.id, currentPoints24h(db, params.id));
+        const info = projectPauseInfo(db, params.id, shownPoints24h(db, params.id));
         return json({ projectId: params.id, paused: info.paused, reason: info.reason, limit: info.limit, points24h: info.points24h });
       }
     }
@@ -631,7 +641,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
             const doomed = projectStore.get(idParams.id);
             const ok = projectStore.delete(idParams.id);
             if (!ok) return errorResponse(404, "Project not found");
-            if (doomed) { unwatchGitDir(doomed.path); unwatchProjectFiles(doomed.path); }
+            if (doomed) { unwatchGitDir(doomed.path); unwatchProjectFiles(doomed.path); unpinProjectFromUiState(db, broadcastToAll, doomed.path); }
             // L'unico che resta su `broadcastToAll`: porta il solo id, cioè è già
             // la forma ridotta che le altre tre assumono per chi non vede. E la
             // riga non c'è più: non ci sarebbe niente da valutare.
@@ -658,6 +668,8 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
         if (prima && !visibile(req, prima)) return errorResponse(404, "Project not found");
         const project = projectStore.archive(params.id);
         if (!project) return errorResponse(404, "Project not found");
+        // An archived project must leave the sidebar: its pin would keep the row alive.
+        unpinProjectFromUiState(db, broadcastToAll, project.path);
         emit("project:archived", project);
         return json(project);
       }

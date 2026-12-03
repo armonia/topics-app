@@ -21,8 +21,9 @@
  * a reduced pull request does NOT mark its tree as judged (ci.yml): main
  * runs it in full.
  *
- * FAILS OPEN. A changed source file that no spec is linked to, a config or
- * helper that every spec reads, more than MAX_REDUCED specs: `full`.
+ * FAILS OPEN on what every spec reads (config, helpers, workflows) and on more
+ * than MAX_REDUCED specs: `full`. A file no spec is linked to adds only the smoke
+ * on the PR; the push to main and the nightly run the whole tier.
  *
  * USAGE
  *   bun run scripts/ci-impact.ts --base origin/main [--github-output] [--out file.json]
@@ -50,7 +51,7 @@ export const TREE_GUARD_TESTS = [
 ] as const;
 
 /** More than this and the change is wide: the whole tier is the honest answer. */
-export const MAX_REDUCED = 60;
+export const MAX_REDUCED = 24;
 
 /**
  * Files every spec reads, directly or through the server and the bundle they
@@ -68,9 +69,6 @@ const EVERYTHING_PATTERNS: readonly RegExp[] = [
 
 /** Paths a source change can be traced from, to the specs that draw them. */
 const LINKABLE_SOURCE = /^(client\/src|server|shared|relay|cli)\/.*\.(ts|tsx)$/;
-
-/** Tracked files no spec can read: prose and assets. Anything else unlinked is blamed, never skipped. */
-const INERT_FILE = /\.(md|mdx|txt|png|jpe?g|gif|svg|ico|webp|woff2?)$/i;
 
 export type E2eScope = { kind: "full"; reason: string } | { kind: "reduced"; files: string[]; reason: string };
 
@@ -94,11 +92,13 @@ export function scopeE2e(
   smoke: readonly string[] = SMOKE_SPECS,
 ): E2eScope {
   const picked = new Set<string>();
+  const hits = new Map<string, number>();
   for (const file of changed) {
     const hit = EVERYTHING_PATTERNS.find((p) => p.test(file));
     if (hit) return { kind: "full", reason: `${file} is read by every spec` };
     if (isSpec(file)) {
       picked.add(file);
+      hits.set(file, Number.MAX_SAFE_INTEGER);
       continue;
     }
     // A helper or an e2e-side file: its dependents come from `--only-changed` in prepare-e2e.
@@ -113,19 +113,28 @@ export function scopeE2e(
     }
     if (!LINKABLE_SOURCE.test(file)) {
       // A css, sql or shell file is read by the bundle or the test server, with no import path to a spec.
-      if (INERT_FILE.test(file) || read(file) === null) continue;
-      return { kind: "full", reason: `${file} is not traceable to a spec` };
+      // No spec can be named for it: the smoke stands for it on the PR, the push to main runs the whole tier.
+      continue;
     }
     const linked = selectSpecs([file], specs as { file: string; text: string }[]);
     if (linked.length === 0) {
-      // Deleted files and pure type files have no DOM to trace: only a file that still exists is blamed.
-      if (read(file) === null) continue;
-      return { kind: "full", reason: `${file} is linked to no spec (testid, import or area)` };
+      // A file no spec reaches adds nothing to the plan beyond the smoke; the push to main runs the whole tier.
+      continue;
     }
-    for (const l of linked) picked.add(l.file);
+    for (const l of linked) {
+      picked.add(l.file);
+      hits.set(l.file, (hits.get(l.file) ?? 0) + 1);
+    }
   }
   for (const s of smoke) picked.add(`tests/e2e/${s}`);
-  if (picked.size > MAX_REDUCED) return { kind: "full", reason: `${picked.size} specs are reached: a wide change` };
+  if (picked.size > MAX_REDUCED) {
+    // A wide change keeps the smoke and the specs reached by the most changed files; the integration lot and
+    // the nightly run the whole tier, so the cut moves the coverage in time, it does not remove it.
+    const smokePaths = new Set(smoke.map((s) => `tests/e2e/${s}`));
+    const rest = [...picked].filter((f) => !smokePaths.has(f)).sort((a, b) => (hits.get(b) ?? 0) - (hits.get(a) ?? 0) || a.localeCompare(b));
+    const kept = [...smokePaths, ...rest.slice(0, Math.max(0, MAX_REDUCED - smokePaths.size))];
+    return { kind: "reduced", files: kept.map((f) => basename(f)).sort(), reason: `${kept.length} of ${picked.size} specs reached: a wide change, the lot runs the rest` };
+  }
   return { kind: "reduced", files: [...picked].map((f) => basename(f)).sort(), reason: `${picked.size} specs from ${changed.length} changed files` };
 }
 
@@ -186,7 +195,16 @@ export function withTreeGuards(tests: string[], cwd: string): string[] {
   return [...new Set([...tests, ...TREE_GUARD_TESTS.filter((t) => existsSync(join(cwd, t)))])];
 }
 
-export function impactOf(base: string, cwd: string = process.cwd()): Impact {
+/** The branch prefix of the board's integration measure (server/services/own-commits.ts). */
+export const INTEGRATION_BRANCH_PREFIX = "topics/integrazione-";
+
+export function impactOf(base: string, cwd: string = process.cwd(), headRef: string = process.env.GITHUB_HEAD_REF ?? ""): Impact {
+  // The integration lot is the gate before a land: it runs the whole tier, like main, and so
+  // it may leave the judged mark. A pull request reduced to its diff is only the fast verdict.
+  if (headRef.startsWith(INTEGRATION_BRANCH_PREFIX)) {
+    const reason = "integration lot: the whole tier runs before the land";
+    return { e2e: { kind: "full", reason }, unit: { kind: "full", reason }, reduced: false };
+  }
   const diff = changedFiles(base, cwd);
   if (!diff) {
     const reason = "no merge base with the base branch";
