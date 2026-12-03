@@ -23,7 +23,8 @@ function signalOf(): string | undefined {
   const h = mount(
     <TopicsProvider topics={topics} terminalSessions={[]}>
       <PendingActionProvider>
-        <TabSlot paneId="p1" type="project" label="P" projectPath="/p" freeze={null} attention={0} onFill={false} closable onClose={() => {}} />
+        {/* The open tab: the old prop that switched the rollup off while selected. */}
+        <TabSlot paneId="p1" type="project" label="P" projectPath="/p" {...{ selected: true }} freeze={null} attention={0} onFill={false} closable onClose={() => {}} />
       </PendingActionProvider>
     </TopicsProvider>,
   );
