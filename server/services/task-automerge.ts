@@ -54,6 +54,7 @@ import { applyRenumber, isAmbiguousPlan, isRenumberPlan, planDuplicateIds, rewri
 import { makeSerialQueue } from "../lib/serial-queue";
 import { bundleBreakageReason } from "../lib/client-bundle";
 import { SPAWN_TIMEOUT, runBounded } from "../lib/bounded-spawn";
+import { realDirtPaths } from "./worktree-junk";
 
 /** GitHub saying the pull request cannot merge because of a real conflict: the one refusal that stops the land. */
 const GITHUB_CONFLICT = /conflict|not mergeable|merge conflict/i;
@@ -2133,11 +2134,6 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
 
 export type TaskAutoMerge = ReturnType<typeof createTaskAutoMerge>;
 
-/**
- * Generated artifacts that agent tooling drops into a worktree — never part of
- * the deliverable, never a reason to refuse a review or keep a worktree alive.
- */
-const WORKTREE_JUNK = [/^\.topics-daemon\//, /^graphify-out\//, /^\.claude-task-summary\.md$/];
 
 /**
  * Come `worktreeRealDirt`, ma dice anche SE ha potuto guardare.
@@ -2185,7 +2181,7 @@ export async function worktreeDirtProbe(
     return { ok: false, paths: [] };
   }
   if (st.code !== 0) return { ok: false, paths: [] };
-  return { ok: true, paths: parseDirtLines(st.stdout) };
+  return { ok: true, paths: realDirtPaths(st.stdout) };
 }
 
 /**
@@ -2215,14 +2211,6 @@ export function normalizePatch(diff: string): string | null {
   }
   const text = out.join("\n").trim();
   return text ? text : null;
-}
-
-function parseDirtLines(stdout: string): string[] {
-  return stdout
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => line.slice(3).replace(/^"|"$/g, ""))
-    .filter((p) => !WORKTREE_JUNK.some((rx) => rx.test(p)));
 }
 
 /**

@@ -1,5 +1,521 @@
 [
   {
+    "version": "2.5.62",
+    "date": "2026-12-03",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "il server Hetzner non compare due volte quando il servizio risponde lento (#2266)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "aggiorna durate shard dal nightly del 2026-12-03 [skip ci]",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.61",
+    "date": "2026-12-02",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Avvio delle sessioni: anche il server misurato registrato con un id si legge col suo nome",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Avvio delle sessioni: nella colonna stretta (768 px con la barra aperta) nomi leggibili e niente fuori dalla sezione",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Progetti nuovi: le cartelle temporanee non votano dove nascono (#2264)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Avvio delle sessioni: nella colonna stretta i tre stati delle skill interi («Comando», meno margine nei pulsanti)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "la pausa dei progetti legge la quota condivisa del minuto invece di ricalcolarla a ogni finestra",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.60",
+    "date": "2026-12-02",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "contesto-e-memoria, avvio delle sessioni misurato e governato da Topics, memoria in un sistema solo",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "openspec contesto-e-memoria: anche gli strumenti, con peso, uso misurato e leva in Sistema › Strumenti (T4)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Sistema › Harness: avvio delle sessioni misurato strato per strato, con gli interruttori (T1 di contesto-e-memoria)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Avvio delle sessioni: nomi che il cancello dei nomi riconosce come inglesi (scaleToTotal, SWITCH_RULE, block, baseTools, byWeight)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.59",
+    "date": "2026-12-02",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "le pulizie automatiche non buttano lavoro non unito",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "gli scarti degli strumenti non contano come lavoro",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "una rinomina da uno scarto a un file vero resta lavoro",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.58",
+    "date": "2026-12-02",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Hook worktree: un create alla volta per repository",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.56",
+    "date": "2026-12-02",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "un file prezioso (.env*, *.sqlite*, *.pem…) tiene il worktree anche dentro una cartella rigenerabile",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "commenti in inglese e git dei test con l'ambiente isolato",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.54",
+    "date": "2026-12-02",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "zone-change guard only for once-a-day crons, keep a day not yet served",
+          "en": "",
+          "scope": "schedule",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "the process-run-command wait helper tolerates a loaded runner (8 s to 25 s)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.53",
+    "date": "2026-12-02",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Test sul chiamante: il tracker drena un transcript da 40 MB una finestra per giro (card 59f8c4a0, causa dei 9 GB non provata)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test sul chiamante importSessionTail: transcript adottato da 40 MB importato una finestra per giro (card 59f8c4a0, causa dei 9 GB non provata)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "le PR non prenotano il nodo condiviso per gli shard e2e, vanno sui runner ospitati",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.52",
+    "date": "2026-12-02",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "one run per calendar day after a zone change for local crons",
+          "en": "",
+          "scope": "schedule",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "la scadenza dei backup rispetta il minimo di 3 copie",
+          "en": "",
+          "scope": "disk-budget",
+          "breaking": false
+        },
+        {
+          "it": "domande a git asincrone e con scadenza (runBounded), golden MCP aggiornato",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "light-placement fork-safety: eight jobs on the node after check and client-bundle moved to hosted runners",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test unpushed-lands-settle: tag @covers LAND-14",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Taste floor also lifts full Sonnet/Haiku ids, with tests",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "ws 8.23.1 e minimatch 11 sotto typescript-estree, via le due voci accettate",
+          "en": "",
+          "scope": "deps",
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.51",
+    "date": "2026-12-02",
+    "sections": {
+      "new": [
+        {
+          "it": "time cap on background run_command, services exempt",
+          "en": "",
+          "scope": "processes",
+          "breaking": false
+        },
+        {
+          "it": "command concurrency cap 32 by default, setting TOPICS_SCHEDULE_MAX_COMMANDS",
+          "en": "",
+          "scope": "schedule",
+          "breaking": false
+        },
+        {
+          "it": "turn persona composed fully in Topics (walled, owner, private)",
+          "en": "",
+          "scope": "agents",
+          "breaking": false
+        }
+      ],
+      "fixes": [
+        {
+          "it": "wall-clock watchdog for scheduled commands, sleep included",
+          "en": "",
+          "scope": "schedule",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Rinumera la migration briefed-at: versione già usata su main",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Verifica di Topics: la riga della pausa di una board resta finché la macchina non risponde (letta da topics_check_paused_pins)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "aggiorna durate shard dal nightly del 2026-12-01 [skip ci]",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "accetta in baseline gli avvisi ws e minimatch comparsi il 01/12",
+          "en": "",
+          "scope": "security",
+          "breaking": false
+        },
+        {
+          "it": "il nuovo tentativo riparte dal ramo del precedente, niente doppi lanci, scout su sonnet",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "disk-frugality: GC dei worktree esterni già su main di default, card in review già su main liberate, scadenza delle copie DB pre-riavvio, disk-budget-check --dry-run",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "carryover dichiara cosa copre",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Commenti in inglese come vuole il gate del repo",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "disk-frugality: commenti in inglese come vuole il cancello del repo",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "niente percorsi dell'harness",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "disk-frugality: niente percorsi del harness nella change",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "ci-impact: a wide PR change is cut to 24 specs (smoke + most reached) instead of the whole e2e tier; the lot runs the rest",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "disk-frugality: nessuna cartella rimossa o liberata con file ignorati suoi, commento sulla card in review liberata, TOPICS_BACKUP_KEEP minimo 3",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Sessioni autonome: compattazione a 200k (CLAUDE_CODE_AUTO_COMPACT_WINDOW)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "tetto di 15 min e GOMAXPROCS=4 sul typecheck (tsc nativi appesi saturavano il runner Hetzner)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Commenti in inglese, tipo dell'env",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "si riprende un tentativo solo se il ramo è sicuro, il rinvio non pulisce il worktree ripreso",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "disk-frugality: nome in inglese riconosciuto dal cancello",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "commenti in inglese come vuole il gate",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "test carryover: git con l'ambiente isolato",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "disk-frugality: test del controllo dei file ignorati legato a WORKTREE-STD-03, scenari aggiornati",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "disk-frugality: test della card in review compattati, eccezione di dimensione motivata per il runner del GC",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "disk-frugality: runner del GC di nuovo entro 800 righe, niente eccezione",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "disk-frugality: niente percorsi del harness nel commento del controllo",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "ripresa fail-closed, nel dubbio si riparte dalla base; scout sonnet solo sotto un genitore Claude",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "nome in inglese per il gate",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Sweep delle card unpushed: ognuna giudicata su origin/main, landed+chiusa o unlanded",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "cartella del worktree sparita = si riparte da zero, il motivo nomina il ramo locale",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Il bundle del nodo non si scarta più per una verifica uccisa dal tempo",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "check and client-bundle run on GitHub-hosted runners, off the shared node queue",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Main di nuovo verde: fast-xml-parser 5.12.1 nella landing (GHSA-7cfw-w2rf-f3jc)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "declare the requirement covered by the command cap test",
+          "en": "",
+          "scope": "processes",
+          "breaking": false
+        },
+        {
+          "it": "Taste floor lifts only sonnet/haiku, tighter taste words, not switchable by design",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.50",
+    "date": "2026-12-01",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "IPv4 filtered keeps the firewall on, IPv6 gap is its own warning",
+          "en": "",
+          "scope": "security",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "v4-only firewall stays on",
+          "en": "",
+          "scope": "security",
+          "breaking": false
+        },
+        {
+          "it": "Test sotto carico: import statico in dispatchLoad e timeout largo sul test del cache login",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "ci-impact: the integration lot runs the whole tier before the land; ci-latency leaves lots out",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "ci-latency test: fixture carries head_branch so the server typecheck stays at 0",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.48",
     "date": "2026-12-01",
     "sections": {
@@ -7,6 +523,36 @@
       "fixes": [],
       "perf": [],
       "internal": [
+        {
+          "it": "Rimbalzi automatici: i commenti api/mcp non azzerano il conto; niente riga di tetto indagini sulla card",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "ci-impact: a file no spec reaches runs the smoke on the PR, the whole tier stays on main",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Node reports available RAM per platform (vm_stat, MemAvailable), no figure when unreliable; RAM note reaches the capacity line (posti-relativi T1)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Baseline sicurezza: accetta l'avviso cross-spawn (solo Windows), picomatch risolto",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "La pausa della board per un nodo muto scrive la riga di servizio nel report",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Deadline on the vm_stat read, scan lists, rename Linux memory parser",
+          "en": "",
+          "scope": null
+        },
         {
           "it": "Sonda heap: censimento del DOM staccato e corsa lunga configurabile",
           "en": "",
@@ -16,6 +562,33 @@
           "it": "cross-spawn 7.1: avviso critico nuovo che rendeva rossa la CI",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "niente avviso IPv6 con regole illeggibili, porte dei profili ufw",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Revert \"Baseline sicurezza: accetta l'avviso cross-spawn (solo Windows), picomatch risolto\"",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test dalla route: un commento via API non azzera i rimbalzi automatici",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "La cura del nodo muto non apre indagini per le card sganciate e la nota arriva nel report",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "write D20 visual proof for 1 file(s)",
+          "en": "",
+          "scope": null,
+          "breaking": false
         },
         {
           "it": "card-forma-minima: the approval of the drawer, recorded where taste is kept",
@@ -39,6 +612,17 @@
       "perf": [],
       "internal": [
         {
+          "it": "measure PR verdict latency, give runners back outside the run's verdict",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "git-env gate: explicit timeout for the repo-wide scan",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "card-forma-minima, la barra arriva a chi lavora la card e le tabelle morte vanno via",
           "en": "",
           "scope": null,
@@ -61,6 +645,12 @@
         },
         {
           "it": "change «ti aspetta, un solo conto» (una regola, un elenco, un numero, un revisore)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "declare what ci-latency test covers (GATE-26)",
           "en": "",
           "scope": null,
           "breaking": false
@@ -101,6 +691,16 @@
           "scope": null
         },
         {
+          "it": "Taste work inside a card starts on Opus: detect it from the sub-agent prompt",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Take main's version of the unrelated files",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "tetto di 10 minuti alla suite dei file toccati, con i file più lenti nominati",
           "en": "",
           "scope": null,
@@ -111,6 +711,21 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "machine-firewall: unexport unused helpers, tidy bloat baseline",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Un nodo muto non sgancia le card e le board solo Mac",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "ci-latency: rename a variable for the identifier-language gate",
+          "en": "",
+          "scope": null
         }
       ]
     }
@@ -120,7 +735,20 @@
     "date": "2026-11-30",
     "sections": {
       "new": [],
-      "fixes": [],
+      "fixes": [
+        {
+          "it": "zone fallback marker and two same-name types allowed (red on main)",
+          "en": "",
+          "scope": "tests",
+          "breaking": false
+        },
+        {
+          "it": "primary-switch-precopy destructures the move result (typecheck red on main)",
+          "en": "",
+          "scope": "test",
+          "breaking": false
+        }
+      ],
       "perf": [],
       "internal": [
         {
@@ -158,7 +786,17 @@
           "breaking": false
         },
         {
+          "it": "Move the task sub-agent model strings to their own i18n leaf to stay under the bloat ceiling",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Reorder the migrations manifest after the merge",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Register the task-model i18n leaves with the UI language scan",
           "en": "",
           "scope": null
         },
@@ -253,6 +891,11 @@
           "scope": null
         },
         {
+          "it": "Rename the task-model migration so the subagent sweep test does not pick it up",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "node-pool: test that the model token probe sends anthropic-version",
           "en": "",
           "scope": null
@@ -311,12 +954,22 @@
           "scope": null
         },
         {
+          "it": "Raise the total_assets bundle ceiling for the sub-agent model setting row",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Pairing reuses the machine the server already knew; the boot hold skips the local row",
           "en": "",
           "scope": null
         },
         {
           "it": "Open POST /api/nodes/primary/have to the node cookie and surface a refused lookup",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Allow the two scheduled-job wire types and mark the browser zone fallback",
           "en": "",
           "scope": null
         },
@@ -329,6 +982,23 @@
           "it": "Test keep-awake release at shutdown",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "Nodes report free RAM and the overflow cuts their seats to it (posti-relativi T1)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "dichiara @covers KANBAN-132",
+          "en": "",
+          "scope": "dispatch-overflow",
+          "breaking": false
+        },
+        {
+          "it": "write D20 visual proof for 1 file(s)",
+          "en": "",
+          "scope": null,
+          "breaking": false
         },
         {
           "it": "Test that a refused pre-copy lookup reaches the switch report and the log",
@@ -358,7 +1028,22 @@
           "scope": null
         },
         {
+          "it": "Rinumera il requisito del commento tardivo a KANBAN-133 (130 preso da una change aperta)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Seats count the running cards on top of the free RAM; stale reading expires (posti-relativi T1)",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Fix server typecheck: destructure uploaded in primary-switch-precopy test",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Firewall check: reachable ports per IP family, public IPv6 without filter, firewall named in the detail",
           "en": "",
           "scope": null
         },
@@ -369,7 +1054,33 @@
           "breaking": false
         },
         {
+          "it": "Corregge il tipo del risultato nei test del precopy (typecheck:server rosso su main)",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "precopy test: read uploaded from move()'s result object",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Machine security: drop dead re-export and parseSsListening, tests import from machine-firewall",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Rename local to pass identifier-language gate",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "rerun (flaky watchdog TERM test and Cargo PTY test red on main)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Un nodo spento da ore esce da solo dalle macchine scelte e rientra quando risponde",
           "en": "",
           "scope": null
         },
@@ -410,6 +1121,11 @@
         },
         {
           "it": "Bloat baseline: one more file over 800 lines (tasks-ci-phase.ts) after the realign",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Fix the drifted migrations manifest and finish the taskSubagentModel setting",
           "en": "",
           "scope": null
         },
@@ -549,6 +1265,11 @@
           "scope": null
         },
         {
+          "it": "A quiet note never requeues a node card, and Stop during cancelRun never undoes itself",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Test the router's node checkout wiring through an exported factory",
           "en": "",
           "scope": null
@@ -566,6 +1287,11 @@
         },
         {
           "it": "Bloat and duplication baselines for the node delivery measure; one shared gate leg",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Share the person-speech predicate between auto-land and the node's late-comment gate, and guard requeue against a run already replaced during the cancel await",
           "en": "",
           "scope": null
         },
@@ -592,6 +1318,11 @@
         },
         {
           "it": "Inherited red: map card checks to main's real job names; read the last concluded commit of main",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Fix the type of isPersonSpeech's author field, and the test's host casts",
           "en": "",
           "scope": null
         },
@@ -659,12 +1390,22 @@
           "scope": null
         },
         {
+          "it": "Renumber the node-comment requirement to KANBAN-130 (KANBAN-129 is now taken on main)",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Cover the ports wiring: pure owner map, list_processes and kickoff tests, shorter kickoff line",
           "en": "",
           "scope": null
         },
         {
           "it": "Pre-review measure: stale verdict dropped, shutdown marks measuring cards, wall-clock ceiling, unmeasured is not green",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Add a configurable model floor for sub-agents spawned inside a board task",
           "en": "",
           "scope": null
         },
@@ -789,6 +1530,11 @@
         },
         {
           "it": "Realign su origin/main; test dei lavori agent riusano migratedDb, runsOf e insertJob dei comandi (check:dup sotto baseline)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Never treat the Stop button's own note as a late person comment",
           "en": "",
           "scope": null
         }
@@ -916,6 +1662,11 @@
           "scope": null
         },
         {
+          "it": "Il controllo del commento tardivo esce in un file a parte: il dispatcher del nodo resta sotto il tetto",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Dichiara cosa copre il test fromAgent",
           "en": "",
           "scope": null
@@ -947,6 +1698,11 @@
           "scope": null
         },
         {
+          "it": "import di harness alla revisione 2807e6a",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Revert «Merge pull request #1893»: PANE-03b rosso su main solo con questo ramo",
           "en": "",
           "scope": null
@@ -961,6 +1717,11 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Dichiara il requisito del test sul flusso di rilascio e riallinea main",
+          "en": "",
+          "scope": null
         },
         {
           "it": "Rimette #1893 su main: PANE-03b non era suo",
@@ -1052,6 +1813,11 @@
           "scope": null
         },
         {
+          "it": "Rilancia la CI: l'ultima corsa non ha avviato i job",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Mail waits: regenerate migrations manifest in version order after merging main",
           "en": "",
           "scope": null
@@ -1082,6 +1848,11 @@
           "scope": null
         },
         {
+          "it": "Il commento tardivo e la sua nota escono dal dispatcher del nodo: il file torna sotto il tetto",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "una macchina fisica, una riga, abbinata sull'id del server del provider o sull'host riportato dal nodo",
           "en": "",
           "scope": null,
@@ -1104,12 +1875,22 @@
           "scope": null
         },
         {
+          "it": "Il commento tardivo vale anche dopo un riavvio del server; le corse delegate non vengono cancellate",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Il riordino del manifest migration controlla il commit e la rigenerazione, e lo dice nel log",
           "en": "",
           "scope": null
         },
         {
           "it": "Rilancia la CI: F02 (animazione tool in chat) rosso a vuoto, estraneo a Dispositivi",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Regenerate the embedded migrations manifest for node_run_briefed_at",
           "en": "",
           "scope": null
         },
@@ -1202,6 +1983,11 @@
           "scope": null
         },
         {
+          "it": "Place node_run_briefed_at at the end of TASKS_DDL and fill it in the all-columns fixture",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "swap-exhausted test: dump the state when the third round does not start (temporary diagnostic)",
           "en": "",
           "scope": null
@@ -1267,6 +2053,11 @@
           "it": "check-bloat: i18n-en.ts registrato a 3860 con le stringhe del fuso",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "Il requisito del commento sul nodo diventa KANBAN-129: il 128 era gia' preso dal rinvio",
+          "en": "",
+          "scope": null
         }
       ]
     }
@@ -1305,6 +2096,11 @@
           "scope": null
         },
         {
+          "it": "Il nodo cancella e riaccoda la corsa se una persona commenta dopo la nascita del brief",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Fix the two gate findings of the boot wait: a test typed its fake identity too narrowly, and a store name the identifier gate does not know",
           "en": "",
           "scope": null
@@ -1322,6 +2118,11 @@
         },
         {
           "it": "Time zone follows the user: local schedules, long-lived processes, clock line in every envelope, setting in Appearance",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Dichiara il requisito KANBAN-128 per il test del commento sul nodo",
           "en": "",
           "scope": null
         },
