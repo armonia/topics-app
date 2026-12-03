@@ -25,6 +25,10 @@ export interface AgentJobAction {
   chatMode: "fresh" | "keep";
   /** Longest a turn may run before it is stopped and the run closes `timeout` (R19). Absent: the engine's default. */
   timeoutMs?: number;
+  /** The registry agent whose workspace the job's chat lives in. Absent: an ordinary chat of the project, as before. */
+  agentId?: string;
+  /** The model every turn of the job runs with. Absent: the project's own resolution, as before. */
+  model?: string;
 }
 
 export type JobAction =
