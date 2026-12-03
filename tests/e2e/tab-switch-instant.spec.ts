@@ -87,6 +87,8 @@ interface FrameReport {
   /** One letter per frame: C content, S skeleton or spinner, . neither. */
   seq: string;
   firstContent: number | null;
+  /** Input event timestamp to the read of the first frame holding the content, in ms. */
+  firstContentMs: number | null;
   jumpPx: number;
   /** The same movement, unrounded: sub-pixel settles show here and not above. */
   rawJumpPx: number;
@@ -118,6 +120,7 @@ async function installMeter(page: Page): Promise<void> {
         done: false,
         seq: "",
         firstContent: null as number | null,
+        firstContentMs: null as number | null,
         jumpPx: 0,
         rawJumpPx: 0,
         entrances: 0,
@@ -128,6 +131,7 @@ async function installMeter(page: Page): Promise<void> {
       w.__tabSwitchOut = out;
       let firstTop: number | null = null;
       let firstRawTop: number | null = null;
+      let inputAt = 0;
       /** Reads one frame; true once enough frames have been read. */
       const sample = (frame: number): boolean => {
         const shell = document.querySelector(`[data-pane-shell="${escapedKey}"]`);
@@ -154,7 +158,10 @@ async function installMeter(page: Page): Promise<void> {
         }
         const ok = !!content && !spin;
         out.seq += ok ? "C" : spin ? "S" : ".";
-        if (ok && out.firstContent === null) out.firstContent = frame;
+        if (ok && out.firstContent === null) {
+          out.firstContent = frame;
+          out.firstContentMs = Math.round(performance.now() - inputAt);
+        }
         if (ok) {
           const rawTop = content!.getBoundingClientRect().top;
           const top = Math.round(rawTop);
@@ -225,6 +232,7 @@ async function installMeter(page: Page): Promise<void> {
       const onTrigger = (e: Event) => {
         if (cfg.triggerKey && (e as KeyboardEvent).key !== cfg.triggerKey) return;
         window.removeEventListener(cfg.trigger, onTrigger, true);
+        inputAt = e.timeStamp;
         requestAnimationFrame(() => tick(1));
       };
       window.addEventListener(cfg.trigger, onTrigger, true);
@@ -659,6 +667,48 @@ test.describe("a tab switch is instant", () => {
     // skeleton frames without them (both runs), 6-8 with them.
     const backSkeleton = back.report.seq.match(/^S*/)![0].length;
     expect(backSkeleton, `back to the first group: the chat mounts from what it measured. seq=${back.report.seq}`).toBeLessThanOrEqual(REMOUNT_SKELETON_CAP);
+  });
+
+  test("with a server that answers in 5 s a tab switch is still final on the first frame and under 100 ms", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "TABSWITCH-04" });
+    test.setTimeout(180_000);
+    const a = await seedChat(request, "TSI slow A", SHORT_COUNT, "SLOW-A-END");
+    const b = await seedChat(request, "TSI slow B", SHORT_COUNT, "SLOW-B-END");
+    const openedAt = Date.now();
+    await seedPaneStore(request, () => ({
+      panes: {
+        [a.topicId]: { id: a.topicId, type: "chat", title: "", topicId: a.topicId, openedAt },
+        [b.topicId]: { id: b.topicId, type: "chat", title: "", topicId: b.topicId, openedAt },
+      },
+      groups: { "group:default": { id: "group:default", paneIds: [a.topicId, b.topicId], splitRatio: 1, splitAxis: "horizontal" } },
+      projects: {},
+      groupOrder: ["group:default"],
+      closedStack: [],
+    }));
+    await installProbe(page);
+    await installMeter(page);
+    await page.goto("/manifest.json", { waitUntil: "commit" }).catch(() => {});
+    await page.evaluate((id) => localStorage.setItem("pane-store-focused-id", id), b.topicId);
+    await goToApp(page);
+    const rowOf = (id: string, needle: string) => page.locator(`[data-pane-shell="${id}"] [data-testid="chat-message"]`).filter({ hasText: needle });
+    await page.locator(tab(b.topicId)).first().click();
+    await expect(rowOf(b.topicId, "SLOW-B-END")).toBeVisible({ timeout: 20_000 });
+    await page.locator(tab(a.topicId)).first().click();
+    await expect(rowOf(a.topicId, "SLOW-A-END")).toBeVisible({ timeout: 20_000 });
+    // From here on every API answer takes 5 s: a switch that waits for one is
+    // 5000 ms and hundreds of frames, which no machine load can fake.
+    await page.route("**/api/**", async (route) => {
+      await new Promise((r) => setTimeout(r, 5_000));
+      await route.continue().catch(() => {});
+    });
+    const A = { key: a.topicId, needle: "SLOW-A-END", ...a };
+    const B = { key: b.topicId, needle: "SLOW-B-END", ...b };
+    for (const [label, target, id] of [["to B", B, b.topicId], ["back to A", A, a.topicId], ["to B again", B, b.topicId]] as const) {
+      const s = await measureSwitch(page, target, { event: "click" }, () => page.locator(tab(id)).first().click());
+      test.info().annotations.push({ type: "switch-ms", description: `chat ${label}: ${s.report.firstContentMs} ms` });
+      expect(s.report.firstContent, `${label}: content on the first frame. seq=${s.report.seq}`).toBe(1);
+      expect(s.report.firstContentMs, `${label}: click to first content under 100 ms, with the server 5 s away`).toBeLessThan(100);
+    }
   });
 
   test("a terminal evicted by the residency cap shows its last screen or its skeleton from the first frame, never an empty pane", async ({ page, request }) => {
