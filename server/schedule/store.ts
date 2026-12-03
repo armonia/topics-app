@@ -25,6 +25,10 @@ export interface AgentJobAction {
   chatMode: "fresh" | "keep";
   /** Longest a turn may run before it is stopped and the run closes `timeout` (R19). Absent: the engine's default. */
   timeoutMs?: number;
+  /** The registry agent whose workspace the job's chat lives in. Absent: an ordinary chat of the project, as before. */
+  agentId?: string;
+  /** The model every turn of the job runs with. Absent: the project's own resolution, as before. */
+  model?: string;
 }
 
 export type JobAction =
@@ -47,6 +51,8 @@ export interface ScheduledJobRow {
   awaiting_owner: number;
   /** When the job got its delivery block: older runs are never delivered. */
   deliver_since: string | null;
+  /** 1: the job only writes `would_run` rows and launches nothing (R32). */
+  shadow: number;
 }
 
 export interface RunRow {
@@ -58,7 +64,7 @@ export interface RunRow {
 
 export interface ScheduledJob {
   id: string; name: string; projectId: string | null; schedule: JobSchedule; action: JobAction; policy: JobPolicy;
-  enabled: boolean; nextRunAt: Date | null; deletedAt: string | null;
+  enabled: boolean; nextRunAt: Date | null; deletedAt: string | null; shadow: boolean;
 }
 
 export interface ScheduledRun {
@@ -76,6 +82,7 @@ export function parseJob(row: ScheduledJobRow): ScheduledJob {
     enabled: row.enabled === 1,
     nextRunAt: row.next_run_at ? new Date(row.next_run_at) : null,
     deletedAt: row.deleted_at,
+    shadow: row.shadow === 1,
   };
 }
 

@@ -123,4 +123,26 @@ export function withLimits(db: Database, result: ProjectQuotaResult): ProjectQuo
   };
 }
 
+/** How long one reading is good for readers that only display it: the meter stays within a minute of the truth. */
+export const PROJECT_QUOTA_TTL_MS = 60_000;
+
+const readings = new WeakMap<Database, { at: number; data: ProjectQuotaResult }>();
+
+/**
+ * `projectQuota` for readers that display it: one computation per minute per
+ * database, shared by every route.
+ *
+ * One run walks every transcript and scans the call tables on the event loop
+ * (measured 2026-12-02: about 1.7 s). The pause route used to recompute it for
+ * every project on every socket reconnect: 203 runs in one hour, the server
+ * stalled 10 s at a time, sockets dropped, and each reconnect asked again.
+ */
+export function sharedProjectQuota(db: Database, now: number = Date.now()): { at: number; data: ProjectQuotaResult } {
+  const hit = readings.get(db);
+  if (hit && now >= hit.at && now - hit.at < PROJECT_QUOTA_TTL_MS) return hit;
+  const fresh = { at: now, data: projectQuota(db, { now }) };
+  readings.set(db, fresh);
+  return fresh;
+}
+
 function round1(x: number): number { return Math.round(x * 10) / 10; }
