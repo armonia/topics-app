@@ -1,0 +1,4 @@
+schema: spec-driven
+created: 2026-12-02
+x-richiesta: "topics dovrebbe essere il nostro core di tutto e gestire e organizzare questi temi, e dove utile fornire UI. in particolare sul contesto che deve sempre essere gestito in maniera pulita essendo cruciale per noi e tutto quello che è importante"
+x-risposta: "02/12: sì a «Memoria in un solo sistema» e «Taglio del contesto iniziale», come pacchetto"

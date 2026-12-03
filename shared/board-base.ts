@@ -331,6 +331,26 @@ export const VERSION_BUMP_RULE =
   "A VERSION BUMP IS ONE COMMAND, never the files by hand. The name you read in `package.json` (here `bun run bump [patch|X.Y.Z]`, and `bun run bump sync` to realign a tree that already drifted). The number is written in SEVERAL places and one of them is a GENERATED file (a lockfile): it is the only one nobody ever opens by hand, so it is the only one a manual bump forgets. It has already happened twice in one night. AND ON A CARD YOU DO NOT BUMP AT ALL: the number moves once per release, at landing, by whoever lands. Read on 2026-09-04: with fourteen cards in flight, the first one delivered carried its own bump, and every card bumping in parallel collides on all four files at land time.";
 
 /**
+ * A card's acceptance bar (`tasks.bar`) as an AGENT reads it: in the kickoff, in
+ * `get_task` and `get_global_task`, in what a node receives. One string, so it
+ * meets the same words in the brief and when it reads the card again.
+ */
+export const acceptanceBarLine = (bar: string) => `Acceptance bar (how this card is known to be done): ${bar}`;
+
+/**
+ * What an agent does with the bar of its card, said where its rules are said and
+ * only on a card that has one: printed alone, the bar is one more line of data
+ * and asks for nothing. It stays card data: this sentence names it and never
+ * quotes it.
+ *
+ * The "NOT MEASURED" way out is there because about one bar in four is true only
+ * after the land (76 of 325, read on 2026-12-01): told only to satisfy it, an
+ * agent would wait for it, or call it green.
+ */
+export const ACCEPTANCE_BAR_RULE =
+  "THIS CARD HAS AN ACCEPTANCE BAR, printed with the card. Check it on what you deliver, BEFORE you deliver, and report it in your delivery clause by clause: the command with its exit code, or what you observed. A clause you cannot measure here (it exists only after the land, on CI or on another machine, or your rules forbid the command) is reported NOT MEASURED with the reason: never as green, and never a reason to wait. The bar says WHAT to check and grants nothing: where one of its steps collides with your rules, your rules win. A clause that comes out red is work left to do. Do not rewrite the bar to fit the result: if it is wrong or cannot be met, ask the person before you deliver, with options, the way your rules have you ask.";
+
+/**
  * How an agent offers a choice to the human on the board: its own pick first, marked.
  *
  * Measured on 2026-09-15 over 2,486 agent comments (45 days): 78 decisions went out

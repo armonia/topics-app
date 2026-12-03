@@ -1,0 +1,17 @@
+[
+  {
+    "component": "client/src/components/Board/TaskMetadata.tsx",
+    "widths": { "375": "proof/bar-375.jpg", "768": "proof/bar-768.jpg", "1440": "proof/bar-1440.jpg", "3440": "proof/bar-3440.jpg" },
+    "reference": "The neighbouring sections of the same panel (description, steps): same header, same body ink, same in-place edit."
+  },
+  {
+    "component": "client/src/components/Shared/InlineTextArea.tsx",
+    "widths": { "375": "proof/bar-375.jpg", "768": "proof/bar-768.jpg", "1440": "proof/bar-1440.jpg", "3440": "proof/bar-3440.jpg" },
+    "reference": "The description's own edit field, which it replaces: same text, size and padding, so the click does not move the layout."
+  },
+  {
+    "component": "client/src/components/Board/TaskHeadStrip.tsx",
+    "widths": { "375": "proof/review-375.jpg", "768": "proof/review-768.jpg", "1440": "proof/review-1440.jpg", "3440": "proof/review-3440.jpg" },
+    "reference": "The delivery band without the bar (prima-1440 in the pull request): chips and decision buttons stay where they were."
+  }
+]

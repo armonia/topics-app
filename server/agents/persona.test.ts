@@ -157,4 +157,26 @@ describe("assemblePersona", () => {
     writeFileSync(join(home, "USER.md"), "from home");
     expect(assemblePersona("a", ws, paths(home)).layers[2].content).toBe("from home");
   });
+
+  test("owner in a private chat adds the owner layer from settings; no settings means no change", () => {
+    const home = tmp();
+    const ws = tmp();
+    writeFileSync(join(ws, "IDENTITY.md"), "IDENT");
+    writeFileSync(join(ws, "TOOLS.md"), "TOOLS-MARKER");
+    const base = assemblePersona("a", ws, paths(home));
+    const empty = assemblePersona("a", ws, paths(home), { owner: true, private: true });
+    expect(empty.text).toBe(base.text);
+    expect(empty.layers.map((l) => l.name)).toEqual([...PERSONA_LAYER_NAMES]);
+    const oc = { files: ["TOOLS.md", "missing.md"], blocks: ["BLOCK-MARKER"] };
+    const owner = assemblePersona("a", ws, paths(home), { owner: true, private: true, ownerContext: oc });
+    expect(owner.layers.at(-1)?.name).toBe("owner");
+    expect(owner.text).toContain("TOOLS-MARKER");
+    expect(owner.text).toContain("BLOCK-MARKER");
+    // a group chat or a non-owner never gets it
+    for (const o of [{ owner: true }, { private: true }]) {
+      expect(assemblePersona("a", ws, paths(home), { ...o, ownerContext: oc }).text).not.toContain("TOOLS-MARKER");
+    }
+    // walled wins over everything
+    expect(assemblePersona("a", ws, paths(home), { walled: true, owner: true, private: true, ownerContext: oc }).text).not.toContain("TOOLS-MARKER");
+  });
 });

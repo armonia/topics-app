@@ -108,8 +108,8 @@ export function diagnoseStuckCard(card: Task, ctx: StuckContext): StuckVerdict |
     };
   }
   if (machine) {
-    const seats = effectiveSlots(machine);
     const load = ctx.loadOf(machine.id);
+    const seats = effectiveSlots(machine, load);
     if (load >= seats) {
       if (ctx.nowMs - since >= FULL_REQUEUE_AFTER_MS) {
         return {

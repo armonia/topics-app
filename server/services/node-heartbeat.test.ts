@@ -121,7 +121,7 @@ describe("il battito di un nodo accoppiato", () => {
 });
 
 describe("what a node reports about itself", () => {
-  it("version and models reach recordReported; a node that answers neither records nothing", async () => {
+  it("version and models reach recordReported; a node that answers neither clears its RAM figure", async () => {
     const rows = [machine({ id: "a" }), machine({ id: "b" })];
     const recorded: Array<[string, unknown]> = [];
     const probe = createNodeProbe({
@@ -139,6 +139,9 @@ describe("what a node reports about itself", () => {
     });
     probe();
     await new Promise<void>((resolve) => setTimeout(resolve, 20));
-    expect(recorded).toEqual([["a", { version: "1.2.3", models: ["claude-sonnet-5-5"] }]]);
+    expect(recorded).toEqual([
+      ["a", { version: "1.2.3", models: ["claude-sonnet-5-5"], freeMemoryMb: null }],
+      ["b", { version: null, models: null, freeMemoryMb: null }],
+    ]);
   });
 });
