@@ -57,14 +57,15 @@ chmod 700 /home/topics 2>/dev/null || true
 
 # Firewall: the ci group cannot reach the Topics node (3333 http, 3341 tunnel listener,
 # 3302 its agent browser, 3303-3340 its previews), the reverse tunnel to the Mac's model
-# proxy (3301), 19222 nor the metadata service. The e2e test servers use 13910-13949, CDP 19910-19949 and the
+# proxy (3301), the uplink of a secondary behind NAT (3300, node-pool UPLINK_DEFAULTS),
+# 19222 nor the metadata service. The e2e test servers use 13910-13949, CDP 19910-19949 and the
 # preview pool 3400-3450, which must stay open (run 42930031047, RECAPTURE-01).
 cat > /usr/local/sbin/ci-firewall <<'EOS'
 #!/bin/bash
 for t in iptables ip6tables; do
   $t -N CI-OUT 2>/dev/null || $t -F CI-OUT
   $t -C OUTPUT -m owner --gid-owner ci -j CI-OUT 2>/dev/null || $t -I OUTPUT -m owner --gid-owner ci -j CI-OUT
-  $t -A CI-OUT -o lo -p tcp -m multiport --dports 3301:3341,19222 -j REJECT
+  $t -A CI-OUT -o lo -p tcp -m multiport --dports 3300:3341,19222 -j REJECT
 done
 iptables -A CI-OUT -d 169.254.169.254 -j REJECT
 # From the internet only ssh comes in: the e2e test servers listen on *:139xx.

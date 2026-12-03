@@ -8,7 +8,7 @@
 import { describe, test, it, expect } from "bun:test";
 import { planOverCap, type CapRow } from "./worktree-cap";
 import { capPass, type GcRow, type GcSettings, type PassesCtx } from "./worktree-gc-passes";
-import { decideGhostRow, decidePostLandReap, decideWorktreeReap, normalizeKeepReason, shouldSlimOnKeep, sweepWorktrees, type GcWorktree, type WorktreeGcDeps } from "./worktree-gc";
+import { decideGhostRow, decidePostLandReap, decideWorktreeReap, normalizeKeepReason, REVIEW_ON_MAIN_REASON, shouldSlimOnKeep, sweepWorktrees, type GcWorktree, type WorktreeGcDeps } from "./worktree-gc";
 
 describe("decideWorktreeReap — safety contract", () => {
   const base = {
@@ -31,11 +31,24 @@ describe("decideWorktreeReap — safety contract", () => {
     expect(decideWorktreeReap({ ...base, taskStatus: "review", taskArchived: true }).action).toBe("reap");
   });
 
-  for (const s of ["backlog", "todo", "in_progress", "review"] as const) {
+  for (const s of ["backlog", "todo", "in_progress"] as const) {
     test(`active task '${s}' → keep even if clean+merged`, () => {
       expect(decideWorktreeReap({ ...base, taskStatus: s }).action).toBe("keep");
     });
   }
+
+  // disk-frugality: a review card whose branch is already on main holds a folder
+  // with nothing of its own. The folder goes, never the branch.
+  test("review + clean + merged → free-checkout (branch conservato)", () => {
+    expect(decideWorktreeReap({ ...base, taskStatus: "review" })).toEqual({ action: "free-checkout", reason: REVIEW_ON_MAIN_REASON });
+  });
+  test("review → keep se non è su main, se è sporca, se il ramo è sparito o non è suo", () => {
+    expect(decideWorktreeReap({ ...base, taskStatus: "review", mergedIntoMain: false }).action).toBe("keep");
+    expect(decideWorktreeReap({ ...base, taskStatus: "review", hasRealDirt: true }).action).toBe("keep");
+    expect(decideWorktreeReap({ ...base, taskStatus: "review", branchGone: true }).action).toBe("keep");
+    expect(decideWorktreeReap({ ...base, taskStatus: "review", mode: "reuse" }).action).toBe("keep");
+    expect(decideWorktreeReap({ ...base, taskStatus: "review", unregistered: true }).action).toBe("keep");
+  });
 
   test("real uncommitted dirt → keep (never destroy the only copy)", () => {
     expect(decideWorktreeReap({ ...base, hasRealDirt: true, mergedIntoMain: false }).action).toBe("keep");
@@ -221,6 +234,22 @@ function makeDeps(over: Partial<WorktreeGcDeps> = {}): WorktreeGcDeps {
 }
 
 describe("sweepWorktrees", () => {
+  const reviewDeps = (over: Partial<WorktreeGcDeps>) => makeDeps({
+    listWorktrees: () => [wt("rv")], resolveTask: () => ({ taskId: "t-review", status: "review", archived: false }),
+    reap: async () => { throw new Error("mai reap su una card in review"); }, ...over,
+  });
+  test("card in review già su main: cartella liberata, commento sulla card col motivo e il ramo; con un file ignorato suo resta", async () => {
+    const freed: string[] = [];
+    const notes: Array<[string, string]> = [];
+    const free = { freeCheckout: async (id: string) => { freed.push(id); return true; }, noteOnTask: (id: string, text: string) => { notes.push([id, text]); } };
+    expect((await sweepWorktrees(reviewDeps({ ...free, ownIgnored: async () => null }))).freed).toBe(1);
+    expect(freed).toEqual(["rv"]);
+    expect(notes).toEqual([["t-review", expect.stringContaining("origin/main")]]);
+    expect(notes[0]![1]).toContain(`git switch ${wt("rv").branchName}`);
+    const kept = await sweepWorktrees(reviewDeps({ ...free, ownIgnored: async () => "file ignorato suo: .env.local" }));
+    expect([freed.length, kept.kept, Object.keys(kept.keptReasons)]).toEqual([1, 1, ["file ignorato suo: .env.local"]]);
+  });
+
   test("reaps a done+clean+merged worktree", async () => {
     const reaped: string[] = [];
     const s = await sweepWorktrees(makeDeps({

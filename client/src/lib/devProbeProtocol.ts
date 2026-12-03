@@ -74,15 +74,23 @@ function loadArmingSnapshot(): Promise<Record<string, unknown>> {
   });
 }
 
-/** True only if the ui-state flag exists and says `{"armed": true}`. */
-export async function readProbeFlag(flagKey: string): Promise<boolean> {
+/**
+ * The whole flag value when it says `{"armed": true}`, otherwise null. For the
+ * probes that take options next to the flag (how long to run, for one).
+ */
+export async function readProbeArming(flagKey: string): Promise<Record<string, unknown> | null> {
   try {
     armingSnapshot ??= loadArmingSnapshot();
-    const value = (await armingSnapshot)[flagKey] as { armed?: boolean } | undefined;
-    return value?.armed === true;
+    const value = (await armingSnapshot)[flagKey] as Record<string, unknown> | undefined;
+    return value?.armed === true ? value : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+/** True only if the ui-state flag exists and says `{"armed": true}`. */
+export async function readProbeFlag(flagKey: string): Promise<boolean> {
+  return (await readProbeArming(flagKey)) !== null;
 }
 
 /**

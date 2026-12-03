@@ -42,10 +42,14 @@ export const CARGO_TARGET_MODES = ["shared", "per-worktree"] as const;
 export type CargoTargetMode = (typeof CARGO_TARGET_MODES)[number];
 export const DEFAULT_CARGO_TARGET_MODE: CargoTargetMode = "shared";
 
-/** What the cleanup may do with worktrees made outside the root: look only, or remove the merged ones. */
+/**
+ * What the cleanup may do with worktrees made outside the root: look only, or remove the merged ones.
+ * Default `merged` (change disk-frugality): only clean folders, nobody inside, content already
+ * on main; the branch always stays. `off` remains as an explicit choice.
+ */
 export const GC_FOREIGN_MODES = ["off", "merged"] as const;
 export type GcForeignMode = (typeof GC_FOREIGN_MODES)[number];
-export const DEFAULT_GC_FOREIGN_MODE: GcForeignMode = "off";
+export const DEFAULT_GC_FOREIGN_MODE: GcForeignMode = "merged";
 
 /**
  * Whether the Claude Code sessions Topics launches carry the WorktreeCreate /

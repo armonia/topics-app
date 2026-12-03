@@ -182,7 +182,7 @@ describe("MACHINE-11 round on a recorded Ubuntu", () => {
     const seen: string[][] = [];
     await probeSshServer(server, recorded(UBUNTU, seen), null);
     const words = new Set(seen.map((a) => a[a.length - 1].split(" ")[0]));
-    for (const w of words) expect(["'true'", "'cat'", "'ls'", "'stat'", "'sshd'", "'ss'", "'apt'", "'ufw'", "'journalctl'"]).toContain(w);
+    for (const w of words) expect(["'true'", "'cat'", "'ls'", "'stat'", "'sshd'", "'ss'", "'apt'", "'ufw'", "'iptables'", "'ip6tables'", "'nft'", "'ip'", "'journalctl'"]).toContain(w);
   });
 
   test("without a control dir, no round command multiplexes and none closes a shared connection", async () => {
