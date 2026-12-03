@@ -52,7 +52,7 @@ const OPAQUE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 const NAME = /^[\w.-]+$/;
 const SCAN_EVERY_MS = 60_000;
 const GATEWAY_TIMEOUT_MS = 1500;
-const BUILTIN_RULE = /^[A-Z][A-Za-z]+$/;
+const CORE_TOOL_RULE = /^[A-Z][A-Za-z]+$/;
 
 export function readToolSourcesConfig(file: string = join(resolveAppDataDir(), "tool-sources.json")): ToolSourcesConfig {
   const empty: ToolSourcesConfig = { gateways: [], catalogPath: null };
@@ -170,7 +170,7 @@ export function createToolSourcesRouter(
             label: item.name,
             tokens: item.tokens,
             sessions: sessionsOf(`builtin:${item.name}`),
-            ...(BUILTIN_RULE.test(item.name) ? { lever: { type: "deny" as const, rule: item.name, on: !deny.has(item.name) } } : {}),
+            ...(CORE_TOOL_RULE.test(item.name) ? { lever: { type: "deny" as const, rule: item.name, on: !deny.has(item.name) } } : {}),
           });
         }
       } else if (layer.kind === "skills") {
