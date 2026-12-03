@@ -144,8 +144,14 @@ describe("MSEL-11: the engine follows ANTHROPIC_BASE_URL like the CLI", () => {
     { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 1 } },
   ].map((e) => `data: ${JSON.stringify(e)}\n\n`).join("");
 
+  /** The folder header of each request of the last `urlOfOneTurn`, and the workspace it ran in. */
+  let cwdHeaders: (string | null)[] = [];
+  let lastWorkspace = "";
+
   async function urlOfOneTurn(settings: unknown | null, envBase?: string): Promise<string[]> {
     const home = mkdtempSync(join(tmpdir(), "msel11-home-"));
+    cwdHeaders = [];
+    lastWorkspace = home;
     mkdirSync(join(home, ".claude"), { recursive: true });
     writeFileSync(join(home, ".claude", ".credentials.json"), JSON.stringify({
       claudeAiOauth: { accessToken: "fake", refreshToken: "r", expiresAt: Date.now() + 3_600_000 },
@@ -154,8 +160,9 @@ describe("MSEL-11: the engine follows ANTHROPIC_BASE_URL like the CLI", () => {
     process.env.HOME = home;
     if (envBase === undefined) delete process.env.ANTHROPIC_BASE_URL; else process.env.ANTHROPIC_BASE_URL = envBase;
     const urls: string[] = [];
-    globalThis.fetch = (async (url: unknown) => {
+    globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
       urls.push(String(url));
+      cwdHeaders.push(new Headers(init?.headers).get("x-topics-cwd"));
       return new Response(okStream, { status: 200 });
     }) as unknown as typeof fetch;
     try {
@@ -184,6 +191,18 @@ describe("MSEL-11: the engine follows ANTHROPIC_BASE_URL like the CLI", () => {
   test("the process variable beats settings.json, as for the CLI", async () => {
     const urls = await urlOfOneTurn({ env: { ANTHROPIC_BASE_URL: "http://127.0.0.1:3336" } }, "http://127.0.0.1:4444/");
     expect(urls).toEqual(["http://127.0.0.1:4444/v1/messages"]);
+  });
+
+  // 03/12: without it the switcher filed a night of sub-agents under an unrelated Claude Code session.
+  test("each request tells the switcher the folder it works in, percent-encoded", async () => {
+    await urlOfOneTurn({ env: { ANTHROPIC_BASE_URL: "http://127.0.0.1:3336" } });
+    expect(cwdHeaders).toEqual([encodeURIComponent(lastWorkspace)]);
+    expect(decodeURIComponent(cwdHeaders[0]!)).toBe(lastWorkspace);
+  });
+
+  test("a local folder never goes to api.anthropic.com", async () => {
+    await urlOfOneTurn(null);
+    expect(cwdHeaders).toEqual([null]);
   });
 
   test("without either, the engine stays on api.anthropic.com", async () => {

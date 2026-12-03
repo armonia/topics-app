@@ -51,6 +51,8 @@ import { stopTurnBodyOf } from "../lib/turn-body-flush";
 /** This handler writes the timeline: see `toolColumnWriteMode` in server/utils.ts. */
 const MIRRORED = { mirroredInBlocks: true } as const;
 import { type ControlDispatchDeps } from "../control-tools";
+import { seedChatProjectUnlessCard } from "../usage/hub-project-budget";
+import { basename as pathBasename } from "node:path";
 import { resolveTabRef } from "../lib/tab-resolver";
 import { tabResolverDeps } from "../lib/tab-resolver-deps";
 // `stripSlowAnnotation` resta: non lo appende piu' nessuno, ma `fullContent` puo'
@@ -357,6 +359,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
     listProjectDirs: knownProjectPaths,
     projectStore: ctx.projectStore,
     resolveTab: (ref) => resolveTabRef(ref, tabDeps),
+    onProjectCreated: (topic, dir) => seedChatProjectUnlessCard(ctx.db, topic.sessionKey, pathBasename(dir)),
   };
 
   /**
