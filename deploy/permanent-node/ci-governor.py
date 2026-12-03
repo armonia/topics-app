@@ -71,6 +71,21 @@ EXEMPT = {x.strip().replace(":", chr(64)) + ".service" for x in os.environ.get("
 LOG = os.environ.get("CI_GOV_LOG", "/var/log/ci-governor.log")
 LOADLOG = os.environ.get("CI_LOAD_LOG", "/var/log/ci-load.log")
 KEEP_COMM = ("Runner.", "run.sh", "run-helper.sh", "runsvc.sh")
+# Per-job cap ON THE NODE, in minutes, by unit prefix (04/12: two gates jobs of topics-app lived 8h20 here after GitHub had
+# closed them as failed). GitHub enforces `timeout-minutes` by sending a cancel to the Worker: a Worker that cannot reach
+# GitHub (starved, cut off) never gets it and runs forever. Past the cap the governor kills the Worker and everything of
+# its job, keeping only the Listener and its parents. topics-app's longest job timeout is 60 (ci.yml 45): 75. Anything
+# else: 370, i.e. GitHub's default of 360 for a job without timeout-minutes, plus margin.
+JOB_MAX = {k.strip(): float(v) for k, v in (x.split(":") for x in os.environ.get(
+    "CI_JOB_MAX", "ci-runner:75,ci-probe-runner:1").split(",") if ":" in x)}
+JOB_MAX_DEFAULT = float(os.environ.get("CI_JOB_MAX_DEFAULT", "370"))
+
+
+def job_limit_s(unit, table=None, default=None):
+    """Seconds a job of this unit may live on the node: the cap of the longest matching prefix before '@'."""
+    table = JOB_MAX if table is None else table
+    prefix = unit.split("@", 1)[0]
+    return 60 * (table.get(prefix, JOB_MAX_DEFAULT if default is None else default))
 
 
 def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP, rotate_s=ROTATE_S, extra=0, served=None,
@@ -309,6 +324,10 @@ def selftest():
             assert not recent_log(os.getpid(), 8), "log fermo da 60 s"
         finally:
             os.chdir(old); import shutil; shutil.rmtree(d, ignore_errors=True)
+    t = {"ci-runner": 75, "ci-probe-runner": 1}
+    assert job_limit_s("ci-runner@l1.service", t, 370) == 4500
+    assert job_limit_s("ci-probe-runner@stuck.service", t, 370) == 60
+    assert job_limit_s("quadra-runner@2.service", t, 370) == 370 * 60, "unlisted repos keep GitHub's 360 plus margin"
     print("selftest ok")
 
 
@@ -344,9 +363,10 @@ def scan():
         u = unit_of(p)
         if not u:
             continue
-        r = rs.setdefault(u, {"worker": False, "stopped": False, "listener": None})
+        r = rs.setdefault(u, {"worker": False, "stopped": False, "listener": None, "worker_age": 0.0})
         if comm == "Runner.Worker":
             r["worker"] = True
+            r["worker_age"] = max(r["worker_age"], proc_age(p))
         else:
             r["listener"] = int(p)
             try:
@@ -421,6 +441,46 @@ def manual_suites():
         except (OSError, AttributeError):
             pass
     return len(n)
+
+
+def proc_age(pid):
+    """Seconds since the process started (0 if it is gone)."""
+    try:
+        start = int(open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[19]) / os.sysconf("SC_CLK_TCK")
+        return float(open("/proc/uptime").read().split()[0]) - start
+    except (OSError, IndexError, ValueError):
+        return 0.0
+
+
+def ancestors(pid):
+    """The pid and its parents up to PID 1: for a Listener, run-helper.sh and run.sh (or runsvc.sh), the runner itself."""
+    out = set()
+    while pid and pid > 1 and pid not in out:
+        out.add(pid)
+        try:
+            pid = int(re.search(r"^PPid:\s*(\d+)", open(f"/proc/{pid}/status").read(), re.M).group(1))
+        except (OSError, AttributeError):
+            break
+    return out
+
+
+def kill_job(unit, listener, why, dry):
+    """SIGKILL to every process of the runner's cgroup except the Listener and its parents: the Worker, its steps and the
+    orphans they left (a native tsc whose node wrapper died is reparented to PID 1 but stays in the cgroup). No name is spared:
+    the old list (bash, sh, sleep) let an orphan `bash` busy loop live forever."""
+    keep = ancestors(listener) if listener else set()
+    n = 0
+    for p, c in cgroup_procs(unit):
+        if p in keep:
+            continue
+        log(f"{why} {unit}: {c} pid {p}: kill")
+        n += 1
+        if not dry:
+            try:
+                os.kill(p, signal.SIGKILL)
+            except OSError:
+                pass
+    return n
 
 
 def cgroup_procs(unit):
@@ -534,25 +594,20 @@ def main():
                 json.dump(served, open(tmp, "w")); os.replace(tmp, STATE)
             except OSError:
                 pass
-        # rete: runner senza job da REAP_GRACE s ma con processi rimasti
-        for u, r in gov.items():
+        # rete: runner senza job da REAP_GRACE s ma con processi rimasti; e un job oltre il suo tetto sul nodo.
+        # Su TUTTI i runner, esenti compresi: l'esenzione vale per il tetto sui job in parallelo, non per gli orfani.
+        for u, r in rs.items():
+            if not r["listener"]:
+                continue
             if r["worker"]:
                 idle_since.pop(u, None)
+                if r["worker_age"] > job_limit_s(u):
+                    kill_job(u, r["listener"], f"job oltre il tetto ({int(r['worker_age'] / 60)} min > {int(job_limit_s(u) / 60)}) su", dry)
                 continue
             t0 = idle_since.setdefault(u, now)
             if now - t0 < REAP_GRACE:
                 continue
-            procs = [(p, c) for p, c in cgroup_procs(u) if not c.startswith(KEEP_COMM) and c not in ("bash", "sh", "sleep", "dash")]
-            keep_pids = {r["listener"]}
-            for p, c in procs:
-                if p in keep_pids:
-                    continue
-                log(f"orfano di {u}: {c} pid {p}, runner senza job da {int(now - t0)} s: kill")
-                if not dry:
-                    try:
-                        os.kill(p, signal.SIGKILL)
-                    except OSError:
-                        pass
+            kill_job(u, r["listener"], f"orfano (runner senza job da {int(now - t0)} s) di", dry)
             idle_since[u] = now - REAP_GRACE + 30      # riprova fra 30 s, non a ogni giro
         if now - last_load >= 60:                      # il campione che prova il tetto (barra: log di 2 ore)
             last_load = now
