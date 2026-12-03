@@ -363,7 +363,9 @@ export function TabLabel({
       if (time && label) {
         elapsed = time.kind === 'working'
           ? tr('activity.runningFor', { label, approx: time.approx ? tr('activity.atLeast') : '' })
-          : tr('activity.finishedAgo', { label });
+          : time.kind === 'waiting'
+            ? tr('activity.waitingFor', { label })
+            : tr('activity.finishedAgo', { label });
       }
     }
   }
