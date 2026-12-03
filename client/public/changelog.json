@@ -1,5 +1,28 @@
 [
   {
+    "version": "2.5.62",
+    "date": "2026-12-03",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "il server Hetzner non compare due volte quando il servizio risponde lento (#2266)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "aggiorna durate shard dal nightly del 2026-12-03 [skip ci]",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.61",
     "date": "2026-12-02",
     "sections": {
