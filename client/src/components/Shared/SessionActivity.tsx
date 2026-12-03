@@ -15,7 +15,7 @@
 // l'intestazione di `Board/GlobalCapControl.test.tsx`), e questo modulo ha un
 // test unitario che lo monta — `SessionActivity.test.ts`.
 import { useEffect, useState } from 'react';
-import { Hourglass } from 'lucide-react';
+import { BellRing } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { useSessionActivity, useSubjectLastActivity, useProjectWorkStart, useTopicWaitingOn } from '../../state/signals';
 import { useTopicAction } from '../../state/agentActionHooks';
@@ -156,7 +156,7 @@ function SessionActivityText({ subjectId, onFill, className = '' }: SessionActiv
       className={`truncate-tight text-mini tabular-nums ${tone} ${className}`}
       title={title}
     >
-      {!activity.working && activity.tier === 'input' ? <Hourglass size={10} className="mr-1 inline-block align-[-1px]" aria-hidden="true" data-testid="activity-waiting-glyph" /> : null}
+      {!activity.working && activity.tier === 'input' ? <BellRing size={10} className="mr-1 inline-block align-[-1px]" aria-hidden="true" data-testid="activity-waiting-glyph" /> : null}
       {lead}
       {elapsed ? <span className={timeClass ?? ''} data-testid="activity-elapsed">{elapsed}</span> : null}
       {trail}
