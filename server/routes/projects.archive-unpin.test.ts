@@ -2,6 +2,8 @@
  * Archiving or deleting a project drops its sidebar pin (card 51cb029a): the
  * sidebar seeds a row for every `project:<path>` pin, so a pinned project kept
  * showing after it was archived.
+ *
+ * @covers PROJECT-15
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
