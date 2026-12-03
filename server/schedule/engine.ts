@@ -12,6 +12,7 @@
 import type { Database } from "bun:sqlite";
 import { isRepeatedWallTime, nextOccurrence, zoneUsedBy, type JobSchedule } from "../../shared/schedule";
 import { deviceTimeZone } from "../lib/device-time-zone";
+import { recordWouldRun } from "./shadow";
 import { parseJob, parseRun, type ScheduledJobRow, type RunRow, type ScheduledJob, type ScheduledRun, type RunStatus, type MissedCause, type JobAction } from "./store";
 
 export const TICK_INTERVAL_MS = 15_000;
@@ -21,7 +22,8 @@ const COMMAND_WINDOW_MS = 6 * 3_600_000;
 const AT_WINDOW_MS = 24 * 3_600_000;
 /** An `at` job with an agent held by a brake waits this long for the brake to lift, then is skipped (R8). */
 const AT_AGENT_BRAKE_WAIT_MS = 12 * 3_600_000;
-const DEFAULT_MAX_CONCURRENT = 4;
+/** Commands running together; agent jobs are held by the plan and the budget, not by this cap. */
+export const DEFAULT_MAX_CONCURRENT = 32;
 /** Longest backlog the engine walks to count lost occurrences. */
 const MAX_COUNTED_OCCURRENCES = 1_000;
 /** The history of runs is kept this long (R14). */
@@ -127,6 +129,11 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
       finish(run.id, "cancelled", at, "The job was turned off or deleted before the run started.");
       return null;
     }
+    // R32: a shadow job never launches, a manual run included.
+    if (job?.shadow) {
+      finish(run.id, "cancelled", at, "The job is in shadow mode: it only records what it would run.");
+      return null;
+    }
     // R26: a job an agent made waits for a person; no door, a manual run included, starts it before that.
     if (job && awaitingOwner(job.id)) {
       finish(run.id, "cancelled", at, "The job waits for the owner to turn it on.");
@@ -192,6 +199,14 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
       const executor = options.executors[job.action.kind];
       const first = job.nextRunAt;
       const { list, truncated } = dueOccurrences(job.schedule, first, instant);
+      if (job.shadow) {
+        // R32: the occurrences are counted and written down, nothing is launched and no run row exists.
+        recordWouldRun(db, job.id, list, instant);
+        const following = job.schedule.kind === "at" ? null : slotAfter(job.schedule, first, instant);
+        db.prepare("UPDATE scheduled_jobs SET next_run_at = ?, next_run_zone = ?, enabled = ?, updated_at = ? WHERE id = ?")
+          .run(following ? following.toISOString() : null, zoneUsedBy(job.schedule, resolveLocal), job.schedule.kind === "at" ? 0 : 1, instant.toISOString(), job.id);
+        return;
+      }
       const cause: MissedCause = !previousTick || instant.getTime() - previousTick.getTime() > 2 * TICK_INTERVAL_MS ? "down" : "stall";
 
       // Which occurrence runs. The others are lost and counted, never replayed.
@@ -234,6 +249,35 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
     }).immediate();
   }
 
+  /** Calendar day of an instant in a zone, as YYYY-MM-DD. */
+  const dayIn = (at: Date, zone: string) => new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
+
+  /**
+   * The occurrence to store after the zone changed, with one run per calendar day
+   * of the new zone for crons that run at most once a day: a day already served
+   * there is not served twice (Rome to London would fire 19:20Z and again 20:20Z),
+   * and a day whose stored occurrence has not run yet is not lost (Rome to Dubai
+   * in the evening). A cron that runs several times a day keeps every slot.
+   */
+  function rebaseLocalOccurrence(jobId: string, schedule: JobSchedule, zone: string, instant: Date, storedNext: Date): Date | null {
+    let next = nextOccurrence(schedule, instant, resolveLocal);
+    if (!next) return null;
+    const probe = [next];
+    for (let i = 0; i < 2; i++) { const more = nextOccurrence(schedule, probe[probe.length - 1]!, resolveLocal); if (!more) break; probe.push(more); }
+    const severalPerDay = probe.some((at, i) => i > 0 && dayIn(at, zone) === dayIn(probe[i - 1]!, zone));
+    if (severalPerDay) return next;
+    const served = db.query(`SELECT MAX(scheduled_for) AS at FROM scheduled_job_runs
+      WHERE job_id = ? AND status != 'missed' AND occurrence_key NOT LIKE 'manual:%'`).get(jobId) as { at: string | null } | null;
+    const lastServedDay = served?.at ? dayIn(new Date(served.at), zone) : null;
+    for (let guard = 0; next && lastServedDay && dayIn(next, zone) === lastServedDay && guard < 3; guard++) {
+      next = nextOccurrence(schedule, next, resolveLocal);
+    }
+    // The stored occurrence still falls on a day of the new zone that has not run and the new one skips it: keep it.
+    const storedDay = dayIn(storedNext, zone);
+    if (next && storedDay !== lastServedDay && dayIn(next, zone) > storedDay) return storedNext;
+    return next;
+  }
+
   /**
    * A `local` cron follows the user, but `next_run_at` is an instant fixed when it
    * was calculated. When the zone resolved now differs from the one saved next to
@@ -244,16 +288,16 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
    * (written before the column) just adopts the current one.
    */
   function recalculateLocalCrons(instant: Date) {
-    const rows = db.query(`SELECT id, schedule_json, next_run_zone FROM scheduled_jobs
+    const rows = db.query(`SELECT id, schedule_json, next_run_zone, next_run_at FROM scheduled_jobs
       WHERE enabled = 1 AND deleted_at IS NULL AND next_run_at > ? AND json_extract(schedule_json, '$.kind') = 'cron'`)
-      .all(instant.toISOString()) as { id: string; schedule_json: string; next_run_zone: string | null }[];
+      .all(instant.toISOString()) as { id: string; schedule_json: string; next_run_zone: string | null; next_run_at: string }[];
     for (const row of rows) {
       try {
         const schedule = JSON.parse(row.schedule_json) as JobSchedule;
         const zone = zoneUsedBy(schedule, resolveLocal);
         if (!zone || zone === row.next_run_zone) continue;
         // Not the zone it was calculated in, and not known: only the label moves.
-        const next = row.next_run_zone === null ? null : nextOccurrence(schedule, instant, resolveLocal);
+        const next = row.next_run_zone === null ? null : rebaseLocalOccurrence(row.id, schedule, zone, instant, new Date(row.next_run_at));
         db.prepare("UPDATE scheduled_jobs SET next_run_at = COALESCE(?, next_run_at), next_run_zone = ?, updated_at = ? WHERE id = ?")
           .run(next ? next.toISOString() : null, zone, instant.toISOString(), row.id);
       } catch (error) {
@@ -273,7 +317,7 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
   function advancePending(instant: Date, out: TickResult) {
     const pending = db.query("SELECT * FROM scheduled_job_runs WHERE status = 'pending' ORDER BY scheduled_for, id").all() as RunRow[];
     let open = (db.query(`SELECT COUNT(*) AS n FROM scheduled_job_runs r JOIN scheduled_jobs j ON j.id = r.job_id
-      WHERE r.status IN ('starting','running') AND json_extract(j.action_json, '$.kind') != 'card'`).get() as { n: number }).n;
+      WHERE r.status IN ('starting','running') AND json_extract(j.action_json, '$.kind') = 'command'`).get() as { n: number }).n;
     const cap = maxConcurrent();
     for (const row of pending) {
       const job = readJob(row.job_id);
@@ -287,7 +331,7 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
         out.skipped.push(job.id);
         continue;
       }
-      if (job && job.action.kind !== "card") {
+      if (job && job.action.kind === "command") {
         if (open >= cap) continue;
         open += 1;
       }
@@ -370,7 +414,7 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
   /** R5: `run now` has its own key and never moves `next_run_at`. */
   function runNow(jobId: string): ScheduledRun | null {
     const job = readJob(jobId);
-    if (!job || job.deletedAt || awaitingOwner(jobId)) return null;
+    if (!job || job.deletedAt || job.shadow || awaitingOwner(jobId)) return null;
     const at = now();
     const run = insertRun(job, `manual:${crypto.randomUUID()}`, at, "pending", {}, at);
     if (!run) return null;

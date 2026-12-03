@@ -367,7 +367,7 @@ export function createWorktreesRouter(ctx: AppContext, opts: WorktreesRouterOpts
           // device LWW cannot resurrect the deleted id (WORKTREE-03).
           let ok: boolean;
           try {
-            ok = await worktreeManager.delete(idParams.id);
+            ok = await worktreeManager.delete(idParams.id, { discard: true });
           } catch (err) {
             // The folder survived both git and our own rm: the manager keeps
             // the row so the GC retries. A 404 here would claim the opposite.

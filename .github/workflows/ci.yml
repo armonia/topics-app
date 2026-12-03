@@ -295,7 +295,8 @@ jobs:
       # setup select the whole suite). The push to main and the nightly run all of it.
       - name: Unit + integration tests of the files this pull request touches
         if: ${{ github.event_name == 'pull_request' }}
-        run: bun run scripts/test-touched.ts --base "origin/${{ github.base_ref }}"
+        # --budget: fails past 10 minutes and names the slowest files
+        run: bun run scripts/test-touched.ts --base "origin/${{ github.base_ref }}" --budget=600
 
       - name: Unit + integration tests (one process per file)
         if: ${{ github.event_name != 'pull_request' }}
@@ -480,6 +481,11 @@ jobs:
       # invece di scoprirne una per giro.
       - name: Typecheck (client + server ratchet + e2e)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        # 02/12/2026: 4 tsc nativi (TS7) rimasti al 92-123% CPU per 1h42 e poi 12h
+        # sul runner Hetzner (load15 fino a 130): un tetto al passo li fa morire.
+        timeout-minutes: 15
+        env:
+          GOMAXPROCS: '4'
         run: bun run typecheck
 
       # The ROOT `lint`, run from the repo root, and both halves of that matter.
@@ -1157,9 +1163,12 @@ jobs:
 
   check:
     timeout-minutes: 30
-    needs: [changes, unit, gates, gates-2, light-placement]
+    needs: [changes, unit, gates, gates-2]
     if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' }}
-    runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
+    # GitHub-hosted on purpose, never the permanent-light pool: this job runs for seconds
+    # but queued 7-15 minutes behind the long jobs of every other run on the 7 shared
+    # runners (runs 46784761643 and 46781449405), and it is the last job the verdict waits for.
+    runs-on: ubuntu-24.04
     steps:
       - name: Unit + integration tests
         env:
@@ -1350,8 +1359,10 @@ jobs:
   #    placement scripts; no Hetzner token in the CI any more;
   #  - the machines can make the run faster, never red: anything that fails in
   #    the create job sends the shards to ubuntu-latest as before.
-  #  - `hcloud-delete` gives the runners back with `always()`; a booking of a
-  #    run that is over is dropped by the next booking and by the sweeper.
+  #  - the runners go back in ci-release-runners.yml, a separate workflow that
+  #    starts when this one completes, so the giving back is no job of this run
+  #    and nobody waiting for "all checks" waits for it (card 342ba423); a
+  #    booking it misses is dropped by the next booking and by the sweeper.
   hcloud:
     name: e2e placement
     needs: changes
@@ -1359,7 +1370,12 @@ jobs:
     # job that does nothing would still take a GitHub slot, and `prepare-e2e`, which
     # waits for it, would queue a second time (4.5 minutes in run 42900864752).
     # `vars` are read when the run is created, not when a job starts.
-    if: ${{ needs.changes.outputs.e2e != 'false' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && ((vars.PERMANENT_NODE_CI || '1') != '0' || vars.PC_CI == '1') }}
+    # PULL REQUESTS NEVER BOOK THE SHARED NODE (card 8b459c5b): the 9 shards of a PR
+    # queued 7-23 min behind the shards of every other run on the same 7 runners,
+    # for 1-4 min of work each once ci-impact cuts the specs. They go to GitHub-hosted
+    # runners, which are free on a public repository and run in parallel. Only a push
+    # to main, which runs the whole suite, books the node.
+    if: ${{ needs.changes.outputs.e2e != 'false' && github.event_name == 'push' && ((vars.PERMANENT_NODE_CI || '1') != '0' || vars.PC_CI == '1') }}
     uses: ./.github/workflows/hcloud-runner.yml
     with:
       mode: create
@@ -1382,9 +1398,12 @@ jobs:
   client-bundle:
     timeout-minutes: 22
     continue-on-error: true
-    needs: [changes, light-placement]
+    needs: [changes]
     if: ${{ !cancelled() && needs.changes.outputs.e2e != 'false' }}
-    runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
+    # GitHub-hosted on purpose, never the permanent-light pool: this job runs for seconds
+    # but queued 7-15 minutes behind the long jobs of every other run on the 7 shared
+    # runners (runs 46784761643 and 46781449405), and all nine e2e shards wait for it.
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
@@ -1427,17 +1446,6 @@ jobs:
           name: client-bundle
           path: public/
           retention-days: 1
-
-  hcloud-delete:
-    name: give back the permanent node's runners
-    needs: [hcloud, e2e]
-    if: ${{ always() && needs.hcloud.result != 'skipped' }}
-    uses: ./.github/workflows/hcloud-runner.yml
-    with:
-      mode: delete
-      label: ${{ needs.hcloud.outputs.label }}
-    secrets:
-      RUNNER_ADMIN_TOKEN: ${{ secrets.RUNNER_ADMIN_TOKEN }}
 
   e2e:
     timeout-minutes: 25

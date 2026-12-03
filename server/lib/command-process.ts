@@ -84,6 +84,28 @@ function waitForGroupMembersScript(platform: NodeJS.Platform): string {
 }
 
 /**
+ * Does the group hold a TCP port in LISTEN state? The watchdog asks at the
+ * deadline, not at the start: a command is a service when it ends up serving,
+ * whatever it looked like when it began. `lsof -a -g` where it exists (macOS,
+ * most Linux), else `ss` matched against the group's pids. The check lives in
+ * the wrapper so a stopped or restarted server changes nothing.
+ */
+function groupListensScript(platform: NodeJS.Platform): string {
+  const groupSelector = platform === "linux" ? '"-$$"' : '-g "$$"';
+  return [
+    "_topics_group_listens() {",
+    '  if command -v lsof >/dev/null 2>&1; then _topics_l=$(lsof -a -g "$$" -iTCP -sTCP:LISTEN -t 2>/dev/null); [ -n "$_topics_l" ]; return "$?"; fi',
+    '  command -v ss >/dev/null 2>&1 || return 1',
+    '  _topics_l=$(ss -ltnHp 2>/dev/null)',
+    `  for _topics_p in $(ps -o pid=,pgid= ${groupSelector} 2>/dev/null | while read -r _topics_a _topics_b; do [ "$_topics_b" = "$$" ] && printf '%s\n' "$_topics_a"; done); do`,
+    '    case "$_topics_l" in *"pid=$_topics_p,"*) return 0 ;; esac',
+    "  done",
+    "  return 1",
+    "}",
+  ].join("\n");
+}
+
+/**
  * The command starts from a guard /bin/sh that, after its own exec, looks for
  * the stop file the registry writes before it sends SIGTERM to the group.
  *
@@ -136,11 +158,24 @@ export function hasCommandShell(platform: NodeJS.Platform = process.platform): b
  * Windows, which has no POSIX shell to wrap the command in: `run_command` is
  * not offered there (`toolsForProfile`).
  */
-export function commandArgv(command: string, exitPath: string, stopPath: string, platform: NodeJS.Platform = process.platform): string[] | null {
+export function commandArgv(command: string, exitPath: string, stopPath: string, platform: NodeJS.Platform = process.platform, cap?: { markPath: string; seconds: number }): string[] | null {
   if (!hasCommandShell(platform)) return null;
   const shell = platform === "darwin" ? "/bin/zsh" : "/bin/sh";
-  const script = `${waitForGroupMembersScript(platform)}\ntrap ':' TERM; trap 'rc=$?; trap - EXIT; ${DRAIN_IGNORES_TERM}; wait; _topics_wait_for_group_members; printf "%s\\n" "$rc" > "$3"; exit "$rc"' EXIT; ${START_UNLESS_STOPPING} "$4" "$1" -c "$2"; exit "$?"`;
-  return [shell, "-c", script, "_", shell, command, exitPath, stopPath];
+  const seconds = cap && cap.seconds > 0 ? Math.max(1, Math.floor(cap.seconds)) : 0;
+  // The cap, like a job's: a watchdog the wrapper owns. At the deadline a
+  // group that listens on a TCP port is a service and is left alone; anything
+  // else gets the mark file and TERM, and the leader writes the code as usual.
+  // The EXIT trap kills the watchdog first, or its `sleep` would be a peer the
+  // drain waits for.
+  const watchdog = seconds
+    ? [
+      groupListensScript(platform),
+      `( trap '${WATCHDOG_TERM_HANDLER}' TERM; sleep "$6" & _topics_sleep=$!; wait "$_topics_sleep" && { _topics_group_listens || { printf 1 > "$5"; kill -TERM "-$$"; }; } ) &`,
+      "_topics_watchdog=$!",
+    ].join("\n")
+    : "_topics_watchdog=";
+  const script = `${waitForGroupMembersScript(platform)}\ntrap ':' TERM\n${watchdog}\ntrap 'rc=$?; trap - EXIT; [ -z "$_topics_watchdog" ] || kill "$_topics_watchdog" 2>/dev/null; ${DRAIN_IGNORES_TERM}; wait; _topics_wait_for_group_members; printf "%s\\n" "$rc" > "$3"; exit "$rc"' EXIT; ${START_UNLESS_STOPPING} "$4" "$1" -c "$2"; exit "$?"`;
+  return [shell, "-c", script, "_", shell, command, exitPath, stopPath, ...(seconds && cap ? [cap.markPath, String(seconds)] : [])];
 }
 
 /**
@@ -154,6 +189,9 @@ export function commandArgv(command: string, exitPath: string, stopPath: string,
  * written (64 of 300 wrappers on a loaded Linux machine). `$!` is set by the
  * fork itself, so there is no window.
  */
+/** Seconds between two reads of the wall clock by the watchdog: the most a sleeping machine can overshoot the deadline once it wakes. */
+export const WATCHDOG_TICK_SEC = 5;
+
 export const WATCHDOG_TERM_HANDLER = 'kill "$!" 2>/dev/null; exit 0';
 
 /**
@@ -171,7 +209,8 @@ export function jobArgv(argv: string[], exitPath: string, stopPath: string, time
     waitForGroupMembersScript(platform),
     "_topics_exit=$1; _topics_stop=$2; _topics_mark=$3; _topics_limit=$4; shift 4",
     "trap ':' TERM",
-    `( trap '${WATCHDOG_TERM_HANDLER}' TERM; sleep "$_topics_limit" & _topics_sleep=$!; wait "$_topics_sleep" && { printf 1 > "$_topics_mark"; kill -TERM "-$$"; } ) &`,
+    // The deadline is an instant read from the wall clock, checked every few seconds: a single long `sleep N` stops counting while the machine sleeps.
+    `( trap '${WATCHDOG_TERM_HANDLER}' TERM; _topics_deadline=$(( $(date +%s) + _topics_limit )); while :; do _topics_left=$(( _topics_deadline - $(date +%s) )); [ "$_topics_left" -le 0 ] && break; [ "$_topics_left" -gt ${WATCHDOG_TICK_SEC} ] && _topics_left=${WATCHDOG_TICK_SEC}; sleep "$_topics_left" & wait "$!"; done; printf 1 > "$_topics_mark"; kill -TERM "-$$" ) &`,
     "_topics_watchdog=$!",
     `trap 'rc=$?; trap - EXIT; kill "$_topics_watchdog" 2>/dev/null; ${DRAIN_IGNORES_TERM}; wait; _topics_wait_for_group_members; printf "%s\\n" "$rc" > "$_topics_exit"; exit "$rc"' EXIT`,
     `${START_UNLESS_STOPPING} "$_topics_stop" "$@"; exit "$?"`,

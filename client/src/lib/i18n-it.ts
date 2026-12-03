@@ -17,7 +17,7 @@
 import type { Dict } from './i18n-types';
 import SPEND_IT from './i18n-spend-it';
 import CHAT_IT from './i18n-chat-it';
-import FIND_IT from './i18n-find-it';
+import FIND_IT from './i18n-find-it'; import TASK_MODEL_IT from './i18n-task-model-it';
 import ATTENTION_IT from './i18n-attention-it';
 import SYSTEM_HEALTH_IT from './i18n-system-health-it';
 import PROCESSES_IT from './i18n-processes-it';
@@ -26,7 +26,7 @@ import SECURITY_IT from './i18n-security-it';
 const IT: Dict = {
   ...SPEND_IT,
   ...CHAT_IT,
-  ...FIND_IT,
+  ...FIND_IT, ...TASK_MODEL_IT,
   ...ATTENTION_IT,
   ...SYSTEM_HEALTH_IT,
   ...PROCESSES_IT,
@@ -1304,6 +1304,10 @@ const IT: Dict = {
   'board.task.addDesc': '+ descrizione…',
   'board.task.descChars': '{n} caratteri',
   'board.task.descExpandTitle': 'Apri la descrizione',
+  'board.task.barLabel': 'Finita quando',
+  'board.task.barPlaceholder': 'Come si vede che è finita: un comando o una misura…',
+  'board.task.editBarTitle': 'Clicca per modificare',
+  'board.task.addBar': '+ finita quando…',
   'board.task.previewRetired': 'Anteprima ritirata',
   /** Consegna senza evidenza e senza un motivo scritto: lo slot lo dice invece
    *  di restare muto, e nomina il bottone che gliela può dare. */
@@ -3535,7 +3539,7 @@ const IT: Dict = {
   'board.card.incompleteTitle': 'Un agente ha aperto questa card senza: {missing}',
   'board.card.missing.context': 'contesto',
   'board.card.missing.directory': 'cartella di lavoro',
-  'board.card.missing.bar': 'barra eseguibile',
+  'board.card.missing.bar': 'quando è finita',
   'board.card.missing.source': 'fonte',
   'board.owner.me': 'Tu',
   'board.owner.board': 'Board',

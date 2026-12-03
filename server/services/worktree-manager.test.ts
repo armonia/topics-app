@@ -160,6 +160,100 @@ describe("worktree-manager.del(): la cartella prima della riga", () => {
     expect(git(repo, "rev-parse", "--verify", "--quiet", "refs/heads/claude/desk-wt").code).toBe(0);
   }, 10_000);
 
+  // 2026-12-02 rule: automatic cleanups never throw away unmerged work.
+  const custodyRefs = (): string[] =>
+    git(repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/topics/archive/custody/").out.split("\n").filter(Boolean);
+
+  test("ramo con commit fuori da main: prima del -D automatico la ref di custodia punta alla testa", async () => {
+    const absPath = mount("lone-work");
+    writeFileSync(join(absPath, "lavoro.txt"), "solo qui\n");
+    git(absPath, "add", "-A");
+    git(absPath, "commit", "-q", "-m", "lavoro non unito");
+    const head = git(absPath, "rev-parse", "HEAD").out;
+    const { m, deleted } = manager({ id: "w5", absPath, branchName: "topics/lone-work" });
+
+    expect(await m.delete("w5")).toBe(true);
+
+    expect(deleted).toEqual(["w5"]);
+    expect(git(repo, "rev-parse", "--verify", "--quiet", "refs/heads/topics/lone-work").code).not.toBe(0);
+    const kept = custodyRefs();
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toMatch(/^refs\/topics\/archive\/custody\/topics\/lone-work\/\d{4}-\d{2}-\d{2}T\d{6}Z /);
+    expect(kept[0]!.split(" ")[1]).toBe(head);
+  }, 10_000);
+
+  test("modifica non committata: la rimozione automatica rifiuta, cartella riga e ramo restano", async () => {
+    const absPath = mount("dirty-work");
+    writeFileSync(join(absPath, "README.md"), "cambiato, mai committato\n");
+    const { m, deleted } = manager({ id: "w6", absPath, branchName: "topics/dirty-work" });
+
+    let thrown: unknown = null;
+    try { await m.delete("w6"); } catch (err) { thrown = err; }
+
+    expect(thrown).toBeInstanceOf(WorktreeOperationError);
+    expect(readFileSync(join(absPath, "README.md"), "utf-8")).toBe("cambiato, mai committato\n");
+    expect(deleted).toEqual([]);
+    expect(git(repo, "rev-parse", "--verify", "--quiet", "refs/heads/topics/dirty-work").code).toBe(0);
+  }, 10_000);
+
+  test("solo scarti degli strumenti (.topics-daemon/, graphify-out/): la rimozione automatica procede", async () => {
+    const absPath = mount("junk-only");
+    mkdirSync(join(absPath, ".topics-daemon"), { recursive: true });
+    writeFileSync(join(absPath, ".topics-daemon", "pid"), "123\n");
+    mkdirSync(join(absPath, "graphify-out"), { recursive: true });
+    writeFileSync(join(absPath, "graphify-out", "g.json"), "{}\n");
+    const { m, deleted } = manager({ id: "w9", absPath, branchName: "topics/junk-only" });
+
+    expect(await m.delete("w9")).toBe(true);
+
+    expect(existsSync(absPath)).toBe(false);
+    expect(deleted).toEqual(["w9"]);
+  }, 10_000);
+
+  test("rinomina in stage da uno scarto a un file vero: la rimozione automatica rifiuta", async () => {
+    const absPath = mount("junk-rename");
+    mkdirSync(join(absPath, "graphify-out"), { recursive: true });
+    writeFileSync(join(absPath, "graphify-out", "a"), "lavoro vero\n");
+    git(absPath, "add", "-A");
+    git(absPath, "commit", "-q", "-m", "scarto tracciato");
+    expect(git(absPath, "mv", "graphify-out/a", "real.ts").code).toBe(0);
+    const { m, deleted } = manager({ id: "w10", absPath, branchName: "topics/junk-rename" });
+
+    let thrown: unknown = null;
+    try { await m.delete("w10"); } catch (err) { thrown = err; }
+
+    expect(thrown).toBeInstanceOf(WorktreeOperationError);
+    expect(readFileSync(join(absPath, "real.ts"), "utf-8")).toBe("lavoro vero\n");
+    expect(deleted).toEqual([]);
+  }, 10_000);
+
+  test("lo scarto esplicito dell'umano (discard) resta com'era: cartella sporca e ramo vanno", async () => {
+    const absPath = mount("human-discard");
+    writeFileSync(join(absPath, "README.md"), "da buttare\n");
+    const { m, deleted } = manager({ id: "w7", absPath, branchName: "topics/human-discard" });
+
+    expect(await m.delete("w7", { discard: true })).toBe(true);
+
+    expect(existsSync(absPath)).toBe(false);
+    expect(deleted).toEqual(["w7"]);
+    expect(git(repo, "rev-parse", "--verify", "--quiet", "refs/heads/topics/human-discard").code).not.toBe(0);
+    expect(custodyRefs()).toEqual([]);
+  }, 10_000);
+
+  test("ramo gia' in main: si cancella come prima, nessuna ref di custodia", async () => {
+    const absPath = mount("landed");
+    writeFileSync(join(absPath, "f.txt"), "unito\n");
+    git(absPath, "add", "-A");
+    git(absPath, "commit", "-q", "-m", "unito");
+    expect(git(repo, "merge", "-q", "--ff-only", "topics/landed").code).toBe(0);
+    const { m } = manager({ id: "w8", absPath, branchName: "topics/landed" });
+
+    expect(await m.delete("w8")).toBe(true);
+
+    expect(git(repo, "rev-parse", "--verify", "--quiet", "refs/heads/topics/landed").code).not.toBe(0);
+    expect(custodyRefs()).toEqual([]);
+  }, 10_000);
+
   test("isMaterialising: vera finche' la closure di create() non si e' chiusa, poi falsa", async () => {
     let row: Worktree | null = null;
     // The worktree root is read at construction: the variable goes FIRST.
