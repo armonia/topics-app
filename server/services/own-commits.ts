@@ -47,6 +47,11 @@ export interface GitRunEnv {
   env?: Record<string, string>;
   /** Fed to git's stdin (see `RunGitOptions.stdin`). */
   stdin?: string;
+  /**
+   * Deadline for this call, in ms. Default `SPAWN_TIMEOUT.query`: right for a
+   * question, too short for work that reads a whole bundle on a loaded machine.
+   */
+  timeoutMs?: number;
 }
 
 /**
@@ -100,7 +105,7 @@ export async function defaultRunGit(cwd: string, args: string[], opts?: GitRunEn
   // A timeout is not "exit 1": `commitIsIn` reads 1 as "verified outside" and
   // acts on it, while "could not answer" must stay `null`. `runGit` answers 124.
   return runGit(cwd, args, {
-    timeoutMs: SPAWN_TIMEOUT.query,
+    timeoutMs: opts?.timeoutMs ?? SPAWN_TIMEOUT.query,
     ...(opts?.env ? { env: opts.env } : {}),
     ...(opts?.stdin !== undefined ? { stdin: opts.stdin } : {}),
   });

@@ -18,6 +18,7 @@ import type { Dict } from './i18n-types';
 import SPEND_EN from './i18n-spend-en';
 import CHAT_EN from './i18n-chat-en';
 import FIND_EN from './i18n-find-en';
+import TASK_MODEL_EN from './i18n-task-model-en';
 import ATTENTION_EN from './i18n-attention-en';
 import SYSTEM_HEALTH_EN from './i18n-system-health-en';
 import PROCESSES_EN from './i18n-processes-en';
@@ -27,6 +28,7 @@ const EN = {
   ...SPEND_EN,
   ...CHAT_EN,
   ...FIND_EN,
+  ...TASK_MODEL_EN,
   ...ATTENTION_EN,
   ...SYSTEM_HEALTH_EN,
   ...PROCESSES_EN,

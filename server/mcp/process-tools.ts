@@ -34,8 +34,14 @@ export async function callListProcesses(
   return withPorts(scripts.map((s: ScriptRow) => {
     const ports = Array.isArray(s.ports) && s.ports.length ? ` ports=${s.ports.join(",")}` : "";
     const exit = s.exitCode !== undefined && s.exitCode !== null ? ` exit=${s.exitCode}` : "";
-    return `[${s.status}] ${s.scriptName} id=${s.processId} pid=${s.pid ?? "?"}${ports}${exit}`;
+    const capped = s.timedOut ? " stopped-by-time-cap" : "";
+    return `[${s.status}] ${s.scriptName} id=${s.processId} pid=${s.pid ?? "?"}${ports}${exit}${capped}`;
   }).join("\n"));
+}
+
+/** The outcome line when the time cap stopped the command: what to do instead of waiting longer. */
+function capStopNote(minutes: number | undefined): string {
+  return minutes ? `\n[stopped by the time cap after ${minutes} minutes: shorten it (run parts in parallel, offload, cut slow tests) or, if it waits for a time or an event, schedule it (schedule)]` : "";
 }
 
 export async function callReadProcessOutput(
@@ -59,7 +65,7 @@ export async function callReadProcessOutput(
   }
   const exit = body?.exitCode !== undefined && body?.exitCode !== null ? ` exit=${body.exitCode}` : "";
   const footer = `[offset=${body?.offset ?? 0} status=${body?.status ?? "?"}${body?.done ? " done" : ""}${exit}]`;
-  return `${head}${output}\n${footer}`;
+  return `${head}${output}\n${footer}${capStopNote(body?.capStopMinutes)}`;
 }
 
 /**
@@ -112,7 +118,7 @@ export async function callWaitForProcess(
       ? `matched after ${secs}s · ${ended ? `finished · status=${body.status}${exit}` : "still running"}`
       : `STILL RUNNING after ${secs}s (not an error) · call wait_for_process again with offset=${body?.offset ?? 0}`;
   const lost = body?.truncatedLines ? ` dropped=${body.truncatedLines}` : "";
-  return `${head}${output}\n[reason=${reason} offset=${body?.offset ?? 0}${lost}] ${verdict}`;
+  return `${head}${output}\n[reason=${reason} offset=${body?.offset ?? 0}${lost}] ${verdict}${capStopNote(body?.capStopMinutes)}`;
 }
 
 export async function callStopProcess(
