@@ -205,7 +205,7 @@ impl Snapshot {
             automations: http_get(base, "/api/automations/summary"),
             live,
             gates: http_get(base, "/api/gates"),
-            machines: http_get(base, "/api/machines"),
+            machines: crate::tray_quota::last_good_machines(http_get(base, "/api/machines")),
             primary_machines: crate::tray_menu_actions::daemon_get("/api/machines"),
             trust: http_get(base, "/api/mac/trust"),
             cpu: cpu_by_pid(),
