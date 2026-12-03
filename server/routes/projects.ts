@@ -47,6 +47,7 @@ import type { Database } from "bun:sqlite";
 import { projectIdOfFolder } from "../usage/project-folders";
 import { readProjectLimit, setProjectLimit } from "../usage/project-limit";
 import { QUOTA_LIMIT_CHOICES } from "../../shared/usage-shapes";
+import { unpinProjectFromUiState } from "./topics-ui-state";
 
 /** `project:quota` to everyone (no path or name in the payload, same shape rule as `project:deleted`). */
 export function broadcastQuotaState(ctx: AppContext, projectId: string, points24h: number | null): void {
@@ -640,7 +641,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
             const doomed = projectStore.get(idParams.id);
             const ok = projectStore.delete(idParams.id);
             if (!ok) return errorResponse(404, "Project not found");
-            if (doomed) { unwatchGitDir(doomed.path); unwatchProjectFiles(doomed.path); }
+            if (doomed) { unwatchGitDir(doomed.path); unwatchProjectFiles(doomed.path); unpinProjectFromUiState(db, broadcastToAll, doomed.path); }
             // L'unico che resta su `broadcastToAll`: porta il solo id, cioè è già
             // la forma ridotta che le altre tre assumono per chi non vede. E la
             // riga non c'è più: non ci sarebbe niente da valutare.
@@ -667,6 +668,8 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
         if (prima && !visibile(req, prima)) return errorResponse(404, "Project not found");
         const project = projectStore.archive(params.id);
         if (!project) return errorResponse(404, "Project not found");
+        // An archived project must leave the sidebar: its pin would keep the row alive.
+        unpinProjectFromUiState(db, broadcastToAll, project.path);
         emit("project:archived", project);
         return json(project);
       }
