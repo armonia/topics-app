@@ -10,7 +10,7 @@ import { listWouldRun } from "./shadow";
 import type { Database } from "bun:sqlite";
 import { firstOccurrence, nextOccurrence, ScheduleError, validateSchedule, zoneUsedBy, type JobSchedule } from "../../shared/schedule";
 import { normalizeCommandAction } from "./command-spec";
-import { normalizeAgentAction } from "./agent-action";
+import { normalizeAgentAction, type KnownAgentChoices } from "./agent-action";
 import { deviceTimeZone } from "../lib/device-time-zone";
 import { parseJob, parseRun, type ScheduledJob, type JobAction, type JobPolicy, type RunRow, type ScheduledJobRow } from "./store";
 
@@ -39,6 +39,8 @@ export interface JobsServiceOptions {
   agentJobMode?: () => "ask" | "auto";
   /** Called once for a job an agent created that was put in pause, so the person is told. */
   onPausedByAgent?: (job: { id: string; name: string }) => void;
+  /** Ids an agent job may name (registry agents, known models); absent = any value is accepted. Unknown id = 400 with the name. */
+  knownChoices?: KnownAgentChoices;
   /** Called when a job is turned off or deleted, so its last chat can be archived (R20). */
   onTurnedOff?: (job: ScheduledJob) => void;
 }
@@ -127,7 +129,7 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
   function parseAction(value: unknown): JobAction {
     const kind = (value as { kind?: unknown } | null)?.kind;
     if (kind !== "command" && kind !== "agent") throw new JobsError("Only the command and agent actions can be created here for now.");
-    try { return kind === "agent" ? normalizeAgentAction(value) : normalizeCommandAction(value); }
+    try { return kind === "agent" ? normalizeAgentAction(value, options.knownChoices) : normalizeCommandAction(value); }
     catch (error) { throw error instanceof ScheduleError ? new JobsError(error.message) : error; }
   }
 
@@ -219,6 +221,11 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       if (kindOf(schedule) !== kindOf(current.schedule)) throw new JobsError("A job cannot change between recurring and one-time.");
       const action = input.action === undefined ? current.action : parseAction(input.action);
       if (action.kind !== current.action.kind) throw new JobsError("A job cannot change the kind of its action.");
+      // A kept chat lives in its agent's workspace: moving the job to another agent would keep running in the old one.
+      if (action.kind === "agent" && current.action.kind === "agent" && action.chatMode === "keep"
+        && (action.agentId ?? "") !== (current.action.agentId ?? "")) {
+        throw new JobsError("A job that keeps its chat cannot change agent: create a new job, or switch it to a fresh chat first.");
+      }
       const projectId = input.projectId === undefined ? current.projectId : projectOf(input.projectId);
       checkWhere(projectId, action);
       const enabled = input.enabled === undefined ? current.enabled : input.enabled;
