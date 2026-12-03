@@ -252,6 +252,25 @@ describe("newProjectParentDir", () => {
     )).toBe("/Users/x/Projects");
   });
 
+  it("temporary folders never win the vote, however many chats live there", () => {
+    // Live on 2026-12-02: 38 chats rooted in /tmp scratch clones outvoted the
+    // 31 projects in ~/Projects, so create_project scaffolded /tmp/pawmart-remake,
+    // a folder macOS empties on its own.
+    expect(newProjectParentDir(
+      [
+        "/tmp/mc-a", "/tmp/mc-b", "/tmp/mc-c",
+        "/private/tmp/scratch-a", "/private/tmp/scratch-b", "/private/tmp/scratch-c",
+        "/var/folders/d8/abc/T/run-a", "/var/folders/d8/abc/T/run-b", "/var/folders/d8/abc/T/run-c",
+        "/Users/x/Projects/alpha",
+        "/Users/x/Projects/beta",
+      ],
+      deps,
+    )).toBe("/Users/x/Projects");
+    expect(newProjectParentDir(["/tmp/mc-a", "/tmp/mc-b"], deps)).toBe(deps.workspaceDir);
+    // An app that itself runs from a scratch dir (tests, isolated e2e server) keeps them eligible.
+    expect(newProjectParentDir(["/tmp/run/a", "/tmp/run/b"], { ...deps, workspaceDir: "/tmp/app/workspace" })).toBe("/tmp/run");
+  });
+
   it("una cartella IMMAGINARIA non è un bersaglio: si ricade sul workspace", () => {
     const real = new Set(["/Users/x/lab"]);
     const withDisk = { ...deps, exists: (p: string) => real.has(p) };
