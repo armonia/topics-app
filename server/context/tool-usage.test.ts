@@ -44,9 +44,9 @@ describe("readTranscriptUsage", () => {
       JSON.stringify({ type: "user", entrypoint: "cli", message: { content: "<command-name>/review</command-name>" } }),
       '{"broken',
     ]);
-    const { names, entrypoint } = await readTranscriptUsage(path);
+    const { names, entryPoint } = await readTranscriptUsage(path);
     expect(names.sort()).toEqual(["Read", "Skill", "Skill:docx", "Skill:review"]);
-    expect(entrypoint).toBe("cli");
+    expect(entryPoint).toBe("cli");
   });
 });
 
