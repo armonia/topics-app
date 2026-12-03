@@ -36,15 +36,13 @@ async function openProjectMenu(page: Page, name: string) {
 test.describe("consumption limit photos", () => {
   let scene: Scene | null = null;
 
-  test.beforeAll(async ({ request }) => {
-    scene = await seedScene(request, `${canonicalTmpRoot()}/e2e-quota-photos-${Date.now().toString(36)}`);
-  });
-  test.afterAll(async ({ request }) => { await scene?.cleanup(request); });
+  // A fresh scene per test: a written limit row is a choice that cannot be unwritten, and «before» needs a project nobody configured.
   test.beforeEach(async ({ request }) => {
-    if (!scene) return;
+    scene = await seedScene(request, `${canonicalTmpRoot()}/e2e-quota-photos-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`);
     await resetPaneStore(request, []);
     await openSceneInSidebar(request, scene);
   });
+  test.afterEach(async ({ request }) => { await scene?.cleanup(request); scene = null; });
 
   for (const { w, h } of WIDTHS) {
     test(`project menu before and after choosing 10% at ${w}px`, async ({ page }, testInfo) => {
@@ -62,8 +60,6 @@ test.describe("consumption limit photos", () => {
       await expect(limit.getByRole("radio", { name: "10%" })).toHaveAttribute("aria-checked", "true");
       await page.screenshot({ path: testInfo.outputPath(`menu-after-${w}.png`) });
       await testInfo.attach(`menu-after-${w}`, { path: testInfo.outputPath(`menu-after-${w}.png`), contentType: "image/png" });
-      // Leave the project without a limit for the next width.
-      await limit.getByRole("radio").first().click();
     });
 
     test(`Settings default field at ${w}px`, async ({ page }, testInfo) => {
