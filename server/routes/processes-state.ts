@@ -111,6 +111,10 @@ export interface CommandMeta {
   wake: boolean;
   /** Stopped from the panel or with `stop_process`: «stopped», no wake. */
   stopped?: boolean;
+  /** The wrapper's time cap in minutes, 0 or absent = none. Fixed at the start: the deadline is startedAt + this, wherever the server is. */
+  capMinutes?: number;
+  /** The cap stopped it (the wrapper wrote the `.timeout` mark): the agent is told so, not just «exit 143». */
+  timedOut?: boolean;
   /** The owned group is receiving TERM and may still be alive. */
   closing?: boolean;
   /** The group could not be verified dead; the row remains live. */

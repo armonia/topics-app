@@ -226,7 +226,9 @@ export const TASKS_DDL = `CREATE TABLE IF NOT EXISTS tasks (
   -- 20261129050000: the zero-job CI reruns asked for the delivered commit.
   ci_rerun_commit TEXT,
   ci_rerun_tries INTEGER NOT NULL DEFAULT 0,
-  ci_rerun_at INTEGER NOT NULL DEFAULT 0
+  ci_rerun_at INTEGER NOT NULL DEFAULT 0,
+  -- 20261129120000: when the brief of that run was cut.
+  node_run_briefed_at TEXT
 )`;
 
 /**
@@ -315,7 +317,9 @@ export const APP_SETTINGS_DDL = `CREATE TABLE IF NOT EXISTS app_settings (
   worktree_abandon_days INTEGER,
   claude_worktree_hooks TEXT,
   worktree_quarantine_days INTEGER,
-  time_zone TEXT
+  command_max_minutes INTEGER,
+  time_zone TEXT,
+  task_subagent_model TEXT
 );
 INSERT OR IGNORE INTO app_settings (id, auto_dispatch) VALUES (1, 0);`;
 

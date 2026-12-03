@@ -44,7 +44,7 @@
 import { agentAskInThread, askNeedsPerson, type PersonPath } from "../../shared/workflow";
 import { whoCloses } from "../../shared/task-labels";
 import { commentAuthorLabel } from "../../shared/comment-author";
-import { isCiEvidenceCheck, isThreadSpeech, type CheckRun } from "../../shared/board";
+import { isCiEvidenceCheck, isPersonSpeech, isThreadSpeech, type CheckRun } from "../../shared/board";
 
 /** What the verdict reads off the card, and nothing else. */
 export interface AutoLandCard {
@@ -165,10 +165,7 @@ export function autoLandVerdict(
  * With no review stamp, only a person speaking LAST counts.
  */
 function personSpokeSinceReview(reviewAt: string | null, thread: ReadonlyArray<AutoLandComment>): boolean {
-  const byPerson = (c: AutoLandComment) => {
-    const who = commentAuthorLabel(c.author).kind;
-    return isThreadSpeech(c) && !c.quiet && (who === "user" || who === "guest");
-  };
+  const byPerson = isPersonSpeech;
   if (reviewAt) return thread.some((c) => byPerson(c) && !!c.createdAt && c.createdAt >= reviewAt);
   for (let i = thread.length - 1; i >= 0; i--) {
     const c = thread[i]!;

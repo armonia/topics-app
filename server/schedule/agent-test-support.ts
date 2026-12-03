@@ -12,7 +12,7 @@ export function fakeChatDoor() {
   const archived = new Set<string>();
   const stopped: string[] = [];
   const openQuestions = new Set<string>();
-  const sent: Array<{ sessionKey: string; clientMessageId: string; prompt: string }> = [];
+  const sent: Array<{ sessionKey: string; clientMessageId: string; prompt: string; model?: string }> = [];
   let nextSession = 0;
   let busyOnce = false;
   let failing = 0;
@@ -20,7 +20,7 @@ export function fakeChatDoor() {
   const door: AgentChatDoor = {
     route(req) {
       if (failing > 0) { failing -= 1; return Promise.reject(new Error("network down")) as never; }
-      return req.json().then((body: { sessionKey: string; clientMessageId: string; messages: Array<{ content: string }> }) => {
+      return req.json().then((body: { sessionKey: string; clientMessageId: string; messages: Array<{ content: string }>; model?: string }) => {
         const turns = chats.get(body.sessionKey) ?? new Map();
         chats.set(body.sessionKey, turns);
         if (turns.has(body.clientMessageId)) {
@@ -30,7 +30,7 @@ export function fakeChatDoor() {
           busyOnce = false;
           return new Response(JSON.stringify({ error: "a response is already streaming for this session", code: "stream_in_flight" }), { status: 409 });
         }
-        sent.push({ sessionKey: body.sessionKey, clientMessageId: body.clientMessageId, prompt: body.messages.at(-1)?.content ?? "" });
+        sent.push({ sessionKey: body.sessionKey, clientMessageId: body.clientMessageId, prompt: body.messages.at(-1)?.content ?? "", model: body.model });
         turns.set(body.clientMessageId, { open: true, text: null });
         return new Response(JSON.stringify({ ok: true }), { status: 200 });
       }) as never;
