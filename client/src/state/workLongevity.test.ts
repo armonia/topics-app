@@ -102,6 +102,18 @@ describe('deriveSubjectTime — quale tempo mostrare', () => {
     expect(t).toEqual({ kind: 'working', ms: 4 * M, approx: true });
   });
 
+  it('in attesa di una risposta e\' un tempo DIVERSO: parte dalla domanda, non dal turno', () => {
+    const t = deriveSubjectTime(
+      { working: false, since: NOW - 12 * M, turnSince: NOW - 40 * M, tier: 'input' },
+      NOW - 2 * M,
+      NOW,
+    );
+    expect(t).toEqual({ kind: 'waiting', ms: 12 * M, approx: false });
+    const w = deriveSubjectTime({ working: true, since: NOW - 3_000, turnSince: NOW - 4 * M, tier: 'input' }, undefined, NOW);
+    expect(w?.kind).toBe('working');
+    expect(w?.ms).toBe(4 * M);
+  });
+
   it('da FERMA misura quanto fa che ha finito', () => {
     // Per una sessione parcheggiata `since` E' il momento in cui e' entrata in
     // quella fase, cioe' la fine del turno.
