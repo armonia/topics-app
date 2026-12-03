@@ -35,6 +35,7 @@ import { setProviderHold } from "../lib/provider-hold";
 import { BRANCH_NOWHERE_REASON, carriedBranch, UNPLANTED_DELIVERY_COMMIT } from "./branch-on-origin";
 import type { BundleReach } from "./branch-on-origin";
 import { defaultLifecycleHooks, type HookOutcome, type LifecycleHookRunner } from "./lifecycle-hooks";
+import { createLateCommentGate } from "./node-late-comment";
 import { nodeRunDescription, withNodeRunLanguage } from "./node-run-brief";
 import type { OutputLanguage } from "../../shared/types";
 import { createRunWithBundle } from "./node-bundle-ladder";
@@ -147,6 +148,7 @@ export interface NodeSlot {
   cancelReason?: "audit_binding_failed";
   /** Polls that saw the run in review with no branch and no reason (see `NODE_BRANCH_GRACE_POLLS`). */
   reviewWithoutBranch?: number;
+  briefedAt?: string; // see node-late-comment.ts
   /** Rounds in a row in which the old mirror of the previous delivery could not be cancelled. */
   retireFails?: number;
   /** Consecutive polls answered with a cloud account error (see `NODE_SETUP_POLLS`). Reset by any answer. */
@@ -388,9 +390,10 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
    */
   const lastNodeRun = {
     get: (taskId: string): string | null => svc.nodeRunOf(taskId),
-    set: (taskId: string, runId: string): void => svc.setNodeRun(taskId, runId),
+    set: (taskId: string, runId: string, briefedAt?: string): void => svc.setNodeRun(taskId, runId, briefedAt),
     delete: (taskId: string): void => svc.setNodeRun(taskId, null),
   };
+  const lateComment = createLateCommentGate(host, lastNodeRun);
   /**
    * One `node-run` hook at a time per machine. The hook wakes the machine and
    * syncs the repo over one tunnel: on 10/11 five cards for the PC ran it
@@ -733,6 +736,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         }
         lastNodeRun.delete(task.id);
       }
+      const briefedAt = new Date();
       const runInput: Parameters<typeof node.createRun>[0] = {
         baseUrl,
         token,
@@ -786,7 +790,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         } catch { return false; /* best-effort */ }
       };
       try {
-        lastNodeRun.set(task.id, runId);
+        lastNodeRun.set(task.id, runId, briefedAt.toISOString());
       } catch (err) {
         // The write is refused (the primary fence turns the DB read-only): the run is born over
         // there and nothing here points at it, so it is cancelled now or it works orphaned.
@@ -855,7 +859,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       }
       const slot = inFlight.get(task.id);
       if (slot) slot.node = {
-        machineId, baseUrl, token, runId, fails: 0, seen: new Set(), primed: false,
+        machineId, baseUrl, token, runId, fails: 0, seen: new Set(), primed: false, briefedAt: briefedAt.toISOString(),
         ...(policy ? { delegation: {
           capabilityId: policy.id,
           subjectPersonId: policy.initiatorPersonId,
@@ -863,6 +867,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         } } : {}),
       };
       emit(svc.setDispatchState({ taskId: task.id, state: CHIP_WORKING }));
+      lateComment.writeNote(task.id, runId);
       try {
         svc.addComment({
           taskId: task.id, author: "system", kind: "service",
@@ -1479,11 +1484,8 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
     inFlight.delete(taskId);
     try {
       svc.addComment({
-        taskId, author: "system", kind: "service",
-        replaces: NODE_OLD_MIRROR_NOTE,
-        content:
-          `${NODE_OLD_MIRROR_NOTE} (il nodo la conservava): l'ho cancellata, la card riparte da capo ` +
-          "con la discussione di adesso.",
+        taskId, author: "system", kind: "service", replaces: NODE_OLD_MIRROR_NOTE,
+        content: `${NODE_OLD_MIRROR_NOTE} (il nodo la conservava): l'ho cancellata, la card riparte da capo con la discussione di adesso.`,
       });
     } catch { /* dedupe/best-effort */ }
     try { releaseAndEmit({ taskId, requeue: true, rollbackAttempt: true }); }
@@ -1610,6 +1612,7 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
         await retireDoneRun(taskId, node);
         continue;
       }
+      if (report.status !== "review" && await lateComment.requeue(taskId, node)) continue;
       node.fails = 0;
       node.setupFails = 0;
       // The node just answered a poll: whatever closed the breaker before, it
@@ -1859,7 +1862,7 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
     const seen = new Set<string>();
     const mirrorNote = report.comments.find((c) => c.kind === "service" && c.content.startsWith("Card specchiata da "));
     if (mirrorNote) seen.add(mirrorNote.id);
-    slot.node = { machineId, baseUrl, token, runId, fails: 0, seen, primed: true, ...(delegation ? { delegation } : {}) };
+    slot.node = { machineId, baseUrl, token, runId, fails: 0, seen, primed: true, briefedAt: svc.nodeRunBriefedAt(task.id) ?? undefined, ...(delegation ? { delegation } : {}) };
     return "reattached";
   }
 

@@ -26,14 +26,17 @@ export const SCHEDULE_TOOLS = [
       properties: {
         name: { type: "string", description: "What the job does, in a few words, as the person will read it." },
         schedule: { type: "object", description: "cron {kind, expr, tz} | every {kind, minutes} | at {kind, at}." },
-        command: { type: "array", items: { type: "string" }, description: "The argv to run, for example ['bun','run','report']. No shell is involved." },
+        command: { type: "array", items: { type: "string" }, description: "The argv to run, for example ['bun','run','report']. No shell is involved. Give `prompt` instead for an agent job." },
+        prompt: { type: "string", description: "Makes this an agent job: the text an agent turn reads on every occurrence. Use instead of `command`." },
+        agent_id: { type: "string", description: "Agent job only: the registry agent that runs it. Omit for an ordinary chat of the project." },
+        model: { type: "string", description: "Agent job only: the model its turns use. Omit for the project's own choice. An unknown id is refused." },
         cwd: { type: "string", description: "Absolute directory to run in. Omit when project_id is given." },
         project_id: { type: "string", description: "The project the job belongs to; its directory is the default cwd." },
         stdin: { type: "string", description: "Optional text for the command's stdin." },
         timeout_sec: { type: "number", description: "Time limit in seconds. Default 3600." },
         deliver: { type: "object", description: "Optional {to:'owner'}: send the command's output to the destination the person configured." },
       },
-      required: ["name", "schedule", "command"],
+      required: ["name", "schedule"],
     },
     annotations: { ...WRITES, title: "Crea un lavoro programmato" },
   },
@@ -79,8 +82,14 @@ const line = (job: JobView) => `${job.id} · ${job.name} · ${job.enabled ? "on"
 
 export async function callCreateScheduledJob(args: ParsedArgs, input: Record<string, unknown>, fetchImpl: typeof fetch = fetch): Promise<string> {
   const name = need("create_scheduled_job", "name", input.name);
-  if (!Array.isArray(input.command) || !input.command.every((item) => typeof item === "string")) throw new Error("create_scheduled_job: 'command' must be a list of strings");
-  const action = {
+  const isAgent = typeof input.prompt === "string" && input.prompt.trim() !== "";
+  if (!isAgent && (!Array.isArray(input.command) || !input.command.every((item) => typeof item === "string"))) throw new Error("create_scheduled_job: 'command' must be a list of strings");
+  const action = isAgent ? {
+    kind: "agent", prompt: input.prompt,
+    ...(typeof input.agent_id === "string" && input.agent_id ? { agentId: input.agent_id } : {}),
+    ...(typeof input.model === "string" && input.model ? { model: input.model } : {}),
+    ...(typeof input.timeout_sec === "number" ? { timeoutMs: input.timeout_sec * 1000 } : {}),
+  } : {
     kind: "command", argv: input.command,
     ...(typeof input.cwd === "string" && input.cwd ? { cwd: input.cwd } : {}),
     ...(typeof input.stdin === "string" ? { stdin: input.stdin } : {}),

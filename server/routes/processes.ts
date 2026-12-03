@@ -262,6 +262,7 @@ export function createProcessesRouter(ctx: AppContext): RouteHandler {
     // goes to, or the one nobody can follow (chat-live-work).
     return {
       ...slice, done: sp.status !== "running", status: sp.status, exitCode: sp.exitCode, startedAt: sp.startedAt,
+      ...(sp.cmd?.timedOut && sp.cmd.capMinutes ? { capStopMinutes: sp.cmd.capMinutes } : {}),
       ...(sp.cmd?.follow ? { follows: sp.cmd.follow.path } : {}),
       ...(sp.cmd?.unfollowed ? { unfollowed: sp.cmd.unfollowed } : {}),
     };
@@ -601,7 +602,7 @@ export function createProcessesRouter(ctx: AppContext): RouteHandler {
           });
           // The turn is live while its watch is open (`closeWatchesOfSession`).
           if (outcome.status !== "running" && isWatchedBySession(sp.processId, sessionKey)) settleWakeReadInTurn(sp, sessionKey, ctx.db);
-          return json({ ...outcome, processId: sp.processId, scriptName: sp.scriptName });
+          return json({ ...outcome, processId: sp.processId, scriptName: sp.scriptName, ...(sp.cmd?.timedOut && sp.cmd.capMinutes ? { capStopMinutes: sp.cmd.capMinutes } : {}) });
         } finally {
           close();
           invalidateScriptsCache();
