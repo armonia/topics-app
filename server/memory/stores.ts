@@ -90,9 +90,15 @@ function readSafe(path: string): string {
   }
 }
 
+/** Claude Code's config folder: `CLAUDE_CONFIG_DIR` when set, as the CLI itself reads it, else `~/.claude`. */
+export function claudeConfigHome(home = homedir(), env: Record<string, string | undefined> = process.env): string {
+  const dir = env.CLAUDE_CONFIG_DIR?.trim();
+  return dir ? resolve(dir.replace(/^~(?=\/|$)/, home)) : join(home, ".claude");
+}
+
 /** Root Claude Code keeps its per-project transcripts and memory under. */
-export function claudeProjectsHome(home = homedir()): string {
-  return join(home, ".claude", "projects");
+export function claudeProjectsHome(home = homedir(), env: Record<string, string | undefined> = process.env): string {
+  return join(claudeConfigHome(home, env), "projects");
 }
 
 function frontMatterBlock(text: string): string {
