@@ -1007,3 +1007,12 @@ The senders already written in the text of past messages (`<messaggio da="…">`
 - **GIVEN** a session transcript and a subagent transcript of the same session
 - **WHEN** the ranking is built
 - **THEN** their tokens SHALL be summed on one row
+
+### Requirement: USAGE-30 — The weekly brake reads the usage hub's per-project budgets
+
+The weekly brake SHALL read the per-project budgets published by the usage hub, refuse a turn of a project that is over its share, and register a chat's new project on the hub with low priority and 5%. A snapshot older than the maximum age SHALL be ignored.
+
+#### Scenario: A project over its share is refused
+- **GIVEN** a fresh snapshot where a project has used more than its budget
+- **WHEN** a turn of that project is about to start
+- **THEN** the brake SHALL refuse it
