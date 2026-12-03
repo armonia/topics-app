@@ -31,7 +31,7 @@ const SIZE = {
   lg: 'h-9 gap-2 px-4 text-prose',
 } as const;
 
-export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailing, onClick, title, className, children }: {
+export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailing, onClick, title, expanded, className, children }: {
   variant?: Variant;
   size?: keyof typeof SIZE;
   icon?: LucideIcon;
@@ -40,6 +40,8 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
   /** `false` draws the button disabled: the action is not available here. */
   onClick?: Action;
   title?: string;
+  /** For a button that opens and closes a part of the page below it: whether that part is open. */
+  expanded?: boolean;
   className?: string;
   children: ReactNode;
 }) {
@@ -57,6 +59,7 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
       onClick={onClick || undefined}
       disabled={disabled && !explained}
       aria-disabled={explained || undefined}
+      aria-expanded={expanded}
       data-tip={title}
       className={clsx(
         'inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-lg font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',

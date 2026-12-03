@@ -127,6 +127,27 @@ pub fn http_get(base: &str, path: &str) -> Option<String> {
     http_get_bytes(base, path).map(|b| String::from_utf8_lossy(&b).into_owned())
 }
 
+/// The last `/api/machines` answer that arrived. A reading that times out (the service takes 11 s on a cache miss
+/// when the Mac is loaded, the tray waits 5) must not drop it: the server's caption in it is how the service's
+/// «Server Hetzner» card is recognised as the same server as the Topics node, and without it the menu shows two.
+static LAST_MACHINES: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+pub(crate) fn last_good_machines(live: Option<String>) -> Option<String> {
+    keep_last(&LAST_MACHINES, live)
+}
+
+/// The live answer when there is one (and `slot` keeps it), else the last one `slot` kept.
+pub(crate) fn keep_last(slot: &std::sync::Mutex<Option<String>>, live: Option<String>) -> Option<String> {
+    let Ok(mut last) = slot.lock() else { return live };
+    match live {
+        Some(body) => {
+            *last = Some(body.clone());
+            Some(body)
+        }
+        None => last.clone(),
+    }
+}
+
 /// The same GET for a body that is not text (a project's icon).
 pub fn http_get_bytes(base: &str, path: &str) -> Option<Vec<u8>> {
     let rest = base.strip_prefix("http://")?;

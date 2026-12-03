@@ -54,7 +54,7 @@ export const I18N_CATALOGUES = new Set([
   "client/src/lib/i18n-spend-it.ts", "client/src/lib/i18n-spend-en.ts",
   "client/src/lib/i18n-chat-it.ts",
   "client/src/lib/i18n-chat-en.ts",
-  "client/src/lib/i18n-find-it.ts",
+  "client/src/lib/i18n-find-it.ts", "client/src/lib/i18n-task-model-it.ts", "client/src/lib/i18n-task-model-en.ts",
   "client/src/lib/i18n-find-en.ts",
   "client/src/lib/i18n-attention-it.ts",
   "client/src/lib/i18n-attention-en.ts",

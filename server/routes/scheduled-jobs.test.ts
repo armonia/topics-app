@@ -25,12 +25,15 @@ beforeEach(() => {
   clock = { now: new Date("2026-01-01T08:50:00.000Z") };
   fake = fakeRunner();
   built = buildEngine(db, fake.runner, clock);
-  const jobs = createJobsService(db, { engine: built.engine, now: () => clock.now, projectPath: (id) => id === "proj" ? "/work/project" : null });
+  const jobs = createJobsService(db, {
+    engine: built.engine, now: () => clock.now, projectPath: (id) => id === "proj" ? "/work/project" : null,
+    knownChoices: { agents: () => ["known-agent"] },
+  });
   const ctx = { json: (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } }) } as unknown as AppContext;
   router = createScheduledJobsRouter(ctx, jobs, {
     pauseStarts: () => built.engine.pauseStarts(), resumeStarts: () => built.engine.resumeStarts(),
     isPaused: () => built.engine.isPaused(), inFlight: () => built.engine.inFlight(),
-  });
+  }, async () => ["known-model"]);
 });
 
 async function call(method: string, path: string, body?: unknown): Promise<{ status: number; data: any }> {
@@ -204,5 +207,45 @@ describe("guests", () => {
   test("the path is not on the guest allowlist: the gate answers 403 before any router", () => {
     expect(isGuestAllowedPath("/api/scheduled-jobs")).toBe(false);
     expect(isGuestAllowedPath("/api/scheduled-jobs/abc/run")).toBe(false);
+  });
+});
+
+describe("an agent job's agent and model", () => {
+  const agentJob = (extra: Record<string, unknown>) => create({ action: { kind: "agent", prompt: "Do it.", ...extra } });
+
+  test("a known agent and model are kept on the job", async () => {
+    const { status, data } = await agentJob({ agentId: "known-agent", model: "known-model" });
+    expect(status).toBe(201);
+    expect(data.action).toMatchObject({ agentId: "known-agent", model: "known-model" });
+  });
+
+  test("none given = none stored, as before", async () => {
+    const { data } = await agentJob({});
+    expect(data.action.agentId).toBeUndefined();
+    expect(data.action.model).toBeUndefined();
+  });
+
+  test("an unknown agent is a 400 that names it", async () => {
+    const { status, data } = await agentJob({ agentId: "ghost" });
+    expect(status).toBe(400);
+    expect(data.error).toContain("ghost");
+  });
+
+  test("an unknown model is a 400 that names it, on create and on change", async () => {
+    const bad = await agentJob({ model: "no-such-model" });
+    expect(bad.status).toBe(400);
+    expect(bad.data.error).toContain("no-such-model");
+    const good = (await agentJob({})).data;
+    const patched = await call("PATCH", `/api/scheduled-jobs/${good.id}`, { action: { kind: "agent", prompt: "Do it.", model: "no-such-model" } });
+    expect(patched.status).toBe(400);
+  });
+
+  test("a job that keeps its chat cannot change agent; a fresh one can", async () => {
+    const kept = (await agentJob({ chatMode: "keep", agentId: "known-agent" })).data;
+    const refused = await call("PATCH", `/api/scheduled-jobs/${kept.id}`, { action: { kind: "agent", prompt: "Do it.", chatMode: "keep" } });
+    expect(refused.status).toBe(400);
+    const fresh = (await agentJob({ agentId: "known-agent" })).data;
+    const moved = await call("PATCH", `/api/scheduled-jobs/${fresh.id}`, { action: { kind: "agent", prompt: "Do it." } });
+    expect(moved.status).toBe(200);
   });
 });

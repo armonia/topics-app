@@ -28,6 +28,7 @@ import { readIdentity, registryHome } from "../agents/registry";
 import { readJson as readJsonFile, safeWrite } from "../agents/config-files";
 import { assemblePersona } from "../agents/persona";
 import type { RegistryIssue } from "../../shared/agents-health";
+import { ownedByTopics, ownedByTopicsMessage } from "../schedule/ownership";
 import type { AppContext, RouteHandler } from "../types";
 
 export type AgentId = string;
@@ -315,12 +316,12 @@ function workspaceOf(p: Paths, agentId: string): string | null {
   return typeof ws === "string" ? p.expand(ws) : null;
 }
 
-export function createAgentConfigRouter(ctx: Pick<AppContext, "json">, paths: () => Paths = () => defaultPaths()): RouteHandler {
+export function createAgentConfigRouter(ctx: Pick<AppContext, "json"> & Partial<Pick<AppContext, "db">>, paths: () => Paths = () => defaultPaths()): RouteHandler {
   let health: { at: number; text: string; ok: boolean } | null = null;
   return async function agentConfigRouter(req, url, pathname, method) {
     if (!pathname.startsWith("/api/agent-config")) return null;
     const p = paths();
-    // GET /api/agent-config/persona?agent=<id>[&walled=1] — the assembled
+    // GET /api/agent-config/persona?agent=<id>[&walled=1][&owner=1&private=1] — the assembled
     // persona (base → rules → profile → identity → agent; walled guests get
     // identity and profile only), with the token weight of each layer. Used
     // by the channel engine instead of reading the four files itself, and by
@@ -329,7 +330,10 @@ export function createAgentConfigRouter(ctx: Pick<AppContext, "json">, paths: ()
       const agentId = url.searchParams.get("agent") ?? "";
       const ws = agentId ? workspaceOf(p, agentId) : null;
       if (!ws) return ctx.json({ error: "unknown agent" }, 404);
-      return ctx.json(assemblePersona(agentId, ws, p, { walled: url.searchParams.get("walled") === "1" }));
+      const flag = (k: string) => url.searchParams.get(k) === "1";
+      const engine: Json = existsSync(join(p.home, "engine.json")) ? readJson(join(p.home, "engine.json")) : {};
+      const ownerContext = engine.agents?.[agentId]?.owner;
+      return ctx.json(assemblePersona(agentId, ws, p, { walled: flag("walled"), owner: flag("owner"), private: flag("private"), ownerContext }));
     }
     if (method === "GET" && pathname === "/api/agent-config") {
       if (!existsSync(join(p.home, "config.json"))) return ctx.json({ agents: [], issues: [], health: null });
@@ -348,6 +352,10 @@ export function createAgentConfigRouter(ctx: Pick<AppContext, "json">, paths: ()
     if (!["chat", "job", "persona", "route"].includes(kind)) return null;
     let body: Json;
     try { body = await req.json(); } catch { return ctx.json({ error: "invalid JSON body" }, 400); }
+    // R33: the edit would switch a job on again in the old scheduler while Topics already runs it.
+    if (kind === "job" && ctx.db && typeof body.id === "string" && ownedByTopics(ctx.db, body.id)) {
+      return ctx.json({ error: ownedByTopicsMessage(body.id) }, 409);
+    }
     try {
       const res = applyEdit(p, { ...body, kind } as Edit);
       const service = res.restart ? await reload(p) : "live";
