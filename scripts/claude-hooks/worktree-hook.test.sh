@@ -42,6 +42,8 @@ lock_of() { git -C "$repo" worktree list --porcelain | awk -v p="$(native "$1")"
 #   commit-tree  the snapshot of uncommitted work cannot be written
 #   add-fail     `worktree add` fails and the hook lives on
 #   status       `git status` fails, as on a corrupt index
+#   busy         two `worktree add|lock` at the same time: the second fails, as
+#                git does on a ref or admin lock held by another process
 real_git="$(command -v git)"
 mkdir -p "$tmp/gitshim"
 cat > "$tmp/gitshim/git" <<EOF
@@ -60,6 +62,11 @@ for a in "\$@"; do
   esac
   prev="\$a"
 done
+case "\${SHIM_FAIL:-}:\$*" in
+  *busy:*"worktree add"*|*busy:*"worktree lock"*)
+    mkdir "$tmp/shim-busy" 2>/dev/null || { echo "fatal: another git process is running" >&2; exit 128; }
+    sleep 1; "$real_git" "\$@"; _rc=\$?; rmdir "$tmp/shim-busy"; exit \$_rc ;;
+esac
 exec "$real_git" "\$@"
 EOF
 chmod +x "$tmp/gitshim/git"
@@ -110,8 +117,9 @@ ok "remove from the session that made it: exit 0" "$?" 0
 ok "remove from the session that made it: the folder is gone" "$(there "$a_path")" "gone"
 
 # --- two creates at once, same name: each gets a worktree ----------------------
-for s in 1 2 3; do payload race "s-race-$s" | sh "$hook" create >"$tmp/race$s" 2>/dev/null & eval "race_pid$s=\$!"; done
+for s in 1 2 3; do payload race "s-race-$s" | sh "$hook" create >"$tmp/race$s" 2>"$tmp/race$s.err" & eval "race_pid$s=\$!"; done
 race_codes=""; for s in 1 2 3; do eval "wait \"\$race_pid$s\""; race_codes="$race_codes$?"; done
+[ "$race_codes" = 000 ] || cat "$tmp"/race?.err >&2
 ok "three creates at once: all exit 0" "$race_codes" "000"
 ok "three creates at once: three folders" \
   "$(for s in 1 2 3; do tail -n 1 "$tmp/race$s"; done | sort | tr '\n' ' ')" \
@@ -119,6 +127,16 @@ ok "three creates at once: three folders" \
 ok "three creates at once: three worktrees, one branch each" \
   "$(for s in 1 2 3; do git -C "$(tail -n 1 "$tmp/race$s")" symbolic-ref --short HEAD 2>/dev/null; done | sort | tr '\n' ' ')" \
   "worktree-race worktree-race-2 worktree-race-3 "
+
+# Stessa gara con un git che non regge due add insieme: il lock del hook deve
+# coprire scelta del nome, add e lock, o una delle tre esce 1 (CI di main, 12/2026).
+for s in 1 2 3; do payload busy "s-busy-$s" | with_git busy sh "$hook" create >"$tmp/busy$s" 2>"$tmp/busy$s.err" & eval "busy_pid$s=\$!"; done
+busy_codes=""; for s in 1 2 3; do eval "wait \"\$busy_pid$s\""; busy_codes="$busy_codes$?"; done
+[ "$busy_codes" = 000 ] || cat "$tmp"/busy?.err >&2
+ok "three creates, git busy: all exit 0" "$busy_codes" "000"
+ok "three creates, git busy: three folders" \
+  "$(for s in 1 2 3; do tail -n 1 "$tmp/busy$s"; done | sort | tr '\n' ' ')" \
+  "$(native "$root/demo-repo/busy") $(native "$root/demo-repo/busy-2") $(native "$root/demo-repo/busy-3") "
 
 # --- a failed lock rolls back only what this run made --------------------------
 # worktree-keep carries a commit nobody pushed, left by an earlier session.

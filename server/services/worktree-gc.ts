@@ -122,6 +122,19 @@ function isAbandoned(input: WorktreeReapInput): boolean {
   return true;
 }
 
+/** Reason of the free-checkout of a review card already on main: the caller checks ignored files first and tells the card why. */
+export const REVIEW_ON_MAIN_REASON = "card in review con il ramo già su main: checkout liberato, branch conservato";
+
+/**
+ * A review card no longer owns its folder when everything the folder holds is
+ * already on main: no uncommitted change, folder still registered, own branch
+ * still alive (the free-checkout keeps it).
+ */
+function isReviewAlreadyOnMain(input: WorktreeReapInput): boolean {
+  return input.taskStatus === "review" && !input.taskArchived && input.mergedIntoMain
+    && !input.hasRealDirt && !input.unregistered && input.mode === "branch" && !input.branchGone;
+}
+
 /**
  * The safety contract. Pure. Order matters — each guard is a reason NOT to
  * destroy, checked before any reap is allowed.
@@ -135,6 +148,12 @@ export function decideWorktreeReap(input: WorktreeReapInput): WorktreeReapDecisi
     // so this frees a checkout and never a commit.
     if (isAbandoned(input)) {
       return { action: "abandon", reason: `task fermo in 'in_progress' da ${Math.floor(input.idleDays!)} giorni` };
+    }
+    // A review card whose branch is already on main, with a clean folder: the
+    // checkout is a spare copy of what main holds (5 cases, ~3 GB on 2026-12-01).
+    // The folder goes, the branch stays, the card keeps its status.
+    if (isReviewAlreadyOnMain(input)) {
+      return { action: "free-checkout", reason: REVIEW_ON_MAIN_REASON };
     }
     return { action: "keep", reason: `task '${input.taskStatus}' attivo` };
   }
@@ -460,6 +479,11 @@ export interface WorktreeGcDeps {
    */
   freeCheckout?: (worktreeId: string) => Promise<boolean>;
   /**
+   * Why a review card's folder must stay for its own ignored files
+   * (`server/lib/own-ignored-file.ts`), or null. Absent = the review free-checkout never runs.
+   */
+  ownIgnored?: (wt: GcWorktree) => Promise<string | null>;
+  /**
    * Surface a refused reap on the task itself (a system comment). A branch kept
    * because its content never reached main is exactly the failure that went
    * unnoticed for 8 days — it must be visible where the human looks.
@@ -608,7 +632,7 @@ export async function sweepWorktrees(deps: WorktreeGcDeps): Promise<WorktreeGcSu
    * «liberato lo spazio» e «perso il lavoro» si assomigliano troppo. Restituisce
    * `false` quando non si è potuto fare, così il chiamante ripiega su `keep`.
    */
-  async function freeCheckout(wt: GcWorktree, taskId: string | null, reason: string): Promise<boolean> {
+  async function freeCheckout(wt: GcWorktree, taskId: string | null, reason: string, opts: { note?: string } = {}): Promise<boolean> {
     if (!deps.freeCheckout) return false;
     // PRIMA di liberare, non dopo: dopo, il ramo non è più nominabile da nessuno
     // (la riga `worktrees` sparisce e con lei l'unico modo che la card ha di
@@ -625,6 +649,7 @@ export async function sweepWorktrees(deps: WorktreeGcDeps): Promise<WorktreeGcSu
     if (taskId && wt.branchName) {
       deps.noteOnTask?.(
         taskId,
+        opts.note ??
         `🧹 Cartella del worktree liberata per fare spazio: ${reason}. ` +
         `Il lavoro NON è perso: vive sul branch \`${wt.branchName}\`, che è intatto ` +
         `(\`git log main..${wt.branchName}\` per vederlo, \`git switch ${wt.branchName}\` per riprenderlo).`,
@@ -800,7 +825,15 @@ export async function sweepWorktrees(deps: WorktreeGcDeps): Promise<WorktreeGcSu
       }
 
       if (decision.action === "free-checkout") {
-        if (!(await freeCheckout(wt, taskId, decision.reason))) {
+        let note: string | undefined;
+        if (decision.reason === REVIEW_ON_MAIN_REASON) {
+          // The card is still alive: its ignored files (.env, local settings, test DBs) may be the only copy.
+          const own = deps.ownIgnored ? await deps.ownIgnored(wt) : "nessun controllo dei file ignorati";
+          if (own) { keep(own); await slimKept(wt, taskStatus, taskArchived, present); continue; }
+          note = `🧹 Cartella del worktree liberata: il ramo \`${wt.branchName}\` è già in origin/main, la cartella era una copia in più. ` +
+            `Per ripartire: \`git switch ${wt.branchName}\` (il ramo è intatto).`;
+        }
+        if (!(await freeCheckout(wt, taskId, decision.reason, { note }))) {
           keep(decision.reason);
           // Il `free-checkout` non è riuscito (l'host non sa farlo, o git ha
           // rifiutato): la cartella resta, e allora almeno non resta piena.
