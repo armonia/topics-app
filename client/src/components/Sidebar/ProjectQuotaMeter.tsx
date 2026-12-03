@@ -52,7 +52,7 @@ export function ProjectQuotaMeter({ projectPath, onFill }: { projectPath: string
         title={tr('projectQuota.meterNoLimit', { points: spent })}
         className={`ml-0.5 flex-shrink-0 text-mini leading-none tabular-nums ${onFill ? ON_FILL_TEXT_SOFT : TONE_INK.ok}`}
       >
-        <ClaudeIcon size={METER_ICON} className={`mr-0.5 inline-block align-[-1px] ${onFill ? '' : 'text-[#D97757]'}`} />{spent}
+        <ClaudeIcon size={METER_ICON} className="mr-0.5 inline-block align-middle" />{spent}
       </span>
     );
   }
@@ -65,7 +65,7 @@ export function ProjectQuotaMeter({ projectPath, onFill }: { projectPath: string
       title={tr('projectQuota.meter', { points, limit: row.limit })}
       className={`ml-0.5 flex-shrink-0 text-mini leading-none tabular-nums ${onFill ? ON_FILL_TEXT_SOFT : TONE_INK[tone]}`}
     >
-      <ClaudeIcon size={METER_ICON} className={`mr-0.5 inline-block align-[-1px] ${onFill ? '' : 'text-[#D97757]'}`} />{points}/{row.limit}
+      <ClaudeIcon size={METER_ICON} className="mr-0.5 inline-block align-middle" />{points}/{row.limit}
     </span>
   );
 }
