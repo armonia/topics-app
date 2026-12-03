@@ -155,6 +155,8 @@ export interface ControlDispatchDeps extends SessionControlDeps {
    * Assente ⇒ il tool dice «non disponibile» invece di mentire.
    */
   resolveTab?: (ref: string) => ResolvedTab | null;
+  /** A project this chat just created (not one it opened): the hub gets its defaults. */
+  onProjectCreated?: (topic: Topic, dir: string) => void;
 }
 
 /** Structured error the dispatcher throws so the caller can surface a clear message. */
@@ -218,6 +220,7 @@ export async function dispatchControlToolCall(
         throw new ControlToolError(`project "${safeName}" already exists (use open_project to open it)`, "project_exists");
       }
       deps.bindTopicToProject(topic.id, targetDir, { focus: true });
+      try { deps.onProjectCreated?.(topic, targetDir); } catch { /* best effort: the project exists either way */ }
       return `created + opened project at ${targetDir}`;
     }
     case "resolve_tab": {
