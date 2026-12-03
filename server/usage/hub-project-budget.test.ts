@@ -2,7 +2,7 @@
  * The usage hub's project budgets seen from Topics: the weekly brake reads
  * them, a chat's new project is registered with low priority and 5%.
  *
- * @covers USAGE-21
+ * @covers USAGE-33
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import {
