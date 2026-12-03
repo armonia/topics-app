@@ -68,3 +68,28 @@ ${line("b")}
     expect(calls.map((c) => c.model)).toEqual(["old", "m"]);
   });
 });
+
+describe("readTranscript over a week of transcripts", () => {
+  test("a refresh cycle over more calls than the old per-call budget still parses each file once", () => {
+    // 20 files x 8,500 calls = 170,000 calls: past the 48 MB budget at the old
+    // ~300 bytes per call, so a least recently used cache read in a cycle
+    // evicted each file before its next read and re-parsed all of them.
+    const dir = mkdtempSync(join(tmpdir(), "tc-week-")); dirs.push(dir);
+    const files: string[] = [];
+    const body = (file: number, model: string) => {
+      let out = "";
+      for (let i = 0; i < 8_500; i++) out += `${line(`f${file}-${i}`, model)}\n`;
+      return out;
+    };
+    for (let f = 0; f < 20; f++) {
+      const file = join(dir, `s${f}.jsonl`);
+      writeFileSync(file, body(f, "old"));
+      files.push(file);
+    }
+    for (const file of files) expect(readTranscript(file).length).toBe(8_500);
+    // Same size, other model: a file parsed again from the start would show it.
+    for (let f = 0; f < files.length; f++) writeFileSync(files[f]!, body(f, "new"));
+    const parsedAgain = files.filter((file) => readTranscript(file)[0]!.model === "new");
+    expect(parsedAgain).toEqual([]);
+  });
+});
