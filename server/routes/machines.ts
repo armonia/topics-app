@@ -24,6 +24,8 @@ import { createDelegatedRevocationRetry, type DelegatedRevocationRetry } from ".
 import { SPAWN_TIMEOUT, spawnBounded } from "../lib/bounded-spawn";
 import { mintModelToken, revokeModelToken } from "../services/model-proxy";
 import { stripCtrl } from "../lib/strip-ctrl";
+import { isCloudBaseUrl } from "../providers/claude-cloud/node";
+import { readCloudCapacity } from "../providers/claude-cloud/capacity";
 import { createMachinesOverviewRoute } from "./machines-overview";
 import { handlePrimaryHold } from "./primary-hold";
 import { createMachineSecurityRoute } from "./machine-security";
@@ -409,7 +411,11 @@ export function createMachinesRouter(ctx: AppContext, opts: { revocations?: Dele
       // (`query_only` ON), where `upsertLocal()`'s UPDATE would throw SQLITE_READONLY.
       const state = getPrimaryRole()?.state() ?? null;
       return json({
-        machines: machineStore.list().map((m) => ({ ...m, lastHeartbeatMs: Date.parse(m.lastHeartbeatAt) || null })),
+        machines: machineStore.list().map((m) => ({
+          ...m,
+          lastHeartbeatMs: Date.parse(m.lastHeartbeatAt) || null,
+          ...(isCloudBaseUrl(m.baseUrl) ? { cloud: readCloudCapacity(m.slots ?? null) } : {}),
+        })),
         primary: state && { ...state, sinceMs: state.since ? Date.parse(state.since) || null : null },
         localMachineId: machineStore.getLocal()?.id ?? "",
       });
