@@ -2,6 +2,12 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.62 — 2026-12-03
+
+### Sotto il cofano
+- il server Hetzner non compare due volte quando il servizio risponde lento (#2266)
+- **e2e** · aggiorna durate shard dal nightly del 2026-12-03 [skip ci]
+
 ## 2.5.61 — 2026-12-02
 
 ### Sotto il cofano
