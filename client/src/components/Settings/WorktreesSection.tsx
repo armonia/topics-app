@@ -12,6 +12,12 @@ import {
   DEFAULT_WORKTREE_MAX_PER_PROJECT,
   DEFAULT_WORKTREE_QUARANTINE_DAYS,
 } from '../../../../shared/worktree-settings';
+import { SUBAGENT_MODELS } from '../../../../shared/subagent-models';
+
+/** `inherit` means "no floor configured" here, drawn as `null`; the rest are the closed set the server accepts. */
+const TASK_MODEL_CHOICES = SUBAGENT_MODELS.filter((m) => m !== 'inherit');
+/** Stands for `taskSubagentModel: null`, same convention as `TimeZoneRow`'s `DEVICE`. */
+const PROFILE_DECIDES = 'profile';
 
 /** Closed sets for the three dials: short lists read better than a free number. */
 const MAX_CHOICES = [5, 10, 20, 40, 80];
@@ -160,6 +166,16 @@ export function WorktreesSection() {
             { value: 'merged', label: t('worktrees.foreign.merged') },
           ]}
           onChange={(v) => { void patch({ gcForeign: v as 'off' | 'merged' }); }}
+        />
+        <Dial
+          label={t('worktrees.taskModel')}
+          hint={t('worktrees.taskModel.hint')}
+          value={settings?.taskSubagentModel ?? PROFILE_DECIDES}
+          options={[
+            { value: PROFILE_DECIDES, label: t('worktrees.taskModel.profile') },
+            ...TASK_MODEL_CHOICES.map((m) => ({ value: m, label: m[0].toUpperCase() + m.slice(1) })),
+          ]}
+          onChange={(v) => { void patch({ taskSubagentModel: v === PROFILE_DECIDES ? null : v }); }}
         />
       </div>
 

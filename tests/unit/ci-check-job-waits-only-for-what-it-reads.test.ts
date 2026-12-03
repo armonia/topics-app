@@ -77,9 +77,6 @@ describe("ci.yml: a job waits only for the jobs whose result it reads", () => {
     const idle: string[] = [];
     for (const job of jobNames) {
       for (const need of needsOf(job)) {
-        // The one wait for an END, not a result: the Hetzner server is deleted after
-        // the shards it carries, whatever they concluded (`if: always()`).
-        if (job === "hcloud-delete" && need === "e2e") continue;
         // A wait for the macOS runner pool, not a result: both legs queued for it together
         // and the loser timed out at 0 steps (9d4ac01e); tauri runs whatever process-groups did.
         if (job === "tauri" && need === "process-groups") continue;
@@ -99,7 +96,7 @@ describe("ci.yml: a job waits only for the jobs whose result it reads", () => {
   });
 
   it(`the board's job \`${UNIT_JOB}\` needs the unit jobs and the gates, and runs even when they are red`, () => {
-    expect(needsOf(UNIT_JOB).sort()).toEqual(["changes", "gates", "gates-2", "light-placement", "unit"]);
+    expect(needsOf(UNIT_JOB).sort()).toEqual(["changes", "gates", "gates-2", "unit"]);
     expect(jobBody(UNIT_JOB)).toMatch(/^ {4}if: \$\{\{ !cancelled\(\) && needs\.changes\.outputs\.proven != 'true' \}\}$/m);
   });
 
