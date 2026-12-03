@@ -1008,7 +1008,7 @@ The senders already written in the text of past messages (`<messaggio da="…">`
 - **WHEN** the ranking is built
 - **THEN** their tokens SHALL be summed on one row
 
-### Requirement: USAGE-30 — Project budgets held by the usage hub brake the weekly spend
+### Requirement: USAGE-33 — Project budgets held by the usage hub brake the weekly spend
 
 The weekly brake SHALL read the project budgets published by the usage hub, refuse a start when a project is over its share, and register a chat's new project on the hub with low priority and a small default share.
 
