@@ -35,7 +35,7 @@ npm install -g --silent @NPM@ || true
 # without this a card dispatched here never gets a live screenshot, it just
 # fails silently and the card sits without evidence. Same version pinned in
 # server/lib/playwright-loader.ts's PLAYWRIGHT_CORE_VERSION; bump together.
-npx -y "playwright@1.59.1" install-deps webkit >/var/log/topics-pw-deps.log 2>&1 || true
+npx -y "playwright@1.59.1" install-deps webkit chromium >/var/log/topics-pw-deps.log 2>&1 || true
 id topics >/dev/null 2>&1 || useradd -m -s /bin/bash topics
 loginctl enable-linger topics
 cat > /home/topics/setup.sh <<'EOS'
@@ -54,7 +54,7 @@ npm rebuild node-pty || true
 bun run scripts/fix-node-pty-exec-bit.ts || true
 # WebKit's own binary (the OS libs went in above, as root): downloaded into
 # this user's cache, where preview-browser.ts's webkit.launch() finds it.
-npx -y "playwright@1.59.1" install webkit || true
+npx -y "playwright@1.59.1" install webkit chromium || true
 mkdir -p ~/repos ~/.claude
 EOS
 chown topics:topics /home/topics/setup.sh
@@ -80,6 +80,9 @@ ExecStart=/bin/bash scripts/start-prod.sh
 KillSignal=SIGTERM
 TimeoutStopSec=300
 Restart=on-failure
+# Memory ceiling of the server and its children, apart from the CI runner's (MACHINE-19).
+MemoryHigh=75%
+MemoryMax=85%
 [Install]
 WantedBy=multi-user.target
 EOS
