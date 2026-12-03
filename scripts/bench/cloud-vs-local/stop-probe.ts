@@ -9,7 +9,7 @@ const sid = await api.createSession({
   source: { repo: "armonia/topics-app", revision: "main" },
   deliveryBranch: "claude/stop-probe",
   model: "claude-haiku-5-5",
-  environmentId: await api.defaultEnvironmentId(),
+  environmentId: (await api.defaultEnvironmentId()).id,
 });
 console.log("sessione", sid);
 let cursor: string | undefined;

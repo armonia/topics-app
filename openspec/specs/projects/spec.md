@@ -661,3 +661,17 @@ The existing invariants SHALL hold: one probe per path at a time, an UNVERIFIED 
 - **GIVEN** a probe for a project still in flight
 - **WHEN** a `project:icon` frame for that project arrives first
 - **THEN** the probe's answer SHALL be dropped
+
+### Requirement: PROJECT-15 — Archiving or deleting a project drops its sidebar pin
+
+When a project is archived (`POST /api/projects/:id/archive`) or deleted (`DELETE /api/projects/:id`), the server SHALL remove that project's `project:<path>` pin from the saved sidebar state and SHALL broadcast the new pin list, so the sidebar does not keep a row for a project that no longer lives there. Pins of other projects SHALL stay untouched.
+
+#### Scenario: A pinned project is archived
+- **GIVEN** a project pinned in the sidebar
+- **WHEN** it is archived or deleted
+- **THEN** its pin SHALL be gone and the other pins SHALL remain
+
+#### Scenario: An unpinned project is archived
+- **GIVEN** a project that is not pinned
+- **WHEN** it is archived
+- **THEN** the pin list SHALL not change
