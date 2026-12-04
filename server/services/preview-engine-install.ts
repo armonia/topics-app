@@ -27,7 +27,7 @@ export interface EngineInstallDeps {
 /** Spawns argv, kills its whole process group at the deadline, never throws. */
 export const defaultRun: RunFn = async (argv, timeoutMs) => {
   try {
-    const proc = Bun.spawn(argv, { stdout: "pipe", stderr: "pipe", detached: true }); // runtime-dep-ok: bootstrap of the preview's own browser
+    const proc = Bun.spawn(argv, { stdout: "pipe", stderr: "pipe", detached: true, timeout: timeoutMs + 5_000, killSignal: "SIGKILL" }); // runtime-dep-ok: bootstrap of the preview's own browser
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
