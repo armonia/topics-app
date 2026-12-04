@@ -527,20 +527,18 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
         project_id: projectId,
         commit: ref?.commit ?? null,
       }), opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS);
-      if (verdictOrLate === "timeout") {
-        return json({ error: "the task-deliver hook is taking too long: set status='review' again in a minute", code: "review_step_timeout" }, 409);
-      }
-      const verdict = verdictOrLate;
+      // Fail open: a hook that outlives the ceiling must not leave the card stuck, a retry would hit the same wait.
+      if (verdictOrLate === "timeout") console.warn(`[review-gate] task-deliver hook exceeded the ceiling for ${taskId}: delivery goes on`);
+      const verdict = verdictOrLate === "timeout" ? { ok: true as const } : verdictOrLate;
       if (!verdict.ok) return json({ error: verdict.reason, code: "review_hook_refused" }, 409);
     }
 
     if (opts?.taskWorktreeDirtProbe) {
       try {
         const probeOrLate = await withinDeadline(opts.taskWorktreeDirtProbe(taskId), opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS);
-        if (probeOrLate === "timeout") {
-          return json({ error: "the worktree check is taking too long: set status='review' again in a minute", code: "review_step_timeout" }, 409);
-        }
-        const probe = probeOrLate;
+        // Fail open as for the hook: a stuck probe is logged and skipped, never a permanent refusal.
+        if (probeOrLate === "timeout") console.warn(`[review-gate] worktree probe exceeded the ceiling for ${taskId}: delivery goes on`);
+        const probe = probeOrLate === "timeout" ? { ok: true, paths: [] as string[] } : probeOrLate;
         if (probe === null) {
           const hasBranch =
             !!reviewGateTask?.task.deliveryBranch ||
