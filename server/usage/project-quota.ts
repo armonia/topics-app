@@ -123,13 +123,19 @@ export function withLimits(db: Database, result: ProjectQuotaResult): ProjectQuo
   };
 }
 
-/** How long one reading is good for readers that only display it: the meter stays within a minute of the truth. */
-export const PROJECT_QUOTA_TTL_MS = 60_000;
+/**
+ * How long one reading is good for readers that only display it: the meter
+ * stays within five minutes of the truth, on windows of 24 h and 7 d.
+ * Was one minute: a run walks ~13k transcripts and scans a week of messages,
+ * and at one per minute it was ~16% of a core on an idle server (profiled
+ * 2026-12-04).
+ */
+export const PROJECT_QUOTA_TTL_MS = 5 * 60_000;
 
 const readings = new WeakMap<Database, { at: number; data: ProjectQuotaResult }>();
 
 /**
- * `projectQuota` for readers that display it: one computation per minute per
+ * `projectQuota` for readers that display it: one computation per TTL per
  * database, shared by every route.
  *
  * One run walks every transcript and scans the call tables on the event loop
