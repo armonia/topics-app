@@ -1,3 +1,5 @@
+import { parseReservedAskClasses } from "../../shared/ask-class";
+import { parseOwnerNames } from "../../shared/waits-on-person";
 import type { AppContext, RouteHandler } from "../types";
 import { getAppSettings, readAppSettings, updateAppSettings, type AppSettings } from "../services/app-settings";
 import { recomputeDefault, getDefaultProviderName, listProviders } from "../providers";
@@ -204,6 +206,11 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   // Same closed set as `--model` on `spawn_agent` itself, so a typo cannot
   // reach `resolveSubagentLaunch` as a silently-ignored string.
   taskSubagentModel: { kind: "string", allow: new Set<string>(SUBAGENT_MODELS) },
+  // The two settings of the single «waits on a person» rule. Both are lists
+  // stored as JSON; a list that cleans down to nothing is refused (clear it
+  // with null), so a typo cannot silently switch the rule off.
+  ownerNames: { kind: "string", normalize: (raw) => { const l = parseOwnerNames(raw); return l.length ? JSON.stringify(l) : null; } },
+  reservedAskClasses: { kind: "string", normalize: (raw) => { const l = parseReservedAskClasses(raw); return l.length ? JSON.stringify(l) : null; } },
 };
 
 /** Coerce+validate an incoming patch. Returns the clean patch or errors. */
