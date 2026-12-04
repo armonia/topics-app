@@ -178,6 +178,10 @@ export interface AppSettings {
   /** JSON list of ask classes (`shared/ask-class.ts`). NULL = none: a `human_ask` needs no class.
    *  Non-empty: a `human_ask` without a valid class is refused with a 400. */
   reservedAskClasses: string | null;
+  /** What the Dock, tray, PWA and push badge count: 'lit' (default, NULL) or 'needs-you' (the rows of /api/needs-you). */
+  dockCount: string | null;
+  /** A finished subject with no question older than this many hours becomes seen. NULL or 0 = never. */
+  finishedSeenAfterHours: number | null;
 }
 
 const EMPTY: AppSettings = {
@@ -229,6 +233,8 @@ const EMPTY: AppSettings = {
   taskSubagentModel: null,
   ownerNames: null,
   reservedAskClasses: null,
+  dockCount: null,
+  finishedSeenAfterHours: null,
 };
 
 interface Row {
@@ -280,6 +286,8 @@ interface Row {
   task_subagent_model: string | null;
   owner_names_json: string | null;
   reserved_ask_classes_json: string | null;
+  dock_count: string | null;
+  finished_seen_after_hours: number | null;
 }
 
 function rowToSettings(r: Row): AppSettings {
@@ -339,6 +347,8 @@ function rowToSettings(r: Row): AppSettings {
     taskSubagentModel: r.task_subagent_model ?? null,
     ownerNames: r.owner_names_json ?? null,
     reservedAskClasses: r.reserved_ask_classes_json ?? null,
+    dockCount: r.dock_count ?? null,
+    finishedSeenAfterHours: r.finished_seen_after_hours ?? null,
   };
 }
 
@@ -370,7 +380,7 @@ export function readAppSettings(): AppSettings {
                 worktree_root, worktree_max_per_project, worktree_disk_floor_gb,
                 cargo_target_mode, gc_foreign, worktree_abandon_days, claude_worktree_hooks,
                 worktree_quarantine_days, command_max_minutes, time_zone, quota_default_limit, quota_default_unit, task_subagent_model,
-                owner_names_json, reserved_ask_classes_json
+                owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours
            FROM app_settings WHERE id = 1`,
     )
     .get() as Row | null;
@@ -441,6 +451,8 @@ const COLUMNS: Record<keyof AppSettings, string> = {
   taskSubagentModel: "task_subagent_model",
   ownerNames: "owner_names_json",
   reservedAskClasses: "reserved_ask_classes_json",
+  dockCount: "dock_count",
+  finishedSeenAfterHours: "finished_seen_after_hours",
 };
 
 /**
