@@ -3,7 +3,7 @@
  * @covers PROJECT-14
  */
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -203,6 +203,9 @@ describe("projectIconVersion — the identity of what is served", () => {
     expect(v1).toMatch(/^[0-9a-f]{16}$/);
     expect(projectIconVersion(resolveProjectIcon(dir))).toBe(v1);
     writeFileSync(p, "<svg>bb</svg>");
+    // Coarse filesystem clocks can stamp both writes alike: force a distinct mtime.
+    const later = new Date(Date.now() + 5_000);
+    utimesSync(p, later, later);
     const v2 = projectIconVersion(resolveProjectIcon(dir));
     expect(v2).not.toBeNull();
     expect(v2).not.toBe(v1);

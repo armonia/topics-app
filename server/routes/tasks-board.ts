@@ -5,6 +5,8 @@
  * here, and every closure value the block used arrives through
  * `BoardRouteDeps` under the same name.
  */
+import { askClassRefusal, parseAskClass } from "../../shared/ask-class";
+import { resolveReservedAskClasses } from "../services/app-settings";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AppContext } from "../types";
@@ -577,6 +579,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       }
       if (method === "POST") {
         const body = (await readJSON(req)) as any;
+        // A card born in review with a question: the same class gate as the PATCH.
+        const bornClassRefusal = askClassRefusal(body?.human_ask ?? body?.humanAsk, body?.human_ask_class ?? body?.humanAskClass, resolveReservedAskClasses());
+        if (bornClassRefusal) return json({ error: `human_ask_class: ${bornClassRefusal}`, code: "unapplicable_field", fields: ["human_ask_class"] }, 400);
         if (!taskModelIsCurrent(body?.model, opts?.taskModelSnapshot?.() ?? null)) return json(staleTaskModelError(body?.model, opts?.taskModelSnapshot?.() ?? null), 400);
         try {
           const effectiveProjectId = resolveBoardId(projectId, body?.text, body?.description);
@@ -620,6 +625,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             // A card born in review: the question for the person.
             humanAsk: typeof body?.human_ask === "string" ? body.human_ask
               : typeof body?.humanAsk === "string" ? body.humanAsk : undefined,
+            humanAskClass: parseAskClass(body?.human_ask_class ?? body?.humanAskClass),
             // "Follow the board" / "yes" / "no" at birth; anything else = the
             // default ("board") the service already falls back to.
             autoMergeIntent: (() => {
@@ -1558,7 +1564,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // (`parent_task_id`, `output_url`) e rifiuta con 400 ciò che questa
         // rotta non sa applicare: `archived` archiviava zero card rispondendo
         // 200, ed è indistinguibile dall'aver funzionato. Vedi task-patch.ts.
-        const parsed = parseTaskPatch(body, "human", acceptPreview);
+        const parsed = parseTaskPatch(body, "human", acceptPreview, resolveReservedAskClasses());
         if (!parsed.ok) return json(unapplicableFieldsBody(parsed.errors), 400);
         if (isStaleModelChange(parsed.patch.model, () => svc.get(taskId, { projectId })?.task.model, opts)) return json(staleTaskModelError(parsed.patch.model, opts?.taskModelSnapshot?.() ?? null), 400);
         // THE MACHINE MUST EXIST. `machine_id` has a FK to `machines`, so an
