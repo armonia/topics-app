@@ -308,7 +308,7 @@ test("a reused owner key cannot redirect the delayed SIGKILL to a new process", 
   expect(Date.now() - closeStarted).toBeGreaterThanOrEqual(10_000);
   expect(processGroupAlive(old.pgid)).toBe(false);
   expect(processGroupAlive(fresh.pgid)).toBe(true);
-});
+}, 30_000); // the close waits 10 s by construction
 
 test("closing rechecks its registration after publishing the closing state", async () => {
   const original = startGroup();
