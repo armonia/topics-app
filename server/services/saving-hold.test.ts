@@ -303,6 +303,14 @@ describe("clicks that are not for this module", () => {
     expect(h.owns(SK, "toolu_other")).toBe(false);
     expect(h.answer(SK, "toolu_other", { q: PROCEED_LABEL })).toBeNull();
   });
+  test("a confirm word typed in the form's free-text line is a yes", async () => {
+    const h = make();
+    h.intercept(composer("uno"));
+    const panel = rows.at(-1)!.call!;
+    expect(h.answer(SK, panel.id, { q: "procedi" })).toBe("proceed");
+    await flush();
+    expect(sent).toHaveLength(1);
+  });
   test("an answer that names neither button changes nothing", () => {
     const h = make();
     h.intercept(composer("uno"));

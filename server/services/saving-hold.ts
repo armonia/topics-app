@@ -258,7 +258,7 @@ export function createSavingHold(deps: SavingHoldDeps): SavingHold {
         }];
         const call: ToolCall = {
           id, name: PANEL_TOOL_NAME, status: "waiting_for_input", args: { questions: items },
-          userInputSchema: { kind: "questions", questions: items }, askerGone: true, startedAt: now(),
+          userInputSchema: { kind: "questions", questions: items }, startedAt: now(),
         };
         const rowId = deps.paintPanel(sessionKey, call);
         if (rowId === null) return { pass: true, storedRow: stored };
@@ -287,7 +287,8 @@ export function createSavingHold(deps: SavingHoldDeps): SavingHold {
     const h = state.get(sessionKey);
     if (!h || h.toolCallId !== toolCallId) return null;
     const said = Object.values(answers).find((v): v is string => typeof v === "string");
-    if (said === PROCEED_LABEL) {
+    // The standard form also offers a free-text line: a confirm word typed there is the same yes.
+    if (said === PROCEED_LABEL || isConfirmWord(said)) {
       deps.settlePanel(sessionKey, panelOf(h)!, PROCEED_LABEL);
       void release(sessionKey, "proceed");
       return "proceed";
