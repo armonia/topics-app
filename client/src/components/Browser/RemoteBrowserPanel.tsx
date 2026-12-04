@@ -24,7 +24,7 @@ import { recordSiteVisit, noteSiteMeta } from '../../state/browserSiteHistory';
 import { useBrowserDownloads } from '../../hooks/useBrowserDownloads';
 import type { DownloadsMenuProps } from './DownloadsMenu';
 import { PaneContextMenu } from './PaneContextMenu';
-import { formatSize, formatProgress, downloadPercent } from './downloadsModel';
+import { formatSize, formatProgress, downloadPercent, DOWNLOAD_NOTE_FOLDER_DENIED } from './downloadsModel';
 import { FindBar } from '../Shared/FindBar';
 import { useFindPaneId } from '../../state/findRegistry';
 import { isTauri } from '../../lib/shell';
@@ -301,7 +301,10 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
       id: d.id,
       filename: d.filename,
       state: d.state,
-      detail: (d.state === 'progressing' ? formatProgress(d) : undefined) ?? d.savedPath,
+      detail: (d.state === 'progressing' ? formatProgress(d) : undefined)
+        ?? (d.note === DOWNLOAD_NOTE_FOLDER_DENIED && d.savedPath
+          ? tr('downloads.folderDenied', { path: d.savedPath })
+          : d.savedPath),
       savedPath: d.savedPath,
       percent: d.state === 'progressing' ? downloadPercent(d) : undefined,
     })),
@@ -311,7 +314,7 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
     onClear: dl.clear,
     onOpen: dl.openFile,
     onReveal: dl.reveal,
-  }), [dl]);
+  }), [dl, tr]);
   useReportBrowserActivity(contextId, browser.loading || browser.agentActive);
   // Tab di un task con un login salvato dall'agente: rimettilo, così il reviewer
   // atterra dentro invece che sul muro del login. Solo a pane viva (una URL

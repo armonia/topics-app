@@ -50,6 +50,10 @@ export interface TaskBatch {
   comments: Map<string, CardComment[]>;
   /** Cards whose last word in the thread is an unanswered question. */
   awaiting: Set<string>;
+  /** The names a waits line may carry (setting `ownerNames`). */
+  owners: readonly string[];
+  /** Scheduled review interval in minutes by project, only for projects with a card in review (0 = no reviewer). */
+  reviewMinutes: Map<string, number>;
   /** Le altre evidenze del thread, per il carosello della card. */
   previewImages: Map<string, string[]>;
   queue: QueueRank | null;
