@@ -11,6 +11,12 @@ MAX_WEBVIEW_CPU_MEDIAN=${MAX_WEBVIEW_CPU_MEDIAN:-10}
 MAX_SERVER_RSS_MB=${MAX_SERVER_RSS_MB:-1200}
 MAX_WEBVIEW_RSS_MB=${MAX_WEBVIEW_RSS_MB:-1500}
 
+# ps time formats: macOS "MMM:SS.cc" (minutes can exceed 59), Linux
+# "[DD-]HH:MM:SS"; the day prefix and the hour field must both be honoured.
+parse_cputime() { awk '{ t=$1; d=0; if (index(t,"-")) { d=substr(t,1,index(t,"-")-1); t=substr(t,index(t,"-")+1) }
+  n=split(t,f,":"); s=0; for (i=1;i<=n;i++) s=s*60+f[i]; printf "%.2f\n", d*86400+s }'; }
+[ "$1" = "--parse-cputime" ] && { echo "$2" | parse_cputime; exit 0; }
+
 server_pid() { pgrep -f "bun run .*topics-app/server.ts" | head -1; }
 # The Topics webview is the WebContent process whose parent chain leads to the
 # Topics app: pick the WebContent with the largest RSS among those launched by
@@ -21,12 +27,20 @@ webview_pid() {
   for p in $(pgrep -f com.apple.WebKit.WebContent); do
     if [ -n "$app" ] && launchctl procinfo "$p" 2>/dev/null | grep -q "responsible pid = $app"; then echo "$p"; return; fi
   done
+  # launchctl procinfo needs root on recent macOS: fall back to the largest
+  # WebContent born within 30 s of the app.
+  [ -z "$app" ] && return
+  local born; born=$(ps -o etime= -p "$app" | tr -d ' ' | parse_cputime)
+  for p in $(pgrep -f com.apple.WebKit.WebContent); do
+    local e; e=$(ps -o etime= -p "$p" | tr -d ' ' | parse_cputime)
+    awk -v a="$born" -v b="$e" 'BEGIN{d=a-b; exit !(d>=0 && d<=30)}' && echo "$(ps -o rss= -p "$p" | tr -d ' ') $p"
+  done | sort -rn | awk 'NR==1{print $2}'
 }
 S=$(server_pid); W=$(webview_pid)
 echo "server=$S webview=$W duration=${DURATION}s step=${STEP}s"
 out=$(mktemp)
 # cpu via cumulative cputime deltas, not ps %cpu (which is a decaying average)
-cpu_s() { ps -o time= -p "$1" 2>/dev/null | awk -F'[:.]' '{ if (NF==4) print $1*3600+$2*60+$3+$4/100; else print $1*60+$2+$3/100 }'; }
+cpu_s() { ps -o time= -p "$1" 2>/dev/null | parse_cputime; }
 prevS=$(cpu_s "$S"); prevW=$(cpu_s "$W")
 end=$((SECONDS + DURATION))
 while [ $SECONDS -lt $end ]; do
