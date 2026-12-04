@@ -18,6 +18,9 @@ describe("start-test-server max age", () => {
         ...process.env,
         BUN_PORT: "13961",
         DATA_DIR: dataDir,
+        // Sockets inside the scratch dir: the defaults land in the real /tmp.
+        TOPICS_PTY_SOCKET: join(dataDir, "pty.sock"),
+        TOPICS_AI_BRIDGE_SOCKET: join(dataDir, "ai.sock"),
         TOPICS_TEST_SERVER_MAX_AGE_SEC: "4",
       },
     });
