@@ -1,5 +1,5 @@
 /**
- * THE BELL AS THE NEEDS-YOU LIST (HOLD-31, card T3 of ti-aspetta-un-solo-conto).
+ * Bell lists the needs-you entries (HOLD-31, task T3 of the needs-you change).
  *
  * With the `dockCount` setting at `needs-you`, «Decide» in the bell is the list
  * of `GET /api/needs-you` and the pill says that list's length. A card in review
