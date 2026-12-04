@@ -5,6 +5,8 @@
  * here, and every closure value the block used arrives through
  * `BoardRouteDeps` under the same name.
  */
+import { askClassRefusal, parseAskClass } from "../../shared/ask-class";
+import { resolveReservedAskClasses } from "../services/app-settings";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AppContext } from "../types";
@@ -34,6 +36,7 @@ import { ScheduledCardsError, type ScheduledCardsService } from "../schedule/car
 import { invalidateProbeCache } from "../services/url-probe-cache";
 import { staleTaskModelError, isStaleModelChange, taskModelIsCurrent } from "../services/task-model-catalog";
 import { decodeMemoryQueueRef } from "../services/dispatch-memory-reference";
+import { gateAutomationCard, isAutomationCreator } from "../services/card-dedupe";
 import { knownTopicId, resolveCreatedBy, resolveCreatedSource } from "../lib/created-by";
 import { readOwnWorkflowRules, readWorkflowRules, writeWorkflowRules } from "../services/board-workflow";
 import { CI_PHASE_MODES, MAX_PERSON_PATHS, STAGE_CI, WORKFLOW_COLUMNS, parseCiPhase, parsePersonPaths, parseReviewerModels, parseScheduledReviewMinutes, type ReviewerModels } from "../../shared/workflow";
@@ -118,7 +121,7 @@ export interface BoardRouteDeps {
   rejectDeliveryPatch: (body: unknown) => Response | null;
   asTaskStatus: (raw: string | null | undefined) => TaskStatus | undefined;
   fail: (e: unknown) => Response;
-  checksRedGate: (projectId: string, taskId: string, force: unknown) => Response | null;
+  checksRedGate: (projectId: string, taskId: string, force: unknown) => Response | null | Promise<Response | null>;
 }
 
 export function createBoardRoutes(deps: BoardRouteDeps) {
@@ -577,6 +580,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       }
       if (method === "POST") {
         const body = (await readJSON(req)) as any;
+        // A card born in review with a question: the same class gate as the PATCH.
+        const bornClassRefusal = askClassRefusal(body?.human_ask ?? body?.humanAsk, body?.human_ask_class ?? body?.humanAskClass, resolveReservedAskClasses());
+        if (bornClassRefusal) return json({ error: `human_ask_class: ${bornClassRefusal}`, code: "unapplicable_field", fields: ["human_ask_class"] }, 400);
         if (!taskModelIsCurrent(body?.model, opts?.taskModelSnapshot?.() ?? null)) return json(staleTaskModelError(body?.model, opts?.taskModelSnapshot?.() ?? null), 400);
         try {
           const effectiveProjectId = resolveBoardId(projectId, body?.text, body?.description);
@@ -588,8 +594,28 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           if (typeof bornMachine === "string" && !ctx.machineStore.get(bornMachine)) {
             return json({ error: `machineId "${bornMachine}" is not a known machine`, code: "unknown_machine" }, 400);
           }
+          // THE CEILING ON AUTOMATIC CARDS: a repeat of an open card becomes a
+          // quiet comment on it, and a card that blocks nothing is refused.
+          const createdBy = resolveCreatedBy(req, body);
+          const fingerprint = typeof body?.fingerprint === "string" ? body.fingerprint : null;
+          // A step of a checklist is the agent's own plan, not a new card.
+          const gate = body?.parentTaskId ? { kind: "proceed" as const } : gateAutomationCard(svc, {
+            projectId: effectiveProjectId,
+            text: typeof body?.text === "string" ? body.text : "",
+            description: typeof body?.description === "string" ? body.description : null,
+            createdBy,
+            fingerprint,
+            blocks: typeof body?.blocks === "string" ? body.blocks : null,
+            source: resolveCreatedSource(req, body),
+            kind: typeof body?.kind === "string" ? body.kind : null,
+            rootsOnly: true,
+            allowDuplicate: body?.allow_duplicate === true,
+          });
+          if (gate.kind === "refused") return json({ error: gate.error, code: gate.code }, gate.status);
+          if (gate.kind === "merged") return json({ ...gate.task, merged: true, id: gate.task.id }, 200);
           const task = svc.create({
             projectId: effectiveProjectId,
+            fingerprint: (gate.kind === "proceed" && "fingerprint" in gate ? gate.fingerprint : undefined) ?? fingerprint,
             text: body?.text,
             description: body?.description ?? null,
             priority: typeof body?.priority === "number" ? body.priority : undefined,
@@ -606,7 +632,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             stayLocal: body?.stayLocal === true,
             stayLocalReason: typeof body?.stayLocalReason === "string" ? body.stayLocalReason : null,
             // Who opened it: the interface marks itself, anyone else is automation.
-            createdBy: resolveCreatedBy(req, body),
+            createdBy,
             // Channel and acceptance bar as the caller declares them; the chat
             // it came from is DISPLAY only (a caller can name any id, so it
             // must never grant closing power: that stays server-set).
@@ -620,6 +646,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             // A card born in review: the question for the person.
             humanAsk: typeof body?.human_ask === "string" ? body.human_ask
               : typeof body?.humanAsk === "string" ? body.humanAsk : undefined,
+            humanAskClass: parseAskClass(body?.human_ask_class ?? body?.humanAskClass),
             // "Follow the board" / "yes" / "no" at birth; anything else = the
             // default ("board") the service already falls back to.
             autoMergeIntent: (() => {
@@ -627,6 +654,21 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
               return v === "yes" || v === "no" ? v : undefined;
             })(),
           });
+          if (gate.kind === "proceed" && gate.warning) {
+            try {
+              svc.addComment({ taskId: task.id, author: "system", kind: "service", quiet: true, projectId: effectiveProjectId, content: gate.warning });
+            } catch (err) { console.warn(`[Tasks] gate warning note failed for ${task.id}:`, err); }
+          }
+          // The card says which one it blocks: the note is where that card's thread learns it.
+          const blocksId = typeof body?.blocks === "string" ? body.blocks.trim() : "";
+          if (blocksId && isAutomationCreator(createdBy)) {
+            try {
+              svc.addComment({
+                taskId: blocksId, author: "system", kind: "service", quiet: true, projectId: effectiveProjectId,
+                content: `Card ${task.id} was opened because it blocks this one.`,
+              });
+            } catch (err) { console.warn(`[Tasks] blocks note failed for ${task.id}:`, err); }
+          }
           // THE BIRTH ATTACHMENTS, BEFORE THE DISPATCH.
           //
           // The board composer now takes images and files (paste, drop,
@@ -877,7 +919,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       // A task with red checks is not accepted by inattention: see
       // `checksRedGate`, which is the land's gate too.
       if (decision === "approve") {
-        const gate = checksRedGate(bReview.projectId, bReview.taskId, body?.force);
+        const gate = await checksRedGate(bReview.projectId, bReview.taskId, body?.force);
         if (gate) return gate;
         // "Done for me" means it goes to main. On a board with the CI phase an approval of a card whose
         // branch is not on main yet is a land: it enters the phase and closes when main confirms it.
@@ -990,7 +1032,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // Publishing is landing plus the push: same gate, all the more so
           // (this is where the work leaves the machine). NO approval here: publishing IS landing plus
           // pushing, and the land closes the card once main confirms it (`settleLanded`).
-          const gated = gateThenLoadBeforeLand({ checksRedGate, svc, json }, projectId, taskId, body?.force);
+          const gated = await gateThenLoadBeforeLand({ checksRedGate, svc, json }, projectId, taskId, body?.force);
           if ("response" in gated) return gated.response;
           // Land + push nello STESSO turno di coda: la pubblicazione spinge il
           // ramo corrente del checkout, quindi non deve mai partire mentre un
@@ -1034,7 +1076,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // a card that never reached review and they arrive on the comments
         // route instead of this one.
         {
-          const intercepted = interceptBoardAction(
+          const intercepted = await interceptBoardAction(
             {
               svc, dispatcher, broadcast: broadcastToAll, enqueueLand,
               checksRedGate, json, by: HUMAN,
@@ -1163,7 +1205,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // Same gate as `approve`, for the same reason said backwards:
         // landing is not a weaker acceptance, it is a stronger one. See
         // `checksRedGate`.
-        const gate = checksRedGate(bLand.projectId, bLand.taskId, landBody?.force);
+        const gate = await checksRedGate(bLand.projectId, bLand.taskId, landBody?.force);
         if (gate) return gate;
         // ── L'ORDINE È IL DIFETTO ──────────────────────────────────────────
         //
@@ -1423,7 +1465,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // rendez-vous, because both of those are answers to somebody waiting.
         {
           const root = dispatcher ? svc.boundRootOf(bComments.taskId) : null;
-          const intercepted = interceptBoardAction(
+          const intercepted = await interceptBoardAction(
             {
               svc, dispatcher, broadcast: broadcastToAll, enqueueLand,
               checksRedGate, json, by: HUMAN,
@@ -1558,7 +1600,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // (`parent_task_id`, `output_url`) e rifiuta con 400 ciò che questa
         // rotta non sa applicare: `archived` archiviava zero card rispondendo
         // 200, ed è indistinguibile dall'aver funzionato. Vedi task-patch.ts.
-        const parsed = parseTaskPatch(body, "human", acceptPreview);
+        const parsed = parseTaskPatch(body, "human", acceptPreview, resolveReservedAskClasses());
         if (!parsed.ok) return json(unapplicableFieldsBody(parsed.errors), 400);
         if (isStaleModelChange(parsed.patch.model, () => svc.get(taskId, { projectId })?.task.model, opts)) return json(staleTaskModelError(parsed.patch.model, opts?.taskModelSnapshot?.() ?? null), 400);
         // THE MACHINE MUST EXIST. `machine_id` has a FK to `machines`, so an

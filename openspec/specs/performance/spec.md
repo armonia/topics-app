@@ -1568,3 +1568,21 @@ coda è dipinta e intera, e diventa autorevole quando arriva la risposta.
 - **GIVEN** una chat letta, e una risposta testuale arrivata sul server dopo
 - **WHEN** la persona ricarica con la prima pagina trattenuta
 - **THEN** la risposta compare in fondo, la vista resta in fondo, e il CLS del ritorno è 0
+
+### Requirement: IDLE-04 — Il costo a riposo si misura sul tempo CPU vero, in ogni formato di `ps`
+
+`scripts/idle-cost.sh` SHALL ricavare la CPU dai delta del tempo CPU cumulato, e
+SHALL leggere quel tempo giusto in tutti i formati di `ps`: macOS `MMM:SS.cc`
+(minuti oltre 59), Linux `HH:MM:SS` e `D-HH:MM:SS`. Una lettura sbagliata sposta
+ogni percentile della misura (visto il 04/12/2026: p90 della webview falso).
+
+#### Scenario: i cinque formati
+- **GIVEN** `0:00.00`, `8399:07.58`, `1:02:03.50`, `02:03:04`, `1-02:03:04`
+- **WHEN** lo script li legge con `--parse-cputime`
+- **THEN** restituisce 0, 503947.58, 3723.5, 7384 e 93784 secondi
+
+#### Scenario: la memoria è il footprint, non la RSS
+- **GIVEN** un processo con RSS 2709 MB e `phys_footprint` 500 MB (server, 04/12/2026)
+- **WHEN** lo script ne legge la memoria
+- **THEN** conta 500 MB; la RSS vale solo dove `footprint` manca
+- **AND** un riscaldamento (`WARMUP_S`) esclude il picco d'avvio solo se dichiarato nell'output

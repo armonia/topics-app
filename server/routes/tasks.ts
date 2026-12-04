@@ -69,7 +69,7 @@ import { computeDispatchCapacity } from "../services/dispatch-capacity";
 import { activeFrozenCount } from "../services/budget-governor";
 import { swapFrozenCount } from "../lib/swap-freeze-hold";
 import { dispatchBrakes, liftClaudeEarlyStop, planUsage } from "../lib/provider-hold";
-import { resolveAgentRuntime } from "../services/app-settings";
+import { resolveAgentRuntime, resolveReservedAskClasses } from "../services/app-settings";
 import { newProjectParentDir, scaffoldNewProject } from "../services/project-path-resolver";
 import { parkedEdgeEvent, type TaskDispatcher } from "../services/task-dispatcher";
 import { clampLegMs } from "../services/checks-gate";
@@ -95,7 +95,7 @@ import { createTasksGuests } from "./tasks-guests";
 import type { TasksCore, TasksLate } from "./tasks-scope";
 import type { TasksRouterOpts } from "./tasks-opts";
 import { gitRunner, runGitCap } from "./tasks-git";
-import { emitReviewReadyEdge, requestCardProcessStop } from "./tasks-shared";
+import { captureWithin, announceDelivery, emitReviewReadyEdge, requestCardProcessStop } from "./tasks-shared";
 import { matchGuestTaskAction } from "./tasks-guests";
 import { resolveBoardPath } from "../lib/board-alias";
 import { MIRROR_KEY_PREFIX } from "../services/task-dispatcher-support";
@@ -1584,7 +1584,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         // = azzera) e i due nomi che circolano nei prompt, `previewImage` e
         // `preview_image`, valgono entrambi: era già sparita una volta perché
         // la rotta leggeva solo l'altro.
-        const parsed = parseTaskPatch(body, "agent", acceptPreview);
+        const parsed = parseTaskPatch(body, "agent", acceptPreview, resolveReservedAskClasses());
         if (!parsed.ok) return json(unapplicableFieldsBody(parsed.errors), 400);
         try {
           const prev = svc.get(item.taskId, { projectId: sess.projectId })?.task;
@@ -1605,9 +1605,8 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
             messageId: ctx.isStreaming?.(decodeURIComponent(item.sessionKey))?.messageId ?? null,
           });
           if (prevStatus !== "done" && task.status === "done") requestCardProcessStop(opts, item.taskId);
-          task = await captureDelivery(task, prevStatus);
-          broadcastToAll({ type: "task:updated", projectId: sess.projectId, task });
-          if (task.status === "review" && prevStatus !== "review") void afterDelivery(sess.projectId, item.taskId);
+          task = await captureWithin(captureDelivery(task, prevStatus), task, opts?.stepTimeoutMs ?? 30_000,
+            (t) => announceDelivery(broadcastToAll, afterDelivery, sess.projectId, prevStatus, t));
           // È QUESTA la porta che conta per i tasti del banner: l'agente commenta
           // la domanda con `options` e poi si sposta in review da qui (MCP
           // update_task). Al momento del fronte la domanda è l'ultima riga del
