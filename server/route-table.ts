@@ -50,6 +50,7 @@ export const API_ROUTER_ORDER = [
   "billingRouter",
   "dashboardRouter",
   "usageRouter",
+  "needsYouRouter",
   "profileRouter",
   "processesRouter",
   "tasksRouter",
