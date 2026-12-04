@@ -896,7 +896,7 @@
     },
     "client/src/components/Sidebar/BellRows.tsx": {
       "raw-size": 2,
-      "raw-control": 11
+      "raw-control": 12
     },
     "client/src/components/Sidebar/BrowserStoreReapRows.tsx": {
       "raw-control": 1
