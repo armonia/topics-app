@@ -743,6 +743,12 @@ export interface BoardTask {
    */
   awaitingAnswer?: boolean;
   /**
+   * Does the card wait for a person, and why: the server's ONE rule
+   * (`waitOnPerson`, shared/waits-on-person.ts) over the whole text. Absent =
+   * it waits for no one. Read it, never recompute it from `descriptionPreview`.
+   */
+  waitOnPerson?: { reason: 'question' | 'human_ask' | 'waits' | 'review' | 'parked'; detail?: string };
+  /**
    * PERCHÉ questa card è ferma in `todo`, in una frase GIÀ SCRITTA dal server.
    * `null` fuori da `todo`, o con un agente già in volo.
    *
