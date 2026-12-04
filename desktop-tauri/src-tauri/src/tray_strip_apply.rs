@@ -103,6 +103,22 @@ unsafe fn overlay_on_button(button: id, frame: Option<u32>) -> bool {
 mod tests {
     use super::*;
 
+    /// Goes red when a worker thread fetches the tray handle again: the handle holds an
+    /// `Rc`, and a clone dropped off the main thread removed the status item from there
+    /// (AppKit abort, card ea7d8beb). Only `with_tray_on_main` and the main-thread menu
+    /// rebuild may call `tray_by_id`.
+    #[test]
+    fn the_tray_handle_is_only_fetched_on_the_main_thread() {
+        let boot = include_str!("sidecar_boot.rs");
+        let integration = include_str!("os_integration.rs");
+        let in_boot = boot.matches("tray_by_id(").count();
+        // One non-macOS branch remains in the boot code, none for macOS.
+        assert_eq!(in_boot, 1, "sidecar_boot.rs fetches the tray handle on its own");
+        let in_integration = integration.matches("tray_by_id(").count();
+        // The helper and the main-thread rebuild.
+        assert_eq!(in_integration, 2, "os_integration.rs fetches the tray handle outside the main thread");
+    }
+
     /// Goes red when the working loader waits for the open menu to close again: with
     /// the menu open (the moment the user looks at the tray) the overlay must still
     /// swap its frame, it is a sublayer write that tracking does not hold back.

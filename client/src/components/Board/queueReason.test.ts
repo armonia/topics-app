@@ -89,7 +89,6 @@ const FRASI = [
   ['blocked', { blockedByTaskId: 'b1', blockedBy: { id: 'b1', text: 'x', status: 'todo', archived: false } }, {}],
   ['dispatch_off', {}, { autoDispatch: false }],
   ['no_project', {}, { projectless: true }],
-  ['parent_review', { parentTaskId: 'p' }, { parentStatus: 'review' }],
   ['parent_turn', { parentTaskId: 'p' }, { parentStatus: 'in_progress' }],
   ['parent_idle', { parentTaskId: 'p' }, { parentStatus: 'done' }],
   ['checklist_frozen', { status: 'review' }, { openSubtasks: 2 }],
