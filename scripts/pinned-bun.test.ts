@@ -74,7 +74,8 @@ describe("pinned-bun.sh", () => {
   });
 });
 
-describe("install-bun.sh", () => {
+// The fixture archives are built with the `zip` CLI; a runner without it cannot build them.
+describe.skipIf(!Bun.which("zip"))("install-bun.sh", () => {
   const asset = `bun-${process.platform}-${process.arch === "arm64" ? "aarch64" : "x64"}`;
 
   /** A release laid out like GitHub's: `<asset>.zip` holding `<asset>/bun`, next to its SHASUMS256.txt. */
