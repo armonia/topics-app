@@ -251,6 +251,7 @@ describe("the end of a command reaches the topic that launched it", () => {
   test("a wake parked on another topic's open turn does not hold this topic's check", async () => {
     const stuck = newTopic();
     const topic = newTopic();
+    const stuckHandler = bench.handlers.length;
     try {
       await openTurn(stuck, "keep working");
       const parked = await runCommand(stuck, "exit 0");
@@ -264,6 +265,11 @@ describe("the end of a command reaches the topic that launched it", () => {
       expect(await wakesAfterTurn(topic)).toBe(0);
       expect(Date.now() - started).toBeLessThan(5000);
     } finally {
+      // Its turn is not the last one opened, so it is ended by its own handler.
+      const h = bench.handlers[stuckHandler]!;
+      h.onTextDelta("ok", "ok");
+      h.onDone();
+      await Bun.sleep(100);
       await wakesAfterTurn(stuck);
     }
   });
