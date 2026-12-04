@@ -1,0 +1,76 @@
+/**
+ * A card is announced as waiting for a person by the ONE rule, not by its column.
+ *
+ * `card-sync` reads the card back after every method that can move it and
+ * hands the store its state. What counts as «waits for a person» is
+ * `waitOnPerson` (shared/waits-on-person.ts): a review a scheduled reviewer
+ * still holds, and a park whose cause is a machine, are not announced.
+ * @covers HOLD-30
+ */
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import type { Database } from "bun:sqlite";
+import { configureAttentionStore, getAttention, resetAttentionStore } from "./store";
+import { taskSubject } from "../../shared/attention";
+import { createTaskService } from "../services/tasks";
+import { freshDb, setCiPhaseMode } from "../routes/tasks-test-support";
+import { writeWorkflowRules } from "../services/board-workflow";
+
+const PID = "board-1";
+let db: Database;
+
+beforeEach(() => {
+  resetAttentionStore();
+  configureAttentionStore({ db: () => null, broadcast: () => {}, recordRow: () => null, sendPush: () => {}, graceMs: 60_000 });
+  db = freshDb();
+  setCiPhaseMode(db, "off");
+});
+afterEach(() => { resetAttentionStore(); });
+
+function card(status: "review" | "backlog", over: Record<string, string> = {}) {
+  const svc = createTaskService(db, {});
+  const t = svc.create({ projectId: PID, text: "una card" });
+  const cols = Object.keys(over).map((k) => `${k} = ?`).join(", ");
+  db.query(`UPDATE tasks SET status = ?${cols ? `, ${cols}` : ""} WHERE id = ?`).run(status, ...Object.values(over), t.id);
+  // Any method that moves a card re-reads it: a rename is the lightest one.
+  svc.update({ taskId: t.id, actor: "human", by: "test", projectId: PID, patch: { text: "una card (letta)" } });
+  return { id: t.id, svc };
+}
+const stateOf = (id: string) => getAttention(taskSubject(id));
+const reviewerOn = () => writeWorkflowRules(db, PID, { scheduledReviewMinutes: 60 }, new Date().toISOString());
+
+describe("what the attention store announces for a card", () => {
+  it("announces a review when no reviewer is on its board", () => {
+    const { id } = card("review", { review_at: new Date().toISOString() });
+    expect(stateOf(id)).toMatchObject({ state: "needs-you" });
+  });
+
+  it("does not announce a fresh review a scheduled reviewer is looking after", () => {
+    reviewerOn();
+    const { id } = card("review", { review_at: new Date().toISOString() });
+    expect(stateOf(id).state).not.toBe("needs-you");
+  });
+
+  it("announces a review once it went past twice the interval with no pass", () => {
+    reviewerOn();
+    const { id } = card("review", { review_at: new Date(Date.now() - 3 * 3_600_000).toISOString() });
+    expect(stateOf(id)).toMatchObject({ state: "needs-you" });
+  });
+
+  it("announces a review that carries a question of a declared class, reviewer or not", () => {
+    reviewerOn();
+    const { id } = card("review", { review_at: new Date().toISOString(), human_ask: "Il colore va bene?", human_ask_class: "visual" });
+    expect(stateOf(id).state).toBe("needs-you");
+  });
+
+  it("does not announce a card parked for a machine or setup cause", () => {
+    const failed = card("backlog", { dispatch_state: "failed", dispatch_error: "CLI exited 1" });
+    const blocked = card("backlog", { dispatch_state: "blocked", dispatch_error: "no worktree" });
+    expect(stateOf(failed.id).state).not.toBe("needs-you");
+    expect(stateOf(blocked.id).state).not.toBe("needs-you");
+  });
+
+  it("announces a card parked because the wait on somebody ran out", () => {
+    const { id } = card("backlog", { dispatch_state: "waited_out", dispatch_error: "nobody answered" });
+    expect(stateOf(id)).toMatchObject({ state: "needs-you" });
+  });
+});
