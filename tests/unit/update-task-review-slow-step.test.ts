@@ -43,4 +43,14 @@ describe("update_task toward review with a slow delivery step", () => {
     expect(res.status).toBe(409);
     expect((await res.json()).code).toBe("review_step_timeout");
   });
+
+  test("the reply is not held by a delivery capture that never finishes", async () => {
+    const db = freshDb();
+    const router = createTasksRouter(makeCtx(db, []), undefined, { stepTimeoutMs: 40 } as any);
+    const t = await (await call(router, "POST", "/api/sessions/s1/tasks", { text: "x" }))!.json();
+    const started = Date.now();
+    const res = (await call(router, "PATCH", `/api/sessions/s1/tasks/${t.id}`, { priority: 1 }))!;
+    expect(res.status).toBe(200);
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
 });
