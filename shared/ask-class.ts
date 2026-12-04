@@ -78,3 +78,6 @@ export function askClassRefusal(
   if (parseAskClass(rawClass)) return null;
   return `human_ask needs a class (human_ask_class), one of: ${ASK_CLASSES.join(", ")}`;
 }
+
+/** The input schema of `human_ask_class` shared by the MCP tools that take a delivery question. */
+export const HUMAN_ASK_CLASS_SCHEMA = { type: "string", enum: [...ASK_CLASSES], description: "The class the question is asked under: visual, money, public, people, irreversible, decision (only a person answers), or technical (the system settles it). Required with `human_ask` when the install reserves ask classes." } as const;
