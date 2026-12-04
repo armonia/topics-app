@@ -1,4 +1,5 @@
 /** The tool list every profile is filtered from: names, descriptions and input schemas the models read. */
+import { HUMAN_ASK_CLASS_SCHEMA } from "../../shared/ask-class";
 import { mcpBrowserTools, type McpToolAnnotations } from "../browser-tool-spec";
 import { PREVIEW_RULE, RECOMMENDED_OPTION_RULE, REVIEW_CARD_RULE, TASK_STATUSES } from "../../shared/board";
 import { GOAL_STEP_STATUSES } from "../../shared/types";
@@ -368,6 +369,7 @@ export const TOOLS = [
           description:
             "WITH a delivery (status='review'): the question the PERSON has to answer or the thing they have to see. Leave it out when there is nothing to decide.",
         },
+        human_ask_class: HUMAN_ASK_CLASS_SCHEMA,
         blocked_by_task_id: { type: "string", description: "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too." },
       },
       required: ["task_id"],
@@ -491,6 +493,7 @@ export const TOOLS = [
           type: "string",
           description: "The question for the PERSON that goes with a delivery: what they have to look at or decide.",
         },
+        human_ask_class: HUMAN_ASK_CLASS_SCHEMA,
         bar: { type: "string", description: "Executable acceptance bar (a command or a test); add it to a card that was flagged incomplete." },
         source: { type: "string", description: "Where the card comes from (the session or channel opening it); add it to a card that was flagged incomplete." },
       },
