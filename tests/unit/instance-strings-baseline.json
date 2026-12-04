@@ -24,8 +24,14 @@
     "client/src/ui/copy/i18n-ui-team-it.ts": {
       "account": 2
     },
+    "deploy/permanent-node/ci-governor.py": {
+      "account": 3
+    },
     "deploy/permanent-node/ci-runners.sh": {
       "ip": 1
+    },
+    "deploy/permanent-node/test-job-cleanup.sh": {
+      "account": 2
     },
     "scripts/backup-offsite.ts": {
       "account": 2
