@@ -28,7 +28,7 @@ import { finishBackgroundShell, sweepOrphanedShellTree } from "./processes-shell
 import { broadcastScriptsUpdate, getPortsForProcesses, notifyScriptOutput, publicRow } from "./processes-snapshot";
 import { MAX_RECENT, type ScriptProcess, isJobRun, isPersonRun, recentScripts, runningScripts, scriptsResponseCache, setScriptsResponseCache, setBroadcastCtx } from "./processes-state";
 
-export { commandBackgroundWork, commandServices, topicCommandProcesses, liveCommandsOf, isChatServerTask, commandWakeState, stopCommandWakesOf, sessionsAwaitingCommandWake } from "./processes-commands";
+export { commandBackgroundWork, commandServices, topicCommandProcesses, liveCommandsOf, isChatServerTask, commandWakeState, stopCommandWakesOf, stopQuietCommandsOf, sessionsAwaitingCommandWake } from "./processes-commands";
 export { startProcessDetection } from "./processes-detection";
 export { loadProcessRegistry } from "./processes-persist";
 export { registerPreviewProcess, trackedScriptPidTrees, unregisterPreviewProcess, registerBackgroundShell, settleEndedShells, noteBackgroundShellOutput, closeBackgroundShell } from "./processes-shells";

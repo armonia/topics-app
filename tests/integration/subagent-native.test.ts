@@ -162,11 +162,14 @@ beforeAll(async () => {
     saveTopic: (t) => ctx.saveSingleTopic(t),
     loadMessages: (sk) => ctx.loadLocalMessages(sk),
     engineReady: () => true,
+    stopOrphanServers: (sk) => { orphanSweeps.push(sk); },
   });
   await until("the reconcile list", () => bridge.received.some((m) => m.type === "list"), 5_000);
 }, 30_000);
 
+const orphanSweeps: string[] = [];
 afterEach(async () => {
+  orphanSweeps.length = 0;
   mode = "answer";
   for (const close of [...open.values()]) close();
   for (const { parent, agentId } of spawned.splice(0)) {
@@ -208,6 +211,12 @@ describe("a child is a chat on the Topics engine, not a CLI (SUBAGENT-18)", () =
     // The turn starts after the spawn answers (the route is async): wait for it, do not race it.
     const first = await until("the first turn", () => turns.find((t) => t.sessionKey === body.sessionKey));
     expect(first).toEqual({ sessionKey: body.sessionKey as string, text: "Find the call sites of deliverExit." });
+  });
+
+  test("a turn that ends on its own closes the child's wake=false servers", async () => {
+    const { body } = await spawn(PARENT, { name: "server-owner" });
+    await until("the report", () => reportsFor(body.agentId as string)[0]);
+    expect(orphanSweeps).toEqual([body.sessionKey as string]);
   });
 
   test("the turn's end is one result for the parent, from the child's chat, and the slot is freed", async () => {
