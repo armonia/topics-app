@@ -247,7 +247,21 @@ export function agentTotals(groups: AgentGroup[]): { working: number; waiting: n
  * the chat that spawned it (a sub-agent may work elsewhere). The sidebar's
  * normal list leaves these out: they are reached from «Agenti» only.
  */
+// The topics record changes identity on every topic:updated, and the same
+// identity goes through here up to three times per render (agent groups,
+// sidebar, agent terminals): top self-time of the idle UI, profiled 2026-12-04.
+// Callers must treat the returned set as read-only.
+const agentTopicIdsCache = new WeakMap<Record<string, Topic>, Set<string>>();
+
 export function agentTopicIds(topics: Record<string, Topic>): Set<string> {
+  const hit = agentTopicIdsCache.get(topics);
+  if (hit) return hit;
+  const ids = computeAgentTopicIds(topics);
+  agentTopicIdsCache.set(topics, ids);
+  return ids;
+}
+
+function computeAgentTopicIds(topics: Record<string, Topic>): Set<string> {
   const byKey = new Map<string, Topic>();
   for (const t of Object.values(topics)) if (t.sessionKey) byKey.set(t.sessionKey, t);
   const ids = new Set<string>();
