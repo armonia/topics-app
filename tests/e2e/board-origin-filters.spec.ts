@@ -117,7 +117,9 @@ test.describe("Di chi è la card", () => {
     await expect(cardOf(page, "mine")).toBeVisible();
     // «For you» passes the person's own cards in every column, in progress included.
     await expect(cardOf(page, "running")).toBeVisible();
-    for (const hidden of ["board", "bare", "discord", "whatsapp", "cron"]) await expect(cardOf(page, hidden)).toHaveCount(0);
+    // The WhatsApp card sits in review, so it waits on the person and passes too.
+    await expect(cardOf(page, "whatsapp")).toBeVisible();
+    for (const hidden of ["board", "bare", "discord", "cron"]) await expect(cardOf(page, hidden)).toHaveCount(0);
     await expect(cardOf(page, "mine").getByTestId("card-origin")).toHaveAttribute("data-owner", "me");
 
     await page.getByTestId("board-preset-all").click();
