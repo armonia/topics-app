@@ -7,7 +7,8 @@
 import { useEffect, useState } from 'react';
 import type { NeedsYouRow } from '../../../shared/needs-you';
 import { appSettingsApi, fetchNeedsYou } from '../lib/apiSystem';
-import { dockCountMode, type DockCountMode } from '../lib/dockCount';
+import { dockCountMode } from '../lib/dockCount';
+import type { DockCountMode } from '../../../shared/needs-you';
 import { useAttentionStore } from './attention';
 
 export interface NeedsYouState {
