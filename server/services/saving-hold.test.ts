@@ -84,6 +84,15 @@ describe("what is held", () => {
     expect(sent).toEqual([]);
   });
 
+  test("the panel is a panel of actions: the client draws two buttons, not the form", () => {
+    make().intercept(composer("rifai la UI"));
+    const schema = rows[1]!.call!.userInputSchema as { kind: string; questions: Array<{ header: string; actions?: boolean }> };
+    expect(schema.kind).toBe("questions");
+    expect(schema.questions).toHaveLength(1);
+    expect(schema.questions[0]!.header).toBe("Fase risparmio");
+    expect(schema.questions[0]!.actions).toBe(true);
+  });
+
   test("a work project passes", () => {
     folder = "/tmp/office";
     expect(make().intercept(composer("ciao"))).toBeNull();
@@ -121,6 +130,22 @@ describe("what is held", () => {
     const h = make({ file: join(dir, "blocked", "holds.json") });
     expect(h.intercept(composer("ciao"))).toEqual({ held: true, until: UNTIL });
     expect(h.peek(SK)).toEqual({ state: "pending", held: 1 });
+  });
+});
+
+describe("the date the panel shows", () => {
+  test("is the end of the phase, hour and minute of the device's own zone", () => {
+    const shown = formatUntil(UNTIL).match(/(\d{2}):(\d{2})$/)!;
+    const at = new Date(UNTIL);
+    expect([Number(shown[1]), Number(shown[2])]).toEqual([at.getHours(), at.getMinutes()]);
+  });
+  test("10:30 in Rome is written 10:30 there and 09:30 in UTC, on the right day", () => {
+    expect(formatUntil(UNTIL, "Europe/Rome")).toBe("dom 06/12 10:30");
+    expect(formatUntil(UNTIL, "UTC")).toBe("dom 06/12 09:30");
+    expect(panelQuestion(UNTIL, "Giochi", "Europe/Rome")).toBe("Fase risparmio fino a dom 06/12 10:30: Giochi è un progetto non lavorativo. Procedo comunque?");
+  });
+  test("midnight is 00:xx, never 24:xx", () => {
+    expect(formatUntil(Date.parse("2026-12-06T00:05:00+01:00"), "Europe/Rome")).toBe("dom 06/12 00:05");
   });
 });
 

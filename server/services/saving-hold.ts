@@ -39,6 +39,8 @@ import { isConfirmWord, savingVerdict } from "../lib/saving-phase";
 import type { ToolCall } from "../types";
 
 export const PROCEED_LABEL = "Procedi";
+/** The panel's eyebrow: this is the app speaking, not an agent asking. */
+export const PANEL_HEADER = "Fase risparmio";
 export const LATER_LABEL = "Lascia per dopo il reset";
 const EXPIRED_ANSWER = "Partito alla fine della fase risparmio";
 /** The tool name the panel is painted under: the real bridge tool, so the client draws its standard form. */
@@ -110,14 +112,14 @@ export interface SavingHold {
 }
 
 /** The phase's end in the device's local time. */
-export function formatUntil(ms: number): string {
+export function formatUntil(ms: number, timeZone?: string): string {
   return new Date(ms)
-    .toLocaleString("it-IT", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
+    .toLocaleString("it-IT", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false, ...(timeZone ? { timeZone } : {}) })
     .replace(",", "");
 }
 
-export const panelQuestion = (until: number, label: string): string =>
-  `Fase risparmio fino a ${formatUntil(until)}: ${label} è un progetto non lavorativo. Procedo comunque?`;
+export const panelQuestion = (until: number, label: string, timeZone?: string): string =>
+  `Fase risparmio fino a ${formatUntil(until, timeZone)}: ${label} è un progetto non lavorativo. Procedo comunque?`;
 
 export function createSavingHold(deps: SavingHoldDeps): SavingHold {
   const now = deps.now ?? Date.now;
@@ -250,7 +252,8 @@ export function createSavingHold(deps: SavingHoldDeps): SavingHold {
         const question = panelQuestion(verdict.until, verdict.label);
         const items = [{
           question,
-          header: "Risparmio",
+          header: PANEL_HEADER,
+          actions: true,
           options: [
             { label: PROCEED_LABEL, description: "Avvia il turno con il tuo messaggio e sblocca questa chat fino alla fine della fase." },
             { label: LATER_LABEL, description: "Il messaggio resta in attesa e parte da solo alla fine della fase." },
