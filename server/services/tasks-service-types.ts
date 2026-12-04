@@ -464,7 +464,7 @@ export interface TaskService {
    * very thing: same normalized title, or same idempotency key. Exact only; the
    * fuzzy neighbours stay with `findDuplicates`.
    */
-  findOpenTwin(args: { projectId: string; text?: string; idempotencyKey?: string | null; rootsOnly?: boolean }): Task | null;
+  findOpenTwin(args: { projectId: string; text?: string; idempotencyKey?: string | null; fingerprint?: string | null; rootsOnly?: boolean }): Task | null;
 
   archive(args: { taskId: string; projectId?: string; excludeDependentIds?: readonly string[] }): Task;
   /**
