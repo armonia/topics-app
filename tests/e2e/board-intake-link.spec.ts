@@ -95,7 +95,6 @@ test.describe("Intake che collega", () => {
 
   test.beforeEach(async ({ page }) => {
     // The chained card is blocked on purpose: keep it in its column, not in the fold row.
-    await page.addInitScript((id) => localStorage.setItem(`topics.board.deferHorizonHours:${id}`, "0"), PROJECT_ID);
     await resetPaneStore(page.request, []);
     await resetProjectPanes(page.request, PROJECT_PATH);
     await seedProjectPane(page.request, PROJECT_PATH);
