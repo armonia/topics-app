@@ -29,9 +29,12 @@ function get(path: string) {
   const url = new URL(`http://x/api/projects/quota-limit?path=${encodeURIComponent(path)}`);
   return router(new Request(url), url, "/api/projects/quota-limit", "GET");
 }
+function send(path: string, body: unknown) {
+  const url = new URL(`http://x${path}`);
+  return router(new Request(url, { method: "POST", body: JSON.stringify(body) }), url, path, "POST");
+}
 function post(body: unknown) {
-  const url = new URL("http://x/api/projects/quota-limit");
-  return router(new Request(url, { method: "POST", body: JSON.stringify(body) }), url, "/api/projects/quota-limit", "POST");
+  return send("/api/projects/quota-limit", body);
 }
 
 beforeEach(() => {
@@ -94,10 +97,7 @@ describe("POST /api/projects/quota-limit", () => {
 });
 
 describe("POST /api/projects/:id/quota/extend", () => {
-  function extend(id: string, body: unknown) {
-    const url = new URL(`http://x/api/projects/${id}/quota/extend`);
-    return router(new Request(url, { method: "POST", body: JSON.stringify(body) }), url, `/api/projects/${id}/quota/extend`, "POST");
-  }
+  const extend = (id: string, body: unknown) => send(`/api/projects/${id}/quota/extend`, body);
 
   test("writes the new share as the project's limit in percent", async () => {
     await post({ path: "/proj/a", limit: 5, unit: "points" });
