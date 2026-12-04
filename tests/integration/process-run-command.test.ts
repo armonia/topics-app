@@ -29,7 +29,7 @@ const PROJECT = realpathSync((mkdirSync(join(ROOT, "project"), { recursive: true
 const previousQuotaDir = process.env.TOPICS_JOB_QUOTA_DIR;
 process.env.TOPICS_JOB_QUOTA_DIR = join(ROOT, "job-quota");
 
-const { commandWakeState, createProcessesRouter, stopCommandWakesOf } = await import("../../server/routes/processes");
+const { commandWakeState, createProcessesRouter, stopCommandWakesOf, stopQuietCommandsOf } = await import("../../server/routes/processes");
 const { logPathOf } = await import("../../server/routes/processes-persist");
 const { startProcessExitWakes, processExitWakesIdle } = await import("../../server/lib/process-exit-wake");
 const { runningTaskOwnsTopic } = await import("../../server/lib/wake-adoption");
@@ -120,8 +120,8 @@ async function call(router: (req: Request, url: URL, p: string, m: string) => un
   const req = new Request(url, { method, headers: { "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
   return (await router(req, url, url.pathname, method)) as Response;
 }
-const runCommand = async (topic: Topic, command: string) =>
-  (await (await call(bench.processes, "POST", `/api/sessions/${encodeURIComponent(topic.sessionKey)}/commands/run`, { command })).json()) as { processId: string; pid: number };
+const runCommand = async (topic: Topic, command: string, extra: Record<string, unknown> = {}) =>
+  (await (await call(bench.processes, "POST", `/api/sessions/${encodeURIComponent(topic.sessionKey)}/commands/run`, { command, ...extra })).json()) as { processId: string; pid: number };
 
 let gates = 0;
 /** A gate file a command waits on instead of a fixed sleep: `while [ ! -e "<gate>" ]; do sleep 0.05; done`.
@@ -465,6 +465,22 @@ describe("the end of a command reaches the topic that launched it", () => {
     await until(async () => (await scriptRow(processId))?.status !== "running");
     await processExitWakesIdle(topic.id);
     expect(exitRows(topic.sessionKey)).toHaveLength(0);
+  });
+
+  // The end of a sub-agent closes the servers it launched with wake=false; a
+  // command that wakes the chat, and another chat's server, stay alive.
+  test("the end of a sub-agent closes its wake=false servers and only those", async () => {
+    const topic = newTopic();
+    const other = newTopic();
+    const { processId: quietId } = await runCommand(topic, "sleep 30", { wake: false });
+    const { processId: wakingId } = await runCommand(topic, "sleep 30");
+    const { processId: otherId } = await runCommand(other, "sleep 30", { wake: false });
+    expect(stopQuietCommandsOf(topic.sessionKey)).toBe(1);
+    await until(async () => (await scriptRow(quietId))?.status !== "running");
+    expect((await scriptRow(wakingId))?.status).toBe("running");
+    expect((await scriptRow(otherId))?.status).toBe("running");
+    await call(bench.processes, "POST", `/api/scripts/${wakingId}/stop`);
+    await call(bench.processes, "POST", `/api/scripts/${otherId}/stop`);
   });
 
   // Review 3 of PR 238: a stopped sub-agent was woken by the command it had

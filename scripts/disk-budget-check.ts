@@ -224,7 +224,14 @@ const result = evaluateDiskBudget(dbBytes, folders, config, previous);
 // Sampled at most about once a day so "per day" compares against a stable baseline.
 if (!DRY_RUN && Object.values(previous).every((p) => Date.now() - p.at >= 20 * 3_600_000)) {
   try {
-    writeFileSync(historyPath, JSON.stringify({ at: Date.now(), folders: Object.fromEntries(folders.map((f) => [f.name, f.bytes])) }));
+    // `samples` keeps the last 60 daily readings: a single sample said "+1.6 GB/day" but never
+    // which folder grew over the month (2026-12-04, eighth disk cleanup in a month).
+    let samples: { at: number; folders: Record<string, number> }[] = [];
+    try {
+      samples = (JSON.parse(readFileSync(historyPath, "utf8")) as { samples?: typeof samples }).samples ?? [];
+    } catch { /* first run */ }
+    const latest = { at: Date.now(), folders: Object.fromEntries(folders.map((f) => [f.name, f.bytes])) };
+    writeFileSync(historyPath, JSON.stringify({ ...latest, samples: [...samples, latest].slice(-60) }));
   } catch { /* history is a convenience, never a reason to fail the check */ }
 }
 
