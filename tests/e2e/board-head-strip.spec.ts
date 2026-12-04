@@ -85,9 +85,10 @@ test.describe('the head of the task drawer', () => {
     const taskId = await seed(request, 'Head strip with a delivery', 'review');
     const drawer = await openDrawer(page, taskId);
 
-    const band = drawer.getByTestId('task-head-delivery');
+    await expect(drawer.getByTestId('task-head-delivery').getByTestId('task-head-files')).toBeVisible();
+    // The decisions sit in the dock right above the composer.
+    const band = drawer.getByTestId('task-decision-dock');
     await expect(band).toBeVisible();
-    await expect(band.getByTestId('task-head-files')).toBeVisible();
     for (const id of ['task-approve', 'task-send-back', 'task-land']) {
       await expect(band.getByTestId(id), `${id} is in the band with nothing opened`).toBeVisible();
       await expect(band.getByTestId(id)).toBeInViewport();
@@ -186,7 +187,7 @@ test.describe('the head of the task drawer, on video', () => {
         await page.setViewportSize({ width, height: 900 });
         const drawer = await openDrawer(page, taskId);
         await expect(drawer.getByTestId('task-session-column').getByTestId('task-conversation-scroll')).toBeVisible();
-        if (label === 'review') await expect(drawer.getByTestId('task-head-delivery').getByTestId('task-approve')).toBeInViewport();
+        if (label === 'review') await expect(drawer.getByTestId('task-approve')).toBeInViewport();
         await beat(page);
         const name = `head-strip-${label}-${width}`;
         await testInfo.attach(name, { body: await page.screenshot({ path: testInfo.outputPath(`${name}.png`) }), contentType: 'image/png' });

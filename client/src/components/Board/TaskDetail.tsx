@@ -53,7 +53,7 @@ import { useTaskBrowserGroupLayout, type TaskBrowserGroupLayout, type RenderSurf
 import { SurfaceContent } from './TaskComments';
 import { DeliveryPanel, DeliveryBanners } from './TaskDeliveryBand';
 import { IdentityCard, TaskTabsBar, TaskTopBar } from './TaskHeader';
-import { TaskHeadStrip } from './TaskHeadStrip';
+import { ReviewDecisionDock, TaskHeadStrip } from './TaskHeadStrip';
 import { TaskDetailsPanel } from './TaskMetadata';
 import { MailWaitBanner } from '../MailWaits/MailWaitBanner';
 import { TaskComposer, ThreadRows } from './TaskThread';
@@ -1379,10 +1379,10 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
       <div className={`flex min-h-0 flex-1 ${twoCol ? 'flex-row' : 'flex-col'}`}>
         <div className={`relative flex min-h-0 min-w-0 flex-col ${twoCol ? 'w-[min(50%,30rem)] shrink-0 border-r border-app-border' : 'flex-1'}`}>
           <div className={`${workspaceOpen && !twoCol ? 'hidden' : 'flex'} min-h-0 flex-1 flex-col`} data-testid="task-session-column">
-            <TaskHeadStrip busy={busy} commentRef={commentRef} decide={decide} deliveryOpen={deliveryOpen} detailsOpen={detailsOpen}
-              doLand={doLand} hasDelivery={hasDelivery} load={load} machines={machines} modelLine={modelTrigger.line} onChanged={onChanged}
-              outcome={headOutcome} scrollRequestedRef={detailsScrollRequested} sendBack={sendBack} sending={sending}
-              setDeliveryOpen={setDeliveryOpen} setDetailsOpen={setDetailsOpen} setError={setError}
+            <TaskHeadStrip deliveryOpen={deliveryOpen} detailsOpen={detailsOpen}
+              hasDelivery={hasDelivery} machines={machines} modelLine={modelTrigger.line}
+              outcome={headOutcome} scrollRequestedRef={detailsScrollRequested}
+              setDeliveryOpen={setDeliveryOpen} setDetailsOpen={setDetailsOpen}
               stickRef={stickRef} task={task} tr={tr}
               expandedDetails={detailsOpen ? <div className="max-h-[30vh] overflow-y-auto border-t border-app-border-subtle">
                   <TaskDetailsPanel addSubtask={addSubtask} addingSub={addingSub} boardDispatchModel={boardDispatchModel} busy={busy}
@@ -1445,6 +1445,8 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
               )}
             </div>
           )}
+          <ReviewDecisionDock busy={busy} commentRef={commentRef} decide={decide} doLand={doLand} load={load} onChanged={onChanged}
+            sendBack={sendBack} sending={sending} setError={setError} task={task} tr={tr} />
           <TaskComposer agentBusy={agentBusy} attachments={attachments} busy={busy} commentCursorKey={commentCursorKey} commentRef={commentRef}
             composerAreaRef={composerAreaRef} composerPlaceholder={composerPlaceholder} composerSendTitle={composerSendTitle} draft={draft}
             error={error} fileDragOver={fileDragOver} fileInputRef={fileInputRef} canSendToAgent={canSendToAgent} sendToAgentWord={sendToAgentWord} isAgentReview={isAgentReview} isMobile={isMobile} load={load}

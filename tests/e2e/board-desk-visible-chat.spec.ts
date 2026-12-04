@@ -106,7 +106,7 @@ for (const width of [375, 1440]) {
       await testInfo.attach(name, { body: await page.screenshot({ path: testInfo.outputPath(`${name}.png`) }), contentType: 'image/png' });
 
       if (status === 'review') {
-        const band = drawer.getByTestId('task-head-delivery');
+        const band = drawer.getByTestId('task-decision-dock');
         for (const id of ['task-approve', 'task-send-back', 'task-land']) await expect(band.getByTestId(id)).toBeInViewport();
         // The seeded branch does not exist on disk, so the server may park the card
         // (202) or refuse the capture (409): the button answering is what counts.
@@ -115,9 +115,27 @@ for (const width of [375, 1440]) {
         const answer = await reviewCall;
         expect(answer.status(), 'approving gets an answer from the server, not a crash').toBeLessThan(500);
         await expect(drawer.getByTestId('task-conversation-scroll')).toBeVisible();
+        // The dock sits right above the composer, where the person writes.
+        const dockBox = (await band.boundingBox())!;
+        const composerBox = (await drawer.getByTestId('task-composer').boundingBox())!;
+        expect(dockBox.y + dockBox.height, 'decisions sit just above the composer').toBeLessThanOrEqual(composerBox.y + 2);
       }
     });
   }
+}
+
+for (const action of ['task-send-back', 'task-land'] as const) {
+  test(`${action} in the dock answers from the server`, async ({ page, request }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const text = `Desk ${action}`;
+    const taskId = await seed(request, text, 'review');
+    await openDrawer(page, request, taskId, text, 'review');
+    const drawer = page.getByTestId('task-detail-drawer');
+    const call = page.waitForResponse((r) => r.url().includes(`/tasks/${taskId}/`) && r.request().method() === 'POST', { timeout: 15_000 });
+    await drawer.getByTestId('task-decision-dock').getByTestId(action).click();
+    expect((await call).status(), `${action} gets an answer, not a crash`).toBeLessThan(500);
+    await expect(drawer.getByTestId('task-conversation-scroll')).toBeVisible();
+  });
 }
 
 for (const width of [768, 3440]) {
@@ -127,7 +145,7 @@ for (const width of [768, 3440]) {
     await openDrawer(page, request, taskId, `Desk wide ${width}`, 'review');
     const drawer = page.getByTestId('task-detail-drawer');
     await expect(drawer.getByTestId('task-conversation-scroll')).toBeInViewport({ timeout: 20_000 });
-    await expect(drawer.getByTestId('task-head-delivery').getByTestId('task-land')).toBeInViewport();
+    await expect(drawer.getByTestId('task-decision-dock').getByTestId('task-land')).toBeInViewport();
     const name = `desk-review-${width}`;
     await testInfo.attach(name, { body: await page.screenshot({ path: testInfo.outputPath(`${name}.png`) }), contentType: 'image/png' });
   });
