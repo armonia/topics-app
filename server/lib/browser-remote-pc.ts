@@ -65,6 +65,7 @@ export async function connectBrowserOnPc(
   launchOpts: { headless?: boolean; args?: string[] },
   env: Record<string, string | undefined> = process.env,
 ): Promise<Browser | null> {
+  // runtime-dep-ok: pw-remote exists only on the owner's Mac; missing, the browser launches locally with a LOCALE line
   const pwRemote = env.PW_OFFLOAD_PW_REMOTE || path.join(os.homedir(), "bin", "pw-remote");
   if (!fs.existsSync(pwRemote)) { offloadLog(`LOCALE(browser agenti: ${pwRemote} assente)`, env); return null; }
   let coreDir: string;
@@ -76,6 +77,7 @@ export async function connectBrowserOnPc(
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "topics-browser-pc-"));
   fs.mkdirSync(path.join(dir, "node_modules"));
   fs.symlinkSync(coreDir, path.join(dir, "node_modules", "playwright"));
+  // runtime-dep-ok: the holder is written here and run by this server's own runtime (process.execPath)
   const holder = path.join(dir, "holder.cjs");
   fs.writeFileSync(holder, HOLDER_JS);
   const out = path.join(dir, "endpoint.json");
@@ -91,6 +93,7 @@ export async function connectBrowserOnPc(
     logFd = fs.openSync(lf, "a");
   } catch { /* stderr of pw-remote is lost, not fatal */ }
 
+  // runtime-dep-ok: pw-remote and the runtime running this server; missing pw-remote was already handled above
   const child: ChildProcess = spawn(pwRemote, ["--", process.execPath, holder, out, String(process.pid)],
     { cwd: dir, env: childEnv, stdio: ["ignore", logFd, logFd], detached: true });
   if (typeof logFd === "number") fs.closeSync(logFd);
