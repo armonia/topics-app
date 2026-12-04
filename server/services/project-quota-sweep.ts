@@ -11,7 +11,7 @@
  * the one-per-pause alert through `onPauseOpened`.
  */
 import type { Database } from "bun:sqlite";
-import { projectQuota, type ProjectQuotaOptions } from "../usage/project-quota";
+import { projectQuota, sharedProjectQuota, type ProjectQuotaOptions } from "../usage/project-quota";
 import { projectIsPaused, reconcilePause } from "./project-pause";
 
 /**
@@ -38,7 +38,11 @@ export interface ProjectQuotaSweepDeps {
 /** One sweep: never throws — a failed read or write skips this round, the next one tries again. */
 export function runProjectQuotaPauseSweep(db: Database, deps: ProjectQuotaSweepDeps = {}, now: number = Date.now()): void {
   const log = deps.log ?? ((m: string) => console.warn(m));
-  const compute = deps.computeQuota ?? projectQuota;
+  // The shared reading, not a fresh one: the sweep and the usage route each
+  // recomputed the whole quota once a minute, two full transcript walks per
+  // minute (profiled 2026-12-04: ~15% of a core on an idle server). A reading at
+  // most one sweep period old is what the sweep already tolerated.
+  const compute = deps.computeQuota ?? ((d: Database, o: ProjectQuotaOptions) => sharedProjectQuota(d, o.now).data);
   let result: ReturnType<typeof projectQuota>;
   try {
     result = compute(db, { now });
