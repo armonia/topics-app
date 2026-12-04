@@ -40,9 +40,20 @@ function FileIcon({ path, size = 24 }: { path: string; size?: number }) {
   return <I size={size} style={{ color: def.color }} />;
 }
 
+/** Asks the server why a picture is gone: the date when the standing cleanup removed it, else null. */
+async function probeCleaned(src: string): Promise<string | null> {
+  try {
+    const res = await fetch(src);
+    return res.status === 410 ? res.headers.get('X-Media-Removed') : null;
+  } catch { return null; }
+}
+
 export function MediaImage({ path }: { path: string }) {
   const [lightbox, setLightbox] = useState(false);
   const [error, setError] = useState(false);
+  // Set when the server says the standing cleanup moved this file to the Trash (410 + date).
+  const [cleanedAt, setCleanedAt] = useState<string | null>(null);
+  const tr = useT();
   // Its box before the bytes, from the size the server sent (`Chat/mediaBox.ts`).
   const box = useMediaBox(path);
   const src = getMediaUrl(path);
@@ -52,6 +63,14 @@ export function MediaImage({ path }: { path: string }) {
   // picture (a neutral tint of the theme), and the curtain of the list does not
   // wait for it (`data-media-box`, `Chat/listPaintedAndWhole.ts`).
   const boxed = !!box && !loaded;
+
+  if (error && cleanedAt) {
+    return (
+      <div data-testid="media-image-cleaned" className="inline-flex items-center gap-2 bg-app-hover dark:bg-elevated rounded-lg p-2 text-body-lg leading-5 text-app-text-muted">
+        <ImageOff aria-hidden className="w-4 h-4 inline-block align-[-3px] mr-1" />{tr('chat.media.cleaned', { date: cleanedAt.slice(0, 10) })}
+      </div>
+    );
+  }
 
   if (error) {
     return (
@@ -63,7 +82,7 @@ export function MediaImage({ path }: { path: string }) {
 
   return (
     <>
-      <img data-testid="media-image" src={src} alt={getFileName(path)} className={`max-w-full max-h-80 rounded-lg cursor-pointer hover:opacity-90 transition-opacity my-1${boxed ? ' bg-app-hover dark:bg-elevated' : ''}`} style={boxed ? box : undefined} data-media-box={boxed ? '' : undefined} onLoad={box ? () => setLoadedSrc(src) : undefined} onClick={() => setLightbox(true)} onError={() => setError(true)} loading="lazy" />
+      <img data-testid="media-image" src={src} alt={getFileName(path)} className={`max-w-full max-h-80 rounded-lg cursor-pointer hover:opacity-90 transition-opacity my-1${boxed ? ' bg-app-hover dark:bg-elevated' : ''}`} style={boxed ? box : undefined} data-media-box={boxed ? '' : undefined} onLoad={box ? () => setLoadedSrc(src) : undefined} onClick={() => setLightbox(true)} onError={() => { setError(true); void probeCleaned(src).then(setCleanedAt); }} loading="lazy" />
       {lightbox && <ImageLightbox src={src} alt={getFileName(path)} onClose={() => setLightbox(false)} />}
     </>
   );
