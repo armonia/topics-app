@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { Select } from '../Shared/Select';
-import { appSettingsApi, type AppBehaviorSettings } from '../../lib/api';
+import { useAppSettingsPatch } from '../../hooks/useAppSettingsPatch';
 import { QUOTA_LIMIT_CHOICES, QUOTA_LIMIT_UNITS, type QuotaLimitUnit } from '../../../../shared/usage-shapes';
 
 /** The limit proposed when you set one for a project: 10 percent of the day's quota. */
@@ -20,25 +19,7 @@ function stepLabel(unit: QuotaLimitUnit, v: number): string {
  */
 export function QuotaDefaultSection() {
   const t = useT();
-  const [settings, setSettings] = useState<AppBehaviorSettings | null>(null);
-  const [error, setError] = useState(false);
-  const alive = useRef(true);
-
-  useEffect(() => {
-    alive.current = true;
-    void appSettingsApi.get().then((s) => { if (alive.current) setSettings(s); }).catch(() => {});
-    return () => { alive.current = false; };
-  }, []);
-
-  const patch = useCallback(async (body: Partial<AppBehaviorSettings>) => {
-    setError(false);
-    try {
-      const next = await appSettingsApi.update(body);
-      if (alive.current) setSettings(next);
-    } catch {
-      if (alive.current) setError(true);
-    }
-  }, []);
+  const { settings, error, patch } = useAppSettingsPatch();
 
   const unit = (QUOTA_LIMIT_UNITS as readonly string[]).includes(settings?.quotaDefaultUnit ?? '') ? (settings!.quotaDefaultUnit as QuotaLimitUnit) : BUILT_IN_UNIT;
   const steps = QUOTA_LIMIT_CHOICES[unit].filter((v): v is number => v !== null);
