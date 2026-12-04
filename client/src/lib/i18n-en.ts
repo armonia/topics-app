@@ -319,6 +319,8 @@ const EN = {
   'lightbox.image': 'Image',
   'activity.runningFor': 'Running for {label}{approx}',
   'activity.atLeast': ' (at least: the turn was already going at the last server restart)',
+  'activity.waitingFor': 'Waiting for you for {label}',
+  'activity.updatedAgo': '{label} ago',
   'activity.finishedAgo': 'Finished {label} ago',
 
   'board.settings.oneCmdPerLine': '(one command per line)',

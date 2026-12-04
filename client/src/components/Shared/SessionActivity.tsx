@@ -15,6 +15,7 @@
 // l'intestazione di `Board/GlobalCapControl.test.tsx`), e questo modulo ha un
 // test unitario che lo monta — `SessionActivity.test.ts`.
 import { useEffect, useState } from 'react';
+import { BellRing } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { useSessionActivity, useSubjectLastActivity, useProjectWorkStart, useTopicWaitingOn } from '../../state/signals';
 import { useTopicAction } from '../../state/agentActionHooks';
@@ -84,6 +85,7 @@ function SessionActivityText({ subjectId, onFill, className = '' }: SessionActiv
   // motivo per cui questa riga non ne apre uno suo.
   const [tick, setTick] = useState(() => Date.now());
   const sharedNow = useSharedNow();
+  const tr = useT();
   // LA DIPENDENZA È IL BOOLEANO, non l'oggetto. `useSessionActivity` passa da
   // `useShallow`: il descrittore è ri-identificato a ogni cambio di campo, e il
   // campo che cambia più spesso è `tool`. Con `[activity]` l'effetto si
@@ -126,11 +128,12 @@ function SessionActivityText({ subjectId, onFill, className = '' }: SessionActiv
   let trail = '';
   if (activity.working) {
     const verb = activity.tool ? toolVerb(activity.tool) : 'Sta lavorando';
-    lead = elapsed ? `${verb} · ` : verb;
+    lead = elapsed ? `${verb} · da ` : verb;
   } else if (activity.tier === 'input') {
     // `other` is the kind of a question (AskUserQuestion, the Topics question
     // tool): it names nothing, and the row read «Attende: other».
-    const base = activity.approvalKind && activity.approvalKind !== 'other' ? `Attende: ${activity.approvalKind}` : 'Attende una tua risposta';
+    const waiting = tr('sidebar.state.needsYou');
+    const base = activity.approvalKind && activity.approvalKind !== 'other' ? `${waiting}: ${activity.approvalKind}` : waiting;
     lead = elapsed ? `${base} · da ` : base;
   } else {
     // done-unseen — the turn finished and you haven't looked yet.
@@ -153,6 +156,7 @@ function SessionActivityText({ subjectId, onFill, className = '' }: SessionActiv
       className={`truncate-tight text-mini tabular-nums ${tone} ${className}`}
       title={title}
     >
+      {!activity.working && activity.tier === 'input' ? <BellRing size={10} className="mr-1 inline-block align-[-1px]" aria-hidden="true" data-testid="activity-waiting-glyph" /> : null}
       {lead}
       {elapsed ? <span className={timeClass ?? ''} data-testid="activity-elapsed">{elapsed}</span> : null}
       {trail}
