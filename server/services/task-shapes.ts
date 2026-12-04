@@ -14,6 +14,7 @@
  *
  * `tasks.ts` re-exports all four, so every existing import keeps working.
  */
+import type { WaitOnPerson } from "../../shared/waits-on-person";
 import type { ChannelKind, ChannelPlace } from "../../shared/channel-origin";
 import type { CheckRun } from "./review-checks";
 import type { TaskLabelRow } from "../../shared/task-labels";
@@ -351,6 +352,14 @@ export interface Task {
    */
   awaitingAnswer: boolean;
   /**
+   * Does this card wait for a person, and why? ONE rule (`waitOnPerson`,
+   * shared/waits-on-person.ts), computed here over the whole text. Absent when
+   * the card waits for no one. No client recomputes it from the preview.
+   */
+  waitOnPerson?: WaitOnPerson;
+  /** The class the question for the person was asked under (`shared/ask-class.ts`); absent = none declared. */
+  humanAskClass?: string;
+  /**
    * WHY this card is stuck in `todo`, in a sentence already written. `null`
    * outside `todo`, or with an agent already in flight (there the dispatch chip
    * speaks).
@@ -514,6 +523,11 @@ export interface CreateTaskInput {
   /** Optional dedupe key → tasks.claude_task_id (UNIQUE). */
   idempotencyKey?: string | null;
   /**
+   * The cause an automated caller declares (`tasks.fingerprint`): one open card
+   * per cause per board, a recurrence becomes a comment on it.
+   */
+  fingerprint?: string | null;
+  /**
    * Nest under this task (must exist, same project, not archived). Depth is
    * unbounded; cycles are impossible because the parent is set only here, at
    * creation — a fresh id can never be an ancestor of an existing row.
@@ -570,6 +584,8 @@ export interface CreateTaskInput {
    * The question for the person a card born in review carries.
    */
   humanAsk?: string | null;
+  /** The class the birth question is asked under (`shared/ask-class.ts`). */
+  humanAskClass?: string | null;
   /** Per-card auto-merge override at birth; omitted = `"board"` (follow the board's switch). */
   autoMergeIntent?: "board" | "yes" | "no";
 }
@@ -665,6 +681,11 @@ export interface UpdateTaskPatch {
    * at or decide. Empty/null clears.
    */
   humanAsk?: string | null;
+  /**
+   * The class the question is asked under (`shared/ask-class.ts`). Without one
+   * the class is `system` when the server wrote the question, none otherwise.
+   */
+  humanAskClass?: string | null;
 }
 
 export interface ListTasksInput {

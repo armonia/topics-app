@@ -27,21 +27,28 @@ import { resolve } from "node:path";
  * prima invece di un errore. Il nome del file usato finisce nel referto, che e'
  * l'unico modo perche' un confronto fra macchine diverse si veda.
  */
-export function baselineEnvKey(env: NodeJS.ProcessEnv = process.env): "ci" | "local" {
+export type BaselineEnvKey = "ci-light" | "ci" | "local";
+
+/** `ci-light`: our own self-hosted CI nodes. They run about twice as slow as the
+ *  GitHub-hosted runners that `ci` was recorded on, so the same numbers cannot judge both. */
+export function baselineEnvKey(env: NodeJS.ProcessEnv = process.env): BaselineEnvKey {
+  if (env.GITHUB_ACTIONS === "true" && env.RUNNER_ENVIRONMENT === "self-hosted") return "ci-light";
   return env.GITHUB_ACTIONS === "true" || env.CI === "true" ? "ci" : "local";
 }
 
 /** Il file per un ambiente, e quello storico come ripiego. */
-export function baselineCandidates(envKey: "ci" | "local", root: string): string[] {
+export function baselineCandidates(envKey: BaselineEnvKey, root: string): string[] {
   return [
     resolve(root, `scripts/route-latency-baseline.${envKey}.json`),
+    // A light node without its own file reads the CI one, then the historic one.
+    ...(envKey === "ci-light" ? [resolve(root, "scripts/route-latency-baseline.ci.json")] : []),
     resolve(root, "scripts/route-latency-baseline.json"),
   ];
 }
 
 /** Il primo che esiste. `null` quando non c'e' nessuna baseline da nessuna parte. */
 export function pickBaselinePath(
-  envKey: "ci" | "local",
+  envKey: BaselineEnvKey,
   exists: (p: string) => boolean,
   root: string,
 ): string | null {
@@ -65,7 +72,7 @@ export function resolveBaselinePaths(
   root: string,
   exists: (p: string) => boolean,
   env: NodeJS.ProcessEnv = process.env,
-): { envKey: "ci" | "local"; read: string; write: string } {
+): { envKey: BaselineEnvKey; read: string; write: string } {
   const envKey = baselineEnvKey(env);
   const write = baselineCandidates(envKey, root)[0]!;
   return { envKey, write, read: pickBaselinePath(envKey, exists, root) ?? write };

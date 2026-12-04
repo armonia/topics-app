@@ -1,3 +1,4 @@
+import type { NeedsYouRow } from '../../../shared/needs-you';
 import type { ProvidersSnapshot, ProviderSnapshotEntry, Project, Worktree } from '../types';
 import type { ToolGrant, DiscordDetailLevel, AgentRuntime } from '../../../shared/types';
 import type { DirectEndpointInput, DirectEndpointView } from '../../../shared/direct-endpoints';
@@ -211,6 +212,8 @@ export interface CliAgentPresence {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export interface AppBehaviorSettings {
+  dockCount: string | null;
+  finishedSeenAfterHours: number | null;
   aiProvider: string | null;
   claudeModel: string | null;
   claudeMaxTokens: number | null;
@@ -290,9 +293,15 @@ export interface AppBehaviorSettings {
   commandMaxMinutes: number | null;
   /** IANA zone every time shown to the user is written in. `null` = the device's own zone. */
   timeZone: string | null;
+  quotaDefaultLimit: number | null;
+  quotaDefaultUnit: string | null;
   /** The model every sub-agent spawned inside a board task uses instead of its
    *  agent profile's own choice. `null` = never touched = the profile decides. */
   taskSubagentModel: string | null;
+  /** JSON list of the names a waits line may carry. `null` = none declared. */
+  ownerNames: string | null;
+  /** JSON list of ask classes; non-empty = a `human_ask` needs a class. `null` = none. */
+  reservedAskClasses: string | null;
 }
 
 /**
@@ -318,6 +327,11 @@ export const toolGrantsApi = {
     return r.grants ?? [];
   },
 };
+
+/** `GET /api/needs-you`: the one list of what waits for a person, on every board. */
+export async function fetchNeedsYou(): Promise<NeedsYouRow[]> {
+  return request<NeedsYouRow[]>('/needs-you');
+}
 
 export const appSettingsApi = {
   async get(): Promise<AppBehaviorSettings> {
