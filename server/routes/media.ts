@@ -171,7 +171,8 @@ export function createMediaRouter(ctx: AppContext): RouteHandler {
 
   type ContextTopic = NonNullable<ReturnType<typeof getTopicById>>;
 
-  const cleanupPaths: MediaCleanupPaths = { mediaDir: join(ctx.APP_DATA_DIR, "media"), uploadsDir: UPLOADS_DIR, dataDir: ctx.APP_DATA_DIR };
+  // Built on use: a router wired without a data folder (unit tests) must still come up.
+  const cleanupPathsOf = (): MediaCleanupPaths => ({ mediaDir: join(ctx.APP_DATA_DIR, "media"), uploadsDir: UPLOADS_DIR, dataDir: ctx.APP_DATA_DIR });
 
   /**
    * Context files belong to one ordinary Topic.  Derive the directory from the
@@ -225,6 +226,7 @@ export function createMediaRouter(ctx: AppContext): RouteHandler {
   return async function mediaRouter(req: Request, url: URL, pathname: string, method: string): Promise<Response | null> {
     // --- Standing cleanup of the attachments folder ---
     if (pathname === "/api/media-cleanup") {
+      const cleanupPaths = cleanupPathsOf();
       if (method === "GET") {
         const rule = readCleanupRule(cleanupPaths);
         const verdicts = previewCleanup(ctx.db, cleanupPaths, { ...rule, enabled: true });
@@ -275,7 +277,7 @@ export function createMediaRouter(ctx: AppContext): RouteHandler {
       }
       if (!existsSync(resolved)) {
         // A file the standing cleanup moved to the Trash: say so, with the date, instead of a broken image.
-        const cleanedAt = removedAt(cleanupPaths.dataDir, resolved);
+        const cleanedAt = ctx.APP_DATA_DIR ? removedAt(ctx.APP_DATA_DIR, resolved) : null;
         if (cleanedAt) {
           const day = cleanedAt.slice(0, 10);
           if (!asHtml) return new Response(JSON.stringify({ error: "removed", removedByCleanup: cleanedAt, message: `attachment removed by the cleanup of ${day}` }), { status: 410, headers: { "Content-Type": "application/json", "X-Media-Removed": cleanedAt } });
