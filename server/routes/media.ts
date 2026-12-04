@@ -2,6 +2,11 @@ import { existsSync, mkdirSync, statSync, writeFileSync } from "fs";
 import { isAbsolute, join, relative, resolve, sep } from "path";
 import type { AppContext, RouteHandler } from "../types";
 import { wantsHtml, mediaErrorHtml } from "../media-error-page";
+import {
+  normalizeRule, previewCleanup, readCleanupRule, removedAt, runMediaCleanup, writeCleanupRule,
+  cleanupLogFile, type MediaCleanupPaths,
+} from "../services/media-cleanup-service";
+import { readCleanupLog } from "../lib/media-cleanup";
 import { isGlobalOrchestratorTopic } from "../services/global-orchestrator-session";
 
 /**
@@ -166,6 +171,8 @@ export function createMediaRouter(ctx: AppContext): RouteHandler {
 
   type ContextTopic = NonNullable<ReturnType<typeof getTopicById>>;
 
+  const cleanupPaths: MediaCleanupPaths = { mediaDir: join(ctx.APP_DATA_DIR, "media"), uploadsDir: UPLOADS_DIR, dataDir: ctx.APP_DATA_DIR };
+
   /**
    * Context files belong to one ordinary Topic.  Derive the directory from the
    * loaded record, not from the multipart/JSON value, so a caller cannot turn
@@ -216,6 +223,31 @@ export function createMediaRouter(ctx: AppContext): RouteHandler {
   }
 
   return async function mediaRouter(req: Request, url: URL, pathname: string, method: string): Promise<Response | null> {
+    // --- Standing cleanup of the attachments folder ---
+    if (pathname === "/api/media-cleanup") {
+      if (method === "GET") {
+        const rule = readCleanupRule(cleanupPaths);
+        const verdicts = previewCleanup(ctx.db, cleanupPaths, { ...rule, enabled: true });
+        const log = readCleanupLog(cleanupLogFile(cleanupPaths.dataDir));
+        return json({
+          rule,
+          pending: verdicts.slice(0, 500),
+          pendingCount: verdicts.length,
+          pendingBytes: verdicts.reduce((n, v) => n + v.size, 0),
+          lastRun: log.runs[log.runs.length - 1] ?? null,
+        });
+      }
+      if (method === "PUT") {
+        const rule = normalizeRule(await readJSON(req));
+        writeCleanupRule(cleanupPaths, rule);
+        return json({ rule });
+      }
+      if (method === "POST") {
+        const report = await runMediaCleanup(ctx.db, cleanupPaths);
+        return json({ ran: report !== null, report });
+      }
+    }
+
     // --- Media serving ---
     if (method === "GET" && pathname === "/api/media") {
       const filePath = url.searchParams.get("path");
@@ -242,6 +274,16 @@ export function createMediaRouter(ctx: AppContext): RouteHandler {
         );
       }
       if (!existsSync(resolved)) {
+        // A file the standing cleanup moved to the Trash: say so, with the date, instead of a broken image.
+        const cleanedAt = removedAt(cleanupPaths.dataDir, resolved);
+        if (cleanedAt) {
+          const day = cleanedAt.slice(0, 10);
+          if (!asHtml) return new Response(JSON.stringify({ error: "removed", removedByCleanup: cleanedAt, message: `attachment removed by the cleanup of ${day}` }), { status: 410, headers: { "Content-Type": "application/json", "X-Media-Removed": cleanedAt } });
+          return new Response(
+            mediaErrorHtml({ path: resolved, title: `Attachment removed by the cleanup of ${day}`, detail: "The standing cleanup moved it to the Trash. Empty the Trash by hand only when you are sure." }),
+            { status: 410, headers: { "Content-Type": "text/html; charset=utf-8", "X-Media-Removed": cleanedAt } },
+          );
+        }
         if (!asHtml) return new Response("Not Found", { status: 404 });
         return new Response(
           mediaErrorHtml({
