@@ -6,10 +6,11 @@
  * boards in the delivery.
  * @covers KANBAN-05
  */
-import { test, expect, type APIRequestContext } from '@playwright/test';
+import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { hermetic } from './fixtures/hermetic';
-import { createTopic, deleteTopic, deleteTask, resetPaneStore } from './helpers/api-fixtures';
+import { createTopic, deleteTopic, deleteTask, resetPaneStore, resetProjectPanes, seedProjectPane } from './helpers/api-fixtures';
+import { projectRow } from './helpers/project-row';
 import { canonicalTmpDir, removeTmpDir } from './helpers/file-project';
 import { projectIdForPath } from '../../shared/board';
 
@@ -33,6 +34,7 @@ async function seed(request: APIRequestContext, text: string, status: 'review' |
   const task = await post(request, `/api/boards/${projectId}/tasks`, { text, description: 'Explain which source supplies the chart.', bar: BAR });
   tasks.push(task.id);
   expect((await request.patch(`/api/boards/${projectId}/tasks/${task.id}`, { data: { status } })).ok()).toBe(true);
+  if (status === 'in_progress') await post(request, `/api/test/tasks/${task.id}/dispatch-state`, { state: 'working' });
   await post(request, `/api/test/tasks/${task.id}/bind-topic`, { topicId: topic.id });
   const { message } = await post(request, `/api/test/topics/${topic.id}/session-row`, { role: 'assistant', content: 'Checked the source registry.' });
   for (let i = 1; i <= 30; i++) {
@@ -46,7 +48,34 @@ async function seed(request: APIRequestContext, text: string, status: 'review' |
 }
 
 test.beforeAll(() => { mkdirSync(projectPath, { recursive: true }); });
-test.beforeEach(async ({ request }) => { await resetPaneStore(request, []); });
+test.beforeEach(async ({ request }) => {
+  await resetPaneStore(request, []);
+  await resetProjectPanes(request, projectPath);
+  await seedProjectPane(request, projectPath);
+});
+
+/** Opens the project board and clicks the card by its text, the way a person does. */
+async function openDrawer(page: Page, request: APIRequestContext, taskId: string, text: string, status: string) {
+  await page.goto('/');
+  const section = page.getByRole('button', { name: /sezione Progetti/ });
+  if ((await section.count()) > 0 && (await section.getAttribute('aria-expanded')) === 'false') await section.click();
+  await projectRow(page, /e2e-desk-visible-chat/).click();
+  await expect(page.getByTestId('project-window')).toBeVisible({ timeout: 10_000 });
+  const triggers = page.getByTestId('pane-add-menu-trigger');
+  const item = page.getByTestId('pane-add-menu-kanban');
+  for (let i = (await triggers.count()) - 1; i >= 0; i--) {
+    const trigger = triggers.nth(i);
+    if (!(await trigger.isVisible().catch(() => false))) continue;
+    if (!(await trigger.click({ timeout: 3000 }).then(() => true, () => false))) continue;
+    if (await item.waitFor({ state: 'visible', timeout: 2000 }).then(() => true, () => false)) break;
+    await page.keyboard.press('Escape');
+  }
+  await item.click();
+  await expect(page.getByTestId('kanban-board')).toBeVisible({ timeout: 10_000 });
+  if (status === 'in_progress') await request.post(`/api/test/tasks/${taskId}/dispatch-state`, { data: { state: 'working' } });
+  await page.getByTestId(`kanban-column-${status}`).getByText(text).click({ timeout: 15_000 });
+  await expect(page.getByTestId('task-detail-drawer')).toBeVisible({ timeout: 10_000 });
+}
 test.afterAll(async ({ request }) => {
   for (const id of tasks) await deleteTask(request, projectId, id);
   for (const id of topics) await deleteTopic(request, id);
@@ -58,7 +87,7 @@ for (const width of [375, 1440]) {
     test(`${status} at ${width}px: chat in view, decisions answer, old messages reachable`, async ({ page, request }, testInfo) => {
       await page.setViewportSize({ width, height: width === 375 ? 812 : 900 });
       const taskId = await seed(request, `Desk ${status} ${width}`, status);
-      await page.goto(`/task/${taskId}`);
+      await openDrawer(page, request, taskId, `Desk ${status} ${width}`, status);
       const drawer = page.getByTestId('task-detail-drawer');
       const scroller = drawer.getByTestId('task-session-column').getByTestId('task-conversation-scroll');
       await expect(scroller).toBeVisible({ timeout: 20_000 });
@@ -94,7 +123,7 @@ for (const width of [768, 3440]) {
   test(`the desk keeps the chat in view at ${width}px`, async ({ page, request }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     const taskId = await seed(request, `Desk wide ${width}`, 'review');
-    await page.goto(`/task/${taskId}`);
+    await openDrawer(page, request, taskId, `Desk wide ${width}`, 'review');
     const drawer = page.getByTestId('task-detail-drawer');
     await expect(drawer.getByTestId('task-conversation-scroll')).toBeInViewport({ timeout: 20_000 });
     await expect(drawer.getByTestId('task-head-delivery').getByTestId('task-land')).toBeInViewport();
