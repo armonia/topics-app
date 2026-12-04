@@ -160,8 +160,16 @@ export interface SessionUsageResponse {
  * per person, grouped by project instead.
  */
 
-/** The steps the project menu's 24h limit selector offers (`null` = no limit). One list for the route that validates and the menu that draws. */
-export const QUOTA_LIMIT_CHOICES: ReadonlyArray<number | null> = [null, 5, 10, 15, 20, 30];
+/** The unit a project's limit is written in: a share of the day's quota, quota points, or money (cents). */
+export type QuotaLimitUnit = 'pct' | 'points' | 'currency';
+export const QUOTA_LIMIT_UNITS: readonly QuotaLimitUnit[] = ['pct', 'points', 'currency'];
+
+/** The steps the project menu's limit selector offers per unit (`null` = no limit; currency in cents). One list for the route that validates and the menu that draws. */
+export const QUOTA_LIMIT_CHOICES: Record<QuotaLimitUnit, ReadonlyArray<number | null>> = {
+  pct: [null, 5, 10, 20, 30, 40, 50, 75, 100],
+  points: [null, 5, 10, 15, 20, 30],
+  currency: [null, 500, 1000, 2500, 5000, 10000],
+};
 
 /** Where a call came from, so a project's points can be read as "who spent them". */
 export type QuotaSurface =
@@ -203,6 +211,18 @@ export interface ProjectQuotaRow extends QuotaPoints {
   weighted7d: number;
   /** The 24h limit in points; `null` = no limit (or the "outside projects" bucket, which has none). */
   limit: number | null;
+  /** The unit the limit is written in; the person's own, else the default of Settings. */
+  limitUnit: 'pct' | 'points' | 'currency';
+  /** The limit as the person wrote it, in `limitUnit`; `null` = no limit. */
+  limitValue: number | null;
+  /**
+   * What the brake measures against `limit` (points, or cents for `currency`): the last 24h
+   * WITHOUT the sessions outside Topics, which the pause cannot stop. `null` = unreadable.
+   */
+  measured24h: number | null;
+  /** The brake's two measures, without the sessions outside Topics: points, and cents at list price. */
+  brakePoints24h: number | null;
+  brakeCents24h: number;
   /** Points per surface, every surface present. */
   surfaces: Record<QuotaSurface, QuotaPoints>;
   /** The heaviest chats by 24h points, then 7d points. */
