@@ -685,3 +685,10 @@ describe("a silent machine and the problems the sample saw for its cards", () =>
     expect(summarizeCures(reports).notes.join(" ")).toContain("Box");
   });
 });
+
+describe("silent node threshold", () => {
+  test("the default cure threshold fires before the seats voice turns red", () => {
+    expect(DEFAULT_THRESHOLDS.silentNodeHours).toBeLessThan(DEFAULT_THRESHOLDS.seatsRedHours);
+    expect(parseSettings(null).thresholds.silentNodeHours).toBeLessThan(parseSettings(null).thresholds.seatsRedHours);
+  });
+});
