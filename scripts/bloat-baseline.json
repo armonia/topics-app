@@ -605,6 +605,7 @@
 
     "server/routes/outbound.test.ts": 1049,
 
+    "server/routes/tasks-guards.ts": 813,
     "server/routes/tasks-board.ts": 1732,
     "server/lib/primary-switch.ts": 806,
     "server/routes/tasks-ci-phase.ts": {
@@ -774,6 +775,10 @@
   },
 
   "exceptions": {
+    "server/routes/tasks-guards.ts": {
+      "why": "813 lines: the land/approve gate rereads the PR checks now (card 8a2fe7e4); the reread block moves out when this file is next split.",
+      "expires": "2026-12-31"
+    },
     "server/mcp/tool-catalog.ts": {
       "why": "803 lines: human_ask_class added to the two delivery tools (card dd73c56a); to split by tool family later.",
       "expires": "2026-12-31"
