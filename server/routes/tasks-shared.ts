@@ -8,6 +8,7 @@ import type { OutboundMessage } from "../../shared/ws-outbound";
 import { isThreadSpeech, pendingQuestion, type PendingQuestionComment } from "../../shared/board";
 import { commentAsksHuman } from "../services/tasks";
 import type { TasksRouterOpts } from "./tasks-opts";
+import type { TasksCore } from "./tasks-scope";
 
 export const ERROR_STATUS: Record<string, number> = {
   not_found: 404,
@@ -147,7 +148,7 @@ export async function captureWithin<T extends { id: string; status: string }>(
 
 /** Broadcasts the card and, when it just entered review, starts the post-delivery phase. */
 export function announceDelivery<T extends { id: string; status: string }>(
-  broadcast: (m: any) => void, afterDelivery: (projectId: string, taskId: string) => Promise<unknown>,
+  broadcast: (m: Parameters<TasksCore["broadcastToAll"]>[0]) => void, afterDelivery: (projectId: string, taskId: string) => Promise<unknown>,
   projectId: string, prevStatus: string | undefined, task: T,
 ): void {
   broadcast({ type: "task:updated", projectId, task });
