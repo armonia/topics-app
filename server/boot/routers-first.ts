@@ -38,7 +38,7 @@ import { createCheckpointsRouter } from "../routes/checkpoints";
 import { createGoalsRouter } from "../routes/goals";
 import { createPlanRouter } from "../routes/plan";
 import { createContextPreviewRouter } from "../routes/context-preview";
-import { listOwnedScripts, commandWakeState, createProcessesRouter, stopCommandWakesOf } from "../routes/processes";
+import { listOwnedScripts, commandWakeState, createProcessesRouter, stopCommandWakesOf, stopQuietCommandsOf } from "../routes/processes";
 import { ensureChatPreview, stopTopicProcessesAndPreview } from "./chat-preview";
 import { killProcessTree } from "../lib/process-tree";
 import { buildProjectCandidates, isSelectableProjectDir } from "../services/project-path-resolver";
@@ -133,6 +133,7 @@ export function bootRoutersFirst(scope: AfterTracker) {
     // Its own children are read by the module itself (`subagentWakeState`).
     backgroundWork: (sk) => commandWakeState(sk) !== "none" || sessionHasBackgroundWork(sk),
     stopBackgroundWork: (sk) => { stopCommandWakesOf(sk); },
+    stopOrphanServers: (sk) => { stopQuietCommandsOf(sk); },
     log: (m) => console.log(`[subagent-native] ${m}`),
     // The resume's own verdict (declared below, read only after the boot).
     cutTurnResumable: (sk) => cutTurnResumable(late.resumeCtx, sk),
