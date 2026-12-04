@@ -48,7 +48,7 @@ export function exposedPorts(env: Record<string, string | undefined> = process.e
     .split(",").map((p) => p.trim()).filter((p) => /^\d{2,5}$/.test(p) && p !== "3333");
 }
 
-export function offloadLog(what: string, env: Record<string, string | undefined> = process.env): void {
+export function writeBrowserLog(what: string, env: Record<string, string | undefined> = process.env): void {
   const file = env.PW_OFFLOAD_LOG || path.join(os.homedir(), ".cache", "offload", "pw-offload.log");
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -67,10 +67,10 @@ export async function connectBrowserOnPc(
 ): Promise<Browser | null> {
   // runtime-dep-ok: pw-remote exists only on the owner's Mac; missing, the browser launches locally with a LOCALE line
   const pwRemote = env.PW_OFFLOAD_PW_REMOTE || path.join(os.homedir(), "bin", "pw-remote");
-  if (!fs.existsSync(pwRemote)) { offloadLog(`LOCALE(browser agenti: ${pwRemote} assente)`, env); return null; }
+  if (!fs.existsSync(pwRemote)) { writeBrowserLog(`LOCALE(browser agenti: ${pwRemote} assente)`, env); return null; }
   let coreDir: string;
   try { coreDir = path.dirname(require.resolve("playwright-core/package.json")); }
-  catch { offloadLog("LOCALE(browser agenti: playwright-core non trovato)", env); return null; }
+  catch { writeBrowserLog("LOCALE(browser agenti: playwright-core non trovato)", env); return null; }
 
   // pw-remote reads the Playwright version from ./node_modules: an empty dir
   // with `playwright` pointing at our playwright-core pins the exact version.
@@ -122,7 +122,7 @@ export async function connectBrowserOnPc(
   }
   if (!ws) {
     stop();
-    offloadLog(`LOCALE(browser agenti: PC irraggiungibile, pw-remote ${exited === null ? "non pronto in tempo" : `uscito ${exited}`})`, env);
+    writeBrowserLog(`LOCALE(browser agenti: PC irraggiungibile, pw-remote ${exited === null ? "non pronto in tempo" : `uscito ${exited}`})`, env);
     return null;
   }
   try {
@@ -133,11 +133,11 @@ export async function connectBrowserOnPc(
       timeout: 60_000,
     });
     browser.on("disconnected", stop);
-    offloadLog("PC(browser agenti)", env);
+    writeBrowserLog("PC(browser agenti)", env);
     return browser;
   } catch (err) {
     stop();
-    offloadLog(`LOCALE(browser agenti: connect al PC fallito: ${String(err instanceof Error ? err.message : err).split("\n")[0]})`, env);
+    writeBrowserLog(`LOCALE(browser agenti: connect al PC fallito: ${String(err instanceof Error ? err.message : err).split("\n")[0]})`, env);
     return null;
   }
 }
