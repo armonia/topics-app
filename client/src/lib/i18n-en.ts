@@ -3858,7 +3858,7 @@ const EN = {
   'projectQuota.col.project': 'Project',
   'projectQuota.col.day': '24 hours',
   'projectQuota.col.week': '7 days',
-  'projectQuota.col.limit': 'Limit',
+  'projectQuota.col.limit': 'Used of limit',
   'projectQuota.col.surfaces': 'Where it went (24 hours)',
   'projectQuota.outside': 'Outside projects',
   'projectQuota.noLimit': 'none',
