@@ -1,0 +1,12 @@
+[
+  {
+    "component": "client/src/components/Sidebar/BellRows.tsx",
+    "widths": { "375": "proof/375.jpg", "768": "proof/768.jpg", "1440": "proof/1440.jpg", "3440": "proof/3440.jpg" },
+    "reference": "The bell's «Decide» group gains rows from the needs-you list (reason chip, due time, Open). The «Open» button of the automation, place and task rows is now one shared piece, so the older rows look as before."
+  },
+  {
+    "component": "client/src/hooks/useTabNotifications.tsx",
+    "widths": { "375": "proof/375.jpg", "768": "proof/768.jpg", "1440": "proof/1440.jpg", "3440": "proof/3440.jpg" },
+    "reference": "The tab and Dock number can follow the needs-you list instead of the lit subjects; no visible change with the default setting."
+  }
+]
