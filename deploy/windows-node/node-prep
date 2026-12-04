@@ -381,11 +381,15 @@ REAP_PS = r"""
 # Orphans only: a bash opened by hand by whoever uses the PC still has its terminal as parent.
 $all = @(Get-CimInstance Win32_Process); $pids = @{}; foreach ($p in $all) { $pids[[int]$p.ProcessId] = $p }
 $limit = (Get-Date).AddMinutes(-10)
+# Test servers and bridges of finished cards are bun processes: they outlive the card by days
+# (52 of them held 16.7 GB). They get a longer grace than the shell leftovers: 2 hours.
+$bunLimit = (Get-Date).AddHours(-2)
 foreach ($p in $all) {
-  if ($p.Name -notmatch '^(find|bash|sh|node|xargs|grep)\.exe$') { continue }
+  $isBun = $p.Name -eq 'bun.exe'
+  if (-not $isBun -and $p.Name -notmatch '^(find|bash|sh|node|xargs|grep)\.exe$') { continue }
   $parent = $pids[[int]$p.ParentProcessId]
   if ($parent -and $parent.CreationDate -le $p.CreationDate) { continue }
-  if ($p.CreationDate -gt $limit) { continue }
+  if ($p.CreationDate -gt $(if ($isBun) { $bunLimit } else { $limit })) { continue }
   Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
   $r = "$([DateTime]::Now.ToString('yyyy-MM-dd HH:mm:ss')) closed orphan $($p.Name) pid $($p.ProcessId) handles $($p.HandleCount): $($p.CommandLine)"
   $r | Add-Content '__ROOT__\logs\orphans.log'; $r

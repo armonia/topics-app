@@ -42,7 +42,12 @@ export function weighTokens(u: TokenUsage): number {
 }
 
 /** One line of the quota history (`history.jsonl`): `s` = {"claude|<account>|7d": %}. */
-export interface QuotaHistorySample { t: number; s?: Record<string, number> }
+export interface QuotaHistorySample {
+  t: number;
+  s?: Record<string, number>;
+  /** When each series' window resets (epoch seconds), same keys as `s`. Optional: not every writer knows it. */
+  r?: Record<string, number>;
+}
 
 /**
  * Readings of the 7d quota wobble by a point (31 -> 30 -> 31) without any real reset.

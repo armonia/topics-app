@@ -135,7 +135,7 @@ export function createCures(deps: CureDeps) {
       bound: !!row.delegated || !!row.cid?.startsWith("node-run:"),
       personPin: !!task.machineId && !row.overflowed,
       stayLocal: task.stayLocal && !(row.stayLocalUntil && Date.parse(row.stayLocalUntil) <= now()),
-      waitingOnSomeoneElse: isAgentWorking(task.dispatchState) || !!task.humanAsk?.trim() || task.stage === "human_review" || personAssignee,
+      waitingOnSomeoneElse: isAgentWorking(task.dispatchState) || !!task.waitOnPerson || task.stage === "human_review" || personAssignee,
     };
   }
 
