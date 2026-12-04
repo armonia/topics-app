@@ -254,6 +254,9 @@ export function testServerEnv(port: number = E2E_PORT): Record<string, string> {
   return {
     BUN_PORT: String(port),
     DATA_DIR: dataDir,
+    // Specs seed many cards through the bare API (all born as automation) with
+    // repeated titles on purpose: the ceiling on automatic cards must not merge them.
+    TOPICS_AUTOMATION_GATE: "off",
     // The browser engines the server itself drives (server-side WebKit for
     // card previews, Chromium for BrowserService panes). These MUST live in
     // this single source: every launcher (global-setup at boot,
