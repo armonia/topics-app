@@ -7,7 +7,7 @@ import type { BoardTask, TaskStatus } from './board';
  * @covers KANBAN-06
  *  righe di rumore che non partecipano a nessuna asserzione. */
 function task(projectId: string, status: TaskStatus): BoardTask {
-  return { projectId, status } as BoardTask;
+  return { projectId, status, ...(status === 'review' ? { waitOnPerson: { reason: 'review' } } : {}) } as BoardTask;
 }
 
 const TASKS: BoardTask[] = [
@@ -68,7 +68,7 @@ describe('boardTabCounts', () => {
 
   test('review counts what waits on a PERSON, steps included: a parent in backlog says its steps', () => {
     const tasks = [
-      { projectId: 'p', status: 'review' } as BoardTask,
+      { projectId: 'p', status: 'review', waitOnPerson: { reason: 'review' } } as BoardTask,
       { projectId: 'p', status: 'review', stage: 'ci' } as BoardTask,
       { projectId: 'p', status: 'backlog', subtaskReviewCount: 3 } as BoardTask,
     ];
