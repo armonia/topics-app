@@ -24,6 +24,8 @@ import { getDatabase } from "../db";
 import { warnDeprecatedEnv } from "../lib/env-alias";
 import { normalizeWorktreeRoot } from "../lib/worktree-root-setting";
 import { SUBAGENT_MODELS } from "../lib/subagent-launch";
+import { parseReservedAskClasses, type AskClass } from "../../shared/ask-class";
+import { parseOwnerNames } from "../../shared/waits-on-person";
 import {
   CARGO_TARGET_MODES,
   DEFAULT_CARGO_TARGET_MODE,
@@ -170,6 +172,12 @@ export interface AppSettings {
    *  `SUBAGENT_MODELS` (`server/lib/subagent-launch.ts`); an explicit `model` on
    *  the spawn call still wins over this. */
   taskSubagentModel: string | null;
+  /** JSON list of the names a waits line of a card description may carry
+   *  (`shared/waits-on-person.ts`). NULL = none declared: the line names nobody and never counts. */
+  ownerNames: string | null;
+  /** JSON list of ask classes (`shared/ask-class.ts`). NULL = none: a `human_ask` needs no class.
+   *  Non-empty: a `human_ask` without a valid class is refused with a 400. */
+  reservedAskClasses: string | null;
 }
 
 const EMPTY: AppSettings = {
@@ -219,6 +227,8 @@ const EMPTY: AppSettings = {
   quotaDefaultLimit: null,
   quotaDefaultUnit: null,
   taskSubagentModel: null,
+  ownerNames: null,
+  reservedAskClasses: null,
 };
 
 interface Row {
@@ -268,6 +278,8 @@ interface Row {
   quota_default_limit: number | null;
   quota_default_unit: string | null;
   task_subagent_model: string | null;
+  owner_names_json: string | null;
+  reserved_ask_classes_json: string | null;
 }
 
 function rowToSettings(r: Row): AppSettings {
@@ -325,6 +337,8 @@ function rowToSettings(r: Row): AppSettings {
     quotaDefaultLimit: r.quota_default_limit ?? null,
     quotaDefaultUnit: r.quota_default_unit ?? null,
     taskSubagentModel: r.task_subagent_model ?? null,
+    ownerNames: r.owner_names_json ?? null,
+    reservedAskClasses: r.reserved_ask_classes_json ?? null,
   };
 }
 
@@ -355,8 +369,8 @@ export function readAppSettings(): AppSettings {
                 browser_store_reap_after_days, first_run_done_at, security_alerts_project_id, topics_check_json, scheduled_delivery_json, mailboxes_json,
                 worktree_root, worktree_max_per_project, worktree_disk_floor_gb,
                 cargo_target_mode, gc_foreign, worktree_abandon_days, claude_worktree_hooks,
-                worktree_quarantine_days, time_zone, quota_default_limit, quota_default_unit
-                worktree_quarantine_days, command_max_minutes, time_zone, task_subagent_model
+                worktree_quarantine_days, command_max_minutes, time_zone, quota_default_limit, quota_default_unit, task_subagent_model,
+                owner_names_json, reserved_ask_classes_json
            FROM app_settings WHERE id = 1`,
     )
     .get() as Row | null;
@@ -425,6 +439,8 @@ const COLUMNS: Record<keyof AppSettings, string> = {
   quotaDefaultLimit: "quota_default_limit",
   quotaDefaultUnit: "quota_default_unit",
   taskSubagentModel: "task_subagent_model",
+  ownerNames: "owner_names_json",
+  reservedAskClasses: "reserved_ask_classes_json",
 };
 
 /**
@@ -722,6 +738,16 @@ export function resolveCargoTargetMode(s = getAppSettings()): CargoTargetMode {
 export function resolveGcForeign(s = getAppSettings()): GcForeignMode {
   const raw = (s.gcForeign ?? "").trim().toLowerCase();
   return (GC_FOREIGN_MODES as readonly string[]).includes(raw) ? (raw as GcForeignMode) : DEFAULT_GC_FOREIGN_MODE;
+}
+
+/** The names a waits line may carry; empty = none declared. */
+export function resolveOwnerNames(s = getAppSettings()): string[] {
+  return parseOwnerNames(s.ownerNames);
+}
+
+/** The ask classes the install reserves; empty = a `human_ask` needs no class. */
+export function resolveReservedAskClasses(s = getAppSettings()): AskClass[] {
+  return parseReservedAskClasses(s.reservedAskClasses);
 }
 
 /** Minutes a background command may run: the setting, else 10. 0 = no cap. */

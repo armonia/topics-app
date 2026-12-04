@@ -9,6 +9,8 @@ import { agentCardGaps, incompleteCardNotice } from "../../shared/agent-card-con
 
 
 import { WORKFLOW_COLUMNS } from "../../shared/workflow";
+import { parseAskClass } from "../../shared/ask-class";
+import { resolveOwnerNames } from "./app-settings";
 
 import { createTasksShared, STATUSES, UNASSIGNED_PROJECT_ID, AUTO_PROJECT_ID, commentAsksHuman, VALID_EFFORT, clampInt, TaskServiceError, GLOBAL_SETTINGS_KEY } from "./tasks/shared";
 export {
@@ -180,10 +182,15 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
   // `null` on the `*` fallback, whose order only SQLite knows, so that read goes through `.all()`.
   type ListProjection = { sql: string; names: readonly string[] | null };
   function listColumns(withDescription: boolean): ListProjection {
-    const key = withDescription ? "full" : "lean";
+    // With no owner named (the default) no description can hold a waits line: the scan is not paid.
+    const hasOwners = resolveOwnerNames().length > 0;
+    const key = `${withDescription ? "full" : "lean"}${hasOwners ? "+owners" : ""}`;
     const hit = listColumnsCache.get(key);
     if (hit) return hit;
-    const preview = `substr(description, 1, ${PREVIEW_SQL_CHARS}) AS description_preview`;
+    // The whole description rides to the mapper only when it holds a waits line: `waitOnPerson` reads
+    // the text, not the preview, and the other 470 KB of descriptions never leave SQL.
+    const preview = `substr(description, 1, ${PREVIEW_SQL_CHARS}) AS description_preview, `
+      + (hasOwners ? "CASE WHEN description LIKE '%aspetta:%' THEN description END AS description_waits" : "NULL AS description_waits");
     let projection: ListProjection;
     try {
       const cols = (db.query("PRAGMA table_info(tasks)").all() as Array<{ name: string }>)
@@ -191,7 +198,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
         .filter((n) => n !== "checks_json" && (withDescription || n !== "description"))
         .filter((n) => !COLUMNS_WITH_NO_READER.includes(n));
       if (!cols.length) throw new Error("no columns");
-      projection = { sql: `${cols.join(", ")}, ${preview}`, names: [...cols, "description_preview"] };
+      projection = { sql: `${cols.join(", ")}, ${preview}`, names: [...cols, "description_preview", "description_waits"] };
     } catch {
       projection = { sql: `*, ${preview}`, names: null };
     }
@@ -342,7 +349,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       // Its own statement, and only when there is a stage: a board on the
       // default workflow writes the same row as before.
       if (birthStage) db.prepare("UPDATE tasks SET stage = ? WHERE id = ?").run(birthStage, id);
-      if (bornAsk && status === "review") db.prepare("UPDATE tasks SET human_ask = ? WHERE id = ?").run(bornAsk, id);
+      if (bornAsk && status === "review") db.prepare("UPDATE tasks SET human_ask = ?, human_ask_class = ? WHERE id = ?").run(bornAsk, parseAskClass(input.humanAskClass), id);
       if (input.parentTaskId) releaseContainerFromCardContract(input.parentTaskId);
       return rowToTask(getTaskRow(id));
     },
