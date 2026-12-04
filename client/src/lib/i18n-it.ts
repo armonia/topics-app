@@ -604,6 +604,7 @@ const IT: Dict = {
   'downloads.open': 'Apri {path}',
   'downloads.reveal': 'Mostra nel Finder',
   'downloads.remove': "Togli dall'elenco",
+  'downloads.folderDenied': 'Nessun accesso alla cartella Download: salvato in {path}',
   'downloads.clear': "Svuota l'elenco",
   'picker.searchOrCreate': 'Cerca o crea…',
   'picker.search': 'Cerca…',
