@@ -629,9 +629,9 @@ describe("a silent machine leaves the chosen machines and comes back", () => {
   });
   test("a paused board choice reports machine, silence and how it returns", () => {
     const h = setup(); board(h.db);
-    const [rep] = h.cures.run(withMachines([machine(false, T.silentNodeHours + 1)]), T, OFF);
+    const [rep] = h.cures.run(withMachines([machine(false, 2)]), T, OFF);
     expect(rep.note).toContain("Box");
-    expect(rep.note).toContain(`${T.silentNodeHours + 1} h`);
+    expect(rep.note).toContain("2 h");
     expect(rep.note).toContain("quando risponde");
   });
   test("the paused board line outlives the round: the view still carries it later, and drops it when the machine is back", () => {
@@ -654,7 +654,7 @@ describe("a silent machine leaves the chosen machines and comes back", () => {
   });
   test("under the threshold nothing moves", () => {
     const h = setup(); board(h.db); h.card("a", "m9");
-    expect(h.cures.run(withMachines([machine(false, 0.5)]), T, OFF)).toEqual([]);
+    expect(h.cures.run(withMachines([machine(false, 0.2)]), T, OFF)).toEqual([]);
     expect(boardMachine(h.db)).toBe("m9");
   });
   test("a card pinned by a person is paused with a line, then gets its machine back; a system pin is just cleared", () => {
