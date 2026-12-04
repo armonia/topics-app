@@ -47,11 +47,13 @@ let undoFake: (() => void) | null = null;
 let workspace = "";
 
 test.describe("the reasoning shows in the language of the chat", () => {
-  test.describe.configure({ timeout: 90_000 });
+  test.describe.configure({ timeout: 120_000 });
 
+  // The fake model keeps the turn open this long after the answer text, so the loader leaves no earlier.
+  const HOLD_MS = 20_000;
   test.beforeAll(async () => {
     // Long enough to read the row and press the control while it is live, then the answer.
-    fake = await startFakeAnthropic({ translated: [{ thinking: REASONING_EN, afterThinkingMs: 4_000, text: ANSWER, holdMs: 20_000 }] });
+    fake = await startFakeAnthropic({ translated: [{ thinking: REASONING_EN, afterThinkingMs: 4_000, text: ANSWER, holdMs: HOLD_MS }] });
     undoFake = installFakeAnthropic(E2E_HOME, fake.baseUrl);
     workspace = mkdtempSync(join(tmpdir(), "reasoning-translated-"));
     expect(await nativeRuntime({ on: true, workspace })).toEqual({ ok: true, connected: true });
@@ -73,7 +75,7 @@ test.describe("the reasoning shows in the language of the chat", () => {
     await request.put(`${E2E_BASE}/api/app-settings`, { data: { outputLanguage: null } });
   });
 
-  test("an English reasoning appears in Italian, the control gives the original back, and the end of the turn moves 0 px", async ({ page, request, chatPage }, testInfo) => {
+  test("an English reasoning appears in Italian, opens on demand in Italian, the control gives the original back, and the end of the turn moves 0 px", async ({ page, request, chatPage }, testInfo) => {
     const topic = await nativeTopic(request, "reasoning-translated");
     await openChat(page, topic.name);
     await startSampler(page, "ANSWER-TRANSLATED");
@@ -82,6 +84,17 @@ test.describe("the reasoning shows in the language of the chat", () => {
     const row = page.getByTestId("reasoning-row").last();
     const body = row.getByTestId("reasoning-body");
     const toggle = row.getByTestId("reasoning-original-toggle");
+    // Live: nothing translates while the model writes, the row shows the original.
+    await expect(body).toContainText("First I need to read the failing test", { timeout: 15_000 });
+    await expect(toggle).toHaveCount(0);
+    await expect(page.getByText("ANSWER-TRANSLATED").last()).toBeVisible({ timeout: 30_000 });
+    // The fake model holds the turn open after the text, so give the loader time to go.
+    await expect(page.getByTestId("chat-streaming-indicator")).toHaveCount(0, { timeout: HOLD_MS + 10_000 });
+    const frames = await framesOf(page);
+    judge("translated", frames, { row: true });
+
+    // A settled row that a person opens is translated on demand.
+    await row.getByRole("button", { name: /Thinking/ }).first().click();
     await expect(body).toContainText("Prima devo leggere il test che fallisce", { timeout: 15_000 });
     await expect(body).toContainText("Poi controllerò il file di migrazione per la nuova colonna.");
     await expect(body).toContainText("Dopo di che si può scrivere la risposta.");
@@ -104,9 +117,6 @@ test.describe("the reasoning shows in the language of the chat", () => {
     await toggle.click();
     await expect(body).toContainText("Prima devo leggere il test che fallisce");
 
-    const frames = await framesOf(page);
-    judge("translated", frames, { row: true });
-    await expect(page.getByTestId("chat-streaming-indicator")).toHaveCount(0);
 
     // Back in the chat later: the row opens in Italian again, from what was saved.
     await openChat(page, topic.name);
