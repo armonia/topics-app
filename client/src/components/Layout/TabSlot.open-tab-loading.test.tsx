@@ -3,6 +3,8 @@
  *
  * The project tab used to switch its rollup off while selected, so an open
  * project that was working showed no spinner on its tab.
+ *
+ * @covers ATTN-17
  */
 import { test, expect, beforeEach } from 'bun:test';
 import { mount } from '../../test/reactHarness';
