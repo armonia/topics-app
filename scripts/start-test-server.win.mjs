@@ -24,7 +24,7 @@
  * Run by hand:
  *   node scripts/start-test-server.win.mjs
  */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -107,6 +107,16 @@ const server = spawn("bun", ["run", "server.ts", "--started-by=start-test-server
   stdio: "inherit",
 });
 server.on("exit", (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
+// A test server must not outlive its run: a card that ends without cleaning up
+// left servers alive for days. After a fixed lifetime the whole tree goes
+// (bun spawns bridges), then this wrapper exits. 0 turns it off.
+const maxAgeSec = Number(process.env.TOPICS_TEST_SERVER_MAX_AGE_SEC ?? 10800);
+if (maxAgeSec > 0) {
+  setTimeout(() => {
+    spawnSync("taskkill", ["/pid", String(server.pid), "/T", "/F"], { stdio: "ignore" });
+    process.exit(0);
+  }, maxAgeSec * 1000);
+}
 server.on("error", (err) => {
   console.error(`[start-test-server.win] cannot start bun: ${err.message}`);
   process.exit(1);

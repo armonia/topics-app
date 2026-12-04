@@ -295,7 +295,7 @@
   "min_clone_lines": 20,
   "duplicated_lines": 290,
   "clone_groups": 11,
-  "max_over_files": 156,
+  "max_over_files": 157,
   "files": {
     "client/src/App.tsx": 1140,
 
@@ -526,6 +526,7 @@
     "server/lib/tab-resolver.ts": 1018,
 
     "server/mcp/topics-mcp-server.test.ts": 2573,
+    "server/mcp/tool-catalog.ts": 803,
 
     "server/providers/acp.ts": 917,
 
@@ -604,6 +605,7 @@
 
     "server/routes/outbound.test.ts": 1049,
 
+    "server/routes/tasks-guards.ts": 813,
     "server/routes/tasks-board.ts": 1732,
     "server/lib/primary-switch.ts": 806,
     "server/routes/tasks-ci-phase.ts": {
@@ -773,6 +775,14 @@
   },
 
   "exceptions": {
+    "server/routes/tasks-guards.ts": {
+      "why": "813 lines: the land/approve gate rereads the PR checks now (card 8a2fe7e4); the reread block moves out when this file is next split.",
+      "expires": "2026-12-31"
+    },
+    "server/mcp/tool-catalog.ts": {
+      "why": "803 lines: human_ask_class added to the two delivery tools (card dd73c56a); to split by tool family later.",
+      "expires": "2026-12-31"
+    },
     "server/lib/primary-switch.ts": {
       "why": "806 lines after the media working set (#2059); to split along sender and receiver when T18 touches it. Raised by card 1cc597e2 when it realigned onto origin/main: the growth comes from card lands already on the local main and not yet published, none from that card. Clears once the base ref catches up.",
       "expires": "2026-12-31"

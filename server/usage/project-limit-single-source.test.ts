@@ -7,7 +7,7 @@ import { resolveProjectLimit } from "./project-limit";
 import { effectiveLimit } from "../services/project-pause";
 
 describe("project limit has a single source", () => {
-  test("no row reads as no limit until 64b1f052, null stays 'no limit'", () => {
+  test("without a context a missing row reads as no limit, null stays 'no limit'", () => {
     expect(resolveProjectLimit("p", undefined)).toBeNull();
     expect(resolveProjectLimit("p", null)).toBeNull();
     expect(resolveProjectLimit("p", 25)).toBe(25);
