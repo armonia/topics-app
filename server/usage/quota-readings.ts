@@ -10,7 +10,7 @@ export interface QuotaReading {
   provider: string;
   account: string;
   /** Last 7-day and 5-hour % and the second (epoch) each was read; null when never read. */
-  week: { pct: number; t: number } | null;
+  week: { pct: number; t: number; resetsAtMs?: number } | null;
   fiveH: { pct: number; t: number } | null;
 }
 
@@ -24,7 +24,10 @@ export function latestReadings(samples: QuotaHistorySample[]): QuotaReading[] {
       const row = by.get(`${provider}|${account}`) ?? { provider, account, week: null, fiveH: null };
       by.set(`${provider}|${account}`, row);
       const slot = win === "7d" ? "week" : "fiveH";
-      if (!row[slot] || l.t >= row[slot]!.t) row[slot] = { pct: v, t: l.t };
+      if (!row[slot] || l.t >= row[slot]!.t) {
+        const reset = win === "7d" ? l.r?.[k] : undefined;
+        row[slot] = { pct: v, t: l.t, ...(typeof reset === "number" && Number.isFinite(reset) ? { resetsAtMs: reset * 1000 } : {}) };
+      }
     }
   }
   return [...by.values()];
