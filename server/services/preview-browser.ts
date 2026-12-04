@@ -17,6 +17,7 @@
  * Kanban spec: KANBAN-119.
  */
 import type { Browser, BrowserContext } from "playwright-core";
+import { defaultRun, installWebkit } from "./preview-engine-install";
 import { loadPlaywrightCore, PLAYWRIGHT_CORE_VERSION } from "../lib/playwright-loader";
 
 type PlaywrightModule = typeof import("playwright-core");
@@ -63,20 +64,18 @@ const ENGINE_MISSING = /Executable doesn't exist|playwright install/i;
  * provisioning): when they are the missing part this fails too, and then the
  * reason is what reaches the card.
  */
-async function defaultInstallEngine(): Promise<number> {
-  try {
-    const proc = Bun.spawn(["npx", "-y", `playwright@${PLAYWRIGHT_CORE_VERSION}`, "install", "webkit"], { // runtime-dep-ok: bootstrap of the preview's own browser
-      stdout: "ignore", stderr: "ignore",
-      timeout: ENGINE_INSTALL_TIMEOUT_MS, killSignal: "SIGKILL",
-    });
-    return await proc.exited;
-  } catch {
-    return 127; // no npx on this machine
-  }
+function defaultInstallEngine(): Promise<number> {
+  return installWebkit(["npx", "-y", `playwright@${PLAYWRIGHT_CORE_VERSION}`], {
+    run: defaultRun,
+    log: (...args) => console.error(...args),
+    stockTimeoutMs: STOCK_INSTALL_TIMEOUT_MS,
+    stepTimeoutMs: STEP_TIMEOUT_MS,
+  });
 }
 
-/** Deadline of the WebKit download; the process is killed when it passes. */
-const ENGINE_INSTALL_TIMEOUT_MS = 300_000;
+/** Stock installer deadline (it can hang holding its lock), then manual unpack; total stays under 5 min. */
+const STOCK_INSTALL_TIMEOUT_MS = 150_000;
+const STEP_TIMEOUT_MS = 60_000;
 
 /** Height of the capture: 1440×760 = 0.528, inside the card's 0.70 crop ratio. */
 const PREVIEW_HEIGHT = 760;

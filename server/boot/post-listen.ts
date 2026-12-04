@@ -7,6 +7,7 @@ import { writeState } from "../services/daemon-state";
 import { probePort, verdictMessage, realProbeDeps } from "../lib/port-squatter";
 import { startMachineHealth } from "./machine-health";
 import { startTopicsCheck } from "../services/topics-check";
+import { runStayLocalSweep } from "../services/stay-local-sweep";
 import { createCures, cureDepsOf } from "../services/topics-check-cures";
 import { startTopicsCheckDaily } from "../services/topics-check-daily";
 import { startMediaCleanup } from "../services/media-cleanup-service";
@@ -171,7 +172,16 @@ export function bootPostListen(scope: AfterRelay) {
   // Self-check round: three voices in hours lost, every 5 minutes, no model calls.
   const cures = createCures(cureDepsOf(ctx.db, dispatcherSvc, taskDispatcher));
   // The cures change real cards: the e2e server keeps them off.
-  startTopicsCheck(ctx.db, (sample, s) => (process.env.TOPICS_E2E !== "1" ? cures.run(sample, s.thresholds, s.investigation) : []));
+  startTopicsCheck(ctx.db, (sample, s) => {
+    if (process.env.TOPICS_E2E === "1") return [];
+    // The "this Mac only" sweep is a step of the same round: a pin born after boot is judged within minutes.
+    try {
+      runStayLocalSweep(ctx.db, { onCleared: (id) => { const t = dispatcherSvc.get(id)?.task; if (t) taskDispatcher.emitTask(t); } });
+    } catch (err) {
+      console.warn("[topics-check] stay-local sweep failed:", err instanceof Error ? err.message : err);
+    }
+    return cures.run(sample, s.thresholds, s.investigation);
+  });
   // Once a day, one model reading of what the counts cannot see; independent of the round above, and off in the
   // e2e server, where the call would be paid.
   if (process.env.TOPICS_E2E !== "1") {

@@ -79,7 +79,7 @@ Ogni regola ha un numero: le tracce e i test la citano. Dove una regola nasce da
 
 **R32. Parità degli orari.** Prima del passaggio si confrontano, per ogni espressione cron, le prossime 20 occorrenze del motore vecchio e del nuovo. Il modo ombra scrive righe `would_run` senza eseguire; «divergono» vale solo per gli istanti pianificati dei cron, con 60 s di tolleranza.
 
-**R33. Mai in due motori, mai in nessuno.** Passaggio e ritorno: si fermano le partenze del motore vecchio, il lavoro si TOGLIE dal suo file (non si mette in pausa: le rotte vecchie lo riaccenderebbero), si aspetta oltre il suo tempo di rilettura, poi si accende di qua. Il ritorno scrive nel registro del motore vecchio i giri fatti di qua, prima di riaccenderlo. Finché convivono, le rotte vecchie rifiutano gli id che sono di Topics e la vista mostra ogni id una volta.
+**R33. Mai in due motori, mai in nessuno.** Passaggio e ritorno: si fermano le partenze del motore vecchio, il lavoro si TOGLIE dal suo file (non si mette in pausa: le rotte vecchie lo riaccenderebbero), si aspetta oltre il suo tempo di rilettura, poi si accende di qua. Il ritorno scrive nel registro del motore vecchio i giri fatti di qua, prima di riaccenderlo. Finché convivono, le rotte vecchie rifiutano gli id che sono di Topics e la vista mostra ogni id una volta. Un lavoro in prova (ombra) NON possiede il suo id: per rotte vecchie, viste, interruttori, salute e lettura giornaliera resta del motore esterno; uscirne (`shadow:false`) è il passaggio dichiarato, con `handoverReason`; cancellato in ombra, l'id si può ricreare.
 
 **R34. Dopo.** Si tolgono `routes/cron.ts`, la scrittura dei lavori in `agent-config.ts`, la copia dei giri esterni, e il codice vecchio delle card programmate.
 
