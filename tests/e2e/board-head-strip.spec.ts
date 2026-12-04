@@ -144,7 +144,7 @@ test.describe('the head of the task drawer', () => {
 
     expect(Math.abs(after.y - before.y), 'the head did not move').toBeLessThan(1);
     expect(Math.abs(after.height - before.height), 'the head did not resize').toBeLessThan(1);
-    await expect(strip.getByTestId('task-approve')).toBeInViewport();
+    await expect(drawer.getByTestId('task-decision-dock').getByTestId('task-approve')).toBeInViewport();
     await expect(drawer.getByTestId('task-composer')).toBeInViewport();
   });
 
@@ -155,7 +155,7 @@ test.describe('the head of the task drawer', () => {
     const drawer = await openDrawer(page, taskId);
     const strip = drawer.getByTestId('task-head-strip');
 
-    await expect(strip.getByTestId('task-approve')).toBeInViewport();
+    await expect(drawer.getByTestId('task-decision-dock').getByTestId('task-approve')).toBeInViewport();
     expect((await box(strip)).height, 'the head leaves most of the screen to the conversation').toBeLessThanOrEqual(viewport.height * 0.45);
     await expect(drawer.getByTestId('task-session-column').getByTestId('task-conversation-scroll')).toBeVisible();
     await expect(drawer.getByTestId('task-composer')).toBeInViewport();
