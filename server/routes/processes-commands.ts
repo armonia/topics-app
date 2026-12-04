@@ -247,6 +247,20 @@ export function stopCommandWakesOf(sessionKey: string): number {
   return stopped;
 }
 
+/**
+ * A finished sub-agent's chat: the commands it left running with `wake: false`
+ * (servers, watchers) nobody will ever read or stop are closed. Commands that
+ * wake the chat stay: they are owed work, not orphans. Returns how many it stopped.
+ */
+export function stopQuietCommandsOf(sessionKey: string): number {
+  loadProcessRegistry();
+  let stopped = 0;
+  for (const sp of [...runningScripts.values()]) {
+    if (sp.cmd && !sp.cmd.wake && !sp.cmd.stopped && sp.cmd.sessionKey === sessionKey) { stopCommand(sp); stopped++; }
+  }
+  return stopped;
+}
+
 /** Every session a command still owes a wake: the goals that wait again after a restart. */
 export function sessionsAwaitingCommandWake(): string[] {
   loadProcessRegistry();
