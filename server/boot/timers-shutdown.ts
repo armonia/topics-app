@@ -98,7 +98,10 @@ export function bootTimersShutdown(scope: AfterRelay) {
     working: async () => (await whatIsStillWorking()).working,
     log: (line) => console.log(line),
   });
-  const keepAwakeTimer = setInterval(() => { void keepAwake.tick(); }, 5_000);
+  // Every 30 s, not 5: each tick runs the whole `whatIsStillWorking` census
+  // (profiled 2026-12-04 at ~7% of a core on an idle server at 5 s), and the
+  // Mac's idle sleep is measured in minutes, so 30 s of lag costs nothing.
+  const keepAwakeTimer = setInterval(() => { void keepAwake.tick(); }, 30_000);
   keepAwakeTimer.unref?.();
 
 
