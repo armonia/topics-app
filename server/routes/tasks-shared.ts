@@ -129,19 +129,27 @@ export function isServerRepo(repoPath: string): boolean {
 
 
 /**
- * Waits at most `ms` for the delivery capture. When it is slow the reply goes out with the card as it is;
- * once the capture ends the refreshed card is broadcast and only then does `after` run (the post-delivery phase).
+ * Waits at most `ms` for the delivery capture. `finish` (broadcast of the card, then the post-delivery phase)
+ * runs once with the captured card: right away, or, when the capture is slow, after the reply already went out.
  */
 export async function captureWithin<T extends { id: string; status: string }>(
-  capturing: Promise<T>, task: T, ms: number,
-  onDone: (done: T) => void,
-): Promise<{ task: T; late: boolean }> {
+  capturing: Promise<T>, task: T, ms: number, finish: (done: T) => void,
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<"timeout">((resolve) => { timer = setTimeout(() => resolve("timeout"), ms); });
   try {
     const first = await Promise.race([capturing, late]);
-    if (first !== "timeout") return { task: first, late: false };
-    void capturing.catch(() => task).then(onDone);
-    return { task, late: true };
+    if (first === "timeout") { void capturing.catch(() => task).then(finish); return task; }
+    finish(first);
+    return first;
   } finally { clearTimeout(timer); }
+}
+
+/** Broadcasts the card and, when it just entered review, starts the post-delivery phase. */
+export function announceDelivery<T extends { id: string; status: string }>(
+  broadcast: (m: any) => void, afterDelivery: (projectId: string, taskId: string) => Promise<unknown>,
+  projectId: string, prevStatus: string | undefined, task: T,
+): void {
+  broadcast({ type: "task:updated", projectId, task });
+  if (task.status === "review" && prevStatus !== "review") void afterDelivery(projectId, task.id);
 }
