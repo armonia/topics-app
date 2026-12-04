@@ -1,5 +1,116 @@
 [
   {
+    "version": "2.5.63",
+    "date": "2026-12-04",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Cambio di tab: la spec misura clic → primo frame con il server a 5 s e tiene la barra dei 100 ms (TABSWITCH-04) (#2270)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/zenith-haze (card f858e3a3) (#2259)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/cheery-cedar (card 015a6d64) (#2255)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Archiviare o eliminare un progetto toglie il suo fissato dalla barra laterale (#2277)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/unruly-acorn (card 3996520c) (#2173)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Reorder the migrations manifest after the merge",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "i sotto-agenti di Topics contati e frenati sul loro progetto (#2283)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Test del budget hub: dichiara il requisito che copre (USAGE-30)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "USAGE-33: id libero per il budget hub",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Dichiara cosa copre il test del budget hub (cancello test non tracciati)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test del budget per progetto: dichiara il requisito che copre (USAGE-32)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Aggiorna dompurify a 3.5.1: chiude GHSA-qm7q-q8h9-jg8q che teneva rosso check:security",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Aggiorna dompurify a 3.5.1 (avviso GHSA-qm7q-q8h9-jg8q, check:security rosso)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "dompurify 3.5.1 per l'avviso GHSA-qm7q-q8h9-jg8q che teneva rossa la CI",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Smistamento del backlog: niente parcheggi",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Nodo fisso: un job CI non sopravvive più a se stesso (#2301)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Topics a riposo: server senza tre letture pesanti a ogni giro (#2304)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Ratchet account: i nomi delle unità systemd non sono indirizzi email",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Server a 28 GB: start-prod non passa più al server un BUN_OPTIONS rimasto nella shell (#2313)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.62",
     "date": "2026-12-03",
     "sections": {
@@ -8,7 +119,18 @@
       "perf": [],
       "internal": [
         {
+          "it": "Cambio di tab: la spec misura clic → primo frame con il server a 5 s e tiene la barra dei 100 ms (TABSWITCH-04)",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "il server Hetzner non compare due volte quando il servizio risponde lento (#2266)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "la cache dei transcript tiene la settimana intera e il ricalcolo della quota non ri-legge più tutto a ogni minuto",
           "en": "",
           "scope": null,
           "breaking": false
@@ -129,6 +251,11 @@
       "perf": [],
       "internal": [
         {
+          "it": "Drop the list-row label (no visual proof here), fix card id in design",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Hook worktree: un create alla volta per repository",
           "en": "",
           "scope": null
@@ -166,6 +293,12 @@
       "new": [],
       "fixes": [
         {
+          "it": "a job that keeps its chat cannot change agent",
+          "en": "",
+          "scope": "schedule",
+          "breaking": false
+        },
+        {
           "it": "zone-change guard only for once-a-day crons, keep a day not yet served",
           "en": "",
           "scope": "schedule",
@@ -200,6 +333,12 @@
           "it": "Test sul chiamante importSessionTail: transcript adottato da 40 MB importato una finestra per giro (card 59f8c4a0, causa dei 9 GB non provata)",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "regenerate tool-surface golden for agent job fields",
+          "en": "",
+          "scope": "mcp",
+          "breaking": false
         },
         {
           "it": "le PR non prenotano il nodo condiviso per gli shard e2e, vanno sui runner ospitati",
@@ -273,6 +412,12 @@
           "breaking": false
         },
         {
+          "it": "agent and model on an agent job's action, validated at the API",
+          "en": "",
+          "scope": "schedule",
+          "breaking": false
+        },
+        {
           "it": "command concurrency cap 32 by default, setting TOPICS_SCHEDULE_MAX_COMMANDS",
           "en": "",
           "scope": "schedule",
@@ -282,6 +427,12 @@
           "it": "turn persona composed fully in Topics (walled, owner, private)",
           "en": "",
           "scope": "agents",
+          "breaking": false
+        },
+        {
+          "it": "agent job fails with the id when the agent left the registry; agent and model on the list row",
+          "en": "",
+          "scope": "schedule",
           "breaking": false
         }
       ],
@@ -304,6 +455,12 @@
           "it": "Verifica di Topics: la riga della pausa di una board resta finché la macchina non risponde (letta da topics_check_paused_pins)",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "shared fold horizon across columns, way back from «never fold», e2e with the 30-day card",
+          "en": "",
+          "scope": null,
+          "breaking": false
         },
         {
           "it": "aggiorna durate shard dal nightly del 2026-12-01 [skip ci]",
@@ -463,6 +620,11 @@
           "scope": null
         },
         {
+          "it": "Board deferred row: closing it on resume, and the way-back row only where something would fold",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "declare the requirement covered by the command cap test",
           "en": "",
           "scope": "processes",
@@ -511,6 +673,23 @@
           "it": "ci-latency test: fixture carries head_branch so the server typecheck stays at 0",
           "en": "",
           "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.49",
+    "date": "2026-12-01",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "blocked-by chip spec opens the later row to find the folded card",
+          "en": "",
+          "scope": null,
+          "breaking": false
         }
       ]
     }
@@ -570,6 +749,18 @@
           "breaking": false
         },
         {
+          "it": "write D20 visual proof for 2 file(s)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "use the shared Button and Select in the deferred row (design-system gate)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "Revert \"Baseline sicurezza: accetta l'avviso cross-spawn (solo Windows), picomatch risolto\"",
           "en": "",
           "scope": null
@@ -580,12 +771,36 @@
           "scope": null
         },
         {
+          "it": "e2e for the deferred row; blocked-chip and live-fields specs open the row first",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "La cura del nodo muto non apre indagini per le card sganciate e la nota arriva nel report",
           "en": "",
           "scope": null
         },
         {
           "it": "write D20 visual proof for 1 file(s)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "specs that seed blocked or snoozed cards turn the fold horizon off",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "intake-link spec keeps the chained blocked card in its column",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "deferred-row spec opens the board through a real project like its siblings",
           "en": "",
           "scope": null,
           "breaking": false
@@ -613,6 +828,17 @@
       "internal": [
         {
           "it": "measure PR verdict latency, give runners back outside the run's verdict",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Rilancia la CI: PALETTE-19 rosso senza legame col diff",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "fold cards that cannot move yet into a quiet row at the foot of the column",
           "en": "",
           "scope": null,
           "breaking": false
@@ -651,6 +877,12 @@
         },
         {
           "it": "declare what ci-latency test covers (GATE-26)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "declare what the deferred-cards test covers (BOARD-DEFER-01)",
           "en": "",
           "scope": null,
           "breaking": false
@@ -762,6 +994,16 @@
           "scope": null
         },
         {
+          "it": "Mail rules: migration after the latest one in the manifest",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail rules: home labels live in the panel's own catalogue; merge main",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "topics/happy-ruby (card 50d5f97c) (#2017)",
           "en": "",
           "scope": null,
@@ -772,6 +1014,11 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Mail rules e2e: look for a send button, not the word",
+          "en": "",
+          "scope": null
         },
         {
           "it": "la stringa dei posti sulla stessa riga, per non far crescere i18n-it",
@@ -921,7 +1168,22 @@
           "scope": null
         },
         {
+          "it": "MACHINE-19: heavy job placement, Chromium in node recipe, server memory ceiling",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Tail window: a short read is the end of the file, never loop on it",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "MACHINE-19: declare heavy-placement as a knip entry until the chat launches use it",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "MACHINE-19: declare which requirement the heavy-placement test covers",
           "en": "",
           "scope": null
         },
@@ -1011,6 +1273,11 @@
           "scope": null
         },
         {
+          "it": "Sistema due guardie unit rosse ereditate da main (zona fissa, specchi di tipi)",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "aggiorna durate shard dal nightly del 2026-11-30 [skip ci]",
           "en": "",
           "scope": "e2e",
@@ -1038,12 +1305,23 @@
           "scope": null
         },
         {
+          "it": "solo ricetta Chromium e tetto memoria con test; via heavy-placement non collegato (MACHINE-19)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "Fix server typecheck: destructure uploaded in primary-switch-precopy test",
           "en": "",
           "scope": null
         },
         {
           "it": "Firewall check: reachable ports per IP family, public IPv6 without filter, firewall named in the detail",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Corregge il tipo di ritorno di move nel test di primary-switch-precopy (typecheck rosso ereditato)",
           "en": "",
           "scope": null
         },
@@ -1337,10 +1615,45 @@
           "scope": null
         },
         {
+          "it": "Mail rules panel: list, order, new rule, history of actions; e2e spec at 375 and 1440 px",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Declare what the mail rules tests cover",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Share the beat timer, the JSON body reader and the test db tracker so the mail rules code stops cloning other files",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail rules panel: shared field controls, visual proof entries; merge main",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail rules store: NewRule stays private; merge main",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "name the cause when the continuous copy dies",
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Mail rules test: local NewRule type",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail rules test: import the rule type",
+          "en": "",
+          "scope": null
         },
         {
           "it": "Dà al beforeAll della porta chat un tetto di 60 s contro i rossi sotto carico",
@@ -1355,6 +1668,11 @@
         },
         {
           "it": "Agents see the ports other projects already hold (list_processes + kickoff line)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail rules: lint fixes (helper name, unused type)",
           "en": "",
           "scope": null
         },
@@ -1375,6 +1693,11 @@
         },
         {
           "it": "Declare KANBAN-LAND-NODE-CHECKOUT-01 in the kanban spec",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mail rules: English helper name",
           "en": "",
           "scope": null
         },
@@ -1571,10 +1894,20 @@
           "scope": null
         },
         {
+          "it": "Mail rules (P9): tables, engine, classifier and draft ops, route",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "lo step native git status parity manca --timeout, muore a 5s su Windows lento",
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Test the mail rules (P9): once, order, own sends, fixed card text, refused saves, no sending kind, model sees no body",
+          "en": "",
+          "scope": null
         },
         {
           "it": "Mail in attesa: rotte della UI in un modulo a parte, nomi in inglese per i gate",
