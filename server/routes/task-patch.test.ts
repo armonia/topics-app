@@ -91,3 +91,18 @@ describe("autoMergeIntent: human-only, same treatment as stayLocal", () => {
     expect(agentStayLocal.ok).toBe(false);
   });
 });
+
+/** @covers MACHINE-20 */
+describe("requires: what the card needs from a machine", () => {
+  test("a valid list is kept sorted, null clears it, for a person and for an agent", () => {
+    expect(parseTaskPatch({ requires: ["tool:git", "os:macos"] }, "human", noPreview)).toEqual({ ok: true, patch: { requires: ["os:macos", "tool:git"] } });
+    expect(parseTaskPatch({ requires: null }, "agent", noPreview)).toEqual({ ok: true, patch: { requires: null } });
+  });
+
+  test("a token outside the grammar is a named 400", () => {
+    const out = parseTaskPatch({ requires: ["os:amiga"] }, "human", noPreview);
+    expect(out.ok).toBe(false);
+    if (out.ok) return;
+    expect(out.errors[0]!.field).toBe("requires");
+  });
+});

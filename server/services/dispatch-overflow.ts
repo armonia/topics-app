@@ -40,6 +40,7 @@
  * cannot reach origin keeps the card here (`overflowBranchReady`).
  */
 import { CLAUDE_CODING_PROVIDERS, taskModelSelection } from "../../shared/task-coding-models";
+import { missingCapabilities, osOfPlatform, type MachineCapabilities } from "./machine-capabilities";
 
 /**
  * How many overflowed or hand-sent cards a machine runs at once before the
@@ -72,6 +73,17 @@ export interface OverflowMachine {
   ramNote?: string;
   /** Coding model ids the node reported it runs; absent = not reported, which never excludes it. */
   models?: readonly string[];
+  /** MACHINE-20: what the machine has; a declared card goes only where nothing is missing. */
+  capabilities?: MachineCapabilities;
+}
+
+/** A cloud session: a Linux box with the repo, and nothing of ours reported on it. */
+const CLOUD_CAPABILITIES: MachineCapabilities = { os: "linux", tools: [], secrets: [] };
+
+/** Whether a machine has everything a declared card needs (an undeclared card fits anywhere). */
+export function machineFitsRequires(m: Pick<OverflowMachine, "capabilities">, requires: readonly string[] | null | undefined): boolean {
+  if (!Array.isArray(requires) || requires.length === 0) return true;
+  return missingCapabilities(m.capabilities ?? null, requires).length === 0;
 }
 
 /** Free RAM kept for the node's own use, and what one working card takes (measured). */
@@ -235,8 +247,49 @@ const MIRROR_KEY_PREFIX = "node-run:";
  * comes back empty. Measured 10/11: five cards on <harness-home> came back empty from the PC twice in 2-5 min.
  */
 const MAC_ONLY_PATH = /(^|[\s`'"(])(~\/|\/Users\/)|\bLaunchAgents\b|\blaunchd\b|\blaunchctl\b/;
-export function namesMacOnlyPaths(task: { text?: string | null; description?: string | null }): boolean {
-  return MAC_ONLY_PATH.test(`${task.text ?? ""}\n${task.description ?? ""}`);
+export function namesMacOnlyPaths(
+  task: { text?: string | null; description?: string | null },
+  repo?: { root?: string | null; home?: string | null },
+): boolean {
+  return macOnlyMatch(task, repo) != null;
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * What the text rule matched, or null. A path inside the card's own project
+ * repo never counts (absolute or `~/` form): the node has the repo too.
+ */
+export function macOnlyMatch(
+  task: { text?: string | null; description?: string | null },
+  repo?: { root?: string | null; home?: string | null },
+): string | null {
+  let text = `${task.text ?? ""}\n${task.description ?? ""}`;
+  const root = repo?.root?.replace(/\/+$/, "");
+  if (root) {
+    const forms = [root];
+    const home = repo?.home?.replace(/\/+$/, "");
+    if (home && root.startsWith(`${home}/`)) forms.push(`~${root.slice(home.length)}`);
+    for (const f of forms) text = text.replace(new RegExp(`${escapeRe(f)}(?=$|[/\\s\`'"),.:;])[^\\s\`'")]*`, "g"), " ");
+  }
+  const m = MAC_ONLY_PATH.exec(text);
+  if (!m) return null;
+  const at = m.index + (m[1]?.length ?? 0);
+  return text.slice(at).split(/[\s`'")]/)[0] || m[0].trim();
+}
+
+/** The opening of the text-rule line: the slot `addComment` replaces. */
+export const TEXT_HOLD_OPENING = "Resta su questa macchina: il testo cita"; // allow-italian: text a person reads
+
+/** The one line on a card the text rule keeps here, with what it matched and how to free it. */
+export function textHoldNote(matched: string): string {
+  return `${TEXT_HOLD_OPENING} ${matched}, che di solito sta solo qui. ` + // allow-italian: text a person reads
+    "Se la card non deve toccare i file di questa macchina, dichiara cosa le serve (requires, anche vuoto) e potrà andare su un'altra."; // allow-italian: text a person reads
+}
+
+/** The requirement list a card declared, or null when it declared none. */
+function declaredRequires(task: { requires?: readonly string[] | null }): readonly string[] | null {
+  return Array.isArray(task.requires) ? task.requires : null;
 }
 
 export function overflowEligible(
@@ -250,13 +303,16 @@ export function overflowEligible(
     planFirst?: boolean;
     text?: string | null;
     description?: string | null;
+    /** MACHINE-20: a declared list (even empty) replaces the text rule. */
+    requires?: readonly string[] | null;
   },
   board: { dispatchOverflow?: boolean; dispatchStayLocal?: boolean },
   localMachineId: string | null,
+  repo?: { root?: string | null; home?: string | null },
 ): boolean {
   if (board.dispatchOverflow === false || board.dispatchStayLocal) return false;
   if (task.stayLocal || task.delegated || task.planFirst) return false;
-  if (namesMacOnlyPaths(task)) return false;
+  if (declaredRequires(task) == null && namesMacOnlyPaths(task, repo)) return false;
   if (task.claudeTaskId?.startsWith(MIRROR_KEY_PREFIX)) return false;
   if ((task.deliveryUncommittedFiles ?? 0) > 0 || (task.priorUncommittedFiles ?? 0) > 0) return false;
   return task.machineId == null || (localMachineId != null && task.machineId === localMachineId);
@@ -291,6 +347,10 @@ export interface OverflowMachineRow {
   models?: readonly string[] | null;
   /** Free RAM the node reported on its last probe, in MB; absent = not reported. */
   freeMemoryMb?: number | null;
+  /** MACHINE-20: what the node reported it has; absent = never reported. */
+  capabilities?: MachineCapabilities | null;
+  /** The OS column of the row (`darwin`, `linux`, `win32`), the fallback when nothing was reported. */
+  platform?: string | null;
 }
 
 /** The note on a node's line when it reported no free RAM. */
@@ -315,8 +375,8 @@ export function overflowMachinesFrom(input: {
   for (const m of input.rows) {
     if (!m.baseUrl) continue;
     out.push(input.isCloud(m.baseUrl)
-      ? { id: m.id, name: m.name, kind: "cloud", online: input.cloudEnabled && m.status === "online" && input.environmentOk !== false, ...(input.environmentOk === false ? { refused: true } : {}) }
-      : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramNote: RAM_NOT_REPORTED }) });
+      ? { id: m.id, name: m.name, kind: "cloud", online: input.cloudEnabled && m.status === "online" && input.environmentOk !== false, ...(input.environmentOk === false ? { refused: true } : {}), capabilities: CLOUD_CAPABILITIES }
+      : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramNote: RAM_NOT_REPORTED }), capabilities: m.capabilities ?? { os: osOfPlatform(m.platform), tools: [], secrets: [] } });
   }
   return out;
 }

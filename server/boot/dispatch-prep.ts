@@ -1,6 +1,7 @@
 /**
  * Everything the task dispatcher is built from: the task service, delivery hooks, node and cloud clients, memory signals.
  */
+import { thisMachineCapabilities } from "../services/machine-capabilities";
 import { readAgents, registryHome } from "../agents/registry";
 import { homedir } from "node:os";
 import { createLandingQueue } from "../services/landing-queue";
@@ -212,6 +213,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     executors: { card: createCardAction(ctx.db, dispatcherSvc), command: commandAction.executor, ...(agentAction ? { agent: agentAction.executor } : {}) }, now: scheduleNow,
     // Outcomes leave the app and failures are counted after every tick (R22 to R24); the sweep never throws into the tick.
     onTick: () => { void scheduleDelivery.delivery.sweep().catch((error) => console.warn("[schedule] delivery sweep failed:", error)); },
+    capabilities: thisMachineCapabilities,
   });
   // The registry reports a scheduled command's end; the ones that ended while the server was down close now.
   jobRunner.onEnd((end) => commandAction.ended(end));

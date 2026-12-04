@@ -7,7 +7,9 @@
 import { type Task } from "./tasks";
 import { BRANCH_NOWHERE_REASON, carriedBranch } from "./branch-on-origin";
 import { nodeBlocked } from "./wake-breaker";
-import { effectiveSlots, machineForbidden, machineLacksModel, pickReassignTarget, reassignNote, OVERFLOW_MAX_PER_ROUND, overflowEligible, overflowNoteImmediate, pickOverflowMachine, type OverflowMachine } from "./dispatch-overflow";
+import { homedir } from "node:os";
+import { effectiveSlots, machineFitsRequires, machineForbidden, machineLacksModel, macOnlyMatch, pickReassignTarget, reassignNote, OVERFLOW_MAX_PER_ROUND, overflowEligible, overflowNoteImmediate, pickOverflowMachine, textHoldNote, TEXT_HOLD_OPENING, type OverflowMachine } from "./dispatch-overflow";
+import { capabilityWaitReason, missingCapabilities } from "./machine-capabilities";
 import { providerHold } from "../lib/provider-hold";
 import { CLOUD_HOLD_KEY } from "../lib/cloud-weekly-limit";
 import type { DispatcherCtx } from "./task-dispatcher-context";
@@ -243,7 +245,13 @@ export function createOverflow(ctx: DispatcherCtx) {
     // A delegated card's authority names THIS machine (`policy.machineId`):
     // moved, it would be parked over there as no longer valid.
     const delegated = delegatedPolicy(t) !== undefined;
-    if (!localId || !overflowEligible({ ...t, delegated, description: t.description ?? t.descriptionPreview }, settings, localId)) { memoryHeldCards.delete(t.id); return false; }
+    const card = { ...t, delegated, description: t.description ?? t.descriptionPreview };
+    const repo = repoOf(t);
+    if (!localId || !overflowEligible(card, settings, localId, repo)) {
+      memoryHeldCards.delete(t.id);
+      if (localId) noteTextHold(t, card, settings, localId, repo);
+      return false;
+    }
     // Asked from the first round that sees the card, so the answer is in by the time it matters.
     const origin = overflowOriginOf(t.projectId);
     if (!origin.ok) return false;
@@ -251,7 +259,8 @@ export function createOverflow(ctx: DispatcherCtx) {
     // Its own branch reaches origin first; `null` = the push is under way.
     if (overflowBranchReady(t) !== true) return false;
     let machines: OverflowMachine[] = [];
-    try { machines = deps.overflowMachines().filter((m) => m.id !== localId && !t.overflowSkipMachines?.includes(m.id)); } catch (err) { log("overflow: machine list failed", err); return false; }
+    // MACHINE-20: a declared card goes only where nothing it needs is missing.
+    try { machines = deps.overflowMachines().filter((m) => m.id !== localId && !t.overflowSkipMachines?.includes(m.id) && machineFitsRequires(m, t.requires)); } catch (err) { log("overflow: machine list failed", err); return false; }
     let cloudCredit = true;
     try { cloudCredit = deps.cloudCredit?.() ?? (!providerHold() && !providerHold(Date.now(), CLOUD_HOLD_KEY)); } catch { cloudCredit = false; }
     const target = pickOverflowMachine(machines, {
@@ -284,5 +293,58 @@ export function createOverflow(ctx: DispatcherCtx) {
     } catch { /* the move stands without its line */ }
     return true;
   }
-  return { anyOverflowSeatElsewhere, beginOverflowRound, forgetOverflowClock, isRemoteTask, machineLoad, markMemoryHeld, overflowCardToFreeSeat, overflowOriginUnresolved, pinnedMachineDrained, pinnedMachineFull, pruneOverflowClocks, pruneOverflowClocksOutside, reassignFromForbidden };
+  /** The card's own project checkout here: a path inside it never holds the card. */
+  function repoOf(t: Task): { root: string | null; home: string } {
+    let root: string | null = null;
+    try { root = deps.repoPathOfTask?.(t.id) ?? null; } catch { /* unknown: every path counts */ }
+    return { root, home: homedir() };
+  }
+
+  /**
+   * THE LINE A PERSON READS when the text rule keeps an undeclared card here:
+   * once per card (`once`, a slot that survives a restart), and only when the
+   * text rule is the one reason, so a pinned or plan-first card gets no line.
+   */
+  const textHoldNoted = new Set<string>();
+  function noteTextHold(
+    t: Task,
+    card: Parameters<typeof overflowEligible>[0],
+    settings: Parameters<typeof overflowEligible>[1],
+    localId: string,
+    repo: { root: string | null; home: string },
+  ): void {
+    if (textHoldNoted.has(t.id) || Array.isArray(t.requires)) return;
+    if (!overflowEligible({ ...card, requires: [] }, settings, localId, repo)) return;
+    const matched = macOnlyMatch(card, repo);
+    if (!matched) return;
+    let others = false;
+    try { others = !!deps.overflowMachines?.().some((m) => m.id !== localId); } catch { /* no line without a list */ }
+    if (!others) return;
+    textHoldNoted.add(t.id);
+    try {
+      deps.svc.addComment({ taskId: t.id, author: "system", kind: "service", content: textHoldNote(matched), replaces: TEXT_HOLD_OPENING, once: true });
+    } catch { /* the hold stands without its line */ }
+  }
+
+  /**
+   * MACHINE-20 on THIS machine: the tokens a declared card needs and this
+   * machine lacks (empty = it may start here, or the card declares nothing).
+   */
+  function localMissing(t: Task): string[] {
+    if (!Array.isArray(t.requires) || t.requires.length === 0 || !deps.localCapabilities) return [];
+    try { return missingCapabilities(deps.localCapabilities(), t.requires); } catch { return []; }
+  }
+
+  /** The wait reason of a declared card no free machine can take, naming one that has what it needs. */
+  function capabilityWait(t: Task, missing: readonly string[]): string {
+    let holder: string | null = null;
+    try {
+      let localId: string | null = null;
+      try { localId = deps.node?.localMachineId?.() ?? null; } catch { /* unknown */ }
+      holder = deps.overflowMachines?.().find((m) => m.id !== localId && machineFitsRequires(m, t.requires))?.name ?? null;
+    } catch { /* no name: the generic reason */ }
+    return capabilityWaitReason(missing, holder);
+  }
+
+  return { anyOverflowSeatElsewhere, capabilityWait, localMissing, repoOf, beginOverflowRound, forgetOverflowClock, isRemoteTask, machineLoad, markMemoryHeld, overflowCardToFreeSeat, overflowOriginUnresolved, pinnedMachineDrained, pinnedMachineFull, pruneOverflowClocks, pruneOverflowClocksOutside, reassignFromForbidden };
 }
