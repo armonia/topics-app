@@ -26,7 +26,7 @@ import { resetPaneStore, seedPaneStore } from "./helpers/api-fixtures";
 import { testServerEnv } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { fakeTauriShell } from "./helpers/fake-tauri-shell";
-import { openTabSheet, revealInTabSheet, tabSheet } from "./helpers/tab-sheet";
+import { openSheetLevel, openTabSheet, tabSheet } from "./helpers/tab-sheet";
 
 // Uploaded by the CI as `visual-proof-shots-<shard>`: the design-system gate wants
 // these four widths committed as the visual proof of the native Download menu.
@@ -115,7 +115,9 @@ async function openDownloadsList(page: Page): Promise<Locator> {
     await dots.click();
     await expect(tabSheet(page)).toBeVisible({ timeout: 5_000 });
   }
-  if (!(await menu.count())) await (await revealInTabSheet(page, "browser-tab-downloads")).click();
+  // The list lives in the Tools level. Opened straight: walking the levels in
+  // order leaves Page open, and on a phone its panel covers the Tools row.
+  if (!(await menu.count())) await (await openSheetLevel(page, "tools")).getByTestId("browser-tab-downloads").click();
   await expect(menu).toBeVisible({ timeout: 5_000 });
   return menu;
 }
