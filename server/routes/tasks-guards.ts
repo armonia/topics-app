@@ -17,8 +17,18 @@ import { clampLegMs, createChecksGate } from "../services/checks-gate";
 import { checksLanes } from "./tasks-checks-delivery";
 import { type TaskAttempt } from "../services/task-attempts";
 import { getEligibleGlobalOrchestratorSessionBySessionKey, isGlobalOrchestratorSession } from "../services/global-orchestrator-session";
-import { ERROR_STATUS, emitReviewReadyEdge, requestCardProcessStop } from "./tasks-shared";
+import { ERROR_STATUS, captureWithin, announceDelivery, emitReviewReadyEdge, requestCardProcessStop } from "./tasks-shared";
 import type { TasksCore, TasksLate } from "./tasks-scope";
+
+/** Ceiling for a delivery step that has no poll leg of its own (user hook, worktree probe). */
+const DELIVERY_STEP_TIMEOUT_MS = 30_000;
+
+/** Resolves `"timeout"` when `work` is still running after `ms`; the work is left to finish alone. */
+async function withinDeadline<T>(work: Promise<T>, ms: number): Promise<T | "timeout"> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<"timeout">((resolve) => { timer = setTimeout(() => resolve("timeout"), ms); });
+  try { return await Promise.race([work, late]); } finally { clearTimeout(timer); }
+}
 
 export function createTasksGuards(core: TasksCore, late: TasksLate) {
   const { ctx, opts, svc, attempts, db, json, broadcastToAll, getTopicBySessionKey, isPathAllowed, dispatcher } = core;
@@ -501,24 +511,34 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
     // The command runs in the worktree of the card when there is one, else
     // in the repo root.
     if (opts?.hooks) {
-      const ref = opts.taskCheckoutRef ? await opts.taskCheckoutRef(taskId).catch(() => null) : null;
+      // A checkout lookup that hangs is treated like one that failed: no ref, the gate carries on.
+      const refOrLate = opts.taskCheckoutRef
+        ? await withinDeadline(opts.taskCheckoutRef(taskId).catch(() => null), opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS)
+        : null;
+      const ref = refOrLate === "timeout" ? null : refOrLate;
       const cwd = ref?.cwd
         ?? opts.repoRootFor?.({ taskId, projectId, assignedTopicId: reviewGateTask?.task.assignedTopicId ?? null })
         ?? "";
-      const verdict = await opts.hooks.run("task-deliver", {
+      const verdictOrLate = await withinDeadline(opts.hooks.run("task-deliver", {
         hook_event_name: "task-deliver",
         session_id: chat.sessionKey,
         cwd,
         task_id: taskId,
         project_id: projectId,
         commit: ref?.commit ?? null,
-      });
+      }), opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS);
+      // Fail open: a hook that outlives the ceiling must not leave the card stuck, a retry would hit the same wait.
+      if (verdictOrLate === "timeout") console.warn(`[review-gate] task-deliver hook exceeded the ceiling for ${taskId}: delivery goes on`);
+      const verdict = verdictOrLate === "timeout" ? { ok: true as const } : verdictOrLate;
       if (!verdict.ok) return json({ error: verdict.reason, code: "review_hook_refused" }, 409);
     }
 
     if (opts?.taskWorktreeDirtProbe) {
       try {
-        const probe = await opts.taskWorktreeDirtProbe(taskId);
+        const probeOrLate = await withinDeadline(opts.taskWorktreeDirtProbe(taskId), opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS);
+        // Fail open as for the hook: a stuck probe is logged and skipped, never a permanent refusal.
+        if (probeOrLate === "timeout") console.warn(`[review-gate] worktree probe exceeded the ceiling for ${taskId}: delivery goes on`);
+        const probe = probeOrLate === "timeout" ? { ok: true, paths: [] as string[] } : probeOrLate;
         if (probe === null) {
           const hasBranch =
             !!reviewGateTask?.task.deliveryBranch ||
@@ -747,9 +767,10 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
         asCoordinator: true,
       });
       if (prevStatus !== "done" && task.status === "done") requestCardProcessStop(opts, taskId);
-      task = await captureDelivery(task, prevStatus);
-      broadcastToAll({ type: "task:updated", projectId, task });
-      if (task.status === "review" && prevStatus !== "review") void afterDelivery(projectId, taskId);
+      // The status is already written: a slow capture must not hold the answer, so it finishes on its own.
+      // The status is already written: a slow capture must not hold the answer, so it finishes on its own.
+      task = await captureWithin(captureDelivery(task, prevStatus), task, opts?.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS,
+        (t) => announceDelivery(broadcastToAll, afterDelivery, projectId, prevStatus, t));
       // A registry-backed update changes a normal board card, not a parallel
       // status model. Preserve the board's queue accounting exactly: entering
       // Todo may be picked up by that board's configured dispatcher, while
