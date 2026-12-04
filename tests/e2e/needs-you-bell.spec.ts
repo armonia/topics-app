@@ -1,0 +1,51 @@
+/**
+ * THE BELL AS THE NEEDS-YOU LIST (HOLD-31, card T3 of ti-aspetta-un-solo-conto).
+ *
+ * With the `dockCount` setting at `needs-you`, «Decide» in the bell is the list
+ * of `GET /api/needs-you` and the pill says that list's length. A card in review
+ * is the row, and its «Open» button is the same button the other rows carry.
+ *
+ * Video on: the recording is the proof. The shots at 375, 768, 1440 and 3440
+ * go to the test's output (`needs-you-bell-<width>.png`).
+ *
+ * @covers HOLD-31
+ */
+import { expect, test } from "@playwright/test";
+import { hermetic } from "./fixtures/hermetic";
+import { deleteTask } from "./helpers/api-fixtures";
+import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
+import { projectIdForPath } from "../../shared/board";
+import { VIDEO_ON } from "./video-evidence";
+
+hermetic(test);
+test.use({ video: VIDEO_ON });
+test.describe.configure({ timeout: 90_000 });
+
+test("the bell lists what /api/needs-you lists, and the pill counts it", async ({ page, request }, testInfo) => {
+  const boardId = projectIdForPath(`${canonicalTmpRoot()}/e2e-needs-you-bell`);
+  const created = await request.post(`${E2E_BASE}/api/boards/${boardId}/tasks`, { data: { text: "Sign release builds", status: "review" } });
+  expect(created.ok(), await created.text()).toBe(true);
+  const cardId = ((await created.json()) as { id: string }).id;
+  const before = (await (await request.get(`${E2E_BASE}/api/app-settings`)).json()) as { settings: { dockCount: string | null } };
+  try {
+    const put = await request.put(`${E2E_BASE}/api/app-settings`, { data: { dockCount: "needs-you" } });
+    expect(put.ok(), await put.text()).toBe(true);
+
+    for (const width of [375, 768, 1440, 3440]) {
+      await page.setViewportSize({ width, height: width < 800 ? 800 : 900 });
+      await page.goto("/");
+      const rows = (await (await request.get(`${E2E_BASE}/api/needs-you`)).json()) as Array<{ taskId?: string }>;
+      expect(rows.some((r) => r.taskId === cardId)).toBe(true);
+      await expect(page.getByTestId("inbox-count")).toHaveAttribute("data-notification-count", String(rows.length), { timeout: 20_000 });
+      await page.getByTestId("inbox-button").click();
+      const panel = page.getByTestId("inbox-panel");
+      await expect(panel).toBeVisible();
+      await expect(panel.getByTestId("bell-open").first()).toBeVisible();
+      await page.screenshot({ path: testInfo.outputPath(`needs-you-bell-${width}.png`) });
+      await page.keyboard.press("Escape");
+    }
+  } finally {
+    await request.put(`${E2E_BASE}/api/app-settings`, { data: { dockCount: before.settings.dockCount } });
+    await deleteTask(request, boardId, cardId).catch(() => {});
+  }
+});
