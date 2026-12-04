@@ -112,7 +112,7 @@ describe("detached native turn", () => {
     const out = await runDetachedTurn(spec("topic:dt000001", "short"), r.handler, {});
     expect(r.events).toContain("done");
     expect(r.text()).toBe("subito");
-    expect(out.end?.history.length).toBe(2);
+    expect(out.end?.history?.length).toBe(2);
     // The broker forgets a session whose ending a server read.
     expect((await liveDetachedSessions()).has("topic:dt000001")).toBe(false);
   }, 30_000);
@@ -289,7 +289,7 @@ describe("detached native turn", () => {
     await until(() => textCount(first) >= 2);
     __resetAiBridgeClientForTests();
     const end = await awaitStrayTurn(sk);
-    expect(end?.history.length).toBe(2);
+    expect(end?.history?.length).toBe(2);
     expect(await awaitStrayTurn(sk)).toBeNull();
   }, 30_000);
 
@@ -357,7 +357,7 @@ describe("detached native turn", () => {
     const out = await done;
     expect(r.text()).toBe(piece.repeat(6));
     expect(JSON.stringify(out.end?.history)).not.toContain("\uFFFD");
-    expect((out.end?.history[0] as { content: string }).content).toBe(piece.repeat(6));
+    expect((out.end?.history?.[0] as { content: string }).content).toBe(piece.repeat(6));
   }, 30_000);
 
   test("an answered round in the host lifts the server's outage hold, never a plan hold set meanwhile", async () => {
