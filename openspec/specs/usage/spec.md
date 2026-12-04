@@ -1016,3 +1016,18 @@ The weekly brake SHALL read the project budgets published by the usage hub, refu
 - **GIVEN** a hub snapshot where a project has spent more than its weekly share
 - **WHEN** a session of that project asks to start
 - **THEN** the start SHALL be refused with a reason naming the project
+
+### Requirement: USAGE-34 — In the saving phase, a message typed by hand in a non-work project asks before it spends
+
+While the usage hub's budgets file carries a `risparmio` switch not yet expired, a message the app's composer sends (`origin: "composer"` on `POST /api/chat`) from a chat whose folder belongs to a project of low priority SHALL NOT start a turn: it SHALL be stored, with its request kept in a file that survives a restart, and the chat SHALL show the standard question panel with «Procedi» and «Lascia per dopo il reset». «Procedi» SHALL send the held messages, in order, as they were typed, and unlock the chat until the phase ends; «Lascia per dopo il reset» SHALL keep them and send them by themselves when the phase ends, or on the next «Procedi». Typing «procedi», «sì», «ok» or «vai» while something is held SHALL count as «Procedi». Wakes, scheduled jobs, channel messages, messages from agents and the resume after a restart SHALL never be held, because they never carry the composer's mark. The file SHALL be read with a cache that follows its modification time and SHALL NEVER stop a message when it is missing, unreadable or of another shape. Each chat SHALL have at most one timer for the end of the phase.
+
+#### Scenario: A typed message in a non-work project waits for the person
+- **GIVEN** the phase is on and a chat in a project of low priority
+- **WHEN** the person types a message in the composer
+- **THEN** no turn SHALL start, the panel SHALL appear, and pressing «Procedi» SHALL start the turn with that message, written once
+
+#### Scenario: Anything else passes
+- **GIVEN** the same chat and phase
+- **WHEN** a wake, a scheduled job, a channel message or an agent writes to it, or the phase has ended, or the project is a work one, or the budgets file is broken
+- **THEN** the message SHALL start its turn as usual
+
