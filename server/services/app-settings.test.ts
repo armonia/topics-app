@@ -34,6 +34,7 @@ import {
   resolveGcForeign,
   resolveWorktreeAbandonDays,
   resolveTaskSubagentModel,
+  readAppSettings,
 } from "./app-settings";
 
 let tmpRoot: string;
@@ -93,6 +94,14 @@ describe("singleton row", () => {
     expect(getAppSettings().claudeModel).toBe("claude-opus-4-8");
     updateAppSettings({ claudeCodeEnabled: false });
     expect(getAppSettings().claudeCodeEnabled).toBe(false);
+  });
+
+  test("the throwing reader selects every column it maps (quota unit and quarantine days round-trip)", () => {
+    updateAppSettings({ quotaDefaultUnit: "points", quotaDefaultLimit: 15, worktreeQuarantineDays: 3 });
+    const s = readAppSettings();
+    expect(s.quotaDefaultUnit).toBe("points");
+    expect(s.quotaDefaultLimit).toBe(15);
+    expect(s.worktreeQuarantineDays).toBe(3);
   });
 
   test("first-run seen timestamp reads and writes", () => {

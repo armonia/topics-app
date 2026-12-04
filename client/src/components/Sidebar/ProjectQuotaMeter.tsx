@@ -1,6 +1,7 @@
 /**
- * THE PROJECT'S QUOTA METER on its sidebar row: "7/10", the points the project
- * spent in the last 24 hours over its limit. Amber from 80% of the limit, red
+ * THE PROJECT'S QUOTA METER on its sidebar row: "70%", how much of its part of
+ * today the project has used (what the brake measures over its limit, the
+ * sessions outside Topics left out). Amber from 80% of the limit, red
  * above it (`quotaTone`, the same rule the Dashboard table uses).
  *
  * It says nothing when it has nothing true to say: no reading yet, no quota
@@ -52,16 +53,17 @@ export function ProjectQuotaMeter({ projectPath, onFill }: { projectPath: string
       </span>
     );
   }
-  const tone = quotaTone(row.points24h, row.limit);
-  const points = formatPoints(row.points24h);
+  const measured = row.measured24h ?? row.points24h;
+  const tone = quotaTone(measured, row.limit);
+  const used = row.limit > 0 ? Math.round((measured / row.limit) * 100) : 0;
   return (
     <span
       data-testid="project-quota-meter"
       data-tone={tone}
-      title={tr('projectQuota.meter', { points, limit: row.limit })}
+      title={tr('projectQuota.meterShare', { used, points: formatPoints(measured), limit: formatPoints(row.limit) })}
       className={`ml-0.5 flex-shrink-0 text-mini leading-none tabular-nums ${onFill ? ON_FILL_TEXT_SOFT : TONE_INK[tone]}`}
     >
-      {points}/{row.limit}
+      {used}%
     </span>
   );
 }
