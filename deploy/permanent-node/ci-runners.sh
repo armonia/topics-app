@@ -43,11 +43,11 @@ PW_VERSION=${PW_VERSION:-1.59.1}
 export DEBIAN_FRONTEND=noninteractive
 
 apt-get -o DPkg::Lock::Timeout=600 update -qq
-# age (server/secret store tests) and the tauri ubuntu leg's webview libs: installed here,
+# age (server/secret store tests) and the tauri ubuntu leg's webview libs plus libssl-dev (openssl-sys): installed here,
 # system-wide, because the runner users have no sudo (unlike GitHub-hosted runners, where
 # ci.yml installs both itself, guarded on `runner.environment == 'github-hosted'`).
 apt-get -o DPkg::Lock::Timeout=600 install -y -qq jq curl git unzip build-essential python3 zsh sqlite3 tmux lsof iptables age \
-  libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf \
+  libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev pkg-config \
   >/var/log/ci-apt.log 2>&1
 command -v npx >/dev/null || { echo "node manca: la ricetta del nodo Topics non è finita" >&2; exit 1; }
 npx -y "playwright@$PW_VERSION" install-deps chromium webkit >/var/log/ci-pw-deps.log 2>&1
