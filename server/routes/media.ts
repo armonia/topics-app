@@ -225,11 +225,17 @@ export function createMediaRouter(ctx: AppContext): RouteHandler {
 
   return async function mediaRouter(req: Request, url: URL, pathname: string, method: string): Promise<Response | null> {
     // --- Standing cleanup of the attachments folder ---
+    if (method === "GET" && pathname === "/api/media-cleanup/removed") {
+      const target = url.searchParams.get("path");
+      return json({ removedAt: target && ctx.APP_DATA_DIR ? removedAt(ctx.APP_DATA_DIR, target) : null });
+    }
     if (pathname === "/api/media-cleanup") {
       const cleanupPaths = cleanupPathsOf();
       if (method === "GET") {
         const rule = readCleanupRule(cleanupPaths);
-        const verdicts = previewCleanup(ctx.db, cleanupPaths, { ...rule, enabled: true });
+        let verdicts;
+        try { verdicts = await previewCleanup(ctx.db, cleanupPaths, { ...rule, enabled: true }); }
+        catch (e) { return json({ error: `preview failed: ${e instanceof Error ? e.message : String(e)}` }, 500); }
         const log = readCleanupLog(cleanupLogFile(cleanupPaths.dataDir));
         return json({
           rule,

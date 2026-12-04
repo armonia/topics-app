@@ -69,25 +69,25 @@ function pathsIn(text: string | null | undefined, into: Set<string>): void {
 export function collectKeepContext(db: Database, p: MediaCleanupPaths): KeepContext {
   const person = new Set<string>();
   const live = new Set<string>();
-  const safe = <T>(fn: () => T[]): T[] => { try { return fn(); } catch { return []; } };
+  // No read is swallowed: a failed query must stop the round, because an empty keep-set would make people's files look useless.
 
-  for (const r of safe(() => db.query("SELECT content, media FROM messages WHERE role = 'user'").all() as { content: string; media: string | null }[])) {
+  for (const r of (db.query("SELECT content, media FROM messages WHERE role = 'user'").all() as { content: string; media: string | null }[])) {
     pathsIn(r.media, person);
     pathsIn(r.content, person);
   }
-  for (const r of safe(() => db.query(
+  for (const r of (db.query(
     "SELECT m.content, m.media FROM messages m JOIN topic_pinned_messages p ON p.message_id = m.id",
   ).all() as { content: string; media: string | null }[])) {
     pathsIn(r.media, live);
     pathsIn(r.content, live);
   }
-  for (const r of safe(() => db.query(
+  for (const r of (db.query(
     "SELECT preview_image, description FROM tasks WHERE archived = 0 AND status != 'done'",
   ).all() as { preview_image: string | null; description: string | null }[])) {
     if (r.preview_image) live.add(resolve(r.preview_image));
     pathsIn(r.description, live);
   }
-  for (const r of safe(() => db.query(
+  for (const r of (db.query(
     "SELECT c.media, c.content FROM task_comments c JOIN tasks t ON t.id = c.task_id WHERE t.archived = 0 AND t.status != 'done'",
   ).all() as { media: string | null; content: string }[])) {
     pathsIn(r.media, live);
@@ -97,16 +97,16 @@ export function collectKeepContext(db: Database, p: MediaCleanupPaths): KeepCont
 }
 
 /** The list of what would leave right now, with sizes: the view shown before anything moves. */
-export function previewCleanup(db: Database, p: MediaCleanupPaths, rule: CleanupRule = readCleanupRule(p), now = Date.now()): CleanupVerdict[] {
+export async function previewCleanup(db: Database, p: MediaCleanupPaths, rule: CleanupRule = readCleanupRule(p), now = Date.now()): Promise<CleanupVerdict[]> {
   if (!existsSync(p.mediaDir)) return [];
-  return planCleanup(inventoryMedia(p.mediaDir), collectKeepContext(db, p), rule, now, sha1OfFile);
+  return planCleanup(await inventoryMedia(p.mediaDir), collectKeepContext(db, p), rule, now, sha1OfFile);
 }
 
 /** One round: plan, move to the Trash, remember. Does nothing while the rule is off. */
 export async function runMediaCleanup(db: Database, p: MediaCleanupPaths, now = Date.now()): Promise<CleanupReport | null> {
   const rule = readCleanupRule(p);
   if (!rule.enabled) return null;
-  const verdicts = previewCleanup(db, p, rule, now);
+  const verdicts = await previewCleanup(db, p, rule, now);
   const report = await applyCleanup(verdicts, p.mediaDir, cleanupLogFile(p.dataDir), (path) => moveToTrash(path), now);
   console.log(`[media-cleanup] ${report.count} moved to the Trash, ${(report.freedBytes / 1048576).toFixed(0)} MB freed, ${report.failed} kept after a failure`);
   return report;
