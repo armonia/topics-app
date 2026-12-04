@@ -20,6 +20,7 @@ import { readWorkflowRules } from "../services/board-workflow";
 import { createStaleChecksNoter } from "../services/stale-checks-note";
 import { INHERITED_RED_WAIT, INHERITED_RED_WINDOW_MS, MAIN_RED_NOTE, MAX_AUTO_BOUNCES, inheritedRed, inheritedRedCheck, mainShowsCheckRed, bouncesSinceHuman, redBounceMessage, redBounceVerdict, scheduledBounceMessage } from "../services/red-bounce";
 import { claimedMainShas, commitsSinceMain, deliveryClaimWords, landIsDeniedInWords, falseMainClaims, mainClaimReviewNote } from "../services/scheduled-review-sense";
+import { gateAutomationCard } from "../services/card-dedupe";
 import { formatChecksComment } from "../services/review-checks";
 import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { Task, TaskService } from "../services/tasks";
@@ -719,7 +720,15 @@ export function createCiPhase(deps: CiPhaseDeps) {
       open: (commit, verdict) => {
         const key = mainRedKey(projectId, commit.sha);
         if (deps.db.query("SELECT 1 FROM tasks WHERE claude_task_id = ?").get(key)) return false;
+        // Another red of main while a main-red card is still open is a comment on it, not a new card.
+        const fingerprint = `main-ci:${projectId}`;
+        const gate = gateAutomationCard(deps.svc, {
+          projectId, text: mainRedTitle(commit.sha), description: describeMainRed(commit, verdict),
+          createdBy: "cron:main-ci", fingerprint,
+        });
+        if (gate.kind === "merged") return false;
         const task = deps.svc.create({
+          fingerprint,
           projectId, text: mainRedTitle(commit.sha), status: "todo", createdBy: "cron:main-ci", idempotencyKey: key, model: MAIN_RED_MODEL,
           description: describeMainRed(commit, verdict),
           bar: "La CI del push su main è verde su un commit che contiene la riparazione.",

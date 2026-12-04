@@ -82,6 +82,8 @@ export interface TasksRouterOpts {
    * Chi distrugge usa questa; chi solo consiglia usa `taskWorktreeDirt`.
    */
   taskWorktreeDirtProbe?: (taskId: string) => Promise<{ ok: boolean; paths: string[] } | null>;
+  /** Ceiling (ms) for the delivery steps with no poll leg: the user hook and the worktree probe. */
+  stepTimeoutMs?: number;
   /**
    * Il task ha (o ha avuto) un tentativo con worktree di ramo registrato?
    *

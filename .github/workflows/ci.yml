@@ -1887,6 +1887,18 @@ jobs:
           retention-days: 3
           overwrite: true
 
+      - name: Upload visual proof shots
+        # Screens a spec takes for the design-system gate (visual-proof.json), when the
+        # surface exists only in the native shell and no review preview can photograph it.
+        if: ${{ always() && needs.changes.outputs.e2e != 'false' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-proof-shots-${{ matrix.shard }}
+          path: test-results/visual-proof/
+          if-no-files-found: ignore
+          retention-days: 3
+          overwrite: true
+
       - name: Upload swap-freeze evidence
         if: ${{ always() && needs.changes.outputs.e2e != 'false' }}
         uses: actions/upload-artifact@v4
