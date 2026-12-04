@@ -35,7 +35,7 @@ import { badgeCount } from "../attention/dock-badge";
 import { ageFinishedSubjects, listAttentionSnapshots, litSubjectCount, setBadgeSource, setClosed } from "../attention/store";
 import { createNeedsYouRouter } from "../routes/needs-you";
 import type { NeedsYouRow } from "../../shared/needs-you";
-import { resolveDockCount, resolveFinishedSeenAfterHours } from "../services/app-settings";
+import { resolveDockCount, resolveFinishedSeenAfterHours } from "../services/attention-settings";
 import { createTerminalRouter, setTerminalBrowserCloser, retireTerminalSession } from "../routes/terminal";
 import { createStatusRouter } from "../routes/status";
 import { createMemoryRouter } from "../routes/memory";
