@@ -1,3 +1,4 @@
+import type { NeedsYouRow } from '../../../shared/needs-you';
 import type { ProvidersSnapshot, ProviderSnapshotEntry, Project, Worktree } from '../types';
 import type { ToolGrant, DiscordDetailLevel, AgentRuntime } from '../../../shared/types';
 import type { DirectEndpointInput, DirectEndpointView } from '../../../shared/direct-endpoints';
@@ -211,6 +212,8 @@ export interface CliAgentPresence {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export interface AppBehaviorSettings {
+  dockCount: string | null;
+  finishedSeenAfterHours: number | null;
   aiProvider: string | null;
   claudeModel: string | null;
   claudeMaxTokens: number | null;
@@ -324,6 +327,11 @@ export const toolGrantsApi = {
     return r.grants ?? [];
   },
 };
+
+/** `GET /api/needs-you`: the one list of what waits for a person, on every board. */
+export async function fetchNeedsYou(): Promise<NeedsYouRow[]> {
+  return request<NeedsYouRow[]>('/needs-you');
+}
 
 export const appSettingsApi = {
   async get(): Promise<AppBehaviorSettings> {
