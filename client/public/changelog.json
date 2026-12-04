@@ -1,5 +1,21 @@
 [
   {
+    "version": "2.5.65",
+    "date": "2026-12-04",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Runner fissi: copia tra file system diversi accettata nel test, libssl-dev e pkg-config nel provisioning",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.64",
     "date": "2026-12-04",
     "sections": {
@@ -40,6 +56,21 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "hub-tutto-in-topics: lo stato torna con la misura (C1 e C2 già fatti, R3 a 7 letture su 10)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test dei file di sistema indipendenti dal clock e dall'ambiente del runner (icona, trascrizioni, cestino, zip)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Rinomina variabile di test",
+          "en": "",
+          "scope": null
         }
       ]
     }

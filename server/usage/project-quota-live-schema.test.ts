@@ -46,17 +46,17 @@ test("the live table gains limit_none and the readers and writers work on it", (
   expect(cols).toContain("limit_none");
 
   expect(readProjectQuotaRow(db, "old")?.limit24hPct).toBe(10);
-  expect(readProjectLimits(db).get("old")).toBe(10);
+  expect(readProjectLimits(db).byProject.get("old")).toBe(10);
 
   setProjectLimit(db, "fresh", 20);
-  expect(readProjectLimits(db).get("fresh")).toBe(20);
+  expect(readProjectLimits(db).byProject.get("fresh")).toBe(20);
   setProjectLimit(db, "fresh", null);
-  expect(readProjectLimits(db).get("fresh")).toBeNull();
+  expect(readProjectLimits(db).byProject.get("fresh")).toBeNull();
 });
 
 test("a live NULL limit stays a person's choice of None after the migration", () => {
   const db = liveDb();
   expect((db.query("SELECT limit_none FROM project_quota WHERE project_id = 'chosen-none'").get() as { limit_none: number }).limit_none).toBe(1);
   expect((db.query("SELECT limit_none FROM project_quota WHERE project_id = 'old'").get() as { limit_none: number }).limit_none).toBe(0);
-  expect(readProjectLimits(db).get("chosen-none")).toBeNull();
+  expect(readProjectLimits(db).byProject.get("chosen-none")).toBeNull();
 });

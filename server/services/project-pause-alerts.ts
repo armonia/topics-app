@@ -85,6 +85,8 @@ export interface AlertTextInput {
   projectName: string;
   points24h: number | null;
   limit: number | null;
+  /** What `points24h` and `limit` are measured in: points, or cents for a currency unit. */
+  unit?: "points" | "currency";
   link: string;
   /** The two heaviest chats or cards, with their model. */
   topChats?: TopChatEntry[];
@@ -98,11 +100,15 @@ export function topChatsSummary(entries: TopChatEntry[] | undefined): string {
   }).join(", ");
 }
 
+/** A measure written with its unit: "6.5 punti", or money for a currency unit (stored in cents). */
+export function measureText(n: number | null, unit: "points" | "currency" = "points"): string {
+  if (n === null) return "?";
+  return unit === "currency" ? (n / 100).toFixed(2) : `${n.toFixed(1)} punti`; // allow-italian: outbound message text, product default language
+}
+
 /** The one line the owner's channel gets, once per pause. */
 export function pauseAlertText(i: AlertTextInput): string {
-  const points = i.points24h !== null ? i.points24h.toFixed(1) : "?";
-  const limit = i.limit !== null ? i.limit : "?";
   const heavy = topChatsSummary(i.topChats);
   const weigh = heavy ? ` Pesano di più: ${heavy}.` : ""; // allow-italian: outbound message text, product default language
-  return `${i.projectName}: in pausa, ${points} punti sul limite di ${limit} nelle 24 ore.${weigh} ${i.link}`; // allow-italian: outbound message text, product default language
+  return `${i.projectName}: in pausa, ${measureText(i.points24h, i.unit)} sul limite di ${measureText(i.limit, i.unit)} nelle 24 ore.${weigh} Continua, Allunga o Pausa fino a domani: ${i.link}`; // allow-italian: outbound message text, product default language
 }

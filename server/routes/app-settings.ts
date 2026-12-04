@@ -201,6 +201,10 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   // own zone, which is the default; a name is checked against the runtime's
   // ICU data before it is written, so a typo cannot reach a formatter later.
   timeZone: { kind: "string", normalize: normalizeTimeZone },
+  // What a project nobody configured gets: a bounded number (a share is 1..100,
+  // read by the limit code) and a closed set of units.
+  quotaDefaultLimit: { kind: "int", clamp: (n) => Math.min(100000, Math.max(1, Math.round(n))) },
+  quotaDefaultUnit: { kind: "string", allow: new Set<string>(["pct", "points", "currency"]) },
   // Rule zero for a board task: the model every sub-agent spawned inside one
   // uses instead of its agent profile's own choice (`resolveTaskSubagentModel`).
   // Same closed set as `--model` on `spawn_agent` itself, so a typo cannot
