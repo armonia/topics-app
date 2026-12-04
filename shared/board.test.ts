@@ -834,9 +834,8 @@ describe("perché questa card è ferma", () => {
 
   test("uno step non è mai in coda: la sua ragione è sempre il padre", () => {
     const step = { parentTaskId: "p1" };
-    expect(reason(step, { parentStatus: "review" })).toMatchObject({
-      kind: "parent_review", tone: "stalled", detail: "il padre aspetta te",
-    });
+    // A parent in review is not at work: nobody works the step, and the chip says that.
+    expect(reason(step, { parentStatus: "review" })).toMatchObject({ kind: "parent_idle", tone: "stalled" });
     expect(reason(step, { parentStatus: "in_progress" })).toMatchObject({
       kind: "parent_turn", tone: "waiting",
     });
@@ -879,7 +878,6 @@ describe("perché questa card è ferma", () => {
       ["attempts", { dispatchAttempts: 9 }, {}],
       ["dispatch_off", {}, { autoDispatch: false }],
       ["no_project", {}, { projectless: true }],
-      ["parent_review", { parentTaskId: "p" }, { parentStatus: "review" }],
       ["parent_turn", { parentTaskId: "p" }, { parentStatus: "in_progress" }],
       ["parent_idle", { parentTaskId: "p" }, { parentStatus: "done" }],
       ["parked", { status: "backlog", dispatchState: "waiting" }, {}],
@@ -900,7 +898,6 @@ describe("perché questa card è ferma", () => {
       reason({ blockedByTaskId: "b1", blockedBy: { id: "b1", text: "x", status: "todo", archived: false } }),
       reason({}, { autoDispatch: false }),
       reason({}, { projectless: true }),
-      reason({ parentTaskId: "p" }, { parentStatus: "review" }),
       reason({ parentTaskId: "p" }, { parentStatus: "in_progress" }),
       reason({ parentTaskId: "p" }, { parentStatus: "done" }),
       reason({ status: "backlog", dispatchState: "waiting" }),
