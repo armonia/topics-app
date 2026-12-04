@@ -26,6 +26,7 @@
  * counted the lit subjects of Topics, the button the «Decide» group alone and
  * the tab every row: three numbers for one list (153, 104, 224 on 22/11).
  */
+import type { NeedsYouRow } from '../../../shared/needs-you';
 import type { InboxItem } from './inboxModel';
 import {
   firingAlerts, quotaLines, servicesDown, waitingItems,
@@ -58,7 +59,8 @@ export type BellEntry =
   | { source: 'machine'; key: string; machine: MachineAlert }
   | { source: 'alert'; key: string; alert: FiringAlert }
   | { source: 'account'; key: string; event: AccountEvent }
-  | { source: 'contradiction'; key: string; item: Contradiction };
+  | { source: 'contradiction'; key: string; item: Contradiction }
+  | { source: 'needs-you'; key: string; row: NeedsYouRow };
 
 export interface BellGroup {
   key: BellGroupKey;
@@ -129,11 +131,24 @@ function decideEntries(topics: readonly InboxItem[], hub: readonly WaitingItem[]
     .map((r) => r.entry);
 }
 
-export function bellGroups(model: { waiting: readonly InboxItem[]; finished: readonly InboxItem[] }, hub: BellHub): BellGroup[] {
+/**
+ * «Decide» when the list of `/api/needs-you` rules (`dockCount` at `needs-you`):
+ * exactly its rows, one per thing and in the server's order, with no automation
+ * row. A thing is not here twice, as a card and as a waiting item.
+ */
+function needsYouEntries(rows: readonly NeedsYouRow[]): BellEntry[] {
+  return rows.map((row) => ({ source: 'needs-you' as const, key: row.key, row }));
+}
+
+export function bellGroups(
+  model: { waiting: readonly InboxItem[]; finished: readonly InboxItem[] },
+  hub: BellHub,
+  needsYou: readonly NeedsYouRow[] | null = null,
+): BellGroup[] {
   const budget = hub.alerts.filter((a) => a.source === PROJECT_BUDGET_SOURCE);
   const pace = hub.alerts.filter((a) => a.source !== PROJECT_BUDGET_SOURCE);
   const groups: BellGroup[] = [
-    { key: 'decide', entries: decideEntries(model.waiting, hub.waiting, hub.automations) },
+    { key: 'decide', entries: needsYou ? needsYouEntries(needsYou) : decideEntries(model.waiting, hub.waiting, hub.automations) },
     {
       key: 'broken',
       entries: [

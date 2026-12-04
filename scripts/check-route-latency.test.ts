@@ -446,6 +446,12 @@ describe("scelta della baseline per ambiente", () => {
   test("in CI si sceglie la baseline del runner", () => {
     expect(baselineEnvKey({ GITHUB_ACTIONS: "true" } as NodeJS.ProcessEnv)).toBe("ci");
     expect(baselineEnvKey({ CI: "true" } as NodeJS.ProcessEnv)).toBe("ci");
+    expect(
+      baselineEnvKey({ GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "self-hosted" } as NodeJS.ProcessEnv),
+    ).toBe("ci-light");
+    expect(
+      baselineEnvKey({ GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted" } as NodeJS.ProcessEnv),
+    ).toBe("ci");
   });
 
   test("su una postazione si sceglie quella locale", () => {
