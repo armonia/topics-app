@@ -6,6 +6,10 @@
       "new": [],
       "fixes": [
         {
+          "text": "a job that keeps its chat cannot change agent",
+          "scope": "schedule"
+        },
+        {
           "text": "zone-change guard only for once-a-day crons, keep a day not yet served",
           "scope": "schedule"
         }
@@ -37,12 +41,20 @@
           "scope": "processes"
         },
         {
+          "text": "agent and model on an agent job's action, validated at the API",
+          "scope": "schedule"
+        },
+        {
           "text": "command concurrency cap 32 by default, setting TOPICS_SCHEDULE_MAX_COMMANDS",
           "scope": "schedule"
         },
         {
           "text": "turn persona composed fully in Topics (walled, owner, private)",
           "scope": "agents"
+        },
+        {
+          "text": "agent job fails with the id when the agent left the registry; agent and model on the list row",
+          "scope": "schedule"
         }
       ],
       "fixes": [
