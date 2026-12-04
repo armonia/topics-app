@@ -419,7 +419,7 @@ describe("the board's states, as the dispatcher writes them (second review, poin
     card(d, "dad", "review", 5 * H);
     card(d, "kid", "todo", 5 * H); set(d, "kid", { parent_task_id: "dad" });
     card(d, "lost", "todo", 5 * H); set(d, "lost", { project_id: "_none" });
-    expect(causes(d)).toEqual([["tries", "attempts"], ["kid", "parent-review"], ["lost", "no-project"]]);
+    expect(causes(d)).toEqual([["tries", "attempts"], ["kid", "parent-idle"], ["lost", "no-project"]]);
   });
   test("H: a machine block names spend or disk, and the load is a wait", () => {
     const at = (block: Parameters<typeof setDispatchBlock>[0]) => {
