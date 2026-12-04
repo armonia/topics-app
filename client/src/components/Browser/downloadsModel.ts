@@ -33,7 +33,14 @@ export interface DownloadEntry {
   /** Byte totali attesi, quando il sistema li dice. Assente di proposito quando
    *  non si sanno: e' cio' che distingue una barra vera da una inventata. */
   total?: number;
+  /** Why a finished file is not where it was asked to go (Rust
+   *  `DOWNLOAD_NOTE_*`). Absent = nothing to explain. */
+  note?: string;
 }
+
+/** `note` of a download that finished but could not be moved into the
+ *  Downloads folder (macOS denied access): the file sits at `savedPath`. */
+export const DOWNLOAD_NOTE_FOLDER_DENIED = 'downloads-folder-denied';
 
 /** Una misura come arriva da `browser_download_progress`. `total` vale -1 quando
  *  il totale non e' conoscibile senza richiedere di nuovo il file. */
@@ -52,6 +59,8 @@ export interface DownloadEventIn {
   success: boolean;
   state: string;
   savedPath: string;
+  /** Empty, or a `DOWNLOAD_NOTE_*` value. Optional: an older shell omits it. */
+  note?: string;
 }
 
 export const MAX_DOWNLOAD_ENTRIES = 20;
@@ -108,6 +117,7 @@ export function applyDownloadEvent(list: DownloadEntry[], ev: DownloadEventIn): 
       filename: displayName(ev),
       state,
       savedPath: ev.savedPath || undefined,
+      note: ev.note || undefined,
     };
     return capDownloads([entry, ...list]);
   }
@@ -117,6 +127,7 @@ export function applyDownloadEvent(list: DownloadEntry[], ev: DownloadEventIn): 
           ...d,
           state,
           savedPath: ev.savedPath || d.savedPath,
+          note: ev.note || undefined,
           filename: d.filename || displayName(ev),
         }
       : d,
