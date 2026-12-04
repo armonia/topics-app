@@ -66,6 +66,8 @@ export interface AutoLandCard {
   deliveryBranch: string | null;
   deliveryCommit: string | null;
   humanAsk?: string | null;
+  /** The class the question was asked under (`shared/ask-class.ts`). */
+  humanAskClass?: string | null;
   /** A run that ended on an error (a quota stop with half a commit): never a clean delivery. */
   dispatchError?: string | null;
   /** When the card entered review; a person's comment after it is read as a word on THIS delivery. */
@@ -150,7 +152,7 @@ export function autoLandVerdict(
   if (!sameCommit(card.checksCommit, card.deliveryCommit)) return no(STALE_CHECKS_REASON);
   // Only a question that belongs to a person (copy to see, money, public, real people, irreversible)
   // holds the land. "ok?" and a technical choice do not: the system takes it (`askNeedsPerson`, shared/workflow.ts).
-  if (askNeedsPerson(card.humanAsk ?? "")) return no("the card asks the person something");
+  if (askNeedsPerson(card.humanAsk ?? "", card.humanAskClass)) return no("the card asks the person something");
   if ((card.dispatchError ?? "").trim()) return no("the run ended on an error: the delivery may be partial");
   if (personSpokeSinceReview(card.reviewAt ?? null, thread)) return no("a person wrote on the card after it entered review");
   if (agentAskInThread(thread)) return no("the agent's last word is a question");
