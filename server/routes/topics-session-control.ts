@@ -3,6 +3,8 @@ import { getTerminalSessionById } from "./terminal";
 import { isGlobalOrchestratorSession } from "../services/global-orchestrator-session";
 import { switchTopicCore, createTopicCore } from "../lib/session-control-core";
 import type { ProjectBinding } from "./topics-projects";
+import { basename } from "node:path";
+import { seedChatProjectUnlessCard } from "../usage/hub-project-budget";
 
 /** POST /api/sessions/:sessionKey/{switch-topic,new-topic,create-project,open-project}. */
 export function createSessionControlRoutes(
@@ -137,6 +139,7 @@ export function createSessionControlRoutes(
           projects.moveTerminalPaneToProject(term, targetDir);
           broadcastToAll({ type: "open-project", projectPath: targetDir });
         }
+        seedChatProjectUnlessCard(db, skRaw, basename(targetDir));
         return json({ ok: true, projectPath: targetDir });
       }
 

@@ -53,7 +53,7 @@ import { stopCauseFromSignal } from "../stop-reason";
 import { splitLongWindow, betaHeader, spiegaErrore } from "./long-window";
 import { thinkingConfigFor, DEFAULT_MAX_TOKENS } from "../../lib/native-parity";
 import type { LifecycleHookRunner } from "../../services/lifecycle-hooks";
-import { anthropicMessagesUrl, engineHoldUntil, engineJustGaveUp } from "./base-url";
+import { anthropicMessagesUrl, engineHoldUntil, engineJustGaveUp, workingDirectoryHeader } from "./base-url";
 import type { createDelegationTracker } from "../../lib/delegation-policy";
 
 const API_VERSION = "2023-06-01";
@@ -356,8 +356,9 @@ export function buildRoundRequest(opts: RoundRequestOptions): { body: Record<str
 /** What a request body is made of: the loop's options, or the keep-alive's copy of them. */
 export type RoundRequestOptions = Pick<AgentTurnOptions, "model" | "effort" | "maxTokens" | "system" | "history" | "tools">;
 
-function apiHeaders(token: string, longWindow: boolean): Record<string, string> {
+function apiHeaders(token: string, longWindow: boolean, workspace?: string | null): Record<string, string> {
   return {
+    ...workingDirectoryHeader(workspace),
     "content-type": "application/json",
     authorization: `Bearer ${token}`,
     "anthropic-version": API_VERSION,
@@ -403,6 +404,7 @@ const KEEP_ALIVE_TIMEOUT_MS = 30_000;
 export async function pingPromptCache(
   opts: RoundRequestOptions,
   token: string,
+  workspace?: string | null,
 ): Promise<{ input: number; cacheRead: number; cacheWrite: number }> {
   const history = opts.history.map((m) => ({
     ...m,
@@ -416,7 +418,7 @@ export async function pingPromptCache(
   const timer = setTimeout(() => abort.abort(), KEEP_ALIVE_TIMEOUT_MS);
   try {
     const res = await fetch(anthropicMessagesUrl(), {
-      method: "POST", headers: apiHeaders(token, longWindow), body: JSON.stringify(body), signal: abort.signal,
+      method: "POST", headers: apiHeaders(token, longWindow, workspace), body: JSON.stringify(body), signal: abort.signal,
     });
     if (!res.ok || !res.body) {
       throw new Error(`keep-alive answered ${res.status} from ${new URL(anthropicMessagesUrl()).host}: ${(await res.text().catch(() => "")).slice(0, 300)}`);
@@ -487,7 +489,7 @@ async function streamOnce(
   try {
     res = await fetch(apiUrl, {
       method: "POST",
-      headers: apiHeaders(token, longWindow),
+      headers: apiHeaders(token, longWindow, opts.toolContext.workspace),
       body: JSON.stringify(body),
       signal,
     });
