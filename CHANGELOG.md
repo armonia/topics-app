@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.65 — 2026-12-04
+
+### Sotto il cofano
+- Runner fissi: copia tra file system diversi accettata nel test, libssl-dev e pkg-config nel provisioning
+
 ## 2.5.64 — 2026-12-04
 
 ### Sotto il cofano
@@ -11,6 +16,9 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - usa applyCatchupToMessages nel gestore
 - boot-reader legge waitOnPerson come card-sync (parcheggi failed/blocked e review del revisore restano spenti al riavvio)
 - la lista non scansiona le descrizioni quando ownerNames è vuoto (latenza rotta)
+- hub-tutto-in-topics: lo stato torna con la misura (C1 e C2 già fatti, R3 a 7 letture su 10)
+- Test dei file di sistema indipendenti dal clock e dall'ambiente del runner (icona, trascrizioni, cestino, zip)
+- Rinomina variabile di test
 
 ## 2.5.63 — 2026-12-04
 
