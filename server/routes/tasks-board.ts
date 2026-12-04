@@ -610,7 +610,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           if (gate.kind === "merged") return json({ ...gate.task, merged: true, id: gate.task.id }, 200);
           const task = svc.create({
             projectId: effectiveProjectId,
-            fingerprint,
+            fingerprint: (gate.kind === "proceed" && "fingerprint" in gate ? gate.fingerprint : undefined) ?? fingerprint,
             text: body?.text,
             description: body?.description ?? null,
             priority: typeof body?.priority === "number" ? body.priority : undefined,
