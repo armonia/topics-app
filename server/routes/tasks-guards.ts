@@ -769,7 +769,9 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
         asCoordinator: true,
       });
       if (prevStatus !== "done" && task.status === "done") requestCardProcessStop(opts, taskId);
-      task = await captureDelivery(task, prevStatus);
+      // The status is already written: a slow capture must not hold the answer, so it finishes on its own.
+      const captured = await withinDeadline(captureDelivery(task, prevStatus), opts?.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS);
+      if (captured !== "timeout") task = captured;
       broadcastToAll({ type: "task:updated", projectId, task });
       if (task.status === "review" && prevStatus !== "review") void afterDelivery(projectId, taskId);
       // A registry-backed update changes a normal board card, not a parallel
