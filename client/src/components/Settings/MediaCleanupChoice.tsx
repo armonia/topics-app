@@ -6,8 +6,10 @@ import { TextField } from '@/ui/primitives/Field';
 import { useT } from '@/hooks/useT';
 
 interface Rule { enabled: boolean; proofDays: number; videoDays: number; dedupe: boolean; junkFolders: boolean }
+interface Pending { path: string; size: number; reason: string }
 interface CleanupState {
   rule: Rule;
+  pending?: Pending[];
   pendingCount: number;
   pendingBytes: number;
   lastRun: { count: number; freedBytes: number; at: string } | null;
@@ -61,6 +63,16 @@ export function MediaCleanupChoice() {
         <p data-testid="media-cleanup-pending" className="text-mini text-app-text-secondary">
           {tr('settings.mediaCleanup.pending', { n: String(state.pendingCount), size: mb(state.pendingBytes) })}
         </p>
+        {(state.pending?.length ?? 0) > 0 && (
+          <ul data-testid="media-cleanup-list" className="max-h-40 overflow-y-auto text-mini text-app-text-muted">
+            {state.pending!.map((v) => (
+              <li key={v.path} className="flex justify-between gap-2" title={v.path}>
+                <span className="truncate">{v.path.split('/').slice(-2).join('/')}</span>
+                <span className="shrink-0">{tr(`settings.mediaCleanup.reason.${v.reason}`)} · {mb(v.size)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
         {state.lastRun && (
           <p className="text-mini text-app-text-secondary">
             {tr('settings.mediaCleanup.last', { n: String(state.lastRun.count), size: mb(state.lastRun.freedBytes) })}

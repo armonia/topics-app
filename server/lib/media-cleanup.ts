@@ -22,7 +22,8 @@
  * a verdict per entry. Reading the disk and the database is the caller's job.
  */
 import { createHash } from "node:crypto";
-import { closeSync, lstatSync, openSync, readFileSync, readSync, readdirSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { lstat, open, readdir } from "node:fs/promises";
 import { dirname, extname, join, resolve, sep } from "node:path";
 
 export interface CleanupRule {
@@ -35,7 +36,7 @@ export interface CleanupRule {
   junkFolders: boolean;
 }
 
-export const DEFAULT_CLEANUP_RULE: CleanupRule = { enabled: false, proofDays: 30, videoDays: 7, dedupe: true, junkFolders: true };
+export const DEFAULT_CLEANUP_RULE: CleanupRule = { enabled: false, proofDays: 3, videoDays: 1, dedupe: true, junkFolders: true };
 
 export type CleanupReason = "junk-folder" | "duplicate" | "test-video" | "old-proof";
 
@@ -85,13 +86,13 @@ function folderHoldsProtected(dir: string, ctx: KeepContext): boolean {
  * Which entries leave, and why. `hashOf` is only called on files that already
  * look useless-or-duplicate candidates of the same size, so hashing stays cheap.
  */
-export function planCleanup(
+export async function planCleanup(
   entries: readonly InventoryEntry[],
   ctx: KeepContext,
   rule: CleanupRule,
   now: number,
-  hashOf: (path: string) => string | null = () => null,
-): CleanupVerdict[] {
+  hashOf: (path: string) => Promise<string | null> = async () => null,
+): Promise<CleanupVerdict[]> {
   if (!rule.enabled) return [];
   const out: CleanupVerdict[] = [];
   const taken = new Set<string>();
@@ -117,7 +118,7 @@ export function planCleanup(
       if (group.length < 2) continue;
       const byHash = new Map<string, InventoryEntry[]>();
       for (const e of group) {
-        const h = hashOf(e.path);
+        const h = await hashOf(e.path);
         if (h) byHash.set(h, [...(byHash.get(h) ?? []), e]);
       }
       for (const copies of byHash.values()) {
@@ -138,54 +139,61 @@ export function planCleanup(
   return out;
 }
 
+/** Hands the thread back to the event loop so a long walk never freezes the server. */
+const yieldToLoop = (): Promise<void> => new Promise((r) => setImmediate(r));
+
 /** Lists the attachments folder. `.git` and `node_modules` are reported as one entry and never entered. */
-export function inventoryMedia(root: string): InventoryEntry[] {
+export async function inventoryMedia(root: string): Promise<InventoryEntry[]> {
   const out: InventoryEntry[] = [];
-  const walk = (dir: string): void => {
+  let seen = 0;
+  const walk = async (dir: string): Promise<void> => {
     let names: string[];
-    try { names = readdirSync(dir); } catch { return; }
+    try { names = await readdir(dir); } catch { return; }
     for (const name of names) {
+      if (++seen % 200 === 0) await yieldToLoop();
       const full = join(dir, name);
       let st;
-      try { st = lstatSync(full); } catch { continue; }
+      try { st = await lstat(full); } catch { continue; }
       if (st.isSymbolicLink()) continue;
       if (st.isDirectory()) {
-        if (JUNK_NAMES.has(name)) out.push({ path: full, size: folderSize(full), mtimeMs: st.mtimeMs, isDir: true });
-        else walk(full);
+        if (JUNK_NAMES.has(name)) out.push({ path: full, size: await folderSize(full), mtimeMs: st.mtimeMs, isDir: true });
+        else await walk(full);
       } else if (st.isFile()) out.push({ path: full, size: st.size, mtimeMs: st.mtimeMs });
     }
   };
-  walk(resolve(root));
+  await walk(resolve(root));
   return out;
 }
 
-function folderSize(dir: string): number {
+async function folderSize(dir: string): Promise<number> {
   let total = 0;
   let names: string[];
-  try { names = readdirSync(dir); } catch { return 0; }
+  try { names = await readdir(dir); } catch { return 0; }
+  let n = 0;
   for (const name of names) {
+    if (++n % 200 === 0) await yieldToLoop();
     try {
-      const st = lstatSync(join(dir, name));
-      if (st.isDirectory() && !st.isSymbolicLink()) total += folderSize(join(dir, name));
+      const st = await lstat(join(dir, name));
+      if (st.isDirectory() && !st.isSymbolicLink()) total += await folderSize(join(dir, name));
       else if (st.isFile()) total += st.size;
     } catch { /* vanished while counting */ }
   }
   return total;
 }
 
-export function sha1OfFile(path: string): string | null {
+export async function sha1OfFile(path: string): Promise<string | null> {
   try {
-    const fd = openSync(path, "r");
+    const fh = await open(path, "r");
     try {
       const h = createHash("sha1");
       const block = Buffer.allocUnsafe(1 << 20);
       for (;;) {
-        const n = readSync(fd, block, 0, block.length, null);
-        if (n <= 0) break;
-        h.update(block.subarray(0, n));
+        const { bytesRead } = await fh.read(block, 0, block.length, null);
+        if (bytesRead <= 0) break;
+        h.update(block.subarray(0, bytesRead));
       }
       return h.digest("hex");
-    } finally { closeSync(fd); }
+    } finally { await fh.close(); }
   } catch { return null; }
 }
 
