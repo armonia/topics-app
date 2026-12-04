@@ -178,8 +178,6 @@ export const TASKS_DDL = `CREATE TABLE IF NOT EXISTS tasks (
   prior_uncommitted_files INTEGER,
   stage TEXT,
   human_ask TEXT,
-  human_ask_class TEXT,
-  ai_review_person_commit TEXT,
   ai_review_reminded_at TEXT,
   -- 20261103130000: channel, display-only origin chat, acceptance bar, contract marker.
   created_source TEXT,
@@ -230,7 +228,9 @@ export const TASKS_DDL = `CREATE TABLE IF NOT EXISTS tasks (
   ci_rerun_tries INTEGER NOT NULL DEFAULT 0,
   ci_rerun_at INTEGER NOT NULL DEFAULT 0,
   -- 20261129120000: when the brief of that run was cut.
-  node_run_briefed_at TEXT
+  node_run_briefed_at TEXT,
+  human_ask_class TEXT,
+  ai_review_person_commit TEXT
 )`;
 
 /**
