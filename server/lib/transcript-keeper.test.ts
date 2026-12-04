@@ -139,6 +139,9 @@ describe("transcript keeper", () => {
     keepTranscript(dir, ID, path);
     writeFileSync(`${path}.compact.tmp`, "BBBB\n");
     renameSync(`${path}.compact.tmp`, path);
+    // Coarse filesystem clocks can stamp both files alike: the replacement is newer.
+    const later = new Date(Date.now() + 5_000);
+    utimesSync(path, later, later);
     expect(keepTranscript(dir, ID, path)).toBe("linked");
     expect(readFileSync(join(dir, `${ID}.jsonl`), "utf8")).toBe("BBBB\n");
   });
