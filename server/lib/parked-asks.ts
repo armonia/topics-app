@@ -50,6 +50,10 @@ export interface ParkedAskRow {
 }
 
 /**
+ * @internal The rule over decoded rows, pinned by the tests. Production goes
+ * through `chatsParkedOnQuestion`, which applies the same rule to cached
+ * per-row verdicts: a change to one belongs in the other.
+ *
  * The session keys sitting on an unanswered question, de-duplicated.
  *
  * `rows` is a window of recent messages, newest first or not - order does not
