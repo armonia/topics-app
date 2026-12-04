@@ -127,3 +127,21 @@ export function isServerRepo(repoPath: string): boolean {
   }
 }
 
+
+/**
+ * Waits at most `ms` for the delivery capture. When it is slow the reply goes out with the card as it is;
+ * once the capture ends the refreshed card is broadcast and only then does `after` run (the post-delivery phase).
+ */
+export async function captureWithin<T extends { id: string; status: string }>(
+  capturing: Promise<T>, task: T, ms: number,
+  onDone: (done: T) => void,
+): Promise<{ task: T; late: boolean }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<"timeout">((resolve) => { timer = setTimeout(() => resolve("timeout"), ms); });
+  try {
+    const first = await Promise.race([capturing, late]);
+    if (first !== "timeout") return { task: first, late: false };
+    void capturing.catch(() => task).then(onDone);
+    return { task, late: true };
+  } finally { clearTimeout(timer); }
+}

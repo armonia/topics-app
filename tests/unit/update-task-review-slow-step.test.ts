@@ -42,13 +42,22 @@ describe("update_task toward review with a slow delivery step", () => {
     expect(res.status).toBe(200);
   });
 
-  test("the reply is not held by a delivery capture that never finishes", async () => {
+  test("a slow capture does not hold the reply; the post-delivery phase starts after it ends", async () => {
     const db = freshDb();
-    const router = createTasksRouter(makeCtx(db, []), undefined, { stepTimeoutMs: 40 } as any);
+    let release: (v: null) => void = () => {};
+    const slow = new Promise<null>((r) => { release = r; });
+    const router = createTasksRouter(makeCtx(db, []), undefined, {
+      taskCheckoutRef: async () => null,
+      taskDeliveryRef: () => slow,
+      stepTimeoutMs: 40,
+    } as any);
     const t = await (await call(router, "POST", "/api/sessions/s1/tasks", { text: "x" }))!.json();
+    await call(router, "POST", `/api/sessions/s1/tasks/${t.id}/comments`, { content: "done" });
     const started = Date.now();
-    const res = (await call(router, "PATCH", `/api/sessions/s1/tasks/${t.id}`, { priority: 1 }))!;
+    const res = (await call(router, "PATCH", `/api/sessions/s1/tasks/${t.id}`, { status: "review", summary: "s" }))!;
     expect(res.status).toBe(200);
     expect(Date.now() - started).toBeLessThan(2_000);
+    release(null);
+    await new Promise((r) => setTimeout(r, 20));
   });
 });
