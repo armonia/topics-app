@@ -38,7 +38,7 @@ beforeEach(() => { attentionActions.reset(); __resetBoardTasks(); });
 test('one card in review and one parked: the general board tab says 2, as the inbox and the Dock', () => {
   attentionActions.applyInit([row('r1', 'review'), row('k1', 'parked')]);
   setBoardTasks(tasks);
-  const h = mount(<PendingActionProvider><TabSlot paneId="__board__" type={'board' as never} label="Board" selected={false} freeze={null} attention={0} onFill={false} closable={false} onClose={() => {}} /></PendingActionProvider>);
+  const h = mount(<PendingActionProvider><TabSlot paneId="__board__" type={'board' as never} label="Board" freeze={null} attention={0} onFill={false} closable={false} onClose={() => {}} /></PendingActionProvider>);
   const badge = h.last().hosts.find((n) => n.props['data-testid'] === 'tab-board-count-review');
   h.unmount();
   const rows = useAttentionStore.getState().rows;
