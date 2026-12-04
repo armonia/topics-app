@@ -1,3 +1,6 @@
+/**
+ * @covers SYSTEM-DISK-02
+ */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
