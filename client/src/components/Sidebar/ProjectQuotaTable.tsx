@@ -59,7 +59,7 @@ export function ProjectQuotaTable() {
       </div>
       {rows.map((p) => {
         const key = p.projectId ?? 'outside';
-        const tone = quotaTone(p.points24h, p.limit);
+        const tone = quotaTone(p.measured24h ?? p.points24h, p.limit);
         const expanded = open === key;
         const where = QUOTA_SURFACES.filter((s) => (p.surfaces[s].points24h ?? 0) > 0)
           .map((s) => `${tr(`projectQuota.surface.${s}`)} ${points(p.surfaces[s].points24h)}`).join(' · ');
@@ -78,7 +78,7 @@ export function ProjectQuotaTable() {
               <PausedTag projectId={p.projectId} />
               <span data-testid="project-quota-day" className={`w-14 flex-shrink-0 text-right tabular-nums ${TONE_INK[tone]}`}>{points(p.points24h)}</span>
               <span className="w-12 flex-shrink-0 text-right tabular-nums text-app-text-secondary">{points(p.points7d)}</span>
-              <span className="w-12 flex-shrink-0 text-right tabular-nums text-app-text-secondary">{p.limit === null ? tr('projectQuota.noLimit') : p.limit}</span>
+              <span className="w-12 flex-shrink-0 text-right tabular-nums text-app-text-secondary">{p.limit === null ? tr('projectQuota.noLimit') : `${p.limit > 0 ? Math.round(((p.measured24h ?? p.points24h ?? 0) / p.limit) * 100) : 0}%`}</span>
             </button>
             {expanded && (
               <div data-testid="project-quota-detail" className="mb-1 ml-5 flex flex-col gap-0.5 text-mini text-app-text-secondary">
