@@ -261,7 +261,7 @@ describe("la ragione della coda arriva dal server, con la card", () => {
     const step = s.create({ projectId: PID, text: "Uno step", parentTaskId: padre.id });
     mv(s, step.id, "todo");
     expect(s.get(step.id)!.task.queueReason).toMatchObject({
-      kind: "parent_review", tone: "stalled", key: "board.queue.parentReview",
+      kind: "parent_idle", tone: "stalled", key: "board.queue.parentIdle",
     });
   });
 

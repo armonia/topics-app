@@ -178,6 +178,8 @@ export const TASKS_DDL = `CREATE TABLE IF NOT EXISTS tasks (
   prior_uncommitted_files INTEGER,
   stage TEXT,
   human_ask TEXT,
+  human_ask_class TEXT,
+  ai_review_person_commit TEXT,
   ai_review_reminded_at TEXT,
   -- 20261103130000: channel, display-only origin chat, acceptance bar, contract marker.
   created_source TEXT,
@@ -319,7 +321,9 @@ export const APP_SETTINGS_DDL = `CREATE TABLE IF NOT EXISTS app_settings (
   worktree_quarantine_days INTEGER,
   command_max_minutes INTEGER,
   time_zone TEXT,
-  task_subagent_model TEXT
+  task_subagent_model TEXT,
+  owner_names_json TEXT,
+  reserved_ask_classes_json TEXT
 );
 INSERT OR IGNORE INTO app_settings (id, auto_dispatch) VALUES (1, 0);`;
 
