@@ -45,7 +45,7 @@ const CLASSES: Record<string, RegExp> = {
     "g",
   ),
   harness: /\.claude\/jarvis/g,
-  account: /[\w.+-]+@(?!example\.|users\.noreply|noreply|localhost)[\w-]+\.[a-z]{2,}/gi,
+  account: /[\w.+-]+@(?![\w-]+\.service\b)(?!example\.|users\.noreply|noreply|localhost)[\w-]+\.[a-z]{2,}/gi,
   phone: /\+\d{10,13}\b/g,
   longId: /(?<![\w.])\d{17,19}(?![\w.])/g,
   ip: /(?<![\w.])(?!127\.|0\.0\.0\.0|255\.|192\.0\.2\.|198\.51\.100\.|203\.0\.113\.)(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.])/g,
