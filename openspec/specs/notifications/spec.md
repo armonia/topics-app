@@ -1770,6 +1770,16 @@ numero NON SHALL venire da una cache locale.
 - **WHEN** la card parcheggiata viene rimessa in coda
 - **THEN** la tab board SHALL dire 1
 
+### Requirement: ATTN-18 — Lo spinner di lavoro sta sulla tab anche quando è aperta
+
+La tab di progetto SHALL mostrare lo spinner di caricamento quando il progetto sta lavorando,
+anche se è la tab selezionata, con lo stesso glifo della riga in barra laterale. Lo spinner
+NON SHALL spegnersi per il solo fatto che la tab è aperta.
+
+#### Scenario: tab di progetto aperta che lavora
+- **GIVEN** la tab di progetto selezionata e una chat del progetto in streaming
+- **THEN** la tab SHALL mostrare lo spinner, e SHALL spegnerlo a fine lavoro
+
 ### Requirement: ATTN-05 — «Finito» vale una volta, solo con qualcosa dentro, e si spegne guardandolo
 
 Un turno che finisce con un messaggio visibile e nessun compito in volo SHALL portare il
