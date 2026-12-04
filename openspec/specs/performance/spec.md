@@ -1580,3 +1580,9 @@ ogni percentile della misura (visto il 04/12/2026: p90 della webview falso).
 - **GIVEN** `0:00.00`, `8399:07.58`, `1:02:03.50`, `02:03:04`, `1-02:03:04`
 - **WHEN** lo script li legge con `--parse-cputime`
 - **THEN** restituisce 0, 503947.58, 3723.5, 7384 e 93784 secondi
+
+#### Scenario: la memoria è il footprint, non la RSS
+- **GIVEN** un processo con RSS 2709 MB e `phys_footprint` 500 MB (server, 04/12/2026)
+- **WHEN** lo script ne legge la memoria
+- **THEN** conta 500 MB; la RSS vale solo dove `footprint` manca
+- **AND** un riscaldamento (`WARMUP_S`) esclude il picco d'avvio solo se dichiarato nell'output
