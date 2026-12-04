@@ -121,7 +121,7 @@ export interface BoardRouteDeps {
   rejectDeliveryPatch: (body: unknown) => Response | null;
   asTaskStatus: (raw: string | null | undefined) => TaskStatus | undefined;
   fail: (e: unknown) => Response;
-  checksRedGate: (projectId: string, taskId: string, force: unknown) => Response | null;
+  checksRedGate: (projectId: string, taskId: string, force: unknown) => Response | null | Promise<Response | null>;
 }
 
 export function createBoardRoutes(deps: BoardRouteDeps) {
@@ -919,7 +919,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       // A task with red checks is not accepted by inattention: see
       // `checksRedGate`, which is the land's gate too.
       if (decision === "approve") {
-        const gate = checksRedGate(bReview.projectId, bReview.taskId, body?.force);
+        const gate = await checksRedGate(bReview.projectId, bReview.taskId, body?.force);
         if (gate) return gate;
         // "Done for me" means it goes to main. On a board with the CI phase an approval of a card whose
         // branch is not on main yet is a land: it enters the phase and closes when main confirms it.
@@ -1032,7 +1032,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // Publishing is landing plus the push: same gate, all the more so
           // (this is where the work leaves the machine). NO approval here: publishing IS landing plus
           // pushing, and the land closes the card once main confirms it (`settleLanded`).
-          const gated = gateThenLoadBeforeLand({ checksRedGate, svc, json }, projectId, taskId, body?.force);
+          const gated = await gateThenLoadBeforeLand({ checksRedGate, svc, json }, projectId, taskId, body?.force);
           if ("response" in gated) return gated.response;
           // Land + push nello STESSO turno di coda: la pubblicazione spinge il
           // ramo corrente del checkout, quindi non deve mai partire mentre un
@@ -1076,7 +1076,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // a card that never reached review and they arrive on the comments
         // route instead of this one.
         {
-          const intercepted = interceptBoardAction(
+          const intercepted = await interceptBoardAction(
             {
               svc, dispatcher, broadcast: broadcastToAll, enqueueLand,
               checksRedGate, json, by: HUMAN,
@@ -1205,7 +1205,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // Same gate as `approve`, for the same reason said backwards:
         // landing is not a weaker acceptance, it is a stronger one. See
         // `checksRedGate`.
-        const gate = checksRedGate(bLand.projectId, bLand.taskId, landBody?.force);
+        const gate = await checksRedGate(bLand.projectId, bLand.taskId, landBody?.force);
         if (gate) return gate;
         // ── L'ORDINE È IL DIFETTO ──────────────────────────────────────────
         //
@@ -1465,7 +1465,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // rendez-vous, because both of those are answers to somebody waiting.
         {
           const root = dispatcher ? svc.boundRootOf(bComments.taskId) : null;
-          const intercepted = interceptBoardAction(
+          const intercepted = await interceptBoardAction(
             {
               svc, dispatcher, broadcast: broadcastToAll, enqueueLand,
               checksRedGate, json, by: HUMAN,
