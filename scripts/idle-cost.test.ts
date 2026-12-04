@@ -1,3 +1,4 @@
+/** @covers IDLE-04 */
 // Guards the cputime parser of idle-cost.sh: a wrong parse skews every CPU percentile.
 import { expect, test } from "bun:test";
 
