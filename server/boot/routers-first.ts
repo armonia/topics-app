@@ -26,6 +26,7 @@ import { createContextRouter } from "../routes/context";
 import { createUsageRouter } from "../routes/usage";
 import { createHubRouter, upstreamBase, HUB_DEFAULT_URL } from "../routes/hub";
 import { createHubLive } from "../lib/hub-live";
+import { configureHubProjectBudget } from "../usage/hub-project-budget";
 import { isThisServerPrimary } from "../lib/primary-role";
 import { createWaitingStore } from "../attention/waiting-items";
 import { createTerminalRouter, setTerminalBrowserCloser, retireTerminalSession } from "../routes/terminal";
@@ -183,6 +184,8 @@ export function bootRoutersFirst(scope: AfterTracker) {
   });
 
   hubLive.start();
+  // The hub's project budgets: the weekly brake of sub-agents and the defaults of a chat's new project.
+  configureHubProjectBudget({ base: () => upstreamBase("TOPICS_HUB_URL", HUB_DEFAULT_URL) });
 
   const hubRouter = createHubRouter(ctx, { live: hubLive, waiting });
   const usageRouter = createUsageRouter(ctx, { waiting });
