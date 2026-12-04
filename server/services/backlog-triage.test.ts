@@ -20,6 +20,8 @@ let db: Database;
 let s: TaskService;
 // 2026-07-09 10:00 UTC is past the 07:00 slot in any timezone from UTC-3 to UTC+14; pin the clock to local noon instead.
 const NOON = new Date(2026, 6, 9, 12, 0, 0).getTime();
+/** The pinned clock of the test service: cards are born at T0, so "now" must be measured from it. */
+const T0 = Date.parse("2026-07-09T10:00:00.000Z");
 
 beforeEach(() => {
   db = freshDb();
@@ -44,8 +46,8 @@ describe("triageBoard", () => {
       { id: b.id, action: "ask", reason: "spend", question: "Which tier?", options: ["Tier A", "Tier B"] },
       { id: c.id, action: "done", reason: "I think it was fixed" },
     ]);
-    const report = await triageBoard(db, s, PID, { ask, commitOnMain: () => true });
-    expect(report).toEqual({ todo: 1, ask: 1, done: 0, stay: 1 });
+    const report = await triageBoard(db, s, PID, { now: () => T0, ask, commitOnMain: () => true });
+    expect(report).toEqual({ todo: 1, ask: 1, done: 0, stay: 1, archived: 0 });
     expect(statusOf(a.id)).toBe("todo");
     expect(statusOf(b.id)).toBe("review");
     expect(commentsOf(b.id).filter((t) => t.includes("Which tier?")).length).toBe(1);
@@ -59,19 +61,19 @@ describe("triageBoard", () => {
 
   test("a done card with a commit on main and a confirming second model closes", async () => {
     const c = card("fix the typo in the footer");
-    await triageBoard(db, s, PID, { ask: model([{ id: c.id, action: "done", reason: "fixed", proof: "commit:abc1234" }], "YES, it covers it"), commitOnMain: () => true });
+    await triageBoard(db, s, PID, { now: () => T0, ask: model([{ id: c.id, action: "done", reason: "fixed", proof: "commit:abc1234" }], "YES, it covers it"), commitOnMain: () => true });
     expect(statusOf(c.id)).toBe("done");
   });
 
   test("a proof the code cannot find does not close, even when the second model agrees", async () => {
     const c = card("fix the typo in the footer");
-    await triageBoard(db, s, PID, { ask: model([{ id: c.id, action: "done", reason: "fixed", proof: "commit:abc1234" }], "YES"), commitOnMain: () => false });
+    await triageBoard(db, s, PID, { now: () => T0, ask: model([{ id: c.id, action: "done", reason: "fixed", proof: "commit:abc1234" }], "YES"), commitOnMain: () => false });
     expect(statusOf(c.id)).toBe("backlog");
   });
 
   test("a proof the second model rejects does not close, even when the code finds it", async () => {
     const c = card("fix the typo in the footer");
-    await triageBoard(db, s, PID, { ask: model([{ id: c.id, action: "done", reason: "fixed", proof: "commit:abc1234" }], "NO, it covers half"), commitOnMain: () => true });
+    await triageBoard(db, s, PID, { now: () => T0, ask: model([{ id: c.id, action: "done", reason: "fixed", proof: "commit:abc1234" }], "NO, it covers half"), commitOnMain: () => true });
     expect(statusOf(c.id)).toBe("backlog");
   });
 
@@ -79,24 +81,71 @@ describe("triageBoard", () => {
     const other = s.create({ projectId: PID, text: "the work", status: "todo" });
     db.run("UPDATE tasks SET status = 'done' WHERE id = ?", [other.id]);
     const c = card("do the work");
-    await triageBoard(db, s, PID, { ask: model([{ id: c.id, action: "done", reason: "done by that card", proof: `card:${other.id}` }]), commitOnMain: () => false });
+    await triageBoard(db, s, PID, { now: () => T0, ask: model([{ id: c.id, action: "done", reason: "done by that card", proof: `card:${other.id}` }]), commitOnMain: () => false });
     expect(statusOf(c.id)).toBe("done");
     const d = card("do other work");
-    await triageBoard(db, s, PID, { ask: model([{ id: d.id, action: "done", reason: "x", proof: "card:no-such-card" }]), commitOnMain: () => false });
+    await triageBoard(db, s, PID, { now: () => T0, ask: model([{ id: d.id, action: "done", reason: "x", proof: "card:no-such-card" }]), commitOnMain: () => false });
     expect(statusOf(d.id)).toBe("backlog");
   });
 
   test("an open blocker overrules the model's todo", async () => {
     const blocker = s.create({ projectId: PID, text: "first", status: "todo" });
     const c = card("second", { blockedByTaskId: blocker.id });
-    await triageBoard(db, s, PID, { ask: model([{ id: c.id, action: "todo", reason: "ok" }]) });
+    await triageBoard(db, s, PID, { now: () => T0, ask: model([{ id: c.id, action: "todo", reason: "ok" }]) });
     expect(statusOf(c.id)).toBe("backlog");
   });
 
   test("a model that cannot be asked leaves the backlog alone", async () => {
     const c = card("anything");
-    await triageBoard(db, s, PID, { ask: async () => { throw new Error("no model connected"); } });
+    await triageBoard(db, s, PID, { now: () => T0, ask: async () => { throw new Error("no model connected"); } });
     expect(statusOf(c.id)).toBe("backlog");
+  });
+});
+
+describe("the backlog is not a parking lot", () => {
+  const DAY = 86_400_000;
+  const archivedOf = (id: string) => (db.query("SELECT archived FROM tasks WHERE id = ?").get(id) as { archived: number }).archived;
+  const stay = (ids: string[]) => model(ids.map((id) => ({ id, action: "stay", reason: "idea not ready" })));
+
+  test("a stay card with a silent thread for 14 days is archived, with the reason in its thread", async () => {
+    const c = card("an idea for later");
+    const report = await triageBoard(db, s, PID, { ask: stay([c.id]), now: () => T0 + 15 * DAY });
+    expect(report.archived).toBe(1);
+    expect(archivedOf(c.id)).toBe(1);
+    expect(commentsOf(c.id).join()).toContain("Archived: 14 days");
+  });
+
+  test("a recent line in the thread keeps it, and the triage's own lines do not count", async () => {
+    const fresh = card("an idea someone just wrote about");
+    s.addComment({ taskId: fresh.id, author: "human", content: "still wanted", projectId: PID });
+    db.run("UPDATE tasks SET created_at = ? WHERE id = ?", [new Date(T0 - 30 * DAY).toISOString(), fresh.id]);
+    const old = card("an idea only the triage talked about");
+    db.run("UPDATE tasks SET created_at = ? WHERE id = ?", [new Date(T0 - 30 * DAY).toISOString(), old.id]);
+    s.addComment({ taskId: old.id, author: "backlog-triage", kind: "service", content: "Stays in the backlog: idea", projectId: PID });
+    await triageBoard(db, s, PID, { now: () => T0, ask: stay([fresh.id, old.id]) });
+    expect(archivedOf(fresh.id)).toBe(0);
+    expect(archivedOf(old.id)).toBe(1);
+  });
+
+  test("an open blocker keeps an old stay card", async () => {
+    const blocker = s.create({ projectId: PID, text: "first", status: "todo" });
+    const c = card("second", { blockedByTaskId: blocker.id });
+    await triageBoard(db, s, PID, { ask: stay([c.id]), now: () => T0 + 30 * DAY });
+    expect(archivedOf(c.id)).toBe(0);
+  });
+
+  test("a card with a wake date or an owning channel is not sorted at all", async () => {
+    const later = card("comes back on its day");
+    db.run("UPDATE tasks SET wake_at = ? WHERE id = ?", [new Date(T0 + 40 * DAY).toISOString(), later.id]);
+    const owned = card("the channel's agent moves it");
+    db.run("UPDATE tasks SET channel_topic_id = 'chan-1' WHERE id = ?", [owned.id]);
+    let prompt = "";
+    const ask: TriageDeps["ask"] = async (p) => { prompt = p; return JSON.stringify([{ id: later.id, action: "todo", reason: "x" }, { id: owned.id, action: "todo", reason: "x" }]); };
+    await triageBoard(db, s, PID, { ask, now: () => T0 + 30 * DAY });
+    expect(prompt).toBe("");
+    expect(statusOf(later.id)).toBe("backlog");
+    expect(statusOf(owned.id)).toBe("backlog");
+    expect(archivedOf(owned.id)).toBe(0);
   });
 });
 
@@ -134,14 +183,14 @@ describe("backlog dead ends", () => {
     const blocker = s.create({ projectId: PID, text: "first", status: "todo" });
     db.run("UPDATE tasks SET status = 'done' WHERE id = ?", [blocker.id]);
     const c = card("second", { blockedByTaskId: blocker.id });
-    await triageBoard(db, s, PID, { ask: model([{ id: c.id, action: "todo", reason: "blocker is done" }]) });
+    await triageBoard(db, s, PID, { now: () => T0, ask: model([{ id: c.id, action: "todo", reason: "blocker is done" }]) });
     expect(statusOf(c.id)).toBe("todo");
   });
 
   test("a subtask moves to todo and keeps its parent, with no approval row", async () => {
     const parent = s.create({ projectId: PID, text: "parent", status: "in_progress" });
     const step = card("step", { parentTaskId: parent.id });
-    await triageBoard(db, s, PID, { ask: model([{ id: step.id, action: "todo", reason: "workable" }]) });
+    await triageBoard(db, s, PID, { now: () => T0, ask: model([{ id: step.id, action: "todo", reason: "workable" }]) });
     const row = db.query("SELECT status, parent_task_id AS p FROM tasks WHERE id = ?").get(step.id) as { status: string; p: string | null };
     expect(row).toEqual({ status: "todo", p: parent.id });
     expect((db.query("SELECT COUNT(*) AS n FROM approvals WHERE task_id = ?").get(step.id) as { n: number }).n).toBe(0);
@@ -149,7 +198,7 @@ describe("backlog dead ends", () => {
 
   test("a done verdict does not close when there is no second model", async () => {
     const c = card("fix the typo in the footer");
-    await triageBoard(db, s, PID, { ask: model([{ id: c.id, action: "done", reason: "fixed", proof: "commit:abc1234" }]), commitOnMain: () => true, hasSecondModel: () => false });
+    await triageBoard(db, s, PID, { now: () => T0, ask: model([{ id: c.id, action: "done", reason: "fixed", proof: "commit:abc1234" }]), commitOnMain: () => true, hasSecondModel: () => false });
     expect(statusOf(c.id)).toBe("backlog");
   });
 });
@@ -159,7 +208,7 @@ describe("who the history names", () => {
 
   test("a closed card says the system closed it, and the proof is in the thread", async () => {
     const c = card("fix the typo in the footer");
-    await triageBoard(db, s, PID, { ask: model([{ id: c.id, action: "done", reason: "fixed", proof: "commit:abc1234" }]), commitOnMain: () => true });
+    await triageBoard(db, s, PID, { now: () => T0, ask: model([{ id: c.id, action: "done", reason: "fixed", proof: "commit:abc1234" }]), commitOnMain: () => true });
     expect(statusOf(c.id)).toBe("done");
     expect((db.query("SELECT done_actor FROM tasks WHERE id = ?").get(c.id) as { done_actor: string }).done_actor).toBe("system");
     expect(statusLines(c.id).some((l) => l.author === "backlog-triage" && l.content.includes("done"))).toBe(true);
@@ -174,7 +223,7 @@ describe("who the history names", () => {
 
   test("an ask goes through the service: the history records the move to review", async () => {
     const b = card("pick a pricing tier");
-    await triageBoard(db, s, PID, { ask: model([{ id: b.id, action: "ask", reason: "spend", question: "Which tier?", options: ["A", "B"] }]) });
+    await triageBoard(db, s, PID, { now: () => T0, ask: model([{ id: b.id, action: "ask", reason: "spend", question: "Which tier?", options: ["A", "B"] }]) });
     expect(statusLines(b.id).some((l) => l.author === "backlog-triage" && l.content.includes("review"))).toBe(true);
   });
 });
@@ -202,7 +251,7 @@ describe("on main means on origin after a fetch", () => {
       db.run("INSERT OR REPLACE INTO projects (id, path) VALUES (?, ?)", [PID, work]);
       const a = card("published work");
       const b = card("local work");
-      await triageBoard(db, s, PID, { ask: model([
+      await triageBoard(db, s, PID, { now: () => T0, ask: model([
         { id: a.id, action: "done", reason: "x", proof: `commit:${published}` },
         { id: b.id, action: "done", reason: "x", proof: `commit:${localOnly}` },
       ]) });
