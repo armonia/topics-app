@@ -128,3 +128,26 @@ test("the periodic sweep leaves alone a card in work, one with a run open and a 
   for (const id of ["working", "running", "person"]) expect(pinOf(db, id).stay_local).toBe(1);
   expect(pinOf(db, "waiting").stay_local).toBe(0);
 });
+
+test("the pin the visible-cards router writes (only this machine has the browser) survives the sweep", async () => {
+  // Through the real router: a visible card delivered twice without a before/after photo is pinned here.
+  const { createTaskService } = await import("./tasks");
+  const db = freshDb();
+  const svc = createTaskService(db);
+  const created = svc.create({ text: "Fix the padding of the settings list", projectId: "pX" });
+  db.run("INSERT INTO topics (id) VALUES ('t1') ON CONFLICT DO NOTHING");
+  db.run("INSERT INTO task_labels (task_id, label, source, created_at) VALUES (?, 'visibile', 'derived', ?)", [created.id, new Date().toISOString()]);
+  for (let round = 0; round < 2; round++) {
+    db.run("UPDATE tasks SET status = 'in_progress', assigned_topic_id = 't1', dispatch_attempts = 1 WHERE id = ?", [created.id]);
+    db.run(
+      "INSERT INTO task_comments (id, task_id, author, content, kind, created_at) VALUES (?, ?, 'dispatcher', 'in_progress->in_progress', 'status', ?)",
+      [`st-${round}`, created.id, new Date().toISOString()],
+    );
+    svc.deliverToReviewBySystem({ taskId: created.id, reason: "turns exhausted" });
+  }
+  expect(pinOf(db, created.id).stay_local).toBe(1);
+
+  const result = runStayLocalSweep(db);
+  expect(result.cleared).toBe(0);
+  expect(pinOf(db, created.id).stay_local).toBe(1);
+});
