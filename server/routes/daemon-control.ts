@@ -2,7 +2,7 @@
  * The loopback control endpoints of the daemon (`/__daemon/*`): health, idle, shutdown, restart-when-idle, primary switch and reclaim, and worktree GC.
  * Every one of them is gated by the allowed-host check, the local-transport check and the daemon token.
  */
-import { handlePrimaryReclaim, handlePrimarySwitch } from "./primary-switch-trigger";
+import { handlePrimaryCheck, handlePrimaryReclaim, handlePrimarySwitch } from "./primary-switch-trigger";
 import { handlePrimaryClaim, handlePrimaryRelease } from "./primary-claim-trigger";
 import { readState, uptimeMsSince } from "../services/daemon-state";
 import { aiBridgeEnabled } from "../providers/claude-code";
@@ -155,6 +155,10 @@ export function createDaemonControl(scope: Pick<AfterHttp, "BOOT_COMMIT" | "abor
         }), {
           status: 202, headers: { "content-type": "application/json" },
         });
+      }
+      if (method === "POST" && pathname === "/__daemon/primary-check") {
+        // `bun run primary check <machine>`: the jobs that lack a declared tool or secret there (MACHINE-20).
+        return handlePrimaryCheck(req, { ctx });
       }
       if (method === "POST" && pathname === "/__daemon/primary-reclaim") {
         // `bun run primary reclaim`: takes the primary back after an uncertain switch (routes/primary-switch-trigger.ts).
