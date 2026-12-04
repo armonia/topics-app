@@ -20,6 +20,7 @@
  * (`projectIdForPath` hashes the path), so the folder level is not here.
  */
 
+import { askClassNeedsPerson, parseAskClass } from './ask-class';
 import { commentAuthorLabel } from './comment-author';
 import { LAND_ACTION_LABEL, PLAN_REVISE_LABEL, TASK_STATUSES, isThreadSpeech, normalizeActionLabel, parseQuestionBlock, questionAsksHuman, type TaskStatus } from './board';
 
@@ -308,9 +309,14 @@ const PERSON_OWNED_QUESTION = new RegExp([ // allow-italian: the words agents wr
   'irreversibil\\w*', 'irreversible', 'non si annulla', 'non reversibil\\w*', 'decisione di', 'decision of', 'decide (lui|lei)', // allow-italian: the words agents write, matched by value
 ].map((w) => `\\b${w}\\b`).join('|'), 'i');
 
-export function askNeedsPerson(text: string): boolean {
+export function askNeedsPerson(text: string, askClass?: string | null): boolean {
   const t = text.trim();
-  return t !== '' && !asksOnlyApproval(t) && PERSON_OWNED_QUESTION.test(t);
+  if (t === '') return false;
+  // A declared class decides; the words are read only for a question without one (or a `system` one).
+  const cls = parseAskClass(askClass);
+  const byClass = cls ? askClassNeedsPerson(cls) : null;
+  if (byClass !== null) return byClass;
+  return !asksOnlyApproval(t) && PERSON_OWNED_QUESTION.test(t);
 }
 
 /** Every sentence of `text` that ends in "?" is approval words only; a report with no "?" passes. */
