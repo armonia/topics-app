@@ -178,11 +178,11 @@ export function sha1OfFile(path: string): string | null {
     const fd = openSync(path, "r");
     try {
       const h = createHash("sha1");
-      const buf = Buffer.allocUnsafe(1 << 20);
+      const block = Buffer.allocUnsafe(1 << 20);
       for (;;) {
-        const n = readSync(fd, buf, 0, buf.length, null);
+        const n = readSync(fd, block, 0, block.length, null);
         if (n <= 0) break;
-        h.update(buf.subarray(0, n));
+        h.update(block.subarray(0, n));
       }
       return h.digest("hex");
     } finally { closeSync(fd); }
