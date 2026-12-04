@@ -354,6 +354,8 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
     lastPruneAt = instant.getTime();
     db.prepare("DELETE FROM scheduled_job_runs WHERE finished_at IS NOT NULL AND finished_at < ?")
       .run(new Date(instant.getTime() - HISTORY_DAYS * 86_400_000).toISOString());
+    db.prepare("DELETE FROM scheduled_shadow_runs WHERE created_at < ?")
+      .run(new Date(instant.getTime() - HISTORY_DAYS * 86_400_000).toISOString());
   }
 
   function tick(): TickResult {
