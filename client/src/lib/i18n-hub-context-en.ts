@@ -24,6 +24,7 @@ const HUB_CONTEXT_EN: Dict = {
   'hubContext.lead': 'Read only. Tokens are an estimate (characters ÷ 4); the files read on demand stay out of the totals.',
   'hubContext.weight': 'Weight per harness',
   'hubContext.weight.hint': 'read before the first word',
+  'hubContext.weight.filesOnly': 'counts only the instruction files (characters ÷ 4), not the whole first request: see Session startup above',
   'hubContext.weight.home': '+{n} tok in sessions opened in the home folder',
   'hubContext.weight.some': '+{n} tok in some sessions',
   'hubContext.contradictions': 'Contradictions',
