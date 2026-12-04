@@ -167,7 +167,7 @@ async function wakesAfterTurn(topic: Topic): Promise<number> {
   const n = exitRows(topic.sessionKey).length;
   if (n) {
     await finishTurn("closing the wake's turn");
-    await processExitWakesIdle();
+    await processExitWakesIdle(topic.id);
   }
   return n;
 }
@@ -203,7 +203,7 @@ describe("the end of a command reaches the topic that launched it", () => {
     // A turn of the agent started on that row.
     expect(bench.handlers.length).toBe(turnsBefore + 1);
     await finishTurn();
-    await processExitWakesIdle();
+    await processExitWakesIdle(topic.id);
     expect(exitRows(topic.sessionKey)).toHaveLength(1);
   });
 
@@ -225,7 +225,7 @@ describe("the end of a command reaches the topic that launched it", () => {
     expect(all.slice(0, at).map((r) => r.role)).toEqual(["user", "assistant"]);
     expect(all[at]!.content).toContain("exit 0");
     await finishTurn();
-    await processExitWakesIdle();
+    await processExitWakesIdle(topic.id);
   });
 
   test("the session waiting on it with wait_for_process gets the outcome there, and no row", async () => {
@@ -237,7 +237,7 @@ describe("the end of a command reaches the topic that launched it", () => {
     release(gate);
     expect(await (await waiting).json()).toMatchObject({ reason: "exit", exitCode: 0 });
     await Bun.sleep(600);
-    await processExitWakesIdle();
+    await processExitWakesIdle(topic.id);
     expect(exitRows(topic.sessionKey)).toHaveLength(0);
   });
 
@@ -346,7 +346,7 @@ describe("the end of a command reaches the topic that launched it", () => {
       expect(commandWakeState(topic.sessionKey)).toBe("wake-queued");
     } finally {
       await finishTurn("read it again");
-      await processExitWakesIdle();
+      await processExitWakesIdle(topic.id);
     }
     expect(commandWakeState(topic.sessionKey)).toBe("none");
     expect(exitRows(topic.sessionKey)).toHaveLength(1);
@@ -372,7 +372,7 @@ describe("the end of a command reaches the topic that launched it", () => {
     expect(exitRows(topic.sessionKey)[0]!.content).toContain("gone-waiting");
     await waiting;
     await finishTurn();
-    await processExitWakesIdle();
+    await processExitWakesIdle(topic.id);
   });
 
   // The turn can end while its request stays open: the native runtime did not
@@ -396,7 +396,7 @@ describe("the end of a command reaches the topic that launched it", () => {
     expect(exitRows(topic.sessionKey)[0]!.content).toContain("turn-over");
     await waiting;
     await finishTurn();
-    await processExitWakesIdle();
+    await processExitWakesIdle(topic.id);
   });
 
   test("an archived topic gets nothing, and the outcome stays in the panel", async () => {
@@ -406,7 +406,7 @@ describe("the end of a command reaches the topic that launched it", () => {
     bench.ctx.saveSingleTopic({ ...topic, archived: true });
     release(gate); // the command ends after the archiving, as the sleep guaranteed before
     await until(async () => (await scriptRow(processId))?.status !== "running");
-    await processExitWakesIdle();
+    await processExitWakesIdle(topic.id);
     expect(exitRows(topic.sessionKey)).toHaveLength(0);
     expect(await scriptRow(processId)).toMatchObject({ status: "error", exitCode: 1 });
   });
@@ -422,7 +422,7 @@ describe("the end of a command reaches the topic that launched it", () => {
     await until(() => exitRows(topic.sessionKey).length > 0);
     expect(exitRows(topic.sessionKey)[0]!.content).toContain("archived-but-alive");
     await finishTurn();
-    await processExitWakesIdle();
+    await processExitWakesIdle(topic.id);
   });
 
   test("a chat that was born archived (reconcile:registry) gets nothing for a command it started", async () => {
@@ -430,7 +430,7 @@ describe("the end of a command reaches the topic that launched it", () => {
     bench.ctx.db.run("INSERT INTO retirements (kind, ref_id, retired_at, reason) VALUES ('topic', ?, ?, 'reconcile:registry')", [topic.id, new Date(Date.now() - 3_600_000).toISOString()]);
     const { processId } = await runCommand(topic, "echo born-archived");
     await until(async () => (await scriptRow(processId))?.status !== "running");
-    await processExitWakesIdle();
+    await processExitWakesIdle(topic.id);
     expect(exitRows(topic.sessionKey)).toHaveLength(0);
   });
 
@@ -446,7 +446,7 @@ describe("the end of a command reaches the topic that launched it", () => {
 
     const { processId } = await runCommand(topic, "echo refused; exit 0");
     await until(async () => (await scriptRow(processId))?.status !== "running");
-    const outcome = await Promise.race([processExitWakesIdle().then(() => "settled"), Bun.sleep(3000).then(() => "still waiting")]);
+    const outcome = await Promise.race([processExitWakesIdle(topic.id).then(() => "settled"), Bun.sleep(3000).then(() => "still waiting")]);
     expect(outcome).toBe("settled");
     expect(exitRows(topic.sessionKey)).toHaveLength(0);
     // Beside the logs, in the state folder DATA_DIR names now.
@@ -463,7 +463,7 @@ describe("the end of a command reaches the topic that launched it", () => {
     const { processId } = await runCommand(topic, "sleep 30");
     expect((await call(bench.processes, "POST", `/api/scripts/${processId}/stop`)).status).toBe(200);
     await until(async () => (await scriptRow(processId))?.status !== "running");
-    await processExitWakesIdle();
+    await processExitWakesIdle(topic.id);
     expect(exitRows(topic.sessionKey)).toHaveLength(0);
   });
 
@@ -476,7 +476,7 @@ describe("the end of a command reaches the topic that launched it", () => {
     const { processId: otherId } = await runCommand(other, "sleep 30");
     expect(stopCommandWakesOf(topic.sessionKey)).toBe(1);
     await until(async () => (await scriptRow(processId))?.status !== "running");
-    await processExitWakesIdle();
+    await processExitWakesIdle(topic.id);
     expect((await scriptRow(processId))?.status).not.toBe("running");
     expect(exitRows(topic.sessionKey)).toHaveLength(0);
     expect(commandWakeState(topic.sessionKey)).toBe("none");
@@ -508,7 +508,7 @@ describe("a command owed a wake is background work for the goal loop", () => {
     await finishTurn("read the outcome");
     // Nothing is owed any more: the wake's own turn is judged, and counts as news.
     expect(lastGoalTurn(topic)).toMatchObject({ fromHuman: false, woken: true, backgroundWork: false });
-    await processExitWakesIdle();
+    await processExitWakesIdle(topic.id);
   });
 
   test("a command that ended during the turn, its wake still to send, is a wake queued", async () => {
@@ -523,7 +523,7 @@ describe("a command owed a wake is background work for the goal loop", () => {
     await until(() => exitRows(topic.sessionKey).length > 0);
     await finishTurn();
     expect(lastGoalTurn(topic)).toMatchObject({ woken: true, backgroundWork: false });
-    await processExitWakesIdle();
+    await processExitWakesIdle(topic.id);
   });
 });
 
@@ -584,7 +584,7 @@ describe("a board card whose agent ended its turn on a command", () => {
       expect(turns).toHaveLength(1);
       // That turn ends without delivering: the card goes on as after any turn.
       await finishTurn("read it");
-      await processExitWakesIdle();
+      await processExitWakesIdle(topic.id);
       await poll();
       expect(turns).toHaveLength(2);
       expect(attempts()).toBe(2);
@@ -663,7 +663,7 @@ describe("a board card whose agent ended its turn on a command", () => {
 
       // Once the wake's turn is over nothing is owed, and the card goes on as after any turn.
       await finishTurn("read it");
-      await processExitWakesIdle();
+      await processExitWakesIdle(topic.id);
       expect(commandWakeState(topic.sessionKey)).toBe("none");
       await dispatcher.reconcile({ reason: "poll" });
       await until(() => sent.length > 1);
@@ -672,7 +672,7 @@ describe("a board card whose agent ended its turn on a command", () => {
     } finally {
       dispatcher.shutdown();
       if (bench.ctx.activeStreams.has(topic.sessionKey)) await finishTurn("closing");
-      await processExitWakesIdle();
+      await processExitWakesIdle(topic.id);
     }
   });
 });
