@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="200" viewBox="0 0 720 200" font-family="sans-serif" font-size="14">
+  <rect width="720" height="200" fill="#fff"/>
+  <text x="20" y="28" font-weight="bold">Open project tab: loading glyph follows the work</text>
+  <rect x="20" y="50" width="300" height="40" rx="6" fill="#eee" stroke="#999"/>
+  <circle cx="44" cy="70" r="8" fill="none" stroke="#3b82f6" stroke-width="3" stroke-dasharray="30 20"/>
+  <text x="64" y="75">Project (selected) - chat streaming</text>
+  <text x="340" y="75">spinner ON</text>
+  <rect x="20" y="110" width="300" height="40" rx="6" fill="#eee" stroke="#999"/>
+  <text x="64" y="135">Project (selected) - idle</text>
+  <text x="340" y="135">spinner OFF</text>
+  <text x="20" y="180" fill="#666">Static diagram; the behaviour is asserted by TabSlot.open-tab-loading.test.tsx</text>
+</svg>

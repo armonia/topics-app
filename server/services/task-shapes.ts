@@ -523,6 +523,11 @@ export interface CreateTaskInput {
   /** Optional dedupe key → tasks.claude_task_id (UNIQUE). */
   idempotencyKey?: string | null;
   /**
+   * The cause an automated caller declares (`tasks.fingerprint`): one open card
+   * per cause per board, a recurrence becomes a comment on it.
+   */
+  fingerprint?: string | null;
+  /**
    * Nest under this task (must exist, same project, not archived). Depth is
    * unbounded; cycles are impossible because the parent is set only here, at
    * creation — a fresh id can never be an ancestor of an existing row.

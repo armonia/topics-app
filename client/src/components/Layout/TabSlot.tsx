@@ -65,9 +65,6 @@ interface TabSlotProps {
   projectPath?: string;
   /** The board this kanban tab counts, when it is a project board. */
   boardProjectPath?: string;
-  /** The project tab is the open one: its children's aggregates stay off, the
-   *  project window's own bar says them. */
-  selected: boolean;
   freeze: SwapFreezeView | null;
   /** Unread / awaiting count the host composed for this tab. */
   attention: number;
@@ -110,7 +107,8 @@ function ChatSlot(props: TabSlotProps) {
 }
 
 function ProjectSlot(props: TabSlotProps) {
-  const path = props.selected ? undefined : props.projectPath;
+  // Not gated on the tab being open: the glyph is the same one the sidebar row draws.
+  const path = props.projectPath;
   const loading = useProjectLoading(path);
   return (
     <SlotView
