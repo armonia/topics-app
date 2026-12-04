@@ -70,10 +70,11 @@ export type JournalEvent =
   /**
    * The last line. Carries what the server keeps between turns; `warm` is the
    * request prefix the cache keep-alive needs, which a server that found the
-   * turn after a restart has no other way to know.
+   * turn after a restart has no other way to know. `history` is absent when
+   * the host never had one (a spec that lost it): the server keeps its own.
    */
   | {
-      e: "end"; history: unknown[]; calibration?: unknown; warm?: TurnWarmPrefix;
+      e: "end"; history?: unknown[]; calibration?: unknown; warm?: TurnWarmPrefix;
       /** The delegation counter after the turn (`lib/delegation-policy.ts`); absent = the turn had none. */
       delegation?: DelegationState;
       /** Steered messages the host got and never took: sent on as turns of their own. */
