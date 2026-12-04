@@ -8,6 +8,7 @@ import type { OutboundMessage } from "../../shared/ws-outbound";
 import { isThreadSpeech, pendingQuestion, type PendingQuestionComment } from "../../shared/board";
 import { commentAsksHuman } from "../services/tasks";
 import type { TasksRouterOpts } from "./tasks-opts";
+import type { TasksCore } from "./tasks-scope";
 
 export const ERROR_STATUS: Record<string, number> = {
   not_found: 404,
@@ -127,3 +128,29 @@ export function isServerRepo(repoPath: string): boolean {
   }
 }
 
+
+/**
+ * Waits at most `ms` for the delivery capture. `finish` (broadcast of the card, then the post-delivery phase)
+ * runs once with the captured card: right away, or, when the capture is slow, after the reply already went out.
+ */
+export async function captureWithin<T extends { id: string; status: string }>(
+  capturing: Promise<T>, task: T, ms: number, finish: (done: T) => void,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<"timeout">((resolve) => { timer = setTimeout(() => resolve("timeout"), ms); });
+  try {
+    const first = await Promise.race([capturing, late]);
+    if (first === "timeout") { void capturing.catch(() => task).then(finish); return task; }
+    finish(first);
+    return first;
+  } finally { clearTimeout(timer); }
+}
+
+/** Broadcasts the card and, when it just entered review, starts the post-delivery phase. */
+export function announceDelivery<T extends { id: string; status: string }>(
+  broadcast: (m: Parameters<TasksCore["broadcastToAll"]>[0]) => void, afterDelivery: (projectId: string, taskId: string) => Promise<unknown>,
+  projectId: string, prevStatus: string | undefined, task: T,
+): void {
+  broadcast({ type: "task:updated", projectId, task });
+  if (task.status === "review" && prevStatus !== "review") void afterDelivery(projectId, task.id);
+}
