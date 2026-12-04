@@ -2,6 +2,7 @@
  * @covers KANBAN-OTHER-BY-PROJECT-01
  */
 import { describe, expect, test } from "bun:test";
+import { fleetSlotBudget } from "../services/dispatch-capacity";
 import { projectForCwd, summarizeFleet, type PsRow } from "./fleet-summary";
 
 const row = (pid: number, ppid: number, cpu: number, mb: number, command: string): PsRow =>
@@ -40,5 +41,16 @@ describe("other processes pinned on a project by cwd", () => {
   test("a sibling path with the same prefix is not the project", () => {
     expect(projectForCwd("/work/quadra-brand", ["/work/quadra"])).toBeNull();
     expect(projectForCwd("/work/quadra/a/b", ["/work/quadra", "/work/quadra/a"])).toBe("/work/quadra/a");
+  });
+  test("ten heavy foreign jobs close the admission gate: slots fall to the floor", () => {
+    const heavy = Array.from({ length: 10 }, (_, i) => row(300 + i, 1, 100, 500, "playwright headless"));
+    const all = [row(1, 0, 0, 1, "init"), row(10, 1, 0, 100, "server"), ...heavy];
+    const attr = { cwdOf: () => "/work/site", projectPaths: ["/work/site"] };
+    const u = summarizeFleet(all, roots, undefined, 1, [], [], undefined, attr);
+    expect(u.otherByProject[0]?.processCount).toBe(10);
+    // 10 jobs at 100% each on a 12 core box: the gate reads the same foreign CPU that is pinned on the project
+    const free = fleetSlotBudget({ cores: 12, ourCoreUnits: 0, running: 0, otherCoreUnits: 0 });
+    const busy = fleetSlotBudget({ cores: 12, ourCoreUnits: 0, running: 0, otherCoreUnits: u.otherCpuPercent / 100 });
+    expect(busy.slots).toBeLessThan(free.slots);
   });
 });
