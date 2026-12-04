@@ -140,6 +140,9 @@ const exitRows = (sessionKey: string) => rows(sessionKey).filter((r) => (JSON.pa
 async function until(ok: () => boolean | Promise<boolean>, ms = 25000): Promise<void> {
   const end = Date.now() + ms;
   while (!(await ok()) && Date.now() < end) await Bun.sleep(50);
+  // A timeout must name itself: falling through let the next assertion fail
+  // with a misleading 'running' answer, 25 s later.
+  if (!(await ok())) throw new Error(`until: condition not met within ${ms} ms`);
 }
 async function scriptRow(processId: string): Promise<Row | undefined> {
   const { scripts } = await (await call(bench.processes, "GET", "/api/scripts")).json() as { scripts: Row[] };
