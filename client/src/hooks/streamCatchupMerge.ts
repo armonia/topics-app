@@ -218,3 +218,35 @@ export function mergeCatchupIntoPartial(
     partial: true,
   };
 }
+
+/**
+ * Applies a catch-up to a session's message list.
+ *
+ * The last row is not always still `partial` (the turn may have been
+ * finalized locally before a reconnect replays the catch-up). Appending then
+ * produced a second row with the same id, up to four of them over several
+ * reconnects. A row that already carries the catch-up id is replaced in place.
+ */
+export function applyCatchupToMessages(
+  messages: ChatMessage[],
+  payload: CatchupPayload,
+  generateId: () => string,
+  nowIso: string,
+): ChatMessage[] {
+  const lastIndex = messages.length - 1;
+  const last = messages[lastIndex];
+  if (last?.role === 'assistant' && last.partial) {
+    const updated = [...messages];
+    updated[lastIndex] = mergeCatchupIntoPartial(payload, last, generateId, nowIso);
+    return updated;
+  }
+  const sameId = payload.messageId
+    ? messages.findIndex((m) => m.role === 'assistant' && m.id === payload.messageId)
+    : -1;
+  if (sameId >= 0) {
+    const updated = [...messages];
+    updated[sameId] = mergeCatchupIntoPartial(payload, { ...messages[sameId], partial: true }, generateId, nowIso);
+    return updated;
+  }
+  return [...messages, mergeCatchupIntoPartial(payload, last, generateId, nowIso)];
+}

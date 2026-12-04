@@ -360,6 +360,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     scheduledRunning.add(t.id);
     void runScheduledPass(t, card)
       .then((outcome) => {
+        // The reviewer handed this delivery to a person: the card says so (`waitOnPerson`) for as long as it holds this commit.
+        if (outcome === "person" && card.deliveryCommit) db.run("UPDATE tasks SET ai_review_person_commit = ? WHERE id = ?", [card.deliveryCommit, t.id]);
         if (outcome !== "unmeasured") { unmeasuredPasses.delete(t.id); return; }
         const count = tries && tries.commit === card.deliveryCommit ? tries.count + 1 : 1;
         unmeasuredPasses.set(t.id, { commit: card.deliveryCommit!, count });

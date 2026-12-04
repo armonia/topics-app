@@ -1,5 +1,81 @@
 [
   {
+    "version": "2.5.65",
+    "date": "2026-12-04",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Runner fissi: copia tra file system diversi accettata nel test, libssl-dev e pkg-config nel provisioning",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.64",
+    "date": "2026-12-04",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "aggiorna durate shard dal nightly del 2026-12-04 [skip ci]",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "Rilancia la CI: rossi del runner (zip mancante, tempi del filesystem, latenza), non del codice",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Catchup con id già presente sostituisce in posto invece di duplicare",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "usa applyCatchupToMessages nel gestore",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "boot-reader legge waitOnPerson come card-sync (parcheggi failed/blocked e review del revisore restano spenti al riavvio)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "la lista non scansiona le descrizioni quando ownerNames è vuoto (latenza rotta)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "hub-tutto-in-topics: lo stato torna con la misura (C1 e C2 già fatti, R3 a 7 letture su 10)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test dei file di sistema indipendenti dal clock e dall'ambiente del runner (icona, trascrizioni, cestino, zip)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Rinomina variabile di test",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.63",
     "date": "2026-12-04",
     "sections": {
@@ -98,7 +174,66 @@
           "scope": null
         },
         {
+          "it": "l'handle della status item si prende solo dal main thread (crash NSStatusBar)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Server di prova delle card: vita massima di 3 ore e pulizia degli orfani bun dopo 2 ore",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Requisito E2E-ISO-02 per la vita massima del server di prova",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Cancello istanze: i nomi di unita systemd (x@y.service) non sono account",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Ratchet account: i nomi delle unità systemd non sono indirizzi email",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Ratchet stringhe d'istanza: i nomi di unità systemd non sono account",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test vita massima: socket nella cartella di prova, niente scritture in /tmp",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "una sola regola waitOnPerson, ownerNames, classi di human_ask",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "merge main, schema condiviso human_ask_class, baseline bloat",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "baseline bloat per tool-catalog",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Rilancia la CI: rossi dal runner (latenza rotte e test di tmp), non dal codice",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Gate instance-strings: i nomi di unita systemd non sono account",
           "en": "",
           "scope": null
         },
@@ -106,6 +241,24 @@
           "it": "Server a 28 GB: start-prod non passa più al server un BUN_OPTIONS rimasto nella shell (#2313)",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "any e lingua UI per i cancelli CI",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "un turno staccato finito senza conversazione non abbatte più il server",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "test allineati alla regola unica (waitOnPerson, parcheggio per persona)",
+          "en": "",
+          "scope": null,
+          "breaking": false
         }
       ]
     }
