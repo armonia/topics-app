@@ -18,7 +18,7 @@ const tasks = [
   card('b', { projectId: 'p2', assignedTo: 'amy', createdBy: 'cron:nightly' }),
   card('c', { projectId: 'p1', assignedTo: null, createdBy: 'agent:other' }),
   card('d', { projectId: 'p2', assignedTo: 'amy', priority: 4 }),
-  card('e', { projectId: 'p1', assignedTo: 'amy', status: 'review', humanAsk: 'look' } as Partial<BoardTask>),
+  card('e', { projectId: 'p1', assignedTo: 'amy', status: 'review', humanAsk: 'look', waitOnPerson: { reason: 'human_ask' } } as Partial<BoardTask>),
 ];
 
 describe('groupTasks, one level', () => {

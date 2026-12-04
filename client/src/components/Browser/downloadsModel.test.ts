@@ -16,6 +16,7 @@ import {
   downloadPercent,
   applyDownloadProgress,
   MAX_DOWNLOAD_ENTRIES,
+  DOWNLOAD_NOTE_FOLDER_DENIED,
   type DownloadEntry,
   type DownloadEventIn,
 } from './downloadsModel';
@@ -52,6 +53,14 @@ describe('applyDownloadEvent', () => {
     list = applyDownloadEvent(list, ev({ kind: 'done', id: '1', success: true, state: 'completed', savedPath: '/Users/x/Downloads/report (1).zip' }));
     expect(list.find((d) => d.id === '1')).toMatchObject({ state: 'completed', savedPath: '/Users/x/Downloads/report (1).zip' });
     expect(list.find((d) => d.id === '2')!.state).toBe('progressing');
+  });
+
+  test('a done whose file stayed out of Downloads keeps the note, so the menu can say why', () => {
+    let list = applyDownloadEvent([], ev({ id: '9' }));
+    list = applyDownloadEvent(list, ev({ kind: 'done', id: '9', success: true, state: 'completed', savedPath: '/tmp/staging/report.zip', note: DOWNLOAD_NOTE_FOLDER_DENIED }));
+    expect(list[0]).toMatchObject({ state: 'completed', savedPath: '/tmp/staging/report.zip', note: DOWNLOAD_NOTE_FOLDER_DENIED });
+    const orphan = applyDownloadEvent([], ev({ kind: 'done', id: '10', success: true, state: 'completed', note: DOWNLOAD_NOTE_FOLDER_DENIED }));
+    expect(orphan[0].note).toBe(DOWNLOAD_NOTE_FOLDER_DENIED);
   });
 
   test('il done fallito diventa uno stato visibile, non un silenzio', () => {
