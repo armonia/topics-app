@@ -602,8 +602,8 @@ pub(crate) fn set_app_status(
             let _ = win.run_on_main_thread(move || set_dock_badge(count));
         }
         // Menu-bar tray: glyph + tooltip + the clickable attention rows.
-        // Retrieved by the id assigned at build time (`TrayIconBuilder::with_id`).
-        if let Some(tray) = app.tray_by_id("main") {
+        // The tray handle is fetched on the main thread only (`with_tray_on_main`).
+        {
             // Keep what the Topics rows need, then draw the whole menu from one place:
             // the service poller redraws it too, and must not lose these rows.
             // A push that only moves the action (it changes every ~700 ms while
@@ -625,9 +625,14 @@ pub(crate) fn set_app_status(
             // No number next to the strip: the glyph group on its left says it by state.
             if chrome_changed {
                 let tip = if count > 0 { format!("Topics — {count} in attesa") } else { "Topics".to_string() };
-                tray_tracking::defer("chrome", move || {
-                    let _ = tray.set_title(None::<String>);
-                    let _ = tray.set_tooltip(Some(tip));
+                with_tray_on_main(&app, move |tray| {
+                    tray_tracking::defer("chrome", {
+                        let tray = tray.clone();
+                        move || {
+                            let _ = tray.set_title(None::<String>);
+                            let _ = tray.set_tooltip(Some(tip));
+                        }
+                    });
                 });
             }
         }
@@ -770,6 +775,26 @@ fn hub_submenu(
 /// The whole tray menu: attention rows, hub sections, board, then the fixed actions.
 #[cfg(target_os = "macos")]
 pub(crate) fn rebuild_tray_menu(app: &tauri::AppHandle) {
+    let handle = app.clone();
+    with_tray_on_main(app, move |_| rebuild_tray_menu_on_main(&handle));
+}
+
+/// Runs `f` with the status item's handle, on the main thread. `tray_icon::TrayIcon`
+/// is an `Rc` inside: cloning or dropping it from a worker thread races on a plain
+/// counter and can drop the status item off the main thread, which AppKit aborts on
+/// (card ea7d8beb, `NSStatusBar _removeStatusItem`). Every handle is born and dies here.
+#[cfg(target_os = "macos")]
+pub(crate) fn with_tray_on_main(app: &tauri::AppHandle, f: impl FnOnce(&tauri::tray::TrayIcon) + Send + 'static) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(tray) = handle.tray_by_id("main") {
+            f(&tray);
+        }
+    });
+}
+
+#[cfg(target_os = "macos")]
+fn rebuild_tray_menu_on_main(app: &tauri::AppHandle) {
     use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
     let (items, groups, machines) = TRAY_STATUS.lock().map(|g| g.clone()).unwrap_or_default();
     let hub = HUB_MENU.lock().map(|g| g.clone()).unwrap_or_default();
