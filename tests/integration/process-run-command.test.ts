@@ -437,8 +437,6 @@ describe("the end of a command reaches the topic that launched it", () => {
     expect(exitRows(topic.sessionKey)).toHaveLength(0);
   });
 
-  // Review 3 of PR 238: a stopped sub-agent was woken by the command it had
-  // left running. Its Stop stops the chat's commands that carry a wake.
   // The end of a sub-agent closes the servers it launched with wake=false; a
   // command that wakes the chat, and another chat's server, stay alive.
   test("the end of a sub-agent closes its wake=false servers and only those", async () => {
@@ -455,6 +453,8 @@ describe("the end of a command reaches the topic that launched it", () => {
     await call(bench.processes, "POST", `/api/scripts/${otherId}/stop`);
   });
 
+  // Review 3 of PR 238: a stopped sub-agent was woken by the command it had
+  // left running. Its Stop stops the chat's commands that carry a wake.
   test("the Stop of a sub-agent stops its chat's commands that would wake it, and they wake nobody", async () => {
     const topic = newTopic();
     const other = newTopic();
