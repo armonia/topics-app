@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useT } from '../hooks/useT';
 import { Download, ImageOff, MicOff, Music, X } from 'lucide-react';
 import { getFileIconDef } from '../lib/fileIcons';
@@ -7,6 +7,7 @@ import { basename } from '../lib/path-utils';
 import { releaseAudio } from '../lib/releaseAudio';
 import { ImageLightbox, ZoomableImage } from './Shared/ImageLightbox';
 import { useMediaBox } from './Chat/mediaBox';
+import { apiFetch } from '../lib/shell/net';
 
 // File extension helpers
 const IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'];
@@ -283,7 +284,32 @@ function MediaFile({ path }: { path: string }) {
   );
 }
 
+const VIDEO_EXTS = ['webm', 'mp4', 'mov'];
+
+/** A video the standing cleanup took: the date instead of a player that cannot play. */
+function MediaRemovableVideo({ path, children }: { path: string; children: ReactNode }) {
+  const tr = useT();
+  const [cleanedAt, setCleanedAt] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    apiFetch(`/api/media-cleanup/removed?path=${encodeURIComponent(path)}`)
+      .then((r) => (r.ok ? (r.json() as Promise<{ removedAt: string | null }>) : null))
+      .then((j) => { if (live && j?.removedAt) setCleanedAt(j.removedAt); })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [path]);
+  if (!cleanedAt) return <>{children}</>;
+  return (
+    <div data-testid="media-video-cleaned" className="inline-flex items-center gap-2 bg-app-hover dark:bg-elevated rounded-lg p-2 text-body-lg leading-5 text-app-text-muted">
+      <ImageOff aria-hidden className="w-4 h-4 inline-block align-[-3px] mr-1" />{tr('chat.media.cleaned', { date: cleanedAt.slice(0, 10) })}
+    </div>
+  );
+}
+
 export function MediaRenderer({ path, isVoice, isUserMessage }: { path: string; isVoice?: boolean; isUserMessage?: boolean }) {
+  if (VIDEO_EXTS.includes(getExtension(path).toLowerCase()) && !isVoice) {
+    return <MediaRemovableVideo path={path}>{isAudio(path) ? <MediaAudio path={path} isUserMessage={isUserMessage} /> : <MediaFile path={path} />}</MediaRemovableVideo>;
+  }
   if (isImage(path)) return <MediaImage path={path} />;
   if (isAudio(path) || isVoice) return <MediaAudio path={path} isVoice={isVoice} isUserMessage={isUserMessage} />;
   if (isDocument(path)) return <MediaFile path={path} />;

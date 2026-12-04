@@ -47,14 +47,14 @@ describe("media cleanup on a fake folder", () => {
     const oldLive = put("b/live.png", "p4", 90);
     const oldDeck = put("c/deck.pdf", "p5", 90);
     const oldVideo = put("c/run.webm", "v1", 10);
-    const freshVideo = put("c/new.webm", "v2", 2);
+    const freshVideo = put("c/new.webm", "v2", 0.5);
     const junk = put("d/repo/.git/objects/pack/x", "pack", 1);
-    const dupA = put("e/one.png", "same-bytes", 3);
+    const dupA = put("e/one.png", "same-bytes", 2.5);
     const dupB = put("e/two.png", "same-bytes", 2);
     mkdirSync(join(root, "d/repo/node_modules"), { recursive: true });
     writeFileSync(join(root, "d/repo/node_modules/m.js"), "x");
 
-    const verdicts = planCleanup(inventoryMedia(root), ctxOf([oldPerson], [oldLive]), rule, Date.now(), sha1OfFile);
+    const verdicts = await planCleanup(await inventoryMedia(root), ctxOf([oldPerson], [oldLive]), rule, Date.now(), sha1OfFile);
     const byPath = new Map(verdicts.map((v) => [v.path, v.reason]));
 
     expect(byPath.get(oldProof)).toBe("old-proof");
@@ -73,21 +73,21 @@ describe("media cleanup on a fake folder", () => {
     expect(readCleanupLog(logFile).removed[oldProof]).toBeTruthy();
   });
 
-  test("off by default: nothing leaves", () => {
+  test("off by default: nothing leaves", async () => {
     put("a/old.png", "p", 400);
-    expect(planCleanup(inventoryMedia(root), ctxOf(), DEFAULT_CLEANUP_RULE, Date.now())).toEqual([]);
+    expect(await planCleanup(await inventoryMedia(root), ctxOf(), DEFAULT_CLEANUP_RULE, Date.now())).toEqual([]);
   });
 
-  test("a file inside an uploads folder stays whatever its age", () => {
+  test("a file inside an uploads folder stays whatever its age", async () => {
     const up = put("up/photo.png", "p", 400);
-    const verdicts = planCleanup(inventoryMedia(root), { personPaths: new Set(), livePaths: new Set(), uploadDirs: [join(root, "up")] }, rule, Date.now());
+    const verdicts = await planCleanup(await inventoryMedia(root), { personPaths: new Set(), livePaths: new Set(), uploadDirs: [join(root, "up")] }, rule, Date.now());
     expect(verdicts.find((v) => v.path === up)).toBeUndefined();
   });
 
-  test("a person's file is kept: without the exception the same old file would leave", () => {
+  test("a person's file is kept: without the exception the same old file would leave", async () => {
     const mine = put("a/mine.png", "p3", 90);
-    const withException = planCleanup(inventoryMedia(root), ctxOf([mine]), rule, Date.now());
-    const withoutException = planCleanup(inventoryMedia(root), ctxOf(), rule, Date.now());
+    const withException = await planCleanup(await inventoryMedia(root), ctxOf([mine]), rule, Date.now());
+    const withoutException = await planCleanup(await inventoryMedia(root), ctxOf(), rule, Date.now());
     expect(withException).toEqual([]);
     expect(withoutException.map((v) => v.path)).toEqual([mine]);
   });
@@ -98,5 +98,17 @@ describe("media cleanup on a fake folder", () => {
     const r = await applyCleanup([{ path: outside, size: 1, reason: "old-proof" }], root, join(trashDir, "l.json"), fakeTrash);
     expect(r.count).toBe(0);
     expect(existsSync(outside)).toBe(true);
+  });
+});
+
+describe("keep-set reads fail closed", () => {
+  test("a database that cannot be read stops the round instead of an empty keep-set", async () => {
+    const { Database } = await import("bun:sqlite");
+    const { runMediaCleanup, writeCleanupRule } = await import("../services/media-cleanup-service");
+    const paths = { mediaDir: root, uploadsDir: join(root, "up"), dataDir: trashDir };
+    writeCleanupRule(paths, { ...rule });
+    const old = put("a/mine.png", "p", 400);
+    await expect(runMediaCleanup(new Database(":memory:"), paths)).rejects.toThrow();
+    expect(existsSync(old)).toBe(true);
   });
 });
