@@ -85,6 +85,8 @@ interface EmptyRunDeps {
  * that a fixed node gets it again the same day.
  */
 export const EMPTY_RUN_PIN_MS = 6 * 60 * 60_000;
+/** After two empty runs on two nodes, how long neither is tried again: four times the pin, so the pin lifts first. */
+const EMPTY_RUN_BOTH_SKIP_MS = 4 * EMPTY_RUN_PIN_MS;
 
 /** The post-land mark only holds while main is red: repaired elsewhere, "already in main" is the right verdict again. */
 async function mainStillRed(deps: EmptyRunDeps, repoPath: string): Promise<boolean> {
@@ -179,9 +181,14 @@ export async function returnEmptyNodeRunToTodo(deps: EmptyRunDeps, task: Task, n
     // Skip THAT node, do not pin the card here: pinned, a Mac under its memory floor held it for hours while another
     // node was online (10/11: five cards in the memory queue, PC and Nodo cloud 1 free).
     const skip = task.machineId && !before ? { machineId: task.machineId, until: new Date(Date.now() + EMPTY_RUN_PIN_MS).toISOString() } : null;
+    // Second empty run: the 6-hour pin here alone used to expire and send the card straight back to the node it just
+    // came back empty from (f63aed23, a third run on the same node). Both nodes stay skipped well past the pin.
+    const skippedBoth = before && task.machineId
+      ? { machineId: [...new Set([...(task.overflowSkipMachines ?? []), task.machineId])].join(","), until: new Date(Date.now() + EMPTY_RUN_BOTH_SKIP_MS).toISOString() }
+      : null;
     deps.emit(deps.svc.update({ taskId: task.id, actor: "agent", by: "dispatcher", patch: skip
       ? { machineId: null, overflowSkip: skip }
-      : { machineId: null, stayLocal: true, stayLocalUntil: new Date(Date.now() + EMPTY_RUN_PIN_MS).toISOString() } }));
+      : { machineId: null, stayLocal: true, stayLocalUntil: new Date(Date.now() + EMPTY_RUN_PIN_MS).toISOString(), ...(skippedBoth ? { overflowSkip: skippedBoth } : {}) } }));
     deps.svc.addComment({
       taskId: task.id, author: "system", kind: "service",
       content: before
