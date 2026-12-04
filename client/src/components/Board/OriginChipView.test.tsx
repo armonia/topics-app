@@ -135,7 +135,7 @@ describe('origin filters', () => {
   });
 
   test('«Needs you» keeps only what waits on the person', () => {
-    const asks = task({ createdBy: 'agent:api', status: 'todo', humanAsk: 'ok?' } as Partial<BoardTask>);
+    const asks = task({ createdBy: 'agent:api', status: 'todo', humanAsk: 'ok?', waitOnPerson: { reason: 'human_ask' } } as Partial<BoardTask>);
     const queued = task({ createdBy: 'agent:api', status: 'todo' });
     expect(taskMatchesFilters(asks, { ...NO_FILTERS, needsMe: true }, { personName: ME })).toBe(true);
     expect(taskMatchesFilters(queued, { ...NO_FILTERS, needsMe: true }, { personName: ME })).toBe(false);

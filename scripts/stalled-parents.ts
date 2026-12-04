@@ -15,8 +15,8 @@
  * (il tick lista `rootsOnly`, «Steps are never dispatch-eligible»): la checklist
  * la muove soltanto l'agente del padre dentro il proprio turno. Quindi un figlio
  * in `todo` sotto un padre senza turno è fermo esattamente quanto uno in
- * `backlog`, e `deriveQueueReason` lo dice già da sé (`parent_review` e
- * `parent_idle`, entrambi `tone: 'stalled'`).
+ * `backlog`, e `deriveQueueReason` lo dice già da sé (solo
+ * `parent_idle`, `tone: 'stalled'`).
  *
  * DUE ESCLUSIONI, e sono la differenza fra una sonda e un allarme antipanico:
  *  · UN AGENTE STA ARRIVANDO — sul padre (`in_progress`, o chip `queued`/

@@ -57,7 +57,7 @@ const mv = (s: ReturnType<typeof svc>, taskId: string, status: string) =>
 function park(s: ReturnType<typeof svc>, text: string) {
   const t = s.create({ projectId: PID, text });
   mv(s, t.id, "todo");
-  s.release({ taskId: t.id, requeue: false, parkState: "failed", reason: "nessuna consegna" });
+  s.release({ taskId: t.id, requeue: false, parkState: "waited_out", reason: "nessuna consegna" });
   return t;
 }
 
@@ -122,7 +122,7 @@ describe("a step pulled out of review by a new session of its parent", () => {
     const parked = s.create({ projectId: PID, text: "parked step", parentTaskId: parent.id, createdByTopicId: "old-topic" });
     mv(s, step.id, "review");
     mv(s, parked.id, "todo");
-    s.release({ taskId: parked.id, requeue: false, parkState: "failed", reason: "nessuna consegna" });
+    s.release({ taskId: parked.id, requeue: false, parkState: "waited_out", reason: "nessuna consegna" });
     expect(getAttention(taskSubject(step.id))).toMatchObject({ state: "needs-you", reason: "review" });
     expect(getAttention(taskSubject(parked.id))).toMatchObject({ state: "needs-you", reason: "parked" });
     s.bindTopic({ taskId: parent.id, topicId: "new-topic", freshSession: true });

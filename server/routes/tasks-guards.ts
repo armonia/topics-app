@@ -1,6 +1,7 @@
 /**
  * Request guards of the tasks routes: attachments, session resolution, review and fan-out gates.
  */
+import { resolveReservedAskClasses } from "../services/app-settings";
 import { existsSync, statSync } from "node:fs";
 import { basename, isAbsolute } from "node:path";
 import { TASK_STATUSES, type TaskStatus } from "../../shared/board";
@@ -709,7 +710,7 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
     if (noDelivery) return noDelivery;
     const unexpected = rejectUnexpectedGlobalFields(
       body,
-      ["status", "priority", "assignee", "text", "description", "summary", "legMs", "stage", "human_ask", "humanAsk", "bar", "source", "createdSource", "created_source"],
+      ["status", "priority", "assignee", "text", "description", "summary", "legMs", "stage", "human_ask", "humanAsk", "human_ask_class", "humanAskClass", "bar", "source", "createdSource", "created_source"],
     );
     if (unexpected) return unexpected;
     // `legMs` is transport for the review-check polling loop, not a persisted
@@ -723,7 +724,7 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
     });
     if (gatedDelivery) return gatedDelivery;
 
-    const parsed = parseTaskPatch(body, "agent", acceptPreview);
+    const parsed = parseTaskPatch(body, "agent", acceptPreview, resolveReservedAskClasses());
     if (!parsed.ok) return json(unapplicableFieldsBody(parsed.errors), 400);
     try {
       // Re-read immediately before mutation. The project id used here came from
