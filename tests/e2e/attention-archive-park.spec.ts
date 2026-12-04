@@ -113,7 +113,7 @@ test.describe("closing a finished chat, requeueing a parked card", () => {
       await expect(page.getByTestId("inbox-button")).toBeVisible({ timeout: 15_000 });
 
       // The dispatcher parks it: the launch failed.
-      const parked = await request.post(`${E2E_BASE}/api/test/tasks/${taskId}/dispatch-state`, { data: { state: "failed", error: "The worktree could not be created" } });
+      const parked = await request.post(`${E2E_BASE}/api/test/tasks/${taskId}/dispatch-state`, { data: { state: "waited_out", error: "The owner did not answer in time" } });
       expect(parked.ok(), await parked.text()).toBe(true);
       await expect.poll(() => frames.rows().get(taskSubject(taskId))?.reason ?? null, { timeout: 15_000, message: "the parked card is not needs-you(parked)" }).toBe("parked");
       await expect(count(page)).toHaveAttribute("data-notification-count", "1", { timeout: 10_000 });

@@ -2,10 +2,67 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.65 — 2026-12-04
+
+### Sotto il cofano
+- Runner fissi: copia tra file system diversi accettata nel test, libssl-dev e pkg-config nel provisioning
+
+## 2.5.64 — 2026-12-04
+
+### Sotto il cofano
+- **e2e** · aggiorna durate shard dal nightly del 2026-12-04 [skip ci]
+- Rilancia la CI: rossi del runner (zip mancante, tempi del filesystem, latenza), non del codice
+- Catchup con id già presente sostituisce in posto invece di duplicare
+- usa applyCatchupToMessages nel gestore
+- boot-reader legge waitOnPerson come card-sync (parcheggi failed/blocked e review del revisore restano spenti al riavvio)
+- la lista non scansiona le descrizioni quando ownerNames è vuoto (latenza rotta)
+- hub-tutto-in-topics: lo stato torna con la misura (C1 e C2 già fatti, R3 a 7 letture su 10)
+- Test dei file di sistema indipendenti dal clock e dall'ambiente del runner (icona, trascrizioni, cestino, zip)
+- Rinomina variabile di test
+
+## 2.5.63 — 2026-12-04
+
+### Sotto il cofano
+- Cambio di tab: la spec misura clic → primo frame con il server a 5 s e tiene la barra dei 100 ms (TABSWITCH-04) (#2270)
+- topics/zenith-haze (card f858e3a3) (#2259)
+- topics/cheery-cedar (card 015a6d64) (#2255)
+- Archiviare o eliminare un progetto toglie il suo fissato dalla barra laterale (#2277)
+- topics/unruly-acorn (card 3996520c) (#2173)
+- Reorder the migrations manifest after the merge
+- i sotto-agenti di Topics contati e frenati sul loro progetto (#2283)
+- Test del budget hub: dichiara il requisito che copre (USAGE-30)
+- USAGE-33: id libero per il budget hub
+- Dichiara cosa copre il test del budget hub (cancello test non tracciati)
+- Test del budget per progetto: dichiara il requisito che copre (USAGE-32)
+- Aggiorna dompurify a 3.5.1: chiude GHSA-qm7q-q8h9-jg8q che teneva rosso check:security
+- Aggiorna dompurify a 3.5.1 (avviso GHSA-qm7q-q8h9-jg8q, check:security rosso)
+- dompurify 3.5.1 per l'avviso GHSA-qm7q-q8h9-jg8q che teneva rossa la CI
+- Smistamento del backlog: niente parcheggi
+- Nodo fisso: un job CI non sopravvive più a se stesso (#2301)
+- Topics a riposo: server senza tre letture pesanti a ogni giro (#2304)
+- l'handle della status item si prende solo dal main thread (crash NSStatusBar)
+- Server di prova delle card: vita massima di 3 ore e pulizia degli orfani bun dopo 2 ore
+- Requisito E2E-ISO-02 per la vita massima del server di prova
+- Cancello istanze: i nomi di unita systemd (x@y.service) non sono account
+- Ratchet account: i nomi delle unità systemd non sono indirizzi email
+- Ratchet stringhe d'istanza: i nomi di unità systemd non sono account
+- Test vita massima: socket nella cartella di prova, niente scritture in /tmp
+- una sola regola waitOnPerson, ownerNames, classi di human_ask
+- merge main, schema condiviso human_ask_class, baseline bloat
+- baseline bloat per tool-catalog
+- Rilancia la CI: rossi dal runner (latenza rotte e test di tmp), non dal codice
+- Gate instance-strings: i nomi di unita systemd non sono account
+- Server a 28 GB: start-prod non passa più al server un BUN_OPTIONS rimasto nella shell (#2313)
+- any e lingua UI per i cancelli CI
+- un turno staccato finito senza conversazione non abbatte più il server
+- test allineati alla regola unica (waitOnPerson, parcheggio per persona)
+
 ## 2.5.62 — 2026-12-03
 
 ### Sotto il cofano
+- Cambio di tab: la spec misura clic → primo frame con il server a 5 s e tiene la barra dei 100 ms (TABSWITCH-04)
 - il server Hetzner non compare due volte quando il servizio risponde lento (#2266)
+- la cache dei transcript tiene la settimana intera e il ricalcolo della quota non ri-legge più tutto a ogni minuto
 - **e2e** · aggiorna durate shard dal nightly del 2026-12-03 [skip ci]
 
 ## 2.5.61 — 2026-12-02
@@ -35,6 +92,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ## 2.5.58 — 2026-12-02
 
 ### Sotto il cofano
+- Drop the list-row label (no visual proof here), fix card id in design
 - Hook worktree: un create alla volta per repository
 
 ## 2.5.56 — 2026-12-02
@@ -46,6 +104,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ## 2.5.54 — 2026-12-02
 
 ### Correzioni
+- **schedule** · a job that keeps its chat cannot change agent
 - **schedule** · zone-change guard only for once-a-day crons, keep a day not yet served
 
 ### Sotto il cofano
@@ -56,6 +115,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ### Sotto il cofano
 - Test sul chiamante: il tracker drena un transcript da 40 MB una finestra per giro (card 59f8c4a0, causa dei 9 GB non provata)
 - Test sul chiamante importSessionTail: transcript adottato da 40 MB importato una finestra per giro (card 59f8c4a0, causa dei 9 GB non provata)
+- **mcp** · regenerate tool-surface golden for agent job fields
 - le PR non prenotano il nodo condiviso per gli shard e2e, vanno sui runner ospitati
 
 ## 2.5.52 — 2026-12-02
@@ -75,8 +135,10 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 
 ### Novità
 - **processes** · time cap on background run_command, services exempt
+- **schedule** · agent and model on an agent job's action, validated at the API
 - **schedule** · command concurrency cap 32 by default, setting TOPICS_SCHEDULE_MAX_COMMANDS
 - **agents** · turn persona composed fully in Topics (walled, owner, private)
+- **schedule** · agent job fails with the id when the agent left the registry; agent and model on the list row
 
 ### Correzioni
 - **schedule** · wall-clock watchdog for scheduled commands, sleep included
@@ -84,6 +146,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ### Sotto il cofano
 - Rinumera la migration briefed-at: versione già usata su main
 - Verifica di Topics: la riga della pausa di una board resta finché la macchina non risponde (letta da topics_check_paused_pins)
+- shared fold horizon across columns, way back from «never fold», e2e with the 30-day card
 - **e2e** · aggiorna durate shard dal nightly del 2026-12-01 [skip ci]
 - **security** · accetta in baseline gli avvisi ws e minimatch comparsi il 01/12
 - il nuovo tentativo riparte dal ramo del precedente, niente doppi lanci, scout su sonnet
@@ -113,6 +176,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Il bundle del nodo non si scarta più per una verifica uccisa dal tempo
 - check and client-bundle run on GitHub-hosted runners, off the shared node queue
 - Main di nuovo verde: fast-xml-parser 5.12.1 nella landing (GHSA-7cfw-w2rf-f3jc)
+- Board deferred row: closing it on resume, and the way-back row only where something would fold
 - **processes** · declare the requirement covered by the command cap test
 - Taste floor lifts only sonnet/haiku, tighter taste words, not switchable by design
 
@@ -127,6 +191,11 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - ci-impact: the integration lot runs the whole tier before the land; ci-latency leaves lots out
 - ci-latency test: fixture carries head_branch so the server typecheck stays at 0
 
+## 2.5.49 — 2026-12-01
+
+### Sotto il cofano
+- blocked-by chip spec opens the later row to find the folded card
+
 ## 2.5.48 — 2026-12-01
 
 ### Sotto il cofano
@@ -139,10 +208,16 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Sonda heap: censimento del DOM staccato e corsa lunga configurabile
 - cross-spawn 7.1: avviso critico nuovo che rendeva rossa la CI
 - niente avviso IPv6 con regole illeggibili, porte dei profili ufw
+- write D20 visual proof for 2 file(s)
+- use the shared Button and Select in the deferred row (design-system gate)
 - Revert "Baseline sicurezza: accetta l'avviso cross-spawn (solo Windows), picomatch risolto"
 - Test dalla route: un commento via API non azzera i rimbalzi automatici
+- e2e for the deferred row; blocked-chip and live-fields specs open the row first
 - La cura del nodo muto non apre indagini per le card sganciate e la nota arriva nel report
 - write D20 visual proof for 1 file(s)
+- specs that seed blocked or snoozed cards turn the fold horizon off
+- intake-link spec keeps the chained blocked card in its column
+- deferred-row spec opens the board through a real project like its siblings
 - card-forma-minima: the approval of the drawer, recorded where taste is kept
 - card-forma-minima: every task done, the drawer approved
 
@@ -150,6 +225,8 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 
 ### Sotto il cofano
 - measure PR verdict latency, give runners back outside the run's verdict
+- Rilancia la CI: PALETTE-19 rosso senza legame col diff
+- fold cards that cannot move yet into a quiet row at the foot of the column
 - git-env gate: explicit timeout for the repo-wide scan
 - card-forma-minima, la barra arriva a chi lavora la card e le tabelle morte vanno via
 - card-forma-minima T1: the card's bar reaches whoever works it
@@ -157,6 +234,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - card-forma-minima T2: the bar is read and written in the card's drawer
 - change «ti aspetta, un solo conto» (una regola, un elenco, un numero, un revisore)
 - declare what ci-latency test covers (GATE-26)
+- declare what the deferred-cards test covers (BOARD-DEFER-01)
 - card-forma-minima T1: the bar reaches a card worked by a node
 - card-forma-minima T2: a bar field left alone does not undo one written meanwhile
 - card-forma-minima T1: the agent checks the bar before it delivers
@@ -181,8 +259,11 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ### Sotto il cofano
 - Primary switch: break the import cycle between switch and pre-copy helpers
 - Nodo cloud: Node si scompatta con --no-same-owner (#2035)
+- Mail rules: migration after the latest one in the manifest
+- Mail rules: home labels live in the panel's own catalogue; merge main
 - topics/happy-ruby (card 50d5f97c) (#2017)
 - topics/tangled-rampart (card a876f46b) (#2001)
+- Mail rules e2e: look for a send button, not the word
 - la stringa dei posti sulla stessa riga, per non far crescere i18n-it
 - posti relativi su ogni macchina, inventario per sessione, congela e sposta (#2044)
 - Move the task sub-agent model strings to their own i18n leaf to stay under the bloat ceiling
@@ -210,7 +291,10 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Identifier gate: lock in the lower baseline
 - Bloat baseline: record the sizes already on main after the realign
 - Register the words main left out of the identifier-language list
+- MACHINE-19: heavy job placement, Chromium in node recipe, server memory ceiling
 - Tail window: a short read is the end of the file, never loop on it
+- MACHINE-19: declare heavy-placement as a knip entry until the chat launches use it
+- MACHINE-19: declare which requirement the heavy-placement test covers
 - A 409 on one retired mirror no longer stops the sweep of the whole node (#2065)
 - topics/neat-ocean (card 37db7d1a) (#2050)
 - topics/olive-stone (card c78fe0c8) (#2051)
@@ -227,13 +311,16 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - write D20 visual proof for 1 file(s)
 - Test that a refused pre-copy lookup reaches the switch report and the log
 - Fix two guard tests red on main's scheduled-jobs files
+- Sistema due guardie unit rosse ereditate da main (zona fissa, specchi di tipi)
 - **e2e** · aggiorna durate shard dal nightly del 2026-11-30 [skip ci]
 - topics/harmonic-eagle (card f33c9d38) (#2094)
 - Rigenera il manifest delle migration dopo il riporto
 - Rinumera il requisito del commento tardivo a KANBAN-133 (130 preso da una change aperta)
 - Seats count the running cards on top of the free RAM; stale reading expires (posti-relativi T1)
+- solo ricetta Chromium e tetto memoria con test; via heavy-placement non collegato (MACHINE-19)
 - Fix server typecheck: destructure uploaded in primary-switch-precopy test
 - Firewall check: reachable ports per IP family, public IPv6 without filter, firewall named in the detail
+- Corregge il tipo di ritorno di move nel test di primary-switch-precopy (typecheck rosso ereditato)
 - node port 3300 inside the CI firewall, slots 0 honoured, PATCHes retried after a boot hold
 - Corregge il tipo del risultato nei test del precopy (typecheck:server rosso su main)
 - precopy test: read uploaded from move()'s result object
@@ -297,14 +384,23 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Fix the type of isPersonSpeech's author field, and the test's host casts
 - Ripasso a orario: il trigger sul verde parte dopo che la gamba ha rilasciato la corsia
 - Repair-order realign reports back through onRealigned
+- Mail rules panel: list, order, new rule, history of actions; e2e spec at 375 and 1440 px
+- Declare what the mail rules tests cover
+- Share the beat timer, the JSON body reader and the test db tracker so the mail rules code stops cloning other files
+- Mail rules panel: shared field controls, visual proof entries; merge main
+- Mail rules store: NewRule stays private; merge main
 - name the cause when the continuous copy dies
+- Mail rules test: local NewRule type
+- Mail rules test: import the rule type
 - Dà al beforeAll della porta chat un tetto di 60 s contro i rossi sotto carico
 - write D20 visual proof for 6 file(s)
 - Agents see the ports other projects already hold (list_processes + kickoff line)
+- Mail rules: lint fixes (helper name, unused type)
 - Node delivery: measure before review detached from the reconcile pass, verdict applied when it answers
 - Il tetto di durata chiude il giro timeout dall'esito del drain, non da turnOpen dopo lo stop
 - Keep the computer awake while an agent works (setting on by default)
 - Declare KANBAN-LAND-NODE-CHECKOUT-01 in the kanban spec
+- Mail rules: English helper name
 - approve waits for the land only when hasCodeToLand (shared with the client's land button)
 - rename evidence type
 - Renumber the node-comment requirement to KANBAN-130 (KANBAN-129 is now taken on main)
@@ -349,7 +445,9 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Mail read: read_mail through the adapter, search_mail over received headers, text in a frame it cannot close
 - Mail read: one MAIL_TOOLS spread keeps tool-catalog under the bloat threshold
 - Mail in attesa: banner su card e chat, elenco delle attese aperte, stati visibili (P6)
+- Mail rules (P9): tables, engine, classifier and draft ops, route
 - lo step native git status parity manca --timeout, muore a 5s su Windows lento
+- Test the mail rules (P9): once, order, own sends, fixed card text, refused saves, no sending kind, model sees no body
 - Mail in attesa: rotte della UI in un modulo a parte, nomi in inglese per i gate
 - **e2e** · aggiorna durate shard dal nightly del 2026-11-29 [skip ci]
 - Re-measure: webkit ask-user-question failed under load 47 on a spec this branch does not touch
