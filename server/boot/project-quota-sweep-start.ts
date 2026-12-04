@@ -42,6 +42,7 @@ export function startProjectQuotaSweep(ctx: AppContext, baseUrl: string): void {
             baseUrl,
             nameOf,
             limitOf: (id, points) => projectPauseInfo(ctx.db, id, points).limit,
+            unitOf: (id) => projectPauseInfo(ctx.db, id, null).measureUnit,
             topChats: topChatsOf,
             recordNotice: recordSystemNotice,
             sendAlert: (text) => { void sendOwnerAlert(parseOwnerAlertCommand(), text); },

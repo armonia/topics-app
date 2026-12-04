@@ -9,7 +9,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { announcePauseOpened, type PauseAnnounceDeps } from "./project-pause-announce";
-import { isBoardActionPath } from "../../shared/notify-actions";
+import { isBoardActionPath, MAX_NOTIFY_ACTIONS } from "../../shared/notify-actions";
 
 function fixture(over: Partial<PauseAnnounceDeps> = {}) {
   const out = { notices: [] as Array<{ body: string }>, alerts: [] as string[], pushes: [] as Array<Record<string, unknown>> };
@@ -45,15 +45,28 @@ describe("announcePauseOpened", () => {
     expect(out.notices[0]!.body).toContain("Landing");
   });
 
-  test("the push carries the three buttons, each a call the service worker may run", () => {
+  test("the push carries the two buttons that fit a notification, each a call the service worker may run", () => {
     const { out, deps } = fixture();
     announcePauseOpened(deps, "acme-1", 10.4);
     const push = out.pushes[0] as { actions: Array<{ id: string; title: string }>; requests: Record<string, { method: string; path: string }>; url: string };
-    expect(push.actions.map((a) => a.title)).toEqual(["Continua", "Allunga", "Pausa fino a domani"]);
+    expect(push.actions.map((a) => a.title)).toEqual(["Continua", "Pausa fino a domani"]);
     expect(push.requests["quota-continue"]).toMatchObject({ method: "POST", path: "/api/projects/acme-1/quota/continue" });
-    expect(push.requests["quota-extend"]).toMatchObject({ method: "POST", path: "/api/projects/acme-1/quota/extend" });
+    expect(push.actions.length).toBeLessThanOrEqual(MAX_NOTIFY_ACTIONS);
+    expect(Object.keys(push.requests)).toEqual(["quota-continue", "quota-hold"]);
     expect(push.requests["quota-hold"]).toMatchObject({ method: "POST", path: "/api/projects/acme-1/quota/hold" });
     for (const r of Object.values(push.requests)) expect(isBoardActionPath(r.path)).toBe(true);
+  });
+
+  test("alert and bell name Allunga and the unit", () => {
+    const { out, deps } = fixture({ unitOf: () => "currency", limitOf: () => 500 });
+    announcePauseOpened(deps, "acme-1", 612);
+    expect(out.alerts[0]).toContain("Allunga");
+    expect(out.alerts[0]).toContain("6.12");
+    expect(out.alerts[0]).toContain("5.00");
+    expect(out.notices[0]!.body).toContain("extend");
+    const pts = fixture();
+    announcePauseOpened(pts.deps, "acme-1", 10.4);
+    expect(pts.out.alerts[0]).toContain("10.4 punti");
   });
 
   test("a failing ranking or a failing channel does not stop the rest", () => {
