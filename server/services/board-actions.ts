@@ -39,7 +39,7 @@ export type BoardActionDeps = {
   broadcast(event: unknown): void;
   enqueueLand(projectId: string, taskId: string, landOpts?: { force?: boolean }): unknown;
   /** The red-checks gate: a Response when it refuses, `null` when it lets through. */
-  checksRedGate(projectId: string, taskId: string, force: unknown): Response | null;
+  checksRedGate(projectId: string, taskId: string, force: unknown): Response | null | Promise<Response | null>;
   json(body: unknown, status?: number): Response;
   /** Who is pressing: the human identity of the surface. */
   by: string;
@@ -63,12 +63,12 @@ export type BoardActionTarget = { projectId: string; taskId: string };
  * message and the caller keeps going (a reject that re-kicks the agent, a
  * comment that gets delivered).
  */
-export function interceptBoardAction(
+export async function interceptBoardAction(
   deps: BoardActionDeps,
   target: BoardActionTarget,
   text: string | null | undefined,
   opts?: { force?: unknown },
-): Response | null {
+): Promise<Response | null> {
   const { svc, dispatcher, broadcast, json } = deps;
   const { projectId, taskId } = target;
 
@@ -164,7 +164,7 @@ export function interceptBoardAction(
   // checks. LANDING = merge THEN accept: the card stays in review and the land
   // closes it, when main confirms it, never a reject.
   if (isLandActionLabel(text)) {
-    const gated = gateThenLoadBeforeLand(deps, projectId, taskId, opts?.force);
+    const gated = await gateThenLoadBeforeLand(deps, projectId, taskId, opts?.force);
     if ("response" in gated) return gated.response;
     const ticket = deps.enqueueLand(projectId, taskId, { force: opts?.force === true });
     const queued = svc.get(taskId, { projectId })?.task ?? gated.task;
