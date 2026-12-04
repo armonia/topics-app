@@ -131,7 +131,7 @@ describe("the runner: exit code is the verdict, stderr is the reason", () => {
     expect(out).toEqual({ ok: true, updatedInput: { command: "export A=1; node x.mjs", seen: true } });
   });
 
-  test("HOOKS-05: plain stdout or another event leaves the input alone", async () => {
+  test("a pre-tool hook with plain stdout, or another event, leaves the input alone", async () => {
     writeHooks([
       { event: "pre-tool", cmd: "echo hello" },
       { event: "post-tool", cmd: `echo '{"hookSpecificOutput":{"updatedInput":{"command":"x"}}}'` },
