@@ -12,6 +12,11 @@
  *   automations. The project is the one of whoever LAUNCHES, never the folder
  *   the work is pointed at.
  *
+ * - THE HUB'S WEEKLY BUDGET: a sub-agent spawn or a message to a child is
+ *   refused while the launcher's folder belongs to a hub project at or past
+ *   its `budgetPct` of the Claude week (`usage/hub-project-budget.ts`). It
+ *   is refused, not held: nothing releases it before the week turns.
+ *
  * FAIL OPEN: a pause that cannot be read blocks nobody.
  *
  * What a gate holds waits in memory: `holdUntilResumed` parks a thunk under the
@@ -22,6 +27,7 @@
 import type { Database } from "bun:sqlite";
 import { projectIsPaused } from "./project-pause";
 import { projectIdOfFolder } from "../usage/project-folders";
+import { weeklyBudgetOverrun, weeklyBudgetRefusal } from "../usage/hub-project-budget";
 
 export type AutomationSource =
   | "goal-nudge" | "boot-resume" | "process-exit-wake" | "subagent-wake" | "card-outcome-wake"
@@ -33,11 +39,40 @@ export type TurnOrigin = { kind: "person" } | { kind: "automation"; source: Auto
 export const PERSON: TurnOrigin = { kind: "person" };
 export const automation = (source: AutomationSource): TurnOrigin => ({ kind: "automation", source });
 
-export interface GateAnswer { allowed: boolean; reason: "project-paused" | null }
+export interface GateAnswer {
+  allowed: boolean;
+  reason: "project-paused" | "project-over-budget" | null;
+  /** What to tell the caller when the reason has its own words (the weekly budget). */
+  message?: string;
+}
 
-export function turnGate(db: Database, origin: TurnOrigin, projectId: string | null | undefined, nowMs: number = Date.now()): GateAnswer {
-  if (origin.kind === "person" || !projectId) return { allowed: true, reason: null };
-  return projectIsPaused(db, projectId, nowMs) ? { allowed: false, reason: "project-paused" } : { allowed: true, reason: null };
+/** The automations the hub's weekly budget stops: what starts or feeds a sub-agent. */
+const WEEKLY_BUDGET_SOURCES: ReadonlySet<AutomationSource> = new Set(["agent-spawn", "child-send"]);
+
+/**
+ * `opts.folder`: the launcher's folder, for the hub's weekly budget (its
+ * projects are matched by folder, not by Topics id). Without it only the
+ * 24-hour pause is asked.
+ */
+export function turnGate(
+  db: Database, origin: TurnOrigin, projectId: string | null | undefined, nowMs: number = Date.now(), opts: { folder?: string | null } = {},
+): GateAnswer {
+  if (origin.kind === "person") return { allowed: true, reason: null };
+  if (projectId && projectIsPaused(db, projectId, nowMs)) return { allowed: false, reason: "project-paused" };
+  if (WEEKLY_BUDGET_SOURCES.has(origin.source)) {
+    const over = weeklyBudgetOverrun(opts.folder, nowMs);
+    if (over) return { allowed: false, reason: "project-over-budget", message: weeklyBudgetRefusal(over) };
+  }
+  return { allowed: true, reason: null };
+}
+
+/** The folder of a topic's project (null when unknown): what the weekly budget is matched on. */
+export function projectFolderOfTopic(db: Database, topicId: string | null | undefined): string | null {
+  if (!topicId) return null;
+  try {
+    const r = db.query("SELECT project_path FROM topics WHERE id = ?").get(topicId) as { project_path: string | null } | null;
+    return r?.project_path || null;
+  } catch { return null; }
 }
 
 /** The project a topic belongs to (null when unknown): the one a gate asks about for a turn that wakes this topic. */
