@@ -46,6 +46,16 @@
  * honouring it after 3 in a row (a script that always says "block" must not
  * buy turns forever).
  *
+ * `pre-tool` CAN REWRITE THE TOOL'S INPUT, like Claude Code's PreToolUse. A
+ * command that exits 0 and prints exactly one JSON object with
+ * `hookSpecificOutput.updatedInput` (an object) replaces the input the tool
+ * runs with; the next hook in the chain reads the rewritten one. Topics marks
+ * the run with `TOPICS_HOOK_REWRITE=1` in the env so a script knows its rewrite
+ * is honoured. Why (04/12): the offload guard puts the browser preload in front
+ * of agents' node commands, so `chromium.launch()` connects to the PC instead
+ * of spawning Chrome on the Mac; the preload path lives in the guard alone.
+ * The verdict of `decide` is taken on the original input.
+ *
  * THE CEILING ANSWERS BY ITSELF. After `timeoutMs` the whole process tree is
  * killed, and the answer goes out after a short grace EVEN IF no exit event
  * ever arrives. Killing is a request: a command that ignores SIGTERM, or a
@@ -90,7 +100,20 @@ export interface LifecycleHookPayload {
  * `continueWith`: the text a `turn-end` hook asked to send to the chat as the
  * next turn (see the header). Absent everywhere else.
  */
-export type HookOutcome = { ok: true; continueWith?: string } | { ok: false; reason: string };
+export type HookOutcome =
+  | { ok: true; continueWith?: string; updatedInput?: Record<string, unknown> }
+  | { ok: false; reason: string };
+
+/** The rewritten input a `pre-tool` hook printed (Claude Code's shape), or undefined. */
+export function updatedInputFromStdout(stdout: string): Record<string, unknown> | undefined {
+  const text = stdout.trim();
+  if (!text.startsWith("{") || !text.endsWith("}")) return undefined;
+  let parsed: unknown;
+  try { parsed = JSON.parse(text); } catch { return undefined; }
+  const input = (parsed as { hookSpecificOutput?: { updatedInput?: unknown } } | null)?.hookSpecificOutput?.updatedInput;
+  if (!input || typeof input !== "object" || Array.isArray(input)) return undefined;
+  return input as Record<string, unknown>;
+}
 
 /**
  * The continuation a hook asked for on stdout, or undefined. Strict on
@@ -242,6 +265,7 @@ export function runHookCommand(
       child = deps.spawn("/bin/sh", ["-lc", entry.cmd], {
         cwd: payload.cwd || undefined,
         stdio: ["pipe", "pipe", "pipe"],
+        ...(entry.event === "pre-tool" ? { env: { ...process.env, TOPICS_HOOK_REWRITE: "1" } } : {}),
       });
     } catch (err) {
       proceedWithWarning(`spawn failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -276,7 +300,8 @@ export function runHookCommand(
         // Only `turn-end` may ask for one more turn; for every other event the
         // stdout stays what it always was, noise.
         const continueWith = entry.event === "turn-end" ? continuationFromStdout(outText) : undefined;
-        finish(continueWith ? { ok: true, continueWith } : { ok: true });
+        const updatedInput = entry.event === "pre-tool" ? updatedInputFromStdout(outText) : undefined;
+        finish(continueWith ? { ok: true, continueWith } : updatedInput ? { ok: true, updatedInput } : { ok: true });
         return;
       }
       const reason = errText.trim() || outText.trim() || `${label} exited ${exitCode === null ? "by signal" : exitCode} with no message`;
@@ -335,13 +360,19 @@ export function createLifecycleHooks(opts: LifecycleHooksOptions): LifecycleHook
   return {
     async run(event, payload) {
       const hooks = load().filter((h) => h.event === event && (!h.tool || h.tool === payload.tool_name));
+      let current = payload;
+      let updatedInput: Record<string, unknown> | undefined;
       for (const h of hooks) {
-        const outcome = await runHookCommand(h, payload, { spawn, log });
+        const outcome = await runHookCommand(h, current, { spawn, log });
         // A refusal stops the chain, and so does the first `turn-end` that
         // asks to continue: two continuations for one turn would be two turns.
         if (!outcome.ok || outcome.continueWith) return outcome;
+        if (outcome.updatedInput) {
+          updatedInput = outcome.updatedInput;
+          current = { ...current, tool_input: updatedInput };
+        }
       }
-      return { ok: true };
+      return updatedInput ? { ok: true, updatedInput } : { ok: true };
     },
     declares(event) {
       return load().some((h) => h.event === event);
