@@ -1,3 +1,4 @@
+import type { NeedsYouRow } from '../../../shared/needs-you';
 import type { ProvidersSnapshot, ProviderSnapshotEntry, Project, Worktree } from '../types';
 import type { ToolGrant, DiscordDetailLevel, AgentRuntime } from '../../../shared/types';
 import type { DirectEndpointInput, DirectEndpointView } from '../../../shared/direct-endpoints';
@@ -297,6 +298,8 @@ export interface AppBehaviorSettings {
   ownerNames: string | null;
   /** JSON list of ask classes; non-empty = a `human_ask` needs a class. `null` = none. */
   reservedAskClasses: string | null;
+  dockCount: string | null;
+  finishedSeenAfterHours: number | null;
 }
 
 /**
@@ -322,6 +325,11 @@ export const toolGrantsApi = {
     return r.grants ?? [];
   },
 };
+
+/** `GET /api/needs-you`: the one list of what waits for a person, on every board. */
+export async function fetchNeedsYou(): Promise<NeedsYouRow[]> {
+  return request<NeedsYouRow[]>('/needs-you');
+}
 
 export const appSettingsApi = {
   async get(): Promise<AppBehaviorSettings> {

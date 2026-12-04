@@ -29,6 +29,7 @@
  * `server/attention/boundary.test.ts` checks with `git grep` that no other file
  * writes `subject_attention`.
  */
+import { agedFinished } from "./aging";
 import type { Database } from "bun:sqlite";
 import { getDatabase } from "../db";
 import { recordNotificationRow } from "../notification-registry";
@@ -529,6 +530,43 @@ export function litSubjectCount(): number {
   return n;
 }
 
+/** Every subject that is not idle, as a snapshot (the list of `/api/needs-you` reads the chats that wait). */
+export function listAttentionSnapshots(): AttentionSnapshot[] {
+  ensureLoaded();
+  const out: AttentionSnapshot[] = [];
+  for (const e of entries.values()) if (e.row.state !== "idle") out.push(snapshotOf(e));
+  return out;
+}
+
+let badgeSource: (() => number) | null = null;
+
+/** Who says the number the push badge carries; none = the lit subjects (the `dockCount` setting at `lit`). */
+export function setBadgeSource(fn: (() => number) | null): void {
+  badgeSource = fn;
+}
+
+/** The number a push carries on the app badge: what the Dock and the tray say. */
+export function pushBadgeCount(): number {
+  if (badgeSource) {
+    try { return badgeSource(); } catch { /* fall back to the lit subjects */ }
+  }
+  return litSubjectCount();
+}
+
+/**
+ * Finished subjects older than `afterHours` become seen (`finishedSeenAfterHours`).
+ * A subject that waits for the person is never touched. Returns how many aged.
+ */
+export function ageFinishedSubjects(afterHours: number, now = Date.now()): number {
+  ensureLoaded();
+  const snaps: AttentionSnapshot[] = [];
+  for (const e of entries.values()) if (e.row.state === "finished") snaps.push(snapshotOf(e));
+  const aged = agedFinished(snaps, now, afterHours);
+  if (aged.length === 0) return 0;
+  markAttentionSeen(aged.map((r) => ({ subject: r.subject, epoch: r.epoch, turnAt: r.lastTurnAt })));
+  return aged.length;
+}
+
 /** How many tasks in flight count for this subject: what the phase machine reads at `Stop`. */
 export function countingTasks(subject: string): number {
   return countingTaskCount(peek(subject)?.row.background);
@@ -668,7 +706,7 @@ function recompose(subject: string, opts: RecomposeOpts): AttentionSnapshot {
           ...(words.push.requests ? { requests: words.push.requests } : {}) };
         // The push, for every announce not born seen, with the current count.
         if (!bornSeen) {
-          try { deps.sendPush({ ...words.push, badge: litSubjectCount() }); } catch (err) {
+          try { deps.sendPush({ ...words.push, badge: pushBadgeCount() }); } catch (err) {
             console.warn("[attention] push failed:", (err as Error)?.message || err);
           }
         }
