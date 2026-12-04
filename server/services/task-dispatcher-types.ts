@@ -12,6 +12,7 @@ import { type TurnEndInfo } from "../providers/stop-reason";
 import type { TurnOrigin } from "./turn-gate";
 import { type NodeDeps } from "./task-dispatcher-remote-node";
 import { type OverflowMachine } from "./dispatch-overflow";
+import type { MachineCapabilities } from "./machine-capabilities";
 import { type DispatchWork } from "../../shared/provider-hold";
 import type { StopCause } from "../lib/abort-cause";
 import type { DelegatedRunPolicy } from "../lib/delegated-agent-start";
@@ -485,6 +486,12 @@ export interface DispatcherDeps {
    * the remote lane.
    */
   overflowMachines?: () => OverflowMachine[];
+  /**
+   * MACHINE-20: what THIS machine has (OS, tools, secret names). A card that
+   * declares `requires` this machine lacks never starts here: it goes to a
+   * capable machine or waits with the reason. Absent = no check (tests, old host).
+   */
+  localCapabilities?: () => MachineCapabilities;
   /** Does the Claude plan have credit for a cloud run? Absent = no Claude provider hold. */
   cloudCredit?: () => boolean;
   /** Is the project's origin a GitHub repository (the cloud clones nothing else)? Absent = no, Cloud is never chosen. */

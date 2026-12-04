@@ -19,7 +19,7 @@ export function createCardAction(db: Database, tasks: TaskService): ActionExecut
     },
     start(job, _run, now) {
       if (job.action.kind !== "card" || !job.projectId) throw new Error("Card action without a board.");
-      const task = tasks.create({ projectId: job.projectId, text: job.action.text, status: job.action.status, description: null, createdBy: "cron:scheduled-card" });
+      const task = tasks.create({ projectId: job.projectId, text: job.action.text, status: job.action.status, description: null, createdBy: "cron:scheduled-card", ...(job.policy.requires ? { requires: job.policy.requires } : {}) });
       const addLabel = db.prepare("INSERT INTO task_labels (task_id, label, source, created_at) VALUES (?, ?, 'human', ?)");
       for (const label of normalizeLabels(job.action.labels)) addLabel.run(task.id, label, now.toISOString());
       return { status: "ok", taskId: task.id };

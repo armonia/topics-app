@@ -13,6 +13,7 @@ import type { Database } from "bun:sqlite";
 import { isRepeatedWallTime, nextOccurrence, zoneUsedBy, type JobSchedule } from "../../shared/schedule";
 import { deviceTimeZone } from "../lib/device-time-zone";
 import { recordWouldRun } from "./shadow";
+import { capabilityWaitReason, missingCapabilities, type MachineCapabilities } from "../services/machine-capabilities";
 import { parseJob, parseRun, type ScheduledJobRow, type RunRow, type ScheduledJob, type ScheduledRun, type RunStatus, type MissedCause, type JobAction } from "./store";
 
 export const TICK_INTERVAL_MS = 15_000;
@@ -68,6 +69,8 @@ export interface EngineOptions {
   maxConcurrent?: () => number;
   /** Called at the end of every tick: delivery of finished runs and failure alerts hang here (R22 to R24). */
   onTick?: (instant: Date) => void;
+  /** MACHINE-20: what THIS machine has. Absent = `policy.requires` is not checked (tests, old host). */
+  capabilities?: () => MachineCapabilities;
 }
 
 export function createScheduleEngine(db: Database, options: EngineOptions) {
@@ -92,6 +95,13 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
 
   function writeHeartbeat(at: Date) {
     db.prepare("INSERT INTO scheduled_engine_state (id, last_tick_at) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET last_tick_at = excluded.last_tick_at").run(at.toISOString());
+  }
+
+  /** The tokens `policy.requires` names that this machine lacks (empty = nothing declared, or all here). */
+  function missingHere(job: ScheduledJob): string[] {
+    const requires = job.policy.requires;
+    if (!requires?.length || !options.capabilities) return [];
+    try { return missingCapabilities(options.capabilities(), requires); } catch { return []; }
   }
 
   function insertRun(job: ScheduledJob, key: string, scheduledFor: Date, status: RunStatus, extra: { cause?: MissedCause | "overlap" | null; reason?: string | null; missed?: number }, at: Date): ScheduledRun | null {
@@ -232,8 +242,13 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
         insertRun(job, `missed:${lost[0]?.toISOString() ?? first.toISOString()}`, lost[0] ?? first, "missed", { cause: busy ? "overlap" : cause, missed: lostCount }, instant);
       }
       if (chosen) {
+        const missing = job.action.kind === "card" ? [] : missingHere(job);
         if (busy) {
           insertRun(job, chosen.toISOString(), chosen, "skipped", { cause: "overlap", reason: job.action.kind === "card" ? "La card precedente è ancora aperta." : "Il giro precedente è ancora in corso." }, instant);
+          out.skipped.push(job.id);
+        } else if (missing.length > 0) {
+          // MACHINE-20: a command or an agent runs HERE; without what it needs the occurrence is skipped with the reason.
+          insertRun(job, chosen.toISOString(), chosen, "skipped", { cause: "capability", reason: capabilityWaitReason(missing, null) }, instant);
           out.skipped.push(job.id);
         } else {
           const run = insertRun(job, chosen.toISOString(), chosen, "pending", {}, instant);

@@ -3,7 +3,7 @@ import type { JobSchedule } from "../../shared/schedule";
 import type { ScheduledStatus } from "../../shared/scheduled-cards";
 
 export type RunStatus = "pending" | "starting" | "running" | "ok" | "error" | "timeout" | "cancelled" | "skipped" | "missed" | "failed_to_start" | "interrupted";
-export type MissedCause = "down" | "stall" | "provider" | "cap" | "paused";
+export type MissedCause = "down" | "stall" | "provider" | "cap" | "paused" | "capability";
 
 /** What a `command` job runs: an argv (no shell), the text it reads on stdin, a hard time limit that is always written. */
 export interface CommandJobAction {
@@ -41,6 +41,12 @@ export interface JobPolicy {
   windowMs?: number;
   /** False: a run lost with its process is never started again (R12). Absent means it can be. */
   repeatable?: boolean;
+  /**
+   * MACHINE-20: what the job needs (`os:macos`, `tool:git`, `secret:NAME`). A
+   * command or agent run on a machine without it is skipped with the reason; a
+   * card the job makes carries the list, and the dispatcher sends it where it fits.
+   */
+  requires?: string[];
 }
 
 export interface ScheduledJobRow {
