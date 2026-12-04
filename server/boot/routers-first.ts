@@ -365,10 +365,12 @@ export function bootRoutersFirst(scope: AfterTracker) {
   // rationale as the icon-allowlist gate in routes/projects.ts.
   function dispatchExtraPaths(): string[] {
     const paths: string[] = [];
+    // Only the column: `loadTopics()` rebuilds every Topic with its relations,
+    // and the dispatcher asks for these paths on every tick (profiled
+    // 2026-12-04: the hottest path of an idle server, ~12% of a core).
     try {
-      for (const t of Object.values(ctx.loadTopics().topics)) {
-        const p = (t as { projectPath?: string }).projectPath;
-        if (p) paths.push(p);
+      for (const row of ctx.db.query("SELECT DISTINCT project_path FROM topics WHERE project_path IS NOT NULL AND project_path != ''").all() as Array<{ project_path?: string }>) {
+        if (row.project_path) paths.push(row.project_path);
       }
     } catch { /* best-effort source */ }
     try {
