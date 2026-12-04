@@ -141,12 +141,15 @@ describe("sessionsParkedOnQuestion - un topic archiviato non trattiene", () => {
 
 describe("chatsParkedOnQuestion - il registro in memoria non riapre un archiviato", () => {
   /** A database handle with two answers: the archived keys, and the messages. */
-  const fakeDb = (archivedKeys: string[], messages: Array<{ session_key: string; tool_calls: string | null }>) => ({
+  const fakeDb = (archivedKeys: string[], messages: Array<{ session_key: string; tool_calls: string | null }>, reads = { bodies: 0 }) => ({
     prepare(sql: string) {
       if (sql.includes("FROM topics")) {
         return { iterate: () => archivedKeys.map((session_key) => ({ session_key })) };
       }
-      return { iterate: () => messages.map((m) => ({ ...m, blocks: null })) };
+      if (sql.includes("WHERE id = ?")) {
+        return { iterate: () => [], get: (id: unknown) => { reads.bodies++; const m = messages[Number(id)]; return m ? { tool_calls: m.tool_calls, blocks: null } : null; } };
+      }
+      return { iterate: () => messages.map((m, id) => ({ id, session_key: m.session_key, lt: m.tool_calls?.length ?? null, lb: null })) };
     },
   });
   const identity = (v: unknown) => (typeof v === "string" ? v : null);
@@ -166,5 +169,23 @@ describe("chatsParkedOnQuestion - il registro in memoria non riapre un archiviat
     expect(chatsParkedOnQuestion(db, identity, {
       now: NOW, ttlMs: ASK_LIFETIME_MS, fastPathKeys: [],
     })).toEqual(["topic:live"]);
+  });
+
+  test("a second scan decodes only the rows that changed", () => {
+    const reads = { bodies: 0 };
+    const messages = [
+      { session_key: "topic:a", tool_calls: toolCalls("waiting_for_input", NOW - 1_000) },
+      { session_key: "topic:b", tool_calls: null as string | null },
+    ];
+    const db = fakeDb([], messages, reads);
+    const opts = { now: NOW, ttlMs: ASK_LIFETIME_MS, fastPathKeys: [] };
+    expect(chatsParkedOnQuestion(db, identity, opts)).toEqual(["topic:a"]);
+    expect(reads.bodies).toBe(2);
+    expect(chatsParkedOnQuestion(db, identity, opts)).toEqual(["topic:a"]);
+    expect(reads.bodies).toBe(2);
+    // topic:b asks a question: its blob changes length, only that row is read again.
+    messages[1].tool_calls = toolCalls("waiting_for_input", NOW - 500);
+    expect(chatsParkedOnQuestion(db, identity, opts).sort()).toEqual(["topic:a", "topic:b"]);
+    expect(reads.bodies).toBe(3);
   });
 });

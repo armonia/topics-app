@@ -1,8 +1,8 @@
 /**
  * THE PROJECT QUOTA METER (project quota, USAGE-31).
  *
- * Each project row in the sidebar carries «points/limit» for the last 24
- * hours («7/10»), calm under 80% of the limit, amber from 80%, red above it.
+ * Each project row in the sidebar carries «share of the limit» for the last 24
+ * hours («70%»), calm under 80% of the limit, amber from 80%, red above it.
  * The Dashboard's usage section carries the same numbers in a table with the
  * 7-day points, the limit, where the points went by surface and the heaviest
  * chats. There is no pause anywhere: the meter only reads.
@@ -42,6 +42,7 @@ function surfaces(day: Partial<Record<QuotaSurface, number>>): ProjectQuotaRow["
 function row(path: string, points24h: number, day: Partial<Record<QuotaSurface, number>>, limit: number | null = 10): ProjectQuotaRow {
   return {
     projectId: projectIdForPath(path), projectPath: path, points24h, points7d: points24h * 3, weighted24h: 1, weighted7d: 3, limit,
+    limitUnit: "points", limitValue: limit, measured24h: points24h, brakePoints24h: points24h, brakeCents24h: 0,
     surfaces: surfaces(day),
     topChats: [{ topicId: "chat-1", title: "Checkout review", surface: "chat", points24h: points24h / 2, points7d: points24h * 1.5 }],
   };
@@ -79,14 +80,14 @@ test.describe("project quota meter", () => {
     await openSceneInSidebar(request, scene);
   });
 
-  test("the sidebar rows read points/limit and turn amber at 80% and red above the limit", async ({ page }) => {
+  test("the sidebar rows read share of the limit and turn amber at 80% and red above the limit", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     points = { acme: 7, studio: 8 };
     await seedQuota(page);
     await goToApp(page);
 
-    const acme = page.getByTestId("project-quota-meter").filter({ hasText: "7/10" });
-    const studio = page.getByTestId("project-quota-meter").filter({ hasText: "8/10" });
+    const acme = page.getByTestId("project-quota-meter").filter({ hasText: "70%" });
+    const studio = page.getByTestId("project-quota-meter").filter({ hasText: "80%" });
     await expect(acme).toBeVisible({ timeout: 30_000 });
     await expect(studio).toBeVisible();
     await expect(acme).toHaveAttribute("data-tone", "ok");
@@ -98,8 +99,8 @@ test.describe("project quota meter", () => {
     // Exactly at the limit is still amber; one past it is red.
     points = { acme: 10, studio: 11 };
     await page.reload();
-    const atLimit = page.getByTestId("project-quota-meter").filter({ hasText: "10/10" });
-    const over = page.getByTestId("project-quota-meter").filter({ hasText: "11/10" });
+    const atLimit = page.getByTestId("project-quota-meter").filter({ hasText: "100%" });
+    const over = page.getByTestId("project-quota-meter").filter({ hasText: "110%" });
     await expect(atLimit).toHaveAttribute("data-tone", "warn", { timeout: 30_000 });
     await expect(over).toHaveAttribute("data-tone", "over");
     const red = await colorOf(over);
@@ -107,7 +108,7 @@ test.describe("project quota meter", () => {
     expect(red).not.toBe(calm);
   });
 
-  test("a project with spend and no limit shows the points alone, neutral, without a slash", async ({ page }) => {
+  test("a project with spend and no limit shows the points alone, neutral, without a percent sign", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     points = { acme: 35, studio: 21 };
     limit = null;
@@ -116,7 +117,7 @@ test.describe("project quota meter", () => {
     const acme = page.getByTestId("project-quota-meter").filter({ hasText: /^35$/ });
     await expect(acme).toBeVisible({ timeout: 30_000 });
     await expect(acme).toHaveAttribute("data-tone", "ok");
-    await expect(page.getByTestId("project-quota-meter").filter({ hasText: "/" })).toHaveCount(0);
+    await expect(page.getByTestId("project-quota-meter").filter({ hasText: "%" })).toHaveCount(0);
     limit = 10;
   });
 
@@ -141,7 +142,7 @@ test.describe("project quota meter", () => {
     await expect(studio.getByTestId("project-quota-day")).toHaveText("12");
     await expect(studio).toHaveAttribute("data-tone", "over");
     await expect(acme).toContainText("21");
-    await expect(acme).toContainText("10");
+    await expect(acme).toContainText("70%");
 
     await acme.getByRole("button").click();
     const detail = acme.getByTestId("project-quota-detail");
@@ -149,6 +150,6 @@ test.describe("project quota meter", () => {
     await expect(detail).toContainText("5");
 
     // The sidebar row of the same project says the same number.
-    await expect(page.getByTestId("project-quota-meter").filter({ hasText: "12/10" })).toHaveAttribute("data-tone", "over");
+    await expect(page.getByTestId("project-quota-meter").filter({ hasText: "120%" })).toHaveAttribute("data-tone", "over");
   });
 });

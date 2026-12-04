@@ -147,14 +147,16 @@ export interface NotifyActionRequest {
 export function isBoardActionPath(path: unknown): path is string {
   return typeof path === 'string' && (
     /^\/api\/boards\/[^/]+\/tasks\/[^/]+(\/[a-z-]+)?$/.test(path) ||
-    /^\/api\/projects\/[^/]+\/quota\/(continue|hold)$/.test(path)
+    /^\/api\/projects\/[^/]+\/quota\/(continue|extend|hold)$/.test(path)
   );
 }
 
 /**
- * The two buttons of a project's pause alert (USAGE-30, PUSH-02): the same two
- * calls the strip in the app makes, so one tap on the lock screen unblocks (or
- * holds until midnight) the whole project.
+ * The buttons of a project's pause alert (USAGE-30, PUSH-02). A notification
+ * holds MAX_NOTIFY_ACTIONS at most, and the service worker drops ALL of them
+ * when more arrive, so only the two that need no input stay: "Continua" and
+ * "Pausa fino a domani". "Allunga" needs a chosen share, so it lives in the
+ * in-app strip, the bell and the alert text (which says so), not here.
  */
 export function projectPauseActionBundle(projectId: string): { actions: NotifyAction[]; requests: Record<string, NotifyActionRequest> } {
   const id = encodeURIComponent(projectId);
@@ -162,7 +164,7 @@ export function projectPauseActionBundle(projectId: string): { actions: NotifyAc
     actions: [
       { id: 'quota-continue', title: 'Continua' },
       { id: 'quota-hold', title: 'Pausa fino a domani' },
-    ],
+    ].slice(0, MAX_NOTIFY_ACTIONS),
     requests: {
       'quota-continue': { method: 'POST', path: `/api/projects/${id}/quota/continue`, body: {} },
       'quota-hold': { method: 'POST', path: `/api/projects/${id}/quota/hold`, body: {} },
