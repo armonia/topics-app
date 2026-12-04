@@ -110,15 +110,15 @@ export interface AutomationCardRequest extends Omit<RepeatedRequest, "by"> {
 }
 
 export type AutomationVerdict =
-  | { kind: "proceed"; warning?: string }
+  | { kind: "proceed"; warning?: string; fingerprint?: string }
   | { kind: "merged"; task: Task }
   | { kind: "refused"; error: string; code: string; status: number };
 
 /**
- * The reason test starts as a WARNING: the card is born and a note says what the
- * caller should have sent. It becomes a 409 only when callers send `kind`,
- * `blocks` or `source` and a dry replay on the real board refuses no card a
- * person asked for. Flip it with `TOPICS_AUTOMATION_GATE=enforce`.
+ * The reason test REFUSES by default (409 with what to send). The callers
+ * send `kind`, `blocks` or `source`, and the dry replay on the real board
+ * (`scripts/replay-automation-gate.ts`) refused no card a person asked for.
+ * `TOPICS_AUTOMATION_GATE=warn` goes back to "born with a note".
  */
 /** `TOPICS_AUTOMATION_GATE=off` skips the whole gate (test servers seed repeated titles). */
 export function automationGateOff(): boolean {
@@ -126,11 +126,27 @@ export function automationGateOff(): boolean {
 }
 
 export function automationGateEnforced(): boolean {
-  return (process.env.TOPICS_AUTOMATION_GATE ?? "").trim().toLowerCase() === "enforce";
+  const mode = (process.env.TOPICS_AUTOMATION_GATE ?? "").trim().toLowerCase();
+  return mode !== "warn" && mode !== "off";
 }
 
 /** The note written on a card born without a reason while the gate only warns. */
 export const AUTOMATION_WARNING_PREFIX = "Born without a declared reason.";
+
+/**
+ * Several agents report the same red CI of main under unrelated titles and
+ * none declares a key. A title that names main, a CI stage and a failure gets
+ * one derived cause key, so the second report folds into a comment. A wrong
+ * fold loses nothing: the text of the folded request is kept in the comment.
+ */
+export function mainCiCauseKey(text: string, projectId: string): string | null {
+  const t = text.toLowerCase();
+  if (!/\bmain\b/.test(t)) return null;
+  if (!/\b(ci|gates?|bundle|check|checks|build|test|tests|e2e)\b/.test(t)) return null;
+  if (!/(fall|rott|ross|\bred\b|fail|broken)/.test(t)) return null;
+  // Same key the main-ci cron declares, so a report folds into the cron card too.
+  return `main-ci:${projectId}`;
+}
 
 /** Anything that is not the interface is automation. */
 export function isAutomationCreator(createdBy: string | null | undefined): boolean {
@@ -148,7 +164,8 @@ export function gateAutomationCard(
 ): AutomationVerdict {
   if (!isAutomationCreator(req.createdBy) || automationGateOff()) return { kind: "proceed" };
   const text = req.text.trim();
-  const fingerprint = (req.fingerprint ?? "").trim();
+  const declaredFingerprint = (req.fingerprint ?? "").trim();
+  const fingerprint = declaredFingerprint || (isAutomationCreator(req.createdBy) ? (mainCiCauseKey(text, req.projectId) ?? "") : "");
   if (!req.allowDuplicate && (text || fingerprint)) {
     let twin = svc.findOpenTwin({
       projectId: req.projectId, text, fingerprint, idempotencyKey: req.idempotencyKey, rootsOnly: req.rootsOnly,
@@ -175,7 +192,7 @@ export function gateAutomationCard(
       return { kind: "merged", task: twin };
     }
   }
-  const monitored = req.createdBy.startsWith("cron:") && !!fingerprint;
+  const monitored = req.createdBy.startsWith("cron:") && !!declaredFingerprint;
   const enforce = req.enforce ?? automationGateEnforced();
   let warning: string | undefined;
   if (!monitored && !automationCardReason({ blocks: req.blocks, source: req.source, kind: req.kind })) {
@@ -192,5 +209,6 @@ export function gateAutomationCard(
       warning = `${warning ? `${warning} ` : ""}${error}`;
     }
   }
-  return warning ? { kind: "proceed", warning } : { kind: "proceed" };
+  const derived = !declaredFingerprint && fingerprint ? { fingerprint } : {};
+  return warning ? { kind: "proceed", warning, ...derived } : { kind: "proceed", ...derived };
 }

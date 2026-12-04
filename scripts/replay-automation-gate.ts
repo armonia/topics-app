@@ -12,8 +12,13 @@
  * the ids named in `--product` (optional: old rows carry no `kind`). The
  * `-wal` and `-shm` files are copied along, so a live WAL database works.
  * Old `cron:main-ci` rows get the key the cron declares today
- * (`main-ci:<project>`). Prints the counts, how many refused cards a person
- * asked for (must be 0 before the gate may enforce) and exits 0.
+ * (`main-ci:<project>`); other automatic rows get the derived key of
+ * `mainCiCauseKey` when their title reports the red CI of main. Enforcing is
+ * now the DEFAULT of the gate (`TOPICS_AUTOMATION_GATE=warn` goes back to
+ * "born with a note"), so the counts below are what the gate does by default.
+ * Prints them, how many refused cards a person asked for (must stay 0) and
+ * exits 0. With `--expect-born` (the card is not folded into another) or
+ * `--expect-merged` (it is) it exits 1 when an id ends up elsewhere.
  */
 import { Database } from "bun:sqlite";
 import { copyFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -21,6 +26,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compareTasks, normalizeTaskText } from "../shared/task-similarity";
 import { automationCardReason } from "../shared/agent-card-contract";
+import { mainCiCauseKey } from "../server/services/card-dedupe";
 
 interface Row {
   id: string; project_id: string; text: string; created_by: string | null; created_source: string | null;
@@ -47,7 +53,7 @@ try {
     `SELECT id, project_id, text, created_by, created_source, claude_task_id, ${hasFingerprint ? "fingerprint" : "NULL AS fingerprint"}, created_at, completed_at, archived, status, parent_task_id, blocked_by_task_id FROM tasks ORDER BY created_at ASC`,
   ).all() as Row[];
   // The key a row would have declared: its column, or the one its cron sends today.
-  const keyOf = (r: Row) => r.fingerprint || (r.created_by === "cron:main-ci" ? `main-ci:${r.project_id}` : null);
+  const keyOf = (r: Row) => r.fingerprint || (r.created_by === "cron:main-ci" ? `main-ci:${r.project_id}` : (isAuto(r) ? mainCiCauseKey(r.text ?? "", r.project_id) : null));
   const isAuto = (r: Row) => !!r.created_by && r.created_by !== "human";
   // Cards alive at time t: born before t, not finished before t. A finished card's end is `completed_at`.
   const aliveAt = (r: Row, t: string) => r.created_at < t && !(r.completed_at && r.completed_at < t) && !(r.archived && r.status === "done");
@@ -73,9 +79,11 @@ try {
   console.log(`would be merged into a comment: ${merged.length}`);
   console.log(`would be refused (no reason declared): ${refused.length}`);
   const asked = refused.filter((x) => x.person).length;
-  console.log(`refused cards a person asked for: ${asked} (enforce only at 0)`);
-  console.log(`default (warn) mode: ${born.length + refused.length} born, ${merged.length} merged, 0 refused`);
-  // Opt-in assertions: ids (prefixes) that must be born, or must fold into a comment, in warn mode.
+  console.log(`refused cards a person asked for: ${asked} (must stay 0)`);
+  console.log(`default (enforce) mode: ${born.length} born, ${merged.length} merged, ${refused.length} refused`);
+  console.log(`warn mode: ${born.length + refused.length} born, ${merged.length} merged, 0 refused`);
+  // Opt-in assertions: ids (prefixes) that must NOT fold into a comment ("born": old rows carry no `kind`, so
+  // whether they pass the reason test is `--product`'s business), or that must fold into one.
   let failed = false;
   const check = (name: string, want: "born" | "merged") => {
     for (const p of (flag(name) ?? "").split(",").filter(Boolean)) {
