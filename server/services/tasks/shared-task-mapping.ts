@@ -28,7 +28,7 @@ export function createSharedTaskMapping(db: Database, _opts: ServiceOpts, { heav
 
 
 /** The scheduled review interval of every board that has a card in review; a schema with no rules table reads as «no reviewer». */
-function reviewMinutesOf(rows: readonly any[]): Map<string, number> {
+function reviewMinutesOf(rows: readonly { status?: unknown; project_id: string }[]): Map<string, number> {
     const out = new Map<string, number>();
     for (const r of rows) {
       if (r.status !== "review" || out.has(r.project_id)) continue;
@@ -274,7 +274,8 @@ function queueReasonOf(r: any, b: TaskBatch): QueueReason | null {
  * the full text only for a description that holds a waits line
  * (`description_waits`), the single-row paths carry all of it.
  */
-function waitFieldsOf(r: any, b: TaskBatch, description: string | null): { waitOnPerson?: WaitOnPerson } {
+function waitFieldsOf(r: Record<string, any>, // allow-any: a raw SQL row
+   b: TaskBatch, description: string | null): { waitOnPerson?: WaitOnPerson } {
     const w = waitOnPerson({
       status: r.status,
       stage: r.stage,

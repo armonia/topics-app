@@ -81,7 +81,7 @@ const escapeRegex = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$
 function waitsLineRegex(ownerNames: readonly string[] | undefined): RegExp | null {
   const names = (ownerNames ?? []).map((n) => n.trim()).filter(Boolean);
   if (names.length === 0) return null;
-  return new RegExp(`aspetta:\\s*(?:${names.map(escapeRegex).join("|")})\\b[\\s\\u2013\\u2014:-]*(.*)`, "i");
+  return new RegExp(`aspetta:\\s*(?:${names.map(escapeRegex).join("|")})\\b[\\s\\u2013\\u2014:-]*(.*)`, "i"); // allow-italian: the parked-wait prefix is data written by users into task text
 }
 
 /** The question on the waits line of a description (the person's turn): `""` for a bare line, `null` for none. */
