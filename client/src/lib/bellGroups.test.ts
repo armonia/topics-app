@@ -268,3 +268,20 @@ describe('HUBBR-07: the diary in History', () => {
     expect(rows[0]!.automationKey).toBeNull();
   });
 });
+
+describe('the list of /api/needs-you in the bell', () => {
+  const row = (key: string) => ({ key, source: 'card' as const, title: key, reason: 'review' as const, class: null, due: null, since: 1, link: null, taskId: null });
+
+  test('«Decide» is exactly the list, with no automation row, and counts once', () => {
+    const hub = { ...NO_HUB, automations: [{ key: 'a', title: 'A', reason: null, since: 1, gate: false } as never] };
+    const groups = bellGroups({ waiting: [topicsItem('topic:q', NOW - HOUR)], finished: [] }, hub, [row('task:1'), row('task:2')]);
+    const decide = groups.find((g) => g.key === 'decide')!;
+    expect(decide.entries.map((e) => e.key)).toEqual(['task:1', 'task:2']);
+    expect(bellTotal(groups)).toBe(2);
+  });
+
+  test('without a list the bell is the one of before', () => {
+    const groups = bellGroups({ waiting: [topicsItem('topic:q', NOW - HOUR)], finished: [] }, NO_HUB, null);
+    expect(groups.find((g) => g.key === 'decide')!.entries.map((e) => e.key)).toEqual(['topic:q']);
+  });
+});
