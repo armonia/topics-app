@@ -1,3 +1,4 @@
+// @covers GREP-GUARD-01
 import { describe, expect, test } from "bun:test"
 import { homedir } from "node:os"
 import { recursiveSearchTargets, verdict } from "./guard-recursive-grep"
