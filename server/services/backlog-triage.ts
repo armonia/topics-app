@@ -13,6 +13,13 @@
  *    a second model confirmed. Without both, the card stays.
  *  - `stay`: blocked, or an idea that is not ready, with the reason in a line.
  *
+ * The backlog is not a parking lot. A card that stays with no open blocker and
+ * nothing in its thread for `PARK_LIMIT_DAYS` is archived (restorable): the
+ * decision is the code's, on facts of the database, never the model's. Cards
+ * that already said when or who are left alone: a `wake_at` (it comes back by
+ * itself on that day) or a channel that owns it (`channel_topic_id`: the agent
+ * of that channel moves it, the board does not).
+ *
  * Off by default (`board_settings.backlog_triage`). Nothing here names a person,
  * a machine or a path: the repo path of a board comes from its project row.
  */
@@ -30,6 +37,9 @@ const MODEL_TIMEOUT_MS = 120_000;
 const CHECK_EVERY_MS = 10 * 60_000;
 /** The two slots of the day, as local hours. */
 const TRIAGE_HOURS = [7, 19] as const;
+/** A `stay` card with no blocker and a silent thread for this long is archived. */
+const PARK_LIMIT_DAYS = 14;
+const DAY_MS = 86_400_000;
 /** The cheap tier for the sorting; the check of a proof asks the provider's own default, a different model. */
 const CHEAP_MODEL: Record<string, string> = { "claude-code": "claude-haiku-4-5" };
 
@@ -56,9 +66,11 @@ interface TriageCard {
   blockedBy: string | null;
   /** A step of another card: it keeps its parent when it moves. */
   parentTaskId: string | null;
+  /** The last sign of life: the card's birth or the newest line of its thread not written by this triage. */
+  quietSince: string;
 }
 
-export interface TriageReport { todo: number; ask: number; done: number; stay: number }
+export interface TriageReport { todo: number; ask: number; done: number; stay: number; archived: number }
 
 export interface TriageDeps {
   now?: () => number;
@@ -73,7 +85,7 @@ export interface TriageDeps {
   hasSecondModel?: () => boolean;
 }
 
-type Svc = Pick<TaskService, "update" | "addComment">;
+type Svc = Pick<TaskService, "update" | "addComment" | "archive">;
 
 const BY = "backlog-triage";
 
@@ -194,18 +206,38 @@ function apply(svc: Svc, taskId: string, action: TriageAction, reason: string, v
   }
 }
 
+/** Not ready, nothing blocks it, and nobody wrote in its thread for `PARK_LIMIT_DAYS`. */
+function isParked(card: TriageCard, now: number): boolean {
+  if (card.blockedBy) return false;
+  const last = Date.parse(card.quietSince);
+  return Number.isFinite(last) && now - last >= PARK_LIMIT_DAYS * DAY_MS;
+}
+
+/** Archive first: if it refuses (a live card depends on this one), nothing is written and the card stays. */
+function archiveParked(svc: Svc, card: TriageCard, reason: string): void {
+  svc.archive({ taskId: card.id });
+  svc.addComment({
+    taskId: card.id, author: BY, kind: "service",
+    content: `Archived: ${PARK_LIMIT_DAYS} days in the backlog with no blocker, no wake date and no owner${reason ? ` (${reason})` : ""}. Restore it from the board archive when it is ready.`,
+  });
+}
+
 /** Sorts one board's backlog. Returns what moved; a model that cannot be asked leaves the cards where they are. */
 export async function triageBoard(db: Database, svc: Svc, boardId: string, deps: TriageDeps = {}): Promise<TriageReport> {
   const ask = deps.ask ?? makeTriageAsk();
   const commitOnMain = deps.commitOnMain ?? defaultCommitOnMain(db);
   const hasSecondModel = deps.hasSecondModel ?? (deps.ask ? () => true : () => providerHasSecondModel());
-  const report: TriageReport = { todo: 0, ask: 0, done: 0, stay: 0 };
+  const now = (deps.now ?? Date.now)();
+  const report: TriageReport = { todo: 0, ask: 0, done: 0, stay: 0, archived: 0 };
+  // A card with a wake date or an owning channel already said when or who: the triage does not touch it.
   const rows = db.query(
     `SELECT t.id, t.text, t.description, t.created_at AS createdAt,
-            (SELECT b.id FROM tasks b WHERE b.id = t.blocked_by_task_id AND b.status != 'done' AND b.archived = 0) AS blockedBy, t.parent_task_id AS parentTaskId
+            (SELECT b.id FROM tasks b WHERE b.id = t.blocked_by_task_id AND b.status != 'done' AND b.archived = 0) AS blockedBy, t.parent_task_id AS parentTaskId,
+            MAX(t.created_at, COALESCE((SELECT MAX(c.created_at) FROM task_comments c WHERE c.task_id = t.id AND c.author != ?), '')) AS quietSince
        FROM tasks t WHERE t.project_id = ? AND t.status = 'backlog' AND t.archived = 0
+        AND t.wake_at IS NULL AND t.channel_topic_id IS NULL
       ORDER BY t.created_at ASC LIMIT ?`,
-  ).all(boardId, MAX_CARDS_PER_BOARD) as TriageCard[];
+  ).all(BY, boardId, MAX_CARDS_PER_BOARD) as TriageCard[];
 
   for (let i = 0; i < rows.length; i += BATCH_SIZE) {
     const batch = rows.slice(i, i + BATCH_SIZE);
@@ -224,6 +256,11 @@ export async function triageBoard(db: Database, svc: Svc, boardId: string, deps:
           action = "stay"; reason = "looks done but no verified proof";
         }
         if (action === "ask" && !(v.question && v.options?.length)) { action = "stay"; reason = reason || "needs a person but no question was written"; }
+        if (action === "stay" && isParked(card, now)) {
+          archiveParked(svc, card, reason);
+          report.archived++;
+          continue;
+        }
         apply(svc, card.id, action, reason, v);
         report[action]++;
       } catch (e) {
