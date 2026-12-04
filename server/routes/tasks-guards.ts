@@ -20,6 +20,16 @@ import { getEligibleGlobalOrchestratorSessionBySessionKey, isGlobalOrchestratorS
 import { ERROR_STATUS, emitReviewReadyEdge, requestCardProcessStop } from "./tasks-shared";
 import type { TasksCore, TasksLate } from "./tasks-scope";
 
+/** Ceiling for a delivery step that has no poll leg of its own (user hook, worktree probe). */
+const DELIVERY_STEP_TIMEOUT_MS = 30_000;
+
+/** Resolves `"timeout"` when `work` is still running after `ms`; the work is left to finish alone. */
+async function withinDeadline<T>(work: Promise<T>, ms: number): Promise<T | "timeout"> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<"timeout">((resolve) => { timer = setTimeout(() => resolve("timeout"), ms); });
+  try { return await Promise.race([work, late]); } finally { clearTimeout(timer); }
+}
+
 export function createTasksGuards(core: TasksCore, late: TasksLate) {
   const { ctx, opts, svc, attempts, db, json, broadcastToAll, getTopicBySessionKey, isPathAllowed, dispatcher } = core;
   const { checksWaitSince, afterDelivery } = late;
@@ -501,24 +511,36 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
     // The command runs in the worktree of the card when there is one, else
     // in the repo root.
     if (opts?.hooks) {
-      const ref = opts.taskCheckoutRef ? await opts.taskCheckoutRef(taskId).catch(() => null) : null;
+      // A checkout lookup that hangs is treated like one that failed: no ref, the gate carries on.
+      const refOrLate = opts.taskCheckoutRef
+        ? await withinDeadline(opts.taskCheckoutRef(taskId).catch(() => null), opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS)
+        : null;
+      const ref = refOrLate === "timeout" ? null : refOrLate;
       const cwd = ref?.cwd
         ?? opts.repoRootFor?.({ taskId, projectId, assignedTopicId: reviewGateTask?.task.assignedTopicId ?? null })
         ?? "";
-      const verdict = await opts.hooks.run("task-deliver", {
+      const verdictOrLate = await withinDeadline(opts.hooks.run("task-deliver", {
         hook_event_name: "task-deliver",
         session_id: chat.sessionKey,
         cwd,
         task_id: taskId,
         project_id: projectId,
         commit: ref?.commit ?? null,
-      });
+      }), opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS);
+      if (verdictOrLate === "timeout") {
+        return json({ error: "the task-deliver hook is taking too long: set status='review' again in a minute", code: "review_step_timeout" }, 409);
+      }
+      const verdict = verdictOrLate;
       if (!verdict.ok) return json({ error: verdict.reason, code: "review_hook_refused" }, 409);
     }
 
     if (opts?.taskWorktreeDirtProbe) {
       try {
-        const probe = await opts.taskWorktreeDirtProbe(taskId);
+        const probeOrLate = await withinDeadline(opts.taskWorktreeDirtProbe(taskId), opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS);
+        if (probeOrLate === "timeout") {
+          return json({ error: "the worktree check is taking too long: set status='review' again in a minute", code: "review_step_timeout" }, 409);
+        }
+        const probe = probeOrLate;
         if (probe === null) {
           const hasBranch =
             !!reviewGateTask?.task.deliveryBranch ||
