@@ -8,7 +8,6 @@
  * keeps the cards of its project in that same order. Grouping never reorders.
  */
 import type { BoardTask } from '../../lib/board';
-import { waitOnPerson } from '../../../../shared/waits-on-person';
 
 export interface BoardLane {
   projectId: string;
@@ -22,22 +21,12 @@ export interface BoardLane {
 }
 
 /**
- * Does this board card wait for the person? The Plan's rule (`waitOnPerson`,
- * shared/waits-on-person.ts) read over what the card carries: its status and
- * stage, the human ask, a stop chip, the durable «unanswered question» flag.
- * Only the first 240 characters of the description travel with the card, so a
- * «waits for the person» line past them is seen by the Plan and not by the lane.
+ * Does this board card wait for the person? The server says so (`waitOnPerson`,
+ * shared/waits-on-person.ts): one rule over the whole text, never recomputed
+ * here over the 240-character preview.
  */
-export function taskWaitsOnPerson(task: BoardTask): boolean {
-  return waitOnPerson({
-    status: task.status,
-    stage: task.stage,
-    description: task.descriptionPreview ?? task.description,
-    human_ask: task.humanAsk,
-    dispatch_state: task.dispatchState,
-    dispatch_error: task.dispatchError,
-    awaitingAnswer: task.awaitingAnswer,
-  }, []) !== null;
+export function taskWaitsOnPerson(task: Pick<BoardTask, 'waitOnPerson'>): boolean {
+  return task.waitOnPerson != null;
 }
 
 /**
