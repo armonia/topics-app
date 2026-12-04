@@ -26,6 +26,7 @@ const T0 = Date.parse("2026-07-09T10:00:00.000Z");
 beforeEach(() => {
   db = freshDb();
   db.exec(readFileSync(join(import.meta.dir, "../db/migrations/20261125100000-board-backlog-triage.sql"), "utf8"));
+  db.exec(readFileSync(join(import.meta.dir, "../db/migrations/088-board-language.sql"), "utf8"));
   s = makeSvc(db);
 });
 
@@ -37,23 +38,22 @@ const commentsOf = (id: string) => (db.query("SELECT content FROM task_comments 
 const model = (verdicts: unknown[], verify = "YES"): TriageDeps["ask"] => async (_p, tier) => (tier === "triage" ? JSON.stringify(verdicts) : verify);
 
 describe("triageBoard", () => {
-  test("three cards: workable goes to todo, human decision asks and moves to review, done without proof stays", async () => {
+  test("three cards: workable goes to todo, human decision asks and stays in backlog, done without proof stays", async () => {
     const a = card("add a retry to the exporter");
     const b = card("pick a pricing tier for the new plan");
     const c = card("fix the typo in the footer");
     const ask = model([
       { id: a.id, action: "todo", reason: "plain code change" },
-      { id: b.id, action: "ask", reason: "spend", question: "Which tier?", options: ["Tier A", "Tier B"] },
+      { id: b.id, action: "ask", reason: "spend", question: "Which tier?" },
       { id: c.id, action: "done", reason: "I think it was fixed" },
     ]);
     const report = await triageBoard(db, s, PID, { now: () => T0, ask, commitOnMain: () => true });
     expect(report).toEqual({ todo: 1, ask: 1, done: 0, stay: 1, archived: 0 });
     expect(statusOf(a.id)).toBe("todo");
-    expect(statusOf(b.id)).toBe("review");
-    expect(commentsOf(b.id).filter((t) => t.includes("Which tier?")).length).toBe(1);
-    expect(commentsOf(b.id).join()).not.toContain("Consegna non leggibile");
-    const row = db.query("SELECT delivered_by, dispatch_state, human_ask FROM tasks WHERE id = ?").get(b.id) as Record<string, string | null>;
-    expect(row).toMatchObject({ delivered_by: "system", dispatch_state: "needs_input", human_ask: "Which tier?" });
+    expect(statusOf(b.id)).toBe("backlog");
+    expect(commentsOf(b.id).filter((t) => t === "Serve una persona: Which tier?").length).toBe(1);
+    expect(db.query("SELECT 1 FROM task_comments WHERE task_id = ? AND content LIKE '%review%'").get(b.id)).toBeNull();
+    expect(db.query("SELECT human_ask FROM tasks WHERE id = ?").get(b.id)).toEqual({ human_ask: null });
     expect((db.query("SELECT COUNT(*) AS n FROM approvals WHERE task_id = ?").get(b.id) as { n: number }).n).toBe(0);
     expect(statusOf(c.id)).toBe("backlog");
     expect(commentsOf(c.id).join()).toContain("no verified proof");
@@ -127,6 +127,16 @@ describe("the backlog is not a parking lot", () => {
     expect(archivedOf(old.id)).toBe(1);
   });
 
+  test("an ask card is never archived, not even 30 days later when the model now says stay", async () => {
+    const c = card("pick a pricing tier");
+    db.run("UPDATE tasks SET created_at = ? WHERE id = ?", [new Date(T0 - 30 * DAY).toISOString(), c.id]);
+    await triageBoard(db, s, PID, { now: () => T0, ask: model([{ id: c.id, action: "ask", reason: "spend", question: "Which tier?" }]) });
+    const report = await triageBoard(db, s, PID, { now: () => T0 + 30 * DAY, ask: stay([c.id]) });
+    expect(report.archived).toBe(0);
+    expect(archivedOf(c.id)).toBe(0);
+    expect(statusOf(c.id)).toBe("backlog");
+  });
+
   test("an open blocker keeps an old stay card", async () => {
     const blocker = s.create({ projectId: PID, text: "first", status: "todo" });
     const c = card("second", { blockedByTaskId: blocker.id });
@@ -146,6 +156,24 @@ describe("the backlog is not a parking lot", () => {
     expect(statusOf(later.id)).toBe("backlog");
     expect(statusOf(owned.id)).toBe("backlog");
     expect(archivedOf(owned.id)).toBe(0);
+  });
+});
+
+describe("prompt language", () => {
+  const promptFor = async (language: string | null) => {
+    db.run("INSERT OR IGNORE INTO board_settings (project_id) VALUES (?)", [PID]);
+    db.run("UPDATE board_settings SET language = ? WHERE project_id = ?", [language, PID]);
+    card("something");
+    let prompt = "";
+    await triageBoard(db, s, PID, { now: () => T0, ask: async (p) => { prompt = p; return "[]"; } });
+    return prompt;
+  };
+  test("asks for reason and question in the board language, Italian when empty", async () => {
+    expect(await promptFor("French")).toContain("in French.");
+    expect(await promptFor(null)).toContain("in Italian.");
+  });
+  test("says a technical choice is todo, not ask", async () => {
+    expect(await promptFor(null)).toContain("is NOT ask");
   });
 });
 
@@ -221,10 +249,10 @@ describe("who the history names", () => {
     expect(statusOf(c.id)).toBe("backlog");
   });
 
-  test("an ask goes through the service: the history records the move to review", async () => {
+  test("an ask goes through the service: the history has no status line at all", async () => {
     const b = card("pick a pricing tier");
-    await triageBoard(db, s, PID, { now: () => T0, ask: model([{ id: b.id, action: "ask", reason: "spend", question: "Which tier?", options: ["A", "B"] }]) });
-    expect(statusLines(b.id).some((l) => l.author === "backlog-triage" && l.content.includes("review"))).toBe(true);
+    await triageBoard(db, s, PID, { now: () => T0, ask: model([{ id: b.id, action: "ask", reason: "spend", question: "Which tier?" }]) });
+    expect(statusLines(b.id)).toEqual([]);
   });
 });
 
