@@ -12,6 +12,8 @@ import { INCOMPLETE_CARD_NOTICE_PREFIX, agentCardGaps } from "../../../shared/ag
 import { type WorkflowColumn, agentAskInThread } from "../../../shared/workflow";
 import { checkStage } from "../board-workflow";
 import { waitsLineAsk } from "../../../shared/waits-on-person";
+import { SYSTEM_ASK_CLASS, type AskClass } from "../../../shared/ask-class";
+import { resolveOwnerNames } from "../app-settings";
 import { UNASSIGNED_PROJECT_ID, AUTO_PROJECT_ID, TaskServiceError } from "./shared-constants";
 
 export type SharedCore = ReturnType<typeof createSharedCore>;
@@ -475,7 +477,7 @@ function getTaskRow(taskId: string): any {
   // Never an invented question: a card with no line and no declared move stays without one, so the auto-land
   // (which refuses a card that asks something) still takes a green invisible delivery.
   function reviewAskFallback(row: { description?: string | null }, hint?: string | null, description?: string | null): string | null {
-    const line = waitsLineAsk(description ?? row.description);
+    const line = waitsLineAsk(description ?? row.description, resolveOwnerNames());
     if (line) return line;
     if (hint && hint.trim()) return hint.trim().split("\n")[0]!.slice(0, 240);
     return null;
@@ -495,13 +497,14 @@ function getTaskRow(taskId: string): any {
    * changes something, like `update()`; the stage goes back to the plain
    * Review column.
    */
-  function writeSystemDeliveryAsk(taskId: string, humanAsk: string | null, fallback?: string | null): void {
+  function writeSystemDeliveryAsk(taskId: string, humanAsk: string | null, fallback?: string | null, askClass: AskClass | null = null): void {
     const row = getTaskRow(taskId);
     if (!row || row.parent_task_id) return;
     // A card that reaches the person says what it asks (10/11, `solido`: three cards in review with no question)
-    if (!humanAsk) humanAsk = reviewAskFallback(row, fallback);
+    // A question the server composes itself (the fallback) is `system`; the agent's own stays as it was declared.
+    if (!humanAsk) { humanAsk = reviewAskFallback(row, fallback); askClass = humanAsk ? SYSTEM_ASK_CLASS : null; }
     if (row.stage == null && row.human_ask == null && !humanAsk) return;
-    db.prepare("UPDATE tasks SET stage = NULL, human_ask = ? WHERE id = ?").run(humanAsk, taskId);
+    db.prepare("UPDATE tasks SET stage = NULL, human_ask = ?, human_ask_class = ? WHERE id = ?").run(humanAsk, humanAsk ? askClass : null, taskId);
   }
   return {
     agentAskOnThread,
