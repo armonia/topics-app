@@ -29,6 +29,13 @@ import { createHubLive } from "../lib/hub-live";
 import { configureHubProjectBudget } from "../usage/hub-project-budget";
 import { isThisServerPrimary } from "../lib/primary-role";
 import { createWaitingStore } from "../attention/waiting-items";
+import { collectNeedsYou, type NeedsYouCard } from "../attention/needs-you";
+import { createTaskService } from "../services/tasks";
+import { badgeCount } from "../attention/dock-badge";
+import { ageFinishedSubjects, listAttentionSnapshots, litSubjectCount, setBadgeSource, setClosed } from "../attention/store";
+import { createNeedsYouRouter } from "../routes/needs-you";
+import type { NeedsYouRow } from "../../shared/needs-you";
+import { resolveDockCount, resolveFinishedSeenAfterHours } from "../services/app-settings";
 import { createTerminalRouter, setTerminalBrowserCloser, retireTerminalSession } from "../routes/terminal";
 import { createStatusRouter } from "../routes/status";
 import { createMemoryRouter } from "../routes/memory";
@@ -58,7 +65,6 @@ import { tryGetProvider } from "../providers";
 import { sessionHasBackgroundWork } from "../providers/background-probes";
 import { configureNativeSubagents } from "../lib/native-subagents";
 import { defaultLifecycleHooks } from "../services/lifecycle-hooks";
-import { setClosed } from "../attention/store";
 import { topicSubject } from "../../shared/attention";
 import type { Complete } from "../services/voice-call/brain";
 import { revokeRemoteDelegatedCapability } from "../routes/machines";
@@ -189,6 +195,31 @@ export function bootRoutersFirst(scope: AfterTracker) {
 
   const hubRouter = createHubRouter(ctx, { live: hubLive, waiting });
   const usageRouter = createUsageRouter(ctx, { waiting });
+
+  // ONE list of what waits for a person, and the number the badges say (`dockCount`).
+  const needsYouList = (): NeedsYouRow[] => {
+    const service = createTaskService(ctx.db);
+    const cards: NeedsYouCard[] = [];
+    for (const status of ["review", "backlog", "todo", "in_progress"] as const) {
+      for (const t of service.list({ scope: "all", status })) {
+        if (t.waitOnPerson) cards.push({ id: t.id, text: t.text, waitOnPerson: t.waitOnPerson, humanAskClass: t.humanAskClass ?? null, since: t.reviewAt ?? t.updatedAt });
+      }
+    }
+    return collectNeedsYou({
+      cards, entries: waiting.list(), snapshots: listAttentionSnapshots(),
+      nameOf: (subject) => {
+        if (!subject.startsWith("topic:")) return null;
+        const row = ctx.db.query("SELECT name FROM topics WHERE id = ?").get(subject.slice("topic:".length)) as { name?: string } | null;
+        return row?.name ?? null;
+      },
+    });
+  };
+  const needsYouRouter = createNeedsYouRouter(ctx, { list: needsYouList });
+  setBadgeSource(() => badgeCount(resolveDockCount(), { lit: litSubjectCount(), needsYou: resolveDockCount() === "needs-you" ? needsYouList().length : 0 }));
+  // A finished subject nobody opens ages into seen, when the setting says so (0 = never).
+  setInterval(() => {
+    try { ageFinishedSubjects(resolveFinishedSeenAfterHours()); } catch (err) { console.warn("[attention] aging failed:", (err as Error)?.message || err); }
+  }, 10 * 60_000).unref();
 
   const authRouter = createAuthRouter(ctx, {
     onCapabilityRevoked: async (capabilityId) => {
@@ -458,5 +489,5 @@ export function bootRoutersFirst(scope: AfterTracker) {
     resumeSweepClock.nudge();
   }
 
-  return { DISPATCH_WORKSPACE_DIR, accountRouter, authRouter, billingRouter, branchesRouter, browserRouter, checkpointsRouter, contextPreviewRouter, contextRouter, cronRouter, dashboardRouter, dispatchExtraPaths, filesRouter, goalsRouter, hubRouter, identityByRequest, licenseRouter, licenzaSvc, listSelectableProjectDirs, mcpRouter, mediaRouter, memoryRouter, nudgeResumeSweep, orchestratorSessionsRouter, peopleRouter, planRouter, processesRouter, resumeSweepClock, retirementConsequences, sessionEnvironmentRouter, statusRouter, streamCatchupFrames, terminalRouter, topicsRouter, usageRouter, voiceBrainDoor, voiceRouter, webrtcBridge };
+  return { DISPATCH_WORKSPACE_DIR, accountRouter, authRouter, billingRouter, branchesRouter, browserRouter, checkpointsRouter, contextPreviewRouter, contextRouter, cronRouter, dashboardRouter, dispatchExtraPaths, filesRouter, goalsRouter, hubRouter, identityByRequest, licenseRouter, licenzaSvc, listSelectableProjectDirs, mcpRouter, mediaRouter, memoryRouter, nudgeResumeSweep, orchestratorSessionsRouter, peopleRouter, planRouter, processesRouter, resumeSweepClock, retirementConsequences, sessionEnvironmentRouter, statusRouter, streamCatchupFrames, terminalRouter, topicsRouter, usageRouter, needsYouRouter, voiceBrainDoor, voiceRouter, webrtcBridge };
 }
