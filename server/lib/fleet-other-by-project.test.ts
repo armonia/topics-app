@@ -1,3 +1,6 @@
+/**
+ * @covers KANBAN-OTHER-BY-PROJECT-01
+ */
 import { describe, expect, test } from "bun:test";
 import { projectForCwd, summarizeFleet, type PsRow } from "./fleet-summary";
 
