@@ -16,6 +16,7 @@
  */
 import type { AppContext, RouteHandler } from "../types";
 import { JobsError, type createJobsService } from "../schedule/jobs-service";
+import { readJsonObject } from "../lib/json-body";
 
 export interface StartsControl {
   pauseStarts(): void;
@@ -30,12 +31,7 @@ export function createScheduledJobsRouter(
   knownModels: () => Promise<string[]> = async () => [],
 ): RouteHandler {
   const { json } = ctx;
-  const body = async (req: Request): Promise<Record<string, unknown>> => {
-    try {
-      const parsed = await req.json();
-      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-    } catch { return {}; }
-  };
+  const body = readJsonObject;
   /** A model an agent job names must be one a provider lists: unknown = 400 with the name. */
   const checkModel = async (input: Record<string, unknown>) => {
     const model = (input.action as { model?: unknown } | undefined)?.model;
