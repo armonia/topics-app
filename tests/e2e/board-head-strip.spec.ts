@@ -172,7 +172,7 @@ test.describe('the head of the task drawer', () => {
     const panel = drawer.getByTestId('task-delivery-panel');
     await expect(panel).toBeVisible();
     expect((await box(panel.locator('xpath=..'))).height).toBeLessThanOrEqual(viewport.height * 0.45 + 1);
-    await expect(drawer.getByTestId('task-head-strip').getByTestId('task-approve')).toBeInViewport();
+    await expect(drawer.getByTestId('task-decision-dock').getByTestId('task-approve')).toBeInViewport();
   });
 });
 
