@@ -11,6 +11,8 @@
  * live in the `topicsCheck` app setting (JSON), and the default is empty and
  * works.
  */
+import { waitOnPerson } from "../../shared/waits-on-person";
+import { resolveOwnerNames } from "./app-settings";
 import type { Database } from "bun:sqlite";
 import { hostname } from "node:os";
 import { getAppSettings } from "./app-settings";
@@ -97,7 +99,7 @@ export function parseSettings(raw: string | null | undefined): TopicsCheckSettin
 
 export type StuckCause =
   | "person" | "chain-parked" | "hung-node" | "offline" | "seats" | "memory" | "stay-local" | "plan" | "spend" | "resources"
-  | "attempts" | "parent-review" | "parent-idle" | "no-project" | "missed-run" | "unknown";
+  | "attempts" | "parent-idle" | "no-project" | "missed-run" | "unknown";
 export interface StuckCard { id: string; status: "todo" | "in_progress"; hours: number; cause: StuckCause }
 export interface MachineSample { id: string; name: string; online: boolean; slots: number | null; cards: number; heartbeatAt: number }
 /** `silent`: the target machine was off and had not beaten since before the move. */
@@ -131,7 +133,7 @@ const MAX_CHAIN_DEPTH = 20;
 const ROLE_NOTE = /^[^a-z]{0,6}(padrone|coordinatore)\b/i; // allow-italian: the role words those notes open with
 /** The causes a queue reason names by itself, whatever else the card shows. */
 const CAUSE_OF_KIND: Partial<Record<QueueReasonKind, StuckCause>> = {
-  spend_cap: "spend", attempts: "attempts", parent_review: "parent-review", parent_idle: "parent-idle", no_project: "no-project",
+  spend_cap: "spend", attempts: "attempts", parent_idle: "parent-idle", no_project: "no-project",
 };
 
 /** An assignee that names the agent, not a person: the board writes it on cards it hands to an agent. */
@@ -148,12 +150,17 @@ interface TaskSampleRow {
   wait_source: string | null; wait_since: string | null; wait_reason: string | null;
   node_run_open: number | null; machine_id: string | null; stay_local: number | null; stay_local_until: string | null;
   parent_task_id: string | null; blocked_by_task_id: string | null;
-  human_ask: string | null; stage: string | null; assigned_to: string | null;
+  human_ask: string | null; human_ask_class: string | null; description: string | null; stage: string | null; assigned_to: string | null;
 }
 
 /** One reading of the database at `now`. Read-only. */
 export function sampleTopics(db: Database, now: number, t: Thresholds = DEFAULT_THRESHOLDS, localHost: string = hostname(), probe?: SampleProbe): Sample {
   const rows = db.query("SELECT * FROM tasks WHERE status IN ('todo', 'in_progress') AND archived = 0").all() as TaskSampleRow[];
+  // «Waits for a person» is the ONE rule (shared/waits-on-person.ts), not a read of `human_ask` here.
+  const ownerNames = resolveOwnerNames();
+  const waitsOnPerson = (r: TaskSampleRow): boolean => waitOnPerson({
+    status: r.status, stage: r.stage, description: r.description, human_ask: r.human_ask, human_ask_class: r.human_ask_class,
+  }, [], { ownerNames }) !== null;
   // Same predicate as the dispatcher: the machine-wide switch lives in app_settings and a board can only pause itself.
   const globalAuto = !!(db.query("SELECT auto_dispatch FROM app_settings LIMIT 1").get() as { auto_dispatch?: number | null } | null)?.auto_dispatch;
   const pausedBoards = new Set((db.query("SELECT project_id FROM board_settings WHERE dispatch_paused = 1").all() as { project_id: string }[]).map((r) => r.project_id));
@@ -286,7 +293,7 @@ export function sampleTopics(db: Database, now: number, t: Thresholds = DEFAULT_
       if (openRun && pinnedOff) { cause = "offline"; from = Math.max(from, pinned!.heartbeatAt); }
       else if (openRun && pinned && (r.dispatch_error === NODE_UNREACHABLE_ERROR || (now - pinned.heartbeatAt) / 60_000 >= t.nodeSilentMin)) cause = "hung-node";
       else continue;
-    } else if (r.human_ask?.trim() || r.stage === "human_review" || (r.status === "in_progress" && r.assigned_to && !AGENT_ASSIGNEE.test(r.assigned_to))) {
+    } else if (waitsOnPerson(r) || r.stage === "human_review" || (r.status === "in_progress" && r.assigned_to && !AGENT_ASSIGNEE.test(r.assigned_to))) {
       cause = "person";
     } else {
       if (probe) probe.reasons++;
@@ -331,7 +338,6 @@ export const CAUSE_TEXT: Record<StuckCause, string> = {
   spend: "il tetto di spesa tiene ferma la coda",
   resources: "il pavimento di disco o di RAM tiene ferma la coda",
   attempts: "tentativi esauriti: la card aspetta che qualcuno la rimetta in coda",
-  "parent-review": "il genitore è in revisione e i sottotask aspettano",
   "parent-idle": "il genitore è fermo e i sottotask non partono",
   "no-project": "la card non ha un progetto in cui girare",
   "missed-run": "la corsa programmata è passata senza partire",
