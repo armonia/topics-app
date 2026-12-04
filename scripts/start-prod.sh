@@ -332,6 +332,15 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
   # si aspetta che un ricarico basti: gli serviva invece un riavvio di launchd.
   # Una variabile TOLTA dal file resta comunque in questo ambiente fino al
   # prossimo avvio dello script: il source aggiunge, non azzera.
+  # BUN OPTIONS ONLY WHILE THE FILE ASKS FOR THEM (2026-12-04). A
+  # `BUN_OPTIONS=--cpu-prof` written there for a profiling session and then
+  # removed stayed in this shell (see above) and every relaunch after it ran
+  # under the CPU profiler. The profiler keeps every sampled stack until the
+  # process exits, and a sampled closure keeps its whole scope: the server grew
+  # ~150-500 MB a minute, 28 GB after 2.5 h, swap full. So the server never
+  # inherits BUN_OPTIONS: it gets TOPICS_SERVER_BUN_OPTIONS, cleared here before
+  # each source, which therefore lives exactly as long as its line in the file.
+  unset TOPICS_SERVER_BUN_OPTIONS
   if [ -f "$HOME/.topics-server-env" ]; then
     # shellcheck source=/dev/null
     source "$HOME/.topics-server-env" || echo "[start-prod] ~/.topics-server-env non si legge: tengo l'ambiente di prima"
@@ -340,7 +349,12 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
   # may pin another version, and a BUN written in the file does not win over it.
   BUN="$(pinned_bun)"
   _boot_t="$(date +%s)"
-  "$BUN" run "$APP_DIR/server.ts" &
+  if [ -n "${TOPICS_SERVER_BUN_OPTIONS:-}" ]; then
+    echo "[start-prod] server with BUN_OPTIONS='${TOPICS_SERVER_BUN_OPTIONS}' (from ~/.topics-server-env)"
+    env BUN_OPTIONS="$TOPICS_SERVER_BUN_OPTIONS" "$BUN" run "$APP_DIR/server.ts" &
+  else
+    env -u BUN_OPTIONS "$BUN" run "$APP_DIR/server.ts" &
+  fi
   SERVER_PID=$!
   echo "$SERVER_PID" > "$SERVER_PIDFILE"
   wait "$SERVER_PID"; code=$?
