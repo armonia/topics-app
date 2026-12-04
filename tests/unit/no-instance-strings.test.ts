@@ -45,7 +45,7 @@ const CLASSES: Record<string, RegExp> = {
     "g",
   ),
   harness: /\.claude\/jarvis/g,
-  account: /[\w.+-]+@(?!example\.|users\.noreply|noreply|localhost|[\w-]+\.service\b)[\w-]+\.[a-z]{2,}/gi,
+  account: /[\w.+-]+@(?!example\.|users\.noreply|noreply|localhost|[\w-]+\.(?:service|socket|timer|target|mount|path|slice)\b)[\w-]+\.[a-z]{2,}/gi,
   phone: /\+\d{10,13}\b/g,
   longId: /(?<![\w.])\d{17,19}(?![\w.])/g,
   ip: /(?<![\w.])(?!127\.|0\.0\.0\.0|255\.|192\.0\.2\.|198\.51\.100\.|203\.0\.113\.)(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.])/g,
@@ -147,6 +147,13 @@ describe("check:instance-strings", () => {
     const fake = { files: { "services/x.ts": countFile("host 8.8.4.4 tel +393331234567 /Users/zed/p", null) }, openspec: {} };
     const bad = compare(fake, { files: {}, openspec: {} });
     expect(bad.length).toBe(3);
+  });
+
+  test("systemd unit names are not accounts, a real address still is", () => {
+    const at = "@";
+    const units = ["ci-runner" + at + "l1.service", "quadra-runner" + at + "2.service", "x" + at + "y.timer"].join(" ");
+    expect(countFile(units, null).account).toBeUndefined();
+    expect(countFile("mario" + at + "azienda.it", null).account).toBe(1);
   });
 
 });
