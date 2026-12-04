@@ -6,6 +6,7 @@ import { SAME_TIP_BOUNCE_CAP, TaskServiceError, VISIBLE_PREVIEW_BOUNCE_CAP } fro
 import { type Task } from "../task-shapes";
 import { isDeliverySheetPath, isAutoCapturedPreview } from "../../../shared/media-kind";
 import { statSync } from "node:fs";
+import { VISIBLE_ROUTER_PIN_MARKER } from "../stay-local-sweep";
 
 /**
  * SQL for `past_delivery_branches` when `delivery_branch` is about to be
@@ -230,7 +231,7 @@ deliverToReviewBySystem(this: TaskService, { taskId, reason, cause, nextMove, un
           const nota = capped
             ? alreadyLocal
               ? "Card visibile (tocca client/src) ancora senza foto prima/dopo su questa macchina: resta in Todo in attesa, riprovo tra un'ora."
-              : `Card visibile (tocca client/src) senza foto prima/dopo dopo ${bounces} giri: i nodi senza browser non possono farla, quindi la instrado su questa macchina, che ha il browser.`
+              : `Card visibile (tocca client/src) senza foto prima/dopo dopo ${bounces} giri: i nodi senza browser non possono farla, quindi ${VISIBLE_ROUTER_PIN_MARKER}.`
             : "Card visibile (tocca client/src) senza foto prima/dopo: non entra in review così, torna in coda per un altro turno.";
           db.prepare(
             `UPDATE tasks SET assigned_topic_id = NULL, assigned_agent_id = NULL,
