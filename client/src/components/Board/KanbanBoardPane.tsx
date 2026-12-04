@@ -71,7 +71,7 @@ import { mergedParentMap } from '../../../../shared/project-family';
 import { MergedBoardsContext } from './mergedBoards';
 import { useCardBoardSettings } from '../../hooks/useCardBoardSettings';
 import { CREATED_FLASH_MS, PRIORITY_DOT, PRIORITY_LABEL, TOOLBAR_CONTROL_H, TOOLBAR_ICON_W, type BoardFilters, type LiveUsage, type OpenTask } from './constants';
-import { BOARD_PRESET_STORAGE_KEY, initialBoardFilters, taskMatchesFilters } from './taskFilter';
+import { BOARD_PRESET_STORAGE_KEY, initialBoardFilters, presetFilters, taskMatchesFilters } from './taskFilter';
 import { boardCollision } from './format';
 import { FloatingTaskComposer } from './FloatingTaskComposer';
 import { Card } from './Card';
@@ -325,6 +325,11 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     try { localStorage.setItem(storageKey, JSON.stringify({ ...filters, v: 2 })); } catch { /* private mode */ }
   }, [filters, storageKey]);
   const personName = useOwnerName();
+  // «Show all» on an empty «For you» column: the same as picking «All» in the bar.
+  const showAll = useCallback(() => {
+    try { localStorage.setItem(BOARD_PRESET_STORAGE_KEY, 'all'); } catch { /* private mode */ }
+    setFilters((f) => ({ ...f, ...presetFilters('all') }));
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -963,6 +968,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       onCardError={onCardError}
       onRefetch={refetch}
       onOpenTopic={onOpenTopic}
+      onShowAll={filters.forYou ? showAll : undefined}
       paneBoardId={projectId}
       paneSettings={settings}
       resolveSession={resolveSession}
