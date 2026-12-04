@@ -55,10 +55,11 @@ export function runProjectQuotaPauseSweep(db: Database, deps: ProjectQuotaSweepD
     if (!row.projectId) continue; // "outside projects": nothing to pause
     try {
       seen.add(row.projectId);
-      const t = reconcilePause(db, row.projectId, row.points24h, now);
-      if (t === "opened") deps.onPauseOpened?.(row.projectId, row.points24h, row.projectPath);
-      else if (t === "closed") deps.onPauseClosed?.(row.projectId, row.points24h, row.projectPath);
-      logBurnedSincePause(db, row.projectId, row.points24h, t, log);
+      // What the brake weighs is `measured24h` (the project's unit, without sessions outside Topics).
+      const t = reconcilePause(db, row.projectId, row.measured24h, now);
+      if (t === "opened") deps.onPauseOpened?.(row.projectId, row.measured24h, row.projectPath);
+      else if (t === "closed") deps.onPauseClosed?.(row.projectId, row.measured24h, row.projectPath);
+      logBurnedSincePause(db, row.projectId, row.measured24h, t, log);
     } catch (err) {
       log(`[project-quota] pause check failed for ${row.projectId}: ${(err as Error).message}`);
     }
