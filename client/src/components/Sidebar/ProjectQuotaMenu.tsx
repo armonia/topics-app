@@ -24,7 +24,7 @@ function stepLabel(unit: QuotaLimitUnit, v: number): string {
 }
 
 /** A limit set elsewhere (a stretch from the pause question) may sit between the fixed steps: keep it visible and marked, in order. */
-export function withCurrent(steps: ReadonlyArray<number | null>, current: number | null | undefined): ReadonlyArray<number | null> {
+function withCurrent(steps: ReadonlyArray<number | null>, current: number | null | undefined): ReadonlyArray<number | null> {
   if (current === null || current === undefined || steps.includes(current)) return steps;
   return [...steps, current].sort((a, b) => (a === null ? -1 : b === null ? 1 : a - b));
 }
