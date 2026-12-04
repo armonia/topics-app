@@ -56,7 +56,7 @@ describe("moveToTrash", () => {
   test("il file sparisce da dove stava", async () => {
     const dir = mkdtempSync(join(tmpdir(), "trash-test-"));
     // Hermetic trash root: the runner's home may sit on another filesystem or not exist.
-    const prevXdg = process.env.XDG_DATA_HOME;
+    const previousDataHome = process.env.XDG_DATA_HOME;
     process.env.XDG_DATA_HOME = join(dir, "xdg");
     const file = join(dir, `da-cestinare-${Date.now()}.txt`);
     writeFileSync(file, "contenuto\n");
@@ -69,8 +69,8 @@ describe("moveToTrash", () => {
     // prova il test su `moveToTrashDir`, dove la radice la scegliamo noi.
     if (r.target) rmSync(r.target, { force: true });
     rmSync(dir, { recursive: true, force: true });
-    if (prevXdg === undefined) delete process.env.XDG_DATA_HOME;
-    else process.env.XDG_DATA_HOME = prevXdg;
+    if (previousDataHome === undefined) delete process.env.XDG_DATA_HOME;
+    else process.env.XDG_DATA_HOME = previousDataHome;
   });
 });
 
