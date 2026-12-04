@@ -5,6 +5,7 @@
  * round stops calling it (a pin born after boot would then live until the next
  * restart). The boot cannot be imported by a test, so the wiring is read from
  * source: drop the step from the round and this goes red.
+ * @covers KANBAN-116
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
