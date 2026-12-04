@@ -4,7 +4,7 @@
  * is the rows of `/api/needs-you`, and until that list has been read the
  * ledger total stands, so the badge never flashes to zero on a reload.
  */
-export type DockCountMode = 'lit' | 'needs-you';
+import type { DockCountMode } from '../../../shared/needs-you';
 
 export function dockNumber(mode: DockCountMode, ledgerTotal: number, needsYouRows: number | null): number {
   if (mode === 'needs-you' && needsYouRows !== null) return needsYouRows;

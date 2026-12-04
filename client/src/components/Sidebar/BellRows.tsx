@@ -34,6 +34,16 @@ import { WARNING_TEXT, DANGER_TEXT, SUCCESS_TEXT } from '../../lib/popoverStyles
 import { useSharedNow } from '../../state/useSharedNow';
 import { Spinner } from '../Shared/Spinner';
 
+/** The «open» action of a bell row: one button for automation, place and task rows. */
+function OpenButton({ onOpen, target, label, className }: { onOpen: () => void; target: string; label: string; className: string }) {
+  return (
+    <button type="button" onClick={onOpen} className={className} data-testid="bell-open" data-target={target}>
+      {label}
+    </button>
+  );
+}
+
+
 addCatalogue('it', PROXY_EVENTS_IT);
 addCatalogue('en', PROXY_EVENTS_EN);
 
@@ -241,25 +251,9 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
           actions={(
             <>
               {item.automationKey ? (
-                <button
-                  type="button"
-                  onClick={() => { onNavigate?.(); openAutomation(item.automationKey!); }}
-                  className={button.primary}
-                  data-testid="bell-open"
-                  data-target="automation"
-                >
-                  {tr('bell.open')}
-                </button>
+                <OpenButton onOpen={() => { onNavigate?.(); openAutomation(item.automationKey!); }} target="automation" label={tr('bell.open')} className={button.primary} />
               ) : item.place ? (
-                <button
-                  type="button"
-                  onClick={() => { onNavigate?.(); openHubPlace(item.place!); }}
-                  className={button.primary}
-                  data-testid="bell-open"
-                  data-target={item.place.kind}
-                >
-                  {tr('bell.open')}
-                </button>
+                <OpenButton onOpen={() => { onNavigate?.(); openHubPlace(item.place!); }} target={item.place.kind} label={tr('bell.open')} className={button.primary} />
               ) : item.link && (
                 <a href={item.link} target="_blank" rel="noopener noreferrer" className={button.primary} data-testid="bell-open">{tr('bell.open')}</a>
               )}
@@ -304,9 +298,7 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
             </>
           )}
           actions={r.taskId ? (
-            <button type="button" onClick={() => { onNavigate?.(); openTaskInApp({ taskId: r.taskId! }); }} className={button.primary} data-testid="bell-open" data-target="task">
-              {tr('bell.open')}
-            </button>
+            <OpenButton onOpen={() => { onNavigate?.(); openTaskInApp({ taskId: r.taskId! }); }} target="task" label={tr('bell.open')} className={button.primary} />
           ) : r.link && /^https?:\/\//.test(r.link) ? (
             <a href={r.link} target="_blank" rel="noopener noreferrer" className={button.primary} data-testid="bell-open">{tr('bell.open')}</a>
           ) : undefined}

@@ -50,3 +50,6 @@ export function mergeNeedsYou(rows: readonly NeedsYouRow[]): NeedsYouRow[] {
     return (a.since ?? Number.MAX_SAFE_INTEGER) - (b.since ?? Number.MAX_SAFE_INTEGER);
   });
 }
+
+/** What the badges count: the lit subjects (default) or the rows of the needs-you list. */
+export type DockCountMode = "lit" | "needs-you";

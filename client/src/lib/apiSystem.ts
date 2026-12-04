@@ -212,6 +212,8 @@ export interface CliAgentPresence {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export interface AppBehaviorSettings {
+  dockCount: string | null;
+  finishedSeenAfterHours: number | null;
   aiProvider: string | null;
   claudeModel: string | null;
   claudeMaxTokens: number | null;
@@ -298,8 +300,6 @@ export interface AppBehaviorSettings {
   ownerNames: string | null;
   /** JSON list of ask classes; non-empty = a `human_ask` needs a class. `null` = none. */
   reservedAskClasses: string | null;
-  dockCount: string | null;
-  finishedSeenAfterHours: number | null;
 }
 
 /**
