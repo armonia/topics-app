@@ -27,7 +27,8 @@
  * IDEMPOTENT, twice over: a cleared card no longer matches the query, and a
  * card that already carries the sweep's own reason comment is skipped even if
  * somebody pinned it again afterwards. Re-pinning by hand is a person's call,
- * and the sweep must not undo it on the next boot.
+ * and the sweep must not undo it on the next pass. It runs at boot and then as
+ * a step of the self-check round (every 5 minutes).
  */
 import { namesMacOnlyPaths } from "./dispatch-overflow";
 
@@ -125,7 +126,14 @@ export const PERMANENT_PINS_SQL =
   "SELECT id, text, description FROM tasks WHERE stay_local = 1 AND stay_local_until IS NULL";
 
 /**
- * Applies `decideStayLocal` to every permanent pin on `db`.
+ * The pins the periodic sweep may lift: permanent, on a card that is only waiting (todo or backlog)
+ * and has no node run open. A card in work is never touched.
+ */
+export const SWEEPABLE_PINS_SQL =
+  `${PERMANENT_PINS_SQL} AND status IN ('todo', 'backlog') AND COALESCE(node_run_open, 0) = 0 AND COALESCE(archived, 0) = 0`;
+
+/**
+ * Applies `decideStayLocal` to every sweepable pin on `db`. A pin a person set is never lifted.
  *
  * Pure with respect to the rest of the server: no broadcast, no service
  * layer, no clock of its own (`now`/`generateId` are injected so a test is
@@ -133,12 +141,12 @@ export const PERMANENT_PINS_SQL =
  */
 export function runStayLocalSweep(
   db: StayLocalSweepDb,
-  opts: { generateId?: () => string; now?: () => string } = {},
+  opts: { generateId?: () => string; now?: () => string; onCleared?: (taskId: string) => void } = {},
 ): StayLocalSweepResult {
   const generateId = opts.generateId ?? (() => crypto.randomUUID());
   const now = opts.now ?? (() => new Date().toISOString());
 
-  const rows = db.query(PERMANENT_PINS_SQL).all() as {
+  const rows = db.query(SWEEPABLE_PINS_SQL).all() as {
     id: string;
     text: string | null;
     description: string | null;
@@ -152,6 +160,12 @@ export function runStayLocalSweep(
       .all(row.id) as { kind: string | null; content: string }[];
 
     if (comments.some((c) => c.content.startsWith(STAY_LOCAL_CLEARED_PREFIX))) {
+      result.skipped += 1;
+      continue;
+    }
+
+    // A pin a person set is theirs: only the dispatcher's own and the undated ones can be lifted.
+    if (classifyOrigin(comments) === "person") {
       result.skipped += 1;
       continue;
     }
@@ -172,6 +186,7 @@ export function runStayLocalSweep(
       [generateId(), row.id, decision.reason, stamp],
     );
     result.cleared += 1;
+    opts.onCleared?.(row.id);
   }
 
   return result;

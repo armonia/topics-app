@@ -82,6 +82,8 @@ export interface TasksRouterOpts {
    * Chi distrugge usa questa; chi solo consiglia usa `taskWorktreeDirt`.
    */
   taskWorktreeDirtProbe?: (taskId: string) => Promise<{ ok: boolean; paths: string[] } | null>;
+  /** Ceiling (ms) for the delivery steps with no poll leg: the user hook and the worktree probe. */
+  stepTimeoutMs?: number;
   /**
    * Il task ha (o ha avuto) un tentativo con worktree di ramo registrato?
    *
@@ -132,6 +134,8 @@ export interface TasksRouterOpts {
    * straight to the land queue as before.
    */
   integrationRepo?: (taskId: string) => Promise<string | null>;
+  /** Reads the checks the PR of a branch shows now; the real `gh` read by default. Tests inject it. */
+  readPrChecksNow?: (cwd: string, branch: string) => Promise<import("../services/pr-checks-reread").PrChecksNow>;
   /** Replaces the scheduled review's own doors (checkout and tests, the reviewer model, git proofs); absent = the real ones. */
   scheduledReviewDoors?: Partial<Pick<ScheduledReviewDeps, "inspect" | "sense" | "falseMainClaims" | "onMain">>;
   /**
