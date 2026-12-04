@@ -68,10 +68,15 @@ if ($Test) {
 }
 
 $jobs = @{}  # root pid -> job handle
+# Cost model: the old loop listed every process through WMI every 5 s (about 0.6 core
+# around the clock). Now the root lookup is a WQL query filtered by the service, the
+# liveness check is a plain Get-Process, and the full process list (needed only for
+# the handle cap) is read at most once per $HandleEvery seconds, and only while a card runs.
+$HandleEvery = 60; $lastHandleScan = [DateTime]::MinValue
+$rootFilter = "Name='claude.exe' OR Name='codex.exe' OR ExecutablePath LIKE '%\\claude\\versions\\%' OR ExecutablePath LIKE '%\\codex%'"
 Say "starting (cpu $CpuSeconds s/process, max handles $MaxHandles)"
 while ($true) {
-  $all = @(Get-CimInstance Win32_Process)
-  $roots = $all | Where-Object { ($_.ExecutablePath -match '\\claude\\versions\\|\\codex' -or $_.Name -match '^(claude|codex)\.exe$') }
+  $roots = @(Get-CimInstance Win32_Process -Filter $rootFilter)
   # a CLI that is the child of another CLI is already in its parent's jail
   $rootPids = @($roots | ForEach-Object { $_.ProcessId })
   foreach ($r in $roots) {
@@ -80,12 +85,18 @@ while ($true) {
     catch { $jobs[$r.ProcessId] = [IntPtr]::Zero; Say "not jailed pid $($r.ProcessId): $($_.Exception.Message)" }
   }
   foreach ($k in @($jobs.Keys)) {
-    if (-not ($all | Where-Object { $_.ProcessId -eq $k })) {
+    if (-not (Get-Process -Id $k -ErrorAction SilentlyContinue)) {
       if ($jobs[$k] -ne [IntPtr]::Zero -and [Jail]::Kill($jobs[$k])) { Say "card finished (pid $k): job terminated, grandchildren killed" }
-      $jobs.Remove($k); continue
+      $jobs.Remove($k)
     }
-    foreach ($d in (Descendants $k $all)) {
-      if ($d.HandleCount -gt $MaxHandles) { Stop-Process -Id $d.ProcessId -Force -ErrorAction SilentlyContinue; Say "killed $($d.Name) pid $($d.ProcessId): $($d.HandleCount) handles over $MaxHandles ($($d.CommandLine))" }
+  }
+  if ($jobs.Count -and ([DateTime]::Now - $lastHandleScan).TotalSeconds -ge $HandleEvery) {
+    $lastHandleScan = [DateTime]::Now
+    $all = @(Get-CimInstance Win32_Process)
+    foreach ($k in @($jobs.Keys)) {
+      foreach ($d in (Descendants $k $all)) {
+        if ($d.HandleCount -gt $MaxHandles) { Stop-Process -Id $d.ProcessId -Force -ErrorAction SilentlyContinue; Say "killed $($d.Name) pid $($d.ProcessId): $($d.HandleCount) handles over $MaxHandles ($($d.CommandLine))" }
+      }
     }
   }
   Start-Sleep 5

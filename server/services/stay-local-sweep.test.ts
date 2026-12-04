@@ -109,3 +109,22 @@ test("decideStayLocal: the kept line names the origin and writes nothing by itse
   expect(clear.verdict).toBe("clear");
   expect(clear.reason).toContain("pin messo da una persona");
 });
+
+test("the periodic sweep leaves alone a card in work, one with a run open and a pin a person set", () => {
+  const db = freshDb();
+  pin(db, "working", "Add a retry to the fetch helper");
+  db.run("UPDATE tasks SET status = 'in_progress' WHERE id = 'working'");
+  pin(db, "running", "Add a retry to the fetch helper");
+  db.run("UPDATE tasks SET node_run_open = 1 WHERE id = 'running'");
+  pin(db, "person", "Add a retry to the fetch helper");
+  db.run(
+    "INSERT INTO task_comments (id, task_id, author, content, created_at, kind) VALUES ('c1', 'person', 'system', '«Solo Mac», senza scadenza: ok', '2026-11-15T00:00:00Z', 'service')",
+  );
+  pin(db, "waiting", "Add a retry to the fetch helper");
+  const cleared: string[] = [];
+  const r = runStayLocalSweep(db, { onCleared: (id) => cleared.push(id) });
+  expect(r.cleared).toBe(1);
+  expect(cleared).toEqual(["waiting"]);
+  for (const id of ["working", "running", "person"]) expect(pinOf(db, id).stay_local).toBe(1);
+  expect(pinOf(db, "waiting").stay_local).toBe(0);
+});
