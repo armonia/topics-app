@@ -4,7 +4,7 @@
  * Il caso vero: due card su un progetto sono rimaste in `todo` dodici ore con
  * `dispatch_attempts = 0` e nessun errore. Non erano rotte: erano sottotask, e
  * il dispatcher non prende mai uno step. La spiegazione esisteva gia'
- * (`deriveQueueReason` ha il ramo `parent_review`, e viaggia nel payload di
+ * (`deriveQueueReason` ha il ramo `parent_idle`, e viaggia nel payload di
  * ogni figlio) ma non arrivava a nessuno schermo: uno step non compare in
  * nessuna colonna della board (le colonne sono `rootsOnly`), e nell'albero del
  * padre la riga non era nemmeno apribile.
@@ -23,9 +23,9 @@ import { subtaskQueueChip, subtaskOpenable, type BoardTask } from './board';
 import type { QueueReason } from '../../../shared/board';
 
 const reason = (over: Partial<QueueReason>): QueueReason => ({
-  kind: 'parent_review',
+  kind: 'parent_idle',
   tone: 'stalled',
-  key: 'board.queue.parentReview',
+  key: 'board.queue.parentIdle',
   ...over,
 } as QueueReason);
 
@@ -44,7 +44,7 @@ describe('subtaskQueueChip', () => {
     const chip = subtaskQueueChip(bareStep(reason({})));
     expect(chip).not.toBeNull();
     expect(chip!.tone).toBe('stalled');
-    expect(chip!.key).toBe('board.queue.parentReview');
+    expect(chip!.key).toBe('board.queue.parentIdle');
   });
 
   test('ogni altro tono resta muto: la visibilita\' non si compra col rumore', () => {
