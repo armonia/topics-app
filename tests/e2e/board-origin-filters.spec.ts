@@ -115,7 +115,9 @@ test.describe("Di chi è la card", () => {
 
     await expect(page.getByTestId("board-preset-mine")).toHaveAttribute("aria-checked", "true");
     await expect(cardOf(page, "mine")).toBeVisible();
-    for (const hidden of ["board", "running", "bare", "discord", "whatsapp", "cron"]) await expect(cardOf(page, hidden)).toHaveCount(0);
+    // «For you» passes the person's own cards in every column, in progress included.
+    await expect(cardOf(page, "running")).toBeVisible();
+    for (const hidden of ["board", "bare", "discord", "whatsapp", "cron"]) await expect(cardOf(page, hidden)).toHaveCount(0);
     await expect(cardOf(page, "mine").getByTestId("card-origin")).toHaveAttribute("data-owner", "me");
 
     await page.getByTestId("board-preset-all").click();
