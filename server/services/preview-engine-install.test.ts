@@ -1,3 +1,8 @@
+/**
+ * @covers KANBAN-119
+ *
+ * The WebKit install of the preview never hangs: stock installer deadline, then system extractor.
+ */
 import { afterEach, describe, expect, it } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
