@@ -119,11 +119,6 @@ test.describe("native browser pane, Downloads folder denied", () => {
   test("the finished entry says the folder was denied and where the file was saved, at every width", async ({ page, request }, testInfo) => {
     await seedBrowserPane(request);
     await fakeShellWithDeniedDownload(page);
-    // A phone opens with the topic list over the surface; the pane title sits
-    // under it. Start with the drawer collapsed, the state a phone pane is read in.
-    await page.addInitScript(() => {
-      try { localStorage.setItem("topics-mobile-drawer-collapsed", "1"); } catch { /* private mode */ }
-    });
     for (const width of [375, 768, 1440, 3440]) {
       await page.setViewportSize({ width, height: 900 });
       // A page of its own per width: the fake serves the download once per
@@ -131,6 +126,14 @@ test.describe("native browser pane, Downloads folder denied", () => {
       await goToApp(page);
       await expect.poll(() => downloadServed(page), { timeout: 30_000, message: `the pane drained its downloads at ${width}` }).toBe(true);
 
+      // A phone opens with the topic list over the surface and the pane title
+      // under it: tap the dimmed content beside the list, the way a person
+      // folds it away.
+      const drawer = page.locator('[aria-label="Topics sidebar"][data-drawer="open"]');
+      if (await drawer.count()) {
+        await page.locator('[data-sidebar-scrim][data-open="true"]').click({ position: { x: width - 12, y: 450 } });
+        await expect(drawer).toHaveCount(0, { timeout: 5_000 });
+      }
       const menu = await openDownloadsList(page);
       const entry = menu.getByTestId("browser-download-entry");
       await expect(entry).toHaveCount(1);
