@@ -257,7 +257,7 @@ async function autoDispatchBoard(s: ServerUnderTest, name: string): Promise<stri
 }
 
 async function createCard(s: ServerUnderTest, board: string, body: Record<string, unknown>): Promise<TaskView> {
-  return api<TaskView>(s, "POST", `/api/boards/${board}/tasks`, body);
+  return api<TaskView>(s, "POST", `/api/boards/${board}/tasks`, { kind: "product", ...body });
 }
 
 async function readCard(s: ServerUnderTest, card: TaskView): Promise<TaskView> {
