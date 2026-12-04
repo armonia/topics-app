@@ -205,3 +205,17 @@ un avvio e l'altro.
 #### Scenario: il bundle resta
 - **WHEN** l'anteprima riparte sulla stessa porta
 - **THEN** il bundle già costruito nella cartella radice non viene toccato
+
+### Requirement: GREP-GUARD-01 — Una ricerca ricorsiva su una cartella enorme viene respinta
+
+L'hook Bash `scripts/guard-recursive-grep.ts` SHALL uscire non-zero (2) su un
+`grep -r` la cui cartella supera 1 GB, indicando `memrecall`, e SHALL uscire 0
+su ogni altro comando, `memrecall` incluso.
+
+#### Scenario: grep ricorsivo sulla home
+- **WHEN** il comando è `grep -r foo ~`
+- **THEN** l'hook esce 2 con un messaggio che cita `memrecall`
+
+#### Scenario: memrecall
+- **WHEN** il comando è `memrecall foo`
+- **THEN** l'hook esce 0
