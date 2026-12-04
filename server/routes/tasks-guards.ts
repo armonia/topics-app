@@ -17,7 +17,7 @@ import { clampLegMs, createChecksGate } from "../services/checks-gate";
 import { checksLanes } from "./tasks-checks-delivery";
 import { type TaskAttempt } from "../services/task-attempts";
 import { getEligibleGlobalOrchestratorSessionBySessionKey, isGlobalOrchestratorSession } from "../services/global-orchestrator-session";
-import { ERROR_STATUS, captureWithin, emitReviewReadyEdge, requestCardProcessStop } from "./tasks-shared";
+import { ERROR_STATUS, captureWithin, announceDelivery, emitReviewReadyEdge, requestCardProcessStop } from "./tasks-shared";
 import type { TasksCore, TasksLate } from "./tasks-scope";
 
 /** Ceiling for a delivery step that has no poll leg of its own (user hook, worktree probe). */
@@ -769,13 +769,8 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
       if (prevStatus !== "done" && task.status === "done") requestCardProcessStop(opts, taskId);
       // The status is already written: a slow capture must not hold the answer, so it finishes on its own.
       // The status is already written: a slow capture must not hold the answer, so it finishes on its own.
-      const delivered = await captureWithin(captureDelivery(task, prevStatus), task, opts?.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS, (done) => {
-        broadcastToAll({ type: "task:updated", projectId, task: done });
-        if (done.status === "review" && prevStatus !== "review") void afterDelivery(projectId, taskId);
-      });
-      task = delivered.task;
-      broadcastToAll({ type: "task:updated", projectId, task });
-      if (!delivered.late && task.status === "review" && prevStatus !== "review") void afterDelivery(projectId, taskId);
+      task = await captureWithin(captureDelivery(task, prevStatus), task, opts?.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS,
+        (t) => announceDelivery(broadcastToAll, afterDelivery, projectId, prevStatus, t));
       // A registry-backed update changes a normal board card, not a parallel
       // status model. Preserve the board's queue accounting exactly: entering
       // Todo may be picked up by that board's configured dispatcher, while
