@@ -113,7 +113,7 @@ describe('origin filters', () => {
   const pass = (f: Partial<BoardFilters>) => all.map((t) => taskMatchesFilters(t, { ...NO_FILTERS, ...f }, { personName: ME }));
 
   test('«For you» keeps the card that asks, the person\'s own card even done, and drops the rest', () => {
-    const asks = task({ createdBy: 'agent:api', status: 'todo', humanAsk: 'ok?' } as Partial<BoardTask>);
+    const asks = task({ createdBy: 'agent:api', status: 'todo', humanAsk: 'ok?', waitOnPerson: { reason: 'human_ask' } } as Partial<BoardTask>);
     const mineDone = task({ createdBy: 'human', status: 'done' });
     const quiet = task({ createdBy: 'agent:api', status: 'todo' });
     const forYou = { ...NO_FILTERS, forYou: true };
