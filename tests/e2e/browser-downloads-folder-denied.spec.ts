@@ -36,9 +36,9 @@ hermetic(test);
 
 const CTX = "downloads-denied-probe";
 const PANE_ID = `browser:${CTX}`;
-const FILENAME = "quarterly-report.pdf";
+const FILE_NAME = "quarterly-report.pdf";
 /** Where the shell falls back to: the app's data folder of the test server. */
-const SAVED_PATH = join(testServerEnv().TOPICS_HOME, "downloads", FILENAME);
+const SAVED_PATH = join(testServerEnv().TOPICS_HOME, "downloads", FILE_NAME);
 /** `downloads.folderDenied`, in either language the test server may speak. */
 const DENIED_TEXT = /No access to the Downloads folder: saved in|Nessun accesso alla cartella Download: salvato in/;
 
@@ -79,7 +79,7 @@ async function fakeShellWithDeniedDownload(page: Page): Promise<void> {
       if (cmd.startsWith("browser_take_") || cmd === "browser_download_progress") return Promise.resolve([]);
       return Promise.resolve(null);
     };
-  }, { ctx: CTX, filename: FILENAME, savedPath: SAVED_PATH });
+  }, { ctx: CTX, filename: FILE_NAME, savedPath: SAVED_PATH });
 }
 
 const downloadServed = (page: Page) =>
@@ -151,7 +151,7 @@ test.describe("native browser pane, Downloads folder denied", () => {
       await expect(entry).toHaveCount(1);
       // Finished: the check mark, not the warning of a failed download.
       await expect(entry).toHaveAttribute("data-state", "completed");
-      await expect(entry.getByTestId("browser-download-item")).toHaveText(FILENAME);
+      await expect(entry.getByTestId("browser-download-item")).toHaveText(FILE_NAME);
       await expect(entry.getByText(DENIED_TEXT), `the denied folder is said at ${width}`).toBeVisible();
       await expect(entry).toContainText(SAVED_PATH);
       await testInfo.attach(`downloads-denied-${width}`, {
