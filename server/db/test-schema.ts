@@ -323,7 +323,9 @@ export const APP_SETTINGS_DDL = `CREATE TABLE IF NOT EXISTS app_settings (
   time_zone TEXT,
   task_subagent_model TEXT,
   owner_names_json TEXT,
-  reserved_ask_classes_json TEXT
+  reserved_ask_classes_json TEXT,
+  dock_count TEXT,
+  finished_seen_after_hours INTEGER
 );
 INSERT OR IGNORE INTO app_settings (id, auto_dispatch) VALUES (1, 0);`;
 
