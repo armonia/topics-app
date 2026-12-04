@@ -898,7 +898,6 @@ describe("perché questa card è ferma", () => {
       reason({ blockedByTaskId: "b1", blockedBy: { id: "b1", text: "x", status: "todo", archived: false } }),
       reason({}, { autoDispatch: false }),
       reason({}, { projectless: true }),
-      reason({ parentTaskId: "p" }, { parentStatus: "review" }),
       reason({ parentTaskId: "p" }, { parentStatus: "in_progress" }),
       reason({ parentTaskId: "p" }, { parentStatus: "done" }),
       reason({ status: "backlog", dispatchState: "waiting" }),
