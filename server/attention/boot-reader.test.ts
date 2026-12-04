@@ -244,6 +244,29 @@ describe("review parity: Kanban, tab, tray, attention and Plan count the same ca
   });
 });
 
+describe("boot read follows the same waitOnPerson as the live card-sync", () => {
+  test("a failed or blocked park and a review held by the reviewer stay dark; a waited-out park lights", () => {
+    const db = freshDb();
+    db.run(PLAN_HIERARCHY_DDL);
+    const now = new Date().toISOString();
+    const insertCard = db.query("INSERT INTO tasks (id, project_id, text, status, dispatch_state, dispatch_error, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)");
+    insertCard.run("pf", "pr", "failed park", "backlog", "failed", "no worktree", now, now);
+    insertCard.run("pb", "pr", "blocked park", "backlog", "blocked", "setup", now, now);
+    insertCard.run("pw", "pr", "waited out", "backlog", "waited_out", "nobody answered", now, now);
+    insertCard.run("rv", "pr", "plain review", "review", null, null, now, now);
+    const reader = attentionBootReader({ ...sources(), db: db as AttentionBootSources["db"] });
+    const got = reader.cards!().map((c) => `${c.taskId}:${c.status}`).sort();
+    const service = createTaskService(db);
+    const expected = ["pf", "pb", "pw", "rv"]
+      .filter((id) => service.get(id)?.task.waitOnPerson)
+      .map((id) => `${id}:${id === "rv" ? "review" : "parked"}`).sort();
+    expect(got).toEqual(expected);
+    expect(got).toContain("pw:parked");
+    expect(got).not.toContain("pf:parked");
+    expect(got).not.toContain("pb:parked");
+  });
+});
+
 describe("a restart while a chat waits on its sub-agents (BGVIS-10)", () => {
   const child = (at: string) => ({ subagent: { kind: "subagent", label: "spawn_agent", startedAt: at } });
 
