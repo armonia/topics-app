@@ -33,6 +33,9 @@
  * belongs to a card's own topic is the card, never a chat.
  */
 import type { Database } from "bun:sqlite";
+import { waitOnPerson } from "../../shared/waits-on-person";
+import { readWorkflowRules } from "./board-workflow";
+import { resolveOwnerNames } from "./app-settings";
 import type { MachineAgentItem, MachineAgentState, MachineAgents } from "../../shared/machine-overview";
 import { isPlanWaitReason } from "../../shared/provider-hold";
 import { projectLabel } from "../../shared/project-label";
@@ -55,6 +58,13 @@ interface TaskRow {
   dispatch_state: string | null;
   dispatch_error: string | null;
   human_ask: string | null;
+  human_ask_class: string | null;
+  stage: string | null;
+  /** The description, only when it holds a waits line (the rest of it is not read). */
+  description_waits: string | null;
+  delivery_commit: string | null;
+  ai_review_person_commit: string | null;
+  ai_review_reminded_at: string | null;
   in_progress_at: string | null;
   review_at: string | null;
   updated_at: string;
@@ -71,6 +81,8 @@ interface TopicRow {
 
 export interface MachineAgentsInput {
   db: Database;
+  /** The names a waits line may carry; omitted = the `ownerNames` setting. */
+  ownerNames?: readonly string[];
   /** Every machine the overview lists; `baseUrl` null = this computer under an older hostname. */
   machines: Array<{ id: string; baseUrl: string | null }>;
   localId: string | null;
@@ -136,9 +148,22 @@ export function readMachineAgents(input: MachineAgentsInput): Map<string, Machin
   const names = buildProjectNames(registered);
   const nameByBoard = new Map([...names].map(([id, entry]) => [id, entry.name]));
 
+  const ownerNames = input.ownerNames ?? resolveOwnerNames();
+  const reviewMinutes = new Map<string, number>();
+  const reviewMinutesOf = (projectId: string): number => {
+    let m = reviewMinutes.get(projectId);
+    if (m === undefined) {
+      try { m = readWorkflowRules(db, projectId).scheduledReviewMinutes; } catch { m = 0; }
+      reviewMinutes.set(projectId, m);
+    }
+    return m;
+  };
+
   const rows = db.prepare(
     `SELECT t.text, t.status, t.project_id, t.machine_id, t.dispatch_state, t.dispatch_error,
-            t.human_ask, t.in_progress_at, t.review_at, t.updated_at, t.created_by_topic_id, t.assigned_topic_id
+            t.human_ask, t.human_ask_class, t.stage, t.delivery_commit, t.ai_review_person_commit, t.ai_review_reminded_at,
+            CASE WHEN t.description LIKE '%aspetta:%' THEN t.description END AS description_waits,
+            t.in_progress_at, t.review_at, t.updated_at, t.created_by_topic_id, t.assigned_topic_id
        FROM tasks t
       WHERE t.archived = 0 AND t.status IN ('todo', 'in_progress', 'review')`,
   ).all() as TaskRow[];
@@ -151,7 +176,15 @@ export function readMachineAgents(input: MachineAgentsInput): Map<string, Machin
     const machine = where(r.machine_id);
     const project = r.project_id ? projectLabel(r.project_id, nameByBoard) : NO_PROJECT;
     const title = shortTitle(r.text, "Card senza titolo");
-    const asks = !!r.human_ask?.trim() || r.dispatch_state === "needs_input";
+    // The ONE rule of «waits for a person» (shared/waits-on-person.ts): a question, an ask or a waits line is a
+    // person's ask; a review nobody asked anything on is just a review.
+    const waits = waitOnPerson({
+      status: r.status, stage: r.stage, description: r.description_waits, human_ask: r.human_ask, human_ask_class: r.human_ask_class,
+      dispatch_state: r.dispatch_state, dispatch_error: r.dispatch_error, reviewAt: r.review_at, lastPassAt: r.ai_review_reminded_at,
+      reviewIntervalMinutes: r.status === "review" ? reviewMinutesOf(r.project_id) : 0,
+      reviewVerdictPerson: !!r.ai_review_person_commit && r.ai_review_person_commit === r.delivery_commit,
+    }, [], { ownerNames, now });
+    const asks = (waits !== null && waits.reason !== "review" && waits.reason !== "parked") || r.dispatch_state === "needs_input";
     const item = (state: MachineAgentState, sinceIso: string | null, listed = true): MachineAgentItem | null =>
       listed ? { title, project, state, since: ms(sinceIso) ?? ms(r.updated_at) } : null;
 
