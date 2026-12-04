@@ -260,6 +260,19 @@ export TOPICS_PUBLIC_DIR="${TOPICS_PUBLIC_DIR:-}"
 mkdir -p "$DATA_DIR" "$TOPICS_HOME" "$APP_DATA_DIR" "$HOME"
 
 cd "$REPO_ROOT"
+# A test server must not outlive its run. A card that ends without cleaning up
+# (killed, crashed, session cut) left servers alive for days, 16.7 GB in all.
+# `exec` keeps this PID, so a detached sleeper can end the server after a fixed
+# lifetime. It checks the command line before the kill, so a reused PID is safe.
+# 0 turns it off; the default is far above any single e2e run.
+MAX_AGE_SEC="${TOPICS_TEST_SERVER_MAX_AGE_SEC:-10800}"
+if [ "$MAX_AGE_SEC" -gt 0 ] 2>/dev/null; then
+  SERVER_PID=$$
+  ( sleep "$MAX_AGE_SEC"
+    if ps -p "$SERVER_PID" -o command= 2>/dev/null | grep -q "start-test-server"; then
+      kill -TERM "$SERVER_PID" 2>/dev/null
+    fi ) </dev/null >/dev/null 2>&1 &
+fi
 # The argument is a name tag, and server.ts ignores it: after `exec` this
 # script's name is gone from the process, and the tests' port guard
 # (tests/e2e/helpers/port-guard.ts) kills a listener only if it is a test server.
