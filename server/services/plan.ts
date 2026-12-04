@@ -15,10 +15,12 @@ import { sortProjectGroups } from "../../shared/project-order";
 import { awaitsHuman } from "../../shared/workflow";
 import { isGroupingParent } from "../../shared/grouping-parent";
 import { waitOnPerson } from "../../shared/waits-on-person";
+import { readWorkflowRules } from "./board-workflow";
+import { resolveOwnerNames } from "./app-settings";
 import { findDuplicateGroups } from "../../shared/task-similarity";
 import {
   PLAN_SOURCE_KINDS,
-  type PlanActivity, type PlanArea, type PlanCard, type PlanCounts, type PlanMilestone, type PlanNeed, type PlanProgress,
+  type PlanActivity, type PlanArea, type PlanCard, type PlanCounts, type PlanMilestone, type PlanProgress,
   type PlanProject, type PlanSignal, type PlanSource, type PlanSourceKind, type PlanTree,
 } from "../../shared/plan";
 
@@ -36,26 +38,13 @@ interface TaskRow {
   assigned_topic_id: string | null; origin_topic_id: string | null;
   delivery_branch: string | null; delivery_commit: string | null; checks_state: string | null;
   updated_at: string; created_at: string; parent_task_id?: string | null;
-  description?: string | null; stage?: string | null; human_ask?: string | null;
+  description?: string | null; stage?: string | null; human_ask?: string | null; human_ask_class?: string | null;
+  review_at?: string | null; ai_review_reminded_at?: string | null; ai_review_person_commit?: string | null;
   dispatch_state?: string | null; dispatch_error?: string | null; dispatch_attempts?: number | null;
   in_progress_at?: string | null; delivered_by?: string | null; delivered_reason?: string | null; landing_state?: string | null;
 }
 
 interface CommentRow { task_id: string; content: string; kind: string | null; author: string | null; message_id: string | null; quiet: number | null }
-
-/**
- * Does this open card need the person, and why? The rule is `waitOnPerson`
- * (shared/waits-on-person.ts), the same for every reader.
- */
-export function needOf(
-  t: Pick<TaskRow, "id" | "text" | "status" | "description" | "stage" | "human_ask" | "dispatch_state" | "dispatch_error">,
-  comments: readonly CommentRow[],
-): PlanNeed | null {
-  const w = waitOnPerson(t, comments.map((c) => ({
-    content: c.content, kind: c.kind, author: c.author, messageId: c.message_id, quiet: !!c.quiet,
-  })));
-  return w ? { taskId: t.id, text: t.text, ...w } : null;
-}
 
 /**
  * The header state of a group of cards, with the Kanban's rules. «At work»
@@ -130,7 +119,7 @@ const toSource = (r: SourceRow): PlanSource => ({ id: r.id, kind: r.kind, label:
 
 export function buildPlan(
   db: Database,
-  opts: { projectId?: string; includeDone?: boolean; now?: number; knownDirs?: readonly string[] } = {},
+  opts: { projectId?: string; includeDone?: boolean; now?: number; knownDirs?: readonly string[]; ownerNames?: readonly string[] } = {},
 ): PlanTree {
   const nowMs = opts.now ?? Date.now();
   const includeDone = !!opts.includeDone;
@@ -140,7 +129,7 @@ export function buildPlan(
   const tasks = db.query(
     `SELECT id, project_id, text, status, assigned_topic_id, origin_topic_id, delivery_branch,
             delivery_commit, checks_state, updated_at, created_at, parent_task_id,
-            description, stage, human_ask, dispatch_state, dispatch_error, dispatch_attempts,
+            description, stage, human_ask, human_ask_class, review_at, ai_review_reminded_at, ai_review_person_commit, dispatch_state, dispatch_error, dispatch_attempts,
             in_progress_at, delivered_by, delivered_reason, landing_state
        FROM tasks WHERE archived = 0 ${where}`,
   ).all(...params) as TaskRow[];
@@ -155,6 +144,24 @@ export function buildPlan(
         WHERE task_id IN (${chunk.map(() => "?").join(",")}) ORDER BY created_at, rowid`,
     ).all(...chunk) as CommentRow[];
     for (const c of rows) commentsOf.set(c.task_id, [...(commentsOf.get(c.task_id) ?? []), c]);
+  }
+  // A project with a card that waits for a person goes first: the ONE rule (`waitOnPerson`), read over the rows.
+  const ownerNames = opts.ownerNames ?? resolveOwnerNames();
+  const reviewMinutes = new Map<string, number>();
+  const reviewMinutesOf = (projectId: string): number => {
+    let m = reviewMinutes.get(projectId);
+    if (m === undefined) { try { m = readWorkflowRules(db, projectId).scheduledReviewMinutes; } catch { m = 0; } reviewMinutes.set(projectId, m); }
+    return m;
+  };
+  const waitingProjects = new Set<string>();
+  for (const t of tasks) {
+    if (t.status === "done" || waitingProjects.has(t.project_id)) continue;
+    const w = waitOnPerson({
+      ...t, reviewAt: t.review_at, lastPassAt: t.ai_review_reminded_at,
+      reviewIntervalMinutes: t.status === "review" ? reviewMinutesOf(t.project_id) : 0,
+      reviewVerdictPerson: !!t.ai_review_person_commit && t.ai_review_person_commit === t.delivery_commit,
+    }, (commentsOf.get(t.id) ?? []).map((c) => ({ content: c.content, kind: c.kind, author: c.author, messageId: c.message_id, quiet: !!c.quiet })), { ownerNames, now: nowMs });
+    if (w) waitingProjects.add(t.project_id);
   }
   const areas = db.query(
     `SELECT id, project_id, name, position FROM plan_areas ${opts.projectId ? "WHERE project_id = ?" : ""} ORDER BY position, created_at`,
@@ -341,14 +348,11 @@ export function buildPlan(
     const openCards = everything.filter((c) => c.status !== "done");
     const openIds = new Set(openCards.map((c) => c.id));
     const isBoardCard = (c: { parentTaskId?: string | null }) => !c.parentTaskId || !openIds.has(c.parentTaskId);
-    const needsYou = (byProject.get(pid) ?? [])
-      .map((t) => needOf(t, commentsOf.get(t.id) ?? []))
-      .filter((x): x is PlanNeed => !!x);
     return {
       projectId: pid, name: formatProjectFamilyLabel(projectFamilyLabel(pid, projectParent, projectNameOf)), path: projectNames.get(pid)?.path ?? null,
       openCount: openCards.filter(isBoardCard).length,
       openSubCount: openCards.filter((c) => !isBoardCard(c)).length,
-      progress: progressOf(everything), activity: activityOf(everything), needsYou, areas: projectAreas,
+      progress: progressOf(everything), activity: activityOf(everything), areas: projectAreas,
       unplaced: { progress: progressOf(unplacedAll), tasks: unplacedByProject.get(pid) ?? [] },
     };
   });
@@ -359,7 +363,7 @@ export function buildPlan(
   const projects = sortProjectGroups(
     built.filter((p) => includeDone || p.openCount + p.openSubCount > 0 || p.areas.length > 0),
     (p) => p.name,
-    (p) => p.needsYou.length > 0,
+    (p) => waitingProjects.has(p.projectId),
   );
   return { projects, includeDone };
 }
