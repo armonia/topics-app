@@ -2,15 +2,26 @@
  * A card that reaches review asks the person something (10/11, `solido`: three cards in review with no human_ask).
  * @covers KANBAN-102
  */
-import { test, expect } from "bun:test";
+import { test, expect, beforeAll, afterAll } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { closeDatabase, initDatabase } from "../db";
+import { updateAppSettings } from "./app-settings";
 import { freshDb, svc, PID } from "./tasks-test-db";
+
+let home = "";
+beforeAll(() => { home = mkdtempSync(join(tmpdir(), "review-ask-")); initDatabase(home); });
+afterAll(() => { closeDatabase(); rmSync(home, { recursive: true, force: true }); });
 
 const setup = () => { const db = freshDb(); return { db, s: svc(db) }; };
 
-test("a card moved into review by the API takes the «aspetta: attilio» line as its question", () => {
+test("a card moved into review by the API takes the «aspetta: <owner>» line as its question", () => {
   const { s } = setup();
-  const t = s.create({ projectId: PID, text: "nuvola", status: "todo", createdBy: "agent:api", description: "aspetta: attilio — ok a vista sul video?" });
+  updateAppSettings({ ownerNames: '["Dora"]' });
+  const t = s.create({ projectId: PID, text: "nuvola", status: "todo", createdBy: "agent:api", description: "aspetta: Dora — ok a vista sul video?" });
   const r = s.update({ taskId: t.id, actor: "human", by: "api", patch: { status: "review" } });
+  updateAppSettings({ ownerNames: null });
   expect(r.humanAsk).toBe("ok a vista sul video?");
 });
 

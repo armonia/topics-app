@@ -2,6 +2,24 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.65 — 2026-12-04
+
+### Sotto il cofano
+- Runner fissi: copia tra file system diversi accettata nel test, libssl-dev e pkg-config nel provisioning
+
+## 2.5.64 — 2026-12-04
+
+### Sotto il cofano
+- **e2e** · aggiorna durate shard dal nightly del 2026-12-04 [skip ci]
+- Rilancia la CI: rossi del runner (zip mancante, tempi del filesystem, latenza), non del codice
+- Catchup con id già presente sostituisce in posto invece di duplicare
+- usa applyCatchupToMessages nel gestore
+- boot-reader legge waitOnPerson come card-sync (parcheggi failed/blocked e review del revisore restano spenti al riavvio)
+- la lista non scansiona le descrizioni quando ownerNames è vuoto (latenza rotta)
+- hub-tutto-in-topics: lo stato torna con la misura (C1 e C2 già fatti, R3 a 7 letture su 10)
+- Test dei file di sistema indipendenti dal clock e dall'ambiente del runner (icona, trascrizioni, cestino, zip)
+- Rinomina variabile di test
+
 ## 2.5.63 — 2026-12-04
 
 ### Sotto il cofano
@@ -22,8 +40,22 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Smistamento del backlog: niente parcheggi
 - Nodo fisso: un job CI non sopravvive più a se stesso (#2301)
 - Topics a riposo: server senza tre letture pesanti a ogni giro (#2304)
+- l'handle della status item si prende solo dal main thread (crash NSStatusBar)
+- Server di prova delle card: vita massima di 3 ore e pulizia degli orfani bun dopo 2 ore
+- Requisito E2E-ISO-02 per la vita massima del server di prova
+- Cancello istanze: i nomi di unita systemd (x@y.service) non sono account
 - Ratchet account: i nomi delle unità systemd non sono indirizzi email
+- Ratchet stringhe d'istanza: i nomi di unità systemd non sono account
+- Test vita massima: socket nella cartella di prova, niente scritture in /tmp
+- una sola regola waitOnPerson, ownerNames, classi di human_ask
+- merge main, schema condiviso human_ask_class, baseline bloat
+- baseline bloat per tool-catalog
+- Rilancia la CI: rossi dal runner (latenza rotte e test di tmp), non dal codice
+- Gate instance-strings: i nomi di unita systemd non sono account
 - Server a 28 GB: start-prod non passa più al server un BUN_OPTIONS rimasto nella shell (#2313)
+- any e lingua UI per i cancelli CI
+- un turno staccato finito senza conversazione non abbatte più il server
+- test allineati alla regola unica (waitOnPerson, parcheggio per persona)
 
 ## 2.5.62 — 2026-12-03
 
