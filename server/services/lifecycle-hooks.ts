@@ -104,12 +104,18 @@ export type HookOutcome =
   | { ok: true; continueWith?: string; updatedInput?: Record<string, unknown> }
   | { ok: false; reason: string };
 
-/** The rewritten input a `pre-tool` hook printed (Claude Code's shape), or undefined. */
-export function updatedInputFromStdout(stdout: string): Record<string, unknown> | undefined {
+/** Stdout as exactly one JSON object, or undefined. */
+function stdoutObject(stdout: string): Record<string, unknown> | undefined {
   const text = stdout.trim();
   if (!text.startsWith("{") || !text.endsWith("}")) return undefined;
   let parsed: unknown;
   try { parsed = JSON.parse(text); } catch { return undefined; }
+  return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : undefined;
+}
+
+/** The rewritten input a `pre-tool` hook printed (Claude Code's shape), or undefined. */
+export function updatedInputFromStdout(stdout: string): Record<string, unknown> | undefined {
+  const parsed = stdoutObject(stdout);
   const input = (parsed as { hookSpecificOutput?: { updatedInput?: unknown } } | null)?.hookSpecificOutput?.updatedInput;
   if (!input || typeof input !== "object" || Array.isArray(input)) return undefined;
   return input as Record<string, unknown>;
@@ -122,11 +128,8 @@ export function updatedInputFromStdout(stdout: string): Record<string, unknown> 
  * for another tool, must not buy a turn by accident.
  */
 export function continuationFromStdout(stdout: string): string | undefined {
-  const text = stdout.trim();
-  if (!text.startsWith("{") || !text.endsWith("}")) return undefined;
-  let parsed: unknown;
-  try { parsed = JSON.parse(text); } catch { return undefined; }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+  const parsed = stdoutObject(stdout);
+  if (!parsed) return undefined;
   const { decision, reason } = parsed as { decision?: unknown; reason?: unknown };
   if (decision !== "block" || typeof reason !== "string" || reason.trim() === "") return undefined;
   return reason.trim();
