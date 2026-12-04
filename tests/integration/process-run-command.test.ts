@@ -160,7 +160,9 @@ async function finishTurn(text = "ok") {
 async function wakesAfterTurn(topic: Topic): Promise<number> {
   if (bench.ctx.activeStreams.has(topic.sessionKey)) await finishTurn("closing");
   let idle = false;
-  void processExitWakesIdle().then(() => { idle = true; });
+  // Only this topic's chain: a wake parked on another topic's open turn would
+  // otherwise hold this wait for the whole `until` budget.
+  void processExitWakesIdle(topic.id).then(() => { idle = true; });
   await until(() => idle || exitRows(topic.sessionKey).length > 0);
   const n = exitRows(topic.sessionKey).length;
   if (n) {
@@ -244,6 +246,28 @@ describe("the end of a command reaches the topic that launched it", () => {
   // wait_for_process of the same turn hands it the outcome. The wake stayed
   // owed: after the turn a second turn opened on an outcome the agent already
   // had, and a card waited for it.
+  // A wake parked on a topic whose turn is still open must not hold the check
+  // of an unrelated topic: the idle wait of that check is per topic.
+  test("a wake parked on another topic's open turn does not hold this topic's check", async () => {
+    const stuck = newTopic();
+    const topic = newTopic();
+    try {
+      await openTurn(stuck, "keep working");
+      const parked = await runCommand(stuck, "exit 0");
+      await until(async () => (await scriptRow(parked.processId))?.status !== "running");
+      await openTurn(topic, "run it and wait");
+      const { processId } = await runCommand(topic, "echo mine; exit 0");
+      await until(async () => (await scriptRow(processId))?.status !== "running");
+      const wait = await call(bench.processes, "GET", sessionPath(topic, processId, "wait?timeout_ms=10000"));
+      expect(await wait.json()).toMatchObject({ reason: "exit", exitCode: 0 });
+      const started = Date.now();
+      expect(await wakesAfterTurn(topic)).toBe(0);
+      expect(Date.now() - started).toBeLessThan(5000);
+    } finally {
+      await wakesAfterTurn(stuck);
+    }
+  });
+
   test("a command that ended between two waits of the turn: the next wait gets the outcome, and no row after the turn", async () => {
     const topic = newTopic();
     let wakes = -1;
