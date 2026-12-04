@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ToggleRow } from './ToggleRow';
 import { apiFetch } from '../../lib/shell/net';
+import { Button } from '@/ui/primitives/Button';
+import { TextField } from '@/ui/primitives/Field';
 import { useT } from '@/hooks/useT';
 
 interface Rule { enabled: boolean; proofDays: number; videoDays: number; dedupe: boolean; junkFolders: boolean }
@@ -38,11 +40,10 @@ export function MediaCleanupChoice() {
   const days = (key: 'proofDays' | 'videoDays', label: string) => (
     <label className="flex items-center justify-between gap-2 text-mini text-app-text-secondary">
       {label}
-      <input
-        type="number" min={1} max={3650} data-testid={`media-cleanup-${key}`}
-        className="w-20 rounded border border-app-border bg-transparent px-1 py-0.5 text-right"
-        value={state.rule[key]}
-        onChange={(e) => { const v = Number(e.target.value); if (v >= 1) save({ [key]: v }); }}
+      <TextField
+        type="number" size="sm" ariaLabel={label} testId={`media-cleanup-${key}`} className="w-20"
+        value={String(state.rule[key])}
+        onChange={(v) => { const n = Number(v); if (n >= 1 && n <= 3650) save({ [key]: n }); }}
       />
     </label>
   );
@@ -66,9 +67,9 @@ export function MediaCleanupChoice() {
           </p>
         )}
         {state.rule.enabled && (
-          <button type="button" data-testid="media-cleanup-run" onClick={run} className="self-start text-mini underline text-app-text-secondary">
-            {tr('settings.mediaCleanup.run')}
-          </button>
+          <div data-testid="media-cleanup-run" className="self-start">
+            <Button size="sm" onClick={run}>{tr('settings.mediaCleanup.run')}</Button>
+          </div>
         )}
       </div>
     </div>
