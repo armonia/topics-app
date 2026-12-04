@@ -602,6 +602,7 @@ const EN = {
   'downloads.open': 'Open {path}',
   'downloads.reveal': 'Show in Finder',
   'downloads.remove': 'Remove from the list',
+  'downloads.folderDenied': 'No access to the Downloads folder: saved in {path}',
   'downloads.clear': 'Clear the list',
   'picker.searchOrCreate': 'Search or create…',
   'picker.search': 'Search…',
