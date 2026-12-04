@@ -117,7 +117,11 @@ async function openDownloadsList(page: Page): Promise<Locator> {
   }
   // The list lives in the Tools level. Opened straight: walking the levels in
   // order leaves Page open, and on a phone its panel covers the Tools row.
-  if (!(await menu.count())) await (await openSheetLevel(page, "tools")).getByTestId("browser-tab-downloads").click();
+  if (!(await menu.count())) {
+    const tools = page.getByTestId("tab-sheet-level-tools-menu");
+    const level = (await tools.isVisible()) ? tools : await openSheetLevel(page, "tools");
+    await level.getByTestId("browser-tab-downloads").click();
+  }
   await expect(menu).toBeVisible({ timeout: 5_000 });
   return menu;
 }
