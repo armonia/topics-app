@@ -5,7 +5,7 @@
  * @covers CHAT-01, CHAT-TOOL-11
  */
 import { describe, expect, test } from "bun:test";
-import { isClientGeneratedMessageId, mergeCatchupIntoPartial, shouldAdoptIntoPlaceholder } from "./streamCatchupMerge";
+import { isClientGeneratedMessageId, applyCatchupToMessages, mergeCatchupIntoPartial, shouldAdoptIntoPlaceholder } from "./streamCatchupMerge";
 import type { ChatMessage, ContentBlock, ToolCall } from "../types";
 
 // ─── Test helpers ───────────────────────────────────────────────────────────
@@ -406,5 +406,24 @@ describe("isClientGeneratedMessageId", () => {
     expect(isClientGeneratedMessageId("msg_1765432100000_ab12cd34e")).toBe(true);
     expect(isClientGeneratedMessageId("3f6d0f1e-2b0a-4a55-9c8e-1a2b3c4d5e6f")).toBe(false);
     expect(isClientGeneratedMessageId(undefined)).toBe(false);
+  });
+});
+
+describe("applyCatchupToMessages", () => {
+  const gen = () => "msg_new";
+  const row = (id: string, partial: boolean): ChatMessage =>
+    ({ id, role: "assistant", content: "old", timestamp: "t", partial }) as ChatMessage;
+
+  test("catchup with an id already present does not lengthen the list", () => {
+    const list = [row("srv-1", false)];
+    const once = applyCatchupToMessages(list, { messageId: "srv-1", content: "new" }, gen, "t2");
+    const twice = applyCatchupToMessages(once, { messageId: "srv-1", content: "newer" }, gen, "t3");
+    expect(twice).toHaveLength(1);
+    expect(twice[0].content).toBe("newer");
+  });
+
+  test("an unknown id is still appended", () => {
+    const out = applyCatchupToMessages([row("a", false)], { messageId: "b", content: "x" }, gen, "t");
+    expect(out.map((m) => m.id)).toEqual(["a", "b"]);
   });
 });
