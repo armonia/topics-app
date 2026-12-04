@@ -398,6 +398,16 @@ Un solo shard SHALL ricevere tutto.
 - **GIVEN** più shard disponibili
 - **THEN** NON SHALL finire nello stesso
 
+### Requirement: E2E-ISO-02 — Il server di prova NON sopravvive alla sua corsa
+
+Un server di prova lasciato da una card finita male restava acceso per giorni
+(52 processi, 16,7 GB). Il server di prova SHALL terminare da solo dopo una vita
+massima (`TOPICS_TEST_SERVER_MAX_AGE_SEC`, default 3 ore, 0 = spento).
+
+#### Scenario: nessuno lo ferma
+- **GIVEN** un server di prova avviato con vita massima di 4 secondi
+- **THEN** SHALL uscire da solo
+
 ### Requirement: E2E-ISO-01 — Il server di prova NON scrive nella cartella VIVA
 
 L'isolamento del banco vale solo se copre TUTTO lo stato mutabile, non il solo

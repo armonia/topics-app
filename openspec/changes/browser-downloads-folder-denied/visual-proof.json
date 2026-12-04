@@ -1,0 +1,12 @@
+[
+  {
+    "component": "client/src/components/Browser/RemoteBrowserPanel.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "No earlier version: the denied-folder line in the Downloads list is new. Shots come from tests/e2e/browser-downloads-folder-denied.spec.ts, run on CI."
+  }
+]

@@ -8,7 +8,6 @@
  * in due punti dello schermo.
  */
 import type { BoardTask, TaskStatus } from './board';
-import { awaitsHuman } from '../../../shared/workflow';
 
 /**
  * Gli stati che una tab riassume: chi aspetta te, e chi sta lavorando.
@@ -61,13 +60,13 @@ export function boardTabCounts(
 
 /**
  * What one feed card adds to «review»: itself when it waits on a person
- * (`awaitsHuman`, the CI column left out), plus its steps that do
+ * (the server's `waitOnPerson`, the CI column left out), plus its steps that do
  * (`subtaskReviewCount`, from the server). The feed holds roots only, and a
  * step in review under a parent in backlog was in the Plan's count and in no
  * column's: the Kanban said 3 where the Plan said 8.
  */
-export function reviewWaitingOf(t: Pick<BoardTask, 'status' | 'stage' | 'subtaskReviewCount'>): number {
-  return (awaitsHuman(t) ? 1 : 0) + (t.subtaskReviewCount ?? 0);
+export function reviewWaitingOf(t: Pick<BoardTask, 'status' | 'waitOnPerson' | 'subtaskReviewCount'>): number {
+  return (t.status === 'review' && t.waitOnPerson ? 1 : 0) + (t.subtaskReviewCount ?? 0);
 }
 
 /**
