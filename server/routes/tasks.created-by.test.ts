@@ -29,7 +29,7 @@ describe("created_by is not spoofable by an agent that holds a credential", () =
   });
 
   const create = async (body: Record<string, unknown>, headers: Record<string, string>) =>
-    (await (await call(router, "POST", "/api/boards/pX/tasks", body, headers))!.json()).createdBy;
+    (await (await call(router, "POST", "/api/boards/pX/tasks", { kind: "product", ...body }, headers))!.json()).createdBy;
 
   test("the daemon token plus the interface header is still automation", async () => {
     const withToken = { "X-Daemon-Token": DAEMON_TOKEN, "X-Topics-Action-Origin": "interface" };
