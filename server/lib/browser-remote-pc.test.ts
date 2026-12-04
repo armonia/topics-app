@@ -24,7 +24,7 @@ describe("browser on the PC", () => {
     const log = path.join(dir, "log");
     const env = { PW_OFFLOAD_PW_REMOTE: fake, PW_OFFLOAD_LOG: log, TOPICS_BROWSER_PC_WAIT_S: "10" };
     const pw = { chromium: { connect: async () => { throw new Error("must not connect"); } } };
-    expect(await connectBrowserOnPc(pw as any, {}, env)).toBeNull();
+    expect(await connectBrowserOnPc(pw as unknown as Parameters<typeof connectBrowserOnPc>[0], {}, env)).toBeNull();
     expect(fs.readFileSync(log, "utf8")).toContain("LOCALE(browser agenti: PC irraggiungibile, pw-remote uscito 75)");
     fs.rmSync(dir, { recursive: true, force: true });
   });

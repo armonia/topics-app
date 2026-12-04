@@ -774,7 +774,7 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
 
     // The PC first (server/lib/browser-remote-pc.ts); the Mac only if it is unreachable, logged.
     const onPc = remoteBrowserEnabled() && !opts.chromiumPath
-      ? await connectBrowserOnPc(pw as any, {
+      ? await connectBrowserOnPc(pw, {
           headless: true,
           args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage", ...HEADLESS_AUTOMATION_ARGS],
         })
