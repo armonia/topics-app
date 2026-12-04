@@ -798,14 +798,3 @@ export function resolveTaskSubagentModel(s = getAppSettings()): string | null {
   if (!raw) return null;
   return (SUBAGENT_MODELS as readonly string[]).includes(raw.toLowerCase()) ? raw.toLowerCase() : null;
 }
-
-/** What the badges count: 'needs-you' only when set so, else the lit subjects of today. */
-export function resolveDockCount(s = getAppSettings()): "lit" | "needs-you" {
-  return s.dockCount === "needs-you" ? "needs-you" : "lit";
-}
-
-/** Hours after which a finished subject with no question becomes seen; 0 = never. */
-export function resolveFinishedSeenAfterHours(s = getAppSettings()): number {
-  const n = s.finishedSeenAfterHours;
-  return typeof n === "number" && Number.isFinite(n) && n > 0 ? n : 0;
-}
