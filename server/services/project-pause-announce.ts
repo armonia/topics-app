@@ -1,17 +1,19 @@
 /**
  * Everything the person is told when a project's pause opens (USAGE-30): one
- * bell row, the owner's own channel and the push with the two buttons. Pulled
+ * bell row, the owner's own channel and the push with its two buttons. Pulled
  * out of the boot wiring so the words and the fan-out are tested without a
  * server. Every part is best effort: a pause that cannot be announced still
  * takes effect.
  */
 import { projectPauseActionBundle } from "../../shared/notify-actions";
-import { pauseAlertText, topChatsSummary, type TopChatEntry } from "./project-pause-alerts";
+import { measureText, pauseAlertText, topChatsSummary, type TopChatEntry } from "./project-pause-alerts";
 
 export interface PauseAnnounceDeps {
   baseUrl: string;
   nameOf: (projectId: string) => string;
   limitOf: (projectId: string, points24h: number | null) => number | null;
+  /** The unit the limit is in (omitted = points). */
+  unitOf?: (projectId: string) => "points" | "currency";
   /** The chats or cards weighing most on the project, heaviest first. */
   topChats: (projectId: string) => TopChatEntry[];
   recordNotice: (n: { key: string; cycle: string; title: string; body: string }) => void;
@@ -25,16 +27,16 @@ export function announcePauseOpened(d: PauseAnnounceDeps, projectId: string, poi
   const link = `${d.baseUrl}/?project=${encodeURIComponent(projectId)}`;
   let ranked: TopChatEntry[] = [];
   try { ranked = d.topChats(projectId).slice(0, 2); } catch { /* the words come out without the ranking */ }
-  const points = points24h !== null ? points24h.toFixed(1) : "?";
+  const unit = d.unitOf?.(projectId) ?? "points";
   const heavy = topChatsSummary(ranked);
   const attempt = (f: () => void): void => { try { f(); } catch (err) { console.warn("[project-pause] announce part failed:", (err as Error).message); } };
   attempt(() => d.recordNotice({
     key: `project-pause:${projectId}`,
     cycle: String(Date.now()),
     title: `${name}: paused at its daily limit`,
-    body: `${points} points in 24 hours, limit ${limit ?? "?"}.${heavy ? ` Heaviest: ${heavy}.` : ""} Continue or pause until tomorrow from the project.`,
+    body: `${measureText(points24h, unit)} in 24 hours, limit ${measureText(limit, unit)}.${heavy ? ` Heaviest: ${heavy}.` : ""} Continue, extend or pause until tomorrow from the project.`,
   }));
-  const text = pauseAlertText({ projectName: name, points24h, limit, link, topChats: ranked });
+  const text = pauseAlertText({ projectName: name, points24h, limit, unit, link, topChats: ranked });
   attempt(() => d.sendAlert(text));
   attempt(() => {
     const { actions, requests } = projectPauseActionBundle(projectId);

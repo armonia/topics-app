@@ -48,18 +48,20 @@ function freshDb(): Database {
 type Card = Partial<{
   text: string; status: string; project: string; machine: string | null; chip: string | null; error: string | null;
   ask: string | null; inProgressAt: string; reviewAt: string; updatedAt: string; creatorTopic: string | null; assignedTopic: string | null;
-  archived: number;
+  archived: number; askClass: string | null; description: string | null;
 }>;
 
 function card(c: Card): void {
   n++;
   db.prepare(
     `INSERT INTO tasks (id, project_id, text, status, machine_id, dispatch_state, dispatch_error, human_ask,
+       human_ask_class, description,
        in_progress_at, review_at, created_by_topic_id, assigned_topic_id, archived, created_at, updated_at)
-     VALUES ($id, $project, $text, $status, $machine, $chip, $error, $ask, $ip, $rv, $creator, $assigned, $archived, $created, $updated)`,
+     VALUES ($id, $project, $text, $status, $machine, $chip, $error, $ask, $class, $description, $ip, $rv, $creator, $assigned, $archived, $created, $updated)`,
   ).run({
     $id: `t${n}`, $project: c.project ?? LEDGER, $text: c.text ?? `Card ${n}`, $status: c.status ?? "todo",
     $machine: c.machine ?? null, $chip: c.chip ?? null, $error: c.error ?? null, $ask: c.ask ?? null,
+    $class: c.askClass ?? null, $description: c.description ?? null,
     $ip: c.inProgressAt ?? null, $rv: c.reviewAt ?? null, $creator: c.creatorTopic ?? null, $assigned: c.assignedTopic ?? null,
     $archived: c.archived ?? 0, $created: iso(10 * D), $updated: c.updatedAt ?? iso(H),
   });
@@ -73,9 +75,9 @@ function topic(id: string, name: string, extra: { path?: string; worktreeProject
   return key;
 }
 
-function read(opts: { openChats?: Array<[string, number | null]>; parked?: string[] } = {}) {
+function read(opts: { openChats?: Array<[string, number | null]>; parked?: string[]; ownerNames?: string[] } = {}) {
   return readMachineAgents({
-    db, machines: MACHINES, localId: MAC,
+    db, machines: MACHINES, localId: MAC, ownerNames: opts.ownerNames ?? [],
     openChats: new Map(opts.openChats ?? []), parkedChats: opts.parked ?? [], now: NOW,
   });
 }
@@ -129,6 +131,21 @@ describe("the state of a card", () => {
     card({ status: "review", chip: "delivered", ask: "   " });
     card({ status: "review", chip: null });
     expect(read().get(MAC)).toMatchObject({ waiting: 3, review: 2 });
+  });
+
+  test("a waits line for a declared owner makes a review wait for you; for nobody named, it is just a review", () => {
+    card({ status: "review", description: "Piano.\naspetta: Dora — l'elenco è completo?" });
+    expect(read().get(MAC)).toMatchObject({ waiting: 0, review: 1 });
+    expect(read({ ownerNames: ["Dora"] }).get(MAC)).toMatchObject({ waiting: 1, review: 0 });
+  });
+
+  test("with a scheduled reviewer on the board, an ask with no class is the reviewer's; a classed ask is yours", () => {
+    db.run("CREATE TABLE board_workflow_rules (scope TEXT PRIMARY KEY, ci_phase INTEGER, person_paths TEXT, scheduled_review_minutes INTEGER, reviewer_models TEXT, updated_at TEXT NOT NULL)");
+    db.run(`INSERT INTO board_workflow_rules (scope, scheduled_review_minutes, updated_at) VALUES ('${LEDGER}', 60, '2026-11-18T00:00:00Z')`);
+    card({ status: "review", ask: "Va bene così?", reviewAt: iso(H / 2) });
+    expect(read().get(MAC)).toMatchObject({ waiting: 0, review: 1 });
+    card({ status: "review", ask: "Il colore va bene?", askClass: "visual", reviewAt: iso(H / 2) });
+    expect(read().get(MAC)).toMatchObject({ waiting: 1, review: 1 });
   });
 
   test("a todo or in_progress card stopped on the plan limit is stuck; an agent's own wait is only queued", () => {
