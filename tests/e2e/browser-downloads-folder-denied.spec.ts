@@ -22,7 +22,6 @@
  */
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { join } from "node:path";
-import { goToApp } from "./helpers";
 import { resetPaneStore, seedPaneStore } from "./helpers/api-fixtures";
 import { testServerEnv } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
@@ -87,6 +86,16 @@ const downloadServed = (page: Page) =>
   page.evaluate(() => (window as unknown as { __downloadServed: boolean }).__downloadServed);
 
 /**
+ * Load the app and wait for its chrome: the sidebar on a wide window, the
+ * bottom bar on a phone, whose sidebar is a folded drawer `goToApp` would wait on.
+ */
+async function openApp(page: Page): Promise<void> {
+  await page.goto("/");
+  await expect(page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible').first())
+    .toBeVisible({ timeout: 15_000 });
+}
+
+/**
  * Open the pane's Downloads list. A phone draws the surface's name instead of
  * the tab strip, and its sheet answers the right click on that title; on a
  * wider window the tab's dots, with a download in the list, open the sheet
@@ -119,21 +128,18 @@ test.describe("native browser pane, Downloads folder denied", () => {
   test("the finished entry says the folder was denied and where the file was saved, at every width", async ({ page, request }, testInfo) => {
     await seedBrowserPane(request);
     await fakeShellWithDeniedDownload(page);
+    // A phone opens with the topic list drawn over the whole surface, pane title
+    // included: start with it folded, the state a phone pane is read in.
+    await page.addInitScript(() => {
+      try { localStorage.setItem("topics-mobile-drawer-collapsed", "1"); } catch { /* private mode */ }
+    });
     for (const width of [375, 768, 1440, 3440]) {
       await page.setViewportSize({ width, height: 900 });
       // A page of its own per width: the fake serves the download once per
       // document, and a phone width folds the layout the next width would keep.
-      await goToApp(page);
+      await openApp(page);
       await expect.poll(() => downloadServed(page), { timeout: 30_000, message: `the pane drained its downloads at ${width}` }).toBe(true);
 
-      // A phone opens with the topic list over the surface and the pane title
-      // under it: tap the dimmed content beside the list, the way a person
-      // folds it away.
-      const drawer = page.locator('[aria-label="Topics sidebar"][data-drawer="open"]');
-      if (await drawer.count()) {
-        await page.locator('[data-sidebar-scrim][data-open="true"]').click({ position: { x: width - 12, y: 450 } });
-        await expect(drawer).toHaveCount(0, { timeout: 5_000 });
-      }
       const menu = await openDownloadsList(page);
       const entry = menu.getByTestId("browser-download-entry");
       await expect(entry).toHaveCount(1);
