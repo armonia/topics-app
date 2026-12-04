@@ -80,22 +80,43 @@ export function sessionsParkedOnQuestion(
   return out;
 }
 
-/** The slice of a database handle this probe needs: one prepared read. */
+/** The slice of a database handle this probe needs: prepared reads. */
 export interface AskRowReader {
-  prepare(sql: string): { iterate(): Iterable<unknown> };
+  prepare(sql: string): { iterate(...params: unknown[]): Iterable<unknown>; get?(...params: unknown[]): unknown };
 }
+
+/**
+ * What one message row says about open questions, remembered between scans.
+ *
+ * `sig` is the byte length of the two compressed columns: SQLite reads it from
+ * the record header without touching the blob pages. A row whose tool calls
+ * change (a question asked, answered, a tool finishing) changes its blob, and
+ * the blob changes its length in practice; a full rescan every
+ * `PARKED_ROW_CACHE_MS` bounds the rare same-length change anyway.
+ * `startedAt` is `null` when the row holds no waiting question and `"now"`
+ * when it holds one without a timestamp (read as "just opened", see below).
+ */
+interface RowVerdict { sig: string; startedAt: number | "now" | null }
+const rowVerdicts = new WeakMap<AskRowReader, { at: number; rows: Map<number, RowVerdict> }>();
+/** Full rescan period: the only bound on a same-length blob change. */
+export const PARKED_ROW_CACHE_MS = 10 * 60_000;
 
 /**
  * The chats parked on a QUESTION nobody has answered yet, read from the db.
  *
  * THE PRICE. SQL narrows (a window of recent messages, index on the timestamp)
  * and JS decides, because the two columns are zstd-compressed and no `LIKE`
- * would find anything in them (see `shared/message-blob.ts`). Rows are read one
- * at a time with `iterate()` for the reason spelled out at the boot scan:
- * `.all()` on this table materialises hundreds of megabytes before looking at a
- * single row. The window is two days in SQL and the exact ask TTL in JS: the
- * comparison against SQLite's `date()` is coarse, so it is left coarse, and
- * `sessionsParkedOnQuestion` cuts precisely.
+ * would find anything in them (see `shared/message-blob.ts`). The window is two
+ * days in SQL and the exact ask TTL in JS: the comparison against SQLite's
+ * `date()` is coarse, so it is left coarse, and the TTL check below cuts
+ * precisely (same rules as `sessionsParkedOnQuestion`).
+ *
+ * ONLY NEW OR CHANGED ROWS ARE DECODED. The scan runs every few seconds (the
+ * keep-awake tick and the restart gate ask "what is still working" on a 5 s
+ * timer) and decoding two days of blobs each time was the second hottest path
+ * of the idle server (profiled 2026-12-04: ~12% of a core). The window is now
+ * read as ids and blob lengths only, and a row's verdict is decoded once and
+ * kept until its length changes.
  *
  * `fastPathKeys` is the in-memory registry, for the window between "the panel
  * opened" and "the row is on disk". It adds nothing after a restart, which is
@@ -115,23 +136,42 @@ export function chatsParkedOnQuestion(
   let parked: string[] = [];
   const archived = archivedSessionKeys(db);
   try {
+    let cache = rowVerdicts.get(db);
+    if (!cache || opts.now - cache.at >= PARKED_ROW_CACHE_MS || opts.now < cache.at) {
+      cache = { at: opts.now, rows: new Map() };
+      rowVerdicts.set(db, cache);
+    }
     const rows = db.prepare(
-      `SELECT session_key, tool_calls, blocks FROM messages
+      `SELECT id, session_key, length(tool_calls) AS lt, length(blocks) AS lb FROM messages
        WHERE timestamp >= date('now', '-2 days')
-         AND (tool_calls IS NOT NULL OR blocks IS NOT NULL)
-       ORDER BY sort_order DESC`,
-    ).iterate() as Iterable<{ session_key: string | null; tool_calls: unknown; blocks: unknown }>;
-    const decoded = (function* () {
-      for (const r of rows) {
-        yield {
-          sessionKey: r.session_key,
-          toolCalls: decode(r.tool_calls),
-          blocks: decode(r.blocks),
-          archived: r.session_key ? archived.has(r.session_key) : false,
-        };
+         AND (tool_calls IS NOT NULL OR blocks IS NOT NULL)`,
+    ).iterate() as Iterable<{ id: number; session_key: string | null; lt: number | null; lb: number | null }>;
+    const body = db.prepare(`SELECT tool_calls, blocks FROM messages WHERE id = ?`);
+    const seen = new Map<number, RowVerdict>();
+    const verdicts: Array<{ sessionKey: string | null; startedAt: number | "now" | null }> = [];
+    for (const r of rows) {
+      const sig = `${r.lt ?? -1}:${r.lb ?? -1}`;
+      let v = cache.rows.get(r.id);
+      if (!v || v.sig !== sig) {
+        const full = body.get?.(r.id) as { tool_calls: unknown; blocks: unknown } | null | undefined;
+        // fallback 0 marks "waiting, no timestamp": a real startedAt is > 0.
+        const at = full ? waitingAskStartedAt(decode(full.tool_calls), decode(full.blocks), 0, { liveOnly: true }) : null;
+        v = { sig, startedAt: at === 0 ? "now" : at };
       }
-    })();
-    parked = sessionsParkedOnQuestion(decoded, { now: opts.now, ttlMs: opts.ttlMs });
+      seen.set(r.id, v);
+      verdicts.push({ sessionKey: r.session_key, startedAt: v.startedAt });
+    }
+    // Rows that left the window leave the cache with it.
+    cache.rows = seen;
+    const out = new Set<string>();
+    for (const v of verdicts) {
+      const key = v.sessionKey;
+      if (!key || out.has(key) || archived.has(key) || v.startedAt === null) continue;
+      const startedAt = v.startedAt === "now" ? opts.now : v.startedAt;
+      if (opts.now - startedAt >= opts.ttlMs) continue;
+      out.add(key);
+    }
+    parked = [...out];
   } catch { /* an unreadable table holds nothing back: the gate keeps its other sources */ }
   for (const key of opts.fastPathKeys) {
     if (archived.has(key)) continue;
