@@ -29,6 +29,10 @@ import { hermetic } from "./fixtures/hermetic";
 import { fakeTauriShell } from "./helpers/fake-tauri-shell";
 import { openTabSheet, revealInTabSheet, tabSheet } from "./helpers/tab-sheet";
 
+// Uploaded by the CI as `visual-proof-shots-<shard>`: the design-system gate wants
+// these four widths committed as the visual proof of the native Download menu.
+const SHOTS = "test-results/visual-proof";
+
 hermetic(test);
 
 const CTX = "downloads-denied-probe";
@@ -131,7 +135,7 @@ test.describe("native browser pane, Downloads folder denied", () => {
       await expect(entry.getByText(DENIED_TEXT), `the denied folder is said at ${width}`).toBeVisible();
       await expect(entry).toContainText(SAVED_PATH);
       await testInfo.attach(`downloads-denied-${width}`, {
-        body: await page.screenshot({ path: testInfo.outputPath(`downloads-denied-${width}.png`) }),
+        body: await page.screenshot({ path: `${SHOTS}/downloads-denied-${width}.png` }),
         contentType: "image/png",
       });
     }
