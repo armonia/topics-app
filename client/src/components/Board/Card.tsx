@@ -17,8 +17,7 @@ import { Button } from '../../ui/primitives/Button';
 import { TextField } from '../../ui/primitives/Field';
 import { STATUS_GLYPH_PX, STATUS_LABEL, blockedByChip, boardApi, commentAuthorLabel, isAgentWorking, isProjectlessId, dueDateChip, scheduledChip, wakeChip, nothingDeliveredWins, parseQuestionBlock, reopenedChip, showsLandingDebt, subtaskWorkChip, systemDeliveryChip, waitingOnThisChip, whoCloses, type BoardSettings, type BoardTask, type TaskStatus, priorityAwaitingAgent } from '../../lib/board';
 import { columnSlice, COLUMN_PAGE } from '../../lib/boardOrder';
-import { DeferredRow } from './DeferredRow';
-import { DEFAULT_DEFER_HORIZON_HOURS, canFoldIn, splitDeferred, useDeferHorizon, writeDeferHorizon } from './deferredCards';
+import { deferredToFoot } from './deferredCards';
 import { recallColumnPages, rememberColumnPages } from '../../lib/columnPages';
 import { cardCommentsFromRow, cardDetailNeed, isMachineVoice, selectCardComments, showsCardThread, type CardComments } from './cardComments';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -103,6 +102,8 @@ export function Column(props: ColumnProps) {
 }
 
 export type ColumnProps = {
+  /** Present while the board shows «For you»: an empty column then offers the way to the whole board. */
+  onShowAll?: () => void;
   status: TaskStatus; tasks: BoardTask[];
   /** The workflow column this is, when it is not the plain one of `status` (today only CI). */
   columnId?: string;
@@ -159,24 +160,17 @@ export type ColumnProps = {
   inLane?: boolean;
 };
 
-const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId }: ColumnProps & {
+const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll }: ColumnProps & {
   setNodeRef: (element: HTMLElement | null) => void; isOver: boolean; dragging: boolean;
 }) {
   const tr = useT();
-  // Cards that cannot move yet (far wake, far schedule, open blocker) fold into one row at the foot.
-  const horizon = useDeferHorizon(paneBoardId);
+  // Cards that cannot move yet (far wake, far schedule, open blocker) stay in the column, at the foot.
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setClock(Date.now()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
-  const { tasks, later, foldable } = useMemo(() => {
-    if (archived || !canFoldIn(status)) return { tasks: allTasks, later: [] as BoardTask[], foldable: 0 };
-    const split = splitDeferred(allTasks, tasksById, horizon, clock);
-    // With folding off, count what the default horizon would fold: that is when the way back is worth a row.
-    const foldable = horizon === 0 ? splitDeferred(allTasks, tasksById, DEFAULT_DEFER_HORIZON_HOURS, clock).later.length : split.later.length;
-    return { tasks: split.active, later: split.later, foldable };
-  }, [allTasks, tasksById, horizon, archived, clock, status]);
+  const tasks = useMemo(() => (archived ? allTasks : deferredToFoot(allTasks, tasksById, clock)), [allTasks, tasksById, archived, clock]);
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState('');
   const submit = () => { const v = text.trim(); if (v) { onCreate(v); } setText(''); setAdding(false); };
@@ -225,7 +219,6 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
     return () => { resizeObserver.disconnect(); scroller.removeEventListener('scroll', update); };
   }, [virtualized, layout]);
   const renderCard = useCardRenderer({ onOpen, showProject, onRefetch, onOpenTopic, cardError, onCardError, resolveSession, paneBoardId, paneSettings, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived, density }, Card);
-  const renderLaterCard = useCardRenderer({ onOpen, showProject, onRefetch, onOpenTopic, cardError, onCardError, resolveSession, paneBoardId, paneSettings, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived, density, dragDisabled: true }, Card);
 
   // Responsive columns. The board is a scroll-snap carousel at EVERY breakpoint:
   // each column `snap-center`s to the middle as its own "slide", so whenever the
@@ -300,7 +293,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
   // a vertical list (unlike the grid, where an empty column is still a visible
   // drop target): skip it, so when only one status is populated the list is
   // truly ONE column, not five headers.
-  if (layout === 'list' && allTasks.length === 0 && !draft) return null;
+  if (layout === 'list' && allTasks.length === 0 && !draft && !onShowAll) return null;
   // An empty column keeps its header and its box (same border width, so nothing
   // shifts) but paints no fill and no line, to lighten the board. While a card
   // is carried the frame comes back, so every column is visible as a target.
@@ -393,7 +386,12 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
             {tr('board.column.showMore', { n: Math.min(slice.hidden, COLUMN_PAGE), left: slice.hidden })}
           </button>
         )}
-        <DeferredRow colKey={colKey} tasks={later} horizonHours={horizon} foldable={foldable} onHorizon={(h) => writeDeferHorizon(paneBoardId, h)} renderCard={renderLaterCard} />
+        {tasks.length === 0 && onShowAll && !archived && !draft && (
+          <div data-testid={`kanban-column-for-you-empty-${colKey}`} className="flex flex-col items-start gap-1 px-1 py-2 text-compact leading-4 text-app-text-secondary">
+            <span>{tr('board.column.nothingForYou')}</span>
+            <Button variant="ghost" size="sm" onClick={onShowAll}>{tr('board.column.showAll')}</Button>
+          </div>
+        )}
         {!canCreate ? null : adding ? (
           <div className="rounded-md border border-app-border bg-black/5 dark:bg-white/5 p-2">
             <textarea
