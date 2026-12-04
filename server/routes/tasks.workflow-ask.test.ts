@@ -82,8 +82,10 @@ test("a delivery with no question rings too: it waits on a person all the same",
   expect(rang(id)).toBe(1);
 });
 
+let bornCount = 0;
+// Each card gets its own title: the same title of an open card is merged, not born.
 const born = (body: Record<string, unknown>) =>
-  call("POST", `/api/boards/${PID}/tasks`, { text: "born in review", status: "review", createdBy: "agent:api", ...body });
+  call("POST", `/api/boards/${PID}/tasks`, { text: `born in review ${bornCount++}`, status: "review", createdBy: "agent:api", kind: "product", ...body });
 
 test("a machine card born in review has no column to name but the plain one: human_review is refused", async () => {
   const refused = await born({ stage: "human_review" });
