@@ -16,11 +16,11 @@ const cardOf = (id: string, projectId: string, fields: Partial<BoardTask> = {}):
 
 describe('taskWaitsOnPerson', () => {
   test('review, a question, a human ask, a «waits» line and a parked card wait; a done card or one in the CI column do not', () => {
-    expect(taskWaitsOnPerson(cardOf('a', 'p', { status: 'review' }))).toBe(true);
-    expect(taskWaitsOnPerson(cardOf('b', 'p', { status: 'in_progress', awaitingAnswer: true }))).toBe(true);
-    expect(taskWaitsOnPerson(cardOf('c', 'p', { status: 'review', humanAsk: 'Ti piace?' }))).toBe(true);
-    expect(taskWaitsOnPerson(cardOf('d', 'p', { status: 'backlog', descriptionPreview: 'Piano.\naspetta: attilio' }))).toBe(true);
-    expect(taskWaitsOnPerson(cardOf('e', 'p', { status: 'backlog', dispatchState: 'failed' }))).toBe(true);
+    expect(taskWaitsOnPerson(cardOf('a', 'p', { status: 'review', waitOnPerson: { reason: 'review' } }))).toBe(true);
+    expect(taskWaitsOnPerson(cardOf('b', 'p', { status: 'in_progress', awaitingAnswer: true, waitOnPerson: { reason: 'question' } }))).toBe(true);
+    expect(taskWaitsOnPerson(cardOf('c', 'p', { status: 'review', humanAsk: 'Ti piace?', waitOnPerson: { reason: 'human_ask' } }))).toBe(true);
+    expect(taskWaitsOnPerson(cardOf('d', 'p', { status: 'backlog', descriptionPreview: 'Piano.\naspetta: Dora', waitOnPerson: { reason: 'waits' } }))).toBe(true);
+    expect(taskWaitsOnPerson(cardOf('e', 'p', { status: 'backlog', dispatchState: 'waited_out', waitOnPerson: { reason: 'parked' } }))).toBe(true);
     expect(taskWaitsOnPerson(cardOf('f', 'p', { status: 'review', stage: 'ci' }))).toBe(false);
     expect(taskWaitsOnPerson(cardOf('g', 'p', { status: 'done', awaitingAnswer: true }))).toBe(false);
     expect(taskWaitsOnPerson(cardOf('h', 'p', { status: 'todo' }))).toBe(false);

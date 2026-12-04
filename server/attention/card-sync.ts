@@ -9,7 +9,6 @@
  * is read back from its row and handed to `setCard`. The store decides the
  * epoch, the announce and the row.
  */
-import { awaitsHuman } from "../../shared/workflow";
 import type { Database } from "bun:sqlite";
 import { setCard } from "./store";
 import { taskSubject } from "../../shared/attention";
@@ -29,9 +28,6 @@ const CARD_MOVING_METHODS: ReadonlyArray<keyof TaskService> = [
   "sweepWaitedOut", "sweepUnresolvedProjectParked", "resolveParkedChildren", "setDispatchState", "settleLanded", "bindTopic",
 ];
 
-/** The dispatch states of a card parked in backlog that the person must look at (they announce `task:parked`). */
-const ANNOUNCED_PARK_STATES = new Set(["failed", "blocked", PARKED_WAITED_OUT]);
-
 export function withCardAttention(db: Database, service: TaskService, commentAsksHuman: (content: string | null | undefined) => boolean): TaskService {
   // Prepared on first use: a service built on a stand-in database (route tests)
   // must not fail at construction for a write it never makes.
@@ -45,7 +41,7 @@ export function withCardAttention(db: Database, service: TaskService, commentAsk
   const readSql = "SELECT text, project_id, status, dispatch_state, dispatch_error, archived, review_at, updated_at FROM tasks WHERE id = ?";
   // The workflow column (migration 20261030225403), read only where it exists:
   // a card in the CI column waits on the integration queue, not on a person, so
-  // it is not announced (`awaitsHuman`). A schema without the column has no stages.
+  // it is not announced (`waitOnPerson`). A schema without the column has no stages.
   let readSqlCache: string | null = null;
   const cardSql = (): string => {
     if (readSqlCache) return readSqlCache;
@@ -79,8 +75,12 @@ export function withCardAttention(db: Database, service: TaskService, commentAsk
       const row = db.query(cardSql()).get(taskId) as { text: string | null; project_id: string; status: string; dispatch_state: string | null; dispatch_error: string | null; archived: number; review_at: string | null; updated_at: string; stage?: string | null } | null;
       const subject = taskSubject(taskId);
       if (!row || row.archived) { setCard(subject, null); return; }
-      if (awaitsHuman(row)) { setCard(subject, { status: "review", since: row.review_at ?? row.updated_at, words: words(taskId, row, true) }); return; }
-      if (row.status === "backlog" && row.dispatch_state && ANNOUNCED_PARK_STATES.has(row.dispatch_state)) {
+      // WHO WAITS FOR A PERSON IS NOT DECIDED HERE: `waitOnPerson` (shared/waits-on-person.ts) says it,
+      // computed by the service over the whole card. A review a scheduled reviewer still holds, and a park
+      // whose cause is a machine, are not announced.
+      const waits = service.get(taskId)?.task.waitOnPerson ?? null;
+      if (row.status === "review" && waits) { setCard(subject, { status: "review", since: row.review_at ?? row.updated_at, words: words(taskId, row, true) }); return; }
+      if (row.status === "backlog" && waits?.reason === "parked") {
         setCard(subject, { status: "parked", since: row.updated_at, detail: row.dispatch_error, words: words(taskId, row, false) });
         return;
       }
