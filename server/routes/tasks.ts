@@ -95,7 +95,7 @@ import { createTasksGuests } from "./tasks-guests";
 import type { TasksCore, TasksLate } from "./tasks-scope";
 import type { TasksRouterOpts } from "./tasks-opts";
 import { gitRunner, runGitCap } from "./tasks-git";
-import { emitReviewReadyEdge, requestCardProcessStop } from "./tasks-shared";
+import { captureWithin, emitReviewReadyEdge, requestCardProcessStop } from "./tasks-shared";
 import { matchGuestTaskAction } from "./tasks-guests";
 import { resolveBoardPath } from "../lib/board-alias";
 import { MIRROR_KEY_PREFIX } from "../services/task-dispatcher-support";
@@ -1605,9 +1605,13 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
             messageId: ctx.isStreaming?.(decodeURIComponent(item.sessionKey))?.messageId ?? null,
           });
           if (prevStatus !== "done" && task.status === "done") requestCardProcessStop(opts, item.taskId);
-          task = await captureDelivery(task, prevStatus);
+          const delivered = await captureWithin(captureDelivery(task, prevStatus), task, opts?.stepTimeoutMs ?? 30_000, (done) => {
+            broadcastToAll({ type: "task:updated", projectId: sess.projectId, task: done });
+            if (done.status === "review" && prevStatus !== "review") void afterDelivery(sess.projectId, item.taskId);
+          });
+          task = delivered.task;
           broadcastToAll({ type: "task:updated", projectId: sess.projectId, task });
-          if (task.status === "review" && prevStatus !== "review") void afterDelivery(sess.projectId, item.taskId);
+          if (!delivered.late && task.status === "review" && prevStatus !== "review") void afterDelivery(sess.projectId, item.taskId);
           // È QUESTA la porta che conta per i tasti del banner: l'agente commenta
           // la domanda con `options` e poi si sposta in review da qui (MCP
           // update_task). Al momento del fronte la domanda è l'ultima riga del
