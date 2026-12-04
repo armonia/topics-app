@@ -10,10 +10,10 @@ Una traccia = una card sulla board `topics-app-ar3jt5`. Il file della traccia è
 | S4 Lavori, Progetti, Automazioni, Contesto, Funzionalità | `tracce/S4-lavori-progetti-automazioni.md` | — | 3 h |
 | R1 Servizio: scheletro e fotografie | `tracce/R1-servizio-fotografie.md` | — | 2 h |
 | R2 Sempre acceso: ritmo, rotta, Ti aspetta, gate | `tracce/R2-sempre-acceso-hub.md` | R1 | 3 h |
-| R3 Letture per tray e ponte | `tracce/R3-letture-tray-ponte.md` | R1 | 4 h |
+| R3 Letture per tray e ponte (7 su 10 native; board, Mac e processi al ponte) | `tracce/R3-letture-tray-ponte.md` | R1 | 4 h |
 | R4 Proxy e account | `tracce/R4-proxy-account.md` | R1 | 6 h |
-| C1 Scambio dei chiamanti | `tracce/C1-scambio-chiamanti.md` | R2, R3, R4 + sì | 3 h |
-| C2 `:3360` e `:3335` rimandano | `tracce/C2-3360-rimanda.md` | C1 | 1,5 h |
+| C1 Scambio dei chiamanti (fatto, misurato il 28/11) | `tracce/C1-scambio-chiamanti.md` | R2, R3, R4 + sì | 3 h |
+| C2 `:3360` e `:3335` rimandano (fatto, misurato il 28/11) | `tracce/C2-3360-rimanda.md` | C1 | 1,5 h |
 | Y1 Tray: dati e barra | `tracce/Y1-tray-dati-barra.md` | — | 4 h |
 | Y2 Tray: menu e azioni | `tracce/Y2-tray-menu-azioni.md` | Y1, R3 | 5 h |
 | Z1 Spegnimento e ritorno indietro | `tracce/Z1-spegnimento.md` | C2, Y2 + sì | 2 h |
