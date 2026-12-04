@@ -510,7 +510,11 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
     // The command runs in the worktree of the card when there is one, else
     // in the repo root.
     if (opts?.hooks) {
-      const ref = opts.taskCheckoutRef ? await opts.taskCheckoutRef(taskId).catch(() => null) : null;
+      // A checkout lookup that hangs is treated like one that failed: no ref, the gate carries on.
+      const refOrLate = opts.taskCheckoutRef
+        ? await withinDeadline(opts.taskCheckoutRef(taskId).catch(() => null), opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS)
+        : null;
+      const ref = refOrLate === "timeout" ? null : refOrLate;
       const cwd = ref?.cwd
         ?? opts.repoRootFor?.({ taskId, projectId, assignedTopicId: reviewGateTask?.task.assignedTopicId ?? null })
         ?? "";

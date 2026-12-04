@@ -27,4 +27,20 @@ describe("update_task toward review with a slow delivery step", () => {
     const after = await (await call(router, "GET", `/api/sessions/s1/tasks/${t.id}`))!.json();
     expect(after.task.status).not.toBe("review");
   });
+
+  test("a deliver hook that never answers is cut off with a fast 409", async () => {
+    const db = freshDb();
+    const router = createTasksRouter(makeCtx(db, []), undefined, {
+      taskCheckoutRef: () => new Promise(() => {}),
+      hooks: { run: () => new Promise(() => {}) },
+      stepTimeoutMs: 40,
+    } as any);
+    const t = await (await call(router, "POST", "/api/sessions/s1/tasks", { text: "x" }))!.json();
+    await call(router, "POST", `/api/sessions/s1/tasks/${t.id}/comments`, { content: "done" });
+    const started = Date.now();
+    const res = (await call(router, "PATCH", `/api/sessions/s1/tasks/${t.id}`, { status: "review", summary: "s" }))!;
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("review_step_timeout");
+  });
 });
