@@ -18,9 +18,11 @@ export interface ProjectPause {
   reason: PauseReason | null;
   limit: number | null;
   points24h: number | null;
+  /** The unit `limit` and `points24h` are in: quota points, or cents for a limit in money. */
+  measureUnit: 'points' | 'currency';
 }
 
-const IDLE: ProjectPause = { paused: false, reason: null, limit: null, points24h: null };
+const IDLE: ProjectPause = { paused: false, reason: null, limit: null, points24h: null, measureUnit: 'points' };
 
 let pauses: ReadonlyMap<string, ProjectPause> = new Map();
 const listeners = new Set<() => void>();
@@ -40,6 +42,7 @@ function parse(raw: unknown): (ProjectPause & { projectId: string }) | null {
     reason: f.paused ? reason : null,
     limit: typeof f.limit === 'number' ? f.limit : null,
     points24h: typeof f.points24h === 'number' ? f.points24h : null,
+    measureUnit: f.measureUnit === 'currency' ? 'currency' : 'points',
   };
 }
 
@@ -49,7 +52,7 @@ export function applyProjectPause(raw: unknown): boolean {
   if (!p) return false;
   const { projectId, ...state } = p;
   const prev = pauses.get(projectId) ?? IDLE;
-  if (prev.paused === state.paused && prev.reason === state.reason && prev.limit === state.limit && prev.points24h === state.points24h) return true;
+  if (prev.paused === state.paused && prev.reason === state.reason && prev.limit === state.limit && prev.points24h === state.points24h && prev.measureUnit === state.measureUnit) return true;
   const next = new Map(pauses);
   next.set(projectId, state);
   pauses = next;
@@ -105,10 +108,13 @@ export function useProjectPause(projectId: string): ProjectPause {
   return pause;
 }
 
-/** "Continua" / "Pausa fino a domani": the returning frame updates every window, this one included. */
-export async function answerProjectPause(projectId: string, action: 'continue' | 'hold'): Promise<boolean> {
+/** "Continua" / "Allunga" (with the new share) / "Pausa fino a domani": the returning frame updates every window, this one included. */
+export async function answerProjectPause(projectId: string, action: 'continue' | 'extend' | 'hold', pct?: number): Promise<boolean> {
   try {
-    const res = await apiFetch(`/api/projects/${encodeURIComponent(projectId)}/quota/${action}`, { method: 'POST' });
+    const res = await apiFetch(`/api/projects/${encodeURIComponent(projectId)}/quota/${action}`, {
+      method: 'POST',
+      ...(action === 'extend' && pct !== undefined ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pct }) } : {}),
+    });
     return res.ok;
   } catch { return false; }
 }

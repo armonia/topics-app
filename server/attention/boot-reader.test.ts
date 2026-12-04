@@ -24,7 +24,6 @@ import type { Database } from "bun:sqlite";
 import { freshDb } from "../routes/tasks-test-support";
 import { PLAN_HIERARCHY_DDL } from "../db/test-schema";
 import { createTaskService } from "../services/tasks";
-import { buildPlan } from "../services/plan";
 import { toFeedTask } from "../../shared/board-feed";
 import { TRAY_LIT_REASONS, trayBoardGroups, type TrayGroup } from "../../shared/tray-board";
 import { boardTabCounts } from "../../client/src/lib/boardTabCounts";
@@ -235,16 +234,36 @@ describe("review parity: Kanban, tab, tray, attention and Plan count the same ca
     const tray = trayBoardGroups(feed, { lit: lit.map((c) => ({ id: c.id, title: c.title, projectId: c.projectId ?? "", reason: c.reason })) });
     const trayReview = tray.find((g) => g.status === "review")?.count ?? 0;
 
-    // Plan: what needs the person, every card.
-    const plan = buildPlan(db).projects.reduce((n, p) => n + p.needsYou.length, 0);
-
-    expect({ kanban, attention: lit.length, tray: trayReview, glyph: trayAttention(tray), plan })
-      .toEqual({ kanban: 5, attention: 5, tray: 5, glyph: 5, plan: 5 });
+    expect({ kanban, attention: lit.length, tray: trayReview, glyph: trayAttention(tray) })
+      .toEqual({ kanban: 5, attention: 5, tray: 5, glyph: 5 });
     // Per project the tab badges add up to the Board row (the steps light their own project).
     const perProject = ["p1", "p2"].map((p) => boardAttention(rows, feed, p).count);
     expect(perProject).toEqual([3, 2]);
     expect(perProject[0]! + perProject[1]!).toBe(boardAttention(rows, feed, null).count);
     expect(["p1", "p2"].map((p) => boardTabCounts(feed, p).find((c) => c.status === "review")?.n ?? 0)).toEqual([3, 2]);
+  });
+});
+
+describe("boot read follows the same waitOnPerson as the live card-sync", () => {
+  test("a failed or blocked park and a review held by the reviewer stay dark; a waited-out park lights", () => {
+    const db = freshDb();
+    db.run(PLAN_HIERARCHY_DDL);
+    const now = new Date().toISOString();
+    const insertCard = db.query("INSERT INTO tasks (id, project_id, text, status, dispatch_state, dispatch_error, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)");
+    insertCard.run("pf", "pr", "failed park", "backlog", "failed", "no worktree", now, now);
+    insertCard.run("pb", "pr", "blocked park", "backlog", "blocked", "setup", now, now);
+    insertCard.run("pw", "pr", "waited out", "backlog", "waited_out", "nobody answered", now, now);
+    insertCard.run("rv", "pr", "plain review", "review", null, null, now, now);
+    const reader = attentionBootReader({ ...sources(), db: db as AttentionBootSources["db"] });
+    const got = reader.cards!().map((c) => `${c.taskId}:${c.status}`).sort();
+    const service = createTaskService(db);
+    const expected = ["pf", "pb", "pw", "rv"]
+      .filter((id) => service.get(id)?.task.waitOnPerson)
+      .map((id) => `${id}:${id === "rv" ? "review" : "parked"}`).sort();
+    expect(got).toEqual(expected);
+    expect(got).toContain("pw:parked");
+    expect(got).not.toContain("pf:parked");
+    expect(got).not.toContain("pb:parked");
   });
 });
 

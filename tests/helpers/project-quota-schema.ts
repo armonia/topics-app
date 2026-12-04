@@ -6,4 +6,6 @@ const DIR = join(import.meta.dir, "../../server/db/migrations");
 export const PROJECT_QUOTA_SCHEMA =
   (await Bun.file(join(DIR, "20261119000000-project-quota.sql")).text()) +
   "\n" +
-  (await Bun.file(join(DIR, "20261129000000-project-quota-limit-none.sql")).text());
+  (await Bun.file(join(DIR, "20261129000000-project-quota-limit-none.sql")).text()) +
+  "\n" +
+  (await Bun.file(join(DIR, "20261130000000-project-quota-unit.sql")).text());
