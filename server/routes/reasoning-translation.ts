@@ -5,7 +5,7 @@ import { getReasoningTranslationService } from "../reasoning-translation/default
  * POST /api/reasoning/translate  { text } -> { available, target, sentences: [{ source, text }] }
  *
  * The translation of a settled reasoning block, asked by the client when a
- * person opens a row (the live path travels on the WebSocket instead). Only the
+ * person opens a row. Only the
  * sentences that were translated come back: the client swaps those in place and
  * leaves the rest as they are. `available: false` says no translator works on
  * this machine, and the client stops asking for a while.
