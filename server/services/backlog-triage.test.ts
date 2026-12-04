@@ -37,6 +37,16 @@ const commentsOf = (id: string) => (db.query("SELECT content FROM task_comments 
 const model = (verdicts: unknown[], verify = "YES"): TriageDeps["ask"] => async (_p, tier) => (tier === "triage" ? JSON.stringify(verdicts) : verify);
 
 describe("triageBoard", () => {
+  test("a backlog card that already has an open question is not asked again and stays in backlog", async () => {
+    const b = card("pick a pricing tier");
+    db.prepare("UPDATE tasks SET human_ask = 'Quale piano?' WHERE id = ?").run(b.id);
+    const ask = model([{ id: b.id, action: "ask", reason: "spend", question: "Which tier?", options: ["A", "B"] }]);
+    const report = await triageBoard(db, s, PID, { now: () => T0, ask, commitOnMain: () => true });
+    expect(report.ask).toBe(0);
+    expect(statusOf(b.id)).toBe("backlog");
+    expect(commentsOf(b.id).join()).not.toContain("Which tier?");
+  });
+
   test("three cards: workable goes to todo, human decision asks and moves to review, done without proof stays", async () => {
     const a = card("add a retry to the exporter");
     const b = card("pick a pricing tier for the new plan");
@@ -49,11 +59,10 @@ describe("triageBoard", () => {
     const report = await triageBoard(db, s, PID, { now: () => T0, ask, commitOnMain: () => true });
     expect(report).toEqual({ todo: 1, ask: 1, done: 0, stay: 1, archived: 0 });
     expect(statusOf(a.id)).toBe("todo");
-    expect(statusOf(b.id)).toBe("review");
+    expect(statusOf(b.id)).toBe("backlog");
     expect(commentsOf(b.id).filter((t) => t.includes("Which tier?")).length).toBe(1);
-    expect(commentsOf(b.id).join()).not.toContain("Consegna non leggibile");
     const row = db.query("SELECT delivered_by, dispatch_state, human_ask FROM tasks WHERE id = ?").get(b.id) as Record<string, string | null>;
-    expect(row).toMatchObject({ delivered_by: "system", dispatch_state: "needs_input", human_ask: "Which tier?" });
+    expect(row).toMatchObject({ dispatch_state: "needs_input", human_ask: "Which tier?" });
     expect((db.query("SELECT COUNT(*) AS n FROM approvals WHERE task_id = ?").get(b.id) as { n: number }).n).toBe(0);
     expect(statusOf(c.id)).toBe("backlog");
     expect(commentsOf(c.id).join()).toContain("no verified proof");
@@ -221,10 +230,11 @@ describe("who the history names", () => {
     expect(statusOf(c.id)).toBe("backlog");
   });
 
-  test("an ask goes through the service: the history records the move to review", async () => {
+  test("an ask leaves no move to review in the history", async () => {
     const b = card("pick a pricing tier");
     await triageBoard(db, s, PID, { now: () => T0, ask: model([{ id: b.id, action: "ask", reason: "spend", question: "Which tier?", options: ["A", "B"] }]) });
-    expect(statusLines(b.id).some((l) => l.author === "backlog-triage" && l.content.includes("review"))).toBe(true);
+    expect(statusLines(b.id).some((l) => l.author === "backlog-triage" && l.content.includes("review"))).toBe(false);
+    expect(statusOf(b.id)).toBe("backlog");
   });
 });
 

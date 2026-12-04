@@ -123,7 +123,7 @@ function buildTriagePrompt(cards: TriageCard[]): string {
     "You sort the backlog cards of a task board. For EACH card below answer with one JSON object; reply with ONE JSON array and nothing else.",
     'Fields: {"id": string, "action": "todo"|"ask"|"done"|"stay", "reason": one line, "question": string, "options": string[], "proof": string}.',
     "- todo: an agent can do it with no decision from a person, no open card blocks it, and it still applies today.",
-    "- ask: it needs a person (spend, anything public, anything irreversible, real people's data, visual taste). Give `question` (one line) and `options` (2 to 4, the recommended first).",
+    "- ask: it needs a person (spend, anything public, anything irreversible, real people's data, visual taste). Give `question` (one line, in Italian) and `options` (2 to 4, the recommended first).",
     "- done: it was already done. `proof` is REQUIRED: `commit:<sha>` of a commit on the main branch or `card:<id>` of the finished card that did it. No proof you can name means stay, not done.",
     "- A card whose blocker is already done is NOT blocked: it does not wake up by itself, so it is todo like any other workable card. A subtask is sorted like any card, and keeps its parent.",
     "- stay: blocked by an open card, or an idea that is not ready. `reason` says which.",
@@ -188,15 +188,16 @@ async function proofHolds(db: Database, boardId: string, card: TriageCard, v: Tr
   return /^\s*yes\b/i.test(answer);
 }
 
-function apply(svc: Svc, taskId: string, action: TriageAction, reason: string, v: TriageVerdict): void {
+function apply(db: Database, svc: Svc, taskId: string, action: TriageAction, reason: string, v: TriageVerdict): void {
   if (action === "todo") {
     // A subtask keeps its parent: the card keeps its structure.
     svc.update({ taskId, actor: "agent", by: BY, patch: { status: "todo" }, statusReason: reason || "workable by an agent" });
   } else if (action === "ask") {
-    // The question goes to the thread once, with its options, and the card is handed over with the system
-    // signature, not through the agent delivery gate: no summary, no approval row, no "unreadable delivery" warning.
-    svc.addComment({ taskId, author: BY, content: v.question!, questionOptions: v.options });
-    svc.update({ taskId, actor: "agent", by: BY, patch: { status: "review", humanAsk: v.question! }, statusReason: reason || "needs a person", systemAction: { reason: "backlog_triage" } });
+    // The card stays in the backlog: review is only for work to approve. It is marked as waiting for a person
+    // (human_ask + needs_input) and the question, with the recommended option first, goes to the thread once,
+    // where the person-facing queue reads it.
+    svc.addComment({ taskId, author: BY, content: `Aspetta una persona: ${v.question!}`, questionOptions: v.options });
+    db.prepare("UPDATE tasks SET human_ask = ?, dispatch_state = 'needs_input' WHERE id = ?").run(v.question!, taskId);
   } else if (action === "done") {
     // A system closes a card only with its verified proof, and the proof is in the comment right before.
     svc.addComment({ taskId, author: BY, kind: "service", content: `Already done. Proof: ${v.proof}. ${reason}` });
@@ -236,6 +237,7 @@ export async function triageBoard(db: Database, svc: Svc, boardId: string, deps:
             MAX(t.created_at, COALESCE((SELECT MAX(c.created_at) FROM task_comments c WHERE c.task_id = t.id AND c.author != ?), '')) AS quietSince
        FROM tasks t WHERE t.project_id = ? AND t.status = 'backlog' AND t.archived = 0
         AND t.wake_at IS NULL AND t.channel_topic_id IS NULL
+        AND COALESCE(t.human_ask, '') = ''
       ORDER BY t.created_at ASC LIMIT ?`,
   ).all(BY, boardId, MAX_CARDS_PER_BOARD) as TriageCard[];
 
@@ -261,7 +263,7 @@ export async function triageBoard(db: Database, svc: Svc, boardId: string, deps:
           report.archived++;
           continue;
         }
-        apply(svc, card.id, action, reason, v);
+        apply(db, svc, card.id, action, reason, v);
         report[action]++;
       } catch (e) {
         console.warn("[backlog-triage] card skipped:", card.id, e instanceof Error ? e.message : e);
