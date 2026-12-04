@@ -23,7 +23,6 @@ export type QueueReasonKind =
   | 'attempts'       // `dispatch_attempts >= dispatchRetryCap`
   | 'dispatch_off'   // interruttore di dispatch spento
   | 'no_project'     // nessuna board con una directory: nessun cwd, nessun agente
-  | 'parent_review'  // è uno step e il padre aspetta una decisione umana
   | 'parent_turn'    // è uno step e l'agente del padre lo lavora nel suo turno
   | 'parent_idle'    // è uno step e il padre non è al lavoro: non lo lavora nessuno
   | 'heavy_hold'     // è PESANTE, aspetta margine, e intanto tiene ferma la coda
@@ -104,7 +103,6 @@ export const QUEUE_REASON_MESSAGE_KEYS: Record<QueueReasonKind, string[]> = {
   attempts: ['board.queue.attempts'],
   dispatch_off: ['board.queue.dispatchOff'],
   no_project: ['board.queue.noProject'],
-  parent_review: ['board.queue.parentReview'],
   parent_turn: ['board.queue.parentTurn'],
   parent_idle: ['board.queue.parentIdle'],
   heavy_hold: ['board.queue.heavyHold.alone', 'board.queue.heavyHold.blocking'],
@@ -499,9 +497,7 @@ export function deriveQueueReason(
   if (task.scheduledBy) return null;
 
   if (task.parentTaskId) {
-    if (ctx.parentStatus === 'review') {
-      return { kind: 'parent_review', tone: 'stalled', key: 'board.queue.parentReview' };
-    }
+    // A parent in review is not at work either: the step has no worker, `parent_idle` says so.
     if (ctx.parentStatus === 'in_progress') {
       return { kind: 'parent_turn', tone: 'waiting', key: 'board.queue.parentTurn' };
     }
