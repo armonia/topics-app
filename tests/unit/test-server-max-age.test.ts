@@ -4,6 +4,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+/**
+ * @covers E2E-ISO-02
+ */
 // A test server left behind by a card that ended badly must end by itself:
 // 52 of them held 16.7 GB for days on the node PC.
 describe("start-test-server max age", () => {
