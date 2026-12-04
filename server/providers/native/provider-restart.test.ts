@@ -204,6 +204,48 @@ describe("a turn found again by reattach", () => {
   }, 30_000);
 });
 
+describe("a turn found again by reattach that ended without a conversation", () => {
+  test("keeps the session's history, starts no keep-alive and does not take the server down", async () => {
+    const sk = "topic:pr000005";
+    // A spec that lost its history on the way: the host throws on it, and its
+    // `end` has no conversation to hand back (JSON drops an undefined field).
+    const spec = {
+      v: 1, sessionKey: sk, model: DEFAULT_MODEL, effort: null, maxTokens: 4096, system: "SYS",
+      tools: [], mcpTools: [], workspace: "", server: { baseUrl: "https://127.0.0.1:1" },
+    } as unknown as TurnSpec;
+    const rejections: unknown[] = [];
+    const onRejection = (reason: unknown) => { rejections.push(reason); };
+    process.on("unhandledRejection", onRejection);
+    try {
+      // Started and left alone, as a restart leaves it: nobody follows, so its
+      // `end` waits in the store for the reattach.
+      const client = getAiBridgeClient();
+      await client.ensureConnected();
+      const env: Record<string, string> = {};
+      for (const [k, v] of Object.entries(process.env)) if (typeof v === "string") env[k] = v;
+      await client.spawn(brokerIdFor(sk), { cliPath: process.execPath, args: [join(import.meta.dir, "turn-host.ts")], cwd: ws, env });
+      client.write(brokerIdFor(sk), JSON.stringify(spec) + "\n");
+      await until(async () => (await brokerSession(sk))?.alive === false);
+      __resetAiBridgeClientForTests();
+      const after = new NativeProvider({ type: "native" });
+      const kept = [{ role: "user", content: "what the session already knew" }];
+      const sessions = (after as unknown as { sessions: Map<string, { history: unknown }> }).sessions;
+      const sessionFor = (after as unknown as { sessionFor: (k: string) => { history: unknown } }).sessionFor.bind(after);
+      sessionFor(sk).history = kept;
+      const r = recorder();
+      await after.reattach(sk, r.handler);
+      await r.done;
+      // The `.then` that adopts the end runs after `onError`: give it its turn.
+      await new Promise((res) => setTimeout(res, 300));
+      expect(rejections).toEqual([]);
+      expect(sessions.get(sk)?.history).toBe(kept);
+      after.stop();
+    } finally {
+      process.off("unhandledRejection", onRejection);
+    }
+  }, 40_000);
+});
+
 describe("hasLiveSession: a dead store older than the open row is not its turn", () => {
   test("only a store at least as new as the open row is claimed", async () => {
     const db = initDatabase(process.cwd(), dataDir);
