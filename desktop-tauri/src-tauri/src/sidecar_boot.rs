@@ -2526,9 +2526,9 @@ pub(crate) fn app_setup(
                 let apply_handle = tray_handle.clone();
                 tray_poller::spawn_poller(move |strip| {
                     #[cfg(target_os = "macos")]
-                    if let Some(tray) = apply_handle.tray_by_id("main") {
-                        tray_strip_apply::apply_strip(tray, strip);
-                    }
+                    crate::os_integration::with_tray_on_main(&apply_handle, move |tray| {
+                        tray_strip_apply::apply_strip(tray.clone(), strip);
+                    });
                     #[cfg(not(target_os = "macos"))]
                     if let Some(tray) = apply_handle.tray_by_id("main") {
                         let img = tauri::image::Image::new_owned(strip.rgba, strip.width, strip.height);
@@ -2536,9 +2536,9 @@ pub(crate) fn app_setup(
             }
                 }, move |frame| {
                     #[cfg(target_os = "macos")]
-                    if let Some(tray) = overlay_handle.tray_by_id("main") {
-                        tray_strip_apply::apply_overlay(&tray, frame);
-                    }
+                    crate::os_integration::with_tray_on_main(&overlay_handle, move |tray| {
+                        tray_strip_apply::apply_overlay(tray, frame);
+                    });
                     #[cfg(not(target_os = "macos"))]
                     let _ = (&overlay_handle, frame);
         });
