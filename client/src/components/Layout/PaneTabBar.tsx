@@ -1618,7 +1618,6 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
                 boardProjectPath={pane.type === 'kanban'
                   ? (pane.projectPath ?? (dndScope && dndScope !== STANDALONE_SCOPE ? dndScope : undefined))
                   : undefined}
-                selected={isSelected}
                 freeze={tabFreeze}
                 attention={badgeCount}
                 attentionTitle={pane.type === 'project' && pane.projectPath ? describeProjectBadge(pane.projectPath) || undefined : undefined}
