@@ -23,6 +23,11 @@ function stepLabel(unit: QuotaLimitUnit, v: number): string {
   return String(v);
 }
 
+/** A limit set elsewhere (a stretch from the pause question) may sit between the fixed steps: keep it visible and marked, in order. */
+export function withCurrent(steps: ReadonlyArray<number | null>, current: number | null | undefined): ReadonlyArray<number | null> {
+  if (current === null || current === undefined || steps.includes(current)) return steps;
+  return [...steps, current].sort((a, b) => (a === null ? -1 : b === null ? 1 : a - b));
+}
 
 export function ProjectQuotaMenu({ projectPath }: { projectPath: string }) {
   const tr = useT();
@@ -93,7 +98,7 @@ export function ProjectQuotaMenu({ projectPath }: { projectPath: string }) {
       <Segmented
         value={limit === null ? 'none' : String(limit ?? 'none')}
         unset={limit === undefined}
-        options={QUOTA_LIMIT_CHOICES[unit].map((v) => (v === null ? { value: 'none', label: tr('projectQuota.limit.none') } : { value: String(v), label: stepLabel(unit, v) }))}
+        options={withCurrent(QUOTA_LIMIT_CHOICES[unit], limit).map((v) => (v === null ? { value: 'none', label: tr('projectQuota.limit.none') } : { value: String(v), label: stepLabel(unit, v) }))}
         onChange={(v) => { void write(v === 'none' ? null : Number(v)); }}
         ariaLabel={tr('projectQuota.limit')}
         testId="project-quota-limit"

@@ -4203,7 +4203,7 @@ const IT: Dict = {
   'projectQuota.col.project': 'Progetto',
   'projectQuota.col.day': '24 ore',
   'projectQuota.col.week': '7 giorni',
-  'projectQuota.col.limit': 'Limite',
+  'projectQuota.col.limit': 'Usato del limite',
   'projectQuota.col.surfaces': 'Dove è andata (24 ore)',
   'projectQuota.outside': 'Fuori dai progetti',
   'projectQuota.noLimit': 'nessuno',
