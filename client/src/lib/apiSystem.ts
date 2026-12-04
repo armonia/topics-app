@@ -295,6 +295,10 @@ export interface AppBehaviorSettings {
   /** The model every sub-agent spawned inside a board task uses instead of its
    *  agent profile's own choice. `null` = never touched = the profile decides. */
   taskSubagentModel: string | null;
+  /** JSON list of the names a waits line may carry. `null` = none declared. */
+  ownerNames: string | null;
+  /** JSON list of ask classes; non-empty = a `human_ask` needs a class. `null` = none. */
+  reservedAskClasses: string | null;
 }
 
 /**
