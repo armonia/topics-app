@@ -47,7 +47,7 @@ export function collectNeedsYou(src: {
   for (const e of src.entries) {
     rows.push({
       key: `entry:${e.id}`, source: "entry", title: e.title, reason: ENTRY_REASON[e.tipo] ?? "decision",
-      class: null, due: e.due ?? null, since: e.at, link: e.link, taskId: e.taskId ?? null,
+      class: null, due: e.due ?? null, since: e.at, link: e.link, taskId: e.taskId ?? null, recommended: e.recommended ?? null,
     });
   }
   for (const s of src.snapshots) {

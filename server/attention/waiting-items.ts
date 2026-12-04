@@ -41,6 +41,12 @@ export interface WaitingEntry {
   due?: number;
   key?: string;
   taskId?: string;
+  /** The producer's suggested answer (what the person would most likely pick). */
+  recommended?: string;
+  /** How long (ms) the producer says the item stays true after it was last seen; absent = never expires. */
+  ttl?: number;
+  /** Last time the producer opened it (ms); every reopen refreshes it. */
+  seenAt?: number;
 }
 
 export interface WaitingOpenInput {
@@ -52,6 +58,15 @@ export interface WaitingOpenInput {
   due?: unknown;
   key?: unknown;
   taskId?: unknown;
+  recommended?: unknown;
+  ttl?: unknown;
+}
+
+/** What the store needs to know about a card to keep an item in step with it. */
+export interface CardLookup {
+  status: string;
+  /** True while the card waits for a person. */
+  waits: boolean;
 }
 
 interface Row extends WaitingEntry {
@@ -80,7 +95,11 @@ export function validateWaitingOpen(b: WaitingOpenInput): string | null {
   return null;
 }
 
-const identity = (r: { key?: string; from: string; title: string }): string => (r.key ? `key:${r.key}` : `title:${r.from}|${r.title.slice(0, TITLE_MAX).trim().toLowerCase()}`);
+/** Login-style items (a session that needs signing in again) are one row, whoever raised them. */
+const ACCESS_KEY = /^(access|login)([:\-_]|$)/i;
+const TASK_LINK = /#task=([\w-]{6,80})/;
+
+const identity = (r: { key?: string; from: string; title: string }): string => (r.key && ACCESS_KEY.test(r.key) ? "access" : r.key ? `key:${r.key}` : `title:${r.from}|${r.title.slice(0, TITLE_MAX).trim().toLowerCase()}`);
 
 export interface WaitingStore {
   open(input: WaitingOpenInput, opts?: { hubId?: string; at?: number }): WaitingEntry;
@@ -89,12 +108,19 @@ export interface WaitingStore {
   list(): WaitingEntry[];
   /** The hub ids behind an item, to forward its close. */
   hubIdsOf(id: string): string[];
+  /** Closes the items whose card left review or reached done; unknown cards are left alone. Returns the number closed. */
+  syncCards(lookup: (taskId: string) => CardLookup | null): number;
   /** Ingest the hub's current list: new items open, known ones refresh, closed ones stay closed. */
   ingestHubItems(items: unknown[]): boolean;
 }
 
 /** `file` null keeps everything in memory (tests, a server with no data dir). */
-export function createWaitingStore(opts: { file?: string | null; now?: () => number } = {}): WaitingStore {
+export function createWaitingStore(opts: {
+  file?: string | null;
+  now?: () => number;
+  /** Tells whether a card is open, so an item that names one gets its `taskId` at birth. */
+  cardOf?: (taskId: string) => CardLookup | null;
+} = {}): WaitingStore {
   const now = opts.now ?? Date.now;
   const file = opts.file ?? null;
   const rows = new Map<string, Row>();
@@ -113,14 +139,23 @@ export function createWaitingStore(opts: { file?: string | null; now?: () => num
     } catch { /* no file yet, or unreadable: start empty */ }
   }
 
-  const isOpen = (r: Row, t: number): boolean => !r.closed || (r.closed.until !== null && r.closed.until <= t);
+  const expired = (r: Row, t: number): boolean => r.ttl !== undefined && (r.seenAt ?? r.at) + r.ttl <= t;
+  const isOpen = (r: Row, t: number): boolean => (!r.closed || (r.closed.until !== null && r.closed.until <= t)) && !expired(r, t);
   const openRows = (): Row[] => [...rows.values()].filter((r) => isOpen(r, now()));
   const publicItem = ({ hubIds: _h, closed: _c, ...item }: Row): WaitingEntry => item;
 
   function open(input: WaitingOpenInput, o: { hubId?: string; at?: number } = {}): WaitingEntry {
     const t = now();
     const key = input.key ? String(input.key).slice(0, 80) : undefined;
-    const taskId = input.taskId ? String(input.taskId).trim().slice(0, 80) : undefined;
+    let taskId = input.taskId ? String(input.taskId).trim().slice(0, 80) : undefined;
+    if (!taskId && opts.cardOf) {
+      const named = TASK_LINK.exec(String(input.link ?? ""))?.[1];
+      const card = named ? opts.cardOf(named) : null;
+      if (named && card && card.status !== "done" && card.status !== "archived") taskId = named;
+    }
+    const ttlRaw = Number(input.ttl);
+    const ttl = input.ttl != null && Number.isFinite(ttlRaw) && ttlRaw > 0 ? ttlRaw : undefined;
+    const recommended = input.recommended ? String(input.recommended).slice(0, 300) : undefined;
     const draft = { key, from: String(input.from ?? "").slice(0, FROM_MAX), title: String(input.title).slice(0, TITLE_MAX) };
     const id = identity(draft);
     // an identity that is snoozed or closed and now written again: closed for good stays closed only for a bridged re-read (see ingest)
@@ -132,7 +167,8 @@ export function createWaitingStore(opts: { file?: string | null; now?: () => num
     const row: Row = {
       id: same[0]?.id ?? crypto.randomBytes(4).toString("hex"), tipo: input.tipo as WaitingKind, title: draft.title,
       why: String(input.why ?? "").slice(0, WHY_MAX), link: input.link ? String(input.link) : null, from: draft.from, at: since,
-      ...(due != null ? { due } : {}), ...(key ? { key } : {}), ...(taskId ? { taskId } : {}), hubIds,
+      ...(due != null ? { due } : {}), ...(key ? { key } : {}), ...(taskId ? { taskId } : {}),
+      ...(recommended ? { recommended } : {}), ...(ttl !== undefined ? { ttl } : {}), seenAt: t, hubIds,
     };
     rows.set(row.id, row);
     persist();
@@ -146,6 +182,19 @@ export function createWaitingStore(opts: { file?: string | null; now?: () => num
     r.closed = { at: now(), until: until != null && !Number.isNaN(until) ? until : null };
     persist();
     return true;
+  }
+
+  function syncCards(lookup: (taskId: string) => CardLookup | null): number {
+    let n = 0;
+    const t = now();
+    for (const r of rows.values()) {
+      if (!r.taskId || !isOpen(r, t)) continue;
+      const card = lookup(r.taskId);
+      if (!card) continue;
+      if (card.status === "done" || card.status === "archived" || !card.waits) { r.closed = { at: t, until: null }; n++; }
+    }
+    if (n) persist();
+    return n;
   }
 
   function ingestHubItems(items: unknown[]): boolean {
@@ -173,7 +222,7 @@ export function createWaitingStore(opts: { file?: string | null; now?: () => num
   }
 
   return {
-    open, close, ingestHubItems,
+    open, close, ingestHubItems, syncCards,
     list: () => openRows().map(publicItem).sort((a, b) => (a.due ?? Infinity) - (b.due ?? Infinity) || a.at - b.at),
     hubIdsOf: (id) => rows.get(id)?.hubIds ?? [],
   };
