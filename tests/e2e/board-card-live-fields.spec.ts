@@ -90,6 +90,8 @@ test.describe("Board: a frame's field reaches the card", () => {
   test("the blocked-by chip follows its frame", async ({ page }) => {
     const { target, other, otherText } = await openBoard(page, "blocked");
     await patch(page, target, { blockedByTaskId: other });
+    // A card blocked by an open one folds into the «more ahead» row of its column: open it.
+    await page.getByTestId("kanban-column-later-toggle-backlog").getByRole("button").click();
     await expect(page.locator(`[data-task-card="${target}"]`).getByText(`aspetta: ${otherText}`)).toBeVisible({ timeout: 10_000 });
   });
 

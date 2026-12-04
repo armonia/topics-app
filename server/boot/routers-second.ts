@@ -19,6 +19,7 @@ import { createCalendarRouter } from "../routes/calendar";
 import { createTopicsCheckRouter } from "../routes/topics-check";
 import { createHeavySlotRouter } from "../routes/heavy-slot";
 import { createScheduledJobsRouter } from "../routes/scheduled-jobs";
+import { createMailRulesRouter } from "../routes/mail-rules";
 import { createAgentChannelsRouter } from "../routes/agent-channels";
 import { createAgentConfigRouter } from "../routes/agent-config";
 import { createAgentPermissionsRouter } from "../routes/agent-permissions";
@@ -110,6 +111,9 @@ export function bootRoutersSecond(scope: AfterTasksRouter) {
     const lists = await Promise.all(listProviders().filter((p) => p.connected).map((p) => (getProvider(p.name).listModels?.() ?? Promise.resolve([] as string[])).catch(() => [] as string[])));
     return [...new Set(lists.flat())];
   });
+
+  // The rules on incoming mail and the history of their actions (P9).
+  const mailRulesRouter = createMailRulesRouter(ctx, ctx.db);
 
   // The titles of the agents' Discord and WhatsApp chats, read from jarvis-channels.
   const agentChannelsRouter = createAgentChannelsRouter(ctx);
@@ -265,5 +269,5 @@ export function bootRoutersSecond(scope: AfterTasksRouter) {
 
   void delegatedRevocations.tick({ force: true }).catch((err) => console.error("[delegated-revoke] boot retry failed", err));
 
-  return { agentChannelsRouter, agentConfigRouter, agentPermissionsRouter, agentsRouter, appSettingsRouter, calendarRouter, claudeHooksRouter, clientTraceRouter, delegatedRevocations, e2eRouter, harnessStartupRouter, toolSourcesRouter, heavySlotRouter, machineWorktreesRouter, machinesRouter, memoryStoresRouter, scheduledJobsRouter, systemHealthRouter, nodePrimaryRouter, nodeWorktreesRouter, nodesRouter, notificationsRouter, openRouter, profileRouter, projectsRouter, providersRouter, publicProfileHandler, pushRouter, readableViewRouter, reasoningTranslationRouter, tabsRouter, topicsCheckRouter, uiStateRouter, viewsRouter, worktreesRouter };
+  return { agentChannelsRouter, agentConfigRouter, agentPermissionsRouter, agentsRouter, appSettingsRouter, calendarRouter, claudeHooksRouter, clientTraceRouter, delegatedRevocations, e2eRouter, harnessStartupRouter, mailRulesRouter, toolSourcesRouter, heavySlotRouter, machineWorktreesRouter, machinesRouter, memoryStoresRouter, scheduledJobsRouter, systemHealthRouter, nodePrimaryRouter, nodeWorktreesRouter, nodesRouter, notificationsRouter, openRouter, profileRouter, projectsRouter, providersRouter, publicProfileHandler, pushRouter, readableViewRouter, reasoningTranslationRouter, tabsRouter, topicsCheckRouter, uiStateRouter, viewsRouter, worktreesRouter };
 }
