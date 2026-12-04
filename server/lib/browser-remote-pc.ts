@@ -61,7 +61,7 @@ export function offloadLog(what: string, env: Record<string, string | undefined>
  * when the PC is unreachable, so the caller launches on the Mac.
  */
 export async function connectBrowserOnPc(
-  pw: { chromium: { connect: (ws: string, o: any) => Promise<Browser> } },
+  pw: { chromium: { connect: (ws: string, o: { exposeNetwork: string; headers: Record<string, string>; timeout: number }) => Promise<Browser> } },
   launchOpts: { headless?: boolean; args?: string[] },
   env: Record<string, string | undefined> = process.env,
 ): Promise<Browser | null> {
@@ -132,9 +132,9 @@ export async function connectBrowserOnPc(
     browser.on("disconnected", stop);
     offloadLog("PC(browser agenti)", env);
     return browser;
-  } catch (err: any) {
+  } catch (err) {
     stop();
-    offloadLog(`LOCALE(browser agenti: connect al PC fallito: ${String(err?.message ?? err).split("\n")[0]})`, env);
+    offloadLog(`LOCALE(browser agenti: connect al PC fallito: ${String(err instanceof Error ? err.message : err).split("\n")[0]})`, env);
     return null;
   }
 }
