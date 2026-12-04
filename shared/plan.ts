@@ -3,7 +3,6 @@
  * One declaration for both sides: the server builds them, the client only shows.
  */
 import type { TaskStatus } from "./board";
-import type { WaitReason } from "./waits-on-person";
 
 export type PlanSignal = "duplicate" | "delivered_but_open" | "no_owner" | "stale";
 /** `topic` is a Topics session (chat), the one the card ran in or came from. */
@@ -45,15 +44,6 @@ export interface PlanCard {
   sources: PlanSource[];
 }
 
-/** Why a card waits for the person: the reasons of `waitOnPerson` (shared/waits-on-person.ts). */
-export type PlanNeedReason = WaitReason;
-export interface PlanNeed {
-  taskId: string;
-  text: string;
-  reason: PlanNeedReason;
-  /** The question or the line to read, when there is one. */
-  detail?: string;
-}
 /**
  * The summary of a group of cards for its header: `working` as soon as one
  * card is in progress, otherwise the state that best says where it stands.
@@ -92,8 +82,6 @@ export interface PlanProject {
   openSubCount: number;
   progress: PlanProgress;
   activity: PlanActivity;
-  /** Open cards that need the person, one line each; empty when none. */
-  needsYou: PlanNeed[];
   areas: PlanArea[];
   /** Project cards not yet linked to a milestone: the "to place" group. */
   unplaced: { progress: PlanProgress; tasks: PlanCard[] };
