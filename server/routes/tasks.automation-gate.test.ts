@@ -7,6 +7,7 @@
 import { test, expect, describe, beforeEach, afterEach } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createTasksRouter } from "./tasks";
+import { mainCiCauseKey } from "../services/card-dedupe";
 import { freshDb, makeCtx, call } from "./tasks-test-support";
 
 const PATH = "/api/boards/pg/tasks";
@@ -18,22 +19,22 @@ describe("automation card gate", () => {
   beforeEach(() => { delete process.env.TOPICS_AUTOMATION_GATE; db = freshDb(); router = createTasksRouter(makeCtx(db, [])); });
   afterEach(() => { delete process.env.TOPICS_AUTOMATION_GATE; });
 
-  test("by default a card without a reason is born with a warning note, not refused", async () => {
-    const r = await post({ text: "Fix the flaky thing" });
-    expect(r.status).toBe(201);
-    const card = await r.json();
-    const note = db.query("SELECT content FROM task_comments WHERE task_id = ? AND content LIKE 'Born without a declared reason%'").get(card.id);
-    expect(note).toBeTruthy();
-  });
-
-  test("enforce mode: a cure that declares no reason is refused with what to send", async () => {
-    process.env.TOPICS_AUTOMATION_GATE = "enforce";
+  test("by default a card without a reason is refused with what to send", async () => {
     const r = await post({ text: "Fix the flaky thing" });
     expect(r.status).toBe(409);
     const body = await r.json();
     expect(body.code).toBe("no_reason");
     expect(body.error).toContain("blocks");
     expect(body.error).toContain("kind");
+  });
+
+  test("warn mode: a card without a reason is born with a warning note, not refused", async () => {
+    process.env.TOPICS_AUTOMATION_GATE = "warn";
+    const r = await post({ text: "Fix the flaky thing" });
+    expect(r.status).toBe(201);
+    const card = await r.json();
+    const note = db.query("SELECT content FROM task_comments WHERE task_id = ? AND content LIKE 'Born without a declared reason%'").get(card.id);
+    expect(note).toBeTruthy();
   });
 
   test("a product defect is accepted", async () => {
@@ -49,8 +50,7 @@ describe("automation card gate", () => {
     expect(note).toBeTruthy();
   });
 
-  test("a card that blocks a card not on the board is refused in enforce mode", async () => {
-    process.env.TOPICS_AUTOMATION_GATE = "enforce";
+  test("a card that blocks a card not on the board is refused", async () => {
     const r = await post({ text: "Unblock ghost", blocks: "nope" });
     expect(r.status).toBe(409);
     expect((await r.json()).code).toBe("unknown_blocks");
@@ -87,6 +87,29 @@ describe("automation card gate", () => {
     const r = await post({ text: "Red B", kind: "product", fingerprint: "cause-1" });
     expect(r.status).toBe(200);
     expect((await r.json()).id).toBe(first.id);
+  });
+
+  test("a CI report without a key folds by the derived main-ci cause, a non-CI title does not", async () => {
+    const first = await (await post({ text: "Main CI is red: unit shard 3 fails", kind: "product" })).json();
+    const second = await post({ text: "Gates rotti su main: bundle check fallito", kind: "product" });
+    expect(second.status).toBe(200);
+    const secondBody = await second.json();
+    expect(secondBody.merged).toBe(true);
+    expect(secondBody.id).toBe(first.id);
+    const third = await post({ text: "e2e failing on main after the last merge", kind: "product" });
+    expect(third.status).toBe(200);
+    expect((await third.json()).merged).toBe(true);
+    const other = await post({ text: "Settings page shows the wrong avatar", kind: "product" });
+    expect(other.status).toBe(201);
+    expect((await other.json()).merged).toBeUndefined();
+    const stored = db.query("SELECT fingerprint FROM tasks WHERE id = ?").get(first.id) as { fingerprint: string | null };
+    expect(stored.fingerprint).toBe("main-ci:pg");
+  });
+
+  test("mainCiCauseKey needs main, a CI stage and a failure", () => {
+    expect(mainCiCauseKey("Main CI is red", "p1")).toBe("main-ci:p1");
+    expect(mainCiCauseKey("CI red on a feature branch", "p1")).toBeNull();
+    expect(mainCiCauseKey("Main page redesign", "p1")).toBeNull();
   });
 
   test("a closed card is history: the same title opens a new one", async () => {
