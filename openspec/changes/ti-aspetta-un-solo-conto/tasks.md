@@ -21,9 +21,9 @@ Lo stato di una traccia lo dice il suo comando in `specs/acceptance.md`, non la 
 - [ ] 3.4 Assorbe la card 16f94cc2: niente piega «più avanti» né orizzonte: i promemoria futuri e le card bloccate stanno in fondo alla colonna, visibili, col chip che dice perché.
 
 ## T4 Una cosa, una riga
-- [ ] 4.1 Una voce che nomina una card aperta riceve `taskId` alla nascita. Nell'elenco vince la card.
-- [ ] 4.2 La voce si chiude quando la card esce da review o va in done.
-- [ ] 4.3 `ttl` dichiarato dal produttore e `seenAt` aggiornato a ogni riapertura; senza ttl una voce non scade mai. Le voci di accesso si riuniscono in una.
+- [x] 4.1 Una voce che nomina una card aperta riceve `taskId` alla nascita. Nell'elenco vince la card.
+- [x] 4.2 La voce si chiude quando la card esce da review o va in done.
+- [x] 4.3 `ttl` dichiarato dal produttore e `seenAt` aggiornato a ogni riapertura; senza ttl una voce non scade mai. Le voci di accesso si riuniscono in una.
 
 ## T5 Un revisore solo
 - [ ] 5.1 Il percorso non è una persona: regola di board `reviewerCovers` (default vuota) con le classi che il revisore copre.
