@@ -552,6 +552,12 @@ export interface DispatchCapacity {
   usedMemGB: number | null;
   /** Core-units everything that is not ours is burning, or `null`. */
   otherCoreUnits: number | null;
+  /**
+   * The part of `otherCoreUnits` pinned on a project by the cwd of the process
+   * (a dev server, a headless browser, a script started from a chat). Measure
+   * only: it brakes nothing. Absent where the probe has no cwd to read.
+   */
+  otherByProject?: { projectPath: string; processCount: number; memoryMB: number; coreUnits: number }[];
   /** How many runs are frozen right now: the budget governor's plus the swap freezer's. */
   frozen: number;
   frozenBy?: { governor: number; swapFreezer: number }; // who froze them
