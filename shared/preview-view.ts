@@ -34,6 +34,9 @@ const IGNORED = /\.(test|spec)\.[cm]?[jt]sx?$|^tests\/|\.md$/;
  * The view touched most often by `files`, or `null` when no file points at a
  * view the seed can open (server-only, docs, a pane the seed cannot reach).
  * A tie goes to the view whose rule comes first.
+ * Consumed by the preview script only, which the production graph skips.
+ *
+ * @knipignore
  */
 export function pickPreviewView(files: readonly string[]): PreviewView | null {
   const counts = new Map<PreviewView, number>();
