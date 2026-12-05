@@ -332,7 +332,7 @@ test.describe("Project folder loader", () => {
     await beat(page);
   });
 
-  test("the project TAB carries the roll-up only while it is NOT the selected pane", async ({
+  test("the project TAB carries the roll-up whether or not it is the selected pane", async ({
     page,
     request,
   }) => {
@@ -349,11 +349,11 @@ test.describe("Project folder loader", () => {
     await expect(projectTab).toBeVisible({ timeout: 15_000 });
     await expect(otherTab).toBeVisible({ timeout: 15_000 });
 
-    // SELECTED: the project window is on screen, its own tab bar shows a loader
-    // per working child, so the parent aggregate would be a second voice.
+    // SELECTED: the open project tab keeps its own loader too, so a working
+    // child is visible from the tab strip whichever pane is on screen.
     await projectTab.click();
     await expect(projectTab).toHaveAttribute("data-active", "true");
-    await expect(projectTab.locator("[data-loader-state]")).toHaveCount(0);
+    await expect(projectTab.locator("[data-loader-state]")).toBeVisible({ timeout: 15_000 });
 
     // NOT SELECTED: the children are behind it and the aggregate is the only
     // thing that can speak for them.

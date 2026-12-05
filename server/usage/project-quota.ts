@@ -151,4 +151,13 @@ export function sharedProjectQuota(db: Database, now: number = Date.now()): { at
   return fresh;
 }
 
+/**
+ * Drops the shared reading so the next display reader measures again. A write
+ * that changes what the reading must say (a new limit) calls it, instead of
+ * leaving every window on the old figure for up to the TTL.
+ */
+export function invalidateSharedProjectQuota(db: Database): void {
+  readings.delete(db);
+}
+
 function round1(x: number): number { return Math.round(x * 10) / 10; }
