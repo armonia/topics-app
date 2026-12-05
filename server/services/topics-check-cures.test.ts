@@ -698,3 +698,13 @@ describe("silent node threshold", () => {
     expect(parseSettings(null).thresholds.silentNodeHours).toBeLessThan(parseSettings(null).thresholds.seatsRedHours);
   });
 });
+
+describe("the investigation card goes through the automation gate", () => {
+  test("it is born as a monitored automatic card with its cause as fingerprint", () => {
+    const h = setup(); h.card("r", "m1", "in_progress", 1);
+    h.cures.run(sample([stuck("r", "offline")]), T, ON_BOARD);
+    const row = h.db.query("SELECT created_by, fingerprint FROM tasks WHERE claude_task_id LIKE 'topics-check:%'").get() as { created_by: string; fingerprint: string };
+    expect(row.created_by).toBe("cron:topics-check");
+    expect(row.fingerprint).toStartWith("topics-check:");
+  });
+});
