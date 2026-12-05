@@ -72,12 +72,12 @@ export function replayEligible(c: ReplayCard): boolean {
 /** The reviewer model, replaced by a rule of the card's own words: deterministic, and honest about being a stand-in. */
 function simulatedSense(c: ReplayCard) {
   return async (_card: ScheduledReviewCard, _files: readonly string[], o?: SenseOptions): Promise<SenseVerdict> => {
-    if (o?.technicalAsk) return { kind: "answer", text: "simulated technical answer" };
     if (o?.mustDecide) return { kind: "ok", note: "simulated decision" };
     const cls = (PERSON_ASK_CLASSES as readonly string[]).includes(c.humanAskClass ?? "") ? c.humanAskClass! : null;
     if (cls) return { kind: "person", why: "the card's own question belongs to a person", class: cls };
     const touched = touchesPeopleOrMoney({ title: c.text, description: c.description, humanAsk: c.humanAsk });
     if (touched) return { kind: "person", why: `the card's words touch ${touched}`, class: touched };
+    if (o?.technicalAsk) return { kind: "answer", text: "simulated technical answer" };
     return { kind: "ok", note: "simulated: nothing a person must judge" };
   };
 }
