@@ -349,8 +349,8 @@ test.describe("Project folder loader", () => {
     await expect(projectTab).toBeVisible({ timeout: 15_000 });
     await expect(otherTab).toBeVisible({ timeout: 15_000 });
 
-    // SELECTED: the open project tab keeps its own loader too, so a working
-    // child is visible from the tab strip whichever pane is on screen.
+    // SELECTED: the glyph is not gated on the tab being open, it is the same
+    // one the sidebar row draws.
     await projectTab.click();
     await expect(projectTab).toHaveAttribute("data-active", "true");
     await expect(projectTab.locator("[data-loader-state]")).toBeVisible({ timeout: 15_000 });
