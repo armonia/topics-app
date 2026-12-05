@@ -99,7 +99,7 @@ export function parseSettings(raw: string | null | undefined): TopicsCheckSettin
 
 export type StuckCause =
   | "person" | "chain-parked" | "hung-node" | "offline" | "seats" | "memory" | "stay-local" | "plan" | "spend" | "resources"
-  | "attempts" | "parent-idle" | "no-project" | "missed-run" | "unknown";
+  | "attempts" | "parent-idle" | "no-project" | "missed-run" | "working-idle" | "unknown";
 export interface StuckCard { id: string; status: "todo" | "in_progress"; hours: number; cause: StuckCause }
 export interface MachineSample { id: string; name: string; online: boolean; slots: number | null; cards: number; heartbeatAt: number }
 /** `silent`: the target machine was off and had not beaten since before the move. */
@@ -185,7 +185,9 @@ export function sampleTopics(db: Database, now: number, t: Thresholds = DEFAULT_
       const nodeWait = r.dispatch_error === NODE_UNREACHABLE_ERROR || r.wait_source === "machine";
       const deferral = nodeWait ? ms(r.wait_since) : Math.min(ms(r.dispatch_deferred_until), now);
       since.set(r.id, Math.max(ms(r.created_at), ms(r.reopened_at), deferral, Math.min(ms(r.scheduled_at), now)));
-    } else if (r.dispatch_state !== "working" || r.node_run_open === 1) {
+    } else {
+      // A card in progress is aged from its last entry into progress, working or not: a working card with no open
+      // run is the one idle card the gate used to hide.
       since.set(r.id, Math.max(ms(r.in_progress_at) || ms(r.created_at), ms(r.reopened_at)));
     }
   }
@@ -292,6 +294,8 @@ export function sampleTopics(db: Database, now: number, t: Thresholds = DEFAULT_
       // A run on a node that went off is lost from the node's last beat; on a node that answers, only a failing poll or silence is.
       if (openRun && pinnedOff) { cause = "offline"; from = Math.max(from, pinned!.heartbeatAt); }
       else if (openRun && pinned && (r.dispatch_error === NODE_UNREACHABLE_ERROR || (now - pinned.heartbeatAt) / 60_000 >= t.nodeSilentMin)) cause = "hung-node";
+      // Working with no run open: a signal for the voice only. The cure never requeues it (a live agent keeps its card).
+      else if (!openRun) cause = "working-idle";
       else continue;
     } else if (waitsOnPerson(r) || r.stage === "human_review" || (r.status === "in_progress" && r.assigned_to && !AGENT_ASSIGNEE.test(r.assigned_to))) {
       cause = "person";
@@ -341,6 +345,7 @@ export const CAUSE_TEXT: Record<StuckCause, string> = {
   "parent-idle": "il genitore è fermo e i sottotask non partono",
   "no-project": "la card non ha un progetto in cui girare",
   "missed-run": "la corsa programmata è passata senza partire",
+  "working-idle": "lavorazione ferma: nessun run aperto e nessuna attività da ore",
   unknown: "nessun turno vivo e nessuna domanda aperta",
 };
 
