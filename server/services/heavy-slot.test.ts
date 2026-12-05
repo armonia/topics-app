@@ -15,6 +15,20 @@ function rig(pressure: HeavyPressure = { availableMemGB: 20, cpuPct: 10 }, maxSl
   return { state, broker };
 }
 
+describe("heavy slot priced by measured RAM", () => {
+  const admitted = (gb: number) => {
+    const { broker } = rig({ availableMemGB: gb, cpuPct: 10 }, 50);
+    let n = 0;
+    while (n < 20 && broker.request({ label: `c${n}` }).state === "granted") n++;
+    return n;
+  };
+  test("9 GB free admits fewer checks than 20 GB, never more than fit", () => {
+    expect(admitted(9)).toBe(1);
+    expect(admitted(12)).toBe(2);
+    expect(admitted(20)).toBe(4);
+  });
+});
+
 describe("heavy slot broker", () => {
   test("N+1 requests with N slots: the last waits and starts as soon as one frees", () => {
     const { broker } = rig();
