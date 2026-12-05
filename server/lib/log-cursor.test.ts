@@ -107,3 +107,10 @@ test("una riga sola più grande del tetto viene tenuta", () => {
   appendToLogBuffer(b, "x".repeat(100) + "\n", 10);
   expect(b.output).toHaveLength(1);
 });
+
+test("a line that never ends keeps only its newest bytes up to the cap", () => {
+  const b = emptyLogBuffer();
+  for (let i = 0; i < 1000; i++) appendToLogBuffer(b, `\r${i}%`, 32);
+  expect(b.pendingLine.length).toBeLessThanOrEqual(32);
+  expect(b.pendingLine.endsWith("\r999%")).toBe(true);
+});
