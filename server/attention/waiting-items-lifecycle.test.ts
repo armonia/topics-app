@@ -18,6 +18,12 @@ describe("waiting item lifecycle", () => {
     expect(s.list()[0]!.taskId).toBe("card-open-1");
   });
 
+  test("an item naming a card that does not wait for a person gets no taskId", () => {
+    const s = createWaitingStore({ cardOf: () => ({ status: "in_progress", waits: false }) });
+    s.open({ tipo: "vista", title: "look", link: "#task=card-open-1" });
+    expect(s.list()[0]!.taskId).toBeUndefined();
+  });
+
   test("the list shows one row: the card wins, the entry lends deadline and recommendation", () => {
     const s = createWaitingStore();
     s.open({ tipo: "decisione", title: "pick", taskId: "card-open-1", due: 9000, recommended: "A" });
