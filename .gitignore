@@ -11,6 +11,7 @@ node_modules
 messages/
 topics.json
 unread.json
+saving-holds.json
 uploads/
 
 # Build outputs
