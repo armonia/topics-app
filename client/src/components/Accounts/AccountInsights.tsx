@@ -19,10 +19,10 @@ import { useLocale, useT } from '../../hooks/useT';
 import { hubProse } from '../../lib/accountQuotas';
 import { tokenParts } from '../../lib/hubUsage';
 import {
-  attributionVerdict, loginBroken, type AttributionBand, type AttributionWindow, type BoardAccount, type ProxyHealth, type TrendPoint,
+  attributionVerdict, loginBroken, subscriptionEnded, type AttributionBand, type AttributionWindow, type BoardAccount, type ProxyHealth, type TrendPoint,
 } from '../../lib/accountInsights';
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
-import { Bar, CHIP, CHIP_TONE, CardHead, CardShell } from './accountCardParts';
+import { Bar, CHIP, CHIP_TONE, CardHead, CardShell, ROW_CHIP } from './accountCardParts';
 
 type Money = (usd: number) => string;
 
@@ -166,17 +166,24 @@ export function PaceDial({ needle, zone, label }: { needle: number; zone: string
   );
 }
 
-/** The hub's forecast on a card: the dial and its state, when it runs out, the tokens left; then the 24 hours, the per-model windows, the bonus. */
+/**
+ * The hub's forecast on a card: the dial and its state, when it runs out, the
+ * tokens left; then the 24 hours, the per-model windows, the bonus. A plan
+ * switched off or expired has no pace: no dial and no state, no end to
+ * forecast, no tick on its bars (the tray draws it the same way).
+ */
 export function BoardExtras({ board: b }: { board: BoardAccount }) {
   const tr = useT();
   const locale = useLocale();
-  const state = hubProse(b.state.text, locale);
-  const end = b.end ? hubProse(b.end.text, locale) : null;
+  const ended = subscriptionEnded(b);
+  const dial = ended ? null : b.dial;
+  const state = ended ? null : hubProse(b.state.text, locale);
+  const end = b.end && !ended ? hubProse(b.end.text, locale) : null;
   return (
     <div className="mb-1" data-testid="account-board">
-      {(b.dial || state || end || b.tokens) && (
+      {(dial || state || end || b.tokens) && (
         <div className="mb-1 flex min-h-5 flex-wrap items-center gap-x-2 gap-y-0.5 text-mini tabular-nums" data-testid="account-outlook" title={hubProse(b.reason, locale) ?? undefined}>
-          {b.dial && <PaceDial needle={b.dial.needle} zone={b.dial.zone} label={tr('accounts.dial.label', { state: state ?? '' })} />}
+          {dial && <PaceDial needle={dial.needle} zone={dial.zone} label={tr('accounts.dial.label', { state: state ?? '' })} />}
           {state && <span className={`font-semibold ${TONE_TEXT[b.state.tone]}`} data-testid="account-outlook-state">{state}</span>}
           {end && <span className="text-app-text-secondary" title={hubProse(b.end!.hint, locale) ?? undefined} data-testid="account-outlook-end">{tr('accounts.outlook.end')} <b className={`font-semibold ${b.end!.tone === 'ok' ? 'text-app-text' : TONE_TEXT[b.end!.tone]}`}>{end}</b></span>}
           {b.tokens && (
@@ -188,7 +195,7 @@ export function BoardExtras({ board: b }: { board: BoardAccount }) {
       )}
       {b.windows.map((w) => (
         <div key={w.key}>
-          <Bar label={w.label} pct={Math.round(w.used)} mark={w.mark} testId="account-bar-extra"
+          <Bar label={w.label} pct={Math.round(w.used)} mark={ended ? null : w.mark} testId="account-bar-extra"
             markTitle={w.key === 'day' && w.mark !== null ? tr('accounts.bar.day', { pct: w.mark }) : undefined} />
           {w.key.startsWith('model:') && (w.reset || w.note) && (
             <div className={`${UNDER_BAR} text-mini tabular-nums text-app-text-secondary`} data-testid="account-model-reset">
@@ -197,7 +204,6 @@ export function BoardExtras({ board: b }: { board: BoardAccount }) {
           )}
         </div>
       ))}
-      {b.api && <ApiCredit credit={b.api} />}
       {b.bonus && (
         <>
           <Bar label={tr('accounts.bonus')} pct={b.bonus.used} testId="account-bar-bonus" />
@@ -215,26 +221,29 @@ export function BoardExtras({ board: b }: { board: BoardAccount }) {
 }
 
 /** «$199.85» / «$199,85»: credits are small sums, the cents matter. */
-function dollars(v: number, locale: string): string {
+export function dollars(v: number, locale: string): string {
   return `$${v.toLocaleString(locale === 'en' ? 'en-GB' : 'it-IT', { minimumFractionDigits: v % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 })}`;
 }
 
 /**
  * The API credit of the plan: spent of granted on the bar, what is left and
- * when it ends under it, and «riserva» because the work never spends it. In its
- * last 7 days the end turns into a warning; nothing invites to spend it.
+ * when it ends (or renews, for a tranche the hub knows comes back) under it,
+ * and «riserva» because the work never spends it. In its last 7 days the end
+ * turns into a warning; nothing invites to spend it.
  */
-function ApiCredit({ credit: c }: { credit: NonNullable<BoardAccount['api']> }) {
+export function ApiCredit({ credit: c }: { credit: NonNullable<BoardAccount['api']> }) {
   const tr = useT();
   const locale = useLocale();
   const spent = Math.min(100, Math.max(0, Math.round((1 - c.left / c.granted) * 100)));
   const end = c.expiresAtMs === null ? null : new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'it-IT', { day: '2-digit', month: '2-digit' }).format(c.expiresAtMs);
-  const ends = end === null ? null : c.expiring && c.daysLeft !== null ? tr('accounts.api.expiringIn', { date: end, n: c.daysLeft }) : tr('accounts.api.ends', { date: end });
+  const ends = end === null ? null
+    : c.reset ? tr('accounts.api.renews', { date: end })
+      : c.expiring && c.daysLeft !== null ? tr('accounts.api.expiringIn', { date: end, n: c.daysLeft }) : tr('accounts.api.ends', { date: end });
   return (
-    <div data-testid="account-api" data-expiring={c.expiring ? 'true' : 'false'} title={hubProse(c.hint, locale) ?? undefined}>
+    <div className="mb-2" data-testid="account-api" data-expiring={c.expiring ? 'true' : 'false'} data-reset={c.reset ? 'true' : 'false'} title={hubProse(c.hint, locale) ?? undefined}>
       <Bar label={tr('accounts.api')} pct={spent} testId="account-bar-api" />
       <div className={`${UNDER_BAR} flex flex-wrap items-center gap-x-1.5 text-mini tabular-nums text-app-text-secondary`}>
-        <span className="inline-flex items-center gap-1.5">{tr('accounts.api.left', { left: dollars(c.left, locale), granted: dollars(c.granted, locale) })}<span className={`${CHIP} ${CHIP_TONE.quiet} ml-0 h-4 px-1`} title={tr('accounts.api.reserveHint')}>{tr('accounts.api.reserve')}</span></span>
+        <span className="inline-flex items-center gap-1.5">{tr('accounts.api.left', { left: dollars(c.left, locale), granted: dollars(c.granted, locale) })}<span className={`${ROW_CHIP} ${CHIP_TONE.quiet}`} data-testid="account-api-reserve" title={tr('accounts.api.reserveHint')}>{tr('accounts.api.reserve')}</span></span>
         {ends && <span className={c.expiring ? `inline-flex items-center gap-1 whitespace-nowrap font-semibold ${WARNING_TEXT}` : 'whitespace-nowrap'} data-testid="account-api-ends">{c.expiring && <AlertTriangle size={11} aria-hidden="true" />}{ends}</span>}
       </div>
     </div>

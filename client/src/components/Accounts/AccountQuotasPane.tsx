@@ -43,14 +43,14 @@ import {
   type AccountCommand, type ApiKey, type HotDecision, type MeteredProvider, type ProxySettings,
 } from '../../lib/accountQuotas';
 import {
-  boardAccountFor, orphanBoardAccounts, readAccountTrails, readArchivedAccounts, readBoardAccounts, readProxyHealth, reserveKeysSay,
+  boardAccountFor, orphanBoardAccounts, readAccountTrails, readArchivedAccounts, readBoardAccounts, readProxyHealth, subscriptionEnded,
   type ArchivedAccount, type BoardAccount,
 } from '../../lib/accountInsights';
 import { formatCurrency } from '../../lib/hubUsage';
 import { BUTTON, Bar, CHIP, CHIP_TONE, CardHead, CardShell, type Run, type Tr } from './accountCardParts';
 import { useClock, type Clock } from './useAccountClock';
 import { ClaudeCard } from './ClaudeAccountCard';
-import { AccessAndSpend, BoardExtras, LoginCard, ProxyHealthLine } from './AccountInsights';
+import { AccessAndSpend, ApiCredit, BoardExtras, LoginCard, ProxyHealthLine, dollars } from './AccountInsights';
 import { readJson } from '../../lib/readJson';
 
 // The view's strings travel with its chunk, before its first render.
@@ -62,7 +62,12 @@ const POLL_MS = 15_000;
 
 const SECTION_TITLE = 'mb-1.5 mt-3.5 flex flex-wrap items-center gap-1.5 text-mini font-semibold text-app-text-secondary first:mt-0';
 const LIST = 'overflow-hidden rounded border border-app-border bg-app-inset';
-const LIST_ROW = 'flex min-h-8.5 items-center gap-2 border-t border-app-border-subtle px-2.5 py-1.25 text-compact text-app-text first:border-t-0 @max-2xl:min-h-13 @max-2xl:text-prose';
+const ROW = 'flex min-h-8.5 items-center gap-2 border-t border-app-border-subtle px-2.5 text-compact text-app-text first:border-t-0 @max-2xl:min-h-13 @max-2xl:text-prose';
+const LIST_ROW = `${ROW} py-1.25`;
+/** A row that carries a 26px command: 4px above and below keeps it at the 34px of the other rows. */
+const COMMAND_ROW = `${ROW} py-1`;
+/** The primitive's compact outline button grows with the pane's other commands on a narrow pane (BUTTON in accountCardParts). */
+const COMMAND_NARROW = '@max-2xl:h-9 @max-2xl:px-3 @max-2xl:text-prose';
 interface ProxyReads {
   profiles: unknown;
   settings: unknown;
@@ -243,7 +248,7 @@ export function AccountQuotasPane() {
 
         {hub.gates !== undefined && <HoldRow until={hold} run={run} clock={clock} />}
 
-        {proxy && proxy.keys.length > 0 && <ApiKeys keys={proxy.keys} say={hubProse(reserveKeysSay(reads?.board), locale)} run={run} />}
+        {proxy && proxy.keys.length > 0 && <ApiKeys keys={proxy.keys} run={run} />}
         {settings && <Rules settings={settings} run={run} />}
         <Brake gates={hub.gates} pace={hub.pace} locale={locale} />
 
@@ -348,7 +353,9 @@ function MeteredCard({ provider: m, board, run, clock }: { provider: MeteredProv
   const act = async (c: AccountCommand) => { setBusy(true); await run(c); setBusy(false); };
   const name = tr(`accounts.provider.${m.provider}`);
   const sub = board?.subscription ?? null;
-  const ended = sub !== null && sub.state !== 'active';
+  const ended = sub !== null && subscriptionEnded(board);
+  // An active plan says so too, in the hub's words (active, and until when if known): Codex has no plan row of its own.
+  const subSay = sub !== null && !ended ? hubProse(sub.say, locale) : null;
   const chip = ended
     ? <span className={`${CHIP} ${CHIP_TONE.bad}`} data-testid="metered-subscription" data-state={sub.state}>{tr(`accounts.chip.sub.${sub.state}`)}</span>
     : m.unlockedUntil !== null
@@ -375,9 +382,13 @@ function MeteredCard({ provider: m, board, run, clock }: { provider: MeteredProv
     <CardShell current={false} testId="metered-card" data={{ provider: m.provider, account: m.account, braked: m.braked ? 'true' : 'false', login: m.loginDead ? 'dead' : 'ok' }}>
       <CardHead name={name} plan={m.account} chip={m.loginDead ? <span className={`${CHIP} ${CHIP_TONE.bad}`}>{tr('accounts.chip.expired')}</span> : chip} />
       {m.fiveH !== null && <Bar label={tr('accounts.bar.fiveH')} pct={Math.round(m.fiveH)} testId="account-bar-5h" />}
-      <Bar label={tr('accounts.bar.week')} pct={m.week === null ? null : Math.round(m.week)} mark={m.elapsedPct ?? weekElapsedPct(m.weekResetsAtMs)} testId="account-bar-week" />
+      <Bar label={tr('accounts.bar.week')} pct={m.week === null ? null : Math.round(m.week)} mark={ended ? null : m.elapsedPct ?? weekElapsedPct(m.weekResetsAtMs)} testId="account-bar-week" />
       {board && <BoardExtras board={board} />}
-      <div data-testid="metered-caption" className={`mb-2.25 mt-1 min-h-4.25 leading-snug tabular-nums ${ended ? 'text-app-text-secondary' : m.loginDead ? DANGER_TEXT : m.braked && m.unlockedUntil === null ? WARNING_TEXT : 'text-app-text-secondary'}`}>{caption}</div>
+      <div data-testid="metered-caption" className={`mb-2.25 mt-1 min-h-4.25 leading-snug tabular-nums ${ended ? 'text-app-text-secondary' : m.loginDead ? DANGER_TEXT : m.braked && m.unlockedUntil === null ? WARNING_TEXT : 'text-app-text-secondary'}`}>
+        {caption}
+        {subSay && <span data-testid="metered-subscription-say" className="block text-app-text-secondary">{subSay}</span>}
+      </div>
+      {board?.api && <ApiCredit credit={board.api} />}
       {!ended && <div className="mt-auto flex items-center gap-1.5">
         {m.unlockedUntil !== null
           ? <button type="button" disabled={busy} data-testid="metered-relock" className={BUTTON} onClick={() => void act({ kind: 'relock', provider: m.provider })}><Lock size={12} aria-hidden="true" />{tr('accounts.cmd.relock')}</button>
@@ -397,7 +408,7 @@ function ExpiringCredits({ accounts }: { accounts: BoardAccount[] }) {
   const date = new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'it-IT', { day: '2-digit', month: '2-digit' });
   const lines = accounts.map((b) => tr('accounts.expiring.one', {
     name: b.account,
-    left: Math.round(b.api!.left),
+    left: dollars(b.api!.left, locale),
     date: b.api!.expiresAtMs === null ? '-' : date.format(b.api!.expiresAtMs),
     n: b.api!.daysLeft ?? '-',
   }));
@@ -417,6 +428,7 @@ function ExpiringCredits({ accounts }: { accounts: BoardAccount[] }) {
 /** The accounts taken out of the proxy: their login is kept aside by the hub, and the restore button puts it back in the rotation. */
 function Archived({ accounts, run, clock }: { accounts: ArchivedAccount[]; run: Run; clock: Clock }) {
   const tr = useT();
+  const locale = useLocale();
   const [busy, setBusy] = useState<string | null>(null);
   const restore = async (id: string) => { setBusy(id); await run({ kind: 'restore', id }); setBusy(null); };
   return (
@@ -426,17 +438,24 @@ function Archived({ accounts, run, clock }: { accounts: ArchivedAccount[]; run: 
         <span className="ml-auto font-normal @max-2xl:ml-0 @max-2xl:w-full">{tr('accounts.archived.say')}</span>
       </h2>
       <div className={`${LIST} mb-3.5`} data-testid="accounts-archived">
-        {accounts.map((a) => (
-          <div key={a.id} className={LIST_ROW} data-testid="archived-row" data-id={a.id}>
-            <span className="flex min-w-0 flex-1 items-baseline gap-2 @max-2xl:flex-col @max-2xl:gap-px">
-              <span className="min-w-0 truncate">{a.label}</span>
-              {a.archivedAtMs !== null && <span className="ml-auto whitespace-nowrap tabular-nums text-app-text-secondary @max-2xl:ml-0">{tr('accounts.archived.at', { when: clock.day(a.archivedAtMs) })}</span>}
-            </span>
-            <span className="flex-none" data-testid="archived-restore">
-              <Button icon={ArchiveRestore} onClick={busy === null ? () => void restore(a.id) : false}>{tr('accounts.archived.restore')}</Button>
-            </span>
-          </div>
-        ))}
+        {accounts.map((a) => {
+          const note = hubProse(a.note, locale);
+          return (
+            <div key={a.id} className={COMMAND_ROW} data-testid="archived-row" data-id={a.id}>
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="flex min-w-0 items-baseline gap-2 @max-2xl:flex-col @max-2xl:gap-px">
+                  <span className="min-w-0 truncate">{a.label}</span>
+                  {a.archivedAtMs !== null && <span className="ml-auto whitespace-nowrap tabular-nums text-app-text-secondary @max-2xl:ml-0">{tr('accounts.archived.at', { when: clock.day(a.archivedAtMs) })}</span>}
+                </span>
+                {/* The hub's why, one line: the whole of it on hover. */}
+                {note && <span className="truncate text-mini text-app-text-secondary" title={note} data-testid="archived-note">{note}</span>}
+              </span>
+              <span className="flex-none" data-testid="archived-restore">
+                <Button variant="outline" size="compact" className={COMMAND_NARROW} icon={ArchiveRestore} onClick={busy === null ? () => void restore(a.id) : false}>{tr('accounts.archived.restore')}</Button>
+              </span>
+            </div>
+          );
+        })}
       </div>
     </>
   );
@@ -444,7 +463,7 @@ function Archived({ accounts, run, clock }: { accounts: ArchivedAccount[]; run: 
 
 // ── Reserve API keys ──────────────────────────────────────────────────────────
 
-function ApiKeys({ keys, say, run }: { keys: ApiKey[]; say: string | null; run: Run }) {
+function ApiKeys({ keys, run }: { keys: ApiKey[]; run: Run }) {
   const tr = useT();
   const [busy, setBusy] = useState(false);
   const act = async (c: AccountCommand) => { setBusy(true); await run(c); setBusy(false); };
@@ -454,7 +473,6 @@ function ApiKeys({ keys, say, run }: { keys: ApiKey[]; say: string | null; run: 
         <Wallet size={13} aria-hidden="true" />{tr('accounts.keys')}<span className="font-normal tabular-nums">{keys.length}</span>
         <span className="ml-auto font-normal @max-2xl:ml-0 @max-2xl:w-full">{tr('accounts.keysOrder')}</span>
       </h2>
-      <p className="mb-1.5 mt-0 text-compact leading-snug text-app-text-secondary" data-testid="api-keys-say">{say ?? tr('accounts.keysSay')}</p>
       <div className={LIST} data-testid="api-keys">
         {keys.map((k, i) => {
           const up = keyMove(keys, i, -1);

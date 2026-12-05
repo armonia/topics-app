@@ -141,7 +141,7 @@ export interface FakeProxy {
   /** Every account out: the proxy's banner, and when the first frees up. */
   allExhausted?: boolean;
   /** Accounts the hub took out of the proxy and keeps aside (`accounts/archive`), until `accounts/restore` puts them back. */
-  archived: Array<{ id: string; archivedAt: string; account: FakeAccount }>;
+  archived: Array<{ id: string; archivedAt: string; note?: string; account: FakeAccount }>;
 }
 
 /**

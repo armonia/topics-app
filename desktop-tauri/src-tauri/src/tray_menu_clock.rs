@@ -47,6 +47,22 @@ pub(crate) fn local_offset_secs() -> i64 {
 const WEEKDAYS: [&str; 7] = ["lun", "mar", "mer", "gio", "ven", "sab", "dom"];
 const MONTHS: [&str; 12] = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"];
 
+/// «gio 17/12»: the day word and the date of an epoch time in ms, as the quota cards write a day.
+pub(crate) fn day_date(at_ms: i64, offset: i64) -> String {
+    let c = civil(at_ms, offset);
+    format!("{} {:02}/{:02}", WEEKDAYS[c.weekday], c.dom, c.month + 1)
+}
+
+/// The same text without its day word, when what is left still has a date: «scade gio 17/12» to «scade 17/12».
+/// `None` when there is no day word or nothing dated would be left.
+pub(crate) fn without_day(text: &str) -> Option<String> {
+    let words: Vec<&str> = text.split(' ').collect();
+    let at = words.iter().position(|w| WEEKDAYS.contains(w))?;
+    let rest: Vec<&str> = words.iter().enumerate().filter(|(i, _)| *i != at).map(|(_, w)| *w).collect();
+    let rest = rest.join(" ");
+    rest.contains('/').then_some(rest)
+}
+
 /// «oggi 17:00», «domani 09:00», or «mar 10 nov 09:00» for a later day.
 pub(crate) fn when_text(at_ms: i64, now_secs: i64, offset: i64) -> String {
     let (c, today) = (civil(at_ms, offset), civil(now_secs * 1000, offset).day);
