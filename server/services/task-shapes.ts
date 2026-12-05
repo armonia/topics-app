@@ -171,6 +171,12 @@ export interface Task {
   previewRejected: string[];
   /** Dispatch contract: deliver a PLAN to review before implementing. */
   planFirst: boolean;
+  /**
+   * What the card needs from the machine that runs it (MACHINE-20): tokens
+   * like `os:macos`, `tool:git`, `secret:NAME`. Absent = undeclared, and the
+   * dispatcher reads the text for this Mac's paths instead.
+   */
+  requires?: string[];
   /** THE comment that IS the plan (the "Piano" tab renders this one, not
    *  whichever comment happens to be last). `addComment` writes it when it
    *  recognises the plan-first contract; `null` on tasks born before this
@@ -535,6 +541,8 @@ export interface CreateTaskInput {
   parentTaskId?: string | null;
   /** Dispatch contract: the agent delivers a PLAN to review before implementing. */
   planFirst?: boolean;
+  /** What the card needs from the machine that runs it (MACHINE-20); omit/null = undeclared. */
+  requires?: string[] | null;
   /** Model override for the agent topic. Omit/null = auto. */
   model?: string | null;
   /** AICTRL-01 routing switch; omit/null = never set explicitly. */
@@ -660,6 +668,8 @@ export interface UpdateTaskPatch {
   reuseBlockerContext?: boolean;
   /** Toggle "plan first" after creation (agent delivers a plan to approve before implementing). */
   planFirst?: boolean;
+  /** Declare what the card needs from the machine (MACHINE-20); null = back to undeclared. */
+  requires?: string[] | null;
   /**
    * Re-nest under another task; null detaches back to a root card. Unlike at
    * creation, the id already exists and CAN be an ancestor of the new parent,
