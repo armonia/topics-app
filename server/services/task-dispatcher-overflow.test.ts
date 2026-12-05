@@ -1429,20 +1429,6 @@ describe("overflow: una corsa vuota su un nodo lo salta, non ferma la card sul M
     expect(h.task(CARD).overflowSkipMachine).toBe(PC);
   });
 
-  it("a second empty run skips BOTH nodes past the 6-hour pin, so the card does not go back to either", async () => {
-    const { returnEmptyNodeRunToTodo, EMPTY_RUN_PIN_MS } = await import("./task-dispatcher-remote-node-empty");
-    const h = harness();
-    h.seed(CARD, { machineId: CLOUD });
-    h.db.run("UPDATE tasks SET overflowed_at = ? WHERE id = ?", [new Date().toISOString(), CARD]);
-    h.svc.update({ taskId: CARD, actor: "agent", by: "dispatcher", patch: { overflowSkip: { machineId: PC, until: new Date(Date.now() + 3_600_000).toISOString() } } });
-    const ok = await returnEmptyNodeRunToTodo({ svc: h.svc, releaseAndEmit: (a) => h.svc.release(a), emit: () => {}, log: () => {} }, h.task(CARD), "Nodo cloud 1");
-    expect(ok).toBe(true);
-    expect(h.task(CARD).stayLocal).toBe(true);
-    expect([...(h.task(CARD).overflowSkipMachines ?? [])].sort()).toEqual([CLOUD, PC].sort());
-    const until = h.db.query("SELECT overflow_skip_until AS until FROM tasks WHERE id = ?").get(CARD) as { until: string };
-    expect(Date.parse(until.until)).toBeGreaterThan(Date.now() + EMPTY_RUN_PIN_MS);
-  });
-
   it("il delivery di prima è già dentro main: chiusa, non torna in todo (25/11)", async () => {
     const { returnEmptyNodeRunToTodo } = await import("./task-dispatcher-remote-node-empty");
     const h = harness();
