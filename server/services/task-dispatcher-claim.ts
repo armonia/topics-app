@@ -95,6 +95,19 @@ export function createClaim(ctx: DispatcherCtx) {
         continue;
       }
       const manualMemoryStartSelected = ctx.queue.manualMemoryStart.selectedTask(projectId) === t.id;
+      // MACHINE-20: a card that declared what it needs never starts on a machine
+      // without it. It takes a capable machine's free seat, or it waits with the
+      // reason a person reads (capabilityWaitReason), even when started by hand.
+      if (!remoteCard(t)) {
+        const missing = ctx.overflow.localMissing(t);
+        if (missing.length > 0) {
+          if (ctx.overflow.overflowCardToFreeSeat(t, settings, overflowRound)) remoteIds.add(t.id);
+          else {
+            ctx.hold.queueChip(t, ctx.overflow.capabilityWait(t, missing));
+            continue;
+          }
+        }
+      }
       // COLD ORIGIN CACHE (2026-11-13): the very first tick that asks this
       // project's origin starts an async lookup and answers "unknown" for it,
       // which `overflowCardToFreeSeat` below reads as "no origin" and skips. Without
@@ -106,7 +119,7 @@ export function createClaim(ctx: DispatcherCtx) {
       if (!remoteCard(t) && !manualMemoryStartSelected) {
         const delegated = delegatedPolicy(t) !== undefined;
         const localId = (() => { try { return deps.node?.localMachineId?.() ?? null; } catch { return null; } })();
-        if (overflowEligible({ ...t, delegated, description: t.description ?? t.descriptionPreview }, settings, localId)
+        if (overflowEligible({ ...t, delegated, description: t.description ?? t.descriptionPreview }, settings, localId, ctx.overflow.repoOf(t))
           && ctx.overflow.overflowOriginUnresolved(t.projectId) && ctx.overflow.anyOverflowSeatElsewhere(localId, t.overflowSkipMachines)) {
           try { ctx.queue.emit(deps.svc.setDispatchState({ taskId: t.id, state: CHIP_QUEUED })); } catch { /* best-effort: the chip still reads "to do" */ }
           continue;

@@ -52,6 +52,14 @@ const ON_BOARD = { boardId: "inv", perDay: 3 };
 const OFF = { boardId: null, perDay: 3 };
 const bounces = (id: string, from = NOW) => Array.from({ length: 4 }, (_, i) => ({ id, at: from - i * 60_000, to: "n1", silent: false }));
 
+describe("a spent plan", () => {
+  test("opens no investigation card: only a person can change the model or the account", () => {
+    const h = setup(); h.card("a");
+    expect(h.cures.run(sample([stuck("a", "plan")]), T, ON_BOARD)).toEqual([{ key: "plan:a", outcome: "skipped" }]);
+    expect(h.opened()).toEqual([]);
+  });
+});
+
 describe("a known cause is cured", () => {
   test("a card pinned to a dead machine is reassigned through the dispatcher's own cure", () => {
     const h = setup(); h.card("a", "m1");
@@ -86,6 +94,15 @@ describe("a known cause is cured", () => {
     expect(row.stay_local).toBe(1);
     expect(Date.parse(row.stay_local_until)).toBe(NOW + 6 * 3_600_000);
     expect(h.lines("b").join(" ")).toContain("6 ore");
+  });
+  test("a scheduled run that never fired is handed back to the queue", () => {
+    const h = setup(); h.card("s");
+    h.db.run("UPDATE tasks SET scheduled_by = 'cron', scheduled_at = '2026-11-22T09:00:00.000Z' WHERE id = 's'");
+    expect(h.cures.run(sample([stuck("s", "missed-run")]), T, OFF)).toEqual([{ key: "missed-run:s", outcome: "cured" }]);
+    const row = h.db.query("SELECT scheduled_by, scheduled_at FROM tasks WHERE id = 's'").get() as { scheduled_by: string | null; scheduled_at: string | null };
+    expect(row.scheduled_by).toBeNull();
+    expect(row.scheduled_at).toBeNull();
+    expect(h.lines("s").join(" ")).toContain("programmata");
   });
   test("a card that does not bounce is not pinned", () => {
     const h = setup(); h.card("b", "m1");
