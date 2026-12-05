@@ -163,7 +163,8 @@ export function createCures(deps: CureDeps) {
       case "parent-idle": {
         // A step is its parent's checklist: nobody works it once the parent left the work (review or done). A
         // parent that is merely queued or parked may still start, so its steps stay where they are.
-        if (task.status !== "todo" || !task.parentTaskId || runOpen || bound || task.blockedByTaskId) return false;
+        // An `in_progress` step counts too when nobody holds it (no live turn, no person, no review stage).
+        if ((task.status !== "todo" && task.status !== "in_progress") || !task.parentTaskId || runOpen || bound || task.blockedByTaskId || waitingOnSomeoneElse) return false;
         const parent = svc.get(task.parentTaskId)?.task;
         if (!parent || (parent.status !== "review" && parent.status !== "done")) return false;
         const freed = svc.update({ taskId: task.id, actor: "agent", by: "topics-check", patch: { parentTaskId: null } });
