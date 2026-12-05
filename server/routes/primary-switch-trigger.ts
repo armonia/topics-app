@@ -5,7 +5,6 @@
  * builds the orchestrator's dependencies from the live server and runs it.
  * One switch at a time.
  */
-import { describeJobGaps, jobsLackingOn, osOfPlatform, type JobGap } from "../services/machine-capabilities";
 import { homedir, hostname as osHostname } from "node:os";
 import { join } from "node:path";
 import type { AppContext } from "../types";
@@ -180,40 +179,13 @@ export function resolveSwitchTarget(ctx: PrimarySwitchTriggerDeps["ctx"], ref: s
 
 let running = false;
 
-/**
- * MACHINE-20, the pre-switch check: the enabled jobs whose declared needs the
- * target machine lacks, read from what it reported on its last heartbeat (or
- * the OS of its row when it never reported). `null` = no such machine.
- */
-export function primaryCheckReport(ctx: Pick<AppContext, "db" | "machineStore">, ref: string): { target: string; gaps: JobGap[] } | null {
-  const local = ctx.machineStore.upsertLocal();
-  const wanted = ref.trim();
-  const machines = ctx.machineStore.list().filter((m) => m.id !== local.id);
-  const found = machines.find((m) => m.id === wanted) ?? machines.find((m) => m.name === wanted) ?? machines.find((m) => m.hostname === wanted);
-  if (!found) return null;
-  const caps = found.capabilities ?? { os: osOfPlatform(found.platform), tools: [], secrets: [] };
-  return { target: found.name, gaps: jobsLackingOn(ctx.db, caps) };
-}
-
-/** `POST /__daemon/primary-check`: `bun run primary check <machine>`, the list a switch refuses on. */
-export async function handlePrimaryCheck(req: Request, deps: { ctx: Pick<AppContext, "db" | "machineStore"> }): Promise<Response> {
-  const body = await req.json().catch(() => null) as { machine?: unknown } | null;
-  if (typeof body?.machine !== "string" || !body.machine.trim()) return answer({ error: "machine is required", code: "invalid_input" }, 400);
-  const report = primaryCheckReport(deps.ctx, body.machine);
-  if (!report) return answer({ error: `no other machine is called "${body.machine.trim()}"`, code: "unknown_machine" }, 404);
-  return answer({ ok: report.gaps.length === 0, target: report.target, gaps: report.gaps, ...(report.gaps.length ? { error: describeJobGaps(report.gaps) } : {}) }, 200);
-}
-
 const answer = (body: unknown, status: number) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 export async function handlePrimarySwitch(req: Request, deps: PrimarySwitchTriggerDeps): Promise<Response> {
   if (running) return answer({ error: "a switch is already running", code: "switch_in_progress" }, 409);
-  const body = await req.json().catch(() => null) as { machine?: unknown; drainTimeoutMs?: unknown; force?: unknown } | null;
+  const body = await req.json().catch(() => null) as { machine?: unknown; drainTimeoutMs?: unknown } | null;
   if (typeof body?.machine !== "string" || !body.machine.trim()) return answer({ error: "machine is required", code: "invalid_input" }, 400);
-  // MACHINE-20: a job that needs what the target lacks would stop running after the switch. Refused before anything moves.
-  const check = body.force === true ? null : primaryCheckReport(deps.ctx, body.machine);
-  if (check?.gaps.length) return answer({ outcome: "refused", step: "capabilities", error: `on ${check.target}: ${describeJobGaps(check.gaps)}`, code: "capability_missing" }, 409);
   const role = getPrimaryRole();
   if (!role) return answer({ error: "the primary role is not wired on this server", code: "unavailable" }, 503);
   const resolved = resolveSwitchTarget(deps.ctx, body.machine);

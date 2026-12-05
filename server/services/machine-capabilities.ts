@@ -203,36 +203,3 @@ export function thisMachineCapabilities(): MachineCapabilities {
   });
   return thisMachine.get();
 }
-
-/** One enabled scheduled job that would not run on a machine: what it lacks there. */
-export interface JobGap {
-  jobId: string;
-  name: string;
-  missing: string[];
-}
-
-/**
- * THE PRE-SWITCH CHECK (MACHINE-20): the enabled jobs of this primary whose
- * `policy.requires` the target machine lacks. A job that declares nothing is
- * never listed: only what is declared can be checked.
- */
-export function jobsLackingOn(
-  db: { query(sql: string): { all(): unknown[] } },
-  caps: MachineCapabilities | null,
-): JobGap[] {
-  const rows = db.query("SELECT id, name, policy_json FROM scheduled_jobs WHERE enabled = 1 AND deleted_at IS NULL ORDER BY name").all() as { id: string; name: string; policy_json: string | null }[];
-  const out: JobGap[] = [];
-  for (const row of rows) {
-    let requires: string[] | null = null;
-    try { requires = requiresFromColumn(JSON.stringify((JSON.parse(row.policy_json ?? "{}") as { requires?: unknown }).requires ?? null)); } catch { requires = null; }
-    if (!requires?.length) continue;
-    const missing = missingCapabilities(caps, requires);
-    if (missing.length) out.push({ jobId: row.id, name: row.name, missing });
-  }
-  return out;
-}
-
-/** The one line of a refused switch: the job name, then which secret or tool is missing. */
-export function describeJobGaps(gaps: readonly JobGap[]): string {
-  return gaps.map((g) => `${g.name}: manca ${describeMissing(g.missing)}`).join("; "); // allow-italian: text a person reads
-}

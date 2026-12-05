@@ -287,6 +287,11 @@ export function textHoldNote(matched: string): string {
     "Se la card non deve toccare i file di questa macchina, dichiara cosa le serve (requires, anche vuoto) e potrà andare su un'altra."; // allow-italian: text a person reads
 }
 
+/** The one line when the classifier says the card must touch this machine's own files outside its repo. */
+export function verdictHoldNote(): string {
+  return `${TEXT_HOLD_OPENING} file di questa macchina fuori dal repo, e il classificatore dice che la card deve toccarli: per questo resta qui.`; // allow-italian: text a person reads
+}
+
 /** The requirement list a card declared, or null when it declared none. */
 function declaredRequires(task: { requires?: readonly string[] | null }): readonly string[] | null {
   return Array.isArray(task.requires) ? task.requires : null;

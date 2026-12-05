@@ -8,7 +8,7 @@ import { type Task } from "./tasks";
 import { BRANCH_NOWHERE_REASON, carriedBranch } from "./branch-on-origin";
 import { nodeBlocked } from "./wake-breaker";
 import { homedir } from "node:os";
-import { effectiveSlots, machineFitsRequires, machineForbidden, machineLacksModel, macOnlyMatch, pickReassignTarget, reassignNote, OVERFLOW_MAX_PER_ROUND, overflowEligible, overflowNoteImmediate, pickOverflowMachine, textHoldNote, TEXT_HOLD_OPENING, type OverflowMachine } from "./dispatch-overflow";
+import { effectiveSlots, machineFitsRequires, machineForbidden, machineLacksModel, macOnlyMatch, pickReassignTarget, reassignNote, OVERFLOW_MAX_PER_ROUND, overflowEligible, overflowNoteImmediate, pickOverflowMachine, textHoldNote, verdictHoldNote, TEXT_HOLD_OPENING, type OverflowMachine } from "./dispatch-overflow";
 import { capabilityWaitReason, missingCapabilities } from "./machine-capabilities";
 import { providerHold } from "../lib/provider-hold";
 import { CLOUD_HOLD_KEY } from "../lib/cloud-weekly-limit";
@@ -306,6 +306,8 @@ export function createOverflow(ctx: DispatcherCtx) {
    * text rule is the one reason, so a pinned or plan-first card gets no line.
    */
   const textHoldNoted = new Set<string>();
+  /** Cards whose verdict is being asked, so a round never asks twice. */
+  const verdictAsked = new Set<string>();
   function noteTextHold(
     t: Task,
     card: Parameters<typeof overflowEligible>[0],
@@ -320,10 +322,45 @@ export function createOverflow(ctx: DispatcherCtx) {
     let others = false;
     try { others = !!deps.overflowMachines?.().some((m) => m.id !== localId); } catch { /* no line without a list */ }
     if (!others) return;
+    // The classifier decides first; the text rule is the fallback when it does not answer.
+    if (deps.classifyLocalFiles) {
+      if (verdictAsked.has(t.id)) return;
+      verdictAsked.add(t.id);
+      void settleLocalFilesVerdict(t, card, matched);
+      return;
+    }
+    writeTextHoldNote(t, matched);
+  }
+
+  function writeTextHoldNote(t: Task, matched: string): void {
     textHoldNoted.add(t.id);
     try {
       deps.svc.addComment({ taskId: t.id, author: "system", kind: "service", content: textHoldNote(matched), replaces: TEXT_HOLD_OPENING, once: true });
     } catch { /* the hold stands without its line */ }
+  }
+
+  /**
+   * The verdict is written ONCE, as the card's own `requires`: no (empty list)
+   * frees it for a node; yes pins it to this machine's OS, with one line saying why.
+   */
+  async function settleLocalFilesVerdict(t: Task, card: Parameters<typeof overflowEligible>[0], matched: string): Promise<void> {
+    let verdict: boolean | null = null;
+    try { verdict = await deps.classifyLocalFiles!({ text: t.text, description: card.description ?? null }); } catch { verdict = null; }
+    try {
+      if (verdict === false) {
+        deps.svc.update({ taskId: t.id, actor: "agent", by: "dispatcher", patch: { requires: [] } });
+        return;
+      }
+      if (verdict === true) {
+        let os: string | null = null;
+        try { os = deps.localCapabilities?.().os ?? null; } catch { /* unknown */ }
+        if (os) deps.svc.update({ taskId: t.id, actor: "agent", by: "dispatcher", patch: { requires: [`os:${os}`] } });
+        textHoldNoted.add(t.id);
+        deps.svc.addComment({ taskId: t.id, author: "system", kind: "service", content: verdictHoldNote(), replaces: TEXT_HOLD_OPENING, once: true });
+        return;
+      }
+    } catch { /* the hold stands without the write */ }
+    writeTextHoldNote(t, matched);
   }
 
   /**

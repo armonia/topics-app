@@ -124,6 +124,8 @@ export function harness(opts: {
   hooks?: LifecycleHookRunner;
   /** MACHINE-20: what THIS machine has (absent = no check, the historical wiring). */
   localCaps?: MachineCapabilities;
+  /** The classifier's verdict on whether a card must touch this machine's own files (absent = no classifier wired). */
+  localFilesVerdict?: () => boolean | null;
   /** MACHINE-20: what the PC reported. */
   pcCaps?: MachineCapabilities;
   /** The card's project checkout on this machine (`repoPathOfTask`). */
@@ -209,6 +211,7 @@ export function harness(opts: {
       ...(opts.hooks ? { hooks: opts.hooks } : {}),
     },
     overflowMachines: machines,
+    ...(opts.localFilesVerdict ? { classifyLocalFiles: async () => opts.localFilesVerdict!() } : {}),
     ...(opts.localCaps ? { localCapabilities: () => opts.localCaps! } : {}),
     ...(opts.repoPath ? { repoPathOfTask: () => opts.repoPath! } : {}),
     githubOriginOf: async () => opts.github ?? true,

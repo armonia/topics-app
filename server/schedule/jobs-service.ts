@@ -6,7 +6,6 @@
  * changing or postponing a recurring job never changes its kind, and nothing
  * here archives a recurring job on its own. A job leaves only through `remove`.
  */
-import { parseRequires } from "../services/machine-capabilities";
 import { listWouldRun } from "./shadow";
 import type { Database } from "bun:sqlite";
 import { firstOccurrence, nextOccurrence, ScheduleError, validateSchedule, zoneUsedBy, type JobSchedule } from "../../shared/schedule";
@@ -84,11 +83,6 @@ function policyOf(value: unknown): JobPolicy {
   if (input.repeatable !== undefined) {
     if (typeof input.repeatable !== "boolean") throw new JobsError("policy.repeatable must be true or false.");
     policy.repeatable = input.repeatable;
-  }
-  if (input.requires !== undefined && input.requires !== null) {
-    const parsed = parseRequires(input.requires);
-    if (!parsed.ok) throw new JobsError(`policy.requires: ${parsed.error}`);
-    policy.requires = parsed.value ?? [];
   }
   return policy;
 }
