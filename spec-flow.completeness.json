@@ -8,6 +8,9 @@
     "starting score (`spec-flow check-mutation --update-baseline`), and from there it only goes up."
   ],
   "consumer": "topics",
+  "names": {
+    "allow": []
+  },
   "intersections": {
     "_note": "D19: the declarations live in the specs (`**Intersects:**`); only the pair exceptions live here, each with a reason, an owner that is a ROLE (this repo is public) and an expiry.",
     "waivers": [
