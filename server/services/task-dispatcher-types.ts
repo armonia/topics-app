@@ -492,6 +492,12 @@ export interface DispatcherDeps {
    * capable machine or waits with the reason. Absent = no check (tests, old host).
    */
   localCapabilities?: () => MachineCapabilities;
+  /**
+   * The classifier's verdict on an undeclared card the text rule would keep here:
+   * does it have to touch files of this machine outside its repo? `null` = no
+   * answer, and the text rule stands. Absent = the text rule alone.
+   */
+  classifyLocalFiles?: (task: { text: string; description?: string | null }) => Promise<boolean | null>;
   /** Does the Claude plan have credit for a cloud run? Absent = no Claude provider hold. */
   cloudCredit?: () => boolean;
   /** Is the project's origin a GitHub repository (the cloud clones nothing else)? Absent = no, Cloud is never chosen. */
