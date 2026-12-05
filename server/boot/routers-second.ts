@@ -27,6 +27,7 @@ import { createAgentsRouter } from "../routes/agents";
 import { createMemoryStoresRouter } from "../routes/memory-stores";
 import { createSystemHealthRouter } from "../routes/system-health";
 import { createHarnessStartupRouter } from "../routes/harness-startup";
+import { createToolSourcesRouter } from "../routes/tool-sources";
 import { createProfileRouter } from "../routes/profile";
 import { createPublicProfileHandler } from "../routes/public-profile";
 import { createClaudeHooksRouter } from "../routes/claude-hooks";
@@ -135,6 +136,7 @@ export function bootRoutersSecond(scope: AfterTasksRouter) {
 
   // What a new Claude Code session reads before its first word, and the switches that shrink it (CTX-START-01/02).
   const harnessStartupRouter = createHarnessStartupRouter(ctx);
+  const toolSourcesRouter = createToolSourcesRouter(ctx);
 
   const profileRouter = createProfileRouter(ctx);
 
@@ -267,5 +269,5 @@ export function bootRoutersSecond(scope: AfterTasksRouter) {
 
   void delegatedRevocations.tick({ force: true }).catch((err) => console.error("[delegated-revoke] boot retry failed", err));
 
-  return { agentChannelsRouter, agentConfigRouter, agentPermissionsRouter, agentsRouter, appSettingsRouter, calendarRouter, claudeHooksRouter, clientTraceRouter, delegatedRevocations, e2eRouter, harnessStartupRouter, mailRulesRouter, heavySlotRouter, machineWorktreesRouter, machinesRouter, memoryStoresRouter, scheduledJobsRouter, systemHealthRouter, nodePrimaryRouter, nodeWorktreesRouter, nodesRouter, notificationsRouter, openRouter, profileRouter, projectsRouter, providersRouter, publicProfileHandler, pushRouter, readableViewRouter, reasoningTranslationRouter, tabsRouter, topicsCheckRouter, uiStateRouter, viewsRouter, worktreesRouter };
+  return { agentChannelsRouter, agentConfigRouter, agentPermissionsRouter, agentsRouter, appSettingsRouter, calendarRouter, claudeHooksRouter, clientTraceRouter, delegatedRevocations, e2eRouter, harnessStartupRouter, mailRulesRouter, toolSourcesRouter, heavySlotRouter, machineWorktreesRouter, machinesRouter, memoryStoresRouter, scheduledJobsRouter, systemHealthRouter, nodePrimaryRouter, nodeWorktreesRouter, nodesRouter, notificationsRouter, openRouter, profileRouter, projectsRouter, providersRouter, publicProfileHandler, pushRouter, readableViewRouter, reasoningTranslationRouter, tabsRouter, topicsCheckRouter, uiStateRouter, viewsRouter, worktreesRouter };
 }
