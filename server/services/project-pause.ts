@@ -31,6 +31,8 @@ import { limitContext, resolveProjectLimit, storedLimit, unitOfRow, type LimitCo
 
 /** How many more points "Continua" buys before the confirmation returns. */
 export const CONTINUE_GRACE_PCT = 10;
+/** The same step for a project measured in currency: one unit of currency, in cents. */
+export const CONTINUE_GRACE_CENTS = 100;
 
 export interface ProjectQuotaRow {
   projectId: string;
@@ -182,7 +184,8 @@ export function reconcilePause(db: Database, projectId: string, points24h: numbe
  */
 export function continueProject(db: Database, projectId: string, points24h: number | null, grace: number | null = null): void {
   const current = points24h ?? 0;
-  upsert(db, projectId, { pausedAt: null, holdUntil: null, continuedUntilPct: current + (grace && grace > 0 ? grace : CONTINUE_GRACE_PCT) });
+  const fallback = projectPauseInfo(db, projectId, points24h).measureUnit === "currency" ? CONTINUE_GRACE_CENTS : CONTINUE_GRACE_PCT;
+  upsert(db, projectId, { pausedAt: null, holdUntil: null, continuedUntilPct: current + (grace && grace > 0 ? grace : fallback) });
 }
 
 /** "Pausa fino a domani": paused regardless of points until local midnight. */
