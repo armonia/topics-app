@@ -37,7 +37,7 @@ describe("the replay decides like the pass, with the doors faked", () => {
   test("a card a person wrote on within the pass's hour is never closed or merged", async () => {
     const report = await replayScheduledReview([
       input({ id: "spoke" }, [said("user", "Aspetta, non landare.", 9.5)]),
-      input({ id: "spoke-nodelivery", deliveryBranch: null, deliveryCommit: null, checksState: null, checksCommit: null }, [said("agent", "Fatto, vedi https://example.org/x", 11), said("user", "No, rifai.", 9.5)]),
+      input({ id: "spoke-nodelivery", deliveryBranch: null, deliveryCommit: null, checksState: null, checksCommit: null }, [said("agent", "Fatto. Prova: `bun run bench:backup` exit 0", 11), said("user", "No, rifai.", 9.5)]),
     ], { covers, passAfterMinutes: 60 });
     expect(report.rows.map((r) => r.outcome)).toEqual(["held", "person"]);
     expect(report.unsafe).toEqual([]);
@@ -45,7 +45,7 @@ describe("the replay decides like the pass, with the doors faked", () => {
 
   test("a person who writes only AFTER the pass hour does not hold the pass, and the card is reported as late", async () => {
     const report = await replayScheduledReview([
-      input({ id: "late", deliveryBranch: null, deliveryCommit: null, checksState: null, checksCommit: null }, [said("agent", "Misurato, vedi https://example.org/x", 11), said("user", "Chiusa come doppione.", 2)]),
+      input({ id: "late", deliveryBranch: null, deliveryCommit: null, checksState: null, checksCommit: null }, [said("agent", "Misurato. Prova: `bun run bench:backup` exit 0", 11), said("user", "Chiusa come doppione.", 2)]),
     ], { covers, passAfterMinutes: 60 });
     expect(report.rows[0]!.outcome).toBe("closed");
     expect(report.unsafe).toEqual([]);

@@ -229,7 +229,9 @@ type Sensed = SenseVerdict | { kind: "split"; why: string; chunks: number };
 async function senseCovered(card: ScheduledReviewCard, files: readonly string[], deps: ScheduledReviewDeps, covered: readonly string[]): Promise<Sensed> {
   const decide = effectiveReviewerCovers(covered);
   const ask = (card.humanAsk ?? "").trim();
-  const technical = !!ask && !asksOnlyApproval(ask) && (!card.humanAskClass || card.humanAskClass === "technical");
+  // A question is the reviewer's to answer when it is technical, unclassed, or of a class this board covers.
+  const cls = card.humanAskClass ?? "";
+  const technical = !!ask && !asksOnlyApproval(ask) && (!cls || cls === "technical" || decide.includes(cls));
   const chunks = (await deps.diffChunks?.(card).catch(() => null)) ?? 1;
   if (chunks === 0 || chunks > MAX_DIFF_CHUNKS) return { kind: "split", why: "the diff cannot be read whole nor in pieces", chunks };
   const one = async (o: SenseOptions): Promise<SenseVerdict> => {
@@ -258,7 +260,17 @@ async function passNoDelivery(card: ScheduledReviewCard, deps: ScheduledReviewDe
   const thread = await deps.thread(card).catch(() => null);
   if (!thread) return pass("unmeasured", "the thread could not be read");
   const d = judgeNoCode({ title: card.title ?? "", description: card.description ?? "", humanAsk: card.humanAsk ?? "", thread, reviewAt: card.reviewAt });
-  if (d.kind === "person") return pass("person", d.why);
+  if (d.kind === "person") {
+    // An open question that is the card's only reason for a person: asked of the reviewer when it is technical, unclassed
+    // or of a class the board covers. The reviewer may still say it is a person's, and then it is.
+    const cls = card.humanAskClass ?? "";
+    const answerable = !!d.ask && !asksOnlyApproval(d.ask) && (!cls || cls === "technical" || effectiveReviewerCovers(deps.covers?.(card.projectId) ?? []).includes(cls));
+    if (!answerable) return pass("person", d.why);
+    const v = await deps.sense({ ...card, humanAsk: d.ask! }, [], { technicalAsk: true, mustAnswer: true }).catch((e): SenseVerdict => ({ kind: "unmeasured", why: String(e) }));
+    if (v.kind === "answer") return deps.answer(card, v.text) ? pass("answered", "a technical question answered") : pass("held", "the answer could not be sent");
+    if (v.kind === "unmeasured") return pass("unmeasured", v.why);
+    return pass("person", v.kind === "person" ? `${d.why}: ${v.why}` : d.why);
+  }
   if (d.kind === "agent") return deps.bounce(card, noProofMessage()) ? pass("bounced", d.why) : pass("person", `${d.why}; the send-back is exhausted`);
   return deps.closeWithProof?.(card, d.proof) ? pass("closed", d.proof) : pass("held", "the close was refused");
 }

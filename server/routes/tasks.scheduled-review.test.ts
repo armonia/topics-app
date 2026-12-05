@@ -429,18 +429,18 @@ describe("the scheduled review with reviewerCovers, end to end", () => {
   test("a card with no branch closes on the agent's proof in the thread, and never lands anything", async () => {
     const task = await setup({ bar: true });
     await putRules({ scheduledReviewMinutes: 10, reviewerCovers: ["decision"] });
-    await say(task.id, "agent", "Misurato: git gc spende 40 s. Vedi https://example.org/run/123");
+    await say(task.id, "agent", "Misurato: git gc spende 40 s.\nProva: `bun run bench:backup` exit 0");
     noDelivery(task.id);
     await settle();
     expect(svc.get(task.id)!.task.status).toBe("done");
     expect(merges).toEqual([]);
-    expect(rowsOf(task.id)).toEqual([{ outcome: "closed", reason: expect.stringContaining("example.org"), sha: null }]);
+    expect(rowsOf(task.id)).toEqual([{ outcome: "closed", reason: expect.stringContaining("bench:backup"), sha: null }]);
   }, 30_000);
 
   test("a card with no branch is not closed when a person wrote after the delivery, or when its title touches money", async () => {
     const spoke = await setup({ bar: true });
     await putRules({ scheduledReviewMinutes: 10, reviewerCovers: ["decision"] });
-    await say(spoke.id, "agent", "Misurato. Vedi https://example.org/run/123");
+    await say(spoke.id, "agent", "Misurato.\nProva: `bun run bench:backup` exit 0");
     noDelivery(spoke.id);
     await Bun.sleep(5);
     await say(spoke.id, "user", "Aspetta, guarda anche sabato.");
@@ -451,7 +451,7 @@ describe("the scheduled review with reviewerCovers, end to end", () => {
     const money = await setup({ bar: true });
     await putRules({ scheduledReviewMinutes: 10, reviewerCovers: ["decision"] });
     db.prepare("UPDATE tasks SET text = ? WHERE id = ?").run("Quanto costa il backup al mese in euro?", money.id);
-    await say(money.id, "agent", "Misurato. Vedi https://example.org/run/123");
+    await say(money.id, "agent", "Misurato.\nProva: `bun run bench:backup` exit 0");
     noDelivery(money.id);
     await settle();
     expect(svc.get(money.id)!.task.status).toBe("review");

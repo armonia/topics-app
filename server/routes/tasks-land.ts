@@ -419,7 +419,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       },
       // Every model judgment is counted against the day's cap (see `senseCallsToday`).
       sense: ((real: NonNullable<typeof doors.sense>) => (c: ScheduledReviewCard, files: readonly string[], o?: SenseOptions) => { recordSenseCall(); return real(c, files, o); })(doors.sense ?? (async (c, _files, o) => {
-        const diff = await deliveryDiff(repo, c.deliveryCommit!);
+        // A card with no delivery has no diff: the reviewer reads the thread and the question only.
+        const diff = c.deliveryCommit ? await deliveryDiff(repo, c.deliveryCommit) : "";
         if (diff === null) return { kind: "unmeasured", why: "the diff from the merge-base could not be read" };
         // A board that covers classes asks for the diff in pieces (`chunk`): the piece is what the reviewer sees.
         const shown = o?.chunk ? (splitDiff(diff)?.[o.chunk.index - 1] ?? null) : diff;
