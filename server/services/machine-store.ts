@@ -17,6 +17,7 @@ import { join } from "node:path";
 export type { Machine } from "../../shared/types";
 import type { Machine } from "../../shared/types";
 import type { MachineWorktreeReport } from "../../shared/worktree-summary";
+import type { MachineCapabilities } from "./machine-capabilities";
 
 export class MachineInUseError extends Error {
   constructor(
@@ -68,7 +69,7 @@ export interface MachineStore {
    * What a node said about itself on the last probe: its real version (written to the row) and the
    * coding models it can run (kept in memory, re-read every probe). `null` when the row is gone.
    */
-  recordReported(id: string, input: { version?: string | null; models?: string[] | null; freeMemoryMb?: number | null }): Machine | null;
+  recordReported(id: string, input: { version?: string | null; models?: string[] | null; freeMemoryMb?: number | null; capabilities?: MachineCapabilities | null }): Machine | null;
   /**
    * Say a node is offline NOW, whatever its last heartbeat: the cloud row has
    * no heartbeat of its own, and an account without an active cloud environment
@@ -163,6 +164,8 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
 
   // Models a node reported: volatile on purpose, the next probe (30 s) refills it.
   const reportedModels = new Map<string, string[]>();
+  /** What each node said it can do on its last probe (MACHINE-20); a failed read keeps the last answer. */
+  const reportedCapabilities = new Map<string, MachineCapabilities>();
   // Free RAM a node reported: volatile too. A probe that gets no figure clears it, so a stale
   // number never keeps a node's seats cut after it stopped reporting.
   const reportedFreeMemory = new Map<string, { mb: number; at: number }>();
@@ -212,6 +215,7 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
       baseUrl: row.base_url ?? null,
       slots: row.slots ?? null,
       ...(reportedModels.has(row.id) ? { models: reportedModels.get(row.id)! } : {}),
+      ...(reportedCapabilities.has(row.id) ? { capabilities: reportedCapabilities.get(row.id)! } : {}),
       ...(freshFreeMemory(row.id) !== undefined ? { freeMemoryMb: freshFreeMemory(row.id)! } : {}),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -314,6 +318,7 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
     recordReported(id, input) {
       if (input.version) stmts.setVersion.run(input.version, id);
       if (input.models) reportedModels.set(id, [...input.models]);
+      if (input.capabilities) reportedCapabilities.set(id, input.capabilities);
       if (input.freeMemoryMb != null) reportedFreeMemory.set(id, { mb: input.freeMemoryMb, at: Date.now() });
       else if (input.freeMemoryMb === null) reportedFreeMemory.delete(id);
       const row = stmts.getById.get(id);
