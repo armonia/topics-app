@@ -1379,6 +1379,8 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
       <div className={`flex min-h-0 flex-1 ${twoCol ? 'flex-row' : 'flex-col'}`}>
         <div className={`relative flex min-h-0 min-w-0 flex-col ${twoCol ? 'w-[min(50%,30rem)] shrink-0 border-r border-app-border' : 'flex-1'}`}>
           <div className={`${workspaceOpen && !twoCol ? 'hidden' : 'flex'} min-h-0 flex-1 flex-col`} data-testid="task-session-column">
+            {/* The floating composer and its dock sit over the bottom of this column: the head (with its open panels) stops above them and scrolls inside, so no toggle is ever under the decision buttons. */}
+            <div className="min-h-0 shrink overflow-y-auto" style={{ maxHeight: `calc(100% - ${composerHeight + 96}px)` }} data-testid="task-head-scroll">
             <TaskHeadStrip deliveryOpen={deliveryOpen} detailsOpen={detailsOpen}
               hasDelivery={hasDelivery} machines={machines} modelLine={modelTrigger.line}
               outcome={headOutcome} scrollRequestedRef={detailsScrollRequested}
@@ -1406,6 +1408,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
                     recapturePreview={recapturePreview} recapturing={recapturing} setError={setError}
                     setWorkspaceOpen={setWorkspaceOpen} task={task} taskId={taskId} toggleDownloadsOpen={toggleDownloadsOpen} tr={tr} />
 </div> : null} />
+            </div>
             <ThreadRows agentBusy={agentBusy} answerOption={answerOption} busy={busy} children={children} commentReceipt={commentReceipt}
               composerHeight={composerHeight} deliveryWord={deliveryWord} detailsOpen={detailsOpen} foldedDeliveryNotes={foldedDeliveryNotes}
               lastClientHeightRef={lastClientHeightRef} lastHeightRef={lastHeightRef} lastThreadComment={lastThreadComment} lastTopRef={lastTopRef}
