@@ -77,3 +77,28 @@ deletes and `incremental_vacuum` (`auto_vacuum = INCREMENTAL`), Litestream under
 
 `bun scripts/replica-doctor.ts --restore` runs the same restore and check on a
 real replica.
+
+## Restoring from a replica inside iCloud Drive
+
+A file replica kept in an iCloud Drive folder is not always on disk: macOS
+evicts old segments and snapshots and leaves placeholders (`dataless` files,
+`ls -lO` shows the flag). Litestream cannot read them and the restore fails.
+Reading the file to force the download does not work from a background process
+either: macOS refuses to materialize it there and the read fails with `EDEADLK`
+("Resource deadlock avoided").
+
+What works, before `litestream restore`:
+
+```sh
+find "$REPLICA" -type f -flags +dataless -print0 | xargs -0 -n 50 brctl download
+# then wait until this prints 0, with a timeout
+find "$REPLICA" -type f -flags +dataless | wc -l
+```
+
+`brctl download` asks the iCloud daemon for the file, which is allowed from any
+process. A wrapper that starts the restore should run this step and give up
+with an error after a timeout (no network, account signed out) instead of
+handing Litestream a half-local replica. Measured on a real replica with three
+evicted WAL segments: the direct read failed with `EDEADLK`, `brctl download`
+fetched all three in seconds and the restore came out with
+`PRAGMA integrity_check` = `ok`.
