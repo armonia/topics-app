@@ -611,6 +611,7 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
       }
       if (patch.reuseBlockerContext !== undefined) put("reuse_blocker_context", patch.reuseBlockerContext ? 1 : 0);
       if (patch.planFirst !== undefined) put("plan_first", patch.planFirst ? 1 : 0);
+      if (patch.requires !== undefined) put("requires", patch.requires === null ? null : JSON.stringify(patch.requires));
       // AN ARCHIVED CARD THAT GOES BACK TO DONE KEEPS THE DAY IT WAS CLOSED.
       //
       // Archiving 2939 closed cards put 49 back in backlog (card 47b63de2):

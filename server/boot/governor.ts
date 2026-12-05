@@ -15,7 +15,7 @@ import { getAgentPtyCliPids, retireTerminalSession } from "../routes/terminal";
 import { refreshLiveJobQuotas } from "../services/agent-job-quota";
 import { governorRead } from "../services/dispatch-capacity";
 import { formatMemorySignalLine } from "../services/mem-signal";
-import { fleetLoadSync, getFleetUsage, procFootprintKB, procResidentKB, registeredFleetSocketPaths } from "../lib/fleet-usage";
+import { fleetLoadSync, getFleetUsage, registerFleetProjectSource, procFootprintKB, procResidentKB, registeredFleetSocketPaths } from "../lib/fleet-usage";
 import { treeFootprintKB } from "../lib/card-memory-peaks";
 import { machineCores } from "../lib/machine-cores";
 import { createBudgetGovernor, freezableRuns, liveCheckTreeGB, setActiveBudgetGovernor, signalProcessTree } from "../services/budget-governor";
@@ -31,6 +31,8 @@ import { dispatcherLogLine } from "../services/task-dispatcher-support";
 
 export function bootGovernor(scope: AfterListen) {
   const { broadcastToAll, claudeSessionTracker, ctx, db, delegatedRevocations, dispatcherSvc, memSignal, memoryOwners, memoryPressureSignal, recordDispatchMemoryHistory, swapFreezeLedger, taskDispatcher, turniInVolo } = scope;
+  // Foreign processes are pinned on a project by cwd (measure only, see fleet-summary).
+  registerFleetProjectSource(() => ctx.projectStore.list().map((p) => p.path));
   // Task auto-dispatch reconciliation: on boot, requeue any in-progress task whose
   // agent turn died with the previous process; then poll to fill free slots on
   // boards with auto_dispatch on (also the safety net if a →todo hook is missed).
