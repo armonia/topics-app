@@ -187,6 +187,8 @@ pub fn build_menu_rich(snap: &Snapshot, prefs: Prefs, now: i64, machines: &[Mach
     m.extend(project_table(&snap.live, &snap.heavy, now, local_offset_secs()));
     m.push(Node::Sep);
     let mut more = vec![limits_node(snap)];
+    // next to the limits: those read the accounts, this one manages them (keys, archive), as the Account pane does
+    more.extend(crate::tray_menu_accounts::accounts_node(&parse(&snap.board), &parse(&snap.profiles)));
     more.push(Node::Sep);
     more.extend(extras_nodes(&snap.overview, prefs));
     more.push(item("pref:five-hour", tick("Fascia 5 ore", prefs.five_hour)));
