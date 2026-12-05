@@ -95,7 +95,7 @@ export function describeMissing(missing: readonly string[]): string {
 }
 
 /**
- * The wait reason of a card no machine can take: «serve macOS: aspetta il Mac».
+ * The wait reason of a card no machine can take: «serve macOS: aspetta il Mac». // allow-italian: quoted user-facing message
  * `holder` names the machine that has it when one is known but busy or offline.
  */
 export function capabilityWaitReason(missing: readonly string[], holder: string | null): string {
@@ -232,7 +232,7 @@ export function jobsLackingOn(
   return out;
 }
 
-/** The one line of a refused switch: «Il job X: manca il segreto Y». */
+/** The one line of a refused switch: the job name, then which secret or tool is missing. */
 export function describeJobGaps(gaps: readonly JobGap[]): string {
   return gaps.map((g) => `${g.name}: manca ${describeMissing(g.missing)}`).join("; "); // allow-italian: text a person reads
 }
