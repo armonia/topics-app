@@ -3960,3 +3960,15 @@ installato, con la stessa ricerca del sidecar, prima di fallire.
 - **GIVEN** nessun Chromium nella cache di Playwright e nessun `CHROMIUM_PATH`
 - **WHEN** parte il primo lancio del browser
 - **THEN** SHALL essere usato il Chrome o l'Edge installato
+
+### Requirement: BROWSER-ON-PC-01 — The agents' headless browser SHALL run on the PC, the Mac only when the PC is unreachable
+
+On the Mac the agents' Chromium held 11 processes, 1.4 GB and ~17% CPU (04/12).
+The server connects to a Playwright run-server on the PC opened by `pw-remote`;
+it launches on the Mac only when the PC cannot be reached, and writes that
+fallback to the offload log.
+
+#### Scenario: unreachable PC falls back with a log line
+- **GIVEN** `pw-remote` exits 75 (PC not answering)
+- **WHEN** the server needs the browser
+- **THEN** it launches locally and the offload log has a `LOCALE(` line with the reason
