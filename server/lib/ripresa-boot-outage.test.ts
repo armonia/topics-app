@@ -204,3 +204,43 @@ describe("the boot sweep under a Claude hold", () => {
     }
   });
 });
+
+/**
+ * A 429 FROM THE REQUEST LIMIT IS A HOLD, NOT A CUT TO RESEND (card 62f299be).
+ * With the limit saturated the sweep resent the message every five minutes and
+ * counted each, until the cap notice. The free probe decides when it goes.
+ */
+describe("the boot sweep against a request limit that still stands", () => {
+  async function sweep(db: Database, rateLimitFree: () => Promise<boolean | null>): Promise<{ resent: string[]; rows: number; counted: number }> {
+    const resent: string[] = [];
+    const route = async (req: Request) => {
+      resent.push(String((await req.json() as { sessionKey?: unknown }).sessionKey));
+      return new Response(new ReadableStream({ start(c) { c.close(); } }), { status: 200 });
+    };
+    const log = console.log;
+    console.log = () => {};
+    try {
+      await riprendiTurniInterrotti({
+        db, bootedAtMs: Date.now(), defaultProvider: () => "claude-code", rateLimitFree,
+        getTopicBySessionKey: (sk) => ({ id: sk.slice(6), archived: false, provider: null }),
+      }, route as never, { responseMs: 500, streamMs: 500 });
+    } finally {
+      console.log = log;
+    }
+    const rows = (db.query("SELECT COUNT(*) AS n FROM messages").get() as { n: number }).n;
+    return { resent, rows, counted: db.query("SELECT * FROM resend_counts").all().length };
+  }
+
+  test("three sweeps in 429 resend nothing, write nothing, count nothing; once it lifts the message goes once", async () => {
+    const db = sweepDb();
+    cutChat(db, "topic:wall", { kind: "error", text: "API 429", cause: "rate-limit" });
+    const before = (db.query("SELECT COUNT(*) AS n FROM messages").get() as { n: number }).n;
+    for (let i = 0; i < 3; i++) {
+      const out = await sweep(db, async () => false);
+      expect(out.resent).toEqual([]);
+      expect(out.rows).toBe(before);
+      expect(out.counted).toBe(0);
+    }
+    expect((await sweep(db, async () => true)).resent).toEqual(["topic:wall"]);
+  });
+});
