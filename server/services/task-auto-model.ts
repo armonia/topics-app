@@ -12,7 +12,8 @@ import { claudeEarlyStop, isProviderHeld } from '../lib/provider-hold';
 import { claudeModelGenerations, familyOf } from '../providers/claude-models';
 import type { AIProvider } from '../providers/types';
 import { readCodexModels } from '../providers/codex/models';
-import { pickCodingTaskPlan, type CodingModel } from './task-auto-plan';
+import { pickCodingTaskPlan, prefer, supportedEfforts, type CodingModel } from './task-auto-plan';
+import { askLocalFilesVerdict } from './task-local-files-verdict';
 
 const CLAUDE_TASK_RUNTIMES = new Set(['topics', 'claude-code']);
 const CLAUDE_DESCRIPTIONS: Record<string, string> = {
@@ -154,6 +155,22 @@ export function automaticDispatchHooks(env: {
       const snapshot = env.snapshot();
       return automaticTaskModels(snapshot, codexModels(), provider => isProviderHeld(provider)).length > 0
         || snapshot.providers.some(provider => provider.status === 'loading' && !isProviderHeld(provider.name));
+    },
+    /** The cheapest ready classifier's verdict on whether a card must touch this machine's own files; null = no answer. */
+    classifyLocalFiles: async (task: { text: string; description?: string | null }): Promise<boolean | null> => {
+      const pool = automaticTaskModels(env.snapshot(), codexModels(), provider => isProviderHeld(provider))
+        .filter(model => supportedEfforts(model).length > 0);
+      if (!pool.length) return null;
+      const judge = prefer(pool, [/affordable|cheapest/i, /fast/i, /balanced|everyday/i]);
+      return askLocalFilesVerdict(task, {
+        model: judge.slug, provider: judge.provider,
+        effort: supportedEfforts(judge).includes('low') ? 'low' : supportedEfforts(judge)[0],
+        complete: async (prompt, options, providerName) => {
+          const provider = env.getProvider(providerName);
+          if (!provider?.connected) throw new Error(`${providerName} is disconnected`);
+          return (await provider.complete([{ role: 'user', content: prompt }], { ...options, purpose: 'task-plan' })).content ?? '';
+        },
+      });
     },
     pickAutoModel: (
       task: { text: string; description?: string | null },
