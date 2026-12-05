@@ -341,6 +341,12 @@ export function createCiPhase(deps: CiPhaseDeps) {
     try { return readWorkflowRules(deps.db, projectId).scheduledReviewMinutes > 0; } catch { return false; }
   };
 
+  const newsSink = {
+    note: (taskId: string, text: string) => {
+      deps.svc.addComment({ taskId, author: "system", kind: "service", content: text, replaces: ["CI non misurata", "CI rossa su", "CI verde su"] });
+    },
+    log: (line: string) => console.warn(line),
+  };
   const integration = createIntegrationQueue({
     collectMs: deps.integrationCollectMs,
     measure: (projectId, taskIds) => measureCards(projectId, taskIds, { commitOf: (id) => deps.svc.get(id, { projectId })?.task.deliveryCommit ?? null, remember: true }),
@@ -418,10 +424,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
       return !row?.archived;
     },
     // One slot per kind of news: a CI that stays unmeasured is retried every sweep, and must not pile a row each time.
-    note: (taskId, text) => {
-      deps.svc.addComment({ taskId, author: "system", kind: "service", content: text, replaces: ["CI non misurata", "CI rossa su", "CI verde su"] });
-    },
-    log: (line) => console.warn(line),
+    ...newsSink,
   });
 
   /** The CI phase stops for this card: the decision goes back to a person, with the reason in front. */
@@ -690,10 +693,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
       const row = deps.db.query("SELECT archived FROM tasks WHERE id = ?").get(taskId) as { archived?: number } | null;
       return !row?.archived;
     },
-    note: (taskId, text) => {
-      deps.svc.addComment({ taskId, author: "system", kind: "service", content: text, replaces: ["CI non misurata", "CI rossa su", "CI verde su"] });
-    },
-    log: (line) => console.warn(line),
+    ...newsSink,
   });
 
   /**
