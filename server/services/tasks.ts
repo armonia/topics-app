@@ -327,6 +327,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
         bornSource, input.originTopicId?.trim() || null, input.channelTopicId?.trim() || null, bornBar, bornGaps ? bornGaps.join(",") : null,
         bornAutoMergeIntent,
       );
+      if (input.requires != null) db.prepare("UPDATE tasks SET requires = ? WHERE id = ?").run(JSON.stringify(input.requires), id);
       const bornFingerprint = (input.fingerprint ?? "").trim();
       if (bornFingerprint) db.prepare("UPDATE tasks SET fingerprint = ? WHERE id = ?").run(bornFingerprint.slice(0, 200), id);
       if (bornGaps?.length) {
