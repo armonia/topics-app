@@ -109,7 +109,7 @@ export interface WaitingStore {
   /** The hub ids behind an item, to forward its close. */
   hubIdsOf(id: string): string[];
   /** Closes the items whose card left review or reached done; unknown cards are left alone. Returns the number closed. */
-  syncCards(lookup: (taskId: string) => CardLookup | null): number;
+  syncCards(lookup?: (taskId: string) => CardLookup | null): number;
   /** Ingest the hub's current list: new items open, known ones refresh, closed ones stay closed. */
   ingestHubItems(items: unknown[]): boolean;
 }
@@ -151,7 +151,8 @@ export function createWaitingStore(opts: {
     if (!taskId && opts.cardOf) {
       const named = TASK_LINK.exec(String(input.link ?? ""))?.[1];
       const card = named ? opts.cardOf(named) : null;
-      if (named && card && card.status !== "done" && card.status !== "archived") taskId = named;
+      // only a card that waits for a person: leaving that state is what closes the item later
+      if (named && card?.waits && card.status !== "done" && card.status !== "archived") taskId = named;
     }
     const ttlRaw = Number(input.ttl);
     const ttl = input.ttl != null && Number.isFinite(ttlRaw) && ttlRaw > 0 ? ttlRaw : undefined;
@@ -184,7 +185,9 @@ export function createWaitingStore(opts: {
     return true;
   }
 
-  function syncCards(lookup: (taskId: string) => CardLookup | null): number {
+  function syncCards(lookupArg?: (taskId: string) => CardLookup | null): number {
+    const lookup = lookupArg ?? opts.cardOf;
+    if (!lookup) return 0;
     let n = 0;
     const t = now();
     for (const r of rows.values()) {
