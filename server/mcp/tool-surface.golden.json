@@ -875,6 +875,13 @@
             "blocked_by_task_id": {
               "type": "string",
               "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure."
             }
           },
           "required": [
@@ -1098,6 +1105,13 @@
             "blocked_by_task_id": {
               "type": "string",
               "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure."
             }
           },
           "required": [
@@ -3320,6 +3334,13 @@
             "blocked_by_task_id": {
               "type": "string",
               "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure."
             }
           },
           "required": [
@@ -3543,6 +3564,13 @@
             "blocked_by_task_id": {
               "type": "string",
               "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure."
             }
           },
           "required": [
@@ -5762,6 +5790,13 @@
             "blocked_by_task_id": {
               "type": "string",
               "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure."
             }
           },
           "required": [
@@ -5875,6 +5910,13 @@
             "blocked_by_task_id": {
               "type": "string",
               "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure."
             }
           },
           "required": [
@@ -7905,6 +7947,13 @@
             "blocked_by_task_id": {
               "type": "string",
               "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure."
             }
           },
           "required": [
@@ -8018,6 +8067,13 @@
             "blocked_by_task_id": {
               "type": "string",
               "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure."
             }
           },
           "required": [
@@ -10086,6 +10142,13 @@
             "blocked_by_task_id": {
               "type": "string",
               "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure."
             }
           },
           "required": [
@@ -10199,6 +10262,13 @@
             "blocked_by_task_id": {
               "type": "string",
               "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure."
             }
           },
           "required": [
@@ -12153,6 +12223,13 @@
             "blocked_by_task_id": {
               "type": "string",
               "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure."
             }
           },
           "required": [
@@ -12266,6 +12343,13 @@
             "blocked_by_task_id": {
               "type": "string",
               "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure."
             }
           },
           "required": [
