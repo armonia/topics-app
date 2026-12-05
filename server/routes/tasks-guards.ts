@@ -14,6 +14,8 @@ import { parseTaskPatch, unapplicableFieldsBody, checkConstraintBody, type Field
 import { getTerminalSessionById } from "./terminal";
 import { AUTO_PROJECT_ID, commentAsksHuman, projectIdForPath, TaskServiceError, UNASSIGNED_PROJECT_ID, type Task } from "../services/tasks";
 import { clampLegMs, createChecksGate } from "../services/checks-gate";
+import { readPrChecksNow, type PrChecksNow } from "../services/pr-checks-reread";
+import type { CheckRun } from "../services/review-checks";
 import { checksLanes } from "./tasks-checks-delivery";
 import { type TaskAttempt } from "../services/task-attempts";
 import { getEligibleGlobalOrchestratorSessionBySessionKey, isGlobalOrchestratorSession } from "../services/global-orchestrator-session";
@@ -429,14 +431,33 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
    * comment (where it serves an API caller) and out of the message (where the
    * reader has no way to pass it).
    */
-  function checksRedGate(projectId: string, taskId: string, force: unknown): Response | null {
+  async function checksRedGate(projectId: string, taskId: string, force: unknown): Promise<Response | null> {
     if (force === true) return null;
-    let cur: { checksState?: string | null; checks?: Array<{ ok: boolean; name: string }> | null } | undefined;
+    let cur: Task | undefined;
     // The watchdog must never be able to block an acceptance: if the read
     // throws, the gesture goes through.
     try { cur = svc.get(taskId, { projectId })?.task; } catch { return null; }
     if (cur?.checksState !== "fail") return null;
-    const red = (cur.checks ?? []).find((r) => !r.ok);
+    let red: { name: string } | undefined = (cur.checks ?? []).find((r) => !r.ok);
+    // THE STORED VERDICT IS A PHOTO OF AN OLDER COMMIT. Before refusing on it,
+    // ask GitHub what the PR shows NOW: green lets the gesture through (and
+    // the card carries the new verdict), red names the check that is red today.
+    const branch = cur.deliveryBranch?.trim();
+    if (branch) {
+      const repo = await opts?.integrationRepo?.(taskId).catch(() => null);
+      if (repo) {
+        const now = await (opts?.readPrChecksNow ?? readPrChecksNow)(repo, branch).catch(() => ({ kind: "unknown" }) as PrChecksNow);
+        if (now.kind === "green") {
+          try {
+            const row: CheckRun = { name: "pull request checks", cmd: "gh pr view --json statusCheckRollup", ok: true, code: 0, ms: 0, timedOut: false, tail: "every check of the pull request is green now" };
+            const updated = svc.recordChecks({ taskId, state: "pass", commit: now.head ?? cur.checksCommit, runs: [row] });
+            broadcastToAll({ type: "task:updated", projectId, task: updated });
+          } catch { /* the gesture goes through either way */ }
+          return null;
+        }
+        if (now.kind === "red") red = { name: now.name };
+      }
+    }
     return json({
       error:
         `the pre-review checks are RED${red ? ` (\`${red.name}\`)` : ""}. ` +
