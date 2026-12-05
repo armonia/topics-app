@@ -10,6 +10,7 @@ import { answerMailFromChat } from "../lib/outbound-mail-ledger";
 import { markAnswerOwed } from "../lib/owed-answers";
 import { isPlanApprovalAnswer } from "../lib/plan-approval";
 import { decodeCol } from "../../shared/message-blob";
+import { getSavingHold } from "../services/saving-hold";
 
 /** POST /api/chat/tool-response: resume a paused AskUserQuestion / MCP elicitation. */
 export function createToolResponseRoutes(
@@ -52,6 +53,17 @@ export function createToolResponseRoutes(
           error: "the global coordinator does not accept generic tool responses",
           code: "orchestrator_topic_invariant",
         }, 403);
+      }
+
+      // The saving-phase panel (proceed / leave-for-later buttons) has no turn and no asker: its
+      // click is answered here, before the bridge and provider paths that would look for one.
+      if (response.kind === 'questions') {
+        const saving = getSavingHold();
+        if (saving?.owns(sessionKey, toolCallId)) {
+          const choice = saving.answer(sessionKey, toolCallId, (response.answers || {}) as Record<string, unknown>);
+          if (!choice) return json({ error: 'The answer names neither button of this question.', code: 'saving_answer_unknown' }, 400);
+          return json({ ok: true, submittedAt: new Date().toISOString(), deliveredAs: 'saving-hold', choice });
+        }
       }
 
       // --- Bridge ask path: mcp__topics__ask_user_question ---
