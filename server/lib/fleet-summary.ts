@@ -165,9 +165,43 @@ export interface FleetUsage {
    * is a sum of instantaneous percentages, not a load average.
    */
   otherCpuPercent: number;
+  /**
+   * The part of `otherCpuPercent` (and the memory beside it) that can be pinned
+   * on a known project by the working directory of the process. Measure only:
+   * nothing here brakes anything. Outside the sum are the processes whose cwd
+   * sits in no known project, so the rows never add up to more than "others".
+   */
+  otherByProject: OtherProjectUsage[];
   /** False when the platform has no usable `ps` (Windows) — the client then
    *  keeps showing the single-process figure instead of a confident wrong one. */
   supported: boolean;
+}
+
+/** What the processes outside our trees cost, grouped by the project their cwd sits in. */
+export interface OtherProjectUsage {
+  projectPath: string;
+  processCount: number;
+  memoryMB: number;
+  /** Same 0-100 machine scale as `otherCpuPercent`. */
+  cpuPercent: number;
+}
+
+/** Inputs for pinning foreign processes on a project: where a pid runs, and which paths are projects. */
+export interface OtherAttribution {
+  cwdOf: (pid: number) => string | null;
+  projectPaths: string[];
+}
+
+/** The project whose path is the longest prefix of `cwd` (path-segment aware), or null. */
+export function projectForCwd(cwd: string, projectPaths: string[]): string | null {
+  let best: string | null = null;
+  for (const p of projectPaths) {
+    const root = p.length > 1 ? p.replace(/\/+$/, "") : p;
+    if (cwd === root || cwd.startsWith(root + "/")) {
+      if (best === null || root.length > best.length) best = root;
+    }
+  }
+  return best;
 }
 
 export interface PsRow {
@@ -247,6 +281,8 @@ export function summarizeFleet(
   /** Opzionale: dato un pid, restituisce il suo responsible pid (macOS).
    *  Quando presente si usa per l'attribuzione invece del ppid walk. */
   responsibleOf?: (pid: number) => number | null,
+  /** Optional: pin the processes outside our trees on a project by their cwd. */
+  attribution?: OtherAttribution,
 ): Omit<FleetUsage, "supported"> {
   const byPid = new Map<number, PsRow>();
   const children = new Map<number, number[]>();
@@ -406,10 +442,30 @@ export function summarizeFleet(
   // Without this term the budget would be a right to squeeze the machine; with
   // it, it is a ceiling on what the others leave free.
   let otherCpu = 0;
+  const byProject = new Map<string, { procs: number; kb: number; cpu: number }>();
   for (const row of rows) {
     if (counted.has(row.pid) || scriptPidsSeen.has(row.pid)) continue;
-    otherCpu += (instantCpu ? instantCpu(row) : row.cpu) ?? 0;
+    const c = (instantCpu ? instantCpu(row) : row.cpu) ?? 0;
+    otherCpu += c;
+    if (!attribution || attribution.projectPaths.length === 0) continue;
+    // Idle small processes are not worth a cwd lookup per refresh.
+    const kb = row.footprintKB ?? row.rssKB;
+    if (c <= 0 && kb < 50 * 1024) continue;
+    const cwd = attribution.cwdOf(row.pid);
+    const project = cwd ? projectForCwd(cwd, attribution.projectPaths) : null;
+    if (!project) continue;
+    const e = byProject.get(project) ?? { procs: 0, kb: 0, cpu: 0 };
+    e.procs++; e.kb += kb; e.cpu += c;
+    byProject.set(project, e);
   }
+  const otherByProject: OtherProjectUsage[] = [...byProject]
+    .map(([projectPath, e]) => ({
+      projectPath,
+      processCount: e.procs,
+      memoryMB: Math.round(e.kb / 1024),
+      cpuPercent: Math.round((e.cpu / divisor) * 10) / 10,
+    }))
+    .sort((a, b) => b.cpuPercent - a.cpuPercent || b.memoryMB - a.memoryMB);
 
   // Le sessioni si calcolano in un passaggio SEPARATO, con un proprio insieme
   // di pid gia' fatturati. Riusare `counted` dei root sottrarrebbe processi ai
@@ -468,5 +524,6 @@ export function summarizeFleet(
     scriptsProcessCount: scriptsProcs,
     scriptsCpuPercent: Math.round((scriptsCpu / divisor) * 10) / 10,
     otherCpuPercent: Math.round((otherCpu / divisor) * 10) / 10,
+    otherByProject,
   };
 }
