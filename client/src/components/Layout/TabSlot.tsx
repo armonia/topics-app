@@ -22,7 +22,7 @@
  * tab bar draws its tabs inside a `panes.map`.
  */
 import { useState, type ReactNode } from 'react';
-import { FolderTree } from 'lucide-react';
+import { BellRing, FolderTree } from 'lucide-react';
 import type { PaneType } from '../../types';
 import { tabSlotCommand, tabSlotSignal } from '../../lib/tabSlot';
 import { useT } from '../../hooks/useT';
@@ -95,9 +95,12 @@ function ChatSlot(props: TabSlotProps) {
   // At work: its turn or a job it left (attention), or agents of its own at work
   // beneath it (a board agent's chat is idle in attention by rule 2, its agents are not).
   const { atWork, agents } = useTopicAtWork(props.topicId);
+  // Parked on a question for the user: a bell on the tab face, not only in the tooltip.
+  const waiting = useSessionActivity(props.topicId ?? undefined)?.tier === 'input';
   return (
     <SlotView
       {...props}
+      waiting={waiting}
       working={atWork}
       agents={agents}
       canStop={loading && !!props.onStop}
@@ -164,12 +167,14 @@ function BoardSlot(props: TabSlotProps) {
 
 function SlotView({
   paneId, type, label, freeze, attention, attentionTitle, onFill, closable, onClose, onStop,
-  working, agents = 0, canStop = false, glyph, attentionTestId, workingTestId, workingCount,
+  working, agents = 0, canStop = false, waiting = false, glyph, attentionTestId, workingTestId, workingCount,
 }: TabSlotProps & {
   working: boolean;
   /** Agents at work for this tab's subject: the number in the ring when nothing asks for you. */
   agents?: number;
   canStop?: boolean;
+  /** Chat parked on a question for the user: the bell shows when nothing else takes the slot. */
+  waiting?: boolean;
   /** The type's own loader, drawn when working and nothing asks for you. */
   glyph: ReactNode;
   attentionTestId?: string;
@@ -245,6 +250,9 @@ function SlotView({
               {display}
             </span>
           </div>
+        )}
+        {waiting && signal.kind === 'none' && (
+          <BellRing size={SLOT_PX - 4} className={onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-secondary'} aria-label={tr('sidebar.state.needsYou')} data-testid="pane-tab-waiting" />
         )}
         {signal.kind === 'attention' && (
           <NotificationBadge count={signal.count} variant={onFill ? 'onFill' : 'default'} title={attentionTitle} testId={attentionTestId} compact />
