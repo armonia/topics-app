@@ -34,7 +34,7 @@ function seed(signal: SessionActivitySignal): void {
   signalsActions.setSessionActivity(new Map([[SUBJECT, signal]]));
 }
 
-/** I secondi che la riga sta mostrando: «Esegue un comando · da 4s» → 4. */
+/** I secondi che la riga sta mostrando: «Esegue un comando da 4s» → 4. */
 function shownSeconds(text: string): number {
   const m = /da\s*(\d+)s/.exec(text);
   return m ? Number(m[1]) : Number.NaN;
