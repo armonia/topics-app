@@ -21,6 +21,7 @@
 import { TASK_STATUSES } from "../../shared/board";
 import { ASK_CLASSES, askClassRefusal, parseAskClass, type AskClass } from "../../shared/ask-class";
 import type { UpdateTaskPatch } from "../services/tasks";
+import { parseRequires } from "../services/machine-capabilities";
 
 /**
  * I DOMINI CHIUSI, detti a parole, in un posto solo.
@@ -84,6 +85,12 @@ const asNumber = (raw: unknown): FieldRead =>
 
 const asBoolean = (raw: unknown): FieldRead =>
   typeof raw === "boolean" ? ok(raw) : no(`atteso boolean, ricevuto ${kindOf(raw)}`);
+
+/** MACHINE-20: a list of capability tokens, or null to go back to undeclared. */
+const asRequires = (raw: unknown): FieldRead => {
+  const parsed = parseRequires(raw);
+  return parsed.ok ? ok(parsed.value) : no(parsed.error);
+};
 
 /** AICTRL-01: null clears back to "never set explicitly". */
 const asBooleanOrNull = (raw: unknown): FieldRead =>
@@ -200,6 +207,7 @@ const HUMAN_FIELDS: Record<string, FieldSpec> = {
   blockedByTaskId: { to: "blockedByTaskId", read: asRefOrNull },
   reuseBlockerContext: { to: "reuseBlockerContext", read: asBoolean },
   planFirst: { to: "planFirst", read: asBoolean },
+  requires: { to: "requires", read: asRequires },
   parentTaskId: { to: "parentTaskId", read: asRefOrNull },
   parent_task_id: { to: "parentTaskId", read: asRefOrNull },
   // Only on an ARCHIVED done card: the service refuses it anywhere else
@@ -254,6 +262,8 @@ const AGENT_FIELDS: Record<string, FieldSpec> = {
   // create the dependent card but never attach the link after the fact
   // (review feedback, 26/11, point 4).
   blockedByTaskId: { to: "blockedByTaskId", read: asRefOrNull },
+  // What the card needs from the machine (MACHINE-20): the agent that framed the work declares it.
+  requires: { to: "requires", read: asRequires },
 };
 
 const PREVIEW_KEYS = ["previewImage", "preview_image"];

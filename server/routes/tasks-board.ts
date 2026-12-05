@@ -41,6 +41,7 @@ import { knownTopicId, resolveCreatedBy, resolveCreatedSource } from "../lib/cre
 import { readOwnWorkflowRules, readWorkflowRules, writeWorkflowRules } from "../services/board-workflow";
 import { CI_PHASE_MODES, MAX_PERSON_PATHS, STAGE_CI, WORKFLOW_COLUMNS, parseCiPhase, parsePersonPaths, parseReviewerCovers, parseReviewerModels, parseScheduledReviewMinutes, type ReviewerModels } from "../../shared/workflow";
 import type { TasksRouterOpts, emitReviewReadyEdge } from "./tasks";
+import { parseRequires } from "../services/machine-capabilities";
 
 /**
  * The board's `deployCommand` setting is empty, but the project ALREADY HAS a
@@ -616,6 +617,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             allowDuplicate: body?.allow_duplicate === true,
           });
           if (gate.kind === "refused") return json({ error: gate.error, code: gate.code }, gate.status);
+          const bornRequires = parseRequires(body?.requires);
+          if (!bornRequires.ok) return json({ error: bornRequires.error, code: "invalid_requires" }, 400);
           if (gate.kind === "merged") return json({ ...gate.task, merged: true, id: gate.task.id }, 200);
           const task = svc.create({
             projectId: effectiveProjectId,
@@ -627,6 +630,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             status: typeof body?.status === "string" ? body.status : undefined,
             parentTaskId: typeof body?.parentTaskId === "string" ? body.parentTaskId : null,
             planFirst: body?.planFirst === true,
+            requires: bornRequires.value,
             model: typeof body?.model === "string" ? body.model : null,
             topicsRouting: typeof body?.topicsRouting === "boolean" ? body.topicsRouting : null,
             blockedByTaskId: typeof body?.blockedByTaskId === "string" ? body.blockedByTaskId : null,
