@@ -112,3 +112,17 @@ describe("seedPreviewData", () => {
     expect(src).not.toMatch(/\/api\/projects/);
   });
 });
+
+describe("view chosen from the diff", () => {
+  it("opens the topic inside the app, sidebar included, for the sidebar view", async () => {
+    const t = io();
+    await seedPreviewData(t.deps, "sidebar");
+    expect(t.announced).toEqual(["/topic/topic-1"]);
+  });
+  it("announces the no-photo marker and creates nothing when no view applies", async () => {
+    const t = io();
+    expect(await seedPreviewData(t.deps, null)).toBeNull();
+    expect(t.announced).toEqual(["!none"]);
+    expect(t.calls.some((c) => c.includes("/api/topics"))).toBe(false);
+  });
+});

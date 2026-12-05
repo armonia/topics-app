@@ -22,7 +22,7 @@
  * riempire senza indovinare. Lì il messaggio torna a comportarsi come sempre.
  */
 import type { ChatMessage, ToolCall, ToolUserResponse, UserInputSchema } from '../types';
-import { isPlanApprovalSchema } from '../../../shared/plan-decision';
+import { isActionsPanel, isPlanApprovalSchema } from '../../../shared/plan-decision';
 import { lastConversationMessage } from '../components/Chat/machineRow';
 
 export interface PendingAsk {
@@ -50,7 +50,10 @@ export function findPendingAsk(messages: readonly ChatMessage[] | undefined): Pe
   // Dal fondo: se per assurdo ce ne fossero due aperte, quella viva è l'ultima.
   for (let i = tools.length - 1; i >= 0; i--) {
     const tc = tools[i];
-    if (tc.status === 'waiting_for_input' && tc.userInputSchema) {
+    // A panel of actions (the saving-phase hold) has no turn behind it: it is
+    // not an ask the chat is stuck on, so it neither queues the composer's
+    // messages nor turns the composer into an answer box.
+    if (tc.status === 'waiting_for_input' && tc.userInputSchema && !isActionsPanel(tc.userInputSchema)) {
       return { toolCallId: tc.id, schema: tc.userInputSchema, toolName: tc.name };
     }
   }
@@ -78,6 +81,10 @@ export function answerFromText(ask: PendingAsk, text: string): ToolUserResponse 
     // interpreteremmo noi, e fra «vai» e «no direi» un indovinello sbagliato
     // esegue un piano che volevi rifiutare. Vedi shared/plan-decision.ts.
     if (isPlanApprovalSchema(ask.schema)) return null;
+    // Same for the saving-phase panel: typed text takes the normal chat route,
+    // where the server reads a «procedi». (`findPendingAsk` already skips it;
+    // this keeps the rule here if a caller builds the ask by hand.)
+    if (isActionsPanel(ask.schema)) return null;
     const questions = ask.schema.questions ?? [];
     // Più di una domanda ⇒ il pannello. Mettere lo stesso testo su tutte
     // risponderebbe a caso a quelle che non hai nemmeno letto.
