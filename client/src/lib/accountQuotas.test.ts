@@ -277,7 +277,6 @@ describe('commandRequest', () => {
     const cmds = [
       commandRequest({ kind: 'switch', name: 'auto-2' }),
       commandRequest({ kind: 'refresh', name: 'auto-4' }),
-      commandRequest({ kind: 'remove', name: 'auto-4' }),
       commandRequest({ kind: 'priority', name: 'auto-2', priority: 6 }),
       commandRequest({ kind: 'enabled', name: 'auto-3', enabled: true }),
       commandRequest({ kind: 'cap', name: 'auto-2', fiveH: null, sevenD: 70 }),
@@ -286,9 +285,14 @@ describe('commandRequest', () => {
     ];
     expect(cmds.every((c) => c.path.startsWith('/api/switchboard/'))).toBe(true);
     expect(cmds[0]).toEqual({ path: '/api/switchboard/switch', method: 'POST', body: { name: 'auto-2' } });
-    expect(cmds[5]).toEqual({ path: '/api/switchboard/account-cap', method: 'POST', body: { name: 'auto-2', fiveH: null, sevenD: 70 } });
-    expect(cmds[6]).toEqual({ path: '/api/switchboard/api-profiles', method: 'PATCH', body: { name: 'k-low', disabled: true } });
-    expect(cmds[7]).toEqual({ path: '/api/switchboard/settings', method: 'POST', body: { usageCap7d: 90 } });
+    expect(cmds[4]).toEqual({ path: '/api/switchboard/account-cap', method: 'POST', body: { name: 'auto-2', fiveH: null, sevenD: 70 } });
+    expect(cmds[5]).toEqual({ path: '/api/switchboard/api-profiles', method: 'PATCH', body: { name: 'k-low', disabled: true } });
+    expect(cmds[6]).toEqual({ path: '/api/switchboard/settings', method: 'POST', body: { usageCap7d: 90 } });
+  });
+
+  test('archiving an account is the hub\'s, never the proxy\'s remove that deletes the login', () => {
+    expect(commandRequest({ kind: 'archive', name: 'auto-4' })).toEqual({ path: '/api/hub/accounts/archive', method: 'POST', body: { name: 'auto-4' } });
+    expect(commandRequest({ kind: 'restore', id: 'auto-4-20261205-201500' })).toEqual({ path: '/api/hub/accounts/restore', method: 'POST', body: { id: 'auto-4-20261205-201500' } });
   });
 
   test('the unlock and the background stop are the hub\'s, with the author', () => {

@@ -58,15 +58,82 @@ const access = (state: string, say: string, link: string) => ({
   resets: { fiveHour: { at: null, say: "Finestra di 5 ore: si azzera alle 19:00" }, week: { at: null, say: "Settimana: si azzera gio alle 13:00" } },
 });
 
+/** Days left on the plan's API credit of the account in use: inside the hub's 7-day warning. */
+export const API_CREDIT_DAYS_LEFT = 6;
+
+/**
+ * When the API credit of the account in use ends: noon UTC six days ahead, so
+ * the day is the same in every European timezone the browser may run in.
+ */
+export function apiCreditEnds(now = Date.now()): number {
+  return Math.floor((now + API_CREDIT_DAYS_LEFT * DAY) / DAY) * DAY + 11 * HOUR;
+}
+
+/** The reset of the per-model window as the hub writes it, with the whole date: «gio 10/12 13:00». */
+export function fableReset(now = Date.now()): string {
+  const at = now + 3 * DAY;
+  const weekday = new Intl.DateTimeFormat("it-IT", { weekday: "short" }).format(at).replace(".", "");
+  const dayMonth = new Intl.DateTimeFormat("it-IT", { day: "2-digit", month: "2-digit" }).format(at);
+  return `${weekday} ${dayMonth} 13:00`;
+}
+
+/** The hub's sentence on the reserve keys; not the client's default, so a test can tell which one it shows. */
+export const RESERVE_KEYS_SAY = "Chiavi di riserva: entrano solo quando tutti gli abbonamenti sono finiti; il lavoro di Jarvis non le usa mai.";
+
+/** Muse's subscription, over: the hub switched it off. */
+export const MUSE_SUBSCRIPTION_SAY = "Abbonamento Muse scaduto il 01/12: spento, non riceve lavoro.";
+
+/** What the board reads from the fake's state: the accounts taken out of the proxy and the reserve keys. */
+export interface BoardState {
+  archived: Array<{ id: string; archivedAt: string; account: { name: string; label: string } }>;
+  keys: Array<{ name: string; label: string; disabled: boolean }>;
+}
+
+/** The archived accounts as the hub lists them, on the board and in the answer to an archive or a restore. */
+export function archivedRows(archived: BoardState["archived"]): unknown[] {
+  return archived.map((a) => ({ id: a.id, name: a.account.name, label: a.account.label, archivedAt: a.archivedAt }));
+}
+
+/**
+ * The hub's archive of an account: out of the proxy, its login kept aside, so
+ * `restore` puts it back as it was. The account in use is refused (409), as
+ * the hub does: the proxy would lose the login it is answering with. Both
+ * answer with the archive's list, as the hub does: its board may lag.
+ */
+export function applyArchiveWrite<A extends { name: string; label: string; isActive?: boolean }>(
+  p: { accounts: A[]; archived: Array<{ id: string; archivedAt: string; account: A }> },
+  path: string, body: Record<string, unknown>,
+): { status: number; body: unknown } {
+  if (path === "accounts/archive") {
+    const account = p.accounts.find((a) => a.name === body.name);
+    if (!account) return { status: 404, body: { error: "unknown account" } };
+    if (account.isActive) return { status: 409, body: { error: "account in use: switch to another one first" } };
+    p.accounts = p.accounts.filter((a) => a !== account);
+    const row = { id: `archive-${account.name}`, archivedAt: new Date().toISOString(), account };
+    p.archived = p.archived.filter((a) => a.id !== row.id).concat(row);
+    return { status: 200, body: { ok: true, id: row.id, archived: archivedRows(p.archived) } };
+  }
+  const row = p.archived.find((a) => a.id === body.id);
+  if (!row) return { status: 404, body: { error: "unknown archive" } };
+  p.archived = p.archived.filter((a) => a !== row);
+  p.accounts.push(row.account);
+  return { status: 200, body: { ok: true, name: row.account.name, archived: archivedRows(p.archived) } };
+}
+
 /**
  * The hub's board accounts: the Claude account in use over its pace, with its
- * forecast, its 24 hours past the daily share, the per-model window and a
- * bonus; Codex under its pace; Muse over it; and a Codex account whose login
- * died, which neither the proxy nor the hub's pace lists.
+ * forecast, its 24 hours past the daily share, the per-model window with its
+ * dated reset, a bonus and an API credit ending within the week; Codex under
+ * its pace; Muse over it with its subscription expired; and a Codex account
+ * whose login died, which neither the proxy nor the hub's pace lists. Past the
+ * accounts, from the fake's state: the archived accounts and the reserve keys
+ * with the hub's sentence on them.
  */
-export function boardAnswer(now: number): Record<string, unknown> {
+export function boardAnswer(now: number, state: BoardState = { archived: [], keys: [] }): Record<string, unknown> {
   return {
     at: now,
+    archived: archivedRows(state.archived),
+    reserveKeys: { say: RESERVE_KEYS_SAY, keys: state.keys.map((k) => ({ name: k.name, label: k.label, disabled: k.disabled })) },
     accounts: [
       {
         id: "claude:lavoro@example.com", provider: "claude", email: "lavoro@example.com", used: 92,
@@ -76,9 +143,10 @@ export function boardAnswer(now: number): Record<string, unknown> {
           { key: "week", label: "7 g", used: 92, mark: 55, tone: "warn" },
           { key: "5h", label: "5 h", used: 30, tone: "ok" },
           { key: "day", label: "24 h", used: 30, mark: 14, note: "sost. 14%/g", tone: "bad" },
-          { key: "model:Fable", label: "Fable", used: 12, reset: "gio 13:00", tone: "ok" },
+          { key: "model:Fable", label: "Fable", used: 12, reset: fableReset(now), tone: "ok" },
         ],
         bonus: { left: 40, limit: 250, used: 84, renews: "05/12", stale: false },
+        api: { left: 199.85, granted: 250, expiresAt: new Date(apiCreditEnds(now)).toISOString(), daysLeft: API_CREDIT_DAYS_LEFT, expiring: true, hint: "credito API del piano, non usato dal lavoro" },
         access: access("ok", "Collegato dal 23 ott 2026.", "https://claude.ai/settings/usage"),
         top: [{ name: "acme-web", tokens: 305_000_000, pct: 77 }, { name: "Fuori da un progetto", tokens: 41_000_000, pct: 10 }],
         topNote: null,
@@ -90,7 +158,7 @@ export function boardAnswer(now: number): Record<string, unknown> {
         gauge: { value: 0.5, needle: 0.5, zone: "sotto", reason: "settimana 28% su 55% trascorso" },
         state: { dial: true, zone: "sotto", tone: "ok", text: "sotto ritmo" },
         windows: [{ key: "week", label: "7 g", used: 28, mark: 55, tone: "ok" }, { key: "day", label: "24 h", used: 6, mark: 18, note: "sost. 18%/g", tone: "ok" }],
-        bonus: null,
+        bonus: null, subscription: { state: "active", say: "Abbonamento attivo.", endsAt: null },
         access: access("ok", "Collegato dal 31 ago 2026.", "https://chatgpt.com/codex/settings/usage"),
         top: null, topNote: "per Codex il dettaglio per lavoro non c'è: non passa dal proxy",
         end: { text: "al reset", tone: "ok", hint: "al ritmo delle ultime 24 h arriva al reset" },
@@ -101,6 +169,7 @@ export function boardAnswer(now: number): Record<string, unknown> {
         gauge: { value: 1.5, needle: 1.5, zone: "sopra", reason: "settimana 61% su 40% trascorso" },
         state: { dial: true, zone: "sopra", tone: "warn", text: "sopra ritmo" },
         windows: [{ key: "week", label: "7 g", used: 61, mark: 40, tone: "warn" }], bonus: null,
+        subscription: { state: "expired", say: MUSE_SUBSCRIPTION_SAY, endsAt: new Date(now - 4 * DAY).toISOString() },
         access: access("ok", "Collegato, data non nota.", "https://accountscenter.meta.com/subscriptions"),
         top: null, topNote: "per Muse il dettaglio per lavoro non c'è: non passa dal proxy", end: { text: "al reset", tone: "ok", hint: null }, tokens: null,
       },
