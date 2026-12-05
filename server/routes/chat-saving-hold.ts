@@ -3,7 +3,7 @@
  * storage and broadcasts. Kept out of `chat.ts`, which only asks the one
  * question at its door and passes in how a held body is sent again.
  */
-import { join } from "node:path";
+import { instanceEntryPath, SAVING_HOLDS } from "../lib/instance-files";
 import type { AppContext, ToolCall } from "../types";
 import { createSavingHold, setSavingHold, type SavingHold } from "../services/saving-hold";
 
@@ -15,7 +15,7 @@ export function wireSavingHold(
   if (!ctx.STATE_DIR) return null;
   const { getTopicBySessionKey, appendLocalMessage, updateToolCallFields, broadcastToAll } = ctx;
   const hold = createSavingHold({
-    file: join(ctx.STATE_DIR, "saving-holds.json"),
+    file: instanceEntryPath(SAVING_HOLDS, { stateDir: ctx.STATE_DIR }),
     folderOf: (sessionKey) => getTopicBySessionKey(sessionKey)?.projectPath ?? null,
     storeUserRow: (sessionKey, text, clientMessageId, author) => {
       try {
