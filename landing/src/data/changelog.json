@@ -1,5 +1,23 @@
 [
   {
+    "version": "2.5.66",
+    "date": "2026-12-05",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "WebKit install gets a deadline and a system-extractor fallback",
+          "scope": "preview"
+        },
+        {
+          "text": "spawn deadline for the WebKit installer runner",
+          "scope": "preview"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.54",
     "date": "2026-12-02",
     "sections": {
@@ -59,7 +77,15 @@
       ],
       "fixes": [
         {
+          "text": "un lavoro in prova non possiede il suo id (R33)",
+          "scope": "schedule"
+        },
+        {
           "text": "wall-clock watchdog for scheduled commands, sleep included",
+          "scope": "schedule"
+        },
+        {
+          "text": "uscita dall'ombra registrata con chi e perché, test MCP sui lavori in ombra (R33)",
           "scope": "schedule"
         }
       ],
