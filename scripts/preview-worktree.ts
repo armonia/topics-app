@@ -26,6 +26,7 @@ import { join, resolve } from "node:path";
 import { freshPreviewDataDir } from "./preview-data";
 import { previewServerEnv } from "./preview-env";
 import { seedPreviewData } from "./preview-seed";
+import { pickPreviewView } from "../shared/preview-view";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
 const port = Number(process.env.PORT);
@@ -104,12 +105,28 @@ async function waitForServer(timeoutMs: number): Promise<boolean> {
  * steps lives in `preview-seed.ts`, which is tested without a server: a failed
  * seed is reported and ignored, the preview still serves.
  */
+/** Files this checkout changes against main, committed or not. Empty when git cannot tell. */
+function changedFiles(): string[] {
+  const git = (args: string[]) => spawnSync("git", args, { cwd: REPO_ROOT, encoding: "utf-8" });
+  for (const base of ["origin/main", "main"]) {
+    const mergeBase = git(["merge-base", "HEAD", base]);
+    if (mergeBase.status !== 0) continue;
+    const diff = git(["diff", "--name-only", mergeBase.stdout.trim()]);
+    if (diff.status === 0) return diff.stdout.split("\n").map((l) => l.trim()).filter(Boolean);
+  }
+  return [];
+}
+
 async function seed(): Promise<void> {
+  const view = pickPreviewView(changedFiles());
+  console.log(`▸ view for this diff: ${view ?? "none"}`);
+  const projectDir = join(root, "example-project");
+  mkdirSync(projectDir, { recursive: true });
   await seedPreviewData({
+    projectDir,
     api,
-    // `?topic=` opens exactly that topic, without the sidebar: the chat is what the shot shows.
     announce: (deepLink) => { if (deepLinkFile) writeFileSync(deepLinkFile, deepLink); },
-  });
+  }, view);
 }
 
 if (await waitForServer(120_000)) {
