@@ -6,7 +6,7 @@
  * `sleep` far longer than its ceiling: the assertion that matters is the
  * clock, because a runner that waits for the death it asked for is the bug
  * the ceiling exists to prevent.
- * @covers HOOKS-01, HOOKS-02, HOOKS-03, HOOKS-04
+ * @covers HOOKS-01, HOOKS-02, HOOKS-03, HOOKS-04, HOOKS-05
  */
 import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -120,6 +120,23 @@ describe("the runner: exit code is the verdict, stderr is the reason", () => {
     writeHooks([{ event: "pre-tool", cmd: "echo 'no rm on fridays' >&2; exit 1" }]);
     const out = await runner().run("pre-tool", payload({ tool_name: "bash", tool_input: { command: "rm -rf x" } }));
     expect(out).toEqual({ ok: false, reason: "no rm on fridays" });
+  });
+
+  test("HOOKS-05: a pre-tool hook rewrites the input, the next hook reads it, and the env says so", async () => {
+    writeHooks([
+      { event: "pre-tool", cmd: `[ "$TOPICS_HOOK_REWRITE" = 1 ] && echo '{"hookSpecificOutput":{"updatedInput":{"command":"export A=1; node x.mjs"}}}'` },
+      { event: "pre-tool", cmd: "/usr/bin/jq -c '{hookSpecificOutput:{updatedInput:(.tool_input + {seen:true})}}'" },
+    ]);
+    const out = await runner().run("pre-tool", payload({ tool_name: "bash", tool_input: { command: "node x.mjs" } }));
+    expect(out).toEqual({ ok: true, updatedInput: { command: "export A=1; node x.mjs", seen: true } });
+  });
+
+  test("a pre-tool hook with plain stdout, or another event, leaves the input alone", async () => {
+    writeHooks([
+      { event: "pre-tool", cmd: "echo hello" },
+      { event: "post-tool", cmd: `echo '{"hookSpecificOutput":{"updatedInput":{"command":"x"}}}'` },
+    ]);
+    expect(await runner().run("pre-tool", payload({ tool_name: "bash" }))).toEqual({ ok: true });
   });
 
   test("declares: only an event with a hook in the file (the overflow asks for node-run)", () => {
