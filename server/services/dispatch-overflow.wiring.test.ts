@@ -36,8 +36,9 @@ const isCloud = (url: string) => url.startsWith("claude-cloud:");
 describe("overflowMachinesFrom: the machine list the server hands the dispatcher", () => {
   it("only rows with an address; the cloud online with its environment, a sleeping PC wakeable by the hook", () => {
     expect(overflowMachinesFrom({ rows, isCloud, cloudEnabled: true, environmentOk: true, wakeable: true })).toEqual([
-      { id: "cloud", name: "Cloud Claude", kind: "cloud", online: true },
-      { id: "pc", name: "PC Windows", kind: "node", online: false, wakeable: true, ramNote: "RAM non riportata" }, // allow-italian: the text a person reads
+      { id: "cloud", name: "Cloud Claude", kind: "cloud", online: true, capabilities: { os: "linux", tools: [], secrets: [] } },
+      // MACHINE-20: a node that never reported has only the OS of its row (none here).
+      { id: "pc", name: "PC Windows", kind: "node", online: false, wakeable: true, ramNote: "RAM non riportata", capabilities: { os: null, tools: [], secrets: [] } }, // allow-italian: the text a person reads
     ]);
   });
 
