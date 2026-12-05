@@ -79,6 +79,10 @@ export const TOPIC_MEMORY: InstanceEntry = {
 export const CLAUDE_CLOUD_RUNS: InstanceEntry = {
   kind: "state", prefix: "state", root: "state", base: "", path: "claude-cloud-runs.json", type: "file", accept: ["claude-cloud-runs\\.json"],
 };
+/** The messages the saving phase is holding back until the quota frees up: lost on the new primary, nobody would send them. */
+export const SAVING_HOLDS: InstanceEntry = {
+  kind: "state", prefix: "state", root: "state", base: "", path: "saving-holds.json", type: "file", accept: ["saving-holds\\.json"],
+};
 /**
  * The key pair that signs every web push. The subscriptions travel in the DB,
  * so without the key the new primary's pushes are refused by every browser.
@@ -110,7 +114,7 @@ export const KEPT_TRANSCRIPTS: InstanceEntry = {
 
 /** Every entry, in the order the bundle lists them. */
 export const INSTANCE_ENTRIES: readonly InstanceEntry[] = [
-  NODES, LICENSE_TOKEN, INSTALLATION_ID, TOPIC_MEMORY, CLAUDE_CLOUD_RUNS, VAPID_KEYS, AGENT_ENGINE, WAITING_ITEMS,
+  NODES, LICENSE_TOKEN, INSTALLATION_ID, TOPIC_MEMORY, CLAUDE_CLOUD_RUNS, VAPID_KEYS, AGENT_ENGINE, WAITING_ITEMS, SAVING_HOLDS,
   MEDIA, UPLOADS, CONTEXT_FILES, VIEWS, KEPT_TRANSCRIPTS,
 ];
 
