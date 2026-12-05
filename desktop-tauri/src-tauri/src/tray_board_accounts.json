@@ -398,7 +398,7 @@
    "tokens": null,
    "subscription": {
     "state": "active",
-    "say": "",
+    "say": "Abbonamento attivo, scadenza non nota",
     "endsAt": null
    }
   },
@@ -540,7 +540,8 @@
    "id": "arch-2",
    "name": "auto-5",
    "label": "prove@example.com",
-   "archivedAt": 1795500000000
+   "archivedAt": 1795500000000,
+   "note": "auto-5 era etichettato prove@example.com ma il token risponde dall organizzazione di studio@example.com (befac284, come auto-6). Tolto il 24/11 10:00."
   }
  ]
 }

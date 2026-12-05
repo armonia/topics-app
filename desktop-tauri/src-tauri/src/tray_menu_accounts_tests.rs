@@ -97,11 +97,43 @@ fn tray_accounts_menu_lists_keys_in_order_accounts_to_archive_and_archived_ones(
   Archiviati
     Ripristina vecchio@example.com · archiviato il 18/11
     Ripristina prove@example.com · archiviato il 24/11
+    Il token risponde da studio@example.com
 ";
     assert_eq!(t, want);
     // the account in use is not offered (the hub would refuse it); no proxy id is ever on screen
     assert!(!t.contains("lavoro@"), "{t}");
     assert!(!t.contains("auto-") && !t.contains("arch-"), "ids are not labels: {t}");
+}
+
+#[test]
+fn tray_an_archived_accounts_note_is_a_short_grey_row_under_it() {
+    // the live shape: two archived logins with the same email, one with the hub's note
+    let b = json!({"archived": [
+        {"id": "x/auto-1", "name": "auto-1", "label": "claude@example.com", "archivedAt": 1796494330988_i64},
+        {"id": "y/auto-4", "name": "auto-4", "label": "claude@example.com", "archivedAt": 1795119241972_i64,
+         "note": "auto-4 era etichettato claude@example.com ma il token risponde dall organizzazione di hi@example.com (befac284, come auto-5). Tolto il 19/11 21:20; cap spostato su auto-1, il claude@example.com vero (org 309bd37c)."}]});
+    let menu = [accounts_node(&b, &Value::Null).unwrap()];
+    let t = dump_text(&menu);
+    let lines: Vec<&str> = t.lines().map(str::trim).collect();
+    let row = lines.iter().position(|l| l.starts_with("Ripristina claude@example.com · archiviato il 19/11")).expect("the restore row with the note");
+    let under = lines[row + 1];
+    // right under its row: the note names another email, so the row says whose the token is, no proxy id
+    assert_eq!(under, "Il token risponde da hi@example.com");
+    // a row that says something, not a click: disabled, no action
+    assert!(id_of(&menu, under).is_none(), "the note is not clickable");
+    // the row without a note has none under it
+    let other = lines.iter().position(|l| l.starts_with("Ripristina claude@example.com · archiviato il 05/12")).unwrap();
+    assert!(lines.get(other + 1).map_or(true, |l| l.starts_with("Ripristina")), "{t}");
+    // the rule is about any note: another email, at any place and with any punctuation around it
+    assert_eq!(archived_note_line("Login rifatto, ora è di Altro.Nome@example.org.", "claude@example.com").as_deref(), Some("Il token risponde da Altro.Nome@example.org"));
+    // only its own email: no other account to name, the note is cut at a word near 50 characters, ids left out
+    let own = "auto-4 era etichettato claude@example.com e il token del 19/11 non risponde più (befac284), tolto a mano";
+    let line = archived_note_line(own, "CLAUDE@example.com").unwrap();
+    assert!(line.starts_with("Era etichettato claude@example.com") && line.ends_with('…') && line.chars().count() <= 50, "{line}");
+    assert!(!line.contains("auto-") && !line.contains("befac284"), "{line}");
+    // a short note stays whole; a note made only of ids leaves no row
+    assert_eq!(archived_note_line("token scaduto", "a@b.c").as_deref(), Some("Token scaduto"));
+    assert_eq!(archived_note_line("auto-4 (befac284)", "a@b.c"), None);
 }
 
 #[test]
