@@ -53,6 +53,21 @@ const OFF = { boardId: null, perDay: 3 };
 const bounces = (id: string, from = NOW) => Array.from({ length: 4 }, (_, i) => ({ id, at: from - i * 60_000, to: "n1", silent: false }));
 
 describe("a known cause is cured", () => {
+  test("a todo step whose parent is in review is detached and becomes a card of its own", () => {
+    const h = setup(); h.card("p", null, "review"); h.card("s");
+    h.db.query("UPDATE tasks SET parent_task_id = 'p' WHERE id = 's'").run();
+    expect(h.cures.run(sample([stuck("s", "parent-idle")]), T, OFF)).toEqual([{ key: "parent-idle:s", outcome: "cured" }]);
+    expect(h.svc.get("s")?.task.parentTaskId ?? null).toBeNull();
+    expect(h.emitted).toEqual(["s"]);
+  });
+
+  test("a step whose parent is only queued stays under it", () => {
+    const h = setup(); h.card("p", null, "todo"); h.card("s");
+    h.db.query("UPDATE tasks SET parent_task_id = 'p' WHERE id = 's'").run();
+    h.cures.run(sample([stuck("s", "parent-idle")]), T, OFF);
+    expect(h.svc.get("s")?.task.parentTaskId).toBe("p");
+  });
+
   test("a card pinned to a dead machine is reassigned through the dispatcher's own cure", () => {
     const h = setup(); h.card("a", "m1");
     expect(h.cures.run(sample([stuck("a", "offline")]), T, OFF)).toEqual([{ key: "offline:a", outcome: "cured" }]);

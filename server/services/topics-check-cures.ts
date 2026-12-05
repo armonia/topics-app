@@ -160,6 +160,17 @@ export function createCures(deps: CureDeps) {
         note(task.id, "La card rimbalzava fra i nodi: la tengo qui, «solo Mac», per 6 ore."); // allow-italian: board comment
         return true;
       }
+      case "parent-idle": {
+        // A step is its parent's checklist: nobody works it once the parent left the work (review or done). A
+        // parent that is merely queued or parked may still start, so its steps stay where they are.
+        if (task.status !== "todo" || !task.parentTaskId || runOpen || bound || task.blockedByTaskId) return false;
+        const parent = svc.get(task.parentTaskId)?.task;
+        if (!parent || (parent.status !== "review" && parent.status !== "done")) return false;
+        const freed = svc.update({ taskId: task.id, actor: "agent", by: "topics-check", patch: { parentTaskId: null } });
+        deps.emit(freed);
+        note(task.id, "Il genitore non è più al lavoro: questo passo diventa una card a sé, così la coda lo prende."); // allow-italian: board comment
+        return true;
+      }
       // "chain-parked" has no cure of its own here: `deriveQueueReason` (shared/board.ts) only reports a card's
       // blocker as open when its DIRECT blocker is neither done nor archived, and `isDispatchBlocked` re-reads
       // the same fact live on every dispatch tick. A card whose direct blocker just finished is no longer
