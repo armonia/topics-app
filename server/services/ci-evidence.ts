@@ -338,7 +338,9 @@ export function runRedElsewhere(run: GithubRun | null, jobs: GithubJob[]): strin
   if (!run) return null;
   const over = run.status === "completed";
   if (over && run.conclusion === "success") return null;
-  const broken = jobs.filter((j) => j.conclusion && j.conclusion !== "success" && j.conclusion !== "skipped");
+  // A cancelled run, or a cancelled job (a newer push superseded it), measured nothing: it is not a red.
+  if (over && run.conclusion === "cancelled") return null;
+  const broken = jobs.filter((j) => j.conclusion && j.conclusion !== "success" && j.conclusion !== "skipped" && j.conclusion !== "cancelled");
   if (!over && broken.length === 0) return null;
   const named = broken.map((j) => {
     const step = j.steps?.find((s) => s.conclusion && s.conclusion !== "success" && s.conclusion !== "skipped");
