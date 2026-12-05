@@ -21,9 +21,10 @@
  *
  * @covers KANBAN-76
  * @covers KANBAN-77
+ * @covers KANBAN-134
  */
 import { describe, it, expect } from "bun:test";
-import { MIRROR_CANCEL_TIMEOUT_MS } from "./task-dispatcher-remote-node";
+import { MIRROR_CANCEL_TIMEOUT_MS, NODE_REATTACH_PATIENCE_MS } from "./task-dispatcher-remote-node";
 import { createDeliveryCapture, type DeliveryCapture, type DeliveryRef } from "./task-delivery-capture";
 import { NodeError, type NodeRunReport } from "./node-client";
 import { PID, TASK, report, delegatedPolicy, harness, flush, dispatch } from "./task-dispatcher-remote-node-test-support";
@@ -33,7 +34,7 @@ const RESTART_NOTE = "Il server è ripartito"; // allow-italian: the note the ca
 describe("una corsa sul nodo sopravvive al riavvio del server", () => {
   const BRANCH = "topics/corsa-dopo-il-riavvio";
 
-  function restartHarness(phase: { current: "running" | "unknown" | "review" }) {
+  function restartHarness(phase: { current: "running" | "unknown" | "review" }, extra: Partial<Parameters<typeof harness>[1]> = {}) {
     let capture: DeliveryCapture | null = null;
     const h = harness({
       bundle: new Uint8Array([1, 2, 3]),
@@ -52,6 +53,7 @@ describe("una corsa sul nodo sopravvive al riavvio del server", () => {
     }, {
       captureDelivery: (id) => (capture ? capture(id) : Promise.resolve(false)),
       measureDelivery: async () => {},
+      ...extra,
     });
     capture = createDeliveryCapture({
       svc: h.svc,
@@ -87,6 +89,34 @@ describe("una corsa sul nodo sopravvive al riavvio del server", () => {
 
     expect(h.task().status).toBe("review");
     expect(h.calls.filter((c) => c === "create")).toHaveLength(1);
+  });
+
+  // 05/12: e8ca17e0 and 575c375d were delivered and planted here, the gate was measuring them,
+  // the server restarted, and the node redid both from scratch over work already planted.
+  it("consegna già piantata e in misura al riavvio: la misura riprende, nessuna corsa nuova, e arriva in review", async () => {
+    const phase: { current: "running" | "unknown" | "review" } = { current: "running" };
+    let measures = 0;
+    const h = restartHarness(phase, {
+      // The first process never gets its verdict (the restart cuts it); the next one measures green.
+      measureBeforeReview: () => (++measures === 1 ? new Promise<string | null>(() => {}) : Promise.resolve(null)),
+    });
+    h.seed();
+    await dispatch(h);
+    phase.current = "review";
+    await h.dispatcher.reconcile({ reason: "poll" });
+    await flush();
+    expect(measures).toBe(1);
+    expect(h.task().status).toBe("in_progress"); // measuring before review
+
+    const afterRestart = h.restart();
+    await afterRestart.reconcile({ reason: "boot" });
+    await flush(40);
+
+    expect(measures).toBe(2);
+    expect(h.task().status).toBe("review");
+    expect(h.comments().some((c) => c.content.includes(RESTART_NOTE))).toBe(false);
+    expect(h.calls.filter((c) => c === "create")).toHaveLength(1); // the node's work is not redone
+    expect(h.calls.some((c) => c.startsWith("cancel"))).toBe(false);
   });
 
   it("il nodo dice che la corsa non esiste: la card torna in coda con la nota del riavvio", async () => {
@@ -287,7 +317,7 @@ describe("una corsa sul nodo sopravvive al riavvio del server", () => {
     expect(h.comments().some((c) => c.content.startsWith("Card specchiata da"))).toBe(false);
   });
 
-  it("il nodo non risponde mai: il riavvio non resta appeso, la card torna in coda entro il timeout", async () => {
+  it("il nodo non risponde mai: il riavvio non resta appeso, la corsa resta della card e torna in coda solo dopo la pazienza", async () => {
     const h = harness({
       bundle: new Uint8Array([1]),
       readRun: () => new Promise<NodeRunReport>(() => {}),
@@ -306,9 +336,47 @@ describe("una corsa sul nodo sopravvive al riavvio del server", () => {
     // Bounded by the timeout, not "forever": a sequential boot that reads one orphan at a
     // time must not let a single hung node hold up every other card behind it.
     expect(elapsedMs).toBeLessThan(MIRROR_CANCEL_TIMEOUT_MS + 5_000);
+    // Silence is not «gone»: the run is still the card's, nothing cancelled, nothing relaunched.
+    expect(h.task().status).toBe("in_progress");
+    expect(h.comments().some((c) => c.content.includes(RESTART_NOTE))).toBe(false);
+    expect(h.calls.some((c) => c.startsWith("cancel"))).toBe(false);
+    expect(h.calls.filter((c) => c === "create")).toHaveLength(1);
+
+    // Past the patience, still silent: now the queue is the honest move.
+    h.advance(NODE_REATTACH_PATIENCE_MS);
+    await afterRestart.reconcile({ reason: "poll" });
+    await flush();
     expect(h.task().status).toBe("todo");
     expect(h.comments().some((c) => c.content.includes(RESTART_NOTE))).toBe(true);
-  }, 20_000);
+  }, 40_000);
+
+  // 04-05/12: right after every restart the node's road was still coming back («Unable to
+  // connect»), the card went back to the queue and its live run was cancelled to start over.
+  it("il nodo è irraggiungibile al boot e torna: la corsa si riaggancia, nessun cancel né nuovo create", async () => {
+    const road = { up: false };
+    const h = harness({
+      bundle: new Uint8Array([1]),
+      readRun: () => road.up
+        ? Promise.resolve(report({ status: "in_progress" }))
+        : Promise.reject(new NodeError("unreachable", "read run: Unable to connect", null)),
+    });
+    h.seed();
+    await dispatch(h);
+    expect(h.task().status).toBe("in_progress");
+
+    const afterRestart = h.restart();
+    await afterRestart.reconcile({ reason: "boot" });
+    await flush();
+    expect(h.task().status).toBe("in_progress");
+
+    road.up = true;
+    await afterRestart.reconcile({ reason: "poll" });
+    await flush();
+    expect(h.task().status).toBe("in_progress");
+    expect(h.comments().some((c) => c.content.includes(RESTART_NOTE))).toBe(false);
+    expect(h.calls.some((c) => c.startsWith("cancel"))).toBe(false);
+    expect(h.calls.filter((c) => c === "create")).toHaveLength(1);
+  });
 
   // THE ANCHOR GUARD A REBUILT SLOT WOULD WALK PAST. Two shapes of "the node is handing
   // back work this card already has": the delivery it already carries, and the one a review

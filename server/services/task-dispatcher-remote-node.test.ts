@@ -1807,8 +1807,12 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     expect(h.task().status).toBe("in_progress");
   });
 
-  it("a shutdown during the measure marks the card interrupted, so the boot requeues it instead of leaving it in progress", async () => {
-    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, () => new Promise(() => {}));
+  // The delivery is already planted here: a restart in the measure resumes the measure. It used to
+  // requeue the card, and the node redid from scratch work already here (e8ca17e0, 575c375d, 05/12).
+  it("a shutdown during the measure: the boot resumes the measure on the planted delivery, no new run, then review", async () => {
+    let measures = 0;
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1,
+      () => (++measures === 1 ? new Promise<string | null>(() => {}) : Promise.resolve(null)));
     h.seed();
     await dispatch(h);
     await poll(h);
@@ -1817,8 +1821,11 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     h.svc.updateBoardSettings(PID, { autoDispatch: false });
     const next = h.restart();
     await next.reconcile({ reason: "boot" });
-    await flush();
-    expect(h.task().status).not.toBe("in_progress");
+    await flush(40);
+    expect(measures).toBe(2);
+    expect(h.task().status).toBe("review");
+    expect(h.task().deliveryCommit).toBe("c0ffeec0ffee");
+    expect(h.calls.filter((c) => c === "create")).toHaveLength(1);
   });
 
   it("a measure past the wall-clock ceiling is dropped and the card goes on to review", async () => {
