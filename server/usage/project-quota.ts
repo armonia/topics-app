@@ -151,4 +151,7 @@ export function sharedProjectQuota(db: Database, now: number = Date.now()): { at
   return fresh;
 }
 
+/** Drops the shared reading of `db`: after a project changed measure unit its cached number is in the old one. */
+export function forgetSharedProjectQuota(db: Database): void { readings.delete(db); }
+
 function round1(x: number): number { return Math.round(x * 10) / 10; }
