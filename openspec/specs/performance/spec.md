@@ -1586,3 +1586,28 @@ ogni percentile della misura (visto il 04/12/2026: p90 della webview falso).
 - **WHEN** lo script ne legge la memoria
 - **THEN** conta 500 MB; la RSS vale solo dove `footprint` manca
 - **AND** un riscaldamento (`WARMUP_S`) esclude il picco d'avvio solo se dichiarato nell'output
+
+### Requirement: MEMGROW-01 - Un tool del turno ripreso non riscrive la riga intera
+Quando un turno in corso viene riletto (ripresa dopo un riavvio o flusso dal
+vivo), l'inizio dell'esecuzione di un tool e i suoi argomenti completi SHALL
+aggiornare solo quel tool nei blocchi in memoria, senza rileggere, copiare e
+riscrivere l'intera riga del messaggio. Visto il 04/12/2026: un turno da circa
+220 tool riletto all'avvio ha portato il server da 0,6 a 4,7 GB in 13 secondi.
+
+#### Scenario: inizio esecuzione e argomenti completi su una riga con blocchi
+- **GIVEN** un turno che ha già blocchi salvati
+- **WHEN** arrivano l'inizio dell'esecuzione di un tool e i suoi argomenti completi
+- **THEN** la riga non viene riscritta per intero a ogni tool
+- **AND** il tool resta visibile con i suoi argomenti
+
+### Requirement: MEMGROW-02 - La memoria che cresce lascia una traccia di cosa contiene
+Il server SHALL scrivere nel log, una sola volta per soglia, cosa occupa la
+memoria (heap, memoria esterna, tipi di oggetto più numerosi) quando il suo
+footprint supera 2, 4, 8 e 16 GB, così che una crescita si possa attribuire
+senza un heap snapshot preso a mano. Il buffer della riga di log di un processo
+che non va mai a capo SHALL avere un tetto.
+
+#### Scenario: una soglia superata
+- **GIVEN** il footprint passa da 1,5 a 4,5 GB
+- **WHEN** il censimento legge la memoria
+- **THEN** scrive una riga per le soglie 2 e 4 GB e non le ripete
