@@ -404,6 +404,13 @@ export interface AskUserQuestionItem {
     recommended?: boolean;
   }[];
   multiSelect?: boolean;
+  /**
+   * The question is a PANEL OF ACTIONS, not a form: the options are buttons, one
+   * click answers, and there is no "Other" box and no send button. Used by the
+   * saving-phase hold (`server/services/saving-hold.ts`); see `isActionsPanel`
+   * in `shared/plan-decision.ts` for who reads it.
+   */
+  actions?: boolean;
 }
 
 /**
