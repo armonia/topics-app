@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { accountsFromHistory, dayQuotaPoints, readDayQuotaPoints, resetDayQuotaWarning } from "./day-quota";
 import { readProjectLimitSetting, resetLimitContextForTests, resolveProjectLimit, setProjectLimit } from "./project-limit";
-import { openPauseIfNeeded, pauseState, readProjectQuotaRow } from "../services/project-pause";
+import { continueProject, openPauseIfNeeded, pauseState, readProjectQuotaRow } from "../services/project-pause";
 import { PROJECT_QUOTA_SCHEMA } from "../../tests/helpers/project-quota-schema";
 
 const DAY = 86_400_000;
@@ -86,6 +86,21 @@ describe("the gate on a percentage", () => {
     setProjectLimit(db, "p", 500, "currency");
     expect(pauseState(readProjectQuotaRow(db, "p"), 450, NOW, ctx).paused).toBe(false); // 500 cents
     expect(pauseState(readProjectQuotaRow(db, "p"), 550, NOW, ctx).paused).toBe(true);
+  });
+
+  test("a measure change drops the old Continua ceiling; a change inside points does not", () => {
+    setProjectLimit(db, "p", 20, "points");
+    continueProject(db, "p", 25, 20);
+    expect(setProjectLimit(db, "p", 30, "pct").measureChanged).toBe(false);
+    expect(readProjectQuotaRow(db, "p")?.continuedUntilPct).toBe(45);
+    expect(setProjectLimit(db, "p", 500, "currency").measureChanged).toBe(true);
+    expect(readProjectQuotaRow(db, "p")?.continuedUntilPct).toBeNull();
+  });
+
+  test("Continua on a project in currency with no known limit buys a currency-sized step", () => {
+    setProjectLimit(db, "p", 500, "currency");
+    continueProject(db, "p", 600);
+    expect(readProjectQuotaRow(db, "p")?.continuedUntilPct).toBe(700);
   });
 
   test("openPauseIfNeeded reads the stored unit once, and the setting says what was chosen", () => {
