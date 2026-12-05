@@ -40,7 +40,7 @@ import { installationOrgId, actingPersonId } from "../lib/orgs";
 import { clientProjectPathRefused, CLIENT_PROJECT_PATH_ERROR } from "../lib/client-project-path";
 import { isAbsoluteServerPath } from "../lib/absolute-path";
 import { stripCtrl } from "../lib/strip-ctrl";
-import { projectQuota, sharedProjectQuota } from "../usage/project-quota";
+import { forgetSharedProjectQuota, projectQuota, sharedProjectQuota } from "../usage/project-quota";
 import { projectPauseInfo, continueProject, pauseUntilTomorrow, reconcilePause } from "../services/project-pause";
 import { isLimitUnit, readProjectLimitSetting, type LimitUnit } from "../usage/project-limit";
 import { fireProjectResumed } from "../services/turn-gate";
@@ -399,6 +399,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
         return errorResponse(400, `limit must be one of ${QUOTA_LIMIT_CHOICES[unit].join(", ")}`);
       }
       setProjectLimit(db, projectId, limit as number | null, unit);
+      forgetSharedProjectQuota(db);
       // A raised or removed limit closes an open pause now, not at the next sweep.
       const points = currentPoints24h(db, projectId);
       const t = reconcilePause(db, projectId, points ?? 0);
@@ -443,6 +444,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
         const pct = typeof body?.pct === "number" ? body.pct : Math.min(100, (before.unit === "pct" && before.value ? before.value : 10) + 10);
         if (!Number.isFinite(pct) || pct <= 0 || pct > 100) return errorResponse(400, "pct must be a number from 1 to 100");
         setProjectLimit(db, params.id, Math.round(pct), "pct");
+        forgetSharedProjectQuota(db);
         const points = currentPoints24h(db, params.id);
         const t = reconcilePause(db, params.id, points ?? 0);
         broadcastQuotaState(ctx, params.id, points);

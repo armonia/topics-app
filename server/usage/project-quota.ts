@@ -151,4 +151,7 @@ export function sharedProjectQuota(db: Database, now: number = Date.now()): { at
   return fresh;
 }
 
+/** Forgets the shared reading so the next display read measures again: called when a person changes a limit, so the windows that open next see the spend against the new limit. */
+export function forgetSharedProjectQuota(db: Database): void { readings.delete(db); }
+
 function round1(x: number): number { return Math.round(x * 10) / 10; }

@@ -227,8 +227,9 @@ test.describe("project pause strip", () => {
       await expect(boardStrip).toHaveAttribute("data-reason", "limit");
 
       // A window that opens later asks the pause route, which reads the shared
-      // minute reading (`sharedProjectQuota`, 60 s): the narrow shots open fresh
-      // pages, so they wait for that reading to see the spend and the limit.
+      // shared reading (`sharedProjectQuota`, five minutes; writing the limit forgets
+      // it): the narrow shots open fresh pages, so they wait for a reading that
+      // sees the spend and the limit.
       await expect.poll(async () => (await request.get(`${E2E_BASE}/api/projects/${projectId}/quota/pause`)).json(), {
         timeout: 90_000, intervals: [2_000, 5_000],
       }).toMatchObject({ paused: true, reason: "limit", measureUnit: "currency", limit: 500 });

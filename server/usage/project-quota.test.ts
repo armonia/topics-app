@@ -14,7 +14,7 @@ import type { ProjectQuotaRow } from "../../shared/usage-shapes";
 import { createUsageRouter } from "../routes/usage";
 import { callWeight, listTranscripts } from "./project-calls";
 import { pointsPerHour, type QuotaHistorySample } from "./person-usage";
-import { PROJECT_QUOTA_TTL_MS, projectQuota, sharedProjectQuota } from "./project-quota";
+import { PROJECT_QUOTA_TTL_MS, forgetSharedProjectQuota, projectQuota, sharedProjectQuota } from "./project-quota";
 import { PROJECT_QUOTA_SCHEMA } from "../../tests/helpers/project-quota-schema";
 
 const QUOTA_MIGRATION = PROJECT_QUOTA_SCHEMA;
@@ -393,5 +393,15 @@ describe("sharedProjectQuota", () => {
     expect(later).not.toBe(first);
     expect(later.at).toBe(t0 + PROJECT_QUOTA_TTL_MS);
     expect(sharedProjectQuota(makeDb(), t0)).not.toBe(later);
+  });
+});
+
+describe("forgetSharedProjectQuota", () => {
+  test("the next display read measures again", () => {
+    const db = makeDb();
+    const first = sharedProjectQuota(db, 1_000);
+    expect(sharedProjectQuota(db, 2_000)).toBe(first);
+    forgetSharedProjectQuota(db);
+    expect(sharedProjectQuota(db, 3_000)).not.toBe(first);
   });
 });
