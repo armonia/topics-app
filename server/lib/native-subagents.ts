@@ -63,6 +63,8 @@ export interface NativeSubagentDeps {
   backgroundWork?(sessionKey: string): boolean;
   /** Stop the child chat's own commands that would wake it: its Stop leaves nothing to wake it. */
   stopBackgroundWork?(sessionKey: string): void;
+  /** The turn ended on its own: close the `wake: false` commands the child left running. */
+  stopOrphanServers?(sessionKey: string): void;
   /** How often a child waiting on its own work is looked at again (default 5 s). */
   waitPollMs?: number;
   /** How long a waiting child may go without news before it is closed (default `SUBAGENT_WAIT_DEADLINE_MS`). */
@@ -740,7 +742,10 @@ function closeTurn(id: string, completed: boolean): void {
   const row = getSubagent(db, id);
   if (!row?.sessionKey) return;
   const retiredNow = row.state === "running";
-  if (retiredNow) setSubagentState(db, id, "retired");
+  if (retiredNow) {
+    setSubagentState(db, id, "retired");
+    try { deps?.stopOrphanServers?.(row.sessionKey); } catch (err) { deps?.log?.(`orphan servers ${id}: ${err instanceof Error ? err.message : String(err)}`); }
+  }
   setChildPhase(id, "finished");
   const topic = retiredNow && completed ? deps?.getTopicBySessionKey(row.sessionKey) : null;
   if (deps && topic && !topic.archived && !isSubagentEngaged(db, id)) {
