@@ -33,7 +33,7 @@
 import { namesMacOnlyPaths } from "./dispatch-overflow";
 
 export type StayLocalVerdict = "KEEP" | "DROP";
-export type StayLocalOrigin = "dispatcher" | "person" | "router" | "unknown";
+export type StayLocalOrigin = "dispatcher" | "person" | "unknown";
 
 /** What the sweep decides for one card, plus the line it would write. */
 export interface StayLocalDecision {
@@ -57,16 +57,6 @@ export function classifyStayLocal(task: { text?: string | null; description?: st
 }
 
 /**
- * The words of the line the visible-cards router writes when it pins a card
- * here because only this machine has the browser for the before/after photo
- * (`tasks/delivery.ts`). That pin is a direct UPDATE with no person marker, and
- * its reason (a browser) is not in the card text: without this marker the
- * sweep read it as "unknown", lifted it, and the card went to a node, came
- * back empty and was pinned again.
- */
-export const VISIBLE_ROUTER_PIN_MARKER = "la instrado su questa macchina, che ha il browser"; // allow-italian: matches a user-facing board comment
-
-/**
  * The dispatcher's own permanent pin writes a `kind: "service"` comment naming
  * a mac-only path (the dispatcher marker below). Every OTHER permanent pin,
  * set by a person through the PATCH route, the composer checkbox or the
@@ -78,7 +68,6 @@ export function classifyOrigin(comments: { kind?: string | null; content: string
   const service = comments.filter((c) => c.kind === "service");
   if (service.some((c) => c.content.includes("usa file che stanno solo su questo Mac"))) return "dispatcher";
   if (service.some((c) => c.content.startsWith("«Solo Mac», senza scadenza:"))) return "person";
-  if (service.some((c) => c.content.includes(VISIBLE_ROUTER_PIN_MARKER))) return "router";
   return "unknown";
 }
 
@@ -93,7 +82,6 @@ export const STAY_LOCAL_CLEARED_PREFIX = "Pin «solo Mac» tolto:"; // allow-ita
 function originPhrase(origin: StayLocalOrigin): string {
   if (origin === "dispatcher") return "pin messo dal dispatcher"; // allow-italian: user-facing board comment
   if (origin === "person") return "pin messo da una persona"; // allow-italian: user-facing board comment
-  if (origin === "router") return "pin messo dal router delle card visibili"; // allow-italian: user-facing board comment
   return "non si sa chi abbia messo il pin"; // allow-italian: user-facing board comment
 }
 
@@ -176,10 +164,8 @@ export function runStayLocalSweep(
       continue;
     }
 
-    // A pin a person set is theirs, and the visible-cards router pins for a browser the text never names:
-    // only the dispatcher's own and the undated ones can be lifted.
-    const origin = classifyOrigin(comments);
-    if (origin === "person" || origin === "router") {
+    // A pin a person set is theirs: only the dispatcher's own and the undated ones can be lifted.
+    if (classifyOrigin(comments) === "person") {
       result.skipped += 1;
       continue;
     }

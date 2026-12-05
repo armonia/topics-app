@@ -25,17 +25,12 @@
  * its nodes to answer before it writes; when the nodes are gone for good, this
  * ends the wait by hand (`POST /__daemon/primary-release`). Exit 0 released,
  * 1 not waiting.
- *
- * `bun run primary check <machine>`: the enabled jobs whose declared needs
- * (`policy.requires`) the machine lacks, from what it reported (MACHINE-20).
- * `switch` runs the same check first and refuses on it (`--force` skips it).
- * Exit 0 nothing missing, 1 something missing or no such machine.
  */
 import { readState } from "../server/services/daemon-state";
 
 const [command, machine, ...rest] = process.argv.slice(2);
-if (!((command === "switch" || command === "check") && machine) && command !== "reclaim" && command !== "claim" && command !== "release") {
-  console.error("usage: bun run primary switch <machine id, name or hostname> [--drain-minutes N] [--force]\n       bun run primary check <machine id, name or hostname>\n       bun run primary reclaim\n       bun run primary claim [--force]\n       bun run primary release");
+if (!(command === "switch" && machine) && command !== "reclaim" && command !== "claim" && command !== "release") {
+  console.error("usage: bun run primary switch <machine id, name or hostname> [--drain-minutes N]\n       bun run primary reclaim\n       bun run primary claim [--force]\n       bun run primary release");
   process.exit(64);
 }
 const at = rest.indexOf("--drain-minutes");
@@ -55,8 +50,7 @@ for (const scheme of ["https", "http"]) {
       method: "POST",
       headers: { authorization: `Bearer ${state.token}`, "content-type": "application/json" },
       body: JSON.stringify(command === "switch"
-        ? { machine, ...(Number.isFinite(minutes) ? { drainTimeoutMs: minutes * 60_000 } : {}), ...(rest.includes("--force") ? { force: true } : {}) }
-        : command === "check" ? { machine }
+        ? { machine, ...(Number.isFinite(minutes) ? { drainTimeoutMs: minutes * 60_000 } : {}) }
         : command === "claim" ? { force: [machine, ...rest].includes("--force") } : {}),
       tls: { rejectUnauthorized: false },
     } as RequestInit);
@@ -73,13 +67,6 @@ const report = await res.json().catch(() => null) as Record<string, unknown> | n
 if (!report) {
   console.error(`unreadable answer, HTTP ${res.status}`);
   process.exit(1);
-}
-if (command === "check") {
-  const gaps = Array.isArray(report.gaps) ? report.gaps as { name: string; missing: string[] }[] : [];
-  for (const g of gaps) console.log(`${g.name}: missing ${g.missing.join(", ")}`);
-  if (report.ok) console.log(`nothing missing on ${report.target}`);
-  else if (!gaps.length) console.error(`refused: ${report.error}`);
-  process.exit(report.ok ? 0 : 1);
 }
 if (command === "reclaim") {
   console.log(report.ok ? `reclaimed at epoch ${report.epoch}: restarting as the primary` : `refused: ${report.error}`);
