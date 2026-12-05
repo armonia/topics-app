@@ -18,11 +18,12 @@ import { QuestionAnswerCard, QuestionAnswerRecap } from './QuestionAnswer';
 import type { AskedQuestion } from './questionAnswers';
 import { formatDurationMs, formatCostCents, formatTokensCompact } from './toolGrouping';
 import { chatApi } from '../../lib/api';
-import { editedPlanFrom, planDecisionFrom } from '../../../../shared/plan-decision';
+import { editedPlanFrom, isActionsPanel, planDecisionFrom } from '../../../../shared/plan-decision';
 import { useSettledMetricClass } from './settledMetrics';
 import { isAwaitingHuman } from '../../../../shared/types';
 import { autoOpenSchedule, bodyIsOpen } from './toolRowDisclosure';
 import { ErrorBoundary } from '../Shared/ErrorBoundary';
+import { ActionsPanelRow } from './ActionsPanel';
 import { SpinnerFallback } from '../Shared/Spinner';
 import { ToolDetailFetchStatus, type ToolDetailFetchState } from './ToolDetailFetchStatus';
 import { TranscriptRowResizeContext } from './transcriptRowResize';
@@ -595,6 +596,20 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
 
   // A finished sub-agent call with nothing to say is not a row (see `isEmptySubAgent`).
   if (isEmptySubAgent(toolCall, detail)) return null;
+
+  // A panel of actions (the saving-phase hold) is not a tool the agent ran: its own row, no technical line.
+  if (isActionsPanel(toolCall.userInputSchema)) {
+    return (
+      <ActionsPanelRow
+        rowRef={rowRef}
+        style={SCROLL_LANDING}
+        toolCall={toolCall}
+        status={status}
+        sessionKey={sessionKey}
+        recapFallback={questionEndedText}
+      />
+    );
+  }
 
   return (
     <div
