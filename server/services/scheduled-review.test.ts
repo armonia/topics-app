@@ -7,9 +7,10 @@ import { describe, expect, test } from "bun:test";
 import { conflictedFiles, failedTestNames } from "./scheduled-review-inspect";
 import { resolveWorkflowRules } from "../../shared/workflow";
 import { autoLandVerdict, scheduledReviewCmd, type AutoLandCard } from "./auto-land";
-import { buildSensePrompt, claimedMainShas, diffIsClipped, newSenseNonce, parseSense, senseModelFor } from "./scheduled-review-sense";
+import { buildSensePrompt, claimedMainShas, diffIsClipped, newSenseNonce, parseSense, senseModelFor, splitDiff, threadLinesOf } from "./scheduled-review-sense";
 import { bouncesSinceHuman, scheduledBounceMessage } from "./red-bounce";
-import { reviewScheduled, scheduledReviewDue, type InspectionReport, type ScheduledReviewCard, type ScheduledReviewDeps, type SenseVerdict } from "./scheduled-review";
+import { MAX_DIFF_CHUNKS, reviewScheduled, scheduledReviewDue, type InspectionReport, type OutcomeRecord, type ScheduledReviewCard, type ScheduledReviewDeps, type SenseOptions, type SenseVerdict } from "./scheduled-review";
+import { judgeNoCode, type ThreadLine } from "./scheduled-review-nocode";
 
 const NOW = Date.parse("2026-11-25T12:00:00Z");
 const hoursAgo = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
@@ -289,5 +290,292 @@ describe("scheduled review: reading the tools' output", () => {
   });
   test("conflicting files follow the tree line of merge-tree", () => {
     expect(conflictedFiles("deadbeef\nserver/a.ts\nserver/b.ts\n\nAuto-merging server/a.ts\n")).toEqual(["server/a.ts", "server/b.ts"]);
+  });
+});
+
+// ── T5: the reviewer covers classes (`reviewerCovers`) ─────────────────────────────────────────────────────────
+
+describe("scheduled review with reviewerCovers: a covered class is decided, not passed on", () => {
+  const green: InspectionReport = { kind: "green", tested: [] };
+  /** A reviewer that answers `first` to the plain call and `then` to the call that must decide. */
+  const reviewer = (first: SenseVerdict, then: SenseVerdict) => {
+    const asked: Array<SenseOptions | undefined> = [];
+    return { asked, sense: async (_c: ScheduledReviewCard, _f: readonly string[], o?: SenseOptions): Promise<SenseVerdict> => { asked.push(o); return o?.mustDecide ? then : first; } };
+  };
+
+  test("a person verdict of a covered class is asked again as ok or reject, and an ok lands", async () => {
+    const r = reviewer({ kind: "person", why: "a choice between two designs", class: "decision" }, { kind: "ok", note: "the first design fits the card" });
+    const { deps, calls } = harness(green, undefined, { covers: () => ["decision"], sense: r.sense });
+    expect(await reviewScheduled(card(), deps)).toBe("landed");
+    expect(r.asked.some((o) => o?.mustDecide === "decision")).toBe(true);
+    expect(calls.landAsked).toBe(1);
+  });
+
+  test("a covered class the reviewer rejects goes back to the agent, never to a person", async () => {
+    const r = reviewer({ kind: "person", why: "x", class: "decision" }, { kind: "reject", why: "the second design contradicts the thread" });
+    const { deps, calls } = harness(green, undefined, { covers: () => ["decision"], sense: r.sense });
+    expect(await reviewScheduled(card(), deps)).toBe("bounced");
+    expect(calls.bounced[0]).toContain("contradicts the thread");
+  });
+
+  test("without a list the same verdict is passed to a person, as before", async () => {
+    const r = reviewer({ kind: "person", why: "a choice", class: "decision" }, { kind: "ok", note: "fine" });
+    const { deps, calls } = harness(green, undefined, { sense: r.sense });
+    expect(await reviewScheduled(card(), deps)).toBe("person");
+    expect(r.asked).toHaveLength(1);
+    expect(calls.landAsked).toBe(0);
+  });
+
+  test.each(["money", "people", "ci"])("%s stays with a person even when the board lists it", async (cls) => {
+    const r = reviewer({ kind: "person", why: "it spends", class: cls }, { kind: "ok", note: "never reached" });
+    const { deps, calls } = harness(green, undefined, { covers: () => [cls, "decision"], sense: r.sense });
+    expect(await reviewScheduled(card(), deps)).toBe("person");
+    expect(r.asked).toHaveLength(1);
+    expect(calls.landAsked).toBe(0);
+  });
+
+  test("a person verdict that names no class is a person's, and a reviewer that still says person stays one", async () => {
+    const noClass = reviewer({ kind: "person", why: "unsure" }, { kind: "ok", note: "x" });
+    expect(await reviewScheduled(card(), harness(green, undefined, { covers: () => ["decision"], sense: noClass.sense }).deps)).toBe("person");
+    const stubborn = reviewer({ kind: "person", why: "x", class: "decision" }, { kind: "person", why: "still a person's", class: "decision" });
+    expect(await reviewScheduled(card(), harness(green, undefined, { covers: () => ["decision"], sense: stubborn.sense }).deps)).toBe("person");
+  });
+
+  test("a delivery in a person's place is still a person's with a list", async () => {
+    const { deps } = harness(green, ["client/src/App.tsx"], { covers: () => ["decision", "visual"] });
+    expect(await reviewScheduled(card(), deps)).toBe("person");
+  });
+});
+
+describe("scheduled review with reviewerCovers: a diff too large is judged in pieces or sent back", () => {
+  const green: InspectionReport = { kind: "green", tested: [] };
+  test("every piece is judged, all ok clears the card", async () => {
+    const seen: Array<SenseOptions | undefined> = [];
+    const { deps, calls } = harness(green, undefined, {
+      covers: () => ["decision"], diffChunks: async () => 3,
+      sense: async (_c, _f, o) => { seen.push(o); return { kind: "ok", note: `piece ${o?.chunk?.index}` }; },
+    });
+    expect(await reviewScheduled(card(), deps)).toBe("landed");
+    expect(seen.map((o) => o?.chunk)).toEqual([{ index: 1, of: 3 }, { index: 2, of: 3 }, { index: 3, of: 3 }]);
+    expect(calls.cleared[0]).toContain("3 pezzi");
+  });
+
+  test("one piece rejected stops the card there: sent back, the remaining pieces are not read", async () => {
+    let calls2 = 0;
+    const { deps, calls } = harness(green, undefined, {
+      covers: () => ["decision"], diffChunks: async () => 3,
+      sense: async (_c, _f, o) => { calls2 += 1; return o?.chunk?.index === 2 ? { kind: "reject", why: "piece two breaks the contract" } : { kind: "ok", note: "ok" }; },
+    });
+    expect(await reviewScheduled(card(), deps)).toBe("bounced");
+    expect(calls2).toBe(2);
+    expect(calls.bounced[0]).toContain("piece two breaks the contract");
+  });
+
+  test.each([0, MAX_DIFF_CHUNKS + 1])("a diff that needs %i pieces goes back to the agent to be split, never to a person", async (chunks) => {
+    let sensed = 0;
+    const { deps, calls } = harness(green, undefined, { covers: () => ["decision"], diffChunks: async () => chunks, sense: async () => { sensed += 1; return { kind: "ok", note: "x" }; } });
+    expect(await reviewScheduled(card(), deps)).toBe("bounced");
+    expect(sensed).toBe(0);
+    expect(calls.bounced[0]).toContain("Spezzala");
+    expect(calls.landAsked).toBe(0);
+  });
+
+  test("without a list the pieces are never asked: the plain call, as before", async () => {
+    let asked = 0;
+    const { deps } = harness(green, undefined, { diffChunks: async () => { asked += 1; return 3; } });
+    expect(await reviewScheduled(card(), deps)).toBe("landed");
+    expect(asked).toBe(0);
+  });
+
+  test("splitDiff cuts on file boundaries and gives up when one file alone is too large", () => {
+    const file = (name: string, n: number) => `diff --git a/${name} b/${name}\n${"+x\n".repeat(n)}`;
+    const diff = file("a.ts", 10) + file("b.ts", 10) + file("c.ts", 10);
+    const parts = splitDiff(diff, file("a.ts", 10).length * 2 + 5)!;
+    expect(parts).toHaveLength(2);
+    expect(parts.join("")).toBe(diff);
+    expect(parts.every((p) => p.startsWith("diff --git "))).toBe(true);
+    expect(splitDiff(file("big.ts", 100), 50)).toBeNull();
+  });
+});
+
+describe("scheduled review with reviewerCovers: a technical question always gets an answer", () => {
+  const green: InspectionReport = { kind: "green", tested: [] };
+  const asking = (over: Partial<ScheduledReviewCard> = {}) => card({ humanAsk: "Uso una Map o un oggetto per la cache?", humanAskClass: "technical", ...over });
+
+  test("an ok that left the question open is asked again for the answer", async () => {
+    const seen: Array<SenseOptions | undefined> = [];
+    const { deps, calls } = harness(green, undefined, {
+      covers: () => ["decision"],
+      sense: async (_c, _f, o) => { seen.push(o); return o?.mustAnswer ? { kind: "answer", text: "Una Map: chiavi non stringa e ordine d'inserimento." } : { kind: "ok", note: "fine" }; },
+    });
+    expect(await reviewScheduled(asking(), deps)).toBe("answered");
+    expect(calls.answered[0]).toContain("Map");
+    expect(seen.some((o) => o?.technicalAsk)).toBe(true);
+    expect(calls.landAsked).toBe(0);
+  });
+
+  test("a reviewer that will not answer leaves the card with a person and never lands it", async () => {
+    const { deps, calls } = harness(green, undefined, { covers: () => ["decision"], sense: async () => ({ kind: "ok", note: "fine" }) });
+    expect(await reviewScheduled(asking(), deps)).toBe("person");
+    expect(calls.landAsked).toBe(0);
+  });
+
+  test("a question of a person's class is not forced into an answer", async () => {
+    const seen: Array<SenseOptions | undefined> = [];
+    const { deps } = harness(green, undefined, { covers: () => ["decision"], sense: async (_c, _f, o) => { seen.push(o); return { kind: "ok", note: "fine" }; } });
+    expect(await reviewScheduled(asking({ humanAsk: "Va bene questo colore?", humanAskClass: "visual" }), deps)).toBe("person");
+    expect(seen.some((o) => o?.mustAnswer)).toBe(false);
+  });
+});
+
+describe("scheduled review with reviewerCovers: a board with no bar", () => {
+  const green: InspectionReport = { kind: "green", tested: [] };
+  const noBar = (over: Partial<ScheduledReviewCard> = {}) => card({ checksState: null, checksCommit: null, boardHasBar: false, ...over });
+
+  test("merge-tree and sense decide, and the land is asked as a gesture of its own verdict", async () => {
+    const { deps, calls } = harness(green, undefined, { covers: () => ["decision"] });
+    expect(await reviewScheduled(noBar(), deps)).toBe("landed");
+    expect(calls.cleared).toHaveLength(1);
+    expect(calls.landAsked).toBe(1);
+  });
+
+  test("a conflict still goes back to the agent", async () => {
+    const { deps, calls } = harness({ kind: "conflict", files: ["server/a.ts"] }, undefined, { covers: () => ["decision"] });
+    expect(await reviewScheduled(noBar(), deps)).toBe("bounced");
+    expect(calls.bounced[0]).toContain("server/a.ts");
+  });
+
+  test("without a list, or on a board that does declare a bar, the missing verdict is left to the other doors", async () => {
+    const { deps } = harness(green);
+    expect(await reviewScheduled(noBar(), deps)).toBe("skipped");
+    const withList = harness(green, undefined, { covers: () => ["decision"] }).deps;
+    expect(await reviewScheduled(noBar({ boardHasBar: true }), withList)).toBe("skipped");
+  });
+
+  test("when the land refuses, the card is held, never closed by the pass", async () => {
+    const { deps, calls } = harness(green, undefined, { covers: () => ["decision"], land: async () => false });
+    expect(await reviewScheduled(noBar(), deps)).toBe("held");
+    expect(calls.closed).toEqual([]);
+  });
+});
+
+describe("scheduled review with reviewerCovers: a card with no branch and no commit", () => {
+  const empty = (over: Partial<ScheduledReviewCard> = {}) => card({ deliveryBranch: null, deliveryCommit: null, checksState: null, checksCommit: null, title: "Capire perché il job notturno è lento", description: "Una ricerca sul job di backup.", ...over });
+  const proofThread: ThreadLine[] = [
+    { role: "other", content: "La card è passata in review.", at: hoursAgo(3) },
+    { role: "agent", content: "Misurato: il job spende 40 s in git gc.\nVedi https://example.org/run/123 e server/jobs/backup.ts:88.", at: hoursAgo(4) },
+  ];
+  const withThread = (thread: ThreadLine[], over: Partial<ScheduledReviewDeps> = {}) => {
+    const closed: string[] = [];
+    const h = harness({ kind: "green", tested: [] }, undefined, { covers: () => ["decision"], thread: async () => thread, closeWithProof: (_c, proof) => { closed.push(proof); return true; }, ...over });
+    return { ...h, closed };
+  };
+
+  test("the pass looks at it only where the board covers classes", () => {
+    expect(scheduledReviewDue(empty(), NOW, 60)).toBe(false);
+    expect(scheduledReviewDue(empty(), NOW, 60, { noDelivery: true })).toBe(true);
+    expect(scheduledReviewDue(empty({ deliveryCommit: "abc1234" }), NOW, 60, { noDelivery: true })).toBe(false);
+  });
+
+  test("proof written by the agent in the thread closes it, with no merge and no land", async () => {
+    const { deps, calls, closed } = withThread(proofThread);
+    expect(await reviewScheduled(empty(), deps)).toBe("closed");
+    expect(closed[0]).toContain("https://example.org/run/123");
+    expect(calls.landAsked).toBe(0);
+  });
+
+  test.each([
+    ["money", "Quanto costa il job di backup al mese in euro?"],
+    ["real people", "Scrivere ai clienti che il job è lento"],
+  ])("a title that touches %s is never closed by the pass", async (_what, title) => {
+    const { deps, closed } = withThread(proofThread);
+    expect(await reviewScheduled(empty({ title }), deps)).toBe("person");
+    expect(closed).toEqual([]);
+  });
+
+  test("a person who wrote after the delivery keeps the card", async () => {
+    const { deps, closed } = withThread([...proofThread, { role: "person", content: "Aspetta, controlla anche il job di sabato.", at: hoursAgo(1) }]);
+    expect(await reviewScheduled(empty(), deps)).toBe("person");
+    expect(closed).toEqual([]);
+  });
+
+  test("a person's word BEFORE the delivery does not hold it", async () => {
+    const { deps, closed } = withThread([{ role: "person", content: "Guarda il job notturno.", at: hoursAgo(9) }, ...proofThread]);
+    expect(await reviewScheduled(empty(), deps)).toBe("closed");
+    expect(closed).toHaveLength(1);
+  });
+
+  test("no proof in the thread: back to the agent with what to write", async () => {
+    const { deps, calls, closed } = withThread([{ role: "agent", content: "Ho guardato, mi sembra a posto.", at: hoursAgo(4) }]);
+    expect(await reviewScheduled(empty(), deps)).toBe("bounced");
+    expect(calls.bounced[0]).toContain("prova");
+    expect(closed).toEqual([]);
+  });
+
+  test("an open question keeps it with a person; a refused close is held, not forced", async () => {
+    expect(await reviewScheduled(empty({ humanAsk: "Chiudo?" }), withThread(proofThread).deps)).toBe("person");
+    expect(await reviewScheduled(empty(), withThread(proofThread, { closeWithProof: () => false }).deps)).toBe("held");
+  });
+
+  test("without a list the card is left alone", async () => {
+    const h = harness({ kind: "green", tested: [] }, undefined, { thread: async () => proofThread });
+    expect(await reviewScheduled(empty(), h.deps)).toBe("skipped");
+  });
+
+  test("judgeNoCode reads the words of the card, not only the thread", () => {
+    const base = { title: "Ricerca", description: "", humanAsk: "", thread: proofThread, reviewAt: hoursAgo(3) };
+    expect(judgeNoCode(base).kind).toBe("close");
+    expect(judgeNoCode({ ...base, description: "Il fornitore chiede un pagamento anticipato" }).kind).toBe("person");
+    expect(judgeNoCode({ ...base, thread: [{ role: "agent", content: "fatto" }] }).kind).toBe("agent");
+  });
+});
+
+describe("scheduled review: every outcome is recorded with its reason", () => {
+  test("a landed, a bounced and a person outcome each leave one row; a skipped pass leaves none", async () => {
+    const rows: OutcomeRecord[] = [];
+    const record = (e: OutcomeRecord) => { rows.push(e); };
+    await reviewScheduled(card(), harness({ kind: "green", tested: [] }, undefined, { record }).deps);
+    await reviewScheduled(card({ id: "card-0002" }), harness({ kind: "red", failures: [{ file: "server/a.test.ts", test: "adds" }] }, undefined, { record }).deps);
+    await reviewScheduled(card({ id: "card-0003" }), harness({ kind: "green", tested: [] }, ["client/src/App.tsx"], { record }).deps);
+    await reviewScheduled(card({ id: "card-0004", checksState: "running" }), harness({ kind: "green", tested: [] }, undefined, { record }).deps);
+    expect(rows.map((r) => [r.taskId, r.outcome])).toEqual([["card-0001", "landed"], ["card-0002", "bounced"], ["card-0003", "person"]]);
+    expect(rows.every((r) => r.commit === "abcdef1234" && r.reason.length > 0 && !Number.isNaN(Date.parse(r.at)))).toBe(true);
+    expect(rows[2]!.reason).toContain("interface");
+  });
+
+  test("a table that cannot be written never changes the outcome", async () => {
+    const { deps } = harness({ kind: "green", tested: [] }, undefined, { record: () => { throw new Error("no such table"); } });
+    expect(await reviewScheduled(card(), deps)).toBe("landed");
+  });
+
+  test("a card with no delivery is recorded with no commit", async () => {
+    const rows: OutcomeRecord[] = [];
+    const { deps } = harness({ kind: "green", tested: [] }, undefined, { covers: () => ["decision"], record: (e) => { rows.push(e); }, thread: async () => [{ role: "agent", content: "Vedi https://example.org/x", at: hoursAgo(4) }], closeWithProof: () => true });
+    await reviewScheduled(card({ deliveryBranch: null, deliveryCommit: null, title: "Ricerca" }), deps);
+    expect(rows[0]).toMatchObject({ commit: null, outcome: "closed" });
+  });
+});
+
+describe("the reviewer's answer names the class, and the thread keeps its speakers", () => {
+  test("parseSense reads the class of a person verdict, lowercase and only a plain word", () => {
+    const nonce = "n1";
+    expect(parseSense(JSON.stringify({ nonce, verdict: "person", why: "a choice", class: "Decision" }), nonce)).toEqual({ kind: "person", why: "a choice", class: "decision" });
+    expect(parseSense(JSON.stringify({ nonce, verdict: "person", why: "x", class: "a b; rm" }), nonce)).toEqual({ kind: "person", why: "x" });
+  });
+
+  test("the prompt carries the options of the call", () => {
+    const prompt = buildSensePrompt({ title: "t", description: "", thread: "", humanAsk: "q", diff: "d", nonce: "n", options: { chunk: { index: 2, of: 3 }, mustDecide: "decision", mustAnswer: true } });
+    expect(prompt).toContain("pezzo 2 di 3");
+    expect(prompt).toContain('"decision" la decidi TU');
+    expect(prompt).toContain("SOLO la risposta");
+  });
+
+  test("threadLinesOf tells a person from the card's writer and from the system", () => {
+    const lines = threadLinesOf([
+      { author: "user", content: "ok?", kind: "comment", createdAt: "2026-11-25T10:00:00Z" },
+      { author: "agent", content: "fatto, vedi abc1234", kind: "comment", createdAt: "2026-11-25T09:00:00Z" },
+      { author: "system", content: "Ripasso", kind: "service", createdAt: "2026-11-25T09:30:00Z" },
+    ]);
+    expect(lines.map((l) => l.role)).toEqual(["person", "agent"]);
   });
 });
