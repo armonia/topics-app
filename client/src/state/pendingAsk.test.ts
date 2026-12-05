@@ -2,7 +2,7 @@
  * @covers ASK-08
  */
 import { describe, expect, test } from 'bun:test';
-import { answerFromText, findPendingAsk, type PendingAsk } from './pendingAsk';
+import { answerFromText, canAnswerWithText, findPendingAsk, type PendingAsk } from './pendingAsk';
 import type { ChatMessage, ToolCall } from '../types';
 
 function assistant(tools: ToolCall[], extra: Partial<ChatMessage> = {}): ChatMessage {
@@ -158,5 +158,38 @@ describe('la scelta su un piano non si risponde scrivendo', () => {
       schema: { kind: 'questions', questions: [{ question: 'Quale runtime?', header: 'R', options: [{ label: 'Bun' }] }] },
     };
     expect(answerFromText(normale, 'Bun')).not.toBeNull();
+  });
+});
+
+describe('the saving-phase panel is not an open ask', () => {
+  // Nothing is in flight behind it: a typed word is a normal message (the
+  // server reads «procedi»), and the composer must not queue it or promise to
+  // answer a question.
+  const panelCall: ToolCall = {
+    id: 'saving-1',
+    name: 'mcp__topics__ask_user_question',
+    args: {},
+    status: 'waiting_for_input',
+    userInputSchema: {
+      kind: 'questions',
+      questions: [{
+        question: 'Procedo comunque?', header: 'Fase risparmio', actions: true,
+        options: [{ label: 'Procedi' }, { label: 'Lascia per dopo il reset' }],
+      }],
+    },
+  };
+
+  test('findPendingAsk skips it, so the composer and the send queue ignore it', () => {
+    expect(findPendingAsk([assistant([panelCall])])).toBeNull();
+  });
+
+  test('answerFromText refuses it even when the ask is built by hand', () => {
+    const ask: PendingAsk = { toolCallId: 'saving-1', toolName: panelCall.name, schema: panelCall.userInputSchema! };
+    expect(answerFromText(ask, 'procedi')).toBeNull();
+    expect(canAnswerWithText(ask)).toBe(false);
+  });
+
+  test('a real question next to it is still found', () => {
+    expect(findPendingAsk([assistant([asking, panelCall])])?.toolCallId).toBe('toolu_ask');
   });
 });
