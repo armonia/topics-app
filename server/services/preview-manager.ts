@@ -35,6 +35,7 @@ import { join } from "path";
 import net from "net";
 import { chatSourceId, createChatPreviews, isChatSource, CHAT_SOURCE_PREFIX } from "./preview-chat";
 import { holdsOwnEvidence } from "./preview-own-evidence";
+import { NO_RELEVANT_PAGE } from "../../shared/preview-view";
 
 /**
  * Every note about the preview opens with this, and that is what makes them ONE
@@ -728,6 +729,7 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
       const fallbackPath = command.deepLinkPath && command.deepLinkPath.startsWith("/") ? command.deepLinkPath : "/";
       let deepLink = fallbackPath;
       let announced = false;
+      let noRelevantPage = false;
       const promised = Boolean(deepLinkFile && deps.readDeepLink);
       if (deepLinkFile && deps.readDeepLink) {
         // The command writes the file once its data is seeded, so waiting for it
@@ -737,12 +739,18 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
         for (;;) {
           let found: string | null = null;
           try { found = deps.readDeepLink(deepLinkFile); } catch { found = null; }
+          if (found === NO_RELEVANT_PAGE) { noRelevantPage = true; break; }
           if (found && found.startsWith("/")) { deepLink = found; announced = true; break; }
           if (!proc.alive() || now() >= until || signal?.aborted) break;
           await sleep(readyPollMs);
         }
       }
       if (signal?.aborted) return no(cancelled);
+      // The command looked at the diff and found no view worth a photo: a generic page would be the same picture on every card.
+      if (noRelevantPage) {
+        await spegniAlbero(proc, taskId);
+        return no("nessuna foto pertinente: i file toccati dal diff non indicano una vista dell'app da aprire (barra laterale, tab, board, chat)");
+      }
       // Which page we are about to call the preview, and who chose it: the only
       // line that makes the next blank photo readable in the log.
       log(`[preview] deep link for ${taskId} on :${port}: ${deepLink} (${announced ? "announced by the command" : promised ? "fallback, never announced" : "declared by the project"})`);
