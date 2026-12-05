@@ -38,7 +38,19 @@ type OrphanRow = { id: string; session_key: string | null; content: string | nul
  * transaction as the row: the boot loads owed answers from that index, and
  * this walk is how the marks written before the index existed get into it.
  */
-export function finalizeOrphanedRunningTools(db: Database, liveSessions: ReadonlySet<string>): OwedAnswer[] {
+/**
+ * Where an orphan can be. A tool left «running» in a closed row is made by a turn alive at the
+ * previous shutdown, and every boot's sweep closes all it finds: so the rows written since the
+ * previous boot, with a margin, plus every row of the sessions this boot sees mid-turn, at any age.
+ * Without it the window was thirty days, read and decoded whole BEFORE the port opened: 66,072
+ * rows and 365 MB on 05/12/2026, 8.5 of the 10.5 s the server stayed deaf at every restart.
+ */
+export type OrphanScanWindow = { since: string; sessions: Iterable<string> };
+
+export function finalizeOrphanedRunningTools(db: Database, liveSessions: ReadonlySet<string>, scan?: OrphanScanWindow): OwedAnswer[] {
+  const window = scan
+    ? { sql: "AND (timestamp >= $since OR session_key IN (SELECT value FROM json_each($sessions)))", params: { $since: scan.since, $sessions: JSON.stringify([...scan.sessions]) } }
+    : { sql: "", params: {} };
   const owed: OwedAnswer[] = [];
   const owedIds = new Set<string>();
   /** The owed answers of the row being walked, with when they were given. */
@@ -76,10 +88,10 @@ export function finalizeOrphanedRunningTools(db: Database, liveSessions: Readonl
     // columns would find nothing.
     const rowIter = db.prepare(
       `SELECT id, session_key, content, tool_calls, blocks, end_reason FROM messages
-       WHERE timestamp >= date('now', '-30 days') AND partial = 0
+       WHERE timestamp >= date('now', '-30 days') ${window.sql} AND partial = 0
          AND (tool_calls IS NOT NULL OR blocks IS NOT NULL)
          AND ${NOT_ARCHIVED_SQL}`
-    ).iterate() as Iterable<OrphanRow>;
+    ).iterate(window.params as never) as Iterable<OrphanRow>;
     const rows: OrphanRow[] = [];
     for (const r of rowIter) {
       // Only what will be rewritten is kept: the other rows leave scope here.
@@ -169,10 +181,10 @@ export function finalizeOrphanedRunningTools(db: Database, liveSessions: Readonl
       `SELECT id, tool_calls, blocks FROM messages WHERE role = 'assistant'
          AND (content IS NULL OR trim(content) = '')
          AND COALESCE(end_reason, '') <> 'cut-by-restart'
-         AND timestamp >= date('now', '-30 days') AND partial = 0
+         AND timestamp >= date('now', '-30 days') ${window.sql} AND partial = 0
          AND (tool_calls IS NOT NULL OR blocks IS NOT NULL)
          AND ${NOT_ARCHIVED_SQL}`
-    ).iterate() as Iterable<{ id: string; tool_calls: unknown; blocks: unknown }>;
+    ).iterate(window.params as never) as Iterable<{ id: string; tool_calls: unknown; blocks: unknown }>;
     let explainCount = 0;
     const writeExplanation = db.prepare(`UPDATE messages SET content = ? WHERE id = ?`);
     // The ids are collected BEFORE writing: updating the table being iterated
