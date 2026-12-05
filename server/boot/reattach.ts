@@ -32,6 +32,7 @@ import { keepLiveTranscripts, restoreSweptTranscript } from "../lib/transcript-k
 import { pendingForkSessions } from "../lib/chat-fork-store";
 import { decodeCol } from "../../shared/message-blob";
 import { postBackgroundNotice } from "../lib/background-notice";
+import { engineHasFreeAccount } from "../providers/native/base-url";
 import type { AfterGovernor } from "./scope";
 import { late } from "./late";
 
@@ -536,6 +537,7 @@ export function bootReattach(scope: AfterGovernor) {
     broadcast: (msg) => ctx.broadcastToAll(msg),
     backgroundCommands: (sk) => commandBackgroundWork.tasks(sk).flatMap((t) => (t.processId ? [{ description: t.description, processId: t.processId }] : [])),
     abandonCut: abandonCutTurn,
+    rateLimitFree: engineHasFreeAccount,
   };
   late.resumeCtx = resumeCtx;
 

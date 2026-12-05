@@ -116,6 +116,15 @@ describe("a known cause is cured", () => {
     expect(Date.parse(row.stay_local_until)).toBe(NOW + 6 * 3_600_000);
     expect(h.lines("b").join(" ")).toContain("6 ore");
   });
+  test("a scheduled run that never fired is handed back to the queue", () => {
+    const h = setup(); h.card("s");
+    h.db.run("UPDATE tasks SET scheduled_by = 'cron', scheduled_at = '2026-11-22T09:00:00.000Z' WHERE id = 's'");
+    expect(h.cures.run(sample([stuck("s", "missed-run")]), T, OFF)).toEqual([{ key: "missed-run:s", outcome: "cured" }]);
+    const row = h.db.query("SELECT scheduled_by, scheduled_at FROM tasks WHERE id = 's'").get() as { scheduled_by: string | null; scheduled_at: string | null };
+    expect(row.scheduled_by).toBeNull();
+    expect(row.scheduled_at).toBeNull();
+    expect(h.lines("s").join(" ")).toContain("programmata");
+  });
   test("a card that does not bounce is not pinned", () => {
     const h = setup(); h.card("b", "m1");
     expect(h.cures.run(sample([], bounces("b").slice(0, 3)), T, OFF)).toEqual([]);
