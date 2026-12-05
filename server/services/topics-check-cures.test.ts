@@ -72,6 +72,13 @@ describe("a known cause is cured", () => {
     expect(h.reassigned).toEqual([]);
     expect(h.lines("a")).toEqual([]);
   });
+  test("a working card with no open run is shown in the voice but never requeued, parked or investigated", () => {
+    const h = setup(); h.card("w", null, "in_progress", 0);
+    expect(h.cures.run(sample([stuck("w", "working-idle")]), T, ON_BOARD)).toEqual([]);
+    expect(h.emitted).toEqual([]);
+    expect(h.lines("w")).toEqual([]);
+    expect(h.opened()).toEqual([]);
+  });
   test("a hung node's breaker is opened and the card says so", () => {
     const h = setup(); h.card("h", "m1");
     expect(h.cures.run(sample([stuck("h", "hung-node")]), T, OFF)[0]!.outcome).toBe("cured");
