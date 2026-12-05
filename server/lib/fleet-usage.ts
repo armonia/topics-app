@@ -89,10 +89,18 @@ export function registerFleetScriptSource(fn: () => FleetScriptRef[]): void {
   scriptSource = fn;
 }
 
+/** Known project paths, so foreign processes can be pinned on one by cwd. Same seam pattern as the sources above. */
+let projectSource: (() => string[]) | null = null;
+
+export function registerFleetProjectSource(fn: () => string[]): void {
+  projectSource = fn;
+}
+
 /** @internal Test seam: forget every registration (unit tests register their own). */
 export function _resetFleetSockets(): void {
   sockets.clear();
   sessionSource = null;
+  projectSource = null;
   scriptSource = null;
 }
 
@@ -218,6 +226,40 @@ const { responsiblePidFn, responsiblePidAvailable } = (() => {
     return { responsiblePidFn: fn, responsiblePidAvailable: true };
   } catch {
     return { responsiblePidFn: (_: number): number | null => null, responsiblePidAvailable: false };
+  }
+})();
+
+/**
+ * Working directory of a pid, or null. Linux reads `/proc/<pid>/cwd`; macOS asks
+ * `proc_pidinfo(PROC_PIDVNODEPATHINFO)` (flavor 9), whose first path (the cwd)
+ * starts at byte 152 of the struct. Windows has no cheap answer: null.
+ */
+export const procCwd: (pid: number) => string | null = (() => {
+  if (isWindows) return () => null;
+  if (process.platform === "linux") {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- sync readlink, no async hop inside the ps pass
+    const { readlinkSync } = require("node:fs") as typeof import("node:fs");
+    return (pid: number): string | null => { try { return readlinkSync(`/proc/${pid}/cwd`); } catch { return null; } };
+  }
+  if (process.platform !== "darwin") return () => null;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- bun:ffi loaded inside the try, so a runtime without it reads null
+    const { dlopen, FFIType } = require("bun:ffi") as typeof import("bun:ffi");
+    const lib = dlopen("/usr/lib/libSystem.dylib", {
+      proc_pidinfo: { args: [FFIType.i32, FFIType.i32, FFIType.u64, FFIType.ptr, FFIType.i32], returns: FFIType.i32 },
+    });
+    const SIZE = 2352; // sizeof(struct proc_vnodepathinfo)
+    const buf = new Uint8Array(SIZE);
+    return (pid: number): string | null => {
+      try {
+        if (lib.symbols.proc_pidinfo(pid, 9, 0n, buf, SIZE) < 152 + 1) return null;
+        let end = 152;
+        while (end < 152 + 1024 && buf[end] !== 0) end++;
+        return end > 152 ? new TextDecoder().decode(buf.subarray(152, end)) : null;
+      } catch { return null; }
+    };
+  } catch {
+    return () => null;
   }
 })();
 
@@ -358,6 +400,7 @@ function finish(
   const sessions = (() => { try { return sessionSource?.() ?? []; } catch { return []; } })();
   const scripts = (() => { try { return scriptSource?.() ?? []; } catch { return []; } })();
 
+  const projectPaths = (() => { try { return projectSource?.() ?? []; } catch { return []; } })();
   const summary = {
     ...summarizeFleet(
       rows,
@@ -368,6 +411,7 @@ function finish(
       scripts,
       // Usa il responsible pid su macOS (FFI disponibile), ppid walk altrove.
       responsiblePidAvailable ? responsiblePidFn : undefined,
+      { cwdOf: procCwd, projectPaths },
     ),
     supported: true,
   };
@@ -515,6 +559,12 @@ export function fleetLoadSync(): FleetLoadReading | null {
     cores,
     scriptsCoreUnits: (cached.scriptsCpuPercent / 100) * cores,
     otherCoreUnits: (cached.otherCpuPercent / 100) * cores,
+    otherByProject: cached.otherByProject.map((p) => ({
+      projectPath: p.projectPath,
+      processCount: p.processCount,
+      memoryMB: p.memoryMB,
+      coreUnits: (p.cpuPercent / 100) * cores,
+    })),
     memGB: (cached.memoryMB + cached.scriptsMB) / 1024,
     at: cachedAt,
   };
@@ -534,6 +584,8 @@ export interface FleetLoadReading {
   cores: number;
   scriptsCoreUnits: number;
   otherCoreUnits: number;
+  /** The part of `otherCoreUnits` pinned on a project by cwd. Measure only. */
+  otherByProject?: { projectPath: string; processCount: number; memoryMB: number; coreUnits: number }[];
   /** Fleet memory in GB, scripts included. */
   memGB: number;
   /** When the measure was taken (epoch ms): identical `at` means the very same reading, not a new sample. */
@@ -582,7 +634,7 @@ export function _resetFleetUsageCache(): void {
 let inFlight: Promise<FleetUsage> | null = null;
 
 export async function getFleetUsage(take: () => Promise<PsRow[]> = snapshot): Promise<FleetUsage> {
-  const unsupported: FleetUsage = { processCount: 0, memoryMB: 0, cpuPercent: 0, cpuCores: CPU_CORES(), memMetric: "rss", roots: [], sessions: [], scriptsMB: 0, scriptsProcessCount: 0, scriptsCpuPercent: 0, otherCpuPercent: 0, supported: false };
+  const unsupported: FleetUsage = { processCount: 0, memoryMB: 0, cpuPercent: 0, cpuCores: CPU_CORES(), memMetric: "rss", roots: [], sessions: [], scriptsMB: 0, scriptsProcessCount: 0, scriptsCpuPercent: 0, otherCpuPercent: 0, otherByProject: [], supported: false };
   if (isWindows) return unsupported;
   if (cached && Date.now() - cachedAt < FLEET_TTL_MS) return cached;
   // A caller arriving mid-read WAITS for that one instead of opening its own:
