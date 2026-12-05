@@ -17,7 +17,8 @@ import { Button } from '../../ui/primitives/Button';
 import { Spinner } from '../Shared/Spinner';
 
 /**
- * Side by side from 640px, stacked and finger-sized below. The description sits
+ * Side by side when the panel itself is wide enough for both labels (the
+ * columns follow the panel, not the screen), stacked and finger-sized otherwise. The description sits
  * under its own button, so each choice reads as one block.
  */
 export function ActionsPanel({
@@ -48,14 +49,14 @@ export function ActionsPanel({
       role="group"
       aria-label={item.header}
     >
-      <div className="flex items-center gap-1.5 text-mini font-medium uppercase tracking-wide text-amber-600 dark:text-amber-400">
+      <div className="flex items-center gap-1.5 text-mini font-medium uppercase tracking-wide text-amber-700 dark:text-amber-400">
         <CirclePause size={12} aria-hidden="true" />
         <span>{item.header}</span>
       </div>
       <div className="text-prose leading-snug font-medium text-app-text" data-testid="ask-actions-question">
         {item.question}
       </div>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(12rem,1fr))]">
         {item.options.map((opt, i) => (
           <div key={`${toolCallId}-a-${i}`} className="flex min-w-0 flex-col gap-1" data-testid={`ask-action-${i}`}>
             <Button

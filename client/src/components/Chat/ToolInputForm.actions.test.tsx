@@ -48,9 +48,10 @@ describe('ToolInputForm, actions variant', () => {
     void first;
     expect(second).toContain('bg-primary');
     expect(html.split('data-testid="ask-action-1"')[1]).toContain('bg-black/[0.05]');
-    // Finger-sized stacked, side by side from 640px.
+    // Finger-sized stacked; columns follow the panel width, not the screen.
     expect(html).toContain('min-h-11');
-    expect(html).toContain('sm:grid-cols-2');
+    expect(html).toContain('minmax(12rem,1fr)');
+    expect(html).toContain('text-amber-700');
   });
 
   test('no radio, no «Altro», no text field, no send button, no «agent waits» label', () => {
