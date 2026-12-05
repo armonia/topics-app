@@ -140,6 +140,9 @@ const exitRows = (sessionKey: string) => rows(sessionKey).filter((r) => (JSON.pa
 async function until(ok: () => boolean | Promise<boolean>, ms = 25000): Promise<void> {
   const end = Date.now() + ms;
   while (!(await ok()) && Date.now() < end) await Bun.sleep(50);
+  // A timeout must name itself: falling through let the next assertion fail
+  // with a misleading 'running' answer, 25 s later.
+  if (!(await ok())) throw new Error(`until: condition not met within ${ms} ms`);
 }
 async function scriptRow(processId: string): Promise<Row | undefined> {
   const { scripts } = await (await call(bench.processes, "GET", "/api/scripts")).json() as { scripts: Row[] };
@@ -160,12 +163,14 @@ async function finishTurn(text = "ok") {
 async function wakesAfterTurn(topic: Topic): Promise<number> {
   if (bench.ctx.activeStreams.has(topic.sessionKey)) await finishTurn("closing");
   let idle = false;
-  void processExitWakesIdle().then(() => { idle = true; });
+  // Only this topic's chain: a wake parked on another topic's open turn would
+  // otherwise hold this wait for the whole `until` budget.
+  void processExitWakesIdle(topic.id).then(() => { idle = true; });
   await until(() => idle || exitRows(topic.sessionKey).length > 0);
   const n = exitRows(topic.sessionKey).length;
   if (n) {
     await finishTurn("closing the wake's turn");
-    await processExitWakesIdle();
+    await processExitWakesIdle(topic.id);
   }
   return n;
 }
@@ -201,7 +206,7 @@ describe("the end of a command reaches the topic that launched it", () => {
     // A turn of the agent started on that row.
     expect(bench.handlers.length).toBe(turnsBefore + 1);
     await finishTurn();
-    await processExitWakesIdle();
+    await processExitWakesIdle(topic.id);
     expect(exitRows(topic.sessionKey)).toHaveLength(1);
   });
 
@@ -223,7 +228,7 @@ describe("the end of a command reaches the topic that launched it", () => {
     expect(all.slice(0, at).map((r) => r.role)).toEqual(["user", "assistant"]);
     expect(all[at]!.content).toContain("exit 0");
     await finishTurn();
-    await processExitWakesIdle();
+    await processExitWakesIdle(topic.id);
   });
 
   test("the session waiting on it with wait_for_process gets the outcome there, and no row", async () => {
@@ -235,7 +240,7 @@ describe("the end of a command reaches the topic that launched it", () => {
     release(gate);
     expect(await (await waiting).json()).toMatchObject({ reason: "exit", exitCode: 0 });
     await Bun.sleep(600);
-    await processExitWakesIdle();
+    await processExitWakesIdle(topic.id);
     expect(exitRows(topic.sessionKey)).toHaveLength(0);
   });
 
@@ -244,6 +249,34 @@ describe("the end of a command reaches the topic that launched it", () => {
   // wait_for_process of the same turn hands it the outcome. The wake stayed
   // owed: after the turn a second turn opened on an outcome the agent already
   // had, and a card waited for it.
+  // A wake parked on a topic whose turn is still open must not hold the check
+  // of an unrelated topic: the idle wait of that check is per topic.
+  test("a wake parked on another topic's open turn does not hold this topic's check", async () => {
+    const stuck = newTopic();
+    const topic = newTopic();
+    const stuckHandler = bench.handlers.length;
+    try {
+      await openTurn(stuck, "keep working");
+      const parked = await runCommand(stuck, "exit 0");
+      await until(async () => (await scriptRow(parked.processId))?.status !== "running");
+      await openTurn(topic, "run it and wait");
+      const { processId } = await runCommand(topic, "echo mine; exit 0");
+      await until(async () => (await scriptRow(processId))?.status !== "running");
+      const wait = await call(bench.processes, "GET", sessionPath(topic, processId, "wait?timeout_ms=10000"));
+      expect(await wait.json()).toMatchObject({ reason: "exit", exitCode: 0 });
+      const started = Date.now();
+      expect(await wakesAfterTurn(topic)).toBe(0);
+      expect(Date.now() - started).toBeLessThan(5000);
+    } finally {
+      // Its turn is not the last one opened, so it is ended by its own handler.
+      const h = bench.handlers[stuckHandler]!;
+      h.onTextDelta("ok", "ok");
+      h.onDone();
+      await Bun.sleep(100);
+      await wakesAfterTurn(stuck);
+    }
+  });
+
   test("a command that ended between two waits of the turn: the next wait gets the outcome, and no row after the turn", async () => {
     const topic = newTopic();
     let wakes = -1;
@@ -316,7 +349,7 @@ describe("the end of a command reaches the topic that launched it", () => {
       expect(commandWakeState(topic.sessionKey)).toBe("wake-queued");
     } finally {
       await finishTurn("read it again");
-      await processExitWakesIdle();
+      await processExitWakesIdle(topic.id);
     }
     expect(commandWakeState(topic.sessionKey)).toBe("none");
     expect(exitRows(topic.sessionKey)).toHaveLength(1);
@@ -342,7 +375,7 @@ describe("the end of a command reaches the topic that launched it", () => {
     expect(exitRows(topic.sessionKey)[0]!.content).toContain("gone-waiting");
     await waiting;
     await finishTurn();
-    await processExitWakesIdle();
+    await processExitWakesIdle(topic.id);
   });
 
   // The turn can end while its request stays open: the native runtime did not
@@ -366,7 +399,7 @@ describe("the end of a command reaches the topic that launched it", () => {
     expect(exitRows(topic.sessionKey)[0]!.content).toContain("turn-over");
     await waiting;
     await finishTurn();
-    await processExitWakesIdle();
+    await processExitWakesIdle(topic.id);
   });
 
   test("an archived topic gets nothing, and the outcome stays in the panel", async () => {
@@ -376,7 +409,7 @@ describe("the end of a command reaches the topic that launched it", () => {
     bench.ctx.saveSingleTopic({ ...topic, archived: true });
     release(gate); // the command ends after the archiving, as the sleep guaranteed before
     await until(async () => (await scriptRow(processId))?.status !== "running");
-    await processExitWakesIdle();
+    await processExitWakesIdle(topic.id);
     expect(exitRows(topic.sessionKey)).toHaveLength(0);
     expect(await scriptRow(processId)).toMatchObject({ status: "error", exitCode: 1 });
   });
@@ -392,7 +425,7 @@ describe("the end of a command reaches the topic that launched it", () => {
     await until(() => exitRows(topic.sessionKey).length > 0);
     expect(exitRows(topic.sessionKey)[0]!.content).toContain("archived-but-alive");
     await finishTurn();
-    await processExitWakesIdle();
+    await processExitWakesIdle(topic.id);
   });
 
   test("a chat that was born archived (reconcile:registry) gets nothing for a command it started", async () => {
@@ -400,7 +433,7 @@ describe("the end of a command reaches the topic that launched it", () => {
     bench.ctx.db.run("INSERT INTO retirements (kind, ref_id, retired_at, reason) VALUES ('topic', ?, ?, 'reconcile:registry')", [topic.id, new Date(Date.now() - 3_600_000).toISOString()]);
     const { processId } = await runCommand(topic, "echo born-archived");
     await until(async () => (await scriptRow(processId))?.status !== "running");
-    await processExitWakesIdle();
+    await processExitWakesIdle(topic.id);
     expect(exitRows(topic.sessionKey)).toHaveLength(0);
   });
 
@@ -416,7 +449,7 @@ describe("the end of a command reaches the topic that launched it", () => {
 
     const { processId } = await runCommand(topic, "echo refused; exit 0");
     await until(async () => (await scriptRow(processId))?.status !== "running");
-    const outcome = await Promise.race([processExitWakesIdle().then(() => "settled"), Bun.sleep(3000).then(() => "still waiting")]);
+    const outcome = await Promise.race([processExitWakesIdle(topic.id).then(() => "settled"), Bun.sleep(3000).then(() => "still waiting")]);
     expect(outcome).toBe("settled");
     expect(exitRows(topic.sessionKey)).toHaveLength(0);
     // Beside the logs, in the state folder DATA_DIR names now.
@@ -433,7 +466,7 @@ describe("the end of a command reaches the topic that launched it", () => {
     const { processId } = await runCommand(topic, "sleep 30");
     expect((await call(bench.processes, "POST", `/api/scripts/${processId}/stop`)).status).toBe(200);
     await until(async () => (await scriptRow(processId))?.status !== "running");
-    await processExitWakesIdle();
+    await processExitWakesIdle(topic.id);
     expect(exitRows(topic.sessionKey)).toHaveLength(0);
   });
 
@@ -462,7 +495,7 @@ describe("the end of a command reaches the topic that launched it", () => {
     const { processId: otherId } = await runCommand(other, "sleep 30");
     expect(stopCommandWakesOf(topic.sessionKey)).toBe(1);
     await until(async () => (await scriptRow(processId))?.status !== "running");
-    await processExitWakesIdle();
+    await processExitWakesIdle(topic.id);
     expect((await scriptRow(processId))?.status).not.toBe("running");
     expect(exitRows(topic.sessionKey)).toHaveLength(0);
     expect(commandWakeState(topic.sessionKey)).toBe("none");
@@ -494,7 +527,7 @@ describe("a command owed a wake is background work for the goal loop", () => {
     await finishTurn("read the outcome");
     // Nothing is owed any more: the wake's own turn is judged, and counts as news.
     expect(lastGoalTurn(topic)).toMatchObject({ fromHuman: false, woken: true, backgroundWork: false });
-    await processExitWakesIdle();
+    await processExitWakesIdle(topic.id);
   });
 
   test("a command that ended during the turn, its wake still to send, is a wake queued", async () => {
@@ -509,7 +542,7 @@ describe("a command owed a wake is background work for the goal loop", () => {
     await until(() => exitRows(topic.sessionKey).length > 0);
     await finishTurn();
     expect(lastGoalTurn(topic)).toMatchObject({ woken: true, backgroundWork: false });
-    await processExitWakesIdle();
+    await processExitWakesIdle(topic.id);
   });
 });
 
@@ -570,7 +603,7 @@ describe("a board card whose agent ended its turn on a command", () => {
       expect(turns).toHaveLength(1);
       // That turn ends without delivering: the card goes on as after any turn.
       await finishTurn("read it");
-      await processExitWakesIdle();
+      await processExitWakesIdle(topic.id);
       await poll();
       expect(turns).toHaveLength(2);
       expect(attempts()).toBe(2);
@@ -649,7 +682,7 @@ describe("a board card whose agent ended its turn on a command", () => {
 
       // Once the wake's turn is over nothing is owed, and the card goes on as after any turn.
       await finishTurn("read it");
-      await processExitWakesIdle();
+      await processExitWakesIdle(topic.id);
       expect(commandWakeState(topic.sessionKey)).toBe("none");
       await dispatcher.reconcile({ reason: "poll" });
       await until(() => sent.length > 1);
@@ -658,7 +691,7 @@ describe("a board card whose agent ended its turn on a command", () => {
     } finally {
       dispatcher.shutdown();
       if (bench.ctx.activeStreams.has(topic.sessionKey)) await finishTurn("closing");
-      await processExitWakesIdle();
+      await processExitWakesIdle(topic.id);
     }
   });
 });

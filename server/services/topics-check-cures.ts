@@ -266,6 +266,8 @@ export function createCures(deps: CureDeps) {
       const problems: { p: Problem; state: CardState }[] = [];
       for (const raw of problemsOf(sample, t, curedAtOf(sample))) {
         if (detached.has(raw.taskId) && (raw.cause === "offline" || raw.cause === "seats" || raw.cause === "hung-node")) continue;
+        // A working card with no open run is shown in the voice and left where it is: a live agent may hold it.
+        if (raw.cause === "working-idle") continue;
         const state = read(raw.taskId);
         // A bounce is only a problem for a card that is still waiting in todo.
         if (!state || (raw.cause === "bounce" && state.task.status !== "todo")) continue;
@@ -280,6 +282,9 @@ export function createCures(deps: CureDeps) {
         try {
           // An open breaker is the cure at work: wait for it. Only a node still hung after it closed is investigated.
           if (p.cause === "hung-node" && state.task.machineId && breaker.isOpen(state.task.machineId)) { reports.push({ key: p.key, outcome: "skipped" }); continue; }
+          // A spent plan is a decision for a person (change the board's model or the account): no cure exists and an
+          // investigation card cannot make one, so it would only stay red. The queued chip already says what to do.
+          if (p.cause === "plan") { reports.push({ key: p.key, outcome: "skipped" }); continue; }
           // A problem with its card open is waiting on it: the cure is not tried again.
           if (inv.boardId && investigated(p, inv.boardId)) { reports.push({ key: p.key, outcome: "skipped" }); continue; }
           if (!cured.has(p.key) && cure(p, state)) { cured.add(p.key); reports.push({ key: p.key, outcome: "cured" }); continue; }
