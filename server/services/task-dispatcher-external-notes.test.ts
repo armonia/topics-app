@@ -1,4 +1,6 @@
 /**
+ * @covers HOLD-33
+ *
  * The external-session notes of the dispatcher live in ONE slot per card: every wording
  * `describeIntruders` can produce, behind either opening, is covered by a `replaces` prefix.
  */
