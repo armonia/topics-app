@@ -67,3 +67,24 @@ export function isPlanApprovalSchema(schema: unknown): boolean {
   if (!s || s.kind !== 'questions') return false;
   return (s.questions ?? []).some((q) => q?.question?.trim() === PLAN_APPROVAL_QUESTION);
 }
+
+/**
+ * Is this schema a panel of actions: ONE question whose options are buttons?
+ *
+ * The saving-phase hold writes it into the chat as a tool call waiting for
+ * input, but nothing is in flight behind it: no turn is parked on it and no
+ * model reads a typed answer. So every reader that treats a waiting ask as
+ * "the turn is stuck on this" must skip it: the row (no technical line, no
+ * "the asker is gone" footer), the composer (a typed word is a normal message,
+ * the server reads «procedi»), the send queue (no ask to wait for).
+ */
+export function isActionsPanel(schema: unknown): boolean {
+  const s = schema as { kind?: string; questions?: { actions?: boolean }[] } | null;
+  if (!s || s.kind !== 'questions') return false;
+  return s.questions?.length === 1 && s.questions[0]?.actions === true;
+}
+
+/** The answer a click on an action button sends: the button's label, keyed by the question. */
+export function actionsAnswer(question: string, label: string) {
+  return { kind: 'questions' as const, answers: { [question]: label }, submittedAt: '' };
+}
