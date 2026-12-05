@@ -128,13 +128,13 @@ function SessionActivityText({ subjectId, onFill, className = '' }: SessionActiv
   let trail = '';
   if (activity.working) {
     const verb = activity.tool ? toolVerb(activity.tool) : 'Sta lavorando';
-    lead = elapsed ? `${verb} · da ` : verb;
+    lead = elapsed ? `${verb} da ` : verb;
   } else if (activity.tier === 'input') {
     // `other` is the kind of a question (AskUserQuestion, the Topics question
     // tool): it names nothing, and the row read «Attende: other».
     const waiting = tr('sidebar.state.needsYou');
     const base = activity.approvalKind && activity.approvalKind !== 'other' ? `${waiting}: ${activity.approvalKind}` : waiting;
-    lead = elapsed ? `${base} · da ` : base;
+    lead = elapsed ? `${base} da ` : base;
   } else {
     // done-unseen — the turn finished and you haven't looked yet.
     lead = elapsed ? 'Tocca a te · finito ' : 'Tocca a te';
