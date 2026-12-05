@@ -25,8 +25,11 @@ export interface NoCodeInput {
 
 export type NoCodeDecision =
   | { kind: "close"; proof: string }
-  /** Stays with a person: the words touch money or real people, a person spoke, or a question is open. */
-  | { kind: "person"; why: string }
+  /**
+   * Stays with a person: the words touch money or real people, a person spoke, or a question is open. `ask` is the
+   * open question when that is the whole reason: the pass may still answer it when it is technical.
+   */
+  | { kind: "person"; why: string; ask?: string }
   /** Goes back to its agent: nothing in the thread proves the work. */
   | { kind: "agent"; why: string };
 
@@ -39,32 +42,43 @@ const MONEY_WORDS = /((€|\$|£)\s?\d|\d\s?(€|£)|\b(euro|eur|usd|soldi|prezz
 /** Real people: customers, staff, candidates and the channels that reach them, and their data. Generic "person" and "user" are not it. */
 const PEOPLE_WORDS = /\b(client[ei]|candidat\w*|dipendent\w*|destinatar\w*|whatsapp|telefon\w*|gdpr|dati personali|customers?|employees?|candidates?|recipients?|personal data)\b/i;
 
-/** Does the card's own text touch money or real people? Title, description and the open question are read. */
-export function touchesPeopleOrMoney(input: Pick<NoCodeInput, "title" | "description" | "humanAsk">): string | null {
-  const text = `${input.title}\n${input.description}\n${input.humanAsk}`;
-  if (MONEY_WORDS.test(text)) return "money";
-  if (PEOPLE_WORDS.test(text)) return "people";
+/**
+ * Strong signals only, for the long description: a currency amount or a person's data. On a real board the
+ * description of a technical card names WhatsApp, customers or candidates as context in a third of the cards (12
+ * of 40 people-matches), and each of them went to a person for nothing; the title and the open question are
+ * what the card is about.
+ */
+const STRONG_DESCRIPTION = /((€|\$|£)\s?\d|\d\s?(€|£)|\b(iban|gdpr|dati personali|personal data|fattur\w*|invoice)\b)/i;
+
+/** Does the card's own text touch money or real people? Title and open question by words, the description by strong signals. */
+export function touchesPeopleOrMoney(input: Pick<NoCodeInput, "title" | "description" | "humanAsk">): "money" | "people" | null {
+  const head = `${input.title}\n${input.humanAsk}`;
+  if (MONEY_WORDS.test(head)) return "money";
+  if (PEOPLE_WORDS.test(head)) return "people";
+  const strong = STRONG_DESCRIPTION.exec(input.description);
+  if (strong) return /iban|gdpr|dati personali|personal data/i.test(strong[0]) ? "people" : "money";
   return null;
 }
 
-const SHA = /\b[0-9a-f]{7,40}\b/;
-const PROOF_SHAPES: readonly RegExp[] = [
-  /\bhttps?:\/\/\S+/,
-  /\bexit(?: code)?\s*[:=]?\s*0\b/i,
-  /\b(?:PR|pull request)\s*#?\d+\b/i,
-  /\b[\w./-]+\.(?:ts|tsx|js|md|json|sql|sh|py|rs|yml|yaml):\d+\b/,
-];
+/** A commit id: seven to forty hex digits holding both a digit and a letter (a bare number is a date or a count). */
+const SHA = /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/;
+const COMMIT_CONTEXT = /\b(commit|sha|merge|main|origin|landed|unit[oa])\b/i;
+/**
+ * What counts as proof, and nothing looser: a command with its exit 0 on the same line, a commit id named next to a
+ * word that says what it is, or a link to a pull request or a CI run. A bare link, a PR number, a file and line or a
+ * block of prose are claims, not proof (on a real board such lines closed cards a person later found unproven).
+ */
+const EXIT_ZERO = /`[^`]+`[^\n]*\bexit(?: code)?\s*[:=]?\s*0\b|\bexit(?: code)?\s*[:=]?\s*0\b[^\n]*`[^`]+`/i;
+const CI_LINK = /\bhttps:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:pull\/\d+|actions\/runs\/\d+|commit\/[0-9a-f]{7,40})/;
 
-/** The first line of an agent's words that carries evidence (a sha, a link, command output, a PR, a file and line), or `null`. */
+/** The first line of an agent's words that carries proof (see above), or `null`. */
 export function proofLine(content: string): string | null {
   for (const raw of content.split(/\r?\n/)) {
     const line = raw.trim();
     if (!line) continue;
-    const sha = SHA.exec(line);
-    if ((sha && /\d/.test(sha[0])) || PROOF_SHAPES.some((re) => re.test(line))) return line.slice(0, 200);
+    if (EXIT_ZERO.test(line) || CI_LINK.test(line) || (SHA.test(line) && COMMIT_CONTEXT.test(line))) return line.slice(0, 200);
   }
-  // A fenced block of command output is proof; a ```question block is the agent asking, never proof.
-  return /```(?!question\b)\w*\n/.test(content) ? "output in the thread" : null;
+  return null;
 }
 
 const iso = (s: string | null | undefined): number => (s ? Date.parse(s) : Number.NaN);
@@ -81,10 +95,13 @@ export function judgeNoCode(input: NoCodeInput): NoCodeDecision {
   const touched = touchesPeopleOrMoney(input);
   if (touched) return { kind: "person", why: `the card's words touch ${touched === "money" ? "money" : "real people"}` };
   if (personSpokeAfterDelivery(input.thread, input.reviewAt)) return { kind: "person", why: "a person wrote on the card after the delivery" };
-  if (input.humanAsk.trim()) return { kind: "person", why: "the card carries a question" };
+  if (input.humanAsk.trim()) return { kind: "person", why: "the card carries a question", ask: input.humanAsk.trim() };
   // The last word of the thread, if it is the agent's, being a question to a person: it waits for the answer.
   const lastSpoken = [...input.thread].reverse().find((x) => x.role !== "other");
-  if (lastSpoken?.role === "agent" && /```question\b/.test(lastSpoken.content)) return { kind: "person", why: "the agent's last word is a question" };
+  if (lastSpoken?.role === "agent" && /```question\b/.test(lastSpoken.content)) {
+    const block = /```question\b\s*([\s\S]*?)```/.exec(lastSpoken.content)?.[1]?.trim();
+    return { kind: "person", why: "the agent's last word is a question", ...(block ? { ask: block.slice(0, 1500) } : {}) };
+  }
   for (const c of [...input.thread].reverse().filter((x) => x.role === "agent").slice(0, 3)) {
     const proof = proofLine(c.content);
     if (proof) return { kind: "close", proof };
