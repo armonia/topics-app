@@ -39,13 +39,13 @@ describe("machine slots", () => {
     expect(pickOverflowMachine([pc!], { ...ok, load: () => 4 })).toBeNull();
   });
 
-  it("reported free RAM caps the declaration: min(slots, (free - 4 GB) / 1.7 GB)", () => {
+  it("reported free RAM caps the declaration: running + (free - 4 GB) / 150 MB, ceiling 50", () => {
     const node: OverflowMachine = { id: "pc", name: "PC", kind: "node", online: true, slots: 6 };
     expect(effectiveSlots(node)).toBe(6);
-    expect(effectiveSlots({ ...node, freeMemoryMb: 12 * 1024 })).toBe(4);
-    expect(effectiveSlots({ ...node, freeMemoryMb: 8 * 1024 })).toBe(2);
+    expect(effectiveSlots({ ...node, freeMemoryMb: 12 * 1024 })).toBe(50);
+    expect(effectiveSlots({ ...node, freeMemoryMb: 8 * 1024 })).toBe(27);
     expect(effectiveSlots({ ...node, freeMemoryMb: 3 * 1024 })).toBe(0);
-    expect(effectiveSlots({ ...node, slots: 2, freeMemoryMb: 30 * 1024 })).toBe(2);
+    expect(effectiveSlots({ ...node, slots: 2, freeMemoryMb: 30 * 1024 })).toBe(50);
   });
 });
 
