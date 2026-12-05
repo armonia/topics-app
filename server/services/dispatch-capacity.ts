@@ -1148,6 +1148,9 @@ export function computeDispatchCapacity(
     // the gate decided on, otherwise a spike appears on screen that no ceiling
     // ever reacted to.
     otherCoreUnits: sample.otherCoreUnits == null ? null : round(sample.otherCoreUnits),
+    ...(fleet?.otherByProject?.length
+      ? { otherByProject: fleet.otherByProject.map((p) => ({ ...p, coreUnits: round(p.coreUnits) })) }
+      : {}),
     frozen: Math.max(0, budgetKnob.frozen) + Math.max(0, budgetKnob.swapFrozen ?? 0),
     frozenBy: { governor: Math.max(0, budgetKnob.frozen), swapFreezer: Math.max(0, budgetKnob.swapFrozen ?? 0) },
     availableMemGB: availMemGB != null && Number.isFinite(availMemGB) ? Math.round(availMemGB * 10) / 10 : null,
