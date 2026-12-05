@@ -152,6 +152,15 @@ export function createCures(deps: CureDeps) {
         note(task.id, "Il nodo non risponde più: non gli mando altre card finché la finestra non si chiude da sola."); // allow-italian: board comment
         return true;
       }
+      case "missed-run": {
+        // The scheduled run never fired: the dispatcher skips a scheduled card on purpose, so the card waits
+        // forever. Dropping the schedule hands it back to the queue. A run, a node or a person holding it is not ours.
+        if (task.status !== "todo" || runOpen || bound || waitingOnSomeoneElse || !task.scheduled) return false;
+        const freed = svc.update({ taskId: task.id, actor: "agent", by: "topics-check", patch: { scheduled: null } });
+        deps.emit(freed);
+        note(task.id, "La corsa programmata è passata senza partire: tolgo il programma e la rimetto in coda."); // allow-italian: board comment
+        return true;
+      }
       case "bounce": {
         // A pin a person chose is theirs: a card the system put on a node is the one a bounce can move.
         if (task.status !== "todo" || runOpen || bound || personPin || task.stayLocal) return false;
