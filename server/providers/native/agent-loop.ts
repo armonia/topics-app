@@ -1304,7 +1304,8 @@ export async function runAgentTurn(
             // The context is per CALL: the running output goes out under this
             // call's id, as `stream:tool_update`, the channel the other
             // providers already use (CHAT-NTOOL-04).
-            : await executeTool(t.name!, (t.input ?? {}) as Record<string, any>, {
+            // A `pre-tool` hook may have rewritten the input (the browser preload, HOOKS-05).
+            : await executeTool(t.name!, (hookVeto?.ok && hookVeto.updatedInput ? hookVeto.updatedInput : t.input ?? {}) as Record<string, any>, {
               ...opts.toolContext,
               onOutput: (tail) => handler.onToolUpdate?.(t.id!, tail),
             });
