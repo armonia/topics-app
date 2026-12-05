@@ -404,6 +404,13 @@ export interface AskUserQuestionItem {
     recommended?: boolean;
   }[];
   multiSelect?: boolean;
+  /**
+   * The question is a PANEL OF ACTIONS, not a form: the options are buttons, one
+   * click answers, and there is no "Other" box and no send button. Used by the
+   * saving-phase hold (`server/services/saving-hold.ts`); see `isActionsPanel`
+   * in `shared/plan-decision.ts` for who reads it.
+   */
+  actions?: boolean;
 }
 
 /**
@@ -1488,6 +1495,8 @@ export interface Machine {
   models?: string[] | null;
   /** Free RAM the node last reported, in MB (heartbeat probe); absent = not reported, so declared slots apply. */
   freeMemoryMb?: number | null;
+  /** What the node last reported it can do (MACHINE-20): OS, tools on its PATH, secret NAMES. Absent = not reported. */
+  capabilities?: { os: 'macos' | 'linux' | 'windows' | null; tools: string[]; secrets: string[] };
   createdAt: string;
   updatedAt: string;
 }

@@ -156,6 +156,15 @@ export function createCures(deps: CureDeps) {
         note(task.id, "Il nodo non risponde più: non gli mando altre card finché la finestra non si chiude da sola."); // allow-italian: board comment
         return true;
       }
+      case "missed-run": {
+        // The scheduled run never fired: the dispatcher skips a scheduled card on purpose, so the card waits
+        // forever. Dropping the schedule hands it back to the queue. A run, a node or a person holding it is not ours.
+        if (task.status !== "todo" || runOpen || bound || waitingOnSomeoneElse || !task.scheduled) return false;
+        const freed = svc.update({ taskId: task.id, actor: "agent", by: "topics-check", patch: { scheduled: null } });
+        deps.emit(freed);
+        note(task.id, "La corsa programmata è passata senza partire: tolgo il programma e la rimetto in coda."); // allow-italian: board comment
+        return true;
+      }
       case "bounce": {
         // A pin a person chose is theirs: a card the system put on a node is the one a bounce can move.
         if (task.status !== "todo" || runOpen || bound || personPin || task.stayLocal) return false;
@@ -286,6 +295,9 @@ export function createCures(deps: CureDeps) {
         try {
           // An open breaker is the cure at work: wait for it. Only a node still hung after it closed is investigated.
           if (p.cause === "hung-node" && state.task.machineId && breaker.isOpen(state.task.machineId)) { reports.push({ key: p.key, outcome: "skipped" }); continue; }
+          // A spent plan is a decision for a person (change the board's model or the account): no cure exists and an
+          // investigation card cannot make one, so it would only stay red. The queued chip already says what to do.
+          if (p.cause === "plan") { reports.push({ key: p.key, outcome: "skipped" }); continue; }
           // A problem with its card open is waiting on it: the cure is not tried again.
           if (inv.boardId && investigated(p, inv.boardId)) { reports.push({ key: p.key, outcome: "skipped" }); continue; }
           if (!cured.has(p.key) && cure(p, state)) { cured.add(p.key); reports.push({ key: p.key, outcome: "cured" }); continue; }
