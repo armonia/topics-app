@@ -2,23 +2,104 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.66 — 2026-12-05
+
+### Correzioni
+- **preview** · WebKit install gets a deadline and a system-extractor fallback
+- **preview** · spawn deadline for the WebKit installer runner
+
+### Sotto il cofano
+- la soglia della cura del nodo muto sta sotto quella rossa di seats
+- Baseline dup riallineata dopo il merge con main (5418)
+- Reorder the migrations manifest after the merge
+- Spinner sulla tab aperta: requisito ATTN-17 e @covers del test
+- baseline di latenza separata per i nodi light, rosso non attribuibile annotato
+- Stay-local sweep runs every self-check round; dispatcher pin expires after 6 hours
+- Dispatcher mac-only pin is permanent again; only the sweep expires stale pins
+- Test that the stay-local sweep is a step of the self-check round
+- Requisito spinner tab aperta: id ATTN-18
+- Declare the requirement covered by the sweep wiring test
+- Topics a riposo: meno CPU del server e misura che legge giusto il tempo CPU (#2373)
+- Smistamento backlog: il verdetto ask non sposta la card, prompt nella lingua della board
+- Fine sotto-agente: chiusi i server wake=false rimasti orfani
+- commento riportato sopra il test giusto
+- Rientra app-settings sotto le 800 righe dopo il riallineamento
+- Foto della campanella a 375, 768, 1440 e 3440
+- Foto della campanella a 3440
+- write D20 visual proof for 1 file(s)
+- **preview** · declare what the WebKit install test covers
+- Misura a riposo: la memoria si legge sul footprint, non sulla RSS (#2381)
+- Baseline CI: la capacità di dispatch misura il tubo del runner a 1,61 ms
+- tasks-guards.ts a 813 righe con eccezione scritta (rilettura check PR, card 8a2fe7e4)
+- col Mac sopra soglia il bash degli agenti nativi non esegue in locale suite e calcoli lunghi (decide offload-guard via hooks.json) (#2393)
+- split dei job cron per il bundle ridotto (card a0a12e3b)
+- disk-budget-check: keep 60 daily samples so growth per folder is measurable (#2397)
+- Test dei gruppi: timeout 30 s per l'attesa di 10 s, così la barra esce 0
+- Una voce del registro segue la sua card e si chiude con lei (T4)
+- **e2e** · aggiorna durate shard dal nightly del 2026-12-05 [skip ci]
+- E2E loader tab progetto: lo spinner c'è anche sulla tab aperta
+- il numero di quota sulla riga del progetto porta l'icona Claude e il tooltip dice che sono punti Claude
+- allinea lo split del bundle ridotto alla seconda passata (14+5 candidati, 12 mac), barra non chiusa (card a0a12e3b)
+- Continua e lettura dei punti seguono il cambio di unità del limite di progetto
+- la corsa programmata scaduta senza partire torna in coda (cura missed-run)
+- Sonda heap: la corsa lunga sopravvive al ricarico della finestra
+- Adozione gate check-names (spec-flow 0.10.0) (#2305)
+- un 429 da limite di richieste aspetta la sonda gratuita, non rimanda il messaggio
+- minimatch 11.0.10 (GHSA-3924-r96c-gp9w)
+- Browser degli agenti sul PC: il server si collega al run-server di pw-remote (#2392)
+- La chiusura della voce con la sua card gira anche nella lettura di hub-live (T4)
+- la vista aperta dipende dai file toccati dal diff; senza vista, nessuna foto generica
+- esenta pickPreviewView dal cancello deadcode-prod
+- Spec PREVIEW-VIEW-01 e @covers sul test della vista anteprima
+- Fase risparmio: il messaggio scritto a mano in un progetto non lavorativo chiede conferma (#2413)
+
 ## 2.5.65 — 2026-12-04
 
 ### Sotto il cofano
+- Open the Tools level straight to reach the Downloads list
+- Visual proof of the denied-folder line in the Downloads list, from the CI shots
+- Rimette verdi i cancelli: resolver dell'attenzione in un file a parte, baseline dup
+- Baseline design: un bottone in più nella campanella (raw-control 12)
+- Name the probe file constant in English words
 - Runner fissi: copia tra file system diversi accettata nel test, libssl-dev e pkg-config nel provisioning
+- update_task verso review: hook e sonda lenti non bloccano più la consegna (fail open con log)
+- Un elenco per ciò che aspetta una persona: DockCountMode in shared, bottone Apri unico (baseline non alzate), e2e della campanella e voce di prova visiva
+- Abbassa la baseline dup a 5404 dopo il realign
+- Commento e2e in inglese per il cancello lingua
+- update_task verso review: cattura lenta fuori dalla risposta, poi broadcast e fase dopo-consegna
+- update_task verso review: helper unico per cattura lenta, riallineato a main
+- update_task verso review: tipo del broadcast senza any
 
 ## 2.5.64 — 2026-12-04
 
 ### Sotto il cofano
+- Rimisura dei check (test relay instabile sotto carico)
 - **e2e** · aggiorna durate shard dal nightly del 2026-12-04 [skip ci]
 - Rilancia la CI: rossi del runner (zip mancante, tempi del filesystem, latenza), non del codice
+- gate-coverage: tsc parte con il runtime corrente, non serve node nel PATH
+- Rimisura CI: il banco latenze sul runner e' rumoroso
 - Catchup con id già presente sostituisce in posto invece di duplicare
 - usa applyCatchupToMessages nel gestore
 - boot-reader legge waitOnPerson come card-sync (parcheggi failed/blocked e review del revisore restano spenti al riavvio)
+- update_task verso review: tetto di 30s anche sulla ricerca del checkout, test sul ramo hook
 - la lista non scansiona le descrizioni quando ownerNames è vuoto (latenza rotta)
+- Say why a finished download is not in Downloads when macOS denies the folder
 - hub-tutto-in-topics: lo stato torna con la misura (C1 e C2 già fatti, R3 a 7 letture su 10)
+- Photograph the Downloads list when the folder is denied
+- Upload the native Download menu shots so they can become its visual proof
 - Test dei file di sistema indipendenti dal clock e dall'ambiente del runner (icona, trascrizioni, cestino, zip)
 - Rinomina variabile di test
+- Residuo non committato, messo al sicuro dalla potatura
+- un elenco e un numero per ciò che aspetta una persona (needs-you, dockCount, finishedSeenAfterHours)
+- Collapse the phone drawer before opening the Downloads list from the pane title
+- Freno in % : menu mostra il limite impostato, colonna Dashboard rinominata, notifica a due tasti con Allunga e unità nei testi, test del lettore impostazioni
+- Lint e nomi
+- Nome inglese nel test
+- Pausa progetto: test a due finestre con un limite vero e Allunga
+- Fold the phone drawer by tapping beside it, after the app is up
+- Riallineo su main: baseline dup per i campi impostazioni specchiati, hook di patch impostazioni, helper di test
+- update_task verso review: tetto di 30s anche sulla cattura della consegna
+- Open the app with the phone drawer folded instead of tapping around it
 
 ## 2.5.63 — 2026-12-04
 
@@ -27,33 +108,51 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - topics/zenith-haze (card f858e3a3) (#2259)
 - topics/cheery-cedar (card 015a6d64) (#2255)
 - Archiviare o eliminare un progetto toglie il suo fissato dalla barra laterale (#2277)
+- photos of the consumption limit menu and Settings field at 375/1440/3440 (card 64b1f052)
 - topics/unruly-acorn (card 3996520c) (#2173)
+- e2e photos: a fresh project per test so «before» is really unconfigured (card 64b1f052)
+- prova visiva per lo spinner sulla tab di progetto aperta
 - Reorder the migrations manifest after the merge
 - i sotto-agenti di Topics contati e frenati sul loro progetto (#2283)
 - Test del budget hub: dichiara il requisito che copre (USAGE-30)
 - USAGE-33: id libero per il budget hub
 - Dichiara cosa copre il test del budget hub (cancello test non tracciati)
+- Land e approve rileggono i check attuali della PR invece del verdetto salvato
 - Test del budget per progetto: dichiara il requisito che copre (USAGE-32)
+- Il test di land col PR verde dichiara @covers e copre anche approve
 - Aggiorna dompurify a 3.5.1: chiude GHSA-qm7q-q8h9-jg8q che teneva rosso check:security
 - Aggiorna dompurify a 3.5.1 (avviso GHSA-qm7q-q8h9-jg8q, check:security rosso)
+- Alza dompurify per l'advisory che rendeva rossa la CI
 - dompurify 3.5.1 per l'avviso GHSA-qm7q-q8h9-jg8q che teneva rossa la CI
 - Smistamento del backlog: niente parcheggi
 - Nodo fisso: un job CI non sopravvive più a se stesso (#2301)
+- la cura del nodo muto scatta prima che la voce seats diventi rossa
 - Topics a riposo: server senza tre letture pesanti a ogni giro (#2304)
 - l'handle della status item si prende solo dal main thread (crash NSStatusBar)
 - Server di prova delle card: vita massima di 3 ore e pulizia degli orfani bun dopo 2 ore
+- update_task verso review: i passi senza gamba (hook, sonda worktree) hanno un tetto di 30s e rispondono 409 ritentabile
 - Requisito E2E-ISO-02 per la vita massima del server di prova
+- Gabbia delle card: query WMI filtrata e scansione handle ogni 60 s, niente elenco completo ogni 5 s
+- Baseline instance-strings: nomi di unita systemd (falsi positivi) di 713f89268b
+- Cancello instance-strings: i nomi di unita systemd (x@y.service) non sono account
+- Hook Bash: respinge grep -r su cartelle sopra 1 GB, memrecall passa
+- Spec GREP-GUARD-01 per l'hook sul grep ricorsivo
 - Cancello istanze: i nomi di unita systemd (x@y.service) non sono account
+- Cancello stringhe d'istanza: le unità systemd con istanza non sono account
 - Ratchet account: i nomi delle unità systemd non sono indirizzi email
 - Ratchet stringhe d'istanza: i nomi di unità systemd non sono account
 - Test vita massima: socket nella cartella di prova, niente scritture in /tmp
+- Rilancia la CI: i rossi precedenti sono del runner (zip assente, budget tempo), non della cura
+- Cancello delle card automatiche: il 409 è il default, chiave per causa della CI di main
 - una sola regola waitOnPerson, ownerNames, classi di human_ask
 - merge main, schema condiviso human_ask_class, baseline bloat
 - baseline bloat per tool-catalog
 - Rilancia la CI: rossi dal runner (latenza rotte e test di tmp), non dal codice
 - Gate instance-strings: i nomi di unita systemd non sono account
 - Server a 28 GB: start-prod non passa più al server un BUN_OPTIONS rimasto nella shell (#2313)
+- Instance-strings ratchet: systemd unit names are not accounts
 - any e lingua UI per i cancelli CI
+- Instance-strings: un nome di unita systemd non e' un account
 - un turno staccato finito senza conversazione non abbatte più il server
 - test allineati alla regola unica (waitOnPerson, parcheggio per persona)
 
@@ -61,9 +160,11 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 
 ### Sotto il cofano
 - Cambio di tab: la spec misura clic → primo frame con il server a 5 s e tiene la barra dei 100 ms (TABSWITCH-04)
+- lo spinner di caricamento compare anche sulla tab di progetto aperta
 - il server Hetzner non compare due volte quando il servizio risponde lento (#2266)
 - la cache dei transcript tiene la settimana intera e il ricalcolo della quota non ri-legge più tutto a ogni minuto
 - **e2e** · aggiorna durate shard dal nightly del 2026-12-03 [skip ci]
+- il caso tab di progetto aperta passa la prop selected, cosi' il test diventa rosso sul codice precedente
 
 ## 2.5.61 — 2026-12-02
 
@@ -108,6 +209,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - **schedule** · zone-change guard only for once-a-day crons, keep a day not yet served
 
 ### Sotto il cofano
+- **schedule** · handoverBy e' autodichiarato, lo dice il commento
 - the process-run-command wait helper tolerates a loaded runner (8 s to 25 s)
 
 ## 2.5.53 — 2026-12-02
@@ -141,12 +243,17 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - **schedule** · agent job fails with the id when the agent left the registry; agent and model on the list row
 
 ### Correzioni
+- **schedule** · un lavoro in prova non possiede il suo id (R33)
 - **schedule** · wall-clock watchdog for scheduled commands, sleep included
+- **schedule** · uscita dall'ombra registrata con chi e perché, test MCP sui lavori in ombra (R33)
 
 ### Sotto il cofano
 - Rinumera la migration briefed-at: versione già usata su main
+- Automation gate merges re-worded repeats; replay can assert expected born and merged ids
 - Verifica di Topics: la riga della pausa di una board resta finché la macchina non risponde (letta da topics_check_paused_pins)
 - shared fold horizon across columns, way back from «never fold», e2e with the 30-day card
+- Il cancello unisce per somiglianza solo titoli lunghi e con gli stessi numeri
+- Test servers switch the automation gate off so e2e seeds with repeated titles are not merged
 - **e2e** · aggiorna durate shard dal nightly del 2026-12-01 [skip ci]
 - **security** · accetta in baseline gli avvisi ws e minimatch comparsi il 01/12
 - il nuovo tentativo riparte dal ramo del precedente, niente doppi lanci, scout su sonnet
@@ -178,6 +285,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Main di nuovo verde: fast-xml-parser 5.12.1 nella landing (GHSA-7cfw-w2rf-f3jc)
 - Board deferred row: closing it on resume, and the way-back row only where something would fold
 - **processes** · declare the requirement covered by the command cap test
+- **schedule** · il test MCP in ombra dichiara cosa copre
 - Taste floor lifts only sonnet/haiku, tighter taste words, not switchable by design
 
 ## 2.5.50 — 2026-12-01
@@ -199,7 +307,9 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ## 2.5.48 — 2026-12-01
 
 ### Sotto il cofano
+- Keep the download fix in the native shell only: the denied-folder line in the Tauri-only panel needs a visual proof CI cannot shoot
 - Rimbalzi automatici: i commenti api/mcp non azzerano il conto; niente riga di tetto indagini sulla card
+- Automation gate starts as a warning; replay reads WAL copies and groups main-ci by its key
 - ci-impact: a file no spec reaches runs the smoke on the PR, the whole tier stays on main
 - Node reports available RAM per platform (vm_stat, MemAvailable), no figure when unreliable; RAM note reaches the capacity line (posti-relativi T1)
 - Baseline sicurezza: accetta l'avviso cross-spawn (solo Windows), picomatch risolto
@@ -224,11 +334,15 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ## 2.5.47 — 2026-12-01
 
 ### Sotto il cofano
+- Re-run CI: macos runners timed out (card 64b1f052)
 - measure PR verdict latency, give runners back outside the run's verdict
 - Rilancia la CI: PALETTE-19 rosso senza legame col diff
 - fold cards that cannot move yet into a quiet row at the foot of the column
 - git-env gate: explicit timeout for the repo-wide scan
+- Ceiling on automatic cards: repeats become comments, cures without a reason are refused
+- Visual proof entries for the quota menu and settings section (card 64b1f052)
 - card-forma-minima, la barra arriva a chi lavora la card e le tabelle morte vanno via
+- Automation gate covers the reminder sync: one key per reminder
 - card-forma-minima T1: the card's bar reaches whoever works it
 - card-forma-minima T3: drop three card tables nobody reads
 - card-forma-minima T2: the bar is read and written in the card's drawer
@@ -242,6 +356,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - card-forma-minima T2: one Italian name less in the baseline
 - card-forma-minima T2: the field test proves that nothing was saved
 - card-forma-minima: first of the details, and a red clause is work left
+- attesa del loader derivata dal tempo di tenuta del modello finto
 - Taste work inside a card starts on Opus: detect it from the sub-agent prompt
 - Take main's version of the unrelated files
 - tetto di 10 minuti alla suite dei file toccati, con i file più lenti nominati
@@ -267,21 +382,28 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - la stringa dei posti sulla stessa riga, per non far crescere i18n-it
 - posti relativi su ogni macchina, inventario per sessione, congela e sposta (#2044)
 - Move the task sub-agent model strings to their own i18n leaf to stay under the bloat ceiling
+- il commento non promette più la traduzione in streaming (card 78c94922)
 - Reorder the migrations manifest after the merge
 - Register the task-model i18n leaves with the UI language scan
+- Project limit as a share of the day's quota, with units and an unblock question with three buttons (card 7195a878)
+- Project limit share: remaining files
+- Project limit: no row means no limit, warn when the day quota is unreadable (card 9a3d5e7b)
 - topics/weighty-apple (card 868a88bf) (#2042)
 - topics/free-jackal (card 530d7271) (#2049)
 - name the four delivery checks that sent cards back (#2046)
 - Cancello del checkout vivo: ignora il corpo di un heredoc (#2047)
 - Modelli Claude: un CLI trovato solo sul PATH si scansiona davvero (#2053)
+- Project quota menu: no row shows none chosen with the default only proposed; honest copy; warning throttled by the given clock (card 64b1f052)
 - topics/dusty-equator (card 136e04ec) (#2036)
 - topics/comely-acorn (card 45ea106d) (#2045)
 - topics/genial-snow (card 4d320826) (#2039)
 - topics/casual-hedge (card 938de9c6) (#2013)
 - topics/fabled-beacon (card 7befe38f) (#1997)
 - Ship only the primary switch's media working set, not the whole folder (#2059)
+- Mark readProjectLimits as test-only (dead-code gate)
 - topics/pristine-midge (card fbe1beb5) Renumber duplicate spec ids on realign (#2060)
 - write D20 visual proof for 2 file(s)
+- Residuo non committato, messo al sicuro dalla potatura
 - Allow the keep-awake helper in the spawn-deadline list
 - node-pool: send anthropic-version in the model token probe
 - Record the bloat growth main left unrecorded
@@ -301,31 +423,41 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - write D20 visual proof for 4 file(s)
 - Bundle budget: total_assets follows the CI measure of main (10.468.005)
 - Raise the total_assets bundle ceiling for the sub-agent model setting row
+- Bundle baseline: total_assets al valore misurato su main (la cura toglie codice, la deriva viene da main)
 - Pairing reuses the machine the server already knew; the boot hold skips the local row
 - Open POST /api/nodes/primary/have to the node cookie and surface a refused lookup
 - Allow the two scheduled-job wire types and mark the browser zone fallback
 - Attachment delivery: long names, NFD, every column, streamed scan
 - Test keep-awake release at shutdown
+- il ragionamento si traduce all'apertura della riga, non in streaming
 - Nodes report free RAM and the overflow cuts their seats to it (posti-relativi T1)
 - **dispatch-overflow** · dichiara @covers KANBAN-132
 - write D20 visual proof for 1 file(s)
+- Regenerate migrations manifest after merge (card 64b1f052)
 - Test that a refused pre-copy lookup reaches the switch report and the log
 - Fix two guard tests red on main's scheduled-jobs files
+- Stage browser downloads and deliver them to Downloads off the main thread
+- aspetta la fine del turno tenuto aperto dal modello finto
 - Sistema due guardie unit rosse ereditate da main (zona fissa, specchi di tipi)
 - **e2e** · aggiorna durate shard dal nightly del 2026-11-30 [skip ci]
 - topics/harmonic-eagle (card f33c9d38) (#2094)
+- Move the download Finished tests out of browser_panes.rs to keep it under its size ceiling
 - Rigenera il manifest delle migration dopo il riporto
 - Rinumera il requisito del commento tardivo a KANBAN-133 (130 preso da una change aperta)
 - Seats count the running cards on top of the free RAM; stale reading expires (posti-relativi T1)
 - solo ricetta Chromium e tetto memoria con test; via heavy-placement non collegato (MACHINE-19)
+- Regenerate migrations manifest after second merge (card 64b1f052)
+- Fix move() destructuring in primary-switch precopy test (broken on main)
 - Fix server typecheck: destructure uploaded in primary-switch-precopy test
 - Firewall check: reachable ports per IP family, public IPv6 without filter, firewall named in the detail
 - Corregge il tipo di ritorno di move nel test di primary-switch-precopy (typecheck rosso ereditato)
 - node port 3300 inside the CI firewall, slots 0 honoured, PATCHes retried after a boot hold
 - Corregge il tipo del risultato nei test del precopy (typecheck:server rosso su main)
+- Project quota meter e2e: read the share of the limit the meter now shows (card 64b1f052)
 - precopy test: read uploaded from move()'s result object
 - Machine security: drop dead re-export and parseSsListening, tests import from machine-firewall
 - Rename local to pass identifier-language gate
+- Project quota meter e2e: Dashboard row reads the share used (card 64b1f052)
 - rerun (flaky watchdog TERM test and Cargo PTY test red on main)
 - Un nodo spento da ore esce da solo dalle macchine scelte e rientra quando risponde
 - topics/lucid-pyre (card 5e7adbea) (#2069)
@@ -362,6 +494,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Declare keep-awake spec (KEEPAWAKE-01), share the behaviour toggle, rebase dup baseline after merge
 - a measure verdict that answers during a new launch of the card is dropped
 - Uno stop macchina su un turno vuoto di un lavoro programmato lascia la nota di stop: la ripresa al riavvio non rimanda il prompt
+- Tolto il frame orfano stream:reasoning_translation e provato che il handler non traduce in streaming (card 6c40f660)
 
 ## 2.5.43 — 2026-11-29
 
@@ -393,6 +526,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Mail rules test: local NewRule type
 - Mail rules test: import the rule type
 - Dà al beforeAll della porta chat un tetto di 60 s contro i rossi sotto carico
+- Traduzione del ragionamento solo a riga aperta: niente piu chiamate per frase mentre il modello scrive (card 6c40f660)
 - write D20 visual proof for 6 file(s)
 - Agents see the ports other projects already hold (list_processes + kickoff line)
 - Mail rules: lint fixes (helper name, unused type)
