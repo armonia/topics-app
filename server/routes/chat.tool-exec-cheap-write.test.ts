@@ -1,6 +1,8 @@
 /**
  * Tool exec start and complete args use the cheap writer.
  *
+ * @covers MEMGROW-01
+ *
  * On a row that already has blocks, `onToolExecStart` and the complete
  * branch of `onToolArgsUpdate` must not call `updateToolCallFields`: that
  * writer reads the row with blocks, deep copies the timeline and rewrites

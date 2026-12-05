@@ -1,3 +1,8 @@
+/**
+ * Heap census lines at footprint thresholds.
+ *
+ * @covers MEMGROW-02
+ */
 import { describe, expect, test } from "bun:test";
 import { heapCensusLine, startHeapCensus, stepsCrossed, type HeapCensusStats } from "./heap-census";
 
