@@ -622,6 +622,13 @@ export function restartContinuationNote(commands: ReadonlyArray<{ description: s
 }
 
 /** The cut was a restart of the server, by its notice's text or by its cause. */
+/** Whether the last turn of the chat ended on the API's request limit (429). */
+function cutByRateLimit(
+  blocks: ContentBlock[] | null, role: string, lastEnd: { atMs: number; info: { cause?: unknown } } | null | undefined, rowMs: number,
+): boolean {
+  if (role !== "user") return lastInterruption(blocks)?.cause === "rate-limit";
+  return !!lastEnd && lastEnd.atMs >= rowMs && lastEnd.info.cause === "rate-limit";
+}
 function cutByRestart(cut: { cause?: unknown; text?: string } | undefined): boolean {
   return !!cut && (isRestartNotice(cut.text) || cut.cause === "server-shutdown");
 }
@@ -667,6 +674,10 @@ export interface CtxRipresa {
    *  a verdict of no): a native sub-agent's cut turn gets its one result, `lost`,
    *  or `failed` with `failure` when the route refused the resend for good. */
   abandonCut?(sessionKey: string, failure?: string): void;
+  /** The free probe for a rate-limit wall (`engineHasFreeAccount` in production):
+   *  `false` while the limit still stands, `true` when it is lifted, `null` when
+   *  nobody can tell. Absent or `null` means no probe: the resend goes as before. */
+  rateLimitFree?(): Promise<boolean | null>;
 }
 
 /** The blocks of the assistant rows after the user row `lastUserId`: the turn that answered it. */
@@ -1054,6 +1065,21 @@ export async function riprendiTurniInterrotti(
       const hold = holdKey ? providerHold(ora, holdKey) : null;
       if (hold && heldLogged.get(r.sk) !== `${r.id}:${hold.window}`) console.log(`[ripresa] ${r.sk}: rinviato, ${hold.reason}`);
       if (hold) { heldLogged.set(r.sk, `${r.id}:${hold.window}`); continue; }
+      // A 429 FROM THE REQUEST LIMIT IS A HOLD OF THE PROVIDER (card 62f299be).
+      // Resending the message into a wall that still stands copies it into the
+      // chat on every sweep and spends an attempt each time (228 copies in 24 h
+      // on 04/12, then «Ripresa automatica sospesa»). A free probe says when the
+      // wall is down; until then the chat waits untouched and the sweep is not
+      // counted. Placed before the notice the "unanswered" path writes.
+      if (verdict !== "capped" && ctx.rateLimitFree && cutByRateLimit(blocks, r.ruolo, row.lastTurnEnd, row.timestampMs)) {
+        let free: boolean | null = null;
+        try { free = await ctx.rateLimitFree(); } catch { /* an unreadable probe decides nothing */ }
+        if (free === false) {
+          if (heldLogged.get(r.sk) !== `${r.id}:rate-limit`) console.log(`[ripresa] ${r.sk}: limite di richieste ancora saturo, aspetto senza rimandare`);
+          heldLogged.set(r.sk, `${r.id}:rate-limit`);
+          continue;
+        }
+      }
       // PROJECT PAUSE (quota brake): a resume is an automatic turn, so it does
       // not start while the project of the chat is paused. Not lost: it is
       // parked under the project and re-judged for THIS chat when "Continua"
