@@ -64,3 +64,13 @@ export function clearSnapshots(topicId?: string): number {
   return total;
 }
 
+
+/** The most recently assembled envelope across every topic, or null after a restart with no send yet. */
+export function latestSnapshot(): ContextEnvelope | null {
+  let best: ContextEnvelope | null = null;
+  for (const arr of store.values()) {
+    const last = arr[arr.length - 1];
+    if (last && (!best || last.diagnostics.assembledAt > best.diagnostics.assembledAt)) best = last;
+  }
+  return best;
+}
