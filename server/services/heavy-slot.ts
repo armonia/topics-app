@@ -38,6 +38,10 @@ export interface HeavySlotConfig {
   maxSlots: number;
   /** A second holder (and more) needs at least this much memory available. */
   memFloorGB: number;
+  /** Measured peak RAM of one heavy command (tests, build, preview). */
+  checkCostGB: number;
+  /** A fresh holder's RAM is not yet in `availableMemGB` for this long: its cost is counted on top. */
+  warmupMs: number;
   /** Even the first holder waits below this (the machine is swapping). */
   criticalMemGB: number;
   /** Extra holders are not admitted above this machine-wide CPU percentage. */
@@ -51,9 +55,11 @@ export interface HeavySlotConfig {
 }
 
 export const HEAVY_SLOT_DEFAULTS: HeavySlotConfig = {
-  maxSlots: 3,
+  maxSlots: 50,
   memFloorGB: 6,
   criticalMemGB: 1.5,
+  checkCostGB: 4,
+  warmupMs: 90_000,
   cpuCeilingPct: 85,
   leaseTtlMs: 90_000,
   maxRunMs: 60 * 60_000,
@@ -73,7 +79,7 @@ export type HeavySlotAnswer =
   | { state: "granted"; id: string; waitedMs: number }
   | { state: "waiting"; id: string; position: number; reason: string };
 
-export function admits(held: number, p: HeavyPressure, cfg: HeavySlotConfig): { ok: boolean; reason: string } {
+export function admits(held: number, p: HeavyPressure, cfg: HeavySlotConfig, warming = 0): { ok: boolean; reason: string } {
   if (held >= cfg.maxSlots) return { ok: false, reason: `${held} heavy commands already running` };
   if (p.availableMemGB != null && p.availableMemGB < cfg.criticalMemGB) {
     return { ok: false, reason: `memory critical (${p.availableMemGB.toFixed(1)} GB available)` };
@@ -86,6 +92,10 @@ export function admits(held: number, p: HeavyPressure, cfg: HeavySlotConfig): { 
   if (held === 0) return { ok: true, reason: "idle" };
   if (p.availableMemGB != null && p.availableMemGB < cfg.memFloorGB) {
     return { ok: false, reason: `memory low (${p.availableMemGB.toFixed(1)} GB available)` };
+  }
+  // Priced by the measured cost: the RAM left after the holders still ramping up and this one must stay above critical.
+  if (p.availableMemGB != null && p.availableMemGB - cfg.checkCostGB * (warming + 1) < cfg.criticalMemGB) {
+    return { ok: false, reason: `memory for ${held} checks already taken (${p.availableMemGB.toFixed(1)} GB available)` };
   }
   return { ok: true, reason: "room" };
 }
@@ -108,6 +118,13 @@ export function createHeavySlotBroker(deps: HeavySlotDeps, overrides: Partial<He
   const granted = new Map<string, number>();
   let seq = 0;
 
+  function warming(): number {
+    const t = deps.now();
+    let n = 0;
+    for (const l of held.values()) if (t - l.since < cfg.warmupMs) n++;
+    return n;
+  }
+
   function reap(): void {
     const t = deps.now();
     for (const [id, l] of held) {
@@ -126,7 +143,7 @@ export function createHeavySlotBroker(deps: HeavySlotDeps, overrides: Partial<He
   /** Admit from the head of the line while the verdict says yes (FIFO). */
   function drain(): void {
     while (line.length > 0) {
-      if (!admits(held.size, deps.pressure(), cfg).ok) return;
+      if (!admits(held.size, deps.pressure(), cfg, warming()).ok) return;
       const w = line.shift()!;
       const t = deps.now();
       held.set(w.id, { id: w.id, label: w.label, pid: w.pid, since: t, renewed: t });
@@ -162,7 +179,7 @@ export function createHeavySlotBroker(deps: HeavySlotDeps, overrides: Partial<He
         return { state: "granted", id: w.id, waitedMs };
       }
       const position = line.indexOf(w) + 1;
-      const head = admits(held.size, deps.pressure(), cfg);
+      const head = admits(held.size, deps.pressure(), cfg, warming());
       return { state: "waiting", id: w.id, position, reason: position > 1 ? `${position - 1} ahead in line` : head.reason };
     },
     renew(id) {
