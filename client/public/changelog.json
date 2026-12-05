@@ -1,5 +1,260 @@
 [
   {
+    "version": "2.5.66",
+    "date": "2026-12-05",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "WebKit install gets a deadline and a system-extractor fallback",
+          "en": "",
+          "scope": "preview",
+          "breaking": false
+        },
+        {
+          "it": "spawn deadline for the WebKit installer runner",
+          "en": "",
+          "scope": "preview",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "la soglia della cura del nodo muto sta sotto quella rossa di seats",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Baseline dup riallineata dopo il merge con main (5418)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Reorder the migrations manifest after the merge",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Spinner sulla tab aperta: requisito ATTN-17 e @covers del test",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "baseline di latenza separata per i nodi light, rosso non attribuibile annotato",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Stay-local sweep runs every self-check round; dispatcher pin expires after 6 hours",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Dispatcher mac-only pin is permanent again; only the sweep expires stale pins",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test that the stay-local sweep is a step of the self-check round",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Requisito spinner tab aperta: id ATTN-18",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Declare the requirement covered by the sweep wiring test",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Topics a riposo: meno CPU del server e misura che legge giusto il tempo CPU (#2373)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Smistamento backlog: il verdetto ask non sposta la card, prompt nella lingua della board",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Fine sotto-agente: chiusi i server wake=false rimasti orfani",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "commento riportato sopra il test giusto",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Rientra app-settings sotto le 800 righe dopo il riallineamento",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Foto della campanella a 375, 768, 1440 e 3440",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Foto della campanella a 3440",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "write D20 visual proof for 1 file(s)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "declare what the WebKit install test covers",
+          "en": "",
+          "scope": "preview",
+          "breaking": false
+        },
+        {
+          "it": "Misura a riposo: la memoria si legge sul footprint, non sulla RSS (#2381)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Baseline CI: la capacità di dispatch misura il tubo del runner a 1,61 ms",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "tasks-guards.ts a 813 righe con eccezione scritta (rilettura check PR, card 8a2fe7e4)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "col Mac sopra soglia il bash degli agenti nativi non esegue in locale suite e calcoli lunghi (decide offload-guard via hooks.json) (#2393)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "split dei job cron per il bundle ridotto (card a0a12e3b)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "disk-budget-check: keep 60 daily samples so growth per folder is measurable (#2397)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test dei gruppi: timeout 30 s per l'attesa di 10 s, così la barra esce 0",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Una voce del registro segue la sua card e si chiude con lei (T4)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "aggiorna durate shard dal nightly del 2026-12-05 [skip ci]",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "E2E loader tab progetto: lo spinner c'è anche sulla tab aperta",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "il numero di quota sulla riga del progetto porta l'icona Claude e il tooltip dice che sono punti Claude",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "allinea lo split del bundle ridotto alla seconda passata (14+5 candidati, 12 mac), barra non chiusa (card a0a12e3b)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Continua e lettura dei punti seguono il cambio di unità del limite di progetto",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "la corsa programmata scaduta senza partire torna in coda (cura missed-run)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Sonda heap: la corsa lunga sopravvive al ricarico della finestra",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Adozione gate check-names (spec-flow 0.10.0) (#2305)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "un 429 da limite di richieste aspetta la sonda gratuita, non rimanda il messaggio",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "minimatch 11.0.10 (GHSA-3924-r96c-gp9w)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Browser degli agenti sul PC: il server si collega al run-server di pw-remote (#2392)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "La chiusura della voce con la sua card gira anche nella lettura di hub-live (T4)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "la vista aperta dipende dai file toccati dal diff; senza vista, nessuna foto generica",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "esenta pickPreviewView dal cancello deadcode-prod",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Spec PREVIEW-VIEW-01 e @covers sul test della vista anteprima",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Fase risparmio: il messaggio scritto a mano in un progetto non lavorativo chiede conferma (#2413)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.65",
     "date": "2026-12-04",
     "sections": {
@@ -8,7 +263,67 @@
       "perf": [],
       "internal": [
         {
+          "it": "Open the Tools level straight to reach the Downloads list",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Visual proof of the denied-folder line in the Downloads list, from the CI shots",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Rimette verdi i cancelli: resolver dell'attenzione in un file a parte, baseline dup",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Baseline design: un bottone in più nella campanella (raw-control 12)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Name the probe file constant in English words",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Runner fissi: copia tra file system diversi accettata nel test, libssl-dev e pkg-config nel provisioning",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "update_task verso review: hook e sonda lenti non bloccano più la consegna (fail open con log)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Un elenco per ciò che aspetta una persona: DockCountMode in shared, bottone Apri unico (baseline non alzate), e2e della campanella e voce di prova visiva",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Abbassa la baseline dup a 5404 dopo il realign",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Commento e2e in inglese per il cancello lingua",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "update_task verso review: cattura lenta fuori dalla risposta, poi broadcast e fase dopo-consegna",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "update_task verso review: helper unico per cattura lenta, riallineato a main",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "update_task verso review: tipo del broadcast senza any",
           "en": "",
           "scope": null
         }
@@ -24,6 +339,11 @@
       "perf": [],
       "internal": [
         {
+          "it": "Rimisura dei check (test relay instabile sotto carico)",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "aggiorna durate shard dal nightly del 2026-12-04 [skip ci]",
           "en": "",
           "scope": "e2e",
@@ -31,6 +351,16 @@
         },
         {
           "it": "Rilancia la CI: rossi del runner (zip mancante, tempi del filesystem, latenza), non del codice",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "gate-coverage: tsc parte con il runtime corrente, non serve node nel PATH",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Rimisura CI: il banco latenze sul runner e' rumoroso",
           "en": "",
           "scope": null
         },
@@ -52,13 +382,33 @@
           "breaking": false
         },
         {
+          "it": "update_task verso review: tetto di 30s anche sulla ricerca del checkout, test sul ramo hook",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "la lista non scansiona le descrizioni quando ownerNames è vuoto (latenza rotta)",
           "en": "",
           "scope": null,
           "breaking": false
         },
         {
+          "it": "Say why a finished download is not in Downloads when macOS denies the folder",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "hub-tutto-in-topics: lo stato torna con la misura (C1 e C2 già fatti, R3 a 7 letture su 10)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Photograph the Downloads list when the folder is denied",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Upload the native Download menu shots so they can become its visual proof",
           "en": "",
           "scope": null
         },
@@ -69,6 +419,62 @@
         },
         {
           "it": "Rinomina variabile di test",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Residuo non committato, messo al sicuro dalla potatura",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "un elenco e un numero per ciò che aspetta una persona (needs-you, dockCount, finishedSeenAfterHours)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Collapse the phone drawer before opening the Downloads list from the pane title",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Freno in % : menu mostra il limite impostato, colonna Dashboard rinominata, notifica a due tasti con Allunga e unità nei testi, test del lettore impostazioni",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Lint e nomi",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Nome inglese nel test",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Pausa progetto: test a due finestre con un limite vero e Allunga",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Fold the phone drawer by tapping beside it, after the app is up",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Riallineo su main: baseline dup per i campi impostazioni specchiati, hook di patch impostazioni, helper di test",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "update_task verso review: tetto di 30s anche sulla cattura della consegna",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Open the app with the phone drawer folded instead of tapping around it",
           "en": "",
           "scope": null
         }
@@ -106,7 +512,24 @@
           "scope": null
         },
         {
+          "it": "photos of the consumption limit menu and Settings field at 375/1440/3440 (card 64b1f052)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "topics/unruly-acorn (card 3996520c) (#2173)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "e2e photos: a fresh project per test so «before» is really unconfigured (card 64b1f052)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "prova visiva per lo spinner sulla tab di progetto aperta",
           "en": "",
           "scope": null,
           "breaking": false
@@ -138,7 +561,17 @@
           "scope": null
         },
         {
+          "it": "Land e approve rileggono i check attuali della PR invece del verdetto salvato",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Test del budget per progetto: dichiara il requisito che copre (USAGE-32)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Il test di land col PR verde dichiara @covers e copre anche approve",
           "en": "",
           "scope": null
         },
@@ -149,6 +582,11 @@
         },
         {
           "it": "Aggiorna dompurify a 3.5.1 (avviso GHSA-qm7q-q8h9-jg8q, check:security rosso)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Alza dompurify per l'advisory che rendeva rossa la CI",
           "en": "",
           "scope": null
         },
@@ -169,6 +607,12 @@
           "scope": null
         },
         {
+          "it": "la cura del nodo muto scatta prima che la voce seats diventi rossa",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "Topics a riposo: server senza tre letture pesanti a ogni giro (#2304)",
           "en": "",
           "scope": null
@@ -185,12 +629,47 @@
           "scope": null
         },
         {
+          "it": "update_task verso review: i passi senza gamba (hook, sonda worktree) hanno un tetto di 30s e rispondono 409 ritentabile",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Requisito E2E-ISO-02 per la vita massima del server di prova",
           "en": "",
           "scope": null
         },
         {
+          "it": "Gabbia delle card: query WMI filtrata e scansione handle ogni 60 s, niente elenco completo ogni 5 s",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Baseline instance-strings: nomi di unita systemd (falsi positivi) di 713f89268b",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Cancello instance-strings: i nomi di unita systemd (x@y.service) non sono account",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Hook Bash: respinge grep -r su cartelle sopra 1 GB, memrecall passa",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Spec GREP-GUARD-01 per l'hook sul grep ricorsivo",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Cancello istanze: i nomi di unita systemd (x@y.service) non sono account",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Cancello stringhe d'istanza: le unità systemd con istanza non sono account",
           "en": "",
           "scope": null
         },
@@ -206,6 +685,16 @@
         },
         {
           "it": "Test vita massima: socket nella cartella di prova, niente scritture in /tmp",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Rilancia la CI: i rossi precedenti sono del runner (zip assente, budget tempo), non della cura",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Cancello delle card automatiche: il 409 è il default, chiave per causa della CI di main",
           "en": "",
           "scope": null
         },
@@ -243,10 +732,20 @@
           "scope": null
         },
         {
+          "it": "Instance-strings ratchet: systemd unit names are not accounts",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "any e lingua UI per i cancelli CI",
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Instance-strings: un nome di unita systemd non e' un account",
+          "en": "",
+          "scope": null
         },
         {
           "it": "un turno staccato finito senza conversazione non abbatte più il server",
@@ -277,6 +776,12 @@
           "scope": null
         },
         {
+          "it": "lo spinner di caricamento compare anche sulla tab di progetto aperta",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "il server Hetzner non compare due volte quando il servizio risponde lento (#2266)",
           "en": "",
           "scope": null,
@@ -292,6 +797,12 @@
           "it": "aggiorna durate shard dal nightly del 2026-12-03 [skip ci]",
           "en": "",
           "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "il caso tab di progetto aperta passa la prop selected, cosi' il test diventa rosso sul codice precedente",
+          "en": "",
+          "scope": null,
           "breaking": false
         }
       ]
@@ -461,6 +972,12 @@
       "perf": [],
       "internal": [
         {
+          "it": "handoverBy e' autodichiarato, lo dice il commento",
+          "en": "",
+          "scope": "schedule",
+          "breaking": false
+        },
+        {
           "it": "the process-run-command wait helper tolerates a loaded runner (8 s to 25 s)",
           "en": "",
           "scope": null,
@@ -591,7 +1108,19 @@
       ],
       "fixes": [
         {
+          "it": "un lavoro in prova non possiede il suo id (R33)",
+          "en": "",
+          "scope": "schedule",
+          "breaking": false
+        },
+        {
           "it": "wall-clock watchdog for scheduled commands, sleep included",
+          "en": "",
+          "scope": "schedule",
+          "breaking": false
+        },
+        {
+          "it": "uscita dall'ombra registrata con chi e perché, test MCP sui lavori in ombra (R33)",
           "en": "",
           "scope": "schedule",
           "breaking": false
@@ -605,6 +1134,11 @@
           "scope": null
         },
         {
+          "it": "Automation gate merges re-worded repeats; replay can assert expected born and merged ids",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Verifica di Topics: la riga della pausa di una board resta finché la macchina non risponde (letta da topics_check_paused_pins)",
           "en": "",
           "scope": null
@@ -614,6 +1148,16 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Il cancello unisce per somiglianza solo titoli lunghi e con gli stessi numeri",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test servers switch the automation gate off so e2e seeds with repeated titles are not merged",
+          "en": "",
+          "scope": null
         },
         {
           "it": "aggiorna durate shard dal nightly del 2026-12-01 [skip ci]",
@@ -784,6 +1328,12 @@
           "breaking": false
         },
         {
+          "it": "il test MCP in ombra dichiara cosa copre",
+          "en": "",
+          "scope": "schedule",
+          "breaking": false
+        },
+        {
           "it": "Taste floor lifts only sonnet/haiku, tighter taste words, not switchable by design",
           "en": "",
           "scope": null
@@ -856,7 +1406,17 @@
       "perf": [],
       "internal": [
         {
+          "it": "Keep the download fix in the native shell only: the denied-folder line in the Tauri-only panel needs a visual proof CI cannot shoot",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Rimbalzi automatici: i commenti api/mcp non azzerano il conto; niente riga di tetto indagini sulla card",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Automation gate starts as a warning; replay reads WAL copies and groups main-ci by its key",
           "en": "",
           "scope": null
         },
@@ -980,6 +1540,11 @@
       "perf": [],
       "internal": [
         {
+          "it": "Re-run CI: macos runners timed out (card 64b1f052)",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "measure PR verdict latency, give runners back outside the run's verdict",
           "en": "",
           "scope": null,
@@ -1002,10 +1567,25 @@
           "scope": null
         },
         {
+          "it": "Ceiling on automatic cards: repeats become comments, cures without a reason are refused",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Visual proof entries for the quota menu and settings section (card 64b1f052)",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "card-forma-minima, la barra arriva a chi lavora la card e le tabelle morte vanno via",
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Automation gate covers the reminder sync: one key per reminder",
+          "en": "",
+          "scope": null
         },
         {
           "it": "card-forma-minima T1: the card's bar reaches whoever works it",
@@ -1074,6 +1654,12 @@
           "it": "card-forma-minima: first of the details, and a red clause is work left",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "attesa del loader derivata dal tempo di tenuta del modello finto",
+          "en": "",
+          "scope": null,
+          "breaking": false
         },
         {
           "it": "Taste work inside a card starts on Opus: detect it from the sub-agent prompt",
@@ -1191,12 +1777,33 @@
           "scope": null
         },
         {
+          "it": "il commento non promette più la traduzione in streaming (card 78c94922)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "Reorder the migrations manifest after the merge",
           "en": "",
           "scope": null
         },
         {
           "it": "Register the task-model i18n leaves with the UI language scan",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Project limit as a share of the day's quota, with units and an unblock question with three buttons (card 7195a878)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Project limit share: remaining files",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Project limit: no row means no limit, warn when the day quota is unreadable (card 9a3d5e7b)",
           "en": "",
           "scope": null
         },
@@ -1225,6 +1832,11 @@
         },
         {
           "it": "Modelli Claude: un CLI trovato solo sul PATH si scansiona davvero (#2053)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Project quota menu: no row shows none chosen with the default only proposed; honest copy; warning throttled by the given clock (card 64b1f052)",
           "en": "",
           "scope": null
         },
@@ -1264,6 +1876,11 @@
           "scope": null
         },
         {
+          "it": "Mark readProjectLimits as test-only (dead-code gate)",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "topics/pristine-midge (card fbe1beb5) Renumber duplicate spec ids on realign (#2060)",
           "en": "",
           "scope": null,
@@ -1274,6 +1891,11 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Residuo non committato, messo al sicuro dalla potatura",
+          "en": "",
+          "scope": null
         },
         {
           "it": "Allow the keep-awake helper in the spawn-deadline list",
@@ -1374,6 +1996,11 @@
           "scope": null
         },
         {
+          "it": "Bundle baseline: total_assets al valore misurato su main (la cura toglie codice, la deriva viene da main)",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Pairing reuses the machine the server already knew; the boot hold skips the local row",
           "en": "",
           "scope": null
@@ -1399,6 +2026,12 @@
           "scope": null
         },
         {
+          "it": "il ragionamento si traduce all'apertura della riga, non in streaming",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "Nodes report free RAM and the overflow cuts their seats to it (posti-relativi T1)",
           "en": "",
           "scope": null
@@ -1416,6 +2049,11 @@
           "breaking": false
         },
         {
+          "it": "Regenerate migrations manifest after merge (card 64b1f052)",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Test that a refused pre-copy lookup reaches the switch report and the log",
           "en": "",
           "scope": null
@@ -1424,6 +2062,17 @@
           "it": "Fix two guard tests red on main's scheduled-jobs files",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "Stage browser downloads and deliver them to Downloads off the main thread",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "aspetta la fine del turno tenuto aperto dal modello finto",
+          "en": "",
+          "scope": null,
+          "breaking": false
         },
         {
           "it": "Sistema due guardie unit rosse ereditate da main (zona fissa, specchi di tipi)",
@@ -1441,6 +2090,11 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Move the download Finished tests out of browser_panes.rs to keep it under its size ceiling",
+          "en": "",
+          "scope": null
         },
         {
           "it": "Rigenera il manifest delle migration dopo il riporto",
@@ -1462,6 +2116,16 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Regenerate migrations manifest after second merge (card 64b1f052)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Fix move() destructuring in primary-switch precopy test (broken on main)",
+          "en": "",
+          "scope": null
         },
         {
           "it": "Fix server typecheck: destructure uploaded in primary-switch-precopy test",
@@ -1490,6 +2154,11 @@
           "scope": null
         },
         {
+          "it": "Project quota meter e2e: read the share of the limit the meter now shows (card 64b1f052)",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "precopy test: read uploaded from move()'s result object",
           "en": "",
           "scope": null
@@ -1501,6 +2170,11 @@
         },
         {
           "it": "Rename local to pass identifier-language gate",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Project quota meter e2e: Dashboard row reads the share used (card 64b1f052)",
           "en": "",
           "scope": null
         },
@@ -1662,6 +2336,11 @@
           "it": "Uno stop macchina su un turno vuoto di un lavoro programmato lascia la nota di stop: la ripresa al riavvio non rimanda il prompt",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "Tolto il frame orfano stream:reasoning_translation e provato che il handler non traduce in streaming (card 6c40f660)",
+          "en": "",
+          "scope": null
         }
       ]
     }
@@ -1810,6 +2489,11 @@
         },
         {
           "it": "Dà al beforeAll della porta chat un tetto di 60 s contro i rossi sotto carico",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Traduzione del ragionamento solo a riga aperta: niente piu chiamate per frase mentre il modello scrive (card 6c40f660)",
           "en": "",
           "scope": null
         },
