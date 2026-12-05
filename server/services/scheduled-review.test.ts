@@ -10,7 +10,7 @@ import { autoLandVerdict, scheduledReviewCmd, type AutoLandCard } from "./auto-l
 import { buildSensePrompt, claimedMainShas, diffIsClipped, newSenseNonce, parseSense, senseModelFor, splitDiff, threadLinesOf } from "./scheduled-review-sense";
 import { bouncesSinceHuman, scheduledBounceMessage } from "./red-bounce";
 import { MAX_DIFF_CHUNKS, reviewScheduled, scheduledReviewDue, type InspectionReport, type OutcomeRecord, type ScheduledReviewCard, type ScheduledReviewDeps, type SenseOptions, type SenseVerdict } from "./scheduled-review";
-import { judgeNoCode, type ThreadLine } from "./scheduled-review-nocode";
+import { judgeNoCode, touchesPeopleOrMoney, type ThreadLine } from "./scheduled-review-nocode";
 
 const NOW = Date.parse("2026-11-25T12:00:00Z");
 const hoursAgo = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
@@ -420,6 +420,15 @@ describe("scheduled review with reviewerCovers: a technical question always gets
     expect(calls.landAsked).toBe(0);
   });
 
+  test("a question of a class the board covers is the reviewer's to answer", async () => {
+    const { deps, calls } = harness(green, undefined, {
+      covers: () => ["decision"],
+      sense: async (_c, _f, o) => (o?.mustAnswer ? { kind: "answer", text: "Il primo disegno." } : { kind: "ok", note: "fine" }),
+    });
+    expect(await reviewScheduled(asking({ humanAsk: "Quale dei due disegni?", humanAskClass: "decision" }), deps)).toBe("answered");
+    expect(calls.answered).toEqual(["Il primo disegno."]);
+  });
+
   test("a question of a person's class is not forced into an answer", async () => {
     const seen: Array<SenseOptions | undefined> = [];
     const { deps } = harness(green, undefined, { covers: () => ["decision"], sense: async (_c, _f, o) => { seen.push(o); return { kind: "ok", note: "fine" }; } });
@@ -463,7 +472,7 @@ describe("scheduled review with reviewerCovers: a card with no branch and no com
   const empty = (over: Partial<ScheduledReviewCard> = {}) => card({ deliveryBranch: null, deliveryCommit: null, checksState: null, checksCommit: null, title: "Capire perché il job notturno è lento", description: "Una ricerca sul job di backup.", ...over });
   const proofThread: ThreadLine[] = [
     { role: "other", content: "La card è passata in review.", at: hoursAgo(3) },
-    { role: "agent", content: "Misurato: il job spende 40 s in git gc.\nVedi https://example.org/run/123 e server/jobs/backup.ts:88.", at: hoursAgo(4) },
+    { role: "agent", content: "Misurato: il job spende 40 s in git gc.\nProva: `bun run bench:backup` exit 0, run https://github.com/acme/repo/actions/runs/123.", at: hoursAgo(4) },
   ];
   const withThread = (thread: ThreadLine[], over: Partial<ScheduledReviewDeps> = {}) => {
     const closed: string[] = [];
@@ -480,7 +489,7 @@ describe("scheduled review with reviewerCovers: a card with no branch and no com
   test("proof written by the agent in the thread closes it, with no merge and no land", async () => {
     const { deps, calls, closed } = withThread(proofThread);
     expect(await reviewScheduled(empty(), deps)).toBe("closed");
-    expect(closed[0]).toContain("https://example.org/run/123");
+    expect(closed[0]).toContain("bench:backup");
     expect(calls.landAsked).toBe(0);
   });
 
@@ -517,15 +526,60 @@ describe("scheduled review with reviewerCovers: a card with no branch and no com
     expect(await reviewScheduled(empty(), withThread(proofThread, { closeWithProof: () => false }).deps)).toBe("held");
   });
 
+  test("an open technical question on a card with no delivery is answered by the reviewer; the reviewer may still say it is a person's", async () => {
+    const asked: Array<{ ask: string | null | undefined; o?: SenseOptions }> = [];
+    const answering = withThread([], { sense: async (c, _f, o) => { asked.push({ ask: c.humanAsk, o }); return { kind: "answer", text: "Usa una Map." }; } });
+    expect(await reviewScheduled(empty({ humanAsk: "Map o oggetto per la cache?" }), answering.deps)).toBe("answered");
+    expect(answering.calls.answered).toEqual(["Usa una Map."]);
+    expect(asked[0]).toMatchObject({ ask: "Map o oggetto per la cache?", o: { technicalAsk: true, mustAnswer: true } });
+    // A question of a person's class, or one the reviewer hands back, stays with a person.
+    expect(await reviewScheduled(empty({ humanAsk: "Va bene il colore?", humanAskClass: "visual" }), withThread([]).deps)).toBe("person");
+    const handedBack = withThread([], { sense: async () => ({ kind: "person", why: "it is a taste", class: "decision" }) });
+    expect(await reviewScheduled(empty({ humanAsk: "Quale dei due?" }), handedBack.deps)).toBe("person");
+    expect(handedBack.calls.answered).toEqual([]);
+  });
+
+  test("the agent's own question block in the thread is put to the reviewer the same way", async () => {
+    const seen: string[] = [];
+    const { deps, calls } = withThread([{ role: "agent", content: "Fatto il ricontrollo.\n```question\nTengo il vecchio nome del file?\n```", at: hoursAgo(4) }], {
+      sense: async (c) => { seen.push(c.humanAsk ?? ""); return { kind: "answer", text: "Sì, tienilo." }; },
+    });
+    expect(await reviewScheduled(empty(), deps)).toBe("answered");
+    expect(seen).toEqual(["Tengo il vecchio nome del file?"]);
+    expect(calls.answered).toEqual(["Sì, tienilo."]);
+  });
+
   test("without a list the card is left alone", async () => {
     const h = harness({ kind: "green", tested: [] }, undefined, { thread: async () => proofThread });
     expect(await reviewScheduled(empty(), h.deps)).toBe("skipped");
   });
 
+  test("proof is a command with its exit 0, a commit id named as such, or a link to a PR or a CI run: nothing looser", () => {
+    const decide = (content: string) => judgeNoCode({ title: "Ricerca", description: "", humanAsk: "", thread: [{ role: "agent", content, at: hoursAgo(4) }], reviewAt: hoursAgo(3) }).kind;
+    expect(decide("Prova: `bun run check:deadcode` exit 0")).toBe("close");
+    expect(decide("Il fix è nel commit 9ccd9091a2 su main.")).toBe("close");
+    expect(decide("Vedi https://github.com/acme/repo/actions/runs/123")).toBe("close");
+    // Claims: a bare link, a PR number, a file and line, a date that looks like a number, a question block.
+    expect(decide("Vedi https://example.org/run/123")).toBe("agent");
+    expect(decide("La PR #161 è pronta e verde.")).toBe("agent");
+    expect(decide("Guarda server/jobs/backup.ts:88")).toBe("agent");
+    expect(decide("Chiusa il 20261125 con 1234567 righe in main.")).toBe("agent");
+    expect(decide("```question\nChiudo?\n```")).toBe("person");
+  });
+
+  test("the long description alone does not send a card to a person, a title or a strong signal in it does", () => {
+    const base = { title: "Deduplicare i file bin", humanAsk: "" };
+    expect(touchesPeopleOrMoney({ ...base, description: "Contesto: i messaggi WhatsApp dei clienti passano di qui." })).toBeNull();
+    expect(touchesPeopleOrMoney({ ...base, description: "Il rimborso costa 40 €." })).toBe("money");
+    expect(touchesPeopleOrMoney({ ...base, description: "Esporta i dati personali del cliente." })).toBe("people");
+    expect(touchesPeopleOrMoney({ ...base, title: "Scrivere ai clienti", description: "" })).toBe("people");
+    expect(touchesPeopleOrMoney({ ...base, humanAsk: "Rimborso al cliente?", description: "" })).toBe("money");
+  });
+
   test("judgeNoCode reads the words of the card, not only the thread", () => {
     const base = { title: "Ricerca", description: "", humanAsk: "", thread: proofThread, reviewAt: hoursAgo(3) };
     expect(judgeNoCode(base).kind).toBe("close");
-    expect(judgeNoCode({ ...base, description: "Il fornitore chiede un pagamento anticipato" }).kind).toBe("person");
+    expect(judgeNoCode({ ...base, description: "Il fornitore chiede un anticipo di 500 € entro venerdì" }).kind).toBe("person");
     expect(judgeNoCode({ ...base, thread: [{ role: "agent", content: "fatto" }] }).kind).toBe("agent");
   });
 });
@@ -550,7 +604,7 @@ describe("scheduled review: every outcome is recorded with its reason", () => {
 
   test("a card with no delivery is recorded with no commit", async () => {
     const rows: OutcomeRecord[] = [];
-    const { deps } = harness({ kind: "green", tested: [] }, undefined, { covers: () => ["decision"], record: (e) => { rows.push(e); }, thread: async () => [{ role: "agent", content: "Vedi https://example.org/x", at: hoursAgo(4) }], closeWithProof: () => true });
+    const { deps } = harness({ kind: "green", tested: [] }, undefined, { covers: () => ["decision"], record: (e) => { rows.push(e); }, thread: async () => [{ role: "agent", content: "Prova: `bun run bench:backup` exit 0", at: hoursAgo(4) }], closeWithProof: () => true });
     await reviewScheduled(card({ deliveryBranch: null, deliveryCommit: null, title: "Ricerca" }), deps);
     expect(rows[0]).toMatchObject({ commit: null, outcome: "closed" });
   });
