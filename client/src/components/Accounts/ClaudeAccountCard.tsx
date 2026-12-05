@@ -18,7 +18,7 @@ import { capInput, weekElapsedPct, type AccountCommand, type ClaudeAccount, type
 import type { AccountTrail, BoardAccount } from '../../lib/accountInsights';
 import { BUTTON, Bar, CHIP, CHIP_TONE, CardHead, CardShell, ICON_BUTTON, MenuItem, type Run, type Tr } from './accountCardParts';
 import type { Clock } from './useAccountClock';
-import { AccessAndSpend, BoardExtras, TrailLegend, WindowTrail } from './AccountInsights';
+import { AccessAndSpend, ApiCredit, BoardExtras, TrailLegend, WindowTrail } from './AccountInsights';
 
 /** The priority's own steps: smaller than a command button, beside the number. */
 const STEP_BUTTON = 'inline-flex h-5 w-5 items-center justify-center rounded-xs border border-app-border-light bg-elevated text-app-text-secondary hover:bg-app-hover hover:text-app-text disabled:opacity-50 coarse:h-8 coarse:w-8';
@@ -79,6 +79,8 @@ export function ClaudeCard({ account: a, trail, readAt, board, money, run, clock
       {board && <BoardExtras board={board} />}
       {!a.fiveH && !a.week && <div className="mt-1 text-app-text-secondary" data-testid="account-no-windows">{tr(a.dormant ? 'accounts.dormant' : 'accounts.noLimits')}</div>}
       <div className={`mb-2.25 mt-1 min-h-4.25 leading-snug tabular-nums ${a.state === 'expired' ? DANGER_TEXT : 'text-app-text-secondary'}`} data-testid="account-caption">{caption}</div>
+      {/* The credit is a reserve beside the plan: after the window's own sentence, not between its forecast and it. */}
+      {board?.api && <ApiCredit credit={board.api} />}
       {notes.map((n) => (
         <div key={n.key} className={`mb-1.5 leading-snug ${n.bad ? DANGER_TEXT : WARNING_TEXT}`} data-testid="account-note" data-note={n.key}>{n.text}</div>
       ))}
