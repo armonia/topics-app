@@ -48,7 +48,10 @@ export function appendToLogBuffer(buf: LogBuffer, text: string, maxBytes: number
   const parts = chunk.split("\n");
   const tail = parts.pop() ?? "";
   if (whole && tail) parts.push(tail);
-  buf.pendingLine = whole ? "" : tail;
+  // A line that never ends (a progress bar redrawn with `\r` only) used to grow
+  // here without any cap, since only finished lines are pruned. Its newest
+  // `maxBytes` are what a reader wants to see (card da047643).
+  buf.pendingLine = whole ? "" : tail.length > maxBytes ? tail.slice(-maxBytes) : tail;
   if (parts.length > 0) {
     for (const line of parts) buf.outputBytes += line.length;
     buf.output.push(...parts);
