@@ -2,6 +2,7 @@ import type { Page, BrowserContext, Browser } from "playwright-core";
 import { loadPlaywrightCore } from "./lib/playwright-loader";
 import { discoverChromiumEngines, pickChromiumEngine, type ChromiumEngine } from "./browser-chromium-sidecar";
 import { browserReapable } from "./lib/browser-idle-reap";
+import { connectBrowserOnPc, remoteBrowserEnabled } from "./lib/browser-remote-pc";
 import { rewriteDomEventResources } from "./lib/dom-resource-rewrite";
 import { pushNetworkEntry, completeNetworkEntry, type NetworkEntry } from "./browser-network-log";
 import { existsSync, mkdirSync, writeFileSync, readFileSync, statSync, readdirSync } from "fs";
@@ -771,6 +772,18 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
       throw new Error(`Chromium executable not found. Tried:\n  ${tried.join("\n  ")}`);
     }
 
+    // The PC first (server/lib/browser-remote-pc.ts); the Mac only if it is unreachable, logged.
+    const onPc = remoteBrowserEnabled() && !opts.chromiumPath
+      ? await connectBrowserOnPc(pw, {
+          headless: true,
+          args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage", ...HEADLESS_AUTOMATION_ARGS],
+        })
+      : null;
+    if (onPc) {
+      browser = onPc;
+      console.log("[BrowserService] Chromium connected on the PC (pw-remote run-server)");
+    } else {
+    if (remoteBrowserEnabled() && !opts.chromiumPath) console.warn("[BrowserService] PC unreachable: launching Chromium on the Mac (see ~/.cache/offload/pw-offload.log)");
     console.log(`[BrowserService] Chromium path: ${chromiumPath}`);
     browser = await pw.chromium.launch({
       executablePath: chromiumPath,
@@ -807,6 +820,7 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
       ],
     });
     console.log(`[BrowserService] Chromium launched (CDP port: ${cdpPort})`);
+    }
     // A launch is a use: the reaper must not read the clock of the previous one.
     lastActivityAt = Date.now();
     // A fresh process starts in the normal band whatever the previous one was.

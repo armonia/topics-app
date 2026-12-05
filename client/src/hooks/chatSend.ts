@@ -192,7 +192,7 @@ export function useSendPipeline(ctx: SendPipelineCtx) {
       // went nowhere, or into that row.
       streamMessageIdRef.current.begin(sessionKey, placeholderId);
 
-      const chatRequest: ChatRequest = { sessionKey, messages: apiMessages, clientMessageId: idemKey };
+      const chatRequest: ChatRequest = { sessionKey, messages: apiMessages, clientMessageId: idemKey, origin: 'composer' };
       if (options?.fastMode) chatRequest.fastMode = true;
       if (options?.provider) chatRequest.provider = options.provider;
       if (options?.model) chatRequest.model = options.model;
