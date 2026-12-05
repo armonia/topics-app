@@ -222,6 +222,12 @@ export interface ChatRequest {
    * non rispedire. Con la chiave si rispedisce sempre, e decide il server.
    */
   clientMessageId?: string;
+  /**
+   * Who started this send: `composer` = a message the person typed by hand in the
+   * app. The server asks the saving-phase question (`services/saving-hold.ts`) only
+   * for this mark; every other sender (wake, cron, channel, agent) leaves it out.
+   */
+  origin?: 'composer';
 }
 
 // ============ Providers ============
