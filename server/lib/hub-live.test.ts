@@ -5,6 +5,7 @@
  * @covers HUBBR-02
  */
 import { describe, expect, test } from "bun:test";
+import { createWaitingStore } from "../attention/waiting-items";
 import { createHubLive, HUB_LIVE_EVERY, HUB_LIVE_PATHS, HUB_LIVE_TOPICS, type HubLiveFrame } from "./hub-live";
 
 const N = HUB_LIVE_TOPICS.length;
@@ -253,5 +254,22 @@ describe("HUBBR-02: hub live data on the WebSocket", () => {
     await Bun.sleep(30);
     fast.stop();
     expect(h.calls()).toBe(0);
+  });
+
+  test("the attesa frame drops an item whose card left review, with no /api/needs-you read", async () => {
+    let card = { status: "review", waits: true };
+    const waiting = createWaitingStore({ cardOf: () => card });
+    waiting.open({ tipo: "vista", title: "look", link: "#task=card-abc-123" });
+    const frames: HubLiveFrame[] = [];
+    const live = createHubLive({
+      waiting, base: () => "http://hub", broadcast: (f) => frames.push(f), hasClients: () => true, intervalMs: 15_000,
+      fetchImpl: (async () => new Response(JSON.stringify({ items: [] }), { status: 200 })) as unknown as typeof fetch,
+    });
+    await live.tick();
+    const waitingFrame = () => frames.filter((f) => f.topic === "attesa").at(-1)!.data as { items: unknown[] };
+    expect(waitingFrame().items).toHaveLength(1);
+    card = { status: "done", waits: false };
+    await live.tick();
+    expect(waitingFrame().items).toHaveLength(0);
   });
 });

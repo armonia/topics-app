@@ -414,7 +414,15 @@ export function startProcessExitWakes(d: ProcessExitWakeDeps): void {
   for (const r of waiting.splice(0)) schedule(d, r);
 }
 
-/** @internal Every wake scheduled so far has settled. For tests. */
-export async function processExitWakesIdle(): Promise<void> {
+/**
+ * @internal Every wake scheduled so far has settled. For tests. With a topic id
+ * only that topic's chain is awaited: a wake stuck on another topic's open turn
+ * must not hold a test that has nothing to do with it.
+ */
+export async function processExitWakesIdle(topicId?: string): Promise<void> {
+  if (topicId !== undefined) {
+    while (chains.has(topicId)) await chains.get(topicId);
+    return;
+  }
   while (chains.size) await Promise.all([...chains.values()]);
 }
