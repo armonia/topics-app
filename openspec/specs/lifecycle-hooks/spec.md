@@ -183,3 +183,16 @@ with the same words after an answer.
 - **GIVEN** a `turn-end` hook that asks to continue at every turn
 - **WHEN** three hook continuations have run in a row
 - **THEN** the fourth request SHALL be ignored and logged, and no fourth row SHALL be written
+
+### Requirement: HOOKS-05 — A pre-tool hook can rewrite the tool's input
+A `pre-tool` hook that exits 0 printing one JSON object with
+`hookSpecificOutput.updatedInput` (an object) SHALL make the tool run with that
+input, and the next `pre-tool` hook SHALL read it as `tool_input`. Topics SHALL
+run `pre-tool` hooks with `TOPICS_HOOK_REWRITE=1` in their environment. Any
+other stdout SHALL leave the input unchanged. The permission verdict SHALL be
+taken on the original input.
+
+#### Scenario: The offload guard puts the browser preload in front of a node command
+- **GIVEN** a `pre-tool` hook that prints `{"hookSpecificOutput":{"updatedInput":{"command":"export NODE_OPTIONS=--require=/p.cjs\nnode shot.mjs"}}}`
+- **WHEN** a native agent runs `bash` with `node shot.mjs`
+- **THEN** the command executed SHALL be the rewritten one
