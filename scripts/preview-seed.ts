@@ -27,7 +27,11 @@
  * Kanban spec: KANBAN-126.
  */
 
+import { NO_RELEVANT_PAGE, type PreviewView } from "../shared/preview-view";
+
 export interface PreviewSeedIo {
+  /** An existing empty folder the board view may register as its example project. */
+  projectDir?: string;
   /** Calls the preview server through its own http api. Throws when the answer is not ok. */
   api(method: string, path: string, body?: unknown): Promise<unknown>;
   /** Publishes the page the manager should photograph, as an app path. */
@@ -51,9 +55,17 @@ function topicIdOf(answer: unknown): string | null {
  * Creates the example topic, announces its page, then fills it. Returns the
  * topic id. Throws only when there is nothing to photograph at all.
  */
-export async function seedPreviewData(io: PreviewSeedIo): Promise<string> {
+export async function seedPreviewData(io: PreviewSeedIo, view: PreviewView | null = "chat"): Promise<string | null> {
   const log = io.log ?? ((line: string) => console.log(line));
   await io.api("PUT", "/api/app-settings", { firstRunDoneAt: new Date().toISOString() });
+
+  // No view to open means no relevant photo: say so, never fall back to the
+  // generic example chat (55 of 253 shots were that same picture).
+  if (view === null) {
+    io.announce(NO_RELEVANT_PAGE);
+    log("▸ no view matches the diff: no relevant photo");
+    return null;
+  }
 
   // The topic is STANDALONE (no `projectPath`): the deep link opens it in a
   // detached window, and there a project-bound topic is never promoted to its
@@ -64,8 +76,14 @@ export async function seedPreviewData(io: PreviewSeedIo): Promise<string> {
 
   // ANNOUNCED HERE, not at the end: from this line on there is a real page to
   // photograph, whatever happens to the example messages below.
-  io.announce(`/?topic=${id}`);
-  log(`▸ example topic ready, page announced (topic ${id})`);
+  // `chat` is the detached window (`?topic=`: chat only, sidebar closed). Every
+  // other view opens the topic IN the app (`/topic/<id>`), where the sidebar
+  // and the tab bar are drawn; the board gets its own deep link below.
+  if (view === "chat") io.announce(`/?topic=${id}`);
+  else if (view !== "board") io.announce(`/topic/${id}`);
+  log(`▸ example topic ready, view ${view} (topic ${id})`);
+
+  if (view === "board") await seedBoard(io, log);
 
   for (const content of EXAMPLE_MESSAGES) {
     try {
@@ -75,4 +93,23 @@ export async function seedPreviewData(io: PreviewSeedIo): Promise<string> {
     }
   }
   return id;
+}
+
+const EXAMPLE_TASKS = ["Example task in progress", "Example task waiting for review", "Example task to do"];
+
+/** An example project with a few cards, announced as the first card's deep link. Best effort. */
+async function seedBoard(io: PreviewSeedIo, log: (line: string) => void): Promise<void> {
+  if (!io.projectDir) { log("▸ board view: no folder for the example project"); return; }
+  try {
+    const project = (await io.api("POST", "/api/projects", { name: "Example project", path: io.projectDir })) as { id?: unknown };
+    if (typeof project?.id !== "string") throw new Error("project id missing in the answer");
+    let first: string | null = null;
+    for (const text of EXAMPLE_TASKS) {
+      const task = (await io.api("POST", `/api/boards/${project.id}/tasks`, { text })) as { id?: unknown };
+      if (!first && typeof task?.id === "string") first = task.id;
+    }
+    if (first) io.announce(`/task/${first}`);
+  } catch (err) {
+    log(`▸ board seed skipped: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
