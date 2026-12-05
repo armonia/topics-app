@@ -8,6 +8,7 @@
  * history, or a project with no limit and no spend. With spend but no limit it
  * shows the points alone, in the neutral tone.
  */
+import { ClaudeIcon } from '../Shared/ClaudeIcon';
 import { useT } from '../../hooks/useT';
 import { useProjectQuota } from '../../hooks/useProjectQuota';
 import { useProjectPause } from '../../hooks/useProjectPause';
@@ -18,6 +19,10 @@ import { ON_FILL_TEXT_SOFT } from '../../lib/selectionStyles';
 
 
 const TONE_INK: Record<QuotaTone, string> = { ok: 'text-app-text-faint/70', warn: WARNING_TEXT, over: DANGER_TEXT };
+
+/** The Claude mark before the number: the quota is the Claude plan's, so the bare figure names its service. */
+const METER_ICON = 9;
+const icon = <ClaudeIcon size={METER_ICON} className="mr-0.5 inline-block align-[-1px]" />;
 
 export function ProjectQuotaMeter({ projectPath, onFill }: { projectPath: string; onFill?: boolean }) {
   const tr = useT();
@@ -49,7 +54,7 @@ export function ProjectQuotaMeter({ projectPath, onFill }: { projectPath: string
         title={tr('projectQuota.meterNoLimit', { points: spent })}
         className={`ml-0.5 flex-shrink-0 text-mini leading-none tabular-nums ${onFill ? ON_FILL_TEXT_SOFT : TONE_INK.ok}`}
       >
-        {spent}
+        {icon}{spent}
       </span>
     );
   }
@@ -63,7 +68,7 @@ export function ProjectQuotaMeter({ projectPath, onFill }: { projectPath: string
       title={tr('projectQuota.meterShare', { used, points: formatPoints(measured), limit: formatPoints(row.limit) })}
       className={`ml-0.5 flex-shrink-0 text-mini leading-none tabular-nums ${onFill ? ON_FILL_TEXT_SOFT : TONE_INK[tone]}`}
     >
-      {used}%
+      {icon}{used}%
     </span>
   );
 }
