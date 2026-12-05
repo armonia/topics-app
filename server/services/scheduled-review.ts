@@ -26,13 +26,24 @@
  * keeps holding. What a person must judge (a place `personPlace` names) is never
  * decided here. The rule is off by default (`scheduledReviewMinutes`, 0).
  *
+ * A board may also list the classes the reviewer COVERS (`reviewerCovers`, empty by default: then nothing
+ * below applies and the pass is exactly the one above). With a list:
+ *   - a "person" verdict of a covered class is decided by the reviewer (ok or reject), not passed on;
+ *     money, real people and the CI's judge stay a person's even when listed;
+ *   - a diff too large to read whole is judged in pieces (all must be ok) or sent back to be split, never
+ *     handed to a person; a technical question always gets an answer;
+ *   - a board with no bar is judged by merge-tree and sense (the land stays a gesture: it is asked as ever);
+ *   - a card with no branch and no commit closes only on proof in the thread (`scheduled-review-nocode.ts`);
+ *   - every outcome is recorded with its reason (`record`).
+ *
  * Pure decisions and injected doors: the checkout, the test run and the model
  * are the router's, so the bar of this module is a test with no git.
  * `ai_review_reminded_at` is the stamp of the last pass, as the review
  * reminder already used it: a card is looked at again only after the interval.
  */
 import { personPlace, sameCommit } from "./auto-land";
-import { asksOnlyApproval, type PersonPath } from "../../shared/workflow";
+import { asksOnlyApproval, effectiveReviewerCovers, type PersonPath } from "../../shared/workflow";
+import { judgeNoCode, type ThreadLine } from "./scheduled-review-nocode";
 
 export interface ScheduledReviewCard {
   id: string;
@@ -52,7 +63,29 @@ export interface ScheduledReviewCard {
   sentBackOnCommit?: boolean;
   /** The bar already holds the pass's clearing row for this commit: tests and sense are not run again. */
   judgedCommit?: boolean;
+  /** The class the agent declared for its question (`human_ask_class`). */
+  humanAskClass?: string | null;
+  /** The card's own words, for the card with no delivery. */
+  title?: string;
+  description?: string;
+  /** The board declares a bar (a check of its own, or a row on the card). `false` = nothing could ever be green. */
+  boardHasBar?: boolean;
 }
+
+/** What one call of the reviewer model is asked beyond the plain judgement. */
+export interface SenseOptions {
+  /** Piece `index` (1-based) of `of`: the diff does not fit whole. */
+  chunk?: { index: number; of: number };
+  /** The reviewer said "person" for this covered class: it must now say ok or reject. */
+  mustDecide?: string;
+  /** The agent's question is technical: the verdict is an answer. */
+  technicalAsk?: boolean;
+  /** Only the answer to the question is wanted now. */
+  mustAnswer?: boolean;
+}
+
+/** One row of the record of outcomes. */
+export interface OutcomeRecord { taskId: string; commit: string | null; outcome: ScheduledReviewOutcome; reason: string; at: string }
 
 /** A failed test: the file always, the test name when the runner said it. */
 export interface TestFailure { file: string; test?: string }
@@ -77,8 +110,8 @@ export type SenseVerdict =
   | { kind: "reject"; why: string }
   /** A technical question the agent put to a person, answered by the reviewer. */
   | { kind: "answer"; text: string }
-  /** What only a person can judge (spend, public, irreversible, real people, a UI to look at). */
-  | { kind: "person"; why: string }
+  /** What only a person can judge (spend, public, irreversible, real people, a UI to look at); `class` is the one the reviewer names. */
+  | { kind: "person"; why: string; class?: string }
   | { kind: "unmeasured"; why: string };
 
 export interface ScheduledReviewDeps {
@@ -95,7 +128,15 @@ export interface ScheduledReviewDeps {
   /** Why this very commit was already sent back by a pass (an agent redelivering it unchanged), or `null`. */
   bouncedBefore(card: ScheduledReviewCard): string | null;
   /** The sense review: one model session for this one card. */
-  sense(card: ScheduledReviewCard, files: readonly string[]): Promise<SenseVerdict>;
+  sense(card: ScheduledReviewCard, files: readonly string[], options?: SenseOptions): Promise<SenseVerdict>;
+  /** The classes this board's reviewer covers (`reviewerCovers`); absent or empty = the pass is the plain one. */
+  covers?(projectId: string): readonly string[];
+  /** In how many pieces the delivery's diff is read: 1 = whole, 0 = it cannot be cut small enough; `null` = could not tell (read as whole). */
+  diffChunks?(card: ScheduledReviewCard): Promise<number | null>;
+  /** The card's thread for a card with no delivery; `null` = could not read it. */
+  thread?(card: ScheduledReviewCard): Promise<ThreadLine[] | null>;
+  /** Write one outcome of a pass in the table of outcomes. */
+  record?(entry: OutcomeRecord): void;
   turnIsLive(card: ScheduledReviewCard): boolean;
   /** Send the card back to its agent with `why`; `true` = it left review. */
   bounce(card: ScheduledReviewCard, why: string): boolean;
@@ -107,20 +148,27 @@ export interface ScheduledReviewDeps {
   land(card: ScheduledReviewCard): Promise<boolean>;
   /** Close a card whose delivery is already on origin/main, with git's proof and no merge; `true` = it closed. */
   close(card: ScheduledReviewCard, proof: string): boolean;
+  /** Close a card with no delivery on the proof written in its thread, no merge; `true` = it closed. */
+  closeWithProof?(card: ScheduledReviewCard, proof: string): boolean;
   /** Write the stamp of this pass. */
   stamp(card: ScheduledReviewCard, atIso: string): void;
   /** One line for a card left alone for a reason somebody should see. */
   log?(line: string): void;
 }
 
-export type ScheduledReviewOutcome = "skipped" | "bounced" | "answered" | "landed" | "held" | "unmeasured" | "person";
+/** `closed` = a card with no delivery closed on the proof in its thread. */
+export type ScheduledReviewOutcome = "skipped" | "bounced" | "answered" | "landed" | "held" | "unmeasured" | "person" | "closed";
+
+/** The most pieces a diff is cut in: each is a model call against the day's cap. */
+export const MAX_DIFF_CHUNKS = 4;
 
 const short = (commit: string) => commit.slice(0, 8);
 
 /** Is this card due for a pass at `nowMs`? Pure: age and stamp only. */
-export function scheduledReviewDue(card: ScheduledReviewCard, nowMs: number, everyMinutes: number, opts: { immediate?: boolean } = {}): boolean {
+export function scheduledReviewDue(card: ScheduledReviewCard, nowMs: number, everyMinutes: number, opts: { immediate?: boolean; noDelivery?: boolean } = {}): boolean {
   if (everyMinutes <= 0 || card.status !== "review") return false;
-  if (!card.deliveryBranch || !card.deliveryCommit) return false;
+  // A card with no branch and no commit is due only where the board covers it (`noDelivery`); one with half a delivery never is.
+  if (!(opts.noDelivery && !card.deliveryBranch && !card.deliveryCommit) && (!card.deliveryBranch || !card.deliveryCommit)) return false;
   const every = everyMinutes * 60_000;
   const since = (iso: string | null) => (iso ? nowMs - Date.parse(iso) : Number.POSITIVE_INFINITY);
   const sincePass = since(card.lastPassAt);
@@ -147,35 +195,99 @@ export function redeliveryMessage(commit: string, earlier: string): string {
   return `Ripasso a orario su \`${short(commit)}\`: è lo stesso commit già rimandato, senza modifiche. Il rosso resta: ${earlier} Cambia il codice, non rimettere in review lo stesso commit.`;
 }
 
+/** What a diff too large to be cut small enough tells the agent. */
+export function splitMessage(commit: string, chunks: number): string {
+  const how = chunks === 0 ? "un singolo file supera da solo ciò che il revisore legge" : `servirebbero ${chunks} pezzi di lettura, più del massimo di ${MAX_DIFF_CHUNKS}`;
+  return `Ripasso a orario su \`${short(commit)}\`: la consegna è troppo grande per essere giudicata (${how}). Spezzala in più consegne più piccole, una per ambito, e rimetti in review la prima.`;
+}
+
+/** What a card with no delivery and no proof in its thread tells the agent. */
+export function noProofMessage(): string {
+  return "Ripasso a orario: questa card non ha né ramo né commit e nel thread non c'è una prova di ciò che hai fatto. Scrivi la prova (un link, l'uscita di un comando, un riferimento a file e riga o un commit) e rimettila in review; se il lavoro richiede codice, consegnalo.";
+}
+
+interface Pass { outcome: ScheduledReviewOutcome; reason: string }
+const pass = (outcome: ScheduledReviewOutcome, reason = ""): Pass => ({ outcome, reason });
+
 /** One card's pass. The caller has already checked `scheduledReviewDue`. */
 export async function reviewScheduled(card: ScheduledReviewCard, deps: ScheduledReviewDeps, now: Date = new Date()): Promise<ScheduledReviewOutcome> {
-  const outcome = await passOnCard(card, deps, now);
-  if (outcome !== "skipped" && card.deliveryCommit) deps.log?.(`[scheduled-review] ${card.id.slice(0, 8)} ${short(card.deliveryCommit)} ${outcome}`);
+  const { outcome, reason } = await passOnCard(card, deps, now);
+  if (outcome === "skipped") return outcome;
+  if (card.deliveryCommit) deps.log?.(`[scheduled-review] ${card.id.slice(0, 8)} ${short(card.deliveryCommit)} ${outcome}`);
+  try { deps.record?.({ taskId: card.id, commit: card.deliveryCommit, outcome, reason: reason.slice(0, 400), at: now.toISOString() }); }
+  catch (e) { deps.log?.(`[scheduled-review] ${card.id.slice(0, 8)} esito non registrato: ${String(e)}`); }
   return outcome;
 }
 
-async function passOnCard(card: ScheduledReviewCard, deps: ScheduledReviewDeps, now: Date): Promise<ScheduledReviewOutcome> {
+type Sensed = SenseVerdict | { kind: "split"; why: string; chunks: number };
+
+/**
+ * The sense review of a board that covers classes: the diff in as many pieces as it takes (all must be ok), a
+ * "person" of a covered class decided by the reviewer, a technical question always answered. A diff no cut can
+ * make readable comes back as `split`, never as a person's.
+ */
+async function senseCovered(card: ScheduledReviewCard, files: readonly string[], deps: ScheduledReviewDeps, covered: readonly string[]): Promise<Sensed> {
+  const decide = effectiveReviewerCovers(covered);
+  const ask = (card.humanAsk ?? "").trim();
+  const technical = !!ask && !asksOnlyApproval(ask) && (!card.humanAskClass || card.humanAskClass === "technical");
+  const chunks = (await deps.diffChunks?.(card).catch(() => null)) ?? 1;
+  if (chunks === 0 || chunks > MAX_DIFF_CHUNKS) return { kind: "split", why: "the diff cannot be read whole nor in pieces", chunks };
+  const one = async (o: SenseOptions): Promise<SenseVerdict> => {
+    const v = await deps.sense(card, files, o);
+    if (v.kind === "person" && v.class && decide.includes(v.class)) return deps.sense(card, files, { ...o, mustDecide: v.class });
+    return v;
+  };
+  const notes: string[] = [];
+  for (let i = 1; i <= chunks; i++) {
+    const v = await one({ chunk: { index: i, of: chunks }, ...(technical ? { technicalAsk: true } : {}) });
+    if (v.kind !== "ok") return v;
+    notes.push(v.note);
+  }
+  if (technical) {
+    const v = await one({ chunk: { index: 1, of: chunks }, technicalAsk: true, mustAnswer: true });
+    if (v.kind === "answer" || v.kind === "reject" || v.kind === "unmeasured") return v;
+    return { kind: "person", why: "a technical question the reviewer did not answer" };
+  }
+  return { kind: "ok", note: chunks === 1 ? notes[0]! : `giudicata in ${chunks} pezzi: ${notes.join(" | ")}`.slice(0, 400) };
+}
+
+/** A card in review with no branch and no commit: closed only on the proof in its thread, never when the words or a person say otherwise. */
+async function passNoDelivery(card: ScheduledReviewCard, deps: ScheduledReviewDeps, now: Date): Promise<Pass> {
+  if (!deps.thread || deps.turnIsLive(card)) return pass("skipped");
+  deps.stamp(card, now.toISOString());
+  const thread = await deps.thread(card).catch(() => null);
+  if (!thread) return pass("unmeasured", "the thread could not be read");
+  const d = judgeNoCode({ title: card.title ?? "", description: card.description ?? "", humanAsk: card.humanAsk ?? "", thread, reviewAt: card.reviewAt });
+  if (d.kind === "person") return pass("person", d.why);
+  if (d.kind === "agent") return deps.bounce(card, noProofMessage()) ? pass("bounced", d.why) : pass("person", `${d.why}; the send-back is exhausted`);
+  return deps.closeWithProof?.(card, d.proof) ? pass("closed", d.proof) : pass("held", "the close was refused");
+}
+
+async function passOnCard(card: ScheduledReviewCard, deps: ScheduledReviewDeps, now: Date): Promise<Pass> {
   const commit = card.deliveryCommit;
-  if (!commit) return "skipped";
+  const covered = deps.covers?.(card.projectId) ?? [];
+  if (!commit) return covered.length > 0 && !card.deliveryBranch ? passNoDelivery(card, deps, now) : pass("skipped");
+  // A board that covers classes and declares no bar has nothing that could ever be green: merge-tree and sense decide.
+  const noBar = covered.length > 0 && card.boardHasBar === false && (card.checksState === null || card.checksState === "unknown");
   // Only a commit the bar already cleared is judged: a running, missing or red bar belongs to the other doors.
-  if (card.checksState !== "pass" || !sameCommit(card.checksCommit, commit)) return "skipped";
-  if (deps.turnIsLive(card)) return "skipped";
+  if (!noBar && (card.checksState !== "pass" || !sameCommit(card.checksCommit, commit))) return pass("skipped");
+  if (deps.turnIsLive(card)) return pass("skipped");
   // Every pass is stamped before it starts, whatever it ends in: an unmeasured card, a held land or a person's card
   // is looked at again after the interval, never at the next beat (a pass runs git and tests).
   deps.stamp(card, now.toISOString());
   const files = await deps.files(card).catch(() => null);
-  if (files === null) return "unmeasured";
+  if (files === null) return pass("unmeasured", "git could not list the delivery's files");
   const extra = deps.personPaths(card.projectId);
   const place = files.map((f) => personPlace(f, extra)).find((p) => p !== null);
-  if (place) return "person";
+  if (place) return pass("person", `the delivery touches ${place}`);
 
   const earlier = deps.bouncedBefore(card);
-  if (earlier) { return deps.bounce(card, redeliveryMessage(commit, earlier)) ? "bounced" : "skipped"; }
+  if (earlier) return deps.bounce(card, redeliveryMessage(commit, earlier)) ? pass("bounced", "the same commit delivered again after a red") : pass("skipped");
 
   const claims = await deps.falseMainClaims(card).catch(() => null);
   if (claims && claims.length > 0) {
     const why = `Ripasso a orario su \`${short(commit)}\`: dici che ${claims.slice(0, 5).join(", ")} è già su main, ma origin/main non ha quel commit. Consegna il lavoro invece di dichiararlo fatto.`;
-    return deps.bounce(card, why) ? "bounced" : "skipped";
+    return deps.bounce(card, why) ? pass("bounced", "a claim of already on main that origin/main does not bear out") : pass("skipped");
   }
 
   // `null` is "could not tell", never "no": the card then goes through the ordinary review below.
@@ -183,30 +295,32 @@ async function passOnCard(card: ScheduledReviewCard, deps: ScheduledReviewDeps, 
   // A card sent back on this very commit asked for more work than the commit holds: being on main does not close it.
   if (onMain === true && !card.sentBackOnCommit) {
     const ask = (card.humanAsk ?? "").trim();
-    if (ask && !asksOnlyApproval(ask)) return "person";
+    if (ask && !asksOnlyApproval(ask)) return pass("person", "the card carries a question");
     deps.clear(card, "il commit consegnato è già contenuto in origin/main (git merge-base --is-ancestor)");
-    return deps.close(card, `\`${short(commit)}\` è già contenuto in origin/main (git merge-base --is-ancestor): niente da fondere`) ? "landed" : "held";
+    return deps.close(card, `\`${short(commit)}\` è già contenuto in origin/main (git merge-base --is-ancestor): niente da fondere`) ? pass("landed", "already on origin/main") : pass("held", "the close was refused");
   }
 
   // The verdict on this commit is already a row of the bar (the land was held): ask the land again, run nothing.
   if (card.judgedCommit) {
     const ask = (card.humanAsk ?? "").trim();
-    if (ask && !asksOnlyApproval(ask)) return "person";
-    return (await deps.land(card)) ? "landed" : "held";
+    if (ask && !asksOnlyApproval(ask)) return pass("person", "the card carries a question");
+    return (await deps.land(card)) ? pass("landed", "the land was asked again") : pass("held", "the land verdict still refuses");
   }
 
   const report = await deps.inspect(card, files).catch((e): InspectionReport => ({ kind: "unmeasured", why: String(e) }));
-  if (report.kind === "unmeasured") { deps.log?.(`[scheduled-review] ${card.id.slice(0, 8)} non misurata: ${report.why}`); return "unmeasured"; }
-  if (report.kind !== "green") { return deps.bounce(card, scheduledReviewMessage(commit, report)) ? "bounced" : "skipped"; }
+  if (report.kind === "unmeasured") { deps.log?.(`[scheduled-review] ${card.id.slice(0, 8)} non misurata: ${report.why}`); return pass("unmeasured", report.why); }
+  if (report.kind !== "green") return deps.bounce(card, scheduledReviewMessage(commit, report)) ? pass("bounced", report.kind === "red" ? "tests red" : "conflict with main") : pass("skipped");
 
-  const sense = await deps.sense(card, files).catch((e): SenseVerdict => ({ kind: "unmeasured", why: String(e) }));
-  if (sense.kind === "unmeasured") { deps.log?.(`[scheduled-review] ${card.id.slice(0, 8)} senso non misurato: ${sense.why}`); return "unmeasured"; }
-  if (sense.kind === "person") { deps.log?.(`[scheduled-review] ${card.id.slice(0, 8)} a una persona: ${sense.why}`); return "person"; }
-  if (sense.kind === "reject") return deps.bounce(card, `Ripasso a orario su \`${short(commit)}\`: ${sense.why}`) ? "bounced" : "skipped";
-  if (sense.kind === "answer") return deps.answer(card, sense.text) ? "answered" : "skipped";
+  const sense: Sensed = await (covered.length > 0 ? senseCovered(card, files, deps, covered) : deps.sense(card, files))
+    .catch((e): SenseVerdict => ({ kind: "unmeasured", why: String(e) }));
+  if (sense.kind === "unmeasured") { deps.log?.(`[scheduled-review] ${card.id.slice(0, 8)} senso non misurato: ${sense.why}`); return pass("unmeasured", sense.why); }
+  if (sense.kind === "split") return deps.bounce(card, splitMessage(commit, sense.chunks)) ? pass("bounced", "the delivery is too large: sent back to be split") : pass("held", "the delivery is too large and the send-back was refused");
+  if (sense.kind === "person") { deps.log?.(`[scheduled-review] ${card.id.slice(0, 8)} a una persona: ${sense.why}`); return pass("person", sense.class ? `${sense.class}: ${sense.why}` : sense.why); }
+  if (sense.kind === "reject") return deps.bounce(card, `Ripasso a orario su \`${short(commit)}\`: ${sense.why}`) ? pass("bounced", sense.why) : pass("skipped");
+  if (sense.kind === "answer") return deps.answer(card, sense.text) ? pass("answered", "a technical question answered") : pass("skipped");
   // A question the reviewer did not answer stays with the person who was asked.
   const ask = (card.humanAsk ?? "").trim();
-  if (ask && !asksOnlyApproval(ask)) return "person";
+  if (ask && !asksOnlyApproval(ask)) return pass("person", "the card carries a question");
   deps.clear(card, sense.note);
-  return (await deps.land(card)) ? "landed" : "held";
+  return (await deps.land(card)) ? pass("landed", sense.note) : pass("held", "the land verdict refuses");
 }
