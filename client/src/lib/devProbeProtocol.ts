@@ -88,6 +88,19 @@ export async function readProbeArming(flagKey: string): Promise<Record<string, u
   }
 }
 
+/**
+ * Any ui-state key as the opening snapshot carried it, or undefined. A long
+ * probe run reads its own previous result here to resume after a reload.
+ */
+export async function readProbeSnapshot(key: string): Promise<unknown> {
+  try {
+    armingSnapshot ??= loadArmingSnapshot();
+    return (await armingSnapshot)[key];
+  } catch {
+    return undefined;
+  }
+}
+
 /** True only if the ui-state flag exists and says `{"armed": true}`. */
 export async function readProbeFlag(flagKey: string): Promise<boolean> {
   return (await readProbeArming(flagKey)) !== null;
