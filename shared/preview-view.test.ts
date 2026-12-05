@@ -1,3 +1,6 @@
+/**
+ * @covers PREVIEW-VIEW-01
+ */
 import { describe, expect, it } from "bun:test";
 import { pickPreviewView } from "./preview-view";
 
