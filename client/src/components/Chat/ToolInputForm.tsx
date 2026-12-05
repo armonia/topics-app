@@ -5,10 +5,11 @@ import { clearAskDraft, readAskDraft, writeAskDraft } from './askDraft';
 import { readRecommendation } from './questionAnswers';
 import { HelpCircle, Send, ChevronRight, ArrowRight } from 'lucide-react';
 import type { ToolUserResponse, UserInputSchema, AskUserQuestionItem } from '../../types';
-import { isPlanApprovalSchema, PLAN_EDIT_KEY } from '../../../../shared/plan-decision';
+import { isActionsPanel, isPlanApprovalSchema, PLAN_EDIT_KEY } from '../../../../shared/plan-decision';
 import { Select } from '../Shared/Select';
 import { OptionImage, QuestionImages } from './AskImages';
 import { Spinner } from '../Shared/Spinner';
+import { ActionsPanel } from './ActionsPanel';
 
 /** Extract a human-readable message from a rejected submit. `onSubmit`
  *  rejects with `{ status, message }` on HTTP errors, but a thrown Error or
@@ -77,6 +78,20 @@ export function ToolInputForm({ schema, onSubmit, toolCallId, planText }: Props)
       setSubmitting(false);
     }
   };
+
+  // --- Branch 0: panel of actions (saving-phase hold) ---
+  // One question, its options are buttons: a click answers. None of the forms'
+  // scaffolding below (no radios, no "Other", no send button, no draft); the
+  // panel keeps its own pressed state and inline error.
+  if (isActionsPanel(schema) && schema.kind === 'questions') {
+    return (
+      <ActionsPanel
+        item={schema.questions[0]!}
+        toolCallId={toolCallId}
+        onSubmit={onSubmit}
+      />
+    );
+  }
 
   // --- Branch 1: questions (Claude SDK AskUserQuestion) ---
   if (schema.kind === 'questions') {
