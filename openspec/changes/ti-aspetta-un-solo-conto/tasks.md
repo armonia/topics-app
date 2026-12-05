@@ -18,7 +18,7 @@ Lo stato di una traccia lo dice il suo comando in `specs/acceptance.md`, non la 
 - [ ] 3.1 `GET /api/needs-you`: card di tutte le board, voci del registro e attese di chat, con key, motivo, classe, scadenza, link.
 - [ ] 3.2 Impostazione `dockCount` (`lit` | `needs-you`, default `lit`): Dock, tray, PWA e badge del push contano l'elenco.
 - [ ] 3.3 `finishedSeenAfterHours` (default 0, cioè mai): un finito senza domanda più vecchio passa a visto; una domanda vera non scade.
-- [ ] 3.4 Assorbe la card 16f94cc2: i promemoria futuri e le card bloccate stanno in fondo alla colonna, l'orizzonte è un'impostazione di board.
+- [ ] 3.4 Assorbe la card 16f94cc2: niente piega «più avanti» né orizzonte: i promemoria futuri e le card bloccate stanno in fondo alla colonna, visibili, col chip che dice perché.
 
 ## T4 Una cosa, una riga
 - [ ] 4.1 Una voce che nomina una card aperta riceve `taskId` alla nascita. Nell'elenco vince la card.

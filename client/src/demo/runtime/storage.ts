@@ -5,6 +5,7 @@
  * named next to each write. */
 import { projectLayoutKey, projectPanesKey } from "../../../../shared/project-keys";
 import type { LandingSeed } from "../scenario";
+import { BOARD_PRESET_STORAGE_KEY } from "../../components/Board/taskFilter";
 
 const GRID_KEY = "topics-panel-grid-layout"; // usePanelGridPersistence: bare = default space
 
@@ -25,6 +26,8 @@ export function seedLocalStorage(seed: LandingSeed): void {
   }
   setLocal("theme", JSON.stringify(seed.theme)); // useServerState('theme', { localStorageKey: 'theme' })
   setLocal("app-settings", JSON.stringify(seed.settings)); // lib/settings STORAGE_KEY
+  // The demo board opens on «All»: the canned cards are nobody's question, so «For you» would draw none.
+  setLocal(BOARD_PRESET_STORAGE_KEY, "all");
   setLocal("topics-sidebar-state", JSON.stringify(seed.sidebar)); // useSidebarState STORAGE_KEY
 }
 

@@ -1,5 +1,45 @@
 [
   {
+    "component": "client/src/components/Board/Card.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/DeferredRow.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/KanbanBoardPane.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/OriginFilterBar.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
     "component": "client/src/components/Sidebar/BellRows.tsx",
     "widths": { "375": "proof/375.jpg", "768": "proof/768.jpg", "1440": "proof/1440.jpg", "3440": "proof/3440.jpg" },
     "reference": "The bell's «Decide» group gains rows from the needs-you list (reason chip, due time, Open). The «Open» button of the automation, place and task rows is now one shared piece, so the older rows look as before."
