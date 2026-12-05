@@ -26,7 +26,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 export interface BudgetEntry { match?: unknown; priority?: unknown; label?: unknown }
-export interface BudgetsDoc { risparmio?: unknown; projects?: Record<string, BudgetEntry> }
+export interface BudgetsDoc { risparmio?: unknown; projects?: Record<string, BudgetEntry> } // allow-non-english: key of the shared budgets.json file
 
 /** The words that count as the proceed button when typed in the composer (same list as the hook). */
 export const CONFIRM_WORDS: readonly string[] = ["procedi", "si", "sì", "ok", "vai"];
