@@ -33,6 +33,8 @@
  * sample every five minutes (see `samplingPlan`). Every sample also carries
  * `detached`, the subtrees that left the document and are still alive
  * (`lib/detachedCensus.ts`), which is the half of the DOM `dom` cannot see.
+ * A long run is not one-shot: it survives reloads of the window that started
+ * it until its deadline (see `planRun`); a sample with `boot: true` marks a reload.
  *
  * Ogni campione porta anche un CENSIMENTO DEL DOM (`dom`): quanti `<svg>` sono
  * vivi e sotto quale `data-testid` stanno. I proprietari registrati dicono chi
@@ -41,7 +43,7 @@
  */
 
 import { collectFeatureWeights } from './featureWeight';
-import { readProbeArming, writeProbeState } from './devProbeProtocol';
+import { readProbeArming, readProbeSnapshot, writeProbeState } from './devProbeProtocol';
 import { DetachedTracker, observeDetached, type DetachedReport } from './detachedCensus';
 
 const FLAG_KEY = 'dev-heap-probe';
@@ -169,6 +171,87 @@ export function heapSnapshot(): { dom: DomCensus; owners: Record<string, HeapRep
   return { dom: domCensus(), owners: collectHeapReport() };
 }
 
+interface ProbeSample {
+  at: string;
+  /** True on the first sample after a reload resumed the run: the detached tracker starts empty again. */
+  boot?: boolean;
+  dom: DomCensus;
+  detached: DetachedReport;
+  owners: Record<string, HeapReport>;
+}
+
+const WINDOW_ID_KEY = 'topics.devHeapProbe.window';
+
+/**
+ * Which window owns a long run. sessionStorage survives a reload of the same
+ * webview and is not shared with other windows or the phone, so the run goes
+ * on in the window that started it and nowhere else.
+ */
+function probeWindowId(): string {
+  try {
+    const known = sessionStorage.getItem(WINDOW_ID_KEY);
+    if (known) return known;
+    const id = Math.random().toString(36).slice(2, 10);
+    sessionStorage.setItem(WINDOW_ID_KEY, id);
+    return id;
+  } catch {
+    return 'unknown';
+  }
+}
+
+export type RunPlan =
+  | { action: 'skip' }
+  | { action: 'finish'; flag: { armed: false } }
+  | {
+      action: 'run';
+      flag: Record<string, unknown>;
+      everyMs: number;
+      samples: number;
+      until?: number;
+      resumed: boolean;
+      series: ProbeSample[];
+    };
+
+/**
+ * What a window does with the arming flag it found at boot.
+ *
+ * A SHORT run (fifteen minutes or less) is one-shot as before: the flag goes
+ * back to `armed:false` at once, so a reload never starts a second run.
+ *
+ * A LONG run is a DEADLINE, not a one-shot. Card 17fede3d: a run armed for 180
+ * minutes stopped after 30, because the window reloaded once and the one-shot
+ * flag was already off, so three hours of use were never measured in one
+ * piece. Now the first window to see the flag writes `until` and its own id
+ * into it; after a reload that same window finds the flag still armed, keeps
+ * the series it had written, and goes on until `until`. Any other window
+ * (a second desktop window, the phone) leaves the run alone.
+ */
+export function planRun(arming: Record<string, unknown>, previous: unknown, windowId: string, now: number): RunPlan {
+  const plan = samplingPlan(arming.minutes);
+  if (plan.everyMs === SAMPLE_EVERY_MS) {
+    return { action: 'run', flag: { armed: false }, everyMs: plan.everyMs, samples: plan.samples, resumed: false, series: [] };
+  }
+  const owner = typeof arming.owner === 'string' ? arming.owner : null;
+  const until = typeof arming.until === 'number' ? arming.until : null;
+  if (owner !== null && owner !== windowId) return { action: 'skip' };
+  if (until === null) {
+    const deadline = now + (plan.samples - 1) * plan.everyMs;
+    return {
+      action: 'run',
+      flag: { ...arming, until: deadline, owner: windowId },
+      everyMs: plan.everyMs,
+      samples: plan.samples,
+      until: deadline,
+      resumed: false,
+      series: [],
+    };
+  }
+  if (now >= until) return { action: 'finish', flag: { armed: false } };
+  const prev = previous as { until?: unknown; series?: unknown } | undefined;
+  const series = prev?.until === until && Array.isArray(prev.series) ? (prev.series as ProbeSample[]) : [];
+  return { action: 'run', flag: arming, everyMs: plan.everyMs, samples: plan.samples, until, resumed: true, series };
+}
+
 /**
  * Avvia la sonda se armata. Ritorna una funzione di stop idempotente.
  *
@@ -188,27 +271,36 @@ export function initDevHeapProbe(): () => void {
 
   (window as unknown as { __topicsHeapSnapshot?: typeof heapSnapshot }).__topicsHeapSnapshot = heapSnapshot;
 
-  void readProbeArming(FLAG_KEY).then((arming) => {
+  void Promise.all([readProbeArming(FLAG_KEY), readProbeSnapshot(RESULT_KEY)]).then(([arming, previous]) => {
     if (!arming || stopped) return;
-    void writeProbeState(FLAG_KEY, { armed: false }); // one-shot: mai due giri di fila
-    const plan = samplingPlan(arming.minutes);
+    const run = planRun(arming, previous, probeWindowId(), Date.now());
+    if (run.action === 'skip') return;
+    void writeProbeState(FLAG_KEY, run.flag);
+    if (run.action === 'finish') return;
     const tracker = new DetachedTracker();
     stopObserver = observeDetached(document.body, tracker);
-    const series: { at: string; dom: DomCensus; detached: DetachedReport; owners: Record<string, HeapReport> }[] = [];
-    let n = 0;
+    const series = run.series;
+    let boot = run.resumed;
+    let finished = false;
+    const finish = (): void => {
+      finished = true;
+      if (timer) clearInterval(timer);
+      timer = null;
+      stopObserver?.();
+      stopObserver = null;
+      if (run.until !== undefined) void writeProbeState(FLAG_KEY, { armed: false });
+    };
     const tick = (): void => {
-      series.push({ at: new Date().toISOString(), dom: domCensus(), detached: tracker.report(), owners: collectHeapReport() });
-      n += 1;
-      void writeProbeState(RESULT_KEY, { samples: n, everyMs: plan.everyMs, series });
-      if (n >= plan.samples && timer) {
-        clearInterval(timer);
-        timer = null;
-        stopObserver?.();
-        stopObserver = null;
-      }
+      const sample: ProbeSample = { at: new Date().toISOString(), dom: domCensus(), detached: tracker.report(), owners: collectHeapReport() };
+      if (boot) sample.boot = true;
+      boot = false;
+      series.push(sample);
+      void writeProbeState(RESULT_KEY, { samples: series.length, everyMs: run.everyMs, until: run.until, series });
+      const done = run.until !== undefined ? Date.now() + run.everyMs > run.until : series.length >= run.samples;
+      if (done) finish();
     };
     tick();
-    timer = setInterval(tick, plan.everyMs);
+    if (!finished) timer = setInterval(tick, run.everyMs);
   });
 
   return () => {
