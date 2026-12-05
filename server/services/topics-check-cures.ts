@@ -278,6 +278,8 @@ export function createCures(deps: CureDeps) {
       const problems: { p: Problem; state: CardState }[] = [];
       for (const raw of problemsOf(sample, t, curedAtOf(sample))) {
         if (detached.has(raw.taskId) && (raw.cause === "offline" || raw.cause === "seats" || raw.cause === "hung-node")) continue;
+        // A working card with no open run is shown in the voice and left where it is: a live agent may hold it.
+        if (raw.cause === "working-idle") continue;
         const state = read(raw.taskId);
         // A bounce is only a problem for a card that is still waiting in todo.
         if (!state || (raw.cause === "bounce" && state.task.status !== "todo")) continue;
