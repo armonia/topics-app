@@ -8,7 +8,8 @@
  */
 import { describe, expect, test } from 'bun:test';
 import {
-  attributionVerdict, boardAccountFor, loginBroken, orphanBoardAccounts, readAccountTrails, readBoardAccounts, readProxyHealth,
+  attributionVerdict, boardAccountFor, loginBroken, orphanBoardAccounts, readAccountTrails, readArchivedAccounts, readBoardAccounts, readProxyHealth,
+  reserveKeysSay,
 } from './accountInsights';
 
 const NOW = 1_800_000_000_000;
@@ -77,5 +78,42 @@ describe('HUBBR-10: accounts and quotas past the bars', () => {
     expect(boardAccountFor(list, 'codex', 'lavoro@example.com')).toBeNull();
     expect(orphanBoardAccounts(list, [{ provider: 'claude', names: ['lavoro@example.com'] }]).map((b) => b.account)).toEqual(['vecchio@example.com']);
     expect(readBoardAccounts({ error: 'down' })).toEqual([]);
+  });
+});
+
+describe('the plan\'s API credit, the subscription, the archive and the reserve keys', () => {
+  const board = {
+    accounts: [
+      { provider: 'claude', email: 'uno@example.com', api: { left: 199.85, granted: 200, expiresAt: '2026-12-12T00:00:00Z', daysLeft: 6, expiring: true, hint: 'scade il 12/12' } },
+      { provider: 'claude', email: 'due@example.com', api: { icon: 'key-round', value: '$0', right: 'nessun credito', tone: 'mut' } },
+      { provider: 'muse', name: 'Muse', subscription: { state: 'expired', say: 'Spento dal 05/12: abbonamento scaduto', endsAt: null } },
+      { provider: 'codex', email: 'codex@example.com', subscription: { state: 'paused', say: '?' } },
+    ],
+    archived: [{ id: 'auto-1-20261205-120000', name: 'auto-1', label: 'vecchio@example.com', archivedAt: 1796500000000 }, { name: 'senza-id' }],
+    reserveKeys: { say: 'Riserva: solo ad abbonamenti finiti.', keys: [] },
+  };
+  const list = readBoardAccounts(board);
+
+  test('a credit with something granted, its end as a time and the warning of its last 7 days', () => {
+    expect(list[0].api).toEqual({ left: 199.85, granted: 200, expiresAtMs: Date.parse('2026-12-12T00:00:00Z'), daysLeft: 6, expiring: true, hint: 'scade il 12/12' });
+  });
+
+  test('the hub\'s «no credit» row is no credit', () => {
+    expect(list[1].api).toBeNull();
+  });
+
+  test('a subscription the hub knows; a state it does not name reads as unknown', () => {
+    expect(list[2].subscription).toEqual({ state: 'expired', say: 'Spento dal 05/12: abbonamento scaduto', endsAtMs: null });
+    expect(list[3].subscription).toBeNull();
+  });
+
+  test('the archived accounts, only those with an id; an old hub without the field has none', () => {
+    expect(readArchivedAccounts(board)).toEqual([{ id: 'auto-1-20261205-120000', label: 'vecchio@example.com', archivedAtMs: 1796500000000 }]);
+    expect(readArchivedAccounts({ accounts: [] })).toEqual([]);
+  });
+
+  test('the reserve keys\' sentence, when the hub has one', () => {
+    expect(reserveKeysSay(board)).toBe('Riserva: solo ad abbonamenti finiti.');
+    expect(reserveKeysSay({})).toBeNull();
   });
 });

@@ -471,7 +471,8 @@ export function oneDecimal(n: number, locale: string): string {
 }
 
 export type AccountCommand =
-  | { kind: 'switch' | 'refresh' | 'remove'; name: string }
+  | { kind: 'switch' | 'refresh' | 'archive'; name: string }
+  | { kind: 'restore'; id: string }
   | { kind: 'priority'; name: string; priority: number }
   | { kind: 'enabled'; name: string; enabled: boolean }
   | { kind: 'cap'; name: string; fiveH: number | null; sevenD: number | null }
@@ -493,14 +494,18 @@ const BY = 'topics';
 
 /**
  * The request behind each command. The account commands go to the Claude
- * proxy; the unlock and the background stop to the hub, the only writes the
- * hub takes from here.
+ * proxy; the unlock, the background stop and the archive of an account to the
+ * hub.
  */
 export function commandRequest(c: AccountCommand): CommandRequest {
   const sb = (p: string) => `/api/switchboard/${p}`;
   switch (c.kind) {
-    case 'switch': case 'refresh': case 'remove':
+    case 'switch': case 'refresh':
       return { path: sb(c.kind), method: 'POST', body: { name: c.name } };
+    // Not the proxy's `remove`, which deletes the login for good: the hub moves the
+    // account's files to an archive, so a banned or retired account can come back.
+    case 'archive': return { path: '/api/hub/accounts/archive', method: 'POST', body: { name: c.name } };
+    case 'restore': return { path: '/api/hub/accounts/restore', method: 'POST', body: { id: c.id } };
     case 'priority': return { path: sb('priority'), method: 'POST', body: { name: c.name, priority: c.priority } };
     case 'enabled': return { path: sb('account-enabled'), method: 'POST', body: { name: c.name, enabled: c.enabled } };
     case 'cap': return { path: sb('account-cap'), method: 'POST', body: { name: c.name, fiveH: c.fiveH, sevenD: c.sevenD } };

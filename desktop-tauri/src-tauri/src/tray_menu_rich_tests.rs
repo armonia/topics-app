@@ -402,6 +402,7 @@ fn tray_dump_of_the_real_menu() {
         machines: read("machines"),
         primary_machines: read("machines"),
         trust: read("trust"),
+        profiles: read("profiles"),
         backup: read("backup"),
         backup_set: read("backup").is_some(),
         memory_sync: read("memory-sync"),

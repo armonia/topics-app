@@ -187,9 +187,17 @@ export function BoardExtras({ board: b }: { board: BoardAccount }) {
         </div>
       )}
       {b.windows.map((w) => (
-        <Bar key={w.key} label={w.label} pct={Math.round(w.used)} mark={w.mark} testId="account-bar-extra"
-          markTitle={w.key === 'day' && w.mark !== null ? tr('accounts.bar.day', { pct: w.mark }) : undefined} />
+        <div key={w.key}>
+          <Bar label={w.label} pct={Math.round(w.used)} mark={w.mark} testId="account-bar-extra"
+            markTitle={w.key === 'day' && w.mark !== null ? tr('accounts.bar.day', { pct: w.mark }) : undefined} />
+          {w.key.startsWith('model:') && (w.reset || w.note) && (
+            <div className={`${UNDER_BAR} text-mini tabular-nums text-app-text-secondary`} data-testid="account-model-reset">
+              {w.reset ? tr('accounts.model.resets', { when: w.reset }) : w.note}
+            </div>
+          )}
+        </div>
       ))}
+      {b.api && <ApiCredit credit={b.api} />}
       {b.bonus && (
         <>
           <Bar label={tr('accounts.bonus')} pct={b.bonus.used} testId="account-bar-bonus" />
@@ -202,6 +210,33 @@ export function BoardExtras({ board: b }: { board: BoardAccount }) {
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+/** «$199.85» / «$199,85»: credits are small sums, the cents matter. */
+function dollars(v: number, locale: string): string {
+  return `$${v.toLocaleString(locale === 'en' ? 'en-GB' : 'it-IT', { minimumFractionDigits: v % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 })}`;
+}
+
+/**
+ * The API credit of the plan: spent of granted on the bar, what is left and
+ * when it ends under it, and «riserva» because the work never spends it. In its
+ * last 7 days the end turns into a warning; nothing invites to spend it.
+ */
+function ApiCredit({ credit: c }: { credit: NonNullable<BoardAccount['api']> }) {
+  const tr = useT();
+  const locale = useLocale();
+  const spent = Math.min(100, Math.max(0, Math.round((1 - c.left / c.granted) * 100)));
+  const end = c.expiresAtMs === null ? null : new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'it-IT', { day: '2-digit', month: '2-digit' }).format(c.expiresAtMs);
+  const ends = end === null ? null : c.expiring && c.daysLeft !== null ? tr('accounts.api.expiringIn', { date: end, n: c.daysLeft }) : tr('accounts.api.ends', { date: end });
+  return (
+    <div data-testid="account-api" data-expiring={c.expiring ? 'true' : 'false'} title={hubProse(c.hint, locale) ?? undefined}>
+      <Bar label={tr('accounts.api')} pct={spent} testId="account-bar-api" />
+      <div className={`${UNDER_BAR} flex flex-wrap items-center gap-x-1.5 text-mini tabular-nums text-app-text-secondary`}>
+        <span className="inline-flex items-center gap-1.5">{tr('accounts.api.left', { left: dollars(c.left, locale), granted: dollars(c.granted, locale) })}<span className={`${CHIP} ${CHIP_TONE.quiet} ml-0 h-4 px-1`} title={tr('accounts.api.reserveHint')}>{tr('accounts.api.reserve')}</span></span>
+        {ends && <span className={c.expiring ? `inline-flex items-center gap-1 whitespace-nowrap font-semibold ${WARNING_TEXT}` : 'whitespace-nowrap'} data-testid="account-api-ends">{c.expiring && <AlertTriangle size={11} aria-hidden="true" />}{ends}</span>}
+      </div>
     </div>
   );
 }
@@ -259,11 +294,16 @@ export function LoginCard({ board: b }: { board: BoardAccount }) {
   const tr = useT();
   const locale = useLocale();
   const name = ['claude', 'codex', 'muse'].includes(b.provider) ? tr(`accounts.provider.${b.provider}`) : b.provider;
-  const say = b.access ? hubProse(b.access.say, locale) : null;
+  // A subscription that ended says so before the login: nobody logs back into a plan that is over.
+  const ended = b.subscription !== null && b.subscription.state !== 'active' ? b.subscription : null;
+  const say = ended ? hubProse(ended.say, locale) : b.access ? hubProse(b.access.say, locale) : null;
+  const chip = ended
+    ? <span className={`${CHIP} ${CHIP_TONE.bad}`} data-testid="metered-subscription" data-state={ended.state}>{tr(`accounts.chip.sub.${ended.state}`)}</span>
+    : <span className={`${CHIP} ${CHIP_TONE[loginBroken(b) ? 'bad' : 'quiet']}`}>{hubProse(b.state.text, locale) ?? tr('accounts.login.chip')}</span>;
   return (
     <CardShell current={false} testId="login-card" data={{ provider: b.provider, account: b.account, login: b.access?.state ?? '' }}>
-      <CardHead name={name} plan={b.account} chip={<span className={`${CHIP} ${CHIP_TONE[loginBroken(b) ? 'bad' : 'quiet']}`}>{hubProse(b.state.text, locale) ?? tr('accounts.login.chip')}</span>} />
-      <div className={`mb-2.25 min-h-4.25 leading-snug ${loginBroken(b) ? DANGER_TEXT : 'text-app-text-secondary'}`}>{say ?? tr('accounts.login.caption')}</div>
+      <CardHead name={name} plan={b.account} chip={chip} />
+      <div className={`mb-2.25 min-h-4.25 leading-snug ${!ended && loginBroken(b) ? DANGER_TEXT : 'text-app-text-secondary'}`}>{say ?? tr('accounts.login.caption')}</div>
       <AccessAndSpend board={b} />
     </CardShell>
   );

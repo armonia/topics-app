@@ -15,7 +15,12 @@
  * its trend and its figures, the hub's pace dial and forecast, the 24 hours,
  * the per-model window and the bonus, the priority's own minus and plus, the
  * login and who spent the last 24 hours one click away, and a card for the
- * Codex account whose login died (no quota, so no other card).
+ * Codex account whose login died (no quota, so no other card). The plan's API
+ * credit ending within the week shows on its card and in a band at the top;
+ * the per-model window says when it resets, with the whole date; Muse's
+ * subscription expired says so in place of the unlock. An account is archived
+ * (never the one in use), listed under «Archiviati» and restored; the reserve
+ * keys carry the hub's sentence and switch off and on.
  * The Notifications level
  * carries the proxy's own alerts. With the hub gone the bars stay under the
  * band, and after a reload nothing of the hub is left.
@@ -46,6 +51,7 @@ import { openMainChat, openSceneInSidebar, seedScene, type Scene } from "./helpe
 import { goToApp } from "./helpers";
 import { openProfileMenu } from "./helpers/open-perf-panel";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
+import { MUSE_SUBSCRIPTION_SAY, RESERVE_KEYS_SAY, apiCreditEnds, fableReset } from "./helpers/fake-hub-accounts";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
 
@@ -73,6 +79,28 @@ async function openFromMenu(page: Page): Promise<void> {
   await openProfileMenu(page);
   await page.getByTestId("menu-account-quotas").click();
   await expect(page.getByTestId(PANE)).toBeVisible({ timeout: 20_000 });
+}
+
+/** «DD/MM» as the browser writes it, in its own timezone: the credit's end is drawn there. */
+async function dayMonth(page: Page, ms: number): Promise<string> {
+  return page.evaluate((t) => new Intl.DateTimeFormat("it-IT", { day: "2-digit", month: "2-digit" }).format(t), ms);
+}
+
+/** The whole pane, not only what fits: the viewport grows by what the pane scrolls, for one shot. */
+async function fullPaneShot(page: Page, path: string): Promise<void> {
+  const size = page.viewportSize()!;
+  const hidden = await page.getByTestId(PANE).evaluate((el) => el.scrollHeight - el.clientHeight);
+  await page.setViewportSize({ width: size.width, height: size.height + Math.max(0, hidden) });
+  await page.screenshot({ path });
+  await page.setViewportSize(size);
+}
+
+/** Opens the view the way the phone does (no menu row needed): the event the app listens to, until the pane is there. */
+async function openByEvent(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => {
+    window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "accounts" } }));
+    return document.querySelector('[data-testid="accounts-pane"]') !== null;
+  }), { timeout: 20_000 }).toBe(true);
 }
 
 const card = (page: Page, name: string) => page.getByTestId(PANE).locator(`[data-testid="account-card"][data-account="${name}"]`);
@@ -137,6 +165,20 @@ test.describe("accounts and quotas", () => {
     await expect(a.getByTestId("account-bar-extra").first()).toContainText("24 h");
     await expect(a.getByTestId("account-bar-extra").first().getByTestId("account-bar-mark")).toHaveAttribute("title", "quota giornaliera sostenibile: 14%");
     await expect(a.getByTestId("account-bar-extra").last()).toContainText("Fable");
+    // The per-model window says when it resets, with the whole date as the hub writes it.
+    await expect(a.getByTestId("account-model-reset")).toHaveText(`si azzera ${fableReset()}`);
+    // The plan's API credit in its last week: what is left, when it ends, in amber, a reserve; and the band at the top.
+    const ends = await dayMonth(page, apiCreditEnds());
+    await expect(a.getByTestId("account-api")).toHaveAttribute("data-expiring", "true");
+    await expect(a.getByTestId("account-bar-api")).toHaveAttribute("data-pct", "20");
+    await expect(a.getByTestId("account-api")).toContainText("restano $199,85 su $250");
+    await expect(a.getByTestId("account-api-ends")).toHaveText(`scade il ${ends}, tra 6 g`);
+    await expect(a.getByTestId("account-api")).toContainText("riserva");
+    const band = pane.getByTestId("accounts-expiring");
+    await expect(band).toContainText("Credito API in scadenza entro 7 giorni: 1");
+    await expect(band).toContainText(`lavoro@example.com: $200 non usati, scade il ${ends} (tra 6 g)`);
+    const [bandBox, gridBox] = await Promise.all([band.boundingBox(), pane.getByTestId("accounts-grid").boundingBox()]);
+    expect(bandBox!.y).toBeLessThan(gridBox!.y);
     await expect(a.getByTestId("account-bonus")).toHaveText("restano $40 su $250 · si rinnova il 05/12");
     await expect(metered(page, "codex").getByTestId("account-dial")).toHaveAttribute("data-zone", "sotto");
     await expect(metered(page, "codex").getByTestId("account-outlook-end")).toHaveText("Fine al reset");
@@ -171,7 +213,7 @@ test.describe("accounts and quotas", () => {
     await page.screenshot({ path: testInfo.outputPath("vero-account-oltre-le-barre-chiaro.png") });
   });
 
-  test("the row with your name opens the view: Claude with the proxy's commands, Codex and Muse read-only", async ({ page }, testInfo) => {
+  test("the row with your name opens the view: Claude with the proxy's commands, Codex and Muse read-only, Muse's subscription over", async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ colorScheme: "dark" });
     await goToApp(page);
@@ -224,21 +266,31 @@ test.describe("accounts and quotas", () => {
     await expect(card(page, "prof-c").getByTestId("account-card-refresh")).toBeVisible();
     await expect(pane).toContainText("si usano dall'alto in giù · Più margine sul ritmo");
 
-    // Codex and Muse: bars, no account command, only the hub's unlock.
+    // Codex and Muse: bars, no account command.
     for (const p of ["codex", "muse"]) {
       await expect(metered(page, p).getByTestId("account-bar-week")).toBeVisible();
       await expect(metered(page, p).getByTestId("account-card-more")).toHaveCount(0);
       await expect(metered(page, p).getByTestId("account-card-use")).toHaveCount(0);
-      await expect(metered(page, p).getByTestId("metered-unlock")).toHaveText("Sblocca il freno per 2 ore");
     }
+    // Codex's subscription is active: the hub's unlock stays.
+    await expect(metered(page, "codex").getByTestId("metered-unlock")).toHaveText("Sblocca il freno per 2 ore");
+    await expect(metered(page, "codex").getByTestId("metered-subscription")).toHaveCount(0);
+    // Muse's subscription expired: the chip and the hub's sentence say so, nothing to unlock.
     await expect(metered(page, "muse")).toHaveAttribute("data-braked", "true");
+    await expect(metered(page, "muse").getByTestId("metered-subscription")).toHaveAttribute("data-state", "expired");
+    await expect(metered(page, "muse").getByTestId("metered-subscription")).toHaveText("scaduto");
+    await expect(metered(page, "muse").getByTestId("metered-caption")).toHaveText(MUSE_SUBSCRIPTION_SAY);
+    await expect(metered(page, "muse").getByTestId("metered-unlock")).toHaveCount(0);
+    await expect(metered(page, "muse").getByTestId("metered-relock")).toHaveCount(0);
     await expect(pane.getByTestId("api-key-row")).toHaveCount(2);
     await expect(pane.getByTestId("accounts-brake-row")).toHaveCount(4);
     await expect(pane.getByTestId("accounts-brake-row").last()).toContainText("Gratis → Muse → Codex → Claude");
     await expect(pane.getByTestId("accounts-pace")).toContainText("Claude: 92% della quota, 55% della settimana passata");
     await page.screenshot({ path: testInfo.outputPath("vero-account-e-quote-scuro.png") });
+    await fullPaneShot(page, testInfo.outputPath("vero-account-e-quote-intera-1440-scuro.png"));
     await page.emulateMedia({ colorScheme: "light" });
     await page.screenshot({ path: testInfo.outputPath("vero-account-e-quote-chiaro.png") });
+    await fullPaneShot(page, testInfo.outputPath("vero-account-e-quote-intera-1440-chiaro.png"));
     await page.emulateMedia({ colorScheme: "dark" });
 
     // The card's use command goes to the proxy, and the card reads back in use; the proxy pins sticky.
@@ -260,33 +312,97 @@ test.describe("accounts and quotas", () => {
     await expect(card(page, "prof-a").getByTestId("account-cap-editor")).toHaveCount(0);
     expect(hub!.posts).toContainEqual({ path: "account-cap", name: "prof-a", fiveH: null, sevenD: 95 });
 
-    // Muse's brake unlocked for 2 hours on the hub, and put back.
-    await metered(page, "muse").getByTestId("metered-unlock").click();
-    await expect(metered(page, "muse").getByTestId("metered-relock")).toBeVisible({ timeout: 10_000 });
-    expect(hub!.posts).toContainEqual(expect.objectContaining({ path: "override", provider: "muse", hours: 2, by: "topics" }));
-    await expect(metered(page, "muse")).toContainText("sbloccato");
-    await metered(page, "muse").getByTestId("metered-relock").click();
-    await expect(metered(page, "muse").getByTestId("metered-unlock")).toBeVisible({ timeout: 10_000 });
-
-    // A reserve key switched on.
-    const key = pane.locator('[data-testid="api-key-row"][data-key="key-studio"]');
-    await key.getByTestId("api-key-switch").click();
-    await expect(key).toHaveAttribute("data-disabled", "false", { timeout: 10_000 });
-    expect(hub!.posts).toContainEqual({ path: "api-profiles", name: "key-studio", disabled: false });
+    // Codex's brake unlocked for 2 hours on the hub, and put back.
+    await metered(page, "codex").getByTestId("metered-unlock").click();
+    await expect(metered(page, "codex").getByTestId("metered-relock")).toBeVisible({ timeout: 10_000 });
+    expect(hub!.posts).toContainEqual(expect.objectContaining({ path: "override", provider: "codex", hours: 2, by: "topics" }));
+    await expect(metered(page, "codex")).toContainText("sbloccato");
+    await metered(page, "codex").getByTestId("metered-relock").click();
+    await expect(metered(page, "codex").getByTestId("metered-unlock")).toBeVisible({ timeout: 10_000 });
 
     // The background stop, for everybody, and back.
     await pane.getByTestId("accounts-hold-stop-1").click();
     await expect(pane.getByTestId("accounts-hold")).toHaveAttribute("data-held", "true", { timeout: 10_000 });
     await pane.getByTestId("accounts-hold-release").click();
     await expect(pane.getByTestId("accounts-hold")).toHaveAttribute("data-held", "false", { timeout: 10_000 });
+  });
 
-    // Removing asks first, then the card goes.
+  // Its own test, so its clip is the flow alone: archive, restore, the reserve keys.
+  test("an account archived and restored; the reserve keys with the hub's sentence, one off and one on", async ({ page, request }, testInfo) => {
+    // The test before switched and capped: this one starts from the fixture's accounts.
+    await request.post(`${E2E_BASE}/api/hub/e2e-reset`);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await goToApp(page);
+    await openFromMenu(page);
+    const pane = page.getByTestId(PANE);
+    await expect(pane.getByTestId("account-card")).toHaveCount(4, { timeout: 20_000 });
+    await expect(pane.getByTestId("accounts-archived")).toHaveCount(0);
+
+    // The account in use cannot be archived: its menu has no such command.
+    await card(page, "prof-a").getByTestId("account-card-more").click();
+    await expect(page.getByTestId("account-cmd-cap")).toBeVisible();
+    await expect(page.getByTestId("account-cmd-archive")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    // Archiving asks first, then the card goes to «Archiviati», to the hub and not to the proxy.
     await card(page, "prof-c").getByTestId("account-card-more").click();
-    await page.getByTestId("account-cmd-remove").click();
-    await page.getByRole("dialog").getByRole("button", { name: "Togli", exact: true }).click();
+    await page.getByTestId("account-cmd-archive").click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("Archiviare terzo@example.com?");
+    await dialog.getByRole("button", { name: "Archivia", exact: true }).click();
     await expect(pane.getByTestId("account-card")).toHaveCount(3, { timeout: 10_000 });
-    expect(hub!.posts).toContainEqual({ path: "remove", name: "prof-c" });
+    await expect(card(page, "prof-c")).toHaveCount(0);
+    expect(hub!.posts).toContainEqual({ path: "accounts/archive", name: "prof-c" });
+    expect(hub!.posts.some((p) => p.path === "remove")).toBe(false);
     await expect(pane.getByTestId("accounts-count")).toHaveText("5");
+    const archived = pane.getByTestId("accounts-archived");
+    const row = archived.locator('[data-testid="archived-row"][data-id="archive-prof-c"]');
+    await expect(archived.getByTestId("archived-row")).toHaveCount(1, { timeout: 10_000 });
+    await expect(row).toContainText("terzo@example.com");
+    await row.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath("vero-account-archiviato.png") });
+
+    // The restore button puts it back: the card returns, the section goes.
+    await row.getByTestId("archived-restore").click();
+    await expect(card(page, "prof-c")).toBeVisible({ timeout: 10_000 });
+    expect(hub!.posts).toContainEqual({ path: "accounts/restore", id: "archive-prof-c" });
+    await expect(pane.getByTestId("account-card")).toHaveCount(4);
+    await expect(pane.getByTestId("accounts-count")).toHaveText("6");
+    await expect(pane.getByTestId("accounts-archived")).toHaveCount(0);
+
+    // The reserve keys: the hub's sentence, one switched off and one on.
+    const say = pane.getByTestId("api-keys-say");
+    await say.scrollIntoViewIfNeeded();
+    await expect(say).toHaveText(RESERVE_KEYS_SAY);
+    const acme = pane.locator('[data-testid="api-key-row"][data-key="key-acme"]');
+    const studio = pane.locator('[data-testid="api-key-row"][data-key="key-studio"]');
+    await expect(acme).toHaveAttribute("data-disabled", "false");
+    await acme.getByTestId("api-key-switch").click();
+    await expect(acme).toHaveAttribute("data-disabled", "true", { timeout: 10_000 });
+    expect(hub!.posts).toContainEqual({ path: "api-profiles", name: "key-acme", disabled: true });
+    await studio.getByTestId("api-key-switch").click();
+    await expect(studio).toHaveAttribute("data-disabled", "false", { timeout: 10_000 });
+    expect(hub!.posts).toContainEqual({ path: "api-profiles", name: "key-studio", disabled: false });
+    await page.screenshot({ path: testInfo.outputPath("vero-account-chiavi-di-riserva.png") });
+  });
+
+  // The design system's visual proof (openspec/changes/accounts-and-credits): the view
+  // from the fixture's state at its four widths, 900 px high, the top of the pane.
+  test("the view at 375, 768, 1440 and 3440 px", async ({ page, request }, testInfo) => {
+    await request.post(`${E2E_BASE}/api/hub/e2e-reset`);
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await goToApp(page);
+    for (const width of [3440, 1440, 768, 375]) {
+      await page.setViewportSize({ width, height: 900 });
+      await openByEvent(page);
+      const pane = page.getByTestId(PANE);
+      await expect(pane.getByTestId("accounts-expiring")).toBeVisible({ timeout: 20_000 });
+      await expect(pane.getByTestId("account-card")).toHaveCount(4);
+      await pane.evaluate((el) => { el.scrollTop = 0; });
+      await page.screenshot({ path: testInfo.outputPath(`accounts-and-credits-${width}.jpg`), type: "jpeg", quality: 70 });
+    }
   });
 
   test("a cap written and read back; the proxy's alerts in Notifications", async ({ page }) => {
@@ -369,14 +485,17 @@ test.describe("accounts and quotas", () => {
       await expect(page.getByTestId("menu-account-quotas-tail")).toHaveText("sett. 92% · 6 account", { timeout: 20_000 });
       await page.screenshot({ path: testInfo.outputPath("vero-account-e-quote-telefono-menu.png") });
       await page.keyboard.press("Escape");
-      await expect.poll(() => page.evaluate(() => {
-        window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "accounts" } }));
-        return document.querySelector('[data-testid="accounts-pane"]') !== null;
-      }), { timeout: 20_000 }).toBe(true);
+      await openByEvent(page);
       const pane = page.getByTestId(PANE);
       await expect(pane.getByTestId("account-card")).toHaveCount(4, { timeout: 20_000 });
       await expect(pane.getByTestId("metered-card")).toHaveCount(2);
       await expect(pane.getByTestId("accounts-decide")).toBeVisible();
+      // The credit band and the credit's end fit the phone's width.
+      await expect(pane.getByTestId("accounts-expiring")).toContainText("Credito API in scadenza entro 7 giorni: 1");
+      for (const id of ["accounts-expiring", "account-api"]) {
+        const fits = await pane.getByTestId(id).first().evaluate((el) => el.scrollWidth <= el.clientWidth);
+        expect(fits, `${id} wider than its box`).toBe(true);
+      }
       const widths = await page.evaluate(() => ({
         doc: document.documentElement.scrollWidth,
         pane: document.querySelector<HTMLElement>('[data-testid="accounts-pane"]')!.scrollWidth,
@@ -390,6 +509,7 @@ test.describe("accounts and quotas", () => {
       const decide = await pane.getByTestId("accounts-decide").evaluate((el) => el.scrollWidth <= el.clientWidth);
       expect(decide).toBe(true);
       await page.screenshot({ path: testInfo.outputPath("vero-account-e-quote-telefono.png") });
+      await fullPaneShot(page, testInfo.outputPath("vero-account-e-quote-intera-390-scuro.png"));
     } finally {
       await ctx.close();
     }

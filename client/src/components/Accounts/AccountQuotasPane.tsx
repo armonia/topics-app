@@ -16,9 +16,10 @@
  * with the proxy silent the Claude half says so instead of an empty list.
  * Loaded as its own chunk, only where the hub is part of the installation.
  */
+import { Button } from '../../ui/primitives/Button';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  AlertTriangle, ArrowDown, ArrowUp, ArrowLeftRight, CloudOff, CreditCard, Image as ImageIcon, Info, KeyRound, Lock,
+  AlertTriangle, Archive, ArchiveRestore, ArrowDown, ArrowUp, ArrowLeftRight, CloudOff, CreditCard, Image as ImageIcon, Info, KeyRound, Lock,
   Pause, Play, Timer, Unlock, Wallet,
 } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
@@ -41,7 +42,10 @@ import {
   oneDecimal, paceLines, readProxyAccounts, readProxySettings,
   type AccountCommand, type ApiKey, type HotDecision, type MeteredProvider, type ProxySettings,
 } from '../../lib/accountQuotas';
-import { boardAccountFor, orphanBoardAccounts, readAccountTrails, readBoardAccounts, readProxyHealth, type BoardAccount } from '../../lib/accountInsights';
+import {
+  boardAccountFor, orphanBoardAccounts, readAccountTrails, readArchivedAccounts, readBoardAccounts, readProxyHealth, reserveKeysSay,
+  type ArchivedAccount, type BoardAccount,
+} from '../../lib/accountInsights';
 import { formatCurrency } from '../../lib/hubUsage';
 import { BUTTON, Bar, CHIP, CHIP_TONE, CardHead, CardShell, type Run, type Tr } from './accountCardParts';
 import { useClock, type Clock } from './useAccountClock';
@@ -137,6 +141,15 @@ export function AccountQuotasPane() {
   const trails = useMemo(() => readAccountTrails(reads?.profiles), [reads?.profiles]);
   const health = useMemo(() => readProxyHealth(reads?.profiles), [reads?.profiles]);
   const board = useMemo(() => readBoardAccounts(reads?.board), [reads?.board]);
+  // The hub's bridge keeps its board for up to two minutes: after an archive or a
+  // restore the list the write answered with stands until a newer board arrives.
+  const [archivedAnswer, setArchivedAnswer] = useState<{ at: number; list: ArchivedAccount[] } | null>(null);
+  const boardAt = typeof (reads?.board as { at?: unknown } | undefined)?.at === 'number' ? (reads!.board as { at: number }).at : 0;
+  const archived = useMemo(
+    () => (archivedAnswer && archivedAnswer.at > boardAt ? archivedAnswer.list : readArchivedAccounts(reads?.board)),
+    [archivedAnswer, boardAt, reads?.board],
+  );
+  const expiring = board.filter((b) => b.api?.expiring);
   const rate = settings?.usdEur ?? 0.92;
   const money = useCallback((usd: number) => formatCurrency(usd, rate, locale), [rate, locale]);
   // An account the board names and no card shows: its login died, so it has no quota anywhere else.
@@ -161,6 +174,10 @@ export function AccountQuotasPane() {
         const why = await r.json().then((b: { error?: unknown }) => String(b.error ?? r.status)).catch(() => String(r.status));
         setFailure(tr('accounts.failed', { why }));
         return false;
+      }
+      if (c.kind === 'archive' || c.kind === 'restore') {
+        const answer: unknown = await r.json().catch(() => null);
+        setArchivedAnswer({ at: Date.now(), list: readArchivedAccounts(answer) });
       }
       return true;
     } catch (e) {
@@ -205,6 +222,7 @@ export function AccountQuotasPane() {
             </span>
           </div>
         )}
+        {expiring.length > 0 && <ExpiringCredits accounts={expiring} />}
         {decision && <Decide decision={decision} held={hold !== null} canHold={hub.gates !== undefined} run={run} clock={clock} />}
 
         <h2 className={SECTION_TITLE}>
@@ -221,9 +239,11 @@ export function AccountQuotasPane() {
           {orphans.map((b) => <LoginCard key={`${b.provider}:${b.account}`} board={b} />)}
         </div>
 
+        {archived.length > 0 && <Archived accounts={archived} run={run} clock={clock} />}
+
         {hub.gates !== undefined && <HoldRow until={hold} run={run} clock={clock} />}
 
-        {proxy && proxy.keys.length > 0 && <ApiKeys keys={proxy.keys} run={run} />}
+        {proxy && proxy.keys.length > 0 && <ApiKeys keys={proxy.keys} say={hubProse(reserveKeysSay(reads?.board), locale)} run={run} />}
         {settings && <Rules settings={settings} run={run} />}
         <Brake gates={hub.gates} pace={hub.pace} locale={locale} />
 
@@ -327,12 +347,18 @@ function MeteredCard({ provider: m, board, run, clock }: { provider: MeteredProv
   const [busy, setBusy] = useState(false);
   const act = async (c: AccountCommand) => { setBusy(true); await run(c); setBusy(false); };
   const name = tr(`accounts.provider.${m.provider}`);
-  const chip = m.unlockedUntil !== null
+  const sub = board?.subscription ?? null;
+  const ended = sub !== null && sub.state !== 'active';
+  const chip = ended
+    ? <span className={`${CHIP} ${CHIP_TONE.bad}`} data-testid="metered-subscription" data-state={sub.state}>{tr(`accounts.chip.sub.${sub.state}`)}</span>
+    : m.unlockedUntil !== null
     ? <span className={`${CHIP} ${CHIP_TONE.use}`}><Unlock size={11} aria-hidden="true" />{tr('accounts.chip.unlocked')}</span>
     : m.braked
       ? <span className={`${CHIP} ${CHIP_TONE.warn}`}><Lock size={11} aria-hidden="true" />{tr('accounts.chip.braked')}</span>
       : <span className={`${CHIP} ${CHIP_TONE.quiet}`}>{m.provider === 'codex' && <ImageIcon size={11} aria-hidden="true" />}{tr('accounts.chip.readOnly')}</span>;
-  const caption = m.loginDead
+  const caption = ended
+    ? hubProse(sub.say, locale) ?? tr(`accounts.chip.sub.${sub.state}`)
+    : m.loginDead
     ? tr('accounts.metered.login', { provider: name })
     : m.unlockedUntil !== null
     ? tr('accounts.metered.unlockedUntil', { time: clock.time(m.unlockedUntil) })
@@ -351,20 +377,74 @@ function MeteredCard({ provider: m, board, run, clock }: { provider: MeteredProv
       {m.fiveH !== null && <Bar label={tr('accounts.bar.fiveH')} pct={Math.round(m.fiveH)} testId="account-bar-5h" />}
       <Bar label={tr('accounts.bar.week')} pct={m.week === null ? null : Math.round(m.week)} mark={m.elapsedPct ?? weekElapsedPct(m.weekResetsAtMs)} testId="account-bar-week" />
       {board && <BoardExtras board={board} />}
-      <div className={`mb-2.25 mt-1 min-h-4.25 leading-snug tabular-nums ${m.loginDead ? DANGER_TEXT : m.braked && m.unlockedUntil === null ? WARNING_TEXT : 'text-app-text-secondary'}`}>{caption}</div>
-      <div className="mt-auto flex items-center gap-1.5">
+      <div data-testid="metered-caption" className={`mb-2.25 mt-1 min-h-4.25 leading-snug tabular-nums ${ended ? 'text-app-text-secondary' : m.loginDead ? DANGER_TEXT : m.braked && m.unlockedUntil === null ? WARNING_TEXT : 'text-app-text-secondary'}`}>{caption}</div>
+      {!ended && <div className="mt-auto flex items-center gap-1.5">
         {m.unlockedUntil !== null
           ? <button type="button" disabled={busy} data-testid="metered-relock" className={BUTTON} onClick={() => void act({ kind: 'relock', provider: m.provider })}><Lock size={12} aria-hidden="true" />{tr('accounts.cmd.relock')}</button>
           : <button type="button" disabled={busy} data-testid="metered-unlock" className={BUTTON} onClick={() => void act({ kind: 'unlock', provider: m.provider, hours: UNLOCK_HOURS })}><Unlock size={12} aria-hidden="true" />{tr('accounts.cmd.unlock', { n: UNLOCK_HOURS })}</button>}
-      </div>
+      </div>}
       {board && <AccessAndSpend board={board} />}
     </CardShell>
   );
 }
 
+// ── API credits ending soon ───────────────────────────────────────────────────
+
+/** The plans' API credits in their last 7 days: when each ends, nothing more. They are a reserve, never spent on the work. */
+function ExpiringCredits({ accounts }: { accounts: BoardAccount[] }) {
+  const tr = useT();
+  const locale = useLocale();
+  const date = new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'it-IT', { day: '2-digit', month: '2-digit' });
+  const lines = accounts.map((b) => tr('accounts.expiring.one', {
+    name: b.account,
+    left: Math.round(b.api!.left),
+    date: b.api!.expiresAtMs === null ? '-' : date.format(b.api!.expiresAtMs),
+    n: b.api!.daysLeft ?? '-',
+  }));
+  return (
+    <div role="status" data-testid="accounts-expiring" className="mb-2.5 flex items-start gap-2 rounded border border-amber-500/45 bg-amber-500/10 px-2.5 py-1.5 text-compact text-app-text">
+      <AlertTriangle size={14} className={`mt-px flex-none ${WARNING_TEXT}`} aria-hidden="true" />
+      <span className="min-w-0 flex-1">
+        <b className="block font-semibold">{tr('accounts.expiring', { n: accounts.length })}</b>
+        {lines.map((l) => <span key={l} className="block tabular-nums text-app-text-secondary">{l}</span>)}
+      </span>
+    </div>
+  );
+}
+
+// ── Archived accounts ─────────────────────────────────────────────────────────
+
+/** The accounts taken out of the proxy: their login is kept aside by the hub, and the restore button puts it back in the rotation. */
+function Archived({ accounts, run, clock }: { accounts: ArchivedAccount[]; run: Run; clock: Clock }) {
+  const tr = useT();
+  const [busy, setBusy] = useState<string | null>(null);
+  const restore = async (id: string) => { setBusy(id); await run({ kind: 'restore', id }); setBusy(null); };
+  return (
+    <>
+      <h2 className={SECTION_TITLE}>
+        <Archive size={13} aria-hidden="true" />{tr('accounts.archived')}<span className="font-normal tabular-nums">{accounts.length}</span>
+        <span className="ml-auto font-normal @max-2xl:ml-0 @max-2xl:w-full">{tr('accounts.archived.say')}</span>
+      </h2>
+      <div className={`${LIST} mb-3.5`} data-testid="accounts-archived">
+        {accounts.map((a) => (
+          <div key={a.id} className={LIST_ROW} data-testid="archived-row" data-id={a.id}>
+            <span className="flex min-w-0 flex-1 items-baseline gap-2 @max-2xl:flex-col @max-2xl:gap-px">
+              <span className="min-w-0 truncate">{a.label}</span>
+              {a.archivedAtMs !== null && <span className="ml-auto whitespace-nowrap tabular-nums text-app-text-secondary @max-2xl:ml-0">{tr('accounts.archived.at', { when: clock.day(a.archivedAtMs) })}</span>}
+            </span>
+            <span className="flex-none" data-testid="archived-restore">
+              <Button icon={ArchiveRestore} onClick={busy === null ? () => void restore(a.id) : false}>{tr('accounts.archived.restore')}</Button>
+            </span>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
 // ── Reserve API keys ──────────────────────────────────────────────────────────
 
-function ApiKeys({ keys, run }: { keys: ApiKey[]; run: Run }) {
+function ApiKeys({ keys, say, run }: { keys: ApiKey[]; say: string | null; run: Run }) {
   const tr = useT();
   const [busy, setBusy] = useState(false);
   const act = async (c: AccountCommand) => { setBusy(true); await run(c); setBusy(false); };
@@ -374,6 +454,7 @@ function ApiKeys({ keys, run }: { keys: ApiKey[]; run: Run }) {
         <Wallet size={13} aria-hidden="true" />{tr('accounts.keys')}<span className="font-normal tabular-nums">{keys.length}</span>
         <span className="ml-auto font-normal @max-2xl:ml-0 @max-2xl:w-full">{tr('accounts.keysOrder')}</span>
       </h2>
+      <p className="mb-1.5 mt-0 text-compact leading-snug text-app-text-secondary" data-testid="api-keys-say">{say ?? tr('accounts.keysSay')}</p>
       <div className={LIST} data-testid="api-keys">
         {keys.map((k, i) => {
           const up = keyMove(keys, i, -1);
