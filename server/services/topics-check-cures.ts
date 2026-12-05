@@ -14,6 +14,7 @@ import { EMPTY_RUN_PIN_MS } from "./task-dispatcher-remote-node-empty";
 import { isAgentWorking, PARKED_STOPPED, statusEventEnters } from "../../shared/board";
 import { AGENT_ASSIGNEE, CAUSE_TEXT, pingPongCards, type CureOutcome, type CureReport, type InvestigationSettings, type Move, type Sample, type StuckCause, type Thresholds } from "./topics-check";
 import type { Task, TaskService } from "./tasks";
+import { gateAutomationCard } from "./card-dedupe";
 import { createSilentNodeCure } from "./topics-check-silent-nodes";
 
 export type ProblemCause = StuckCause | "bounce";
@@ -30,7 +31,7 @@ export const UNKNOWN_RETRY_CAP = 2;
 
 export interface CureDeps {
   db: Database;
-  svc: Pick<TaskService, "get" | "update" | "addComment" | "create" | "release">;
+  svc: Pick<TaskService, "get" | "update" | "addComment" | "create" | "release" | "findOpenTwin" | "findDuplicates">;
   /** The dispatcher's own reassignment of a card pinned to a machine that cannot run it; true = the card moved. */
   reassign: (task: Task) => boolean;
   /** Publishes a changed card to the open views. */
@@ -38,6 +39,9 @@ export interface CureDeps {
   breaker?: Pick<typeof hangBreaker, "failure" | "isOpen">;
   now?: () => number;
 }
+
+/** Author of the investigation cards for the automation gate (`cron:` + a fingerprint = monitored cause). */
+const INVESTIGATION_CREATOR = "cron:topics-check";
 
 /** What a bounce is, for the title of its investigation card (no stuck cause describes it). */
 const BOUNCE_TEXT = "la card rimbalza fra i nodi"; // allow-italian: board card title
@@ -220,10 +224,18 @@ export function createCures(deps: CureDeps) {
       // The cap is in the report only: a line on the card was noise on cards in review.
       return "capped";
     }
+    const text = `Verifica: ${p.cause === "bounce" ? BOUNCE_TEXT : CAUSE_TEXT[p.cause]}`; // allow-italian: board card title
+    const description = `Problema ${p.key}: la card ${p.taskId} resta rossa nella Verifica e la cura nota non c'è o non l'ha tolta.`; // allow-italian: board card body
+    // Same gate as every automatic birth. Two different problems stay two cards (`investigated` already keys
+    // on the problem), so the title fold is off and the gate only checks the card is a monitored cause.
+    const gate = gateAutomationCard(svc, {
+      projectId: inv.boardId, text, description, createdBy: INVESTIGATION_CREATOR, fingerprint: `${INVESTIGATION_KEY}${p.key}`,
+      idempotencyKey: `${INVESTIGATION_KEY}${day}:${p.key}`, allowDuplicate: true,
+    });
+    if (gate.kind === "merged") return "skipped";
     const card = svc.create({
       projectId: inv.boardId, status: "backlog", idempotencyKey: `${INVESTIGATION_KEY}${day}:${p.key}`,
-      text: `Verifica: ${p.cause === "bounce" ? BOUNCE_TEXT : CAUSE_TEXT[p.cause]}`, // allow-italian: board card title
-      description: `Problema ${p.key}: la card ${p.taskId} resta rossa nella Verifica e la cura nota non c'è o non l'ha tolta.`, // allow-italian: board card body
+      text, description, createdBy: INVESTIGATION_CREATOR, fingerprint: `${INVESTIGATION_KEY}${p.key}`,
     });
     note(p.taskId, `Indagine aperta: card ${card.id}.`); // allow-italian: board comment
     return "investigated";

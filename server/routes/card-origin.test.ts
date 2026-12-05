@@ -98,12 +98,11 @@ describe("card origin and agent-card contract", () => {
     expect((await many!.json()).code).toBe("review_checks_too_many");
   });
 
-  test("an incomplete agent card carries a system comment saying what is missing", async () => {
+  test("an incomplete agent card is a label on the card, never a system comment", async () => {
     const t = await post("/api/boards/pX/tasks", { text: "bare" });
     const got = await (await call(router, "GET", `/api/boards/pX/tasks/${t.body.id}`))!.json();
-    const note = got.comments.find((c: any) => c.author === "system");
-    expect(note.content).toContain("Incomplete card");
-    expect(note.content).toContain("acceptance bar");
+    expect(got.comments.filter((c: any) => c.author === "system")).toEqual([]);
+    expect(got.task.createdMissing).toContain("bar");
   });
 
   test("a complete agent card is not flagged, and a human card never is", async () => {
@@ -134,7 +133,7 @@ describe("card origin and agent-card contract", () => {
 
     test("a child born under it drops the flag and the notice; the child keeps its own", async () => {
       const m = await groupingParent();
-      expect(notices(await thread(m.id))).toHaveLength(1);
+      expect((await thread(m.id)).task.createdMissing).toBeDefined();
       const child = await post("/api/boards/pX/tasks", { text: "figlia", parentTaskId: m.id });
       const got = await thread(m.id);
       expect(got.task.createdMissing).toBeUndefined();
@@ -149,7 +148,7 @@ describe("card origin and agent-card contract", () => {
       const got = await thread(m.id);
       expect(got.task.createdMissing).toBeUndefined();
       expect(notices(got)).toEqual([]);
-      expect(notices(await thread(card.body.id))).toHaveLength(1);
+      expect((await thread(card.body.id)).task.createdMissing).toBeDefined();
     });
 
     test("a parent a turn already touched, or one waiting in todo, keeps both", async () => {
@@ -158,13 +157,11 @@ describe("card origin and agent-card contract", () => {
       await post("/api/boards/pX/tasks", { text: "figlia", parentTaskId: worked.id });
       const a = await thread(worked.id);
       expect(a.task.createdMissing).toEqual(["bar", "source"]);
-      expect(notices(a)).toHaveLength(1);
 
       const queued = (await post("/api/boards/pX/tasks", { text: "in coda", description: LONG, status: "todo" })).body;
       await post("/api/boards/pX/tasks", { text: "figlia", parentTaskId: queued.id });
       const b = await thread(queued.id);
       expect(b.task.createdMissing).toEqual(["bar", "source"]);
-      expect(notices(b)).toHaveLength(1);
     });
   });
 
