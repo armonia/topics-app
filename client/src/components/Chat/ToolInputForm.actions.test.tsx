@@ -1,0 +1,127 @@
+/**
+ * The saving-phase panel is two buttons, not a form.
+ *
+ * Rendered with `renderToStaticMarkup` (no DOM in this repo): the structure and
+ * class contract is checked here; the click is checked through the pure
+ * `actionsAnswer` the button handler sends, and the visible behaviour in the
+ * e2e spec.
+ *
+ * @covers USAGE-34
+ */
+import { describe, expect, test } from 'bun:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { ToolCall, UserInputSchema } from '../../types';
+import { ToolCallRow } from './ToolCallRow';
+import { actionsAnswer } from '../../../../shared/plan-decision';
+import { ToolInputForm } from './ToolInputForm';
+
+const QUESTION = 'Fase risparmio fino a dom 06/12 10:30: Giochi è un progetto non lavorativo. Procedo comunque?';
+const schema: UserInputSchema = {
+  kind: 'questions',
+  questions: [{
+    question: QUESTION,
+    header: 'Fase risparmio',
+    actions: true,
+    options: [
+      { label: 'Procedi', description: 'Avvia il turno con il tuo messaggio.' },
+      { label: 'Lascia per dopo il reset', description: 'Il messaggio resta in attesa.' },
+    ],
+  }],
+};
+
+const render = () => renderToStaticMarkup(createElement(ToolInputForm, {
+  schema, toolCallId: 'saving-1', onSubmit: async () => {},
+}));
+
+describe('ToolInputForm, actions variant', () => {
+  test('two real buttons, the first primary, each with its description', () => {
+    const html = render();
+    expect(html.match(/<button /g)?.length).toBe(2);
+    expect(html).toContain('type="button"');
+    expect(html).toContain('>Procedi<');
+    expect(html).toContain('>Lascia per dopo il reset<');
+    expect(html).toContain('Avvia il turno con il tuo messaggio.');
+    expect(html).toContain('Il messaggio resta in attesa.');
+    // First = primary token, second = quiet outline.
+    const [first, second] = html.split('data-testid="ask-action-');
+    void first;
+    expect(second).toContain('bg-primary');
+    expect(html.split('data-testid="ask-action-1"')[1]).toContain('bg-black/[0.05]');
+    // Finger-sized stacked; columns follow the panel width, not the screen.
+    expect(html).toContain('min-h-11');
+    expect(html).toContain('minmax(12rem,1fr)');
+    expect(html).toContain('text-amber-700');
+  });
+
+  test('no radio, no «Altro», no text field, no send button, no «agent waits» label', () => {
+    const html = render();
+    expect(html).not.toContain('type="radio"');
+    expect(html).not.toContain('type="checkbox"');
+    expect(html).not.toContain('<textarea');
+    expect(html).not.toContain('<input');
+    expect(html).not.toContain('ask-submit');
+    expect(html).not.toContain('Altro');
+    expect(html).not.toContain('Invia');
+    expect(html).not.toContain("L'agente attende");
+    expect(html).not.toContain('AGENTE');
+    // The eyebrow is the header, uppercased by CSS.
+    expect(html).toContain('>Fase risparmio<');
+    expect(html).toContain('uppercase');
+    expect(html).toContain(QUESTION);
+  });
+
+  test('a click sends the label keyed by the question', () => {
+    expect(actionsAnswer(QUESTION, 'Procedi')).toEqual({
+      kind: 'questions', answers: { [QUESTION]: 'Procedi' }, submittedAt: '',
+    });
+  });
+
+  test('a normal single question keeps its form (radios, «Altro»)', () => {
+    const normal: UserInputSchema = {
+      kind: 'questions',
+      questions: [{ question: 'Quale?', header: 'Q', options: [{ label: 'A' }, { label: 'B' }] }],
+    };
+    const html = renderToStaticMarkup(createElement(ToolInputForm, { schema: normal, toolCallId: 'n', onSubmit: async () => {} }));
+    expect(html).toContain('type="radio"');
+    expect(html).toContain('ask-submit');
+  });
+});
+
+describe('ToolCallRow, actions variant', () => {
+  const panel = (extra: Partial<ToolCall>): ToolCall => ({
+    id: 'saving-1',
+    name: 'mcp__topics__ask_user_question',
+    args: {},
+    status: 'waiting_for_input',
+    userInputSchema: schema,
+    ...extra,
+  });
+
+  test('waiting: no technical row, no asker-gone footer even with askerGone', () => {
+    const html = renderToStaticMarkup(createElement(ToolCallRow, { toolCall: panel({ askerGone: true }), sessionKey: 's' }));
+    expect(html).toContain('data-variant="actions"');
+    expect(html).toContain('data-testid="ask-action-0"');
+    expect(html).not.toContain('AskUserQuestion');
+    expect(html).not.toContain('tool-call-name');
+    expect(html).not.toContain('question-asker-gone');
+    expect(html).not.toContain('Il turno che');
+  });
+
+  test('answered: one quiet line, eyebrow and the choice, no tool name', () => {
+    const html = renderToStaticMarkup(createElement(ToolCallRow, {
+      toolCall: panel({
+        status: 'success',
+        userResponse: { kind: 'questions', answers: { [QUESTION]: 'Procedi' }, submittedAt: '2026-12-06T09:00:00.000Z' },
+      }),
+      sessionKey: 's',
+    }));
+    expect(html).toContain('data-testid="actions-recap-saving-1"');
+    expect(html).toContain('Fase risparmio');
+    expect(html).toContain('Procedi');
+    expect(html).not.toContain('AskUserQuestion');
+    expect(html).not.toContain('tool-call-name');
+    expect(html).not.toContain('↳');
+    expect(html).not.toContain('<button');
+  });
+});

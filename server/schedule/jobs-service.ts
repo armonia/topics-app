@@ -46,12 +46,14 @@ export interface JobsServiceOptions {
   onTurnedOff?: (job: ScheduledJob) => void;
 }
 
+/** Who may take a job out of shadow mode: the person, or the declared cutover. Agents are not on the list. */
+export const HANDOVER_ACTORS = ["user", "cutover"];
 /** The creator name an agent's tool writes (`agent:<session>`); the people and the importer write anything else. */
 export const AGENT_CREATOR_PREFIX = "agent:";
 
 export interface CreateInput {
   id?: unknown; name?: unknown; projectId?: unknown; schedule?: unknown; action?: unknown;
-  deliver?: unknown; policy?: unknown; enabled?: unknown; createdBy?: unknown; shadow?: unknown;
+  deliver?: unknown; policy?: unknown; enabled?: unknown; createdBy?: unknown; shadow?: unknown; handoverReason?: unknown; handoverBy?: unknown;
 }
 export type UpdateInput = Omit<CreateInput, "id" | "createdBy">;
 
@@ -204,7 +206,10 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       if (input.id === undefined) id = crypto.randomUUID();
       else if (typeof input.id === "string" && JOB_ID.test(input.id)) {
         id = input.id;
-        if (read(id)) throw new JobsError("A job with this id already exists.", 409);
+        const existing = read(id);
+        // A trial (shadow) job that was deleted does not keep its id: the tombstone goes, with its runs (cascade).
+        if (existing?.deleted_at && existing.shadow === 1) db.prepare("DELETE FROM scheduled_jobs WHERE id = ?").run(id);
+        else if (existing) throw new JobsError("A job with this id already exists.", 409);
       } else throw new JobsError("The id is not valid.");
       const at = now();
       const next = enabled ? firstOccurrence(schedule, at, resolveLocal) : null;
@@ -254,8 +259,20 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       // A person turning the job on is the answer R26 waits for.
       const awaitingOwner = enabled ? 0 : row.awaiting_owner;
       const shadow = shadowOf(input.shadow, current.shadow);
+      // Leaving shadow turns the job on at the next tick, so it is a declared handover: a named actor and a reason, both recorded.
+      const handover = current.shadow && !shadow;
+      let handoverActor = "";
+      let handoverReason = "";
+      if (handover) {
+        // handoverBy is self-declared by the caller (no caller identity reaches this layer); the allow-list plus the recorded reason is the audit trail, not authentication.
+        handoverActor = input.handoverBy === undefined ? "user" : String(input.handoverBy);
+        if (!HANDOVER_ACTORS.includes(handoverActor)) throw new JobsError(`Only ${HANDOVER_ACTORS.join(" or ")} can take a job out of shadow mode.`, 403);
+        handoverReason = typeof input.handoverReason === "string" ? input.handoverReason.trim().slice(0, 500) : "";
+        if (!handoverReason) throw new JobsError("Taking a job out of shadow mode needs a handoverReason.", 409);
+      }
       db.prepare("UPDATE scheduled_jobs SET name=?, project_id=?, schedule_json=?, action_json=?, deliver_json=?, deliver_since=?, policy_json=?, enabled=?, awaiting_owner=?, next_run_at=?, next_run_zone=?, updated_at=?, shadow=? WHERE id=?")
         .run(name, projectId, JSON.stringify(schedule), JSON.stringify(action), deliver, deliverSince, JSON.stringify(policy), enabled ? 1 : 0, awaitingOwner, next, nextZone, at.toISOString(), shadow ? 1 : 0, id);
+      if (handover) db.prepare("INSERT INTO scheduled_job_handovers (job_id, at, actor, reason) VALUES (?, ?, ?, ?)").run(id, at.toISOString(), handoverActor, handoverReason);
       if (current.enabled && !enabled) turnedOff(current);
       return view(read(id)!);
     },
