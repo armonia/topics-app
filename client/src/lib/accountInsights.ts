@@ -185,6 +185,14 @@ export interface BoardAccount {
   /** When the quota runs out at the last 24 hours' pace, and the tokens left and per day. */
   end: { text: string; tone: 'ok' | 'warn' | 'bad'; hint: string | null } | null;
   tokens: { left: string; perDay: string; hint: string | null } | null;
+  /**
+   * The API credit that comes with the plan (the Console's «API credit»): what is
+   * left of what was granted and when it ends. A reserve, never spent on the
+   * work: the view says when it ends, and warns in the last 7 days.
+   */
+  api: { left: number; granted: number; expiresAtMs: number | null; daysLeft: number | null; expiring: boolean; hint: string | null } | null;
+  /** The subscription itself, where the hub knows it: Muse switched off when it expired. */
+  subscription: { state: 'active' | 'off' | 'expired'; say: string; endsAtMs: number | null } | null;
 }
 
 const TONES3 = ['ok', 'warn', 'bad'] as const;
@@ -227,8 +235,51 @@ export function readBoardAccounts(board: unknown): BoardAccount[] {
       topNote: str(a.topNote),
       end: end && str(end.text) ? { text: str(end.text)!, tone: tone3(end.tone), hint: str(end.hint) } : null,
       tokens: tokens && str(tokens.left) ? { left: str(tokens.left)!, perDay: str(tokens.perDay) ?? '', hint: str(tokens.hint) } : null,
+      api: readApiCredit(a.api),
+      subscription: readSubscription(a.subscription),
     }];
   });
+}
+
+/** A time as the hub writes it, milliseconds or an ISO string; null when it is neither. */
+function timeMs(v: unknown): number | null {
+  const n = num(v);
+  if (n !== null) return n;
+  const t = typeof v === 'string' ? Date.parse(v) : Number.NaN;
+  return Number.isFinite(t) ? t : null;
+}
+
+/** Only a credit with something granted: the hub's «no credit» row is not a credit. */
+function readApiCredit(v: unknown): BoardAccount['api'] {
+  if (!isObject(v)) return null;
+  const granted = num(v.granted);
+  const left = num(v.left);
+  if (granted === null || granted <= 0 || left === null) return null;
+  return { left, granted, expiresAtMs: timeMs(v.expiresAt), daysLeft: num(v.daysLeft), expiring: v.expiring === true, hint: str(v.hint) };
+}
+
+const SUBSCRIPTION_STATES = ['active', 'off', 'expired'] as const;
+function readSubscription(v: unknown): BoardAccount['subscription'] {
+  if (!isObject(v) || !(SUBSCRIPTION_STATES as readonly unknown[]).includes(v.state)) return null;
+  return { state: v.state as 'active' | 'off' | 'expired', say: str(v.say) ?? '', endsAtMs: timeMs(v.endsAt) };
+}
+
+/** An account taken out of the proxy and kept aside, so it can come back. */
+export interface ArchivedAccount { id: string; label: string; archivedAtMs: number | null }
+
+/** The hub board's archived accounts; absent (old hub) and empty read the same: nothing to restore. */
+export function readArchivedAccounts(board: unknown): ArchivedAccount[] {
+  const rows = isObject(board) && Array.isArray(board.archived) ? board.archived.filter(isObject) : [];
+  return rows.flatMap((r) => {
+    const id = str(r.id);
+    if (!id) return [];
+    return [{ id, label: str(r.label) ?? str(r.name) ?? id, archivedAtMs: timeMs(r.archivedAt) }];
+  });
+}
+
+/** The hub's sentence on the reserve keys, where it has one: what they are for and that the work does not use them. */
+export function reserveKeysSay(board: unknown): string | null {
+  return isObject(board) && isObject(board.reserveKeys) ? str(board.reserveKeys.say) : null;
 }
 
 /** The board's account for a card: same provider, same account (the proxy's label or name, the hub's email), case aside. */

@@ -1,0 +1,546 @@
+{
+ "at": 1796498240261,
+ "accounts": [
+  {
+   "id": "claude:lavoro@example.com",
+   "provider": "claude",
+   "providerName": "Claude",
+   "fiveHour": {
+    "state": "none",
+    "say": "nessun limite a 5 ore",
+    "hint": "Anthropic non manda la finestra di 5 ore a questo piano: nelle risposte c'è solo la settimana"
+   },
+   "label": "Claude · lavoro",
+   "name": "lavoro",
+   "email": "lavoro@example.com",
+   "used": 32,
+   "resetsAt": 1797087600000,
+   "gauge": {
+    "value": 3.2,
+    "stale": false,
+    "readAt": null,
+    "week": null,
+    "day": 3.2,
+    "until": null,
+    "kind": "ritmo",
+    "zone": "sopra",
+    "short": "sopra ritmo",
+    "reason": "settimana 32%; ultime 24 h 32% su 10% al giorno: nessun freno, i lavori partono lo stesso",
+    "needle": 2,
+    "say": "Oggi consuma 3,2 volte il sostenibile: corre, ma i lavori partono lo stesso.",
+    "cardSay": "Oggi consuma 3,2 volte il sostenibile."
+   },
+   "state": {
+    "dial": true,
+    "zone": "sopra",
+    "tone": "warn",
+    "text": "sopra ritmo"
+   },
+   "windows": [
+    {
+     "key": "week",
+     "label": "7 g",
+     "used": 32,
+     "mark": 3,
+     "reset": "sab 12/12 16:00",
+     "in": "6 g 19 h",
+     "tone": "warn"
+    },
+    {
+     "key": "day",
+     "label": "24 h",
+     "used": 32,
+     "mark": 10,
+     "note": "sost. 10%/g",
+     "tone": "bad"
+    },
+    {
+     "key": "model:Fable",
+     "label": "Fable",
+     "used": 41,
+     "reset": "sab 12/12 16:00",
+     "tone": "ok"
+    }
+   ],
+   "bonus": null,
+   "plan": {
+    "icon": "badge-check",
+    "label": "Piano",
+    "value": "Ultra",
+    "right": "20/12",
+    "tone": "mut",
+    "reset": true,
+    "hint": "Claude Ultra · €180/mese · periodo 20/11→20/12, si rinnova il 20/12"
+   },
+   "api": {
+    "icon": "key-round",
+    "label": "API",
+    "value": "$12,40/200",
+    "right": "scade 09/12",
+    "reset": false,
+    "tone": "warn",
+    "left": 187.6,
+    "granted": 200,
+    "spent": 12.4,
+    "used": 6,
+    "expiresAt": 1796770800000,
+    "daysLeft": 3,
+    "expiring": true,
+    "hint": "API credit (Ultra): spesi $12,40 su $200"
+   },
+   "rate": {
+    "used": 32,
+    "elapsedPct": 3,
+    "last24h": 32,
+    "perDay": 10
+   },
+   "access": {
+    "state": "ok",
+    "since": 1795185284182.8687,
+    "say": "Collegato dal 20 nov 2026.",
+    "resets": {
+     "fiveHour": {
+      "at": null,
+      "say": "Nessuna finestra di 5 ore"
+     },
+     "week": {
+      "at": 1797087600000,
+      "say": "Settimana: si azzera sab 12 dic alle 16:00"
+     }
+    },
+    "link": "https://claude.ai/settings/usage"
+   },
+   "top": [],
+   "topNote": null,
+   "end": {
+    "text": "lun 11:17",
+    "tone": "warn",
+    "hint": "al ritmo delle ultime 24 h finisce lun alle 11:17"
+   },
+   "tokens": {
+    "left": "~520 M",
+    "perDay": "250 M/24 h",
+    "hint": "stima: 8 M token pesati per punto di quota (token della settimana / punti consumati)"
+   },
+   "subscription": {
+    "state": "active",
+    "say": "",
+    "endsAt": null
+   }
+  },
+  {
+   "id": "claude:studio@example.com",
+   "provider": "claude",
+   "providerName": "Claude",
+   "fiveHour": {
+    "state": "none",
+    "say": "nessun limite a 5 ore",
+    "hint": "Anthropic non manda la finestra di 5 ore a questo piano: nelle risposte c'è solo la settimana"
+   },
+   "label": "Claude · studio",
+   "name": "studio",
+   "email": "studio@example.com",
+   "used": 100,
+   "resetsAt": 1796788800000,
+   "gauge": {
+    "value": null,
+    "stale": false,
+    "readAt": null,
+    "week": 1.92,
+    "day": null,
+    "until": 1796788800000,
+    "kind": "esaurito",
+    "needle": 2,
+    "zone": "frenato",
+    "short": "esaurito, torna mer 05:00",
+    "reason": "settimana finita: torna mer alle 05:00",
+    "say": "Finita, torna mer alle 05:00.",
+    "cardSay": "Finita, torna mer alle 05:00."
+   },
+   "state": {
+    "icon": "circle-x",
+    "tone": "bad",
+    "text": "esaurito → mer 05:00"
+   },
+   "windows": [
+    {
+     "key": "week",
+     "label": "7 g",
+     "used": 100,
+     "mark": 52,
+     "reset": "mer 09/12 05:00",
+     "in": "2 g 8 h",
+     "tone": "bad"
+    },
+    {
+     "key": "model:Fable",
+     "label": "Fable",
+     "used": 100,
+     "reset": "mer 09/12 05:00",
+     "tone": "bad"
+    }
+   ],
+   "bonus": null,
+   "plan": {
+    "icon": "badge-check",
+    "label": "Piano",
+    "value": "Ultra",
+    "right": "14/12",
+    "tone": "mut",
+    "reset": true,
+    "hint": "Claude Ultra · €180/mese · periodo 14/11→14/12, si rinnova il 14/12"
+   },
+   "api": {
+    "icon": "key-round",
+    "label": "API",
+    "value": "$0,34/200",
+    "right": "17/12",
+    "reset": true,
+    "tone": "ok",
+    "left": 199.66,
+    "granted": 200,
+    "spent": 0.34,
+    "used": 0,
+    "hint": "API credit (Ultra): spesi $0,34 su $200 (0%), restano $200, si rinnova il 17/12",
+    "expiresAt": 1797548400000,
+    "daysLeft": 12,
+    "expiring": false
+   },
+   "rate": {
+    "used": 100,
+    "elapsedPct": 52,
+    "last24h": 0,
+    "perDay": 0
+   },
+   "access": {
+    "state": "ok",
+    "since": 1789405072575.5046,
+    "say": "Collegato dal 14 set 2026.",
+    "resets": {
+     "fiveHour": {
+      "at": null,
+      "say": "Nessuna finestra di 5 ore"
+     },
+     "week": {
+      "at": 1796788800000,
+      "say": "Settimana: si azzera mer 05:00"
+     }
+    },
+    "link": "https://claude.ai/settings/usage"
+   },
+   "top": [],
+   "topNote": null,
+   "end": null,
+   "tokens": null,
+   "subscription": {
+    "state": "active",
+    "say": "",
+    "endsAt": null
+   }
+  },
+  {
+   "id": "claude:riserva@example.com",
+   "provider": "claude",
+   "providerName": "Claude",
+   "fiveHour": {
+    "state": "ok",
+    "say": null
+   },
+   "label": "Claude · riserva",
+   "name": "riserva",
+   "email": "riserva@example.com",
+   "used": 100,
+   "resetsAt": 1796943600000,
+   "gauge": {
+    "value": null,
+    "stale": false,
+    "readAt": null,
+    "week": 3.79,
+    "day": null,
+    "until": 1796943600000,
+    "kind": "esaurito",
+    "needle": 2,
+    "zone": "frenato",
+    "short": "esaurito, torna ven 00:00",
+    "reason": "settimana finita: torna ven alle 00:00",
+    "say": "Finita, torna ven alle 00:00.",
+    "cardSay": "Finita, torna ven alle 00:00."
+   },
+   "state": {
+    "icon": "circle-x",
+    "tone": "bad",
+    "text": "esaurito → ven 00:00"
+   },
+   "windows": [
+    {
+     "key": "week",
+     "label": "7 g",
+     "used": 100,
+     "reset": "ven 11/12 00:00",
+     "in": "5 g 3 h",
+     "tone": "bad"
+    }
+   ],
+   "bonus": null,
+   "plan": {
+    "icon": "badge-check",
+    "label": "Piano",
+    "value": "Ultra",
+    "right": "03/01",
+    "tone": "mut",
+    "reset": true,
+    "hint": "Claude Ultra · €180/mese · periodo 03/12→03/01, si rinnova il 03/01"
+   },
+   "api": {
+    "icon": "key-round",
+    "label": "API",
+    "value": "$0",
+    "right": "nessun credito",
+    "reset": false,
+    "tone": "mut",
+    "hint": "La Console di questo account non ha credito API dell'abbonamento (nessuna tranche «API credit» viva)"
+   },
+   "rate": {
+    "used": 100,
+    "elapsedPct": 26,
+    "last24h": 10,
+    "perDay": 0
+   },
+   "access": {
+    "state": "ok",
+    "since": 1796299057820.1956,
+    "say": "Collegato dal 3 dic 2026.",
+    "resets": {
+     "fiveHour": {
+      "at": 1796515800000,
+      "say": "Finestra di 5 ore: si azzera dom 01:10"
+     },
+     "week": {
+      "at": 1796943600000,
+      "say": "Settimana: si azzera ven 11 dic alle 00:00"
+     }
+    },
+    "link": "https://claude.ai/settings/usage"
+   },
+   "top": [],
+   "topNote": null,
+   "end": null,
+   "tokens": null,
+   "subscription": {
+    "state": "active",
+    "say": "",
+    "endsAt": null
+   }
+  },
+  {
+   "id": "codex:codex",
+   "provider": "codex",
+   "providerName": "Codex",
+   "fiveHour": {
+    "state": "unread",
+    "say": "non letta adesso",
+    "hint": "La quota a 5 ore di Codex non è stata letta nell'ultimo giro: si ritenta da sola"
+   },
+   "label": "Codex · codex",
+   "name": "codex",
+   "email": "codex",
+   "used": null,
+   "resetsAt": null,
+   "gauge": {
+    "value": null,
+    "stale": false,
+    "readAt": null,
+    "week": null,
+    "day": null,
+    "zone": "ignoto",
+    "until": null,
+    "kind": "non-letta",
+    "short": "quota non letta",
+    "reason": "la quota non si legge adesso: il lavoro ci va lo stesso, al limite rifiuta il provider",
+    "needle": null,
+    "say": "Quota non letta adesso: non so dire a che passo va.",
+    "cardSay": "Quota non letta adesso."
+   },
+   "state": {
+    "icon": "circle-dashed",
+    "tone": "mut",
+    "text": "quota non letta"
+   },
+   "windows": [],
+   "bonus": null,
+   "plan": null,
+   "api": null,
+   "rate": {
+    "used": null,
+    "elapsedPct": null,
+    "last24h": null,
+    "perDay": null
+   },
+   "access": {
+    "state": "ignoto",
+    "since": null,
+    "say": "Accesso non verificabile adesso.",
+    "resets": {
+     "fiveHour": {
+      "at": null,
+      "say": "Finestra di 5 ore: reset non noto"
+     },
+     "week": {
+      "at": null,
+      "say": "Settimana: reset non noto"
+     }
+    },
+    "link": "https://chatgpt.com/codex/settings/usage"
+   },
+   "top": null,
+   "topNote": "per Codex il dettaglio per lavoro non c'è: non passa dal proxy",
+   "end": null,
+   "tokens": null,
+   "subscription": {
+    "state": "active",
+    "say": "",
+    "endsAt": null
+   }
+  },
+  {
+   "id": "muse:Muse",
+   "provider": "muse",
+   "providerName": "Muse",
+   "fiveHour": {
+    "state": "ok",
+    "say": null
+   },
+   "label": "Muse · Muse",
+   "name": "Muse",
+   "email": "Muse",
+   "used": 48,
+   "resetsAt": 1796601600000,
+   "gauge": {
+    "value": 0.58,
+    "stale": false,
+    "readAt": null,
+    "week": 0.58,
+    "day": 0.09,
+    "until": null,
+    "kind": null,
+    "zone": "sotto",
+    "short": "sotto ritmo",
+    "reason": "settimana 48% su 83% trascorso; ultime 24 h 4% su 43,5% al giorno",
+    "needle": 0.58,
+    "say": "Nella settimana consuma 0,58 volte il sostenibile: c'è margine, a questo passo una parte della quota avanza.",
+    "cardSay": "Nella settimana 0,58 volte il sostenibile: c'è margine."
+   },
+   "state": {
+    "dial": true,
+    "zone": "sotto",
+    "tone": "ok",
+    "text": "sotto ritmo"
+   },
+   "windows": [
+    {
+     "key": "week",
+     "label": "7 g",
+     "used": 48,
+     "mark": 83,
+     "reset": "lun 07/12 01:00",
+     "in": "1 g 4 h",
+     "tone": "mut"
+    },
+    {
+     "key": "5h",
+     "label": "5 h",
+     "used": 4,
+     "reset": "20:31",
+     "in": "14 min",
+     "tone": "mut"
+    },
+    {
+     "key": "day",
+     "label": "24 h",
+     "used": 4,
+     "mark": 43.5,
+     "note": "sost. 44%/g",
+     "tone": "mut"
+    }
+   ],
+   "bonus": null,
+   "plan": null,
+   "api": null,
+   "rate": {
+    "used": 48,
+    "elapsedPct": 83,
+    "last24h": 4,
+    "perDay": 43.5
+   },
+   "access": {
+    "state": "ok",
+    "since": null,
+    "say": "Collegato, data non nota.",
+    "resets": {
+     "fiveHour": {
+      "at": 1796499061000,
+      "say": "Finestra di 5 ore: si azzera alle 20:31"
+     },
+     "week": {
+      "at": 1796601600000,
+      "say": "Settimana: si azzera lun 01:00"
+     }
+    },
+    "link": "https://accountscenter.meta.com/subscriptions"
+   },
+   "top": null,
+   "topNote": "per Muse il dettaglio per lavoro non c'è: non passa dal proxy",
+   "end": {
+    "text": "al reset",
+    "tone": "ok",
+    "hint": "al ritmo delle ultime 24 h arriva al reset"
+   },
+   "tokens": null,
+   "subscription": {
+    "state": "expired",
+    "say": "Spento dal 05/12: abbonamento scaduto",
+    "endsAt": 1796425200000
+   }
+  }
+ ],
+ "reserveKeys": {
+  "say": "Quando tutti gli abbonamenti sono finiti il proxy passa alle chiavi API, in quest'ordine.",
+  "keys": [
+   {
+    "name": "auto-4",
+    "label": "Chiave Console Studio",
+    "priority": 30,
+    "disabled": false,
+    "position": 1
+   },
+   {
+    "name": "auto-7",
+    "label": "Chiave progetto Clienti",
+    "priority": 20,
+    "disabled": true,
+    "position": 2
+   },
+   {
+    "name": "auto-9",
+    "label": "Chiave di prova",
+    "priority": 10,
+    "disabled": false,
+    "position": 3
+   }
+  ]
+ },
+ "archived": [
+  {
+   "id": "arch-1",
+   "name": "auto-2",
+   "label": "vecchio@example.com",
+   "archivedAt": 1795000000000
+  },
+  {
+   "id": "arch-2",
+   "name": "auto-5",
+   "label": "prove@example.com",
+   "archivedAt": 1795500000000
+  }
+ ]
+}
