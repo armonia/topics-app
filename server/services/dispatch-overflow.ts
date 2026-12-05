@@ -76,7 +76,10 @@ export interface OverflowMachine {
 
 /** Free RAM kept for the node's own use, and what one working card takes (measured). */
 const NODE_RESERVE_MB = 4096;
-const CARD_WORKING_MB = 1700;
+/** A reasoning card is a few MB of messages (2.3 MB native); 150 leaves room for its CLI shell. The heavy checks are priced by the heavy-slot queue, not here. */
+const CARD_WORKING_MB = 150;
+/** Safety ceiling, not a capacity: what a node declares below it is no longer the limit once its RAM is measured. */
+export const NODE_SAFETY_CEILING = 50;
 
 /**
  * Cards a machine may run now: the declared slots (default by kind), cut down
@@ -85,10 +88,12 @@ const CARD_WORKING_MB = 1700;
 export function effectiveSlots(m: OverflowMachine, running = 0): number {
   const declared = m.slots ?? OVERFLOW_SLOTS[m.kind];
   if (m.kind !== "node" || m.freeMemoryMb === undefined) return declared;
+  if (declared === 0) return 0; // an explicit drain stays a drain
+  const ceiling = Math.max(declared, NODE_SAFETY_CEILING);
   // The reported free RAM already excludes the cards running now, so it only says how many MORE fit:
   // the seats are those running plus those extra, never fewer than what runs and never above the declared.
   const extra = Math.max(0, Math.floor((m.freeMemoryMb - NODE_RESERVE_MB) / CARD_WORKING_MB));
-  return Math.min(declared, Math.max(0, running) + extra);
+  return Math.min(ceiling, Math.max(0, running) + extra);
 }
 
 /**
