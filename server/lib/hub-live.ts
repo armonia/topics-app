@@ -235,6 +235,7 @@ export function createHubLive(deps: HubLiveDeps) {
       if (topic === "attesa" && deps.waiting) {
         const hubItems = (parsed as { items?: unknown } | null)?.items;
         if (Array.isArray(hubItems)) deps.waiting.ingestHubItems(hubItems);
+        deps.waiting.syncCards(); // the bell must not show an item whose card already left review
         return { body: JSON.stringify({ ...(parsed as object), items: deps.waiting.list() }) };
       }
       const shape = HUB_LIVE_SHAPES[topic];
