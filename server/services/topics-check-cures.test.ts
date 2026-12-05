@@ -52,6 +52,14 @@ const ON_BOARD = { boardId: "inv", perDay: 3 };
 const OFF = { boardId: null, perDay: 3 };
 const bounces = (id: string, from = NOW) => Array.from({ length: 4 }, (_, i) => ({ id, at: from - i * 60_000, to: "n1", silent: false }));
 
+describe("a spent plan", () => {
+  test("opens no investigation card: only a person can change the model or the account", () => {
+    const h = setup(); h.card("a");
+    expect(h.cures.run(sample([stuck("a", "plan")]), T, ON_BOARD)).toEqual([{ key: "plan:a", outcome: "skipped" }]);
+    expect(h.opened()).toEqual([]);
+  });
+});
+
 describe("a known cause is cured", () => {
   test("a card pinned to a dead machine is reassigned through the dispatcher's own cure", () => {
     const h = setup(); h.card("a", "m1");
