@@ -69,6 +69,14 @@ export function apiCreditEnds(now = Date.now()): number {
   return Math.floor((now + API_CREDIT_DAYS_LEFT * DAY) / DAY) * DAY + 11 * HOUR;
 }
 
+/** Days to the renewal of the spare account's monthly API credit: past the 7-day warning, and it renews anyway. */
+export const API_CREDIT_RENEWS_IN = 11;
+
+/** When the spare account's API credit renews: noon UTC, as `apiCreditEnds`. */
+export function apiCreditRenews(now = Date.now()): number {
+  return Math.floor((now + API_CREDIT_RENEWS_IN * DAY) / DAY) * DAY + 11 * HOUR;
+}
+
 /** The reset of the per-model window as the hub writes it, with the whole date: «gio 10/12 13:00». */
 export function fableReset(now = Date.now()): string {
   const at = now + 3 * DAY;
@@ -77,21 +85,30 @@ export function fableReset(now = Date.now()): string {
   return `${weekday} ${dayMonth} 13:00`;
 }
 
-/** The hub's sentence on the reserve keys; not the client's default, so a test can tell which one it shows. */
-export const RESERVE_KEYS_SAY = "Chiavi di riserva: entrano solo quando tutti gli abbonamenti sono finiti; il lavoro di Jarvis non le usa mai.";
+/** Codex's subscription as the hub says it when the login carries no end. */
+export const CODEX_SUBSCRIPTION_SAY = "Abbonamento attivo, scadenza non nota";
 
 /** Muse's subscription, over: the hub switched it off. */
 export const MUSE_SUBSCRIPTION_SAY = "Abbonamento Muse scaduto il 01/12: spento, non riceve lavoro.";
 
+/**
+ * Why the expired account was archived, as the hub reads it from the archive's
+ * note file: long, so the row shows one line of it and the rest on hover.
+ */
+export const ARCHIVED_NOTE = "terzo@example.com era etichettato come account di lavoro ma il token risponde dall'organizzazione di un altro account (org 0000abcd): tolto dalla rotazione, il login resta qui finché non si ripristina.";
+
+/** The hub's notes per archived account, by the proxy's name: only the expired one has a why. */
+const ARCHIVE_NOTES: Record<string, string> = { "prof-c": ARCHIVED_NOTE };
+
 /** What the board reads from the fake's state: the accounts taken out of the proxy and the reserve keys. */
 export interface BoardState {
-  archived: Array<{ id: string; archivedAt: string; account: { name: string; label: string } }>;
+  archived: Array<{ id: string; archivedAt: string; note?: string; account: { name: string; label: string } }>;
   keys: Array<{ name: string; label: string; disabled: boolean }>;
 }
 
 /** The archived accounts as the hub lists them, on the board and in the answer to an archive or a restore. */
 export function archivedRows(archived: BoardState["archived"]): unknown[] {
-  return archived.map((a) => ({ id: a.id, name: a.account.name, label: a.account.label, archivedAt: a.archivedAt }));
+  return archived.map((a) => ({ id: a.id, name: a.account.name, label: a.account.label, archivedAt: a.archivedAt, ...(a.note ? { note: a.note } : {}) }));
 }
 
 /**
@@ -101,7 +118,7 @@ export function archivedRows(archived: BoardState["archived"]): unknown[] {
  * answer with the archive's list, as the hub does: its board may lag.
  */
 export function applyArchiveWrite<A extends { name: string; label: string; isActive?: boolean }>(
-  p: { accounts: A[]; archived: Array<{ id: string; archivedAt: string; account: A }> },
+  p: { accounts: A[]; archived: Array<{ id: string; archivedAt: string; note?: string; account: A }> },
   path: string, body: Record<string, unknown>,
 ): { status: number; body: unknown } {
   if (path === "accounts/archive") {
@@ -109,7 +126,7 @@ export function applyArchiveWrite<A extends { name: string; label: string; isAct
     if (!account) return { status: 404, body: { error: "unknown account" } };
     if (account.isActive) return { status: 409, body: { error: "account in use: switch to another one first" } };
     p.accounts = p.accounts.filter((a) => a !== account);
-    const row = { id: `archive-${account.name}`, archivedAt: new Date().toISOString(), account };
+    const row = { id: `archive-${account.name}`, archivedAt: new Date().toISOString(), note: ARCHIVE_NOTES[account.name], account };
     p.archived = p.archived.filter((a) => a.id !== row.id).concat(row);
     return { status: 200, body: { ok: true, id: row.id, archived: archivedRows(p.archived) } };
   }
@@ -123,8 +140,10 @@ export function applyArchiveWrite<A extends { name: string; label: string; isAct
 /**
  * The hub's board accounts: the Claude account in use over its pace, with its
  * forecast, its 24 hours past the daily share, the per-model window with its
- * dated reset, a bonus and an API credit ending within the week; Codex under
- * its pace; Muse over it with its subscription expired; and a Codex account
+ * dated reset, a bonus and an API credit ending within the week; the spare
+ * Claude account with a monthly API credit that renews (the hub's `reset`),
+ * never a warning; Codex under its pace with its subscription active; Muse
+ * over it with its subscription expired; and a Codex account
  * whose login died, which neither the proxy nor the hub's pace lists. Past the
  * accounts, from the fake's state: the archived accounts and the reserve keys
  * with the hub's sentence on them.
@@ -133,7 +152,8 @@ export function boardAnswer(now: number, state: BoardState = { archived: [], key
   return {
     at: now,
     archived: archivedRows(state.archived),
-    reserveKeys: { say: RESERVE_KEYS_SAY, keys: state.keys.map((k) => ({ name: k.name, label: k.label, disabled: k.disabled })) },
+    // The hub also sends a sentence on the keys: the view leaves it out, its section's subtitle says it.
+    reserveKeys: { say: "Chiavi di riserva: entrano solo quando tutti gli abbonamenti sono finiti.", keys: state.keys.map((k) => ({ name: k.name, label: k.label, disabled: k.disabled })) },
     accounts: [
       {
         id: "claude:lavoro@example.com", provider: "claude", email: "lavoro@example.com", used: 92,
@@ -154,11 +174,20 @@ export function boardAnswer(now: number, state: BoardState = { archived: [], key
         tokens: { left: "~360 M", perDay: "380 M/24 h", hint: "stima: 9 M token pesati per punto di quota" },
       },
       {
+        id: "claude:riserva@example.com", provider: "claude", email: "riserva@example.com", used: 31,
+        gauge: { value: null, needle: null, zone: "ignoto", reason: "" },
+        state: { dial: false, tone: "mut", text: "" },
+        windows: [], bonus: null,
+        api: { left: 80, granted: 100, expiresAt: new Date(apiCreditRenews(now)).toISOString(), daysLeft: API_CREDIT_RENEWS_IN, expiring: false, reset: true, hint: "credito API mensile, si rinnova" },
+        access: access("ok", "Collegato dal 2 nov 2026.", "https://claude.ai/settings/usage"),
+        top: [], topNote: null, end: null, tokens: null,
+      },
+      {
         id: "codex:codex@example.com", provider: "codex", email: "codex@example.com", used: 28,
         gauge: { value: 0.5, needle: 0.5, zone: "sotto", reason: "settimana 28% su 55% trascorso" },
         state: { dial: true, zone: "sotto", tone: "ok", text: "sotto ritmo" },
         windows: [{ key: "week", label: "7 g", used: 28, mark: 55, tone: "ok" }, { key: "day", label: "24 h", used: 6, mark: 18, note: "sost. 18%/g", tone: "ok" }],
-        bonus: null, subscription: { state: "active", say: "Abbonamento attivo.", endsAt: null },
+        bonus: null, subscription: { state: "active", say: CODEX_SUBSCRIPTION_SAY, endsAt: null },
         access: access("ok", "Collegato dal 31 ago 2026.", "https://chatgpt.com/codex/settings/usage"),
         top: null, topNote: "per Codex il dettaglio per lavoro non c'è: non passa dal proxy",
         end: { text: "al reset", tone: "ok", hint: "al ritmo delle ultime 24 h arriva al reset" },

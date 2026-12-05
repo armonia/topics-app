@@ -187,10 +187,12 @@ export interface BoardAccount {
   tokens: { left: string; perDay: string; hint: string | null } | null;
   /**
    * The API credit that comes with the plan (the Console's «API credit»): what is
-   * left of what was granted and when it ends. A reserve, never spent on the
-   * work: the view says when it ends, and warns in the last 7 days.
+   * left of what was granted and when it ends or renews. A reserve, never spent
+   * on the work: the view says when it ends, and warns in the last 7 days.
+   * `reset` is a tranche the hub knows renews on that date: it never expires,
+   * so it is never `expiring` either.
    */
-  api: { left: number; granted: number; expiresAtMs: number | null; daysLeft: number | null; expiring: boolean; hint: string | null } | null;
+  api: { left: number; granted: number; expiresAtMs: number | null; daysLeft: number | null; expiring: boolean; reset: boolean; hint: string | null } | null;
   /** The subscription itself, where the hub knows it: Muse switched off when it expired. */
   subscription: { state: 'active' | 'off' | 'expired'; say: string; endsAtMs: number | null } | null;
 }
@@ -255,7 +257,8 @@ function readApiCredit(v: unknown): BoardAccount['api'] {
   const granted = num(v.granted);
   const left = num(v.left);
   if (granted === null || granted <= 0 || left === null) return null;
-  return { left, granted, expiresAtMs: timeMs(v.expiresAt), daysLeft: num(v.daysLeft), expiring: v.expiring === true, hint: str(v.hint) };
+  const reset = v.reset === true;
+  return { left, granted, expiresAtMs: timeMs(v.expiresAt), daysLeft: num(v.daysLeft), expiring: v.expiring === true && !reset, reset, hint: str(v.hint) };
 }
 
 const SUBSCRIPTION_STATES = ['active', 'off', 'expired'] as const;
@@ -264,8 +267,17 @@ function readSubscription(v: unknown): BoardAccount['subscription'] {
   return { state: v.state as 'active' | 'off' | 'expired', say: str(v.say) ?? '', endsAtMs: timeMs(v.endsAt) };
 }
 
-/** An account taken out of the proxy and kept aside, so it can come back. */
-export interface ArchivedAccount { id: string; label: string; archivedAtMs: number | null }
+/** A subscription switched off or expired: the pace and the forecast of a plan that is over say nothing. */
+export function subscriptionEnded(b: BoardAccount | null): boolean {
+  return b !== null && b.subscription !== null && b.subscription.state !== 'active';
+}
+
+/**
+ * An account taken out of the proxy and kept aside, so it can come back.
+ * `note` is the hub's why, where someone wrote one (a label that does not
+ * match the token's organisation, say).
+ */
+export interface ArchivedAccount { id: string; label: string; archivedAtMs: number | null; note: string | null }
 
 /** The hub board's archived accounts; absent (old hub) and empty read the same: nothing to restore. */
 export function readArchivedAccounts(board: unknown): ArchivedAccount[] {
@@ -273,13 +285,8 @@ export function readArchivedAccounts(board: unknown): ArchivedAccount[] {
   return rows.flatMap((r) => {
     const id = str(r.id);
     if (!id) return [];
-    return [{ id, label: str(r.label) ?? str(r.name) ?? id, archivedAtMs: timeMs(r.archivedAt) }];
+    return [{ id, label: str(r.label) ?? str(r.name) ?? id, archivedAtMs: timeMs(r.archivedAt), note: str(r.note) }];
   });
-}
-
-/** The hub's sentence on the reserve keys, where it has one: what they are for and that the work does not use them. */
-export function reserveKeysSay(board: unknown): string | null {
-  return isObject(board) && isObject(board.reserveKeys) ? str(board.reserveKeys.say) : null;
 }
 
 /** The board's account for a card: same provider, same account (the proxy's label or name, the hub's email), case aside. */

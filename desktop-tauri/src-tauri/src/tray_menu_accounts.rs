@@ -93,21 +93,84 @@ fn archive_nodes(board: &Value, profiles: &Value) -> Vec<Node> {
         .collect()
 }
 
+/// The longest a note under a restore row may be: a menu row has no room for the hub's whole story.
+const NOTE_MAX: usize = 50;
+
+/// The hub's note on an archived account, as a short grey row. When the note names an email other than the account's
+/// own `label`, that email is the point (the token answers for another account) and the row says just that; else the
+/// proxy's ids («auto-4», «(org 309bd37c)») are left out as everywhere in the menu and the rest is cut at a word, near
+/// `NOTE_MAX` characters, with «…». A native menu row has no tooltip, so the whole note stays in the Account pane.
+/// `None` when nothing readable is left.
+pub(crate) fn archived_note_line(note: &str, label: &str) -> Option<String> {
+    let other = note.split_whitespace()
+        .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric() && c != '@' && c != '.' && c != '_' && c != '-' && c != '+').trim_end_matches('.'))
+        .find(|w| w.contains('@') && w.contains('.') && !w.eq_ignore_ascii_case(label.trim()));
+    if let Some(email) = other {
+        return Some(format!("Il token risponde da {email}"));
+    }
+    // no parenthesis: they hold the hub's ids and hashes
+    let mut plain = String::new();
+    let mut depth = 0usize;
+    for ch in note.chars() {
+        match ch {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => plain.push(ch),
+            _ => {}
+        }
+    }
+    let is_id = |w: &str| {
+        let w = w.trim_end_matches([',', '.', ';', ':']);
+        w.strip_prefix("auto-").is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+    };
+    let words: Vec<&str> = plain.split_whitespace().filter(|w| !is_id(w)).collect();
+    let text = words.join(" ").replace(" ,", ",").replace(" .", ".").replace(" ;", ";");
+    let text = text.trim_start_matches([',', '.', ';', ':', ' ']).trim();
+    let mut chars = text.chars();
+    let text: String = chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default();
+    if text.is_empty() {
+        return None;
+    }
+    if text.chars().count() <= NOTE_MAX {
+        return Some(text);
+    }
+    // cut at the last whole word that fits, without the punctuation it would end on
+    let mut out = String::new();
+    for w in text.split(' ') {
+        let next = if out.is_empty() { w.to_string() } else { format!("{out} {w}") };
+        if next.chars().count() > NOTE_MAX - 1 {
+            break;
+        }
+        out = next;
+    }
+    if out.is_empty() {
+        out = text.chars().take(NOTE_MAX - 1).collect();
+    }
+    Some(format!("{}…", out.trim_end_matches([',', '.', ';', ':'])))
+}
+
 /// The archived accounts, one restore row each, by their label (the email), never their id. The same login archived
-/// twice has the same email: the day it was archived tells the two rows apart.
+/// twice has the same email: the day it was archived tells the two rows apart, and the hub's note, when there is
+/// one, says under the row why it was archived.
 fn archived_node(board: &Value) -> Option<Node> {
     let rows: Vec<Node> = board.get("archived").and_then(Value::as_array).into_iter().flatten()
-        .filter_map(|x| {
-            let id = x.get("id").filter(|v| v.is_string() || v.is_number())?;
-            let label = [s(x, "label"), s(x, "email")].into_iter().find(|t| !t.trim().is_empty()).unwrap_or("account senza nome");
-            let when = x.get("archivedAt").and_then(Value::as_f64).map(|at| {
-                let c = crate::tray_menu_clock::civil(at as i64, crate::tray_menu_clock::local_offset_secs());
-                format!(" · archiviato il {:02}/{:02}", c.dom, c.month + 1)
-            });
-            Some(with_icon("sf:arrow.uturn.backward", item(&account_restore_id(id), format!("Ripristina {label}{}", when.unwrap_or_default()))))
+        .flat_map(|x| -> Vec<Node> {
+            let Some(row) = restore_row(x) else { return Vec::new() };
+            let label = [s(x, "label"), s(x, "email")].into_iter().find(|t| !t.trim().is_empty()).unwrap_or("");
+            std::iter::once(row).chain(x.get("note").and_then(Value::as_str).and_then(|n| archived_note_line(n, label)).map(note)).collect()
         })
         .collect();
     (!rows.is_empty()).then(|| with_icon("sf:archivebox", sub("Archiviati", rows)))
+}
+
+fn restore_row(x: &Value) -> Option<Node> {
+    let id = x.get("id").filter(|v| v.is_string() || v.is_number())?;
+    let label = [s(x, "label"), s(x, "email")].into_iter().find(|t| !t.trim().is_empty()).unwrap_or("account senza nome");
+    let when = x.get("archivedAt").and_then(Value::as_f64).map(|at| {
+        let c = crate::tray_menu_clock::civil(at as i64, crate::tray_menu_clock::local_offset_secs());
+        format!(" · archiviato il {:02}/{:02}", c.dom, c.month + 1)
+    });
+    Some(with_icon("sf:arrow.uturn.backward", item(&account_restore_id(id), format!("Ripristina {label}{}", when.unwrap_or_default()))))
 }
 
 /// «Account e chiavi»: keys, then the accounts to archive, then the archived ones. `None` when the board has none allow-italian: quoted menu wording

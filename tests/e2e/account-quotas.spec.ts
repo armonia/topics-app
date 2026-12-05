@@ -16,11 +16,14 @@
  * the per-model window and the bonus, the priority's own minus and plus, the
  * login and who spent the last 24 hours one click away, and a card for the
  * Codex account whose login died (no quota, so no other card). The plan's API
- * credit ending within the week shows on its card and in a band at the top;
- * the per-model window says when it resets, with the whole date; Muse's
- * subscription expired says so in place of the unlock. An account is archived
- * (never the one in use), listed under «Archiviati» and restored; the reserve
- * keys carry the hub's sentence and switch off and on.
+ * credit ending within the week shows on its card, after the window's
+ * sentence, and in a band at the top, with its cents; a credit that renews
+ * says so and stays out of the band; the per-model window says when it
+ * resets, with the whole date; Codex says its subscription is active; Muse's
+ * subscription expired says so in place of the unlock, with no forecast and
+ * no tick of the week gone. An account is archived (never the one in use),
+ * listed under «Archiviati» with a restore button like the commands beside
+ * it, and restored; the reserve keys switch off and on.
  * The Notifications level
  * carries the proxy's own alerts. With the hub gone the bars stay under the
  * band, and after a reload nothing of the hub is left.
@@ -51,7 +54,7 @@ import { openMainChat, openSceneInSidebar, seedScene, type Scene } from "./helpe
 import { goToApp } from "./helpers";
 import { openProfileMenu } from "./helpers/open-perf-panel";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
-import { MUSE_SUBSCRIPTION_SAY, RESERVE_KEYS_SAY, apiCreditEnds, fableReset } from "./helpers/fake-hub-accounts";
+import { ARCHIVED_NOTE, CODEX_SUBSCRIPTION_SAY, MUSE_SUBSCRIPTION_SAY, apiCreditEnds, apiCreditRenews, fableReset } from "./helpers/fake-hub-accounts";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
 
@@ -174,14 +177,41 @@ test.describe("accounts and quotas", () => {
     await expect(a.getByTestId("account-api")).toContainText("restano $199,85 su $250");
     await expect(a.getByTestId("account-api-ends")).toHaveText(`scade il ${ends}, tra 6 g`);
     await expect(a.getByTestId("account-api")).toContainText("riserva");
+    // The credit sits after the window's sentence, not between the forecast and it.
+    const [captionBox, apiBox] = await Promise.all([a.getByTestId("account-caption").boundingBox(), a.getByTestId("account-api").boundingBox()]);
+    expect(apiBox!.y).toBeGreaterThanOrEqual(captionBox!.y + captionBox!.height);
+    // The «riserva» chip is 16px and never makes its line taller than a text line under the bars (the per-model one).
+    const lineHeights = await a.evaluate((el) => {
+      const chip = el.querySelector<HTMLElement>('[data-testid="account-api-reserve"]')!;
+      return { chip: chip.getBoundingClientRect().height, line: chip.parentElement!.getBoundingClientRect().height, model: el.querySelector<HTMLElement>('[data-testid="account-model-reset"]')!.getBoundingClientRect().height };
+    });
+    testInfo.annotations.push({ type: "measure", description: `api chip ${lineHeights.chip}px, api line ${lineHeights.line}px, model line ${lineHeights.model}px` });
+    expect(lineHeights.chip).toBe(16);
+    expect(lineHeights.line).toBe(lineHeights.model);
+    // The spare account's monthly credit renews: said as such, no warning, not in the band.
+    const spare = card(page, "prof-b").getByTestId("account-api");
+    await expect(spare).toHaveAttribute("data-reset", "true");
+    await expect(spare).toHaveAttribute("data-expiring", "false");
+    await expect(spare.getByTestId("account-api-ends")).toHaveText(`si rinnova il ${await dayMonth(page, apiCreditRenews())}`);
+    await expect(spare).toContainText("restano $80 su $100");
     const band = pane.getByTestId("accounts-expiring");
     await expect(band).toContainText("Credito API in scadenza entro 7 giorni: 1");
-    await expect(band).toContainText(`lavoro@example.com: $200 non usati, scade il ${ends} (tra 6 g)`);
+    await expect(band).toContainText(`lavoro@example.com: $199,85 non usati, scade il ${ends} (tra 6 g)`);
+    await expect(band).not.toContainText("riserva@example.com");
     const [bandBox, gridBox] = await Promise.all([band.boundingBox(), pane.getByTestId("accounts-grid").boundingBox()]);
     expect(bandBox!.y).toBeLessThan(gridBox!.y);
     await expect(a.getByTestId("account-bonus")).toHaveText("restano $40 su $250 · si rinnova il 05/12");
     await expect(metered(page, "codex").getByTestId("account-dial")).toHaveAttribute("data-zone", "sotto");
     await expect(metered(page, "codex").getByTestId("account-outlook-end")).toHaveText("Fine al reset");
+    await expect(metered(page, "codex").getByTestId("metered-subscription-say")).toHaveText(CODEX_SUBSCRIPTION_SAY);
+    // Muse's plan is over: no pace, so no dial, no state, no forecast, no tick of the week gone on its bar.
+    await expect(metered(page, "muse").getByTestId("account-bar-week")).toBeVisible();
+    await expect(metered(page, "muse").getByTestId("account-dial")).toHaveCount(0);
+    await expect(metered(page, "muse").getByTestId("account-outlook-state")).toHaveCount(0);
+    await expect(metered(page, "muse").getByTestId("account-outlook")).toHaveCount(0);
+    await expect(metered(page, "muse").getByTestId("account-outlook-end")).toHaveCount(0);
+    await expect(metered(page, "muse").getByTestId("account-bar-mark")).toHaveCount(0);
+    await expect(metered(page, "muse").getByTestId("metered-subscription-say")).toHaveCount(0);
 
     // The priority with its own minus and plus, written to the proxy.
     await card(page, "prof-b").getByTestId("account-priority-up").click();
@@ -360,6 +390,24 @@ test.describe("accounts and quotas", () => {
     const row = archived.locator('[data-testid="archived-row"][data-id="archive-prof-c"]');
     await expect(archived.getByTestId("archived-row")).toHaveCount(1, { timeout: 10_000 });
     await expect(row).toContainText("terzo@example.com");
+    // The hub's why under the label: one line, cut, the whole of it on hover.
+    const note = row.getByTestId("archived-note");
+    await expect(note).toHaveAttribute("title", ARCHIVED_NOTE);
+    const noteBox = await note.evaluate((el) => ({ height: el.getBoundingClientRect().height, cut: el.scrollWidth > el.clientWidth, below: el.getBoundingClientRect().top >= el.parentElement!.firstElementChild!.getBoundingClientRect().bottom - 0.5 }));
+    testInfo.annotations.push({ type: "measure", description: `note ${JSON.stringify(noteBox)}` });
+    expect(noteBox).toEqual({ height: 16.5, cut: true, below: true });
+    // The restore button is drawn as the commands beside it (the card's use button), and its row is as tall as a key's.
+    const look = (el: Element) => { const c = getComputedStyle(el); return { height: el.getBoundingClientRect().height, fontSize: c.fontSize, radius: c.borderTopLeftRadius, border: c.borderTopWidth, weight: c.fontWeight }; };
+    const restoreLook = await row.getByTestId("archived-restore").locator("button").evaluate(look);
+    const useLook = await card(page, "prof-b").getByTestId("account-card-use").evaluate(look);
+    testInfo.annotations.push({ type: "measure", description: `restore ${JSON.stringify(restoreLook)} · use ${JSON.stringify(useLook)}` });
+    expect(restoreLook).toEqual(useLook);
+    expect(restoreLook).toMatchObject({ height: 26, fontSize: "12px", radius: "6px", border: "1px" });
+    // A key row is 34px; the archived row is that plus the note's one line.
+    const rowHeights = { archived: (await row.boundingBox())!.height, key: (await pane.getByTestId("api-key-row").first().boundingBox())!.height };
+    testInfo.annotations.push({ type: "measure", description: `archived row ${rowHeights.archived}px, key row ${rowHeights.key}px` });
+    expect(rowHeights.key).toBe(34);
+    expect(rowHeights.archived).toBeLessThanOrEqual(34 + noteBox.height);
     await row.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath("vero-account-archiviato.png") });
 
@@ -371,10 +419,9 @@ test.describe("accounts and quotas", () => {
     await expect(pane.getByTestId("accounts-count")).toHaveText("6");
     await expect(pane.getByTestId("accounts-archived")).toHaveCount(0);
 
-    // The reserve keys: the hub's sentence, one switched off and one on.
-    const say = pane.getByTestId("api-keys-say");
-    await say.scrollIntoViewIfNeeded();
-    await expect(say).toHaveText(RESERVE_KEYS_SAY);
+    // The reserve keys: the section's subtitle says what they are for, no sentence repeats it; one switched off and one on.
+    await expect(pane.getByTestId("api-keys-say")).toHaveCount(0);
+    await pane.getByTestId("api-keys").scrollIntoViewIfNeeded();
     const acme = pane.locator('[data-testid="api-key-row"][data-key="key-acme"]');
     const studio = pane.locator('[data-testid="api-key-row"][data-key="key-studio"]');
     await expect(acme).toHaveAttribute("data-disabled", "false");
@@ -510,6 +557,29 @@ test.describe("accounts and quotas", () => {
       expect(decide).toBe(true);
       await page.screenshot({ path: testInfo.outputPath("vero-account-e-quote-telefono.png") });
       await fullPaneShot(page, testInfo.outputPath("vero-account-e-quote-intera-390-scuro.png"));
+      // On the phone the restore button grows with the commands beside it (36px).
+      await card(page, "prof-c").getByTestId("account-card-more").click();
+      await page.getByTestId("account-cmd-archive").click();
+      await page.getByRole("dialog").getByRole("button", { name: "Archivia", exact: true }).click();
+      const row = pane.locator('[data-testid="archived-row"][data-id="archive-prof-c"]');
+      await expect(row).toBeVisible({ timeout: 10_000 });
+      const height = (el: Element) => el.getBoundingClientRect().height;
+      const phone = {
+        restore: await row.getByTestId("archived-restore").locator("button").evaluate(height),
+        use: await card(page, "prof-b").getByTestId("account-card-use").evaluate(height),
+        row: await row.evaluate(height),
+        key: await pane.getByTestId("api-key-row").first().evaluate(height),
+      };
+      testInfo.annotations.push({ type: "measure", description: `390: ${JSON.stringify(phone)}` });
+      // The row keeps at least the list's 52px (it carries the label, the date and the note's line), and the note stays one line.
+      expect(phone).toMatchObject({ restore: 36, use: 36 });
+      expect(phone.row).toBeGreaterThanOrEqual(52);
+      await expect(row.getByTestId("archived-note")).toHaveAttribute("title", ARCHIVED_NOTE);
+      expect(await row.getByTestId("archived-note").evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+      await row.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: testInfo.outputPath("vero-account-archiviato-telefono.png") });
+      await row.getByTestId("archived-restore").locator("button").click();
+      await expect(card(page, "prof-c")).toBeVisible({ timeout: 10_000 });
     } finally {
       await ctx.close();
     }
