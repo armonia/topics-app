@@ -140,7 +140,8 @@ export function readProjectLimits(db: Database, nowMs: number = Date.now()): { b
 }
 
 /** The limit written from the project's menu. `null` = no limit. `unit` null keeps the row's own (or the default). */
-export function setProjectLimit(db: Database, projectId: string, limit: number | null, unit: LimitUnit | null = null): void {
+export function setProjectLimit(db: Database, projectId: string, limit: number | null, unit: LimitUnit | null = null): { measureChanged: boolean } {
+  const before = readProjectLimitSetting(db, projectId).unit;
   const prev = db.query("SELECT limit_unit FROM project_quota WHERE project_id = ?").get(projectId) as { limit_unit: string | null } | null;
   const nextUnit = unit ?? (isLimitUnit(prev?.limit_unit) ? prev!.limit_unit : null);
   db.run(
@@ -148,4 +149,9 @@ export function setProjectLimit(db: Database, projectId: string, limit: number |
      ON CONFLICT(project_id) DO UPDATE SET limit_24h_pct = excluded.limit_24h_pct, limit_none = excluded.limit_none, limit_unit = excluded.limit_unit, updated_at = excluded.updated_at`,
     [projectId, limit, limit === null ? 1 : 0, nextUnit, new Date().toISOString()],
   );
+  // Points and percent measure the same thing; currency measures cents. A "Continua" ceiling
+  // written in the old measure means nothing in the new one, so it goes with the change.
+  const measureChanged = (before === "currency") !== ((nextUnit ?? before) === "currency");
+  if (measureChanged) db.run("UPDATE project_quota SET continued_until_pct = NULL WHERE project_id = ?", [projectId]);
+  return { measureChanged };
 }
