@@ -24,6 +24,7 @@ import { getPrimaryRole, reportStaleAnswer } from "../lib/primary-role";
 import { noteNodeAnswer } from "../lib/primary-boot-hold";
 import type { WorktreePlanEntryPayload } from "../../shared/worktree-plan";
 import type { WorktreePolicy, WorktreeSummary } from "../../shared/worktree-summary";
+import { capabilitiesFromWire, type MachineCapabilities } from "./machine-capabilities";
 export {
   readNodeToken,
   readDelegatedNodeToken,
@@ -258,6 +259,9 @@ export interface NodeClient {
   cancelRun(input: { baseUrl: string; token: string; runId: string; delegation?: NodeRunBinding }): Promise<void>;
   /** The Claude ids the node's ready Claude coding runtimes list: what its cards can run. */
   codingModels(input: { baseUrl: string; token: string }): Promise<string[]>;
+  /** What the node can do (MACHINE-20); `null` when a node built before the route does not say. */
+  /** MACHINE-20: what the node has. Optional: a fake client without it reports nothing. */
+  capabilities?(input: { baseUrl: string; token: string }): Promise<MachineCapabilities | null>;
   /**
    * The app version the node really runs (`/api/version`), `null` when it does not say, and
    * what it speaks: `worktreeStandard` is false on a node built before the worktree routes.
@@ -741,6 +745,10 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
       );
     },
 
+    async capabilities({ baseUrl, token }) {
+      const out = await callJson<unknown>(`${baseUrl}/api/nodes/capabilities`, { method: "GET", headers: headersFor(token) }, "read capabilities");
+      return capabilitiesFromWire(out);
+    },
     async codingModels({ baseUrl, token }) {
       const out = await callJson<Partial<ProvidersSnapshot>>(
         `${baseUrl}/api/providers/snapshot`,

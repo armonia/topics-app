@@ -37,6 +37,7 @@ import { automation, turnGate } from "../services/turn-gate";
 import { canonicalProjectIdentity, projectPathOfAnyId } from "../lib/project-identity";
 import { stripCtrlOrNull } from "../lib/strip-ctrl";
 import { isNodeDevice, mayDriveNodeRuns, ownsNodeRun, recordNodeRunCaller } from "../lib/node-scope";
+import { thisMachineCapabilities } from "../services/machine-capabilities";
 
 const RUN_KEY_PREFIX = "node-run:";
 
@@ -323,6 +324,8 @@ export function createNodesRouter(ctx: AppContext, opts: NodesRouterOpts): Route
     if (stale) return stale;
     const refused = refuseForeignNodeRun(pathname, identity?.deviceId ?? null);
     if (refused) return refused;
+    // MACHINE-20: what this machine can do, read by the primary's heartbeat. Names only, never a secret's value.
+    if (method === "GET" && pathname === "/api/nodes/capabilities") return json(thisMachineCapabilities());
     const confined = pathname.startsWith("/api/nodes/delegated-runs");
     if (pathname === "/api/nodes/delegated-requests" && method === "POST") {
       const body = await readJSON(req) as Record<string, unknown> | null;
