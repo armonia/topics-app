@@ -180,7 +180,13 @@ export function bootRoutersFirst(scope: AfterTracker) {
 
   // The usage hub's quotas, Mac and services, read by ONE reader while a window
   // is connected and pushed as `hub:live` (server/lib/hub-live.ts).
-  const waiting = createWaitingStore({ file: instanceEntryPath(WAITING_ITEMS, { appDataDir: ctx.APP_DATA_DIR }) });
+  const cardLookup = (taskId: string): { status: string; waits: boolean } | null => {
+    try {
+      const t = createTaskService(ctx.db).get(taskId)?.task;
+      return t ? { status: t.status, waits: Boolean(t.waitOnPerson) } : null;
+    } catch { return null; }
+  };
+  const waiting = createWaitingStore({ file: instanceEntryPath(WAITING_ITEMS, { appDataDir: ctx.APP_DATA_DIR }), cardOf: cardLookup });
   const hubLive = createHubLive({
     waiting,
     base: () => upstreamBase("TOPICS_HUB_URL", HUB_DEFAULT_URL),
@@ -200,6 +206,7 @@ export function bootRoutersFirst(scope: AfterTracker) {
   // ONE list of what waits for a person, and the number the badges say (`dockCount`).
   const needsYouList = (): NeedsYouRow[] => {
     const service = createTaskService(ctx.db);
+    waiting.syncCards(cardLookup);
     const cards: NeedsYouCard[] = [];
     for (const status of ["review", "backlog", "todo", "in_progress"] as const) {
       for (const t of service.list({ scope: "all", status })) {
