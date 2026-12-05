@@ -1,6 +1,8 @@
 # Reduced bundle split for the node dry run (card a0a12e3b)
 
-Criterion: a job that touches customers, mail, invoices, logins or payments stays `mac` for this round. Ids only: titles are kept out of the public repo.
+Status: PARTIAL. No job has been moved and the node probe (exit 0) has not run, so the acceptance bar of card a0a12e3b is NOT closed. The two lists below are the FIRST pass (name based) and are superseded by the section "Second pass" at the end.
+
+First-pass criterion: a job that touches customers, mail, invoices, logins or payments stays out of the dry run on the node, only because the node disk is not encrypted (a limit of this round, not a verdict: customer jobs are still the goal of the card and need an encrypted disk or a secret-free recipe). Ids only: titles are kept out of the public repo.
 
 ## Dry-run candidates
 - f6c9bd82 (no job line yet)
@@ -73,3 +75,17 @@ Criterion: a job that touches customers, mail, invoices, logins or payments stay
 - b70da219 (no job line yet)
 - 5451319c (no job line yet)
 - 1fdde1aa (no job line yet)
+
+## Second pass (final classification, supersedes the lists above)
+
+Source: the live job file of the scheduler, read command by command. Of the 34 first-pass candidates: 14 stay candidates, 5 are to be read, 12 go back to `mac`. The other 34 stay `mac`.
+
+- 12 back to `mac`. Scheduler binary or `jc` (exists only on the Mac): salute-c, 4a84162c, 6622da41, 039eb565, 55dee6dd. Keychain login or a real person, invoice, mobile line or bank statement: 4a5b4e60, 415631ff, 635b96aa, e8b83d23, 79201d4a, 7fe54609. macOS-only process tool: d73baa98.
+- 14 real candidates (synced scripts, node or python3, no customer data): f6c9bd82, 649368a0, fd4c35a4, 18d23379, 6dffad88, d5293785, 30248f2b, da399458, 09040cd0, 5cbfd293, 72f52ccf, 43c95ba2, 6cbc4b36, f0caa9fb.
+- 5 to read before the probe (prompts cite paths outside the synced folders): 27139d3d, 707ee8cf, 17d7f5ce, e0f044ce, dd2d883d.
+
+## Open work (bar not closed)
+
+- A `job` line per candidate in the handoff manifest and a script answering `JARVIS_SECRETS_PROBE`: they live in a separate repo, tracked by a separate card (b9021874, to be moved to the right board).
+- The probe on the node (exit 0) for the 14 + 5, only when the node load is below 8.
+- The customer jobs named by the card stay on the Mac until a bundle without customer data or secrets, or an encrypted node disk, exists. The list of what stops when the Mac is off is the `mac` set above, to be confirmed by the owner.
