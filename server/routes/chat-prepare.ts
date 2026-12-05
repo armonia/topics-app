@@ -28,8 +28,13 @@ export function prepareTurnMessages(turn: ChatTurnScope): Response | undefined {
     // answers, and the mark is what stops the transcript from showing the
     // person saying words they never wrote.
     let storedUserMsg: ReturnType<typeof appendLocalMessage>;
+    // A message the saving-phase hold already wrote (and showed) when it was typed: it is not written a second time.
+    const heldRow = typeof body.savingStoredRow === "string" && body.savingStoredRow
+      && ctx.db.prepare("SELECT 1 AS ok FROM messages WHERE id = ? AND session_key = ? AND role = 'user'").get(body.savingStoredRow, sessionKey)
+      ? body.savingStoredRow : null;
     try {
-      storedUserMsg = appendLocalMessage(
+      if (heldRow) storedUserMsg = { id: heldRow } as typeof storedUserMsg;
+      else storedUserMsg = appendLocalMessage(
         sessionKey, "user", lastUserMsg.content,
         authorFor(req),
         userRowMarks({
@@ -51,7 +56,7 @@ export function prepareTurnMessages(turn: ChatTurnScope): Response | undefined {
     // A resend of the resume sweep: this copy of the message leads the next
     // sweep back to its count, written in the same tick as the row.
     if (resumeAttempt > 0 && typeof body.resendOf === "string") noteResendCopy(ctx.db, sessionKey, body.resendOf, storedUserMsg.id);
-    if (matchedTopic) {
+    if (matchedTopic && !heldRow) {
       // The marks travel WITH the frame (without them every other window
       // drew the goal continuation as the person's own bubble until a
       // reload, 23/09), and so does the send's key: the window that sent
