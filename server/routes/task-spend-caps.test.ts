@@ -2,7 +2,7 @@
  * @covers KANBAN-07
  */
 import { describe, expect, test } from "bun:test";
-import { applySpendCapPatch, hasSpendCapPatch, spendCapFields, spendLimitPatchError } from "./task-spend-caps";
+import { applySpendCapPatch, hasSpendCapPatch, spendCapFields } from "./task-spend-caps";
 
 function fakeSvc() {
   const state = { perTaskCents: 0, perDayCents: 500 };
@@ -31,8 +31,7 @@ describe("machine 24h spend limit as value + unit", () => {
     expect(spendCapFields(svc).agentCostCapCents24h).toBe(1200);
   });
   test("only currency is accepted", () => {
-    expect(spendLimitPatchError({ agentCostLimit24h: { value: 5, unit: "pct" } })).not.toBeNull();
-    expect(spendLimitPatchError({ agentCostLimit24h: { value: 5, unit: "currency" } })).toBeNull();
-    expect(spendLimitPatchError({})).toBeNull();
+    expect(hasSpendCapPatch({ agentCostLimit24h: { value: 5, unit: "pct" } })).toBe(false);
+    expect(hasSpendCapPatch({ agentCostLimit24h: { value: 5, unit: "currency" } })).toBe(true);
   });
 });
