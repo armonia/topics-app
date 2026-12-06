@@ -450,7 +450,7 @@ function Archived({ accounts, run, clock }: { accounts: ArchivedAccount[]; run: 
                   {a.archivedAtMs !== null && <span className="ml-auto whitespace-nowrap tabular-nums text-app-text-secondary @max-2xl:ml-0">{tr('accounts.archived.at', { when: clock.day(a.archivedAtMs) })}</span>}
                 </span>
                 {/* The hub's why, one line: the whole of it on hover. */}
-                {note && <span className="truncate text-mini text-app-text-secondary" title={full ?? undefined} data-testid="archived-note">{note}</span>}
+                {note && <span className={`${other ? 'break-words' : 'truncate'} text-mini text-app-text-secondary`} title={full ?? undefined} data-testid="archived-note">{note}</span>}
               </span>
               <span className="flex-none" data-testid="archived-restore">
                 <Button variant="outline" size="compact" className={COMMAND_NARROW} icon={ArchiveRestore} onClick={busy === null ? () => void restore(a.id) : false}>{tr('accounts.archived.restore')}</Button>

@@ -577,7 +577,8 @@ test.describe("accounts and quotas", () => {
       expect(phone.row).toBeGreaterThanOrEqual(52);
       await expect(row.getByTestId("archived-note")).toHaveAttribute("title", ARCHIVED_NOTE);
       await expect(row.getByTestId("archived-note")).toHaveText("Il token risponde da lavoro@example.com");
-      expect(await row.getByTestId("archived-note").evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(false);
+      // The short line is the fact itself: on a narrow screen it wraps, it is never cut.
+      expect(await row.getByTestId("archived-note").evaluate((el) => el.scrollWidth > el.clientWidth || getComputedStyle(el).textOverflow === "ellipsis")).toBe(false);
       await row.scrollIntoViewIfNeeded();
       await page.screenshot({ path: testInfo.outputPath("vero-account-archiviato-telefono.png") });
       await row.getByTestId("archived-restore").locator("button").click();
