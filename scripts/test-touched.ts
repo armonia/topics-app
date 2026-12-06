@@ -291,8 +291,33 @@ async function runShards(tests: string[], listOnly: boolean): Promise<number> {
     return 0;
   }
   const budget = process.argv.slice(2).filter((a) => a.startsWith("--budget="));
-  const proc = Bun.spawn(["bun", "run", "scripts/test-unit-shards.ts", ...budget, ...tests], { cwd: REPO_ROOT, stdout: "inherit", stderr: "inherit", stdin: "inherit" });
+  const proc = Bun.spawn(shardsArgv([...budget, ...tests], process.env), { cwd: REPO_ROOT, stdout: "inherit", stderr: "inherit", stdin: "inherit" });
   return await proc.exited;
+}
+
+/**
+ * WHERE THE TESTS RUN IS DECIDED BY `offload`, NOT HERE.
+ *
+ * Selecting the tests is a git walk and stays here; running them is the
+ * heaviest thing an agent does, and on 2026-12-06 a `test:touched` of a Topics
+ * agent ran on the Mac at 89% CPU with swap at 6.7 of 8 GB. The guard let it
+ * through because topics-app is a POSIX-only repo, so the run is sent with
+ * `--posix` and `offload` alone chooses the place: today the Linux node, queued
+ * without a cap when it is full, the Mac only as its logged fallback when the
+ * node does not answer. The board's own pre-review check (`test:touched:review`)
+ * runs this same script, so both roads pass here.
+ *
+ * Local only where there is no Mac to protect: CI, or `TOPICS_TEST_LOCAL=1`
+ * (the node itself never reaches this: it is sent the shard runner directly).
+ */
+export function shardsArgv(args: readonly string[], env: Record<string, string | undefined>, which: (bin: string) => string | null = Bun.which): string[] {
+  const local = ["bun", "run", "scripts/test-unit-shards.ts", ...args];
+  const bin = env.OFFLOAD_BIN || "offload";
+  // A machine without `offload` (a contributor's laptop) has no node to send to.
+  if (env.CI || env.TOPICS_TEST_LOCAL === "1" || !which(bin)) return local;
+  const quoted = local.map((a) => `'${a.replace(/'/g, `'\\''`)}'`).join(" ");
+  const remote = `export PATH=$HOME/.bun/bin:$PATH; bun install --frozen-lockfile >/dev/null 2>&1; ${quoted}`;
+  return [bin, "--posix", "--cosa", "i test toccati di Topics", "-C", REPO_ROOT, "--mac-cmd", quoted, "--", remote];
 }
 
 /**
