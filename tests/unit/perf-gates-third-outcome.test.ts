@@ -95,7 +95,11 @@ function shellOf(script: string, code: number): string {
 
 /** Run that block under bash and report what CI would have seen. */
 function runStep(script: string, code: number): { code: number; out: string } {
-  const run = spawnSync("bash", ["-c", shellOf(script, code)], { encoding: "utf8" });
+  const run = spawnSync("bash", ["-c", shellOf(script, code)], {
+    encoding: "utf8",
+    // The step branches on the runner kind: do not inherit it from the machine running the test.
+    env: { ...process.env, RUNNER_ENVIRONMENT: "github-hosted" },
+  });
   return { code: run.status ?? -1, out: `${run.stdout ?? ""}${run.stderr ?? ""}` };
 }
 
