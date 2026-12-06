@@ -1,0 +1,61 @@
+name: channels
+
+# The tests of the channels service, and only when it changes. The service is a
+# separate process installed and updated by Topics: it is never built by the app
+# release flow (tests/unit/release-flow-skips-modules.test.ts). A cold build is
+# about 405 crates; the cache below keeps the warm run short. The cold duration
+# is written in the change's acceptance file after the first run.
+
+on:
+  pull_request:
+    paths:
+      - "services/channels/**"
+      - ".github/workflows/channels.yml"
+  push:
+    branches: [main]
+    paths:
+      - "services/channels/**"
+      - ".github/workflows/channels.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: channels-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Where the fixtures of the host-migration script find the synced checkouts.
+  JC_SYNCED_ROOTS: ".claude/jarvis:.topics/agents/jarvis"
+  JC_RUNTIME_ROOTS: ".claude/jarvis"
+
+jobs:
+  channels:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: services/channels
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            services/channels/target
+          key: channels-${{ runner.os }}-${{ hashFiles('services/channels/Cargo.lock') }}
+          restore-keys: channels-${{ runner.os }}-
+
+      - name: Cargo test
+        run: cargo test --manifest-path services/channels/Cargo.toml
+
+      - name: Host migration script
+        run: python3 services/channels/scripts/test_cron_host_migrate.py
