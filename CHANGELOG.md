@@ -2,18 +2,26 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.74 — 2026-12-06
+
+### Sotto il cofano
+- Test del land: la PR del caso deadline ha la CI verde
+
 ## 2.5.73 — 2026-12-06
 
 ### Sotto il cofano
 - Il guard della macchina giudica anche run_command e run_script di ogni agente (#2574)
 - fix/nodo spazio (#2573)
 - Nome inglese del comando riscritto dal guard (check:identifier-language) (#2576)
+- un nodo addormentato con sveglia fallita non è un posto libero
 - Docker rootless per offload sotto offload.slice, con tetto di 20 GB e pulizia nel guardiano del disco (#2579)
+- Il land arma l'unione automatica solo con la CI verde
 
 ## 2.5.72 — 2026-12-06
 
 ### Sotto il cofano
 - Fallback su piano esaurito: la nota «passa a <provider>» sopravvive al cartello di rate-limit e scatta anche sulle chat col provider fissato; test da finalizeStream
+- dopo il kill per passo fermo il turno non riparte da capo e non segnala due volte
 - touched sul nodo dà il verdetto vero: la copia ha il suo commit (dal manifest di offload) e «offload» è un account di servizio (#2557)
 - Agenti nativi: NODE_OPTIONS col preload dei browser nell'ambiente di ogni comando (#2549)
 - touched anche nel WSL del PC: bun si installa la prima volta, devsrv è un account di servizio (#2561)
@@ -23,6 +31,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 
 ### Sotto il cofano
 - Spawn del turno staccato: oltre il tetto di 90 s si prende l'ack tardivo invece di ripiegare nel server
+- il test del tetto per passo dichiara cosa copre
 - Card che lascia il nodo: corsa fermata e swept; «serve il Mac» dichiara requires os:macos e l'overflow non la rifissa
 - Fallback al provider successivo quando il piano è esaurito (usage limit, finestra d'uso, credito)
 - le domande tecniche degli agenti tornano all'agente invece di aspettare una persona
@@ -34,8 +43,10 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Cloud Claude: il login di una cartella dedicata si legge anche dal Portachiavi (#2540)
 - la spec del classificatore e il @covers del suo test
 - parole del dominio del servizio importato in names.allow
+- Il ritorno dal nodo applica l'attesa dichiarata: card in todo con rinvio, corsa chiusa; il boot riprende in_progress+waiting
 - Anteprima delle card sul nodo via devremote: il server di prova non gira più sul Mac, il Mac fa solo lo screenshot sulla porta del tunnel (#2541)
 - Il nome del vecchio gateway è ammesso nel servizio dei canali importato (strato di compatibilità)
+- Cloud Claude: script che misura quante sessioni insieme accetta un account (card 015a6d64)
 - Main verde: lo spawn del Portachiavi di #2540 entra nella lista di sync-spawn-scan col suo perché (#2545)
 - touched passa da offload --posix: sceglie offload, il nodo pieno mette in coda invece di uscire 75; il test che mancava a #2536 (#2546)
 - os:macos già filtrato da machineFitsRequires; prova che il DELETE della corsa spazza il worktree
@@ -48,6 +59,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - una genitrice che aspetta una persona o un evento non apre card parent-idle
 - le cartelle dell'agente CLI sul runner non sono scritture dei test fuori da TMPDIR
 - **e2e** · aggiorna durate shard dal nightly del 2026-12-06 [skip ci]
+- tetto per passo che nomina il passo fermo, ~/bin nel PATH del harness
 - output comando con inizio e coda, parole dell'utente dopo la potatura, delegate senza seconda delega, errore no_project con la cura
 - Dichiara cosa coprono i test nuovi
 - Parole dell'utente dopo la potatura: file a parte per restare sotto il tetto di righe

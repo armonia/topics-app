@@ -163,7 +163,8 @@ export function cloudRunsModel(selection: string | null | undefined): boolean {
   const model = parts.at(-1)!.trim();
   const provider = parts.length > 1 ? parts[0]!.trim() : "";
   if (provider && !provider.startsWith("claude")) return false;
-  return !model || model === "opus" || model === "sonnet" || model === "haiku" || model.startsWith("claude-");
+  // `auto` (a board's `claude-code:auto`) is no choice: the cloud's own default runs it.
+  return !model || model === "auto" || model === "opus" || model === "sonnet" || model === "haiku" || model.startsWith("claude-");
 }
 
 /**
@@ -371,6 +372,13 @@ export interface OverflowMachineRow {
 /** The note on a node's line when it reported no free RAM. */
 export const RAM_NOT_REPORTED = "RAM non riportata"; // allow-italian: the text a person reads
 
+/** The cloud row's seats: the measured number, unless the row declares a drain. */
+function cloudSeats(declared: number | null | undefined, measured: number | null | undefined): { slots?: number } {
+  if (declared === 0) return { slots: 0 };
+  if (measured != null) return { slots: measured };
+  return declared != null ? { slots: declared } : {};
+}
+
 /**
  * THE WIRING of `DispatcherDeps.overflowMachines` (server.ts): the store's rows
  * with an address, as overflow targets. The cloud row has no heartbeat of its
@@ -385,12 +393,18 @@ export function overflowMachinesFrom(input: {
   cloudEnabled: boolean;
   environmentOk: boolean | null;
   wakeable: boolean;
+  /**
+   * Seats the cloud account was measured to take (0 while a quota refusal holds them down); null = not
+   * measured. It beats the row's own number, which is capped at 8 like a real machine's, except a
+   * deliberate drain (0).
+   */
+  cloudSlots?: number | null;
 }): OverflowMachine[] {
   const out: OverflowMachine[] = [];
   for (const m of input.rows) {
     if (!m.baseUrl) continue;
     out.push(input.isCloud(m.baseUrl)
-      ? { id: m.id, name: m.name, kind: "cloud", online: input.cloudEnabled && m.status === "online" && input.environmentOk !== false, ...(input.environmentOk === false ? { refused: true } : {}), capabilities: CLOUD_CAPABILITIES }
+      ? { id: m.id, name: m.name, kind: "cloud", online: input.cloudEnabled && m.status === "online" && input.environmentOk !== false, ...(input.environmentOk === false ? { refused: true } : {}), ...cloudSeats(m.slots, input.cloudSlots), capabilities: CLOUD_CAPABILITIES }
       : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramNote: RAM_NOT_REPORTED }), capabilities: m.capabilities ?? { os: osOfPlatform(m.platform), tools: [], secrets: [] } });
   }
   return out;
