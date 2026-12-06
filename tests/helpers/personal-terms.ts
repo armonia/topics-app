@@ -12,6 +12,8 @@ const ACCOUNT_OF_SERVICE = new Set([
   "runner", "ubuntu", "root", "admin", "build", "builder", "jenkins",
   "circleci", "travis", "vsts", "vagrant", "docker", "codespace", "gitpod",
   "github-actions", "actions", "nobody", "user", "test",
+  // the accounts offload runs test-touched as, on the node (/srv/offload) and in the PC's WSL: machines, not people
+  "offload", "devsrv",
 ]);
 
 /** Lowercase, dedup, length threshold and service accounts: the rule in one place. */
