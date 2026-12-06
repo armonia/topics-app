@@ -43,14 +43,14 @@ import {
   type AccountCommand, type ApiKey, type HotDecision, type MeteredProvider, type ProxySettings,
 } from '../../lib/accountQuotas';
 import {
-  boardAccountFor, orphanBoardAccounts, readAccountTrails, readArchivedAccounts, readBoardAccounts, readProxyHealth, subscriptionEnded,
+  boardAccountFor, dollars, orphanBoardAccounts, readAccountTrails, readArchivedAccounts, readBoardAccounts, readProxyHealth, subscriptionEnded,
   type ArchivedAccount, type BoardAccount,
 } from '../../lib/accountInsights';
 import { formatCurrency } from '../../lib/hubUsage';
 import { BUTTON, Bar, CHIP, CHIP_TONE, CardHead, CardShell, type Run, type Tr } from './accountCardParts';
 import { useClock, type Clock } from './useAccountClock';
 import { ClaudeCard } from './ClaudeAccountCard';
-import { AccessAndSpend, ApiCredit, BoardExtras, LoginCard, ProxyHealthLine, dollars } from './AccountInsights';
+import { AccessAndSpend, ApiCredit, BoardExtras, LoginCard, ProxyHealthLine } from './AccountInsights';
 import { readJson } from '../../lib/readJson';
 
 // The view's strings travel with its chunk, before its first render.
