@@ -1,0 +1,259 @@
+//! Le promesse di Jarvis ai clienti nei gruppi («ti scrivo appena…») e al proprietario («te lo scrivo qui») hanno un registro: il 03/11 una promessa in
+//! #quadra-development è rimasta senza seguito per due giorni e nessuno se n'è accorto, perché l'outbox cancella
+//! il testo inviato. Una promessa si apre quando il messaggio parte davvero e si chiude con un invio successivo
+//! nella stessa chat che dice «fatto», «online», «uscito», «ecco».
+//!
+//! Registro: tabella `promises` di `channels.sqlite` (colonne: id, channel, chat, thread, text, created,
+//! closed, closed_text, owner, nudges; tempi in ms). Aperte = `closed IS NULL`. Nel `log` restano le righe «promessa» e
+//! «promessa_chiusa» con chat e testo.
+//!
+//! Le promesse verso il proprietario (`owner = 1`: l'ultimo turno di quella chat/thread è suo) si aprono anche nei
+//! privati e nei thread dove scrive lui, e si chiudono anche con un testo lungo di Jarvis (un esito vero, `RESULT_CHARS`).
+//! Le guarda `chat_beat.rs`, tutte, anche quelle alle persone dei gruppi (`owner = 0`): il 12-19/11 107 messaggi «?» /
+//! «come va?» del proprietario per impegni presi a parole senza nessun avviso, e al 22/11 31 promesse a clienti e colleghi
+//! aperte da giorni (la più vecchia del 09/11) che nessuno leggeva: il battito guardava solo `owner = 1`.
+use crate::store::{Db, note};
+use regex::Regex;
+use std::sync::OnceLock;
+
+fn re(cell: &'static OnceLock<Regex>, pat: &str) -> &'static Regex {
+    cell.get_or_init(|| Regex::new(pat).unwrap())
+}
+
+/// Frasi fisse, anche al plurale e al futuro: un elenco chiuso, non un indovino.
+/// «ti faccio sapere che…» è un avviso, non una promessa. Verso il proprietario contano anche «te lo scrivo qui»,
+/// «l'esito lo porto qui», «ti aggiorno qui/a …» e «lancio … ti dico»: l'impegno a riferire, detto senza «appena».
+pub fn is_promise(text: &str) -> bool {
+    static A: OnceLock<Regex> = OnceLock::new();
+    static B: OnceLock<Regex> = OnceLock::new();
+    static C: OnceLock<Regex> = OnceLock::new();
+    static D: OnceLock<Regex> = OnceLock::new();
+    static E: OnceLock<Regex> = OnceLock::new();
+    static F: OnceLock<Regex> = OnceLock::new();
+    re(&A, r"(?i)\b(ti|vi|le)\s+(scrivo|scriverò|avviso|avviserò|aggiorno|aggiornerò)\s+(non\s+)?appena\b").is_match(text)
+        || re(&B, r"(?i)\b(ti|vi|le)\s+(faccio|farò|facciamo|faremo)\s+sapere\b(\s+che\b)?").captures_iter(text).any(|c| c.get(3).is_none())
+        || re(&C, r"(?i)\b(te\s+lo|ti|vi)\s+(scrivo|scriverò)\s+qui\b").is_match(text)
+        || re(&D, r"(?i)\bl'esito\s+(te\s+lo|lo)\s+(scrivo|scriverò|porto|porterò)\s+qui\b").is_match(text)
+        || re(&E, r"(?i)\bti\s+(aggiorno|aggiornerò)\s+(qui|a)\b").is_match(text)
+        || re(&F, r"(?i)\b(lancio|lancerò|ho\s+lanciato|ho\s+lanciata|ho\s+lanciati|ho\s+lanciate)\b[^.!?\n]{0,120}\bti\s+(dico|scrivo)\b").is_match(text)
+        || is_open_with_eta(text)
+        || is_promise_at_time(text)
+}
+
+/// L'impegno a orario: «ti porto il confronto qui verso le 23:25», «entro le 18 te lo mando». Il 01/12 alle 22:58 questa
+/// frase non è entrata nel registro, il lavoro dietro si era perso e nessuno l'ha sollecitata per 20 ore. Stretta: un verbo
+/// di consegna rivolto a qualcuno e un orario («verso/entro le HH», «per le HH:MM»), nella stessa frase.
+fn is_promise_at_time(text: &str) -> bool {
+    static VERB_THEN_TIME: OnceLock<Regex> = OnceLock::new();
+    static TIME_THEN_VERB: OnceLock<Regex> = OnceLock::new();
+    const VERB: &str = r"\b(?:ti|vi|te\s+l[oaie]|ve\s+l[oaie])\s+(?:porto|porterò|mando|manderò|scrivo|scriverò|do|darò)\b";
+    const TIME: &str = r"\b(?:(?:verso|entro)\s+le\s+\d{1,2}(?:[:.]\d{2})?|per\s+le\s+\d{1,2}[:.]\d{2})\b";
+    re(&VERB_THEN_TIME, &format!(r"(?i){VERB}[^.!?\n]{{0,100}}{TIME}")).is_match(text)
+        || re(&TIME_THEN_VERB, &format!(r"(?i){TIME}[^.!?\n]{{0,40}}{VERB}")).is_match(text)
+}
+
+/// Il lavoro detto aperto con un tempo o con la riga di chiusura del resoconto («Resta aperto: aspetto…», «Non chiuderla:
+/// aspetta…», «Manca circa un'ora e mezza», «poi ti mando qui il link»). È la forma che Jarvis usa davvero: dal 20 al 23/11,
+/// in 11 dei 22 «?» del proprietario l'ultimo messaggio era così, nessuno era nel registro e il battito non partiva mai
+/// (23/11, 13:08 «manca un'ora e mezza», poi 2 ore e 39 di silenzio fino al «?» delle 16:47).
+fn is_open_with_eta(text: &str) -> bool {
+    static OPEN: OnceLock<Regex> = OnceLock::new();
+    static ETA: OnceLock<Regex> = OnceLock::new();
+    static THEN: OnceLock<Regex> = OnceLock::new();
+    re(&OPEN, r"(?i)\b(resta|restano|rimane|rimangono)\s+apert[oaie]\s*:|\bnon\s+chiuder(la|lo|e)\s*:\s*aspett").is_match(text)
+        || re(&ETA, r"(?i)\bmanca(no)?\s+(ancora\s+)?(circa|più\s+o\s+meno|sui|sulle|quasi)\s+[^.!?\n]{0,25}\b(min|minut[oi]|or[ae]|mezz'?ora)\b").is_match(text)
+        || re(&THEN, r"(?i)\bpoi\s+ti\s+(mando|manderò|scrivo|scriverò|porto|porterò|dico|dirò)\b").is_match(text)
+}
+
+/// Una chiusura è un «fatto» detto come tale: all'inizio di una frase («Fatto!», «Ecco, provate») o come stato
+/// («è online», «è uscito»). Domande, negazioni e futuro non chiudono: la promessa rifatta con altre parole
+/// («appena è online vi scrivo») conteneva «online» e si chiudeva da sola. Meglio una chiusura mancata (il battito
+/// la richiama, e l'agente la chiude con «CHIUSE: #id») che una promessa non mantenuta data per chiusa.
+///
+/// La menzione in testa (`<@id>` di Discord, `@nome`) non conta: l'invio la mette da sé davanti a ogni messaggio al
+/// proprietario (`tests/menzione.rs`), e fino al 02/12 «<@id> Fatto: …» non chiudeva niente su Discord. Nel thread di Zeno
+/// il «Fatto:» delle 18:35 ha lasciato aperte nove promesse già mantenute.
+pub fn is_closure(text: &str) -> bool {
+    static NO: OnceLock<Regex> = OnceLock::new();
+    static START: OnceLock<Regex> = OnceLock::new();
+    static STATE: OnceLock<Regex> = OnceLock::new();
+    static LEAD: OnceLock<Regex> = OnceLock::new();
+    let t = text.to_lowercase();
+    let t = re(&LEAD, r"^\s*(?:(?:<@[!&]?\d+>|@[\w.]+)[\s,]*)+").replace(&t, "");
+    if t.contains('?') || re(&NO, r"\b(non|mica|appena|quando|sarà|saranno|ancora|entro)\b").is_match(&t) {
+        return false;
+    }
+    re(&START, r"(?:^|[.!;:\n]\s*)(fatto|ecco|eccolo|eccola|eccoli|eccoci)\b").is_match(&t)
+        || re(&STATE, r"\b(è|e'|sono|siamo|ora|ormai|già|adesso)\s+(online|uscito|uscita|fatto|fatta)\b").is_match(&t)
+}
+
+/// Un gruppo: WhatsApp lo dice nell'id; sugli altri canali lo dicono i turni già visti in quella chat.
+pub(crate) fn is_group(db: &Db, channel: &str, chat: &str) -> bool {
+    chat.ends_with("@g.us")
+        || db
+            .lock()
+            .unwrap()
+            .query_row("SELECT 1 FROM turns WHERE channel = ?1 AND chat = ?2 AND chat_type = 'group' LIMIT 1", [channel, chat], |_| Ok(()))
+            .is_ok()
+}
+
+/// L'ultimo turno di chi scrive in quella chat (thread compreso) è del proprietario? Non contano i turni dei cron (girano
+/// col suo Meta ma da soli) né quelli del sistema (`internal`): sono richiami, non una persona che scrive.
+fn owner_here(db: &Db, channel: &str, chat: &str, thread: Option<&str>) -> bool {
+    db.lock()
+        .unwrap()
+        .query_row(
+            "SELECT COALESCE(json_extract(meta, '$.owner'), 0) FROM turns WHERE channel = ?1 AND chat = ?2 AND thread IS ?3
+             AND chat_type <> 'cron' AND COALESCE(json_extract(meta, '$.internal'), 0) = 0 ORDER BY id DESC LIMIT 1",
+            (channel, chat, thread),
+            |r| r.get::<_, i64>(0),
+        )
+        .is_ok_and(|v| v == 1)
+}
+
+/// Un testo di Jarvis nella chat del proprietario più lungo di così è un esito vero, non un «ci sto lavorando»: chiude le
+/// promesse aperte lì. Le righe di avanzamento del tick (`bg:`) sono lunghe quanto basta a una riga e non contano.
+pub const RESULT_CHARS: usize = 200;
+
+/// Chiamata quando un messaggio è partito davvero (non in ombra, non da ritentare). `created` è l'ora in cui il
+/// messaggio è stato messo in coda: i pezzi di un testo lungo la condividono, quindi un pezzo non chiude la
+/// promessa fatta dal pezzo prima (si chiude solo ciò che è nato prima del messaggio che chiude).
+pub fn record_sent(db: &Db, channel: &str, chat: &str, thread: Option<&str>, text: &str, origin: &str, created: i64, now: i64) {
+    // le righe del tick (`bg:`) non promettono: il lavoro ha già il suo registro e i suoi avvisi, e la riga «manca circa
+    // 105 min» diventava una promessa che nessun messaggio dopo chiudeva (02/12, Zeno: tre su nove)
+    let (promise, said_done) = (is_promise(text) && !origin.starts_with("bg:"), is_closure(text));
+    let long = text.chars().count() > RESULT_CHARS && !promise && !origin.starts_with("bg:");
+    if !(promise || said_done || long) {
+        return;
+    }
+    let owner = owner_here(db, channel, chat, thread);
+    if !(owner || is_group(db, channel, chat)) {
+        return;
+    }
+    // il testo lungo chiude solo ciò che il proprietario aspetta: in un gruppo di clienti ci vuole il «fatto» detto come tale
+    let closure = said_done || (long && owner);
+    let detail = format!("{channel}:{chat} {text}");
+    // un thread di Discord è una conversazione a sé: `IS` confronta anche i NULL
+    if closure {
+        let n = db
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE promises SET closed = ?1, closed_text = ?2 WHERE channel = ?3 AND chat = ?4 AND thread IS ?5 AND closed IS NULL AND created < ?6 AND (owner = 1 OR ?7)",
+                (now, text, channel, chat, thread, created, said_done),
+            )
+            .unwrap();
+        if n > 0 {
+            note(db, "promessa_chiusa", &detail);
+        }
+    }
+    if promise {
+        // lo stesso testo già aperto nella stessa chat (un invio rimandato dopo un crash) non fa un doppione
+        let c = db.lock().unwrap();
+        let dup = c.query_row("SELECT 1 FROM promises WHERE channel = ?1 AND chat = ?2 AND thread IS ?3 AND text = ?4 AND closed IS NULL", (channel, chat, thread, text), |_| Ok(())).is_ok();
+        if !dup {
+            c.execute("INSERT INTO promises (channel, chat, thread, text, created, owner) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", (channel, chat, thread, text, created, owner)).unwrap();
+            drop(c);
+            note(db, "promessa", &detail);
+        }
+    }
+}
+
+/// Dopo tanti minuti dalla promessa tocca al battito numero `k` (da 0): 30, 90, 180, poi ogni 240.
+pub fn beat_offset_min(k: i64) -> i64 {
+    match k {
+        0 => 30,
+        1 => 90,
+        2 => 180,
+        _ => 180 + 240 * (k - 2),
+    }
+}
+
+/// Oltre questo una promessa ancora aperta si chiude come «scaduta»: dopo un giorno di battiti non è più un impegno che
+/// qualcuno sta tenendo. La riga «promessa_scaduta» del registro la porta `health` nel diario: qualcuno guarda.
+pub const EXPIRE_MS: i64 = 24 * 3_600_000;
+
+/// Quanti battiti sono dovuti a una promessa di questa età (dopo un riavvio o una notte ne scadono più d'uno: se ne dà uno solo).
+pub fn beats_due(age_ms: i64) -> i64 {
+    let min = age_ms / 60_000;
+    (0..).take_while(|k| beat_offset_min(*k) <= min).count() as i64
+}
+
+/// Una promessa ancora aperta. `owner`: l'ha ricevuta il proprietario; altrimenti le persone di un gruppo.
+#[derive(Debug, Clone)]
+pub struct Open {
+    pub id: i64,
+    pub channel: String,
+    pub chat: String,
+    pub thread: Option<String>,
+    pub text: String,
+    pub created: i64,
+    pub nudges: i64,
+    pub owner: bool,
+}
+
+impl Open {
+    /// La conversazione della promessa: chat e thread (un thread di Discord è una conversazione a sé).
+    pub fn same_chat(&self, o: &Open) -> bool {
+        (self.channel.as_str(), self.chat.as_str(), self.thread.as_deref()) == (o.channel.as_str(), o.chat.as_str(), o.thread.as_deref())
+    }
+}
+
+/// Le promesse aperte, del proprietario e dei gruppi, dalla più vecchia.
+pub fn open(db: &Db) -> Vec<Open> {
+    let c = db.lock().unwrap();
+    let Ok(mut q) = c.prepare("SELECT id, channel, chat, thread, text, created, nudges, owner FROM promises WHERE closed IS NULL ORDER BY created, id") else { return vec![] };
+    q.query_map([], |r| {
+        Ok(Open { id: r.get(0)?, channel: r.get(1)?, chat: r.get(2)?, thread: r.get(3)?, text: r.get(4)?, created: r.get(5)?, nudges: r.get(6)?, owner: r.get::<_, i64>(7)? == 1 })
+    })
+    .map(|m| m.flatten().collect())
+    .unwrap_or_default()
+}
+
+/// Gli id che l'agente dà per chiusi nella risposta del battito, con la riga «CHIUSE: #12 #13»: l'esito era già arrivato con
+/// altre parole o l'impegno non vale più. Senza questa strada, nei gruppi un esito già dato fuori da «Fatto» (la chiusura
+/// che `is_closure` riconosce) tornava a battere fino alla scadenza, o l'agente lo riscriveva al cliente per chiuderlo.
+pub fn closed_in_answer(answer: &str) -> Vec<i64> {
+    static LINE: OnceLock<Regex> = OnceLock::new();
+    static ID: OnceLock<Regex> = OnceLock::new();
+    re(&LINE, r"(?im)^[\s*_>`-]*chiuse[\s*_]*:(.*)$")
+        .captures_iter(answer)
+        .flat_map(|c| re(&ID, r"#(\d+)").captures_iter(c.get(1).map_or("", |m| m.as_str())).filter_map(|i| i[1].parse().ok()).collect::<Vec<i64>>())
+        .collect()
+}
+
+/// Chiude le promesse che l'agente ha nominato, solo fra quelle aperte nella conversazione del battito: un id sbagliato non
+/// chiude la promessa di un'altra chat. Quante ne ha chiuse.
+pub fn close_named(db: &Db, chat: &Open, ids: &[i64], answer: &str, now: i64) -> usize {
+    let why = format!("chiusa dal battito: {}", answer.trim().chars().take(300).collect::<String>());
+    let mut n = 0;
+    for id in ids {
+        let done = db
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE promises SET closed = ?1, closed_text = ?2 WHERE id = ?3 AND channel = ?4 AND chat = ?5 AND thread IS ?6 AND closed IS NULL",
+                rusqlite::params![now, why, id, chat.channel, chat.chat, chat.thread],
+            )
+            .unwrap_or(0);
+        if done > 0 {
+            n += 1;
+            note(db, "promessa_chiusa", &format!("{}:{} promessa:{id} {why}", chat.channel, chat.chat));
+        }
+    }
+    n
+}
+
+/// Il battito è partito: da qui il prossimo si conta con `nudges` in più.
+pub fn mark_nudged(db: &Db, ids: &[i64], nudges: i64) {
+    let c = db.lock().unwrap();
+    for id in ids {
+        let _ = c.execute("UPDATE promises SET nudges = ?2 WHERE id = ?1", (id, nudges));
+    }
+}
+
+/// Chiusa perché passato il tempo, non perché è stata mantenuta: il motivo resta nella riga e nel registro.
+pub fn expire(db: &Db, p: &Open, now: i64) {
+    let _ = db.lock().unwrap().execute("UPDATE promises SET closed = ?2, closed_text = 'scaduta' WHERE id = ?1 AND closed IS NULL", (p.id, now));
+    note(db, "promessa_scaduta", &format!("{}:{} {}", p.channel, p.chat, p.text));
+}
