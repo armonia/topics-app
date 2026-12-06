@@ -61,7 +61,7 @@ describe("moveToTrash", () => {
     const file = join(dir, `da-cestinare-${Date.now()}.txt`);
     writeFileSync(file, "contenuto\n");
 
-    const r = await moveToTrash(file);
+    const r = await moveToTrash(file, { system: false });
     expect(r.ok).toBe(true);
     expect(existsSync(file)).toBe(false);
     // Dove sia finito non si puo' verificare da qui: leggere `~/.Trash` su

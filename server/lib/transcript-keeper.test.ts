@@ -61,9 +61,11 @@ describe("transcript keeper", () => {
     const cwd = join(root, "project");
     const path = writeTranscript(cwd, ID, ['{"turn":1}']);
     const dir = join(root, "data", "claude-transcripts");
-    expect(["linked", "copied"]).toContain(keepTranscript(dir, ID, path)); // a copy when tmp and home are on different file systems
+    const first = keepTranscript(dir, ID, path);
+    expect(["linked", "copied"]).toContain(first); // a copy when tmp and home are on different file systems
     appendFileSync(path, '{"turn":2}\n');
-    expect(keepTranscript(dir, ID, path)).toBe("unchanged");
+    // A hard link follows the append by itself; a copy has to be refreshed.
+    expect(keepTranscript(dir, ID, path)).toBe(first === "linked" ? "unchanged" : "copied");
 
     unlinkSync(path); // the CLI's cleanup
     const back = restoreTranscript(dir, cwd, ID);
