@@ -34,6 +34,15 @@ describe("native engine", () => {
     expect(s.layers.find((l) => l.label === "CLAUDE.md")?.conflicts).toEqual(["two rules disagree"]);
     expect(s.layers.some((l) => l.deny)).toBe(false);
   });
+
+  test("the tools offered on the turn are their own layer", () => {
+    const s = measureNative(envelope(), [], 2900);
+    const tools = s.layers.find((l) => l.id === "native:tools");
+    expect(tools?.group).toBe("tools");
+    expect(tools?.tokens).toBeGreaterThan(0);
+    expect(s.layers.reduce((n, l) => n + l.tokens, 0)).toBe(1500);
+    expect(measureNative(envelope()).layers.some((l) => l.id === "native:tools")).toBe(false);
+  });
 });
 
 const line = (type: string, payload: unknown) => JSON.stringify({ timestamp: "2026-12-01T10:00:00Z", type, payload });
