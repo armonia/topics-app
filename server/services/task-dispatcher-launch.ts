@@ -6,6 +6,7 @@ import { reusedSessionRouteConflict, reusedSessionRouting, taskModelMatchesSessi
 import { classifyTurnError, type TurnEndInfo } from "../providers/stop-reason";
 import { effectiveDelegatedSettings, runWithDelegatedDeadline } from "./task-dispatcher-delegated";
 import { DEFAULT_RETRY_CAP, DEFAULT_AUTO_EFFORT, ATTEMPT_STATS_DEADLINE_MS, withDeadline, CHIP_WORKING, CHIP_FAILED, CHIP_BLOCKED, REUSED_SESSION_ROUTE_REASON, rolePrompt } from "./task-dispatcher-support";
+import { isNodeMirror } from "./node-child-run";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 
 export function createLaunch(ctx: DispatcherCtx) {
@@ -196,7 +197,7 @@ export function createLaunch(ctx: DispatcherCtx) {
         // The new attempt resumes from the previous branch, not from main
         // (task-dispatcher-carryover.ts: the top token cost of the cards).
         const carried = await resolveCarriedWorktree({
-          taskId, projectStoreId: resolved.projectStoreId, baseBranch: task.baseBranch,
+          taskId, projectStoreId: resolved.projectStoreId, baseBranch: task.baseBranch, publishedOnly: isNodeMirror(task),
           attempts: attemptStore, createWorktree: deps.createWorktree, worktreeBranch: deps.worktreeBranch,
           resumeProbe: deps.resumeProbe, log,
         });
