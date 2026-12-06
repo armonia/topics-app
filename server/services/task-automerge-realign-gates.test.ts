@@ -78,4 +78,23 @@ describe("static gates on the realign merge, before the land goes on", () => {
     expect(refs(dir)[0]).toBe(tip);
     expect(await landOn(dir, { staticGates: async () => null }).realign("t1")).toMatchObject({ ok: true });
   }, WITH_REAL_GIT);
+
+  test("pre-review realign on the agent's live worktree: a red gate keeps the merge there, the land still puts it back", async () => {
+    const dir = repo(true);
+    const wt = join(dir, "..", `${dir.split("/").pop()}-wt`);
+    created.push(wt);
+    git(dir, "worktree", "add", "-q", wt, BRANCH);
+    const tip = refs(dir)[0];
+    const red = async () => ({ kind: "red" as const, detail: "bun run gates:fast (exit 1): check:bloat" });
+    // The land must not leave a red merge behind, live worktree or not.
+    expect(await landOn(dir, { staticGates: red }).tryMerge("t1", "Land")).toMatchObject({ code: "realign-gates-red" });
+    expect(refs(dir)[0]).toBe(tip);
+    // Pre-review: the merge stays, committed and clean, so the agent fixes the merged tree in its turn.
+    expect(await landOn(dir, { staticGates: red }).realign("t1")).toMatchObject({ ok: false, kept: true, reason: expect.stringContaining("check:bloat") });
+    expect(refs(dir)[0]).not.toBe(tip);
+    expect(readFileSync(join(wt, "main-one.txt"), "utf8").trim()).toBe("one");
+    expect(git(wt, "status", "--porcelain").trim()).toBe("");
+    // The redelivery finds main already in: no second merge, the checks measure the tree as it is.
+    expect(await landOn(dir, { staticGates: red }).realign("t1")).toMatchObject({ ok: true });
+  }, WITH_REAL_GIT);
 });
