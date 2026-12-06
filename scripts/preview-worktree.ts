@@ -125,7 +125,8 @@ async function seed(): Promise<void> {
   await seedPreviewData({
     projectDir,
     api,
-    announce: (deepLink) => { if (deepLinkFile) writeFileSync(deepLinkFile, deepLink); },
+    // The line is for a run on the node, where the file stays remote (see onNode in preview-command.ts).
+    announce: (deepLink) => { console.log(`TOPICS_PREVIEW_DEEP_LINK=${deepLink}`); if (deepLinkFile) writeFileSync(deepLinkFile, deepLink); },
   }, view);
 }
 
