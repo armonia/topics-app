@@ -36,8 +36,8 @@ function subscribe(cb: () => void): () => void {
 
 /** A share of the week as the UI writes it everywhere: whole from 10 up, one decimal below, in the page's locale. */
 export function formatPct(n: number): string {
-  const lang = typeof document !== 'undefined' ? document.documentElement.lang || undefined : undefined;
-  return new Intl.NumberFormat(lang, { maximumFractionDigits: n >= 10 ? 0 : 1 }).format(n);
+  const locale = typeof document !== 'undefined' ? document.documentElement.lang || undefined : undefined;
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: n >= 10 ? 0 : 1 }).format(n);
 }
 
 export function useWeeklyBudgets(): WeeklyBudgetRow[] | null {
