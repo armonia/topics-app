@@ -15,6 +15,10 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync
 import { dirname, join } from "path";
 import type { AppContext, RouteHandler } from "../types";
 import { claudeConfigHome } from "../memory/stores";
+import { latestJcode, jcodeHome, listRollouts, measureCodexRollout, measureNative, readRolloutHead, type RuleConflict } from "../context/startup-harnesses";
+import { latestSnapshot, turnToolsSize } from "../context/snapshots";
+import { codexSessionsRoot } from "../lib/codex-session";
+import { defaultPaths, readRegistry } from "./agent-config";
 import { listTranscripts, measureTranscript, RECORDED_SINCE, type TranscriptFile } from "../context/startup";
 import { jsonArrayAdd, jsonArrayRemove, jsonDelete, jsonSet, JsonShapeError } from "../lib/json-text-edit";
 import {
@@ -23,7 +27,9 @@ import {
   type HarnessStartupSettings,
   type HarnessStartupSwitch,
   type SkillState,
+  STARTUP_HARNESSES,
   type Startup,
+  type StartupHarness,
   type StartupRecent,
 } from "../../shared/harness-startup";
 
@@ -31,6 +37,22 @@ export interface HarnessStartupDeps {
   /** Claude Code's config folder (`CLAUDE_CONFIG_DIR` or `~/.claude`). */
   configHome: () => string;
   now: () => Date;
+  /** Codex's sessions folder, jcode's data folder, the newest envelope Topics assembled, and the rule contradictions already found. */
+  codexRoot?: () => string;
+  jcodeHome?: () => string;
+  latestEnvelope?: () => ReturnType<typeof latestSnapshot>;
+  conflicts?: () => RuleConflict[];
+}
+
+/** The contradictions the agent registry check already reports, as text plus the files they name. */
+function registryConflicts(): RuleConflict[] {
+  try {
+    return readRegistry(defaultPaths()).issues
+      .filter((i) => i.type === "source-contradiction" && Array.isArray(i.sources))
+      .map((i) => ({ text: i.text, sources: [...i.sources!] }));
+  } catch {
+    return [];
+  }
 }
 
 const defaultDeps = (): HarnessStartupDeps => ({ configHome: () => claudeConfigHome(), now: () => new Date() });
@@ -67,7 +89,7 @@ export function applySwitch(text: string, sw: HarnessStartupSwitch): string {
   return sw.state === "on" ? jsonDelete(text, ["skillOverrides", sw.skill]) : jsonSet(text, ["skillOverrides", sw.skill], sw.state);
 }
 
-function settingsOf(parsed: unknown): HarnessStartupSettings {
+export function settingsOf(parsed: unknown): HarnessStartupSettings {
   const s = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
   const permissions = s.permissions && typeof s.permissions === "object" ? (s.permissions as Record<string, unknown>) : {};
   const deny = Array.isArray(permissions.deny) ? permissions.deny.filter((r): r is string => typeof r === "string") : [];
@@ -77,7 +99,7 @@ function settingsOf(parsed: unknown): HarnessStartupSettings {
 }
 
 /** The file's text and its parse; `text` is null when the file does not exist, `parsed` undefined when it is not JSON. */
-function readSettingsFile(file: string): { text: string | null; parsed?: unknown } {
+export function readSettingsFile(file: string): { text: string | null; parsed?: unknown } {
   if (!existsSync(file)) return { text: null, parsed: {} };
   const text = readFileSync(file, "utf8");
   try {
@@ -87,7 +109,7 @@ function readSettingsFile(file: string): { text: string | null; parsed?: unknown
   }
 }
 
-const isObject = (v: unknown): boolean => !!v && typeof v === "object" && !Array.isArray(v);
+export const isObject = (v: unknown): boolean => !!v && typeof v === "object" && !Array.isArray(v);
 
 export function createHarnessStartupRouter(
   ctx: Pick<AppContext, "json" | "requestIdentity">,
@@ -140,6 +162,42 @@ export function createHarnessStartupRouter(
       settingsInvalid: !isObject(parsed),
       serverNames,
       recordedSince: RECORDED_SINCE,
+      switchable: true,
+    };
+    return ctx.json(body);
+  }
+
+  const recentOf = (s: Startup): StartupRecent => ({ session: s.session, at: s.at, total: s.total, estimated: s.estimated, cwd: s.cwd });
+
+  /** Topics' own engine, Codex and jcode: measured, or the row says what is missing. Never a switch. */
+  async function otherHarnessResponse(harness: Exclude<StartupHarness, "claude-code">, session: string | null): Promise<Response> {
+    const conflicts = (deps.conflicts ?? registryConflicts)();
+    let latest: Startup | null = null;
+    let recent: StartupRecent[] = [];
+    let missing: HarnessStartupResponse["missing"];
+    if (harness === "topics") {
+      const envelope = (deps.latestEnvelope ?? latestSnapshot)();
+      if (envelope) { latest = measureNative(envelope, conflicts, turnToolsSize(envelope.topicId)); recent = [recentOf(latest)]; }
+      else missing = { reason: "no-session", how: "send one message in any topic" };
+    } else if (harness === "codex") {
+      const files = listRollouts((deps.codexRoot ?? codexSessionsRoot)());
+      for (const file of files.slice(0, SCAN_LIMIT)) {
+        if (recent.length >= RECENT_SESSIONS) break;
+        const s = measureCodexRollout(await readRolloutHead(file.path).catch(() => []), file.session, conflicts);
+        if (!s) continue;
+        recent.push(recentOf(s));
+        latest ??= s;
+        if (file.session === session) latest = s;
+      }
+      if (!latest) missing = { reason: files.length ? "no-request" : "no-session", how: "run a Codex session; its rollout records the instructions" };
+    } else {
+      const found = latestJcode((deps.jcodeHome ?? jcodeHome)());
+      if (found.startup) { latest = found.startup; recent = [recentOf(latest)]; }
+      else missing = { reason: found.sessions ? "no-request" : "no-session", how: "jcode session records carry no request text, so there is nothing to measure" };
+    }
+    const body: HarnessStartupResponse = {
+      harness, switchable: false, latest, recent, settings: { deny: [], skillOverrides: {} }, settingsInvalid: false, serverNames: {}, recordedSince: RECORDED_SINCE,
+      ...(missing ? { missing } : {}),
     };
     return ctx.json(body);
   }
@@ -192,6 +250,9 @@ export function createHarnessStartupRouter(
     if (method === "GET" && pathname === "/api/harness-startup") {
       const session = url.searchParams.get("session");
       if (session !== null && !SESSION_ID.test(session)) return ctx.json({ error: "invalid session id" }, 400);
+      const harness = url.searchParams.get("harness") ?? "claude-code";
+      if (!(STARTUP_HARNESSES as readonly string[]).includes(harness)) return ctx.json({ error: "unknown harness" }, 400);
+      if (harness !== "claude-code") return otherHarnessResponse(harness as Exclude<StartupHarness, "claude-code">, session);
       return startupResponse(session);
     }
 
