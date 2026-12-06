@@ -9,7 +9,8 @@ import { branchAheadOfMain } from "../services/own-branch";
 import { resolveStateDir } from "../lib/data-dir";
 import { setCloudCapacityReader } from "../providers/claude-cloud/capacity";
 import { cloudSlotGovernor, startCloudSlotProbe } from "../providers/claude-cloud/slots";
-import { cloudConfigDirs, cloudQuotaLeft } from "../providers/claude-cloud/creds";
+import { cachedQuotaReader, createCloudAccountRotation, listVdmCloudAccounts } from "../providers/claude-cloud/accounts";
+import { cloudConfigDirs, cloudQuotaLeft, vdmAccountQuota } from "../providers/claude-cloud/creds";
 import { CLAUDE_CLOUD_RUNS, instanceEntryPath } from "../lib/instance-files";
 import { createSwapFreezeLedger, fileLedgerIo, thawLedgerAtBoot } from "../services/swap-freeze-ledger";
 import { createMemoryPressureSignal } from "../services/memory-pressure";
@@ -444,7 +445,14 @@ export function bootDispatchPrep(scope: AfterRouters1) {
    * Claude Code cloud session, and this server only polls it. The machine row exists only where
    * Claude Code's credentials do, so the picker never offers a cloud nobody can reach.
    */
+  // Every vdm account that can open cloud sessions, in priority order, each with its quota.
+  // Dedicated login folders, or TOPICS_CLAUDE_CLOUD_ROTATION=0, keep the single-login path
+  // (TOPICS_CLAUDE_CLOUD_ACCOUNT then still names it); with no vdm account the order is empty and that path runs too.
+  const cloudRotation = process.env.TOPICS_CLAUDE_CLOUD_ROTATION !== "0" && cloudConfigDirs().length === 0 && cloudApiIsReal()
+    ? createCloudAccountRotation({ accounts: () => listVdmCloudAccounts(), quotaOf: cachedQuotaReader(vdmAccountQuota) })
+    : undefined;
   const cloudNode = createCloudNodeClient({
+    rotation: cloudRotation,
     api: new CloudApi(credentialsFor(process.env.TOPICS_CLAUDE_CLOUD_ACCOUNT || undefined)),
     repoPathOfTask: (taskId) => {
       const projectId = dispatcherSvc.get(taskId)?.task.projectId;
@@ -482,6 +490,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   // What the tray reads on the cloud row: live sessions and, when it is off, why.
   setCloudCapacityReader(() => ({
     liveSessions: cloudNode.liveCount(),
+    accounts: cloudRotation?.rows((a) => cloudNode.liveCountOf(a)) ?? null,
     quotaLeft: cloudQuotaLeft(),
     offReason: cloudEnabled ? null
       : process.env.TOPICS_CLAUDE_CLOUD === "0" ? "switched off by setting"

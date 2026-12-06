@@ -1,3 +1,5 @@
+import type { CloudAccountRow } from "./accounts";
+
 // What the tray reads about the «Cloud Claude» node: sessions alive, GB in use (every session is
 // a 16 GB VM), free seats, total GB, the plan quota left and the reason the node is off.
 
@@ -21,6 +23,8 @@ export interface CloudCapacity {
   slotsReason: string | null;
   /** While lowered for quota: when the seats go back up (ms). */
   slotsLoweredUntil: number | null;
+  /** One line per vdm account (priority order): live sessions, quota, state; null = single login. */
+  accounts: CloudAccountRow[] | null;
 }
 
 export interface CloudCapacityInput {
@@ -32,6 +36,7 @@ export interface CloudCapacityInput {
   measuredSlots?: number | null;
   slotsReason?: string | null;
   slotsLoweredUntil?: number | null;
+  accounts?: CloudAccountRow[] | null;
 }
 
 export function cloudCapacity(i: CloudCapacityInput): CloudCapacity {
@@ -47,6 +52,7 @@ export function cloudCapacity(i: CloudCapacityInput): CloudCapacity {
     measuredSlots: i.measuredSlots ?? null,
     slotsReason: i.slotsReason ?? null,
     slotsLoweredUntil: i.slotsLoweredUntil ?? null,
+    accounts: i.accounts ?? null,
   };
 }
 
