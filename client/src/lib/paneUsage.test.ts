@@ -287,6 +287,11 @@ describe('una chat dice cosa TIENE, non cosa non e\'', () => {
 describe('attribution of launched process trees', () => {
   beforeEach(() => { _resetPaneUsage(); });
 
+  it('a project tab gets no per-pane line, so it cannot contradict the project sum', () => {
+    expect(formatPaneUsageLine(null, false, null, null, true)).toBe('');
+    expect(formatPaneUsageLine(null, false, null, null, false)).not.toBe('');
+  });
+
   it('a chat with a measured process tree shows its MB, not the shared-window line', () => {
     _setPaneUsageSnapshot([{ sessionId: 'chat-key', memoryMB: 1180, cpuPercent: 3, processCount: 5 }]);
     const line = formatPaneUsageLine(null, false, null, 'chat-key');
