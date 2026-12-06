@@ -99,7 +99,9 @@ export function measureNative(envelope: ContextEnvelope, conflicts: RuleConflict
 
 // ── Codex ───────────────────────────────────────────────────────────────────
 
-/** First lines of a rollout up to the first token count; the file can be large. */
+const MAX_HEAD_LINES = 400;
+
+/** First lines of a rollout up to the first token count or the end of the first turn; the file can be large. */
 export async function readRolloutHead(path: string): Promise<Json[]> {
   const lines: Json[] = [];
   const stream = createReadStream(path, { encoding: "utf8", highWaterMark: 256 * 1024 });
@@ -113,7 +115,11 @@ export async function readRolloutHead(path: string): Promise<Json[]> {
         try { line = asObject(JSON.parse(part)); } catch { /* partial or foreign line */ }
         if (!line) continue;
         lines.push(line);
-        if (line.type === "event_msg" && asObject(line.payload)?.type === "token_count" && asObject(asObject(line.payload)?.info)) return lines;
+        const kind = asObject(line.payload)?.type;
+        // Stop at the first real count, or when the first turn ends without one
+        // (a null `info` is common): the rest of the file adds nothing to the startup.
+        if (line.type === "event_msg" && ((kind === "token_count" && asObject(asObject(line.payload)?.info)) || kind === "task_complete")) return lines;
+        if (lines.length >= MAX_HEAD_LINES) return lines;
       }
     }
   } finally {
@@ -134,13 +140,18 @@ export function measureCodexRollout(lines: Json[], session = "", conflicts: Rule
   let prompt = false;
   for (const line of lines) {
     const p = asObject(line.payload);
+    if (line.type === "response_item" && p?.type === "additional_tools") {
+      const chars = JSON.stringify(p.tools ?? []).length;
+      pieces.push({ id: "codex:tools", group: "tools", kind: "builtin-tools", label: "tools", chars, ratio: "tools" });
+      continue;
+    }
     if (line.type !== "response_item" || !p || p.type !== "message") continue;
     const text = messageText(p);
     if (!text) continue;
     const role = asString(p.role);
-    const fileMatch = /^#\s*AGENTS\.md instructions for (\S+)/.exec(text);
+    const fileMatch = /^#\s*AGENTS\.md instructions(?:\s+for\s+(\S+))?/.exec(text);
     if (fileMatch || text.startsWith("<user_instructions>")) {
-      const dir = fileMatch?.[1] ?? "";
+      const dir = fileMatch?.[1] ?? asString(meta.cwd);
       pieces.push({ id: `instructions:${dir || pieces.length}`, group: "instructions", kind: "instruction-file", label: "AGENTS.md", chars: text.length, ratio: "instructions", ...(dir ? { path: join(dir, "AGENTS.md") } : {}) });
     } else if (role === "developer" || text.startsWith("<environment_context>")) {
       pieces.push({ id: `harness:${pieces.length}`, group: "harness", kind: "harness", label: "harness", chars: text.length, ratio: "prose" });
