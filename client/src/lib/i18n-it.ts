@@ -885,6 +885,8 @@ const IT: Dict = {
   'tab.moveToGroup': 'Sposta nel gruppo',
   'tab.newGroup': 'Nuovo gruppo',
   'tab.popOut.hint': 'Apre la scheda in una finestra separata',
+  'tab.popIn': 'Riporta nella finestra principale',
+  'tab.popIn.hint': 'La chat e le sue pagine browser tornano nella finestra principale',
   'tab.popOut': 'Sposta in una nuova finestra',
   'tab.popOutGroup.hint': "Stacca l'intero gruppo (tutte le schede) in una finestra separata",
   'tab.popOutGroup': 'Stacca il gruppo in una nuova finestra',
