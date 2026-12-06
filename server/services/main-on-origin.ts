@@ -16,6 +16,7 @@
  */
 import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { runGit } from "../lib/run-git";
+import { publishMainDisabled } from "./branch-status";
 import type { GitRunner } from "./own-commits";
 
 export type MainPush =
@@ -39,6 +40,7 @@ const tail = (s: string) => s.trim().split("\n").slice(-3).join(" ").slice(0, 30
 export async function pushMainToOrigin(repoPath: string, run: GitRunner = mainPushGit, branch = "main"): Promise<MainPush> {
   const remote = await run(repoPath, ["remote", "get-url", "origin"]);
   if (remote.code !== 0) return { ok: true, pushed: 0 };
+  if (await publishMainDisabled(repoPath, run)) return { ok: true, pushed: 0 };
   const fetch = await run(repoPath, ["fetch", "--no-tags", "-q", "origin", branch]);
   if (fetch.code !== 0) return { ok: false, reason: `fetch di origin/${branch} fallito: ${tail(fetch.stderr ?? "") || "nessun motivo"}` };
   // One extra round covers origin moving again between our merge and our push.
