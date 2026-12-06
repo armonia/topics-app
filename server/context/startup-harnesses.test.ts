@@ -66,6 +66,29 @@ describe("codex", () => {
     expect(s.layers.map((l) => l.kind)).toEqual(["harness", "instruction-file", "prompt"]);
     expect(s.layers.find((l) => l.kind === "instruction-file")?.path).toBe("/work/app/AGENTS.md");
   });
+  test("a real-shaped rollout: bare AGENTS.md header, tools layer, null count stops at the first turn", async () => {
+    const dir = join(root, "2026", "12", "02");
+    mkdirSync(dir, { recursive: true });
+    const msg = (role: string, text: string) => line("response_item", { type: "message", role, content: [{ type: "input_text", text }] });
+    const lines = [
+      line("session_meta", { id: "r", cwd: "/work/app" }),
+      line("response_item", { type: "additional_tools", role: "developer", tools: [{ name: "shell", description: "x".repeat(400) }] }),
+      msg("developer", "You are Codex. " + "d".repeat(1000)),
+      msg("user", "# AGENTS.md instructions\n\n<INSTRUCTIONS>\n" + "a".repeat(2000)),
+      msg("user", "fix the bug"),
+      line("event_msg", { type: "token_count", info: null }),
+      line("event_msg", { type: "task_complete" }),
+      ...Array.from({ length: 50 }, () => msg("user", "later turn")),
+    ].join("\n") + "\n";
+    const path = join(dir, "rollout-2026-12-02T10-00-00-r.jsonl");
+    writeFileSync(path, lines);
+    const head = await readRolloutHead(path);
+    expect(head.length).toBe(7);
+    const s = measureCodexRollout(head, "r")!;
+    expect(s.estimated).toBe(true);
+    expect(s.layers.map((l) => l.kind).sort()).toEqual(["builtin-tools", "harness", "instruction-file", "prompt"]);
+    expect(s.layers.find((l) => l.kind === "instruction-file")?.path).toBe("/work/app/AGENTS.md");
+  });
   test("without a token count the total is an estimate", () => {
     const s = measureCodexRollout(rollout(false).trim().split("\n").map((l) => JSON.parse(l)))!;
     expect(s.estimated).toBe(true);
