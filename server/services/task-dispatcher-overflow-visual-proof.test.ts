@@ -4,6 +4,8 @@
  * headless Chromium itself (measured on a real card fixed on Cloud Claude).
  * It goes only to the cloud, never to a paired node. A card that really needs
  * the Mac declares os:macos and stays here.
+ *
+ * @covers KANBAN-132
  */
 import { describe, it, expect } from "bun:test";
 import { overflowEligible } from "./dispatch-overflow";
