@@ -580,6 +580,7 @@ pub fn run() {
             window_chrome::window_detach_space,
             window_chrome::window_focus_label,
             window_chrome::window_close_label,
+            window_chrome::window_reattach,
             window_chrome::app_reload_all,
             window_chrome::window_close_self,
             window_chrome::window_control,

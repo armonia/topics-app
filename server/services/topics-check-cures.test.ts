@@ -206,7 +206,7 @@ describe("what the cures cannot clear opens one card", () => {
     const h = setup(); h.card("1"); h.card("2");
     const db = h.db;
     const cures = createCures({ db, svc: h.svc, now: () => NOW, emit: () => {}, reassign: () => false });
-    const s = sample([stuck("1", "memory"), stuck("2", "memory")]);
+    const s = sample([stuck("1", "memory"), stuck("2", "resources")]);
     const one = { boardId: "inv", perDay: 1 };
     expect(cures.run(s, T, one).map((o) => o.outcome)).toEqual(["investigated", "capped"]);
     expect(cures.run(s, T, one).map((o) => o.outcome)).toEqual(["skipped", "capped"]);
@@ -216,7 +216,7 @@ describe("what the cures cannot clear opens one card", () => {
   });
   test("a cause with no cure opens its investigation card on the chosen board", () => {
     const h = setup(); h.card("m");
-    expect(h.cures.run(sample([stuck("m", "memory")]), T, ON_BOARD)).toEqual([{ key: "memory:m", outcome: "investigated" }]);
+    expect(h.cures.run(sample([stuck("m", "memory")]), T, ON_BOARD)).toEqual([{ key: "memory:local", outcome: "investigated" }]);
     expect(h.opened()).toHaveLength(1);
     expect(h.lines("m").join(" ")).toContain("Indagine aperta");
   });
@@ -241,19 +241,25 @@ describe("what the cures cannot clear opens one card", () => {
   });
   test("key mutation: two different problems are two cards, not one", () => {
     const h = setup(); h.card("x"); h.card("y");
-    h.cures.run(sample([stuck("x", "memory"), stuck("y", "memory"), stuck("y", "resources")]), T, ON_BOARD);
+    h.cures.run(sample([stuck("x", "memory"), stuck("y", "resources"), stuck("y", "stay-local")]), T, ON_BOARD);
     expect(h.opened()).toHaveLength(3);
     expect(new Set(problemsOf(sample([stuck("x", "memory"), stuck("y", "memory")]), T).map((p) => p.key)).size).toBe(2);
   });
+  test("two cards held by the memory floor are one problem for the machine: one investigation", () => {
+    const h = setup(); h.card("a"); h.card("b");
+    const out = h.cures.run(sample([stuck("a", "memory"), stuck("b", "memory")]), T, ON_BOARD);
+    expect(out).toEqual([{ key: "memory:local", outcome: "investigated" }]);
+    expect(h.opened()).toHaveLength(1);
+  });
   test("with no board chosen no card opens and nothing throws", () => {
     const h = setup(); h.card("m");
-    expect(h.cures.run(sample([stuck("m", "memory")]), T, OFF)).toEqual([{ key: "memory:m", outcome: "off" }]);
+    expect(h.cures.run(sample([stuck("m", "memory")]), T, OFF)).toEqual([{ key: "memory:local", outcome: "off" }]);
     expect(h.opened()).toHaveLength(0);
   });
   test("the daily cap: the fourth problem opens no card and leaves no line on the card", () => {
     const h = setup();
     for (const id of ["1", "2", "3", "4"]) h.card(id);
-    const out = h.cures.run(sample(["1", "2", "3", "4"].map((id) => stuck(id, "memory"))), T, ON_BOARD);
+    const out = h.cures.run(sample(["1", "2", "3", "4"].map((id) => stuck(id, "resources"))), T, ON_BOARD);
     expect(out.map((o) => o.outcome)).toEqual(["investigated", "investigated", "investigated", "capped"]);
     expect(h.opened()).toHaveLength(3);
     expect(h.lines("4").join(" ")).not.toContain("Tetto di");
@@ -517,7 +523,7 @@ describe("a restart forgets the memory, not the cards", () => {
   test("the cap leaves no line on the card across restarts", () => {
     const h = setup(); h.card("1"); h.card("2");
     const start = () => createCures({ db: h.db, svc: h.svc, now: () => NOW, emit: () => {}, reassign: () => false });
-    const s = sample([stuck("1", "memory"), stuck("2", "memory")]);
+    const s = sample([stuck("1", "memory"), stuck("2", "resources")]);
     for (const c of [start(), start(), start()]) { NOW += 15_000; c.run(s, T, { boardId: "inv", perDay: 1 }); }
     expect(h.lines("2").filter((l) => l.includes("Tetto"))).toHaveLength(0);
     h.db.run("UPDATE tasks SET status = 'done' WHERE claude_task_id LIKE 'topics-check:%'");
@@ -626,7 +632,7 @@ describe("what the view says", () => {
   test("the cap stays in the view on the round after it was reached, with the real cures", async () => {
     const h = setup(); h.card("1"); h.card("2");
     const cures = createCures({ db: h.db, svc: h.svc, now: () => NOW, emit: () => {}, reassign: () => false });
-    const s = sample([stuck("1", "memory"), stuck("2", "memory")]);
+    const s = sample([stuck("1", "memory"), stuck("2", "resources")]);
     const round = createTopicsCheck({
       db: h.db, now: () => NOW,
       settings: () => ({ ...parseSettings(null), checks: [], investigation: { boardId: "inv", perDay: 1 } }),
@@ -635,7 +641,7 @@ describe("what the view says", () => {
     await round.tick();
     NOW += 5 * 60_000;
     await round.tick();
-    expect(round.current().cures.capped).toEqual(["memory:2"]);
+    expect(round.current().cures.capped).toEqual(["resources:2"]);
   });
   test("summarizeCures leaves out what did nothing", () => {
     expect(summarizeCures([{ key: "a", outcome: "off" }, { key: "b", outcome: "skipped" }])).toEqual({ cured: [], investigated: [], capped: [], notes: [] });
@@ -743,5 +749,15 @@ describe("silent node threshold", () => {
   test("the default cure threshold fires before the seats voice turns red", () => {
     expect(DEFAULT_THRESHOLDS.silentNodeHours).toBeLessThan(DEFAULT_THRESHOLDS.seatsRedHours);
     expect(parseSettings(null).thresholds.silentNodeHours).toBeLessThan(parseSettings(null).thresholds.seatsRedHours);
+  });
+});
+
+describe("the investigation card goes through the automation gate", () => {
+  test("it is born as a monitored automatic card with its cause as fingerprint", () => {
+    const h = setup(); h.card("r", "m1", "in_progress", 1);
+    h.cures.run(sample([stuck("r", "offline")]), T, ON_BOARD);
+    const row = h.db.query("SELECT created_by, fingerprint FROM tasks WHERE claude_task_id LIKE 'topics-check:%'").get() as { created_by: string; fingerprint: string };
+    expect(row.created_by).toBe("cron:topics-check");
+    expect(row.fingerprint).toStartWith("topics-check:");
   });
 });

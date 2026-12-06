@@ -287,3 +287,185 @@ describe("the scheduled review: places, triggers and repeats", () => {
     await Bun.sleep(300);
   }, 30_000);
 });
+
+// ── T5: the reviewer covers classes, through the real routes ──────────────────────────────────────────────────
+
+describe("the scheduled review with reviewerCovers, end to end", () => {
+  let db: Database; let svc: TaskService; let merges: string[]; let sensed: Array<{ chunk?: { index: number; of: number }; mustDecide?: string }>;
+  let verdictFor: (o?: { mustDecide?: string }) => SenseVerdict;
+  let chunks: number;
+  let router: ReturnType<typeof createTasksRouter>;
+  const cwd = mkdtempSync(join(tmpdir(), "tasks-scheduled-review-covers-"));
+  afterAll(() => { rmSync(cwd, { recursive: true, force: true }); });
+
+  async function setup(opts: { bar: boolean }) {
+    db = freshDb(); svc = createTaskService(db); merges = []; sensed = []; chunks = 1;
+    verdictFor = () => ({ kind: "ok", note: "does what the card asks" });
+    db.run("CREATE TABLE IF NOT EXISTS board_workflow_rules (scope TEXT PRIMARY KEY, ci_phase INTEGER, person_paths TEXT, scheduled_review_minutes INTEGER, reviewer_models TEXT, reviewer_covers TEXT, updated_at TEXT NOT NULL)");
+    db.run("CREATE TABLE IF NOT EXISTS scheduled_review_outcomes (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, commit_sha TEXT, outcome TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', at TEXT NOT NULL)");
+    db.run("CREATE TABLE IF NOT EXISTS scheduled_review_judgments (at INTEGER NOT NULL)");
+    router = createTasksRouter(makeCtx(db, []), undefined, {
+      taskCheckoutRef: async () => ({ cwd, commit: "abc1234" }),
+      realignForChecks: async () => ({ ok: true, note: null }),
+      taskDeliveryRef: async () => ({ branch: "topics/auto", commit: "abc1234", repoPath: "/repo" }),
+      ownCommitFiles: async () => [{ path: "server/lib/a.ts", added: true }],
+      deliveryFiles: async () => ["server/lib/a.ts"],
+      deliveryReferenced: async () => [],
+      integrationRepo: async () => "/repo",
+      liveTurnCount: () => 0,
+      autoLandPollMs: 5,
+      scheduledReviewDoors: {
+        inspect: async () => ({ kind: "green", tested: [] }) as InspectionReport,
+        sense: async (_c: unknown, _f: unknown, o?: { chunk?: { index: number; of: number }; mustDecide?: string }) => { sensed.push({ chunk: o?.chunk, mustDecide: o?.mustDecide }); return verdictFor(o); },
+        diffChunks: async () => chunks,
+        falseMainClaims: async () => [],
+        onMain: async () => false,
+      },
+      onAutoLand: (api: { sweepAutoLand: () => Promise<number> }) => { sweep = api.sweepAutoLand; },
+      autoMerge: {
+        tryMerge: async (taskId: string) => { merges.push(taskId); return MERGED; },
+        buildClient: async () => ({ code: 0, stderr: "" }),
+      } as never,
+      confirmLandedOnMain: async () => true,
+      stampLanding: async () => undefined,
+    } as Parameters<typeof createTasksRouter>[2]);
+    const task = await (await call(router, "POST", "/api/sessions/s1/tasks", { text: "riordina gli script" }))!.json();
+    svc.updateBoardSettings(task.projectId, { dispatchAutoMerge: true, reviewChecks: opts.bar ? [{ name: "ok", cmd: "true" }] : [] });
+    return task as { id: string; projectId: string };
+  }
+  const putRules = (body: unknown, scope = "*") => call(router, "PUT", `/api/boards/${scope}/workflow`, body);
+  const rowsOf = (id: string) => db.query("SELECT outcome, reason, commit_sha AS sha FROM scheduled_review_outcomes WHERE task_id = ?").all(id) as Array<{ outcome: string; reason: string; sha: string | null }>;
+  const oldReview = (id: string) => db.prepare("UPDATE tasks SET review_at = ? WHERE id = ?").run(new Date(Date.now() - 3_600_000).toISOString(), id);
+  const deliver = (id: string, state: "pass" | null) => {
+    const bar = state ? JSON.stringify([{ name: "ok", cmd: "true", ok: true, code: 0, ms: 1, timedOut: false }]) : null;
+    db.prepare("UPDATE tasks SET status = 'review', delivery_branch = 'topics/auto', delivery_commit = 'abc1234', checks_state = ?, checks_commit = ?, checks_json = ? WHERE id = ?").run(state, state ? "abc1234" : null, bar, id);
+    oldReview(id);
+  };
+  const settle = async () => { await sweep!(); await Bun.sleep(200); };
+
+  test("the PUT takes the list, folds it, and refuses a bad one with a 400; GET gives it back", async () => {
+    await setup({ bar: true });
+    const ok = await putRules({ reviewerCovers: ["Decision", "visual", "decision"] });
+    expect(ok!.status).toBe(200);
+    expect((await ok!.json()).rules.reviewerCovers).toEqual(["decision", "visual"]);
+    expect((await (await call(router, "GET", "/api/boards/*/workflow"))!.json()).ownRules.reviewerCovers).toEqual(["decision", "visual"]);
+    for (const bad of ["decision", [7], ["has space"], Array.from({ length: 21 }, (_, i) => `c${i}`)]) {
+      expect((await putRules({ reviewerCovers: bad }))!.status).toBe(400);
+    }
+    // null inherits again, and a row with nothing left is gone.
+    const cleared = await putRules({ reviewerCovers: null });
+    expect(cleared!.status).toBe(200);
+    expect((await cleared!.json()).rules.reviewerCovers).toBeUndefined();
+  }, 30_000);
+
+  test("a covered class the reviewer first handed to a person is decided, and lands; every outcome is in the table", async () => {
+    const task = await setup({ bar: true });
+    await putRules({ scheduledReviewMinutes: 10, reviewerCovers: ["decision"] });
+    verdictFor = (o) => (o?.mustDecide ? { kind: "ok", note: "the first design fits" } : { kind: "person", why: "a design choice", class: "decision" });
+    deliver(task.id, "pass");
+    await settle(); await settle(); await settle();
+    expect(sensed.some((s) => s.mustDecide === "decision")).toBe(true);
+    expect(merges).toEqual([task.id]);
+    expect(rowsOf(task.id).map((r) => r.outcome)).toContain("landed");
+    expect(rowsOf(task.id)[0]!.sha).toBe("abc1234");
+  }, 30_000);
+
+  test("money stays with a person even when the board lists it: the table says so", async () => {
+    const task = await setup({ bar: true });
+    await putRules({ scheduledReviewMinutes: 10, reviewerCovers: ["money", "decision"] });
+    verdictFor = () => ({ kind: "person", why: "it changes the plan price", class: "money" });
+    deliver(task.id, "pass");
+    await settle(); await settle();
+    expect(merges).toEqual([]);
+    expect(svc.get(task.id)!.task.status).toBe("review");
+    expect(rowsOf(task.id).some((r) => r.outcome === "person" && r.reason.startsWith("money"))).toBe(true);
+  }, 30_000);
+
+  test("a diff in three pieces is read piece by piece, and a delivery that cannot be cut goes back to be split", async () => {
+    const task = await setup({ bar: true });
+    await putRules({ scheduledReviewMinutes: 10, reviewerCovers: ["decision"] });
+    chunks = 3;
+    deliver(task.id, "pass");
+    await settle(); await settle(); await settle();
+    expect(sensed.filter((s) => s.chunk).map((s) => s.chunk!.index).slice(0, 3)).toEqual([1, 2, 3]);
+    expect(merges).toEqual([task.id]);
+
+    const big = await setup({ bar: true });
+    await putRules({ scheduledReviewMinutes: 10, reviewerCovers: ["decision"] });
+    chunks = 0;
+    deliver(big.id, "pass");
+    await settle();
+    expect(merges).toEqual([]);
+    const after = svc.get(big.id)!;
+    expect(after.task.status).not.toBe("review");
+    expect(after.comments.map((c) => c.content).join("\n")).toContain("Spezzala");
+    expect(after.task.humanAsk ?? "").toBe("");
+  }, 30_000);
+
+  test("a board with no bar: the pass judges by merge-tree and sense, writes its row, and the land stays a gesture", async () => {
+    const task = await setup({ bar: false });
+    await putRules({ scheduledReviewMinutes: 10, reviewerCovers: ["decision"] });
+    deliver(task.id, null);
+    await settle(); await settle();
+    // Cleared, but the shared verdict refuses a board with no bar: nothing merged by itself.
+    expect(db.query("SELECT checks_json FROM tasks WHERE id = ?").get(task.id)).toMatchObject({ checks_json: expect.stringContaining("scheduled-review:abc1234") });
+    expect(merges).toEqual([]);
+    expect(svc.get(task.id)!.task.status).toBe("review");
+    expect(rowsOf(task.id).map((r) => r.outcome)).toContain("held");
+  }, 30_000);
+
+  test("without the list the same board is left exactly as it was: no pass, no row", async () => {
+    const task = await setup({ bar: false });
+    await putRules({ scheduledReviewMinutes: 10 });
+    deliver(task.id, null);
+    await settle();
+    expect(sensed).toEqual([]);
+    expect(rowsOf(task.id)).toEqual([]);
+  }, 30_000);
+
+  const noDelivery = (id: string) => db.prepare("UPDATE tasks SET status = 'review', delivery_branch = NULL, delivery_commit = NULL, checks_state = NULL, review_at = ? WHERE id = ?").run(new Date(Date.now() - 3_600_000).toISOString(), id);
+  const say = async (id: string, author: string, content: string) => { svc.addComment({ taskId: id, author, kind: "comment", content }); };
+
+  test("a card with no branch closes on the agent's proof in the thread, and never lands anything", async () => {
+    const task = await setup({ bar: true });
+    await putRules({ scheduledReviewMinutes: 10, reviewerCovers: ["decision"] });
+    await say(task.id, "agent", "Misurato: git gc spende 40 s.\nProva: `bun run bench:backup` exit 0");
+    noDelivery(task.id);
+    await settle();
+    expect(svc.get(task.id)!.task.status).toBe("done");
+    expect(merges).toEqual([]);
+    expect(rowsOf(task.id)).toEqual([{ outcome: "closed", reason: expect.stringContaining("bench:backup"), sha: null }]);
+  }, 30_000);
+
+  test("a card with no branch is not closed when a person wrote after the delivery, or when its title touches money", async () => {
+    const spoke = await setup({ bar: true });
+    await putRules({ scheduledReviewMinutes: 10, reviewerCovers: ["decision"] });
+    await say(spoke.id, "agent", "Misurato.\nProva: `bun run bench:backup` exit 0");
+    noDelivery(spoke.id);
+    await Bun.sleep(5);
+    await say(spoke.id, "user", "Aspetta, guarda anche sabato.");
+    await settle();
+    expect(svc.get(spoke.id)!.task.status).toBe("review");
+    expect(rowsOf(spoke.id).map((r) => r.outcome)).toEqual(["person"]);
+
+    const money = await setup({ bar: true });
+    await putRules({ scheduledReviewMinutes: 10, reviewerCovers: ["decision"] });
+    db.prepare("UPDATE tasks SET text = ? WHERE id = ?").run("Quanto costa il backup al mese in euro?", money.id);
+    await say(money.id, "agent", "Misurato.\nProva: `bun run bench:backup` exit 0");
+    noDelivery(money.id);
+    await settle();
+    expect(svc.get(money.id)!.task.status).toBe("review");
+    expect(rowsOf(money.id).map((r) => r.outcome)).toEqual(["person"]);
+  }, 30_000);
+
+  test("a card with no branch and no proof goes back to its agent with what to write", async () => {
+    const task = await setup({ bar: true });
+    await putRules({ scheduledReviewMinutes: 10, reviewerCovers: ["decision"] });
+    await say(task.id, "agent", "Ho guardato, sembra a posto.");
+    noDelivery(task.id);
+    await settle();
+    const after = svc.get(task.id)!;
+    expect(after.task.status).not.toBe("review");
+    expect(after.comments.map((c) => c.content).join("\n")).toContain("prova");
+  }, 30_000);
+});
