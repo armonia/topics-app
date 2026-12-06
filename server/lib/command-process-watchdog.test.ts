@@ -11,7 +11,7 @@ import { execSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hasCommandShell, jobArgv, WATCHDOG_TERM_HANDLER, WATCHDOG_TICK_SEC } from "./command-process";
+import { commandArgv, hasCommandShell, jobArgv, WATCHDOG_TERM_HANDLER, WATCHDOG_TICK_SEC } from "./command-process";
 
 const real = test.skipIf(!hasCommandShell());
 
@@ -56,4 +56,24 @@ describe("watchdog deadline on the wall clock", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+});
+
+describe("watchdog of a capped command", () => {
+  real("wrappers of commands that end at once all write their exit code, none held by an orphaned sleep", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "wd-cmd-"));
+    // Many at once, so the machine is loaded enough for the TERM to land while the watchdog forks.
+    const runs = Array.from({ length: 16 }, (_, i) => {
+      const argv = commandArgv("exit 0", join(dir, `${i}.exit`), join(dir, `${i}.stop`), process.platform, { markPath: join(dir, `${i}.mark`), seconds: 3000 })!;
+      const child = spawn(argv[0]!, argv.slice(1), { detached: true, stdio: "ignore" });
+      const killer = setTimeout(() => { try { process.kill(-child.pid!, "SIGKILL"); } catch { /* gone */ } }, 50_000);
+      return new Promise<void>((done) => child.on("exit", () => { clearTimeout(killer); done(); }));
+    });
+    try {
+      await Promise.all(runs);
+      const written = Array.from({ length: 16 }, (_, i) => existsSync(join(dir, `${i}.exit`))).filter(Boolean).length;
+      expect(written).toBe(16);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 70_000);
 });
