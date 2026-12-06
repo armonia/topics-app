@@ -151,8 +151,8 @@ describe("isInsideKnownProject — il separatore è load-bearing", () => {
   test("la dir stessa e i suoi discendenti sì, il fratello col prefisso in comune no", () => {
     const allowed = new Set(["/Users/me/proj"]);
     expect(isInsideKnownProject("/Users/me/proj", allowed)).toBe(true);
-    expect(isInsideKnownProject("/Users/me/proj/src/a.ts", allowed)).toBe(true);
-    expect(isInsideKnownProject("/Users/me/proj-segreto", allowed)).toBe(false);
+    expect(isInsideKnownProject("/Users/me/projectDir/src/a.ts", allowed)).toBe(true);
+    expect(isInsideKnownProject("/Users/me/projectDir-segreto", allowed)).toBe(false);
   });
 });
 
@@ -161,16 +161,16 @@ describe("knownProjectDirs — il costo sul loop del server", () => {
   // con le relazioni, ~470 ms) e faceva 6.816 realpath per 350 cartelle, ogni
   // 5 s sul thread del server. Qui si fissa la forma che non lo rifà.
   test("`topicProjectPaths` sostituisce `loadTopics`, e ogni cartella si risolve una volta", () => {
-    const proj = join(root, "proj");
-    mkdirSync(proj);
+    const projectDir = join(root, "proj");
+    mkdirSync(projectDir);
     let loaded = 0;
     const dirs = knownProjectDirs({
       ...ctxBase(),
       loadTopics: () => { loaded++; return { topics: {} }; },
-      topicProjectPaths: () => [proj, proj, proj],
+      topicProjectPaths: () => [projectDir, projectDir, projectDir],
     });
     expect(loaded).toBe(0);
-    expect(dirs.has(proj)).toBe(true);
+    expect(dirs.has(projectDir)).toBe(true);
   });
 
   test("`inputs` riceve i percorsi GREZZI: un symlink, una cartella sparita", () => {
