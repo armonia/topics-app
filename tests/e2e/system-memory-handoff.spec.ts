@@ -59,3 +59,12 @@ test("un passaggio di consegne che va alla sessione giusta (MEM-01)", async ({ p
   await expect(page.getByTestId("memory-handoff")).toHaveAttribute("data-delivered", "true");
   await expect(page.getByTestId("memory-handoff")).toContainText("s6");
 });
+
+test("System > Memories at four widths (visual proof)", async ({ page }, info) => {
+  await openMemory(page, { deliveredAt: null, deliveredTo: null });
+  for (const width of [375, 768, 1440, 3440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(page.getByTestId("memory-handoff")).toBeVisible();
+    await page.screenshot({ path: info.outputPath(`memory-${width}.jpg`), type: "jpeg", quality: 80 });
+  }
+});
