@@ -4146,6 +4146,21 @@ la corsa nuova è preceduta dalla cancellazione della vecchia.
 - **WHEN** il dispatcher la riprende per lo stesso nodo
 - **THEN** `DELETE /api/nodes/runs/<vecchia>` SHALL precedere la creazione
 
+
+### Requirement: KANBAN-134 — Un riavvio del server non butta via né la corsa né la consegna di un nodo
+
+Dopo un riavvio, una card su un nodo SHALL tornare in coda soltanto se il nodo RISPONDE che la sua corsa non c'è più o è chiusa. Un nodo che non risponde (nessuna strada, nessuna risposta in tempo) SHALL lasciare la corsa alla card: il riattacco si ritenta ai giri successivi, e la coda arriva solo dopo `NODE_REATTACH_PATIENCE_MS` di silenzio. Una consegna già arrivata e piantata qui, la cui misura prima della review era in corso, SHALL essere ripresa dalla riga della card (misura, poi review o ritorno all'agente sul rosso) senza nessuna corsa nuova sul nodo.
+
+#### Scenario: Il nodo è irraggiungibile al boot e poi torna
+- **GIVEN** una card con una corsa aperta su un nodo e un riavvio del server
+- **WHEN** al boot il nodo non risponde, e al giro dopo risponde che la corsa è in corso
+- **THEN** la corsa si riaggancia, senza cancel né nuova corsa, e la card resta `in_progress`
+
+#### Scenario: Riavvio durante la misura di una consegna già piantata
+- **GIVEN** una consegna del nodo piantata qui e la sua misura prima della review in corso
+- **WHEN** il server riparte
+- **THEN** la misura riprende sulla consegna piantata, e la card va in review senza nessuna corsa nuova
+
 ### Requirement: KANBAN-78 — Ciò che Topics lancia per un agente non passa mai davanti a chi usa la macchina
 
 Tutto ciò che Topics avvia PER CONTO DI UN AGENTE SHALL girare a priorità bassa:
