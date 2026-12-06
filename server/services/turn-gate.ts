@@ -28,7 +28,7 @@ import type { Database } from "bun:sqlite";
 import { projectIsPaused } from "./project-pause";
 import { projectIdOfFolder } from "../usage/project-folders";
 import { takePass, weeklyBudgetOverrun, weeklyBudgetRefusal } from "../usage/hub-project-budget";
-import { budgetFolderForSession } from "../usage/budget-attribution";
+import { budgetFolderForLaunch } from "../usage/budget-attribution";
 
 export type AutomationSource =
   | "goal-nudge" | "boot-resume" | "process-exit-wake" | "subagent-wake" | "card-outcome-wake"
@@ -55,19 +55,22 @@ const WEEKLY_BUDGET_SOURCES: ReadonlySet<AutomationSource> = new Set(["agent-spa
  * projects are matched by folder, not by Topics id). `opts.sessionKey`: the
  * launcher's session, which wins over the folder: a card's turn spends its
  * board's week wherever it runs (`usage/budget-attribution.ts`). Without
- * either only the 24-hour pause is asked.
+ * either only the 24-hour pause is asked. `opts.targetFolder`: where the
+ * child works; a coordinator with no project of its own spends the target's
+ * week (`budgetFolderForLaunch`). Light coordination (comments, status
+ * changes) never reaches this gate: only spawns and messages to a child do.
  *
  * A refused turn with a "continue this time" pass waiting consumes it and
  * passes; the next one is refused again.
  */
 export function turnGate(
   db: Database, origin: TurnOrigin, projectId: string | null | undefined, nowMs: number = Date.now(),
-  opts: { folder?: string | null; sessionKey?: string | null } = {},
+  opts: { folder?: string | null; sessionKey?: string | null; targetFolder?: string | null } = {},
 ): GateAnswer {
   if (origin.kind === "person") return { allowed: true, reason: null };
   if (projectId && projectIsPaused(db, projectId, nowMs)) return { allowed: false, reason: "project-paused" };
   if (WEEKLY_BUDGET_SOURCES.has(origin.source)) {
-    const folder = opts.sessionKey ? budgetFolderForSession(db, opts.sessionKey, opts.folder ?? null) : opts.folder;
+    const folder = budgetFolderForLaunch(db, opts.sessionKey, opts.folder ?? null, opts.targetFolder);
     const over = weeklyBudgetOverrun(folder, nowMs, db);
     if (over && !takePass(db, over.name)) return { allowed: false, reason: "project-over-budget", message: weeklyBudgetRefusal(over) };
   }
