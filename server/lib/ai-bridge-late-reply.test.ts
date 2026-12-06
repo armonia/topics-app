@@ -146,3 +146,42 @@ describe("the reply to a request past its cap", () => {
     } finally { setSystemTime(); }
   }, 15_000);
 });
+
+describe("a spawn past its cap", () => {
+  /** A daemon that echoes rids and keeps the spawn unanswered, as one busy behind other sessions' bytes. */
+  async function slowSpawn() {
+    const seen: { rid: number | null; sock: net.Socket | null } = { rid: null, sock: null };
+    const c = await scene((frame, sock) => {
+      if (frame.type === "list") sock.write(JSON.stringify({ type: "list", sessions: [], rid: frame.rid }) + "\n");
+      if (frame.type === "spawn") { seen.rid = frame.rid ?? null; seen.sock = sock; }
+    });
+    await c.list();
+    return { c, seen };
+  }
+  const spawnOpts = { cliPath: "/bin/true", args: [], cwd: "/", env: {} };
+
+  test("takes the late `spawned` instead of failing the turn into the server", async () => {
+    const { c, seen } = await slowSpawn();
+    try {
+      const spawned = c.spawn("topic:late", spawnOpts);
+      await until(() => seen.rid !== null);
+      pastTheCap();
+      await until(() => lateReplyMap(c).size === 1);
+      seen.sock!.write(JSON.stringify({ type: "spawned", id: "topic:late", pid: 4242, rid: seen.rid }) + "\n");
+      expect(await spawned).toEqual({ pid: 4242, resumed: false });
+    } finally { setSystemTime(); }
+  }, 15_000);
+
+  test("the socket going first still fails it", async () => {
+    const { c, seen } = await slowSpawn();
+    try {
+      const spawned = c.spawn("topic:late", spawnOpts).then(() => null, (e: unknown) => e);
+      await until(() => seen.rid !== null);
+      pastTheCap();
+      await until(() => lateReplyMap(c).size === 1);
+      seen.sock!.destroy();
+      expect(await spawned).toBeInstanceOf(BridgeAckStalled);
+    } finally { setSystemTime(); }
+  }, 15_000);
+});
+
