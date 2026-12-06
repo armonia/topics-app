@@ -174,6 +174,13 @@ export interface MemoryFloor {
   maxWaitMs?: number;
   /** How often the signal is read again while waiting. */
   pollMs?: number;
+  /**
+   * When this server process started. Absent = no restart window. Within
+   * `BOOT_GRACE_MS` of it, a round held by sustained swap does not fail open:
+   * a restart (18 chats resuming at once) is when the Mac swaps hardest, and
+   * the budget spent by then says nothing about the swap clearing.
+   */
+  bootedAt?: () => number;
   /** Test seams. */
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -188,6 +195,9 @@ const MEMORY_WAIT_MAX_MS = 30 * 60_000;
  *  third paragraph of the header. */
 const MEMORY_WAIT_CALM_MAX_MS = 3 * 60_000;
 const MEMORY_POLL_MS = 5_000;
+/** After a restart the swap valve stays shut this long: the server went mute
+ *  for 8 minutes when checks fail-opened into swap right after a land restart. */
+export const BOOT_GRACE_MS = 10 * 60_000;
 /** One release per window across rounds: the herd of 15/09 (four commands on one poll) cannot recur. */
 export const RELEASE_SPACING_MS = 120_000;
 
@@ -246,6 +256,8 @@ interface DecisionInput {
    */
   spent: Record<WaitBudget, number>;
   maxWaitMs: number;
+  /** Ms since the server booted; under `BOOT_GRACE_MS` sustained swap never fails open. Undefined = unknown. */
+  sinceBootMs?: number;
 }
 
 /**
@@ -327,7 +339,8 @@ export function releaseDecision(i: DecisionInput): {
   if (!i.held.measurable) return { release: true, wait: null, anyway: false, heldBy: null, budgetMs, spentMs };
   // The budget comes before every reason to hold: see the fail-open paragraph
   // above. Nothing here can hold a round longer than its budget.
-  if (spentMs >= budgetMs) return { release: true, wait: null, anyway: held != null, heldBy: held, budgetMs, spentMs };
+  const bootGrace = held === "swap" && i.sinceBootMs != null && i.sinceBootMs >= 0 && i.sinceBootMs < BOOT_GRACE_MS;
+  if (spentMs >= budgetMs && !bootGrace) return { release: true, wait: null, anyway: held != null, heldBy: held, budgetMs, spentMs };
   if (!held) {
     // The load clock ran out and nothing else holds: that release is the load's.
     if (loadOver(i)) return { release: true, wait: null, anyway: true, heldBy: "load", budgetMs: i.maxWaitMs, spentMs: i.spent.load };
@@ -425,7 +438,9 @@ export function memoryWaiter(floor: MemoryFloor | undefined, signal?: AbortSigna
         const loadPerCore = floor.loadPerCore ? read(floor.loadPerCore, undefined as number | undefined) : undefined;
         const other = lastRelease && lastRelease.round !== round ? lastRelease : null;
         const olderWaiter = [...waitingSince].some(([r, since]) => r !== round && since < from);
-        const d = releaseDecision({ held, swap, floorGB, loadPerCore, otherRoundRelease: other, olderWaiter, now: t, spent, maxWaitMs });
+        const bootedAt = floor.bootedAt ? read(floor.bootedAt, undefined as number | undefined) : undefined;
+        const sinceBootMs = bootedAt == null ? undefined : t - bootedAt;
+        const d = releaseDecision({ held, swap, floorGB, loadPerCore, otherRoundRelease: other, olderWaiter, now: t, spent, maxWaitMs, sinceBootMs });
         // A round being stopped starts nothing, so it holds no release either.
         if (signal?.aborted || stopping) return () => {};
         if (d.release) {
