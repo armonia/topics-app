@@ -8,7 +8,8 @@ import { giroIdleGc, IDLE_GC_EVERY_MS } from "../lib/idle-gc";
 import { runIncrementalVacuum, INCREMENTAL_VACUUM_EVERY_MS } from "../lib/db-incremental-vacuum";
 import { createKeepAwake } from "../services/keep-awake";
 import { resolveKeepAwakeEnabled } from "../services/app-settings";
-import { startLoopLagSampler } from "../lib/loop-lag-sampler";
+import { readSelfMemory, startLoopLagSampler } from "../lib/loop-lag-sampler";
+import { startHeapCensus } from "../lib/heap-census";
 import { disconnectBridge } from "../routes/terminal";
 import { procFootprintKB } from "../lib/fleet-usage";
 import { stopReviewChecks } from "../services/review-checks-brakes";
@@ -98,7 +99,10 @@ export function bootTimersShutdown(scope: AfterRelay) {
     working: async () => (await whatIsStillWorking()).working,
     log: (line) => console.log(line),
   });
-  const keepAwakeTimer = setInterval(() => { void keepAwake.tick(); }, 5_000);
+  // Every 30 s, not 5: each tick runs the whole `whatIsStillWorking` census
+  // (profiled 2026-12-04 at ~7% of a core on an idle server at 5 s), and the
+  // Mac's idle sleep is measured in minutes, so 30 s of lag costs nothing.
+  const keepAwakeTimer = setInterval(() => { void keepAwake.tick(); }, 30_000);
   keepAwakeTimer.unref?.();
 
 
@@ -113,6 +117,10 @@ export function bootTimersShutdown(scope: AfterRelay) {
    * is in `server/lib/loop-lag-sampler.ts`.
    */
   const loopLagTimer = startLoopLagSampler({ log: (line) => console.log(line) });
+
+  // What the footprint is made of, logged once per 2/4/8/16 GB crossed: the
+  // reasoning is in `server/lib/heap-census.ts`.
+  const heapCensusTimer = startHeapCensus({ log: (line) => console.log(line), readFootprintMB: () => readSelfMemory().footprintMB });
 
 
   // Tool output of the rows written before it had its own table
@@ -152,6 +160,7 @@ export function bootTimersShutdown(scope: AfterRelay) {
     clearInterval(keepAwakeTimer);
     keepAwake.release();
     clearInterval(loopLagTimer);
+    clearInterval(heapCensusTimer);
     // First of all: the state file goes away and the port is freed for the next process.
     late.externalProxyStopped = true;
     void late.externalProxy?.close();

@@ -7,6 +7,7 @@ import { ACTIVE_DISPATCH_STATES, PARKED_WAITED_OUT, UNRESOLVED_PROJECT_PARK_REAS
 import { type Task } from "../task-shapes";
 import { markTargetNotificationsSeen } from "../../db/notification-log";
 import { WORKFLOW_COLUMNS } from "../../../shared/workflow";
+import { parseAskClass, SYSTEM_ASK_CLASS } from "../../../shared/ask-class";
 import { liveAgentCount } from "../agent-census";
 import { agentWaitWindowMinutes } from "../../../shared/agent-wait-cap";
 import { PARKED_CHILDREN_CANDIDATES_SQL, PARKED_IN_SERIES_SQL, UNOWNED_BACKLOG_SQL, QUEUED_ROOT_BOARDS_SQL } from "../../lib/task-timer-reads";
@@ -299,6 +300,7 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
         ? ((patch.humanAsk ?? "").trim() || null)
         : (row.human_ask ?? null);
       let askFromThread = false;
+      let askFromFallback = false;
       // The question for the person is written by the card's own side only: an
       // agent that is neither bound to the card, nor opened it, nor owns it as
       // a step could plant an ask that the owner's next delivery inherits.
@@ -335,6 +337,7 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
       if (!row.parent_task_id && patch.status === "review" && current !== "review" && !humanAsk) {
         humanAsk = reviewAskFallback(row, null, patch.description);
         askFromThread = !!humanAsk;
+        askFromFallback = askFromThread;
       }
 
       if (patch.status !== undefined) {
@@ -608,6 +611,7 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
       }
       if (patch.reuseBlockerContext !== undefined) put("reuse_blocker_context", patch.reuseBlockerContext ? 1 : 0);
       if (patch.planFirst !== undefined) put("plan_first", patch.planFirst ? 1 : 0);
+      if (patch.requires !== undefined) put("requires", patch.requires === null ? null : JSON.stringify(patch.requires));
       // AN ARCHIVED CARD THAT GOES BACK TO DONE KEEPS THE DAY IT WAS CLOSED.
       //
       // Archiving 2939 closed cards put 49 back in backlog (card 47b63de2):
@@ -845,8 +849,16 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
       // without it keeps working on the default workflow).
       if (nextStage !== undefined && (nextStage !== null || row.stage != null)) put("stage", nextStage);
       // The question for the person belongs to one delivery: back to work drops it.
-      if (patch.humanAsk !== undefined || askFromThread) put("human_ask", humanAsk);
-      else if (row.human_ask != null && patch.status !== undefined && patch.status !== "review" && patch.status !== "done") put("human_ask", null);
+      if (patch.humanAsk !== undefined || askFromThread) {
+        put("human_ask", humanAsk);
+        // The class goes with the question: declared by the asker, `system` when the server wrote it
+        // (a system caller, or the fallback line of the description), none for the agent's own thread question.
+        const serverWrote = askFromFallback || (patch.humanAsk !== undefined && (!!systemAction || by === "system"));
+        put("human_ask_class", humanAsk ? (parseAskClass(patch.humanAskClass) ?? (serverWrote ? SYSTEM_ASK_CLASS : null)) : null);
+      } else if (row.human_ask != null && patch.status !== undefined && patch.status !== "review" && patch.status !== "done") {
+        put("human_ask", null);
+        put("human_ask_class", null);
+      }
       // A card moved to another machine (or pinned to this Mac) no longer waits for the old node: the series named a
       // machine it will not go to, and kept counting hours (10/11: 1dc60129 «cloud claude non risponde» for 7 h after
       // being pinned here; 966dc257 and c5aab453 still «PC non pronto» after the empty-run requeue to the Mac).
@@ -1408,7 +1420,7 @@ askParkedChildren(this: TaskService, { taskId, by, evenIfLive }): Task | null {
       if (row.status !== "review") logStatus(taskId, row.status, "review", by ?? "dispatcher");
       markReopened(taskId, row.status, "review", "system", by ?? "dispatcher");
       // A question for a person by construction.
-      writeSystemDeliveryAsk(taskId, question);
+      writeSystemDeliveryAsk(taskId, question, null, "system");
       // L'approvazione pendente serve al flusso di review: la risposta rapida
       // arriva su quella porta, ed è anche ciò che la chiude quando il task esce.
       try {

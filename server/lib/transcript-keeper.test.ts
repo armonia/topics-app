@@ -61,9 +61,11 @@ describe("transcript keeper", () => {
     const cwd = join(root, "project");
     const path = writeTranscript(cwd, ID, ['{"turn":1}']);
     const dir = join(root, "data", "claude-transcripts");
-    expect(keepTranscript(dir, ID, path)).toBe("linked");
+    const first = keepTranscript(dir, ID, path);
+    expect(["linked", "copied"]).toContain(first); // a copy when tmp and home are on different file systems
     appendFileSync(path, '{"turn":2}\n');
-    expect(keepTranscript(dir, ID, path)).toBe("unchanged");
+    // A hard link follows the append by itself; a copy has to be refreshed.
+    expect(keepTranscript(dir, ID, path)).toBe(first === "linked" ? "unchanged" : "copied");
 
     unlinkSync(path); // the CLI's cleanup
     const back = restoreTranscript(dir, cwd, ID);
@@ -139,7 +141,10 @@ describe("transcript keeper", () => {
     keepTranscript(dir, ID, path);
     writeFileSync(`${path}.compact.tmp`, "BBBB\n");
     renameSync(`${path}.compact.tmp`, path);
-    expect(keepTranscript(dir, ID, path)).toBe("linked");
+    // Coarse filesystem clocks can stamp both files alike: the replacement is newer.
+    const later = new Date(Date.now() + 5_000);
+    utimesSync(path, later, later);
+    expect(["linked", "copied"]).toContain(keepTranscript(dir, ID, path)); // a copy when tmp and home are on different file systems
     expect(readFileSync(join(dir, `${ID}.jsonl`), "utf8")).toBe("BBBB\n");
   });
 

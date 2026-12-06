@@ -1,6 +1,6 @@
 {
   "name": "topics-app",
-  "version": "2.5.56",
+  "version": "2.5.69",
   "description": "Desktop workspace for coding agents: editor, diff viewer, terminal, browser and a task board, one topic at a time. Agents run inside Topics, not one process each: 200 sessions answering at once fit in 162 MB.",
   "author": "Armonia",
   "license": "MIT",
@@ -69,6 +69,7 @@
     "check:ui-language": "bun run scripts/check-ui-language.ts",
     "check:comment-language": "bun run scripts/check-comment-language.ts",
     "check:identifier-language": "bun run scripts/check-identifier-language.ts",
+    "check:names": "npx -y @armonia-io/spec-flow@0.10.0 check-names --base origin/main",
     "check:eslint-disable": "bun run scripts/check-eslint-disable.ts",
     "check:test-skips": "bun run scripts/check-test-skips.ts",
     "check:sleeps": "bun run scripts/check-e2e-sleeps.ts",
@@ -201,7 +202,7 @@
   "overrides": {
     "zod": "^4.6.6",
     "qs": "^6.16.1",
-    "minimatch": "^11.0.8",
+    "minimatch": "^11.0.10",
     "ws": "^8.23.1",
     "cross-spawn": "^7.1.0"
   }

@@ -11,7 +11,7 @@
  * the one-per-pause alert through `onPauseOpened`.
  */
 import type { Database } from "bun:sqlite";
-import { projectQuota, type ProjectQuotaOptions } from "../usage/project-quota";
+import { projectQuota, sharedProjectQuota, type ProjectQuotaOptions } from "../usage/project-quota";
 import { projectIsPaused, reconcilePause } from "./project-pause";
 
 /**
@@ -38,7 +38,11 @@ export interface ProjectQuotaSweepDeps {
 /** One sweep: never throws — a failed read or write skips this round, the next one tries again. */
 export function runProjectQuotaPauseSweep(db: Database, deps: ProjectQuotaSweepDeps = {}, now: number = Date.now()): void {
   const log = deps.log ?? ((m: string) => console.warn(m));
-  const compute = deps.computeQuota ?? projectQuota;
+  // The shared reading, not a fresh one: the sweep and the usage route each
+  // recomputed the whole quota once a minute, two full transcript walks per
+  // minute (profiled 2026-12-04: ~15% of a core on an idle server). A reading at
+  // most one sweep period old is what the sweep already tolerated.
+  const compute = deps.computeQuota ?? ((d: Database, o: ProjectQuotaOptions) => sharedProjectQuota(d, o.now).data);
   let result: ReturnType<typeof projectQuota>;
   try {
     result = compute(db, { now });
@@ -51,10 +55,11 @@ export function runProjectQuotaPauseSweep(db: Database, deps: ProjectQuotaSweepD
     if (!row.projectId) continue; // "outside projects": nothing to pause
     try {
       seen.add(row.projectId);
-      const t = reconcilePause(db, row.projectId, row.points24h, now);
-      if (t === "opened") deps.onPauseOpened?.(row.projectId, row.points24h, row.projectPath);
-      else if (t === "closed") deps.onPauseClosed?.(row.projectId, row.points24h, row.projectPath);
-      logBurnedSincePause(db, row.projectId, row.points24h, t, log);
+      // What the brake weighs is `measured24h` (the project's unit, without sessions outside Topics).
+      const t = reconcilePause(db, row.projectId, row.measured24h, now);
+      if (t === "opened") deps.onPauseOpened?.(row.projectId, row.measured24h, row.projectPath);
+      else if (t === "closed") deps.onPauseClosed?.(row.projectId, row.measured24h, row.projectPath);
+      logBurnedSincePause(db, row.projectId, row.measured24h, t, log);
     } catch (err) {
       log(`[project-quota] pause check failed for ${row.projectId}: ${(err as Error).message}`);
     }

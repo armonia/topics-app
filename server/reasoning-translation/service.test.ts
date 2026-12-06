@@ -137,57 +137,6 @@ describe("a settled block", () => {
   });
 });
 
-describe("a block while it streams", () => {
-  const deltas = (text: string, size: number) => text.match(new RegExp(`[\\s\\S]{1,${size}}`, "g")) ?? [];
-
-  test("each sentence leaves once it has closed, in order, and the last one at the end", async () => {
-    const { service } = serviceWith();
-    const seen: Array<{ index: number; source: string }> = [];
-    const stream = service.createStream((s) => seen.push({ index: s.index, source: s.source }));
-    for (const piece of deltas(ENGLISH, 9)) stream.push(piece);
-    await Promise.resolve();
-    await stream.end();
-    expect(seen.map((s) => s.index)).toEqual([0, 1]);
-    expect(seen[1]!.source).toBe("Then I will check the migration file for the new column.");
-  });
-
-  test("a sentence still being written is not sent", async () => {
-    const { service, calls } = serviceWith();
-    const stream = service.createStream(() => {});
-    stream.push("First I need to read the failing test and see what it expects. Then I will chec");
-    // The first sentence is closed, the second is not: only one translation, and the end has not come.
-    await new Promise((r) => setTimeout(r, 20));
-    expect(calls.translate).toEqual(["First I need to read the failing test and see what it expects."]);
-  });
-
-  test("Italian streaming in an Italian chat emits nothing", async () => {
-    const { service } = serviceWith();
-    const seen: unknown[] = [];
-    const stream = service.createStream((s) => seen.push(s));
-    for (const piece of deltas(ITALIAN, 11)) stream.push(piece);
-    await stream.end();
-    expect(seen).toEqual([]);
-  });
-
-  test("a block too short to name its language emits nothing", async () => {
-    const { service } = serviceWith();
-    const seen: unknown[] = [];
-    const stream = service.createStream((s) => seen.push(s));
-    stream.push("Let me check.");
-    await stream.end();
-    expect(seen).toEqual([]);
-  });
-
-  test("with no adapter the stream emits nothing and never throws", async () => {
-    const { service } = serviceWith({ available: false });
-    const seen: unknown[] = [];
-    const stream = service.createStream((s) => seen.push(s));
-    stream.push(ENGLISH);
-    await stream.end();
-    expect(seen).toEqual([]);
-  });
-});
-
 describe("the sentence cache table (migration 20261118120000)", () => {
   const migration = readFileSync(join(import.meta.dir, "../db/migrations/20261118120000-reasoning-translations.sql"), "utf8");
 

@@ -205,3 +205,31 @@ un avvio e l'altro.
 #### Scenario: il bundle resta
 - **WHEN** l'anteprima riparte sulla stessa porta
 - **THEN** il bundle già costruito nella cartella radice non viene toccato
+
+### Requirement: GREP-GUARD-01 — Una ricerca ricorsiva su una cartella enorme viene respinta
+
+L'hook Bash `scripts/guard-recursive-grep.ts` SHALL uscire non-zero (2) su un
+`grep -r` la cui cartella supera 1 GB, indicando `memrecall`, e SHALL uscire 0
+su ogni altro comando, `memrecall` incluso.
+
+#### Scenario: grep ricorsivo sulla home
+- **WHEN** il comando è `grep -r foo ~`
+- **THEN** l'hook esce 2 con un messaggio che cita `memrecall`
+
+#### Scenario: memrecall
+- **WHEN** il comando è `memrecall foo`
+- **THEN** l'hook esce 0
+
+### Requirement: PREVIEW-VIEW-01 — L'anteprima mostra la vista toccata dal diff
+
+La cattura dell'anteprima SHALL scegliere la vista da aprire dai file cambiati
+(barra laterale, tab, board, chat). Se nessun file indica una vista, NON SHALL
+scrivere una foto generica: dichiara che non c'è una foto pertinente.
+
+#### Scenario: la card tocca la barra laterale
+- **WHEN** il diff contiene file sotto `client/src/components/Sidebar`
+- **THEN** la vista scelta è la barra laterale aperta
+
+#### Scenario: il diff è solo server o documenti
+- **WHEN** nessun file indica una vista
+- **THEN** non c'è vista e l'anteprima non viene scattata

@@ -1268,6 +1268,19 @@ callback, which runs before that.
 - **THEN** that row is on the first frame of the return at the place it had (the same row at the top, less than a pixel from its old offset), not the first row of the 400 px overscan above it
 - **AND** it does not move by a pixel or more in the frames after: before, the rows were placed from sizes kept by index (stale after the merge) and moved by 72-99 px once measured, sometimes back and forth
 
+### Requirement: TABSWITCH-04 — A tab switch never waits for the network
+
+Switching to a tab already on the page SHALL draw its final content on the first
+frame after the input, from what the client already holds (store, cache), and
+SHALL read the content within 100 ms of the input, whatever the server's
+latency: a slow or stalled server updates the pane afterwards and never sits in
+the path of the switch.
+
+#### Scenario: the server answers in 5 seconds
+- **GIVEN** two chats open as tabs, both already read once, and every API answer delayed by 5 s
+- **WHEN** the user clicks from one tab to the other and back
+- **THEN** the target's last message is on the first frame after the click, read within 100 ms of the input
+
 ### Requirement: FEEDCOST-01 — The board feed costs its rows, not the width of the table
 
 `GET /api/all-boards/tasks` is re-read by every open window on every board
@@ -1555,3 +1568,46 @@ coda è dipinta e intera, e diventa autorevole quando arriva la risposta.
 - **GIVEN** una chat letta, e una risposta testuale arrivata sul server dopo
 - **WHEN** la persona ricarica con la prima pagina trattenuta
 - **THEN** la risposta compare in fondo, la vista resta in fondo, e il CLS del ritorno è 0
+
+### Requirement: IDLE-04 — Il costo a riposo si misura sul tempo CPU vero, in ogni formato di `ps`
+
+`scripts/idle-cost.sh` SHALL ricavare la CPU dai delta del tempo CPU cumulato, e
+SHALL leggere quel tempo giusto in tutti i formati di `ps`: macOS `MMM:SS.cc`
+(minuti oltre 59), Linux `HH:MM:SS` e `D-HH:MM:SS`. Una lettura sbagliata sposta
+ogni percentile della misura (visto il 04/12/2026: p90 della webview falso).
+
+#### Scenario: i cinque formati
+- **GIVEN** `0:00.00`, `8399:07.58`, `1:02:03.50`, `02:03:04`, `1-02:03:04`
+- **WHEN** lo script li legge con `--parse-cputime`
+- **THEN** restituisce 0, 503947.58, 3723.5, 7384 e 93784 secondi
+
+#### Scenario: la memoria è il footprint, non la RSS
+- **GIVEN** un processo con RSS 2709 MB e `phys_footprint` 500 MB (server, 04/12/2026)
+- **WHEN** lo script ne legge la memoria
+- **THEN** conta 500 MB; la RSS vale solo dove `footprint` manca
+- **AND** un riscaldamento (`WARMUP_S`) esclude il picco d'avvio solo se dichiarato nell'output
+
+### Requirement: MEMGROW-01 - Un tool del turno ripreso non riscrive la riga intera
+Quando un turno in corso viene riletto (ripresa dopo un riavvio o flusso dal
+vivo), l'inizio dell'esecuzione di un tool e i suoi argomenti completi SHALL
+aggiornare solo quel tool nei blocchi in memoria, senza rileggere, copiare e
+riscrivere l'intera riga del messaggio. Visto il 04/12/2026: un turno da circa
+220 tool riletto all'avvio ha portato il server da 0,6 a 4,7 GB in 13 secondi.
+
+#### Scenario: inizio esecuzione e argomenti completi su una riga con blocchi
+- **GIVEN** un turno che ha già blocchi salvati
+- **WHEN** arrivano l'inizio dell'esecuzione di un tool e i suoi argomenti completi
+- **THEN** la riga non viene riscritta per intero a ogni tool
+- **AND** il tool resta visibile con i suoi argomenti
+
+### Requirement: MEMGROW-02 - La memoria che cresce lascia una traccia di cosa contiene
+Il server SHALL scrivere nel log, una sola volta per soglia, cosa occupa la
+memoria (heap, memoria esterna, tipi di oggetto più numerosi) quando il suo
+footprint supera 2, 4, 8 e 16 GB, così che una crescita si possa attribuire
+senza un heap snapshot preso a mano. Il buffer della riga di log di un processo
+che non va mai a capo SHALL avere un tetto.
+
+#### Scenario: una soglia superata
+- **GIVEN** il footprint passa da 1,5 a 4,5 GB
+- **WHEN** il censimento legge la memoria
+- **THEN** scrive una riga per le soglie 2 e 4 GB e non le ripete

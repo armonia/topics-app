@@ -156,6 +156,7 @@ test.describe("Il chip della coda porta la sua ragione", () => {
   });
 
   test.beforeEach(async ({ page }) => {
+    // These tests are not about folding: keep blocked and snoozed cards in their column.
     await resetPaneStore(page.request, []);
     await resetProjectPanes(page.request, PROJECT_PATH);
     await seedProjectPane(page.request, PROJECT_PATH);

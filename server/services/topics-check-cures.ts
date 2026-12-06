@@ -14,6 +14,7 @@ import { EMPTY_RUN_PIN_MS } from "./task-dispatcher-remote-node-empty";
 import { isAgentWorking, PARKED_STOPPED, statusEventEnters } from "../../shared/board";
 import { AGENT_ASSIGNEE, CAUSE_TEXT, pingPongCards, type CureOutcome, type CureReport, type InvestigationSettings, type Move, type Sample, type StuckCause, type Thresholds } from "./topics-check";
 import type { Task, TaskService } from "./tasks";
+import { gateAutomationCard } from "./card-dedupe";
 import { createSilentNodeCure } from "./topics-check-silent-nodes";
 
 export type ProblemCause = StuckCause | "bounce";
@@ -30,7 +31,7 @@ export const UNKNOWN_RETRY_CAP = 2;
 
 export interface CureDeps {
   db: Database;
-  svc: Pick<TaskService, "get" | "update" | "addComment" | "create" | "release">;
+  svc: Pick<TaskService, "get" | "update" | "addComment" | "create" | "release" | "findOpenTwin" | "findDuplicates">;
   /** The dispatcher's own reassignment of a card pinned to a machine that cannot run it; true = the card moved. */
   reassign: (task: Task) => boolean;
   /** Publishes a changed card to the open views. */
@@ -38,6 +39,9 @@ export interface CureDeps {
   breaker?: Pick<typeof hangBreaker, "failure" | "isOpen">;
   now?: () => number;
 }
+
+/** Author of the investigation cards for the automation gate (`cron:` + a fingerprint = monitored cause). */
+const INVESTIGATION_CREATOR = "cron:topics-check";
 
 /** What a bounce is, for the title of its investigation card (no stuck cause describes it). */
 const BOUNCE_TEXT = "la card rimbalza fra i nodi"; // allow-italian: board card title
@@ -135,7 +139,7 @@ export function createCures(deps: CureDeps) {
       bound: !!row.delegated || !!row.cid?.startsWith("node-run:"),
       personPin: !!task.machineId && !row.overflowed,
       stayLocal: task.stayLocal && !(row.stayLocalUntil && Date.parse(row.stayLocalUntil) <= now()),
-      waitingOnSomeoneElse: isAgentWorking(task.dispatchState) || !!task.humanAsk?.trim() || task.stage === "human_review" || personAssignee,
+      waitingOnSomeoneElse: isAgentWorking(task.dispatchState) || !!task.waitOnPerson || task.stage === "human_review" || personAssignee,
     };
   }
 
@@ -152,12 +156,33 @@ export function createCures(deps: CureDeps) {
         note(task.id, "Il nodo non risponde più: non gli mando altre card finché la finestra non si chiude da sola."); // allow-italian: board comment
         return true;
       }
+      case "missed-run": {
+        // The scheduled run never fired: the dispatcher skips a scheduled card on purpose, so the card waits
+        // forever. Dropping the schedule hands it back to the queue. A run, a node or a person holding it is not ours.
+        if (task.status !== "todo" || runOpen || bound || waitingOnSomeoneElse || !task.scheduled) return false;
+        const freed = svc.update({ taskId: task.id, actor: "agent", by: "topics-check", patch: { scheduled: null } });
+        deps.emit(freed);
+        note(task.id, "La corsa programmata è passata senza partire: tolgo il programma e la rimetto in coda."); // allow-italian: board comment
+        return true;
+      }
       case "bounce": {
         // A pin a person chose is theirs: a card the system put on a node is the one a bounce can move.
         if (task.status !== "todo" || runOpen || bound || personPin || task.stayLocal) return false;
         const pinned = svc.update({ taskId: task.id, actor: "agent", by: "topics-check", patch: { machineId: null, stayLocal: true, stayLocalUntil: new Date(now() + EMPTY_RUN_PIN_MS).toISOString() } });
         deps.emit(pinned);
         note(task.id, "La card rimbalzava fra i nodi: la tengo qui, «solo Mac», per 6 ore."); // allow-italian: board comment
+        return true;
+      }
+      case "parent-idle": {
+        // A step is its parent's checklist: nobody works it once the parent left the work (review or done). A
+        // parent that is merely queued or parked may still start, so its steps stay where they are.
+        // An `in_progress` step counts too when nobody holds it (no live turn, no person, no review stage).
+        if ((task.status !== "todo" && task.status !== "in_progress") || !task.parentTaskId || runOpen || bound || task.blockedByTaskId || waitingOnSomeoneElse) return false;
+        const parent = svc.get(task.parentTaskId)?.task;
+        if (!parent || (parent.status !== "review" && parent.status !== "done")) return false;
+        const freed = svc.update({ taskId: task.id, actor: "agent", by: "topics-check", patch: { parentTaskId: null } });
+        deps.emit(freed);
+        note(task.id, "Il genitore non è più al lavoro: questo passo diventa una card a sé, così la coda lo prende."); // allow-italian: board comment
         return true;
       }
       // "chain-parked" has no cure of its own here: `deriveQueueReason` (shared/board.ts) only reports a card's
@@ -220,10 +245,18 @@ export function createCures(deps: CureDeps) {
       // The cap is in the report only: a line on the card was noise on cards in review.
       return "capped";
     }
+    const text = `Verifica: ${p.cause === "bounce" ? BOUNCE_TEXT : CAUSE_TEXT[p.cause]}`; // allow-italian: board card title
+    const description = `Problema ${p.key}: la card ${p.taskId} resta rossa nella Verifica e la cura nota non c'è o non l'ha tolta.`; // allow-italian: board card body
+    // Same gate as every automatic birth. Two different problems stay two cards (`investigated` already keys
+    // on the problem), so the title fold is off and the gate only checks the card is a monitored cause.
+    const gate = gateAutomationCard(svc, {
+      projectId: inv.boardId, text, description, createdBy: INVESTIGATION_CREATOR, fingerprint: `${INVESTIGATION_KEY}${p.key}`,
+      idempotencyKey: `${INVESTIGATION_KEY}${day}:${p.key}`, allowDuplicate: true,
+    });
+    if (gate.kind === "merged") return "skipped";
     const card = svc.create({
       projectId: inv.boardId, status: "backlog", idempotencyKey: `${INVESTIGATION_KEY}${day}:${p.key}`,
-      text: `Verifica: ${p.cause === "bounce" ? BOUNCE_TEXT : CAUSE_TEXT[p.cause]}`, // allow-italian: board card title
-      description: `Problema ${p.key}: la card ${p.taskId} resta rossa nella Verifica e la cura nota non c'è o non l'ha tolta.`, // allow-italian: board card body
+      text, description, createdBy: INVESTIGATION_CREATOR, fingerprint: `${INVESTIGATION_KEY}${p.key}`,
     });
     note(p.taskId, `Indagine aperta: card ${card.id}.`); // allow-italian: board comment
     return "investigated";
@@ -257,11 +290,16 @@ export function createCures(deps: CureDeps) {
       const problems: { p: Problem; state: CardState }[] = [];
       for (const raw of problemsOf(sample, t, curedAtOf(sample))) {
         if (detached.has(raw.taskId) && (raw.cause === "offline" || raw.cause === "seats" || raw.cause === "hung-node")) continue;
+        // A working card with no open run is shown in the voice and left where it is: a live agent may hold it.
+        if (raw.cause === "working-idle") continue;
         const state = read(raw.taskId);
         // A bounce is only a problem for a card that is still waiting in todo.
         if (!state || (raw.cause === "bounce" && state.task.status !== "todo")) continue;
         // A hung node is one problem for the node, however many cards sit on it.
-        const key = raw.cause === "hung-node" && state.task.machineId ? `hung-node:${state.task.machineId}` : raw.key;
+        // The memory floor is the machine's, not the card's: one problem per machine (queued cards carry no pin, so they share "local").
+        const key = raw.cause === "hung-node" && state.task.machineId ? `hung-node:${state.task.machineId}`
+          : raw.cause === "memory" ? `memory:${state.task.machineId ?? "local"}`
+          : raw.key;
         if (seen.has(key)) continue;
         seen.add(key);
         problems.push({ p: { ...raw, key }, state });
@@ -271,6 +309,9 @@ export function createCures(deps: CureDeps) {
         try {
           // An open breaker is the cure at work: wait for it. Only a node still hung after it closed is investigated.
           if (p.cause === "hung-node" && state.task.machineId && breaker.isOpen(state.task.machineId)) { reports.push({ key: p.key, outcome: "skipped" }); continue; }
+          // A spent plan is a decision for a person (change the board's model or the account): no cure exists and an
+          // investigation card cannot make one, so it would only stay red. The queued chip already says what to do.
+          if (p.cause === "plan") { reports.push({ key: p.key, outcome: "skipped" }); continue; }
           // A problem with its card open is waiting on it: the cure is not tried again.
           if (inv.boardId && investigated(p, inv.boardId)) { reports.push({ key: p.key, outcome: "skipped" }); continue; }
           if (!cured.has(p.key) && cure(p, state)) { cured.add(p.key); reports.push({ key: p.key, outcome: "cured" }); continue; }

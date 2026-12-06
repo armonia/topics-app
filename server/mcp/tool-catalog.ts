@@ -1,4 +1,5 @@
 /** The tool list every profile is filtered from: names, descriptions and input schemas the models read. */
+import { HUMAN_ASK_CLASS_SCHEMA } from "../../shared/ask-class";
 import { mcpBrowserTools, type McpToolAnnotations } from "../browser-tool-spec";
 import { PREVIEW_RULE, RECOMMENDED_OPTION_RULE, REVIEW_CARD_RULE, TASK_STATUSES } from "../../shared/board";
 import { GOAL_STEP_STATUSES } from "../../shared/types";
@@ -263,6 +264,7 @@ export const TOOLS = [
         auto_merge_intent: { type: "string", enum: ["no"], description: "Per-card automatic merge: no = the card stays in review even if the board switch is on. Omit to follow the board. Turning it on (yes) is a person's gesture, not an agent's." },
         allow_duplicate: { type: "boolean", description: "Set true to open the card even though an existing one says the same thing (the board answers 409 with the twin's id otherwise). Only after reading that card and deciding it is a different job." },
         blocked_by_task_id: { type: "string", description: "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too." },
+        requires: { type: "array", items: { type: "string" }, description: "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure." },
       },
       required: ["text"],
     },
@@ -368,7 +370,9 @@ export const TOOLS = [
           description:
             "WITH a delivery (status='review'): the question the PERSON has to answer or the thing they have to see. Leave it out when there is nothing to decide.",
         },
+        human_ask_class: HUMAN_ASK_CLASS_SCHEMA,
         blocked_by_task_id: { type: "string", description: "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too." },
+        requires: { type: "array", items: { type: "string" }, description: "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure." },
       },
       required: ["task_id"],
     },
@@ -491,6 +495,7 @@ export const TOOLS = [
           type: "string",
           description: "The question for the PERSON that goes with a delivery: what they have to look at or decide.",
         },
+        human_ask_class: HUMAN_ASK_CLASS_SCHEMA,
         bar: { type: "string", description: "Executable acceptance bar (a command or a test); add it to a card that was flagged incomplete." },
         source: { type: "string", description: "Where the card comes from (the session or channel opening it); add it to a card that was flagged incomplete." },
       },

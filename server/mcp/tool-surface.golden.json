@@ -875,6 +875,13 @@
             "blocked_by_task_id": {
               "type": "string",
               "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure."
             }
           },
           "required": [
@@ -1081,9 +1088,30 @@
               "type": "string",
               "description": "WITH a delivery (status='review'): the question the PERSON has to answer or the thing they have to see. Leave it out when there is nothing to decide."
             },
+            "human_ask_class": {
+              "type": "string",
+              "enum": [
+                "visual",
+                "money",
+                "public",
+                "people",
+                "irreversible",
+                "decision",
+                "technical",
+                "system"
+              ],
+              "description": "The class the question is asked under: visual, money, public, people, irreversible, decision (only a person answers), or technical (the system settles it). Required with `human_ask` when the install reserves ask classes."
+            },
             "blocked_by_task_id": {
               "type": "string",
               "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure."
             }
           },
           "required": [
@@ -1460,7 +1488,19 @@
               "items": {
                 "type": "string"
               },
-              "description": "The argv to run, for example ['bun','run','report']. No shell is involved."
+              "description": "The argv to run, for example ['bun','run','report']. No shell is involved. Give `prompt` instead for an agent job."
+            },
+            "prompt": {
+              "type": "string",
+              "description": "Makes this an agent job: the text an agent turn reads on every occurrence. Use instead of `command`."
+            },
+            "agent_id": {
+              "type": "string",
+              "description": "Agent job only: the registry agent that runs it. Omit for an ordinary chat of the project."
+            },
+            "model": {
+              "type": "string",
+              "description": "Agent job only: the model its turns use. Omit for the project's own choice. An unknown id is refused."
             },
             "cwd": {
               "type": "string",
@@ -1485,8 +1525,7 @@
           },
           "required": [
             "name",
-            "schedule",
-            "command"
+            "schedule"
           ]
         },
         "annotations": {
@@ -3295,6 +3334,13 @@
             "blocked_by_task_id": {
               "type": "string",
               "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure."
             }
           },
           "required": [
@@ -3501,9 +3547,30 @@
               "type": "string",
               "description": "WITH a delivery (status='review'): the question the PERSON has to answer or the thing they have to see. Leave it out when there is nothing to decide."
             },
+            "human_ask_class": {
+              "type": "string",
+              "enum": [
+                "visual",
+                "money",
+                "public",
+                "people",
+                "irreversible",
+                "decision",
+                "technical",
+                "system"
+              ],
+              "description": "The class the question is asked under: visual, money, public, people, irreversible, decision (only a person answers), or technical (the system settles it). Required with `human_ask` when the install reserves ask classes."
+            },
             "blocked_by_task_id": {
               "type": "string",
               "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure."
             }
           },
           "required": [
@@ -3880,7 +3947,19 @@
               "items": {
                 "type": "string"
               },
-              "description": "The argv to run, for example ['bun','run','report']. No shell is involved."
+              "description": "The argv to run, for example ['bun','run','report']. No shell is involved. Give `prompt` instead for an agent job."
+            },
+            "prompt": {
+              "type": "string",
+              "description": "Makes this an agent job: the text an agent turn reads on every occurrence. Use instead of `command`."
+            },
+            "agent_id": {
+              "type": "string",
+              "description": "Agent job only: the registry agent that runs it. Omit for an ordinary chat of the project."
+            },
+            "model": {
+              "type": "string",
+              "description": "Agent job only: the model its turns use. Omit for the project's own choice. An unknown id is refused."
             },
             "cwd": {
               "type": "string",
@@ -3905,8 +3984,7 @@
           },
           "required": [
             "name",
-            "schedule",
-            "command"
+            "schedule"
           ]
         },
         "annotations": {
@@ -5712,6 +5790,13 @@
             "blocked_by_task_id": {
               "type": "string",
               "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure."
             }
           },
           "required": [
@@ -5808,9 +5893,30 @@
               "type": "string",
               "description": "WITH a delivery (status='review'): the question the PERSON has to answer or the thing they have to see. Leave it out when there is nothing to decide."
             },
+            "human_ask_class": {
+              "type": "string",
+              "enum": [
+                "visual",
+                "money",
+                "public",
+                "people",
+                "irreversible",
+                "decision",
+                "technical",
+                "system"
+              ],
+              "description": "The class the question is asked under: visual, money, public, people, irreversible, decision (only a person answers), or technical (the system settles it). Required with `human_ask` when the install reserves ask classes."
+            },
             "blocked_by_task_id": {
               "type": "string",
               "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure."
             }
           },
           "required": [
@@ -6187,7 +6293,19 @@
               "items": {
                 "type": "string"
               },
-              "description": "The argv to run, for example ['bun','run','report']. No shell is involved."
+              "description": "The argv to run, for example ['bun','run','report']. No shell is involved. Give `prompt` instead for an agent job."
+            },
+            "prompt": {
+              "type": "string",
+              "description": "Makes this an agent job: the text an agent turn reads on every occurrence. Use instead of `command`."
+            },
+            "agent_id": {
+              "type": "string",
+              "description": "Agent job only: the registry agent that runs it. Omit for an ordinary chat of the project."
+            },
+            "model": {
+              "type": "string",
+              "description": "Agent job only: the model its turns use. Omit for the project's own choice. An unknown id is refused."
             },
             "cwd": {
               "type": "string",
@@ -6212,8 +6330,7 @@
           },
           "required": [
             "name",
-            "schedule",
-            "command"
+            "schedule"
           ]
         },
         "annotations": {
@@ -7830,6 +7947,13 @@
             "blocked_by_task_id": {
               "type": "string",
               "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure."
             }
           },
           "required": [
@@ -7926,9 +8050,30 @@
               "type": "string",
               "description": "WITH a delivery (status='review'): the question the PERSON has to answer or the thing they have to see. Leave it out when there is nothing to decide."
             },
+            "human_ask_class": {
+              "type": "string",
+              "enum": [
+                "visual",
+                "money",
+                "public",
+                "people",
+                "irreversible",
+                "decision",
+                "technical",
+                "system"
+              ],
+              "description": "The class the question is asked under: visual, money, public, people, irreversible, decision (only a person answers), or technical (the system settles it). Required with `human_ask` when the install reserves ask classes."
+            },
             "blocked_by_task_id": {
               "type": "string",
               "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure."
             }
           },
           "required": [
@@ -8305,7 +8450,19 @@
               "items": {
                 "type": "string"
               },
-              "description": "The argv to run, for example ['bun','run','report']. No shell is involved."
+              "description": "The argv to run, for example ['bun','run','report']. No shell is involved. Give `prompt` instead for an agent job."
+            },
+            "prompt": {
+              "type": "string",
+              "description": "Makes this an agent job: the text an agent turn reads on every occurrence. Use instead of `command`."
+            },
+            "agent_id": {
+              "type": "string",
+              "description": "Agent job only: the registry agent that runs it. Omit for an ordinary chat of the project."
+            },
+            "model": {
+              "type": "string",
+              "description": "Agent job only: the model its turns use. Omit for the project's own choice. An unknown id is refused."
             },
             "cwd": {
               "type": "string",
@@ -8330,8 +8487,7 @@
           },
           "required": [
             "name",
-            "schedule",
-            "command"
+            "schedule"
           ]
         },
         "annotations": {
@@ -9986,6 +10142,13 @@
             "blocked_by_task_id": {
               "type": "string",
               "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure."
             }
           },
           "required": [
@@ -10082,9 +10245,30 @@
               "type": "string",
               "description": "WITH a delivery (status='review'): the question the PERSON has to answer or the thing they have to see. Leave it out when there is nothing to decide."
             },
+            "human_ask_class": {
+              "type": "string",
+              "enum": [
+                "visual",
+                "money",
+                "public",
+                "people",
+                "irreversible",
+                "decision",
+                "technical",
+                "system"
+              ],
+              "description": "The class the question is asked under: visual, money, public, people, irreversible, decision (only a person answers), or technical (the system settles it). Required with `human_ask` when the install reserves ask classes."
+            },
             "blocked_by_task_id": {
               "type": "string",
               "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure."
             }
           },
           "required": [
@@ -10461,7 +10645,19 @@
               "items": {
                 "type": "string"
               },
-              "description": "The argv to run, for example ['bun','run','report']. No shell is involved."
+              "description": "The argv to run, for example ['bun','run','report']. No shell is involved. Give `prompt` instead for an agent job."
+            },
+            "prompt": {
+              "type": "string",
+              "description": "Makes this an agent job: the text an agent turn reads on every occurrence. Use instead of `command`."
+            },
+            "agent_id": {
+              "type": "string",
+              "description": "Agent job only: the registry agent that runs it. Omit for an ordinary chat of the project."
+            },
+            "model": {
+              "type": "string",
+              "description": "Agent job only: the model its turns use. Omit for the project's own choice. An unknown id is refused."
             },
             "cwd": {
               "type": "string",
@@ -10486,8 +10682,7 @@
           },
           "required": [
             "name",
-            "schedule",
-            "command"
+            "schedule"
           ]
         },
         "annotations": {
@@ -12028,6 +12223,13 @@
             "blocked_by_task_id": {
               "type": "string",
               "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure."
             }
           },
           "required": [
@@ -12124,9 +12326,30 @@
               "type": "string",
               "description": "WITH a delivery (status='review'): the question the PERSON has to answer or the thing they have to see. Leave it out when there is nothing to decide."
             },
+            "human_ask_class": {
+              "type": "string",
+              "enum": [
+                "visual",
+                "money",
+                "public",
+                "people",
+                "irreversible",
+                "decision",
+                "technical",
+                "system"
+              ],
+              "description": "The class the question is asked under: visual, money, public, people, irreversible, decision (only a person answers), or technical (the system settles it). Required with `human_ask` when the install reserves ask classes."
+            },
             "blocked_by_task_id": {
               "type": "string",
               "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure."
             }
           },
           "required": [
@@ -12503,7 +12726,19 @@
               "items": {
                 "type": "string"
               },
-              "description": "The argv to run, for example ['bun','run','report']. No shell is involved."
+              "description": "The argv to run, for example ['bun','run','report']. No shell is involved. Give `prompt` instead for an agent job."
+            },
+            "prompt": {
+              "type": "string",
+              "description": "Makes this an agent job: the text an agent turn reads on every occurrence. Use instead of `command`."
+            },
+            "agent_id": {
+              "type": "string",
+              "description": "Agent job only: the registry agent that runs it. Omit for an ordinary chat of the project."
+            },
+            "model": {
+              "type": "string",
+              "description": "Agent job only: the model its turns use. Omit for the project's own choice. An unknown id is refused."
             },
             "cwd": {
               "type": "string",
@@ -12528,8 +12763,7 @@
           },
           "required": [
             "name",
-            "schedule",
-            "command"
+            "schedule"
           ]
         },
         "annotations": {
@@ -13419,6 +13653,20 @@
               "type": "string",
               "description": "The question for the PERSON that goes with a delivery: what they have to look at or decide."
             },
+            "human_ask_class": {
+              "type": "string",
+              "enum": [
+                "visual",
+                "money",
+                "public",
+                "people",
+                "irreversible",
+                "decision",
+                "technical",
+                "system"
+              ],
+              "description": "The class the question is asked under: visual, money, public, people, irreversible, decision (only a person answers), or technical (the system settles it). Required with `human_ask` when the install reserves ask classes."
+            },
             "bar": {
               "type": "string",
               "description": "Executable acceptance bar (a command or a test); add it to a card that was flagged incomplete."
@@ -13618,6 +13866,20 @@
             "human_ask": {
               "type": "string",
               "description": "The question for the PERSON that goes with a delivery: what they have to look at or decide."
+            },
+            "human_ask_class": {
+              "type": "string",
+              "enum": [
+                "visual",
+                "money",
+                "public",
+                "people",
+                "irreversible",
+                "decision",
+                "technical",
+                "system"
+              ],
+              "description": "The class the question is asked under: visual, money, public, people, irreversible, decision (only a person answers), or technical (the system settles it). Required with `human_ask` when the install reserves ask classes."
             },
             "bar": {
               "type": "string",

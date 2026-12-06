@@ -1,0 +1,52 @@
+[
+  {
+    "component": "client/src/components/System/SystemStartup.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "No earlier version: the startup section is new. Shots from tests/e2e/system-startup.spec.ts (STARTUP-01), scrolled to the section title. The number before and after the cut on real new sessions, read from the same section: two sessions of the Claude Code desktop app (2.1.334) started in the same folder, one before and one after the cut of 2 Dec 20:02 (two MCP servers and three tools denied, 55 skill overrides, the tool catalog read on demand, the memory indexes shortened): 94.280 tokens at 18:56, 69.212 at 20:22, 25.068 fewer although a server added in between brings 8.735 more. Those two shots show the owner's private file paths, so they are attached to the board task and not kept in this public repository. proof/before-cut-1440.png (106.263, the real layers of one session) and proof/after-cut-1440.png (96.618) are the STARTUP-02 fixture: the after number is that fixture minus the cut server and skill, not a measured session."
+  },
+  {
+    "component": "client/src/components/System/SystemHarness.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "System > Harness keeps its cards as they were; the only change is the startup section mounted between the contradictions and the outside harnesses, shown in these shots."
+  },
+  {
+    "component": "client/src/ui/primitives/Button.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "Button gains `expanded` (aria-expanded) for a button that opens a part of the page; no visual change. Used by the skill and tool rows of the startup section shown in these shots."
+  },
+  {
+    "component": "client/src/components/System/SystemTools.tsx",
+    "widths": {
+      "375": "proof/tools/375.jpg",
+      "768": "proof/tools/768.jpg",
+      "1440": "proof/tools/1440.jpg",
+      "3440": "proof/tools/3440.jpg"
+    },
+    "reference": "System > Tools keeps its existing sections; the only change is the per-source list (ToolSourceList) mounted in it. Headless Chromium shots of the real client against a real server, with /api/tool-sources faked: a heavy gateway child never called (0 of 283 sessions), a used one, and a base tool."
+  },
+  {
+    "component": "client/src/components/System/ToolSourceList.tsx",
+    "widths": {
+      "375": "proof/tools/375.jpg",
+      "768": "proof/tools/768.jpg",
+      "1440": "proof/tools/1440.jpg",
+      "3440": "proof/tools/3440.jpg"
+    },
+    "reference": "No earlier version: the per-source list is new. Same shots as SystemTools.tsx: each row has its startup weight, the sessions of the last 30 days that called it, and its switch."
+  }
+]

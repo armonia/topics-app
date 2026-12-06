@@ -9,6 +9,9 @@ import { projectIsPaused } from "../project-pause";
 import { readElsewhere } from "../task-elsewhere";
 import { currentDispatchBlock, currentMemoryWait, heldResumeBlock } from "../dispatch-block-signal";
 import { type Task } from "../task-shapes";
+import { waitOnPerson, type WaitOnPerson } from "../../../shared/waits-on-person";
+import { readWorkflowRules } from "../board-workflow";
+import { resolveOwnerNames } from "../app-settings";
 import { awaitsHumanSql } from "../../../shared/workflow";
 import { channelKindOfIcon, type ChannelKind, type ChannelPlace } from "../../../shared/channel-origin";
 import { agentOfPath } from "../../../shared/agent-home";
@@ -19,10 +22,21 @@ import type { TaskBatch } from "./shared-types";
 import type { SharedCore } from "./shared-core";
 import type { SharedPreviews } from "./shared-previews";
 import type { SharedCardRead } from "./shared-card-read";
+import { requiresFromColumn } from "../machine-capabilities";
 
 
 export function createSharedTaskMapping(db: Database, _opts: ServiceOpts, { heavyInFlight, idParam, liveCardGaps, now, readGlobalDispatch, tasksHaveStage }: SharedCore, { previewImagesFor, previewOf, rejectedPaths }: SharedPreviews, { awaitingAnswerFor, cardCommentsFor, drawsCardComments, labelsFor, rankQueue, resolveSubtaskWork, topicsHasEffort, topicsHasModel }: SharedCardRead) {
 
+
+/** The scheduled review interval of every board that has a card in review; a schema with no rules table reads as «no reviewer». */
+function reviewMinutesOf(rows: readonly { status?: unknown; project_id: string }[]): Map<string, number> {
+    const out = new Map<string, number>();
+    for (const r of rows) {
+      if (r.status !== "review" || out.has(r.project_id)) continue;
+      try { out.set(r.project_id, readWorkflowRules(db, r.project_id).scheduledReviewMinutes); } catch { out.set(r.project_id, 0); }
+    }
+    return out;
+  }
 
 function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}): TaskBatch {
     const ids = rows.map((r) => r.id as string);
@@ -45,6 +59,8 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
       awaiting: light ? new Set() : awaitingAnswerFor(
         rows.filter((r) => r.status === "todo" || r.status === "in_progress").map((r) => r.id as string),
       ),
+      owners: resolveOwnerNames(),
+      reviewMinutes: reviewMinutesOf(rows),
       previewImages: light ? new Map() : previewImagesFor(ids),
       queue: null,
       nodeNames: new Map(),
@@ -254,6 +270,30 @@ function queueReasonOf(r: any, b: TaskBatch): QueueReason | null {
   }
 
 
+/**
+ * The card's `waitOnPerson`, over the whole description: the list path carries
+ * the full text only for a description that holds a waits line
+ * (`description_waits`), the single-row paths carry all of it.
+ */
+function waitFieldsOf(r: Record<string, any>, // allow-any: a raw SQL row
+   b: TaskBatch, description: string | null): { waitOnPerson?: WaitOnPerson } {
+    const w = waitOnPerson({
+      status: r.status,
+      stage: r.stage,
+      description: description ?? r.description_waits ?? r.description_preview,
+      human_ask: r.human_ask,
+      human_ask_class: r.human_ask_class,
+      dispatch_state: r.dispatch_state,
+      dispatch_error: r.dispatch_error,
+      awaitingAnswer: b.awaiting.has(r.id),
+      reviewAt: r.review_at,
+      lastPassAt: r.ai_review_reminded_at,
+      reviewIntervalMinutes: b.reviewMinutes.get(r.project_id) ?? 0,
+      reviewVerdictPerson: !!r.ai_review_person_commit && r.ai_review_person_commit === r.delivery_commit,
+    }, (b.comments.get(r.id) ?? []).map((c) => ({ content: c.content, kind: c.kind, author: c.author, messageId: c.messageId })), { ownerNames: b.owners });
+    return w ? { waitOnPerson: w } : {};
+  }
+
 function mapRow(r: any, b: TaskBatch): Task {
     const topic = r.assigned_topic_id ? b.topics.get(r.assigned_topic_id) : undefined;
     // `description_preview` lo calcola SQL nel percorso `list` (`substr`, così
@@ -337,6 +377,8 @@ function mapRow(r: any, b: TaskBatch): Task {
       // `checksCommit`, `doneActor`, `waitStreak`/`waitReason`/`waitSince`,
       // and `parentTaskId`, where null means root.
       ...(r.due_date ? { dueDate: r.due_date } : {}),
+      // Absent = undeclared (MACHINE-20); an empty list IS a declaration and rides.
+      ...(requiresFromColumn(r.requires) ? { requires: requiresFromColumn(r.requires)! } : {}),
       ...(r.scheduled_by ? { scheduled: { by: r.scheduled_by, at: r.scheduled_at ?? null } } : {}),
       ...(r.wake_at ? { wakeAt: r.wake_at } : {}),
       ...(r.chat_id ? { chatId: r.chat_id } : {}),
@@ -391,6 +433,7 @@ function mapRow(r: any, b: TaskBatch): Task {
       // the default workflow sends the same row as before.
       ...(r.stage ? { stage: r.stage } : {}),
       ...(r.human_ask ? { humanAsk: r.human_ask } : {}),
+      ...(r.human_ask && r.human_ask_class ? { humanAskClass: r.human_ask_class } : {}),
       ...(r.land_intent ? { landIntent: r.land_intent } : {}),
       ...(r.land_intent_commit ? { landIntentCommit: r.land_intent_commit } : {}),
       // Delegation metadata is rare. Absence means an ordinary owner run, not
@@ -421,6 +464,7 @@ function mapRow(r: any, b: TaskBatch): Task {
       subtaskWork: resolveSubtaskWork(r),
       waitingOnCount: b.waitingOn.get(r.id) ?? 0,
       awaitingAnswer: b.awaiting.has(r.id),
+      ...waitFieldsOf(r, b, description),
       queueReason: queueReasonOf(r, b),
       deliveryBranch: r.delivery_branch ?? null,
       deliveryCommit: r.delivery_commit ?? null,

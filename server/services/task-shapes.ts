@@ -14,6 +14,7 @@
  *
  * `tasks.ts` re-exports all four, so every existing import keeps working.
  */
+import type { WaitOnPerson } from "../../shared/waits-on-person";
 import type { ChannelKind, ChannelPlace } from "../../shared/channel-origin";
 import type { CheckRun } from "./review-checks";
 import type { TaskLabelRow } from "../../shared/task-labels";
@@ -170,6 +171,12 @@ export interface Task {
   previewRejected: string[];
   /** Dispatch contract: deliver a PLAN to review before implementing. */
   planFirst: boolean;
+  /**
+   * What the card needs from the machine that runs it (MACHINE-20): tokens
+   * like `os:macos`, `tool:git`, `secret:NAME`. Absent = undeclared, and the
+   * dispatcher reads the text for this Mac's paths instead.
+   */
+  requires?: string[];
   /** THE comment that IS the plan (the "Piano" tab renders this one, not
    *  whichever comment happens to be last). `addComment` writes it when it
    *  recognises the plan-first contract; `null` on tasks born before this
@@ -351,6 +358,14 @@ export interface Task {
    */
   awaitingAnswer: boolean;
   /**
+   * Does this card wait for a person, and why? ONE rule (`waitOnPerson`,
+   * shared/waits-on-person.ts), computed here over the whole text. Absent when
+   * the card waits for no one. No client recomputes it from the preview.
+   */
+  waitOnPerson?: WaitOnPerson;
+  /** The class the question for the person was asked under (`shared/ask-class.ts`); absent = none declared. */
+  humanAskClass?: string;
+  /**
    * WHY this card is stuck in `todo`, in a sentence already written. `null`
    * outside `todo`, or with an agent already in flight (there the dispatch chip
    * speaks).
@@ -514,6 +529,11 @@ export interface CreateTaskInput {
   /** Optional dedupe key → tasks.claude_task_id (UNIQUE). */
   idempotencyKey?: string | null;
   /**
+   * The cause an automated caller declares (`tasks.fingerprint`): one open card
+   * per cause per board, a recurrence becomes a comment on it.
+   */
+  fingerprint?: string | null;
+  /**
    * Nest under this task (must exist, same project, not archived). Depth is
    * unbounded; cycles are impossible because the parent is set only here, at
    * creation — a fresh id can never be an ancestor of an existing row.
@@ -521,6 +541,8 @@ export interface CreateTaskInput {
   parentTaskId?: string | null;
   /** Dispatch contract: the agent delivers a PLAN to review before implementing. */
   planFirst?: boolean;
+  /** What the card needs from the machine that runs it (MACHINE-20); omit/null = undeclared. */
+  requires?: string[] | null;
   /** Model override for the agent topic. Omit/null = auto. */
   model?: string | null;
   /** AICTRL-01 routing switch; omit/null = never set explicitly. */
@@ -570,6 +592,8 @@ export interface CreateTaskInput {
    * The question for the person a card born in review carries.
    */
   humanAsk?: string | null;
+  /** The class the birth question is asked under (`shared/ask-class.ts`). */
+  humanAskClass?: string | null;
   /** Per-card auto-merge override at birth; omitted = `"board"` (follow the board's switch). */
   autoMergeIntent?: "board" | "yes" | "no";
 }
@@ -644,6 +668,8 @@ export interface UpdateTaskPatch {
   reuseBlockerContext?: boolean;
   /** Toggle "plan first" after creation (agent delivers a plan to approve before implementing). */
   planFirst?: boolean;
+  /** Declare what the card needs from the machine (MACHINE-20); null = back to undeclared. */
+  requires?: string[] | null;
   /**
    * Re-nest under another task; null detaches back to a root card. Unlike at
    * creation, the id already exists and CAN be an ancestor of the new parent,
@@ -665,6 +691,11 @@ export interface UpdateTaskPatch {
    * at or decide. Empty/null clears.
    */
   humanAsk?: string | null;
+  /**
+   * The class the question is asked under (`shared/ask-class.ts`). Without one
+   * the class is `system` when the server wrote the question, none otherwise.
+   */
+  humanAskClass?: string | null;
 }
 
 export interface ListTasksInput {

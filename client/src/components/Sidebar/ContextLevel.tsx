@@ -164,7 +164,7 @@ export function ContextLevel({ onNavigate, embedded = false }: ContextLevelProps
       {view && (
         <div className="min-h-0 flex-1 pb-2">
           <p data-testid="context-lead" className={`m-0 ${pad} pb-1 text-mini text-app-text-muted`}>{tr('hubContext.lead')}</p>
-          <Weights view={view} tr={tr} locale={locale} pad={pad} />
+          <Weights view={view} tr={tr} locale={locale} pad={pad} filesOnly={embedded} />
           <Contradictions
             view={view}
             tr={tr}
@@ -190,12 +190,12 @@ export function ContextLevel({ onNavigate, embedded = false }: ContextLevelProps
   );
 }
 
-function Weights({ view, tr, locale, pad }: { view: ContextView; tr: Tr; locale: string; pad: string }) {
+function Weights({ view, tr, locale, pad, filesOnly }: { view: ContextView; tr: Tr; locale: string; pad: string; filesOnly: boolean }) {
   if (view.harnesses.length === 0) return null;
   const max = Math.max(...view.harnesses.map((h) => h.tokens));
   return (
     <div data-testid="context-weights" className={`${pad} mt-0.5`}>
-      <div className={SECTION}><Scale size={12} aria-hidden="true" />{tr('hubContext.weight')}<span className={SECTION_HINT}>{tr('hubContext.weight.hint')}</span></div>
+      <div className={SECTION}><Scale size={12} aria-hidden="true" />{tr('hubContext.weight')}<span className={SECTION_HINT}>{tr(filesOnly ? 'hubContext.weight.filesOnly' : 'hubContext.weight.hint')}</span></div>
       {view.harnesses.map((h) => (
         <div key={h.name} data-testid="context-harness" className="py-1">
           <div className="flex items-center gap-2 text-compact">

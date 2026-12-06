@@ -54,6 +54,7 @@ import { applyRenumber, isAmbiguousPlan, isRenumberPlan, planDuplicateIds, rewri
 import { makeSerialQueue } from "../lib/serial-queue";
 import { bundleBreakageReason } from "../lib/client-bundle";
 import { SPAWN_TIMEOUT, runBounded } from "../lib/bounded-spawn";
+import { realDirtPaths } from "./worktree-junk";
 
 /** GitHub saying the pull request cannot merge because of a real conflict: the one refusal that stops the land. */
 const GITHUB_CONFLICT = /conflict|not mergeable|merge conflict/i;
@@ -145,6 +146,8 @@ export type LandSkipCode =
   | "realign-needed"
   /** The realign merge made a tree a fast static gate rejects: the land stopped before pushing it (`staticGates`). */
   | "realign-gates-red"
+  /** Same red, pre-review only: the merge stayed in the agent's live worktree. */
+  | "realign-gates-red-kept"
   | "realign-gates-unmeasured"
   /** The realign merge brings two definitions of the same spec id, and which one is the branch's cannot be told. */
   | "realign-duplicate-id-ambiguous"
@@ -291,6 +294,7 @@ export function landFallout(
       return { status: "review", reason: "il ramo è indietro su main: l'atterraggio automatico non lo riallinea" };
     case "realign-gates-unmeasured": return { status: "review", reason: "i cancelli statici non hanno potuto misurare la fusione con main: niente è stato spinto" };
     case "realign-gates-red":
+    case "realign-gates-red-kept":
       return { status: "in_progress", reason: "la fusione con main fa uscire rosso un cancello statico", resume: REALIGN_GATES_INSTRUCTION };
     case "branch-stale":
       return { status: "review", reason: "il ramo su origin ha commit che il checkout locale non ha" };
@@ -466,7 +470,7 @@ export function chooseMergeTarget(
  *  realign instead of staying pinned on the commit it had before. */
 export type RealignOutcome =
   | { ok: true; note: string | null; commit?: string }
-  | { ok: false; reason: string; files?: string[]; /** a static gate could not measure the merge: not a conflict */ unmeasured?: true };
+  | { ok: false; reason: string; files?: string[]; /** a static gate could not measure the merge: not a conflict */ unmeasured?: true; /** the merge stayed in the live worktree, only the gate is red */ kept?: true };
 
 export interface AutoMergeDeps {
   /**
@@ -756,6 +760,10 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     target: { repoPath: string; defaultBranch: string; readonly branch: string },
     onRealigned: (note: string, commit: string | null) => void,
     gates?: (cwd: string) => Promise<StaticGateVerdict | null>,
+    // Pre-review only: a red gate leaves the merge in the agent's LIVE worktree,
+    // so the agent fixes the merged tree in the same turn instead of redoing the
+    // merge (often against a stale local main on a node) and bouncing again.
+    keepMergeOnRed = false,
   ) {
     const { repoPath, defaultBranch } = target;
     async function branchWorktree(): Promise<string | null> {
@@ -978,12 +986,13 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     }
 
     /** Fast static gates on the merged tree; red = branch reset, so the next land measures again. */
-    async function redGates(wtPath: string, before: string | null, behind: number): Promise<AutoMergeResult | null> {
+    async function redGates(wtPath: string, before: string | null, behind: number, live: boolean): Promise<AutoMergeResult | null> {
       const verdict = gates ? await gates(wtPath) : null; if (!verdict) return null;
-      if (before) await runGit(wtPath, ["reset", "--hard", before]);
       const unmeasured = verdict.kind === "unmeasured";
-      return { status: "skipped", code: unmeasured ? "realign-gates-unmeasured" : "realign-gates-red",
-        reason: `il ramo '${target.branch}' era indietro di ${behind} commit su '${defaultBranch}' e ${unmeasured ? "i cancelli statici non hanno potuto misurare la fusione" : "la fusione fa uscire rosso un cancello statico"}: ${verdict.detail}. Non ho spinto niente, il ramo è com'era` };
+      const kept = !unmeasured && live && keepMergeOnRed;
+      if (before && !kept) await runGit(wtPath, ["reset", "--hard", before]);
+      return { status: "skipped", code: unmeasured ? "realign-gates-unmeasured" : kept ? "realign-gates-red-kept" : "realign-gates-red",
+        reason: `il ramo '${target.branch}' era indietro di ${behind} commit su '${defaultBranch}' e ${unmeasured ? "i cancelli statici non hanno potuto misurare la fusione" : "la fusione fa uscire rosso un cancello statico"}: ${verdict.detail}. ${kept ? "La fusione è rimasta nel tuo worktree" : "Non ho spinto niente, il ramo è com'era"}` };
     }
 
     const repairOrder = () => repairManifestOrder({
@@ -1067,7 +1076,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
               `il ramo era indietro di ${behind} commit su '${defaultBranch}': ci ho riportato main dentro; ` +
               `l'unico conflitto era su ${which} (${files.join(", ")}), che ho rigenerato dallo script che la scrive ` +
               "prima di valutare i cancelli", afterSettle);
-            return await redGates(wtPath, headBefore, behind);
+            return await redGates(wtPath, headBefore, behind, live !== null);
           }
           await runGit(wtPath, ["merge", "--abort"]).catch(() => undefined);
           // Un merge può fallire SENZA conflitti: git si rifiuta di partire
@@ -1117,7 +1126,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           const afterMerge = (await runGit(wtPath, ["rev-parse", "HEAD"])).stdout.trim() || null;
           onRealigned(`il ramo era indietro di ${behind} commit su '${defaultBranch}': ci ho riportato main dentro (fusione pulita, nessun conflitto) prima di valutare i cancelli`, afterMerge);
         }
-        return await redGates(wtPath, headBefore, behind);
+        return await redGates(wtPath, headBefore, behind, live !== null);
       } finally {
         if (!live) {
           await discardWorktree(runGit, repoPath, wtPath);
@@ -1143,8 +1152,9 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
       let note: string | null = null;
       let commit: string | undefined;
       const base = await comparisonBase(target.repoPath, target.defaultBranch);
-      const blocked = await realignmentFor({ ...target, defaultBranch: base }, (n, c) => { note = n; commit = c ?? undefined; }, staticGates).realignOnMain();
+      const blocked = await realignmentFor({ ...target, defaultBranch: base }, (n, c) => { note = n; commit = c ?? undefined; }, staticGates, true).realignOnMain();
       if (!blocked) return { ok: true, note, commit };
+      if (blocked.status === "skipped" && blocked.code === "realign-gates-red-kept") return { ok: false, reason: blocked.reason, kept: true };
       if (blocked.status === "conflict") {
         const files = blocked.realignConflict?.files ?? [];
         return {
@@ -2133,11 +2143,6 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
 
 export type TaskAutoMerge = ReturnType<typeof createTaskAutoMerge>;
 
-/**
- * Generated artifacts that agent tooling drops into a worktree — never part of
- * the deliverable, never a reason to refuse a review or keep a worktree alive.
- */
-const WORKTREE_JUNK = [/^\.topics-daemon\//, /^graphify-out\//, /^\.claude-task-summary\.md$/];
 
 /**
  * Come `worktreeRealDirt`, ma dice anche SE ha potuto guardare.
@@ -2185,7 +2190,7 @@ export async function worktreeDirtProbe(
     return { ok: false, paths: [] };
   }
   if (st.code !== 0) return { ok: false, paths: [] };
-  return { ok: true, paths: parseDirtLines(st.stdout) };
+  return { ok: true, paths: realDirtPaths(st.stdout) };
 }
 
 /**
@@ -2215,14 +2220,6 @@ export function normalizePatch(diff: string): string | null {
   }
   const text = out.join("\n").trim();
   return text ? text : null;
-}
-
-function parseDirtLines(stdout: string): string[] {
-  return stdout
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => line.slice(3).replace(/^"|"$/g, ""))
-    .filter((p) => !WORKTREE_JUNK.some((rx) => rx.test(p)));
 }
 
 /**

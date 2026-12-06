@@ -367,6 +367,16 @@ function endKeepAlive(session: NativeSession): void {
 }
 
 /**
+ * The conversation a turn's `end` carries, or null when it carries none: a
+ * host whose spec had no history throws on it and writes an `end` without one
+ * (JSON drops an undefined field). Taking that for the session's history
+ * erased it, and the next `.at()` or spread on it threw.
+ */
+function endHistory(end: { history?: unknown }): AgentMessage[] | null {
+  return Array.isArray(end.history) ? end.history as AgentMessage[] : null;
+}
+
+/**
  * Whether a ping can follow this history: it puts the cache mark on the last
  * message and a user line after it, so the last message must be an answer
  * ending with text. A refusal (no content), a tool call cut by max_tokens or
@@ -807,7 +817,8 @@ export class NativeProvider implements AIProvider {
       // Adopted even when a Stop ended the wait: the turn's work up to the
       // Stop is in its `end`, and the store is gone once read.
       if (end) {
-        session.history = end.history as AgentMessage[];
+        const kept = endHistory(end);
+        if (kept) session.history = kept;
         if (end.calibration) session.calibration = end.calibration as Calibration;
         if (end.delegation) session.delegation = createDelegationTracker(undefined, end.delegation);
       }
@@ -1077,10 +1088,12 @@ export class NativeProvider implements AIProvider {
           // The conversation comes back whole: compaction and the language
           // reminder rewrite it in place inside the turn.
           if (r.end) {
-            session.history = r.end.history as AgentMessage[];
+            const kept = endHistory(r.end);
+            if (kept) session.history = kept;
             if (r.end.calibration) session.calibration = r.end.calibration as Calibration;
             if (r.end.delegation) session.delegation = createDelegationTracker(undefined, r.end.delegation);
-            this.keepCacheWarm(sessionKey, session, { model: turnModel, effort: turnEffort, maxTokens: turnMaxTokens, system: turnOpts.system, history: session.history, tools: turnOpts.tools }, r.lastRequestAt ?? requestedAt);
+            // No conversation came back: the session keeps its own, and a ping on it would be a guess.
+            if (kept) this.keepCacheWarm(sessionKey, session, { model: turnModel, effort: turnEffort, maxTokens: turnMaxTokens, system: turnOpts.system, history: session.history, tools: turnOpts.tools }, r.lastRequestAt ?? requestedAt);
           } else {
             // No `end`: the process died and its history went with it. The
             // next turn rebuilds the conversation from the DB.
@@ -1229,16 +1242,21 @@ export class NativeProvider implements AIProvider {
       // The conversation the turn ended with is the session's from now on.
       if (res.end) {
         const s = this.sessionFor(sessionKey);
-        s.history = res.end.history as AgentMessage[];
+        const kept = endHistory(res.end);
+        if (kept) s.history = kept;
         if (res.end.calibration) s.calibration = res.end.calibration as Calibration;
         if (res.end.delegation) s.delegation = createDelegationTracker(undefined, res.end.delegation);
         const warm = res.end.warm;
-        if (warm && !this.stopped) {
+        if (kept && warm && !this.stopped) {
           const tools = warm.tools;
           this.keepCacheWarm(sessionKey, s, { model: warm.model, effort: warm.effort ?? null, maxTokens: warm.maxTokens, system: warm.system, history: s.history, tools: () => tools }, res.lastRequestAt ?? Date.now());
         }
       }
       recordTurnEnd(sessionKey, detachedTurnEnd(res));
+    }).catch((err) => {
+      // Nobody awaits this chain: a throw here is an unhandled rejection, and
+      // that shuts the whole server down with every chat in flight.
+      console.warn(`[native] ${sessionKey}: adopting the reattached turn's end failed:`, err instanceof Error ? err.message : err);
     });
     return r.outcome;
   }
@@ -1416,7 +1434,7 @@ export class NativeProvider implements AIProvider {
         const token = await getAccessToken();
         if (!token || !waiting() || expired()) return;
         const startedAt = Date.now();
-        const u = await pingPromptCache(opts, token);
+        const u = await pingPromptCache(opts, token, session.workspace);
         touchedAt = startedAt;
         pings++;
         console.log(

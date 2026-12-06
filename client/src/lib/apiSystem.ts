@@ -1,3 +1,4 @@
+import type { NeedsYouRow } from '../../../shared/needs-you';
 import type { ProvidersSnapshot, ProviderSnapshotEntry, Project, Worktree } from '../types';
 import type { ToolGrant, DiscordDetailLevel, AgentRuntime } from '../../../shared/types';
 import type { DirectEndpointInput, DirectEndpointView } from '../../../shared/direct-endpoints';
@@ -10,6 +11,7 @@ import type { ProfileStats, DiscordPresenceStatus, DiscordActivity as DiscordAct
 import type { ProfilePrivacy, FollowCounts } from '../../../shared/profile';
 import type { FriendshipState } from '../../../shared/friendship';
 import { request } from './apiBase';
+import type { MailRuleView, MailRuleActionRow, MailRuleMailbox } from './mailRules';
 
 export interface DashboardKPIs {
   throughputDay: number;
@@ -210,6 +212,8 @@ export interface CliAgentPresence {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export interface AppBehaviorSettings {
+  dockCount: string | null;
+  finishedSeenAfterHours: number | null;
   aiProvider: string | null;
   claudeModel: string | null;
   claudeMaxTokens: number | null;
@@ -289,9 +293,15 @@ export interface AppBehaviorSettings {
   commandMaxMinutes: number | null;
   /** IANA zone every time shown to the user is written in. `null` = the device's own zone. */
   timeZone: string | null;
+  quotaDefaultLimit: number | null;
+  quotaDefaultUnit: string | null;
   /** The model every sub-agent spawned inside a board task uses instead of its
    *  agent profile's own choice. `null` = never touched = the profile decides. */
   taskSubagentModel: string | null;
+  /** JSON list of the names a waits line may carry. `null` = none declared. */
+  ownerNames: string | null;
+  /** JSON list of ask classes; non-empty = a `human_ask` needs a class. `null` = none. */
+  reservedAskClasses: string | null;
 }
 
 /**
@@ -317,6 +327,11 @@ export const toolGrantsApi = {
     return r.grants ?? [];
   },
 };
+
+/** `GET /api/needs-you`: the one list of what waits for a person, on every board. */
+export async function fetchNeedsYou(): Promise<NeedsYouRow[]> {
+  return request<NeedsYouRow[]>('/needs-you');
+}
 
 export const appSettingsApi = {
   async get(): Promise<AppBehaviorSettings> {
@@ -744,5 +759,29 @@ export const worktreesApi = {
   async perMachine(): Promise<MachineWorktreeLine[]> {
     const r = await request<{ machines: MachineWorktreeLine[] }>('/machines/worktrees');
     return r.machines;
+  },
+};
+
+/** Mail rules (rule P9): the rules per mailbox and the history of what they did. */
+export const mailRulesApi = {
+  async list(): Promise<{ rules: MailRuleView[]; mailboxes: MailRuleMailbox[] }> {
+    return request<{ rules: MailRuleView[]; mailboxes: MailRuleMailbox[] }>('/mail-rules');
+  },
+  /** A refusal comes as an `ApiError` carrying the server's reason in `message`. */
+  async create(rule: Pick<MailRuleView, 'mailbox' | 'name' | 'condition' | 'actions'> & { stop?: boolean }): Promise<MailRuleView> {
+    return request<MailRuleView>('/mail-rules', { method: 'POST', body: JSON.stringify(rule) });
+  },
+  async setEnabled(id: string, enabled: boolean): Promise<MailRuleView> {
+    return request<MailRuleView>(`/mail-rules/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ enabled }) });
+  },
+  /** `position` is 1-based inside the rule's mailbox. */
+  async move(id: string, position: number): Promise<{ rules: MailRuleView[] }> {
+    return request<{ rules: MailRuleView[] }>(`/mail-rules/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ position }) });
+  },
+  async remove(id: string): Promise<void> {
+    await request<{ ok: true }>(`/mail-rules/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+  async actions(): Promise<{ actions: MailRuleActionRow[] }> {
+    return request<{ actions: MailRuleActionRow[] }>('/mail-rules/actions');
   },
 };

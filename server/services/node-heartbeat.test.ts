@@ -121,7 +121,7 @@ describe("il battito di un nodo accoppiato", () => {
 });
 
 describe("what a node reports about itself", () => {
-  it("version and models reach recordReported; a node that answers neither clears its RAM figure", async () => {
+  it("version, models and capabilities reach recordReported; a node that answers neither clears its RAM figure", async () => {
     const rows = [machine({ id: "a" }), machine({ id: "b" })];
     const recorded: Array<[string, unknown]> = [];
     const probe = createNodeProbe({
@@ -130,6 +130,8 @@ describe("what a node reports about itself", () => {
         readRun: async () => { throw new NodeError("not_found", "nf", 404); },
         readVersion: async ({ baseUrl }) => { if (baseUrl.includes("b.test")) throw new Error("old"); return { version: "1.2.3", worktreeStandard: false, hostname: null }; },
         codingModels: async ({ baseUrl }) => { if (baseUrl.includes("b.test")) throw new Error("old"); return ["claude-sonnet-5-5"]; },
+        // MACHINE-20: the node's OS, tools and secret names travel with the same probe.
+        capabilities: async ({ baseUrl }) => { if (baseUrl.includes("b.test")) throw new Error("old"); return { os: "macos", tools: ["git"], secrets: ["GH_TOKEN"] }; },
       },
       tokenOf: () => "tok",
       touch: (id) => rows.find((r) => r.id === id)!,
@@ -140,8 +142,8 @@ describe("what a node reports about itself", () => {
     probe();
     await new Promise<void>((resolve) => setTimeout(resolve, 20));
     expect(recorded).toEqual([
-      ["a", { version: "1.2.3", models: ["claude-sonnet-5-5"], freeMemoryMb: null }],
-      ["b", { version: null, models: null, freeMemoryMb: null }],
+      ["a", { version: "1.2.3", models: ["claude-sonnet-5-5"], freeMemoryMb: null, capabilities: { os: "macos", tools: ["git"], secrets: ["GH_TOKEN"] } }],
+      ["b", { version: null, models: null, freeMemoryMb: null, capabilities: null }],
     ]);
   });
 });

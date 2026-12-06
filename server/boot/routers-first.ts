@@ -26,8 +26,16 @@ import { createContextRouter } from "../routes/context";
 import { createUsageRouter } from "../routes/usage";
 import { createHubRouter, upstreamBase, HUB_DEFAULT_URL } from "../routes/hub";
 import { createHubLive } from "../lib/hub-live";
+import { configureHubProjectBudget } from "../usage/hub-project-budget";
 import { isThisServerPrimary } from "../lib/primary-role";
 import { createWaitingStore } from "../attention/waiting-items";
+import { collectNeedsYou, type NeedsYouCard } from "../attention/needs-you";
+import { createTaskService } from "../services/tasks";
+import { badgeCount } from "../attention/dock-badge";
+import { ageFinishedSubjects, listAttentionSnapshots, litSubjectCount, setBadgeSource, setClosed } from "../attention/store";
+import { createNeedsYouRouter } from "../routes/needs-you";
+import type { NeedsYouRow } from "../../shared/needs-you";
+import { resolveDockCount, resolveFinishedSeenAfterHours } from "../services/attention-settings";
 import { createTerminalRouter, setTerminalBrowserCloser, retireTerminalSession } from "../routes/terminal";
 import { createStatusRouter } from "../routes/status";
 import { createMemoryRouter } from "../routes/memory";
@@ -37,7 +45,7 @@ import { createCheckpointsRouter } from "../routes/checkpoints";
 import { createGoalsRouter } from "../routes/goals";
 import { createPlanRouter } from "../routes/plan";
 import { createContextPreviewRouter } from "../routes/context-preview";
-import { listOwnedScripts, commandWakeState, createProcessesRouter, stopCommandWakesOf } from "../routes/processes";
+import { listOwnedScripts, commandWakeState, createProcessesRouter, stopCommandWakesOf, stopQuietCommandsOf } from "../routes/processes";
 import { ensureChatPreview, stopTopicProcessesAndPreview } from "./chat-preview";
 import { killProcessTree } from "../lib/process-tree";
 import { buildProjectCandidates, isSelectableProjectDir } from "../services/project-path-resolver";
@@ -57,7 +65,6 @@ import { tryGetProvider } from "../providers";
 import { sessionHasBackgroundWork } from "../providers/background-probes";
 import { configureNativeSubagents } from "../lib/native-subagents";
 import { defaultLifecycleHooks } from "../services/lifecycle-hooks";
-import { setClosed } from "../attention/store";
 import { topicSubject } from "../../shared/attention";
 import type { Complete } from "../services/voice-call/brain";
 import { revokeRemoteDelegatedCapability } from "../routes/machines";
@@ -132,6 +139,7 @@ export function bootRoutersFirst(scope: AfterTracker) {
     // Its own children are read by the module itself (`subagentWakeState`).
     backgroundWork: (sk) => commandWakeState(sk) !== "none" || sessionHasBackgroundWork(sk),
     stopBackgroundWork: (sk) => { stopCommandWakesOf(sk); },
+    stopOrphanServers: (sk) => { stopQuietCommandsOf(sk); },
     log: (m) => console.log(`[subagent-native] ${m}`),
     // The resume's own verdict (declared below, read only after the boot).
     cutTurnResumable: (sk) => cutTurnResumable(late.resumeCtx, sk),
@@ -172,7 +180,13 @@ export function bootRoutersFirst(scope: AfterTracker) {
 
   // The usage hub's quotas, Mac and services, read by ONE reader while a window
   // is connected and pushed as `hub:live` (server/lib/hub-live.ts).
-  const waiting = createWaitingStore({ file: instanceEntryPath(WAITING_ITEMS, { appDataDir: ctx.APP_DATA_DIR }) });
+  const cardLookup = (taskId: string): { status: string; waits: boolean } | null => {
+    try {
+      const t = createTaskService(ctx.db).get(taskId)?.task;
+      return t ? { status: t.status, waits: Boolean(t.waitOnPerson) } : null;
+    } catch { return null; }
+  };
+  const waiting = createWaitingStore({ file: instanceEntryPath(WAITING_ITEMS, { appDataDir: ctx.APP_DATA_DIR }), cardOf: cardLookup });
   const hubLive = createHubLive({
     waiting,
     base: () => upstreamBase("TOPICS_HUB_URL", HUB_DEFAULT_URL),
@@ -183,9 +197,37 @@ export function bootRoutersFirst(scope: AfterTracker) {
   });
 
   hubLive.start();
+  // The hub's project budgets: the weekly brake of sub-agents and the defaults of a chat's new project.
+  configureHubProjectBudget({ base: () => upstreamBase("TOPICS_HUB_URL", HUB_DEFAULT_URL) });
 
   const hubRouter = createHubRouter(ctx, { live: hubLive, waiting });
   const usageRouter = createUsageRouter(ctx, { waiting });
+
+  // ONE list of what waits for a person, and the number the badges say (`dockCount`).
+  const needsYouList = (): NeedsYouRow[] => {
+    const service = createTaskService(ctx.db);
+    waiting.syncCards(cardLookup);
+    const cards: NeedsYouCard[] = [];
+    for (const status of ["review", "backlog", "todo", "in_progress"] as const) {
+      for (const t of service.list({ scope: "all", status })) {
+        if (t.waitOnPerson) cards.push({ id: t.id, text: t.text, waitOnPerson: t.waitOnPerson, humanAskClass: t.humanAskClass ?? null, since: t.reviewAt ?? t.updatedAt });
+      }
+    }
+    return collectNeedsYou({
+      cards, entries: waiting.list(), snapshots: listAttentionSnapshots(),
+      nameOf: (subject) => {
+        if (!subject.startsWith("topic:")) return null;
+        const row = ctx.db.query("SELECT name FROM topics WHERE id = ?").get(subject.slice("topic:".length)) as { name?: string } | null;
+        return row?.name ?? null;
+      },
+    });
+  };
+  const needsYouRouter = createNeedsYouRouter(ctx, { list: needsYouList });
+  setBadgeSource(() => badgeCount(resolveDockCount(), { lit: litSubjectCount(), needsYou: resolveDockCount() === "needs-you" ? needsYouList().length : 0 }));
+  // A finished subject nobody opens ages into seen, when the setting says so (0 = never).
+  setInterval(() => {
+    try { ageFinishedSubjects(resolveFinishedSeenAfterHours()); } catch (err) { console.warn("[attention] aging failed:", (err as Error)?.message || err); }
+  }, 10 * 60_000).unref();
 
   const authRouter = createAuthRouter(ctx, {
     onCapabilityRevoked: async (capabilityId) => {
@@ -362,10 +404,12 @@ export function bootRoutersFirst(scope: AfterTracker) {
   // rationale as the icon-allowlist gate in routes/projects.ts.
   function dispatchExtraPaths(): string[] {
     const paths: string[] = [];
+    // Only the column: `loadTopics()` rebuilds every Topic with its relations,
+    // and the dispatcher asks for these paths on every tick (profiled
+    // 2026-12-04: the hottest path of an idle server, ~12% of a core).
     try {
-      for (const t of Object.values(ctx.loadTopics().topics)) {
-        const p = (t as { projectPath?: string }).projectPath;
-        if (p) paths.push(p);
+      for (const row of ctx.db.query("SELECT DISTINCT project_path FROM topics WHERE project_path IS NOT NULL AND project_path != ''").all() as Array<{ project_path?: string }>) {
+        if (row.project_path) paths.push(row.project_path);
       }
     } catch { /* best-effort source */ }
     try {
@@ -453,5 +497,5 @@ export function bootRoutersFirst(scope: AfterTracker) {
     resumeSweepClock.nudge();
   }
 
-  return { DISPATCH_WORKSPACE_DIR, accountRouter, authRouter, billingRouter, branchesRouter, browserRouter, checkpointsRouter, contextPreviewRouter, contextRouter, cronRouter, dashboardRouter, dispatchExtraPaths, filesRouter, goalsRouter, hubRouter, identityByRequest, licenseRouter, licenzaSvc, listSelectableProjectDirs, mcpRouter, mediaRouter, memoryRouter, nudgeResumeSweep, orchestratorSessionsRouter, peopleRouter, planRouter, processesRouter, resumeSweepClock, retirementConsequences, sessionEnvironmentRouter, statusRouter, streamCatchupFrames, terminalRouter, topicsRouter, usageRouter, voiceBrainDoor, voiceRouter, webrtcBridge };
+  return { DISPATCH_WORKSPACE_DIR, accountRouter, authRouter, billingRouter, branchesRouter, browserRouter, checkpointsRouter, contextPreviewRouter, contextRouter, cronRouter, dashboardRouter, dispatchExtraPaths, filesRouter, goalsRouter, hubRouter, identityByRequest, licenseRouter, licenzaSvc, listSelectableProjectDirs, mcpRouter, mediaRouter, memoryRouter, nudgeResumeSweep, orchestratorSessionsRouter, peopleRouter, planRouter, processesRouter, resumeSweepClock, retirementConsequences, sessionEnvironmentRouter, statusRouter, streamCatchupFrames, terminalRouter, topicsRouter, usageRouter, needsYouRouter, voiceBrainDoor, voiceRouter, webrtcBridge };
 }

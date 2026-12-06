@@ -27,24 +27,30 @@
  */
 import type { Database } from "bun:sqlite";
 
-import { resolveProjectLimit, storedLimit } from "../usage/project-limit";
+import { limitContext, resolveProjectLimit, storedLimit, unitOfRow, type LimitContext, type LimitUnit } from "../usage/project-limit";
 
 /** How many more points "Continua" buys before the confirmation returns. */
 export const CONTINUE_GRACE_PCT = 10;
+/** The same step for a project measured in currency: one unit of currency, in cents. */
+export const CONTINUE_GRACE_CENTS = 100;
 
 export interface ProjectQuotaRow {
   projectId: string;
   limit24hPct: number | null;
   /** The person chose "None" (no limit). Unset on a row the brake created itself. */
   limitNone?: boolean;
+  /** The unit the limit is written in; `null` = the default unit of Settings. */
+  limitUnit?: string | null;
   pausedAt: string | null;
   continuedUntilPct: number | null;
   holdUntil: number | null;
 }
 
 /** The limit: a chosen one, "None" when a person chose it, else the unconfigured default (absent row or a row the brake created). */
-export function effectiveLimit(row: ProjectQuotaRow | null): number | null {
-  return resolveProjectLimit(row?.projectId ?? "", row ? storedLimit(row.limit24hPct, row.limitNone ? 1 : 0) : undefined);
+export function effectiveLimit(row: ProjectQuotaRow | null, ctx?: LimitContext): number | null {
+  const stored = row ? storedLimit(row.limit24hPct, row.limitNone ? 1 : 0) : undefined;
+  const unit: LimitUnit | undefined = ctx ? (stored === undefined ? ctx.defaults.unit : unitOfRow(row?.limitUnit, ctx)) : undefined;
+  return resolveProjectLimit(row?.projectId ?? "", stored, { unit, ctx });
 }
 
 export interface ProjectPauseState {
@@ -58,10 +64,10 @@ export interface ProjectPauseState {
  * points. `points24h: null` (no quota history, a read that failed) always
  * answers `{ paused: false, reason: null }` — fail open.
  */
-export function pauseState(row: ProjectQuotaRow | null, points24h: number | null, nowMs: number = Date.now()): ProjectPauseState {
+export function pauseState(row: ProjectQuotaRow | null, points24h: number | null, nowMs: number = Date.now(), ctx?: LimitContext): ProjectPauseState {
   if (row?.holdUntil != null && nowMs < row.holdUntil) return { paused: true, reason: "hold-until-tomorrow" };
   if (points24h === null) return { paused: false, reason: null };
-  const limit = effectiveLimit(row);
+  const limit = effectiveLimit(row, ctx);
   if (limit === null) return { paused: false, reason: null };
   if (points24h <= limit) return { paused: false, reason: null };
   // Over the limit: a still-open "Continua" ceiling covers it.
@@ -101,10 +107,10 @@ export function nextLocalMidnight(nowMs: number = Date.now()): number {
 
 export function readProjectQuotaRow(db: Database, projectId: string): ProjectQuotaRow | null {
   const r = db.query(
-    "SELECT project_id, limit_24h_pct, limit_none, paused_at, continued_until_pct, hold_until FROM project_quota WHERE project_id = ?",
-  ).get(projectId) as { project_id: string; limit_24h_pct: number | null; limit_none: number; paused_at: string | null; continued_until_pct: number | null; hold_until: number | null } | null;
+    "SELECT project_id, limit_24h_pct, limit_none, limit_unit, paused_at, continued_until_pct, hold_until FROM project_quota WHERE project_id = ?",
+  ).get(projectId) as { project_id: string; limit_24h_pct: number | null; limit_none: number; limit_unit: string | null; paused_at: string | null; continued_until_pct: number | null; hold_until: number | null } | null;
   if (!r) return null;
-  return { projectId: r.project_id, limit24hPct: r.limit_24h_pct, limitNone: r.limit_none === 1, pausedAt: r.paused_at, continuedUntilPct: r.continued_until_pct, holdUntil: r.hold_until };
+  return { projectId: r.project_id, limit24hPct: r.limit_24h_pct, limitNone: r.limit_none === 1, limitUnit: r.limit_unit, pausedAt: r.paused_at, continuedUntilPct: r.continued_until_pct, holdUntil: r.hold_until };
 }
 
 function upsert(db: Database, projectId: string, patch: Partial<Omit<ProjectQuotaRow, "projectId">>): void {
@@ -146,7 +152,7 @@ export function setProjectLimit(db: Database, projectId: string, limit24hPct: nu
 export function openPauseIfNeeded(db: Database, projectId: string, points24h: number | null, nowMs: number = Date.now()): boolean {
   const row = readProjectQuotaRow(db, projectId);
   if (row?.pausedAt) return false; // already open
-  const state = pauseState(row, points24h, nowMs);
+  const state = pauseState(row, points24h, nowMs, limitContext(db, nowMs));
   if (!state.paused) return false;
   upsert(db, projectId, { pausedAt: nowIso() });
   return true;
@@ -167,15 +173,19 @@ export function reconcilePause(db: Database, projectId: string, points24h: numbe
   if (row.holdUntil != null && nowMs < row.holdUntil) return null; // a person's hold wins over points
   if (row.holdUntil != null) upsert(db, projectId, { holdUntil: null }); // the hold is over
   if (points24h === null) return null; // an unreadable measurement keeps what is there
-  if (pauseState({ ...row, holdUntil: null }, points24h, nowMs).paused) return null;
+  if (pauseState({ ...row, holdUntil: null }, points24h, nowMs, limitContext(db, nowMs)).paused) return null;
   upsert(db, projectId, { pausedAt: null });
   return "closed";
 }
 
-/** "Continua": unblocks everywhere for `CONTINUE_GRACE_PCT` more points. */
-export function continueProject(db: Database, projectId: string, points24h: number | null): void {
+/**
+ * "Continua": unblocks everywhere for one more part, i.e. another `grace` of
+ * the project's own limit (`CONTINUE_GRACE_PCT` when the limit is unknown).
+ */
+export function continueProject(db: Database, projectId: string, points24h: number | null, grace: number | null = null): void {
   const current = points24h ?? 0;
-  upsert(db, projectId, { pausedAt: null, holdUntil: null, continuedUntilPct: current + CONTINUE_GRACE_PCT });
+  const fallback = projectPauseInfo(db, projectId, points24h).measureUnit === "currency" ? CONTINUE_GRACE_CENTS : CONTINUE_GRACE_PCT;
+  upsert(db, projectId, { pausedAt: null, holdUntil: null, continuedUntilPct: current + (grace && grace > 0 ? grace : fallback) });
 }
 
 /** "Pausa fino a domani": paused regardless of points until local midnight. */
@@ -185,6 +195,8 @@ export function pauseUntilTomorrow(db: Database, projectId: string, nowMs: numbe
 
 export interface ProjectPauseInfo extends ProjectPauseState {
   projectId: string;
+  /** The unit `limit` and `points24h` are in: points, or cents for `currency`. */
+  measureUnit: "points" | "currency";
   limit: number | null;
   points24h: number | null;
 }
@@ -193,8 +205,11 @@ export interface ProjectPauseInfo extends ProjectPauseState {
 export function projectPauseInfo(db: Database, projectId: string, points24h: number | null, nowMs: number = Date.now()): ProjectPauseInfo {
   try {
     const row = readProjectQuotaRow(db, projectId);
-    return { projectId, limit: effectiveLimit(row), points24h, ...pauseState(row, points24h, nowMs) };
+    const ctx = limitContext(db, nowMs);
+    const stored = row ? storedLimit(row.limit24hPct, row.limitNone ? 1 : 0) : undefined;
+    const unit = stored === undefined ? ctx.defaults.unit : unitOfRow(row?.limitUnit, ctx);
+    return { projectId, measureUnit: unit === "currency" ? "currency" : "points", limit: effectiveLimit(row, ctx), points24h, ...pauseState(row, points24h, nowMs, ctx) };
   } catch {
-    return { projectId, limit: null, points24h: null, paused: false, reason: null };
+    return { projectId, measureUnit: "points", limit: null, points24h: null, paused: false, reason: null };
   }
 }

@@ -153,6 +153,8 @@ pub(crate) struct DownloadEventMsg {
     pub(crate) state: String, // done: "completed" | "interrupted"
     #[serde(rename = "savedPath")]
     pub(crate) saved_path: String,
+    /// Empty, or DOWNLOAD_NOTE_FOLDER_DENIED: the client words it.
+    pub(crate) note: String,
     // Pane this download belongs to. The queue is a single GLOBAL Vec shared by
     // every open browser webview, so draining it whole (the old behaviour) let
     // whichever pane's Download menu happened to poll first steal every other pane's
@@ -163,8 +165,160 @@ pub(crate) struct DownloadEventMsg {
 }
 
 pub(crate) static DOWNLOAD_EVENTS: std::sync::Mutex<Vec<DownloadEventMsg>> = std::sync::Mutex::new(Vec::new());
-pub(crate) static DOWNLOAD_PENDING: std::sync::Mutex<Vec<(String, i64, String, String, String)>> = std::sync::Mutex::new(Vec::new()); // (url, id, savedPath, paneId, filename)
+/// A download between its Requested and its Finished.
+#[derive(Clone, Debug)]
+pub(crate) struct DownloadPending {
+    pub(crate) url: String,
+    pub(crate) id: i64,
+    /// Where WKDownload is writing right now (the staged path on macOS).
+    pub(crate) saved: String,
+    pub(crate) pane_id: String,
+    pub(crate) filename: String,
+    /// The folder the finished file is moved into, when it was staged first.
+    pub(crate) deliver_to: Option<std::path::PathBuf>,
+}
+
+pub(crate) static DOWNLOAD_PENDING: std::sync::Mutex<Vec<DownloadPending>> = std::sync::Mutex::new(Vec::new());
 pub(crate) static DOWNLOAD_ID: AtomicI64 = AtomicI64::new(1);
+
+/// `note` of a done event whose file could not be moved into the Downloads
+/// folder: the file is complete, but it stayed in the staging folder.
+pub(crate) const DOWNLOAD_NOTE_FOLDER_DENIED: &str = "downloads-folder-denied";
+
+// WHY A DOWNLOAD IS STAGED BEFORE IT REACHES ~/Downloads (card 1d74f506).
+//
+// On macOS the Downloads folder is TCC protected, and the app is signed ad hoc:
+// every new build is a new identity, so the first download after an update asks
+// "allow access to the Downloads folder?" again. WebKit asks while issuing the
+// sandbox extension for the destination, INSIDE the completion handler wry calls
+// on the main thread, and the call blocks until the dialog is answered. Measured
+// with a wry 0.57.1 probe: the main thread parked in `_sandbox_extension_issue`,
+// tccd logged AUTHREQ_PROMPTING for SystemPolicyDownloadsFolder, no Finished ever
+// came, and the same probe writing to /tmp finished in under a second. So the
+// download menu spun forever and the file never arrived.
+//
+// WebKit therefore writes into a folder of the app's own, which needs no
+// permission, and the finished file is moved into Downloads off the main
+// thread. A pending or refused permission now costs a background thread, never
+// the UI, and a refusal ends as a done event that says where the file is.
+
+/// Per-download staging folder: one folder per id, so two downloads with the
+/// same name never collide (WKDownload refuses to overwrite).
+pub(crate) fn download_staging_dir(root: &std::path::Path, id: i64) -> std::path::PathBuf {
+    root.join("downloads-staging").join(id.to_string())
+}
+
+/// Point `destination` into the staging folder `staging`, keeping the file
+/// name wry proposed. Returns the folder the file has to be delivered to, or
+/// None when staging is not possible (the destination is left untouched).
+pub(crate) fn stage_download_destination(
+    staging: &std::path::Path,
+    destination: &mut std::path::PathBuf,
+) -> Option<std::path::PathBuf> {
+    let name = destination.file_name()?.to_os_string();
+    let deliver_to = destination.parent()?.to_path_buf();
+    std::fs::create_dir_all(staging).ok()?;
+    *destination = staging.join(name);
+    Some(deliver_to)
+}
+
+/// First free `name`, `name (1).ext`, `name (2).ext`... in `dir`: the same
+/// rule wry applies when it proposes a destination.
+pub(crate) fn free_download_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let (base, ext) = name
+        .split_once('.')
+        .map(|(b, e)| (b.to_string(), format!(".{e}")))
+        .unwrap_or_else(|| (name.to_string(), String::new()));
+    let mut candidate = dir.join(name);
+    let mut counter = 1;
+    while candidate.symlink_metadata().is_ok() {
+        candidate = dir.join(format!("{base} ({counter}){ext}"));
+        counter += 1;
+    }
+    candidate
+}
+
+/// Move a finished staged file into `dir`. Rename first (same volume, atomic);
+/// copy and remove when the two folders sit on different volumes.
+pub(crate) fn deliver_download(staged: &std::path::Path, dir: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+    let name = staged
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "download".to_string());
+    let target = free_download_path(dir, &name);
+    if std::fs::rename(staged, &target).is_err() {
+        std::fs::copy(staged, &target)?;
+        let _ = std::fs::remove_file(staged);
+    }
+    if let Some(folder) = staged.parent() {
+        // Only the per-id folder, and only when empty: remove_dir refuses otherwise.
+        let _ = std::fs::remove_dir(folder);
+    }
+    Ok(target)
+}
+
+/// Push a download event, bounded like every per-pane queue in this file.
+pub(crate) fn push_download_event(msg: DownloadEventMsg) {
+    let mut v = DOWNLOAD_EVENTS.lock().unwrap_or_else(|e| e.into_inner());
+    if v.len() >= 64 {
+        let overflow = v.len() - 63;
+        v.drain(0..overflow);
+    }
+    v.push(msg);
+}
+
+/// The Finished path: match the pending entry, deliver the staged file, queue
+/// the done event. It may block on the file move (a permission dialog), so the
+/// webview callback runs it on its own thread, never on the main one.
+pub(crate) fn finish_download(url: &str, success: bool, fallback_pane: &str) {
+    let pending = {
+        let mut p = DOWNLOAD_PENDING.lock().unwrap_or_else(|e| e.into_inner());
+        p.iter().position(|d| d.url == url).map(|pos| p.remove(pos))
+    };
+    let Some(d) = pending else {
+        push_download_event(DownloadEventMsg {
+            kind: "done".into(),
+            id: DOWNLOAD_ID.fetch_add(1, Ordering::SeqCst).to_string(),
+            url: url.to_string(),
+            filename: String::new(),
+            success,
+            state: if success { "completed".into() } else { "interrupted".into() },
+            saved_path: String::new(),
+            note: String::new(),
+            pane_id: fallback_pane.to_string(),
+        });
+        return;
+    };
+    let mut saved = d.saved.clone();
+    let mut note = String::new();
+    if success {
+        if let Some(dir) = &d.deliver_to {
+            match deliver_download(std::path::Path::new(&d.saved), dir) {
+                Ok(target) => saved = target.to_string_lossy().to_string(),
+                Err(e) => {
+                    eprintln!("[download] {} not moved into {}: {e}", d.saved, dir.display());
+                    note = DOWNLOAD_NOTE_FOLDER_DENIED.to_string();
+                }
+            }
+        }
+    }
+    let filename = std::path::Path::new(&saved)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .filter(|n| !n.is_empty())
+        .unwrap_or(d.filename);
+    push_download_event(DownloadEventMsg {
+        kind: "done".into(),
+        id: d.id.to_string(),
+        url: d.url,
+        filename,
+        success,
+        state: if success { "completed".into() } else { "interrupted".into() },
+        saved_path: saved,
+        note,
+        pane_id: d.pane_id,
+    });
+}
 
 /// Drain queued download start/done events for `id`'s Download menu to apply.
 /// Scoped to that pane — other panes' events stay queued for their own poll.
@@ -215,8 +369,8 @@ pub(crate) fn browser_download_progress(id: String) -> Vec<DownloadProgressMsg> 
     let pending: Vec<(i64, String)> = match DOWNLOAD_PENDING.lock() {
         Ok(p) => p
             .iter()
-            .filter(|(_, _, _, pane, _)| *pane == id)
-            .map(|(_, did, saved, _, _)| (*did, saved.clone()))
+            .filter(|d| d.pane_id == id)
+            .map(|d| (d.id, d.saved.clone()))
             .collect(),
         Err(_) => return Vec::new(),
     };
@@ -516,6 +670,61 @@ pub(crate) const POPUP_CLOSE_FROM_PANE_JS: &str =
 
 pub(crate) static POPUP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// Whether a popup's navigation is the `close()` redirect above.
+///
+/// WebKit hands that redirect to the navigation handler percent-encoded,
+/// `about:blank%23topics-popup-close` (measured with wry 0.57.1 on macOS 26),
+/// so the exact comparison with `POPUP_CLOSE_URL` never matched there:
+/// `window.close()` left the popup open on a white page after the login had
+/// already reached the opener. Both spellings are accepted, nothing else is.
+pub(crate) fn is_popup_close_url(url: &str) -> bool {
+    url.replace("%23", "#") == POPUP_CLOSE_URL
+}
+
+/// What a page's `window.open` becomes, for a pane and for every popup it
+/// opened: one policy, so a popup asked for by a popup behaves like one asked
+/// for by the pane.
+///
+/// A popup used to be built with no new-window handler, and wry answers a
+/// WKWebView without one with nil. A page living in a popup therefore got
+/// `null` from `window.open`, and Google Identity Services logged "Failed to
+/// open popup window ... Maybe blocked by the browser?" and stopped. Measured
+/// on 2026-12-06 with this builder in a bare tauri 2.12.5 / wry 0.57.1 app:
+/// "Sign in with Google" on login.coinbase.com opens Google's window from a
+/// pane, and returns `null` from a popup.
+///
+/// `pane_label` is the pane at the root of the chain: an open without a size,
+/// from the pane or from any popup below it, becomes a tab of that pane.
+pub(crate) fn answer_new_window(
+    app: &tauri::AppHandle,
+    pane_label: &str,
+    url: tauri::Url,
+    features: tauri::webview::NewWindowFeatures,
+) -> tauri::webview::NewWindowResponse<tauri::Wry> {
+    let scheme = url.scheme();
+    if scheme != "http" && scheme != "https" {
+        return tauri::webview::NewWindowResponse::Deny;
+    }
+    if features.size().is_some() {
+        return match open_page_popup(app, pane_label, url, features) {
+            Some(window) => tauri::webview::NewWindowResponse::Create { window },
+            None => tauri::webview::NewWindowResponse::Deny,
+        };
+    }
+    if let Some(pane) = pane_id_from_label(pane_label) {
+        if let Ok(mut v) = NEW_TAB_REQUESTS.lock() {
+            // Bounded like every other per-pane queue here: a page in a popup
+            // loop must not grow this without limit.
+            if v.len() >= NEW_TAB_QUEUE_MAX {
+                let overflow = v.len() + 1 - NEW_TAB_QUEUE_MAX;
+                v.drain(0..overflow);
+            }
+            v.push(NewTabMsg { url: url.to_string(), pane_id: pane.to_string() });
+        }
+    }
+    tauri::webview::NewWindowResponse::Deny
+}
+
 /// Un `window.open` CON dimensioni e' un popup, non una scheda: si apre come
 /// finestra vera, con la configurazione WebKit di chi l'ha chiesto, cosi'
 /// `window.open()` non torna `null` e `opener.postMessage` arriva.
@@ -526,6 +735,7 @@ pub(crate) static POPUP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::A
 /// I `_blank` senza dimensioni restano schede: e' quello che fa Chrome.
 pub(crate) fn open_page_popup(
     app: &tauri::AppHandle,
+    pane_label: &str,
     url: tauri::Url,
     features: tauri::webview::NewWindowFeatures,
 ) -> Option<tauri::WebviewWindow> {
@@ -536,6 +746,8 @@ pub(crate) fn open_page_popup(
     let title = url.host_str().unwrap_or("Topics").to_string();
     let closer = app.clone();
     let closing = label.clone();
+    let nw_app = app.clone();
+    let nw_pane = pane_label.to_string();
     // Built on `about:blank`, never on `url`: tauri skips its own navigation only
     // for that exact URL (tauri-runtime-wry, `url != "about:blank"`), and it is the
     // pattern the `on_new_window` docs show. With the real URL the shell loaded the
@@ -550,8 +762,10 @@ pub(crate) fn open_page_popup(
         .title(title)
         .window_features(features)
         .initialization_script(POPUP_CLOSE_JS)
+        // The popup answers its own page's `window.open`: see `answer_new_window`.
+        .on_new_window(move |url, features| answer_new_window(&nw_app, &nw_pane, url, features))
         .on_navigation(move |u| {
-            if u.as_str() != POPUP_CLOSE_URL {
+            if !is_popup_close_url(u.as_str()) {
                 return true;
             }
             // Mai chiudere dentro il delegate di navigazione: si rientrerebbe
@@ -1522,7 +1736,7 @@ pub(crate) fn browser_open_inner(
     // Queueing rather than emitting: the handler runs inside the UI delegate on
     // the main thread, and a Mutex push is the cheapest thing that cannot
     // re-enter WebKit mid-delegate. A window.open WITH a size is a popup, not
-    // a tab, and gets a real window that keeps its opener: `open_page_popup`.
+    // a tab, and gets a real window that keeps its opener: `answer_new_window`.
     let nw_label = label.clone();
     let nw_app = app.clone();
     // Nasce già con la sua URL: annotarla qui evita che il primo remount della
@@ -1570,29 +1784,7 @@ pub(crate) fn browser_open_inner(
                 });
             }
         })
-        .on_new_window(move |url, features| {
-            let scheme = url.scheme();
-            if (scheme == "http" || scheme == "https") && features.size().is_some() {
-                if let Some(window) = open_page_popup(&nw_app, url, features) {
-                    return tauri::webview::NewWindowResponse::Create { window };
-                }
-                return tauri::webview::NewWindowResponse::Deny;
-            }
-            if scheme == "http" || scheme == "https" {
-                if let Some(pane) = pane_id_from_label(&nw_label) {
-                    if let Ok(mut v) = NEW_TAB_REQUESTS.lock() {
-                        // Bounded like every other per-pane queue here: a page
-                        // in a popup loop must not grow this without limit.
-                        if v.len() >= NEW_TAB_QUEUE_MAX {
-                            let overflow = v.len() + 1 - NEW_TAB_QUEUE_MAX;
-                            v.drain(0..overflow);
-                        }
-                        v.push(NewTabMsg { url: url.to_string(), pane_id: pane.to_string() });
-                    }
-                }
-            }
-            tauri::webview::NewWindowResponse::Deny
-        });
+        .on_new_window(move |url, features| answer_new_window(&nw_app, &nw_label, url, features));
     // See POPUP_CLOSE_FROM_PANE_JS: the pane carries the popup's `close()`.
     #[cfg(target_os = "macos")]
     {
@@ -1672,13 +1864,23 @@ pub(crate) fn browser_open_inner(
                                     *destination = std::path::PathBuf::from(home).join("Downloads").join(name);
                                 }
                             }
-                            let saved = destination.to_string_lossy().to_string();
                             let filename = destination
                                 .file_name()
                                 .map(|n| n.to_string_lossy().to_string())
                                 .filter(|s| !s.is_empty())
                                 .unwrap_or_else(|| "download".to_string());
                             let id = DOWNLOAD_ID.fetch_add(1, Ordering::SeqCst);
+                            // See "WHY A DOWNLOAD IS STAGED": WebKit writes into a
+                            // folder of the app, the Downloads folder only receives
+                            // the finished file, off the main thread.
+                            #[cfg(target_os = "macos")]
+                            let deliver_to = tauri::Manager::path(&_webview)
+                                .app_data_dir()
+                                .ok()
+                                .and_then(|root| stage_download_destination(&download_staging_dir(&root, id), destination));
+                            #[cfg(not(target_os = "macos"))]
+                            let deliver_to: Option<std::path::PathBuf> = None;
+                            let saved = destination.to_string_lossy().to_string();
                             if let Ok(mut p) = DOWNLOAD_PENDING.lock() {
                                 // Bound the pending set: an orphaned Requested (cancelled /
                                 // redirected URL / no matching Finished) would otherwise leak
@@ -1688,58 +1890,33 @@ pub(crate) fn browser_open_inner(
                                     let overflow = p.len() - 63;
                                     p.drain(0..overflow);
                                 }
-                                p.push((url_s.clone(), id, saved.clone(), dl_pane_id.clone(), filename.clone()));
-                            }
-                            if let Ok(mut v) = DOWNLOAD_EVENTS.lock() {
-                                // Bounded like DOWNLOAD_PENDING: a pane that downloads
-                                // and closes before anyone polls its id must not leak.
-                                if v.len() >= 64 {
-                                    let overflow = v.len() - 63;
-                                    v.drain(0..overflow);
-                                }
-                                v.push(DownloadEventMsg {
-                                    kind: "start".into(),
-                                    id: id.to_string(),
-                                    url: url_s,
-                                    filename,
-                                    success: false,
-                                    state: "progressing".into(),
-                                    saved_path: saved,
+                                p.push(DownloadPending {
+                                    url: url_s.clone(),
+                                    id,
+                                    saved: saved.clone(),
                                     pane_id: dl_pane_id.clone(),
+                                    filename: filename.clone(),
+                                    deliver_to,
                                 });
                             }
+                            push_download_event(DownloadEventMsg {
+                                kind: "start".into(),
+                                id: id.to_string(),
+                                url: url_s,
+                                filename,
+                                success: false,
+                                state: "progressing".into(),
+                                saved_path: saved,
+                                note: String::new(),
+                                pane_id: dl_pane_id.clone(),
+                            });
                         }
                         DownloadEvent::Finished { url, path: _, success } => {
+                            // Off the main thread: delivering the file may wait on
+                            // the macOS permission dialog for the Downloads folder.
                             let url_s = url.to_string();
-                            let (id, saved, pane_id, name) = {
-                                let mut p = DOWNLOAD_PENDING.lock().unwrap_or_else(|e| e.into_inner());
-                                if let Some(pos) = p.iter().position(|(u, _, _, _, _)| *u == url_s) {
-                                    let (_, i, s, pid, n) = p.remove(pos);
-                                    (i, s, pid, n)
-                                } else {
-                                    (DOWNLOAD_ID.fetch_add(1, Ordering::SeqCst), String::new(), dl_pane_id.clone(), String::new())
-                                }
-                            };
-                            if let Ok(mut v) = DOWNLOAD_EVENTS.lock() {
-                                if v.len() >= 64 {
-                                    let overflow = v.len() - 63;
-                                    v.drain(0..overflow);
-                                }
-                                v.push(DownloadEventMsg {
-                                    kind: "done".into(),
-                                    // Il nome viaggia anche nel «done»: se la pane è
-                                    // stata ricreata fra i due eventi il client non ha
-                                    // più lo «start» da cui prenderlo, e una voce senza
-                                    // nome è una voce che non dice niente.
-                                    id: id.to_string(),
-                                    url: url_s,
-                                    filename: name,
-                                    success,
-                                    state: if success { "completed".into() } else { "interrupted".into() },
-                                    saved_path: saved,
-                                    pane_id,
-                                });
-                            }
+                            let pane = dl_pane_id.clone();
+                            std::thread::spawn(move || finish_download(&url_s, success, &pane));
                         }
                         _ => {}
                     }
@@ -5679,5 +5856,28 @@ mod corner_plan_tests {
     fn un_isola_senza_raggio_resta_alla_regola_della_finestra() {
         let mid = (400.0, 300.0, 200.0, 200.0);
         assert_eq!(corner_plan(mid, WIN, 16.0, 0.0, true), (0, 16.0));
+    }
+}
+
+#[cfg(test)]
+#[path = "browser_panes_download_tests.rs"]
+mod download_finish_tests;
+
+#[cfg(test)]
+mod popup_close_url_tests {
+    use super::*;
+
+    #[test]
+    fn the_close_redirect_matches_as_webkit_spells_it() {
+        // The spelling the navigation handler received, wry 0.57.1 on macOS 26.
+        assert!(is_popup_close_url("about:blank%23topics-popup-close"));
+        assert!(is_popup_close_url(POPUP_CLOSE_URL));
+    }
+
+    #[test]
+    fn no_other_page_closes_the_popup() {
+        assert!(!is_popup_close_url("about:blank"));
+        assert!(!is_popup_close_url("https://example.com/#topics-popup-close"));
+        assert!(!is_popup_close_url("https://example.com/?u=about:blank%23topics-popup-close"));
     }
 }

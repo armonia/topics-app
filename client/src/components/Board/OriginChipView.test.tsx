@@ -7,9 +7,9 @@ import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { incompleteChip } from './createdByLabel';
-import { initialBoardFilters, isPreset, taskMatchesFilters } from './taskFilter';
+import { initialBoardFilters, taskMatchesFilters } from './taskFilter';
 import type { BoardTask } from '../../lib/board';
-import { MY_WORK_PRESET, NO_FILTERS, type BoardFilters } from './constants';
+import { NO_FILTERS, type BoardFilters } from './constants';
 import { IncompleteChipView } from './IncompleteChipView';
 import { OriginChipView } from './OriginChipView';
 import { ownerChip } from './ownerChip';
@@ -112,10 +112,18 @@ describe('origin filters', () => {
   const all = [mine, board, running, jarvis, chat, cron];
   const pass = (f: Partial<BoardFilters>) => all.map((t) => taskMatchesFilters(t, { ...NO_FILTERS, ...f }, { personName: ME }));
 
-  test('«My work» keeps the person and the board, and hides what is running', () => {
-    expect(pass({ owners: [...MY_WORK_PRESET.owners], hideInProgress: true })).toEqual([true, true, false, false, false, false]);
-    expect(isPreset({ ...NO_FILTERS, owners: ['board', 'me'], hideInProgress: true }, MY_WORK_PRESET)).toBe(true);
-    expect(isPreset({ ...NO_FILTERS, owners: ['me'], hideInProgress: true }, MY_WORK_PRESET)).toBe(false);
+  test('«For you» keeps the card that asks, the person\'s own card even done, and drops the rest', () => {
+    const asks = task({ createdBy: 'agent:api', status: 'todo', humanAsk: 'ok?', waitOnPerson: { reason: 'human_ask' } } as Partial<BoardTask>);
+    const mineDone = task({ createdBy: 'human', status: 'done' });
+    const quiet = task({ createdBy: 'agent:api', status: 'todo' });
+    const forYou = { ...NO_FILTERS, forYou: true };
+    const ok = (t: BoardTask) => taskMatchesFilters(t, forYou, { personName: ME });
+    expect(ok(asks)).toBe(true);
+    expect(ok(mineDone)).toBe(true);
+    expect(ok(mine)).toBe(true);
+    expect(ok(quiet)).toBe(false);
+    expect(ok({ ...cron, status: 'todo' })).toBe(false);
+    expect(ok({ ...chat, status: 'todo' })).toBe(false);
   });
 
   test('one owner, one channel, and nothing chosen lets everything through', () => {
@@ -124,18 +132,22 @@ describe('origin filters', () => {
     expect(pass({})).toEqual([true, true, true, true, true, true]);
   });
 
-  test('a board opens on its own saved filters, else on the last preset picked, «My work» the first time', () => {
-    expect(initialBoardFilters(null, null)).toMatchObject({ owners: ['me', 'board'], hideInProgress: true });
-    expect(initialBoardFilters(null, 'all')).toMatchObject({ owners: [], hideInProgress: false });
+  test('a board opens on its own saved filters, else on the last preset picked, «For you» the first time', () => {
+    expect(initialBoardFilters(null, null)).toMatchObject({ forYou: true, owners: [], hideInProgress: false });
+    expect(initialBoardFilters(null, 'all')).toMatchObject({ forYou: false, owners: [], hideInProgress: false });
+    // The old name of the preset, saved by an earlier version, lands on «For you».
+    expect(initialBoardFilters(null, 'mine')).toMatchObject({ forYou: true });
     // Saved before the origin axes: the text stays, the preset is added once.
-    expect(initialBoardFilters(JSON.stringify({ text: 'login' }), null)).toMatchObject({ text: 'login', owners: ['me', 'board'] });
+    expect(initialBoardFilters(JSON.stringify({ text: 'login' }), null)).toMatchObject({ text: 'login', forYou: true });
     // Saved after: exactly what the person left.
-    expect(initialBoardFilters(JSON.stringify({ v: 2, owners: ['agent:gtm'], hideInProgress: false }), 'mine')).toMatchObject({ owners: ['agent:gtm'], hideInProgress: false });
-    expect(initialBoardFilters('{broken', null).owners).toEqual(['me', 'board']);
+    expect(initialBoardFilters(JSON.stringify({ v: 2, owners: ['agent:gtm'], hideInProgress: false }), 'mine')).toMatchObject({ owners: ['agent:gtm'], forYou: false });
+    // Filters saved as the old «My work» become «For you».
+    expect(initialBoardFilters(JSON.stringify({ v: 2, owners: ['me', 'board'], hideInProgress: true }), null)).toMatchObject({ forYou: true, owners: [] });
+    expect(initialBoardFilters('{broken', null).forYou).toBe(true);
   });
 
   test('«Needs you» keeps only what waits on the person', () => {
-    const asks = task({ createdBy: 'agent:api', status: 'todo', humanAsk: 'ok?' } as Partial<BoardTask>);
+    const asks = task({ createdBy: 'agent:api', status: 'todo', humanAsk: 'ok?', waitOnPerson: { reason: 'human_ask' } } as Partial<BoardTask>);
     const queued = task({ createdBy: 'agent:api', status: 'todo' });
     expect(taskMatchesFilters(asks, { ...NO_FILTERS, needsMe: true }, { personName: ME })).toBe(true);
     expect(taskMatchesFilters(queued, { ...NO_FILTERS, needsMe: true }, { personName: ME })).toBe(false);

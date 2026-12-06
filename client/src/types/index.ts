@@ -222,6 +222,12 @@ export interface ChatRequest {
    * non rispedire. Con la chiave si rispedisce sempre, e decide il server.
    */
   clientMessageId?: string;
+  /**
+   * Who started this send: `composer` = a message the person typed by hand in the
+   * app. The server asks the saving-phase question (`services/saving-hold.ts`) only
+   * for this mark; every other sender (wake, cron, channel, agent) leaves it out.
+   */
+  origin?: 'composer';
 }
 
 // ============ Providers ============
@@ -558,14 +564,6 @@ export interface WSStreamThinkingChunkMessage extends WSFrameRow {
   type: 'stream:thinking_chunk';
   sessionKey: string;
   content: string;
-}
-/** A reasoning sentence translated into the chat language (`shared/ws-outbound.ts`). */
-export interface WSStreamReasoningTranslationMessage {
-  type: 'stream:reasoning_translation';
-  sessionKey: string;
-  index: number;
-  source: string;
-  text: string;
 }
 export interface WSStreamThinkingEndMessage {
   type: 'stream:thinking_end';
@@ -1302,7 +1300,6 @@ export type WSMessage =
   | WSStreamEndMessage
   | WSStreamThinkingStartMessage
   | WSStreamThinkingChunkMessage
-  | WSStreamReasoningTranslationMessage
   | WSStreamThinkingEndMessage
   | WSStreamContentChunkMessage
   | WSStreamToolCallMessage

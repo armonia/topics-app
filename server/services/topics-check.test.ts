@@ -176,11 +176,12 @@ describe("cards voice", () => {
     const e = db(); machine(e, "pc", "offline", 4, iso(NOW + 1000)); spread(e, 1, "pc");
     expect(sampleTopics(e, NOW).moves[0]?.silent).toBe(false);
   });
-  test("a card with a turn in flight is not stuck, however quiet", () => {
+  test("a working card with no open run is a signal in the cards voice once it is quiet; a card with its run open is not", () => {
     const a = db(); card(a, "w", "in_progress", 3 * H, { dispatchState: "working" });
     const b = db(); card(b, "r", "in_progress", 3 * H, { nodeRunOpen: true });
     const c = db(); card(c, "q", "in_progress", 3 * H);
-    expect(cards([sampleTopics(a, NOW)]).red).toBe(false);
+    expect(cards([sampleTopics(a, NOW)]).red).toBe(true);
+    expect(cards([sampleTopics(a, NOW)]).detail).toContain("1 card ferme");
     expect(cards([sampleTopics(b, NOW)]).red).toBe(false);
     expect(cards([sampleTopics(c, NOW)]).red).toBe(true);
   });
@@ -419,7 +420,7 @@ describe("the board's states, as the dispatcher writes them (second review, poin
     card(d, "dad", "review", 5 * H);
     card(d, "kid", "todo", 5 * H); set(d, "kid", { parent_task_id: "dad" });
     card(d, "lost", "todo", 5 * H); set(d, "lost", { project_id: "_none" });
-    expect(causes(d)).toEqual([["tries", "attempts"], ["kid", "parent-review"], ["lost", "no-project"]]);
+    expect(causes(d)).toEqual([["tries", "attempts"], ["kid", "parent-idle"], ["lost", "no-project"]]);
   });
   test("H: a machine block names spend or disk, and the load is a wait", () => {
     const at = (block: Parameters<typeof setDispatchBlock>[0]) => {
@@ -545,13 +546,14 @@ describe("the third review: hours of a parked chain, heavy holds, and what is no
     statusEvent(d, "c", "todo→in_progress", NOW - 3 * H);
     expect(stuckOf(d)).toEqual([["c", "unknown", 3]]);
   });
-  test("minor: in progress, an idle card is counted, a working one only with an open run (both halves of the age gate)", () => {
+  test("minor: in progress, an idle card is counted, and a working card with no open run is counted as working-idle (the voice shows it, the cure leaves it)", () => {
     const d = db();
     machine(d, "n", "online", 4, iso(NOW - H));
     card(d, "idle", "in_progress", 5 * H);
     card(d, "busy", "in_progress", 5 * H, { dispatchState: "working" });
     card(d, "run", "in_progress", 5 * H, { dispatchState: "working", machineId: "n", nodeRunOpen: true });
-    expect(stuckOf(d)).toEqual([["idle", "unknown", 5], ["run", "hung-node", 5]]);
+    const byId = (rows: unknown[][]) => [...rows].sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    expect(byId(stuckOf(d))).toEqual(byId([["idle", "unknown", 5], ["busy", "working-idle", 5], ["run", "hung-node", 5]]));
   });
   test("minor: in progress with no reason, no parent and nobody on it is unknown (the last branch of G)", () => {
     // A start that never became a turn: the board reads no queue reason on it.

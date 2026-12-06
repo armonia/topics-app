@@ -218,22 +218,34 @@ describe("what waits for the person, and the header state", () => {
     db.query(`INSERT INTO task_comments (id, task_id, author, content, created_at) VALUES (?,?,?,?,?)`)
       .run(crypto.randomUUID(), taskId, author, content, iso(0));
 
-  test("needsYou: review, open question, «aspetta: attilio», human_ask; nothing for done or the CI column", () => {
-    task("rev", { status: "review" });
-    task("ci", { status: "review" }); db.query(`UPDATE tasks SET stage = 'ci' WHERE id = 'ci'`).run();
-    task("ask", { status: "in_progress" }); comment("ask", "Prima di andare avanti:\n```question\nUso Postgres o SQLite?\n- Postgres\n- SQLite\n```");
-    task("answered"); comment("answered", "```question\nVa bene?\n- sì\n```"); comment("answered", "sì", "user");
-    task("waits", { status: "backlog" }); db.query(`UPDATE tasks SET description = ? WHERE id = 'waits'`).run("Piano.\naspetta: attilio — l'elenco è completo?");
-    task("human", { status: "review" }); db.query(`UPDATE tasks SET human_ask = 'Ti piace il colore?' WHERE id = 'human'`).run();
-    task("closed", { status: "done" }); db.query(`UPDATE tasks SET description = 'aspetta: attilio' WHERE id = 'closed'`).run();
-    comment("closed", "```question\nE questa?\n```");
-    const p = buildPlan(db, { now: T0 }).projects[0]!;
-    const by = Object.fromEntries(p.needsYou.map((n) => [n.taskId, n]));
-    expect(Object.keys(by).sort()).toEqual(["ask", "human", "rev", "waits"]);
-    expect(by.rev!.reason).toBe("review");
-    expect(by.ask).toMatchObject({ reason: "question", detail: "Uso Postgres o SQLite?" });
-    expect(by.waits).toMatchObject({ reason: "waits", detail: "l'elenco è completo?" });
-    expect(by.human).toMatchObject({ reason: "human_ask", detail: "Ti piace il colore?" });
+  /** The project ids in the Plan's order, for a set of one-card projects. */
+  const orderOf = (ownerNames: string[] = []) => buildPlan(db, { now: T0, ownerNames }).projects.map((p) => p.projectId);
+
+  test("a project is lifted by what waits for a person: a review, an open question, a human_ask; not by a done card, the CI column or an answered question", () => {
+    task("rev", { project_id: "pa-review", status: "review" });
+    task("ci", { project_id: "pb-ci", status: "review" }); db.query(`UPDATE tasks SET stage = 'ci' WHERE id = 'ci'`).run();
+    task("ask", { project_id: "pc-question", status: "in_progress" }); comment("ask", "Prima di andare avanti:\n```question\nUso Postgres o SQLite?\n- Postgres\n- SQLite\n```");
+    task("answered", { project_id: "pd-answered" }); comment("answered", "```question\nVa bene?\n- sì\n```"); comment("answered", "sì", "user");
+    task("human", { project_id: "pe-human", status: "in_progress" }); db.query(`UPDATE tasks SET human_ask = 'Ti piace il colore?' WHERE id = 'human'`).run();
+    task("closed", { project_id: "pf-closed", status: "done" }); comment("closed", "```question\nE questa?\n```");
+    // A project with only a done card is history: it is not listed at all.
+    expect(orderOf()).toEqual(["pa-review", "pc-question", "pe-human", "pb-ci", "pd-answered"]);
+  });
+
+  test("a waits line lifts the project only for an owner named in the setting", () => {
+    task("waits", { project_id: "pw-waits", status: "backlog" });
+    db.query(`UPDATE tasks SET description = ? WHERE id = 'waits'`).run("Piano.\naspetta: dora — l'elenco è completo?");
+    task("plain", { project_id: "pa-plain", status: "backlog" });
+    // No owner named (the default): the line names nobody, the order is by name.
+    expect(orderOf()).toEqual(["pa-plain", "pw-waits"]);
+    expect(orderOf(["Dora"])).toEqual(["pw-waits", "pa-plain"]);
+  });
+
+  test("a project whose only card is parked for a machine cause is not lifted; one parked for a wait that ran out is", () => {
+    task("failed", { project_id: "pa-failed", status: "backlog" }); set("failed", { dispatch_state: "failed", dispatch_error: "CLI exited 1" });
+    task("blocked", { project_id: "pb-blocked", status: "backlog" }); set("blocked", { dispatch_state: "blocked", dispatch_error: "no worktree" });
+    task("waited", { project_id: "pz-waited", status: "backlog" }); set("waited", { dispatch_state: "waited_out" });
+    expect(orderOf()).toEqual(["pz-waited", "pa-failed", "pb-blocked"]);
   });
 
   test("activity: working as soon as one card is in progress, else the prevailing state", () => {
@@ -260,8 +272,8 @@ describe("what waits for the person, and the header state", () => {
     task("f", { project_id: "zwait", status: "review" });
     const projects = buildPlan(db, { now: T0 }).projects;
     expect(projects.map((p) => p.projectId)).toEqual(["needs", "zwait", "busy", "idle"]);
-    expect(projects.map((p) => [p.projectId, p.needsYou.length > 0, p.activity.state === "working"]))
-      .toEqual([["needs", true, false], ["zwait", true, false], ["busy", false, true], ["idle", false, false]]);
+    expect(projects.map((p) => [p.projectId, p.activity.state === "working"]))
+      .toEqual([["needs", false], ["zwait", false], ["busy", true], ["idle", false]]);
   });
 
   test("a project nobody registered is named from its id: the folder of a path, the slug without its hash, a sentence for a code", () => {
@@ -328,11 +340,5 @@ describe("counts and states with the Kanban's rules", () => {
     expect(ms!.tasks[0]!.children!.map((c) => c.id)).toEqual(["k1", "k2", "k3"]);
     expect(ot!.tasks).toHaveLength(0);
     expect(ot!.progress.total).toBe(1);
-  });
-
-  test("a parked backlog card waits for the person", () => {
-    task("stuck", { status: "backlog" }); set("stuck", { dispatch_state: "failed", dispatch_error: "CLI exited 1" });
-    const p = buildPlan(db, { now: T0 }).projects[0]!;
-    expect(p.needsYou).toEqual([{ taskId: "stuck", text: "card stuck", reason: "parked", detail: "CLI exited 1" }]);
   });
 });

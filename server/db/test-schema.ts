@@ -228,7 +228,11 @@ export const TASKS_DDL = `CREATE TABLE IF NOT EXISTS tasks (
   ci_rerun_tries INTEGER NOT NULL DEFAULT 0,
   ci_rerun_at INTEGER NOT NULL DEFAULT 0,
   -- 20261129120000: when the brief of that run was cut.
-  node_run_briefed_at TEXT
+  node_run_briefed_at TEXT,
+  human_ask_class TEXT,
+  ai_review_person_commit TEXT,
+  -- 20261204152558: what the card needs from the machine that runs it (MACHINE-20), NULL = undeclared.
+  requires TEXT
 )`;
 
 /**
@@ -319,7 +323,11 @@ export const APP_SETTINGS_DDL = `CREATE TABLE IF NOT EXISTS app_settings (
   worktree_quarantine_days INTEGER,
   command_max_minutes INTEGER,
   time_zone TEXT,
-  task_subagent_model TEXT
+  task_subagent_model TEXT,
+  owner_names_json TEXT,
+  reserved_ask_classes_json TEXT,
+  dock_count TEXT,
+  finished_seen_after_hours INTEGER
 );
 INSERT OR IGNORE INTO app_settings (id, auto_dispatch) VALUES (1, 0);`;
 

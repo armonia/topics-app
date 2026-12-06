@@ -19,7 +19,9 @@
  * che nessuno ha chiesto.
  */
 import { TASK_STATUSES } from "../../shared/board";
+import { ASK_CLASSES, askClassRefusal, parseAskClass, type AskClass } from "../../shared/ask-class";
 import type { UpdateTaskPatch } from "../services/tasks";
+import { parseRequires } from "../services/machine-capabilities";
 
 /**
  * I DOMINI CHIUSI, detti a parole, in un posto solo.
@@ -57,6 +59,13 @@ function kindOf(raw: unknown): string {
 const asString = (raw: unknown): FieldRead =>
   typeof raw === "string" ? ok(raw) : no(`atteso string, ricevuto ${kindOf(raw)}`);
 
+/** A class of `human_ask` (`shared/ask-class.ts`), or null to clear it. */
+const asAskClassOrNull = (raw: unknown): FieldRead => {
+  if (raw === null) return ok(null);
+  const cls = parseAskClass(raw);
+  return cls ? ok(cls) : no(`expected one of: ${ASK_CLASSES.join(", ")}`);
+};
+
 /** Titolo: una stringa che non sia bianca. Un titolo vuoto cancellerebbe la card. */
 const asTitle = (raw: unknown): FieldRead =>
   typeof raw !== "string" ? no(`atteso string, ricevuto ${kindOf(raw)}`)
@@ -76,6 +85,12 @@ const asNumber = (raw: unknown): FieldRead =>
 
 const asBoolean = (raw: unknown): FieldRead =>
   typeof raw === "boolean" ? ok(raw) : no(`atteso boolean, ricevuto ${kindOf(raw)}`);
+
+/** MACHINE-20: a list of capability tokens, or null to go back to undeclared. */
+const asRequires = (raw: unknown): FieldRead => {
+  const parsed = parseRequires(raw);
+  return parsed.ok ? ok(parsed.value) : no(parsed.error);
+};
 
 /** AICTRL-01: null clears back to "never set explicitly". */
 const asBooleanOrNull = (raw: unknown): FieldRead =>
@@ -192,6 +207,7 @@ const HUMAN_FIELDS: Record<string, FieldSpec> = {
   blockedByTaskId: { to: "blockedByTaskId", read: asRefOrNull },
   reuseBlockerContext: { to: "reuseBlockerContext", read: asBoolean },
   planFirst: { to: "planFirst", read: asBoolean },
+  requires: { to: "requires", read: asRequires },
   parentTaskId: { to: "parentTaskId", read: asRefOrNull },
   parent_task_id: { to: "parentTaskId", read: asRefOrNull },
   // Only on an ARCHIVED done card: the service refuses it anywhere else
@@ -203,6 +219,8 @@ const HUMAN_FIELDS: Record<string, FieldSpec> = {
   stage: { to: "stage", read: asStringOrNull },
   humanAsk: { to: "humanAsk", read: asStringOrNull },
   human_ask: { to: "humanAsk", read: asStringOrNull },
+  humanAskClass: { to: "humanAskClass", read: asAskClassOrNull },
+  human_ask_class: { to: "humanAskClass", read: asAskClassOrNull },
 };
 
 /**
@@ -236,12 +254,16 @@ const AGENT_FIELDS: Record<string, FieldSpec> = {
   stage: { to: "stage", read: asStringOrNull },
   humanAsk: { to: "humanAsk", read: asStringOrNull },
   human_ask: { to: "humanAsk", read: asStringOrNull },
+  humanAskClass: { to: "humanAskClass", read: asAskClassOrNull },
+  human_ask_class: { to: "humanAskClass", read: asAskClassOrNull },
   // The one exception to the narrower agent surface above: a future step is a
   // card wired with `blockedByTaskId`, never a promise in a comment
   // (`buildKickoff`, docs/board-protocol.md). Without this an agent could
   // create the dependent card but never attach the link after the fact
   // (review feedback, 26/11, point 4).
   blockedByTaskId: { to: "blockedByTaskId", read: asRefOrNull },
+  // What the card needs from the machine (MACHINE-20): the agent that framed the work declares it.
+  requires: { to: "requires", read: asRequires },
 };
 
 const PREVIEW_KEYS = ["previewImage", "preview_image"];
@@ -275,12 +297,14 @@ const REDIRECTED: Record<string, string> = {
  * Legge il body di una PATCH sul task. `readPreview` arriva dalla rotta perché
  * l'anteprima ha due cancelli che vivono lì (allowlist dei path e tipo
  * mostrabile): qui interessa solo che un path rifiutato diventi un errore
- * NOMINATO invece di sparire.
+ * NOMINATO invece di sparire. With `reservedAskClasses` (a setting) set, a
+ * `human_ask` without a valid class is a 400.
  */
 export function parseTaskPatch(
   body: unknown,
   scope: PatchScope,
   readPreview: (raw: unknown) => FieldRead,
+  reservedAskClasses: readonly AskClass[] = [],
 ): ParsedTaskPatch {
   if (body === null || typeof body !== "object" || Array.isArray(body)) {
     return { ok: false, errors: [{ field: "body", reason: `expected a JSON object, got ${kindOf(body)}` }] };
@@ -310,6 +334,8 @@ export function parseTaskPatch(
     else errors.push({ field: key, reason: read.reason });
   }
 
+  const noClass = askClassRefusal(patch.humanAsk, patch.humanAskClass, reservedAskClasses);
+  if (noClass) errors.push({ field: "human_ask_class", reason: noClass });
   if (errors.length) return { ok: false, errors };
   return { ok: true, patch: patch as UpdateTaskPatch };
 }

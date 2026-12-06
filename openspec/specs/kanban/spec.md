@@ -6243,3 +6243,22 @@ When the meter takes a checkout on a node delivery, the router SHALL open it on 
 - **GIVEN** a node delivery whose commit is an ancestor of the realigned tip
 - **WHEN** the router builds the delivery checkout
 - **THEN** it SHALL open the checkout with the handed-in open on the row commit, ask whether the commit is an ancestor of the tip in that order, and re-attach the checkout to the tip
+
+### Requirement: BOARD-DEFER-01 — Cards that cannot move yet sink to the foot of their column
+
+In Backlog and Todo, a card whose wake or schedule time is more than 24 h away, or that is blocked by a card still open, SHALL stay in its column, visible, after every card that can move. Its chip says why. No card is hidden in a closed row and there is no horizon setting.
+
+#### Scenario: Far schedule or open blocker sinks
+- **GIVEN** a todo card scheduled 48 h ahead and another blocked by an open card
+- **WHEN** the column renders
+- **THEN** both are drawn after the cards that can move, and a card blocked by a done or archived card keeps its place
+
+
+### Requirement: KANBAN-OTHER-BY-PROJECT-01 — Processes outside Topics' trees are attributed to a project by cwd
+
+The fleet summary SHALL attribute processes that sit outside every Topics-owned tree (dev servers, headless browsers, scripts) to the project whose directory holds their cwd, and `GET /api/system/dispatch-capacity` SHALL expose them as `otherByProject` with cores, MB and process count per project. This is measurement only: nothing is throttled or killed.
+
+#### Scenario: other processes pinned by cwd
+- **GIVEN** heavy processes outside the Topics trees with a cwd inside a project
+- **WHEN** the fleet is summarized
+- **THEN** `otherByProject` SHALL list that project with their summed cores, MB and process count, and small idle processes SHALL be skipped

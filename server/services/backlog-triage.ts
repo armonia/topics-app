@@ -6,12 +6,21 @@
  *    blocks it, and it still applies. Moving it costs nothing by itself: the
  *    dispatcher's own brakes (spend cap, memory brake) decide when it runs.
  *  - `ask`: it needs a person (spend, anything public, anything irreversible,
- *    real people's data, visual taste). The card goes to `review` with the
- *    question and the options, where a person reads it, not buried in a thread.
+ *    real people's data, visual taste). The card does NOT move: it stays in the
+ *    backlog with a one-line "needs a person" comment (the person's decisions
+ *    already reach them through another channel, so a status move would only
+ *    fight it), and the park rule never archives it.
  *  - `done`: it was already done. It closes ONLY with a proof (a commit that is
  *    on the main branch, or the id of a finished card) that the code found AND
  *    a second model confirmed. Without both, the card stays.
  *  - `stay`: blocked, or an idea that is not ready, with the reason in a line.
+ *
+ * The backlog is not a parking lot. A card that stays with no open blocker and
+ * nothing in its thread for `PARK_LIMIT_DAYS` is archived (restorable): the
+ * decision is the code's, on facts of the database, never the model's. Cards
+ * that already said when or who are left alone: a `wake_at` (it comes back by
+ * itself on that day) or a channel that owns it (`channel_topic_id`: the agent
+ * of that channel moves it, the board does not).
  *
  * Off by default (`board_settings.backlog_triage`). Nothing here names a person,
  * a machine or a path: the repo path of a board comes from its project row.
@@ -30,6 +39,9 @@ const MODEL_TIMEOUT_MS = 120_000;
 const CHECK_EVERY_MS = 10 * 60_000;
 /** The two slots of the day, as local hours. */
 const TRIAGE_HOURS = [7, 19] as const;
+/** A `stay` card with no blocker and a silent thread for this long is archived. */
+const PARK_LIMIT_DAYS = 14;
+const DAY_MS = 86_400_000;
 /** The cheap tier for the sorting; the check of a proof asks the provider's own default, a different model. */
 const CHEAP_MODEL: Record<string, string> = { "claude-code": "claude-haiku-4-5" };
 
@@ -41,9 +53,8 @@ export interface TriageVerdict {
   action: TriageAction;
   /** One line: why the card goes where it goes. */
   reason: string;
-  /** `ask`: the question for the person and the options, the recommended one first. */
+  /** `ask`: the question for the person, one line. */
   question?: string;
-  options?: string[];
   /** `done`: `commit:<sha>` or `card:<id>`. */
   proof?: string;
 }
@@ -56,9 +67,13 @@ interface TriageCard {
   blockedBy: string | null;
   /** A step of another card: it keeps its parent when it moves. */
   parentTaskId: string | null;
+  /** True when this triage already wrote its "needs a person" line: the card waits for a person, it is not parked. */
+  waitsForPerson: number;
+  /** The last sign of life: the card's birth or the newest line of its thread not written by this triage. */
+  quietSince: string;
 }
 
-export interface TriageReport { todo: number; ask: number; done: number; stay: number }
+export interface TriageReport { todo: number; ask: number; done: number; stay: number; archived: number }
 
 export interface TriageDeps {
   now?: () => number;
@@ -73,7 +88,7 @@ export interface TriageDeps {
   hasSecondModel?: () => boolean;
 }
 
-type Svc = Pick<TaskService, "update" | "addComment">;
+type Svc = Pick<TaskService, "update" | "addComment" | "archive">;
 
 const BY = "backlog-triage";
 
@@ -98,20 +113,60 @@ export function parseVerdicts(answer: string): TriageVerdict[] {
     out.push({
       id: r.id, action: r.action as TriageAction, reason: String(r.reason ?? "").slice(0, 240),
       question: typeof r.question === "string" ? r.question : undefined,
-      options: Array.isArray(r.options) ? r.options.map(String).filter(Boolean) : undefined,
       proof: typeof r.proof === "string" ? r.proof.trim() : undefined,
     });
   }
   return out;
 }
 
-function buildTriagePrompt(cards: TriageCard[]): string {
+/** The board's language; empty means the installation's own, Italian. */
+const DEFAULT_LANGUAGE = "Italian";
+
+/** Every line the service writes into a card, per language. */
+const PHRASES = {
+  it: {
+    needsPerson: "Serve una persona: ",
+    alreadyDone: (proof: string, reason: string) => `Già fatto. Prova: ${proof}. ${reason}`,
+    stays: (reason: string) => `Resta in backlog: ${reason || "non ancora pronta"}`,
+    workable: "fattibile da un agente",
+    doneStatus: "già fatto, prova verificata",
+    blockedBy: (id: string) => `bloccata da una card aperta (${id})`,
+    looksDone: "sembra fatta ma senza prova verificata",
+    noQuestion: "serve una persona ma non è stata scritta nessuna domanda",
+    archived: (days: number, reason: string) => `Archiviata: ${days} giorni in backlog senza blocco, senza data di ritorno e senza proprietario${reason ? ` (${reason})` : ""}. Ripristinala dall'archivio della board quando è pronta.`,
+  },
+  en: {
+    needsPerson: "Needs a person: ",
+    alreadyDone: (proof: string, reason: string) => `Already done. Proof: ${proof}. ${reason}`,
+    stays: (reason: string) => `Stays in the backlog: ${reason || "not ready"}`,
+    workable: "workable by an agent",
+    doneStatus: "already done, proof verified",
+    blockedBy: (id: string) => `blocked by an open card (${id})`,
+    looksDone: "looks done but no verified proof",
+    noQuestion: "needs a person but no question was written",
+    archived: (days: number, reason: string) => `Archived: ${days} days in the backlog with no blocker, no wake date and no owner${reason ? ` (${reason})` : ""}. Restore it from the board archive when it is ready.`,
+  },
+};
+type Phrases = typeof PHRASES.it;
+
+/** The lines in the board's language. Italian when empty or auto (the installation's own); English for any other language, since only these two are written. */
+function phrasesFor(language: string): Phrases {
+  const l = language.trim().toLowerCase();
+  if (!l || l === "auto" || l === "inherit" || l === "it" || l.startsWith("ital")) return PHRASES.it;
+  return PHRASES.en;
+}
+
+/** Every prefix a "needs a person" line can carry, in any language: the waiting check must find them all. */
+const NEEDS_PERSON_PREFIXES = [PHRASES.it.needsPerson, PHRASES.en.needsPerson];
+
+function buildTriagePrompt(cards: TriageCard[], language: string): string {
   const lines = cards.map((c) => `- id ${c.id} | created ${c.createdAt.slice(0, 10)} | ${c.blockedBy ? `blocked by open card ${c.blockedBy} | ` : ""}${c.parentTaskId ? "subtask | " : ""}${c.text}${c.description ? ` :: ${c.description.slice(0, 500).replace(/\s+/g, " ")}` : ""}`);
   return [
     "You sort the backlog cards of a task board. For EACH card below answer with one JSON object; reply with ONE JSON array and nothing else.",
-    'Fields: {"id": string, "action": "todo"|"ask"|"done"|"stay", "reason": one line, "question": string, "options": string[], "proof": string}.',
+    'Fields: {"id": string, "action": "todo"|"ask"|"done"|"stay", "reason": one line, "question": string, "proof": string}.',
+    `Write \`reason\` and \`question\` in ${language}.`,
     "- todo: an agent can do it with no decision from a person, no open card blocks it, and it still applies today.",
-    "- ask: it needs a person (spend, anything public, anything irreversible, real people's data, visual taste). Give `question` (one line) and `options` (2 to 4, the recommended first).",
+    "- ask: it needs a person: spend, anything public, anything irreversible, real people's data, visual taste. Give `question` (one line). A technical choice (which approach, which design, whether to publish a probe) is NOT ask: an agent decides it, so it is todo.",
     "- done: it was already done. `proof` is REQUIRED: `commit:<sha>` of a commit on the main branch or `card:<id>` of the finished card that did it. No proof you can name means stay, not done.",
     "- A card whose blocker is already done is NOT blocked: it does not wake up by itself, so it is todo like any other workable card. A subtask is sorted like any card, and keeps its parent.",
     "- stay: blocked by an open card, or an idea that is not ready. `reason` says which.",
@@ -176,22 +231,33 @@ async function proofHolds(db: Database, boardId: string, card: TriageCard, v: Tr
   return /^\s*yes\b/i.test(answer);
 }
 
-function apply(svc: Svc, taskId: string, action: TriageAction, reason: string, v: TriageVerdict): void {
+function apply(svc: Svc, taskId: string, action: TriageAction, reason: string, v: TriageVerdict, p: Phrases): void {
   if (action === "todo") {
     // A subtask keeps its parent: the card keeps its structure.
-    svc.update({ taskId, actor: "agent", by: BY, patch: { status: "todo" }, statusReason: reason || "workable by an agent" });
+    svc.update({ taskId, actor: "agent", by: BY, patch: { status: "todo" }, statusReason: reason || p.workable });
   } else if (action === "ask") {
-    // The question goes to the thread once, with its options, and the card is handed over with the system
-    // signature, not through the agent delivery gate: no summary, no approval row, no "unreadable delivery" warning.
-    svc.addComment({ taskId, author: BY, content: v.question!, questionOptions: v.options });
-    svc.update({ taskId, actor: "agent", by: BY, patch: { status: "review", humanAsk: v.question! }, statusReason: reason || "needs a person", systemAction: { reason: "backlog_triage" } });
+    // No status move: the card stays where it is, with one line saying a person is needed.
+    svc.addComment({ taskId, author: BY, kind: "service", once: true, content: `${p.needsPerson}${v.question}` });
   } else if (action === "done") {
     // A system closes a card only with its verified proof, and the proof is in the comment right before.
-    svc.addComment({ taskId, author: BY, kind: "service", content: `Already done. Proof: ${v.proof}. ${reason}` });
-    svc.update({ taskId, actor: "agent", by: BY, patch: { status: "done" }, statusReason: "already done, proof verified", systemAction: { reason: "backlog_triage", closeProof: v.proof! } });
+    svc.addComment({ taskId, author: BY, kind: "service", content: p.alreadyDone(v.proof!, reason) });
+    svc.update({ taskId, actor: "agent", by: BY, patch: { status: "done" }, statusReason: p.doneStatus, systemAction: { reason: "backlog_triage", closeProof: v.proof! } });
   } else {
-    svc.addComment({ taskId, author: BY, kind: "service", once: true, content: `Stays in the backlog: ${reason || "not ready"}` });
+    svc.addComment({ taskId, author: BY, kind: "service", once: true, content: p.stays(reason) });
   }
+}
+
+/** Not ready, nothing blocks it, and nobody wrote in its thread for `PARK_LIMIT_DAYS`. */
+function isParked(card: TriageCard, now: number): boolean {
+  if (card.blockedBy || card.waitsForPerson) return false;
+  const last = Date.parse(card.quietSince);
+  return Number.isFinite(last) && now - last >= PARK_LIMIT_DAYS * DAY_MS;
+}
+
+/** Archive first: if it refuses (a live card depends on this one), nothing is written and the card stays. */
+function archiveParked(svc: Svc, card: TriageCard, reason: string, p: Phrases): void {
+  svc.archive({ taskId: card.id });
+  svc.addComment({ taskId: card.id, author: BY, kind: "service", content: p.archived(PARK_LIMIT_DAYS, reason) });
 }
 
 /** Sorts one board's backlog. Returns what moved; a model that cannot be asked leaves the cards where they are. */
@@ -199,19 +265,26 @@ export async function triageBoard(db: Database, svc: Svc, boardId: string, deps:
   const ask = deps.ask ?? makeTriageAsk();
   const commitOnMain = deps.commitOnMain ?? defaultCommitOnMain(db);
   const hasSecondModel = deps.hasSecondModel ?? (deps.ask ? () => true : () => providerHasSecondModel());
-  const report: TriageReport = { todo: 0, ask: 0, done: 0, stay: 0 };
+  const now = (deps.now ?? Date.now)();
+  const language = (db.query("SELECT language FROM board_settings WHERE project_id = ?").get(boardId) as { language: string | null } | null)?.language?.trim() || DEFAULT_LANGUAGE;
+  const p = phrasesFor(language);
+  const report: TriageReport = { todo: 0, ask: 0, done: 0, stay: 0, archived: 0 };
+  // A card with a wake date or an owning channel already said when or who: the triage does not touch it.
   const rows = db.query(
     `SELECT t.id, t.text, t.description, t.created_at AS createdAt,
-            (SELECT b.id FROM tasks b WHERE b.id = t.blocked_by_task_id AND b.status != 'done' AND b.archived = 0) AS blockedBy, t.parent_task_id AS parentTaskId
+            (SELECT b.id FROM tasks b WHERE b.id = t.blocked_by_task_id AND b.status != 'done' AND b.archived = 0) AS blockedBy, t.parent_task_id AS parentTaskId,
+            EXISTS (SELECT 1 FROM task_comments w WHERE w.task_id = t.id AND w.author = ? AND (w.content LIKE ? OR w.content LIKE ?)) AS waitsForPerson,
+            MAX(t.created_at, COALESCE((SELECT MAX(c.created_at) FROM task_comments c WHERE c.task_id = t.id AND c.author != ?), '')) AS quietSince
        FROM tasks t WHERE t.project_id = ? AND t.status = 'backlog' AND t.archived = 0
+        AND t.wake_at IS NULL AND t.channel_topic_id IS NULL
       ORDER BY t.created_at ASC LIMIT ?`,
-  ).all(boardId, MAX_CARDS_PER_BOARD) as TriageCard[];
+  ).all(BY, `${NEEDS_PERSON_PREFIXES[0]}%`, `${NEEDS_PERSON_PREFIXES[1]}%`, BY, boardId, MAX_CARDS_PER_BOARD) as TriageCard[];
 
   for (let i = 0; i < rows.length; i += BATCH_SIZE) {
     const batch = rows.slice(i, i + BATCH_SIZE);
     const byId = new Map(batch.map((c) => [c.id, c]));
     let verdicts: TriageVerdict[];
-    try { verdicts = parseVerdicts(await ask(buildTriagePrompt(batch), "triage")); } catch { continue; }
+    try { verdicts = parseVerdicts(await ask(buildTriagePrompt(batch, language), "triage")); } catch { continue; }
     for (const v of verdicts) {
       const card = byId.get(v.id);
       if (!card) continue;
@@ -219,12 +292,17 @@ export async function triageBoard(db: Database, svc: Svc, boardId: string, deps:
         let action = v.action;
         let reason = v.reason;
         // A blocker still open is a fact of the database, not something the model may overrule.
-        if (action === "todo" && card.blockedBy) { action = "stay"; reason = `blocked by an open card (${card.blockedBy.slice(0, 8)})`; }
+        if (action === "todo" && card.blockedBy) { action = "stay"; reason = p.blockedBy(card.blockedBy.slice(0, 8)); }
         if (action === "done" && !(await proofHolds(db, boardId, card, v, { ask, commitOnMain, hasSecondModel }))) {
-          action = "stay"; reason = "looks done but no verified proof";
+          action = "stay"; reason = p.looksDone;
         }
-        if (action === "ask" && !(v.question && v.options?.length)) { action = "stay"; reason = reason || "needs a person but no question was written"; }
-        apply(svc, card.id, action, reason, v);
+        if (action === "ask" && !v.question) { action = "stay"; reason = reason || p.noQuestion; }
+        if (action === "stay" && isParked(card, now)) {
+          archiveParked(svc, card, reason, p);
+          report.archived++;
+          continue;
+        }
+        apply(svc, card.id, action, reason, v, p);
         report[action]++;
       } catch (e) {
         console.warn("[backlog-triage] card skipped:", card.id, e instanceof Error ? e.message : e);

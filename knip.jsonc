@@ -49,6 +49,8 @@
         // it picks between being the server and being the ai-bridge daemon.
         "server/sidecar-entry.ts!",
         "server/ai-bridge.mjs!", // spawned as a detached daemon
+        "scripts/replay-automation-gate.ts!", // run by hand: bun run scripts/replay-automation-gate.ts <db-copy>
+        "scripts/replay-scheduled-review.ts!", // run by hand: bun run scripts/replay-scheduled-review.ts <db-copy> --days 14 --sample 40
         "scripts/mail-adapters/gmail-gws.ts!", // the reference mailbox adapter: a command the person writes in the mailbox setting
         "server/pty-bridge.mjs!", // idem
         "server/lib/serial-queue-survivor.ts", // spawned as a child process by serial-queue.test.ts
@@ -79,6 +81,7 @@
         // command - but its publishing rules live next to it in
         // `build-client-publish.ts`, which its test does import.
         "scripts/backfill-card-channel.ts", // lancio a mano: bun run scripts/backfill-card-channel.ts [--apply] (collega le card aperte al canale di Jarvis)
+        "scripts/guard-recursive-grep.ts!", // agent CLI PreToolUse hook: bun run scripts/guard-recursive-grep.ts (exit 2 on a recursive grep over 1 GB)
         "scripts/backfill-agent-account.ts", // lancio a mano: bun run scripts/backfill-agent-account.ts <id>=<account> [--apply] (dichiara l'account di un agente senza riavviare la migrazione automatica)
         "scripts/migrate-principal-soul.ts", // lancio a mano: bun run scripts/migrate-principal-soul.ts <agentId> [--keep "<heading>"] [--apply] (sposta le direttive dal SOUL dell agente principale allo strato utente)
         "scripts/perdite.ts", // run by hand: bun scripts/perdite.ts --db data/topics.db (what the lifecycle lost, read-only; exit 1 on any loss)

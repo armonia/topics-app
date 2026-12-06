@@ -18,6 +18,8 @@ import { terminalSubject, topicSubject } from '../../../shared/attention';
 import { useDominantAction } from '../state/agentActionHooks';
 import { inboxModel, type InboxModel } from '../lib/inboxModel';
 import { NO_HUB, bellGroups, bellTone, bellTotal, type BellGroup, type BellTone } from '../lib/bellGroups';
+import { useNeedsYou } from '../state/needsYou';
+import { dockNumber } from '../lib/dockCount';
 import { useBellHubPart, type BellHubPart } from '../state/bellHubPart';
 
 /** The hub's part of the ledger runs in its own chunk: its parsers are not needed to paint the first frame. */
@@ -129,9 +131,10 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
   // hub's part comes from `BellHubSource` (rendered below, lazy); before it
   // lands the ledger is the Topics rows, as while the hub has not answered.
   const hubPart = useBellHubPart();
+  const needsYou = useNeedsYou();
   const bell = useMemo((): BellLedger => {
     const model = inboxModel(attention, topics, terminalSessions, boardTasks);
-    const groups = bellGroups(model, hubPart?.hub ?? NO_HUB);
+    const groups = bellGroups(model, hubPart?.hub ?? NO_HUB, needsYou.mode === 'needs-you' ? needsYou.rows : null);
     return {
       model, groups, total: bellTotal(groups), tone: bellTone(groups),
       decide: groups.find((g) => g.key === 'decide')?.entries.length ?? 0,
@@ -139,8 +142,8 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
         ? { present: hubPart.present, answering: hubPart.answering, downSince: hubPart.downSince, unread: hubPart.unread, jarvis: hubPart.jarvis }
         : NO_LEDGER.hub,
     };
-  }, [attention, topics, terminalSessions, boardTasks, hubPart]);
-  const chromeCount = bell.total;
+  }, [attention, topics, terminalSessions, boardTasks, hubPart, needsYou]);
+  const chromeCount = dockNumber(needsYou.mode, bell.total, needsYou.rows?.length ?? null);
   // The chat and terminal rows of the tray menu, from the subjects the glyph
   // counts, so the menu lists what the number says.
   const attentionItems = useMemo(

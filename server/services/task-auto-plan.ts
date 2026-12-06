@@ -12,10 +12,10 @@ export interface CodingModel {
   efforts: string[];
 }
 const taskModel = (model: CodingModel): string => model.provider === 'codex' && !model.slug.startsWith('gpt-') ? `codex:${model.slug}` : model.slug;
-const supportedEfforts = (model: CodingModel): string[] => model.efforts.filter(e => (EFFORT_TIERS as readonly string[]).includes(e));
+export const supportedEfforts = (model: CodingModel): string[] => model.efforts.filter(e => (EFFORT_TIERS as readonly string[]).includes(e));
 
 /** Capability descriptions select infrastructure defaults; task complexity is judged semantically. */
-function prefer(models: CodingModel[], descriptions: RegExp[]): CodingModel {
+export function prefer(models: CodingModel[], descriptions: RegExp[]): CodingModel {
   return descriptions.map(pattern => models.find(m => pattern.test(m.description))).find(m => m !== undefined) ?? models[0]!;
 }
 

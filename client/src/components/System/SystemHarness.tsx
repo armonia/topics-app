@@ -4,6 +4,8 @@
  * page), the tools (always on against mounted on request), the memory index and
  * the turn. Contradictions between two sources come with the two sources, and
  * the weight per outside harness comes from the usage hub only when it is there.
+ * Between the contradictions and the outside harnesses, the startup of a real
+ * Claude Code session, measured layer by layer with its switches (`SystemStartup`).
  */
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Scale } from 'lucide-react';
@@ -17,6 +19,8 @@ import { WARNING_TEXT } from '../../lib/popoverStyles';
 import { BTN } from '../Agents/AgentConfigPieces';
 import { harnessLayers, memoryIndexTokens, type PersonaWeights } from './harnessLayers';
 import { openAgentPlace, openSystemPlace } from './systemNav';
+import { SystemStartup } from './SystemStartup';
+import { ToolSourceList } from './ToolSourceList';
 
 const ContextLevel = lazy(async () => {
   const { ContextLevel: Body } = await import('../Sidebar/ContextLevel');
@@ -125,6 +129,12 @@ export function SystemHarness() {
             ))}
           </ul>
         )}
+      </div>
+
+      <SystemStartup />
+      <div className="space-y-2">
+        <h3 className="text-prose font-semibold text-app-text">{tr('system.toolSources.title')}</h3>
+        <ToolSourceList />
       </div>
 
       <div data-testid="harness-external">

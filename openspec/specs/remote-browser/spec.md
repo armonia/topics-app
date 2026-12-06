@@ -557,8 +557,11 @@ SECOND tab in the same strip: the pane that asked SHALL keep the page it is show
 - **THEN** the request is queued per pane and drained by the client, which opens a new tab
 - **AND** the pane that asked keeps the page it was showing (it does NOT navigate in place)
 
-> Out of scope, and knowingly: a popup that needs `opener`/`postMessage` still sees
-> `window.open()` return null, so those flows do not link up.
+#### Scenario: A sized `window.open` is a login popup that keeps its opener
+- **GIVEN** a page in a browser pane, a cross-origin frame inside it, or a page that is itself such a popup
+- **WHEN** it calls `window.open` with a width and a height (the Google Identity Services and Apple sign-in popups)
+- **THEN** it gets a live window back, in the pane's session, whose `opener.postMessage` reaches it
+- **AND** a `window.close()` in that popup closes its window
 
 ### Requirement: LINK-TAB-02 — Where the link-opened tab lands
 
@@ -3960,3 +3963,15 @@ installato, con la stessa ricerca del sidecar, prima di fallire.
 - **GIVEN** nessun Chromium nella cache di Playwright e nessun `CHROMIUM_PATH`
 - **WHEN** parte il primo lancio del browser
 - **THEN** SHALL essere usato il Chrome o l'Edge installato
+
+### Requirement: BROWSER-ON-PC-01 — The agents' headless browser SHALL run on the PC, the Mac only when the PC is unreachable
+
+On the Mac the agents' Chromium held 11 processes, 1.4 GB and ~17% CPU (04/12).
+The server connects to a Playwright run-server on the PC opened by `pw-remote`;
+it launches on the Mac only when the PC cannot be reached, and writes that
+fallback to the offload log.
+
+#### Scenario: unreachable PC falls back with a log line
+- **GIVEN** `pw-remote` exits 75 (PC not answering)
+- **WHEN** the server needs the browser
+- **THEN** it launches locally and the offload log has a `LOCALE(` line with the reason

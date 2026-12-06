@@ -12,7 +12,7 @@ export type { JobSchedule } from '../../../shared/schedule';
 export type JobAction =
   | { kind: 'command'; argv: string[]; cwd?: string | null; stdin?: string | null; env?: Record<string, string>; timeoutSec?: number }
   | { kind: 'card'; text: string }
-  | { kind: 'agent' };
+  | { kind: 'agent'; agentId?: string | null; model?: string | null };
 
 export interface JobRun {
   id: string;
@@ -37,6 +37,8 @@ export interface ScheduledJob {
   action: JobAction;
   deliver: unknown;
   enabled: boolean;
+  /** Imported on trial: it only records what it would run, and the external engine still owns it. */
+  shadow?: boolean;
   nextRunAt: string | null;
   createdBy: string;
   lastRun: JobRun | null;

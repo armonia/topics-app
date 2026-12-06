@@ -40,23 +40,40 @@ import { installationOrgId, actingPersonId } from "../lib/orgs";
 import { clientProjectPathRefused, CLIENT_PROJECT_PATH_ERROR } from "../lib/client-project-path";
 import { isAbsoluteServerPath } from "../lib/absolute-path";
 import { stripCtrl } from "../lib/strip-ctrl";
-import { projectQuota } from "../usage/project-quota";
+import { forgetSharedProjectQuota, projectQuota, sharedProjectQuota } from "../usage/project-quota";
 import { projectPauseInfo, continueProject, pauseUntilTomorrow, reconcilePause } from "../services/project-pause";
+import { isLimitUnit, readProjectLimitSetting, type LimitUnit } from "../usage/project-limit";
 import { fireProjectResumed } from "../services/turn-gate";
 import type { Database } from "bun:sqlite";
 import { projectIdOfFolder } from "../usage/project-folders";
-import { readProjectLimit, setProjectLimit } from "../usage/project-limit";
+import { setProjectLimit } from "../usage/project-limit";
 import { QUOTA_LIMIT_CHOICES } from "../../shared/usage-shapes";
+import { unpinProjectFromUiState } from "./topics-ui-state";
 
 /** `project:quota` to everyone (no path or name in the payload, same shape rule as `project:deleted`). */
 export function broadcastQuotaState(ctx: AppContext, projectId: string, points24h: number | null): void {
   const info = projectPauseInfo(ctx.db, projectId, points24h);
-  ctx.broadcastToAll({ type: "project:quota", projectId, paused: info.paused, reason: info.reason, limit: info.limit, points24h: info.points24h });
+  ctx.broadcastToAll({ type: "project:quota", projectId, paused: info.paused, reason: info.reason, limit: info.limit, points24h: info.points24h, measureUnit: info.measureUnit });
 }
 
-/** Live last-24h points of one project (a click, not a poll, so no cache). */
+/** The limit of a project as the menu shows it: the number in its unit, and what that is in measure units. */
+function limitAnswer(db: Database, projectId: string) {
+  const s = readProjectLimitSetting(db, projectId);
+  return { limit: s.limit, unit: s.unit, value: s.value, chosen: s.chosen };
+}
+
+/** What the brake weighs for one project right now (its unit, sessions outside Topics left out); a click, not a poll, so no cache. */
 function currentPoints24h(db: Database, projectId: string): number | null {
-  try { return projectQuota(db).projects.find((p) => p.projectId === projectId)?.points24h ?? null; } catch { return null; }
+  try { return projectQuota(db).projects.find((p) => p.projectId === projectId)?.measured24h ?? null; } catch { return null; }
+}
+
+/**
+ * Last-24h points of one project from the shared minute reading, for a window
+ * that only shows the pause. Every sidebar meter asks on mount and on every
+ * socket reconnect, so this is a poll, not a click.
+ */
+function shownPoints24h(db: Database, projectId: string): number | null {
+  try { return sharedProjectQuota(db).data.projects.find((p) => p.projectId === projectId)?.measured24h ?? null; } catch { return null; }
 }
 
 const NAME_MAX = 200;
@@ -366,7 +383,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
     if (method === "GET" && pathname === "/api/projects/quota-limit") {
       const raw = url.searchParams.get("path");
       if (!raw) return errorResponse(400, "path required");
-      return json({ limit: readProjectLimit(db, projectIdOfFolder(db, raw)) });
+      return json(limitAnswer(db, projectIdOfFolder(db, raw)));
     }
 
     // POST /api/projects/quota-limit {path, limit}: writes the choice from the
@@ -375,17 +392,19 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
       const body = await readJSON(req);
       if (!body || typeof body.path !== "string" || !body.path) return errorResponse(400, "path required");
       const limit = body.limit;
-      if (!QUOTA_LIMIT_CHOICES.includes(limit as number | null)) {
-        return errorResponse(400, `limit must be one of ${QUOTA_LIMIT_CHOICES.join(", ")}`);
-      }
+      if (body.unit !== undefined && !isLimitUnit(body.unit)) return errorResponse(400, "unit must be pct, points or currency");
       const projectId = projectIdOfFolder(db, body.path);
-      setProjectLimit(db, projectId, limit as number | null);
+      const unit: LimitUnit = isLimitUnit(body.unit) ? body.unit : readProjectLimitSetting(db, projectId).unit;
+      if (!QUOTA_LIMIT_CHOICES[unit].includes(limit as number | null)) {
+        return errorResponse(400, `limit must be one of ${QUOTA_LIMIT_CHOICES[unit].join(", ")}`);
+      }
+      if (setProjectLimit(db, projectId, limit as number | null, unit).measureChanged) forgetSharedProjectQuota(db);
       // A raised or removed limit closes an open pause now, not at the next sweep.
       const points = currentPoints24h(db, projectId);
       const t = reconcilePause(db, projectId, points ?? 0);
       if (t !== null) broadcastQuotaState(ctx, projectId, points);
       if (t === "closed") fireProjectResumed(projectId);
-      return json({ limit: readProjectLimit(db, projectId) });
+      return json(limitAnswer(db, projectId));
     }
 
     // GET /api/projects/:id/quota/pause: the pause state of one project, for a
@@ -393,8 +412,8 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
     {
       const params = matchRoute(pathname, "/api/projects/:id/quota/pause");
       if (params && method === "GET") {
-        const info = projectPauseInfo(db, params.id, currentPoints24h(db, params.id));
-        return json({ projectId: params.id, paused: info.paused, reason: info.reason, limit: info.limit, points24h: info.points24h });
+        const info = projectPauseInfo(db, params.id, shownPoints24h(db, params.id));
+        return json({ projectId: params.id, paused: info.paused, reason: info.reason, limit: info.limit, points24h: info.points24h, measureUnit: info.measureUnit });
       }
     }
 
@@ -405,10 +424,30 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
       const params = matchRoute(pathname, "/api/projects/:id/quota/continue");
       if (params && method === "POST") {
         const points = currentPoints24h(db, params.id);
-        continueProject(db, params.id, points);
+        // Another part: one more of the project's own limit.
+        continueProject(db, params.id, points, projectPauseInfo(db, params.id, points).limit);
         broadcastQuotaState(ctx, params.id, points);
         fireProjectResumed(params.id);
         return json({ paused: false });
+      }
+    }
+
+    // POST /api/projects/:id/quota/extend {pct}: "Allunga" writes the project's
+    // new limit as a share of the day's quota and reopens it in every window.
+    {
+      const params = matchRoute(pathname, "/api/projects/:id/quota/extend");
+      if (params && method === "POST") {
+        const body = await readJSON(req);
+        // No number (a lock-screen tap): one step longer than the part it had.
+        const before = readProjectLimitSetting(db, params.id);
+        const pct = typeof body?.pct === "number" ? body.pct : Math.min(100, (before.unit === "pct" && before.value ? before.value : 10) + 10);
+        if (!Number.isFinite(pct) || pct <= 0 || pct > 100) return errorResponse(400, "pct must be a number from 1 to 100");
+        if (setProjectLimit(db, params.id, Math.round(pct), "pct").measureChanged) forgetSharedProjectQuota(db);
+        const points = currentPoints24h(db, params.id);
+        const t = reconcilePause(db, params.id, points ?? 0);
+        broadcastQuotaState(ctx, params.id, points);
+        if (t === "closed") fireProjectResumed(params.id);
+        return json({ paused: projectPauseInfo(db, params.id, points).paused, ...limitAnswer(db, params.id) });
       }
     }
 
@@ -631,7 +670,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
             const doomed = projectStore.get(idParams.id);
             const ok = projectStore.delete(idParams.id);
             if (!ok) return errorResponse(404, "Project not found");
-            if (doomed) { unwatchGitDir(doomed.path); unwatchProjectFiles(doomed.path); }
+            if (doomed) { unwatchGitDir(doomed.path); unwatchProjectFiles(doomed.path); unpinProjectFromUiState(db, broadcastToAll, doomed.path); }
             // L'unico che resta su `broadcastToAll`: porta il solo id, cioè è già
             // la forma ridotta che le altre tre assumono per chi non vede. E la
             // riga non c'è più: non ci sarebbe niente da valutare.
@@ -658,6 +697,8 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
         if (prima && !visibile(req, prima)) return errorResponse(404, "Project not found");
         const project = projectStore.archive(params.id);
         if (!project) return errorResponse(404, "Project not found");
+        // An archived project must leave the sidebar: its pin would keep the row alive.
+        unpinProjectFromUiState(db, broadcastToAll, project.path);
         emit("project:archived", project);
         return json(project);
       }

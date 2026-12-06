@@ -79,9 +79,14 @@ Ogni regola ha un numero: le tracce e i test la citano. Dove una regola nasce da
 
 **R32. Parità degli orari.** Prima del passaggio si confrontano, per ogni espressione cron, le prossime 20 occorrenze del motore vecchio e del nuovo. Il modo ombra scrive righe `would_run` senza eseguire; «divergono» vale solo per gli istanti pianificati dei cron, con 60 s di tolleranza.
 
-**R33. Mai in due motori, mai in nessuno.** Passaggio e ritorno: si fermano le partenze del motore vecchio, il lavoro si TOGLIE dal suo file (non si mette in pausa: le rotte vecchie lo riaccenderebbero), si aspetta oltre il suo tempo di rilettura, poi si accende di qua. Il ritorno scrive nel registro del motore vecchio i giri fatti di qua, prima di riaccenderlo. Finché convivono, le rotte vecchie rifiutano gli id che sono di Topics e la vista mostra ogni id una volta.
+**R33. Mai in due motori, mai in nessuno.** Passaggio e ritorno: si fermano le partenze del motore vecchio, il lavoro si TOGLIE dal suo file (non si mette in pausa: le rotte vecchie lo riaccenderebbero), si aspetta oltre il suo tempo di rilettura, poi si accende di qua. Il ritorno scrive nel registro del motore vecchio i giri fatti di qua, prima di riaccenderlo. Finché convivono, le rotte vecchie rifiutano gli id che sono di Topics e la vista mostra ogni id una volta. Un lavoro in prova (ombra) NON possiede il suo id: per rotte vecchie, viste, interruttori, salute e lettura giornaliera resta del motore esterno; uscirne (`shadow:false`) è il passaggio dichiarato, con `handoverReason`; cancellato in ombra, l'id si può ricreare.
 
 **R34. Dopo.** Si tolgono `routes/cron.ts`, la scrittura dei lavori in `agent-config.ts`, la copia dei giri esterni, e il codice vecchio delle card programmate.
 
 ## Regola del prodotto
 Niente nomi, percorsi, account, canali o servizi di una persona nel codice. La vista Automazioni funziona anche senza l'hub personale: i lavori di Topics si leggono da `/api/scheduled-jobs`.
+
+## Agent, model and machine of an agent job (card 5ad26338)
+
+- `agentId` and `model` are optional fields of the `agent` action. Empty means what it meant before: an ordinary chat of the project, the project's own model resolution. An unknown agent or model is a 400 that names it. The model rides on the chat request like a person's per-message override; the agent is the chat living in that agent's own workspace.
+- The machine is NOT a field. A job runs where the engine runs, on the primary of the paired machines, and moving the primary already moves its jobs. A per-job host would need a second executor on another machine with its own ownership and duplicate-run rules, for a case nobody has: it is not built until a job really has to run on a machine other than the primary.

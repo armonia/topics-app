@@ -35,7 +35,7 @@ export async function callListTasks(
 
 export async function callUpdateTask(
   args: ParsedArgs,
-  toolArgs: { task_id?: unknown; status?: unknown; priority?: unknown; assignee?: unknown; output_url?: unknown; text?: unknown; description?: unknown; preview_image?: unknown; previewImage?: unknown; summary?: unknown; human_ask?: unknown; bar?: unknown; source?: unknown; blockedByTaskId?: unknown; blocked_by_task_id?: unknown },
+  toolArgs: { task_id?: unknown; status?: unknown; priority?: unknown; assignee?: unknown; output_url?: unknown; text?: unknown; description?: unknown; preview_image?: unknown; previewImage?: unknown; summary?: unknown; human_ask?: unknown; human_ask_class?: unknown; bar?: unknown; source?: unknown; blockedByTaskId?: unknown; blocked_by_task_id?: unknown; requires?: unknown },
   fetchImpl: typeof fetch = fetch,
   /**
    * Le manopole del ciclo a gambe: servono quando la consegna fa girare i check
@@ -98,12 +98,15 @@ export async function callUpdateTask(
   if (typeof toolArgs.summary === "string" && patch.status !== undefined) patch.summary = toolArgs.summary;
   // The workflow column and the question for the person (`shared/workflow.ts`).
   if (typeof toolArgs.human_ask === "string") patch.humanAsk = toolArgs.human_ask;
+  if (typeof toolArgs.human_ask_class === "string") patch.human_ask_class = toolArgs.human_ask_class;
   // Same wiring, same reason, as `callCreateTask`: a future step is a card
   // with this field set, never a promise in a comment.
   const blockedBy = typeof toolArgs.blockedByTaskId === "string" ? toolArgs.blockedByTaskId
     : typeof toolArgs.blocked_by_task_id === "string" ? toolArgs.blocked_by_task_id
     : undefined;
   if (blockedBy !== undefined) patch.blockedByTaskId = blockedBy || null;
+  // The server validates the tokens and answers 400 with the grammar.
+  if (Array.isArray(toolArgs.requires)) patch.requires = toolArgs.requires;
   if (Object.keys(patch).length === 0) {
     throw new Error("update_task: provide at least one of 'status', 'priority', 'assignee', 'output_url', 'text', 'description', 'bar', 'source', 'preview_image'");
   }
@@ -180,7 +183,7 @@ export const CHECKS_MAX_LEGS = 240;
 
 export async function callCreateTask(
   args: ParsedArgs,
-  toolArgs: { text?: unknown; description?: unknown; priority?: unknown; assignee?: unknown; idempotency_key?: unknown; parent_task_id?: unknown; allow_duplicate?: unknown; bar?: unknown; wait_reason?: unknown; wait_minutes?: unknown; blockedByTaskId?: unknown; blocked_by_task_id?: unknown; auto_merge_intent?: unknown },
+  toolArgs: { text?: unknown; description?: unknown; priority?: unknown; assignee?: unknown; idempotency_key?: unknown; parent_task_id?: unknown; allow_duplicate?: unknown; bar?: unknown; wait_reason?: unknown; wait_minutes?: unknown; blockedByTaskId?: unknown; blocked_by_task_id?: unknown; auto_merge_intent?: unknown; requires?: unknown },
   fetchImpl: typeof fetch = fetch,
 ): Promise<string> {
   if (typeof toolArgs?.text !== "string" || !toolArgs.text.trim()) {
@@ -203,6 +206,7 @@ export async function callCreateTask(
     : typeof toolArgs.blocked_by_task_id === "string" ? toolArgs.blocked_by_task_id
     : undefined;
   if (blockedBy) reqBody.blockedByTaskId = blockedBy;
+  if (Array.isArray(toolArgs.requires)) reqBody.requires = toolArgs.requires;
   // La scappatoia del cancello sui doppioni deve passare da QUI: questa è la
   // porta da cui gli agenti aprono le card, e senza inoltro l'unico modo di
   // scavalcare un falso positivo è riscrivere il titolo storto finché passa,
@@ -485,7 +489,7 @@ export async function callCreateGlobalTask(
 
 export async function callUpdateGlobalTask(
   args: ParsedArgs,
-  toolArgs: { task_id?: unknown; status?: unknown; priority?: unknown; assignee?: unknown; text?: unknown; description?: unknown; summary?: unknown; human_ask?: unknown; bar?: unknown; source?: unknown },
+  toolArgs: { task_id?: unknown; status?: unknown; priority?: unknown; assignee?: unknown; text?: unknown; description?: unknown; summary?: unknown; human_ask?: unknown; human_ask_class?: unknown; bar?: unknown; source?: unknown },
   fetchImpl: typeof fetch = fetch,
   opts: {
     legMs?: number;
@@ -511,6 +515,7 @@ export async function callUpdateGlobalTask(
     ...(typeof toolArgs.description === "string" ? { description: toolArgs.description } : {}),
     ...(typeof toolArgs.summary === "string" ? { summary: toolArgs.summary } : {}),
     ...(typeof toolArgs.human_ask === "string" ? { human_ask: toolArgs.human_ask } : {}),
+    ...(typeof toolArgs.human_ask_class === "string" ? { human_ask_class: toolArgs.human_ask_class } : {}),
     ...(typeof toolArgs.bar === "string" ? { bar: toolArgs.bar } : {}),
     ...(typeof toolArgs.source === "string" ? { source: toolArgs.source } : {}),
   };

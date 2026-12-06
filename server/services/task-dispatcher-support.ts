@@ -323,6 +323,14 @@ const ACTIVE_DISPATCH_STATES = new Set([CHIP_WORKING, "starting"]);
 // lì il task è in mano sua e recuperarlo sarebbe rubarglielo.
 export const RECOVERABLE_DISPATCH_STATES = new Set([...ACTIVE_DISPATCH_STATES, CHIP_QUEUED]);
 
+/** Openings of the external-session notes: one slot per card, a new note replaces the old. */
+export const EXTERNAL_SESSION_NOTE_OPENINGS: string[] = [
+  "Attenzione: c'è una sessione Claude esterna", // allow-italian: quoted note opening
+  "Attenzione: ci sono", // allow-italian: quoted note opening
+  "Dispatch in attesa: c'è una sessione Claude esterna", // allow-italian: quoted note opening
+  "Dispatch in attesa: ci sono", // allow-italian: quoted note opening
+];
+
 /**
  * Human phrasing for the external-session guard: how many sessions, where, and
  * on which branch — enough for the human to recognise their own terminal.

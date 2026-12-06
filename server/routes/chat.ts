@@ -47,10 +47,13 @@ import { holdUntilResumed, projectIdOfTopic, turnGate } from "../services/turn-g
 import { agentAuthOk } from "../lib/agent-auth";
 import { getSubagentBySessionKey } from "../lib/subagent-store";
 import { stopTurnBodyOf } from "../lib/turn-body-flush";
+import { wireSavingHold } from "./chat-saving-hold";
 
 /** This handler writes the timeline: see `toolColumnWriteMode` in server/utils.ts. */
 const MIRRORED = { mirroredInBlocks: true } as const;
 import { type ControlDispatchDeps } from "../control-tools";
+import { seedChatProjectUnlessCard } from "../usage/hub-project-budget";
+import { basename as pathBasename } from "node:path";
 import { resolveTabRef } from "../lib/tab-resolver";
 import { tabResolverDeps } from "../lib/tab-resolver-deps";
 // `stripSlowAnnotation` resta: non lo appende piu' nessuno, ma `fullContent` puo'
@@ -357,6 +360,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
     listProjectDirs: knownProjectPaths,
     projectStore: ctx.projectStore,
     resolveTab: (ref) => resolveTabRef(ref, tabDeps),
+    onProjectCreated: (topic, dir) => seedChatProjectUnlessCard(ctx.db, topic.sessionKey, pathBasename(dir)),
   };
 
   /**
@@ -444,6 +448,9 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       if (carry && !carry.turnStarted) deps.answerRelay?.notCarried(carry);
     }
   }
+  // THE SAVING-PHASE BRAKE for a message typed by hand in a non-work project (`services/saving-hold.ts`).
+  const savingHold = wireSavingHold(ctx, resendHeldChat);
+
   return chatRouter;
 
   /**
@@ -692,7 +699,10 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       }
       if (idempotencySlot) {
         const already = chatIdempotency.lookup(idempotencySlot) ?? rowStoredUnderKey(ctx.db, sessionKey, idempotencyKey!);
-        if (already) {
+        // The saving-phase hold wrote this row when the message was typed and sends the same request again
+        // once the person says so: that is the message's own row, not a repetition of it.
+        const isHeldRow = already !== null && already !== undefined && body.savingStoredRow === already;
+        if (already && !isHeldRow) {
           console.log(`[HTTP] POST /api/chat: ripetizione di ${idempotencyKey} su ${sessionKey} — già preso come ${already}, non lo rifaccio`);
           return json(
             { error: "message already accepted", code: "duplicate_message", messageId: already },
@@ -921,6 +931,24 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
           holdUntilResumed(projectId, `chat:${sessionKey}:${idempotencyKey ?? (typeof last?.content === "string" ? last.content : "")}`, () => resendHeldChat(sessionKey, replayBody));
           console.log(`[HTTP] POST /api/chat 202 — ${origin.kind === "automation" ? origin.source : "turn"} held on ${sessionKey}: the project is paused`);
           return json({ held: true, code: "project_paused", projectId }, 202);
+        }
+      }
+
+      // SAVING PHASE: a message the app's composer sent from a chat of a non-work project asks first.
+      // Only the composer's own mark opens this door (a wake, a cron, a channel or an agent never sends it),
+      // so no other origin can be held here.
+      if (savingHold && !adottaTurnoVivo && body.origin === "composer" && sentByPerson && !isInternalRequest(req) && matchedTopic) {
+        const lastTyped = messages[messages.length - 1];
+        const typed = lastTyped?.role === "user" && typeof lastTyped.content === "string" ? lastTyped.content : "";
+        const verdict = typed.trim() ? savingHold.intercept({ sessionKey, text: typed, body, author: authorFor(req) }) : null;
+        if (verdict && "held" in verdict) {
+          console.log(`[HTTP] POST /api/chat 202 — message held on ${sessionKey}: saving phase`);
+          return json({ held: true, code: "saving_phase", until: verdict.until }, 202);
+        }
+        if (verdict && "pass" in verdict) body.savingStoredRow = verdict.storedRow;
+        if (verdict && "released" in verdict) {
+          console.log(`[HTTP] POST /api/chat 202 — saving phase lifted on ${sessionKey}`);
+          return json({ released: true, code: "saving_phase_lifted" }, 202);
         }
       }
 

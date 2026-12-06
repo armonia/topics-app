@@ -69,7 +69,7 @@ import { computeDispatchCapacity } from "../services/dispatch-capacity";
 import { activeFrozenCount } from "../services/budget-governor";
 import { swapFrozenCount } from "../lib/swap-freeze-hold";
 import { dispatchBrakes, liftClaudeEarlyStop, planUsage } from "../lib/provider-hold";
-import { resolveAgentRuntime } from "../services/app-settings";
+import { resolveAgentRuntime, resolveReservedAskClasses } from "../services/app-settings";
 import { newProjectParentDir, scaffoldNewProject } from "../services/project-path-resolver";
 import { parkedEdgeEvent, type TaskDispatcher } from "../services/task-dispatcher";
 import { clampLegMs } from "../services/checks-gate";
@@ -95,11 +95,12 @@ import { createTasksGuests } from "./tasks-guests";
 import type { TasksCore, TasksLate } from "./tasks-scope";
 import type { TasksRouterOpts } from "./tasks-opts";
 import { gitRunner, runGitCap } from "./tasks-git";
-import { emitReviewReadyEdge, requestCardProcessStop } from "./tasks-shared";
+import { captureWithin, announceDelivery, emitReviewReadyEdge, requestCardProcessStop } from "./tasks-shared";
 import { matchGuestTaskAction } from "./tasks-guests";
 import { resolveBoardPath } from "../lib/board-alias";
 import { MIRROR_KEY_PREFIX } from "../services/task-dispatcher-support";
 import { WaitRefused } from "../mail/waits/store";
+import { parseRequires } from "../services/machine-capabilities";
 
 /** The mirror-card sign is reserved: only the node-run handoff may mint it, never a caller-chosen key. */
 function reservedKeyRejection(body: { idempotency_key?: unknown } | null): { error: string; code: string } | null {
@@ -1089,9 +1090,8 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         try {
           const task = svc.create({
             projectId,
-            // Narrated here rather than cast: the service is the one that
-            // says "task text is required", and an empty string is how a
-            // missing (or non-string) field asks it that question.
+            // Narrated rather than cast: the service says "task text is required",
+            // and an empty string is how a missing (or non-string) field asks it.
             text: typeof body?.text === "string" ? body.text : "",
             description: typeof body?.description === "string" ? body.description : null,
             priority: typeof body?.priority === "number" ? body.priority : undefined,
@@ -1266,6 +1266,8 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
             409,
           );
         }
+        const sessionRequires = parseRequires(body?.requires); // MACHINE-20: what the card needs from a machine.
+        if (!sessionRequires.ok) return json({ error: sessionRequires.error, code: "invalid_requires" }, 400);
         try {
           const task = svc.create({
             projectId: sess.projectId,
@@ -1289,8 +1291,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
             // che azzera `assigned_topic_id` mentre il turno gira.
             createdByTopicId: sess.topicId,
             createdBy: "agent:session",
-            // The session is the source, resolved server-side; the chat is
-            // shown on the card (display only, same id as the provenance).
+            // The session is the source, resolved server-side (display only, same id as the provenance).
             createdSource: resolveCreatedSource(req, body) ?? `session:${sk}`,
             originTopicId: sess.topicId,
             bar: typeof body?.bar === "string" ? body.bar : null,
@@ -1304,8 +1305,8 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
             // read here too, camelCase kept for whoever already sends that
             // (review feedback, 26/11, point 5).
             blockedByTaskId: typeof body?.blockedByTaskId === "string" ? body.blockedByTaskId
-              : typeof body?.blocked_by_task_id === "string" ? body.blocked_by_task_id
-              : null,
+              : typeof body?.blocked_by_task_id === "string" ? body.blocked_by_task_id : null,
+            requires: sessionRequires.value,
           });
           const wait = scheduledWait(body);
           if (wait) svc.deferForWait({ taskId: task.id, reason: wait.reason, minutes: wait.minutes, by: "agent:session" });
@@ -1584,7 +1585,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         // = azzera) e i due nomi che circolano nei prompt, `previewImage` e
         // `preview_image`, valgono entrambi: era già sparita una volta perché
         // la rotta leggeva solo l'altro.
-        const parsed = parseTaskPatch(body, "agent", acceptPreview);
+        const parsed = parseTaskPatch(body, "agent", acceptPreview, resolveReservedAskClasses());
         if (!parsed.ok) return json(unapplicableFieldsBody(parsed.errors), 400);
         try {
           const prev = svc.get(item.taskId, { projectId: sess.projectId })?.task;
@@ -1605,9 +1606,8 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
             messageId: ctx.isStreaming?.(decodeURIComponent(item.sessionKey))?.messageId ?? null,
           });
           if (prevStatus !== "done" && task.status === "done") requestCardProcessStop(opts, item.taskId);
-          task = await captureDelivery(task, prevStatus);
-          broadcastToAll({ type: "task:updated", projectId: sess.projectId, task });
-          if (task.status === "review" && prevStatus !== "review") void afterDelivery(sess.projectId, item.taskId);
+          task = await captureWithin(captureDelivery(task, prevStatus), task, opts?.stepTimeoutMs ?? 30_000,
+            (t) => announceDelivery(broadcastToAll, afterDelivery, sess.projectId, prevStatus, t));
           // È QUESTA la porta che conta per i tasti del banner: l'agente commenta
           // la domanda con `options` e poi si sposta in review da qui (MCP
           // update_task). Al momento del fronte la domanda è l'ultima riga del

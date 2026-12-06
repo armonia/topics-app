@@ -47,7 +47,7 @@ describe('il tasto della vista lista, accanto alla ricerca', () => {
 
 describe('Column in modalità lista', () => {
   test('una sezione vuota e senza bozza non disegna niente', () => {
-    expect(CARD).toContain("if (layout === 'list' && tasks.length === 0 && !draft) return null;");
+    expect(CARD).toContain("if (layout === 'list' && allTasks.length === 0 && !draft && !onShowAll) return null;");
   });
 
   test('piena larghezza fino a un tetto di lettura, non più la corsia fissa del carosello', () => {
