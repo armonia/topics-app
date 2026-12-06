@@ -96,6 +96,12 @@ export interface WorkflowRules {
   scheduledReviewMinutes: number;
   /** The scheduled review's two models: `primary` judges, `fallback` judges what `primary`'s own family wrote. Empty = the app's defaults. */
   reviewerModels: ReviewerModels;
+  /**
+   * The classes the scheduled review decides itself instead of handing them to a person. Absent or empty = the
+   * review never decides a person's class (the default, as before). Money, real people and the CI's judge
+   * stay with a person even when listed here (`ALWAYS_PERSON_CLASSES`).
+   */
+  reviewerCovers?: string[];
 }
 
 export interface ReviewerModels { primary?: string; fallback?: string }
@@ -131,7 +137,7 @@ export function parseCiPhase(v: unknown): CiPhaseMode | null {
 }
 
 /** One scope's row: `null`/absent = inherit (the global row, then the default). A boolean is the old form of the switch. */
-export interface WorkflowRulesRow { ciPhase?: CiPhaseMode | boolean | null; personPaths?: PersonPath[] | null; scheduledReviewMinutes?: number | null; reviewerModels?: ReviewerModels | null }
+export interface WorkflowRulesRow { ciPhase?: CiPhaseMode | boolean | null; personPaths?: PersonPath[] | null; scheduledReviewMinutes?: number | null; reviewerModels?: ReviewerModels | null; reviewerCovers?: string[] | null }
 
 /** The scheduled review is off unless a board turns it on; no interval shorter than 10 minutes, none longer than a day. */
 export const MIN_SCHEDULED_REVIEW_MINUTES = 10;
@@ -146,12 +152,37 @@ export function parseScheduledReviewMinutes(v: unknown): number | null {
 
 export const MAX_PERSON_PATHS = 200;
 
+/** At most this many classes in `reviewerCovers`, each a short lowercase word. */
+export const MAX_REVIEWER_COVERS = 20;
+/** Classes no board setting hands to the reviewer: spend, real people's data and the judge of the CI. */
+export const ALWAYS_PERSON_CLASSES: readonly string[] = ['money', 'people', 'ci'];
+
+/** A class list as stored or sent: up to 20 short plain words, folded to lowercase without duplicates; `null` when it is not one. */
+export function parseReviewerCovers(v: unknown): string[] | null {
+  if (!Array.isArray(v) || v.length > MAX_REVIEWER_COVERS) return null;
+  const out: string[] = [];
+  for (const x of v) {
+    if (typeof x !== 'string') return null;
+    const c = x.trim().toLowerCase();
+    if (!/^[a-z][a-z0-9_-]{0,29}$/.test(c)) return null;
+    if (!out.includes(c)) out.push(c);
+  }
+  return out;
+}
+
+/** The listed classes the reviewer may really decide: the always-person ones are dropped. */
+export function effectiveReviewerCovers(covers: readonly string[]): string[] {
+  return covers.filter((c) => !ALWAYS_PERSON_CLASSES.includes(c));
+}
+
 /** The project's CI mode wins over the global one (`after` by default); the paths add up. */
 export function resolveWorkflowRules(rows: { project?: WorkflowRulesRow | null; global?: WorkflowRulesRow | null }): WorkflowRules {
   const ciPhase = parseCiPhase(rows.project?.ciPhase) ?? parseCiPhase(rows.global?.ciPhase) ?? DEFAULT_CI_PHASE;
   const scheduledReviewMinutes = parseScheduledReviewMinutes(rows.project?.scheduledReviewMinutes) ?? parseScheduledReviewMinutes(rows.global?.scheduledReviewMinutes) ?? 0;
   const reviewerModels = { ...(parseReviewerModels(rows.global?.reviewerModels) ?? {}), ...(parseReviewerModels(rows.project?.reviewerModels) ?? {}) };
-  return { ciPhase, personPaths: [...(rows.global?.personPaths ?? []), ...(rows.project?.personPaths ?? [])], scheduledReviewMinutes, reviewerModels };
+  // The project's list wins over the global one when it is set (an empty list included: it turns the global one off).
+  const reviewerCovers = parseReviewerCovers(rows.project?.reviewerCovers) ?? parseReviewerCovers(rows.global?.reviewerCovers) ?? [];
+  return { ciPhase, personPaths: [...(rows.global?.personPaths ?? []), ...(rows.project?.personPaths ?? [])], scheduledReviewMinutes, reviewerModels, ...(reviewerCovers.length > 0 ? { reviewerCovers } : {}) };
 }
 
 /** A stored or sent list, checked; `null` when it is not a valid one. */
