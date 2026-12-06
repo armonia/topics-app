@@ -157,7 +157,7 @@ export function createReconcile(ctx: DispatcherCtx) {
     // ripreso un riavvio bisognava interrogare il database. I contatori qui
     // sotto diventano UNA riga sola in fondo al passo, non una riga per card:
     // con 303 riprese il per-card e' un allagamento, non una misura.
-    let directIn = 0, daCapo = 0, inCoda = 0, nonRecuperabili = 0, fanOut = 0, heldOff = 0, parked = 0;
+    let directIn = 0, daCapo = 0, onNode = 0, nodeSilent = 0, inCoda = 0, nonRecuperabili = 0, fanOut = 0, heldOff = 0, parked = 0;
     for (const t of running) {
       if (inFlight.has(t.id)) continue; // we own it, leave it
       if (reason !== "boot") {
@@ -190,7 +190,12 @@ export function createReconcile(ctx: DispatcherCtx) {
       // A card that names a NODE is never resumed HERE: its lane puts it back
       // in the queue instead (`task-dispatcher-remote-node.ts`).
       const remoteQueued = await ctx.runs.remote.queueAfterRestart(t);
-      if (remoteQueued !== null) { if (remoteQueued) inCoda++; continue; }
+      if (remoteQueued !== null) {
+        if (remoteQueued === true) inCoda++;
+        else if (remoteQueued === "reattached") onNode++;
+        else if (remoteQueued === "waiting" && reason === "boot") nodeSilent++;
+        continue;
+      }
       // Only touch tasks the DISPATCHER had in hand when the process died:
       // mid-turn (working), mid-claim (starting — the claim precedes bindTopic,
       // so an early crash leaves the binding NULL), or waiting for a slot
@@ -441,9 +446,10 @@ export function createReconcile(ctx: DispatcherCtx) {
         inCoda++;
       } catch (err) { log(`reconcile release failed for ${t.id}`, err); }
     }
-    if (directIn + daCapo + parked + inCoda + nonRecuperabili + fanOut + heldOff > 0) {
+    if (directIn + daCapo + onNode + nodeSilent + parked + inCoda + nonRecuperabili + fanOut + heldOff > 0) {
       log(
-        `riavvio: ${directIn + daCapo} riprese (${directIn} in diretta, ${daCapo} da capo), ${parked} in attesa di un posto, ` +
+        `riavvio: ${directIn + daCapo + onNode} riprese (${directIn} in diretta, ${daCapo} da capo, ${onNode} sul nodo), ` +
+        `${nodeSilent} su un nodo muto, ${parked} in attesa di un posto, ` +
         `${inCoda} rimesse in coda, ${heldOff} trattenute a dispatch spento, ${fanOut} fan-out chiusi, ${nonRecuperabili} non recuperabili`,
       );
     }
