@@ -221,7 +221,7 @@ describe("the ramp and the reservation hold the stampede", () => {
     await flush();
     expect(h.turns).toHaveLength(1);
     // Five are parked on the ramp, not «riprese»: the line says which is which.
-    expect(h.lines("riavvio: 1 riprese (0 in diretta, 1 da capo), 5 in attesa di un posto")).toHaveLength(1);
+    expect(h.lines("riavvio: 1 riprese (0 in diretta, 1 da capo, 0 sul nodo), 0 su un nodo muto, 5 in attesa di un posto")).toHaveLength(1);
   });
 
   it("overlapping reconcile passes are one pass: six broker probes and one log line for six cut turns", async () => {
