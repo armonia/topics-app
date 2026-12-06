@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CloudApi, CloudSetupError, setCloudApiBase, type CloudEvent, type FetchLike } from "./api";
-import { cloudModelFor, createCloudNodeClient, resolveGithubSlug, type GitRun } from "./node";
+import { cloudModelFor, companionSources, createCloudNodeClient, resolveGithubSlug, type GitRun } from "./node";
 import { createNodeBranchPlanter } from "../../services/node-branch-plant";
 
 const sh = (args: string[], cwd?: string) => {
@@ -36,7 +36,7 @@ afterAll(() => { setCloudApiBase(null); rmSync(root, { recursive: true, force: t
 function fakeCloud() {
   const events: CloudEvent[] = [];
   let created: {
-    session_context: { sources: Array<{ revision: string }>; outcomes: Array<{ git_info: { branches: string[] } }>; model: string };
+    session_context: { sources: Array<{ url: string; revision: string }>; outcomes: Array<{ git_info: { branches: string[] } }>; model: string };
     events: Array<{ data: { message: { content: string } } }>;
   } | null = null;
   const creates: string[] = [];
@@ -65,6 +65,7 @@ function fakeCloud() {
     branch: () => created!.session_context.outcomes[0].git_info.branches[0],
     model: () => created!.session_context.model,
     revision: () => created!.session_context.sources[0].revision,
+    sources: () => created!.session_context.sources.map((s) => `${s.url}@${s.revision}`),
     prompt: () => created!.events[0].data.message.content,
     /** `pushAs`: the name the session really pushes, when its harness gives it another one. */
     work(name?: string) {
@@ -131,6 +132,26 @@ describe("nodo cloud", () => {
     const node = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout });
     await node.createRun({ body: { ...body, originTaskId: "0123456789ab", originUrl: origin } });
     expect(cloud.revision()).toBe("main");
+  });
+
+  // 06/12: the Jarvis migration cards edit the jarvis repo too; the VM clones only the listed sources.
+  test("una card che cita un repo compagno lo riceve come seconda source", async () => {
+    process.env.TOPICS_CLOUD_COMPANION_REPOS = "acme/jarvis";
+    const cloud = fakeCloud();
+    const node = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout });
+    await node.createRun({ body: { ...body, originTaskId: "5bf179eaaaaa", originUrl: origin, description: "Spegni gli script in ~/.claude/jarvis/scripts" } });
+    expect(cloud.sources()).toEqual([`https://github.com/${origin}@main`, "https://github.com/acme/jarvis@main"]);
+    expect(cloud.branch()).toStartWith("claude/card-5bf179ea-");
+    delete process.env.TOPICS_CLOUD_COMPANION_REPOS;
+  });
+
+  test("una card che non cita jarvis resta su una sola source", async () => {
+    process.env.TOPICS_CLOUD_COMPANION_REPOS = "acme/jarvis";
+    const cloud = fakeCloud();
+    const node = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout });
+    await node.createRun({ body: { ...body, originTaskId: "1111aaaa2222", originUrl: origin, text: "Jarvis dice ciao" } });
+    expect(cloud.sources()).toHaveLength(1);
+    delete process.env.TOPICS_CLOUD_COMPANION_REPOS;
   });
 
   // card ff0bb951, 26/10: the cloud harness forces its own suffix on the branch of the session
@@ -488,5 +509,9 @@ describe("nodo cloud", () => {
     expect(cloudModelFor("claude-code:opus")).toBe("claude-opus-5-5");
     expect(cloudModelFor("codex:gpt-6")).toBe("claude-opus-5-5");
     expect(cloudModelFor(null)).toBe("claude-opus-5-5");
+    expect(companionSources("vedi https://github.com/acme/jarvis/pull/3", "armonia/topics-app", "acme/jarvis")).toEqual([{ repo: "acme/jarvis", revision: "main" }]);
+    expect(companionSources("acme/jarvis-private e ~/.claude/jarvis.bak", null, "acme/jarvis")).toEqual([]);
+    expect(companionSources("acme/jarvis", "acme/jarvis", "acme/jarvis")).toEqual([]);
+    expect(companionSources("acme/jarvis", null, "")).toEqual([]);
   });
 });
