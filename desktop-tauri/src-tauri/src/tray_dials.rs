@@ -43,12 +43,14 @@ pub struct Pace {
 pub struct Extras {
     pub mac: Option<MacDial>,
     pub pace: Option<Pace>,
+    /// One slice of the node bar per node, next to the Mac dial.
+    pub nodes: Vec<crate::tray_node_bars::NodeBar>,
 }
 
 impl Extras {
     /// Room the two cells take at the head of the strip, gaps included.
     pub fn head_width(&self, gap: f32) -> f32 {
-        self.mac.as_ref().map_or(0.0, |_| MAC_W + gap) + self.pace.as_ref().map_or(0.0, |p| pace_w(p) + gap)
+        self.mac.as_ref().map_or(0.0, |_| MAC_W + gap) + crate::tray_node_bars::width(&self.nodes, gap) + self.pace.as_ref().map_or(0.0, |p| pace_w(p) + gap)
     }
 }
 

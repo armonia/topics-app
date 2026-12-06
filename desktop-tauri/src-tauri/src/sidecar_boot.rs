@@ -2549,7 +2549,7 @@ pub(crate) fn app_setup(
             let menu_handle = app.handle().clone();
             let _ = std::thread::Builder::new().name("tray-menu".into()).spawn(move || loop {
                 refresh_hub_menu(&menu_handle);
-                std::thread::sleep(std::time::Duration::from_secs(tray_quota::POLL_SECS));
+                std::thread::sleep(std::time::Duration::from_secs(tray_quota::POLL_SECS * 2));
             });
         }
     }

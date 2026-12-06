@@ -20,7 +20,8 @@ use std::time::Duration;
 /// Service address, overridable for tests and for the future single-port service.
 pub const HUB_URL_ENV: &str = "TOPICS_HUB_URL";
 const DEFAULT_HUB: &str = "http://127.0.0.1:3360";
-pub const POLL_SECS: u64 = 60;
+/// Half a minute: the node bar shows a load measured at most this long ago.
+pub const POLL_SECS: u64 = 30;
 
 /// Rendering scale (retina): every metric below is in logical points.
 pub(crate) const SCALE: f32 = 2.0;
@@ -175,6 +176,7 @@ pub fn fetch_extras(base: &str) -> Extras {
     Extras {
         mac: http_get(base, "/api/mac").and_then(|b| parse_mac(&b)),
         pace: http_get(base, "/api/board").and_then(|b| parse_pace(&b)),
+        nodes: crate::tray_menu_actions::daemon_get("/api/machines/overview").map(|b| crate::tray_node_bars::parse_nodes(&b)).unwrap_or_default(),
     }
 }
 
@@ -619,6 +621,10 @@ pub fn render_strip_agents(cols: Option<&[Column]>, extras: &Extras, _screen_pt:
     if let Some(m) = &extras.mac {
         draw_mac(&mut cv, hx, m);
         hx += MAC_W + ACCOUNT_GAP;
+    }
+    if !extras.nodes.is_empty() {
+        crate::tray_node_bars::draw(&mut cv, hx, &extras.nodes);
+        hx += crate::tray_node_bars::width(&extras.nodes, ACCOUNT_GAP);
     }
     if let Some(p) = &extras.pace {
         draw_pace(&mut cv, hx, p);

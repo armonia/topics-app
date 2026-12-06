@@ -123,5 +123,6 @@ export function readLocalMetrics(now = Date.now()): MachineMetrics {
     uptimeSec: Math.round(os.uptime()),
     rebootRequired: process.platform === "linux" ? existsSync(REBOOT_FLAG) : null,
     cores: machineCores(),
+    load1: process.platform === "win32" ? null : os.loadavg()[0],
   };
 }

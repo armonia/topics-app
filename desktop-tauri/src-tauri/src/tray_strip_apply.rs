@@ -27,6 +27,9 @@ pub fn apply_strip(tray: tauri::tray::TrayIcon, strip: tray_quota::Strip) {
                         // neither end is cut and nothing to its left reflows.
                         let _: () = msg_send![item, setLength: w_pt];
                         let _: () = msg_send![button, setImage: image];
+                        let tip = crate::tray_node_bars::current_tooltip();
+                        let ns: id = msg_send![class!(NSString), stringWithUTF8String: format!("{tip}\0").as_ptr() as *const std::ffi::c_char];
+                        let _: () = msg_send![button, setToolTip: if tip.is_empty() { nil } else { ns }];
                     }
                     if image != nil {
                         let _: () = msg_send![image, release];
