@@ -18,6 +18,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import {
   formatPaneUsageLine,
+  formatProjectUsageLine,
   getPaneUsage,
   ensurePaneUsageFresh,
   getBrowserPaneUsage,
@@ -280,5 +281,29 @@ describe('una chat dice cosa TIENE, non cosa non e\'', () => {
     const line = formatPaneUsageLine('s1', true, null, 'topic:abc');
     expect(line).toContain('396 MB');
     expect(line).not.toContain('messaggi');
+  });
+});
+
+describe('attribution of launched process trees', () => {
+  beforeEach(() => { _resetPaneUsage(); });
+
+  it('a chat with a measured process tree shows its MB, not the shared-window line', () => {
+    _setPaneUsageSnapshot([{ sessionId: 'chat-key', memoryMB: 1180, cpuPercent: 3, processCount: 5 }]);
+    const line = formatPaneUsageLine(null, false, null, 'chat-key');
+    expect(line).toContain('1180 MB');
+    expect(line).toContain('5 processi');
+    expect(line).not.toContain('i MB non si attribuiscono');
+  });
+
+  it('the project sums only the sessions attributed to it', () => {
+    _setPaneUsageSnapshot([
+      { sessionId: 'a', memoryMB: 970, cpuPercent: 1, processCount: 2, projectPath: '/p/one' },
+      { sessionId: 'b', memoryMB: 200, cpuPercent: null, processCount: 3, projectPath: '/p/one' },
+      { sessionId: 'c', memoryMB: 999, cpuPercent: 1, processCount: 1, projectPath: '/p/two' },
+    ]);
+    const line = formatProjectUsageLine('/p/one');
+    expect(line).toContain('1170 MB');
+    expect(line).toContain('5 processi');
+    expect(formatProjectUsageLine('/p/none')).toBe('');
   });
 });
