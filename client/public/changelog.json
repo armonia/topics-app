@@ -1,5 +1,157 @@
 [
   {
+    "version": "2.5.72",
+    "date": "2026-12-06",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Fallback su piano esaurito: la nota «passa a <provider>» sopravvive al cartello di rate-limit e scatta anche sulle chat col provider fissato; test da finalizeStream",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "touched sul nodo dà il verdetto vero: la copia ha il suo commit (dal manifest di offload) e «offload» è un account di servizio (#2557)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Agenti nativi: NODE_OPTIONS col preload dei browser nell'ambiente di ogni comando (#2549)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "touched anche nel WSL del PC: bun si installa la prima volta, devsrv è un account di servizio (#2561)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.71",
+    "date": "2026-12-06",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Fallback al provider successivo quando il piano è esaurito (usage limit, finestra d'uso, credito)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Import dei canali (services/channels) alla revisione 38ab6560 del vecchio repo, senza storia",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "touched esegue i test via offload sul nodo: né gli agenti né il controllo pre-review li fanno più girare sul Mac (#2536)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Spec e @covers per il fallback su piano esaurito",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Cloud Claude: il login di una cartella dedicata si legge anche dal Portachiavi (#2540)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "parole del dominio del servizio importato in names.allow",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Anteprima delle card sul nodo via devremote: il server di prova non gira più sul Mac, il Mac fa solo lo screenshot sulla porta del tunnel (#2541)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Il nome del vecchio gateway è ammesso nel servizio dei canali importato (strato di compatibilità)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Main verde: lo spawn del Portachiavi di #2540 entra nella lista di sync-spawn-scan col suo perché (#2545)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "touched passa da offload --posix: sceglie offload, il nodo pieno mette in coda invece di uscire 75; il test che mancava a #2536 (#2546)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.70",
+    "date": "2026-12-06",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Test e2e del mirror nativo: aspettare l'evento, non il tempo (CI rossa su main)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Nodo fisso: il lavoro degli agenti frena a 12G e sshd sopravvive all'OOM (#2486)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "una genitrice che aspetta una persona o un evento non apre card parent-idle",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "le cartelle dell'agente CLI sul runner non sono scritture dei test fuori da TMPDIR",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "aggiorna durate shard dal nightly del 2026-12-06 [skip ci]",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "output comando con inizio e coda, parole dell'utente dopo la potatura, delegate senza seconda delega, errore no_project con la cura",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Dichiara cosa coprono i test nuovi",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Parole dell'utente dopo la potatura: file a parte per restare sotto il tetto di righe",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.69",
     "date": "2026-12-06",
     "sections": {
@@ -9,6 +161,11 @@
       "internal": [
         {
           "it": "Il popup di login apre i suoi popup e si chiude davvero (#2516)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Il freno swap dei controlli non si apre nei primi 10 minuti dopo un riavvio",
           "en": "",
           "scope": null
         }
@@ -237,12 +394,27 @@
           "breaking": false
         },
         {
+          "it": "Allarme fseventsd: dimezza i posti agenti e avvisa una volta del riavvio",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Spec e @covers per l'allarme fseventsd",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Rami delle card sul nodo: nascono da origin/main pubblicato e la consegna misura da lì",
           "en": "",
           "scope": null
         },
         {
           "it": "Budget di tempo dei test toccati allungato dallo stesso margine di carico dei timeout (#2508)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Rinomina buf in chunk (identifier-language)",
           "en": "",
           "scope": null
         },

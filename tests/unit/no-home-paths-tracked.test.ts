@@ -142,9 +142,10 @@ describe("nessun percorso di home in un file tracciato", () => {
    * `runner` (`filterTerms`): there is no person to protect. The SKIP is
    * spelled in the title so it shows in the report.
    */
-  const HOME_BELONGS_TO_NOBODY = HOME === "/root";
+  // The offload node runs as `offload` in /srv/offload, a path the docs name on purpose: a service account, same list.
+  const HOME_BELONGS_TO_NOBODY = HOME === "/root" || filterTerms([utente]).length === 0;
 
-  test.skipIf(HOME_BELONGS_TO_NOBODY)("la home di chi esegue non compare in nessuno di essi (saltato con HOME=/root: nessuna persona)", () => {
+  test.skipIf(HOME_BELONGS_TO_NOBODY)("la home di chi esegue non compare in nessuno di essi (saltato con HOME=/root o di un account di servizio: nessuna persona)", () => {
     const colpevoli: string[] = [];
     for (const rel of files) {
       const abs = join(ROOT, rel);
