@@ -193,7 +193,7 @@ export function createHarnessStartupRouter(
     } else {
       const found = latestJcode((deps.jcodeHome ?? jcodeHome)());
       if (found.startup) { latest = found.startup; recent = [recentOf(latest)]; }
-      else missing = { reason: found.sessions ? "no-request" : "no-session", how: "jcode session records carry no request: enable request recording in jcode" };
+      else missing = { reason: found.sessions ? "no-request" : "no-session", how: "jcode session records carry no request text, so there is nothing to measure" };
     }
     const body: HarnessStartupResponse = {
       harness, switchable: false, latest, recent, settings: { deny: [], skillOverrides: {} }, settingsInvalid: false, serverNames: {}, recordedSince: RECORDED_SINCE,
