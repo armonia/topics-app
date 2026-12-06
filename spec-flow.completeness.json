@@ -9,7 +9,8 @@
   ],
   "consumer": "topics",
   "names": {
-    "allow": ["jcode"]
+    "_note": "Words of the imported channels service (services/channels), whose identifiers are Italian domain terms; renaming them is the service's own change.",
+    "allow": ["jcode", "appeso", "avvisi", "battito", "cartella", "discorso", "doppie", "fuso", "impacchetta", "indietro", "luca", "mani", "menzione", "mig", "misura", "muro", "nuovi", "prima", "principale", "profili", "promesse", "prova", "quadra", "recapito", "riavvio", "ripartenza", "risposta", "risposte", "ritorno", "ruoli", "ruolo", "servizio", "spacchetta", "uhome", "una", "voce"]
   },
   "intersections": {
     "_note": "D19: the declarations live in the specs (`**Intersects:**`); only the pair exceptions live here, each with a reason, an owner that is a ROLE (this repo is public) and an expiry.",
