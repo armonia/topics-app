@@ -28,5 +28,25 @@
       "3440": "proof/3440.jpg"
     },
     "reference": "Button gains `expanded` (aria-expanded) for a button that opens a part of the page; no visual change. Used by the skill and tool rows of the startup section shown in these shots."
+  },
+  {
+    "component": "client/src/components/System/SystemTools.tsx",
+    "widths": {
+      "375": "proof/tools/375.jpg",
+      "768": "proof/tools/768.jpg",
+      "1440": "proof/tools/1440.jpg",
+      "3440": "proof/tools/3440.jpg"
+    },
+    "reference": "System > Tools keeps its existing sections; the only change is the per-source list (ToolSourceList) mounted in it. Headless Chromium shots of the real client against a real server, with /api/tool-sources faked: a heavy gateway child never called (0 of 283 sessions), a used one, and a base tool."
+  },
+  {
+    "component": "client/src/components/System/ToolSourceList.tsx",
+    "widths": {
+      "375": "proof/tools/375.jpg",
+      "768": "proof/tools/768.jpg",
+      "1440": "proof/tools/1440.jpg",
+      "3440": "proof/tools/3440.jpg"
+    },
+    "reference": "No earlier version: the per-source list is new. Same shots as SystemTools.tsx: each row has its startup weight, the sessions of the last 30 days that called it, and its switch."
   }
 ]
