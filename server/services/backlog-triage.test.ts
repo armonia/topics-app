@@ -56,7 +56,7 @@ describe("triageBoard", () => {
     expect(db.query("SELECT human_ask FROM tasks WHERE id = ?").get(b.id)).toEqual({ human_ask: null });
     expect((db.query("SELECT COUNT(*) AS n FROM approvals WHERE task_id = ?").get(b.id) as { n: number }).n).toBe(0);
     expect(statusOf(c.id)).toBe("backlog");
-    expect(commentsOf(c.id).join()).toContain("no verified proof");
+    expect(commentsOf(c.id).join()).toContain("senza prova verificata");
   });
 
   test("a done card with a commit on main and a confirming second model closes", async () => {
@@ -112,7 +112,7 @@ describe("the backlog is not a parking lot", () => {
     const report = await triageBoard(db, s, PID, { ask: stay([c.id]), now: () => T0 + 15 * DAY });
     expect(report.archived).toBe(1);
     expect(archivedOf(c.id)).toBe(1);
-    expect(commentsOf(c.id).join()).toContain("Archived: 14 days");
+    expect(commentsOf(c.id).join()).toContain("Archiviata: 14 giorni");
   });
 
   test("a recent line in the thread keeps it, and the triage's own lines do not count", async () => {
@@ -174,6 +174,37 @@ describe("prompt language", () => {
   });
   test("says a technical choice is todo, not ask", async () => {
     expect(await promptFor(null)).toContain("is NOT ask");
+  });
+});
+
+describe("the lines it writes are in the board's language", () => {
+  // Every English line the service used to write; an Italian board must never carry one of them.
+  const ENGLISH_LINES = ["Stays in the backlog", "Already done. Proof", "Needs a person", "workable by an agent", "not ready", "already done, proof verified", "no verified proof", "blocked by an open card", "Archived:"];
+
+  test("an Italian board gets Italian lines for stay, done, todo and ask: no English line in its thread", async () => {
+    db.run("INSERT OR IGNORE INTO board_settings (project_id) VALUES (?)", [PID]);
+    db.run("UPDATE board_settings SET language = 'it' WHERE project_id = ?", [PID]);
+    const stay = card("an idea that is not ready");
+    const done = card("the exporter retry");
+    const todo = card("fix the footer");
+    const ask = card("pick a plan price");
+    await triageBoard(db, s, PID, {
+      now: () => T0,
+      commitOnMain: () => true,
+      ask: model([
+        { id: stay.id, action: "stay", reason: "" },
+        { id: done.id, action: "done", reason: "retry is in", proof: "commit:abc1234" },
+        { id: todo.id, action: "todo", reason: "" },
+        { id: ask.id, action: "ask", reason: "spend", question: "Which price?" },
+      ]),
+    });
+    expect(commentsOf(stay.id).join()).toContain("Resta in backlog: non ancora pronta");
+    expect(commentsOf(done.id).join()).toContain("Già fatto. Prova: commit:abc1234.");
+    expect(commentsOf(todo.id).join()).toContain("fattibile da un agente");
+    expect(commentsOf(ask.id)).toContain("Serve una persona: Which price?");
+    for (const id of [stay.id, done.id, todo.id, ask.id]) {
+      for (const line of ENGLISH_LINES) expect(commentsOf(id).join()).not.toContain(line);
+    }
   });
 });
 
