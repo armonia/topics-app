@@ -64,3 +64,27 @@ export function clearSnapshots(topicId?: string): number {
   return total;
 }
 
+
+/** The most recently assembled envelope across every topic, or null after a restart with no send yet. */
+export function latestSnapshot(): ContextEnvelope | null {
+  let best: ContextEnvelope | null = null;
+  for (const arr of store.values()) {
+    const last = arr[arr.length - 1];
+    if (last && (!best || last.diagnostics.assembledAt > best.diagnostics.assembledAt)) best = last;
+  }
+  return best;
+}
+
+/** Size of the tool list offered on a topic's latest turn (the tools are not part of the envelope). */
+const turnToolsChars = new Map<string, number>();
+
+/** Remember how many characters of tool definitions the topic's turn carried. */
+export function recordTurnTools(topicId: string, tools: unknown[]): void {
+  if (!topicId) return;
+  turnToolsChars.set(topicId, tools.length ? JSON.stringify(tools).length : 0);
+}
+
+/** Characters of tool definitions of the topic's latest turn, 0 when none was recorded. */
+export function turnToolsSize(topicId: string): number {
+  return turnToolsChars.get(topicId) ?? 0;
+}
