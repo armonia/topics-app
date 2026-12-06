@@ -55,6 +55,8 @@ export interface KeepContext {
   livePaths: ReadonlySet<string>;
   /** Folders whose whole content is a person's upload. */
   uploadDirs: readonly string[];
+  /** Folders of active projects: anything inside stays. */
+  liveDirs?: readonly string[];
 }
 
 export interface CleanupVerdict {
@@ -73,12 +75,14 @@ const isInside = (p: string, dir: string): boolean => p === dir || p.startsWith(
 
 function isProtected(path: string, ctx: KeepContext): boolean {
   if (ctx.personPaths.has(path) || ctx.livePaths.has(path)) return true;
+  if (ctx.liveDirs?.some((d) => isInside(path, d))) return true;
   return ctx.uploadDirs.some((d) => isInside(path, d));
 }
 
 /** A folder is protected when any protected path sits inside it. */
 function folderHoldsProtected(dir: string, ctx: KeepContext): boolean {
   for (const set of [ctx.personPaths, ctx.livePaths]) for (const p of set) if (isInside(p, dir)) return true;
+  if (ctx.liveDirs?.some((d) => isInside(d, dir))) return true;
   return ctx.uploadDirs.some((d) => isInside(d, dir) || isInside(dir, d));
 }
 
@@ -111,6 +115,7 @@ export async function planCleanup(
     return IMAGE_EXT.has(ext) || VIDEO_EXT.has(ext);
   });
 
+  const keepers = new Set<string>();
   if (rule.dedupe) {
     const bySize = new Map<number, InventoryEntry[]>();
     for (const e of evidence) if (e.size > 0) bySize.set(e.size, [...(bySize.get(e.size) ?? []), e]);
@@ -125,13 +130,15 @@ export async function planCleanup(
         if (copies.length < 2) continue;
         // Keep a protected copy if there is one, else the oldest: the original.
         const keep = copies.find((c) => isProtected(c.path, ctx)) ?? [...copies].sort((a, b) => a.mtimeMs - b.mtimeMs)[0]!;
+        // The kept copy is exempt from the age pass: otherwise an old original and a recent copy would both leave.
+        keepers.add(keep.path);
         for (const c of copies) if (c !== keep && !isProtected(c.path, ctx)) take(c, "duplicate");
       }
     }
   }
 
   for (const e of evidence) {
-    if (taken.has(e.path) || isProtected(e.path, ctx)) continue;
+    if (taken.has(e.path) || keepers.has(e.path) || isProtected(e.path, ctx)) continue;
     const age = now - e.mtimeMs;
     if (VIDEO_EXT.has(extname(e.path).toLowerCase()) && age > rule.videoDays * DAY_MS) take(e, "test-video");
     else if (age > rule.proofDays * DAY_MS) take(e, "old-proof");
