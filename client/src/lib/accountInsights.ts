@@ -185,6 +185,16 @@ export interface BoardAccount {
   /** When the quota runs out at the last 24 hours' pace, and the tokens left and per day. */
   end: { text: string; tone: 'ok' | 'warn' | 'bad'; hint: string | null } | null;
   tokens: { left: string; perDay: string; hint: string | null } | null;
+  /**
+   * The API credit that comes with the plan (the Console's «API credit»): what is
+   * left of what was granted and when it ends or renews. A reserve, never spent
+   * on the work: the view says when it ends, and warns in the last 7 days.
+   * `reset` is a tranche the hub knows renews on that date: it never expires,
+   * so it is never `expiring` either.
+   */
+  api: { left: number; granted: number; expiresAtMs: number | null; daysLeft: number | null; expiring: boolean; reset: boolean; hint: string | null } | null;
+  /** The subscription itself, where the hub knows it: Muse switched off when it expired. */
+  subscription: { state: 'active' | 'off' | 'expired'; say: string; endsAtMs: number | null } | null;
 }
 
 const TONES3 = ['ok', 'warn', 'bad'] as const;
@@ -227,7 +237,55 @@ export function readBoardAccounts(board: unknown): BoardAccount[] {
       topNote: str(a.topNote),
       end: end && str(end.text) ? { text: str(end.text)!, tone: tone3(end.tone), hint: str(end.hint) } : null,
       tokens: tokens && str(tokens.left) ? { left: str(tokens.left)!, perDay: str(tokens.perDay) ?? '', hint: str(tokens.hint) } : null,
+      api: readApiCredit(a.api),
+      subscription: readSubscription(a.subscription),
     }];
+  });
+}
+
+/** A time as the hub writes it, milliseconds or an ISO string; null when it is neither. */
+function timeMs(v: unknown): number | null {
+  const n = num(v);
+  if (n !== null) return n;
+  const t = typeof v === 'string' ? Date.parse(v) : Number.NaN;
+  return Number.isFinite(t) ? t : null;
+}
+
+/** Only a credit with something granted: the hub's «no credit» row is not a credit. */
+function readApiCredit(v: unknown): BoardAccount['api'] {
+  if (!isObject(v)) return null;
+  const granted = num(v.granted);
+  const left = num(v.left);
+  if (granted === null || granted <= 0 || left === null) return null;
+  const reset = v.reset === true;
+  return { left, granted, expiresAtMs: timeMs(v.expiresAt), daysLeft: num(v.daysLeft), expiring: v.expiring === true && !reset, reset, hint: str(v.hint) };
+}
+
+const SUBSCRIPTION_STATES = ['active', 'off', 'expired'] as const;
+function readSubscription(v: unknown): BoardAccount['subscription'] {
+  if (!isObject(v) || !(SUBSCRIPTION_STATES as readonly unknown[]).includes(v.state)) return null;
+  return { state: v.state as 'active' | 'off' | 'expired', say: str(v.say) ?? '', endsAtMs: timeMs(v.endsAt) };
+}
+
+/** A subscription switched off or expired: the pace and the forecast of a plan that is over say nothing. */
+export function subscriptionEnded(b: BoardAccount | null): boolean {
+  return b !== null && b.subscription !== null && b.subscription.state !== 'active';
+}
+
+/**
+ * An account taken out of the proxy and kept aside, so it can come back.
+ * `note` is the hub's why, where someone wrote one (a label that does not
+ * match the token's organisation, say).
+ */
+export interface ArchivedAccount { id: string; label: string; archivedAtMs: number | null; note: string | null }
+
+/** The hub board's archived accounts; absent (old hub) and empty read the same: nothing to restore. */
+export function readArchivedAccounts(board: unknown): ArchivedAccount[] {
+  const rows = isObject(board) && Array.isArray(board.archived) ? board.archived.filter(isObject) : [];
+  return rows.flatMap((r) => {
+    const id = str(r.id);
+    if (!id) return [];
+    return [{ id, label: str(r.label) ?? str(r.name) ?? id, archivedAtMs: timeMs(r.archivedAt), note: str(r.note) }];
   });
 }
 
@@ -249,4 +307,25 @@ export function orphanBoardAccounts(list: BoardAccount[], shown: Array<{ provide
 /** The hub's login states that mean the account gets no work until someone logs in again. */
 export function loginBroken(b: BoardAccount): boolean {
   return b.access !== null && ['scaduto', 'manca'].includes(b.access.state); // allow-italian: the hub's state ids
+}
+
+/** «$199.85» / «$199,85»: credits are small sums, the cents matter. */
+export function dollars(v: number, locale: string): string {
+  return `$${v.toLocaleString(locale === 'en' ? 'en-GB' : 'it-IT', { minimumFractionDigits: v % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 })}`;
+}
+
+/**
+ * The short line under an archived account: when the hub's note names an
+ * email other than the account's label, that email is the fact that tells two
+ * same-label archives apart, so it leads (same rule as the tray). Otherwise
+ * the note as written; the full note stays in the tooltip either way.
+ */
+export function archivedNoteEmail(note: string | null, label: string): string | null {
+  if (!note) return null;
+  const own = label.trim().toLowerCase();
+  for (const m of note.matchAll(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g)) {
+    const email = m[0].toLowerCase();
+    if (email !== own) return email;
+  }
+  return null;
 }
