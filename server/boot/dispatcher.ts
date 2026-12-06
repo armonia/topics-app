@@ -41,6 +41,13 @@ import { NODE_BREAKERS_FILE, nodeOwnBeat, persistNodeBreakers, wakeBreaker } fro
 import { TURN_ERROR_PREFIX } from "../../shared/board";
 import type { AfterHeadlessTurns } from "./scope";
 import { late } from "./late";
+import { createFseventsdSeatBrake } from "../services/fseventsd-alarm";
+
+/** Halves the auto seats while the fseventsd recorder reports an alarm; `TOPICS_FSEVENTSD_LOG` empty = off. */
+const fseventsdSeatBrake = createFseventsdSeatBrake({
+  path: () => process.env.TOPICS_FSEVENTSD_LOG,
+  notify: (text) => console.warn(dispatcherLogLine(text)),
+});
 import { isThisServerPrimary } from "../lib/primary-role";
 import { sessionHasOpenQuestion } from "../lib/question-outlives-asker";
 import { decodeCol } from "../../shared/message-blob";
@@ -147,7 +154,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // quanti sono si sottrarrebbe il loro costo dal tetto TOTALE invece che dai
     // posti residui. Letto dentro la closure, non alla costruzione: il dispatcher
     // esiste solo dopo questa chiamata.
-    recommendedCap: () => computeDispatchCapacity(turniInVolo()).recommended,
+    recommendedCap: () => fseventsdSeatBrake(computeDispatchCapacity(turniInVolo()).recommended),
     // The cap "by resources": load, cores, memory and the turns in flight, from
     // the SAME reading the auto cap and the night mode use. One probe for three
     // readers, or the settings panel could draw a load the gate did not decide on.
