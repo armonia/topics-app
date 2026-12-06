@@ -55,6 +55,16 @@ export interface KnownProjectDirsCtx {
    *  chiamanti che non ce l'hanno sottomano (le rotte dei file) vedono la
    *  sorgente 6 invece di ritrovarsi un confine più stretto degli altri. */
   workspaceDir?: string;
+  /** The distinct `topics.project_path` values (`topicProjectPathsOf`). Omitted =
+   *  read through `loadTopics`, which builds every topic with its relations:
+   *  7,776 rows and ~470 ms on the production database (05/12/2026), every 5 s
+   *  on the server's loop, for 350 distinct paths. */
+  topicProjectPaths?: () => Iterable<string>;
+}
+
+/** Every distinct non-empty `topics.project_path`, archived included like `loadTopics`. */
+export function topicProjectPathsOf(db: { query: (sql: string) => { all: () => unknown[] } }): string[] {
+  return (db.query("SELECT DISTINCT project_path AS p FROM topics WHERE project_path IS NOT NULL AND project_path != ''").all() as Array<{ p: string }>).map((r) => r.p);
 }
 
 /** The app data root (one rule, `server/lib/data-dir.ts`) plus `workspace`. */
@@ -94,8 +104,15 @@ export function projectPathTokensIn(value: unknown): string[] {
   return out;
 }
 
-/** Le dir note al server, realpath'd. Set vuoto = nessun accesso concesso. */
-export function knownProjectDirs(ctx: KnownProjectDirsCtx): Set<string> {
+/**
+ * Le dir note al server, realpath'd. Set vuoto = nessun accesso concesso.
+ *
+ * `inputs`, if given, receives every path as the sources gave it, before the
+ * realpath: the cache in `server/utils.ts` asks whether a topic's raw
+ * `projectPath` was already counted, and the realpath'd set cannot answer
+ * that for a symlink, a folder that is gone, or HOME.
+ */
+export function knownProjectDirs(ctx: KnownProjectDirsCtx, inputs?: Set<string>): Set<string> {
   const out = new Set<string>();
   // HOME, realpath'd like every entry, so the comparison in `add` is
   // symlink-proof on both sides.
@@ -103,8 +120,14 @@ export function knownProjectDirs(ctx: KnownProjectDirsCtx): Set<string> {
     const h = homeDir();
     try { return h ? realpathSync(h) : ""; } catch { return h; }
   })();
+  // One realpath per distinct input: the sources repeat the same folder
+  // thousands of times (6,816 realpaths for 350 paths on 05/12/2026), and each
+  // is an lstat per path component on the server's loop.
+  const seen = new Set<string>();
   const add = (pth: unknown) => {
-    if (typeof pth !== "string" || !pth) return;
+    if (typeof pth !== "string" || !pth || seen.has(pth)) return;
+    seen.add(pth);
+    inputs?.add(pth);
     let real: string;
     try { real = realpathSync(pth); } catch { return; /* gone or unreadable */ }
     // A root at HOME (or above it) is not a project boundary, it is the
@@ -125,7 +148,8 @@ export function knownProjectDirs(ctx: KnownProjectDirsCtx): Set<string> {
   } catch { /* store assente */ }
   // 2. Il progetto di ogni topic.
   try {
-    for (const t of Object.values(ctx.loadTopics().topics)) add((t as { projectPath?: string }).projectPath);
+    if (ctx.topicProjectPaths) for (const p of ctx.topicProjectPaths()) add(p);
+    else for (const t of Object.values(ctx.loadTopics().topics)) add((t as { projectPath?: string }).projectPath);
   } catch { /* topics illeggibili */ }
   // 3. I worktree.
   try {

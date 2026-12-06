@@ -3,10 +3,10 @@
  */
 import { test, expect, describe, beforeEach, afterEach } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { knownProjectDirs, isInsideKnownProject } from "./known-project-dirs";
+import { knownProjectDirs, isInsideKnownProject, topicProjectPathsOf } from "./known-project-dirs";
 
 /**
  * L'UNIONE è il confine di ogni rotta che accetta un `path` dal client (icona,
@@ -154,5 +154,47 @@ describe("isInsideKnownProject — il separatore è load-bearing", () => {
     expect(isInsideKnownProject("/Users/me/proj", allowed)).toBe(true);
     expect(isInsideKnownProject("/Users/me/proj/src/a.ts", allowed)).toBe(true);
     expect(isInsideKnownProject("/Users/me/proj-segreto", allowed)).toBe(false);
+  });
+});
+
+describe("knownProjectDirs — il costo sul loop del server", () => {
+  // 05/12/2026, produzione: la sorgente 2 passava da `loadTopics` (7.776 topic
+  // con le relazioni, ~470 ms) e faceva 6.816 realpath per 350 cartelle, ogni
+  // 5 s sul thread del server. Qui si fissa la forma che non lo rifà.
+  test("`topicProjectPaths` sostituisce `loadTopics`, e ogni cartella si risolve una volta", () => {
+    const proj = join(root, "proj");
+    mkdirSync(proj);
+    let loaded = 0;
+    const dirs = knownProjectDirs({
+      ...ctxBase(),
+      loadTopics: () => { loaded++; return { topics: {} }; },
+      topicProjectPaths: () => [proj, proj, proj],
+    });
+    expect(loaded).toBe(0);
+    expect(dirs.has(proj)).toBe(true);
+  });
+
+  test("`inputs` riceve i percorsi GREZZI: un symlink, una cartella sparita", () => {
+    const real = join(root, "vero");
+    mkdirSync(real);
+    const link = join(root, "link");
+    symlinkSync(real, link);
+    const gone = join(root, "sparita");
+    const inputs = new Set<string>();
+    const dirs = knownProjectDirs({ ...ctxBase(), topicProjectPaths: () => [link, gone] }, inputs);
+    // Il set è risolto, quindi non sa rispondere per il percorso del topic:
+    // è `inputs` che la cache di utils.ts interroga al salvataggio.
+    expect(dirs.has(link)).toBe(false);
+    expect(dirs.has(real)).toBe(true);
+    expect(inputs.has(link)).toBe(true);
+    expect(inputs.has(gone)).toBe(true);
+  });
+
+  test("`topicProjectPathsOf`: le cartelle distinte, archiviati compresi, vuote escluse", () => {
+    db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, project_path TEXT, archived INTEGER)");
+    for (const [id, p, a] of [["a", "/x", 0], ["b", "/x", 1], ["c", "/y", 1], ["d", null, 0], ["e", "", 0]] as const) {
+      db.run("INSERT INTO topics VALUES (?, ?, ?)", [id, p, a]);
+    }
+    expect(topicProjectPathsOf(db as never).sort()).toEqual(["/x", "/y"]);
   });
 });
