@@ -42,7 +42,10 @@ pm=$(systemctl show "user@$USER_ID.service" -p MainPID --value)
 [ "${pm:-0}" != 0 ] && grep -q '^0::/offload.slice/' "/proc/$pm/cgroup" || systemctl restart "user@$USER_ID.service"
 
 install -d -o "$U" -g "$U" "$H/.config" "$H/.config/docker" "$H/.config/systemd" "$H/.config/systemd/user"
-printf '{"data-root":"%s/data"}\n' "$MOUNT_DIR" > "$H/.config/docker/daemon.json"
+# cgroupfs, non systemd: col gestore utente spostato in offload.slice il driver systemd chiede a runc unita' in
+# user.slice e systemd risponde «Interactive authentication required» (06/12). I container restano nel cgroup delegato
+# di docker.service, quindi dentro offload.slice, e --memory/--cpus funzionano lo stesso.
+printf '{"data-root":"%s/data","exec-opts":["native.cgroupdriver=cgroupfs"]}\n' "$MOUNT_DIR" > "$H/.config/docker/daemon.json"
 cat > "$H/.config/systemd/user/docker.service" <<'U'
 [Unit]
 Description=Docker rootless di offload (data-root nel tetto /srv/offload-docker)
