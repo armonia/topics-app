@@ -69,8 +69,14 @@ const DENY: RegExp[] = [
   /(^|\/)Library\/Messages(\/|$)/,
   /(^|\/)Pictures\/Photos Library/,
   /(^|\/)Library\/Application Support\/(Google\/Chrome|Firefox|BraveSoftware|Arc|Microsoft Edge)(\/|$)/,
-  /\.(pem|key|p12|pfx)$/,
+  /\.(pem|key|p12|pfx|ppk)$/,
   /id_(rsa|ed25519|ecdsa|dsa)/,
+  /_(rsa|ed25519|ecdsa|dsa)(\.pub)?$/,
+  // A repo checkout is an allow root per card: its git config carries remote tokens, and package managers keep auth in rc files.
+  /(^|\/)\.git\/config$/,
+  /(^|\/)\.(npmrc|pypirc|yarnrc|git-credentials)$/,
+  /(^|\/)\.(kube|docker|gh)(\/|$)/,
+  /(^|\/)\.config\/(gh|gcloud|op)(\/|$)/,
 ];
 
 export function bridgeConfig(opts: {
@@ -94,7 +100,8 @@ export function bridgeConfig(opts: {
 }
 
 export function isDenied(path: string): boolean {
-  return DENY.some((re) => re.test(path));
+  // Case-insensitive: the Mac disk is, so `.ENV` or `.Git/Config` is the same file as the lowercase name.
+  return DENY.some((re) => re.test(path) || re.test(path.toLowerCase()));
 }
 
 export type PathVerdict = { ok: true; real: string } | { ok: false; reason: string };

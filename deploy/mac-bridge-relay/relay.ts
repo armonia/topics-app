@@ -23,6 +23,7 @@ import type { ServerWebSocket } from "bun";
 const MAX_BODY = 64 * 1024;
 const CALL_TIMEOUT_MS = 20_000;
 const RATE_PER_MINUTE = 60;
+const MAX_RATE_KEYS = 256;
 
 const TOOL = {
   name: "read_file",
@@ -61,6 +62,9 @@ export function createRelayServer(opts: {
     const recent = (hits.get(key) ?? []).filter((x) => t - x < 60_000);
     recent.push(t);
     hits.set(key, recent);
+    // Random keys must not grow this map without bound: drop the idle ones past a cap.
+    if (hits.size > MAX_RATE_KEYS) for (const [k, v] of hits) if (v.every((x) => t - x >= 60_000)) hits.delete(k);
+    if (hits.size > MAX_RATE_KEYS) for (const k of hits.keys()) { if (hits.size <= MAX_RATE_KEYS) break; if (k !== key) hits.delete(k); }
     return recent.length <= RATE_PER_MINUTE;
   }
 
@@ -99,6 +103,7 @@ export function createRelayServer(opts: {
       if (raw.length > MAX_BODY) return new Response("body too large", { status: 413 });
       let msg: { id?: unknown; method?: string; params?: { name?: string; arguments?: unknown } };
       try { msg = JSON.parse(raw); } catch { return rpcError(null, -32700, "parse error", 400); }
+      if (!msg || typeof msg !== "object" || Array.isArray(msg)) return rpcError(null, -32600, "invalid request", 400);
       switch (msg.method) {
         case "initialize":
           return rpc(msg.id, { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "mac-bridge", version: "1" } });
@@ -132,7 +137,7 @@ export function createRelayServer(opts: {
       close(ws) { if (mac === ws) mac = null; },
     },
   });
-  return { server, url: `http://${server.hostname}:${server.port}`, macConnected: () => mac !== null, stop: () => server.stop(true) };
+  return { server, url: `http://${server.hostname}:${server.port}`, macConnected: () => mac !== null, rateKeys: () => hits.size, stop: () => server.stop(true) };
 }
 
 if (import.meta.main) {

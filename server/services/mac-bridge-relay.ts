@@ -20,7 +20,7 @@
  * The relay checks nothing of this: the Mac decides, so a compromised relay can
  * ask only what a valid key could.
  */
-import { readFileSync, statSync } from "node:fs";
+import { closeSync, openSync, readSync, statSync } from "node:fs";
 import {
   cardOfToken,
   checkBridgePath,
@@ -110,7 +110,13 @@ export function createRelayReader(deps: {
         deps.audit({ cardId, action: "refused", target: path, bytes: 0, reason: "byte limit reached" });
         return reply(413, "byte limit reached");
       }
-      const bytes = readFileSync(v.real).subarray(0, room);
+      // Read only the first `room` bytes: a huge file must never be loaded whole.
+      const fd = openSync(v.real, "r");
+      let bytes: Buffer;
+      try {
+        const buf = Buffer.alloc(Math.min(room, size));
+        bytes = buf.subarray(0, readSync(fd, buf, 0, buf.length, 0));
+      } finally { closeSync(fd); }
       u.bytes += bytes.length;
       deps.audit({ cardId, action: "read", target: path, bytes: bytes.length });
       const cut = bytes.length < size ? `\n[cut: first ${bytes.length} of ${size} bytes]` : "";
