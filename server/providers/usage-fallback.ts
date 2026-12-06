@@ -77,3 +77,9 @@ export function applyUsageFallback(input: UsageFallbackInput): string | null {
 export function fallbackNotice(from: string, to: string): string {
   return `Il limite d'uso di ${from} è esaurito: questa chat passa a ${to} e il messaggio viene rimandato lì.`; // allow-italian: chat text
 }
+
+/** The notice at the tail of a finalized error text, or "" when there is none. */
+export function trailingFallbackNotice(text: string): string {
+  const m = /\n\nIl limite d'uso di .+ questa chat passa a .+$/s.exec(text); // allow-italian: chat text
+  return m ? m[0].slice(2) : "";
+}

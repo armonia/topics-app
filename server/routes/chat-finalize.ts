@@ -1,3 +1,4 @@
+import { trailingFallbackNotice } from "../providers/usage-fallback";
 import { classifyTurnError, isAcpStopReason, type TurnEndInfo } from "../providers/stop-reason";
 import { writeWhenFree } from "../lib/sqlite-busy";
 import { stripSlowAnnotation } from "./stream-markers";
@@ -105,7 +106,11 @@ export function createFinalizeStream(turn: ChatTurnScope): void {
       // recognises instead of the raw "API 429 ..." text: that text
       // is in the server log, and in the chat it was the one error
       // nobody ever resumed (2026-09-04, two chats stuck for hours).
-      const shown = avvisoPerTurno(endInfo, { haProdotto: true, riprendeDaSolo: !outageCutNotResent(endInfo.cause, blocks, directAnswer) }) ?? errorMsg;
+      // The provider-switch line (usage-fallback.ts) rides behind the notice:
+      // the notice keeps its recognised opening and the chat still names the provider.
+      const fallbackLine = trailingFallbackNotice(errorMsg);
+      const verdict = avvisoPerTurno(endInfo, { haProdotto: true, riprendeDaSolo: !outageCutNotResent(endInfo.cause, blocks, directAnswer) });
+      const shown = verdict ? (fallbackLine && !verdict.includes(fallbackLine) ? `${verdict}\n\n${fallbackLine}` : verdict) : errorMsg;
       blocks.push({ kind: "error", text: shown.replace(/^⚠️\s*/, "") });
       turnError = shown;
       if (matchedTopic) {
