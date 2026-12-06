@@ -43,7 +43,7 @@ const TRIAGE_HOURS = [7, 19] as const;
 const PARK_LIMIT_DAYS = 14;
 const DAY_MS = 86_400_000;
 /** The cheap tier for the sorting; the check of a proof asks the provider's own default, a different model. */
-const CHEAP_MODEL: Record<string, string> = { "claude-code": "claude-haiku-4-5" };
+export const CHEAP_MODEL: Record<string, string> = { "claude-code": "claude-haiku-4-5" };
 
 type TriageAction = "todo" | "ask" | "done" | "stay";
 type Tier = "triage" | "verify";
