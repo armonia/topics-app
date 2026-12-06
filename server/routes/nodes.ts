@@ -21,6 +21,7 @@ import { createTaskService, TaskServiceError, type Task } from "../services/task
 import { STALE_TASK_MODEL_ERROR, isStaleMirroredModel } from "../services/task-model-catalog";
 import { deliveryFacts } from "../services/delivery-facts";
 import { defaultRunGit, type GitRunner } from "../services/own-commits";
+import { sweepRunLeftovers } from "../lib/run-leftovers";
 import { nodeRunDelivery, type NodeRunWorktreeLookup } from "../services/node-run-head";
 import type { DelegatedNodeBinding } from "../services/node-client";
 import { actingPersonId } from "../lib/orgs";
@@ -37,6 +38,7 @@ import { automation, turnGate } from "../services/turn-gate";
 import { canonicalProjectIdentity, projectPathOfAnyId } from "../lib/project-identity";
 import { stripCtrlOrNull } from "../lib/strip-ctrl";
 import { isNodeDevice, mayDriveNodeRuns, ownsNodeRun, recordNodeRunCaller } from "../lib/node-scope";
+import { thisMachineCapabilities } from "../services/machine-capabilities";
 
 const RUN_KEY_PREFIX = "node-run:";
 
@@ -323,6 +325,8 @@ export function createNodesRouter(ctx: AppContext, opts: NodesRouterOpts): Route
     if (stale) return stale;
     const refused = refuseForeignNodeRun(pathname, identity?.deviceId ?? null);
     if (refused) return refused;
+    // MACHINE-20: what this machine can do, read by the primary's heartbeat. Names only, never a secret's value.
+    if (method === "GET" && pathname === "/api/nodes/capabilities") return json(thisMachineCapabilities());
     const confined = pathname.startsWith("/api/nodes/delegated-runs");
     if (pathname === "/api/nodes/delegated-requests" && method === "POST") {
       const body = await readJSON(req) as Record<string, unknown> | null;
@@ -846,9 +850,13 @@ export function createNodesRouter(ctx: AppContext, opts: NodesRouterOpts): Route
         if (!got) return json({ error: "run not found", code: "not_found" }, 404);
         // Idempotent by delegation: the board's DELETE archives an archived
         // subtree again without complaint, and finds no live agent to cut.
+        const worktreePath = opts.worktreeOfTask?.(got.task.id)?.absPath ?? null;
         const resp = await opts.deleteBoardTask(got.task.projectId, got.task.id);
         if (!resp) return json({ error: "board delete unavailable", code: "internal" }, 500);
         if (!resp.ok) return resp;
+        // The run is cut: whatever it left running in its worktree (a build, a typecheck relaunched
+        // by a detached child) goes with it, otherwise a card that left this node keeps it busy for hours.
+        if (worktreePath) void sweepRunLeftovers(worktreePath).catch(() => { /* best-effort */ });
         return json({ ok: true, runId: got.task.id });
       }
     }

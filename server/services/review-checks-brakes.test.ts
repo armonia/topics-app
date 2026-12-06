@@ -24,6 +24,7 @@ import {
   killCheckTree,
   memoryWaiter,
   releaseDecision,
+  BOOT_GRACE_MS,
   LOAD_CEILING_PER_CORE,
   stopReviewChecks,
   swapInterruptedDelivery,
@@ -301,6 +302,25 @@ describe("the checks waiter: the window, the swap, one release per window", () =
       .toEqual({ release: true, wait: null, anyway: true, heldBy: "load", budgetMs: 30 * 60_000, spentMs: 30 * 60_000 });
     // The wait spent on something else is not the load's clock.
     expect(releaseDecision({ ...base, spent: spent({ other: 30 * 60_000 }), loadPerCore: 8 }).wait).toBe("load");
+  });
+
+  test("sustained swap does not fail open within the boot window, and does after it", () => {
+    const base = { floorGB: 6, now: 1000, spent: spent({ other: 30 * 60_000 }), maxWaitMs: 30 * 60_000, held: fullWindow(11), swap: SUSTAINED, loadPerCore: undefined, otherRoundRelease: null };
+    expect(releaseDecision({ ...base, sinceBootMs: 60_000 })).toMatchObject({ release: false, wait: "swap" });
+    expect(releaseDecision({ ...base, sinceBootMs: BOOT_GRACE_MS })).toMatchObject({ release: true, anyway: true, heldBy: "swap" });
+    expect(releaseDecision({ ...base })).toMatchObject({ release: true, anyway: true, heldBy: "swap" });
+  });
+
+  test("memoryWaiter: a freshly booted server keeps the round queued past the fail-open budget", async () => {
+    const clock = steppedClock();
+    const bootedAt = clock.now();
+    const wait = memoryWaiter({ held: () => fullWindow(11), swap: () => SUSTAINED, floorGB: () => 6, maxWaitMs: 60_000, pollMs: 5_000, now: clock.now, sleep: clock.sleep, bootedAt: () => bootedAt });
+    let done = false;
+    void wait("x").then(() => { done = true; });
+    for (let i = 0; i < 20; i++) await clock.step(5_000);
+    expect(done).toBe(false);
+    for (let i = 0; i < 120; i++) await clock.step(5_000);
+    expect(done).toBe(true);
   });
 
   test("an exhausted load clock releases only the load: sustained swap and the spacing keep holding", () => {

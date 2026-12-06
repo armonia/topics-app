@@ -6259,11 +6259,30 @@ When the meter takes a checkout on a node delivery, the router SHALL open it on 
 - **WHEN** the router builds the delivery checkout
 - **THEN** it SHALL open the checkout with the handed-in open on the row commit, ask whether the commit is an ancestor of the tip in that order, and re-attach the checkout to the tip
 
-### Requirement: BOARD-DEFER-01 — Cards that cannot move yet fold into a quiet row
+### Requirement: BOARD-DEFER-01 — Cards that cannot move yet sink to the foot of their column
 
-In Backlog and Todo, a card whose wake or schedule time is past a horizon (default 24 h), or that is blocked by a card still open, SHALL NOT take its own row. It sits in a collapsed "more ahead" row at the foot of the column, which expands on click.
+In Backlog and Todo, a card whose wake or schedule time is more than 24 h away, or that is blocked by a card still open, SHALL stay in its column, visible, after every card that can move. Its chip says why. No card is hidden in a closed row and there is no horizon setting.
 
-#### Scenario: Far schedule or open blocker folds
+#### Scenario: Far schedule or open blocker sinks
 - **GIVEN** a todo card scheduled 48 h ahead and another blocked by an open card
 - **WHEN** the column renders
-- **THEN** both are counted in the folded row and a card blocked by a done or archived card stays visible
+- **THEN** both are drawn after the cards that can move, and a card blocked by a done or archived card keeps its place
+
+
+### Requirement: KANBAN-OTHER-BY-PROJECT-01 — Processes outside Topics' trees are attributed to a project by cwd
+
+The fleet summary SHALL attribute processes that sit outside every Topics-owned tree (dev servers, headless browsers, scripts) to the project whose directory holds their cwd, and `GET /api/system/dispatch-capacity` SHALL expose them as `otherByProject` with cores, MB and process count per project. This is measurement only: nothing is throttled or killed.
+
+#### Scenario: other processes pinned by cwd
+- **GIVEN** heavy processes outside the Topics trees with a cwd inside a project
+- **WHEN** the fleet is summarized
+- **THEN** `otherByProject` SHALL list that project with their summed cores, MB and process count, and small idle processes SHALL be skipped
+
+### Requirement: KANBAN-REVIEW-ASK-01 - A technical question left by an agent in review goes back to the agent
+
+When an agent delivers to review with a question, a cheap model SHALL classify it. A technical question SHALL send the card back to the agent with the note to decide with its own recommendation, and the card SHALL NOT count as waiting for a person. Only spend, public, real people, login, things to see, irreversible and security questions SHALL stay with the person. An error or a doubt SHALL keep the card with the person.
+
+#### Scenario: technical and personal questions
+- **GIVEN** five technical questions and three that belong to a person
+- **WHEN** each is classified
+- **THEN** the technical ones go back to the agent and the others stay with the person, and a classifier that always answers "person" fails the test

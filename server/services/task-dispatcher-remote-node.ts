@@ -359,7 +359,11 @@ export interface RemoteNodeLane {
    * launch of this process is still on its way to the node), `null` not this
    * lane's card.
    */
-  queueAfterRestart(task: Task): Promise<boolean | null>;
+  /**
+   * null = not a node card · true = requeued · "reattached" = its run is still open on the node
+   * and the slot is back · "waiting" = the node is silent, the run stays the card's · false = left alone.
+   */
+  queueAfterRestart(task: Task): Promise<boolean | "reattached" | "waiting" | null>;
   /** Cancel one confined remote run without touching another slot. */
   /** null = not remote, false = remote cancellation still unconfirmed, true = stopped. */
   cancelTask(taskId: string): Promise<boolean | null>;
@@ -1616,13 +1620,16 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
       // and unconditionally cancelling here would race it. Cancel the stale
       // run and free the slot: the ordinary dispatch loop picks the card up
       // again on its own, on its next tick.
-      if (task && task.status === "todo") {
+      // Also the card that LEFT this node (moved to the Mac or to another machine) while its run was alive: the run
+      // keeps building there for hours if nobody cuts it (06/12). The node's cancel also sweeps its worktree.
+      const leftThisNode = !!task && task.status === "in_progress" && !task.archived && task.machineId !== node.machineId && !launching.has(taskId);
+      if (task && (task.status === "todo" || leftThisNode)) {
         inFlight.delete(taskId);
         try {
           await client.cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation });
           lastNodeRun.delete(taskId);
         } catch (err) {
-          log(`nodo: la corsa ${node.runId} non si è cancellata dopo il cambio di stato di ${taskId}`, err);
+          log(`nodo: la corsa ${node.runId} di ${taskId} non si è cancellata dopo il cambio di stato o di nodo`, err);
         }
         continue;
       }
@@ -1742,7 +1749,7 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
    * creating a new one (KANBAN-77). export-morti-2 lost 257 files and a clean
    * typecheck to three restarts before this (22/11, 0ed45466).
    */
-  async function queueAfterRestart(task: Task): Promise<boolean | null> {
+  async function queueAfterRestart(task: Task): Promise<boolean | "reattached" | "waiting" | null> {
     if (!task.machineId || !host.client) return null;
     // Pinned to THIS machine: not a node card, the local recovery resumes it (same test as `remoteLaunch`).
     if (task.machineId === localMachineId()) return null;
@@ -1770,6 +1777,24 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
       // so with no launch of this process holding it, that launch died with the old process. The
       // mark cannot tell: it is written for in-flight turns only, and a second cut keeps the
       // first one's older mark (62be09ff).
+      // A delivery already planted here (tip differs from the one sent back) whose run was closed
+      // by the landing, cut while it was being measured before review: the run exists and finished,
+      // so it is not a launch cut short. Requeueing would redo the whole run: go on to review as an
+      // unmeasured delivery, the same way a measure past its ceiling does.
+      if (task.deliveryCommit && task.deliveryCommit !== (task.priorCommit ?? null)) {
+        try {
+          emit(svc.deliverToReviewBySystem({
+            taskId: task.id,
+            reason: "La consegna del nodo era in misura quando il server si è riavviato: la porto in review senza la misura.",
+            quietReason: true,
+            deliveredTip: task.deliveryCommit,
+          }));
+          return true;
+        } catch (err) {
+          log(`node: cut delivery ${task.id} not sent to review after restart`, err);
+          return false;
+        }
+      }
       const cut = task.interruptedAt, since = task.inProgressAt;
       if (task.dispatchState !== CHIP_STARTING && (!cut || !since || cut < since)) return false;
     }
@@ -1791,7 +1816,11 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
     const runId = runOpen ? svc.nodeRunOf(task.id) : null;
     if (runOpen && runId) {
       const outcome = await reattachOpenRun(task, runId);
-      if (outcome !== "queue") return false; // reattached, or another path already owns the card
+      // Said apart, not folded into `false`: the boot line counted every card resumed here as
+      // nothing, and 7 cut against 4 resumed read as 3 lost (06/12, 21:15).
+      if (outcome === "reattached") return "reattached";
+      if (outcome === "skip" && !stillOursToHandle(task.id, runId)) return false;
+      if (outcome !== "queue") return "waiting";
     }
     // A race can land here too (readRun said the run is closed WHILE another path was
     // already relaunching the same card): the same freshness check `reattachOpenRun`

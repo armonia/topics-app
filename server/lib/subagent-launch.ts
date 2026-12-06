@@ -28,6 +28,21 @@ export const MECHANICAL_DEFAULT_MODEL = "sonnet";
 export function isMechanicalAgentType(agentType: string | null | undefined): boolean {
   return (MECHANICAL_AGENT_TYPES as readonly string[]).includes((agentType ?? "").trim().toLowerCase());
 }
+/**
+ * The profile whose whole job is to be the hand a parent delegates TO. Run as
+ * a child it used to hand the work to the `delegate` command line tool again,
+ * which queued behind the machine's load and timed out: two hops for one job.
+ */
+export const DIRECT_WORK_AGENT_TYPES = ["delegate"] as const;
+const DIRECT_WORK_PREAMBLE =
+  "You ARE the delegate: do this work yourself, directly, with your own tools. Do not call the `delegate` command line tool and do not spawn or hand the work to any other agent: that is a second hop for one job and it times out under load.\n\n";
+
+/** The prompt a child really starts with: a direct-work profile is told not to delegate again. */
+export function withDirectWorkPreamble(prompt: string, agentType: string | null | undefined): string {
+  const type = (agentType ?? "").trim().toLowerCase();
+  if (!(DIRECT_WORK_AGENT_TYPES as readonly string[]).includes(type)) return prompt;
+  return prompt.startsWith(DIRECT_WORK_PREAMBLE) ? prompt : DIRECT_WORK_PREAMBLE + prompt;
+}
 export type EffortSource = "call" | "profile" | "parent";
 
 export interface SubagentLaunch {

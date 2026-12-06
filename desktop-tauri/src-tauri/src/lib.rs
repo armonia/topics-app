@@ -59,6 +59,8 @@ mod tray_menu_projects;
 mod tray_menu_rich;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod tray_menu_quota_card;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod tray_menu_accounts;
 mod tray_node_agents;
 mod tray_numbers;
 mod tray_menu_views;
@@ -580,6 +582,7 @@ pub fn run() {
             window_chrome::window_detach_space,
             window_chrome::window_focus_label,
             window_chrome::window_close_label,
+            window_chrome::window_reattach,
             window_chrome::app_reload_all,
             window_chrome::window_close_self,
             window_chrome::window_control,

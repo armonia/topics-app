@@ -338,7 +338,9 @@ export function runRedElsewhere(run: GithubRun | null, jobs: GithubJob[]): strin
   if (!run) return null;
   const over = run.status === "completed";
   if (over && run.conclusion === "success") return null;
-  const broken = jobs.filter((j) => j.conclusion && j.conclusion !== "success" && j.conclusion !== "skipped");
+  // A cancelled run, or a cancelled job (a newer push superseded it), measured nothing: it is not a red.
+  if (over && run.conclusion === "cancelled") return null;
+  const broken = jobs.filter((j) => j.conclusion && j.conclusion !== "success" && j.conclusion !== "skipped" && j.conclusion !== "cancelled");
   if (!over && broken.length === 0) return null;
   const named = broken.map((j) => {
     const step = j.steps?.find((s) => s.conclusion && s.conclusion !== "success" && s.conclusion !== "skipped");
@@ -547,7 +549,12 @@ export interface GithubPort {
 }
 
 export type PullRequestRef = { number: number; url: string; /** The commit the pull request currently points at, when the lookup asked for it. */ headRefOid?: string; /** The tip of the base branch the pull request is measured against, when the lookup asked for it. */ baseRefOid?: string };
-export type PullRequestState = { isDraft: boolean; merged: boolean; mergeCommit: string | null; /** Some check of the pull request has not concluded yet. */ checksPending?: boolean };
+export type PullRequestState = {
+  isDraft: boolean; merged: boolean; mergeCommit: string | null;
+  /** Some check of the pull request has not concluded yet. */ checksPending?: boolean;
+  /** Every concluded check passed and at least one did: no checks at all is not green (#2579). Skipped/neutral jobs do not count. */
+  checksGreen?: boolean;
+};
 export type OpenPullRequest = PullRequestRef & { headRefName: string; title: string };
 
 type Spawned = { code: number; out: string; err: string };
@@ -685,10 +692,12 @@ export function githubPort(): GithubPort {
       ["gh", "pr", "merge", String(pr), "--repo", repo, "--disable-auto"], cwd, () => "disabled" as const),
     pullRequestState: (cwd, repo, pr) => call(
       ["gh", "pr", "view", String(pr), "--repo", repo, "--json", "isDraft,state,mergeCommit,statusCheckRollup"], cwd, (o) => {
-        const parsed = JSON.parse(o) as { isDraft: boolean; state: string; mergeCommit: { oid: string } | null; statusCheckRollup?: { status?: string; state?: string }[] | null };
+        const parsed = JSON.parse(o) as { isDraft: boolean; state: string; mergeCommit: { oid: string } | null; statusCheckRollup?: { status?: string; state?: string; conclusion?: string }[] | null };
         // A check run is done when its status is COMPLETED; a commit status when its state is not PENDING/EXPECTED.
         const checksPending = (parsed.statusCheckRollup ?? []).some((c) => (c.status ? c.status !== "COMPLETED" : c.state === "PENDING" || c.state === "EXPECTED"));
-        return { isDraft: parsed.isDraft, merged: parsed.state === "MERGED", mergeCommit: parsed.mergeCommit?.oid ?? null, checksPending };
+        const counted = (parsed.statusCheckRollup ?? []).filter((c) => c.conclusion !== "SKIPPED" && c.conclusion !== "NEUTRAL");
+        const checksGreen = !checksPending && counted.length > 0 && counted.every((c) => (c.status ? c.conclusion === "SUCCESS" : c.state === "SUCCESS"));
+        return { isDraft: parsed.isDraft, merged: parsed.state === "MERGED", mergeCommit: parsed.mergeCommit?.oid ?? null, checksPending, checksGreen };
       }),
     deleteRemoteBranch: async (cwd, branch) => {
       const argv = ["git", "push", "origin", "--delete", branch];

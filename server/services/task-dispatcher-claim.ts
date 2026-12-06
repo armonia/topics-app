@@ -11,7 +11,7 @@ import { effectiveTopicsRouting } from "../../shared/task-coding-models";
 import { overTaskSpendCap } from "./task-dispatcher-spend-cap";
 import { overflowEligible } from "./dispatch-overflow";
 import { effectiveDelegatedSettings } from "./task-dispatcher-delegated";
-import { WAITING_MEMORY, HEAVY_HOLD_MAX_MS, HELD_RESUME_REFRESH_MS, RESUME_WAIT_OPENINGS, CHIP_QUEUED, describeIntruders } from "./task-dispatcher-support";
+import { WAITING_MEMORY, HEAVY_HOLD_MAX_MS, HELD_RESUME_REFRESH_MS, RESUME_WAIT_OPENINGS, CHIP_QUEUED, describeIntruders, EXTERNAL_SESSION_NOTE_OPENINGS } from "./task-dispatcher-support";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 import type { TickPlan } from "./task-dispatcher-tick";
 import { isNodeChildRun } from "./node-child-run";
@@ -95,6 +95,19 @@ export function createClaim(ctx: DispatcherCtx) {
         continue;
       }
       const manualMemoryStartSelected = ctx.queue.manualMemoryStart.selectedTask(projectId) === t.id;
+      // MACHINE-20: a card that declared what it needs never starts on a machine
+      // without it. It takes a capable machine's free seat, or it waits with the
+      // reason a person reads (capabilityWaitReason), even when started by hand.
+      if (!remoteCard(t)) {
+        const missing = ctx.overflow.localMissing(t);
+        if (missing.length > 0) {
+          if (ctx.overflow.overflowCardToFreeSeat(t, settings, overflowRound)) remoteIds.add(t.id);
+          else {
+            ctx.hold.queueChip(t, ctx.overflow.capabilityWait(t, missing));
+            continue;
+          }
+        }
+      }
       // COLD ORIGIN CACHE (2026-11-13): the very first tick that asks this
       // project's origin starts an async lookup and answers "unknown" for it,
       // which `overflowCardToFreeSeat` below reads as "no origin" and skips. Without
@@ -106,7 +119,7 @@ export function createClaim(ctx: DispatcherCtx) {
       if (!remoteCard(t) && !manualMemoryStartSelected) {
         const delegated = delegatedPolicy(t) !== undefined;
         const localId = (() => { try { return deps.node?.localMachineId?.() ?? null; } catch { return null; } })();
-        if (overflowEligible({ ...t, delegated, description: t.description ?? t.descriptionPreview }, settings, localId)
+        if (overflowEligible({ ...t, delegated, description: t.description ?? t.descriptionPreview }, settings, localId, ctx.overflow.repoOf(t))
           && ctx.overflow.overflowOriginUnresolved(t.projectId) && ctx.overflow.anyOverflowSeatElsewhere(localId, t.overflowSkipMachines)) {
           try { ctx.queue.emit(deps.svc.setDispatchState({ taskId: t.id, state: CHIP_QUEUED })); } catch { /* best-effort: the chip still reads "to do" */ }
           continue;
@@ -560,6 +573,7 @@ export function createClaim(ctx: DispatcherCtx) {
         try {
           deps.svc.addComment({
             taskId: t.id, author: "system", kind: "service",
+            replaces: EXTERNAL_SESSION_NOTE_OPENINGS,
             content: `Attenzione: ${describeIntruders(intruders)} mentre parte questo agent. ` +
               "L'agent lavora in un worktree isolato, ma il landing su main può incrociare quel lavoro. Controlla il diff prima di approvare.",
           });

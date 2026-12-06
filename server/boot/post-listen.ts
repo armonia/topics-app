@@ -1,6 +1,7 @@
 /**
  * What runs once the server listens: the banner, the daemon state, the orphan census and the planner stats.
  */
+import { join } from "node:path";
 import { refreshPlannerStats } from "../db";
 import { writeState } from "../services/daemon-state";
 import { probePort, verdictMessage, realProbeDeps } from "../lib/port-squatter";
@@ -9,6 +10,7 @@ import { startTopicsCheck } from "../services/topics-check";
 import { runStayLocalSweep } from "../services/stay-local-sweep";
 import { createCures, cureDepsOf } from "../services/topics-check-cures";
 import { startTopicsCheckDaily } from "../services/topics-check-daily";
+import { startMediaCleanup } from "../services/media-cleanup-service";
 import { startBacklogTriage } from "../services/backlog-triage";
 import { startQuotaSampler } from "../usage/quota-sampler";
 import { createOrphanCensusRunner } from "../services/orphan-census";
@@ -186,6 +188,11 @@ export function bootPostListen(scope: AfterRelay) {
     startTopicsCheckDaily(ctx.db, (inv, title, body) => cures.openDaily(inv, title, body));
     // Backlog triage: off per board by default; the model call is paid, so the e2e server skips it.
     startBacklogTriage(ctx.db, dispatcherSvc);
+  }
+
+  // Standing attachments cleanup: does nothing until the rule is turned on in Settings; useless files go to the Trash.
+  if (process.env.TOPICS_E2E !== "1") {
+    startMediaCleanup(ctx.db, { mediaDir: join(ctx.APP_DATA_DIR, "media"), uploadsDir: ctx.UPLOADS_DIR, dataDir: ctx.APP_DATA_DIR });
   }
 
   // Quota history for the points count: without a writer the file never exists on a clean install (card 29aa4259).

@@ -12,6 +12,7 @@ import { type TurnEndInfo } from "../providers/stop-reason";
 import type { TurnOrigin } from "./turn-gate";
 import { type NodeDeps } from "./task-dispatcher-remote-node";
 import { type OverflowMachine } from "./dispatch-overflow";
+import type { MachineCapabilities } from "./machine-capabilities";
 import { type DispatchWork } from "../../shared/provider-hold";
 import type { StopCause } from "../lib/abort-cause";
 import type { DelegatedRunPolicy } from "../lib/delegated-agent-start";
@@ -52,7 +53,7 @@ export interface DispatcherDeps {
    * mirror card born from the origin card's own branch (`Task.baseBranch`),
    * not from main.
    */
-  createWorktree?: (projectStoreId: string, opts?: { baseBranch?: string }) => Promise<string>;
+  createWorktree?: (projectStoreId: string, opts?: { baseBranch?: string; publishedOnly?: boolean }) => Promise<string>;
   /**
    * Scrive sulla card la fotografia della consegna (ramo, commit, diffstat) e le
    * etichette derivate, leggendo il worktree. Torna `true` se c'e' un ramo.
@@ -485,6 +486,18 @@ export interface DispatcherDeps {
    * the remote lane.
    */
   overflowMachines?: () => OverflowMachine[];
+  /**
+   * MACHINE-20: what THIS machine has (OS, tools, secret names). A card that
+   * declares `requires` this machine lacks never starts here: it goes to a
+   * capable machine or waits with the reason. Absent = no check (tests, old host).
+   */
+  localCapabilities?: () => MachineCapabilities;
+  /**
+   * The classifier's verdict on an undeclared card the text rule would keep here:
+   * does it have to touch files of this machine outside its repo? `null` = no
+   * answer, and the text rule stands. Absent = the text rule alone.
+   */
+  classifyLocalFiles?: (task: { text: string; description?: string | null }) => Promise<boolean | null>;
   /** Does the Claude plan have credit for a cloud run? Absent = no Claude provider hold. */
   cloudCredit?: () => boolean;
   /** Is the project's origin a GitHub repository (the cloud clones nothing else)? Absent = no, Cloud is never chosen. */

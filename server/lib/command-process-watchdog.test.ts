@@ -11,7 +11,7 @@ import { execSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hasCommandShell, jobArgv, WATCHDOG_TERM_HANDLER, WATCHDOG_TICK_SEC } from "./command-process";
+import { commandArgv, hasCommandShell, jobArgv, WATCHDOG_TERM_HANDLER, WATCHDOG_TICK_SEC } from "./command-process";
 
 const real = test.skipIf(!hasCommandShell());
 
@@ -56,4 +56,24 @@ describe("watchdog deadline on the wall clock", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+});
+
+describe("watchdog of a capped command", () => {
+  real("never holds a sleep as long as the limit, so a TERM lost while it forks cannot leave one behind", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "wd-cmd-"));
+    const seconds = 3000 + Math.floor(Math.random() * 500);
+    try {
+      const argv = commandArgv("sleep 2", join(dir, "exit"), join(dir, "stop"), process.platform, { markPath: join(dir, "mark"), seconds })!;
+      const child = spawn(argv[0]!, argv.slice(1), { detached: true, stdio: "ignore" });
+      const ended = new Promise((done) => child.on("exit", done));
+      // The command is still running, so the watchdog is alive: its sleep must be a short one.
+      await Bun.sleep(700);
+      expect(pidsRunning(`sleep ${seconds}`)).toEqual([]);
+      await ended;
+      expect(existsSync(join(dir, "exit"))).toBe(true);
+    } finally {
+      for (const pid of pidsRunning(`sleep ${seconds}`)) { try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ } }
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
 });

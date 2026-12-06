@@ -30,7 +30,7 @@ function fakePort(over: Partial<GithubPort> = {}): GithubPort {
     markReady: async () => ({ ok: true, value: "ready" }),
     enableAutoMerge: async () => ({ ok: true, value: "enabled" }),
     disableAutoMerge: async () => ({ ok: true, value: "disabled" }),
-    pullRequestState: async () => ({ ok: true, value: { isDraft: false, merged: false, mergeCommit: null } }),
+    pullRequestState: async () => ({ ok: true, value: { isDraft: false, merged: false, mergeCommit: null, checksGreen: true } }),
     ...over,
   };
 }
@@ -77,7 +77,7 @@ describe("landViaPullRequest", () => {
   test("a draft pull request is made ready before auto-merge is enabled", async () => {
     const calls: string[] = [];
     const port = fakePort({
-      pullRequestState: async () => ({ ok: true, value: { isDraft: true, merged: false, mergeCommit: null } }),
+      pullRequestState: async () => ({ ok: true, value: { isDraft: true, merged: false, mergeCommit: null, checksGreen: true } }),
       markReady: async () => { calls.push("ready"); return { ok: true, value: "ready" }; },
       enableAutoMerge: async () => { calls.push("auto"); return { ok: true, value: "enabled" }; },
     });
@@ -91,7 +91,7 @@ describe("landViaPullRequest", () => {
     const port = fakePort({
       pullRequestState: async () => {
         polls += 1;
-        if (polls < 3) return { ok: true, value: { isDraft: false, merged: false, mergeCommit: null } };
+        if (polls < 3) return { ok: true, value: { isDraft: false, merged: false, mergeCommit: null, checksGreen: true } };
         return { ok: true, value: { isDraft: false, merged: true, mergeCommit: "a".repeat(40) } };
       },
     });
@@ -129,14 +129,30 @@ describe("landViaPullRequest", () => {
     expect(got.status).toBe("failed");
   });
 
-  test("checks still running: the land lets go at once and leaves auto-merge on", async () => {
+  test("checks still running: the land lets go at once and does not arm auto-merge", async () => {
     const calls: string[] = [];
     const port = fakePort({
       pullRequestState: async () => ({ ok: true, value: { isDraft: false, merged: false, mergeCommit: null, checksPending: true } }),
+      enableAutoMerge: async () => { calls.push("on"); return { ok: true, value: "enabled" }; },
       disableAutoMerge: async () => { calls.push("off"); return { ok: true, value: "disabled" }; },
     });
     const got = await landViaPullRequest(input, port, { ...synced, ...fakeClock(), pollMs: 1 });
     expect(got).toEqual({ status: "waiting-ci", pr: 7 });
+    expect(calls).toEqual([]);
+  });
+
+  // 06/12: #2574 merged on a red check, #2579 on an empty list. Neither arms auto-merge any more.
+  test.each([
+    ["a red check", false],
+    ["no checks at all", undefined],
+  ])("%s: no auto-merge, the land reports the CI is not green", async (_name, checksGreen) => {
+    const calls: string[] = [];
+    const port = fakePort({
+      pullRequestState: async () => ({ ok: true, value: { isDraft: false, merged: false, mergeCommit: null, checksGreen } }),
+      enableAutoMerge: async () => { calls.push("on"); return { ok: true, value: "enabled" }; },
+    });
+    const got = await landViaPullRequest(input, port, { ...synced, ...fakeClock(), pollMs: 1 });
+    expect(got).toEqual({ status: "ci-not-green", pr: 7 });
     expect(calls).toEqual([]);
   });
 
@@ -151,7 +167,7 @@ describe("landViaPullRequest", () => {
   test("local main with commits origin lacks falls back before GitHub is asked to merge anything", async () => {
     const calls: string[] = [];
     const port = fakePort({
-      pullRequestState: async () => ({ ok: true, value: { isDraft: true, merged: false, mergeCommit: null } }),
+      pullRequestState: async () => ({ ok: true, value: { isDraft: true, merged: false, mergeCommit: null, checksGreen: true } }),
       markReady: async () => { calls.push("ready"); return { ok: true, value: "ready" }; },
       enableAutoMerge: async () => { calls.push("auto"); return { ok: true, value: "enabled" }; },
     });
@@ -197,7 +213,7 @@ describe("landViaPullRequest", () => {
     const calls: string[] = [];
     let n = 0;
     const port = fakePort({
-      pullRequestState: async () => (n++ === 0 ? { ok: true, value: { isDraft: false, merged: false, mergeCommit: null } } : { ok: false, error: "gh: poll boom" }),
+      pullRequestState: async () => (n++ === 0 ? { ok: true, value: { isDraft: false, merged: false, mergeCommit: null, checksGreen: true } } : { ok: false, error: "gh: poll boom" }),
       disableAutoMerge: async () => { calls.push("off"); return { ok: true, value: "disabled" }; },
     });
     const got = await landViaPullRequest(input, port, synced);
@@ -232,7 +248,7 @@ describe("landViaPullRequest", () => {
         reads++;
         // the first read is the lookup; the final re-read after the disable sees the merge
         const merged = reads >= 5;
-        return { ok: true, value: { isDraft: false, merged, mergeCommit: merged ? "c".repeat(40) : null } };
+        return { ok: true, value: { isDraft: false, merged, mergeCommit: merged ? "c".repeat(40) : null, checksGreen: true } };
       },
     });
     const got = await landViaPullRequest(input, port, {
@@ -244,10 +260,10 @@ describe("landViaPullRequest", () => {
 
   test("a merge on a base that moved during the wait says so", async () => {
     const port = fakePort({
-      pullRequestState: async () => ({ ok: true, value: { isDraft: false, merged: false, mergeCommit: null } }),
+      pullRequestState: async () => ({ ok: true, value: { isDraft: false, merged: false, mergeCommit: null, checksGreen: true } }),
     });
     let n = 0;
-    const withMerge = { ...port, pullRequestState: async () => (n++ < 2 ? { ok: true as const, value: { isDraft: false, merged: false, mergeCommit: null } } : { ok: true as const, value: { isDraft: false, merged: true, mergeCommit: "c".repeat(40) } }) };
+    const withMerge = { ...port, pullRequestState: async () => (n++ < 2 ? { ok: true as const, value: { isDraft: false, merged: false, mergeCommit: null, checksGreen: true } } : { ok: true as const, value: { isDraft: false, merged: true, mergeCommit: "c".repeat(40) } }) };
     const got = await landViaPullRequest(input, withMerge, {
       ...synced, ...fakeClock(), fastForwardMain: async () => ({ ok: true }), firstParent: async () => "n".repeat(40),
     });

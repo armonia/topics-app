@@ -99,7 +99,7 @@ export function parseSettings(raw: string | null | undefined): TopicsCheckSettin
 
 export type StuckCause =
   | "person" | "chain-parked" | "hung-node" | "offline" | "seats" | "memory" | "stay-local" | "plan" | "spend" | "resources"
-  | "attempts" | "parent-idle" | "no-project" | "missed-run" | "unknown";
+  | "attempts" | "parent-idle" | "no-project" | "missed-run" | "working-idle" | "unknown";
 export interface StuckCard { id: string; status: "todo" | "in_progress"; hours: number; cause: StuckCause }
 export interface MachineSample { id: string; name: string; online: boolean; slots: number | null; cards: number; heartbeatAt: number }
 /** `silent`: the target machine was off and had not beaten since before the move. */
@@ -185,7 +185,9 @@ export function sampleTopics(db: Database, now: number, t: Thresholds = DEFAULT_
       const nodeWait = r.dispatch_error === NODE_UNREACHABLE_ERROR || r.wait_source === "machine";
       const deferral = nodeWait ? ms(r.wait_since) : Math.min(ms(r.dispatch_deferred_until), now);
       since.set(r.id, Math.max(ms(r.created_at), ms(r.reopened_at), deferral, Math.min(ms(r.scheduled_at), now)));
-    } else if (r.dispatch_state !== "working" || r.node_run_open === 1) {
+    } else {
+      // A card in progress is aged from its last entry into progress, working or not: a working card with no open
+      // run is the one idle card the gate used to hide.
       since.set(r.id, Math.max(ms(r.in_progress_at) || ms(r.created_at), ms(r.reopened_at)));
     }
   }
@@ -250,6 +252,20 @@ export function sampleTopics(db: Database, now: number, t: Thresholds = DEFAULT_
     if (r.stay_local && !(r.stay_local_until && ms(r.stay_local_until) <= now)) return "stay-local";
     return noSeats ? "seats" : "unknown";
   };
+  /** A parent that declared a wait, is held by a person, or carries an owner's name in its title waits legitimately. */
+  const parentWaitsOnPurpose = (parentId: string): boolean => {
+    const p = db.query("SELECT * FROM tasks WHERE id = ?").get(parentId) as (TaskSampleRow & { text: string | null }) | null;
+    if (!p) return false;
+    if (p.dispatch_state === "needs_input" || p.dispatch_state === "waiting") return true;
+    // A parent merely sitting in review is idle: only a question or an ask held by a person counts.
+    const w = waitOnPerson({ status: p.status, stage: p.stage, description: p.description, human_ask: p.human_ask, human_ask_class: p.human_ask_class }, [], { ownerNames });
+    if (w && w.reason !== "review") return true;
+    if (p.assigned_to && !AGENT_ASSIGNEE.test(p.assigned_to)) return true;
+    const title = (p.text ?? "").toLowerCase();
+    if (ownerNames.some((n) => title.includes(n.toLowerCase()))) return true;
+    const last = db.query("SELECT content FROM task_comments WHERE task_id = ? AND kind != 'status' ORDER BY created_at DESC LIMIT 1").get(parentId) as { content: string } | null;
+    return !!last && /^In attesa:/.test(last.content.trim()); // allow-italian: the wait note the board writes
+  };
   /** Why a card past its threshold has not moved, or null when its wait is one somebody chose. */
   const classify = (r: TaskSampleRow, reason: QueueReason | null, pinnedOff: boolean): StuckCause | null => {
     if (reason === null) {
@@ -257,10 +273,11 @@ export function sampleTopics(db: Database, now: number, t: Thresholds = DEFAULT_
       // A resume waiting for its slot is a queue wait like any other.
       if (r.dispatch_state === "queued") return queueWait(r, pinnedOff);
       // A subtask whose parent is at work waits on purpose.
-      if (r.parent_task_id) return batch.parentStatus.get(r.parent_task_id) === "in_progress" ? null : "parent-idle";
+      if (r.parent_task_id) return batch.parentStatus.get(r.parent_task_id) === "in_progress" || parentWaitsOnPurpose(r.parent_task_id) ? null : "parent-idle";
       return "unknown";
     }
     const byKind = CAUSE_OF_KIND[reason.kind];
+    if (byKind === "parent-idle" && r.parent_task_id && parentWaitsOnPurpose(r.parent_task_id)) return null;
     if (byKind) return byKind;
     switch (reason.kind) {
       case "node_unreachable": return pinnedOff ? "offline" : "hung-node";
@@ -292,6 +309,8 @@ export function sampleTopics(db: Database, now: number, t: Thresholds = DEFAULT_
       // A run on a node that went off is lost from the node's last beat; on a node that answers, only a failing poll or silence is.
       if (openRun && pinnedOff) { cause = "offline"; from = Math.max(from, pinned!.heartbeatAt); }
       else if (openRun && pinned && (r.dispatch_error === NODE_UNREACHABLE_ERROR || (now - pinned.heartbeatAt) / 60_000 >= t.nodeSilentMin)) cause = "hung-node";
+      // Working with no run open: a signal for the voice only. The cure never requeues it (a live agent keeps its card).
+      else if (!openRun) cause = "working-idle";
       else continue;
     } else if (waitsOnPerson(r) || r.stage === "human_review" || (r.status === "in_progress" && r.assigned_to && !AGENT_ASSIGNEE.test(r.assigned_to))) {
       cause = "person";
@@ -341,6 +360,7 @@ export const CAUSE_TEXT: Record<StuckCause, string> = {
   "parent-idle": "il genitore è fermo e i sottotask non partono",
   "no-project": "la card non ha un progetto in cui girare",
   "missed-run": "la corsa programmata è passata senza partire",
+  "working-idle": "lavorazione ferma: nessun run aperto e nessuna attività da ore",
   unknown: "nessun turno vivo e nessuna domanda aperta",
 };
 

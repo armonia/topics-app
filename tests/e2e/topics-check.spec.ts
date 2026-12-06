@@ -92,9 +92,12 @@ test.describe("topics check row", () => {
       await page.setViewportSize({ width: w, height: h });
       await expect(check).toBeVisible();
       // A new width can mount the view again, closed: the photo is of the detail.
-      const toggle = check.getByTestId("topics-check-toggle");
-      if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
-      await expect(voices).toHaveCount(3);
+      // Retried as one unit: a remount between the read and the click would otherwise leave it closed.
+      await expect(async () => {
+        const toggle = check.getByTestId("topics-check-toggle");
+        if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+        await expect(voices).toHaveCount(3, { timeout: 2_000 });
+      }).toPass({ timeout: 15_000 });
       await page.screenshot({ path: testInfo.outputPath(`topics-check-rosso-${w}.png`) });
     }
 

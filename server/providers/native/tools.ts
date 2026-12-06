@@ -141,6 +141,41 @@ const MAX_READ_BYTES = 120_000;
 /** Quanto output di un comando si rimanda al modello. */
 const MAX_OUTPUT_CHARS = 30_000;
 /**
+ * A command's output goes to the model as its HEAD plus its TAIL, never the head
+ * alone: the end of a build or a test run is where the verdict is, and a result
+ * this size that is too big is what gets pruned later as "result removed to make
+ * room". 14k characters in total, instead of the 30k the head-only cut allowed.
+ */
+export const COMMAND_HEAD_CHARS = 4_000;
+export const COMMAND_TAIL_CHARS = 10_000;
+
+/** Keeps the first and the last part of a stream, counting what fell out between them. */
+export function createHeadTail(headChars = COMMAND_HEAD_CHARS, tailChars = COMMAND_TAIL_CHARS) {
+  let head = "";
+  let tail = "";
+  let dropped = 0;
+  return {
+    append(s: string): void {
+      if (head.length < headChars) {
+        const room = headChars - head.length;
+        head += s.slice(0, room);
+        s = s.slice(room);
+      }
+      tail += s;
+      if (tail.length > tailChars * 2) {
+        dropped += tail.length - tailChars;
+        tail = tail.slice(-tailChars);
+      }
+    },
+    text(): string {
+      let t = tail;
+      let gone = dropped;
+      if (t.length > tailChars) { gone += t.length - tailChars; t = t.slice(-tailChars); }
+      return gone > 0 ? `${head}\n\n[...troncato: ${gone} caratteri nel mezzo, restano l'inizio e la fine]\n\n${t}` : head + t; // allow-italian: text the model reads
+    },
+  };
+}
+/**
  * How much of a running command's output the live tail keeps: the LAST part,
  * unlike `out`. Bytes, not characters: a check mark or a progress block is
  * three bytes, and a cap in characters let a frame grow to three times this.
@@ -411,7 +446,7 @@ async function runCommand(
       child.once("exit", () => heavyLease.release());
       child.once("error", () => heavyLease.release());
     }
-    let out = "";
+    const collected = createHeadTail();
     let annullato = false;
     let closed = false;
     // THE LIVE TAIL HAS A BUFFER OF ITS OWN. `out` stops growing at twice the
@@ -432,7 +467,7 @@ async function runCommand(
     const cap = (d: Buffer) => {
       // Si tronca MENTRE arriva, non alla fine: un comando che sputa un giga
       // non deve riempire la memoria del server prima di essere tagliato.
-      if (out.length < MAX_OUTPUT_CHARS * 2) out += d.toString();
+      collected.append(d.toString());
       // After the answer nothing goes out: a partial would only be old text on
       // a row that already shows the result. A child holding the pipe open can
       // still write here after that.
@@ -483,7 +518,7 @@ async function runCommand(
     // command it was there to bound.
     const giveUp = () => {
       if (drainTimer) clearTimeout(drainTimer);
-      drainTimer = setTimeout(() => chiudi({ out, code: null }), GRACE_AFTER_KILL_MS);
+      drainTimer = setTimeout(() => chiudi({ out: collected.text(), code: null }), GRACE_AFTER_KILL_MS);
       drainTimer.unref?.();
     };
     // THE DEADLINE IS PAUSABLE, and it has to be. Under sustained swap Topics
@@ -502,7 +537,7 @@ async function runCommand(
       armedAt = Date.now();
       timer = setTimeout(() => {
         abbatti();
-        out += `\n[comando ucciso dopo ${timeoutMs}ms]${owner?.killNote ? `\n${owner.killNote}` : ""}`;
+        collected.append(`\n[comando ucciso dopo ${timeoutMs}ms]${owner?.killNote ? `\n${owner.killNote}` : ""}`);
         giveUp();
       }, leftMs);
       timer.unref?.();
@@ -520,7 +555,7 @@ async function runCommand(
           leftMs = Math.max(0, leftMs - (Date.now() - armedAt));
         },
         onThaw: (frozenMs) => {
-          out += `\n[fermo ${Math.round(frozenMs / 1000)} s: Topics lo ha congelato con il Mac in swap, poi e' ripreso]`;
+          collected.append(`\n[fermo ${Math.round(frozenMs / 1000)} s: Topics lo ha congelato con il Mac in swap, poi e' ripreso]`);
           arm(leftMs);
         },
       })
@@ -531,7 +566,7 @@ async function runCommand(
     function suAbort() {
       annullato = true;
       abbatti();
-      out += `\n${MOTIVO_ANNULLATO}`;
+      collected.append(`\n${MOTIVO_ANNULLATO}`);
       giveUp();
     }
     signal?.addEventListener("abort", suAbort, { once: true });
@@ -547,10 +582,10 @@ async function runCommand(
     // a short drain window, then the answer goes out.
     child.on("exit", (code) => {
       if (drainTimer) clearTimeout(drainTimer);
-      drainTimer = setTimeout(() => chiudi({ out, code }), DRAIN_AFTER_EXIT_MS);
+      drainTimer = setTimeout(() => chiudi({ out: collected.text(), code }), DRAIN_AFTER_EXIT_MS);
       drainTimer.unref?.();
     });
-    child.on("close", (code) => chiudi({ out, code }));
+    child.on("close", (code) => chiudi({ out: collected.text(), code }));
     child.on("error", (err) => chiudi({ out: String(err), code: null }));
   });
 }
