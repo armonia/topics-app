@@ -369,6 +369,16 @@ describe("a card does not call itself green on a commit whose CI run is red", ()
     // GitHub computed it over every job, `continue-on-error` included.
     expect(runRedElsewhere(run(), [budgetRed, ...green])).toBeNull();
   });
+
+  test("a cancelled run or a cancelled job is not a red: nothing was measured", () => {
+    expect(runRedElsewhere(run({ conclusion: "cancelled" }), [job("e2e (1)", "cancelled"), ...green])).toBeNull();
+    // Still going: a job a newer push cancelled is not "already red".
+    expect(runRedElsewhere(run({ status: "in_progress", conclusion: null }), [job("e2e (2)", "cancelled"), ...green])).toBeNull();
+    // A real red beside a cancelled job names only the real one.
+    const why = runRedElsewhere(run({ conclusion: "failure" }), [job("e2e (2)", "cancelled"), budgetRed, ...green]);
+    expect(why).toContain("job check");
+    expect(why).not.toContain("e2e (2)");
+  });
 });
 
 /**
@@ -417,4 +427,5 @@ describe("shards stopped by a red unit or gates send the card to that job", () =
     expect(card).toContain("test unit rossi");
     expect(card).not.toContain("NON MISURATI");
   });
+
 });
