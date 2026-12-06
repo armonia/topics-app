@@ -349,7 +349,7 @@ test.describe("Drawer del task — un solo scroll", () => {
     await expect(brief.getByTestId("task-preview-open")).toHaveCount(0);
     await expect(brief.getByTestId("task-approve")).toHaveCount(0);
     // The decisions live in the head band: reachable with no click and with the brief open.
-    const band = drawer.getByTestId("task-head-delivery");
+    const band = drawer.getByTestId("task-decision-dock");
     await expect(band.getByTestId("task-approve")).toBeInViewport();
     await expect(drawer.getByTestId("task-drawer-body")).toHaveCount(0);
     // Details and delivery are independent regions with their own 45vh cap;
@@ -395,7 +395,7 @@ test.describe("Drawer del task — un solo scroll", () => {
     // the delivery panel still open above it and the decisions in the band.
     await drawer.getByTestId("task-workspace-toggle").click();
     await expect(delivery).toBeVisible();
-    await expect(drawer.getByTestId("task-head-delivery").getByTestId("task-approve")).toBeInViewport();
+    await expect(drawer.getByTestId("task-approve")).toBeInViewport();
     await expect(body).toHaveCount(0);
     await expect(session).toBeVisible();
 
@@ -449,7 +449,7 @@ test.describe("Drawer del task — un solo scroll", () => {
     await expect(drawer.getByTestId("task-composer-submit")).toBeInViewport();
     await expect(drawer.getByTestId("task-reply-input")).toBeInViewport();
     await openDelivery(page);
-    await expect(drawer.getByTestId("task-head-delivery").getByTestId("task-approve")).toBeInViewport();
+    await expect(drawer.getByTestId("task-approve")).toBeInViewport();
 
     // Side by side the workspace is closed with its own toggle; the conversation owns the column again.
     await drawer.getByTestId("task-workspace-toggle").click();
