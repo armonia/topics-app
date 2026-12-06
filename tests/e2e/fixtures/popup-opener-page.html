@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Popup opener fixture</title>
+<style>body { font: 14px system-ui, sans-serif; margin: 16px; } output { display: block; margin: 4px 0; }</style>
+</head>
+<body>
+<h1>Popup opener fixture</h1>
+<p>Role: <span id="role"></span>, depth <span id="depth"></span></p>
+<button id="open" type="button">Open sized popup</button>
+<button id="close" type="button">Close this window</button>
+<output id="open-result">not opened</output>
+<output id="received">nothing received</output>
+<output id="has-opener"></output>
+<div id="frame-slot"></div>
+<script>
+  // One file plays every part, chosen by the query string, because the e2e
+  // fixture server serves a single file. Popups and frames load it from the
+  // OTHER loopback name, so opener and popup are cross-origin like a site and
+  // its login provider.
+  var params = new URLSearchParams(location.search);
+  var role = params.get("role") || "opener";
+  var depth = Number(params.get("depth") || "0");
+  var other = location.hostname === "localhost" ? "127.0.0.1" : "localhost";
+  var otherOrigin = location.protocol + "//" + other + (location.port ? ":" + location.port : "");
+  // The feature string Google Identity Services builds: a size is what makes
+  // the shell answer with a real window instead of a tab.
+  var FEATURES = "toolbar=no,location=no,directories=no,status=no,menubar=no,scrollbars=no,resizable=no,copyhistory=no,width=500,height=550,top=100,left=100";
+
+  document.getElementById("role").textContent = role;
+  document.getElementById("depth").textContent = String(depth);
+  document.getElementById("has-opener").textContent = "opener: " + (window.opener ? "yes" : "no");
+
+  window.addEventListener("message", function (e) {
+    if (!e.data || e.data.kind !== "popup-ready") return;
+    document.getElementById("received").textContent = "received popup-ready depth " + e.data.depth;
+  });
+
+  document.getElementById("open").addEventListener("click", function () {
+    var url = otherOrigin + location.pathname + "?role=popup&depth=" + (depth + 1);
+    var w = window.open(url, "fixture_popup_" + (depth + 1), FEATURES);
+    // The same test Google Identity Services runs before giving up.
+    var failed = !w || w.closed || typeof w.closed === "undefined";
+    document.getElementById("open-result").textContent = failed ? "open failed" : "opened";
+  });
+
+  document.getElementById("close").addEventListener("click", function () { window.close(); });
+
+  if (role === "popup" && window.opener) {
+    window.opener.postMessage({ kind: "popup-ready", depth: depth }, "*");
+  }
+  if (role === "opener" && params.get("frame") === "1") {
+    var f = document.createElement("iframe");
+    f.id = "frame";
+    f.width = "480";
+    f.height = "260";
+    f.src = otherOrigin + location.pathname + "?role=frame";
+    document.getElementById("frame-slot").appendChild(f);
+  }
+</script>
+</body>
+</html>
