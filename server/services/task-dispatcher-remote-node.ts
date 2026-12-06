@@ -921,6 +921,15 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       // card goes back to the queue with no fixed machine, at once, and says the real cause: it
       // runs where it can, and the cloud is not chosen again for it until the answer changes.
       const reason = nodeFailureReason(err);
+      // A usage/quota limit: the seats governor already lowered the cloud seats, and the card goes back
+      // to the queue (todo, never backlog) with the reason, to run elsewhere or here when seats reopen.
+      if (reason === "cloud_quota") {
+        const why = err instanceof Error ? err.message : String(err);
+        if (!requeueOffMachine(task.id, `«${name}» ha rifiutato l'avvio: ${why}. Abbasso i posti del cloud e rimetto la card in coda.`)) {
+          parkNodeCard(task, `«${name}» ha rifiutato l'avvio: ${why}`);
+        }
+        return;
+      }
       if (reason === "cloud_repo" || reason === "cloud_account") {
         const why = err instanceof Error ? err.message : String(err);
         if (!requeueOffMachine(task.id, `«${name}» non può lavorare questa card: ${why}. Tolgo la macchina fissa e la rimetto in coda: parte dove può girare.`)) {

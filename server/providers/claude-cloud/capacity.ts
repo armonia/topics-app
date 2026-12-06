@@ -7,14 +7,20 @@ export const CLOUD_SESSION_GB = 16;
 export interface CloudCapacity {
   liveSessions: number;
   gbInUse: number;
-  /** Seats the node offers (measured per account); null until measured. */
+  /** Seats the node offers: null = no cap (the account decides); a number only while lowered for quota. */
   slots: number | null;
+  /** Sessions the account accepted at once in the last measurement (information, not a cap). */
+  measuredSlots: number | null;
   freeSlots: number | null;
   gbTotal: number | null;
   /** Fraction of the plan quota left (0..1); null when nothing reads it. */
   quotaLeft: number | null;
   /** Why the node is off; null when it is on. */
   offReason: string | null;
+  /** Why the seats last changed (measured, lowered for quota, reopened); null when never measured. */
+  slotsReason: string | null;
+  /** While lowered for quota: when the seats go back up (ms). */
+  slotsLoweredUntil: number | null;
 }
 
 export interface CloudCapacityInput {
@@ -23,6 +29,9 @@ export interface CloudCapacityInput {
   quotaLeft?: number | null;
   /** First cause found: setting off, no login that can open sessions, weekly wall. */
   offReason?: string | null;
+  measuredSlots?: number | null;
+  slotsReason?: string | null;
+  slotsLoweredUntil?: number | null;
 }
 
 export function cloudCapacity(i: CloudCapacityInput): CloudCapacity {
@@ -35,13 +44,16 @@ export function cloudCapacity(i: CloudCapacityInput): CloudCapacity {
     gbTotal: i.slots === null ? null : i.slots * CLOUD_SESSION_GB,
     quotaLeft: i.quotaLeft ?? null,
     offReason: i.offReason ?? null,
+    measuredSlots: i.measuredSlots ?? null,
+    slotsReason: i.slotsReason ?? null,
+    slotsLoweredUntil: i.slotsLoweredUntil ?? null,
   };
 }
 
 /** Registered at boot by whoever owns the node client; read by the machines route. */
 let reader: (() => Omit<CloudCapacityInput, "slots">) | null = null;
 export function setCloudCapacityReader(fn: (() => Omit<CloudCapacityInput, "slots">) | null): void { reader = fn; }
-/** `slots` is the node row's own number (measured per account), which the reader does not know. */
-export function readCloudCapacity(slots: number | null): CloudCapacity | null {
-  try { return reader ? cloudCapacity({ ...reader(), slots }) : null; } catch { return null; }
+/** `slots` and `seats` come from the seats governor (`slots.ts`), which the reader does not know. */
+export function readCloudCapacity(slots: number | null, seats?: { measured: number | null; reason: string | null; loweredUntil: number | null }): CloudCapacity | null {
+  try { return reader ? cloudCapacity({ ...reader(), slots, measuredSlots: seats?.measured ?? null, slotsReason: seats?.reason ?? null, slotsLoweredUntil: seats?.loweredUntil ?? null }) : null; } catch { return null; }
 }

@@ -4,6 +4,7 @@
 // plants the delivered branch, moves the card to review, requeues it after a restart.
 // This file translates the four NodeDeps calls into those of the sessions API.
 
+import { isCloudQuotaRefusal } from "./slots";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -135,6 +136,8 @@ export interface CloudNodeDeps {
   notify?: (n: { key: string; title: string; body: string }) => void;
   /** How long a refusal about one repository holds (default 6 h), after which one launch tries again. */
   repoRefusalMs?: number;
+  /** The account answered a launch with a usage/quota limit: the seats governor lowers the cloud seats. */
+  onQuotaRefusal?: (liveSessions: number, why: string) => void;
 }
 
 interface CloudRun {
@@ -452,6 +455,11 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
           throw Object.assign(new Error(words), { reason: err.reason });
         }
         if (err instanceof CloudSetupError) accountRefused(err);
+        if (isCloudQuotaRefusal(err)) {
+          const why = err instanceof Error ? err.message : String(err);
+          deps.onQuotaRefusal?.([...runs.values()].filter((r) => !r.done && !r.finished && !r.refused).length, why);
+          throw Object.assign(new Error(`limite di uso dell'account cloud raggiunto (${why.slice(0, 120)})`), { reason: "cloud_quota" });
+        }
         throw err;
       }
       const p: PersistedRun = { taskId: body.originTaskId, originUrl: body.originUrl, branch, ...(launchAccount ? { account: launchAccount } : {}) };

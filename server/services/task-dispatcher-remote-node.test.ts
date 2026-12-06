@@ -185,6 +185,19 @@ describe("la card parte sul nodo, non qui", () => {
     console.log("TESTO SULLA CARD:", said.split("\n").find((l: string) => l.includes("accesso al repository")));
   });
 
+  it("quota limit from the cloud: the card goes back to todo (not backlog) with the reason", async () => {
+    const h = harness({ createRun: () => Promise.reject(Object.assign(new Error("limite di uso dell'account cloud raggiunto (429 usage limit)"), { reason: "cloud_quota" })) });
+    h.seed();
+
+    await dispatch(h);
+
+    const t = h.task();
+    expect(t.status).toBe("todo");
+    expect(t.machineId ?? null).toBeNull();
+    const said = h.svc.get(TASK)!.comments.map((c: { content: string }) => c.content).join("\n");
+    expect(said).toContain("limite di uso");
+  });
+
   it("account rifiutato dal cloud: stessa cosa, la card esce dal cloud senza attese", async () => {
     const h = harness({ createRun: () => Promise.reject(Object.assign(new Error("l'API del cloud rifiuta l'account (403 su /v1/environment_providers)"), { reason: "cloud_account" })) });
     h.seed();

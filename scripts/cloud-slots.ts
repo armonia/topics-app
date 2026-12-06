@@ -7,6 +7,7 @@
  */
 import { renewedDirLogin } from "../server/providers/claude-cloud/creds";
 import { openCloudApi } from "./cloud-probe";
+import { measureCloudSlots } from "../server/providers/claude-cloud/slots";
 
 const [dir, repo, maxArg] = process.argv.slice(2);
 if (!dir || !repo) {
@@ -21,29 +22,7 @@ if (!bound) {
   process.exit(1);
 }
 const { api } = bound;
-const env = await api.defaultEnvironmentId();
-const open: string[] = [];
-let refusal: string | null = null;
-const started = Date.now();
-for (let target = 1; !refusal && open.length < max; target = Math.min(target * 2, max)) {
-  while (open.length < target && !refusal) {
-    try {
-      open.push(await api.createSession({
-        title: `slot probe ${open.length + 1}`,
-        prompt: "Reply with the single word ok. Use no tools.",
-        source: { repo, revision: "main" },
-        deliveryBranch: `slot-probe/${Date.now()}-${open.length}`,
-        model: "claude-haiku-4-5",
-        environmentId: env.id,
-      }));
-    } catch (err) {
-      refusal = err instanceof Error ? err.message : String(err);
-    }
-  }
-  const states = await Promise.all(open.map((s) => api.getSession(s).then((x) => x.session_status).catch(() => "?")));
-  console.log(`step ${target}: ${open.length} open, states ${JSON.stringify(Object.fromEntries([...new Set(states)].map((k) => [k, states.filter((x) => x === k).length])))} at ${Math.round((Date.now() - started) / 1000)}s`);
-  if (target >= max) break;
-}
-await Promise.all(open.map((s) => api.stopSession(s).catch(() => undefined)));
-console.log(JSON.stringify({ accepted: open.length, refusal }));
+// The same measurement the server runs on its own (`server/providers/claude-cloud/slots.ts`).
+const result = await measureCloudSlots(api, { repo, max });
+console.log(JSON.stringify(result));
 process.exit(0);

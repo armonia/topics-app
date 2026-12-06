@@ -7,6 +7,7 @@
  * token and the token itself live only in this process: the client gets the
  * code to read out loud and, at the end, the `machines` row.
  */
+import { cloudSlotGovernor } from "../providers/claude-cloud/slots";
 import { hostname as osHostname } from "node:os";
 import type { AppContext, RouteHandler } from "../types";
 import type { OutboundType } from "../../shared/ws-outbound";
@@ -414,7 +415,7 @@ export function createMachinesRouter(ctx: AppContext, opts: { revocations?: Dele
         machines: machineStore.list().map((m) => ({
           ...m,
           lastHeartbeatMs: Date.parse(m.lastHeartbeatAt) || null,
-          ...(isCloudBaseUrl(m.baseUrl) ? { cloud: readCloudCapacity(m.slots ?? null) } : {}),
+          ...(isCloudBaseUrl(m.baseUrl) ? { cloud: readCloudCapacity(cloudSlotGovernor.slots(), cloudSlotGovernor.state()) } : {}),
         })),
         primary: state && { ...state, sinceMs: state.since ? Date.parse(state.since) || null : null },
         localMachineId: machineStore.getLocal()?.id ?? "",

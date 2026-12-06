@@ -47,7 +47,12 @@ import { missingCapabilities, osOfPlatform, type MachineCapabilities } from "./m
  * overflow stops adding: no node declares a capacity yet, so this is the
  * declaration. `slots` on the machine overrides it.
  */
-export const OVERFLOW_SLOTS: Readonly<Record<OverflowMachine["kind"], number>> = { cloud: 4, node: 2 };
+export const OVERFLOW_SLOTS: Readonly<Record<OverflowMachine["kind"], number>> = {
+  // The cloud has no cap of ours: sessions open while the account accepts them, and only a real
+  // refusal (429, usage or quota limit) lowers it for a while (`claude-cloud/slots.ts`).
+  cloud: Number.POSITIVE_INFINITY,
+  node: 2,
+};
 
 /** How many cards a single round may move, all machines together. */
 export const OVERFLOW_MAX_PER_ROUND = 2;
@@ -385,12 +390,14 @@ export function overflowMachinesFrom(input: {
   cloudEnabled: boolean;
   environmentOk: boolean | null;
   wakeable: boolean;
+  /** Cloud seats while lowered by a quota refusal (`claude-cloud/slots.ts`); null = no cap. A row drained to 0 stays drained. */
+  cloudSlots?: number | null;
 }): OverflowMachine[] {
   const out: OverflowMachine[] = [];
   for (const m of input.rows) {
     if (!m.baseUrl) continue;
     out.push(input.isCloud(m.baseUrl)
-      ? { id: m.id, name: m.name, kind: "cloud", online: input.cloudEnabled && m.status === "online" && input.environmentOk !== false, ...(input.environmentOk === false ? { refused: true } : {}), capabilities: CLOUD_CAPABILITIES }
+      ? { id: m.id, name: m.name, kind: "cloud", online: input.cloudEnabled && m.status === "online" && input.environmentOk !== false, ...(input.environmentOk === false ? { refused: true } : {}), ...(m.slots === 0 ? { slots: 0 } : input.cloudSlots != null ? { slots: input.cloudSlots } : {}), capabilities: CLOUD_CAPABILITIES }
       : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramNote: RAM_NOT_REPORTED }), capabilities: m.capabilities ?? { os: osOfPlatform(m.platform), tools: [], secrets: [] } });
   }
   return out;

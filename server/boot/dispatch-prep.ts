@@ -8,6 +8,7 @@ import { join } from "path";
 import { branchAheadOfMain } from "../services/own-branch";
 import { resolveStateDir } from "../lib/data-dir";
 import { setCloudCapacityReader } from "../providers/claude-cloud/capacity";
+import { cloudSlotGovernor, startCloudSlotProbe } from "../providers/claude-cloud/slots";
 import { cloudConfigDirs, cloudQuotaLeft } from "../providers/claude-cloud/creds";
 import { CLAUDE_CLOUD_RUNS, instanceEntryPath } from "../lib/instance-files";
 import { createSwapFreezeLedger, fileLedgerIo, thawLedgerAtBoot } from "../services/swap-freeze-ledger";
@@ -63,7 +64,7 @@ import { hostname as osHostname } from "node:os";
 import { createNodeClient, readNodeToken } from "../services/node-client";
 import { createNodeBranchPlanter } from "../services/node-branch-plant";
 import { projectPathOfAnyId } from "../lib/project-identity";
-import { CloudApi } from "../providers/claude-cloud/api";
+import { CloudApi, cloudApiIsReal } from "../providers/claude-cloud/api";
 import { credentialsFor } from "../providers/claude-cloud/creds";
 import { recordSystemNotice } from "../attention/system-notices";
 import { CLOUD_NODE_BASE_URL, CLOUD_NODE_HOST, CLOUD_NODE_NAME, CLOUD_NODE_TOKEN, cloudCredentialsPresent, createCloudNodeClient, isCloudBaseUrl } from "../providers/claude-cloud/node";
@@ -451,6 +452,8 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     },
     statePath: instanceEntryPath(CLAUDE_CLOUD_RUNS, { stateDir: ctx.STATE_DIR }),
     // One notice per cause, in the system notices where the other configuration alerts go.
+    // A launch refused for quota lowers the cloud seats until the window reopens (`slots.ts`).
+    onQuotaRefusal: (live, why) => cloudSlotGovernor.quotaRefused(live, why),
     notify: (n) => recordSystemNotice({ key: "claude-cloud", cycle: n.key, title: n.title, body: n.body }),
   });
 
@@ -485,6 +488,14 @@ export function bootDispatchPrep(scope: AfterRouters1) {
       : cloudConfigDirs().length > 0 ? "no dedicated login can open cloud sessions"
       : "no cloud login on this machine",
   }));
+
+  // Topics measures how many sessions the account accepts at once: at boot, then every 12 h.
+  if (cloudEnabled && cloudApiIsReal() && process.env.TOPICS_CLOUD_SLOT_PROBE !== "0") {
+    startCloudSlotProbe(new CloudApi(credentialsFor(process.env.TOPICS_CLAUDE_CLOUD_ACCOUNT || undefined)), {
+      repo: process.env.TOPICS_CLOUD_SLOT_PROBE_REPO || "armonia/topics-app",
+      log: (msg, err) => err ? console.warn(msg, err) : console.log(msg),
+    });
+  }
 
   if (cloudEnabled) {
     // Un nodo accoppiato che si chiama proprio «claude-cloud» resta suo: non gli si riscrive l'indirizzo.

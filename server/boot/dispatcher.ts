@@ -36,6 +36,7 @@ import { isCloudBaseUrl, resolveGithubSlug } from "../providers/claude-cloud/nod
 import { bundleBranchForNode, ensureBranchOnOrigin } from "../services/branch-on-origin";
 import { repoIdentity } from "../lib/git-identity";
 import { githubOriginFrom, overflowMachinesFrom } from "../services/dispatch-overflow";
+import { cloudSlotGovernor } from "../providers/claude-cloud/slots";
 import { thisMachineCapabilities } from "../services/machine-capabilities";
 import { NODE_BREAKERS_FILE, nodeOwnBeat, persistNodeBreakers, wakeBreaker } from "../services/wake-breaker";
 import { TURN_ERROR_PREFIX } from "../../shared/board";
@@ -470,6 +471,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       isCloud: isCloudBaseUrl,
       cloudEnabled,
       environmentOk: cloudNode.environmentReady()?.ok ?? null,
+      cloudSlots: cloudSlotGovernor.slots(),
       wakeable: defaultLifecycleHooks().declares?.("node-run") ?? false,
     }),
     // Usage consumed by the dispatched session so far, from its Claude Code

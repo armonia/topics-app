@@ -8,6 +8,7 @@ import { tmpdir } from "os";
 import { createMachinesRouter } from "./machines";
 import { setCloudCapacityReader } from "../providers/claude-cloud/capacity";
 import { CLOUD_NODE_BASE_URL } from "../providers/claude-cloud/node";
+import { cloudSlotGovernor } from "../providers/claude-cloud/slots";
 import type { AppContext } from "../types";
 
 afterEach(() => setCloudCapacityReader(null));
@@ -39,7 +40,16 @@ describe("GET /api/machines, cloud row", () => {
     setCloudCapacityReader(() => ({ liveSessions: 2, offReason: null }));
     const body = await list();
     expect(body.machines[0]!.cloud).toBeUndefined();
-    expect(body.machines[1]!.cloud).toMatchObject({ liveSessions: 2, gbInUse: 32, slots: 6, freeSlots: 4, gbTotal: 96, offReason: null });
+    // No cap of ours: the row's old hand-set 6 is not a limit, the account decides.
+    expect(body.machines[1]!.cloud).toMatchObject({ liveSessions: 2, gbInUse: 32, slots: null, freeSlots: null, gbTotal: null, offReason: null });
+  });
+
+  test("seats lowered by a quota refusal show with their reason", async () => {
+    setCloudCapacityReader(() => ({ liveSessions: 2, offReason: null }));
+    cloudSlotGovernor.quotaRefused(2, "429 usage limit reached", Date.now() + 60_000);
+    const cloud = (await list()).machines[1]!.cloud!;
+    expect(cloud).toMatchObject({ slots: 2, freeSlots: 0 });
+    expect(String(cloud.slotsReason)).toContain("quota limit");
   });
 
   test("an off node says why", async () => {
