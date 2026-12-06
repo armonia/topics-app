@@ -6,7 +6,7 @@
  */
 import { type Task } from "./tasks";
 import { BRANCH_NOWHERE_REASON, carriedBranch } from "./branch-on-origin";
-import { nodeBlocked } from "./wake-breaker";
+import { nodeBlocked, wakeBreaker } from "./wake-breaker";
 import { homedir } from "node:os";
 import { effectiveSlots, machineFitsRequires, machineForbidden, machineLacksModel, macOnlyMatch, pickReassignTarget, reassignNote, OVERFLOW_MAX_PER_ROUND, overflowEligible, overflowNoteImmediate, pickOverflowMachine, textHoldNote, verdictHoldNote, TEXT_HOLD_OPENING, type OverflowMachine } from "./dispatch-overflow";
 import { capabilityWaitReason, missingCapabilities } from "./machine-capabilities";
@@ -234,6 +234,13 @@ export function createOverflow(ctx: DispatcherCtx) {
    * caller sends it down the remote lane in this same round. `round.no` is the
    * board's round, `round.moved` its moves so far.
    */
+  /**
+   * A sleeping node whose last wake failed is not a seat: moving a card there only
+   * costs a slot and another wake until it beats again (no run started = no `success`).
+   */
+  function wakeFailedAsleep(m: OverflowMachine): boolean {
+    return m.kind === "node" && !m.online && wakeBreaker.hasFailed(m.id);
+  }
   function overflowCardToFreeSeat(
     t: Task,
     settings: { dispatchOverflow?: boolean; dispatchStayLocal?: boolean; dispatchModel?: string | null },
@@ -260,7 +267,7 @@ export function createOverflow(ctx: DispatcherCtx) {
     if (overflowBranchReady(t) !== true) return false;
     let machines: OverflowMachine[] = [];
     // MACHINE-20: a declared card goes only where nothing it needs is missing.
-    try { machines = deps.overflowMachines().filter((m) => m.id !== localId && !t.overflowSkipMachines?.includes(m.id) && machineFitsRequires(m, t.requires)); } catch (err) { log("overflow: machine list failed", err); return false; }
+    try { machines = deps.overflowMachines().filter((m) => m.id !== localId && !t.overflowSkipMachines?.includes(m.id) && machineFitsRequires(m, t.requires) && !wakeFailedAsleep(m)); } catch (err) { log("overflow: machine list failed", err); return false; }
     let cloudCredit = true;
     try { cloudCredit = deps.cloudCredit?.() ?? (!providerHold() && !providerHold(Date.now(), CLOUD_HOLD_KEY)); } catch { cloudCredit = false; }
     const target = pickOverflowMachine(machines, {
