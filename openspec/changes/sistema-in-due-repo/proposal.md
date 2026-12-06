@@ -24,9 +24,11 @@ Un'installazione di Topics con i suoi agenti oggi vive in molti repo. Il codice 
 ## Deciso dall'agente
 - **Import senza storia.** La storia dei moduli resta cifrata nel repo dei dati. Riscrivere la storia pubblica non serve, perché non ci entra.
 - **Il cancello legge dalle impostazioni** gli id degli agenti e i pattern d'istanza: un test pubblico non li scrive.
+- **Canali: nomi.** Il crate e il binario restano `jarvis-channels` e le etichette del gestore di servizi restano `com.jarvis.*`: rinominarli cambierebbe il servizio vivo, e lo scambio è un'altra card (mai un riavvio da un turno). Un secondo utente li sceglie in installazione; il rinomino è una change a sé.
+- **Canali: ciò che l'import lascia fuori.** Gli script di misura che leggono i database di una persona, e `JARVIS_CHANNELS_DIARIO` senza valore vuol dire nessun diario. Gli script di migrazione dei lavori leggono le radici sincronizzate da `JC_SYNCED_ROOTS` e `JC_RUNTIME_ROOTS` (vuote per default). I nomi di persone nei test sono sostituiti da nomi inventati. La lista dei rami aperti del vecchio repo sta nel repo dei dati.
+- **Canali: CI.** Job `channels` con filtro di percorso (`services/channels/**`), `cargo test` più il test dello script di migrazione. Il flusso di rilascio non lo nomina: lo prova `release-flow-skips-modules.test.ts`.
 - **I documenti pubblici descrivono la forma, non una macchina:** niente numeri, nomi di servizi, orari o percorsi di un'installazione.
 
 ## Non ancora specificato
 - Il perimetro del cancello su `openspec/`: alcune change esistenti citano percorsi d'istanza. O ha una soglia sua o resta fuori.
-- I nomi del crate e del binario dei canali e delle etichette dei servizi.
-- Come un secondo utente installa i servizi, e quanto dura a freddo la build CI dei canali.
+- Come un secondo utente installa i servizi, e quanto dura a freddo la build CI dei canali (si legge dalla prima esecuzione del job `channels`, 405 crate).

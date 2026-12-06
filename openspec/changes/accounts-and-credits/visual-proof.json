@@ -1,0 +1,42 @@
+[
+ {
+  "component": "client/src/components/Accounts/AccountQuotasPane.tsx",
+  "widths": {
+   "375": "accounts-and-credits-375.jpg",
+   "768": "accounts-and-credits-768.jpg",
+   "1440": "accounts-and-credits-1440.jpg",
+   "3440": "accounts-and-credits-3440.jpg"
+  },
+  "reference": "accounts-and-credits-1440.jpg"
+ },
+ {
+  "component": "client/src/components/Accounts/AccountInsights.tsx",
+  "widths": {
+   "375": "accounts-and-credits-375.jpg",
+   "768": "accounts-and-credits-768.jpg",
+   "1440": "accounts-and-credits-1440.jpg",
+   "3440": "accounts-and-credits-3440.jpg"
+  },
+  "reference": "accounts-and-credits-1440.jpg"
+ },
+ {
+  "component": "client/src/components/Accounts/ClaudeAccountCard.tsx",
+  "widths": {
+   "375": "accounts-and-credits-375.jpg",
+   "768": "accounts-and-credits-768.jpg",
+   "1440": "accounts-and-credits-1440.jpg",
+   "3440": "accounts-and-credits-3440.jpg"
+  },
+  "reference": "accounts-and-credits-1440.jpg"
+ },
+ {
+  "component": "client/src/components/Accounts/accountCardParts.tsx",
+  "widths": {
+   "375": "accounts-and-credits-375.jpg",
+   "768": "accounts-and-credits-768.jpg",
+   "1440": "accounts-and-credits-1440.jpg",
+   "3440": "accounts-and-credits-3440.jpg"
+  },
+  "reference": "accounts-and-credits-1440.jpg"
+ }
+]
