@@ -146,11 +146,12 @@ export function moveToTrashDir(absPath: string, trashRoot: string, xdg: boolean)
  * non c'è nessun controllo di contenimento, e non deve essercene uno finto che
  * dia l'impressione che ci sia.
  */
-export async function moveToTrash(absPath: string): Promise<TrashResult> {
+export async function moveToTrash(absPath: string, opts: { system?: boolean } = {}): Promise<TrashResult> {
   const target = resolve(absPath);
   if (!existsSync(target)) return { ok: false, error: "Il file non esiste" };
 
-  const sistema = await trySystemTrash(target);
+  // `system: false` skips the OS trash binaries: tests need the hermetic manual path.
+  const sistema = opts.system === false ? null : await trySystemTrash(target);
   if (sistema) return sistema;
 
   const trashRoot = homeTrashDir(process.platform, process.env);
