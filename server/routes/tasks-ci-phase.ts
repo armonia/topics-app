@@ -18,7 +18,7 @@ import { describeMainRed, MAIN_RED_MODEL, mainRedKey, mainRedTitle, watchMainCi,
 import { personPlace, scheduledReviewCmd } from "../services/auto-land";
 import { readWorkflowRules } from "../services/board-workflow";
 import { createStaleChecksNoter } from "../services/stale-checks-note";
-import { INHERITED_RED_WAIT, INHERITED_RED_WINDOW_MS, MAIN_RED_NOTE, MAX_AUTO_BOUNCES, inheritedRed, inheritedRedCheck, mainShowsCheckRed, bouncesSinceHuman, redBounceMessage, redBounceVerdict, scheduledBounceMessage } from "../services/red-bounce";
+import { INHERITED_RED_WAIT, INHERITED_RED_WINDOW_MS, MAIN_RED_NOTE, MAX_AUTO_BOUNCES, redExhaustedMessage, inheritedRed, inheritedRedCheck, mainShowsCheckRed, bouncesSinceHuman, redBounceMessage, redBounceVerdict, scheduledBounceMessage } from "../services/red-bounce";
 import { claimedMainShas, commitsSinceMain, deliveryClaimWords, landIsDeniedInWords, falseMainClaims, mainClaimReviewNote } from "../services/scheduled-review-sense";
 import { gateAutomationCard } from "../services/card-dedupe";
 import { formatChecksComment } from "../services/review-checks";
@@ -138,6 +138,11 @@ export function createCiPhase(deps: CiPhaseDeps) {
     return true;
   }
 
+  /** The board's reviewer covers classes (`reviewerCovers`): a CI outcome goes back to the agent with its log, never to a person as a question. */
+  const reviewerOwnsCiOutcomes = (projectId: string): boolean => {
+    try { return (readWorkflowRules(deps.db, projectId).reviewerCovers ?? []).length > 0; } catch { return false; }
+  };
+
   /**
    * A RED CARD GOES BACK TO ITS AGENT BY ITSELF (`services/red-bounce.ts`).
    * The same moves a person's reject makes: the review decision, then the
@@ -156,6 +161,10 @@ export function createCiPhase(deps: CiPhaseDeps) {
       { turnLive: deps.cardTurnIsLive(t) },
     );
     if (!verdict.bounce) {
+      if (verdict.exhausted && !t.humanAsk && reviewerOwnsCiOutcomes(projectId)) {
+        // Rounds ran out: the agent gets the log again and is told to change approach, nobody is asked.
+        return sendBackToAgent(projectId, taskId, redExhaustedMessage(bouncesSinceHuman(got.comments) + 1, formatChecksComment(t.checks ?? [], { commit: t.checksCommit })));
+      }
       if (verdict.exhausted && !t.humanAsk) {
         try {
           const asked = deps.svc.update({ taskId, actor: "human", by: "system", projectId, patch: { humanAsk: "Tre giri rossi di fila senza uscirne: guarda il log dei check e decidi come procedere." } });
@@ -176,14 +185,16 @@ export function createCiPhase(deps: CiPhaseDeps) {
    * review's own send-back, or `answer`: the reply to the agent's own question (sent as is, no round used, and the
    * question is cleared by the review decision only once the send-back happened).
    */
-  function bounceWithReason(projectId: string, taskId: string, why: string, how: { as?: "red" | "scheduled" | "answer" } = {}): boolean {
+  function bounceWithReason(projectId: string, taskId: string, why: string, how: { as?: "red" | "scheduled" | "answer" | "no-outcome" } = {}): boolean {
     const got = deps.svc.get(taskId, { projectId });
     const answering = how.as === "answer";
+    // `no-outcome`: the bar gave no verdict after every measure; the words are the caller's and no round count applies.
+    const verbatim = answering || how.as === "no-outcome";
     if (!got || got.task.status !== "review" || deps.cardTurnIsLive(got.task)) return false;
     if (!answering && (got.task.humanAsk ?? "").trim()) return false;
     const done = bouncesSinceHuman(got.comments);
-    if (!answering && done >= MAX_AUTO_BOUNCES) return false;
-    const message = answering ? why : how.as === "scheduled" ? scheduledBounceMessage(done + 1, why) : redBounceMessage(done + 1, why);
+    if (!verbatim && done >= MAX_AUTO_BOUNCES) return false;
+    const message = verbatim ? why : how.as === "scheduled" ? scheduledBounceMessage(done + 1, why) : redBounceMessage(done + 1, why);
     return sendBackToAgent(projectId, taskId, message);
   }
 
@@ -330,6 +341,12 @@ export function createCiPhase(deps: CiPhaseDeps) {
     try { return readWorkflowRules(deps.db, projectId).scheduledReviewMinutes > 0; } catch { return false; }
   };
 
+  const newsSink = {
+    note: (taskId: string, text: string) => {
+      deps.svc.addComment({ taskId, author: "system", kind: "service", content: text, replaces: ["CI non misurata", "CI rossa su", "CI verde su"] });
+    },
+    log: (line: string) => console.warn(line),
+  };
   const integration = createIntegrationQueue({
     collectMs: deps.integrationCollectMs,
     measure: (projectId, taskIds) => measureCards(projectId, taskIds, { commitOf: (id) => deps.svc.get(id, { projectId })?.task.deliveryCommit ?? null, remember: true }),
@@ -375,6 +392,11 @@ export function createCiPhase(deps: CiPhaseDeps) {
       const got = deps.svc.get(taskId, { projectId });
       if (!got) return;
       const done = bouncesSinceHuman(got.comments);
+      if (done >= MAX_AUTO_BOUNCES && reviewerOwnsCiOutcomes(projectId)) {
+        // Three rounds without an exit: the agent gets the reason again and changes approach, nobody is asked.
+        sendBackToAgent(projectId, taskId, redExhaustedMessage(done + 1, why));
+        return;
+      }
       if (done >= MAX_AUTO_BOUNCES) {
         // Three rounds the agent did not get out of: the person decides, with the reason in front.
         try {
@@ -402,10 +424,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
       return !row?.archived;
     },
     // One slot per kind of news: a CI that stays unmeasured is retried every sweep, and must not pile a row each time.
-    note: (taskId, text) => {
-      deps.svc.addComment({ taskId, author: "system", kind: "service", content: text, replaces: ["CI non misurata", "CI rossa su", "CI verde su"] });
-    },
-    log: (line) => console.warn(line),
+    ...newsSink,
   });
 
   /** The CI phase stops for this card: the decision goes back to a person, with the reason in front. */
@@ -674,10 +693,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
       const row = deps.db.query("SELECT archived FROM tasks WHERE id = ?").get(taskId) as { archived?: number } | null;
       return !row?.archived;
     },
-    note: (taskId, text) => {
-      deps.svc.addComment({ taskId, author: "system", kind: "service", content: text, replaces: ["CI non misurata", "CI rossa su", "CI verde su"] });
-    },
-    log: (line) => console.warn(line),
+    ...newsSink,
   });
 
   /**

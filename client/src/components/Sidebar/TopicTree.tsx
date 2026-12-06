@@ -1664,6 +1664,7 @@ export function TopicTree({
                 a nessuno — il comando gli passa sopra. */}
             <RelativeTime
               at={item.lastActivity}
+              suffix={tr('activity.updatedAgo', { label: '{label}' })}
               className={`flex-shrink-0 text-mini tabular-nums ${projOnFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary'}`}
             />
             {/* Numeric status indicators (git changed-files / ahead-behind /
@@ -2796,6 +2797,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
             another (real last touch, not frozen createdAt). */}
         <RelativeTime
           at={lastActivity}
+          suffix={tr('activity.updatedAgo', { label: '{label}' })}
           className={`flex-shrink-0 text-mini tabular-nums ${onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary'}`}
         />
         {/* Pinned ("Fissato") trailing glyph — mirrors the chat row's rail. */}
@@ -3223,6 +3225,7 @@ function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, on
       <div className={`${ROW_TRAIL} flex items-center ${ROW_GAP} flex-shrink-0`}>
         <RelativeTime
           at={bc.lastActivity}
+          suffix={tr('activity.updatedAgo', { label: '{label}' })}
           className="flex-shrink-0 text-mini text-app-text-tertiary tabular-nums"
         />
         {/* Pin glyph — same "Fissato" indicator as chat / terminal / project
