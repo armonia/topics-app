@@ -1,6 +1,7 @@
 /**
  * Cloud seats: no cap of ours (sessions open while the account accepts them), the measurement is
  * information for the cloud row, and a quota refusal lowers the seats until the window reopens.
+ * @covers KANBAN-76
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { OVERFLOW_MAX_PER_ROUND, overflowMachinesFrom, pickOverflowMachine } from "../../services/dispatch-overflow";

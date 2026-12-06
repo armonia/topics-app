@@ -1,6 +1,7 @@
 /**
  * The cloud launches on every vdm account in priority order: the best one with quota, linked to
  * GitHub and not just refused; a refusal moves to the next.
+ * @covers KANBAN-76
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
