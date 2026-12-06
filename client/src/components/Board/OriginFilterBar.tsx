@@ -15,9 +15,9 @@ import { useT } from '../../hooks/useT';
 import type { BoardTask } from '../../lib/board';
 import { CHANNEL_MARKS } from '../../lib/brandIcons';
 import { Menu } from '../Shared/Menu';
-import { MY_WORK_PRESET, TOOLBAR_CONTROL_H, type BoardFilters } from './constants';
+import { TOOLBAR_CONTROL_H, type BoardFilters } from './constants';
 import { NO_CHANNEL, channelPath, channelTree, countOwners, type ChannelNode } from './cardOrigin';
-import { BOARD_PRESET_STORAGE_KEY, isPreset, presetFilters, taskMatchesFilters, type BoardPreset } from './taskFilter';
+import { BOARD_PRESET_STORAGE_KEY, presetFilters, taskMatchesFilters, type BoardPreset } from './taskFilter';
 import { taskWaitsOnPerson } from './boardLanes';
 import { OwnerGlyph } from './OriginChipView';
 import { ownerLabel } from './ownerChip';
@@ -56,8 +56,8 @@ export function OriginFilterBar({ tasks, filters, onChange, personName }: {
   const shownOwners = [...ownerCounts];
   for (const key of owners) if (!shownOwners.some((o) => o.key === key)) shownOwners.push({ key, count: 0 });
 
-  const myWork = isPreset(filters, MY_WORK_PRESET);
-  const everything = !owners.length && !channels.length && !filters.hideInProgress && !filters.needsMe;
+  const forYou = !!filters.forYou;
+  const everything = !forYou && !owners.length && !channels.length && !filters.hideInProgress && !filters.needsMe;
   const set = (patch: Partial<BoardFilters>) => onChange({ ...filters, ...patch });
   // The preset picked here is also where the next board seen for the first time opens.
   const pick = (preset: BoardPreset) => {
@@ -72,17 +72,18 @@ export function OriginFilterBar({ tasks, filters, onChange, personName }: {
         {/* Toolbar-height buttons (24px, never less: WCAG 2.5.8) in a 2px inset, so the
             toggle is 28px and `BoardSkeleton` draws this row 28px tall too. Under a
             finger the buttons are the 44px target themselves and the inset goes. */}
-        <button type="button" role="radio" aria-checked={myWork} data-testid="board-preset-mine" title={tr('board.filters.myWorkTitle')}
-          onClick={() => pick('mine')}
-          className={`flex ${TOOLBAR_CONTROL_H} items-center gap-1 rounded-full px-2.5 text-compact leading-4 ${myWork ? 'bg-surface text-app-text shadow-sm' : 'text-app-text-secondary hover:text-app-text'}`}
-        ><Sparkles className="h-3 w-3" aria-hidden="true" />{tr('board.filters.myWork')}</button>
+        <button type="button" role="radio" aria-checked={forYou} data-testid="board-preset-mine" title={tr('board.filters.forYouTitle')}
+          onClick={() => pick('forYou')}
+          className={`flex ${TOOLBAR_CONTROL_H} items-center gap-1 rounded-full px-2.5 text-compact leading-4 ${forYou ? 'bg-surface text-app-text shadow-sm' : 'text-app-text-secondary hover:text-app-text'}`}
+        ><Sparkles className="h-3 w-3" aria-hidden="true" />{tr('board.filters.forYou')}</button>
         <button type="button" role="radio" aria-checked={everything} data-testid="board-preset-all" title={tr('board.filters.allTitle')}
           onClick={() => pick('all')}
           className={`flex ${TOOLBAR_CONTROL_H} items-center rounded-full px-2.5 text-compact leading-4 ${everything ? 'bg-surface text-app-text shadow-sm' : 'text-app-text-secondary hover:text-app-text'}`}
         >{tr('board.filters.all')}</button>
       </div>
 
-      {shownOwners.map(({ key, count }) => {
+      {/* The owner, channel and in-progress filters live inside «All»: «For you» is one answer, not a set of knobs. */}
+      {!forYou && shownOwners.map(({ key, count }) => {
         const on = owners.includes(key);
         const label = ownerLabel(key, tr);
         return (
@@ -93,6 +94,7 @@ export function OriginFilterBar({ tasks, filters, onChange, personName }: {
         );
       })}
 
+      {!forYou && <>
       <span className="mx-1 h-4 w-px shrink-0 bg-app-border" aria-hidden="true" />
       <ChannelPicker tree={tree} noChannel={noChannel} selected={channels} onChange={(next) => set({ channels: next })} />
       <button type="button" aria-pressed={!!filters.needsMe} data-testid="board-needs-me" title={tr('board.filters.needsMeTitle')}
@@ -101,6 +103,7 @@ export function OriginFilterBar({ tasks, filters, onChange, personName }: {
       <button type="button" aria-pressed={!!filters.hideInProgress} data-testid="board-hide-in-progress" title={tr('board.filters.hideInProgressTitle')}
         onClick={() => set({ hideInProgress: !filters.hideInProgress })} className={`${chipBase} ${filters.hideInProgress ? chipOn : chipOff}`}
       ><EyeOff className="h-3 w-3" aria-hidden="true" />{tr('board.filters.hideInProgress')}</button>
+      </>}
     </div>
   );
 }
