@@ -110,11 +110,11 @@ export function createRelayReader(deps: {
         deps.audit({ cardId, action: "refused", target: path, bytes: 0, reason: "byte limit reached" });
         return reply(413, "byte limit reached");
       }
-      const buf = readFileSync(v.real).subarray(0, room);
-      u.bytes += buf.length;
-      deps.audit({ cardId, action: "read", target: path, bytes: buf.length });
-      const cut = buf.length < size ? `\n[cut: first ${buf.length} of ${size} bytes]` : "";
-      return reply(200, buf.toString("utf8") + cut);
+      const bytes = readFileSync(v.real).subarray(0, room);
+      u.bytes += bytes.length;
+      deps.audit({ cardId, action: "read", target: path, bytes: bytes.length });
+      const cut = bytes.length < size ? `\n[cut: first ${bytes.length} of ${size} bytes]` : "";
+      return reply(200, bytes.toString("utf8") + cut);
     },
   };
 }
