@@ -140,4 +140,3 @@ export function createCloudSlots(opts: CloudSlotsOptions) {
     },
   };
 }
-export type CloudSlots = ReturnType<typeof createCloudSlots>;
