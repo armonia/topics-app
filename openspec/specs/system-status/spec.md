@@ -250,3 +250,19 @@ controllo non cancella mai dati dell'utente né tocca il database vivo.
 #### Scenario: registro scaduto
 - **GIVEN** un file di registro più vecchio della scadenza
 - **THEN** SHALL essere fra quelli da potare, e uno più recente no
+
+### Requirement: SYSTEM-DISK-02 — Gli allegati inutili vanno nel Cestino da soli, con una regola spenta di default
+
+La cartella degli allegati SHALL avere una regola di conservazione generica,
+spenta finché la persona non la accende, senza percorsi o nomi cablati. Con la
+regola accesa, un job periodico SHALL spostare nel Cestino (mai cancellare per
+sempre) le cartelle `.git` e `node_modules`, i doppioni con lo stesso hash, i
+video e le prove oltre la scadenza. NON SHALL uscire mai: i file caricati da una
+persona, quelli citati da una chat fissata o da una card aperta, e tutto ciò che
+non è immagine o video. Un'anteprima SHALL mostrare cosa uscirebbe prima che
+esca, e un file uscito SHALL rispondere «allegato tolto dalla pulizia» con la
+data, non un'immagine rotta.
+
+#### Scenario: cartella finta
+- **GIVEN** una cartella con prove vecchie, file di una persona, una consegna e un doppione
+- **THEN** SHALL uscire solo ciò che la regola dichiara inutile, e il file della persona resta
