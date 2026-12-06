@@ -25,6 +25,38 @@ pub enum Action {
     PrimarySwitch { machine: String, name: String, confirm: String },
     /// Take the primary over when it is silent (the claim command of track T9).
     PrimaryClaim { confirm: String },
+    /// A request to the account proxy (switchboard, :3335), not the hub: the reserve API keys live there.
+    Switchboard { method: &'static str, path: String, body: Option<Value> },
+    /// Archive a Claude account: the dialog asks `confirm` about `who` (the email), a yes sends `name` to the hub.
+    ArchiveAccount { name: String, who: String, confirm: String },
+}
+
+/// Where the account proxy listens, overridable like the hub's address.
+pub const SWITCHBOARD_URL_ENV: &str = "TOPICS_SWITCHBOARD_URL";
+const DEFAULT_SWITCHBOARD: &str = "http://127.0.0.1:3335";
+
+pub fn switchboard_base() -> String {
+    std::env::var(SWITCHBOARD_URL_ENV).unwrap_or_else(|_| DEFAULT_SWITCHBOARD.to_string())
+}
+
+/// The menu id that switches a reserve key on (`disabled` false) or off.
+pub(crate) fn key_toggle_id(name: &str, disabled: bool) -> String {
+    format!("key-toggle:{name}:{}", u8::from(disabled))
+}
+
+/// The menu id that gives a reserve key a new priority (it moves one place in the proxy's order).
+pub(crate) fn key_priority_id(name: &str, priority: i64) -> String {
+    format!("key-priority:{name}:{priority}")
+}
+
+/// The menu id that archives an account: its hub name, then the email the dialog shows.
+pub(crate) fn account_archive_id(name: &str, who: &str) -> String {
+    format!("account-archive:{name}{ACTION_SEP}{who}")
+}
+
+/// The menu id that restores an archived account. The id is kept as JSON so a numeric id goes back as a number.
+pub(crate) fn account_restore_id(id: &Value) -> String {
+    format!("account-restore:{id}")
 }
 
 /// Separates the fields of a machine command packed in a menu id (the sentence of the dialog may hold any other sign).
@@ -99,6 +131,29 @@ pub fn action_for(id: &str, procs: &Option<String>) -> Option<Action> {
     if id == crate::tray_menu_primary::CLAIM_ID {
         return Some(Action::PrimaryClaim { confirm: "Prendi tu il ruolo di principale?".into() });
     }
+    if let Some(rest) = id.strip_prefix("key-toggle:") {
+        let (name, d) = rest.rsplit_once(':')?;
+        let disabled = match d { "1" => true, "0" => false, _ => return None };
+        return (!name.is_empty()).then(|| Action::Switchboard { method: "PATCH", path: "/api/api-profiles".into(), body: Some(json!({"name": name, "disabled": disabled})) });
+    }
+    if let Some(rest) = id.strip_prefix("key-priority:") {
+        let (name, p) = rest.rsplit_once(':')?;
+        let priority: i64 = p.parse().ok()?;
+        return (!name.is_empty()).then(|| Action::Switchboard { method: "PATCH", path: "/api/api-profiles".into(), body: Some(json!({"name": name, "priority": priority})) });
+    }
+    if let Some(rest) = id.strip_prefix("account-archive:") {
+        let (name, who) = rest.split_once(ACTION_SEP)?;
+        if name.is_empty() {
+            return None;
+        }
+        let who = if who.trim().is_empty() { name } else { who };
+        let confirm = format!("Archiviare {who}? Non verrà più usato finché non lo ripristini da «Archiviati».");
+        return Some(Action::ArchiveAccount { name: name.into(), who: who.into(), confirm });
+    }
+    if let Some(raw) = id.strip_prefix("account-restore:") {
+        let id: Value = serde_json::from_str(raw).ok().filter(|v: &Value| v.is_string() || v.is_number())?;
+        return http("POST", "/api/accounts/restore", Some(json!({"id": id})));
+    }
     if id == "dashboard-open" {
         return Some(Action::OpenUrl(crate::tray_quota::hub_base()));
     }
@@ -106,6 +161,11 @@ pub fn action_for(id: &str, procs: &Option<String>) -> Option<Action> {
         return Some(Action::TogglePref(k.into()));
     }
     id.strip_prefix("open:").map(|w| Action::Open(w.into()))
+}
+
+/// Archives the account `name` on the hub; false on any refusal (409 for the account in use) or no answer.
+pub fn archive_account(base: &str, name: &str) -> bool {
+    http_send(base, "POST", "/api/accounts/archive", Some(&json!({ "name": name })))
 }
 
 /// Sends one request to the service; true on a 2xx answer.

@@ -17,7 +17,9 @@ import { buildContextUpdate } from "../usage/usage-update";
 import { recordSessionContext } from "../db/session-context";
 import { parseCodexUsageLimit } from "../providers/codex/usage-limit";
 import { parseClaudeUsageLimit } from "../providers/claude/usage-limit";
-import { holdUntilLabel, setProviderHold } from "../lib/provider-hold";
+import { holdUntilLabel, isProviderHeld, setProviderHold } from "../lib/provider-hold";
+import { registeredProviders } from "../providers";
+import { applyUsageFallback, fallbackNotice } from "../providers/usage-fallback";
 import { providerHoldKey } from "../../shared/provider-hold";
 import { rememberCodexHoldLogin } from "../lib/codex-login-watch";
 import type { ChatTurnScope } from "./chat-turn-scope";
@@ -786,12 +788,34 @@ export function createStreamHandler(turn: ChatTurnScope): void {
           console.warn(`[StreamWS] Claude usage limit recorded for ${sessionKey}: resumes at ${holdUntilLabel({ untilMs: limit.untilMs })}`);
         }
       }
+      // A spent plan, usage window or credit balance is not transient: pin the
+      // chat to the next provider that can answer now. The resume sweep resends
+      // the unanswered message there, and the chat says which provider took over.
+      let fallbackNote = "";
+      // `explicitProvider` is also set for every topic with a pinned provider (the common case), so only a turn that ran elsewhere than the pin (a per-message override) is skipped.
+      if (matchedTopic && !globalOrchestrator && !turn.forcedGlobalProvider && (!turn.explicitProvider || !matchedTopic.provider || turn.explicitProvider.name === matchedTopic.provider)) {
+        const from = turn.topicProvider.name;
+        const next = applyUsageFallback({
+          error,
+          currentProvider: from,
+          topic: matchedTopic,
+          candidates: [...registeredProviders()].map((p) => ({ name: p.name, connected: p.connected, streams: p.capabilities.has("streaming") })),
+          isHeld: isProviderHeld,
+        });
+        if (next) {
+          turn.saveSingleTopic(matchedTopic);
+          // The notice rides on the error row itself: a separate assistant row
+          // after the cut would read as an answer and the sweep would not resend.
+          fallbackNote = fallbackNotice(from, next);
+          console.warn(`[StreamWS] ${sessionKey}: usage exhausted on ${from}, chat moved to ${next}`);
+        }
+      }
       // Il turno e' fallito: il preambolo marcato come consegnato potrebbe
       // non esserlo mai stato (PROCESS_DEAD rigetta PRIMA di scrivere su
       // stdin). Nel dubbio si rimanda: due token in piu' contro un modello
       // che non sa in che progetto si trova.
       undoInlineMarkAfterFailedTurn();
-      void finalizeStream("error", error).catch(warnIfBusy(`finalize (error) of ${sessionKey}`));
+      void finalizeStream("error", fallbackNote ? `${error}\n\n${fallbackNote}` : error).catch(warnIfBusy(`finalize (error) of ${sessionKey}`));
     },
 
     onAborted: (message?: any) => {
