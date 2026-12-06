@@ -1,3 +1,6 @@
+/**
+ * @covers KANBAN-07
+ */
 import { describe, expect, test } from "bun:test";
 import { applySpendCapPatch, hasSpendCapPatch, spendCapFields, spendLimitPatchError } from "./task-spend-caps";
 
