@@ -1,3 +1,4 @@
+/** @covers RT-03 */
 import { describe, expect, test } from "bun:test";
 import { compact } from "./compaction";
 import type { AgentMessage } from "./agent-loop";
