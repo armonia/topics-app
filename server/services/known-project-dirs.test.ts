@@ -3,19 +3,18 @@
  */
 import { test, expect, describe, beforeEach, afterEach } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { knownProjectDirs, isInsideKnownProject } from "./known-project-dirs";
+import { knownProjectDirs, isInsideKnownProject, topicProjectPathsOf } from "./known-project-dirs";
 
 /**
- * L'UNIONE è il confine di ogni rotta che accetta un `path` dal client (icona,
- * file). Due modi di sbagliarla, ed entrambi sono già successi:
- *  - troppo stretta → sparisce l'icona di progetti veri (403 su roba che
- *    l'utente vede in lista);
- *  - troppo larga → enumerazione del disco sulla nostra origine.
- * Qui si fissa COSA ci entra, sorgente per sorgente, e soprattutto che si
- * RICALCOLA: una lista congelata trasforma un ritardo in un diniego.
+ * THE UNION is the boundary of every route that takes a `path` from the client
+ * (icon, file). Two ways to get it wrong, both already happened:
+ *  - too narrow: real projects lose their icon (403 on what the user sees listed);
+ *  - too wide: disk enumeration on our origin.
+ * This pins WHAT goes in, source by source, and above all that it is
+ * RECOMPUTED: a frozen list turns a delay into a denial.
  */
 
 let root: string;
@@ -154,5 +153,47 @@ describe("isInsideKnownProject — il separatore è load-bearing", () => {
     expect(isInsideKnownProject("/Users/me/proj", allowed)).toBe(true);
     expect(isInsideKnownProject("/Users/me/proj/src/a.ts", allowed)).toBe(true);
     expect(isInsideKnownProject("/Users/me/proj-segreto", allowed)).toBe(false);
+  });
+});
+
+describe("knownProjectDirs — il costo sul loop del server", () => {
+  // 05/12/2026, produzione: la sorgente 2 passava da `loadTopics` (7.776 topic
+  // con le relazioni, ~470 ms) e faceva 6.816 realpath per 350 cartelle, ogni
+  // 5 s sul thread del server. Qui si fissa la forma che non lo rifà.
+  test("`topicProjectPaths` sostituisce `loadTopics`, e ogni cartella si risolve una volta", () => {
+    const projectDir = join(root, "proj");
+    mkdirSync(projectDir);
+    let loaded = 0;
+    const dirs = knownProjectDirs({
+      ...ctxBase(),
+      loadTopics: () => { loaded++; return { topics: {} }; },
+      topicProjectPaths: () => [projectDir, projectDir, projectDir],
+    });
+    expect(loaded).toBe(0);
+    expect(dirs.has(projectDir)).toBe(true);
+  });
+
+  test("`inputs` riceve i percorsi GREZZI: un symlink, una cartella sparita", () => {
+    const real = join(root, "vero");
+    mkdirSync(real);
+    const link = join(root, "link");
+    symlinkSync(real, link);
+    const gone = join(root, "sparita");
+    const inputs = new Set<string>();
+    const dirs = knownProjectDirs({ ...ctxBase(), topicProjectPaths: () => [link, gone] }, inputs);
+    // Il set è risolto, quindi non sa rispondere per il percorso del topic:
+    // è `inputs` che la cache di utils.ts interroga al salvataggio.
+    expect(dirs.has(link)).toBe(false);
+    expect(dirs.has(real)).toBe(true);
+    expect(inputs.has(link)).toBe(true);
+    expect(inputs.has(gone)).toBe(true);
+  });
+
+  test("`topicProjectPathsOf`: le cartelle distinte, archiviati compresi, vuote escluse", () => {
+    db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, project_path TEXT, archived INTEGER)");
+    for (const [id, p, a] of [["a", "/x", 0], ["b", "/x", 1], ["c", "/y", 1], ["d", null, 0], ["e", "", 0]] as const) {
+      db.run("INSERT INTO topics VALUES (?, ?, ?)", [id, p, a]);
+    }
+    expect(topicProjectPathsOf(db as never).sort()).toEqual(["/x", "/y"]);
   });
 });
