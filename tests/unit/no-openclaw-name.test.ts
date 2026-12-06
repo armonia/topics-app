@@ -35,6 +35,9 @@ const ALLOWED: readonly string[] = [
   "openspec/changes/archive/",
   "bench/results/",
   "server/db/migrations/",
+  // The imported channels service still reads the old gateway's config and cut-over formats (compat layer,
+  // rollback script, docs). Removing that is a change of the service itself, not of this import.
+  "services/channels/",
   `tests/unit/no-${NAME}-name.test.ts`,
   `openspec/changes/via-${NAME}/`,
 ];

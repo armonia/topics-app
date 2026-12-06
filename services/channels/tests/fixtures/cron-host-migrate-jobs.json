@@ -1,0 +1,105 @@
+[
+  {
+    "id": "fx-punto-0001",
+    "name": "Punto: decisions digest",
+    "paused": false,
+    "schedule": {"kind": "cron", "expr": "0 9,14,19 * * *", "tz": "Europe/Rome"},
+    "run": {
+      "kind": "command",
+      "argv": ["/usr/bin/python3", "-I", "/Users/alice/.claude/jarvis/scripts/punto/punto", "giro"],
+      "cwd": "/Users/alice/.claude/jarvis",
+      "env": {"PATH": "~/bin:/Users/alice/bin:/opt/homebrew/bin:/usr/bin:/bin", "LOG_DIR": "/Users/alice/.cache/punto"},
+      "timeoutSeconds": 600
+    },
+    "deliver": {"channel": "discord", "chat": "123456789012345678"}
+  },
+  {
+    "id": "fx-brief-0002",
+    "name": "Morning brief",
+    "paused": false,
+    "schedule": {"kind": "cron", "expr": "30 7 * * 1-5", "tz": "Europe/Rome"},
+    "run": {
+      "kind": "command",
+      "argv": ["/bin/bash", "/Users/alice/.claude/jarvis/scripts/brief-mattutino.sh"],
+      "env": {"PATH": "/Users/alice/bin:~/.local/bin:/opt/homebrew/bin:/usr/bin:/bin", "HOME_BIN": "~"}
+    },
+    "deliver": {"channel": "discord", "chat": "123456789012345678"}
+  },
+  {
+    "id": "fx-hub-giro-0003",
+    "name": "Hub: periodic round",
+    "paused": false,
+    "schedule": {"kind": "every", "seconds": 300},
+    "run": {
+      "kind": "command",
+      "argv": ["/opt/homebrew/bin/node", "$HOME/.claude/jarvis/tools/usage-hub/bin/usage-hub.mjs", "giro"],
+      "cwd": "~/.claude/jarvis/tools/usage-hub",
+      "env": {"PATH": "${HOME}/bin:/opt/homebrew/bin:/usr/bin:/bin"}
+    }
+  },
+  {
+    "id": "fx-hub-sh-0004",
+    "name": "Hub: consumption round (shell)",
+    "paused": false,
+    "schedule": {"kind": "cron", "expr": "5 * * * *", "tz": "Europe/Rome"},
+    "run": {
+      "kind": "command",
+      "argv": ["/bin/sh", "-lc", "cd ~/.claude/jarvis/tools/usage-hub || exit 0; /opt/homebrew/bin/node /Users/alice/.claude/jarvis/tools/usage-hub/bin/usage-hub.mjs consumo >> /home/bob/.cache/consumo.log 2>&1"]
+    }
+  },
+  {
+    "id": "fx-input-0005",
+    "name": "Script fed from stdin",
+    "paused": false,
+    "schedule": {"kind": "cron", "expr": "0 3 * * *", "tz": "Europe/Rome"},
+    "run": {
+      "kind": "command",
+      "argv": ["/usr/bin/python3", "-"],
+      "cwd": "~",
+      "input": "import os\nprint(open('/Users/alice/.claude/jarvis/state/x.json').read())\nprint(os.path.expanduser('~/notes'))\n"
+    }
+  },
+  {
+    "id": "fx-channels-0006",
+    "name": "Channels health",
+    "paused": false,
+    "schedule": {"kind": "every", "seconds": 300},
+    "run": {
+      "kind": "command",
+      "argv": ["/Users/alice/Library/Application Support/jarvis-channels/jarvis-channels", "health"]
+    },
+    "deliver": {"channel": "discord", "chat": "123456789012345678"}
+  },
+  {
+    "id": "fx-keychain-0007",
+    "name": "Invoice reminder",
+    "paused": false,
+    "schedule": {"kind": "cron", "expr": "0 10 1 * *", "tz": "Europe/Rome"},
+    "run": {
+      "kind": "command",
+      "argv": ["/bin/sh", "-c", "export TOKEN=$(security find-generic-password -s example/token -w); out=$(\"$HOME/bin/invoices-due\" --notice) || exit 1; printf '%s\\n' \"$out\""],
+      "env": {"PATH": "/Users/alice/bin:/usr/bin:/bin"}
+    }
+  },
+  {
+    "id": "fx-agent-0008",
+    "name": "Agent: weekly check",
+    "paused": false,
+    "schedule": {"kind": "cron", "expr": "0 8 * * 1", "tz": "Europe/Rome"},
+    "run": {
+      "kind": "agent",
+      "prompt": "Read /Users/alice/Projects/site/notes.md and ~/Projects/site/todo.md, then run ~/bin/mac-libero 600 before the screen test.",
+      "model": "sonnet"
+    }
+  },
+  {
+    "id": "fx-agent-0009",
+    "name": "Agent: summary",
+    "paused": true,
+    "schedule": {"kind": "cron", "expr": "0 18 * * *", "tz": "Europe/Rome"},
+    "run": {
+      "kind": "agent",
+      "prompt": "Summarise the open pull requests. Notes live in /home/bob/.claude/jarvis/state/notes.md."
+    }
+  }
+]
