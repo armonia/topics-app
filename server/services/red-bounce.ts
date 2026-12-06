@@ -171,6 +171,24 @@ export function scheduledBounceMessage(round: number, why: string): string {
   ].join("\n\n");
 }
 
+/**
+ * What the agent reads when its card comes back after the rounds ran out, on a board whose reviewer covers
+ * classes: a CI outcome never becomes a question for a person, the log goes back to the agent.
+ */
+export function redExhaustedMessage(round: number, log: string): string {
+  return [
+    `${RED_BOUNCE_NOTE} (giro ${round}, oltre i ${MAX_AUTO_BOUNCES} previsti). Nessuno deve guardarla finché sono rossi.`,
+    log,
+    "I giri di prima non hanno risolto: cambia approccio invece di ripetere lo stesso rimedio. Committa nel tuo ramo e rimetti in review con update_task(status=\"review\"). " +
+      "Se per uscirne serve davvero una decisione di una persona, dillo con human_ask: solo allora la card aspetta qualcuno.",
+  ].join("\n\n");
+}
+
+/** What the agent reads when the bar gave no outcome after every measure, on a board whose reviewer covers classes. */
+export function noOutcomeMessage(commit: string, tries: number): string {
+  return `La barra non ha dato un esito su \`${commit.slice(0, 8)}\` dopo ${tries} misure. Leggi l'ultima riga dei check nel thread, correggi ciò che la blocca (o consegna un commit nuovo) e rimetti in review con update_task(status="review").`;
+}
+
 /** What the agent reads when its card comes back: the round and the failing output. */
 export function redBounceMessage(round: number, checksComment: string): string {
   return [
