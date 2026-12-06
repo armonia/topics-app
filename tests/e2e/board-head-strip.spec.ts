@@ -85,9 +85,10 @@ test.describe('the head of the task drawer', () => {
     const taskId = await seed(request, 'Head strip with a delivery', 'review');
     const drawer = await openDrawer(page, taskId);
 
-    const band = drawer.getByTestId('task-head-delivery');
+    await expect(drawer.getByTestId('task-head-delivery').getByTestId('task-head-files')).toBeVisible();
+    // The decisions sit in the dock right above the composer.
+    const band = drawer.getByTestId('task-decision-dock');
     await expect(band).toBeVisible();
-    await expect(band.getByTestId('task-head-files')).toBeVisible();
     for (const id of ['task-approve', 'task-send-back', 'task-land']) {
       await expect(band.getByTestId(id), `${id} is in the band with nothing opened`).toBeVisible();
       await expect(band.getByTestId(id)).toBeInViewport();
@@ -143,7 +144,7 @@ test.describe('the head of the task drawer', () => {
 
     expect(Math.abs(after.y - before.y), 'the head did not move').toBeLessThan(1);
     expect(Math.abs(after.height - before.height), 'the head did not resize').toBeLessThan(1);
-    await expect(strip.getByTestId('task-approve')).toBeInViewport();
+    await expect(drawer.getByTestId('task-decision-dock').getByTestId('task-approve')).toBeInViewport();
     await expect(drawer.getByTestId('task-composer')).toBeInViewport();
   });
 
@@ -154,7 +155,7 @@ test.describe('the head of the task drawer', () => {
     const drawer = await openDrawer(page, taskId);
     const strip = drawer.getByTestId('task-head-strip');
 
-    await expect(strip.getByTestId('task-approve')).toBeInViewport();
+    await expect(drawer.getByTestId('task-decision-dock').getByTestId('task-approve')).toBeInViewport();
     expect((await box(strip)).height, 'the head leaves most of the screen to the conversation').toBeLessThanOrEqual(viewport.height * 0.45);
     await expect(drawer.getByTestId('task-session-column').getByTestId('task-conversation-scroll')).toBeVisible();
     await expect(drawer.getByTestId('task-composer')).toBeInViewport();
@@ -171,7 +172,7 @@ test.describe('the head of the task drawer', () => {
     const panel = drawer.getByTestId('task-delivery-panel');
     await expect(panel).toBeVisible();
     expect((await box(panel.locator('xpath=..'))).height).toBeLessThanOrEqual(viewport.height * 0.45 + 1);
-    await expect(drawer.getByTestId('task-head-strip').getByTestId('task-approve')).toBeInViewport();
+    await expect(drawer.getByTestId('task-decision-dock').getByTestId('task-approve')).toBeInViewport();
   });
 });
 
@@ -186,7 +187,7 @@ test.describe('the head of the task drawer, on video', () => {
         await page.setViewportSize({ width, height: 900 });
         const drawer = await openDrawer(page, taskId);
         await expect(drawer.getByTestId('task-session-column').getByTestId('task-conversation-scroll')).toBeVisible();
-        if (label === 'review') await expect(drawer.getByTestId('task-head-delivery').getByTestId('task-approve')).toBeInViewport();
+        if (label === 'review') await expect(drawer.getByTestId('task-approve')).toBeInViewport();
         await beat(page);
         const name = `head-strip-${label}-${width}`;
         await testInfo.attach(name, { body: await page.screenshot({ path: testInfo.outputPath(`${name}.png`) }), contentType: 'image/png' });
