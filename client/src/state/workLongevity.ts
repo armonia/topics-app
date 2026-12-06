@@ -84,7 +84,7 @@ export function formatRunningFor(ms: number): string {
 //   · ha finito      → quanto fa che ha finito       (kind 'done')
 // Una sola voce alla volta, accanto alla descrizione dello stato.
 
-export type SubjectTimeKind = 'working' | 'done';
+export type SubjectTimeKind = 'working' | 'waiting' | 'done';
 
 export interface SubjectTime {
   kind: SubjectTimeKind;
@@ -102,6 +102,8 @@ export interface SubjectTimeInput {
   working: boolean;
   since: number;
   turnSince?: number;
+  /** 'input' = parked on a question for the user. */
+  tier?: string | null;
 }
 
 /**
@@ -133,6 +135,9 @@ export function deriveSubjectTime(
   // movimento noto.
   const at = activity && valid(activity.since) ? activity.since : lastActivityAt;
   if (!valid(at)) return null;
+  // Parked on a question: this is how long the USER has been kept waiting, a
+  // different fact from "how long ago it finished" and from the turn's length.
+  if (activity?.tier === 'input') return { kind: 'waiting', ms: Math.max(0, now - at), approx: false };
   return { kind: 'done', ms: Math.max(0, now - at), approx: false };
 }
 

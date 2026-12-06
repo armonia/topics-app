@@ -43,6 +43,7 @@ export function freshDb(): Database {
   )`);
   db.run(TASKS_DDL);
   db.run(TASKS_FK_STUBS_DDL);
+  db.run("CREATE TABLE IF NOT EXISTS scheduled_review_outcomes (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, commit_sha TEXT, outcome TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', at TEXT NOT NULL)");
   db.run(TASK_LABELS_DDL); // migration 100 — rowToTask la legge per OGNI task
   db.run(`CREATE UNIQUE INDEX idx_tasks_claude_task_id ON tasks(claude_task_id) WHERE claude_task_id IS NOT NULL`);
   db.run(`CREATE TABLE board_settings (
@@ -96,7 +97,7 @@ export function freshDb(): Database {
  * the tests of the phase that measures BEFORE the land say so here.
  */
 export function setCiPhaseMode(db: Database, mode: CiPhaseMode): Database {
-  db.run("CREATE TABLE IF NOT EXISTS board_workflow_rules (scope TEXT PRIMARY KEY, ci_phase INTEGER, person_paths TEXT, scheduled_review_minutes INTEGER, reviewer_models TEXT, updated_at TEXT NOT NULL)");
+  db.run("CREATE TABLE IF NOT EXISTS board_workflow_rules (scope TEXT PRIMARY KEY, ci_phase INTEGER, person_paths TEXT, scheduled_review_minutes INTEGER, reviewer_models TEXT, reviewer_covers TEXT, updated_at TEXT NOT NULL)");
   writeWorkflowRules(db, "*", { ciPhase: mode }, new Date().toISOString());
   return db;
 }

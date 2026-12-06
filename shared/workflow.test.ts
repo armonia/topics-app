@@ -7,6 +7,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   parseReviewerModels,
+  parseReviewerCovers,
+  effectiveReviewerCovers,
   MAX_PERSON_PATHS,
   STAGE_CI,
   WORKFLOW_COLUMNS,
@@ -168,5 +170,26 @@ describe("reviewerModels: the scheduled review's two models", () => {
     expect(parseReviewerModels([])).toBeNull();
     const rules = resolveWorkflowRules({ global: { reviewerModels: { primary: "a", fallback: "b" } }, project: { reviewerModels: { fallback: "c" } } });
     expect(rules.reviewerModels).toEqual({ primary: "a", fallback: "c" });
+  });
+});
+
+describe("reviewerCovers: the classes the reviewer decides", () => {
+  test("empty by default, and the resolved rules carry no list at all", () => {
+    expect(resolveWorkflowRules({}).reviewerCovers).toBeUndefined();
+  });
+  test("the project's list wins over the global one, an empty project list turns it off, null inherits", () => {
+    expect(resolveWorkflowRules({ global: { reviewerCovers: ["decision"] }, project: { reviewerCovers: ["visual"] } }).reviewerCovers).toEqual(["visual"]);
+    expect(resolveWorkflowRules({ global: { reviewerCovers: ["decision"] }, project: { reviewerCovers: [] } }).reviewerCovers).toBeUndefined();
+    expect(resolveWorkflowRules({ global: { reviewerCovers: ["decision"] }, project: { reviewerCovers: null } }).reviewerCovers).toEqual(["decision"]);
+  });
+  test("a list is at most 20 short lowercase words, folded and without duplicates", () => {
+    expect(parseReviewerCovers([" Decision ", "decision", "visual"])).toEqual(["decision", "visual"]);
+    expect(parseReviewerCovers(Array.from({ length: 21 }, (_, i) => `c${i}`))).toBeNull();
+    expect(parseReviewerCovers(["has space"])).toBeNull();
+    expect(parseReviewerCovers("decision")).toBeNull();
+    expect(parseReviewerCovers([7])).toBeNull();
+  });
+  test("money, people and the CI's judge never reach the reviewer, even listed", () => {
+    expect(effectiveReviewerCovers(["decision", "money", "people", "ci", "visual"])).toEqual(["decision", "visual"]);
   });
 });
