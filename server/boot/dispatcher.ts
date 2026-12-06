@@ -454,7 +454,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     githubOriginOf: async (projectId) => {
       const origin = await nodeBranchPlanter.originUrlOf(projectId);
       const slug = origin ? await Promise.resolve(resolveGithubSlug(origin)).catch(() => null) : null;
-      if (slug) projectSlugs.set(projectId, slug); else projectSlugs.delete(projectId);
+      if (slug) { projectSlugs.set(projectId, slug); cloudNode.noteRepo(slug); } else projectSlugs.delete(projectId);
       return githubOriginFrom(origin, resolveGithubSlug);
     },
     cloudRefusesProject: (projectId) => {
@@ -470,6 +470,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       isCloud: isCloudBaseUrl,
       cloudEnabled,
       environmentOk: cloudNode.environmentReady()?.ok ?? null,
+      cloudSlots: cloudNode.slots.slots(),
       wakeable: defaultLifecycleHooks().declares?.("node-run") ?? false,
     }),
     // Usage consumed by the dispatched session so far, from its Claude Code
