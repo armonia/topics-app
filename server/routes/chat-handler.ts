@@ -313,7 +313,12 @@ export function createStreamHandler(turn: ChatTurnScope): void {
       if (!block) return;
       const startedAt = Date.now();
       const started: ToolCall = { ...block.toolCall, status: 'running', startedAt };
-      updateToolCallFields(sessionKey, toolCallId, { status: 'running', startedAt }, ownRow);
+      // The cheap tool writer, not `updateToolCallFields`: that one reads, decodes and
+      // rewrites the whole row with its blocks, once per tool, so a long turn cost
+      // its size squared. Replayed in one go after a restart (card da047643), it
+      // took the server from 0.6 to 4.7 GB in 13 s. The block below carries the
+      // change and the turn's own flush persists it.
+      addToolCallToLastMessage(sessionKey, started, ownMirrored);
       updateBlockTool(toolCallId, { status: 'running', startedAt });
       broadcastTurnFrame({ type: "stream:tool_call", sessionKey, topicId: matchedTopic?.id, toolCall: started, ...rowOfFrame() }, matchedTopic?.id);
       writeSSE(sseToolCallDelta(started));
@@ -386,7 +391,7 @@ export function createStreamHandler(turn: ChatTurnScope): void {
       // A partial update is not written to the database: it is
       // superseded within half a second, and the timeline in memory
       // (persisted by the turn's own flush) already carries it.
-      if (!update?.partial) updateToolCallFields(sessionKey, toolCallId, fields, ownRow);
+      if (!update?.partial) addToolCallToLastMessage(sessionKey, merged, ownMirrored); // why not updateToolCallFields: see onToolExecStart
       updateBlockTool(toolCallId, fields);
       broadcastTurnFrame({ type: "stream:tool_call", sessionKey, topicId: matchedTopic?.id, toolCall: merged, ...rowOfFrame() }, matchedTopic?.id);
       writeSSE(sseToolCallDelta(merged));
