@@ -15,6 +15,21 @@ import { isPermissionAsk } from "./events";
 import { cloudConfigDirs, pickDirLogin } from "./creds";
 import { runBounded } from "../../lib/bounded-spawn";
 import { runGit } from "../../lib/run-git";
+import { parseBridgeRequests, type ActionResult, type BridgeRequest } from "../../services/mac-bridge";
+
+/**
+ * The Mac bridge as the cloud node sees it (`services/mac-bridge.ts`): present only while it is on.
+ * `launch` returns what joins the first message (the card's Mac files, the token, how to ask)
+ * and the audit lines of the reads; `act` runs one closed action; `ownsMedia` says which local
+ * files the lane may fetch back as attachments.
+ */
+export interface CloudBridge {
+  launch(body: CreateRunBody): { section: string; notes: string[] };
+  act(taskId: string, req: BridgeRequest): Promise<ActionResult>;
+  ownsMedia(path: string): boolean;
+  /** The run is over: the card's token stops working. */
+  end?(taskId: string): void;
+}
 
 /** The base_url of the cloud's `machines` row: not an address, a placeholder. */
 export const CLOUD_NODE_BASE_URL = "claude-cloud://";
@@ -144,6 +159,8 @@ export interface CloudNodeDeps {
   /** Measure cadence and quota hold of the seats (see `createCloudSlots`). */
   slotsEveryMs?: number;
   slotsHoldMs?: number;
+  /** The Mac bridge, absent while it is off (the default). */
+  bridge?: CloudBridge;
 }
 
 interface CloudRun {
@@ -158,6 +175,10 @@ interface CloudRun {
   failed: boolean;
   resultText: string;
   resultId?: string;
+  /** Closed actions the session asked the Mac bridge for, not yet run. */
+  bridgeAsks?: BridgeRequest[];
+  /** Bridge lines for the thread (audit, results), written on the next report. */
+  bridgeNotes?: NodeRunComment[];
   /** Branches the session itself says it pushed, in the order it pushed them. */
   pushedBranches: string[];
   asks: Map<string, { tool: string; answered: boolean }>;
@@ -175,8 +196,9 @@ interface CloudRun {
 /** `account`: the login folder that created the session; every later call goes through it. */
 interface PersistedRun { taskId: string; originUrl: string; branch: string; account?: string }
 
-function prompt(body: CreateRunBody, branch: string, revision: string): string {
+function prompt(body: CreateRunBody, branch: string, revision: string, bridgeSection = ""): string {
   return [
+    ...(bridgeSection ? [bridgeSection, "", "---", ""] : []),
     body.text,
     body.description?.trim() ? `\n${body.description.trim()}` : "",
     "",
@@ -263,6 +285,8 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
   /** Stops the session and stops following it. Best effort: the API does not say whether it stopped. */
   async function stop(sid: string) {
     const pin = runs.get(sid)?.account ?? loadPersisted()[sid]?.account;
+    const taskId = runs.get(sid)?.taskId ?? loadPersisted()[sid]?.taskId;
+    if (taskId) deps.bridge?.end?.(taskId);
     runs.delete(sid);
     forget(sid);
     try { await deps.api.stopSession(sid, pin); } catch { /* already closed */ }
@@ -301,6 +325,12 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
   }
 
   function apply(run: CloudRun, ev: CloudEvent) {
+    if (deps.bridge && ev.type === "assistant" && !ev.parent_tool_use_id) {
+      const blocks = ((ev.message as { content?: unknown } | undefined)?.content ?? []) as Array<{ type?: string; text?: string }>;
+      for (const b of Array.isArray(blocks) ? blocks : []) {
+        if (b.type === "text" && typeof b.text === "string") (run.bridgeAsks ??= []).push(...parseBridgeRequests(b.text));
+      }
+    }
     if (ev.type === "result") {
       run.done = true;
       run.failed = ev.subtype !== "success";
@@ -407,6 +437,25 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       "il cloud non può clonarlo. Dai all'app l'accesso al repository (impostazioni GitHub) o cambia account.";
   }
 
+  /**
+   * The closed actions the session asked for since the last round: each runs here, its
+   * file joins the thread as an attachment, and the session hears the outcome in a message.
+   */
+  async function runBridgeAsks(sid: string, run: CloudRun): Promise<void> {
+    if (!deps.bridge || !run.bridgeAsks?.length) return;
+    for (const req of run.bridgeAsks.splice(0)) {
+      const res = await deps.bridge.act(run.taskId, req);
+      const id = `bridge-${req.action}-${sid}-${crypto.randomUUID().slice(0, 8)}`;
+      const c = note(id, res.status === 200 ? res.note : `Ponte Mac: richiesta rifiutata (${res.status}, ${res.note}).`); // allow-italian: text a person reads
+      if (res.status === 200) c.media = [res.media];
+      (run.bridgeNotes ??= []).push(c);
+      const answer = res.status === 200
+        ? `Mac bridge: the screenshot of ${req.url} is attached to the card's thread.`
+        : `Mac bridge: refused (${res.status}: ${res.note}).`;
+      try { await deps.api.sendMessage(sid, answer, run.account); } catch { /* the thread already has the outcome */ }
+    }
+  }
+
   const note = (id: string, content: string): NodeRunComment =>
     ({ id, author: "system", kind: "service", createdAt: new Date().toISOString(), content });
 
@@ -460,10 +509,11 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       // delivery lacked that branch's commits and conflicted with them at the land (df5fd8c5).
       const revision = body.baseBranch?.trim() || await defaultBranch(body.originUrl);
       const branch = `claude/card-${body.originTaskId.slice(0, 8)}-${crypto.randomUUID().slice(0, 4)}`;
+      const bridged = deps.bridge?.launch(body) ?? { section: "", notes: [] };
       let sid: string;
       try { sid = await deps.api.createSession({
         title: body.text.slice(0, 60),
-        prompt: prompt(body, branch, revision),
+        prompt: prompt(body, branch, revision, bridged.section),
         source: { repo: slug ?? body.originUrl, revision },
         extraSources: mentionedRepos(`${body.text}\n${body.description ?? ""}`, deps.extraRepos?.() ?? [], slug).map((repo) => ({ repo, revision: "main" })),
         deliveryBranch: branch,
@@ -488,7 +538,9 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
         throw err;
       }
       const p: PersistedRun = { taskId: body.originTaskId, originUrl: body.originUrl, branch, ...(launchAccount ? { account: launchAccount } : {}) };
-      runs.set(sid, newRun(p));
+      const fresh = newRun(p);
+      fresh.bridgeNotes = bridged.notes.map((content, i) => note(`bridge-pack-${sid}-${i}`, content));
+      runs.set(sid, fresh);
       persist(sid, p);
       return { runId: sid };
     },
@@ -512,6 +564,8 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       }
       const link = `https://claude.ai/code/${input.runId}`;
       const comments: NodeRunComment[] = [];
+      await runBridgeAsks(input.runId, run);
+      if (!first && run.bridgeNotes?.length) comments.push(...run.bridgeNotes.splice(0));
       if (!first) {
         for (const [id, a] of run.asks) {
           if (!a.answered) comments.push(note(`ask-${id}`, `La sessione cloud chiede il permesso per ${a.tool}: rispondi su ${link}`));
@@ -529,6 +583,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
         return { status: "review", dispatchState: "needs_input", dispatchError: "cloud_session_stalled", comments, reason: `la sessione cloud è rimasta muta per ${minutes} minuti`, ...EMPTY };
       }
       if (!run.done) return { status: "in_progress", dispatchState: "working", dispatchError: null, comments, ...EMPTY };
+      deps.bridge?.end?.(run.taskId);
 
       if (run.failed) {
         runs.delete(input.runId);
@@ -585,6 +640,12 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
         return { status: "review", dispatchState: "needs_input", dispatchError: "cloud_bundle_failed", comments, reason: `il ramo \`${branch}\` è su origin ma non si è potuto preparare qui (${why})`, ...EMPTY };
       }
       return { status: "review", dispatchState: "delivered", dispatchError: null, comments, deliveryBranch: branch, deliveryCommit: commit, baseSha: run.bundle.base, stat: null };
+    },
+
+    /** A bridge attachment's bytes: only files the bridge itself wrote, never another path. */
+    async fetchMedia(input: { path: string }): Promise<Uint8Array | null> {
+      if (!deps.bridge?.ownsMedia(input.path)) return null;
+      try { return new Uint8Array(await readFile(input.path)); } catch { return null; }
     },
 
     async fetchBundle(input: { runId: string }): Promise<BundleResult> {
