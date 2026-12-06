@@ -1,5 +1,5 @@
 import type { BoardTask } from '../../lib/board';
-import { MY_WORK_PRESET, NO_FILTERS, type BoardFilters } from './constants';
+import { NO_FILTERS, type BoardFilters } from './constants';
 import { cardOwner, matchesChannels } from './cardOrigin';
 import { taskWaitsOnPerson } from './boardLanes';
 
@@ -13,7 +13,7 @@ export function runInitiatorName(
 export interface FilterContext { personName: string | null }
 
 /** Which axes to leave out, so a count can say what its own choice would show. */
-export interface FilterSkip { owners?: boolean; channels?: boolean; needsMe?: boolean }
+export interface FilterSkip { owners?: boolean; channels?: boolean; needsMe?: boolean; forYou?: boolean }
 
 /** Match one already-visible task. Every active axis is an additional gate. */
 export function taskMatchesFilters(task: BoardTask, filters: BoardFilters, ctx: FilterContext = { personName: null }, skip: FilterSkip = {}): boolean {
@@ -33,34 +33,33 @@ export function taskMatchesFilters(task: BoardTask, filters: BoardFilters, ctx: 
   if (!skip.owners && filters.owners?.length && !filters.owners.includes(cardOwner(task, ctx.personName).key)) return false;
   if (!skip.channels && filters.channels?.length && !matchesChannels(task, filters.channels)) return false;
   if (!skip.needsMe && filters.needsMe && !taskWaitsOnPerson(task)) return false;
+  if (!skip.forYou && filters.forYou && !taskWaitsOnPerson(task) && cardOwner(task, ctx.personName).kind !== 'me') return false;
   return true;
-}
-
-/** The filters as «My work» leaves them: the same as `preset`, or something else. */
-export function isPreset(filters: BoardFilters, preset: { owners: readonly string[]; channels: readonly string[]; hideInProgress: boolean }): boolean {
-  const same = (a: readonly string[] = [], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x));
-  return same(filters.owners, preset.owners) && same(filters.channels, preset.channels) && !!filters.hideInProgress === preset.hideInProgress;
 }
 
 /** Where the last preset picked is kept, for every board: a board seen for the first time opens on it. */
 export const BOARD_PRESET_STORAGE_KEY = 'topics.board.preset';
-export type BoardPreset = 'mine' | 'all';
+export type BoardPreset = 'forYou' | 'all';
 
-export function presetFilters(preset: BoardPreset): Pick<BoardFilters, 'owners' | 'channels' | 'hideInProgress' | 'needsMe'> {
+export function presetFilters(preset: BoardPreset): Pick<BoardFilters, 'owners' | 'channels' | 'hideInProgress' | 'needsMe' | 'forYou'> {
   return preset === 'all'
-    ? { owners: [], channels: [], hideInProgress: false, needsMe: false }
-    : { owners: [...MY_WORK_PRESET.owners], channels: [], hideInProgress: MY_WORK_PRESET.hideInProgress, needsMe: false };
+    ? { owners: [], channels: [], hideInProgress: false, needsMe: false, forYou: false }
+    : { owners: [], channels: [], hideInProgress: false, needsMe: false, forYou: true };
 }
 
 /**
  * The filters a board opens with. A board with its own saved filters keeps
  * them; one saved before the origin axes existed (`v` below 2), or never
- * saved, opens on the last preset the person picked, «My work» by default.
+ * saved, opens on the last preset the person picked, «For you» by default (a saved
+ * 'mine', the old name of that preset, lands there too). Filters saved with the
+ * old «My work» shape (owners me + board, in-progress hidden) become «For you».
  */
 export function initialBoardFilters(stored: string | null, lastPreset: string | null): BoardFilters {
   let parsed: (Partial<BoardFilters> & { v?: number }) | null = null;
   try { parsed = stored ? JSON.parse(stored) : null; } catch { parsed = null; }
-  const origin = parsed && (parsed.v ?? 0) >= 2 ? {} : presetFilters(lastPreset === 'all' ? 'all' : 'mine');
+  const origin = parsed && (parsed.v ?? 0) >= 2 ? {} : presetFilters(lastPreset === 'all' ? 'all' : 'forYou');
   const { v: _v, ...rest } = parsed ?? {};
-  return { ...NO_FILTERS, ...rest, ...origin };
+  const owners = rest.owners ?? [];
+  const oldMyWork = owners.length === 2 && owners.includes('me') && owners.includes('board') && !!rest.hideInProgress && !(rest.channels?.length);
+  return { ...NO_FILTERS, ...rest, ...(oldMyWork ? presetFilters('forYou') : origin) };
 }

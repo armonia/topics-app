@@ -384,7 +384,7 @@ describe("approve decoupled from landing", () => {
     // Only the two fully measured cards reach the merge, and none of them through the automatic path.
     expect(merges).toEqual([{ id: ids[2], noRealign: undefined }, { id: ids[3], noRealign: undefined }]);
     const said = (id: string) => (db.prepare("SELECT content FROM task_comments WHERE task_id = ?").all(id) as Array<{ content: string }>).map((c) => c.content).join(" ");
-    expect(said(ids[0]!)).toContain("checks nullo");
+    expect(said(ids[0]!)).toContain("accodato la barra");
     expect(said(ids[1]!)).toContain("mancano: unit");
   });
 
