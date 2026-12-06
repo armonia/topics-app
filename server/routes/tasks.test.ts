@@ -277,7 +277,10 @@ describe("tasks router (session-scoped)", () => {
   test("unbound session → 400 no_project", async () => {
     const resp = (await call(router, "POST", "/api/sessions/unknown/tasks", { text: "x" }))!;
     expect(resp.status).toBe(400);
-    expect((await resp.json()).code).toBe("no_project");
+    const body = await resp.json();
+    expect(body.code).toBe("no_project");
+    // The error says what to DO, not only what is wrong.
+    expect(body.error).toContain("open_project");
   });
 
   test("cross-project access is 404 (IDOR guard)", async () => {
