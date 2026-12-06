@@ -101,6 +101,24 @@ export async function readProbeSnapshot(key: string): Promise<unknown> {
   }
 }
 
+/**
+ * A ui-state key as the server holds it NOW, or undefined. The opening snapshot
+ * is frozen at boot; a probe that looks again later (a long run waiting to adopt
+ * a silent owner) must read the live row, or it would judge the owner on data
+ * from the boot and take over a run that is still alive.
+ */
+export async function fetchProbeState(key: string): Promise<unknown> {
+  try {
+    const res = await apiFetch(`/api/ui-state/${key}`);
+    if (!res.ok) return undefined;
+    const body = (await res.json()) as { value?: unknown } | null;
+    const value = body?.value;
+    return typeof value === 'string' ? JSON.parse(value) : value;
+  } catch {
+    return undefined;
+  }
+}
+
 /** True only if the ui-state flag exists and says `{"armed": true}`. */
 export async function readProbeFlag(flagKey: string): Promise<boolean> {
   return (await readProbeArming(flagKey)) !== null;
