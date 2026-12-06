@@ -26,7 +26,7 @@
     "migrated alike, so the language selector does not govern it. The fix differs",
     "(translate vs add a key), so the debt is counted apart."
   ],
-  "updated": "2026-11-25",
+  "updated": "2026-12-03",
   "files": {
     "client/src/components/Browser/DownloadsMenu.tsx": 3,
     "client/src/components/Browser/RemoteBrowserPanel.tsx": 5,
@@ -43,7 +43,7 @@
     "client/src/components/Chat/chatSlashCommands.ts": 6,
     "client/src/components/Chat/useChatPlanAndGoal.ts": 3,
     "client/src/components/Chat/useComposerPicks.ts": 1,
-    "client/src/components/Editor/EditorTabs.tsx": 4,
+    "client/src/components/Editor/EditorTabs.tsx": 3,
     "client/src/components/Git/CommitHistory.tsx": 1,
     "client/src/components/Git/HunkActions.tsx": 2,
     "client/src/components/Layout/StreamingIndicator.tsx": 7,
@@ -55,7 +55,6 @@
     "client/src/components/Share/GuestView.tsx": 1,
     "client/src/components/Shared/CommandPalette.tsx": 5,
     "client/src/components/Shared/PendingActionRing.tsx": 4,
-    "client/src/components/Shared/SessionActivity.tsx": 1,
     "client/src/components/Shared/addMenuItems.ts": 1,
     "client/src/components/Sidebar/MobileChromeBar.tsx": 3,
     "client/src/components/Sidebar/SystemStatusPanel.tsx": 3,
