@@ -2,6 +2,7 @@
  * The overflow while a HEAVY turn holds this Mac, and a board whose model is
  * `claude-code:auto`: both kept every card off a free cloud seat (06/12/2026,
  * Cloud Claude online with 8 free seats, 46 todos, no move in the log).
+ * @covers KANBAN-76
  */
 import { describe, it, expect } from "bun:test";
 import { harness, settleTwoRounds, CLOUD, PID } from "./task-dispatcher-overflow.harness";
