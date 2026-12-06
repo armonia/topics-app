@@ -29,6 +29,10 @@ export type StartupLayerKind =
   | "hook"
   | "prompt";
 
+/** The harnesses the page can measure (CTX-START-03). Only `claude-code` has switches. */
+export const STARTUP_HARNESSES = ["claude-code", "topics", "codex", "jcode"] as const;
+export type StartupHarness = (typeof STARTUP_HARNESSES)[number];
+
 export interface StartupLayer {
   /** Stable key: `tools:<server>`, `instructions:<path>`, `listings:skills`, `hooks:<label>`... */
   id: string;
@@ -49,10 +53,12 @@ export interface StartupLayer {
    * not rescaled to an exact sum.
    */
   items?: { name: string; tokens: number }[];
+  /** Contradictions between rules that name this layer's file, from the existing check. */
+  conflicts?: string[];
 }
 
 export interface Startup {
-  harness: "claude-code";
+  harness: StartupHarness;
   session: string;
   /** When the first request was sent (ISO). */
   at: string | null;
@@ -90,7 +96,11 @@ export interface HarnessStartupSettings {
 }
 
 export interface HarnessStartupResponse {
-  harness: "claude-code";
+  harness: StartupHarness;
+  /** No layer of this harness has a documented lever: the page draws no switch. False for every harness but `claude-code`. */
+  switchable: boolean;
+  /** Set when this harness has no measurable request: what is missing and where it is turned on. */
+  missing?: { reason: "no-session" | "no-request"; how: string };
   /** The measured session; null when no transcript carries a recorded request. */
   latest: Startup | null;
   /** The last sessions with a recorded request, newest first (at most 10). */
