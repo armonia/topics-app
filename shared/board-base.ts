@@ -252,6 +252,14 @@ export const MAIN_CLAIM_RULE =
   "BEFORE YOU WRITE THAT WORK IS \"ALREADY ON MAIN\" OR THAT NO LAND IS NEEDED: prove it, do not assume it from your worktree (it may have started from another card's branch). Run `git fetch origin main && git merge-base --is-ancestor <commit> origin/main` (exit 0 = yes, exit 1 = no) and put that command with its exit code in the delivery comment. Two deliveries said \"already on main\" in the same hour (27/11) for commits `origin/main` did not have, carrying real unlanded work.";
 
 /**
+ * The pre-review realign used to be the first place a branch met current main, so every merge
+ * that turned a static gate red cost a bounce (17-18 a day measured on 05/12, branches 58-100
+ * commits behind). The agent does it first, in its own run: the server realign stays as a net.
+ */
+export const MAIN_SYNC_RULE =
+  "BEFORE update_task(status=\"review\"), BRING MAIN INTO YOUR BRANCH AND RE-RUN THE FAST GATES THERE: `git fetch origin main && git merge origin/main` in your worktree (always `origin/main`: on a node the local `main` is old and hides the conflict), resolve and commit, then run the project's fast static gates (here `bun run gates:fast`) and fix what they reject. Most of them are ratchets against a baseline main keeps moving, so a branch green on its own base can be red once merged. Merging main INTO your branch is allowed; merging or pushing TOWARDS main stays forbidden. The server realigns again at delivery as a net, and a red there costs you a round.";
+
+/**
  * Cosa deve essere verde prima di consegnare codice, e la regola dello script
  * che nessuno importa.
  *
