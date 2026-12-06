@@ -52,7 +52,7 @@ import type { TurnEndInfo } from "../stop-reason";
 import { stopCauseFromSignal } from "../stop-reason";
 import { splitLongWindow, betaHeader, spiegaErrore } from "./long-window";
 import { thinkingConfigFor, DEFAULT_MAX_TOKENS } from "../../lib/native-parity";
-import type { LifecycleHookRunner } from "../../services/lifecycle-hooks";
+import { ROUTE_HOOKED_TOOLS, type LifecycleHookRunner } from "../../services/lifecycle-hooks";
 import { anthropicMessagesUrl, engineHoldUntil, engineJustGaveUp, workingDirectoryHeader } from "./base-url";
 import type { createDelegationTracker } from "../../lib/delegation-policy";
 
@@ -1271,7 +1271,7 @@ export async function runAgentTurn(
       // a tool the verdict allowed can still be refused by the user's own
       // rule. The refusal takes the same door as a denied permission, so the
       // agent reads the reason and changes course instead of losing the turn.
-      const hookVeto = verdict.allow && opts.hooks
+      const hookVeto = verdict.allow && opts.hooks && !ROUTE_HOOKED_TOOLS.has(t.name!)
         ? await opts.hooks.run("pre-tool", {
           hook_event_name: "pre-tool",
           session_id: opts.sessionId ?? "",
