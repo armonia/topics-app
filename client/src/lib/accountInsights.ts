@@ -308,3 +308,8 @@ export function orphanBoardAccounts(list: BoardAccount[], shown: Array<{ provide
 export function loginBroken(b: BoardAccount): boolean {
   return b.access !== null && ['scaduto', 'manca'].includes(b.access.state); // allow-italian: the hub's state ids
 }
+
+/** «$199.85» / «$199,85»: credits are small sums, the cents matter. */
+export function dollars(v: number, locale: string): string {
+  return `$${v.toLocaleString(locale === 'en' ? 'en-GB' : 'it-IT', { minimumFractionDigits: v % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 })}`;
+}
