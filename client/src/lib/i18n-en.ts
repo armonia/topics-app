@@ -880,6 +880,8 @@ const EN = {
   'tab.moveToGroup': 'Move to group',
   'tab.newGroup': 'New group',
   'tab.popOut.hint': 'Opens the tab in a separate window',
+  'tab.popIn': 'Bring back to the main window',
+  'tab.popIn.hint': 'The chat and its browser pages return to the main window',
   'tab.popOut': 'Move to a new window',
   'tab.popOutGroup.hint': 'Detaches the whole group (every tab) into a separate window',
   'tab.popOutGroup': 'Detach the group into a new window',

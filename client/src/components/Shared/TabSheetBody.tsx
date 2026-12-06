@@ -66,6 +66,8 @@ import type { TabSheetDoor } from '../../state/tabSheet';
 import type { TabSheetTarget } from './tabSheetTypes';
 import { requestEqualize, requestSplit } from '../../lib/splitCommands';
 import { Spinner } from './Spinner';
+import { currentWindowLabel } from '../../lib/shell/tauri';
+import { reattachTopicToMain } from '../../lib/popOutTopic';
 
 /** Past this an address stops being read and starts being scanned. */
 const MAX_WIDTH = 460;
@@ -593,6 +595,9 @@ function useTabSheetModel({ target, chrome, working, splitLayoutAvailable, space
         detach: a.onDetach ? () => a.onDetach?.(id) : undefined,
         reattach: a.onReattach ? () => a.onReattach?.(id) : undefined,
         popOut: pane.type === 'chat' && a.onPopOut ? () => a.onPopOut?.(id) : undefined,
+        popIn: pane.type === 'chat' && (currentWindowLabel() ?? '').startsWith('detach-')
+          ? () => { void reattachTopicToMain(id).then((ok) => { if (ok) (a.onCloseImmediate ?? a.onClose)?.(id); }); }
+          : undefined,
         popOutGroup: a.onPopOutGroup && a.panes.length > 1 ? a.onPopOutGroup : undefined,
       } : undefined,
       close: closable ? () => {
