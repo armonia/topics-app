@@ -28,5 +28,15 @@
       "3440": "proof/3440.jpg"
     },
     "reference": "Rows of the real SessionActivity and RelativeTime in three states (works for 4m, waits for the person 12m, idle): work and wait read differently (verb + \u00abda 4m\u00bb / bell + \u00abTi aspetta \u00b7 da 12m\u00bb), last-update time reads \u00ab2m fa\u00bb. The row is 340px wide in every viewport."
+  },
+  {
+    "component": "client/src/components/Sidebar/TopicTree.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "Rows of the real SessionActivity and RelativeTime in three states (works for 4m, waits for the person 12m, idle): work and wait read differently (verb + \u00abda 4m\u00bb / bell + \u00abTi aspetta \u00b7 da 12m\u00bb), last-update time reads \u00ab2m fa\u00bb. The row is 340px wide in every viewport."
   }
 ]
