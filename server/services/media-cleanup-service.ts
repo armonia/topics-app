@@ -3,6 +3,7 @@
  * the keep-sets read from the database, the preview, the run and the periodic
  * job. The pure decisions live in `lib/media-cleanup.ts`.
  */
+import { getPrimaryRole } from "../lib/primary-role";
 import type { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -81,6 +82,15 @@ export function collectKeepContext(db: Database, p: MediaCleanupPaths): KeepCont
     pathsIn(r.media, live);
     pathsIn(r.content, live);
   }
+  // A pinned chat keeps every attachment of its conversation, not only the pinned message.
+  for (const r of (db.query(
+    "SELECT m.content, m.media FROM messages m WHERE m.session_key IN (SELECT t.session_key FROM topics t JOIN topic_pinned_messages p ON p.topic_id = t.id WHERE t.archived = 0)",
+  ).all() as { content: string; media: string | null }[])) {
+    pathsIn(r.media, live);
+    pathsIn(r.content, live);
+  }
+  const liveDirs = (db.query("SELECT DISTINCT project_path FROM topics WHERE archived = 0 AND project_path IS NOT NULL AND project_path != ''").all() as { project_path: string }[])
+    .map((r) => resolve(r.project_path));
   for (const r of (db.query(
     "SELECT preview_image, description FROM tasks WHERE archived = 0 AND status != 'done'",
   ).all() as { preview_image: string | null; description: string | null }[])) {
@@ -93,7 +103,7 @@ export function collectKeepContext(db: Database, p: MediaCleanupPaths): KeepCont
     pathsIn(r.media, live);
     pathsIn(r.content, live);
   }
-  return { personPaths: person, livePaths: live, uploadDirs: [resolve(p.uploadsDir)] };
+  return { personPaths: person, livePaths: live, uploadDirs: [resolve(p.uploadsDir)], liveDirs };
 }
 
 /** The list of what would leave right now, with sizes: the view shown before anything moves. */
@@ -121,7 +131,8 @@ const SIX_HOURS = 6 * 60 * 60 * 1000;
 
 /** Boot: a round shortly after start, then every six hours. A failure is logged and goes no further. */
 export function startMediaCleanup(db: Database, p: MediaCleanupPaths): void {
-  const safeRun = () => void runMediaCleanup(db, p).catch((e) => console.warn("[media-cleanup] round failed:", e instanceof Error ? e.message : e));
+  // Only the principal machine owns the attachments folder; a node or a retired role never trashes.
+  const safeRun = () => void (getPrimaryRole()?.isPrimary() === false ? Promise.resolve(null) : runMediaCleanup(db, p)).catch((e) => console.warn("[media-cleanup] round failed:", e instanceof Error ? e.message : e));
   setTimeout(() => {
     safeRun();
     setInterval(safeRun, SIX_HOURS).unref?.();
