@@ -138,7 +138,8 @@ export type SideCallPurpose =
   | "voice-call"
   | "readable-view"
   | "topics-check"
-  | "backlog-triage";
+  | "backlog-triage"
+  | "review-ask-classifier";
 
 export interface CompletionResult {
   content: string;
