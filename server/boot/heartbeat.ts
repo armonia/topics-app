@@ -67,6 +67,7 @@ export async function bootHeartbeat(scope: AfterRouters2) {
       const cloud = cloudEnabled ? ctx.machineStore.getByHostname(CLOUD_NODE_HOST) : null;
       if (cloud && isCloudBaseUrl(cloud.baseUrl)) {
         void cloudNode.probeEnvironment();
+        void cloudNode.slots.measureIfDue();
         const env = cloudNode.environmentReady();
         if (env && !env.ok) {
           const off = ctx.machineStore.markNodeOffline(cloud.id);
