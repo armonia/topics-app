@@ -12,6 +12,10 @@
         {
           "text": "spawn deadline for the WebKit installer runner",
           "scope": "preview"
+        },
+        {
+          "text": "commenti backlog-triage nella lingua della board",
+          "scope": "triage"
         }
       ],
       "perf": []
