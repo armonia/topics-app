@@ -70,7 +70,7 @@ export function pwPreloadPath(source: NodeJS.ProcessEnv = process.env): string {
  * NODE_OPTIONS with the preload in front, for every node the agent's shell
  * starts, scripts included. In the environment and not in the command: the
  * native bash has no hook that rewrites the command (06/12, 8 chrome on the Mac
- * from `zsh esegui.sh`). Lazy, ~1 ms when no browser is launched. Absent on a
+ * from a shell script). Lazy, ~1 ms when no browser is launched. Absent on a
  * machine without the file, and off with PW_OFFLOAD=off. The server's own
  * NODE_OPTIONS stays out, as before.
  */

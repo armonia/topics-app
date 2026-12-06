@@ -1,7 +1,7 @@
 /**
  * Every node an agent's command starts carries the browser preload.
  *
- * 06/12: a native agent ran `zsh esegui.sh`, the script started node, node
+ * 06/12: a native agent ran a shell script, the script started node, node
  * started 8 chrome-headless-shell on the Mac. The preload that moves the
  * browser to the PC or the node came only from the Claude Code hook rewriting
  * the command; the native bash has no such hook, so node ran without it.
