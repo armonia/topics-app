@@ -327,4 +327,29 @@ describe("muse-integration", () => {
       configureNativeHistorySource(null);
     }
   });
+  test("a stalled step is reported once and the killed resume is not retried fresh", async () => {
+    const sessionKey = "topic:muse-int-stalled";
+    seedTopic(sessionKey);
+    process.env.MUSE_STEP_TIMEOUT_MS = "200";
+    process.env.MUSE_STEP_CHECK_MS = "50";
+    const provider = new MuseProvider({ type: "muse", defaultWorkspace: tempRoot });
+    provider.start();
+    try {
+      // First turn stores the sid, so the second one is a resume (the retry path).
+      const first = recorder();
+      await provider.sendChat(sessionKey, "hello", first.handler, {});
+      await timed(first.done, "first onDone");
+      const tape = recorder();
+      await provider.sendChat(sessionKey, "go STUCKTOOL", tape.handler, {});
+      const result = await timed(tape.done, "onError");
+      expect(result).toContain('Muse step "');
+      // A fresh retry would stall again and report a second error.
+      await Bun.sleep(1500);
+      expect(tape.errors).toHaveLength(1);
+    } finally {
+      delete process.env.MUSE_STEP_TIMEOUT_MS;
+      delete process.env.MUSE_STEP_CHECK_MS;
+      provider.stop();
+    }
+  });
 });
