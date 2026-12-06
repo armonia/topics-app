@@ -67,7 +67,7 @@ export function applySwitch(text: string, sw: HarnessStartupSwitch): string {
   return sw.state === "on" ? jsonDelete(text, ["skillOverrides", sw.skill]) : jsonSet(text, ["skillOverrides", sw.skill], sw.state);
 }
 
-function settingsOf(parsed: unknown): HarnessStartupSettings {
+export function settingsOf(parsed: unknown): HarnessStartupSettings {
   const s = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
   const permissions = s.permissions && typeof s.permissions === "object" ? (s.permissions as Record<string, unknown>) : {};
   const deny = Array.isArray(permissions.deny) ? permissions.deny.filter((r): r is string => typeof r === "string") : [];
@@ -77,7 +77,7 @@ function settingsOf(parsed: unknown): HarnessStartupSettings {
 }
 
 /** The file's text and its parse; `text` is null when the file does not exist, `parsed` undefined when it is not JSON. */
-function readSettingsFile(file: string): { text: string | null; parsed?: unknown } {
+export function readSettingsFile(file: string): { text: string | null; parsed?: unknown } {
   if (!existsSync(file)) return { text: null, parsed: {} };
   const text = readFileSync(file, "utf8");
   try {
@@ -87,7 +87,7 @@ function readSettingsFile(file: string): { text: string | null; parsed?: unknown
   }
 }
 
-const isObject = (v: unknown): boolean => !!v && typeof v === "object" && !Array.isArray(v);
+export const isObject = (v: unknown): boolean => !!v && typeof v === "object" && !Array.isArray(v);
 
 export function createHarnessStartupRouter(
   ctx: Pick<AppContext, "json" | "requestIdentity">,

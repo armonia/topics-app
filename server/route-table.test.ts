@@ -76,6 +76,7 @@ const GOLDEN_ORDER = [
   "memoryStoresRouter",
   "systemHealthRouter",
   "harnessStartupRouter",
+  "toolSourcesRouter",
   "agentsRouter",
   "tabsRouter",
   "viewsRouter",
