@@ -994,7 +994,7 @@ The `/agents/spawn` route SHALL sequence `decideRemoteSpawn` (SUBAGENT-25), the 
 - **WHEN** `read_agent` is called with it after a restart
 - **THEN** the rebuilt log is read from its start, not from the raw index the cursor carries
 
-### Requirement: SUBAGENT-30 — Work a command hands back runs on the engine, as a child of its chat
+### Requirement: SUBAGENT-31 — Work a command hands back runs on the engine, as a child of its chat
 
 A command an agent runs, through the native `bash` tool or `run_command`, SHALL carry the key of the chat it belongs to as `TOPICS_SESSION_KEY`. A tool the command starts (a delegation script, a batch) hands its work back through that key (`POST /api/sessions/:key/agents/spawn`, runtime `topics`) and SHALL NOT start a CLI of its own (`claude -p` and the like): on the engine the work passes the memory and project-quota gates, shows under the chat, and is stopped and archived with it. A command with no chat carries no key.
 

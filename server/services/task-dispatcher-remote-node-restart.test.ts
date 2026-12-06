@@ -21,7 +21,7 @@
  *
  * @covers KANBAN-76
  * @covers KANBAN-77
- * @covers KANBAN-134
+ * @covers KANBAN-137
  */
 import { describe, it, expect } from "bun:test";
 import { MIRROR_CANCEL_TIMEOUT_MS, NODE_REATTACH_PATIENCE_MS } from "./task-dispatcher-remote-node";

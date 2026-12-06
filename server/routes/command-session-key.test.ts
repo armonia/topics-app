@@ -7,7 +7,7 @@
  * judgements through `claude -p`, eight at a time, outside the engine's memory
  * and quota gates: the Mac went to load 24 and Topics stopped answering.
  *
- * @covers SUBAGENT-30
+ * @covers SUBAGENT-31
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "fs";

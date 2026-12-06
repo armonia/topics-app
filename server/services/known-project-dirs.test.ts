@@ -151,8 +151,8 @@ describe("isInsideKnownProject — il separatore è load-bearing", () => {
   test("la dir stessa e i suoi discendenti sì, il fratello col prefisso in comune no", () => {
     const allowed = new Set(["/Users/me/proj"]);
     expect(isInsideKnownProject("/Users/me/proj", allowed)).toBe(true);
-    expect(isInsideKnownProject("/Users/me/projectDir/src/a.ts", allowed)).toBe(true);
-    expect(isInsideKnownProject("/Users/me/projectDir-segreto", allowed)).toBe(false);
+    expect(isInsideKnownProject("/Users/me/proj/src/a.ts", allowed)).toBe(true);
+    expect(isInsideKnownProject("/Users/me/proj-segreto", allowed)).toBe(false);
   });
 });
 

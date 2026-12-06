@@ -4147,7 +4147,7 @@ la corsa nuova è preceduta dalla cancellazione della vecchia.
 - **THEN** `DELETE /api/nodes/runs/<vecchia>` SHALL precedere la creazione
 
 
-### Requirement: KANBAN-134 — Un riavvio del server non butta via né la corsa né la consegna di un nodo
+### Requirement: KANBAN-137 — Un riavvio del server non butta via né la corsa né la consegna di un nodo
 
 Dopo un riavvio, una card su un nodo SHALL tornare in coda soltanto se il nodo RISPONDE che la sua corsa non c'è più o è chiusa. Un nodo che non risponde (nessuna strada, nessuna risposta in tempo) SHALL lasciare la corsa alla card: il riattacco si ritenta ai giri successivi, e la coda arriva solo dopo `NODE_REATTACH_PATIENCE_MS` di silenzio. Una consegna già arrivata e piantata qui, la cui misura prima della review era in corso, SHALL essere ripresa dalla riga della card (misura, poi review o ritorno all'agente sul rosso) senza nessuna corsa nuova sul nodo.
 
