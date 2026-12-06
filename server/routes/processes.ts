@@ -24,6 +24,7 @@ import { addToRecent, appendOutput, trimRecent } from "./processes-output";
 import { SCRIPTS_CACHE_TTL, exitPathOf, invalidateScriptsCache, loadProcessRegistry, logPathOf, pidStartTime, saveState } from "./processes-persist";
 // Evaluated for its hook: it installs the registry restore that loadProcessRegistry runs.
 import "./processes-restore";
+import { defaultLifecycleHooks } from "../services/lifecycle-hooks";
 import { finishBackgroundShell, sweepOrphanedShellTree } from "./processes-shells";
 import { broadcastScriptsUpdate, getPortsForProcesses, notifyScriptOutput, publicRow } from "./processes-snapshot";
 import { MAX_RECENT, type ScriptProcess, isJobRun, isPersonRun, recentScripts, runningScripts, scriptsResponseCache, setScriptsResponseCache, setBroadcastCtx } from "./processes-state";
@@ -409,6 +410,14 @@ export function createProcessesRouter(ctx: AppContext): RouteHandler {
           }, 400);
         }
 
+        // The machine's pre-tool hooks judge it here, for every harness (see
+        // ROUTE_HOOKED_TOOLS). A script name cannot be rewritten, only refused.
+        const scriptVeto = await defaultLifecycleHooks().run("pre-tool", {
+          hook_event_name: "pre-tool", session_id: sessionKey, cwd: projectPath,
+          tool_name: "run_script", tool_input: { script: scriptName },
+        });
+        if (!scriptVeto.ok) return json({ error: scriptVeto.reason }, 403);
+
         const useTty = body?.tty !== false;
         try {
           const topic = ctx.getTopicBySessionKey(sessionKey);
@@ -442,12 +451,22 @@ export function createProcessesRouter(ctx: AppContext): RouteHandler {
       if (m) {
         const sessionKey = decodeURIComponent(m[1]);
         const body = await readJSON(req);
-        const command = typeof body?.command === "string" ? body.command.trim() : "";
+        let command = typeof body?.command === "string" ? body.command.trim() : "";
         if (!command) return json({ error: "command (non-empty string) is required" }, 400);
         const r = resolveSessionCwd(sessionKey);
         if ("error" in r) return r.error;
         const cwd = confineCommandCwd(r.path, body?.cwd);
         if (!cwd) return json({ error: `cwd must be an existing directory inside ${r.path}` }, 400);
+        // The machine's pre-tool hooks judge it here, for every harness (see
+        // ROUTE_HOOKED_TOOLS): a refusal goes back as the tool's error with the
+        // guard's reason, a rewrite (`updatedInput.command`) is what runs.
+        const verdict = await defaultLifecycleHooks().run("pre-tool", {
+          hook_event_name: "pre-tool", session_id: sessionKey, cwd,
+          tool_name: "run_command", tool_input: { command },
+        });
+        if (!verdict.ok) return json({ error: verdict.reason }, 403);
+        const rewritten = verdict.updatedInput?.command;
+        if (typeof rewritten === "string" && rewritten.trim()) command = rewritten;
         try {
           const started = startCommandProcess({
             projectPath: r.path, cwd, command, sessionKey, description: body?.description,

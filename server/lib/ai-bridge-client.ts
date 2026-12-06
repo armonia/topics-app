@@ -68,6 +68,8 @@ const PONG_TIMEOUT_MS = Number(process.env.TOPICS_AI_BRIDGE_PONG_MS) || 45_000;
  * Un tetto assoluto resta, perché «occupato per sempre» va comunque chiuso.
  */
 const MAX_ACK_WAIT_MS = Number(process.env.TOPICS_AI_BRIDGE_MAX_ACK_MS) || 90_000;
+/** Extra wait for a spawn's late ack after the absolute cap, while the daemon is busy but alive. */
+const SPAWN_LATE_ACK_MS = Number(process.env.TOPICS_AI_BRIDGE_SPAWN_LATE_MS) || 120_000;
 /** Ogni quanto il waiter si sveglia per chiedersi se il ponte è ancora muto. */
 const STALL_TICK_MS = Number(process.env.TOPICS_AI_BRIDGE_STALL_TICK_MS) || 1_000;
 /**
@@ -616,7 +618,25 @@ export class AiBridgeClient {
         SPAWN_ACK_TIMEOUT_MS,
         `spawn ${id}`,
         (rid) => { token.rid = rid; },
-      );
+        undefined,
+        true,
+      ).catch(async (err: unknown) => {
+        // The cap fired while the daemon was still sending other sessions' bytes: its `spawned` sits
+        // behind them. Giving up made the caller run the turn in the server while the daemon started
+        // a host nobody follows. Take the late ack for a bounded extra wait; drop the socket if none.
+        if (!(err instanceof BridgeAckStalled) || !err.late) { if (err instanceof BridgeAckStalled) this.dropSocket(); throw err; }
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const gone = new Promise<null>((r) => { timer = setTimeout(() => r(null), SPAWN_LATE_ACK_MS); timer.unref?.(); });
+        const late = await Promise.race([err.late, gone]);
+        clearTimeout(timer);
+        const f = late as { type?: string; id?: string } | null;
+        if (f && (f.type === "spawned" || f.type === "error") && f.id === id) {
+          console.warn(`[AI Bridge] spawn ${id}: ${err.message}, its late ack came, the spawn stands`);
+          return f;
+        }
+        this.dropSocket();
+        throw err;
+      });
       if (m.type === "error") throw new Error(`ai-bridge spawn: ${m.error}`);
       return { pid: m.pid, resumed: m.resumed === true };
     } finally {
