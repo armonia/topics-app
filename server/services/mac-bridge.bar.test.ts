@@ -118,16 +118,16 @@ describe("(c) tokens", () => {
   });
   it("an expired token gets 401", () => {
     const cfg = on();
-    const tok = issueCardToken(cfg, "card-a", t0);
-    expect(verifyCardToken(cfg, tok, "card-a", t0 + cfg.tokenTtlMs)).toMatchObject({ status: 401, reason: "token expired" });
+    const token = issueCardToken(cfg, "card-a", t0);
+    expect(verifyCardToken(cfg, token, "card-a", t0 + cfg.tokenTtlMs)).toMatchObject({ status: 401, reason: "token expired" });
   });
   it("a token of a finished run gets 401", () => {
     const cfg = on();
     expect(verifyCardToken(cfg, issueCardToken(cfg, "card-a", t0), "card-a", t0, () => false)).toMatchObject({ status: 401 });
   });
   it("a forged or foreign-key token gets 401", () => {
-    const tok = issueCardToken(on(), "card-a", t0);
-    expect(verifyCardToken(on(), tok, "card-a", t0)).toMatchObject({ status: 401, reason: "bad signature" });
+    const token = issueCardToken(on(), "card-a", t0);
+    expect(verifyCardToken(on(), token, "card-a", t0)).toMatchObject({ status: 401, reason: "bad signature" });
     expect(verifyCardToken(on(), "garbage", "card-a", t0)).toMatchObject({ status: 401 });
   });
   it("the action executor answers 401 and shoots nothing", async () => {

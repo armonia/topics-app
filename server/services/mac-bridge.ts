@@ -139,8 +139,8 @@ function sign(cfg: BridgeConfig, payload: string): string {
 
 /** A token bound to one card, expiring at `min(now + ttl, runEndsAt)`. */
 export function issueCardToken(cfg: BridgeConfig, cardId: string, now: number, runEndsAt?: number): string {
-  const exp = Math.min(now + cfg.tokenTtlMs, runEndsAt ?? Number.POSITIVE_INFINITY);
-  const payload = `${cardId}.${exp}`;
+  const expiresAt = Math.min(now + cfg.tokenTtlMs, runEndsAt ?? Number.POSITIVE_INFINITY);
+  const payload = `${cardId}.${expiresAt}`;
   return `${Buffer.from(payload).toString("base64url")}.${sign(cfg, payload)}`;
 }
 
@@ -165,9 +165,9 @@ export function verifyCardToken(
   if (want.length !== got.length || !timingSafeEqual(want, got)) return { status: 401, reason: "bad signature" };
   const dot = payload.lastIndexOf(".");
   const tokenCard = payload.slice(0, dot);
-  const exp = Number(payload.slice(dot + 1));
+  const expiresAt = Number(payload.slice(dot + 1));
   if (tokenCard !== cardId) return { status: 401, reason: "token of another card" };
-  if (!Number.isFinite(exp) || now >= exp) return { status: 401, reason: "token expired" };
+  if (!Number.isFinite(expiresAt) || now >= expiresAt) return { status: 401, reason: "token expired" };
   if (!isLive(cardId)) return { status: 401, reason: "card run is over" };
   return { status: 200 };
 }
@@ -235,11 +235,11 @@ export function buildPack(
     if (!st.isFile()) { audit({ cardId: card.id, action: "refused", target: p, bytes: 0, reason: "not a file" }); continue; }
     const room = Math.min(cfg.maxFileBytes, cfg.maxPackBytes - used);
     if (room <= 0) { audit({ cardId: card.id, action: "refused", target: p, bytes: 0, reason: "pack size limit" }); break; }
-    const buf = readFileSync(v.real).subarray(0, room);
-    used += buf.length;
-    audit({ cardId: card.id, action: "read", target: p, bytes: buf.length });
-    const cut = buf.length < st.size ? ` (first ${buf.length} of ${st.size} bytes)` : "";
-    parts.push(`### ${p}${cut}\n\`\`\`\n${buf.toString("utf8")}\n\`\`\``);
+    const bytes = readFileSync(v.real).subarray(0, room);
+    used += bytes.length;
+    audit({ cardId: card.id, action: "read", target: p, bytes: bytes.length });
+    const cut = bytes.length < st.size ? ` (first ${bytes.length} of ${st.size} bytes)` : "";
+    parts.push(`### ${p}${cut}\n\`\`\`\n${bytes.toString("utf8")}\n\`\`\``);
   }
   return parts.length ? `## Files from the Mac (read only, copied at launch)\n\n${parts.join("\n\n")}` : "";
 }
