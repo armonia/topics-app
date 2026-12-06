@@ -1886,7 +1886,11 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
             }
             if (viaPr.status === "waiting-ci") {
               // Auto-merge stays on: GitHub merges at the verdict, the next land finds it merged. The queue is not held.
-              return { ok: false, reason: `in attesa della CI della PR #${viaPr.pr}: l'unione automatica resta accesa e il land si riprende al verdetto`, waiting: true };
+              return { ok: false, reason: `in attesa della CI della PR #${viaPr.pr}: il land si riprende al verdetto e arma l'unione solo col verde`, waiting: true };
+            }
+            if (viaPr.status === "ci-not-green") {
+              // Never a local merge in its place: that would put the red (or untested) tree on main (06/12, #2541).
+              return { ok: false, reason: `la CI della PR #${viaPr.pr} non è verde (rossa, annullata o senza check): niente merge, né su GitHub né in locale` };
             }
             if (viaPr.status === "failed") {
               log(`[automerge] land-via-pull-request failed for ${taskId}: ${viaPr.reason}`);
