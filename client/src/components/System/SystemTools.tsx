@@ -12,6 +12,7 @@ import { shortTokens } from '../../lib/formatTokens';
 import { useAgentRegistry } from '../../state/agentRegistry';
 import { AgentToolsPage } from '../Settings/AgentToolsPage';
 import { openAgentPlace } from './systemNav';
+import { ToolSourceList } from './ToolSourceList';
 
 interface Weight { alwaysOn: number; onDemand: number }
 
@@ -37,6 +38,11 @@ export function SystemTools() {
           {tr('system.tools.weight', { on: shortTokens(weight.alwaysOn, locale), demand: shortTokens(weight.onDemand, locale) })}
         </p>
       )}
+      <div className="space-y-2">
+        <h3 className="text-prose font-semibold text-app-text">{tr('system.toolSources.title')}</h3>
+        <p className="text-prose text-app-text-secondary">{tr('system.toolSources.intro', { days: 30 })}</p>
+        <ToolSourceList />
+      </div>
       <div className="rounded border border-app-border">
         <AgentToolsPage agents={reg?.agents.map((a) => ({ id: a.id, name: a.name }))} onLimit={(id) => openAgentPlace(id, 'tools')} />
       </div>
