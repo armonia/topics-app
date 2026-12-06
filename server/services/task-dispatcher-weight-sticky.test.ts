@@ -1,6 +1,8 @@
 /**
  * A card seen heavy once stays heavy: light -> heavy -> light -> heavy reads
  * must requeue it only the first time (412b40b1).
+ *
+ * @covers KANBAN-16
  */
 import { describe, it, expect } from "bun:test";
 import { createQueueSignals } from "./task-dispatcher-queue";
