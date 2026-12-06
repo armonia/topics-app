@@ -142,8 +142,26 @@ async function stage(page: Page, opts: { latest?: Startup | null; failSkill?: st
       return route.fulfill(json({ ok: true, changed: true, backup: "/home/demo/.claude/backups/topics-harness/settings.json.bak", settings }));
     }
     const asked = url.searchParams.get("session");
+    const other = url.searchParams.get("harness");
+    if (other === "jcode") {
+      const missing: HarnessStartupResponse = { harness: "jcode", switchable: false, latest: null, recent: [], settings: { deny: [], skillOverrides: {} }, settingsInvalid: false, serverNames: {}, recordedSince: "2.1.334", missing: { reason: "no-request", how: "enable request recording in jcode" } };
+      return route.fulfill(json(missing));
+    }
+    if (other === "codex") {
+      const codex: Startup = {
+        harness: "codex", session: "rollout-demo", at: "2026-12-01T10:00:00Z", cwd: "/work/demo", version: null, model: null, total: 2000, estimated: false,
+        layers: [
+          { id: "harness", group: "harness", kind: "harness", label: "harness", chars: 6000, tokens: 1200 },
+          { id: "instructions:/work/demo", group: "instructions", kind: "instruction-file", label: "AGENTS.md", chars: 3000, tokens: 700, path: "/work/demo/AGENTS.md", conflicts: ["two rules disagree on commit language"] },
+          { id: "prompt", group: "prompt", kind: "prompt", label: "prompt", chars: 300, tokens: 100 },
+        ],
+      };
+      const codexAnswer: HarnessStartupResponse = { harness: "codex", switchable: false, latest: codex, recent: [{ session: codex.session, at: codex.at, total: 2000, estimated: false, cwd: codex.cwd }], settings: { deny: [], skillOverrides: {} }, settingsInvalid: false, serverNames: {}, recordedSince: "2.1.334" };
+      return route.fulfill(json(codexAnswer));
+    }
     const answer: HarnessStartupResponse = {
       harness: "claude-code",
+      switchable: true,
       latest: (asked ? sessions.find((s) => s.session === asked) : sessions[0]) ?? null,
       recent: sessions.map((s) => ({ session: s.session, at: s.at, total: s.total, estimated: s.estimated, cwd: s.cwd })),
       settings,
@@ -266,6 +284,21 @@ test("nella colonna più stretta i nomi restano leggibili e niente esce di lato 
   }
   await page.getByTestId("startup").evaluate((el) => el.scrollIntoView({ block: "start" }));
   await page.screenshot({ path: info.outputPath("avvio-sessioni-colonna-stretta.jpg"), type: "jpeg", quality: 80 });
+});
+
+test("altri harness: Codex misurato, jcode dice cosa manca, nessun interruttore (STARTUP-01)", async ({ page }) => {
+  test.info().annotations.push({ type: "spec", description: "CTX-START-03" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await stage(page);
+  await page.getByTestId("startup-harness").click();
+  await page.getByRole("option", { name: "Codex" }).click();
+  await expect(page.getByTestId("startup-total")).toHaveText(/2.000|2,000|2000/);
+  await expect(page.getByTestId("startup-row-conflict")).toContainText("two rules disagree");
+  await expect(page.getByTestId("startup-measure-only")).toBeVisible();
+  await expect(page.locator("[data-testid^=startup-switch-]")).toHaveCount(0);
+  await page.getByTestId("startup-harness").click();
+  await page.getByRole("option", { name: "jcode" }).click();
+  await expect(page.getByTestId("startup-missing")).toContainText("manca la richiesta registrata");
 });
 
 test("senza una richiesta registrata dice che la misura manca (STARTUP-01)", async ({ page }) => {
