@@ -792,7 +792,8 @@ export function createStreamHandler(turn: ChatTurnScope): void {
       // chat to the next provider that can answer now. The resume sweep resends
       // the unanswered message there, and the chat says which provider took over.
       let fallbackNote = "";
-      if (matchedTopic && !globalOrchestrator && !turn.explicitProvider && !turn.forcedGlobalProvider) {
+      // `explicitProvider` is also set for every topic with a pinned provider (the common case), so only a turn that ran elsewhere than the pin (a per-message override) is skipped.
+      if (matchedTopic && !globalOrchestrator && !turn.forcedGlobalProvider && (!turn.explicitProvider || !matchedTopic.provider || turn.explicitProvider.name === matchedTopic.provider)) {
         const from = turn.topicProvider.name;
         const next = applyUsageFallback({
           error,
