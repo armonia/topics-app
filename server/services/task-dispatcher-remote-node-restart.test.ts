@@ -455,6 +455,26 @@ describe("una card tagliata durante il lancio sul nodo non resta ferma dopo il r
     expect(h.task().dispatchAttempts).toBe(0);
   });
 
+  it("una consegna già piantata e tagliata durante la misura prima della review non torna in coda", async () => {
+    const { h } = stuckLaunch();
+    h.seed();
+    const ts = new Date(h.nowMs()).toISOString();
+    const later = new Date(h.nowMs() + 1000).toISOString();
+    h.db.run(
+      `UPDATE tasks SET status = 'in_progress', in_progress_at = ?, interrupted_at = ?, dispatch_state = 'needs_input',
+         node_run_open = 0, delivery_commit = 'c0ffeec0ffee', prior_commit = 'deadbeef' WHERE id = ?`,
+      [ts, later, TASK],
+    );
+    h.svc.updateBoardSettings(PID, { autoDispatch: false });
+
+    const afterRestart = h.restart();
+    await afterRestart.reconcile({ reason: "boot" });
+    await flush();
+
+    expect(h.task().status).toBe("review");
+    expect(h.comments().some((c) => c.content.includes(RESTART_NOTE))).toBe(false);
+  });
+
   it("una card trascinata a mano in In Progress (nessun chip) resta com'è", async () => {
     const { h } = stuckLaunch();
     h.seed();
