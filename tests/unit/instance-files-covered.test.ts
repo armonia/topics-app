@@ -54,12 +54,14 @@ const NOT_CARRIED: Record<string, string> = {
   "unread.json": "exposed on the app context, no module reads it any more: unread state lives in the DB",
   "topics-dev.json": "a flag file of the dev checkout (existence = on), never part of an installation",
   "agent-tools.json": "paths of MCP files and skill folders of THIS machine: meaningless on another",
+  "tool-sources.json": "gateway child list and per-source switches that name MCP servers of THIS machine: meaningless on another",
   "browser-deps": "a download cache of the browser runtime, rebuilt by the machine that needs it",
   "chromium-sidecar": "the browser profile of this machine",
   "cache": "a rebuildable cache (reasoning translation)",
   "ssh-control": "SSH control sockets of this machine, alive only here",
   "orchestrator-cwd": "a scratch working folder for the orchestrator turns",
   "revisione-pr": "working data of the PR review runs on this machine",
+  "media-cleanup-log.json": "the log of what the cleanup moved to the Trash on this machine: meaningless elsewhere",
 };
 
 function sourceFiles(dir: string, out: string[] = []): string[] {
