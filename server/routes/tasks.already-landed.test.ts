@@ -51,10 +51,10 @@ describe("il land chiude senza misura quando il commit è già su main", () => {
     expect(merges).toEqual([]); // no measure, no merge attempt: the proof alone closes it
   });
 
-  test("checks nullo e commit NON provato su main → resta rifiutato come oggi", async () => {
+  test("checks nullo e commit NON provato su main → non fonde: la barra viene accodata", async () => {
     const { after, said, merges } = await setup(null);
     expect(after.task.status).toBe("review");
-    expect(said).toContain("checks nullo");
+    expect(said).toContain("accodato la barra");
     expect(merges).toEqual([]);
   });
 });

@@ -486,6 +486,7 @@ export interface TranscriptFile {
   path: string;
   session: string;
   mtimeMs: number;
+  size: number;
 }
 
 /** Every session transcript under the projects folder, newest first. */
@@ -509,7 +510,7 @@ export function listTranscripts(projectsHome: string): TranscriptFile[] {
       const path = join(projectsHome, dir, name);
       try {
         const st = statSync(path);
-        if (st.isFile()) out.push({ path, session: name.slice(0, -".jsonl".length), mtimeMs: st.mtimeMs });
+        if (st.isFile()) out.push({ path, session: name.slice(0, -".jsonl".length), mtimeMs: st.mtimeMs, size: st.size });
       } catch {
         // Removed while listing.
       }

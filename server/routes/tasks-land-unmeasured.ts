@@ -31,6 +31,9 @@ export const CHECKS_RUNNING_STOP = "checks are still running on the commit being
  */
 export const CHECKS_NO_CI_VERDICT_STOP = "the CI gave no verdict on the commit being merged";
 
+/** The reason when the delivery reached review with no bar at all: the land queues the bar instead of refusing. */
+export const CHECKS_NEVER_MEASURED_STOP = "la consegna non ha nessun check misurato (checks nullo) su una board che ne dichiara: non atterra finché la barra non gira sul suo commit";
+
 export interface UnmeasuredStopDeps {
   svc: TasksCore["svc"];
   /** `off` = this board declares no CI evidence, so its `github-ci:*` rows are expected at land time. */
@@ -54,7 +57,7 @@ export function createUnmeasuredStop(deps: UnmeasuredStopDeps) {
     if (!declared.length) return null;
     const rows = t.checks ?? [];
     if (t.checksState == null && rows.length === 0) {
-      return "la consegna non ha nessun check misurato (checks nullo) su una board che ne dichiara: non atterra finché la barra non gira sul suo commit";
+      return CHECKS_NEVER_MEASURED_STOP;
     }
     // `running` has no verdict yet, whatever rows it already carries: zero rows (the measure just
     // started), or every local row done with only the `github-ci:*` rows still pending in `after` mode
