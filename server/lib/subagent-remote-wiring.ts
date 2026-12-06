@@ -91,7 +91,12 @@ export function macOnlyResourceOf(prompt: string, agentType: string | null): Mac
 export function childAnswerOf(comments: readonly NodeRunComment[]): string {
   const byAgent = comments.filter(isChildVoice);
   const delivery = byAgent.filter((c) => c.kind === "delivery").at(-1);
-  return (delivery ?? byAgent.at(-1) ?? comments.at(-1))?.content ?? "";
+  if (!delivery) return (byAgent.at(-1) ?? comments.at(-1))?.content ?? "";
+  // The card's delivery is a short review summary and the server caps a comment's length, so a child
+  // told to give its whole answer writes it in comments before the delivery. Those come first, or the
+  // parent would get only the summary and lose the tables and figures it asked for.
+  const before = byAgent.filter((c) => c.kind === "comment" && comments.indexOf(c) < comments.indexOf(delivery));
+  return [...before, delivery].map((c) => c.content).join("\n\n");
 }
 
 export type SpawnRemoteChildAttemptResult =
