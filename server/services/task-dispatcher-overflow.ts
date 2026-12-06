@@ -8,7 +8,7 @@ import { type Task } from "./tasks";
 import { BRANCH_NOWHERE_REASON, carriedBranch } from "./branch-on-origin";
 import { nodeBlocked, wakeBreaker } from "./wake-breaker";
 import { homedir } from "node:os";
-import { effectiveSlots, machineFitsRequires, machineForbidden, machineLacksModel, macOnlyMatch, pickReassignTarget, reassignNote, OVERFLOW_MAX_PER_ROUND, overflowEligible, overflowNoteImmediate, pickOverflowMachine, textHoldNote, verdictHoldNote, TEXT_HOLD_OPENING, type OverflowMachine } from "./dispatch-overflow";
+import { needsMacBridge, effectiveSlots, machineFitsRequires, machineForbidden, machineLacksModel, macOnlyMatch, pickReassignTarget, reassignNote, OVERFLOW_MAX_PER_ROUND, overflowEligible, overflowNoteImmediate, pickOverflowMachine, textHoldNote, verdictHoldNote, TEXT_HOLD_OPENING, type MacBridgeCheck, type OverflowMachine } from "./dispatch-overflow";
 import { capabilityWaitReason, missingCapabilities } from "./machine-capabilities";
 import { providerHold } from "../lib/provider-hold";
 import { CLOUD_HOLD_KEY } from "../lib/cloud-weekly-limit";
@@ -254,7 +254,8 @@ export function createOverflow(ctx: DispatcherCtx) {
     const delegated = delegatedPolicy(t) !== undefined;
     const card = { ...t, delegated, description: t.description ?? t.descriptionPreview };
     const repo = repoOf(t);
-    if (!localId || !overflowEligible(card, settings, localId, repo)) {
+    const bridge = macBridgeFor(t);
+    if (!localId || !overflowEligible(card, settings, localId, repo, bridge)) {
       memoryHeldCards.delete(t.id);
       if (localId) noteTextHold(t, card, settings, localId, repo);
       return false;
@@ -267,7 +268,9 @@ export function createOverflow(ctx: DispatcherCtx) {
     if (overflowBranchReady(t) !== true) return false;
     let machines: OverflowMachine[] = [];
     // MACHINE-20: a declared card goes only where nothing it needs is missing.
-    try { machines = deps.overflowMachines().filter((m) => m.id !== localId && !t.overflowSkipMachines?.includes(m.id) && machineFitsRequires(m, t.requires) && !wakeFailedAsleep(m)); } catch (err) { log("overflow: machine list failed", err); return false; }
+    // A card that leaves only through the Mac bridge goes only to the cloud: the bridge serves cloud sessions.
+    const cloudOnly = needsMacBridge(card, repo);
+    try { machines = deps.overflowMachines().filter((m) => m.id !== localId && (!cloudOnly || m.kind === "cloud") && !t.overflowSkipMachines?.includes(m.id) && machineFitsRequires(m, t.requires) && !wakeFailedAsleep(m)); } catch (err) { log("overflow: machine list failed", err); return false; }
     let cloudCredit = true;
     try { cloudCredit = deps.cloudCredit?.() ?? (!providerHold() && !providerHold(Date.now(), CLOUD_HOLD_KEY)); } catch { cloudCredit = false; }
     const target = pickOverflowMachine(machines, {
@@ -300,6 +303,12 @@ export function createOverflow(ctx: DispatcherCtx) {
     } catch { /* the move stands without its line */ }
     return true;
   }
+  /** The Mac bridge's verdict for this card, with its repo as an extra allowed root; absent = bridge off. */
+  function macBridgeFor(t: Task): MacBridgeCheck | undefined {
+    if (!deps.macBridge) return undefined;
+    const root = repoOf(t).root;
+    return { covers: (task) => deps.macBridge!.covers(task, root ? [root] : []) };
+  }
   /** The card's own project checkout here: a path inside it never holds the card. */
   function repoOf(t: Task): { root: string | null; home: string } {
     let root: string | null = null;
@@ -324,6 +333,8 @@ export function createOverflow(ctx: DispatcherCtx) {
   ): void {
     if (textHoldNoted.has(t.id) || Array.isArray(t.requires)) return;
     if (!overflowEligible({ ...card, requires: [] }, settings, localId, repo)) return;
+    // The bridge carries this card to the cloud: no «stays here» line.
+    if (overflowEligible(card, settings, localId, repo, macBridgeFor(t))) return;
     const matched = macOnlyMatch(card, repo);
     if (!matched) return;
     let others = false;
@@ -390,5 +401,5 @@ export function createOverflow(ctx: DispatcherCtx) {
     return capabilityWaitReason(missing, holder);
   }
 
-  return { anyOverflowSeatElsewhere, capabilityWait, localMissing, repoOf, beginOverflowRound, forgetOverflowClock, isRemoteTask, machineLoad, markMemoryHeld, overflowCardToFreeSeat, overflowOriginUnresolved, pinnedMachineDrained, pinnedMachineFull, pruneOverflowClocks, pruneOverflowClocksOutside, reassignFromForbidden };
+  return { macBridgeFor, anyOverflowSeatElsewhere, capabilityWait, localMissing, repoOf, beginOverflowRound, forgetOverflowClock, isRemoteTask, machineLoad, markMemoryHeld, overflowCardToFreeSeat, overflowOriginUnresolved, pinnedMachineDrained, pinnedMachineFull, pruneOverflowClocks, pruneOverflowClocksOutside, reassignFromForbidden };
 }

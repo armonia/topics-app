@@ -56,7 +56,7 @@ import { decodeCol } from "../../shared/message-blob";
 const projectSlugs = new Map<string, string>();
 
 export function bootDispatcher(scope: AfterHeadlessTurns) {
-  const { DISPATCH_AUTONOMY, DISPATCH_WORKSPACE_DIR, abortHeadlessTurn, activeStreams, agentWorktreeDeps, claudeSessionTracker, cloudEnabled, cloudNode, ctx, deliveryIsOnMain, dispatchExtraPaths, dispatchMemoryInputs, dispatchUsageReader, dispatcherSvc, externalSessions, liveTurnOwner, memSignal, memoryOwners, nodeBranchPlanter, nodeClient, projectPathForNode, remoteNodeRoad, retirementConsequences, runHeadlessReattach, runHeadlessTurn, scheduleEngine, tickScheduledCards, announceTick, releaseWakingCards, taskAttemptStore, turniInVolo, worktreeGc } = scope;
+  const { DISPATCH_AUTONOMY, DISPATCH_WORKSPACE_DIR, abortHeadlessTurn, activeStreams, agentWorktreeDeps, claudeSessionTracker, cloudEnabled, cloudNode, macBridge, ctx, deliveryIsOnMain, dispatchExtraPaths, dispatchMemoryInputs, dispatchUsageReader, dispatcherSvc, externalSessions, liveTurnOwner, memSignal, memoryOwners, nodeBranchPlanter, nodeClient, projectPathForNode, remoteNodeRoad, retirementConsequences, runHeadlessReattach, runHeadlessTurn, scheduleEngine, tickScheduledCards, announceTick, releaseWakingCards, taskAttemptStore, turniInVolo, worktreeGc } = scope;
   // Before the first tick: a node whose breaker was open stays out after the restart every land of server/ causes.
   persistNodeBreakers(join(ctx.STATE_DIR, NODE_BREAKERS_FILE));
   // The wake breaker yields to a proof of life: the node's own beat (the 30 s probe in heartbeat.ts),
@@ -419,8 +419,8 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       createRun: (input) => isCloudBaseUrl(input.baseUrl) ? cloudNode.createRun(input) : nodeClient.createRun(input),
       readRun: remoteNodeRoad.readRun,
       fetchBundle: (input) => isCloudBaseUrl(input.baseUrl) ? cloudNode.fetchBundle(input) : nodeClient.fetchBundle(input),
-      // The Claude cloud has no thread of its own comments to attach to: a paired Topics only.
-      fetchMedia: (input) => isCloudBaseUrl(input.baseUrl) ? Promise.resolve(null) : nodeClient.fetchMedia(input),
+      // The cloud's only attachments are the Mac bridge's own files (screenshots taken here).
+      fetchMedia: (input) => isCloudBaseUrl(input.baseUrl) ? cloudNode.fetchMedia(input) : nodeClient.fetchMedia(input),
       cancelRun: remoteNodeRoad.cancelRun,
       baseUrlOf: remoteNodeRoad.baseUrlOf,
       tokenOf: remoteNodeRoad.tokenOf,
@@ -465,6 +465,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // environment (the heartbeat asks, `tickHeartbeat`); a node asleep is still a
     // choice when a `node-run` hook is there to wake it.
     localCapabilities: thisMachineCapabilities,
+    macBridge: macBridge ? { covers: macBridge.covers } : undefined,
     overflowMachines: () => overflowMachinesFrom({
       rows: ctx.machineStore.list(),
       isCloud: isCloudBaseUrl,
