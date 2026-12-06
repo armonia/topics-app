@@ -17,7 +17,7 @@ import { budgetFolderForSession } from "./budget-attribution";
 import { weeklyBudgetRows } from "../routes/weekly-budgets";
 
 const AGENT_HOME = "/Users/a/.topics/agents/jarvis";
-const CMS_DIR = "/Users/a/Projects/zenocms";
+const BOARD_DIR = "/Users/a/Projects/zenocms";
 const TOPIC_ID = "1d9be642-1111-4222-a333-444455556666";
 const SESSION = `topic:${TOPIC_ID.slice(0, 8)}`;
 const SPAWN = automation("agent-spawn");
@@ -30,7 +30,7 @@ function db(): Database {
   d.run("CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT, path TEXT, archived INTEGER NOT NULL DEFAULT 0)");
   d.run("CREATE TABLE subagents (id TEXT PRIMARY KEY, parent_session_key TEXT, cwd TEXT, session_key TEXT)");
   d.run(readFileSync(join(import.meta.dir, "../db/migrations/20261206211712-hub-budget-overrides.sql"), "utf8"));
-  d.run("INSERT INTO projects (id, name, path) VALUES ('p-zeno', 'zenocms', ?), ('p-jarvis', 'jarvis', ?)", [CMS_DIR, AGENT_HOME]);
+  d.run("INSERT INTO projects (id, name, path) VALUES ('p-zeno', 'zenocms', ?), ('p-jarvis', 'jarvis', ?)", [BOARD_DIR, AGENT_HOME]);
   return d;
 }
 
@@ -54,7 +54,7 @@ describe("(a) attribution: a card's turn spends its board's week", () => {
   beforeEach(() => { d = db(); cardInAgentHome(d); });
 
   test("a zenocms card running in Jarvis's folder counts on zenocms", () => {
-    expect(budgetFolderForSession(d, SESSION, AGENT_HOME)).toBe(CMS_DIR);
+    expect(budgetFolderForSession(d, SESSION, AGENT_HOME)).toBe(BOARD_DIR);
     hub({ zenocms: { match: ["zenocms"], budgetPct: 5 }, jarvis: { match: ["-topics-agents-jarvis"], budgetPct: 50 } },
       [{ name: "zenocms", claude: 7 }, { name: "jarvis", claude: 1 }]);
     const g = turnGate(d, SPAWN, null, Date.now(), { folder: AGENT_HOME, sessionKey: SESSION });
@@ -76,7 +76,7 @@ describe("(b) default cap", () => {
     const d = db();
     hub({ zenocms: { match: ["zenocms"], priority: "alta" }, pop: { match: ["pop"], priority: "bassa" } },
       [{ name: "zenocms", claude: 10.5 }, { name: "pop", claude: 3 }]);
-    const g = turnGate(d, SPAWN, null, Date.now(), { folder: CMS_DIR });
+    const g = turnGate(d, SPAWN, null, Date.now(), { folder: BOARD_DIR });
     expect(g.allowed).toBe(false);
     expect(g.message).toContain("budget 10%");
     expect(turnGate(d, SPAWN, null, Date.now(), { folder: "/Users/a/Projects/pop" }).message).toContain("budget 3%");
@@ -88,14 +88,14 @@ describe("(c) the refusal proposes, continue passes one turn only", () => {
   test("three answers in the text; continue lets that turn through and not the next", () => {
     const d = db();
     hub({ zenocms: { match: ["zenocms"], budgetPct: 5 } }, [{ name: "zenocms", claude: 6 }]);
-    const g = turnGate(d, SPAWN, null, Date.now(), { folder: CMS_DIR });
+    const g = turnGate(d, SPAWN, null, Date.now(), { folder: BOARD_DIR });
     expect(g.allowed).toBe(false);
     expect(g.message).toContain("Prosegui questa volta");
     expect(g.message).toContain("Alza il tetto a 15% fino a fine settimana");
     expect(g.message).toContain("Lascia fermo");
     allowOnce(d, "zenocms");
-    expect(turnGate(d, SPAWN, null, Date.now(), { folder: CMS_DIR }).allowed).toBe(true);
-    expect(turnGate(d, SPAWN, null, Date.now(), { folder: CMS_DIR }).allowed).toBe(false);
+    expect(turnGate(d, SPAWN, null, Date.now(), { folder: BOARD_DIR }).allowed).toBe(true);
+    expect(turnGate(d, SPAWN, null, Date.now(), { folder: BOARD_DIR }).allowed).toBe(false);
   });
 });
 
@@ -105,9 +105,9 @@ describe("(d) raise until the end of the week", () => {
     hub({ zenocms: { match: ["zenocms"], budgetPct: 5 } }, [{ name: "zenocms", claude: 6 }]);
     const now = Date.now();
     raiseUntil(d, "zenocms", 15, now + 60_000);
-    expect(turnGate(d, SPAWN, null, now, { folder: CMS_DIR }).allowed).toBe(true);
+    expect(turnGate(d, SPAWN, null, now, { folder: BOARD_DIR }).allowed).toBe(true);
     expect(weeklyBudgetRows(d, now).find((r) => r.projectId === "p-zeno")).toMatchObject({ capPct: 15, baseCapPct: 5, capSource: "raised" });
-    const later = turnGate(d, SPAWN, null, now + 60_001, { folder: CMS_DIR });
+    const later = turnGate(d, SPAWN, null, now + 60_001, { folder: BOARD_DIR });
     expect(later.allowed).toBe(false);
     expect(later.message).toContain("budget 5%");
   });
