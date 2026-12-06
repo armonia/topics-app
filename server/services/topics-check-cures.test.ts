@@ -61,6 +61,35 @@ describe("a spent plan", () => {
 });
 
 describe("a known cause is cured", () => {
+  test("a todo step whose parent is in review is detached and becomes a card of its own", () => {
+    const h = setup(); h.card("p", null, "review"); h.card("s");
+    h.db.query("UPDATE tasks SET parent_task_id = 'p' WHERE id = 's'").run();
+    expect(h.cures.run(sample([stuck("s", "parent-idle")]), T, OFF)).toEqual([{ key: "parent-idle:s", outcome: "cured" }]);
+    expect(h.svc.get("s")?.task.parentTaskId ?? null).toBeNull();
+    expect(h.emitted).toEqual(["s"]);
+  });
+
+  test("an in_progress step nobody holds, whose parent is in review, is detached too", () => {
+    const h = setup(); h.card("p", null, "review"); h.card("s", null, "in_progress");
+    h.db.query("UPDATE tasks SET parent_task_id = 'p' WHERE id = 's'").run();
+    expect(h.cures.run(sample([stuck("s", "parent-idle")]), T, OFF)).toEqual([{ key: "parent-idle:s", outcome: "cured" }]);
+    expect(h.svc.get("s")?.task.parentTaskId ?? null).toBeNull();
+  });
+
+  test("an in_progress step held by a person stays under its parent", () => {
+    const h = setup(); h.card("p", null, "review"); h.card("s", null, "in_progress");
+    h.db.query("UPDATE tasks SET parent_task_id = 'p', assigned_to = 'someone' WHERE id = 's'").run();
+    h.cures.run(sample([stuck("s", "parent-idle")]), T, OFF);
+    expect(h.svc.get("s")?.task.parentTaskId).toBe("p");
+  });
+
+  test("a step whose parent is only queued stays under it", () => {
+    const h = setup(); h.card("p", null, "todo"); h.card("s");
+    h.db.query("UPDATE tasks SET parent_task_id = 'p' WHERE id = 's'").run();
+    h.cures.run(sample([stuck("s", "parent-idle")]), T, OFF);
+    expect(h.svc.get("s")?.task.parentTaskId).toBe("p");
+  });
+
   test("a card pinned to a dead machine is reassigned through the dispatcher's own cure", () => {
     const h = setup(); h.card("a", "m1");
     expect(h.cures.run(sample([stuck("a", "offline")]), T, OFF)).toEqual([{ key: "offline:a", outcome: "cured" }]);

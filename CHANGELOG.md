@@ -2,11 +2,21 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.67 — 2026-12-06
+
+### Sotto il cofano
+- Solo-Mac: il classificatore decide se la card tocca file di questa macchina, la regex resta ripiego; fuori dal ramo il lavoro non correlato
+- topics-check: a working card with no open run is a cards signal, never requeued
+- Litestream 0.3.14: patch the checkpoint race that leaves restores malformed
+- track litestream-replica.md, the cause and patch of the malformed restore
+- restoring a Litestream replica kept in iCloud Drive (evicted segments)
+
 ## 2.5.66 — 2026-12-05
 
 ### Correzioni
 - **preview** · WebKit install gets a deadline and a system-extractor fallback
 - **preview** · spawn deadline for the WebKit installer runner
+- **triage** · commenti backlog-triage nella lingua della board
 
 ### Sotto il cofano
 - la soglia della cura del nodo muto sta sotto quella rossa di seats
@@ -29,13 +39,26 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - write D20 visual proof for 1 file(s)
 - **preview** · declare what the WebKit install test covers
 - Misura a riposo: la memoria si legge sul footprint, non sulla RSS (#2381)
+- Carico degli altri attribuito ai progetti per cwd (solo misura)
+- Test dei wake di fine comando: l'attesa di quiete è per topic, un wake fermo su un altro turno non la tiene 25 s
+- Test del wake fermo: chiude il turno col suo handler
 - Baseline CI: la capacità di dispatch misura il tubo del runner a 1,61 ms
 - tasks-guards.ts a 813 righe con eccezione scritta (rilettura check PR, card 8a2fe7e4)
+- Test dei comandi: ogni attesa di quiete è per topic, un wake fermo altrove non fa sforare i 30 s
 - col Mac sopra soglia il bash degli agenti nativi non esegue in locale suite e calcoli lunghi (decide offload-guard via hooks.json) (#2393)
 - split dei job cron per il bundle ridotto (card a0a12e3b)
+- Stay-local sweep keeps the visible-cards router pin; a second empty run skips both nodes past the pin
 - disk-budget-check: keep 60 daily samples so growth per folder is measurable (#2397)
 - Test dei gruppi: timeout 30 s per l'attesa di 10 s, così la barra esce 0
+- Le card e i job dichiarano cosa serve loro, le macchine cosa hanno (MACHINE-20)
+- Attribuzione per cwd: requisito e @covers per il test (realign con main)
+- write D20 visual proof for 13 file(s)
 - Una voce del registro segue la sua card e si chiude con lei (T4)
+- Test dei processi: un'attesa scaduta fallisce col suo nome, non con un 'running' ambiguo
+- censimento della memoria quando il footprint supera 2/4/8/16 GB
+- Prova del freno: dieci lavori pesanti estranei chiudono l'ammissione
+- Log dei processi: la riga mai chiusa ha un tetto
+- exec start e args completi non riscrivono piu l'intera riga
 - **e2e** · aggiorna durate shard dal nightly del 2026-12-05 [skip ci]
 - E2E loader tab progetto: lo spinner c'è anche sulla tab aperta
 - il numero di quota sulla riga del progetto porta l'icona Claude e il tooltip dice che sono punti Claude
@@ -52,6 +75,11 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - esenta pickPreviewView dal cancello deadcode-prod
 - Spec PREVIEW-VIEW-01 e @covers sul test della vista anteprima
 - Fase risparmio: il messaggio scritto a mano in un progetto non lavorativo chiede conferma (#2413)
+- Abbassa la baseline di check:dup dopo il riallineamento a origin/main
+- Commenti in inglese in machine-capabilities per il cancello di lingua
+- Spec MEMGROW-01/02 e @covers per i test della memoria
+- un piano esaurito non apre più una card di indagine (serve una persona)
+- Capacità card: i posti dei ragionamenti dalla RAM misurata, i controlli pesanti prezzati 4 GB l'uno
 
 ## 2.5.65 — 2026-12-04
 
@@ -140,6 +168,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Cancello istanze: i nomi di unita systemd (x@y.service) non sono account
 - Cancello stringhe d'istanza: le unità systemd con istanza non sono account
 - Ratchet account: i nomi delle unità systemd non sono indirizzi email
+- Il gate delle stringhe d'istanza non scambia le unità systemd per account
 - Ratchet stringhe d'istanza: i nomi di unità systemd non sono account
 - Test vita massima: socket nella cartella di prova, niente scritture in /tmp
 - Rilancia la CI: i rossi precedenti sono del runner (zip assente, budget tempo), non della cura
@@ -147,6 +176,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - una sola regola waitOnPerson, ownerNames, classi di human_ask
 - merge main, schema condiviso human_ask_class, baseline bloat
 - baseline bloat per tool-catalog
+- Il gate delle stringhe d'istanza esclude solo il TLD .service finale
 - Rilancia la CI: rossi dal runner (latenza rotte e test di tmp), non dal codice
 - Gate instance-strings: i nomi di unita systemd non sono account
 - Server a 28 GB: start-prod non passa più al server un BUN_OPTIONS rimasto nella shell (#2313)
