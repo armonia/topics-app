@@ -1,3 +1,7 @@
+/**
+ * Per-step cap: a silent step ends the turn with an error naming it.
+ * @covers MUSE-02
+ */
 import { describe, expect, it } from "bun:test";
 import { buildSafeEnv, findStalledStep, MUSE_STEP_TIMEOUT_MS } from "./muse";
 
