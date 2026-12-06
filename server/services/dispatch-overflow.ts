@@ -326,8 +326,7 @@ export function overflowEligible(
   if (board.dispatchOverflow === false || board.dispatchStayLocal) return false;
   if (task.stayLocal || task.delegated || task.planFirst) return false;
   if (declaredRequires(task) == null && namesMacOnlyPaths(task, repo)) return false;
-  // A card that needs the Mac (declared) or asks for a visual proof (undeclared) is never fixed to a node: it burned a round to say so.
-  if (declaredRequires(task)?.includes("os:macos")) return false;
+  // A card that asks for a visual proof (undeclared) is never fixed to a node (a declared os:macos is already filtered by machineFitsRequires): it burned a round to say so.
   if (declaredRequires(task) == null && VISUAL_PROOF_TEXT.test(`${task.text ?? ""}\n${task.description ?? ""}`)) return false;
   if (task.claudeTaskId?.startsWith(MIRROR_KEY_PREFIX)) return false;
   if ((task.deliveryUncommittedFiles ?? 0) > 0 || (task.priorUncommittedFiles ?? 0) > 0) return false;
