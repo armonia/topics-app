@@ -46,32 +46,23 @@ function ChecksChip({ task, tr }: { task: BoardTask; tr: Tr }) {
 
 /**
  * The head of the card, under the title: DETAILS as chips (node, model) and,
- * when the card has a delivery, the compact DELIVERY band with the decisions.
+ * when the card has a delivery, the compact DELIVERY band (outcome, checks, files).
  * Both stay above the conversation; their full sections open in place below
  * (`expandedDetails` / `expandedDelivery`) in a capped region, so the thread
  * never leaves the screen.
  */
-export function TaskHeadStrip({ busy, commentRef, decide, deliveryOpen, detailsOpen, doLand, expandedDelivery, expandedDetails, hasDelivery, load, machines, modelLine, onChanged, outcome, scrollRequestedRef, sendBack, sending, setDeliveryOpen, setDetailsOpen, setError, stickRef, task, tr }: {
-  busy: boolean;
-  commentRef: RefObject<HTMLTextAreaElement | null>;
-  decide: (decision: 'approve' | 'reject', opts?: { force?: boolean; }) => Promise<void>;
+export function TaskHeadStrip({ deliveryOpen, detailsOpen, expandedDelivery, expandedDetails, hasDelivery, machines, modelLine, outcome, scrollRequestedRef, setDeliveryOpen, setDetailsOpen, stickRef, task, tr }: {
   deliveryOpen: boolean;
   detailsOpen: boolean;
-  doLand: () => Promise<void>;
   expandedDelivery: ReactNode;
   expandedDetails: ReactNode;
   hasDelivery: boolean;
-  load: () => Promise<void>;
   machines: Machine[] | null;
   modelLine: string;
-  onChanged: () => void;
   outcome: string | null;
   scrollRequestedRef: RefObject<boolean>;
-  sendBack: () => Promise<void>;
-  sending: boolean;
   setDeliveryOpen: Dispatch<SetStateAction<boolean>>;
   setDetailsOpen: Dispatch<SetStateAction<boolean>>;
-  setError: Dispatch<SetStateAction<string | null>>;
   stickRef: RefObject<boolean>;
   task: BoardTask;
   tr: Tr;
@@ -84,7 +75,6 @@ export function TaskHeadStrip({ busy, commentRef, decide, deliveryOpen, detailsO
     if (which === 'details') { setDeliveryOpen(false); setDetailsOpen((o) => !o); } else { setDetailsOpen(false); setDeliveryOpen((o) => !o); }
   };
   const files = task.deliveryFilesChanged;
-  const decisions = canDecideReview(task);
   const deliveryToggle = <MoreToggle open={deliveryOpen} onClick={() => toggle('delivery')} testId="task-delivery-toggle" label={tr('board.task.deliveryBand')} />;
   return (
     <div className="shrink-0 border-b border-app-border" data-testid="task-head-strip">
@@ -111,32 +101,52 @@ export function TaskHeadStrip({ busy, commentRef, decide, deliveryOpen, detailsO
             <span data-testid="task-head-files" className={CHIP}><FileText className="h-3 w-3 shrink-0 text-app-text-muted" />{tr('board.task.filesCount', { n: files })}</span>
           )}
           {deliveryToggle}
-          {/* What the delivery is judged on, next to the buttons that judge it: the details, where
-              it also stands, close when the delivery opens. Cut only past six lines, because its
-              end is usually the part that says what has to come out. */}
-          {decisions && task.bar && (
-            <p data-testid="task-head-bar" className="line-clamp-6 w-full break-words text-compact leading-4 text-app-text">
-              <span className="text-app-text-muted">{tr('board.task.barLabel')}:</span> {task.bar}
-            </p>
-          )}
-          {decisions && (
-            <div className="flex w-full flex-wrap items-center gap-1.5" data-testid="task-review-actions">
-              <ReviewDecisionRow
-                task={task} busy={busy || sending}
-                onAccept={() => decide('approve', { force: forcesChecksGate(task) })}
-                onSendBack={() => void sendBack()}
-                onLand={doLand}
-              />
-              <TaskChoiceRow
-                task={task} disabled={busy || sending} exclude={['land', 'send-back', 'accept', 'redo', 'stop']}
-                onDone={() => { void load(); onChanged(); }}
-                onError={setError} onNeedText={() => commentRef.current?.focus()}
-              />
-            </div>
-          )}
         </div>
       )}
       {expandedDelivery}
+    </div>
+  );
+}
+
+/**
+ * The decision dock: what the delivery is judged on and the buttons that judge
+ * it (approve, send back, land, the choices), right above the composer, where
+ * the person is already writing. Renders nothing when the card cannot be decided.
+ */
+export function ReviewDecisionDock({ busy, commentRef, decide, doLand, load, onChanged, sendBack, sending, setError, task, tr }: {
+  busy: boolean;
+  commentRef: RefObject<HTMLTextAreaElement | null>;
+  decide: (decision: 'approve' | 'reject', opts?: { force?: boolean; }) => Promise<void>;
+  doLand: () => Promise<void>;
+  load: () => Promise<void>;
+  onChanged: () => void;
+  sendBack: () => Promise<void>;
+  sending: boolean;
+  setError: Dispatch<SetStateAction<string | null>>;
+  task: BoardTask;
+  tr: Tr;
+}) {
+  if (!canDecideReview(task)) return null;
+  return (
+    <div className="flex shrink-0 flex-col gap-1.5 border-t border-app-border px-3 py-1.5" data-testid="task-decision-dock">
+      {task.bar && (
+        <p data-testid="task-head-bar" className="line-clamp-6 w-full break-words text-compact leading-4 text-app-text">
+          <span className="text-app-text-muted">{tr('board.task.barLabel')}:</span> {task.bar}
+        </p>
+      )}
+      <div className="flex w-full flex-wrap items-center gap-1.5" data-testid="task-review-actions">
+        <ReviewDecisionRow
+          task={task} busy={busy || sending}
+          onAccept={() => decide('approve', { force: forcesChecksGate(task) })}
+          onSendBack={() => void sendBack()}
+          onLand={doLand}
+        />
+        <TaskChoiceRow
+          task={task} disabled={busy || sending} exclude={['land', 'send-back', 'accept', 'redo', 'stop']}
+          onDone={() => { void load(); onChanged(); }}
+          onError={setError} onNeedText={() => commentRef.current?.focus()}
+        />
+      </div>
     </div>
   );
 }
