@@ -14,7 +14,7 @@ import { pushMainToOrigin } from "./main-on-origin";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 function git(cwd: string, ...args: string[]): string {
-  const r = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "pipe", env: gitEnv() });
+  const r = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t.invalid", "-C", cwd, ...args], { stdout: "pipe", stderr: "pipe", env: gitEnv() });
   if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${new TextDecoder().decode(r.stderr)}`);
   return new TextDecoder().decode(r.stdout).trim();
 }
