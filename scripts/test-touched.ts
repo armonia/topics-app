@@ -316,7 +316,13 @@ export function shardsArgv(args: readonly string[], env: Record<string, string |
   // A machine without `offload` (a contributor's laptop) has no node to send to.
   if (env.CI || env.TOPICS_TEST_LOCAL === "1" || !which(bin)) return local;
   const quoted = local.map((a) => `'${a.replace(/'/g, `'\\''`)}'`).join(" ");
-  const remote = `export PATH=$HOME/.bun/bin:$PATH; bun install --frozen-lockfile >/dev/null 2>&1; ${quoted}`;
+  // The copy on the node has no .git, and the tests that read the tracked tree (`git ls-files`) or a real commit saw
+  // nothing (18 reds on 06/12). `.offload-manifest` is the exact file list offload copied for THIS run, so committing
+  // it rebuilds the Mac's tree without what other runs left in the shared copy (`git add -A` gave 3 false reds).
+  const tree =
+    "git rm -rq --cached . >/dev/null 2>&1; git add --pathspec-from-file=.offload-manifest >/dev/null 2>&1; " +
+    "git -c user.name=offload -c user.email=offload@localhost commit -qm offload --allow-empty >/dev/null 2>&1";
+  const remote = `export PATH=$HOME/.bun/bin:$PATH; ${tree}; bun install --frozen-lockfile >/dev/null 2>&1; ${quoted}`;
   return [bin, "--posix", "--cosa", "i test toccati di Topics", "-C", REPO_ROOT, "--mac-cmd", quoted, "--", remote];
 }
 
