@@ -1,3 +1,6 @@
+/**
+ * @covers LOOPLAG-02
+ */
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_WATCHDOG_CONFIG, watchdogTick, type WatchdogDeps, type WatchdogState } from "./loop-watchdog";
 
