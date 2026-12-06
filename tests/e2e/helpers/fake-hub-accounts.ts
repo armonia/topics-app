@@ -95,7 +95,7 @@ export const MUSE_SUBSCRIPTION_SAY = "Abbonamento Muse scaduto il 01/12: spento,
  * Why the expired account was archived, as the hub reads it from the archive's
  * note file: long, so the row shows one line of it and the rest on hover.
  */
-export const ARCHIVED_NOTE = "terzo@example.com era etichettato come account di lavoro ma il token risponde dall'organizzazione di un altro account (org 0000abcd): tolto dalla rotazione, il login resta qui finché non si ripristina.";
+export const ARCHIVED_NOTE = "terzo@example.com era etichettato come account di lavoro ma il token risponde dall'organizzazione di lavoro@example.com (org 0000abcd): tolto dalla rotazione, il login resta qui finché non si ripristina.";
 
 /** The hub's notes per archived account, by the proxy's name: only the expired one has a why. */
 const ARCHIVE_NOTES: Record<string, string> = { "prof-c": ARCHIVED_NOTE };
