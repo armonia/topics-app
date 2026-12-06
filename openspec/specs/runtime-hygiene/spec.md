@@ -1261,3 +1261,12 @@ alive. Whoever waits SHALL be told it was stopped by the cap and what to do.
 - **GIVEN** a command that listens on a TCP port
 - **WHEN** the deadline passes
 - **THEN** the command SHALL stay alive
+
+### Requirement: FSEVENTSD-01 — An fseventsd alarm halves the agent seats and warns once
+
+While the last row of the log named by `TOPICS_FSEVENTSD_LOG` is fresh (under 15 minutes) and carries an `allarme` field, the auto seat count the dispatcher hands out SHALL be halved (never below 1), and a notice that fseventsd needs a restart SHALL be written once per episode, re-armed when the row turns healthy. With the variable empty or the file unreadable the seats SHALL stay untouched.
+
+#### Scenario: an alarm row halves the seats
+- **GIVEN** a log whose last fresh row carries `allarme`
+- **WHEN** the dispatcher reads the recommended seats
+- **THEN** it SHALL get half of them, and one notice SHALL be written however many reads follow

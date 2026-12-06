@@ -86,6 +86,8 @@ const ROOTS = ["client/src", "server", "shared", "scripts", "tests"];
  * itself.
  */
 export const PROJECT_WORDS = new Set([
+  // fseventsd: the macOS file-events daemon whose recorder alarm trims the agent seats (card c20661ce).
+  "fseventsd",
   // nfd: Unicode Normalization Form D, the decomposed form a file name takes on macOS (`server/lib/primary-switch-files-citations.test.ts`).
   "nfd",
   // longest: a plain English superlative the dictionary lacks (`longestExistingFile` in `server/lib/primary-switch-files.ts`).
