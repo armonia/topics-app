@@ -40,6 +40,24 @@ function ctxOf(person: string[] = [], live: string[] = []): KeepContext {
 }
 
 describe("media cleanup on a fake folder", () => {
+  test("an old original with a recent copy keeps exactly one copy", async () => {
+    const orig = put("f/orig.png", "dup-body", 60);
+    const copy = put("f/copy.png", "dup-body", 1);
+    const verdicts = await planCleanup(await inventoryMedia(root), ctxOf(), rule, Date.now(), sha1OfFile);
+    const gone = verdicts.map((v) => v.path);
+    expect(gone).toContain(copy);
+    expect(gone).not.toContain(orig);
+  });
+
+  test("files inside an active project folder stay", async () => {
+    const inProject = put("proj/shot.png", "pj", 90);
+    const outside = put("other/shot.png", "ot", 90);
+    const ctx = { ...ctxOf(), liveDirs: [join(root, "proj")] };
+    const gone = (await planCleanup(await inventoryMedia(root), ctx, rule, Date.now(), sha1OfFile)).map((v) => v.path);
+    expect(gone).not.toContain(inProject);
+    expect(gone).toContain(outside);
+  });
+
   test("moves to the Trash only what it must, and keeps what a person or a live card owns", async () => {
     const oldProof = put("a/old-proof.png", "p1", 60);
     const fresh = put("a/fresh.png", "p2", 1);
