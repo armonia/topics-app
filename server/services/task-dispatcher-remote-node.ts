@@ -1570,6 +1570,18 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
         }
         continue;
       }
+      // The card LEFT this node (moved to the Mac or to another machine) while its run was alive: the run keeps
+      // building there for hours if nobody cuts it (06/12). Cancel it; the node's cancel also sweeps its worktree.
+      if (task && task.status === "in_progress" && !task.archived && task.machineId !== node.machineId && !launching.has(taskId)) {
+        inFlight.delete(taskId);
+        try {
+          await client.cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation });
+          lastNodeRun.delete(taskId);
+        } catch (err) {
+          log(`nodo: la corsa ${node.runId} di ${taskId}, uscita dal nodo, non si è cancellata`, err);
+        }
+        continue;
+      }
       let report: NodeRunReport;
       try {
         report = await client.readRun({
