@@ -65,6 +65,7 @@ function fakeCloud() {
     branch: () => created!.session_context.outcomes[0].git_info.branches[0],
     model: () => created!.session_context.model,
     revision: () => created!.session_context.sources[0].revision,
+    sourceUrls: () => created!.session_context.sources.map((s) => (s as unknown as { url: string }).url),
     prompt: () => created!.events[0].data.message.content,
     /** `pushAs`: the name the session really pushes, when its harness gives it another one. */
     work(name?: string) {
@@ -84,6 +85,13 @@ function fakeCloud() {
 const body = { originTaskId: "abcdef1234567890", text: "Aggiungi b.txt", description: "", model: "claude-code:sonnet", effort: "low" };
 
 describe("nodo cloud", () => {
+  test("una card che cita un repo configurato lo porta come seconda source", async () => {
+    const cloud = fakeCloud();
+    const node = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout, extraRepos: () => ["acme/tools", "acme/other"] });
+    await node.createRun({ body: { ...body, text: "Sposta lo script da acme/tools", originUrl: origin } });
+    expect(cloud.sourceUrls()).toEqual([expect.any(String), "https://github.com/acme/tools"]);
+  });
+
   test("card → sessione → ramo su origin → bundle piantato nel checkout", async () => {
     const cloud = fakeCloud();
     const node = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout });

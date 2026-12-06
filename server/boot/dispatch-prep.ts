@@ -449,6 +449,8 @@ export function bootDispatchPrep(scope: AfterRouters1) {
       const projectId = dispatcherSvc.get(taskId)?.task.projectId;
       return projectId ? projectPathForNode(projectId) ?? null : null;
     },
+    // Comma list of `owner/name`: repos the cloud also clones when a card names them.
+    extraRepos: () => (process.env.TOPICS_CLAUDE_CLOUD_EXTRA_REPOS ?? "").split(",").map((r) => r.trim()).filter(Boolean),
     statePath: instanceEntryPath(CLAUDE_CLOUD_RUNS, { stateDir: ctx.STATE_DIR }),
     // One notice per cause, in the system notices where the other configuration alerts go.
     notify: (n) => recordSystemNotice({ key: "claude-cloud", cycle: n.key, title: n.title, body: n.body }),

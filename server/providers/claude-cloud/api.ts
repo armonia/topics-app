@@ -38,6 +38,8 @@ export interface CreateSessionInput {
   title: string;
   prompt: string;
   source: CloudSource;
+  /** Further repositories the VM clones next to the main one (read context, not a delivery target). */
+  extraSources?: CloudSource[];
   /** branch the session delivers on (the CLI calls it outcome) */
   deliveryBranch: string;
   model: string;
@@ -143,7 +145,7 @@ export class CloudApi {
         },
       ],
       session_context: {
-        sources: [{ type: "git_repository", url: `https://github.com/${input.source.repo}`, revision: input.source.revision }],
+        sources: [input.source, ...(input.extraSources ?? [])].map((s) => ({ type: "git_repository", url: `https://github.com/${s.repo}`, revision: s.revision })),
         outcomes: [
           { type: "git_repository", git_info: { type: "github", repo: input.source.repo, branches: [input.deliveryBranch] } },
         ],

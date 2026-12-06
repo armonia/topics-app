@@ -120,6 +120,11 @@ export interface CloudNodeDeps {
   /** The card's checkout, to build the bundle of the delivered branch. */
   repoPathOfTask: (taskId: string) => string | null;
   git?: GitRun;
+  /**
+   * Repositories (`owner/name`) the cloud may also clone when a card's text names them.
+   * Empty by default: a repo the cloud login cannot reach would refuse the whole launch.
+   */
+  extraRepos?: () => string[];
   /** Silence after which an unfinished session is stalled (default 15 min). */
   stallMs?: number;
   now?: () => number;
@@ -190,6 +195,12 @@ const ORIGIN_RETRIES = 10;
 const EMPTY: Omit<NodeRunReport, "status" | "dispatchState" | "dispatchError" | "comments"> = {
   deliveryBranch: null, deliveryCommit: null, baseSha: null, stat: null,
 };
+
+/** The configured extra repos that a card's text names, minus the project's own repo. */
+export function mentionedRepos(text: string, configured: string[], own: string | null): string[] {
+  const lower = text.toLowerCase();
+  return configured.filter((r) => r !== own && lower.includes(r.toLowerCase()));
+}
 
 export function createCloudNodeClient(deps: CloudNodeDeps) {
   const git = deps.git ?? realGit;
@@ -454,6 +465,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
         title: body.text.slice(0, 60),
         prompt: prompt(body, branch, revision),
         source: { repo: slug ?? body.originUrl, revision },
+        extraSources: mentionedRepos(`${body.text}\n${body.description ?? ""}`, deps.extraRepos?.() ?? [], slug).map((repo) => ({ repo, revision: "main" })),
         deliveryBranch: branch,
         model: cloudModelFor(body.model),
         effort: body.effort ?? undefined,
