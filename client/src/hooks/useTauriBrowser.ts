@@ -86,6 +86,7 @@ import { startVisibilityGatedPoll } from '../lib/shell/visibilityPoll';
 import { isTauriWindows } from '../lib/shell';
 import { createWantedEdge, panePollEnv } from '../lib/shell/windowFocus';
 import { useNativePanePause, type PauseState } from './useNativePanePause';
+import { STOP_MEDIA_JS } from '../lib/shell/paneMedia';
 import { parseNavHistory } from './parseNavHistory';
 import { NO_FAULT, recordPaneOk, recordPaneError, recreatePane, STRUCTURAL_COMMANDS, type FaultState } from '../lib/shell/browserPaneFault';
 import { attemptNativeOpen, settleOpenedView } from '../lib/shell/nativeBrowserOpen';
@@ -260,7 +261,12 @@ function resolveCornerShape(viewId: string): { radius: number; card: boolean } {
  * `hasFocus` is the focus of THIS pane on its surface (default: `isVisible`).
  * It only matters once the pane is heavy: see `lib/shell/nativePaneLive`.
  */
-export function useTauriBrowser(contextId: string, initialUrl?: string, isVisible = true, onFocused?: () => void, hasFocus = isVisible): NativeBrowserHandle {
+/**
+ * `silenced`: the surface showing this pane was CLOSED by the person but keeps
+ * the page alive (the topic window's X parks its sheets to keep history). The
+ * page must then stop playing: see the effect next to the visibility one.
+ */
+export function useTauriBrowser(contextId: string, initialUrl?: string, isVisible = true, onFocused?: () => void, hasFocus = isVisible, silenced = false): NativeBrowserHandle {
   const id = contextId;
   // The navigation error strip is written from inside socket and poll
   // callbacks that must not re-create on a language change, so the translator
@@ -852,6 +858,17 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
     // useCallback([]) — so this stays stable per contextId, which is what the
     // socket effect below relies on to avoid re-subscribing.
   }, [id, paneInvoke]);
+
+  // A CLOSED SURFACE IS SILENT. Hiding the view (below) does not stop its
+  // audio: WebKit keeps playing from a hidden view, so a page parked by a
+  // close gesture went on playing with no control left on screen (06/12, an
+  // .mp3 in the topic window). Merely hidden panes (tab or topic switch) keep
+  // playing on purpose, like a background tab. Declared before the visibility
+  // effect so the pause is sent before the hide.
+  useEffect(() => {
+    if (!silenced || !ready) return;
+    void tauriInvoke<string>('browser_eval_js', { id, js: STOP_MEDIA_JS }).catch(() => '');
+  }, [id, ready, silenced]);
 
   // ── Heavy pane: live only with the focus ─────────────────────────────────
   const pause = useNativePanePause({
