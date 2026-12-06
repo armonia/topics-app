@@ -9,7 +9,7 @@
 //! Card c675633f.
 
 use crate::tray_agents::{self, AgentStates};
-use crate::tray_dials::{draw_mac, draw_pace, parse_mac, parse_pace, Extras, MAC_W};
+use crate::tray_dials::{draw_mac, draw_pace, parse_mac, parse_pace, pace_w, Extras, MAC_W};
 use serde::Deserialize;
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
@@ -175,7 +175,13 @@ pub fn fetch_extras(base: &str) -> Extras {
     Extras {
         mac: http_get(base, "/api/mac").and_then(|b| parse_mac(&b)),
         pace: http_get(base, "/api/board").and_then(|b| parse_pace(&b)),
+        nodes: fetch_nodes(),
     }
+}
+
+/// The node bar's readings, through the source the app registered (none in the examples: no bar).
+pub fn fetch_nodes() -> Vec<crate::tray_dials::NodeLoad> {
+    crate::tray_dials::NODES_SOURCE.get().and_then(|f| f()).map(|b| crate::tray_dials::parse_nodes(&b)).unwrap_or_default()
 }
 
 pub fn fetch_columns(base: &str) -> Option<Vec<Column>> {
@@ -622,7 +628,9 @@ pub fn render_strip_agents(cols: Option<&[Column]>, extras: &Extras, _screen_pt:
     }
     if let Some(p) = &extras.pace {
         draw_pace(&mut cv, hx, p);
+        hx += pace_w(p) + ACCOUNT_GAP;
     }
+    crate::tray_dials::draw_nodes(&mut cv, hx, &extras.nodes);
     rows::draw(&mut cv, PAD_X + lead + head, &sums);
     if LIGHT_INK.load(Ordering::Relaxed) {
         tint_for_light(&mut cv.px);

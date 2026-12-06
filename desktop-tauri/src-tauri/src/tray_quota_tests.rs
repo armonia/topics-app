@@ -145,9 +145,25 @@ fn dump_strip_for_the_visual_comparison() {
     let extras = Extras {
         mac: crate::tray_dials::parse_mac(r#"{"effort":{"loadPct":100,"parts":[{"key":"cpu","pct":66,"level":2},{"key":"mem","pct":30,"level":0},{"key":"gpu","pct":60,"level":0},{"key":"disk","pct":77,"level":0}]}}"#),
         pace: crate::tray_dials::parse_pace(r#"{"overall":{"value":4.41,"zone":"sopra"}}"#),
+        ..Default::default()
     };
+    // TRAY_STRIP_NODES=1..4 adds the node bar: 1, 2, 3 nodes, or 3 with one that does not answer.
+    let nodes = std::env::var("TRAY_STRIP_NODES").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
+    let all = parse_nodes_fixture();
+    let extras = Extras { nodes: all.into_iter().take(nodes.min(3)).collect(), ..extras };
+    let mut extras = extras;
+    if nodes == 4 {
+        extras.nodes[2] = crate::tray_dials::NodeLoad { name: "Cloud Claude".into(), reason: "non risponde".into(), ..Default::default() };
+    }
     let st = render_strip_on(Some(&cols), &extras, 3440.0);
     write_ppm(&path, &st);
+}
+
+fn parse_nodes_fixture() -> Vec<crate::tray_dials::NodeLoad> {
+    crate::tray_dials::parse_nodes(r#"{"machines":[
+      {"name":"Nodo cloud 1","state":"live","metrics":{"cores":8,"load1":2.0},"agents":{"working":2}},
+      {"name":"PC","state":"live","metrics":{"cores":16,"load1":13.0},"agents":{"working":1}},
+      {"name":"Cloud Claude","state":"live","metrics":{"cores":4,"load1":4.6},"agents":{"working":0}}]}"#)
 }
 
 fn write_ppm(path: &str, st: &Strip) {
@@ -167,6 +183,7 @@ fn dials_leave_ink_and_pace_text_uses_a_comma() {
     let extras = Extras {
         mac: crate::tray_dials::parse_mac(r#"{"effort":{"loadPct":40,"parts":[{"key":"cpu","pct":66,"level":2},{"key":"mem","pct":30,"level":0}]}}"#),
         pace: crate::tray_dials::parse_pace(r#"{"overall":{"value":1.2,"zone":"sopra"}}"#),
+        ..Default::default()
     };
     assert!(opaque(&render_strip_on(Some(&cols), &extras, 3440.0)) > opaque(&render_strip_on(Some(&cols), &Extras::default(), 3440.0)));
     assert_eq!(crate::tray_dials::pace_text(4.47), "4,47×");
@@ -297,4 +314,99 @@ fn a_timed_out_machines_reading_keeps_the_last_answer() {
     assert_eq!(super::keep_last(&slot, None), Some("[1]".into()));
     assert_eq!(super::keep_last(&slot, Some("[2]".into())), Some("[2]".into()));
     assert_eq!(super::keep_last(&slot, None), Some("[2]".into()));
+}
+
+// ---------------------------------------------------------------- node bar
+
+mod node_bar {
+    use super::*;
+    use crate::tray_dials::{draw_nodes, nodes_tip, parse_nodes, slice_w, NodeLoad, NODES_W};
+
+    fn node(name: &str, load1: f64, cores: u32) -> NodeLoad {
+        NodeLoad { name: name.into(), load1: Some(load1), cores: Some(cores), agents: 2, reason: String::new() }
+    }
+    fn mute(name: &str) -> NodeLoad {
+        NodeLoad { name: name.into(), reason: "non risponde".into(), ..Default::default() }
+    }
+
+    /// Draws the bar at x = 0 and returns, per slice, the pixel column at its centre.
+    fn columns(nodes: &[NodeLoad]) -> Vec<Vec<[u8; 4]>> {
+        let mut cv = Canvas::new((NODES_W * SCALE) as u32, (HEIGHT_PT * SCALE) as u32);
+        draw_nodes(&mut cv, 0.0, nodes);
+        let w = slice_w(nodes.len());
+        (0..nodes.len())
+            .map(|i| {
+                let x = ((i as f32 + 0.5) * w * SCALE) as u32;
+                (0..cv.h).map(|y| { let k = ((y * cv.w + x) * 4) as usize; [cv.px[k], cv.px[k + 1], cv.px[k + 2], cv.px[k + 3]] }).collect()
+            })
+            .collect()
+    }
+    /// Pixel rows of one slice that carry the solid fill colour (alpha near 1).
+    fn solid_rows(col: &[[u8; 4]]) -> usize {
+        col.iter().filter(|p| p[3] > 240).count()
+    }
+    /// Pixel rows the slice covers at all, track included.
+    fn covered_rows(col: &[[u8; 4]]) -> usize {
+        col.iter().filter(|p| p[3] > 0).count()
+    }
+
+    #[test]
+    fn slices_share_the_fixed_width_and_fill_with_load_per_core() {
+        let bar_h = 10.0 * SCALE;
+        for n in 1..=3usize {
+            assert!((slice_w(n) * n as f32 - NODES_W).abs() < 1e-4, "{n} slices make up the fixed width");
+            // every node at half load: 4 of 8 cores
+            let nodes: Vec<NodeLoad> = (0..n).map(|i| node(&format!("n{i}"), 4.0, 8)).collect();
+            for col in columns(&nodes) {
+                assert!((covered_rows(&col) as f32 - bar_h).abs() <= 1.0, "the slice spans the bar height");
+                assert!((solid_rows(&col) as f32 - bar_h / 2.0).abs() <= 1.5, "load 4 on 8 cores fills half: {}", solid_rows(&col));
+            }
+        }
+    }
+
+    #[test]
+    fn a_silent_node_is_grey_and_the_others_keep_their_fill() {
+        let nodes = [node("a", 8.0, 8), mute("b"), node("c", 0.0, 8)];
+        let cols = columns(&nodes);
+        let bar_h = 10.0 * SCALE;
+        assert!((solid_rows(&cols[0]) as f32 - bar_h).abs() <= 1.0, "a full node fills the slice");
+        let grey = cols[1].iter().find(|p| p[3] > 0).unwrap();
+        assert!(grey[0] == grey[1].saturating_sub(0) || (grey[0] as i32 - grey[2] as i32).abs() < 12, "grey has no hue: {grey:?}");
+        assert!(cols[1].iter().filter(|p| p[3] > 0).all(|p| p[3] < 200), "grey is muted");
+        assert!(solid_rows(&cols[2]) as f32 <= bar_h * 0.1 + 1.0, "an idle node shows only the minimum sliver");
+    }
+
+    #[test]
+    fn colours_follow_the_dial_thresholds() {
+        let tone = |load: f64| columns(&[node("a", load, 10)])[0].iter().copied().find(|p| p[3] > 240).unwrap();
+        assert_eq!(&tone(2.0)[0..3], &[48, 209, 88], "calm is green");
+        assert_eq!(&tone(8.0)[0..3], &[255, 145, 46], "busy is orange");
+        assert_eq!(&tone(12.0)[0..3], &[255, 65, 68], "over every core is red");
+    }
+
+    #[test]
+    fn the_strip_width_is_the_same_for_one_two_and_three_nodes() {
+        let cols = parse_overview(SAMPLE).unwrap();
+        let width = |nodes: Vec<NodeLoad>| render_strip_on(Some(&cols), &Extras { nodes, ..Default::default() }, 3440.0).width;
+        let one = width(vec![node("a", 1.0, 4)]);
+        assert_eq!(one, width(vec![node("a", 1.0, 4), node("b", 2.0, 4)]));
+        assert_eq!(one, width(vec![node("a", 1.0, 4), node("b", 2.0, 4), mute("c")]));
+        assert!(one > width(vec![]), "the bar takes room only when a node exists");
+    }
+
+    #[test]
+    fn nodes_come_from_the_overview_and_the_tooltip_says_why() {
+        let body = r#"{"machines":[
+          {"name":"Mac","local":true,"state":"live","metrics":{"cores":10,"load1":3.0}},
+          {"name":"Nodo cloud 1","local":false,"state":"live","metrics":{"cores":8,"load1":2.5},"agents":{"working":3}},
+          {"name":"PC","local":false,"state":"unreachable","reason":"unreachable","metrics":null},
+          {"name":"Spento","local":false,"state":"stopped","reason":"powered_off"}]}"#;
+        let nodes = parse_nodes(body);
+        assert_eq!(nodes.len(), 2, "no Mac, no powered-off server");
+        assert_eq!(nodes[0].frac(), Some(0.3125));
+        assert_eq!(nodes[1].frac(), None);
+        let tip = nodes_tip(&nodes);
+        assert!(tip.contains("Nodo cloud 1: carico 2,50 su 8 core, 3 agenti al lavoro"), "{tip}");
+        assert!(tip.contains("PC: non risponde"), "{tip}");
+    }
 }
