@@ -2450,7 +2450,9 @@ describe("la lista e il dettaglio dicono la stessa cosa, campo per campo", () =>
          -- 20261129120000: when the brief of that run was cut. Same reason.
          node_run_briefed_at = '2020-01-01T00:00:00.000Z',
          -- 20261203234414: the class of the question and the review verdict commit.
-         human_ask_class = 'decision', ai_review_person_commit = 'abc1234'
+         human_ask_class = 'decision', ai_review_person_commit = 'abc1234',
+         -- 20261204152558: what the card needs from a machine (MACHINE-20).
+         requires = '["os:macos","tool:git"]'
        WHERE id = ?`,
       [
         // UNA DESCRIZIONE CON CARATTERI FUORI DAL PIANO BASE. `substr` di SQLite

@@ -13,6 +13,7 @@ import type { ResourceFloorVerdict } from "./dispatch-capacity";
 import type { NodeRunReport } from "./node-client";
 import type { TurnEndInfo } from "../providers/stop-reason";
 import type { OverflowMachine } from "./dispatch-overflow";
+import type { MachineCapabilities } from "./machine-capabilities";
 import type { LifecycleHookRunner } from "./lifecycle-hooks";
 import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL } from "../db/test-schema";
 import { NodeError } from "./node-client";
@@ -121,6 +122,14 @@ export function harness(opts: {
   ensure?: (branch: string) => { ok: true } | { ok: false; reason: string };
   /** The `node-run` hook that wakes the PC (default: the lane's own). */
   hooks?: LifecycleHookRunner;
+  /** MACHINE-20: what THIS machine has (absent = no check, the historical wiring). */
+  localCaps?: MachineCapabilities;
+  /** The classifier's verdict on whether a card must touch this machine's own files (absent = no classifier wired). */
+  localFilesVerdict?: () => boolean | null;
+  /** MACHINE-20: what the PC reported. */
+  pcCaps?: MachineCapabilities;
+  /** The card's project checkout on this machine (`repoPathOfTask`). */
+  repoPath?: string;
 } = {}) {
   const db = freshDb();
   const svc: TaskService = createTaskService(db);
@@ -136,8 +145,8 @@ export function harness(opts: {
   let nextRun = 0;
   const runCard = new Map<string, string>();
   const machines = (): OverflowMachine[] => [
-    { id: CLOUD, name: NAME[CLOUD], kind: "cloud", online: opts.cloudOnline ?? true },
-    { id: PC, name: NAME[PC], kind: "node", online: opts.pcOnline ?? true, wakeable: opts.pcWakeable ?? false, ...(opts.pcSlots !== undefined ? { slots: opts.pcSlots } : {}) },
+    { id: CLOUD, name: NAME[CLOUD], kind: "cloud", online: opts.cloudOnline ?? true, capabilities: { os: "linux", tools: [], secrets: [] } },
+    { id: PC, name: NAME[PC], kind: "node", online: opts.pcOnline ?? true, wakeable: opts.pcWakeable ?? false, ...(opts.pcSlots !== undefined ? { slots: opts.pcSlots } : {}), ...(opts.pcCaps ? { capabilities: opts.pcCaps } : {}) },
   ];
 
   const deps: DispatcherDeps = {
@@ -202,6 +211,9 @@ export function harness(opts: {
       ...(opts.hooks ? { hooks: opts.hooks } : {}),
     },
     overflowMachines: machines,
+    ...(opts.localFilesVerdict ? { classifyLocalFiles: async () => opts.localFilesVerdict!() } : {}),
+    ...(opts.localCaps ? { localCapabilities: () => opts.localCaps! } : {}),
+    ...(opts.repoPath ? { repoPathOfTask: () => opts.repoPath! } : {}),
     githubOriginOf: async () => opts.github ?? true,
     ...(opts.realCredit ? {} : { cloudCredit: () => opts.cloudCredit ?? true }),
     // The real policy, read from the real tables (`delegationTables`).
