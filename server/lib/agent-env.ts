@@ -1,3 +1,7 @@
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
 /**
  * THE ENVIRONMENT AN AGENT'S COMMANDS RUN IN: the server's own, cleaned.
  *
@@ -47,5 +51,30 @@ export function agentBaseEnv(source: NodeJS.ProcessEnv = process.env): Record<st
     if (!ENV_DENY_EXCEPTIONS.has(key) && ENV_DENY_PATTERNS.some((p) => p.test(key))) continue;
     env[key] = value;
   }
+  const nodeOptions = preloadNodeOptions(source);
+  if (nodeOptions) env.NODE_OPTIONS = nodeOptions;
   return env;
+}
+
+/**
+ * The one place that says where the browser preload lives (pw-offload, kept in
+ * ~/.claude). It moves `chromium.launch` to the PC or the cloud node, so a
+ * script an agent runs does not open chrome on the Mac.
+ */
+export function pwPreloadPath(source: NodeJS.ProcessEnv = process.env): string {
+  return join(source.HOME ?? homedir(), ".claude/setup/shared/pw-offload/preload.cjs");
+}
+
+/**
+ * NODE_OPTIONS with the preload in front, for every node the agent's shell
+ * starts, scripts included. In the environment and not in the command: the
+ * native bash has no hook that rewrites the command (06/12, 8 chrome on the Mac
+ * from `zsh esegui.sh`). Lazy, ~1 ms when no browser is launched. Absent on a
+ * machine without the file, and off with PW_OFFLOAD=off. The server's own
+ * NODE_OPTIONS stays out, as before.
+ */
+function preloadNodeOptions(source: NodeJS.ProcessEnv): string | null {
+  if (source.PW_OFFLOAD === "off") return null;
+  const path = pwPreloadPath(source);
+  return existsSync(path) ? `--require=${path}` : null;
 }
