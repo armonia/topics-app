@@ -53,7 +53,7 @@ import { useTaskBrowserGroupLayout, type TaskBrowserGroupLayout, type RenderSurf
 import { SurfaceContent } from './TaskComments';
 import { DeliveryPanel, DeliveryBanners } from './TaskDeliveryBand';
 import { IdentityCard, TaskTabsBar, TaskTopBar } from './TaskHeader';
-import { TaskHeadStrip } from './TaskHeadStrip';
+import { ReviewDecisionDock, TaskHeadStrip } from './TaskHeadStrip';
 import { TaskDetailsPanel } from './TaskMetadata';
 import { MailWaitBanner } from '../MailWaits/MailWaitBanner';
 import { TaskComposer, ThreadRows } from './TaskThread';
@@ -1379,12 +1379,14 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
       <div className={`flex min-h-0 flex-1 ${twoCol ? 'flex-row' : 'flex-col'}`}>
         <div className={`relative flex min-h-0 min-w-0 flex-col ${twoCol ? 'w-[min(50%,30rem)] shrink-0 border-r border-app-border' : 'flex-1'}`}>
           <div className={`${workspaceOpen && !twoCol ? 'hidden' : 'flex'} min-h-0 flex-1 flex-col`} data-testid="task-session-column">
-            <TaskHeadStrip busy={busy} commentRef={commentRef} decide={decide} deliveryOpen={deliveryOpen} detailsOpen={detailsOpen}
-              doLand={doLand} hasDelivery={hasDelivery} load={load} machines={machines} modelLine={modelTrigger.line} onChanged={onChanged}
-              outcome={headOutcome} scrollRequestedRef={detailsScrollRequested} sendBack={sendBack} sending={sending}
-              setDeliveryOpen={setDeliveryOpen} setDetailsOpen={setDetailsOpen} setError={setError}
+            {/* The floating composer and its dock sit over the bottom of this column: the open panels of the head cap their own height against the room left above them, so no toggle is ever under the decision buttons. The head itself never scrolls: one scroller per panel. */}
+            <div className="shrink-0" data-testid="task-head-cap">
+            <TaskHeadStrip deliveryOpen={deliveryOpen} detailsOpen={detailsOpen}
+              hasDelivery={hasDelivery} machines={machines} modelLine={modelTrigger.line}
+              outcome={headOutcome} scrollRequestedRef={detailsScrollRequested}
+              setDeliveryOpen={setDeliveryOpen} setDetailsOpen={setDetailsOpen}
               stickRef={stickRef} task={task} tr={tr}
-              expandedDetails={detailsOpen ? <div className="max-h-[30vh] overflow-y-auto border-t border-app-border-subtle">
+              expandedDetails={detailsOpen ? <div className="overflow-y-auto border-t border-app-border-subtle" style={{ maxHeight: `min(30vh, max(5rem, calc(100dvh - ${composerHeight + 380}px)))` }}>
                   <TaskDetailsPanel addSubtask={addSubtask} addingSub={addingSub} boardDispatchModel={boardDispatchModel} busy={busy}
                     changeModel={changeModel} changeNode={changeNode} changePriority={changePriority}
                     changeAutoMergeIntent={changeAutoMergeIntent}
@@ -1399,13 +1401,14 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
                     toggleDescOpen={toggleDescOpen} toggleLabel={toggleLabel} toggleStayLocal={toggleStayLocal} toggleSubtasksOpen={toggleSubtasksOpen}
                     tr={tr} workAncestorId={workAncestorId} workChip={workChip} />
 </div> : null}
-              expandedDelivery={deliveryOpen ? <div className="max-h-[30vh] overflow-y-auto border-t border-app-border-subtle">
+              expandedDelivery={deliveryOpen ? <div className="overflow-y-auto border-t border-app-border-subtle" style={{ maxHeight: `min(30vh, max(5rem, calc(100dvh - ${composerHeight + 380}px)))` }}>
                   <DeliveryPanel browser={browser} bump={bump} busy={busy} commentRef={commentRef} deliveryOpen={deliveryOpen}
                     downloadsOpen={downloadsOpen} focusDiff={focusDiff} isAgentReview={isAgentReview} load={load}
                     mediaPaths={mediaPaths} onChanged={onChanged} onOpenTopic={onOpenTopic} openTaskPane={openTaskPane} projectId={projectId}
                     recapturePreview={recapturePreview} recapturing={recapturing} setError={setError}
                     setWorkspaceOpen={setWorkspaceOpen} task={task} taskId={taskId} toggleDownloadsOpen={toggleDownloadsOpen} tr={tr} />
 </div> : null} />
+            </div>
             <ThreadRows agentBusy={agentBusy} answerOption={answerOption} busy={busy} children={children} commentReceipt={commentReceipt}
               composerHeight={composerHeight} deliveryWord={deliveryWord} detailsOpen={detailsOpen} foldedDeliveryNotes={foldedDeliveryNotes}
               lastClientHeightRef={lastClientHeightRef} lastHeightRef={lastHeightRef} lastThreadComment={lastThreadComment} lastTopRef={lastTopRef}
@@ -1445,7 +1448,8 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
               )}
             </div>
           )}
-          <TaskComposer agentBusy={agentBusy} attachments={attachments} busy={busy} commentCursorKey={commentCursorKey} commentRef={commentRef}
+          <TaskComposer dock={<ReviewDecisionDock busy={busy} commentRef={commentRef} decide={decide} doLand={doLand} load={load} onChanged={onChanged}
+            sendBack={sendBack} sending={sending} setError={setError} task={task} tr={tr} />} agentBusy={agentBusy} attachments={attachments} busy={busy} commentCursorKey={commentCursorKey} commentRef={commentRef}
             composerAreaRef={composerAreaRef} composerPlaceholder={composerPlaceholder} composerSendTitle={composerSendTitle} draft={draft}
             error={error} fileDragOver={fileDragOver} fileInputRef={fileInputRef} canSendToAgent={canSendToAgent} sendToAgentWord={sendToAgentWord} isAgentReview={isAgentReview} isMobile={isMobile} load={load}
             loadFailedMessage={loadFailedMessage} onOpenTopic={onOpenTopic} saveCommentCursor={saveCommentCursor} send={send} sending={sending}
