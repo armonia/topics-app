@@ -5,7 +5,7 @@
  * this" and then sat open for days is a leak nobody sees. The words are the
  * install's own (`finishedSessionPhrases`, empty = off): what a chat says to
  * announce the end is a convention of whoever writes the prompts, not of the
- * product. A negated form ("do not close", "non ...") never counts, so the
+ * product. A negated form ("do not close") never counts, so the
  * phrase is matched only when it is not preceded by a negation word.
  *
  * The decision is pure; the sweep reads the topics whose LAST message is an
