@@ -11,7 +11,8 @@
  *
  * So `main` goes to origin right after the land, fast-forward ONLY: a plain
  * push (never forced) of `refs/heads/main`. If origin moved on its own and the
- * two diverged, git refuses and we say so; nothing is rewritten.
+ * two diverged, origin/main is merged into the local main and the push retried;
+ * a conflicting merge is aborted and reported. Nothing is rewritten.
  */
 import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { runGit } from "../lib/run-git";
@@ -31,8 +32,8 @@ export const mainPushGit: GitRunner = (cwd, args) =>
 const tail = (s: string) => s.trim().split("\n").slice(-3).join(" ").slice(0, 300);
 
 /**
- * Push local `branch` to origin if (and only if) it is a fast-forward of
- * `origin/<branch>`. A repo without `origin`, or whose origin has no such
+ * Push local `branch` to origin once it is a fast-forward of
+ * `origin/<branch>` (merging origin in first when they diverged). A repo without `origin`, or whose origin has no such
  * branch, is not ours to publish: `{ok:true, pushed:0}`.
  */
 export async function pushMainToOrigin(repoPath: string, run: GitRunner = mainPushGit, branch = "main"): Promise<MainPush> {
@@ -40,17 +41,46 @@ export async function pushMainToOrigin(repoPath: string, run: GitRunner = mainPu
   if (remote.code !== 0) return { ok: true, pushed: 0 };
   const fetch = await run(repoPath, ["fetch", "--no-tags", "-q", "origin", branch]);
   if (fetch.code !== 0) return { ok: false, reason: `fetch di origin/${branch} fallito: ${tail(fetch.stderr ?? "") || "nessun motivo"}` };
-  const ahead = await run(repoPath, ["rev-list", "--count", `refs/remotes/origin/${branch}..refs/heads/${branch}`]);
-  if (ahead.code !== 0) return { ok: true, pushed: 0 };
-  const n = Number.parseInt(ahead.stdout.trim(), 10) || 0;
-  if (n === 0) return { ok: true, pushed: 0 };
-  const ff = await run(repoPath, ["merge-base", "--is-ancestor", `refs/remotes/origin/${branch}`, `refs/heads/${branch}`]);
-  if (ff.code !== 0) {
-    return { ok: false, reason: `${branch} locale e origin/${branch} hanno storie divergenti: niente push (solo fast-forward)` };
+  // One extra round covers origin moving again between our merge and our push.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const ahead = await run(repoPath, ["rev-list", "--count", `refs/remotes/origin/${branch}..refs/heads/${branch}`]);
+    if (ahead.code !== 0) return { ok: true, pushed: 0 };
+    const n = Number.parseInt(ahead.stdout.trim(), 10) || 0;
+    if (n === 0) return { ok: true, pushed: 0 };
+    const ff = await run(repoPath, ["merge-base", "--is-ancestor", `refs/remotes/origin/${branch}`, `refs/heads/${branch}`]);
+    if (ff.code !== 0) {
+      const merged = await mergeOriginInto(repoPath, run, branch);
+      if (!merged.ok) return merged;
+      continue;
+    }
+    const push = await run(repoPath, ["push", "origin", `refs/heads/${branch}:refs/heads/${branch}`]);
+    if (push.code === 0) return { ok: true, pushed: n };
+    // Rejected because origin moved on: refresh it and go around again (never forced).
+    const refetch = await run(repoPath, ["fetch", "--no-tags", "-q", "origin", branch]);
+    const stillAhead = refetch.code === 0
+      && (await run(repoPath, ["merge-base", "--is-ancestor", `refs/remotes/origin/${branch}`, `refs/heads/${branch}`])).code !== 0;
+    if (!stillAhead || attempt === 2) return { ok: false, reason: `git push fallito: ${tail(push.stderr || push.stdout || "") || "nessun motivo"}` };
   }
-  const push = await run(repoPath, ["push", "origin", `refs/heads/${branch}:refs/heads/${branch}`]);
-  if (push.code !== 0) return { ok: false, reason: `git push fallito: ${tail(push.stderr || push.stdout || "") || "nessun motivo"}` };
-  return { ok: true, pushed: n };
+  return { ok: false, reason: `push di ${branch} non riuscito: origin continua ad avanzare` };
+}
+
+/**
+ * Origin is ahead and the histories diverged: merge `origin/<branch>` into the
+ * local branch (never a rewrite, never a force). On conflict the merge is
+ * aborted so the local branch is exactly as before, and the files are named.
+ */
+async function mergeOriginInto(repoPath: string, run: GitRunner, branch: string): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const head = await run(repoPath, ["symbolic-ref", "--short", "-q", "HEAD"]);
+  if (head.code !== 0 || head.stdout.trim() !== branch) {
+    return { ok: false, reason: `${branch} locale e origin/${branch} hanno storie divergenti: niente push (${branch} non è il ramo attivo, non posso fonderli)` };
+  }
+  const merge = await run(repoPath, ["merge", "--no-edit", `refs/remotes/origin/${branch}`]);
+  if (merge.code === 0) return { ok: true };
+  const conflicts = await run(repoPath, ["diff", "--name-only", "--diff-filter=U"]);
+  const files = conflicts.stdout.trim().split("\n").filter(Boolean);
+  await run(repoPath, ["merge", "--abort"]);
+  const why = files.length ? `conflitto nei file: ${files.join(", ")}` : tail(merge.stderr || merge.stdout || "") || "nessun motivo";
+  return { ok: false, reason: `${branch} locale e origin/${branch} hanno storie divergenti e la fusione non è riuscita (${why}): ${branch} locale è rimasto com'era` };
 }
 
 /**
