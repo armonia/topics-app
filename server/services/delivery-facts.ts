@@ -33,7 +33,12 @@ export async function deliveryFacts(runGit: GitRunner, repoPath: string, branch:
     const tip = await runGit(repoPath, ["rev-parse", "--verify", "-q", `refs/heads/${base}`]);
     return { baseSha: tip.code === 0 ? tip.stdout.trim() || null : null, commitCount: 0 };
   }
-  const mb = await runGit(repoPath, ["merge-base", `refs/heads/${base}`, `refs/heads/${branch}`]);
+  // The published main, not this checkout's own: a local main carrying unlanded
+  // work would make that work look like the base, and a stale one would swell
+  // the bundle with commits main already has.
+  const remote = await runGit(repoPath, ["rev-parse", "--verify", "-q", `refs/remotes/origin/${base}`]);
+  const trunk = remote.code === 0 && remote.stdout.trim() ? `refs/remotes/origin/${base}` : `refs/heads/${base}`;
+  const mb = await runGit(repoPath, ["merge-base", trunk, `refs/heads/${branch}`]);
   if (mb.code !== 0) return { baseSha: null, commitCount: 0 };
   const baseSha = mb.stdout.trim();
   const count = await runGit(repoPath, ["rev-list", "--count", `${baseSha}..refs/heads/${branch}`]);

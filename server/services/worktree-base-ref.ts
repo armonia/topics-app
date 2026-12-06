@@ -56,6 +56,14 @@ export interface WorktreeBaseRefOptions {
   mainRef?: string;
   /** Iniettato nei test. Default: `git` vero. */
   runGit?: GitRunner;
+  /**
+   * Born from `origin/<main>` even when the local main is ahead. A node's
+   * mirror card delivers its commits back to the origin board, which lands
+   * them: whatever sits on this checkout's local main is another card's work
+   * (or a land nobody published), and a branch born from it would carry it
+   * into the delivery as if it were the card's own.
+   */
+  publishedOnly?: boolean;
 }
 
 /**
@@ -126,7 +134,11 @@ export async function resolveWorktreeBaseRef(
 ): Promise<WorktreeBaseRef> {
   const mainRef = opts.mainRef ?? "main";
   if (!repoPath) return { baseRef: "HEAD", fallback: true, reason: "progetto senza path di repo" };
-  const { ref, fetchError, localAhead } = await resolveTrunkRef(opts.runGit ?? defaultRunGit, repoPath, mainRef);
+  const trunk = await resolveTrunkRef(opts.runGit ?? defaultRunGit, repoPath, mainRef);
+  const { fetchError } = trunk;
+  const publishedOnly = opts.publishedOnly === true && trunk.ref !== null;
+  const ref = publishedOnly ? `origin/${mainRef}` : trunk.ref;
+  const localAhead = publishedOnly ? 0 : trunk.localAhead;
   const why = fetchError ? `fetch di 'origin/${mainRef}' fallito (${fetchError})` : "";
   if (ref) {
     const ahead = localAhead > 0

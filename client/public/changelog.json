@@ -1,5 +1,234 @@
 [
   {
+    "version": "2.5.68",
+    "date": "2026-12-06",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Watchdog di un comando con tetto: sleep da un secondo, nessun orfano che trattiene il codice di uscita",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test del watchdog: nessuno sleep lungo quanto il tetto",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "preset «Per te» al posto di «Il mio lavoro», niente piega «più avanti»",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "con «Per te» la card in corso della persona resta visibile",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "i contesti nuovi tengono il preset «Tutto» della suite; via l'orizzonte della piega",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "con «Per te» passa anche la card in review (aspetta la persona)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Test «Per te»: la card con domanda porta waitOnPerson (il campo di T2)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Demo della landing: la board si apre su «Tutto» perché le card canned non chiedono nulla a nessuno",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Demo della landing: il seed non importa taskFilter, chiave del preset letterale",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "write D20 visual proof for 4 file(s)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "una consegna già piantata e tagliata in misura non torna in coda",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Riavvio in misura: la consegna piantata va in review senza misura",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Avvio misurato del motore nativo: strato strumenti del turno",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Il riallineamento prima dei check tiene la fusione nel worktree se un cancello è rosso",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Pulizia allegati: il log va tra i file di stato non portati dal cambio di principale",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Niente export inutilizzato di turnToolsSize dall'indice del contesto",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Riga e tab: «lavora da» e «ti aspetta da» sono due tempi distinti, il tempo dall'ultimo aggiornamento dice «fa»",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "«Ti aspetta» passa dal catalogo i18n invece di restare in italiano fisso",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Ti aspetta: icona campanello al posto della clessidra, che ha un solo uso ammesso",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Riga e tab: prova visiva dei tre stati (lavora, ti aspetta, ferma)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "campanello visibile per «ti aspetta»; parole uguali su riga e tab; «fa» sulle righe progetto, terminale e browser",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Sistema › Strumenti: ogni fonte con peso, sessioni che l'hanno chiamata in 30 giorni e interruttore, anche in Harness (T4 di contesto-e-memoria)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Sistema › Strumenti: nomi e commenti in inglese per i cancelli di lingua",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Strumenti per sorgente: prova visiva di SystemTools e ToolSourceList a quattro larghezze",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "tool-sources.json tra i file di istanza non trasportati",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "una consegna senza check accoda la barra invece di rifiutare",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "il peso heavy resta appiccicoso, niente rimbalzi in coda",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Test peso appiccicoso: dichiara @covers",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Chat staccata: voce «Riporta nella finestra principale» e request_login senza pop-out se la principale mostra già la chat",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Scheda task: decisione sopra il compositore, pannelli della testa con tetto proprio, e2e desk",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Prova visiva: voce per TopicTree",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics-check e2e: reopen the detail and count the voices as one retried step after a resize",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "write D20 visual proof for 5 file(s)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Pulizia allegati: una copia per gruppo di doppioni resta, cancello sul principale, chat fissate e progetti attivi protetti",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Land rifiutato: una riga per commit e motivo (once) con test",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Riporta chat staccata: prova visiva per TabSheetBody",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test già-su-main: la riga di rifiuto ora è quella della barra accodata (rosso su main)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "intestazione AGENTS.md reale, strato strumenti, lettura limitata; jcode senza suggerimento senza leva",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Sottoagenti remoti: la risposta intera nei commenti della card, il padre li riceve",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "write D20 visual proof for 2 file(s)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Budget di tempo dei test toccati allungato dallo stesso margine di carico dei timeout (#2508)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.67",
     "date": "2026-12-06",
     "sections": {
@@ -8,7 +237,17 @@
       "perf": [],
       "internal": [
         {
+          "it": "Revisore a orario: meno card a una persona, prova di chiusura più stretta",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Solo-Mac: il classificatore decide se la card tocca file di questa macchina, la regex resta ripiego; fuori dal ramo il lavoro non correlato",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Ammette jcode (nome di prodotto) in names.allow",
           "en": "",
           "scope": null
         },
@@ -29,10 +268,51 @@
           "breaking": false
         },
         {
+          "it": "Requisito HOLD-33 e @covers per il test delle note esterne",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "restoring a Litestream replica kept in iCloud Drive (evicted segments)",
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Dedup della nota CI per rientrare nella baseline dei cloni",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Reorder the migrations manifest after the merge",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Il test dell'episodio di attesa esterna segue la nota che si sostituisce",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "write D20 visual proof for 2 file(s)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Machine 24h spend limit carries a value and a unit (currency), same shape as a project limit",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Declare what the spend limit test covers",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Keep tasks.ts within its ceiling: unit check lives in limitPatch",
+          "en": "",
+          "scope": null
         }
       ]
     }
@@ -175,6 +455,12 @@
           "scope": null
         },
         {
+          "it": "write D20 visual proof for 3 file(s)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "Test dei wake di fine comando: l'attesa di quiete è per topic, un wake fermo su un altro turno non la tiene 25 s",
           "en": "",
           "scope": null
@@ -244,6 +530,16 @@
           "breaking": false
         },
         {
+          "it": "Avvio delle sessioni: motore Topics, Codex e jcode misurati nello stesso modello a strati, selettore dell'harness (T3 di contesto-e-memoria)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Peso per harness: dice che conta solo i file di istruzioni, non la prima richiesta misurata",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Una voce del registro segue la sua card e si chiude con lei (T4)",
           "en": "",
           "scope": null
@@ -252,6 +548,12 @@
           "it": "Test dei processi: un'attesa scaduta fallisce col suo nome, non con un 'running' ambiguo",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "write D20 visual proof for 2 file(s)",
+          "en": "",
+          "scope": null,
+          "breaking": false
         },
         {
           "it": "censimento della memoria quando il footprint supera 2/4/8/16 GB",
@@ -315,6 +617,12 @@
           "scope": null
         },
         {
+          "it": "il passo di un genitore uscito dal lavoro diventa una card a sé",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "Adozione gate check-names (spec-flow 0.10.0) (#2305)",
           "en": "",
           "scope": null
@@ -338,6 +646,11 @@
         },
         {
           "it": "La chiusura della voce con la sua card gira anche nella lettura di hub-live (T4)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Indagine memoria: una chiave per macchina, non per card",
           "en": "",
           "scope": null
         },
@@ -374,6 +687,17 @@
           "scope": null
         },
         {
+          "it": "Meno commenti di sistema: card incompleta solo etichetta, sessioni esterne in uno slot, land rifiutato una volta per commit e motivo, Verifica dal cancello",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "la cura parent-idle copre anche il passo in lavorazione che nessuno tiene",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "Spec MEMGROW-01/02 e @covers per i test della memoria",
           "en": "",
           "scope": null
@@ -386,6 +710,31 @@
         },
         {
           "it": "Capacità card: i posti dei ragionamenti dalla RAM misurata, i controlli pesanti prezzati 4 GB l'uno",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Revisore a orario: regola di board reviewerCovers e tabella degli esiti",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Revisore a orario: con reviewerCovers decide invece di passare a una persona",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Replay a secco del revisore a orario sulle card passate in review",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Un esito di CI non diventa una domanda per una persona (con reviewerCovers)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Spunta le voci 5.1-5.4 della traccia T5",
           "en": "",
           "scope": null
         }
@@ -514,7 +863,19 @@
           "breaking": false
         },
         {
+          "it": "impostazioni della pulizia fissa e riga «allegato tolto dalla pulizia del <data>» nella chat",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "boot-reader legge waitOnPerson come card-sync (parcheggi failed/blocked e review del revisore restano spenti al riavvio)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "i controlli della pulizia usano le primitive del design system",
           "en": "",
           "scope": null,
           "breaking": false
@@ -547,6 +908,11 @@
         },
         {
           "it": "Upload the native Download menu shots so they can become its visual proof",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Pulizia allegati: scansione asincrona, protezioni fail-closed, lista di cosa esce, «tolto» anche per i video, default 3/1 giorni",
           "en": "",
           "scope": null
         },
@@ -822,9 +1188,21 @@
           "scope": null
         },
         {
+          "it": "la pulizia fissa manda nel Cestino le prove inutili (regola spenta di default, anteprima, job ogni 6 ore, 410 con la data)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "Ratchet stringhe d'istanza: i nomi di unità systemd non sono account",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "requisito SYSTEM-DISK-02 e @covers del test",
+          "en": "",
+          "scope": null,
+          "breaking": false
         },
         {
           "it": "Test vita massima: socket nella cartella di prova, niente scritture in /tmp",
@@ -837,9 +1215,20 @@
           "scope": null
         },
         {
+          "it": "Baseline instance-strings: i nomi di unità systemd del nodo fisso non sono indirizzi",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Cancello delle card automatiche: il 409 è il default, chiave per causa della CI di main",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "i percorsi della pulizia si calcolano all'uso, il router sale anche senza cartella dati",
+          "en": "",
+          "scope": null,
+          "breaking": false
         },
         {
           "it": "una sola regola waitOnPerson, ownerNames, classi di human_ask",
@@ -861,6 +1250,11 @@
         },
         {
           "it": "Il gate delle stringhe d'istanza esclude solo il TLD .service finale",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Pulizia allegati: nome inglese per il buffer di lettura",
           "en": "",
           "scope": null
         },
