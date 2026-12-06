@@ -24,9 +24,9 @@ export function fseventsdAlarmActive(path: string | undefined, now: number = Dat
     fd = openSync(path, "r");
     const size = fstatSync(fd).size;
     const len = Math.min(size, TAIL_BYTES);
-    const buf = Buffer.alloc(len);
-    readSync(fd, buf, 0, len, size - len);
-    const lines = buf.toString("utf8").split("\n").filter((l) => l.trim());
+    const chunk = Buffer.alloc(len);
+    readSync(fd, chunk, 0, len, size - len);
+    const lines = chunk.toString("utf8").split("\n").filter((l) => l.trim());
     const last = lines[lines.length - 1];
     if (!last) return false;
     const row = JSON.parse(last) as { ts?: number; allarme?: unknown };
