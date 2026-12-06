@@ -1,5 +1,44 @@
 [
   {
+    "version": "2.5.70",
+    "date": "2026-12-06",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Test e2e del mirror nativo: aspettare l'evento, non il tempo (CI rossa su main)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Nodo fisso: il lavoro degli agenti frena a 12G e sshd sopravvive all'OOM (#2486)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "una genitrice che aspetta una persona o un evento non apre card parent-idle",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "le cartelle dell'agente CLI sul runner non sono scritture dei test fuori da TMPDIR",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "aggiorna durate shard dal nightly del 2026-12-06 [skip ci]",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.69",
     "date": "2026-12-06",
     "sections": {
@@ -9,6 +48,11 @@
       "internal": [
         {
           "it": "Il popup di login apre i suoi popup e si chiude davvero (#2516)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Il freno swap dei controlli non si apre nei primi 10 minuti dopo un riavvio",
           "en": "",
           "scope": null
         }
@@ -237,12 +281,27 @@
           "breaking": false
         },
         {
+          "it": "Allarme fseventsd: dimezza i posti agenti e avvisa una volta del riavvio",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Spec e @covers per l'allarme fseventsd",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Rami delle card sul nodo: nascono da origin/main pubblicato e la consegna misura da lì",
           "en": "",
           "scope": null
         },
         {
           "it": "Budget di tempo dei test toccati allungato dallo stesso margine di carico dei timeout (#2508)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Rinomina buf in chunk (identifier-language)",
           "en": "",
           "scope": null
         },
