@@ -90,3 +90,12 @@ describe("cloud refuses a launch", () => {
     expect(u.notices).toHaveLength(1);
   });
 });
+
+describe("cloud usage limit", () => {
+  test("a 429 on launch lowers the seats and throws reason cloud_quota", async () => {
+    const t = setup({ launch: () => new Response("usage limit reached", { status: 429 }) });
+    const err = await t.node.createRun({ body: body(ORIGIN) }).catch((e) => e);
+    expect(err.reason).toBe("cloud_quota");
+    expect(t.node.slots.snapshot().holdUntil).not.toBeNull();
+  });
+});

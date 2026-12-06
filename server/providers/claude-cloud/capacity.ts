@@ -15,6 +15,8 @@ export interface CloudCapacity {
   quotaLeft: number | null;
   /** Why the node is off; null when it is on. */
   offReason: string | null;
+  /** Why the seats last changed (measured, lowered by a quota refusal); null before any change. */
+  slotsReason: string | null;
 }
 
 export interface CloudCapacityInput {
@@ -23,18 +25,23 @@ export interface CloudCapacityInput {
   quotaLeft?: number | null;
   /** First cause found: setting off, no login that can open sessions, weekly wall. */
   offReason?: string | null;
+  /** The measured seats, when there are any: they beat the row's number. */
+  measuredSlots?: number | null;
+  slotsReason?: string | null;
 }
 
 export function cloudCapacity(i: CloudCapacityInput): CloudCapacity {
   const live = Math.max(0, i.liveSessions);
+  const seats = i.measuredSlots ?? i.slots;
   return {
     liveSessions: live,
     gbInUse: live * CLOUD_SESSION_GB,
-    slots: i.slots,
-    freeSlots: i.slots === null ? null : Math.max(0, i.slots - live),
-    gbTotal: i.slots === null ? null : i.slots * CLOUD_SESSION_GB,
+    slots: seats,
+    freeSlots: seats === null ? null : Math.max(0, seats - live),
+    gbTotal: seats === null ? null : seats * CLOUD_SESSION_GB,
     quotaLeft: i.quotaLeft ?? null,
     offReason: i.offReason ?? null,
+    slotsReason: i.slotsReason ?? null,
   };
 }
 
