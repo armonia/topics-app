@@ -19,12 +19,12 @@ describe("a node delivery measured before review", () => {
   beforeEach(() => { db = freshDb(); });
   afterAll(() => { rmSync(cwd, { recursive: true, force: true }); });
 
-  async function setup(cmd: string) {
+  async function setup(cmd: string, realign: () => Promise<unknown> = async () => ({ ok: true, note: null, commit: "bbbbbbb2" })) {
     const reattached: string[] = [];
     let head = "aaaaaaa1";
     let measure: ((taskId: string) => Promise<string | null | undefined>) | null = null;
     const router = createTasksRouter(makeCtx(db, []), undefined, {
-      realignForChecks: async () => ({ ok: true, note: null, commit: "bbbbbbb2" }),
+      realignForChecks: realign,
       nodeDeliveryCheckout: async () => ({
         cwd,
         head: async () => head,
@@ -51,5 +51,14 @@ describe("a node delivery measured before review", () => {
     const red = await measure(task.id);
     expect(typeof red).toBe("string");
     expect(red).toContain("bar");
+  });
+
+  test("a red gate on a merge kept in the worktree says so, and does not ask to merge again", async () => {
+    const { task, measure } = await setup("exit 0", async () => ({ ok: false, kept: true, reason: "gates:fast (exit 1): check:bloat" }));
+    expect(typeof await measure(task.id)).toBe("string");
+    const said = (db.query("SELECT content FROM task_comments WHERE task_id = ?").all(task.id) as { content: string }[]).map((c) => c.content).join("\n");
+    expect(said).toContain("Main fuso nel ramo");
+    expect(said).toContain("check:bloat");
+    expect(said).not.toContain("git merge origin/main");
   });
 });
