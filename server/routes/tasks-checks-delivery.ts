@@ -518,9 +518,13 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
         try { svc.addComment({ taskId, author: "system", kind: "service", content: `Riallineamento su main non misurato, check partiti sul ramo com'è: ${re.reason}` }); } // allow-italian: board notes are written in Italian like every other service comment
         catch { /* a trace, not the gate */ }
       } else if (!re.ok) {
-        const comment =
-          `**Riallineamento su main fallito, check non partiti**: ${re.reason}. ` + // allow-italian: board notes are written in Italian like every other service comment
-          "Nel worktree fai `git fetch origin && git merge origin/main` (su un nodo il `main` locale è vecchio e non mostra il conflitto), risolvi, committa, poi rimetti in review con update_task(status=\"review\")."; // allow-italian: board notes are written in Italian like every other service comment
+        // A kept merge is not a failed realign: main is already in the worktree,
+        // only the gate is red, so the agent fixes forward without merging again.
+        const comment = re.kept
+          ? `**Main fuso nel ramo, cancello statico rosso, check non partiti**: ${re.reason}. ` + // allow-italian: board notes are written in Italian like every other service comment
+            "La fusione con main è già committata nel tuo worktree: non rifarla. Correggi ciò che il cancello boccia, rilancia i cancelli veloci del progetto, committa, poi rimetti in review con update_task(status=\"review\")." // allow-italian: board notes are written in Italian like every other service comment
+          : `**Riallineamento su main fallito, check non partiti**: ${re.reason}. ` + // allow-italian: board notes are written in Italian like every other service comment
+            "Nel worktree fai `git fetch origin && git merge origin/main` (su un nodo il `main` locale è vecchio e non mostra il conflitto), risolvi, committa, poi rimetti in review con update_task(status=\"review\")."; // allow-italian: board notes are written in Italian like every other service comment
         try {
           svc.recordChecks({
             taskId, state: "fail", commit: null,
