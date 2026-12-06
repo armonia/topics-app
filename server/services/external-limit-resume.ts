@@ -65,9 +65,9 @@ function readTail(file: string): string {
   const start = Math.max(0, size - TAIL_BYTES);
   const fd = openSync(file, "r");
   try {
-    const buf = Buffer.alloc(size - start);
-    readSync(fd, buf, 0, buf.length, start);
-    const text = buf.toString("utf8");
+    const chunk = Buffer.alloc(size - start);
+    readSync(fd, chunk, 0, chunk.length, start);
+    const text = chunk.toString("utf8");
     return start > 0 ? text.slice(text.indexOf("\n") + 1) : text;
   } finally {
     closeSync(fd);
