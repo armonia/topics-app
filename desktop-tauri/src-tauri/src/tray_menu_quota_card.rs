@@ -13,6 +13,8 @@ pub struct Meter {
     pub reset: String,
     pub mark: Option<f32>,
     pub level: u32,
+    /// The window is not live (the hub's `mut` tone: a switched-off subscription, a stale reading): a grey bar.
+    pub muted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -27,6 +29,10 @@ pub struct Minor {
     pub level: u32,
     /// A row that is one sentence across the card (the pace), in place of label, value and note.
     pub whole: String,
+    /// The note is a warning (an API credit about to expire): it takes the row's colour instead of grey.
+    pub alert: bool,
+    /// The note is the date a credit renews on: it says «si rinnova» when there is room, the refresh arrow when not. allow-italian: quoted card wording
+    pub renews: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -40,6 +46,8 @@ pub struct QuotaCard {
     pub state_level: u32,
     /// System symbol of a state that has no pace dial (shield, cross...).
     pub state_icon: String,
+    /// The subscription is off or expired: the state is said in grey, not in a traffic-light colour.
+    pub state_muted: bool,
     /// Needle of the pace dial (0..2), when the pace is measured.
     pub needle: Option<f32>,
     pub five_hour: Option<Meter>,
@@ -62,6 +70,7 @@ fn meter_of(w: &Value, label: &str) -> Meter {
         reset: s(w, "reset").into(),
         mark: num(w, "mark").map(|m| m as f32),
         level: level_of_tone(s(w, "tone")),
+        muted: s(w, "tone") == "mut",
     }
 }
 
@@ -94,6 +103,91 @@ fn minor_of(label: &str, v: &Value) -> Option<Minor> {
     Some(Minor { icon: quota_symbol(s(v, "icon")).into(), reset: v.get("reset").and_then(Value::as_bool).unwrap_or(false), label: label.into(), value: text_of(v, "value"), right: text_of(v, "right"), level: level_of_tone(s(v, "tone")), ..Default::default() })
 }
 
+/// Dollars to the cent, Italian style: «$199,85», «$200» when there are no cents. Never rounded to the dollar: a
+/// credit with 15 cents spent is not «$200».
+pub(crate) fn money(v: f64) -> String {
+    let cents = (v * 100.0).round() as i64;
+    if cents % 100 == 0 { format!("${}", cents / 100) } else { format!("${},{:02}", cents / 100, (cents % 100).abs()) }
+}
+
+/// The API credit row. The figure is always what is left («$199,85»): the hub's value is what was spent out of
+/// the grant, and one card next to another must not read one as the other. A credit that renews (`reset`) is a
+/// renewal date whatever `expiring` says; one that ends without renewing and is near its end (`expiring`, within
+/// 7 days) reads as a warning: warn level, the note «scade gio 17/12» in the warning colour, no refresh arrow. allow-italian: quoted card wording
+fn api_minor(v: &Value) -> Option<Minor> {
+    let mut m = minor_of(s(v, "label"), v)?;
+    if let Some(left) = num(v, "left") {
+        m.value = money(left);
+    }
+    let day = num(v, "expiresAt").map(|at| crate::tray_menu_clock::day_date(at as i64, crate::tray_menu_clock::local_offset_secs()));
+    if m.reset {
+        m.renews = true;
+        if let Some(day) = day {
+            m.right = day;
+        }
+        return Some(m);
+    }
+    if v.get("expiring").and_then(Value::as_bool) == Some(true) {
+        m.level = m.level.max(1);
+        m.alert = true;
+        // the day of the end from `expiresAt`, with its day word; without it the hub's «scade DD/MM» as it is allow-italian: quoted hub wording
+        if let Some(day) = day {
+            m.right = format!("scade {day}");
+        } else if !m.right.starts_with("scade") && !m.right.is_empty() {
+            m.right = format!("scade {}", m.right);
+        }
+    }
+    Some(m)
+}
+
+/// The room of a sentence across a card (a row with no label), at the panel's card width.
+pub(crate) fn card_inner_w() -> f32 {
+    (MENU_W - 2.0 * PAD - Q_GAP * (Q_COLS as f32 - 1.0)) / Q_COLS as f32 - 2.0 * Q_INSET
+}
+
+/// A sentence row across the card, at the size it fits: half points down to 9, then cut at its end.
+pub(crate) fn whole_fit(text: &str, room: f32) -> (String, f32) {
+    for size in [10.5_f32, 10.0, 9.5, 9.0] {
+        if Pic::text_w(Face::SansRegular, text, size) <= room {
+            return (text.into(), size);
+        }
+    }
+    (Pic::fit(Face::SansRegular, text, 9.0, room.max(0.0)), 9.0)
+}
+
+/// The sentence of a subscription as rows under the card: one row when it fits at 9.5 pt, else one row per clause
+/// («Abbonamento attivo» and «Scadenza non nota»), each starting with a capital. allow-italian: quoted hub wording
+fn say_rows(say: &str, icon: &str) -> Vec<Minor> {
+    let room = card_inner_w() - 15.0;
+    let parts: Vec<String> = if Pic::text_w(Face::SansRegular, say, 9.5) <= room {
+        vec![say.to_string()]
+    } else {
+        say.split(", ").map(capitalized).filter(|p| !p.is_empty()).collect()
+    };
+    parts.into_iter().map(|whole| Minor { icon: icon.into(), whole, ..Default::default() }).collect()
+}
+
+fn capitalized(text: &str) -> String {
+    let mut chars = text.trim().chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}
+
+/// An account whose subscription is off or expired: what the card says in place of its state, split on «: » so the
+/// state line keeps the short head (since when it is off) and the reason gets a row of its own.
+fn subscription_say(a: &Value) -> Option<(String, String, &'static str)> {
+    let sub = a.get("subscription").filter(|x| !x.is_null())?;
+    let state = s(sub, "state");
+    let icon = match state {
+        "expired" => "xmark.circle",
+        "off" => "pause.circle",
+        _ => return None,
+    };
+    let say = s(sub, "say").trim();
+    let say = if !say.is_empty() { say } else if state == "expired" { "Abbonamento scaduto" } else { "Spento" };
+    let (head, tail) = say.split_once(": ").unwrap_or((say, ""));
+    Some((head.trim().to_string(), capitalized(tail), icon))
+}
+
 /// One card per account of `/api/board`: usable first, spent ones last.
 pub fn quota_cards(body: &str) -> Vec<QuotaCard> {
     let v: Value = serde_json::from_str(body).unwrap_or(Value::Null);
@@ -101,9 +195,11 @@ pub fn quota_cards(body: &str) -> Vec<QuotaCard> {
         let wins = a.get("windows").and_then(Value::as_array).cloned().unwrap_or_default();
         let win = |k: &str| wins.iter().find(|w| s(w, "key") == k);
         let st = a.get("state").cloned().unwrap_or(Value::Null);
+        let off = subscription_say(a);
         let mut minors: Vec<Minor> = Vec::new();
         minors.extend(a.get("plan").and_then(|x| minor_of(s(x, "label").trim().is_empty().then_some("Piano").unwrap_or(s(x, "label")), x)));
-        if let Some(e) = a.get("end").filter(|e| !e.is_null()) {
+        // a switched-off subscription has no pace: no forecast of its end, no «Ritmo» row allow-italian: quoted card wording
+        if let Some(e) = a.get("end").filter(|e| !e.is_null() && off.is_none()) {
             minors.push(Minor { icon: "clock".into(), reset: false, label: "Finisce".into(), value: s(e, "text").into(), right: String::new(), level: level_of_tone(s(e, "tone")), ..Default::default() });
         }
         if let Some(t) = a.get("tokens").filter(|t| !t.is_null()) {
@@ -112,7 +208,7 @@ pub fn quota_cards(body: &str) -> Vec<QuotaCard> {
         for w in wins.iter().filter(|w| s(w, "key") != "5h" && s(w, "key") != "week") {
             // the 24 hour window is a pace, not a share: how many times the sustainable one the account runs at
             if s(w, "key") == "day" {
-                if let Some(ratio) = a.get("gauge").and_then(|g| num(g, "day")) {
+                if let Some(ratio) = a.get("gauge").and_then(|g| num(g, "day")).filter(|_| off.is_none()) {
                     minors.push(Minor { icon: "waveform.path.ecg".into(), whole: format!("Ritmo: {}× il sostenibile", ratio_text(ratio)), level: level_of_tone(s(w, "tone")), ..Default::default() });
                 }
                 continue;
@@ -131,20 +227,37 @@ pub fn quota_cards(body: &str) -> Vec<QuotaCard> {
         if let Some(b) = a.get("bonus").filter(|b| !b.is_null()) {
             minors.push(Minor { icon: "gift".into(), reset: false, label: "Bonus".into(), value: format!("${}", num(b, "left").unwrap_or(0.0).round() as i64), right: s(b, "renews").into(), level: 0, ..Default::default() });
         }
-        minors.extend(a.get("api").and_then(|x| minor_of(s(x, "label"), x)));
-        let dial = st.get("dial").and_then(Value::as_bool).unwrap_or(false);
+        minors.extend(a.get("api").and_then(api_minor));
+        if let Some((_, reason, icon)) = off.as_ref().filter(|o| !o.1.is_empty()) {
+            minors.insert(0, Minor { icon: (*icon).into(), whole: reason.clone(), ..Default::default() });
+        }
+        // a live subscription that says something about itself («Abbonamento attivo, scadenza non nota») says it under allow-italian: quoted hub wording
+        // the meters too, as a switched-off one does
+        let live_say = a.get("subscription").filter(|x| s(x, "state") == "active").map(|x| s(x, "say").trim()).filter(|x| !x.is_empty());
+        if let Some(say) = live_say {
+            for (i, row) in say_rows(say, "checkmark.circle").into_iter().enumerate() {
+                minors.insert(i, row);
+            }
+        }
+        let dial = off.is_none() && st.get("dial").and_then(Value::as_bool).unwrap_or(false);
         QuotaCard {
             provider: s(a, "provider").into(),
             provider_name: s(a, "providerName").into(),
             who: Some(s(a, "email")).filter(|e| !e.is_empty()).unwrap_or(s(a, "name")).into(),
             used: num(a, "used").unwrap_or(0.0) as f32,
-            state: s(&st, "text").into(),
-            state_level: level_of_tone(s(&st, "tone")),
-            state_icon: Some(s(&st, "icon")).filter(|i| !i.is_empty()).map(|i| quota_symbol(i).to_string()).unwrap_or_default(),
+            state: off.as_ref().map_or_else(|| s(&st, "text").to_string(), |o| o.0.clone()),
+            state_level: if off.is_some() { 0 } else { level_of_tone(s(&st, "tone")) },
+            state_icon: match &off {
+                Some((_, _, icon)) => (*icon).to_string(),
+                None => Some(s(&st, "icon")).filter(|i| !i.is_empty()).map(|i| quota_symbol(i).to_string()).unwrap_or_default(),
+            },
+            state_muted: off.is_some(),
             needle: if dial { a.get("gauge").and_then(|g| num(g, "needle")).map(|n| n as f32) } else { None },
-            five_hour: win("5h").map(|w| meter_of(w, "5 ore")),
+            // a switched-off subscription has no live window, whatever tone the hub gave it, and no mark of the time
+            // gone by: the week it marks is not running
+            five_hour: win("5h").map(|w| meter_of(w, "5 ore")).map(|m| if off.is_some() { Meter { muted: true, mark: None, ..m } } else { m }),
             five_say: a.get("fiveHour").filter(|f| s(f, "state") != "ok").map(|f| s(f, "say").trim().to_string()).unwrap_or_default(),
-            week: win("week").map(|w| meter_of(w, "7 giorni")),
+            week: win("week").map(|w| meter_of(w, "7 giorni")).map(|m| if off.is_some() { Meter { muted: true, mark: None, ..m } } else { m }),
             minors,
         }
     }).collect();
@@ -156,7 +269,7 @@ const Q_COLS: usize = 3;
 const Q_GAP: f32 = 8.0;
 const Q_INSET: f32 = 9.0;
 const METER_H: f32 = 27.0;
-/// A meter with no reading is its line alone: a grey bar under «nessun limite» or a dash would only be height.
+/// A meter with no reading is its line alone: a grey bar under «nessun limite» or a dash would only be height. allow-italian: quoted hub wording
 const METER_LINE_H: f32 = 17.0;
 const MINOR_H: f32 = 16.0;
 /// Where a card's values begin, from the card's inner left edge: the minor rows' values and the meters' percentages.
@@ -214,34 +327,81 @@ pub(crate) fn say_fit(text: &str, room: f32) -> (String, f32) {
     (Pic::fit(Face::SansRegular, text, 9.0, room.max(0.0)), 9.0)
 }
 
+/// The bar of a window that is not live: the system grey, neither green nor red.
+const MUTED_BAR: [u8; 3] = [142, 142, 147];
+
+/// How a meter's line is set in `w`: the label, the size of the percentage, the reset with its size and arrow.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct MeterFit {
+    pub label: String,
+    pub pct_pt: f32,
+    pub reset: String,
+    pub reset_pt: f32,
+    pub arrow: bool,
+}
+
+/// The short form of a meter's label, used only when the reset would not fit whole beside the long one.
+fn short_label(label: &str) -> &str {
+    match label {
+        "7 giorni" => "7 g",
+        "5 ore" => "5 h",
+        other => other,
+    }
+}
+
+/// The reset is never cut: day and time are read whole. In order it gives up the refresh arrow and half points of
+/// its size, then the percentage shrinks («100%» is the widest), then the label takes its short form («7 g», the
+/// hub's own), and only then the day word goes when the rest is still a date («mer 09/12 05:00» to «09/12 05:00», allow-italian: quoted card wording
+/// never «dom 10:00» to «10:00»). Only past all of that, which a card of the panel never reaches, is the text cut.
+pub(crate) fn meter_fit(label: &str, pct: &str, reset: &str, w: f32) -> MeterFit {
+    if reset.is_empty() {
+        return MeterFit { label: label.into(), pct_pt: 14.0, reset: String::new(), reset_pt: 10.5, arrow: false };
+    }
+    let no_day = reset.split_once(' ').map(|(_, rest)| rest).filter(|rest| rest.contains('/'));
+    let texts: Vec<&str> = std::iter::once(reset).chain(no_day).collect();
+    let head = |lab: &str, pct_pt: f32| Pic::text_w(Face::SansRegular, lab, 11.0) + 6.0 + Pic::text_w(Face::MonoBold, pct, pct_pt) + 8.0;
+    for text in &texts {
+        for lab in [label, short_label(label)] {
+            for pct_pt in [14.0_f32, 12.0] {
+                for (size, arrow) in [(10.5_f32, true), (10.5, false), (10.0, false), (9.5, false), (9.0, false)] {
+                    if head(lab, pct_pt) + Pic::text_w(Face::Mono, text, size) + if arrow { 12.0 } else { 0.0 } <= w {
+                        return MeterFit { label: lab.into(), pct_pt, reset: text.to_string(), reset_pt: size, arrow };
+                    }
+                }
+            }
+        }
+    }
+    let lab = short_label(label);
+    let last = texts.last().copied().unwrap_or(reset);
+    MeterFit { label: lab.into(), pct_pt: 12.0, reset: Pic::fit(Face::Mono, last, 9.0, (w - head(lab, 12.0)).max(0.0)), reset_pt: 9.0, arrow: false }
+}
+
 fn draw_meter(pic: &mut Pic, m: &Option<Meter>, say: &str, label: &str, x: f32, y: f32, w: f32, p: Palette) {
     let a = if m.is_some() { 1.0 } else { 0.45 };
     let used = m.as_ref().map_or(0.0, |m| m.used);
     let l1 = y + 11.0;
-    // the label says what the share is of; the percentage follows it, the time of the reset ends the line
-    let lw = pic.text(Face::SansRegular, label, x, l1, 11.0, p.fg, p.dim * a);
-    let px = x + lw + 6.0;
     // no reading and a sentence from the hub: the sentence says why, in place of the dash
     let said = m.is_none() && !say.is_empty();
     let pct = m.as_ref().map_or(if said { String::new() } else { "—".to_string() }, |m| format!("{}%", m.used.round() as i64));
-    let pw = pic.text(Face::MonoBold, &pct, px, l1 + 1.0, 14.0, p.fg, a);
+    let fit = meter_fit(label, &pct, m.as_ref().map_or("", |m| m.reset.as_str()), w);
+    // the label says what the share is of; the percentage follows it, the time of the reset ends the line
+    let lw = pic.text(Face::SansRegular, &fit.label, x, l1, 11.0, p.fg, p.dim * a);
+    let px = x + lw + 6.0;
+    pic.text(Face::MonoBold, &pct, px, l1 + 1.0, fit.pct_pt, p.fg, a);
     if said {
         let (text, size) = say_fit(say, x + w - px);
         let sw = Pic::text_w(Face::SansRegular, &text, size);
         pic.text(Face::SansRegular, &text, x + w - sw, l1, size, p.fg, p.dim);
     }
-    if let Some(m) = m.as_ref().filter(|m| !m.reset.is_empty()) {
-        // the time of the reset is never cut: it shrinks, loses its refresh arrow, then its day word
-        let room = x + w - (px + pw + 8.0);
-        let (text, size, arrow) = fit_note(&m.reset, room, true, 10.5);
-        let rw = Pic::text_w(Face::Mono, &text, size);
-        pic.text(Face::Mono, &text, x + w - rw, l1, size, p.fg, p.dim);
-        if let (true, Some(mask)) = (arrow, system_symbol("arrow.clockwise")) {
+    if !fit.reset.is_empty() {
+        let rw = Pic::text_w(Face::Mono, &fit.reset, fit.reset_pt);
+        pic.text(Face::Mono, &fit.reset, x + w - rw, l1, fit.reset_pt, p.fg, p.dim);
+        if let (true, Some(mask)) = (fit.arrow, system_symbol("arrow.clockwise")) {
             pic.mask(x + w - rw - 12.0, l1 - 9.0, 9.0, &mask, p.fg, p.dim);
         }
     }
     if let Some(m) = m {
-        pic.bar(x, y + 22.0, w, used, m.mark, tone(m.level), p);
+        pic.bar(x, y + 22.0, w, used, m.mark, if m.muted { MUTED_BAR } else { tone(m.level) }, p);
     }
 }
 
@@ -291,24 +451,24 @@ pub(crate) fn state_plan(state: &str, room: f32) -> StatePlan {
     StatePlan::Cut
 }
 
-fn draw_state(pic: &mut Pic, state: &str, x: f32, right: f32, base: f32, color: [u8; 3]) {
+fn draw_state(pic: &mut Pic, state: &str, x: f32, right: f32, base: f32, color: [u8; 3], alpha: f32) {
     let room = right - x;
     match (state_plan(state, room), state.split_once(" → ")) {
         (StatePlan::Whole, _) => {
-            pic.text(Face::Sans, state, x, base, 11.5, color, 1.0);
+            pic.text(Face::Sans, state, x, base, 11.5, color, alpha);
         }
         (StatePlan::Split(hs, ts), Some((head, tail))) => {
             let tail = format!("→ {tail}");
-            pic.text(Face::Sans, head, x, base, hs, color, 1.0);
-            pic.text(Face::SansRegular, &tail, right - Pic::text_w(Face::SansRegular, &tail, ts), base, ts, color, 1.0);
+            pic.text(Face::Sans, head, x, base, hs, color, alpha);
+            pic.text(Face::SansRegular, &tail, right - Pic::text_w(Face::SansRegular, &tail, ts), base, ts, color, alpha);
         }
         _ => {
-            pic.text(Face::Sans, &Pic::fit(Face::Sans, state, 10.5, room), x, base, 10.5, color, 1.0);
+            pic.text(Face::Sans, &Pic::fit(Face::Sans, state, 10.5, room), x, base, 10.5, color, alpha);
         }
     }
 }
 
-fn draw_quota_card(pic: &mut Pic, c: &QuotaCard, who_cap: f32, x: f32, y: f32, w: f32, h: f32, p: Palette) {
+fn draw_quota_card(pic: &mut Pic, c: &QuotaCard, who_cap: f32, short: bool, x: f32, y: f32, w: f32, h: f32, p: Palette) {
     pic.frame(x, y, w, h, p);
     let (ix, iw) = (x + Q_INSET, w - 2.0 * Q_INSET);
     // provider mark: its initial in a capsule, then the account
@@ -327,7 +487,8 @@ fn draw_quota_card(pic: &mut Pic, c: &QuotaCard, who_cap: f32, x: f32, y: f32, w
         pic.text(Face::SansRegular, &line.suffix, ix + 18.0 + ww, ty, line.suffix_size, p.fg, p.dim);
     }
     let sy = y + Q_INSET + 16.0 + 4.0;
-    let st = tone(c.state_level);
+    // an account that is off says so in grey: a green dot would read as «ready»
+    let (st, sa) = if c.state_muted { (p.fg, p.dim) } else { (tone(c.state_level), 1.0) };
     let tx;
     if let Some(n) = c.needle {
         let (gcx, gcy, r) = (ix + 13.0, sy + 17.0, 12.5);
@@ -338,16 +499,17 @@ fn draw_quota_card(pic: &mut Pic, c: &QuotaCard, who_cap: f32, x: f32, y: f32, w
         pic.dot(gcx, gcy, 2.0, st, 1.0);
         tx = ix + 33.0;
     } else if let Some(mask) = Some(&c.state_icon).filter(|i| !i.is_empty()).and_then(|i| system_symbol(i)) {
-        pic.mask(ix, sy + 3.0, 14.0, &mask, st, 1.0);
+        pic.mask(ix, sy + 3.0, 14.0, &mask, st, sa);
         tx = ix + 19.0;
     } else {
-        pic.dot(ix + 6.0, sy + 11.0, 3.5, st, 1.0);
+        pic.dot(ix + 6.0, sy + 11.0, 3.5, st, sa);
         tx = ix + 19.0;
     }
-    draw_state(pic, &c.state, tx, ix + iw, sy + 15.0, st);
+    draw_state(pic, &c.state, tx, ix + iw, sy + 15.0, st, sa);
     let my = sy + 20.0 + 6.0;
-    draw_meter(pic, &c.five_hour, &c.five_say, "5 ore", ix, my, iw, p);
-    draw_meter(pic, &c.week, "", "7 giorni", ix, my + meter_h(&c.five_hour) + 5.0, iw, p);
+    let (five, week) = if short { ("5 h", "7 g") } else { ("5 ore", "7 giorni") };
+    draw_meter(pic, &c.five_hour, &c.five_say, five, ix, my, iw, p);
+    draw_meter(pic, &c.week, "", week, ix, my + meter_h(&c.five_hour) + 5.0, iw, p);
     if c.minors.is_empty() {
         return;
     }
@@ -360,31 +522,168 @@ fn draw_quota_card(pic: &mut Pic, c: &QuotaCard, who_cap: f32, x: f32, y: f32, w
         }
         if !m.whole.is_empty() {
             let c = if m.level > 0 { tone(m.level) } else { p.fg };
-            pic.text(Face::SansRegular, &Pic::fit(Face::SansRegular, &m.whole, 10.5, iw - 15.0), ix + 15.0, base, 10.5, c, if m.level > 0 { 1.0 } else { p.dim });
+            let (text, size) = whole_fit(&m.whole, iw - 15.0);
+            pic.text(Face::SansRegular, &text, ix + 15.0, base, size, c, if m.level > 0 { 1.0 } else { p.dim });
             yy += MINOR_H;
             continue;
         }
         pic.text(Face::SansRegular, &m.label, ix + 15.0, base, 11.0, p.fg, p.dim);
-        let vx = ix + VALUE_COL;
-        // the value goes down half a point (twice) before the note beside it has to be cut: the date of the API credit
-        // is worth more than the third decimal of a size
-        let note_w = |size: f32| Pic::text_w(Face::Mono, m.right.rsplit(' ').next().unwrap_or(""), size);
-        let value_pt = [(11.0_f32, 10.0_f32), (10.5, 9.5), (10.0, 9.0)].into_iter()
-            .find(|(vs, ns)| ix + iw - (vx + Pic::text_w(Face::Sans, &m.value, *vs) + 6.0) >= note_w(*ns)).map_or(10.0, |(vs, _)| vs);
-        let vw = pic.text(Face::Sans, &Pic::fit(Face::Sans, &m.value, value_pt, iw - 56.0), vx, base, value_pt, if m.level > 0 { tone(m.level) } else { p.fg }, 1.0);
-        let full = ix + iw - (vx + vw + 6.0);
-        if !m.right.is_empty() {
-            // the note ends on the right margin and is whole: it shrinks, loses its refresh arrow (the date beside it
-            // says it is a time of renewal), then its first word («sost.», «ieri») before it is ever cut
-            let (text, size, arrow) = fit_note(&m.right, full, m.reset, 10.0);
-            let rw = Pic::text_w(Face::Mono, &text, size);
-            pic.text(Face::Mono, &text, ix + iw - rw, base, size, p.fg, p.dim);
+        let f = minor_fit(m, iw);
+        pic.text(Face::Sans, &f.value, ix + f.value_x, base, f.value_pt, if m.level > 0 { tone(m.level) } else { p.fg }, 1.0);
+        if !f.note.is_empty() {
+            let (text, size, arrow) = (f.note, f.note_pt, f.arrow);
+            let rw = Pic::text_w(f.note_face, &text, size);
+            let (ink, a) = if m.alert && m.level > 0 { (tone(m.level), 1.0) } else { (p.fg, p.dim) };
+            pic.text(f.note_face, &text, ix + iw - rw, base, size, ink, a);
             if let (true, Some(mask)) = (arrow, system_symbol("arrow.clockwise")) {
                 pic.mask(ix + iw - rw - 12.0, base - 9.0, 9.0, &mask, p.fg, p.dim);
             }
         }
         yy += MINOR_H;
     }
+}
+
+/// How a minor row is set in a card `iw` wide: the value and its size, the note, its size and its arrow.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct MinorFit {
+    pub value: String,
+    pub value_pt: f32,
+    /// Where the value starts, from the card's inner left edge: the values' column, or just after a short label
+    /// when that is what keeps a date and a time whole.
+    pub value_x: f32,
+    /// Mono for a figure or a time; a warning is words, set in the regular face, which is narrower.
+    pub note_face: Face,
+    pub note: String,
+    pub note_pt: f32,
+    pub arrow: bool,
+}
+
+pub(crate) fn minor_fit(m: &Minor, iw: f32) -> MinorFit {
+    // the value goes down half a point (twice) before the note beside it has to be cut: the date of the API credit
+    // is worth more than the third decimal of a size. A warning note counts whole: its first word is the warning.
+    let (wanted, note_face) = if m.alert { (m.right.as_str(), Face::SansRegular) } else { (m.right.rsplit(' ').next().unwrap_or(""), Face::Mono) };
+    let room = |vs: f32| iw - (VALUE_COL + Pic::text_w(Face::Sans, &m.value, vs) + 6.0);
+    let value_pt = [(11.0_f32, 10.0_f32), (10.5, 9.5), (10.0, 9.0)].into_iter()
+        .find(|(vs, ns)| room(*vs) >= Pic::text_w(note_face, wanted, *ns)).map_or(10.0, |(vs, _)| vs);
+    let value = Pic::fit(Face::Sans, &m.value, value_pt, iw - VALUE_COL);
+    let full = iw - (VALUE_COL + Pic::text_w(Face::Sans, &value, value_pt) + 6.0);
+    if m.right.is_empty() {
+        return MinorFit { value, value_pt, value_x: VALUE_COL, note_face, note: String::new(), note_pt: 10.0, arrow: false };
+    }
+    if m.alert {
+        // a warning shrinks, its value leaves the column for the end of a short label («API»), then the day word goes
+        // («scade gio 17/12» to «scade 17/12»); as the last resort it is cut at its end, never losing its first word allow-italian: quoted card wording
+        let texts: Vec<String> = std::iter::once(m.right.clone()).chain(crate::tray_menu_clock::without_day(&m.right)).collect();
+        if let Some(f) = words_fit(m, iw, &texts, &value_columns(m)) {
+            return f;
+        }
+        let (note, note_pt) = say_fit(&m.right, full);
+        return MinorFit { value, value_pt, value_x: VALUE_COL, note_face, note, note_pt, arrow: false };
+    }
+    if m.renews {
+        // a renewal says so in words when they fit beside the value in its column; else the date with its refresh
+        // arrow, which on these cards means the same, as the plan's row shows
+        let date = crate::tray_menu_clock::without_day(&m.right).unwrap_or_else(|| m.right.clone());
+        let texts: Vec<String> = if date != m.right { vec![format!("si rinnova {}", m.right), format!("si rinnova il {date}")] } else { vec![format!("si rinnova il {date}")] };
+        if let Some(f) = words_fit(m, iw, &texts, &[VALUE_COL]) {
+            return f;
+        }
+        // the arrow is what tells a renewal from an end: it stays, the day word goes first
+        if let Some(f) = date_fit(m, iw, true) {
+            return f;
+        }
+    }
+    // words with no figure («nessun credito») never lose their first word, which may be the one that says no: allow-italian: quoted hub wording
+    // mono, then the narrower regular face, then the short form of a «no» («nessuno»), and only then a cut at the end allow-italian: quoted card wording
+    if !m.right.chars().any(|c| c.is_ascii_digit()) {
+        for (face, size) in [(Face::Mono, 10.0_f32), (Face::Mono, 9.5), (Face::Mono, 9.0), (Face::SansRegular, 10.0), (Face::SansRegular, 9.5), (Face::SansRegular, 9.0)] {
+            if Pic::text_w(face, &m.right, size) <= full {
+                return MinorFit { value, value_pt, value_x: VALUE_COL, note_face: face, note: m.right.clone(), note_pt: size, arrow: false };
+            }
+        }
+        if let Some(short) = negation_short(&m.right) {
+            let size = [10.0_f32, 9.5, 9.0].into_iter().find(|s| Pic::text_w(Face::Mono, short, *s) <= full).unwrap_or(9.0);
+            return MinorFit { value, value_pt, value_x: VALUE_COL, note_face: Face::Mono, note: short.into(), note_pt: size, arrow: false };
+        }
+        return MinorFit { value, value_pt, value_x: VALUE_COL, note_face: Face::SansRegular, note: Pic::fit(Face::SansRegular, &m.right, 9.0, full.max(0.0)), note_pt: 9.0, arrow: false };
+    }
+    // the note ends on the right margin and is whole: it shrinks, loses its refresh arrow (the date beside it
+    // says it is a time of renewal), then its first word («sost.», «ieri») before it is ever cut allow-italian: quoted card wording
+    if m.right.contains('/') {
+        if let Some(f) = date_fit(m, iw, false) {
+            return f;
+        }
+    }
+    let (note, note_pt, arrow) = fit_note(&m.right, full, m.reset, 10.0);
+    MinorFit { value, value_pt, value_x: VALUE_COL, note_face, note, note_pt, arrow }
+}
+
+/// A note that carries a date («gio 10/12 00:00», the reset of a model's week) is read with its day and time whole,
+/// as the meters' resets are. In order it gives up the refresh arrow and half points of its size, then the value
+/// shrinks, then the day word goes when the rest is still a date, then the value leaves its column for the end of a
+/// short label («Fable»). `None` when none of that fits: the caller cuts as before. With `arrow_only` the refresh allow-italian: quoted card wording
+/// arrow is never given up (a renewal reads as one only by it).
+fn date_fit(m: &Minor, iw: f32, arrow_only: bool) -> Option<MinorFit> {
+    let no_day = m.right.split_once(' ').map(|(_, rest)| rest).filter(|rest| rest.contains('/'));
+    let texts: Vec<&str> = std::iter::once(m.right.as_str()).chain(no_day).collect();
+    // the day word is the last thing to go: the value leaves its column first
+    for text in &texts {
+        for value_x in value_columns(m) {
+            for value_pt in [11.0_f32, 10.5, 10.0, 9.5] {
+                let room = iw - (value_x + Pic::text_w(Face::Sans, &m.value, value_pt) + 6.0);
+                for (note_pt, arrow) in [(10.0_f32, true), (10.0, false), (9.5, false), (9.0, false)] {
+                    if (arrow && !m.reset) || (arrow_only && !arrow) {
+                        continue;
+                    }
+                    if Pic::text_w(Face::Mono, text, note_pt) + if arrow { 12.0 } else { 0.0 } <= room {
+                        return Some(MinorFit { value: m.value.clone(), value_pt, value_x, note_face: Face::Mono, note: text.to_string(), note_pt, arrow });
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Where a row's value may start: its column, and just after a short label when that is left of the column.
+fn value_columns(m: &Minor) -> Vec<f32> {
+    let pulled = (15.0 + Pic::text_w(Face::SansRegular, &m.label, 11.0) + 6.0).min(VALUE_COL);
+    if pulled < VALUE_COL { vec![VALUE_COL, pulled] } else { vec![VALUE_COL] }
+}
+
+/// A note in words (a warning, a renewal) set whole in the regular face: the first of `texts` that fits, in the
+/// first of `columns` that makes room, the note going down half points before the value does.
+fn words_fit(m: &Minor, iw: f32, texts: &[String], columns: &[f32]) -> Option<MinorFit> {
+    for text in texts {
+        for &value_x in columns {
+            for value_pt in [11.0_f32, 10.5, 10.0, 9.5] {
+                let room = iw - (value_x + Pic::text_w(Face::Sans, &m.value, value_pt) + 6.0);
+                for note_pt in [10.0_f32, 9.5, 9.0] {
+                    if Pic::text_w(Face::SansRegular, text, note_pt) <= room {
+                        return Some(MinorFit { value: m.value.clone(), value_pt, value_x, note_face: Face::SansRegular, note: text.clone(), note_pt, arrow: false });
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// The one word that keeps the sense of a «no» note: «nessun credito» reads «nessuno», not «credito». allow-italian: quoted hub wording
+fn negation_short(text: &str) -> Option<&'static str> {
+    match text.split_whitespace().next()?.to_lowercase().as_str() {
+        "nessun" | "nessuno" => Some("nessuno"),
+        "nessuna" => Some("nessuna"),
+        _ => None,
+    }
+}
+
+/// The meters of the panel are named one way: when one of them needs the short label («7 g») to keep its reset allow-italian: quoted card wording
+/// whole with its day, all of them take it, so the cards read alike.
+pub(crate) fn short_meter_labels(cards: &[QuotaCard], iw: f32) -> bool {
+    cards.iter().flat_map(|c| [(&c.five_hour, "5 ore"), (&c.week, "7 giorni")]).any(|(m, label)| {
+        m.as_ref().is_some_and(|m| meter_fit(label, &format!("{}%", m.used.round() as i64), &m.reset, iw).label != label)
+    })
 }
 
 /// Three cards per row, one per account. None when there is no account to show.
@@ -398,12 +697,17 @@ pub fn draw_quota_panel(cards: &[QuotaCard], p: Palette) -> Option<Pic> {
     let total: f32 = 4.0 + heights.iter().map(|h| h + Q_GAP).sum::<f32>();
     let mut pic = Pic::new(MENU_W, total);
     let who_cap = cards.iter().map(|c| who_line(&c.who, &c.provider_name, cw - 2.0 * Q_INSET - 18.0).size).fold(11.5, f32::min);
+    let short = short_meter_labels(cards, cw - 2.0 * Q_INSET);
     let mut y = 4.0;
     for (r, row) in rows.iter().enumerate() {
         for (i, c) in row.iter().enumerate() {
-            draw_quota_card(&mut pic, c, who_cap, PAD + i as f32 * (cw + Q_GAP), y, cw, heights[r], p);
+            draw_quota_card(&mut pic, c, who_cap, short, PAD + i as f32 * (cw + Q_GAP), y, cw, heights[r], p);
         }
         y += heights[r] + Q_GAP;
     }
     Some(pic)
 }
+
+#[cfg(test)]
+#[path = "tray_menu_quota_card_tests.rs"]
+mod tests;
