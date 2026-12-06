@@ -2,13 +2,14 @@
  * The card of a Claude account of the proxy in «Account e quote»
  * (hub-smistamento, HUBBR-10 and HUBBR-11), with the proxy's commands: use
  * this one, priority up and down, its own cap, renew the token, on and off,
- * remove. Under the bars what the hub's page also drew: the window's
+ * archive (the hub keeps its login aside, and a restore brings it back).
+ * Under the bars what the hub's page also drew: the window's
  * attribution (through the proxy or outside it) and trend, the pace dial and
  * the forecast, the 24 hours and the per-model windows, the bonus, the login
  * and who spent the last 24 hours.
  */
 import { useRef, useState } from 'react';
-import { ArrowDown, ArrowLeftRight, ArrowUp, Gauge, LogIn, Minus, MoreHorizontal, Plus, Power, RefreshCw, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { Archive, ArrowDown, ArrowLeftRight, ArrowUp, Gauge, LogIn, Minus, MoreHorizontal, Plus, Power, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { useConfirm } from '../../hooks/useConfirm';
 import { Menu } from '../Shared/Menu';
@@ -17,7 +18,7 @@ import { capInput, weekElapsedPct, type AccountCommand, type ClaudeAccount, type
 import type { AccountTrail, BoardAccount } from '../../lib/accountInsights';
 import { BUTTON, Bar, CHIP, CHIP_TONE, CardHead, CardShell, ICON_BUTTON, MenuItem, type Run, type Tr } from './accountCardParts';
 import type { Clock } from './useAccountClock';
-import { AccessAndSpend, BoardExtras, TrailLegend, WindowTrail } from './AccountInsights';
+import { AccessAndSpend, ApiCredit, BoardExtras, TrailLegend, WindowTrail } from './AccountInsights';
 
 /** The priority's own steps: smaller than a command button, beside the number. */
 const STEP_BUTTON = 'inline-flex h-5 w-5 items-center justify-center rounded-xs border border-app-border-light bg-elevated text-app-text-secondary hover:bg-app-hover hover:text-app-text disabled:opacity-50 coarse:h-8 coarse:w-8';
@@ -53,10 +54,10 @@ export function ClaudeCard({ account: a, trail, readAt, board, money, run, clock
   const caption = a.state === 'in-use' || a.state === 'ready' ? reset : [tr(`accounts.caption.${a.state}`), reset].filter(Boolean).join(' ');
   const notes = accountNotes(a, tr, clock);
 
-  const remove = async () => {
+  const archive = async () => {
     setMenu(false);
-    const yes = await confirm({ title: tr('accounts.remove.title', { name: a.label }), body: tr('accounts.remove.body'), confirmLabel: tr('accounts.remove.confirm') });
-    if (yes) await act({ kind: 'remove', name: a.name });
+    const yes = await confirm({ title: tr('accounts.archive.title', { name: a.label }), body: tr('accounts.archive.body'), confirmLabel: tr('accounts.archive.confirm') });
+    if (yes) await act({ kind: 'archive', name: a.name });
   };
 
   return (
@@ -78,6 +79,8 @@ export function ClaudeCard({ account: a, trail, readAt, board, money, run, clock
       {board && <BoardExtras board={board} />}
       {!a.fiveH && !a.week && <div className="mt-1 text-app-text-secondary" data-testid="account-no-windows">{tr(a.dormant ? 'accounts.dormant' : 'accounts.noLimits')}</div>}
       <div className={`mb-2.25 mt-1 min-h-4.25 leading-snug tabular-nums ${a.state === 'expired' ? DANGER_TEXT : 'text-app-text-secondary'}`} data-testid="account-caption">{caption}</div>
+      {/* The credit is a reserve beside the plan: after the window's own sentence, not between its forecast and it. */}
+      {board?.api && <ApiCredit credit={board.api} />}
       {notes.map((n) => (
         <div key={n.key} className={`mb-1.5 leading-snug ${n.bad ? DANGER_TEXT : WARNING_TEXT}`} data-testid="account-note" data-note={n.key}>{n.text}</div>
       ))}
@@ -113,7 +116,8 @@ export function ClaudeCard({ account: a, trail, readAt, board, money, run, clock
           <MenuItem icon={SlidersHorizontal} testId="account-cmd-cap" onClick={() => { setMenu(false); setEditCap(true); }}>{tr('accounts.cmd.cap')}</MenuItem>
           <MenuItem icon={LogIn} testId="account-cmd-refresh" onClick={() => void act({ kind: 'refresh', name: a.name })}>{tr('accounts.cmd.refresh')}</MenuItem>
           <MenuItem icon={Power} testId="account-cmd-toggle" onClick={() => void act({ kind: 'enabled', name: a.name, enabled: a.disabled })}>{tr(a.disabled ? 'accounts.cmd.on' : 'accounts.cmd.off')}</MenuItem>
-          <MenuItem icon={Trash2} testId="account-cmd-remove" danger onClick={() => void remove()}>{tr('accounts.cmd.remove')}</MenuItem>
+          {/* The account in use cannot go: the proxy would lose the login it is answering with. */}
+          {!a.active && <MenuItem icon={Archive} testId="account-cmd-archive" danger onClick={() => void archive()}>{tr('accounts.cmd.archive')}</MenuItem>}
         </Menu>
       </div>
       {board && <AccessAndSpend board={board} />}
