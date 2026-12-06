@@ -1030,6 +1030,17 @@ pub(crate) fn run_hub_action(app: &tauri::AppHandle, id: &str) {
                     app.dialog().message("Non è andata: il principale resta dov'è.").title("Nodo principale").blocking_show();
                 }
             }
+            tray_menu::Action::Switchboard { method, path, body } => {
+                let _ = tray_menu::http_send(&tray_menu::switchboard_base(), method, &path, body.as_ref());
+            }
+            tray_menu::Action::ArchiveAccount { name, who, confirm } => {
+                // Archiving takes the account out of rotation: it asks first, like the other actions that remove something.
+                let ok = app.dialog().message(confirm).title("Archivia account").buttons(MessageDialogButtons::OkCancelCustom("Archivia".into(), "Annulla".into())).blocking_show();
+                // The hub refuses the account in use (409): say so instead of leaving the row where it was in silence.
+                if ok && !tray_menu::archive_account(&tray_quota::hub_base(), &name) {
+                    app.dialog().message(format!("{who} non è stato archiviato. Se è l'account in uso, passa prima a un altro.")).title("Archivia account").blocking_show();
+                }
+            }
             tray_menu::Action::OpenUrl(url) => {
                 let _ = std::process::Command::new("open").arg(&url).status();
                 return;
