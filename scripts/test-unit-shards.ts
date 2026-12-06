@@ -470,10 +470,11 @@ export function newEntries(before: ReadonlySet<string>, dir: string): string[] {
  * Entries a self-hosted runner's own system services leave in the real temp
  * folder, not a test: `systemd-private-*` is `PrivateTmp` for a systemd unit
  * (e.g. systemd-timedated), `snap-private-tmp` is the snap equivalent. A
+ * agent CLIs running on the same runner (`cc-socks`, `claude-<uid>`). A
  * closed, name-only list (rule zero): no machine name, and an unlisted entry
  * still fails the check.
  */
-const SYSTEM_TEMP_ENTRY_PATTERNS: readonly RegExp[] = [/^systemd-private-/, /^snap-private-tmp/];
+const SYSTEM_TEMP_ENTRY_PATTERNS: readonly RegExp[] = [/^systemd-private-/, /^snap-private-tmp/, /^cc-socks$/, /^claude-\d+$/];
 
 /** Whether `name` is a known system entry (a CI runner's own service), not a test leak. */
 export function isSystemTempEntry(name: string): boolean {
