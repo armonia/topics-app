@@ -49,6 +49,7 @@
  * size, and even the 400 carries the exact number.
  */
 
+import { droppedNotice, recentUserWords } from "./compaction-user-words";
 import type { Block, AgentMessage } from "./agent-loop";
 import { contextWindowFor } from "../../../shared/context-window";
 import { imageShapeFromBuffer } from "../../services/image-shape";
@@ -466,12 +467,6 @@ export function compactToBudget(
   return compact(messages, { windowTokens: budgetTokens / COMPACT_TO });
 }
 
-/** The notice left on the initial request when turns have been cut away. */
-function droppedNotice(n: number): string {
-  return `\n\n[${n} earlier messages of this conversation were removed to fit the context window. `
-    + `What came before is gone: ask again for anything you need from it.]`;
-}
-
 /**
  * Drops the oldest turns until the conversation fits the target.
  *
@@ -508,7 +503,7 @@ function dropOldest(
     if (messages[i]!.role !== "assistant") continue;
     const dropped = i - 1;
     if (dropped <= 0) continue;
-    const kept: AgentMessage[] = [withNotice(head, dropped), ...messages.slice(i)];
+    const kept: AgentMessage[] = [withNotice(head, dropped, recentUserWords(messages.slice(1, i))), ...messages.slice(i)];
     best = { messages: kept, dropped };
     if (estimateTokens(kept, overhead, ratio) <= target) return best;
   }
@@ -516,8 +511,8 @@ function dropOldest(
 }
 
 /** The initial request with the notice appended. Does not mutate the original. */
-function withNotice(head: AgentMessage, dropped: number): AgentMessage {
-  const notice = droppedNotice(dropped);
+function withNotice(head: AgentMessage, dropped: number, recentUser: string[] = []): AgentMessage {
+  const notice = droppedNotice(dropped, recentUser);
   if (typeof head.content === "string") return { ...head, content: head.content + notice };
   return { ...head, content: [...head.content, { type: "text", text: notice }] };
 }
