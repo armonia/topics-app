@@ -572,6 +572,20 @@ describe("the third review: hours of a parked chain, heavy holds, and what is no
     expect(shared.queueReasonOf(rows[0], shared.buildBatch(rows, { reasonsOnly: true }))?.kind).toBe("parent_idle");
     expect(stuckOf(d)).toEqual([["kid", "parent-idle", 5]]);
   });
+  test("a parent that waits for a person or an event does not make its subtasks parent-idle", () => {
+    const wait = (setup: (d: Database) => void) => {
+      const d = db();
+      card(d, "dad", "backlog", 5 * H);
+      card(d, "kid", "todo", 5 * H); set(d, "kid", { parent_task_id: "dad" });
+      setup(d);
+      return stuckOf(d);
+    };
+    expect(wait(() => {})).toEqual([["kid", "parent-idle", 5]]);
+    expect(wait((d) => set(d, "dad", { dispatch_state: "waiting" }))).toEqual([]);
+    expect(wait((d) => set(d, "dad", { dispatch_state: "needs_input" }))).toEqual([]);
+    expect(wait((d) => set(d, "dad", { assigned_to: "someone" }))).toEqual([]);
+    expect(wait((d) => d.query("INSERT INTO task_comments (id, task_id, author, content, created_at) VALUES ('w', 'dad', 'agent', 'In attesa: la quota', ?)").run(iso(NOW - H)))).toEqual([]);
+  });
 });
 
 describe("proofs voice", () => {
