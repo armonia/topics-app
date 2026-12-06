@@ -89,7 +89,7 @@ export function appSettings(): AppSettingsWire {
       calendarEnabled: null, calendarFeedUrl: null, calendarRefreshMinutes: null,
       calendarHorizonDays: null, browserStoreCacheReapEnabled: null, browserStoreReapEnabled: null,
       browserStoreReapAfterDays: null, firstRunDoneAt: "2026-01-01T00:00:00.000Z",  securityAlertsProjectId: null, topicsCheck: null, scheduledDelivery: null, mailboxes: null,
-      worktreeRoot: null, worktreeMaxPerProject: null, worktreeDiskFloorGb: null, cargoTargetMode: null, gcForeign: null, worktreeAbandonDays: null, claudeWorktreeHooks: null, worktreeQuarantineDays: null, commandMaxMinutes: null, timeZone: null, taskSubagentModel: null, quotaDefaultLimit: null, quotaDefaultUnit: null, ownerNames: null, reservedAskClasses: null, dockCount: null, finishedSeenAfterHours: null,
+      worktreeRoot: null, worktreeMaxPerProject: null, worktreeDiskFloorGb: null, cargoTargetMode: null, gcForeign: null, worktreeAbandonDays: null, claudeWorktreeHooks: null, worktreeQuarantineDays: null, commandMaxMinutes: null, timeZone: null, taskSubagentModel: null, quotaDefaultLimit: null, quotaDefaultUnit: null, ownerNames: null, reservedAskClasses: null, dockCount: null, finishedSeenAfterHours: null, finishedSessionPhrases: null,
     },
   };
 }
