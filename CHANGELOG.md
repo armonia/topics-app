@@ -2,12 +2,25 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.72 — 2026-12-06
+
+### Sotto il cofano
+- Fallback su piano esaurito: la nota «passa a <provider>» sopravvive al cartello di rate-limit e scatta anche sulle chat col provider fissato; test da finalizeStream
+- touched sul nodo dà il verdetto vero: la copia ha il suo commit (dal manifest di offload) e «offload» è un account di servizio (#2557)
+- Agenti nativi: NODE_OPTIONS col preload dei browser nell'ambiente di ogni comando (#2549)
+- touched anche nel WSL del PC: bun si installa la prima volta, devsrv è un account di servizio (#2561)
+
 ## 2.5.71 — 2026-12-06
 
 ### Sotto il cofano
+- Fallback al provider successivo quando il piano è esaurito (usage limit, finestra d'uso, credito)
+- Import dei canali (services/channels) alla revisione 38ab6560 del vecchio repo, senza storia
 - touched esegue i test via offload sul nodo: né gli agenti né il controllo pre-review li fanno più girare sul Mac (#2536)
+- Spec e @covers per il fallback su piano esaurito
 - Cloud Claude: il login di una cartella dedicata si legge anche dal Portachiavi (#2540)
+- parole del dominio del servizio importato in names.allow
 - Anteprima delle card sul nodo via devremote: il server di prova non gira più sul Mac, il Mac fa solo lo screenshot sulla porta del tunnel (#2541)
+- Il nome del vecchio gateway è ammesso nel servizio dei canali importato (strato di compatibilità)
 - Main verde: lo spawn del Portachiavi di #2540 entra nella lista di sync-spawn-scan col suo perché (#2545)
 - touched passa da offload --posix: sceglie offload, il nodo pieno mette in coda invece di uscire 75; il test che mancava a #2536 (#2546)
 

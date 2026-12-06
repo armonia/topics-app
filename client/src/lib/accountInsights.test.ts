@@ -8,7 +8,8 @@
  */
 import { describe, expect, test } from 'bun:test';
 import {
-  attributionVerdict, boardAccountFor, loginBroken, orphanBoardAccounts, readAccountTrails, readBoardAccounts, readProxyHealth,
+  archivedNoteEmail, attributionVerdict, boardAccountFor, loginBroken, orphanBoardAccounts, readAccountTrails, readArchivedAccounts, readBoardAccounts, readProxyHealth,
+  subscriptionEnded,
 } from './accountInsights';
 
 const NOW = 1_800_000_000_000;
@@ -77,5 +78,67 @@ describe('HUBBR-10: accounts and quotas past the bars', () => {
     expect(boardAccountFor(list, 'codex', 'lavoro@example.com')).toBeNull();
     expect(orphanBoardAccounts(list, [{ provider: 'claude', names: ['lavoro@example.com'] }]).map((b) => b.account)).toEqual(['vecchio@example.com']);
     expect(readBoardAccounts({ error: 'down' })).toEqual([]);
+  });
+});
+
+describe('the plan\'s API credit, the subscription and the archive', () => {
+  const board = {
+    accounts: [
+      { provider: 'claude', email: 'uno@example.com', api: { left: 199.85, granted: 200, expiresAt: '2026-12-12T00:00:00Z', daysLeft: 6, expiring: true, hint: 'scade il 12/12' } },
+      { provider: 'claude', email: 'due@example.com', api: { icon: 'key-round', value: '$0', right: 'nessun credito', tone: 'mut' } },
+      { provider: 'muse', name: 'Muse', subscription: { state: 'expired', say: 'Spento dal 05/12: abbonamento scaduto', endsAt: null } },
+      { provider: 'codex', email: 'codex@example.com', subscription: { state: 'paused', say: '?' } },
+      // The hub's monthly tranche: it renews on the date, so it is no warning even if a stale field says so.
+      { provider: 'claude', email: 'tre@example.com', api: { left: 80, granted: 100, expiresAt: '2026-12-17T00:00:00Z', daysLeft: 3, expiring: true, reset: true } },
+      { provider: 'codex', email: 'attivo@example.com', subscription: { state: 'active', say: 'Abbonamento attivo, scadenza non nota', endsAt: null } },
+    ],
+    archived: [
+      { id: 'auto-1-20261205-120000', name: 'auto-1', label: 'vecchio@example.com', archivedAt: 1796500000000 },
+      { name: 'senza-id' },
+      { id: 'removed/auto-4', name: 'auto-4', label: 'claude@example.com', archivedAt: 1795119241972, note: 'Il token risponde da un\'altra organizzazione.' },
+    ],
+  };
+  const list = readBoardAccounts(board);
+
+  test('a credit with something granted, its end as a time and the warning of its last 7 days', () => {
+    expect(list[0].api).toEqual({ left: 199.85, granted: 200, expiresAtMs: Date.parse('2026-12-12T00:00:00Z'), daysLeft: 6, expiring: true, reset: false, hint: 'scade il 12/12' });
+  });
+
+  test('a credit that renews is never one that expires: the band of the credits ending leaves it out', () => {
+    expect(list[4].api).toMatchObject({ left: 80, granted: 100, reset: true, expiring: false });
+  });
+
+  test('the hub\'s «no credit» row is no credit', () => {
+    expect(list[1].api).toBeNull();
+  });
+
+  test('a subscription the hub knows; a state it does not name reads as unknown', () => {
+    expect(list[2].subscription).toEqual({ state: 'expired', say: 'Spento dal 05/12: abbonamento scaduto', endsAtMs: null });
+    expect(list[3].subscription).toBeNull();
+  });
+
+  test('only a subscription switched off or expired is over: active, unknown or no board account is not', () => {
+    expect(subscriptionEnded(list[2])).toBe(true);
+    expect(subscriptionEnded(list[3])).toBe(false);
+    expect(subscriptionEnded(list[5])).toBe(false);
+    expect(subscriptionEnded(null)).toBe(false);
+  });
+
+  test('the archived accounts, only those with an id, with the hub\'s note where it has one; an old hub without the field has none', () => {
+    expect(readArchivedAccounts(board)).toEqual([
+      { id: 'auto-1-20261205-120000', label: 'vecchio@example.com', archivedAtMs: 1796500000000, note: null },
+      { id: 'removed/auto-4', label: 'claude@example.com', archivedAtMs: 1795119241972, note: 'Il token risponde da un\'altra organizzazione.' },
+    ]);
+    expect(readArchivedAccounts({ accounts: [] })).toEqual([]);
+  });
+});
+
+describe('archivedNoteEmail', () => {
+  test('the other email leads, the own label does not count', () => {
+    expect(archivedNoteEmail('auto-4 era etichettato lavoro@example.com ma il token risponde da altro@example.com (befac284).', 'lavoro@example.com')).toBe('altro@example.com');
+  });
+  test('no other email, no line of its own', () => {
+    expect(archivedNoteEmail('tolto a mano il 19/11 da lavoro@example.com', 'Lavoro@Example.com')).toBeNull();
+    expect(archivedNoteEmail(null, 'x@y.io')).toBeNull();
   });
 });
