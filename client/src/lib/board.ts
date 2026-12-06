@@ -1031,6 +1031,8 @@ export interface GlobalSettings {
    */
   agentCostCapCents: number;
   agentCostCapCents24h: number;
+  /** The same 24h limit as value + unit, like a project limit. */
+  agentCostLimit24h?: { value: number; unit: 'currency' };
   /** What the agents have SPENT: the rolling 24h window and the total. Always
    *  read, even with the caps off: they are the reason the counter exists. */
   agentSpendCents24h: number;
@@ -1456,7 +1458,7 @@ export const boardApi = {
       method: 'PATCH',
       body: JSON.stringify({
         ...(patch.perTaskCents !== undefined ? { agentCostCapCents: patch.perTaskCents } : {}),
-        ...(patch.perDayCents !== undefined ? { agentCostCapCents24h: patch.perDayCents } : {}),
+        ...(patch.perDayCents !== undefined ? { agentCostLimit24h: { value: patch.perDayCents, unit: 'currency' as const } } : {}),
       }),
     }),
 };

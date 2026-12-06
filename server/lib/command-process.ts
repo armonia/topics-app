@@ -170,7 +170,8 @@ export function commandArgv(command: string, exitPath: string, stopPath: string,
   const watchdog = seconds
     ? [
       groupListensScript(platform),
-      `( trap '${WATCHDOG_TERM_HANDLER}' TERM; sleep "$6" & _topics_sleep=$!; wait "$_topics_sleep" && { _topics_group_listens || { printf 1 > "$5"; kill -TERM "-$$"; }; } ) &`,
+      // One second per sleep, never the whole limit: a TERM that lands while the watchdog forks its `sleep` can still leave that `sleep` behind (the handler cannot always see its pid), and a limit-long orphan holds the leader's drain, and the exit code of a command that ended at once, for the whole limit. A one-second orphan is gone by the drain's next scan.
+      `( trap '${WATCHDOG_TERM_HANDLER}' TERM; _topics_deadline=$(( $(date +%s) + $6 )); while [ "$(date +%s)" -lt "$_topics_deadline" ]; do sleep 1 & wait "$!"; done; _topics_group_listens || { printf 1 > "$5"; kill -TERM "-$$"; } ) &`,
       "_topics_watchdog=$!",
     ].join("\n")
     : "_topics_watchdog=";
