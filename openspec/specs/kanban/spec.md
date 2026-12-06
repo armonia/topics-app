@@ -6262,3 +6262,12 @@ The fleet summary SHALL attribute processes that sit outside every Topics-owned 
 - **GIVEN** heavy processes outside the Topics trees with a cwd inside a project
 - **WHEN** the fleet is summarized
 - **THEN** `otherByProject` SHALL list that project with their summed cores, MB and process count, and small idle processes SHALL be skipped
+
+### Requirement: KANBAN-REVIEW-ASK-01 - A technical question left by an agent in review goes back to the agent
+
+When an agent delivers to review with a question, a cheap model SHALL classify it. A technical question SHALL send the card back to the agent with the note to decide with its own recommendation, and the card SHALL NOT count as waiting for a person. Only spend, public, real people, login, things to see, irreversible and security questions SHALL stay with the person. An error or a doubt SHALL keep the card with the person.
+
+#### Scenario: technical and personal questions
+- **GIVEN** five technical questions and three that belong to a person
+- **WHEN** each is classified
+- **THEN** the technical ones go back to the agent and the others stay with the person, and a classifier that always answers "person" fails the test
