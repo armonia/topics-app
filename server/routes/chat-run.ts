@@ -1,4 +1,4 @@
-import { adaptEnvelope, type ContextEnvelope, getInlineSentState, getProviderStrategy, inlineScope, markInlineSent, pushSnapshot, rekeyInlineSent } from "../context";
+import { adaptEnvelope, type ContextEnvelope, getInlineSentState, getProviderStrategy, inlineScope, markInlineSent, pushSnapshot, recordTurnTools, rekeyInlineSent } from "../context";
 import { nativeWorkingDir, recallMemoryContext } from "../lib/native-parity";
 import { isKnownSlashCommand } from "../lib/slash-command-source";
 import type { ChatMessage, StreamHandler } from "../providers";
@@ -134,6 +134,7 @@ export async function runProviderTurn(turn: ChatTurnScope): Promise<Response | u
         ...controlTools,
       ];
     }
+    try { recordTurnTools(envForProvider.topicId, sendOptions.tools ?? []); } catch (e) { console.warn("[Context] recordTurnTools failed:", e); }
     // Fire-and-forget: kick off sendChat WITHOUT awaiting so the
     // Response can be returned immediately. The provider's stream
     // for-await loop drives handler callbacks → writeSSE → flushes
