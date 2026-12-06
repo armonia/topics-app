@@ -163,7 +163,8 @@ export function cloudRunsModel(selection: string | null | undefined): boolean {
   const model = parts.at(-1)!.trim();
   const provider = parts.length > 1 ? parts[0]!.trim() : "";
   if (provider && !provider.startsWith("claude")) return false;
-  return !model || model === "opus" || model === "sonnet" || model === "haiku" || model.startsWith("claude-");
+  // `auto` (a board's `claude-code:auto`) is no choice: the cloud's own default runs it.
+  return !model || model === "auto" || model === "opus" || model === "sonnet" || model === "haiku" || model.startsWith("claude-");
 }
 
 /**
