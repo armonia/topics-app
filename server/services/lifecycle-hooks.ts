@@ -383,6 +383,16 @@ export function createLifecycleHooks(opts: LifecycleHooksOptions): LifecycleHook
   };
 }
 
+/**
+ * The tools whose `pre-tool` hooks run in the SERVER ROUTE that starts the
+ * process, not in the caller's loop. `run_command` and `run_script` reach that
+ * route from the native loop and from the MCP bridge of Claude Code and Codex,
+ * whose own PreToolUse hooks match `Bash` only: on 06/12 the machine guard
+ * (docker, dev servers, heavy suites) saw none of their commands. One gate for
+ * every harness, and the native loop skips them so a command is judged once.
+ */
+export const ROUTE_HOOKED_TOOLS: ReadonlySet<string> = new Set(["run_command", "run_script"]);
+
 let shared: LifecycleHookRunner | null = null;
 
 /**
