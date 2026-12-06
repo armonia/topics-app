@@ -65,6 +65,6 @@ describe("il land chiude senza misura quando il commit è già su main", () => {
 
   test("due land rifiutati per lo stesso commit e motivo scrivono una sola riga", async () => {
     const { after } = await setup(null, 2);
-    expect(after.comments.filter((c) => c.content.includes("Land rifiutato")).length).toBe(1);
+    expect(after.comments.filter((c) => c.content.includes("ho accodato la barra")).length).toBe(1);
   });
 });
