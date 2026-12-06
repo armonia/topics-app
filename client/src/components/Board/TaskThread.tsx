@@ -12,7 +12,7 @@ import { taskActionWord } from './taskActionWords';
 import { type TimelineItem } from './taskTimeline';
 import { ChevronRight, X, Paperclip, ArrowUp, Square, StickyNote } from 'lucide-react';
 import { COMPACT_MD_CLS, mediaPaneIdFor } from './constants';
-import type { RefObject, Dispatch, SetStateAction } from 'react';
+import type { ReactNode, RefObject, Dispatch, SetStateAction } from 'react';
 import { isDoneThreadService, isServiceComment } from '../../../../shared/task-comment-service';
 import { ThreadRuns } from './ThreadRuns';
 import { runningToolLabel } from '../Chat/runningToolLabel';
@@ -123,7 +123,8 @@ export const SessionRun = memo(function SessionRun({ items, sessionKey }: {
     && item.hasThreadReply === next.items[index].hasThreadReply
     && item.foldProgress === next.items[index].foldProgress));
 
-export function TaskComposer({ agentBusy, attachments, busy, commentCursorKey, commentRef, composerAreaRef, composerPlaceholder, composerSendTitle, draft, error, fileDragOver, fileInputRef, canSendToAgent, sendToAgentWord, isAgentReview, isMobile, load, loadFailedMessage, onOpenTopic, saveCommentCursor, send, sending, sessionState, sessionTopic, setAttachments, setDraft, setError, setFileDragOver, shownEffort, stopAgent, task, taskId, tr, twoCol, uploadFiles, uploading, workspaceOpen }: {
+export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursorKey, commentRef, composerAreaRef, composerPlaceholder, composerSendTitle, draft, error, fileDragOver, fileInputRef, canSendToAgent, sendToAgentWord, isAgentReview, isMobile, load, loadFailedMessage, onOpenTopic, saveCommentCursor, send, sending, sessionState, sessionTopic, setAttachments, setDraft, setError, setFileDragOver, shownEffort, stopAgent, task, taskId, tr, twoCol, uploadFiles, uploading, workspaceOpen }: {
+  dock?: ReactNode;
   agentBusy: boolean;
   attachments: StagedAttachment[];
   busy: boolean;
@@ -188,6 +189,7 @@ export function TaskComposer({ agentBusy, attachments, busy, commentCursorKey, c
             }}
             data-testid="task-thread-dropzone"
           >
+            {dock}
             {task.status === 'review' && !task.assignedTopicId && !task.parentTaskId && (
               <p data-testid="task-comment-note-context" className="mb-1 px-1 text-mini text-app-text-secondary">
                 {tr('board.task.unassignedNoteContext')}

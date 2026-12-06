@@ -70,6 +70,8 @@ describe("spawnRemoteChild", () => {
     const body = (calls[0] as { body: { branchBundle?: string; baseBranch?: string | null } }).body;
     expect(body.baseBranch).toBe("topics-child-child-1");
     expect(typeof body.branchBundle).toBe("string");
+    // The card text carries the rule that the whole answer goes into comments the parent can read.
+    expect((calls[0] as { body: { text: string } }).body.text).toContain("COMPLETE answer");
   });
 
   it("the node refuses the run: ok:false with its reason, not a throw", async () => {
@@ -172,12 +174,12 @@ describe("macOnlyResourceOf", () => {
 
 describe("childAnswerOf", () => {
   const c = (author: string, kind: string, content: string) => ({ id: content, author, kind, content, createdAt: "2026-11-16T08:00:00Z" });
-  it("the agent's delivery, not a service comment written after it", () => {
+  it("the agent's comments before its delivery, then the delivery, not a service comment written after it", () => {
     expect(childAnswerOf([
       c("system", "service", "Card specchiata"), c("agent:a", "comment", "question first"),
       c("agent:a", "delivery", "Added note-1.txt"), c("agent:a", "status", "in_progress→review"),
       c("verifier", "service", "Anteprima: non allegata."),
-    ])).toBe("Added note-1.txt");
+    ])).toBe("question first\n\nAdded note-1.txt");
   });
   it("no delivery: the agent's last word; no agent at all: the last comment", () => {
     expect(childAnswerOf([c("agent:a", "comment", "half way"), c("verifier", "service", "x")])).toBe("half way");

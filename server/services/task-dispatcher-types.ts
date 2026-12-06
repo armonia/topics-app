@@ -53,7 +53,7 @@ export interface DispatcherDeps {
    * mirror card born from the origin card's own branch (`Task.baseBranch`),
    * not from main.
    */
-  createWorktree?: (projectStoreId: string, opts?: { baseBranch?: string }) => Promise<string>;
+  createWorktree?: (projectStoreId: string, opts?: { baseBranch?: string; publishedOnly?: boolean }) => Promise<string>;
   /**
    * Scrive sulla card la fotografia della consegna (ramo, commit, diffstat) e le
    * etichette derivate, leggendo il worktree. Torna `true` se c'e' un ramo.
