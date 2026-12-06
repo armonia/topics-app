@@ -5,7 +5,7 @@
  */
 import { describe, it, expect } from "bun:test";
 import { TASK, dispatch, harness, poll, report } from "./task-dispatcher-remote-node-test-support";
-import { overflowEligible } from "./dispatch-overflow";
+import { machineFitsRequires, overflowEligible } from "./dispatch-overflow";
 import { agentSaysNeedsMac, returnEmptyNodeRunToTodo } from "./task-dispatcher-remote-node-empty";
 
 const board = { dispatchOverflow: true, dispatchStayLocal: false };
@@ -32,7 +32,8 @@ describe("the agent says the card needs the Mac", () => {
     }, task, "Nodo");
     expect(done).toBe(true);
     expect(patches).toEqual([{ machineId: null, requires: ["os:macos"] }]);
-    expect(overflowEligible({ machineId: null, requires: ["os:macos"] }, board, "local")).toBe(false);
+    // The overflow picks only machines that have what the card declares: a Linux node is out.
+    expect(machineFitsRequires({ capabilities: { os: "linux" } } as never, ["os:macos"])).toBe(false);
   });
 });
 
