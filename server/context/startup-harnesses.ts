@@ -74,14 +74,18 @@ const BLOCK_PLACEMENT: Record<string, { group: StartupGroup; kind: StartupLayerK
 /**
  * The startup of a turn Topics assembled itself. The characters are exact (the
  * text sent), the total is the count the engine recorded for that turn.
+ * `toolsChars` is the size of the tool list offered on the turn (`options.tools`):
+ * it travels beside the envelope, so the caller hands it in. Agent personas
+ * (base, rules, agent) are not part of a topic turn, so they have no layer here.
  */
-export function measureNative(envelope: ContextEnvelope, conflicts: RuleConflict[] = []): Startup {
+export function measureNative(envelope: ContextEnvelope, conflicts: RuleConflict[] = [], toolsChars = 0): Startup {
   const pieces: Piece[] = envelope.systemBlocks
     .filter((b) => b.enabled && b.injectedByTopicsApp)
     .map((b) => {
       const place = BLOCK_PLACEMENT[b.category] ?? BLOCK_PLACEMENT.synthetic!;
       return { id: `native:${b.id}`, group: place.group, kind: place.kind, label: b.label, chars: b.content.length, ratio: "instructions" as const, ...(b.sourceUri ? { path: b.sourceUri } : {}) };
     });
+  pieces.push({ id: "native:tools", group: "tools", kind: "builtin-tools", label: "tools", chars: toolsChars, ratio: "tools" });
   const history = envelope.history.reduce((n, m) => n + asString((m as { content?: unknown }).content).length, 0);
   pieces.push({ id: "prompt", group: "prompt", kind: "prompt", label: "prompt", chars: history + envelope.userMessage.content.length, ratio: "prose" });
   const total = envelope.diagnostics.totalTokens;

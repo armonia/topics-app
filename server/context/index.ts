@@ -35,4 +35,4 @@ export {
   rekeyInlineSent,
 } from "./inline-sent-state";
 
-export { clearSnapshots, getSnapshots, pushSnapshot } from "./snapshots";
+export { clearSnapshots, getSnapshots, pushSnapshot, recordTurnTools, turnToolsSize } from "./snapshots";

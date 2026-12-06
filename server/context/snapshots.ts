@@ -74,3 +74,17 @@ export function latestSnapshot(): ContextEnvelope | null {
   }
   return best;
 }
+
+/** Size of the tool list offered on a topic's latest turn (the tools are not part of the envelope). */
+const turnToolsChars = new Map<string, number>();
+
+/** Remember how many characters of tool definitions the topic's turn carried. */
+export function recordTurnTools(topicId: string, tools: unknown[]): void {
+  if (!topicId) return;
+  turnToolsChars.set(topicId, tools.length ? JSON.stringify(tools).length : 0);
+}
+
+/** Characters of tool definitions of the topic's latest turn, 0 when none was recorded. */
+export function turnToolsSize(topicId: string): number {
+  return turnToolsChars.get(topicId) ?? 0;
+}
