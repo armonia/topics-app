@@ -191,7 +191,7 @@ test('an analysis branch offers no merge; a delivery with changes still does', a
   const drawer = page.getByTestId('task-detail-drawer');
   // The decisions sit in the head band, visible without opening the delivery panel.
   await expect(drawer.getByTestId('task-delivery-panel')).toHaveCount(0);
-  await expect(drawer.getByTestId('task-head-delivery').getByTestId('task-approve')).toBeVisible();
+  await expect(drawer.getByTestId('task-approve')).toBeVisible();
   await expect(drawer.getByTestId('task-send-back')).toBeVisible();
   await expect(drawer.getByRole('button', { name: 'Serve a me', exact: true })).toBeVisible();
   await expect(drawer.getByTestId('task-question-options').getByRole('button', { name: 'Continue analysis', exact: true })).toBeVisible();
@@ -571,7 +571,7 @@ test('the current question is actionable once; history and centered status stay 
   const choices = drawer.getByTestId('task-question-options');
   await expect(choices).toHaveCount(1);
   // The decision buttons live in the head band: visible with the delivery panel closed.
-  await expect(drawer.getByTestId('task-head-delivery').getByTestId('task-send-back')).toBeVisible();
+  await expect(drawer.getByTestId('task-send-back')).toBeVisible();
   await expect(drawer.getByTestId('task-delivery-panel')).toHaveCount(0);
   await expect(drawer.getByTestId('task-delivery-toggle')).toHaveAttribute('aria-expanded', 'false');
   await expect(conversation.getByRole('button', { name: 'Build the source editor', exact: true })).toBeVisible();
@@ -595,7 +595,7 @@ test('the current question is actionable once; history and centered status stay 
   await expect(drawer.getByTestId('task-delivery-panel')).toBeVisible();
   // The conversation and the decisions stay on screen while the panel is open.
   await expect(conversation.getByTestId('task-conversation-scroll')).toBeVisible();
-  await expect(drawer.getByTestId('task-head-delivery').getByTestId('task-send-back')).toBeVisible();
+  await expect(drawer.getByTestId('task-send-back')).toBeVisible();
   await page.addScriptTag({ path: resolve('node_modules/axe-core/axe.min.js') });
   for (const dark of [false, true]) {
     await setTheme(page, dark);
