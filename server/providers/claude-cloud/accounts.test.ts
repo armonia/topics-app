@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CloudApi, setCloudApiBase, type FetchLike } from "./api";
-import { createCloudAccountRotation, listVdmCloudAccounts, type AccountQuota } from "./accounts";
+import { createCloudAccountRotation, listSwitcherCloudAccounts, type AccountQuota } from "./accounts";
 import { createCloudNodeClient } from "./node";
 
 // The real base (null) makes CloudApi ask the credentials for the pinned account; the fetch is fake.
@@ -72,7 +72,7 @@ describe("cloud account rotation", () => {
     writeFileSync(join(dir, "auto-3.priority"), "2");
     writeFileSync(join(dir, "auto-4.json"), JSON.stringify({ claudeAiOauth: { scopes } }));
     writeFileSync(join(dir, "auto-9.json"), JSON.stringify({ claudeAiOauth: { scopes: ["user:inference"] } }));
-    expect(listVdmCloudAccounts(dir).map((a) => a.name)).toEqual(["auto-3", "auto-2", "auto-4"]);
+    expect(listSwitcherCloudAccounts(dir).map((a) => a.name)).toEqual(["auto-3", "auto-2", "auto-4"]);
     rmSync(dir, { recursive: true, force: true });
   });
 });
