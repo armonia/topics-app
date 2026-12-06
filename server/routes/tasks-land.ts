@@ -729,6 +729,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         svc.addComment({
           taskId, author: "system", kind: "service",
           ...(noCiVerdict ? { replaces: "CI senza verdetto su" } : {}),
+          // One refusal line per commit and reason: the same sentence is not written again.
+          ...(!stillMeasuring && !noCiVerdict ? { once: true } : {}),
           content: stillMeasuring
             ? "Misura in corso: atterra da sola quando finisce verde."
             : noCiVerdict
