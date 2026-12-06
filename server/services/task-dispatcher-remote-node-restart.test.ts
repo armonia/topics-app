@@ -471,7 +471,7 @@ describe("una card tagliata durante il lancio sul nodo non resta ferma dopo il r
     await afterRestart.reconcile({ reason: "boot" });
     await flush();
 
-    expect(h.task().status).toBe("in_progress");
+    expect(h.task().status).toBe("review");
     expect(h.comments().some((c) => c.content.includes(RESTART_NOTE))).toBe(false);
   });
 
