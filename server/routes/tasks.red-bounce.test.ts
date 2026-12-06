@@ -16,6 +16,7 @@ import { createTasksRouter } from "./tasks";
 import { createTaskService, type TaskService } from "../services/tasks";
 import { freshDb, makeCtx, call } from "./tasks-test-support";
 import { RED_BOUNCE_NOTE } from "../services/red-bounce";
+import { writeWorkflowRules } from "../services/board-workflow";
 
 describe("a red card in review goes back to its agent", () => {
   let db: Database; let svc: TaskService; let sweep: (() => Promise<number>) | null = null;
@@ -82,6 +83,23 @@ describe("a red card in review goes back to its agent", () => {
     expect(after.status).toBe("review");
     expect(after.humanAsk).toContain("Tre giri rossi");
   }, 30_000);
+
+  test("with the reviewer covering classes, the fourth red goes back to the agent with the log and nobody is asked", async () => {
+    db.run("CREATE TABLE IF NOT EXISTS board_workflow_rules (scope TEXT PRIMARY KEY, ci_phase INTEGER, person_paths TEXT, scheduled_review_minutes INTEGER, reviewer_models TEXT, reviewer_covers TEXT, updated_at TEXT NOT NULL)");
+    writeWorkflowRules(db, "*", { reviewerCovers: ["decision"] }, new Date().toISOString());
+    const id = await inReview();
+    for (let round = 0; round < 4; round++) {
+      turnRed(id);
+      await sweep!();
+      expect(svc.get(id)!.task.status).toBe("in_progress");
+    }
+    const after = svc.get(id)!;
+    expect(after.task.humanAsk ?? "").toBe("");
+    const last = after.comments.filter((c) => c.content.startsWith(RED_BOUNCE_NOTE)).pop();
+    expect(last?.content).toContain("cambia approccio");
+    expect(last?.content).toContain("gates:fast");
+  }, 30_000);
+
   async function until(cond: () => boolean, what: string): Promise<void> {
     for (let i = 0; i < 400; i++) { if (cond()) return; await Bun.sleep(25); }
     throw new Error(`never happened: ${what}`);
