@@ -1,3 +1,6 @@
+/**
+ * @covers EXTLIMIT-01
+ */
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync, utimesSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
