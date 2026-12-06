@@ -198,3 +198,43 @@ describe("worktree-base-ref: la base del land", () => {
     expect(git(mirror, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/main")).not.toBe("");
   });
 });
+
+/**
+ * A node's mirror card must not be born from the node's own unlanded main: the
+ * delivery would carry another card's commits back to the origin board.
+ */
+describe("worktree-base-ref: publishedOnly (node mirror delivery)", () => {
+  test("a branch born with publishedOnly delivers only the card's own commits", async () => {
+    const root = mkdtempSync(join(tmpdir(), "wt-published-"));
+    try {
+      const seed = join(root, "seed");
+      const bare = join(root, "origin.git");
+      const node = join(root, "node");
+      initRepo(seed, "main");
+      commit(seed, "a.txt", "base");
+      Bun.spawnSync(["git", "clone", "-q", "--bare", seed, bare], { stdout: "pipe", stderr: "pipe", env: gitEnv() });
+      Bun.spawnSync(["git", "clone", "-q", bare, node], { stdout: "pipe", stderr: "pipe", env: gitEnv() });
+      git(node, "config", "user.email", "t@t");
+      git(node, "config", "user.name", "t");
+      // Another card's work, landed on the node's local main and never published.
+      commit(node, "foreign.txt", "foreign");
+      const foreign = git(node, "rev-parse", "HEAD");
+
+      const legacy = await resolveWorktreeBaseRef(node);
+      expect(legacy.baseRef).toBe("main");
+
+      const base = await resolveWorktreeBaseRef(node, { publishedOnly: true });
+      expect(base.baseRef).toBe("origin/main");
+
+      git(node, "checkout", "-q", "-b", "topics/card", base.baseRef);
+      commit(node, "mine.txt", "mine");
+      const { deliveryFacts } = await import("./delivery-facts");
+      const facts = await deliveryFacts(defaultRunGit, node, "topics/card");
+      expect(facts.commitCount).toBe(1);
+      expect(git(node, "rev-list", `${facts.baseSha}..topics/card`).split("\n")).toHaveLength(1);
+      expect(git(node, "branch", "--contains", foreign, "--list", "topics/card")).toBe("");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 30_000);
+});
