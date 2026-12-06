@@ -251,7 +251,9 @@ export function createQueueSignals(ctx: DispatcherCtx) {
   function absorbWeight(task: Task, weight: string | null | undefined): boolean {
     const read = readTaskWeight(weight);
     const wasHeavy = task.dispatchWeight === "heavy";
-    if (read !== task.dispatchWeight) {
+    // Heavy is sticky: a later light read must not erase it, or the next heavy
+    // read would requeue the card again (light -> heavy -> light -> heavy).
+    if (read !== task.dispatchWeight && !(wasHeavy && read !== "heavy")) {
       // Best-effort: il promemoria serve al PROSSIMO claim, e non riuscire a
       // scriverlo non è una ragione per non far partire questo turno.
       try { deps.svc.setDispatchWeight({ taskId: task.id, weight: read }); }
