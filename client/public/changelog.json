@@ -1,5 +1,21 @@
 [
   {
+    "version": "2.5.74",
+    "date": "2026-12-06",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Test del land: la PR del caso deadline ha la CI verde",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.73",
     "date": "2026-12-06",
     "sections": {
@@ -23,10 +39,21 @@
           "scope": null
         },
         {
+          "it": "un nodo addormentato con sveglia fallita non è un posto libero",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "Docker rootless per offload sotto offload.slice, con tetto di 20 GB e pulizia nel guardiano del disco (#2579)",
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Il land arma l'unione automatica solo con la CI verde",
+          "en": "",
+          "scope": null
         }
       ]
     }
@@ -43,6 +70,12 @@
           "it": "Fallback su piano esaurito: la nota «passa a <provider>» sopravvive al cartello di rate-limit e scatta anche sulle chat col provider fissato; test da finalizeStream",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "dopo il kill per passo fermo il turno non riparte da capo e non segnala due volte",
+          "en": "",
+          "scope": null,
+          "breaking": false
         },
         {
           "it": "touched sul nodo dà il verdetto vero: la copia ha il suo commit (dal manifest di offload) e «offload» è un account di servizio (#2557)",
@@ -82,6 +115,12 @@
           "it": "Spawn del turno staccato: oltre il tetto di 90 s si prende l'ack tardivo invece di ripiegare nel server",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "il test del tetto per passo dichiara cosa copre",
+          "en": "",
+          "scope": null,
+          "breaking": false
         },
         {
           "it": "Card che lascia il nodo: corsa fermata e swept; «serve il Mac» dichiara requires os:macos e l'overflow non la rifissa",
@@ -143,12 +182,22 @@
           "breaking": false
         },
         {
+          "it": "Il ritorno dal nodo applica l'attesa dichiarata: card in todo con rinvio, corsa chiusa; il boot riprende in_progress+waiting",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Anteprima delle card sul nodo via devremote: il server di prova non gira più sul Mac, il Mac fa solo lo screenshot sulla porta del tunnel (#2541)",
           "en": "",
           "scope": null
         },
         {
           "it": "Il nome del vecchio gateway è ammesso nel servizio dei canali importato (strato di compatibilità)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Cloud Claude: script che misura quante sessioni insieme accetta un account (card 015a6d64)",
           "en": "",
           "scope": null
         },
@@ -206,6 +255,12 @@
           "it": "aggiorna durate shard dal nightly del 2026-12-06 [skip ci]",
           "en": "",
           "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "tetto per passo che nomina il passo fermo, ~/bin nel PATH del harness",
+          "en": "",
+          "scope": null,
           "breaking": false
         },
         {
