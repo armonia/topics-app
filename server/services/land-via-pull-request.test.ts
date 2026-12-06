@@ -248,7 +248,7 @@ describe("landViaPullRequest", () => {
         reads++;
         // the first read is the lookup; the final re-read after the disable sees the merge
         const merged = reads >= 5;
-        return { ok: true, value: { isDraft: false, merged, mergeCommit: merged ? "c".repeat(40) : null } };
+        return { ok: true, value: { isDraft: false, merged, mergeCommit: merged ? "c".repeat(40) : null, checksGreen: true } };
       },
     });
     const got = await landViaPullRequest(input, port, {
