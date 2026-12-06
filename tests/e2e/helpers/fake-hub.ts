@@ -13,7 +13,8 @@
  * For «Account e quote» it keeps the proxy's accounts, keys and settings as
  * state and applies the proxy's writes (`switch`, `priority`, `account-cap`,
  * `account-enabled`, `remove`, `api-profiles`, `settings`) and the hub's
- * unlock and background stop (`override`, `hold`), so a read after a write
+ * unlock and background stop (`override`, `hold`) and its archive of an
+ * account (`accounts/archive`, `accounts/restore`), so a read after a write
  * shows the change the way the real services do.
  * For «Consumi» in the Dashboard it answers the proxy's raw rows of the week
  * (`token-usage`), the projects' share of the week with their caps (`live`),
@@ -56,7 +57,7 @@ import { createServer, type Server } from "node:http";
 import { E2E_BASE, hubPortFor } from "./test-server";
 import { FOUND_CONTRADICTION, contextModel, contextText, defaultContextCheck, defaultContextDoctor, featuresMap, type FakeContextCheck } from "./fake-hub-context";
 import { FAKE_ICON_PNG, jobsAutomations, jobsBoard, jobsCalendar, jobsDiary, jobsQueue, jobsReminders, withJobsSessions, withLiveAgents } from "./fake-hub-jobs";
-import { boardAnswer, extraProxyRows, profileExtras, projectsReport, proxyHealthExtras } from "./fake-hub-accounts";
+import { applyArchiveWrite, boardAnswer, extraProxyRows, profileExtras, projectsReport, proxyHealthExtras } from "./fake-hub-accounts";
 import { automationsCalendar, automationsGraph, automationsModel, automationsRuns, automationsSummary, feedbackRefusal, workflowRunCost, type FeedbackRow } from "./fake-hub-automations";
 
 export interface FakeHubItem {
@@ -139,6 +140,8 @@ export interface FakeProxy {
   settings: Record<string, unknown>;
   /** Every account out: the proxy's banner, and when the first frees up. */
   allExhausted?: boolean;
+  /** Accounts the hub took out of the proxy and keeps aside (`accounts/archive`), until `accounts/restore` puts them back. */
+  archived: Array<{ id: string; archivedAt: string; note?: string; account: FakeAccount }>;
 }
 
 /**
@@ -165,6 +168,7 @@ export function defaultFakeProxy(): FakeProxy {
       maxConcurrentPerAccount: 8, usageCap5h: null, usageCap7d: null, usageCapHoldMin: 10, usdEur: 0.92,
       serializeDelayMs: 200, commitTokenUsage: false, sessionMonitor: true,
     },
+    archived: [],
   };
 }
 
@@ -370,7 +374,7 @@ function answers(items: FakeHubItem[], devPids: number[] = [], proxy: FakeProxy 
     ] },
     sessions: jobs.on ? withJobsSessions(proxySessionsAnswer(now), now) : proxySessionsAnswer(now),
     // The accounts of «Account e quote» and, with the jobs on, the work of «Agenti e lavori»: two keys of one answer.
-    board: { ...boardAnswer(now), ...(jobs.on ? jobsBoard(now) : {}) },
+    board: { ...boardAnswer(now, proxy), ...(jobs.on ? jobsBoard(now) : {}) },
     ...(jobs.on ? { calendar: jobsCalendar(now) } : {}),
     projects: projectsReport(now),
     // The links to write to Jarvis: placeholders, never a real number.
@@ -591,6 +595,17 @@ export async function startFakeHub(items: FakeHubItem[] = defaultFakeHubItems(),
         const body = JSON.parse(raw || "{}") as Record<string, unknown>;
         hub.posts.push({ path, ...body });
         const r = applyProxyWrite(hub, path, body);
+        send(r.status, r.body);
+      });
+      return;
+    }
+    if (req.method === "POST" && (path === "accounts/archive" || path === "accounts/restore")) {
+      let raw = "";
+      req.on("data", (c) => { raw += c; });
+      req.on("end", () => {
+        const body = JSON.parse(raw || "{}") as Record<string, unknown>;
+        hub.posts.push({ path, ...body });
+        const r = applyArchiveWrite(hub.proxy, path, body);
         send(r.status, r.body);
       });
       return;
