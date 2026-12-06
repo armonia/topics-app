@@ -274,6 +274,15 @@ export function wallBudgetOf(argv: readonly string[]): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+/**
+ * The wall budget stretched by the same load slack the per-test timeouts get: on a loaded
+ * runner every file passed and the run still went red for time alone (a node at load 145
+ * on 16 cores turned a 600 s budget into a 955 s run).
+ */
+export function scaledBudget(budgetS: number | null, slack: number): number | null {
+  return budgetS === null ? null : Math.round(budgetS * Math.max(1, slack));
+}
+
 /** Non-zero message naming the slowest files when the run outlasted its budget; null when within it. */
 export function budgetOverrun(totalWallS: number, budgetS: number | null, results: ReadonlyArray<{ file: string; wallS: number }>, top = 10): string | null {
   if (budgetS === null || totalWallS <= budgetS) return null;
@@ -634,7 +643,7 @@ if (import.meta.main) {
   // left alive turns a green run red.
   const strays = await strayAiBridges(runId);
   await reportAndEndStrays(strays);
-  const overrun = budgetOverrun(totalWallS, wallBudgetOf(argv), results);
+  const overrun = budgetOverrun(totalWallS, scaledBudget(wallBudgetOf(argv), slack), results);
   if (overrun) console.error(`TIME BUDGET EXCEEDED: ${overrun}`);
   const verdict = aggregateVerdict([...results.map((r) => r.code), escaped.length > 0 ? 1 : 0, strays.length > 0 ? 1 : 0, overrun ? 1 : 0]);
   console.log(`  ${verdict === 0 ? "PASS" : "FAIL"}  ${files.length} file (${parallel.length} par / ${serial.length} ser) in ${N} shard  wall ${totalWallS.toFixed(1)}s` + (verdict === 0 ? "" : `  (exit ${verdict})`));
