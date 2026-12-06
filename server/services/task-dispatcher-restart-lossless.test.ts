@@ -63,7 +63,6 @@ describe("a restart with N live turns resumes N turns, without loss", () => {
     seed("local-2", null);
     seed("node-1", MACHINE);
     seed("node-2", MACHINE);
-    h.svc.updateBoardSettings(PID, { maxAgents: 9 });
     for (let i = 0; i < 4; i++) { await h.dispatcher.tick(PID); await flush(); }
 
     const ids = ["local-1", "local-2", "node-1", "node-2"];
