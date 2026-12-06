@@ -216,7 +216,7 @@ test.describe("Review portata dal sistema: scelte diverse da una consegna", () =
         // The decisions sit in the head band, visible with no click: the
         // delivery panel stays closed and the conversation stays on screen.
         await expect(drawer.getByTestId("task-delivery-panel")).toHaveCount(0);
-        const delivery = drawer.getByTestId("task-head-delivery");
+        const delivery = drawer.getByTestId("task-decision-dock");
         await expect(delivery).toBeInViewport();
         const approva = delivery.getByTestId("task-approve");
         const avanti = delivery.getByTestId("task-send-back");
