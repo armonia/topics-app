@@ -390,12 +390,13 @@ test.describe("accounts and quotas", () => {
     const row = archived.locator('[data-testid="archived-row"][data-id="archive-prof-c"]');
     await expect(archived.getByTestId("archived-row")).toHaveCount(1, { timeout: 10_000 });
     await expect(row).toContainText("terzo@example.com");
-    // The hub's why under the label: one line, cut, the whole of it on hover.
+    // The hub's why under the label: the other account's email leads (as in the tray), the whole note on hover.
     const note = row.getByTestId("archived-note");
+    await expect(note).toHaveText("Il token risponde da lavoro@example.com");
     await expect(note).toHaveAttribute("title", ARCHIVED_NOTE);
     const noteBox = await note.evaluate((el) => ({ height: el.getBoundingClientRect().height, cut: el.scrollWidth > el.clientWidth, below: el.getBoundingClientRect().top >= el.parentElement!.firstElementChild!.getBoundingClientRect().bottom - 0.5 }));
     testInfo.annotations.push({ type: "measure", description: `note ${JSON.stringify(noteBox)}` });
-    expect(noteBox).toEqual({ height: 16.5, cut: true, below: true });
+    expect(noteBox).toEqual({ height: 16.5, cut: false, below: true });
     // The restore button is drawn as the commands beside it (the card's use button), and its row is as tall as a key's.
     const look = (el: Element) => { const c = getComputedStyle(el); return { height: el.getBoundingClientRect().height, fontSize: c.fontSize, radius: c.borderTopLeftRadius, border: c.borderTopWidth, weight: c.fontWeight }; };
     const restoreLook = await row.getByTestId("archived-restore").locator("button").evaluate(look);
@@ -575,7 +576,8 @@ test.describe("accounts and quotas", () => {
       expect(phone).toMatchObject({ restore: 36, use: 36 });
       expect(phone.row).toBeGreaterThanOrEqual(52);
       await expect(row.getByTestId("archived-note")).toHaveAttribute("title", ARCHIVED_NOTE);
-      expect(await row.getByTestId("archived-note").evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+      await expect(row.getByTestId("archived-note")).toHaveText("Il token risponde da lavoro@example.com");
+      expect(await row.getByTestId("archived-note").evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(false);
       await row.scrollIntoViewIfNeeded();
       await page.screenshot({ path: testInfo.outputPath("vero-account-archiviato-telefono.png") });
       await row.getByTestId("archived-restore").locator("button").click();

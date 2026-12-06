@@ -43,7 +43,7 @@ import {
   type AccountCommand, type ApiKey, type HotDecision, type MeteredProvider, type ProxySettings,
 } from '../../lib/accountQuotas';
 import {
-  boardAccountFor, dollars, orphanBoardAccounts, readAccountTrails, readArchivedAccounts, readBoardAccounts, readProxyHealth, subscriptionEnded,
+  archivedNoteEmail, boardAccountFor, dollars, orphanBoardAccounts, readAccountTrails, readArchivedAccounts, readBoardAccounts, readProxyHealth, subscriptionEnded,
   type ArchivedAccount, type BoardAccount,
 } from '../../lib/accountInsights';
 import { formatCurrency } from '../../lib/hubUsage';
@@ -439,7 +439,9 @@ function Archived({ accounts, run, clock }: { accounts: ArchivedAccount[]; run: 
       </h2>
       <div className={`${LIST} mb-3.5`} data-testid="accounts-archived">
         {accounts.map((a) => {
-          const note = hubProse(a.note, locale);
+          const full = hubProse(a.note, locale);
+          const other = archivedNoteEmail(a.note, a.label);
+          const note = other ? tr('accounts.archived.tokenOf', { email: other }) : full;
           return (
             <div key={a.id} className={COMMAND_ROW} data-testid="archived-row" data-id={a.id}>
               <span className="flex min-w-0 flex-1 flex-col">
@@ -448,7 +450,7 @@ function Archived({ accounts, run, clock }: { accounts: ArchivedAccount[]; run: 
                   {a.archivedAtMs !== null && <span className="ml-auto whitespace-nowrap tabular-nums text-app-text-secondary @max-2xl:ml-0">{tr('accounts.archived.at', { when: clock.day(a.archivedAtMs) })}</span>}
                 </span>
                 {/* The hub's why, one line: the whole of it on hover. */}
-                {note && <span className="truncate text-mini text-app-text-secondary" title={note} data-testid="archived-note">{note}</span>}
+                {note && <span className="truncate text-mini text-app-text-secondary" title={full ?? undefined} data-testid="archived-note">{note}</span>}
               </span>
               <span className="flex-none" data-testid="archived-restore">
                 <Button variant="outline" size="compact" className={COMMAND_NARROW} icon={ArchiveRestore} onClick={busy === null ? () => void restore(a.id) : false}>{tr('accounts.archived.restore')}</Button>

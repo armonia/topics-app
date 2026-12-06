@@ -8,7 +8,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import {
-  attributionVerdict, boardAccountFor, loginBroken, orphanBoardAccounts, readAccountTrails, readArchivedAccounts, readBoardAccounts, readProxyHealth,
+  archivedNoteEmail, attributionVerdict, boardAccountFor, loginBroken, orphanBoardAccounts, readAccountTrails, readArchivedAccounts, readBoardAccounts, readProxyHealth,
   subscriptionEnded,
 } from './accountInsights';
 
@@ -130,5 +130,15 @@ describe('the plan\'s API credit, the subscription and the archive', () => {
       { id: 'removed/auto-4', label: 'claude@example.com', archivedAtMs: 1795119241972, note: 'Il token risponde da un\'altra organizzazione.' },
     ]);
     expect(readArchivedAccounts({ accounts: [] })).toEqual([]);
+  });
+});
+
+describe('archivedNoteEmail', () => {
+  test('the other email leads, the own label does not count', () => {
+    expect(archivedNoteEmail('auto-4 era etichettato lavoro@example.com ma il token risponde da altro@example.com (befac284).', 'lavoro@example.com')).toBe('altro@example.com');
+  });
+  test('no other email, no line of its own', () => {
+    expect(archivedNoteEmail('tolto a mano il 19/11 da lavoro@example.com', 'Lavoro@Example.com')).toBeNull();
+    expect(archivedNoteEmail(null, 'x@y.io')).toBeNull();
   });
 });
