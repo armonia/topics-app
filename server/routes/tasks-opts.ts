@@ -137,7 +137,7 @@ export interface TasksRouterOpts {
   /** Reads the checks the PR of a branch shows now; the real `gh` read by default. Tests inject it. */
   readPrChecksNow?: (cwd: string, branch: string) => Promise<import("../services/pr-checks-reread").PrChecksNow>;
   /** Replaces the scheduled review's own doors (checkout and tests, the reviewer model, git proofs); absent = the real ones. */
-  scheduledReviewDoors?: Partial<Pick<ScheduledReviewDeps, "inspect" | "sense" | "falseMainClaims" | "onMain">>;
+  scheduledReviewDoors?: Partial<Pick<ScheduledReviewDeps, "inspect" | "sense" | "falseMainClaims" | "onMain" | "diffChunks">>;
   /**
    * main's own CI for a project (`services/main-ci-watch.ts`): the commits of its main, the push CI of
    * each, and whether a commit came in with a sha. `null` = the project has no repository here. Absent = the

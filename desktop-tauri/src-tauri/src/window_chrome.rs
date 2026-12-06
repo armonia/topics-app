@@ -1937,6 +1937,29 @@ pub(crate) fn window_close_label(app: tauri::AppHandle, label: String) -> bool {
     .unwrap_or(false)
 }
 
+/// Ask the main window to open `topics` (the detached window's "bring back to
+/// the main window"). The main webview gets the same `topics:open-topic` event
+/// every in-app opener dispatches, so the topic opens through the normal path
+/// and its native browser views are reparented by `browser_open`. `false` = no
+/// main webview to tell. Topic ids are JSON-encoded, never spliced raw.
+#[tauri::command]
+pub(crate) fn window_reattach(app: tauri::AppHandle, topics: Vec<String>) -> bool {
+    use tauri::Manager;
+    no_abort("window_reattach", || {
+        let Some(main) = app.get_webview("main") else { return Ok(false) };
+        let mut script = String::new();
+        for id in &topics {
+            let id_json = serde_json::to_string(id).map_err(|e| e.to_string())?;
+            script.push_str(&format!(
+                "window.dispatchEvent(new CustomEvent('topics:open-topic',{{detail:{{topicId:{id_json},mode:'permanent',reveal:true}}}}));"
+            ));
+        }
+        main.eval(&script).map_err(|e| e.to_string())?;
+        Ok(true)
+    })
+    .unwrap_or(false)
+}
+
 /// Close the window that invoked this command. WKWebView's `window.close()` is a
 /// no-op on Tauri, so a detached window whose last tab closes calls this to
 /// actually dismiss its NSWindow. MUST take `tauri::Window` (not `WebviewWindow`,

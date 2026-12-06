@@ -556,6 +556,7 @@ export const TopicItem = memo(function TopicItem({
         {!inProgress && (
           <RelativeTime
             at={topic.updatedAt}
+            suffix={tr('activity.updatedAgo', { label: '{label}' })}
             className={cn('flex-shrink-0 text-mini tabular-nums', onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary')}
           />
         )}

@@ -1708,6 +1708,24 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
       // so with no launch of this process holding it, that launch died with the old process. The
       // mark cannot tell: it is written for in-flight turns only, and a second cut keeps the
       // first one's older mark (62be09ff).
+      // A delivery already planted here (tip differs from the one sent back) whose run was closed
+      // by the landing, cut while it was being measured before review: the run exists and finished,
+      // so it is not a launch cut short. Requeueing would redo the whole run: go on to review as an
+      // unmeasured delivery, the same way a measure past its ceiling does.
+      if (task.deliveryCommit && task.deliveryCommit !== (task.priorCommit ?? null)) {
+        try {
+          emit(svc.deliverToReviewBySystem({
+            taskId: task.id,
+            reason: "La consegna del nodo era in misura quando il server si è riavviato: la porto in review senza la misura.",
+            quietReason: true,
+            deliveredTip: task.deliveryCommit,
+          }));
+          return true;
+        } catch (err) {
+          log(`node: cut delivery ${task.id} not sent to review after restart`, err);
+          return false;
+        }
+      }
       const cut = task.interruptedAt, since = task.inProgressAt;
       if (task.dispatchState !== CHIP_STARTING && (!cut || !since || cut < since)) return false;
     }

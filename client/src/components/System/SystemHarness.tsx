@@ -20,6 +20,7 @@ import { BTN } from '../Agents/AgentConfigPieces';
 import { harnessLayers, memoryIndexTokens, type PersonaWeights } from './harnessLayers';
 import { openAgentPlace, openSystemPlace } from './systemNav';
 import { SystemStartup } from './SystemStartup';
+import { ToolSourceList } from './ToolSourceList';
 
 const ContextLevel = lazy(async () => {
   const { ContextLevel: Body } = await import('../Sidebar/ContextLevel');
@@ -131,6 +132,10 @@ export function SystemHarness() {
       </div>
 
       <SystemStartup />
+      <div className="space-y-2">
+        <h3 className="text-prose font-semibold text-app-text">{tr('system.toolSources.title')}</h3>
+        <ToolSourceList />
+      </div>
 
       <div data-testid="harness-external">
         <h3 className="mb-1 text-prose font-semibold text-app-text">{tr('system.harness.external')}</h3>
