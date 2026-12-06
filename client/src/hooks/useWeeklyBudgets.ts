@@ -1,0 +1,66 @@
+/**
+ * THE HUB'S WEEKLY BUDGETS, per Topics project (USAGE-33): share of the Claude
+ * week used against the cap in force. One shared reading polled once a minute,
+ * started by the first subscriber, stopped with the last (as useProjectQuota).
+ */
+import { useSyncExternalStore } from 'react';
+import type { WeeklyBudgetRow, WeeklyBudgetsResponse } from '../../../shared/usage-shapes';
+import { apiFetch } from '../lib/shell/net';
+
+const POLL_MS = 60_000;
+
+let rows: WeeklyBudgetRow[] | null = null;
+const listeners = new Set<() => void>();
+let timer: ReturnType<typeof setInterval> | null = null;
+
+async function read(): Promise<void> {
+  try {
+    const res = await apiFetch('/api/usage/weekly-budgets');
+    if (!res.ok) return;
+    rows = ((await res.json()) as WeeklyBudgetsResponse).projects;
+    listeners.forEach((cb) => cb());
+  } catch { /* keep the last good reading */ }
+}
+
+function subscribe(cb: () => void): () => void {
+  listeners.add(cb);
+  if (listeners.size === 1) {
+    void read();
+    timer = setInterval(() => { void read(); }, POLL_MS);
+  }
+  return () => {
+    listeners.delete(cb);
+    if (listeners.size === 0 && timer) { clearInterval(timer); timer = null; }
+  };
+}
+
+/** A share of the week as the UI writes it everywhere: whole from 10 up, one decimal below, in the page's locale. */
+export function formatPct(n: number): string {
+  const lang = typeof document !== 'undefined' ? document.documentElement.lang || undefined : undefined;
+  return new Intl.NumberFormat(lang, { maximumFractionDigits: n >= 10 ? 0 : 1 }).format(n);
+}
+
+export function useWeeklyBudgets(): WeeklyBudgetRow[] | null {
+  return useSyncExternalStore(subscribe, () => rows);
+}
+
+/** The row of the project at `path`, null when the hub does not know it. */
+export function useWeeklyBudget(path: string | null | undefined): WeeklyBudgetRow | null {
+  const all = useWeeklyBudgets();
+  return (path && all?.find((r) => r.path === path)) || null;
+}
+
+/** One of the three answers to the brake; reads again right after. False when the server refused. */
+export async function answerWeeklyBudget(hubProject: string, action: 'continue' | 'raise' | 'leave', pct?: number): Promise<boolean> {
+  try {
+    const res = await apiFetch(`/api/usage/weekly-budgets/${encodeURIComponent(hubProject)}/${action}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(pct != null ? { pct } : {}),
+    });
+    await read();
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
