@@ -670,6 +670,61 @@ pub(crate) const POPUP_CLOSE_FROM_PANE_JS: &str =
 
 pub(crate) static POPUP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// Whether a popup's navigation is the `close()` redirect above.
+///
+/// WebKit hands that redirect to the navigation handler percent-encoded,
+/// `about:blank%23topics-popup-close` (measured with wry 0.57.1 on macOS 26),
+/// so the exact comparison with `POPUP_CLOSE_URL` never matched there:
+/// `window.close()` left the popup open on a white page after the login had
+/// already reached the opener. Both spellings are accepted, nothing else is.
+pub(crate) fn is_popup_close_url(url: &str) -> bool {
+    url.replace("%23", "#") == POPUP_CLOSE_URL
+}
+
+/// What a page's `window.open` becomes, for a pane and for every popup it
+/// opened: one policy, so a popup asked for by a popup behaves like one asked
+/// for by the pane.
+///
+/// A popup used to be built with no new-window handler, and wry answers a
+/// WKWebView without one with nil. A page living in a popup therefore got
+/// `null` from `window.open`, and Google Identity Services logged "Failed to
+/// open popup window ... Maybe blocked by the browser?" and stopped. Measured
+/// on 2026-12-06 with this builder in a bare tauri 2.12.5 / wry 0.57.1 app:
+/// "Sign in with Google" on login.coinbase.com opens Google's window from a
+/// pane, and returns `null` from a popup.
+///
+/// `pane_label` is the pane at the root of the chain: an open without a size,
+/// from the pane or from any popup below it, becomes a tab of that pane.
+pub(crate) fn answer_new_window(
+    app: &tauri::AppHandle,
+    pane_label: &str,
+    url: tauri::Url,
+    features: tauri::webview::NewWindowFeatures,
+) -> tauri::webview::NewWindowResponse<tauri::Wry> {
+    let scheme = url.scheme();
+    if scheme != "http" && scheme != "https" {
+        return tauri::webview::NewWindowResponse::Deny;
+    }
+    if features.size().is_some() {
+        return match open_page_popup(app, pane_label, url, features) {
+            Some(window) => tauri::webview::NewWindowResponse::Create { window },
+            None => tauri::webview::NewWindowResponse::Deny,
+        };
+    }
+    if let Some(pane) = pane_id_from_label(pane_label) {
+        if let Ok(mut v) = NEW_TAB_REQUESTS.lock() {
+            // Bounded like every other per-pane queue here: a page in a popup
+            // loop must not grow this without limit.
+            if v.len() >= NEW_TAB_QUEUE_MAX {
+                let overflow = v.len() + 1 - NEW_TAB_QUEUE_MAX;
+                v.drain(0..overflow);
+            }
+            v.push(NewTabMsg { url: url.to_string(), pane_id: pane.to_string() });
+        }
+    }
+    tauri::webview::NewWindowResponse::Deny
+}
+
 /// Un `window.open` CON dimensioni e' un popup, non una scheda: si apre come
 /// finestra vera, con la configurazione WebKit di chi l'ha chiesto, cosi'
 /// `window.open()` non torna `null` e `opener.postMessage` arriva.
@@ -680,6 +735,7 @@ pub(crate) static POPUP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::A
 /// I `_blank` senza dimensioni restano schede: e' quello che fa Chrome.
 pub(crate) fn open_page_popup(
     app: &tauri::AppHandle,
+    pane_label: &str,
     url: tauri::Url,
     features: tauri::webview::NewWindowFeatures,
 ) -> Option<tauri::WebviewWindow> {
@@ -690,6 +746,8 @@ pub(crate) fn open_page_popup(
     let title = url.host_str().unwrap_or("Topics").to_string();
     let closer = app.clone();
     let closing = label.clone();
+    let nw_app = app.clone();
+    let nw_pane = pane_label.to_string();
     // Built on `about:blank`, never on `url`: tauri skips its own navigation only
     // for that exact URL (tauri-runtime-wry, `url != "about:blank"`), and it is the
     // pattern the `on_new_window` docs show. With the real URL the shell loaded the
@@ -704,8 +762,10 @@ pub(crate) fn open_page_popup(
         .title(title)
         .window_features(features)
         .initialization_script(POPUP_CLOSE_JS)
+        // The popup answers its own page's `window.open`: see `answer_new_window`.
+        .on_new_window(move |url, features| answer_new_window(&nw_app, &nw_pane, url, features))
         .on_navigation(move |u| {
-            if u.as_str() != POPUP_CLOSE_URL {
+            if !is_popup_close_url(u.as_str()) {
                 return true;
             }
             // Mai chiudere dentro il delegate di navigazione: si rientrerebbe
@@ -1676,7 +1736,7 @@ pub(crate) fn browser_open_inner(
     // Queueing rather than emitting: the handler runs inside the UI delegate on
     // the main thread, and a Mutex push is the cheapest thing that cannot
     // re-enter WebKit mid-delegate. A window.open WITH a size is a popup, not
-    // a tab, and gets a real window that keeps its opener: `open_page_popup`.
+    // a tab, and gets a real window that keeps its opener: `answer_new_window`.
     let nw_label = label.clone();
     let nw_app = app.clone();
     // Nasce già con la sua URL: annotarla qui evita che il primo remount della
@@ -1724,29 +1784,7 @@ pub(crate) fn browser_open_inner(
                 });
             }
         })
-        .on_new_window(move |url, features| {
-            let scheme = url.scheme();
-            if (scheme == "http" || scheme == "https") && features.size().is_some() {
-                if let Some(window) = open_page_popup(&nw_app, url, features) {
-                    return tauri::webview::NewWindowResponse::Create { window };
-                }
-                return tauri::webview::NewWindowResponse::Deny;
-            }
-            if scheme == "http" || scheme == "https" {
-                if let Some(pane) = pane_id_from_label(&nw_label) {
-                    if let Ok(mut v) = NEW_TAB_REQUESTS.lock() {
-                        // Bounded like every other per-pane queue here: a page
-                        // in a popup loop must not grow this without limit.
-                        if v.len() >= NEW_TAB_QUEUE_MAX {
-                            let overflow = v.len() + 1 - NEW_TAB_QUEUE_MAX;
-                            v.drain(0..overflow);
-                        }
-                        v.push(NewTabMsg { url: url.to_string(), pane_id: pane.to_string() });
-                    }
-                }
-            }
-            tauri::webview::NewWindowResponse::Deny
-        });
+        .on_new_window(move |url, features| answer_new_window(&nw_app, &nw_label, url, features));
     // See POPUP_CLOSE_FROM_PANE_JS: the pane carries the popup's `close()`.
     #[cfg(target_os = "macos")]
     {
@@ -5824,3 +5862,22 @@ mod corner_plan_tests {
 #[cfg(test)]
 #[path = "browser_panes_download_tests.rs"]
 mod download_finish_tests;
+
+#[cfg(test)]
+mod popup_close_url_tests {
+    use super::*;
+
+    #[test]
+    fn the_close_redirect_matches_as_webkit_spells_it() {
+        // The spelling the navigation handler received, wry 0.57.1 on macOS 26.
+        assert!(is_popup_close_url("about:blank%23topics-popup-close"));
+        assert!(is_popup_close_url(POPUP_CLOSE_URL));
+    }
+
+    #[test]
+    fn no_other_page_closes_the_popup() {
+        assert!(!is_popup_close_url("about:blank"));
+        assert!(!is_popup_close_url("https://example.com/#topics-popup-close"));
+        assert!(!is_popup_close_url("https://example.com/?u=about:blank%23topics-popup-close"));
+    }
+}

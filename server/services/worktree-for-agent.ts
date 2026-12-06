@@ -79,12 +79,12 @@ export async function createAgentWorktree(
   deps: AgentWorktreeDeps,
   projectStoreId: string,
   readyMs: number,
-  opts: { baseBranch?: string } = {},
+  opts: { baseBranch?: string; publishedOnly?: boolean } = {},
 ): Promise<string> {
   const warn = deps.warn ?? ((reason: string) => console.warn(`[worktree] ${reason}`));
   const base = opts.baseBranch
     ? await resolveBranchBaseRef(deps.projectPath(projectStoreId), opts.baseBranch, deps.runGit)
-    : await resolveWorktreeBaseRef(deps.projectPath(projectStoreId));
+    : await resolveWorktreeBaseRef(deps.projectPath(projectStoreId), { publishedOnly: opts.publishedOnly });
   if (base.reason) warn(base.fallback ? `${base.reason}: the worktree starts from HEAD` : base.reason);
   const wt = await deps.create({ projectId: projectStoreId, mode: "branch", baseRef: base.baseRef });
   const ready = await deps.awaitMaterialisation(wt.id, readyMs);

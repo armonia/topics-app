@@ -2,14 +2,69 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.68 — 2026-12-06
+
+### Sotto il cofano
+- Watchdog di un comando con tetto: sleep da un secondo, nessun orfano che trattiene il codice di uscita
+- Test del watchdog: nessuno sleep lungo quanto il tetto
+- preset «Per te» al posto di «Il mio lavoro», niente piega «più avanti»
+- con «Per te» la card in corso della persona resta visibile
+- i contesti nuovi tengono il preset «Tutto» della suite; via l'orizzonte della piega
+- con «Per te» passa anche la card in review (aspetta la persona)
+- Test «Per te»: la card con domanda porta waitOnPerson (il campo di T2)
+- Demo della landing: la board si apre su «Tutto» perché le card canned non chiedono nulla a nessuno
+- Demo della landing: il seed non importa taskFilter, chiave del preset letterale
+- write D20 visual proof for 4 file(s)
+- una consegna già piantata e tagliata in misura non torna in coda
+- Riavvio in misura: la consegna piantata va in review senza misura
+- Avvio misurato del motore nativo: strato strumenti del turno
+- Il riallineamento prima dei check tiene la fusione nel worktree se un cancello è rosso
+- Pulizia allegati: il log va tra i file di stato non portati dal cambio di principale
+- Niente export inutilizzato di turnToolsSize dall'indice del contesto
+- Riga e tab: «lavora da» e «ti aspetta da» sono due tempi distinti, il tempo dall'ultimo aggiornamento dice «fa»
+- «Ti aspetta» passa dal catalogo i18n invece di restare in italiano fisso
+- Ti aspetta: icona campanello al posto della clessidra, che ha un solo uso ammesso
+- Riga e tab: prova visiva dei tre stati (lavora, ti aspetta, ferma)
+- campanello visibile per «ti aspetta»; parole uguali su riga e tab; «fa» sulle righe progetto, terminale e browser
+- Sistema › Strumenti: ogni fonte con peso, sessioni che l'hanno chiamata in 30 giorni e interruttore, anche in Harness (T4 di contesto-e-memoria)
+- Sistema › Strumenti: nomi e commenti in inglese per i cancelli di lingua
+- Strumenti per sorgente: prova visiva di SystemTools e ToolSourceList a quattro larghezze
+- tool-sources.json tra i file di istanza non trasportati
+- una consegna senza check accoda la barra invece di rifiutare
+- il peso heavy resta appiccicoso, niente rimbalzi in coda
+- Test peso appiccicoso: dichiara @covers
+- Chat staccata: voce «Riporta nella finestra principale» e request_login senza pop-out se la principale mostra già la chat
+- Scheda task: decisione sopra il compositore, pannelli della testa con tetto proprio, e2e desk
+- Prova visiva: voce per TopicTree
+- topics-check e2e: reopen the detail and count the voices as one retried step after a resize
+- write D20 visual proof for 5 file(s)
+- Pulizia allegati: una copia per gruppo di doppioni resta, cancello sul principale, chat fissate e progetti attivi protetti
+- Land rifiutato: una riga per commit e motivo (once) con test
+- Riporta chat staccata: prova visiva per TabSheetBody
+- Test già-su-main: la riga di rifiuto ora è quella della barra accodata (rosso su main)
+- intestazione AGENTS.md reale, strato strumenti, lettura limitata; jcode senza suggerimento senza leva
+- Sottoagenti remoti: la risposta intera nei commenti della card, il padre li riceve
+- write D20 visual proof for 2 file(s)
+- Budget di tempo dei test toccati allungato dallo stesso margine di carico dei timeout (#2508)
+
 ## 2.5.67 — 2026-12-06
 
 ### Sotto il cofano
+- Revisore a orario: meno card a una persona, prova di chiusura più stretta
 - Solo-Mac: il classificatore decide se la card tocca file di questa macchina, la regex resta ripiego; fuori dal ramo il lavoro non correlato
+- Ammette jcode (nome di prodotto) in names.allow
 - topics-check: a working card with no open run is a cards signal, never requeued
 - Litestream 0.3.14: patch the checkpoint race that leaves restores malformed
 - track litestream-replica.md, the cause and patch of the malformed restore
+- Requisito HOLD-33 e @covers per il test delle note esterne
 - restoring a Litestream replica kept in iCloud Drive (evicted segments)
+- Dedup della nota CI per rientrare nella baseline dei cloni
+- Reorder the migrations manifest after the merge
+- Il test dell'episodio di attesa esterna segue la nota che si sostituisce
+- write D20 visual proof for 2 file(s)
+- Machine 24h spend limit carries a value and a unit (currency), same shape as a project limit
+- Declare what the spend limit test covers
+- Keep tasks.ts within its ceiling: unit check lives in limitPatch
 
 ## 2.5.66 — 2026-12-05
 
@@ -40,6 +95,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - **preview** · declare what the WebKit install test covers
 - Misura a riposo: la memoria si legge sul footprint, non sulla RSS (#2381)
 - Carico degli altri attribuito ai progetti per cwd (solo misura)
+- write D20 visual proof for 3 file(s)
 - Test dei wake di fine comando: l'attesa di quiete è per topic, un wake fermo su un altro turno non la tiene 25 s
 - Test del wake fermo: chiude il turno col suo handler
 - Baseline CI: la capacità di dispatch misura il tubo del runner a 1,61 ms
@@ -53,8 +109,11 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Le card e i job dichiarano cosa serve loro, le macchine cosa hanno (MACHINE-20)
 - Attribuzione per cwd: requisito e @covers per il test (realign con main)
 - write D20 visual proof for 13 file(s)
+- Avvio delle sessioni: motore Topics, Codex e jcode misurati nello stesso modello a strati, selettore dell'harness (T3 di contesto-e-memoria)
+- Peso per harness: dice che conta solo i file di istruzioni, non la prima richiesta misurata
 - Una voce del registro segue la sua card e si chiude con lei (T4)
 - Test dei processi: un'attesa scaduta fallisce col suo nome, non con un 'running' ambiguo
+- write D20 visual proof for 2 file(s)
 - censimento della memoria quando il footprint supera 2/4/8/16 GB
 - Prova del freno: dieci lavori pesanti estranei chiudono l'ammissione
 - Log dei processi: la riga mai chiusa ha un tetto
@@ -66,20 +125,29 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Continua e lettura dei punti seguono il cambio di unità del limite di progetto
 - la corsa programmata scaduta senza partire torna in coda (cura missed-run)
 - Sonda heap: la corsa lunga sopravvive al ricarico della finestra
+- il passo di un genitore uscito dal lavoro diventa una card a sé
 - Adozione gate check-names (spec-flow 0.10.0) (#2305)
 - un 429 da limite di richieste aspetta la sonda gratuita, non rimanda il messaggio
 - minimatch 11.0.10 (GHSA-3924-r96c-gp9w)
 - Browser degli agenti sul PC: il server si collega al run-server di pw-remote (#2392)
 - La chiusura della voce con la sua card gira anche nella lettura di hub-live (T4)
+- Indagine memoria: una chiave per macchina, non per card
 - la vista aperta dipende dai file toccati dal diff; senza vista, nessuna foto generica
 - esenta pickPreviewView dal cancello deadcode-prod
 - Spec PREVIEW-VIEW-01 e @covers sul test della vista anteprima
 - Fase risparmio: il messaggio scritto a mano in un progetto non lavorativo chiede conferma (#2413)
 - Abbassa la baseline di check:dup dopo il riallineamento a origin/main
 - Commenti in inglese in machine-capabilities per il cancello di lingua
+- Meno commenti di sistema: card incompleta solo etichetta, sessioni esterne in uno slot, land rifiutato una volta per commit e motivo, Verifica dal cancello
+- la cura parent-idle copre anche il passo in lavorazione che nessuno tiene
 - Spec MEMGROW-01/02 e @covers per i test della memoria
 - un piano esaurito non apre più una card di indagine (serve una persona)
 - Capacità card: i posti dei ragionamenti dalla RAM misurata, i controlli pesanti prezzati 4 GB l'uno
+- Revisore a orario: regola di board reviewerCovers e tabella degli esiti
+- Revisore a orario: con reviewerCovers decide invece di passare a una persona
+- Replay a secco del revisore a orario sulle card passate in review
+- Un esito di CI non diventa una domanda per una persona (con reviewerCovers)
+- Spunta le voci 5.1-5.4 della traccia T5
 
 ## 2.5.65 — 2026-12-04
 
@@ -108,13 +176,16 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Rimisura CI: il banco latenze sul runner e' rumoroso
 - Catchup con id già presente sostituisce in posto invece di duplicare
 - usa applyCatchupToMessages nel gestore
+- impostazioni della pulizia fissa e riga «allegato tolto dalla pulizia del <data>» nella chat
 - boot-reader legge waitOnPerson come card-sync (parcheggi failed/blocked e review del revisore restano spenti al riavvio)
+- i controlli della pulizia usano le primitive del design system
 - update_task verso review: tetto di 30s anche sulla ricerca del checkout, test sul ramo hook
 - la lista non scansiona le descrizioni quando ownerNames è vuoto (latenza rotta)
 - Say why a finished download is not in Downloads when macOS denies the folder
 - hub-tutto-in-topics: lo stato torna con la misura (C1 e C2 già fatti, R3 a 7 letture su 10)
 - Photograph the Downloads list when the folder is denied
 - Upload the native Download menu shots so they can become its visual proof
+- Pulizia allegati: scansione asincrona, protezioni fail-closed, lista di cosa esce, «tolto» anche per i video, default 3/1 giorni
 - Test dei file di sistema indipendenti dal clock e dall'ambiente del runner (icona, trascrizioni, cestino, zip)
 - Rinomina variabile di test
 - Residuo non committato, messo al sicuro dalla potatura
@@ -169,14 +240,19 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Cancello stringhe d'istanza: le unità systemd con istanza non sono account
 - Ratchet account: i nomi delle unità systemd non sono indirizzi email
 - Il gate delle stringhe d'istanza non scambia le unità systemd per account
+- la pulizia fissa manda nel Cestino le prove inutili (regola spenta di default, anteprima, job ogni 6 ore, 410 con la data)
 - Ratchet stringhe d'istanza: i nomi di unità systemd non sono account
+- requisito SYSTEM-DISK-02 e @covers del test
 - Test vita massima: socket nella cartella di prova, niente scritture in /tmp
 - Rilancia la CI: i rossi precedenti sono del runner (zip assente, budget tempo), non della cura
+- Baseline instance-strings: i nomi di unità systemd del nodo fisso non sono indirizzi
 - Cancello delle card automatiche: il 409 è il default, chiave per causa della CI di main
+- i percorsi della pulizia si calcolano all'uso, il router sale anche senza cartella dati
 - una sola regola waitOnPerson, ownerNames, classi di human_ask
 - merge main, schema condiviso human_ask_class, baseline bloat
 - baseline bloat per tool-catalog
 - Il gate delle stringhe d'istanza esclude solo il TLD .service finale
+- Pulizia allegati: nome inglese per il buffer di lettura
 - Rilancia la CI: rossi dal runner (latenza rotte e test di tmp), non dal codice
 - Gate instance-strings: i nomi di unita systemd non sono account
 - Server a 28 GB: start-prod non passa più al server un BUN_OPTIONS rimasto nella shell (#2313)
