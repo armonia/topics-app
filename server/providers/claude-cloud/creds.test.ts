@@ -7,7 +7,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chooseDirLogin, cloudConfigDirs, pickDirLogin, renewedDirLogin, resetDirQuotaCache, resolveCloudAccount } from "./creds";
+import { chooseDirLogin, cloudConfigDirs, dirKeychainService, pickDirLogin, readDirLogin, renewedDirLogin, resetDirQuotaCache, resolveCloudAccount } from "./creds";
 
 const FULL = ["user:inference", "user:profile", "user:sessions:claude_code"];
 
@@ -70,6 +70,21 @@ describe("dedicated login folders", () => {
     expect(pickDirLogin(["/nonexistent-dir"])).toBeNull();
     rmSync(inferenceOnly, { recursive: true });
     rmSync(full, { recursive: true });
+  });
+
+  test("on macOS the folder's login lives in its own Keychain item, not in a file", () => {
+    // The CLI 2.1.336 on macOS wrote nothing in the folder: the login looked missing (06/12/2026).
+    expect(dirKeychainService("/home/agent/.claude-cloud/claude2")).toBe("Claude Code-credentials-8a55c284");
+    const empty = mkdtempSync(join(tmpdir(), "cloud-dir-"));
+    const seen: string[] = [];
+    const keychain = (d: string) => {
+      seen.push(d);
+      return JSON.stringify({ claudeAiOauth: { accessToken: "kc", scopes: FULL, expiresAt: 5 } });
+    };
+    expect(readDirLogin(empty, keychain)).toEqual({ dir: empty, accessToken: "kc", scopes: FULL, expiresAt: 5 });
+    expect(seen).toEqual([empty]);
+    expect(readDirLogin(empty, () => null)).toBeNull();
+    rmSync(empty, { recursive: true });
   });
 });
 
