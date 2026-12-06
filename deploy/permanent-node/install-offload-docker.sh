@@ -1,0 +1,68 @@
+#!/bin/bash
+# Docker rootless per l'utente offload sul nodo (idempotente). Dal Mac:
+#   scp deploy/permanent-node/install-offload-docker.sh root@<node>:/root/ && ssh root@<node> 'bash /root/install-offload-docker.sh'
+# Perche' (06/12): senza Docker sul nodo la «ricaduta» sul Mac era sempre vera, e colima si riaccendeva per
+# uno staging WordPress (17 GB in un'ora sul Mac). Ora il demone vive qui, raggiunto con DOCKER_HOST=ssh://devremote-node.
+# - rootless: il demone gira come offload, niente root ne' gruppo docker; il docker di sistema resta spento.
+# - offload.slice: il gestore utente di offload (dove gira dockerd) sta sotto la slice dei giri offload (CPU e RAM con tetto).
+# - tetto disco: data-root su un file loop ext4 di OFFLOAD_DOCKER_GB (20); pieno = errore di Docker, mai disco del nodo pieno.
+#   La pulizia la fa node-disk-guard (bacino docker). Gli staging piu' grossi aspettano un volume (decisione di Attilio).
+set -eu
+U=offload
+UIDN=$(id -u "$U")
+H=$(getent passwd "$U" | cut -d: -f6)
+GB=${OFFLOAD_DOCKER_GB:-20}
+IMG=/srv/offload-docker.img
+MNT=/srv/offload-docker
+
+DEBIAN_FRONTEND=noninteractive apt-get install -y -q docker.io rootlesskit uidmap slirp4netns dbus-user-session >/dev/null
+VER=$(dpkg-query -W -f '${Version}' docker.io | sed 's/-.*//')
+systemctl disable --now docker.service docker.socket containerd.service >/dev/null 2>&1 || true
+[ -x /usr/local/bin/dockerd-rootless.sh ] || {
+  curl -fsSL "https://raw.githubusercontent.com/moby/moby/docker-v$VER/contrib/dockerd-rootless.sh" -o /usr/local/bin/dockerd-rootless.sh
+  chmod 755 /usr/local/bin/dockerd-rootless.sh; }
+
+grep -q "^$U:" /etc/subuid || usermod --add-subuids 300000-365535 "$U"
+grep -q "^$U:" /etc/subgid || usermod --add-subgids 300000-365535 "$U"
+
+# tetto disco
+[ -f "$IMG" ] || { fallocate -l "${GB}G" "$IMG"; mkfs.ext4 -q -m 0 "$IMG"; }
+mkdir -p "$MNT"
+grep -q " $MNT " /etc/fstab || echo "$IMG $MNT ext4 loop,nofail 0 2" >> /etc/fstab
+mountpoint -q "$MNT" || mount "$MNT"
+install -d -o "$U" -g "$U" "$MNT/data"
+
+# gestore utente di offload sotto offload.slice (le sessioni ssh restano nei loro scope, non vengono toccate)
+mkdir -p "/etc/systemd/system/user@$UIDN.service.d"
+printf '[Service]\nSlice=offload.slice\n' > "/etc/systemd/system/user@$UIDN.service.d/slice.conf"
+systemctl daemon-reload
+loginctl enable-linger "$U"
+# `systemctl show -p Slice` dice gia' offload.slice dopo il daemon-reload: conta dove sta davvero il processo
+pm=$(systemctl show "user@$UIDN.service" -p MainPID --value)
+[ "${pm:-0}" != 0 ] && grep -q '^0::/offload.slice/' "/proc/$pm/cgroup" || systemctl restart "user@$UIDN.service"
+
+install -d -o "$U" -g "$U" "$H/.config" "$H/.config/docker" "$H/.config/systemd" "$H/.config/systemd/user"
+printf '{"data-root":"%s/data"}\n' "$MNT" > "$H/.config/docker/daemon.json"
+cat > "$H/.config/systemd/user/docker.service" <<'U'
+[Unit]
+Description=Docker rootless di offload (data-root nel tetto /srv/offload-docker)
+[Service]
+Environment=PATH=/usr/local/bin:/usr/bin:/usr/sbin:/bin
+ExecStart=/usr/local/bin/dockerd-rootless.sh
+Restart=on-failure
+TimeoutSec=60
+Delegate=yes
+Type=notify
+NotifyAccess=all
+KillMode=mixed
+[Install]
+WantedBy=default.target
+U
+chown -R "$U:$U" "$H/.config"
+R="XDG_RUNTIME_DIR=/run/user/$UIDN DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$UIDN/bus"
+runuser -u "$U" -- env $R systemctl --user daemon-reload
+runuser -u "$U" -- env $R systemctl --user enable --now docker.service
+# `docker -H ssh://` dal Mac chiama `docker system dial-stdio` qui, che segue il contesto corrente
+runuser -u "$U" -- env $R HOME="$H" sh -c "docker context inspect rootless >/dev/null 2>&1 || docker context create rootless --docker host=unix:///run/user/$UIDN/docker.sock >/dev/null; docker context use rootless >/dev/null"
+for i in $(seq 30); do runuser -u "$U" -- env $R HOME="$H" docker info --format '{{.DockerRootDir}}' 2>/dev/null && break; sleep 1; done
+echo installato
