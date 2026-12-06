@@ -319,8 +319,10 @@ const IT: Dict = {
   'lightbox.close': "Chiudi l'immagine",
   'lightbox.resetZoom': 'Azzera lo zoom',
   'lightbox.image': 'Immagine',
-  'activity.runningFor': 'In esecuzione da {label}{approx}',
+  'activity.runningFor': 'Sta lavorando da {label}{approx}',
   'activity.atLeast': " (almeno: il turno era già in corso all'ultimo riavvio del server)",
+  'activity.waitingFor': 'Ti aspetta da {label}',
+  'activity.updatedAgo': '{label} fa',
   'activity.finishedAgo': 'Ha finito {label} fa',
 
   'board.settings.oneCmdPerLine': '(un comando per riga)',
