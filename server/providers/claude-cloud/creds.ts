@@ -243,8 +243,22 @@ export function credentialsFor(account?: string): (pin?: string) => Promise<Clou
       const l = chosen.login;
       return { accessToken: l.accessToken, orgUuid: await orgFor(l.dir, l.accessToken), accountId: l.dir };
     }
+    // A vdm account named by the rotation (`accounts.ts`), or the one a session was launched on.
+    if (pin && pin !== "keychain") {
+      const { accessToken } = accountOAuth(pin);
+      return { accessToken, orgUuid: await orgFor(pin, accessToken), accountId: pin };
+    }
     const chosen = resolveCloudAccount(account);
     const { accessToken } = chosen ? accountOAuth(chosen) : await keychainOAuth();
     return { accessToken, orgUuid: await orgFor(chosen, accessToken), accountId: chosen ?? "keychain" };
   };
+}
+
+/** The 5-hour and 7-day utilization of one vdm account (0..100), read with its own token; null = unreadable. */
+export async function vdmAccountQuota(account: string): Promise<{ fiveHour: number | null; sevenDay: number | null; resetsAtMs: number | null } | null> {
+  const { fetchUsage } = await import("../native/usage-window");
+  const u = await fetchUsage(accountOAuth(account).accessToken, fetch, async () => null).catch(() => null);
+  if (!u) return null;
+  const resets = [u.fiveHour, u.sevenDay].filter((w) => w && w.utilization >= 95).map((w) => w!.resetsAtMs ?? 0);
+  return { fiveHour: u.fiveHour?.utilization ?? null, sevenDay: u.sevenDay?.utilization ?? null, resetsAtMs: resets.length ? Math.max(...resets) : null };
 }
