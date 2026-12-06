@@ -1560,25 +1560,16 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
       // and unconditionally cancelling here would race it. Cancel the stale
       // run and free the slot: the ordinary dispatch loop picks the card up
       // again on its own, on its next tick.
-      if (task && task.status === "todo") {
+      // Also the card that LEFT this node (moved to the Mac or to another machine) while its run was alive: the run
+      // keeps building there for hours if nobody cuts it (06/12). The node's cancel also sweeps its worktree.
+      const leftThisNode = !!task && task.status === "in_progress" && !task.archived && task.machineId !== node.machineId && !launching.has(taskId);
+      if (task && (task.status === "todo" || leftThisNode)) {
         inFlight.delete(taskId);
         try {
           await client.cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation });
           lastNodeRun.delete(taskId);
         } catch (err) {
-          log(`nodo: la corsa ${node.runId} non si è cancellata dopo il cambio di stato di ${taskId}`, err);
-        }
-        continue;
-      }
-      // The card LEFT this node (moved to the Mac or to another machine) while its run was alive: the run keeps
-      // building there for hours if nobody cuts it (06/12). Cancel it; the node's cancel also sweeps its worktree.
-      if (task && task.status === "in_progress" && !task.archived && task.machineId !== node.machineId && !launching.has(taskId)) {
-        inFlight.delete(taskId);
-        try {
-          await client.cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation });
-          lastNodeRun.delete(taskId);
-        } catch (err) {
-          log(`nodo: la corsa ${node.runId} di ${taskId}, uscita dal nodo, non si è cancellata`, err);
+          log(`nodo: la corsa ${node.runId} di ${taskId} non si è cancellata dopo il cambio di stato o di nodo`, err);
         }
         continue;
       }
