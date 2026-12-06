@@ -7,6 +7,8 @@
  * retry, and the retry reads the LIVE rows (not the boot snapshot) and adopts.
  *
  * Enters through `initDevHeapProbe`, the function the app bootstrap calls.
+ *
+ * @covers LEAK-01
  */
 import { describe, test, expect, afterEach } from 'bun:test';
 import { initDevHeapProbe, planRun } from './devHeapProbe';
