@@ -109,16 +109,29 @@ describe("project attention index - same answers as the full scan", () => {
 });
 
 describe("project attention index - cost", () => {
-  test("1,000 rollups over 1,500 archived topics stay under 5 ms", () => {
-    const topics: Record<string, Topic> = {};
+  test("1,000 rollups over 1,500 archived topics cost about the same as over none", () => {
     const projects = Array.from({ length: 8 }, (_, i) => `/w/p${i}`);
-    for (let i = 0; i < 1500; i++) topics[`old${i}`] = topic(`old${i}`, { projectPath: projects[i % projects.length], archived: true });
-    for (let i = 0; i < 17; i++) topics[`live${i}`] = topic(`live${i}`, { projectPath: projects[i % projects.length] });
     const rows = new Map([["topic:live3", row("topic:live3", "finished", true, false)]]);
-    // One warm-up call: the first call over a map builds the index.
-    projectAttention(rows, projects[0]!, topics, []);
-    const started = performance.now();
-    for (let i = 0; i < 1000; i++) projectAttention(rows, projects[i % projects.length]!, topics, []);
-    expect(performance.now() - started).toBeLessThan(5);
+    const build = (archived: number) => {
+      const topics: Record<string, Topic> = {};
+      for (let i = 0; i < archived; i++) topics[`old${i}`] = topic(`old${i}`, { projectPath: projects[i % projects.length], archived: true });
+      for (let i = 0; i < 17; i++) topics[`live${i}`] = topic(`live${i}`, { projectPath: projects[i % projects.length] });
+      return topics;
+    };
+    // Relative on purpose: an absolute ms ceiling measures the runner load, not the index.
+    const time = (topics: Record<string, Topic>) => {
+      // One warm-up call: the first call over a map builds the index.
+      projectAttention(rows, projects[0]!, topics, []);
+      const started = performance.now();
+      for (let i = 0; i < 1000; i++) projectAttention(rows, projects[i % projects.length]!, topics, []);
+      return performance.now() - started;
+    };
+    const none = build(0);
+    const many = build(1500);
+    // Best of three each, so one scheduling hiccup does not decide the verdict.
+    const best = (topics: Record<string, Topic>) => Math.min(time(topics), time(topics), time(topics));
+    const base = best(none);
+    // Without the index the cost grows ~90x with the archive; allow a generous 5x plus a floor.
+    expect(best(many)).toBeLessThan(base * 5 + 2);
   });
 });
