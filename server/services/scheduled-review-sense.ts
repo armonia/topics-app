@@ -6,11 +6,13 @@
  * impossible and nothing it prints can act on the machine.
  */
 import { randomBytes } from "node:crypto";
+import { isPersonSpeech, isThreadSpeech } from "../../shared/board";
 import { commentAuthorLabel } from "../../shared/comment-author";
+import type { ThreadLine } from "./scheduled-review-nocode";
 import { runBounded, SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { resolveClaudeBin } from "../lib/claude-bin";
 import { runGit } from "../lib/run-git";
-import type { SenseVerdict } from "./scheduled-review";
+import type { SenseOptions, SenseVerdict } from "./scheduled-review";
 
 /** Author kinds the delivery's own words never come from: a claim is the agent's, not a reviewer's or a person's. */
 const NOT_A_WRITER = new Set(["user", "guest", "system", "dispatcher", "verifier"]);
@@ -18,6 +20,14 @@ const NOT_A_WRITER = new Set(["user", "guest", "system", "dispatcher", "verifier
 /** The agent's own last words on the card: what `falseMainClaims` reads a "the land is settled" claim from. */
 export function deliveryClaimWords(thread: readonly { author: string; content: string }[]): string {
   return thread.filter((c) => !NOT_A_WRITER.has(commentAuthorLabel(c.author).kind)).slice(-3).map((c) => c.content).join("\n");
+}
+
+/** The thread as the no-delivery decision reads it: who spoke (the card's writer, a person, anyone else), what and when. */
+export function threadLinesOf(comments: readonly { author?: string | null; content: string; kind?: string | null; createdAt?: string | null; quiet?: boolean | null }[]): ThreadLine[] {
+  return comments.filter((c) => isThreadSpeech(c)).map((c) => {
+    const role = isPersonSpeech(c) ? "person" : NOT_A_WRITER.has(commentAuthorLabel(c.author ?? "").kind) ? "other" : "agent";
+    return { role, content: c.content, at: c.createdAt ?? null };
+  });
 }
 
 /** Defaults of the two reviewer models; a board overrides them in its workflow rules (`reviewerModels`). */
@@ -46,6 +56,8 @@ export interface SenseInput {
   diff: string;
   /** Generated anew for every pass: only an answer that carries it is read. */
   nonce: string;
+  /** What this call is asked beyond the plain judgement (covered classes, chunks, a technical question). */
+  options?: SenseOptions;
 }
 
 /** A fresh, unguessable token for one pass: the diff and the thread cannot contain what did not exist when they were written. */
@@ -55,6 +67,34 @@ export function newSenseNonce(): string {
 
 /** Is the diff cut by the clip below? A cut diff cannot be cleared. */
 export const diffIsClipped = (diff: string): boolean => diff.length > MAX_DIFF_CHARS;
+
+/**
+ * The diff cut into pieces the reviewer can read whole, on file boundaries (`diff --git`): each piece holds
+ * whole files and stays under `max`. `null` = a single file is larger than `max`, so no cut can be read whole.
+ */
+export function splitDiff(diff: string, max: number = MAX_DIFF_CHARS): string[] | null {
+  const files = diff.split(/(?=^diff --git )/m).filter((f) => f.length > 0);
+  const chunks: string[] = [];
+  let cur = "";
+  for (const file of files) {
+    if (file.length > max) return null;
+    if (cur.length + file.length > max && cur) { chunks.push(cur); cur = ""; }
+    cur += file;
+  }
+  if (cur) chunks.push(cur);
+  return chunks.length > 0 ? chunks : [diff];
+}
+
+/** The extra lines a call's options add to the prompt. */
+function optionLines(o: SenseOptions | undefined): string[] {
+  if (!o) return [];
+  const out: string[] = [];
+  if (o.chunk && o.chunk.of > 1) out.push(`Il diff è lungo e ti arriva a pezzi: questo è il pezzo ${o.chunk.index} di ${o.chunk.of}, con file interi. Giudica solo ciò che vedi; gli altri pezzi li giudica un'altra chiamata.`);
+  if (o.mustDecide) out.push(`La classe "${o.mustDecide}" la decidi TU: rispondi solo con verdict "ok" o "reject", mai "person".`);
+  if (o.technicalAsk || o.mustAnswer) out.push('La domanda in AGENT-ASK è tecnica: rispondi con verdict "answer" e una risposta concreta che l\'agente possa applicare.');
+  if (o.mustAnswer) out.push('Hai già giudicato la consegna: ora serve SOLO la risposta alla domanda, verdict "answer".');
+  return out;
+}
 
 const clipHead = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}
 [...cut]` : text);
@@ -73,7 +113,8 @@ ${name}-${input.nonce}>>>`;
     "Domanda unica: il diff fa ciò che chiede la card, e contraddice una decisione scritta nel thread?",
     "Un test verde non basta: i test possono essere scritti sulla stessa idea sbagliata. Controlla che l'effetto sia quello voluto dallo scopo della card, non solo che il codice giri.",
     'Esiti: {"nonce":"...","verdict":"ok","note":"una riga"} se fa ciò che chiede e non contraddice nulla; {"nonce":"...","verdict":"reject","why":"cosa è sbagliato, con file e correzione concreta"} se difetta o contraddice;',
-    '{"nonce":"...","verdict":"answer","text":"la risposta tecnica"} se chi consegna ha fatto una domanda tecnica che un ingegnere sa decidere; {"nonce":"...","verdict":"person","why":"..."} solo per spesa, cose pubbliche, irreversibili, dati di persone vere, UI da guardare.',
+    '{"nonce":"...","verdict":"answer","text":"la risposta tecnica"} se chi consegna ha fatto una domanda tecnica che un ingegnere sa decidere; {"nonce":"...","verdict":"person","why":"...","class":"visual|money|public|people|irreversible|decision|ci"} solo per spesa, cose pubbliche, irreversibili, dati di persone vere, UI da guardare, e dì sempre di quale classe si tratta.',
+    ...optionLines(input.options),
     "",
     fence("CARD", `${input.title}
 ${input.description}`),
@@ -94,7 +135,7 @@ export function parseSense(raw: string, nonce: string): SenseVerdict {
     const envelope = JSON.parse(raw) as { result?: unknown };
     if (typeof envelope.result === "string") text = envelope.result;
   } catch { /* not an envelope: read the text as it is */ }
-  let v: { nonce?: unknown; verdict?: unknown; note?: unknown; why?: unknown; text?: unknown };
+  let v: { nonce?: unknown; verdict?: unknown; note?: unknown; why?: unknown; text?: unknown; class?: unknown };
   try { v = JSON.parse(text.trim()); } catch { return { kind: "unmeasured", why: "the reviewer's answer is not a single JSON object" }; }
   if (!v || typeof v !== "object" || Array.isArray(v)) return { kind: "unmeasured", why: "the reviewer's answer is not a single JSON object" };
   if (v.nonce !== nonce) return { kind: "unmeasured", why: "the reviewer's answer does not carry this pass's nonce" };
@@ -102,7 +143,10 @@ export function parseSense(raw: string, nonce: string): SenseVerdict {
   if (v.verdict === "ok") return { kind: "ok", note: str(v.note) || "il diff fa ciò che chiede la card" };
   if (v.verdict === "reject" && str(v.why)) return { kind: "reject", why: str(v.why) };
   if (v.verdict === "answer" && str(v.text)) return { kind: "answer", text: str(v.text) };
-  if (v.verdict === "person") return { kind: "person", why: str(v.why) || "serve una persona" };
+  if (v.verdict === "person") {
+    const cls = str(v.class).toLowerCase();
+    return { kind: "person", why: str(v.why) || "serve una persona", ...(/^[a-z][a-z0-9_-]{0,29}$/.test(cls) ? { class: cls } : {}) };
+  }
   return { kind: "unmeasured", why: "the reviewer's answer is not a verdict" };
 }
 
