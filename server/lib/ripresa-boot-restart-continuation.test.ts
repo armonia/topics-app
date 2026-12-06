@@ -116,6 +116,110 @@ describe("an error that cut a turn at work", () => {
   });
 });
 
+describe("an outside cut (rate limit, API down) that cut a turn at work", () => {
+  const apiDownCut = { kind: "error", text: "API unavailable", cause: "api-unavailable" } as ContentBlock;
+  const limitCut = { kind: "error", text: "Rate limit", cause: "rate-limit" } as ContentBlock;
+
+  test("rate limit: continued with the note, not the question", async () => {
+    const bodies = await sweep(chatDb([tool("success"), limitCut], 1));
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0].messages[0].content).not.toContain("costruisci il livello");
+    expect(bodies[0].messages[0].content).toContain("Continue the task from where you stopped");
+  });
+
+  test("api down: a turn that did nothing is still resent as the question", async () => {
+    const bodies = await sweep(chatDb([tool("running"), apiDownCut], 1));
+    expect(bodies[0]?.messages[0].content ?? "costruisci il livello").toBe("costruisci il livello");
+  });
+});
+
+describe("what a resumed turn sends again", () => {
+  test("input of the resumed turn stays under 20% of the original turn", async () => {
+    // The original turn's input: the question plus the tool output it read.
+    const longQuestion = `costruisci il livello ${"dettaglio ".repeat(400)}`;
+    const toolOut = "x".repeat(6000);
+    const db = chatDb([tool("success"), watchdogCut], 1);
+    db.run("UPDATE messages SET content = ? WHERE id = 'u0'", [longQuestion]);
+    const original = longQuestion.length + toolOut.length;
+    const bodies = await sweep(db);
+    const sent = bodies.reduce((n, b) => n + b.messages.reduce((m, x) => m + x.content.length, 0), 0);
+    expect(sent).toBeLessThan(original * 0.2);
+  });
+});
+
+describe("when the resume is not possible", () => {
+  test("the cap's reason lands in the thread of the card bound to the chat", async () => {
+    const db = chatDb([tool("running"), watchdogCut], MAX_RESUME_ATTEMPTS);
+    db.run("CREATE TABLE tasks (id TEXT PRIMARY KEY, assigned_topic_id TEXT)");
+    db.run("CREATE TABLE task_comments (id TEXT, task_id TEXT, author TEXT, content TEXT, created_at TEXT, kind TEXT)");
+    db.run("INSERT INTO tasks VALUES ('card1', 'topic1')");
+    const log = console.log, warn = console.warn;
+    console.log = () => {}; console.warn = () => {};
+    try {
+      await riprendiTurniInterrotti(
+        { db, getTopicBySessionKey: () => ({ id: "topic1", archived: false }) },
+        async () => new Response("", { status: 200 }),
+        { responseMs: 500, streamMs: 500 },
+      );
+    } finally { console.log = log; console.warn = warn; }
+    const rows = db.query("SELECT content FROM task_comments WHERE task_id = 'card1'").all() as Array<{ content: string }>;
+    expect(rows).toHaveLength(1);
+    expect(rows[0].content).toStartWith("Resume not possible");
+  });
+});
+
+describe("an outside cut (rate limit, API down) that cut a turn at work", () => {
+  const apiDownCut = { kind: "error", text: "API unavailable", cause: "api-unavailable" } as ContentBlock;
+  const limitCut = { kind: "error", text: "Rate limit", cause: "rate-limit" } as ContentBlock;
+
+  test("rate limit: continued with the note, not the question", async () => {
+    const bodies = await sweep(chatDb([tool("success"), limitCut], 1));
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0].messages[0].content).not.toContain("costruisci il livello");
+    expect(bodies[0].messages[0].content).toContain("Continue the task from where you stopped");
+  });
+
+  test("api down: a turn that did nothing is still resent as the question", async () => {
+    const bodies = await sweep(chatDb([tool("running"), apiDownCut], 1));
+    expect(bodies[0]?.messages[0].content ?? "costruisci il livello").toBe("costruisci il livello");
+  });
+});
+
+describe("what a resumed turn sends again", () => {
+  test("input of the resumed turn stays under 20% of the original turn", async () => {
+    // The original turn's input: the question plus the tool output it read.
+    const longQuestion = `costruisci il livello ${"dettaglio ".repeat(400)}`;
+    const toolOut = "x".repeat(6000);
+    const db = chatDb([tool("success"), watchdogCut], 1);
+    db.run("UPDATE messages SET content = ? WHERE id = 'u0'", [longQuestion]);
+    const original = longQuestion.length + toolOut.length;
+    const bodies = await sweep(db);
+    const sent = bodies.reduce((n, b) => n + b.messages.reduce((m, x) => m + x.content.length, 0), 0);
+    expect(sent).toBeLessThan(original * 0.2);
+  });
+});
+
+describe("when the resume is not possible", () => {
+  test("the cap's reason lands in the thread of the card bound to the chat", async () => {
+    const db = chatDb([tool("running"), watchdogCut], MAX_RESUME_ATTEMPTS);
+    db.run("CREATE TABLE tasks (id TEXT PRIMARY KEY, assigned_topic_id TEXT)");
+    db.run("CREATE TABLE task_comments (id TEXT, task_id TEXT, author TEXT, content TEXT, created_at TEXT, kind TEXT)");
+    db.run("INSERT INTO tasks VALUES ('card1', 'topic1')");
+    const log = console.log, warn = console.warn;
+    console.log = () => {}; console.warn = () => {};
+    try {
+      await riprendiTurniInterrotti(
+        { db, getTopicBySessionKey: () => ({ id: "topic1", archived: false }) },
+        async () => new Response("", { status: 200 }),
+        { responseMs: 500, streamMs: 500 },
+      );
+    } finally { console.log = log; console.warn = warn; }
+    const rows = db.query("SELECT content FROM task_comments WHERE task_id = 'card1'").all() as Array<{ content: string }>;
+    expect(rows).toHaveLength(1);
+    expect(rows[0].content).toStartWith("Resume not possible");
+  });
+});
+
 describe("the pieces", () => {
   test("progress is a tool with an outcome, not one still running or a text", () => {
     expect(cutTurnProgressed([[tool("success")]])).toBe(true);

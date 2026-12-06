@@ -908,9 +908,10 @@ async function assessLastRow(ctx: CtxRipresa, found: LastRow, ora: number): Prom
   // A cut that is not a restart (an error, a dropped stream) that already did
   // work is continued with a note too: resending the question made the model
   // read the same request twice and redo its steps. It spends attempts, so a
-  // deterministic error still reaches the cap, and an outage or a rate limit
-  // stays with the probe that tests the API.
-  const byError = !!cut && !byRestart && !isOutsideCause(cut.cause);
+  // deterministic error still reaches the cap. An outage or a rate limit keeps
+  // its probe and its wait (they run before the resend); once the resend goes,
+  // it carries the note too, not the question again.
+  const byError = !!cut && !byRestart;
   const continuation = (byRestart || byError)
     && cutTurnProgressed(turnRowsAfter(ctx.db, r.sk, lastUser.id))
     && continuationsInARow(ctx.db, r.sk) < (byRestart ? MAX_RESTART_CONTINUATIONS : MAX_RESUME_ATTEMPTS);
@@ -941,6 +942,24 @@ async function assessLastRow(ctx: CtxRipresa, found: LastRow, ora: number): Prom
     openQuestion: sessionHasOpenQuestion(ctx.db, r.sk),
   };
   return { r, blocks, topic, lastUser, chain, continuation, continuationByError: continuation && !byRestart, row, verdict: resumeVerdict(row, ora) };
+}
+
+/**
+ * When a resume is not possible (the cap, the notice the chat gets), the card
+ * bound to this chat gets the reason in its own thread too, so whoever reads
+ * the card learns why the turn did not pick up again. Best effort: a database
+ * with no task tables decides nothing.
+ */
+function noteCardThread(db: Pick<Database, "query" | "run">, topicId: string | undefined, text: string): void {
+  if (!topicId) return;
+  try {
+    const card = db.query("SELECT id FROM tasks WHERE assigned_topic_id = ? LIMIT 1").get(topicId) as { id: string } | undefined | null;
+    if (!card) return;
+    db.run(
+      "INSERT INTO task_comments (id, task_id, author, content, created_at, kind) VALUES (?, ?, 'system', ?, ?, 'service')",
+      [crypto.randomUUID(), card.id, `Resume not possible: ${text}`, new Date().toISOString()],
+    );
+  } catch { /* no task tables: nothing to write */ }
 }
 
 /** A "no" that a later sweep can turn around: a live turn, or a send still queued on the provider. */
@@ -1161,6 +1180,7 @@ export async function riprendiTurniInterrotti(
           // The chat's last word, and nothing starts after it: an open window
           // has no other way to learn of it.
           if (topic.id) ctx.broadcast?.(restartNotificationFrame(topic.id, r.sk, id, text));
+          noteCardThread(ctx.db, topic.id, text);
           console.warn(`[ripresa] ${r.sk}: ripreso gia' ${attempts} volte su questo messaggio, mi fermo e lo scrivo in chat`);
         } catch (err) {
           console.warn(`[ripresa] ${r.sk}: tetto raggiunto ma non riesco a scriverlo in chat:`, err);
@@ -1175,7 +1195,7 @@ export async function riprendiTurniInterrotti(
         ? restartContinuationNote(ctx.backgroundCommands?.(r.sk) ?? [], continuationByError ? "error" : "restart")
         : (decodeCol(lastUser.content) ?? "").trim();
       if (!messaggio) continue;
-      if (continuation) console.log(`[ripresa] ${r.sk}: il riavvio ha tagliato un turno che aveva già lavorato, lo continuo con la nota invece di rimandare la domanda`);
+      if (continuation) console.log(`[ripresa] ${r.sk}: ${continuationByError ? "un errore" : "il riavvio"} ha tagliato un turno che aveva già lavorato, lo continuo con la nota invece di rimandare la domanda`);
       candidati.push({ sessionKey: r.sk, messaggio, idTurno: resendRowId, blocks: rowBlocks, chain: nextResend(chain, blocks, row.timestampMs), fresh });
     }
   } catch (err) {
