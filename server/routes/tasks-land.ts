@@ -9,7 +9,7 @@ import type { LandingState } from "../services/landing-audit";
 import { mainRedStop } from "../services/main-ci-watch";
 import { sqliteZeroJobRerunStore } from "../services/ci-zero-job-rerun";
 import { createCiRerunAsk } from "./tasks-ci-rerun";
-import { CHECKS_NO_CI_VERDICT_STOP, CHECKS_RUNNING_STOP, createSilentDoneHold, createUnmeasuredStop, repairsMainCiIn } from "./tasks-land-unmeasured";
+import { CHECKS_NEVER_MEASURED_STOP, CHECKS_NO_CI_VERDICT_STOP, CHECKS_RUNNING_STOP, createSilentDoneHold, createUnmeasuredStop, repairsMainCiIn } from "./tasks-land-unmeasured";
 import { createLandingQueue, type LandingTicket, type LandOutcomeResult } from "../services/landing-queue";
 import { type TaskAttempt } from "../services/task-attempts";
 import { autoLandVerdict, createAutoLander, SCHEDULED_REVIEW_PREFIX, sameCommit, scheduledReviewCmd, type AutoLandBoard } from "../services/auto-land";
@@ -723,6 +723,14 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       // Same WAIT, other sentence: nothing is turning, the CI has to answer (the sweep measures it
       // again and asks the zero-job runs of this commit to run again), and the decision is kept.
       const noCiVerdict = unmeasured === CHECKS_NO_CI_VERDICT_STOP;
+      const neverMeasured = unmeasured === CHECKS_NEVER_MEASURED_STOP;
+      const queuedTask = neverMeasured ? svc.get(taskId, { projectId })?.task : undefined;
+      // A delivery that reached review with no bar is not refused: the bar is queued on its commit
+      // and the decision to land is kept, so the card lands by itself once the bar answers green.
+      if (queuedTask && unmeasuredInReview(queuedTask)) {
+        try { svc.setLandIntent({ taskId, who: "human" }); } catch { /* the measure is what matters */ }
+        void remeasureInReview(queuedTask).catch((err) => console.warn(`[land] misura accodata fallita per ${taskId}:`, err));
+      }
       const commit0 = svc.get(taskId, { projectId })?.task?.deliveryCommit;
       const commit = commit0 ? `\`${commit0.slice(0, 8)}\`` : "il commit consegnato";
       try {
@@ -731,7 +739,9 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
           ...(noCiVerdict ? { replaces: "CI senza verdetto su" } : {}),
           content: stillMeasuring
             ? "Misura in corso: atterra da sola quando finisce verde."
-            : noCiVerdict
+            : neverMeasured && queuedTask
+              ? "La consegna non aveva nessun check: ho accodato la barra sul suo commit. Niente è stato fuso; atterra da sola appena la barra è verde."
+              : noCiVerdict
               ? `CI senza verdetto su ${commit}: il land aspetta che risponda. ` +
                 "Una CI guasta non vale come verde, quindi niente è stato fuso; la decisione di atterrare è tenuta e la card " +
                 "atterra da sola appena la CI dà un esito verde. Per fondere comunque, usa «Landa comunque» sulla card."
