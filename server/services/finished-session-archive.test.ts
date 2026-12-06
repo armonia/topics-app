@@ -1,4 +1,10 @@
+/**
+ * @covers TOPIC-DONE-01
+ */
 import { describe, expect, test } from "bun:test";
+/**
+ * @covers TOPIC-DONE-01
+ */
 import { Database } from "bun:sqlite";
 import { parsePhrases, pickFinished, saysFinished, sweepFinishedSessions } from "./finished-session-archive";
 
