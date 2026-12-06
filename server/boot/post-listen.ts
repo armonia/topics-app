@@ -11,6 +11,7 @@ import { runStayLocalSweep } from "../services/stay-local-sweep";
 import { createCures, cureDepsOf } from "../services/topics-check-cures";
 import { startTopicsCheckDaily } from "../services/topics-check-daily";
 import { startMediaCleanup } from "../services/media-cleanup-service";
+import { startTempHygiene } from "../services/temp-hygiene-service";
 import { startBacklogTriage } from "../services/backlog-triage";
 import { startQuotaSampler } from "../usage/quota-sampler";
 import { createOrphanCensusRunner } from "../services/orphan-census";
@@ -193,6 +194,7 @@ export function bootPostListen(scope: AfterRelay) {
   // Standing attachments cleanup: does nothing until the rule is turned on in Settings; useless files go to the Trash.
   if (process.env.TOPICS_E2E !== "1") {
     startMediaCleanup(ctx.db, { mediaDir: join(ctx.APP_DATA_DIR, "media"), uploadsDir: ctx.UPLOADS_DIR, dataDir: ctx.APP_DATA_DIR });
+    startTempHygiene(ctx.APP_DATA_DIR);
   }
 
   // Quota history for the points count: without a writer the file never exists on a clean install (card 29aa4259).
