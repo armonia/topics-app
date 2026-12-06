@@ -289,7 +289,10 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
     sessionKey: string,
   ): { projectId: string; actor: string; topicId: string | null } | Response {
     const sess = resolveSession(sessionKey);
-    if (!sess) return json({ error: "session is not bound to a project", code: "no_project" }, 400);
+    if (!sess) return json({
+      error: "session is not bound to a project: this chat has no project folder, so it has no board. Open a project first (open_project with the project name) and retry; the cards then land on that project's board.",
+      code: "no_project",
+    }, 400);
     const proof = sessionProof(req, topicsHome(), sessionKey);
     if (proof === "invalid") return sessionTokenRefusal();
     if (proof === "absent") return { projectId: sess.projectId, actor: AGENT_AUTHOR, topicId: null };
