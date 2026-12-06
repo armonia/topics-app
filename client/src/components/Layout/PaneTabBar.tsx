@@ -1581,6 +1581,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
                 // label, a chat by its sessionKey (see `paneUsage.ts`).
                 pane.type === 'browser' ? pane.id : null,
                 pane.type === 'chat' ? sessionKeyForPaneId(pane.id, topics) : null,
+                pane.type === 'project',
               )}${pane.type === 'project' ? formatProjectUsageLine(pane.projectPath) : ''}`}
             >{label}</TabLabel>
             {/* The address beside the name on the title tab, which has the

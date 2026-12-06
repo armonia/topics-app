@@ -288,7 +288,11 @@ export function formatPaneUsageLine(
   /** Chat: la sua `sessionKey`, per contare i messaggi che tiene in memoria.
    *  Assente ⇒ si ricade sulla riga generica, come prima. */
   chatSessionKey?: string | null,
+  /** Project tab: it has its own sum line, so the per-pane line would only
+   *  contradict it ("no process of its own" next to "549 MB"). */
+  isProjectTab?: boolean,
 ): string {
+  if (isProjectTab) return '';
   if (!hasOwnProcess) {
     // A chat whose agent has a live process tree (CLI, turn host, shells, dev
     // servers it launched) is attributed that tree's memory, by session key.
