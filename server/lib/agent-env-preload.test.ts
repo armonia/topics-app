@@ -5,6 +5,8 @@
  * started 8 chrome-headless-shell on the Mac. The preload that moves the
  * browser to the PC or the node came only from the Claude Code hook rewriting
  * the command; the native bash has no such hook, so node ran without it.
+ *
+ * @covers MP-NATENV-01
  */
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
