@@ -9,11 +9,11 @@
 #   La pulizia la fa node-disk-guard (bacino docker). Gli staging piu' grossi aspettano un volume (decisione di Attilio).
 set -eu
 U=offload
-UIDN=$(id -u "$U")
+USER_ID=$(id -u "$U")
 H=$(getent passwd "$U" | cut -d: -f6)
 GB=${OFFLOAD_DOCKER_GB:-20}
 IMG=/srv/offload-docker.img
-MNT=/srv/offload-docker
+MOUNT_DIR=/srv/offload-docker
 
 DEBIAN_FRONTEND=noninteractive apt-get install -y -q docker.io rootlesskit uidmap slirp4netns dbus-user-session >/dev/null
 VER=$(dpkg-query -W -f '${Version}' docker.io | sed 's/-.*//')
@@ -27,22 +27,22 @@ grep -q "^$U:" /etc/subgid || usermod --add-subgids 300000-365535 "$U"
 
 # tetto disco
 [ -f "$IMG" ] || { fallocate -l "${GB}G" "$IMG"; mkfs.ext4 -q -m 0 "$IMG"; }
-mkdir -p "$MNT"
-grep -q " $MNT " /etc/fstab || echo "$IMG $MNT ext4 loop,nofail 0 2" >> /etc/fstab
-mountpoint -q "$MNT" || mount "$MNT"
-install -d -o "$U" -g "$U" "$MNT/data"
+mkdir -p "$MOUNT_DIR"
+grep -q " $MOUNT_DIR " /etc/fstab || echo "$IMG $MOUNT_DIR ext4 loop,nofail 0 2" >> /etc/fstab
+mountpoint -q "$MOUNT_DIR" || mount "$MOUNT_DIR"
+install -d -o "$U" -g "$U" "$MOUNT_DIR/data"
 
 # gestore utente di offload sotto offload.slice (le sessioni ssh restano nei loro scope, non vengono toccate)
-mkdir -p "/etc/systemd/system/user@$UIDN.service.d"
-printf '[Service]\nSlice=offload.slice\n' > "/etc/systemd/system/user@$UIDN.service.d/slice.conf"
+mkdir -p "/etc/systemd/system/user@$USER_ID.service.d"
+printf '[Service]\nSlice=offload.slice\n' > "/etc/systemd/system/user@$USER_ID.service.d/slice.conf"
 systemctl daemon-reload
 loginctl enable-linger "$U"
 # `systemctl show -p Slice` dice gia' offload.slice dopo il daemon-reload: conta dove sta davvero il processo
-pm=$(systemctl show "user@$UIDN.service" -p MainPID --value)
-[ "${pm:-0}" != 0 ] && grep -q '^0::/offload.slice/' "/proc/$pm/cgroup" || systemctl restart "user@$UIDN.service"
+pm=$(systemctl show "user@$USER_ID.service" -p MainPID --value)
+[ "${pm:-0}" != 0 ] && grep -q '^0::/offload.slice/' "/proc/$pm/cgroup" || systemctl restart "user@$USER_ID.service"
 
 install -d -o "$U" -g "$U" "$H/.config" "$H/.config/docker" "$H/.config/systemd" "$H/.config/systemd/user"
-printf '{"data-root":"%s/data"}\n' "$MNT" > "$H/.config/docker/daemon.json"
+printf '{"data-root":"%s/data"}\n' "$MOUNT_DIR" > "$H/.config/docker/daemon.json"
 cat > "$H/.config/systemd/user/docker.service" <<'U'
 [Unit]
 Description=Docker rootless di offload (data-root nel tetto /srv/offload-docker)
@@ -59,10 +59,10 @@ KillMode=mixed
 WantedBy=default.target
 U
 chown -R "$U:$U" "$H/.config"
-R="XDG_RUNTIME_DIR=/run/user/$UIDN DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$UIDN/bus"
+R="XDG_RUNTIME_DIR=/run/user/$USER_ID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$USER_ID/bus"
 runuser -u "$U" -- env $R systemctl --user daemon-reload
 runuser -u "$U" -- env $R systemctl --user enable --now docker.service
 # `docker -H ssh://` dal Mac chiama `docker system dial-stdio` qui, che segue il contesto corrente
-runuser -u "$U" -- env $R HOME="$H" sh -c "docker context inspect rootless >/dev/null 2>&1 || docker context create rootless --docker host=unix:///run/user/$UIDN/docker.sock >/dev/null; docker context use rootless >/dev/null"
+runuser -u "$U" -- env $R HOME="$H" sh -c "docker context inspect rootless >/dev/null 2>&1 || docker context create rootless --docker host=unix:///run/user/$USER_ID/docker.sock >/dev/null; docker context use rootless >/dev/null"
 for i in $(seq 30); do runuser -u "$U" -- env $R HOME="$H" docker info --format '{{.DockerRootDir}}' 2>/dev/null && break; sleep 1; done
 echo installato

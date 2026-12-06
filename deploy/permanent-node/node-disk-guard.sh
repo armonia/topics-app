@@ -87,18 +87,18 @@ caches() {  # tetto in GB (0 = tutte)
 # Docker rootless di offload (install-offload-docker.sh): il suo data-root e' un file loop col suo tetto, quindi non libera
 # il disco del nodo ma tiene spazio dentro il tetto. Sempre: container fermi, immagini orfane e cache di build piu' vecchie
 # di un giorno. Tetto oltre DOCKER_CAP_PCT% (80): anche le immagini non usate da un'ora. I volumi (i DB degli staging) mai.
-DMNT=${NODE_DISK_DOCKER_MNT:-/srv/offload-docker}
+DOCKER_MOUNT=${NODE_DISK_DOCKER_MNT:-/srv/offload-docker}
 docker_basin() {
-  mountpoint -q "$DMNT" 2>/dev/null || return 0
+  mountpoint -q "$DOCKER_MOUNT" 2>/dev/null || return 0
   local u; u=$(id -u offload 2>/dev/null) || return 0
   [ -S "/run/user/$u/docker.sock" ] || return 0
   dk() { runuser -u offload -- env DOCKER_HOST="unix:///run/user/$u/docker.sock" docker "$@" >/dev/null 2>&1; }
   local pct before after
-  pct=$(df --output=pcent "$DMNT" | awk 'NR==2{print $1+0}'); before=$(df -BM --output=used "$DMNT" | awk 'NR==2{print $1+0}')
+  pct=$(df --output=pcent "$DOCKER_MOUNT" | awk 'NR==2{print $1+0}'); before=$(df -BM --output=used "$DOCKER_MOUNT" | awk 'NR==2{print $1+0}')
   if [ -n "$DRY" ]; then log "pulirei docker (tetto al ${pct}%)"; return 0; fi
   dk container prune -f --filter until=24h; dk image prune -f --filter until=24h; dk builder prune -f --filter until=24h
   [ "$pct" -ge "${DOCKER_CAP_PCT:-80}" ] && { log "docker al ${pct}% del tetto: tolgo le immagini non usate"; dk image prune -af --filter until=1h; dk builder prune -af; }
-  after=$(df -BM --output=used "$DMNT" | awk 'NR==2{print $1+0}')
+  after=$(df -BM --output=used "$DOCKER_MOUNT" | awk 'NR==2{print $1+0}')
   [ "$before" -gt "$after" ] && BASIN[docker]=$(( ${BASIN[docker]:-0} + before - after ))
   return 0
 }
