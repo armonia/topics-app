@@ -12,6 +12,7 @@
  */
 import type { MemoryStore, MemoryStoreProblem } from "../memory/stores";
 import { storeLabel, storeProblems } from "../memory/stores";
+import { injectingNonSources, type OutsideSystem } from "../memory/roles";
 
 import type { HealthDestination, HealthProblem, HealthSection, HealthSeverity } from "../../shared/agents-health";
 
@@ -67,6 +68,16 @@ export const HEALTH_PROBLEM_TYPES = {
     sentence: (s) => `The index of ${s.label} is too long: the part past the limit is never read.`,
     destination: agentOrRef("memory"),
   },
+  "memory-index-near-limit": {
+    severity: "warning",
+    sentence: (s) => `The index of ${s.label} is past 60% of the limit a harness reads before cutting it${s.detail ? ` (${s.detail})` : ""}.`,
+    destination: agentOrRef("memory"),
+  },
+  "memory-injects-without-source": {
+    severity: "warning",
+    sentence: (s) => `${s.label} still adds memory to sessions without being a source: two systems answer the same prompt.`,
+    destination: agentOrRef("memory"),
+  },
   "tool-down": {
     severity: "error",
     sentence: (s) => `The tool server "${s.label}" is down${s.detail ? ` (${s.detail})` : ""}, so agents cannot use it.`,
@@ -99,6 +110,8 @@ export interface HealthAgentInput {
 export interface HealthInput {
   agents: HealthAgentInput[];
   stores: MemoryStore[];
+  /** Outside memory systems declared in `memory-stores.json`. */
+  outsideSystems?: OutsideSystem[];
   /** Scheduled jobs whose action is an agent run; `agentId` null or unknown = nobody runs it. */
   jobs: Array<{ id: string; name: string; agentId: string | null }>;
   /** Chats of the channels (from the agents' rules) with the name that resolves for them. */
@@ -119,6 +132,7 @@ const STORE_PROBLEM_TYPE: Record<MemoryStoreProblem["kind"], HealthProblemType> 
   unreceived: "memory-unreceived",
   "index-missing": "memory-index-missing",
   "index-over-limit": "memory-index-over-limit",
+  "index-near-limit": "memory-index-near-limit",
 };
 
 export function collectHealth(input: HealthInput): HealthProblem<HealthProblemType>[] {
@@ -152,11 +166,18 @@ export function collectHealth(input: HealthInput): HealthProblem<HealthProblemTy
         label: owner ? `The memory of ${names.get(owner) ?? owner}` : `The memory "${storeLabel(store)}"`,
         ...(owner ? { agentId: owner } : {}),
         ref: store.id,
-      }, owner ? { agent: names.get(owner) ?? owner } : { store: storeLabel(store) }));
+        ...(p.percent !== undefined ? { detail: `${p.percent}%` } : {}),
+      }, owner
+        ? { agent: names.get(owner) ?? owner, ...(p.percent !== undefined ? { percent: String(p.percent) } : {}) }
+        : { store: storeLabel(store), ...(p.percent !== undefined ? { percent: String(p.percent) } : {}) }));
     }
   }
   if (unreceivedProjects.length > 0) {
     out.push(problem("memory-unreceived", "projects", { label: `${unreceivedProjects.length} project memories`, ref: unreceivedProjects[0] }, { count: String(unreceivedProjects.length) }));
+  }
+
+  for (const outsideSystem of injectingNonSources({ roles: {}, outside: input.outsideSystems ?? [] })) {
+    out.push(problem("memory-injects-without-source", outsideSystem.id, { label: outsideSystem.label, ref: outsideSystem.storeId ?? outsideSystem.id }, { system: outsideSystem.label, role: outsideSystem.role }));
   }
 
   for (const tool of input.tools) {
