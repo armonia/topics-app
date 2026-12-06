@@ -52,6 +52,14 @@ const ON_BOARD = { boardId: "inv", perDay: 3 };
 const OFF = { boardId: null, perDay: 3 };
 const bounces = (id: string, from = NOW) => Array.from({ length: 4 }, (_, i) => ({ id, at: from - i * 60_000, to: "n1", silent: false }));
 
+describe("a spent plan", () => {
+  test("opens no investigation card: only a person can change the model or the account", () => {
+    const h = setup(); h.card("a");
+    expect(h.cures.run(sample([stuck("a", "plan")]), T, ON_BOARD)).toEqual([{ key: "plan:a", outcome: "skipped" }]);
+    expect(h.opened()).toEqual([]);
+  });
+});
+
 describe("a known cause is cured", () => {
   test("a card pinned to a dead machine is reassigned through the dispatcher's own cure", () => {
     const h = setup(); h.card("a", "m1");
@@ -63,6 +71,13 @@ describe("a known cause is cured", () => {
     h.cures.run(sample([stuck("a", "offline")]), T, OFF);
     expect(h.reassigned).toEqual([]);
     expect(h.lines("a")).toEqual([]);
+  });
+  test("a working card with no open run is shown in the voice but never requeued, parked or investigated", () => {
+    const h = setup(); h.card("w", null, "in_progress", 0);
+    expect(h.cures.run(sample([stuck("w", "working-idle")]), T, ON_BOARD)).toEqual([]);
+    expect(h.emitted).toEqual([]);
+    expect(h.lines("w")).toEqual([]);
+    expect(h.opened()).toEqual([]);
   });
   test("a hung node's breaker is opened and the card says so", () => {
     const h = setup(); h.card("h", "m1");

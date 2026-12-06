@@ -36,6 +36,7 @@ import { isCloudBaseUrl, resolveGithubSlug } from "../providers/claude-cloud/nod
 import { bundleBranchForNode, ensureBranchOnOrigin } from "../services/branch-on-origin";
 import { repoIdentity } from "../lib/git-identity";
 import { githubOriginFrom, overflowMachinesFrom } from "../services/dispatch-overflow";
+import { thisMachineCapabilities } from "../services/machine-capabilities";
 import { NODE_BREAKERS_FILE, nodeOwnBeat, persistNodeBreakers, wakeBreaker } from "../services/wake-breaker";
 import { TURN_ERROR_PREFIX } from "../../shared/board";
 import type { AfterHeadlessTurns } from "./scope";
@@ -456,6 +457,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // The cloud row is online only while the account has an active cloud
     // environment (the heartbeat asks, `tickHeartbeat`); a node asleep is still a
     // choice when a `node-run` hook is there to wake it.
+    localCapabilities: thisMachineCapabilities,
     overflowMachines: () => overflowMachinesFrom({
       rows: ctx.machineStore.list(),
       isCloud: isCloudBaseUrl,

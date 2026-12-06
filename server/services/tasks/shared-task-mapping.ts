@@ -22,6 +22,7 @@ import type { TaskBatch } from "./shared-types";
 import type { SharedCore } from "./shared-core";
 import type { SharedPreviews } from "./shared-previews";
 import type { SharedCardRead } from "./shared-card-read";
+import { requiresFromColumn } from "../machine-capabilities";
 
 
 export function createSharedTaskMapping(db: Database, _opts: ServiceOpts, { heavyInFlight, idParam, liveCardGaps, now, readGlobalDispatch, tasksHaveStage }: SharedCore, { previewImagesFor, previewOf, rejectedPaths }: SharedPreviews, { awaitingAnswerFor, cardCommentsFor, drawsCardComments, labelsFor, rankQueue, resolveSubtaskWork, topicsHasEffort, topicsHasModel }: SharedCardRead) {
@@ -376,6 +377,8 @@ function mapRow(r: any, b: TaskBatch): Task {
       // `checksCommit`, `doneActor`, `waitStreak`/`waitReason`/`waitSince`,
       // and `parentTaskId`, where null means root.
       ...(r.due_date ? { dueDate: r.due_date } : {}),
+      // Absent = undeclared (MACHINE-20); an empty list IS a declaration and rides.
+      ...(requiresFromColumn(r.requires) ? { requires: requiresFromColumn(r.requires)! } : {}),
       ...(r.scheduled_by ? { scheduled: { by: r.scheduled_by, at: r.scheduled_at ?? null } } : {}),
       ...(r.wake_at ? { wakeAt: r.wake_at } : {}),
       ...(r.chat_id ? { chatId: r.chat_id } : {}),
