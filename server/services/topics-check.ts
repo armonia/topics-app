@@ -252,6 +252,20 @@ export function sampleTopics(db: Database, now: number, t: Thresholds = DEFAULT_
     if (r.stay_local && !(r.stay_local_until && ms(r.stay_local_until) <= now)) return "stay-local";
     return noSeats ? "seats" : "unknown";
   };
+  /** A parent that declared a wait, is held by a person, or carries an owner's name in its title waits legitimately. */
+  const parentWaitsOnPurpose = (parentId: string): boolean => {
+    const p = db.query("SELECT * FROM tasks WHERE id = ?").get(parentId) as (TaskSampleRow & { text: string | null }) | null;
+    if (!p) return false;
+    if (p.dispatch_state === "needs_input" || p.dispatch_state === "waiting") return true;
+    // A parent merely sitting in review is idle: only a question or an ask held by a person counts.
+    const w = waitOnPerson({ status: p.status, stage: p.stage, description: p.description, human_ask: p.human_ask, human_ask_class: p.human_ask_class }, [], { ownerNames });
+    if (w && w.reason !== "review") return true;
+    if (p.assigned_to && !AGENT_ASSIGNEE.test(p.assigned_to)) return true;
+    const title = (p.text ?? "").toLowerCase();
+    if (ownerNames.some((n) => title.includes(n.toLowerCase()))) return true;
+    const last = db.query("SELECT content FROM task_comments WHERE task_id = ? AND kind != 'status' ORDER BY created_at DESC LIMIT 1").get(parentId) as { content: string } | null;
+    return !!last && /^In attesa:/.test(last.content.trim()); // allow-italian: the wait note the board writes
+  };
   /** Why a card past its threshold has not moved, or null when its wait is one somebody chose. */
   const classify = (r: TaskSampleRow, reason: QueueReason | null, pinnedOff: boolean): StuckCause | null => {
     if (reason === null) {
@@ -259,10 +273,11 @@ export function sampleTopics(db: Database, now: number, t: Thresholds = DEFAULT_
       // A resume waiting for its slot is a queue wait like any other.
       if (r.dispatch_state === "queued") return queueWait(r, pinnedOff);
       // A subtask whose parent is at work waits on purpose.
-      if (r.parent_task_id) return batch.parentStatus.get(r.parent_task_id) === "in_progress" ? null : "parent-idle";
+      if (r.parent_task_id) return batch.parentStatus.get(r.parent_task_id) === "in_progress" || parentWaitsOnPurpose(r.parent_task_id) ? null : "parent-idle";
       return "unknown";
     }
     const byKind = CAUSE_OF_KIND[reason.kind];
+    if (byKind === "parent-idle" && r.parent_task_id && parentWaitsOnPurpose(r.parent_task_id)) return null;
     if (byKind) return byKind;
     switch (reason.kind) {
       case "node_unreachable": return pinnedOff ? "offline" : "hung-node";
