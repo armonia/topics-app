@@ -29,10 +29,11 @@ import { createNothingToLand } from "./tasks-land-nothing";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { commentAuthorLabel } from "../../shared/comment-author";
+import { commentAuthorLabel, isAgentAuthor } from "../../shared/comment-author";
 import { memoryBrakeHolds } from "../services/review-checks-brakes";
 import { inspectDelivery } from "../services/scheduled-review-inspect";
 import { buildSensePrompt, deliveryClaimWords, deliveryDiff, diffIsClipped, newSenseNonce, falseMainClaims, isOnMain, runSense, senseModelFor, splitDiff, threadLinesOf } from "../services/scheduled-review-sense";
+import { classifyAsk, MAX_TECHNICAL_BOUNCES, openQuestionOf, TECHNICAL_ASK_NOTE, technicalAskNote } from "../services/review-ask-classifier";
 import { reviewScheduled, scheduledReviewDue, type ScheduledReviewCard, type ScheduledReviewOutcome, type SenseOptions } from "../services/scheduled-review";
 
 /** What a queued land is asked besides landing. */
@@ -498,6 +499,29 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     });
   }
 
+  /** Questions already sorted (card id to question text): a person's verdict is not asked of the model again every sweep. */
+  const sortedAsks = new Map<string, string>();
+
+  /**
+   * A card in review whose open question is a technical choice goes back to its agent with "decide, with your
+   * recommendation": it is not a card that waits for a person. True when it left review.
+   */
+  async function bounceTechnicalAsk(t: Task): Promise<boolean> {
+    if (cardTurnIsLive(t)) return false;
+    const got = svc.get(t.id, { projectId: t.projectId });
+    if (!got) return false;
+    const lastAgent = [...got.comments].reverse().find((c) => isAgentAuthor(c.author) && c.kind === "comment");
+    const question = openQuestionOf(t.humanAsk, lastAgent?.content);
+    if (!question || sortedAsks.get(t.id) === question) return false;
+    // A person who wrote after the question is answering it, whatever its kind.
+    if (personSpokeSinceReview(got.task.reviewAt ?? null, got.comments)) return false;
+    sortedAsks.set(t.id, question);
+    if (got.comments.filter((c) => c.content.startsWith(TECHNICAL_ASK_NOTE)).length >= MAX_TECHNICAL_BOUNCES) return false;
+    if ((await classifyAsk(question, t.humanAskClass)) !== "agent") return false;
+    console.warn(`[review-sweep] ${t.id.slice(0, 8)}: domanda tecnica, torna all'agente`);
+    return ciPhase.bounceWithReason(t.projectId, t.id, technicalAskNote(question), { as: "answer" });
+  }
+
   /** Every review card gets the verdict again: a timer lost to a reload strands nothing. */
   async function sweepAutoLand(): Promise<number> {
     let asked = 0;
@@ -509,6 +533,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     // within that stable order, ahead of cards nobody has looked at yet.
     const ordered = orderForSweep(rows);
     for (const t of ordered) {
+      if (await bounceTechnicalAsk(t).catch(() => false)) continue;
       // A red that arrived after the delivery (a node's bar, a CI row that settled late) goes back to its agent here.
       if (t.checksState === "fail") {
         if (await bounceRed(t.projectId, t.id)) continue;

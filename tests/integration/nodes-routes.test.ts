@@ -13,7 +13,9 @@
  */
 import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { join } from "node:path";
-import { writeFileSync, appendFileSync } from "node:fs";
+import { writeFileSync, appendFileSync, mkdtempSync, existsSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { spawn } from "node:child_process";
 import type { AppContext, RouteHandler } from "../../server/types";
 import { hashToken } from "../../server/lib/device-auth";
 import { resolveDelegatedCredential } from "../../server/lib/identity";
@@ -558,6 +560,30 @@ describe("nodes routes: ingress of a mirrored card", () => {
     } finally {
       worktreeByTask.delete(body.runId);
       git(REPO, "worktree", "remove", "-f", wtPath);
+    }
+  });
+
+  test("DELETE cuts the run and sweeps what it left running in its worktree", async () => {
+    const { body } = await mirror("origin-task-sweep");
+    const runId = body.runId as string;
+    const wt = mkdtempSync(join(tmpdir(), "node-run-wt-"));
+    worktreeByTask.set(runId, { absPath: wt, branchName: null, mode: "detached" });
+    // A detached child re-parented to init, like a build relaunched by the run.
+    const pidFile = join(wt, "pid");
+    spawn("sh", ["-c", `sleep 600 & echo $! > ${pidFile}`], { cwd: wt, stdio: "ignore" }).unref();
+    for (let i = 0; i < 50 && !existsSync(pidFile); i++) await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 50));
+    const pid = +readFileSync(pidFile, "utf8").trim();
+    const isAlive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    try {
+      expect(isAlive()).toBe(true);
+      expect((await call("DELETE", `/api/nodes/runs/${runId}`)).status).toBe(200);
+      for (let i = 0; i < 50 && isAlive(); i++) await new Promise((r) => setTimeout(r, 100));
+      expect(isAlive()).toBe(false);
+    } finally {
+      try { process.kill(pid, "SIGKILL"); } catch { /* gone */ }
+      worktreeByTask.delete(runId);
+      rmSync(wt, { recursive: true, force: true });
     }
   });
 

@@ -62,6 +62,22 @@ function lastHumanWord(comments: readonly { author: string; content: string; kin
   return null;
 }
 
+/**
+ * An agent on a node saying the card needs the Mac: no browser there, no screen, the Mac's own tools.
+ * Matches the agent's words in the thread; a card that names the Mac in a person's text does not count.
+ */
+const NEEDS_MAC_WORDS = /serve (?:il|un) mac\b|serve macos|richiede (?:il )?mac\b|nessun browser|senza browser|non ha (?:un )?browser|no browser|needs (?:the |a )?mac\b|requires (?:the |a )?mac\b|macos only/i; // allow-italian: the words an agent writes
+
+/** True when the last words an AGENT wrote on the card say it needs the Mac. */
+export function agentSaysNeedsMac(comments: readonly { author: string; content: string; kind?: string | null }[]): boolean {
+  for (let i = comments.length - 1; i >= 0; i--) {
+    const c = comments[i]!;
+    if (c.author === HUMAN_AUTHOR || c.author === "system" || !isThreadSpeech(c)) continue;
+    return NEEDS_MAC_WORDS.test(c.content);
+  }
+  return false;
+}
+
 interface EmptyRunDeps {
   svc: TaskService;
   releaseAndEmit: (args: Parameters<TaskService["release"]>[0]) => Task;
@@ -135,6 +151,22 @@ export async function returnEmptyNodeRunToTodo(deps: EmptyRunDeps, task: Task, n
           return true;
         } catch (err) { deps.log(`nodo: la card rimandata ${task.id} non è tornata in review`, err); }
       }
+    }
+  }
+  // The agent itself said the card needs the Mac (no browser, no screen): declare it, so the overflow
+  // never fixes it to a node again, and take the node's pin off. Any node, also one a person chose.
+  if (agentSaysNeedsMac(deps.svc.get(task.id)?.comments ?? [])) {
+    try {
+      deps.releaseAndEmit({ taskId: task.id, requeue: true, rollbackAttempt: true });
+      deps.emit(deps.svc.update({ taskId: task.id, actor: "agent", by: "dispatcher", patch: { machineId: null, requires: ["os:macos"] } }));
+      deps.svc.addComment({
+        taskId: task.id, author: "system", kind: "service",
+        content: `L'agente su «${nodeName}» ha detto che la card ha bisogno del Mac (niente browser sul nodo). La rimetto in coda dichiarando requires os:macos: non viene più fissata a un nodo.`,
+      });
+      return true;
+    } catch (err) {
+      deps.log(`nodo: la card ${task.id} che serve il Mac non è tornata in coda`, err);
+      return false;
     }
   }
   // A card naming this Mac's own files comes back empty from ANY node, also one a person sent by hand: in review it

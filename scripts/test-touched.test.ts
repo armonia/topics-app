@@ -11,7 +11,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { GRAPH_ROOTS, MAX_REVIEW_TEST_FILES, buildGraph, changedFiles, exceedsReviewCap, isScriptsOnlyChange, mergeBaseSha, pathLiterals, resolveSpecifier, selectTests, specifiersOf, treeWalkers, type Selection } from "./test-touched.ts";
+import { GRAPH_ROOTS, MAX_REVIEW_TEST_FILES, buildGraph, changedFiles, exceedsReviewCap, isScriptsOnlyChange, shardsArgv, mergeBaseSha, pathLiterals, resolveSpecifier, selectTests, specifiersOf, treeWalkers, type Selection } from "./test-touched.ts";
 import { gitEnv } from "../tests/setup/bun-test-preload";
 
 // Spelled in two pieces so the module-mock scan does not read the fixture as a real mock.
@@ -211,5 +211,21 @@ describe("main", () => {
     const r = Bun.spawnSync(["bun", join(import.meta.dir, "test-touched.ts"), "--list", "--base", "refs/heads/no-such-base-ref"]);
     expect(r.stdout.toString().trim()).toBe("(whole suite)");
     expect(r.stderr.toString()).toContain("running the whole suite");
+  });
+});
+
+describe("shardsArgv: where the selected tests run", () => {
+  const has = () => "/usr/local/bin/offload";
+  test("on the owner's Mac the run goes through offload, which picks a POSIX place", () => {
+    const argv = shardsArgv(["a.test.ts"], {}, has);
+    expect(argv[0]).toBe("offload");
+    expect(argv).toContain("--posix");
+    expect(argv).not.toContain("--hetzner");
+    expect(argv.at(-1)).toContain("'scripts/test-unit-shards.ts' 'a.test.ts'");
+  });
+  test("CI, an explicit opt-out and a machine without offload run here", () => {
+    expect(shardsArgv(["a.test.ts"], { CI: "true" }, has)[0]).toBe("bun");
+    expect(shardsArgv(["a.test.ts"], { TOPICS_TEST_LOCAL: "1" }, has)[0]).toBe("bun");
+    expect(shardsArgv(["a.test.ts"], {}, () => null)[0]).toBe("bun");
   });
 });
