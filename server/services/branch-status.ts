@@ -65,7 +65,18 @@ export const ORIGIN_MAIN = "refs/remotes/origin/main";
  * with no origin main has no published one, and its local main is the product.
  */
 export async function publishedMainRef(repoPath: string, run?: GitRunner): Promise<string> {
+  if (await publishMainDisabled(repoPath, run)) return "main";
   return (await gitExit(repoPath, ["rev-parse", "--verify", "--quiet", `${ORIGIN_MAIN}^{commit}`], run)) === 0 ? ORIGIN_MAIN : "main";
+}
+
+/**
+ * `git config topics.publishMain false` marks a repo whose origin does not
+ * take this main (a public mirror fed by cleaned snapshots). Its local main is
+ * then the truth for landed/unpushed, and nothing is ever pushed to origin.
+ */
+export async function publishMainDisabled(repoPath: string, run?: GitRunner): Promise<boolean> {
+  const out = (await gitOut(repoPath, ["config", "--type=bool", "--get", "topics.publishMain"], run)).trim();
+  return out === "false";
 }
 
 export async function gitOut(cwd: string, args: string[], run?: GitRunner): Promise<string> {
