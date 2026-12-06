@@ -203,6 +203,16 @@ riconosciuto lascia gli altri appesi per sempre.
 - **GIVEN** una riga compressa che porta uno stato in corso
 - **THEN** SHALL essere trovata
 
+
+### Requirement: BOOTSCAN-02 — Il setaccio dell'avvio legge solo dove un orfano può stare
+
+Un tool rimasto «in corso» in una riga chiusa lo produce un turno vivo allo spegnimento precedente, e ogni avvio chiude tutti quelli che trova. Il setaccio dei tool orfani SHALL quindi leggere soltanto le righe scritte dall'avvio precedente (lo `startedAt` dello stato del daemon, che il server nuovo riscrive solo dopo essersi messo in ascolto) meno un margine, più tutte le righe delle sessioni che questo avvio vede a metà turno, a qualunque età; senza un avvio precedente noto legge i trenta giorni di prima. Prima leggeva sempre trenta giorni interi prima di aprire la porta: 66.072 righe e 365 MB il 05/12/2026, 8,5 dei 10,5 secondi in cui il server restava sordo a ogni riavvio.
+
+#### Scenario: Una riga vecchia di una sessione ferma
+- **GIVEN** un tool «in corso» in una riga di tre giorni fa, di una sessione che l'avvio non vede a metà turno, e un avvio precedente di ieri
+- **WHEN** il setaccio gira
+- **THEN** quella riga non viene letta, mentre una riga di due ore fa e ogni riga di una sessione a metà turno sì
+
 ### Requirement: RESUME-05 — Una sessione Claude sopravvive alla pulizia dei transcript della CLI
 
 Claude Code cancella i transcript delle sessioni CLI ferme da 30 giorni
