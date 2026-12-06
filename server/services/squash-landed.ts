@@ -26,8 +26,6 @@ import { cardTag } from "./ci-supersede";
 import { defaultRunGit, type GitRunner } from "./own-commits";
 import { normalizePatch } from "./task-automerge";
 
-/** How far back to read main's commit SUBJECTS for a name match: one `git log`, cheap either way. */
-const NAME_WINDOW = 500;
 /** How far back to compare PATCH content on the files the card touched: the cost of `patchFingerprint` per commit, paid only when (a)/(b) found nothing. */
 const PATCH_WINDOW = 60;
 
@@ -69,11 +67,13 @@ export async function squashLandedOnMain(
   if (own.length === 0) return false;
 
   // (a) / (b): the commit message names this exact delivery.
-  const log = await run(repoPath, ["log", mainRef, "-n", String(NAME_WINDOW), "--format=%s"]);
-  if (log.code === 0) {
-    const tag = cardTag(input.taskId);
-    const branch = input.branchName?.trim();
-    if (log.stdout.split("\n").some((s) => s.includes(tag) || (!!branch && s.includes(branch)))) return true;
+  // Whole history, not a window: main moves on by thousands of commits and the
+  // subject naming the card would fall out of any fixed one. `--grep` is cheap.
+  const tag = cardTag(input.taskId);
+  const branch = input.branchName?.trim();
+  for (const needle of [tag, ...(branch ? [branch] : [])]) {
+    const hit = await run(repoPath, ["log", mainRef, "-n", "1", "-F", "--grep", needle, "--format=%H"]);
+    if (hit.code === 0 && hit.stdout.trim()) return true;
   }
 
   // (c): the same patch, under another card's name.
