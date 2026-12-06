@@ -17,7 +17,7 @@
  * Security rules, all of them in this file:
  *  - OFF by default (`TOPICS_MAC_BRIDGE=1` switches it on);
  *  - read only, no arbitrary command: one closed action (a headless screenshot
- *    of a public https page); a branch that origin cannot serve already travels
+ *    of a public https page); a branch missing from origin already travels
  *    as a git bundle on the existing `branchBundle` road of the remote lane;
  *  - every path is resolved (symlinks included) and must land inside an
  *    allowlisted root; the denylist is checked on both the asked and the real
@@ -175,7 +175,6 @@ export function verifyCardToken(
 // ── what a card needs from this Mac ─────────────────────────────────────────
 
 const CITED_PATH = /(?:^|[\s`'"(])((?:~\/|\/Users\/)[^\s`'")]+)/g;
-const VISUAL_PROOF = /\bscreenshots?\b|visual[- ]proof|prova visiva|\bscreen ?shot/i; // allow-italian: the words a card is written with
 /** Work only this machine can do whatever the bridge carries: native apps, Xcode, the Keychain, the real screen. */
 const MAC_ONLY_WORK = /\bxcode\b|\bswiftui\b|\bappkit\b|\bkeychain\b|portachiavi|\blaunchctl\b|\blaunchd\b|LaunchAgents|schermo vero|real screen|\bcliclick\b|\bosascript\b/i; // allow-italian: words a card is written with
 
@@ -184,10 +183,6 @@ export function citedMacPaths(text: string): string[] {
   const out = new Set<string>();
   for (const m of text.matchAll(CITED_PATH)) out.add(m[1]!.replace(/[.,:;]+$/, ""));
   return [...out];
-}
-
-export function asksVisualProof(text: string): boolean {
-  return VISUAL_PROOF.test(text);
 }
 
 /**

@@ -132,6 +132,21 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
       </label>
       <label
         className="flex min-h-6 cursor-pointer items-center justify-between gap-3 coarse:min-h-11"
+        title={tr('board.settings.macFirstTitle')}
+      >
+        <span className="flex items-center gap-1.5">
+          <Laptop className="h-3.5 w-3.5 text-app-text-secondary" /> {tr('board.settings.macFirst')}
+        </span>
+        <input
+          type="checkbox"
+          data-testid="board-dispatch-mac-first"
+          checked={s.dispatchPlacement === 'mac_first'}
+          onChange={(e) => patch({ dispatchPlacement: e.target.checked ? 'mac_first' : 'cloud_first' })}
+          className="h-3.5 w-3.5 shrink-0 accent-emerald-500"
+        />
+      </label>
+      <label
+        className="flex min-h-6 cursor-pointer items-center justify-between gap-3 coarse:min-h-11"
         title={tr('board.settings.backlogTriageTitle')}
       >
         <span className="flex items-center gap-1.5">

@@ -1640,6 +1640,8 @@ const EN = {
   'board.settings.backlogTriage': 'Sort the backlog twice a day',
   'board.settings.backlogTriageTitle': 'A cheap model moves backlog cards an agent can do to todo, asks the person where a decision is needed, and closes a done card only with a proof a second model confirmed.',
   'board.settings.stayLocal': 'Mac only: never move cards',
+  'board.settings.macFirst': 'Mac first: move cards only when the Mac is full',
+  'board.settings.macFirstTitle': 'Off (default): a card the cloud or a paired machine can take leaves even when the Mac has room. On: cards move only while the Mac is held by its memory floor.',
   'board.settings.stayLocalTitle': "This board's cards touch the Mac itself (local processes, the Topics agent, sessions, macOS): they stay here even when the Mac is full.",
   'board.settings.effort': 'Effort',
   'board.settings.model': 'Model',
