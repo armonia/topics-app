@@ -346,9 +346,11 @@ export function startCommandProcess(input: {
   // would reach the log, the panel and the wake row (`lib/agent-env.ts`).
   // Colours off for the agent, whose output goes to a model; on for a person,
   // whose output is drawn under the block with its colours.
+  // TOPICS_SESSION_KEY: the chat the command belongs to, as in the agent's own
+  // Bash (`providers/native/tools.ts`), so what it starts can work through it.
   const env = augmentEnv(agentBaseEnv(), o.origin === "person"
-    ? { FORCE_COLOR: "1", CLICOLOR_FORCE: "1" }
-    : { FORCE_COLOR: "0", NO_COLOR: "1" });
+    ? { FORCE_COLOR: "1", CLICOLOR_FORCE: "1", TOPICS_SESSION_KEY: o.sessionKey }
+    : { FORCE_COLOR: "0", NO_COLOR: "1", TOPICS_SESSION_KEY: o.sessionKey });
   if (o.origin === "person") delete env.NO_COLOR;
   // And the core quota that Bash gets when the session is a board card's
   // (`providers/claude-code.ts`): the board sends its builds, tests and
