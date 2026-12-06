@@ -86,6 +86,12 @@ const EXCLUDED = [
 ];
 
 /**
+ * Imported modules (own CI job, own build, vendored crates inside): their size
+ * is not this app's to ratchet, the module is reviewed as one import.
+ */
+const EXCLUDED_PREFIXES = ["services/"];
+
+/**
  * Roots kept out of the DUPLICATION measure only, never out of the size one.
  *
  * Tests repeat on purpose. A spec that spells out its own arrange block reads
@@ -227,6 +233,7 @@ function trackedSources(root: string): string[] {
     .filter(Boolean)
     .filter((p) => EXTENSIONS.some((e) => p.endsWith(e)))
     .filter((p) => !EXCLUDED.includes(p))
+    .filter((p) => !EXCLUDED_PREFIXES.some((x) => p.startsWith(x)))
     .sort();
 }
 
