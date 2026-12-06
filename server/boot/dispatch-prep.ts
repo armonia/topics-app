@@ -480,6 +480,8 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   setCloudCapacityReader(() => ({
     liveSessions: cloudNode.liveCount(),
     quotaLeft: cloudQuotaLeft(),
+    measuredSlots: cloudNode.slots.slots(),
+    slotsReason: cloudNode.slots.snapshot().reason,
     offReason: cloudEnabled ? null
       : process.env.TOPICS_CLAUDE_CLOUD === "0" ? "switched off by setting"
       : cloudConfigDirs().length > 0 ? "no dedicated login can open cloud sessions"
