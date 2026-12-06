@@ -16,6 +16,8 @@ import { mcpFleetStatus } from "../providers/native/mcp-fleet";
 import { channelsDbPath, readChannelTitles, readTurnChannels } from "./agent-channels";
 import { registryHealthInput } from "../system/registry-health";
 import { LOG_LEVELS, readEngineLog, type LogLevel } from "../system/engine-log";
+import { readConsistency } from "../system/consistency-read";
+import { resolveReworkAlertThreshold } from "../services/app-settings";
 import { collectHealth, HEALTH_PROBLEM_TYPES, type HealthAgentInput, type HealthInput } from "../system/health";
 import type { AppContext, RouteHandler } from "../types";
 
@@ -89,6 +91,7 @@ export function createSystemHealthRouter(ctx: Pick<AppContext, "json" | "db">): 
       contradictions: registry.contradictions,
       tools,
       sharedRulesPresent: existsSync(join(home, "RULES.md")),
+      consistency: readConsistency(ctx.db, resolveReworkAlertThreshold()),
     });
     return ctx.json({ problems, count: problems.length, types: Object.keys(HEALTH_PROBLEM_TYPES) });
   };

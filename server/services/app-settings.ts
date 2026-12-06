@@ -159,6 +159,8 @@ export interface AppSettings {
   worktreeQuarantineDays: number | null;
   /** Minutes a background `run_command` may run before the wrapper stops it (a service with a listening port is exempt). NULL = the default, 10; 0 = no cap. */
   commandMaxMinutes: number | null;
+  /** Sent-back notes in 24 hours above which the system health list reports the rework. NULL = the default, 15. */
+  reworkAlertThreshold: number | null;
   /** The IANA time zone every time of day shown to the user is written in. NULL =
    *  the device's own zone (`deviceTimeZone()`), which is the default that matters. */
   timeZone: string | null;
@@ -226,6 +228,7 @@ const EMPTY: AppSettings = {
   claudeWorktreeHooks: null,
   worktreeQuarantineDays: null,
   commandMaxMinutes: null,
+  reworkAlertThreshold: null,
   timeZone: null, productionCheckout: null,
   quotaDefaultLimit: null,
   quotaDefaultUnit: null,
@@ -279,6 +282,7 @@ interface Row {
   claude_worktree_hooks: string | null;
   worktree_quarantine_days: number | null;
   command_max_minutes: number | null;
+  rework_alert_threshold: number | null;
   time_zone: string | null; production_checkout: string | null;
   quota_default_limit: number | null;
   quota_default_unit: string | null;
@@ -340,6 +344,7 @@ function rowToSettings(r: Row): AppSettings {
     claudeWorktreeHooks: r.claude_worktree_hooks ?? null,
     worktreeQuarantineDays: r.worktree_quarantine_days ?? null,
     commandMaxMinutes: r.command_max_minutes ?? null,
+    reworkAlertThreshold: r.rework_alert_threshold ?? null,
     timeZone: r.time_zone ?? null,
     productionCheckout: r.production_checkout ?? null,
     quotaDefaultLimit: r.quota_default_limit ?? null,
@@ -379,7 +384,7 @@ export function readAppSettings(): AppSettings {
                 browser_store_reap_after_days, first_run_done_at, security_alerts_project_id, topics_check_json, scheduled_delivery_json, mailboxes_json,
                 worktree_root, worktree_max_per_project, worktree_disk_floor_gb,
                 cargo_target_mode, gc_foreign, worktree_abandon_days, claude_worktree_hooks,
-                worktree_quarantine_days, command_max_minutes, time_zone, quota_default_limit, quota_default_unit, task_subagent_model,
+                worktree_quarantine_days, command_max_minutes, rework_alert_threshold, time_zone, quota_default_limit, quota_default_unit, task_subagent_model,
                 owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours, production_checkout
            FROM app_settings WHERE id = 1`,
     )
@@ -445,6 +450,7 @@ const COLUMNS: Record<keyof AppSettings, string> = {
   claudeWorktreeHooks: "claude_worktree_hooks",
   worktreeQuarantineDays: "worktree_quarantine_days",
   commandMaxMinutes: "command_max_minutes",
+  reworkAlertThreshold: "rework_alert_threshold",
   timeZone: "time_zone",
   productionCheckout: "production_checkout",
   quotaDefaultLimit: "quota_default_limit",
@@ -756,6 +762,14 @@ export function resolveCommandMaxMinutes(s = getAppSettings()): number {
   const n = s.commandMaxMinutes;
   if (n == null || !Number.isFinite(n) || n < 0) return DEFAULT_COMMAND_MAX_MINUTES;
   return Math.min(Math.floor(n), 24 * 60);
+}
+
+/** Sent-back notes in 24 hours above which the rework is a problem: the setting, else 15. */
+export const DEFAULT_REWORK_ALERT_THRESHOLD = 15;
+export function resolveReworkAlertThreshold(s = getAppSettings()): number {
+  const n = s.reworkAlertThreshold;
+  if (n == null || !Number.isFinite(n) || n < 0) return DEFAULT_REWORK_ALERT_THRESHOLD;
+  return Math.floor(n);
 }
 
 export function resolveWorktreeQuarantineDays(s = getAppSettings()): number {
