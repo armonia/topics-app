@@ -2,6 +2,10 @@
  * The sweeps of what the previous process left behind, and the holds that keep turns from being cut while they run.
  */
 import { finalizeOrphanedRunningTools } from "../lib/boot-orphan-tools";
+import { readState } from "../services/daemon-state";
+
+/** Rows a turn started before the previous boot still writes into: the window reaches back this far past it. */
+const ORPHAN_SCAN_MARGIN_MS = 24 * 60 * 60_000;
 import { loadOwedAnswers } from "../lib/owed-answers";
 import { aiBridgeEnabled } from "../providers/claude-code";
 import { sessionKeyOfBrokerId, nativeDetachedEnabled, openRowSince } from "../providers/native/detached-turn";
@@ -15,6 +19,10 @@ import { worktreeRootDir } from "../services/worktree-manager";
 
 export async function bootBootSweeps(scope: AfterTerminalsWs) {
   const { db, turnLedger } = scope;
+  // The slowest stage before the port opens: each step's time, in one line at the end.
+  const laps: string[] = [];
+  let lapAt = performance.now();
+  const lap = (name: string) => { const t = performance.now(); laps.push(`${name} ${Math.round(t - lapAt)}`); lapAt = t; };
   // Worktree-projects get their parent project (accorpa / separa). Idempotent and
   // cheap when there is nothing to do: one read of the projects table.
   try {
@@ -36,6 +44,7 @@ export async function bootBootSweeps(scope: AfterTerminalsWs) {
   // the partial row must not blind the NEXT boot's sweep (observed live: the
   // sweep reaped a mid-turn child after a double reload). The adopted turn's
   // leftovers are cleared by the sweep when the turn ends.
+  lap("progetti");
   const midTurnAtBoot = new Set<string>();
 
   /** Le sessioni di chat il cui figlio è ANCORA VIVO nel broker a questo boot.
@@ -88,6 +97,7 @@ export async function bootBootSweeps(scope: AfterTerminalsWs) {
           await new Promise((r) => setTimeout(r, 250)); // daemon still coming up — retry
         }
       }
+      lap("broker");
       if (!listConfirmed) {
         console.warn("[Startup] ai-bridge list() unavailable after retries — keeping ALL partial rows intact (reattach will reconcile); refusing to orphan possibly-live turns");
       }
@@ -107,6 +117,7 @@ export async function bootBootSweeps(scope: AfterTerminalsWs) {
         liveSessions: new Set([...liveBrokerChatSessions, ...[...nativeEndedWhileDown].filter((sk) => midTurnAtBoot.has(sk))]),
       }));
     } catch { /* capture is best-effort; the sweep degrades to reaping */ }
+    lap("parziali");
     console.log(`[Startup] partial sweep: reset ${cleared}, kept ${kept} (mid-turn ${midTurnAtBoot.size}, broker-alive ${liveBrokerChatSessions.size}, listConfirmed=${listConfirmed})`);
   }
 
@@ -147,9 +158,17 @@ export async function bootBootSweeps(scope: AfterTerminalsWs) {
   // after it; its own list is enqueued too, a no-op for every answer already in.
   const releaseAnswersOwedAtBoot = late.answerRelay?.hold();
 
-  const answersSweptAtBoot = finalizeOrphanedRunningTools(db, brokerBootHolds);
+  // The previous server's start is still in the daemon state here (this one writes it once it
+  // listens): its sweep ran just before it, so an orphan can only be in a row written since.
+  const previousStart = Date.parse(readState()?.startedAt ?? "");
+  const answersSweptAtBoot = finalizeOrphanedRunningTools(db, brokerBootHolds, Number.isFinite(previousStart)
+    ? { since: new Date(previousStart - ORPHAN_SCAN_MARGIN_MS).toISOString(), sessions: new Set([...brokerBootHolds, ...midTurnAtBoot]) }
+    : undefined);
 
+  lap("orfani");
   for (const owed of [...loadOwedAnswers(db), ...answersSweptAtBoot]) late.answerRelay?.enqueue(owed);
+  lap("domande");
+  console.log(`[boot] sweeps: ${laps.join(", ")} ms`);
 
   return { brokerBootHolds, midTurnAtBoot, nativeEndedWhileDown, releaseAnswersOwedAtBoot, releaseBootHold, resumeBootHolds };
 }
