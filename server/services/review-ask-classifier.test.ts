@@ -1,4 +1,10 @@
+/**
+ * @covers KANBAN-REVIEW-ASK-01
+ */
 import { describe, expect, it } from "bun:test";
+/**
+ * @covers KANBAN-REVIEW-ASK-01
+ */
 import { classifyAsk, openQuestionOf, parseOwner, technicalAskNote, TECHNICAL_ASK_NOTE, type AskOwner } from "./review-ask-classifier";
 
 /** Questions agents really left in review (paraphrased from the board). */
