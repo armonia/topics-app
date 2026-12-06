@@ -1,3 +1,4 @@
+/** @covers MP-FALLBACK-01 */
 import { describe, expect, test } from "bun:test";
 import { applyUsageFallback, fallbackNotice, isUsageExhaustedError, pickFallbackProvider, type FallbackCandidate } from "./usage-fallback";
 
