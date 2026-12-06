@@ -23,7 +23,7 @@ import { readMutedProjects } from "./lib/muted-projects";
 import { appDataRoots, resolveAppDataDir, resolveStateDir } from "./lib/data-dir";
 import { CONTEXT_FILES, instanceEntryPath } from "./lib/instance-files";
 import { observeCardFrame, type CardFrame } from "./services/card-outcome-wake";
-import { knownProjectDirs, isInsideKnownProject } from "./services/known-project-dirs";
+import { knownProjectDirs, isInsideKnownProject, topicProjectPathsOf } from "./services/known-project-dirs";
 import { isInsideDir } from "./lib/path-containment";
 import { realPathForNewEntry } from "./lib/real-path";
 import { isTopicsSecretPath } from "./lib/topics-secret-path";
@@ -324,7 +324,7 @@ export function createAppContext(baseDir: string): AppContext {
    * used it up in the half second before (chat-live-work, red on the first
    * try in every CI run).
    */
-  let knownDirsCache: { at: number; dirs: Set<string> } | null = null;
+  let knownDirsCache: { at: number; dirs: Set<string>; inputs: Set<string> } | null = null;
 
   /**
    * Upsert a topic plus its 4 child relation tables atomically. Wrapped in
@@ -419,7 +419,10 @@ export function createAppContext(baseDir: string): AppContext {
     })();
     // Only a folder the cache does not hold yet empties it: topics are saved
     // often, and a recompute costs two queries plus a realpath per entry.
-    if (topic.projectPath && knownDirsCache && !knownDirsCache.dirs.has(topic.projectPath)) knownDirsCache = null;
+    // Asked of the RAW paths the sources gave: the set itself is realpath'd, so a
+    // symlinked folder, one that is gone, or HOME was never `has` there, and
+    // every save of such a topic emptied the cache.
+    if (topic.projectPath && knownDirsCache && !knownDirsCache.inputs.has(topic.projectPath)) knownDirsCache = null;
   }
 
   const {
@@ -1103,8 +1106,9 @@ export function createAppContext(baseDir: string): AppContext {
   function allowedProjectDirs(): Set<string> {
     const now = Date.now();
     if (knownDirsCache && now - knownDirsCache.at < KNOWN_DIRS_TTL_MS) return knownDirsCache.dirs;
-    const dirs = knownProjectDirs({ db, loadTopics, worktreeStore, projectStore });
-    knownDirsCache = { at: now, dirs };
+    const inputs = new Set<string>();
+    const dirs = knownProjectDirs({ db, loadTopics, worktreeStore, projectStore, topicProjectPaths: () => topicProjectPathsOf(db) }, inputs);
+    knownDirsCache = { at: now, dirs, inputs };
     return dirs;
   }
 
