@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { BundleResult, CreateRunBody, NodeRunComment, NodeRunReport } from "../../services/node-client";
+import { CloudQuotaError, createCloudSlots, isQuotaRefusal, measureCloudSlots } from "./slots";
 import { CloudApi, CloudRepoAccessError, CloudSetupError, cloudApiIsReal, type CloudEvent } from "./api";
 import { isPermissionAsk } from "./events";
 import { cloudConfigDirs, pickDirLogin } from "./creds";
@@ -135,6 +136,9 @@ export interface CloudNodeDeps {
   notify?: (n: { key: string; title: string; body: string }) => void;
   /** How long a refusal about one repository holds (default 6 h), after which one launch tries again. */
   repoRefusalMs?: number;
+  /** Measure cadence and quota hold of the seats (see `createCloudSlots`). */
+  slotsEveryMs?: number;
+  slotsHoldMs?: number;
 }
 
 interface CloudRun {
@@ -328,6 +332,14 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
   const repoRefusalMs = deps.repoRefusalMs ?? 6 * 3_600_000;
   /** Causes already announced to the owner and still true. */
   const announced = new Set<string>();
+  // The seats: measured against the account, lowered by a quota refusal, raised again after the window.
+  let probeRepo: string | null = null;
+  const cloudSlots = createCloudSlots({
+    now,
+    everyMs: deps.slotsEveryMs,
+    holdMs: deps.slotsHoldMs,
+    measure: async () => (probeRepo && cloudApiIsReal() ? measureCloudSlots(deps.api, probeRepo) : null),
+  });
   const refusalKey = (account: string | null, slug: string) => `${account ?? "?"}\n${slug}`;
 
   function announce(key: string, title: string, body: string) {
@@ -394,6 +406,10 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
     environmentReady(): { ok: boolean; reason: string } | null {
       return envReady ? { ok: envReady.ok, reason: envReady.reason } : null;
     },
+    /** The seats the account takes at once: measured, lowered by a quota refusal. */
+    slots: cloudSlots,
+    /** A repository the account reaches, learned from the cards: the measurement opens its probe sessions on it. */
+    noteRepo(slug: string): void { probeRepo = slug; },
     /** Is this repository known to be refused by the account that would launch? (memory with expiry) */
     repoRefused(slug: string): boolean {
       const until = repoRefusals.get(refusalKey(currentAccount, slug));
@@ -452,6 +468,11 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
           throw Object.assign(new Error(words), { reason: err.reason });
         }
         if (err instanceof CloudSetupError) accountRefused(err);
+        if (isQuotaRefusal(err)) {
+          const why = err instanceof Error ? err.message : String(err);
+          cloudSlots.quotaRefused(why);
+          throw new CloudQuotaError(`il cloud ha raggiunto il limite di uso (${why.slice(0, 120)})`); // allow-italian: the text a person reads
+        }
         throw err;
       }
       const p: PersistedRun = { taskId: body.originTaskId, originUrl: body.originUrl, branch, ...(launchAccount ? { account: launchAccount } : {}) };
