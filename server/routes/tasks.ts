@@ -29,7 +29,7 @@ import { toFeedTask } from "../../shared/board-feed";
 import { selectTaskSessionPeek } from "../../shared/task-session-peek";
 import { parseTaskPatch, unapplicableFieldsBody } from "./task-patch";
 import { createBoardRoutes } from "./tasks-board";
-import { applySpendCapPatch, hasSpendCapPatch, spendCapFields, spendLimitPatchError, spendSnapshot } from "./task-spend-caps";
+import { applySpendCapPatch, hasSpendCapPatch, spendCapFields, spendSnapshot } from "./task-spend-caps";
 import { decodeMemoryQueueRef } from "../services/dispatch-memory-reference";
 import { confirmCardOrigin } from "../services/card-origin-notice";
 import { absorbRepeatedRequest } from "../services/card-dedupe";
@@ -907,8 +907,6 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         // value that will actually rule.
         const hasFloor = Number.isFinite(body?.checksMemFloorGB);
         const hasSpend = hasSpendCapPatch(body);
-        const limitError = spendLimitPatchError(body);
-        if (limitError) return json({ error: limitError, code: "invalid_input" }, 400);
         if (!hasAuto && !hasCapAuto && !hasCapMax && !hasCapMode && !hasBudget && !hasFloor && !hasSpend) {
           return json({ error: "autoDispatch, maxAgentsAuto (boolean), maxAgents, maxAgentsMode ('count'|'resources'), budgetShare, checksMemFloorGB, agentCostCapCents and/or agentCostCapCents24h (number) required", code: "invalid_input" }, 400);
         }
