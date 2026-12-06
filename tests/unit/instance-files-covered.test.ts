@@ -60,6 +60,7 @@ const NOT_CARRIED: Record<string, string> = {
   "ssh-control": "SSH control sockets of this machine, alive only here",
   "orchestrator-cwd": "a scratch working folder for the orchestrator turns",
   "revisione-pr": "working data of the PR review runs on this machine",
+  "media-cleanup-log.json": "the log of what the cleanup moved to the Trash on this machine: meaningless elsewhere",
 };
 
 function sourceFiles(dir: string, out: string[] = []): string[] {
