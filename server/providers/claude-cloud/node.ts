@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { BundleResult, CreateRunBody, NodeRunComment, NodeRunReport } from "../../services/node-client";
 import { CloudQuotaError, createCloudSlots, isQuotaRefusal, measureCloudSlots } from "./slots";
-import { CloudApi, CloudRepoAccessError, CloudSetupError, cloudApiIsReal, type CloudEvent } from "./api";
+import { CloudApi, CloudRepoAccessError, CloudSetupError, cloudApiIsReal, type CloudEvent, type CloudSource } from "./api";
 import { isPermissionAsk } from "./events";
 import { cloudConfigDirs, pickDirLogin } from "./creds";
 import { runBounded } from "../../lib/bounded-spawn";
@@ -56,6 +56,23 @@ export function cloudModelFor(selection: string | null | undefined): string {
   const raw = (selection ?? "").split(":").at(-1)!.trim().toLowerCase();
   if (MODEL_ALIASES[raw]) return MODEL_ALIASES[raw];
   return raw.startsWith("claude-") ? raw : CLOUD_DEFAULT_MODEL;
+}
+
+/**
+ * Repositories a card works on besides its own: the cloud VM clones only what the launch lists,
+ * so a card that cites one of them gets it as an extra source. The list is configuration
+ * (`TOPICS_CLOUD_COMPANION_REPOS`, comma separated «owner/repo»), never names in the code; a repo
+ * is cited by its slug or by its checkout path under `~/.claude/<name>`.
+ */
+export function companionSources(text: string, ownRepo: string | null, configured = process.env.TOPICS_CLOUD_COMPANION_REPOS ?? ""): CloudSource[] {
+  const escape = (x: string) => x.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+  return configured.split(",").map((r) => r.trim()).filter((r) => /^[\w.-]+\/[\w.-]+$/.test(r))
+    .filter((repo) => {
+      if (repo.toLowerCase() === ownRepo?.toLowerCase()) return false;
+      const name = repo.split("/")[1];
+      return new RegExp(`(?:${escape(repo)}|\\.claude\\/${escape(name)})(?![\\w.-])`, "i").test(text);
+    })
+    .map((repo) => ({ repo, revision: "main" }));
 }
 
 /**
@@ -454,6 +471,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
         title: body.text.slice(0, 60),
         prompt: prompt(body, branch, revision),
         source: { repo: slug ?? body.originUrl, revision },
+        extraSources: companionSources(`${body.text}\n${body.description ?? ""}`, slug),
         deliveryBranch: branch,
         model: cloudModelFor(body.model),
         effort: body.effort ?? undefined,
