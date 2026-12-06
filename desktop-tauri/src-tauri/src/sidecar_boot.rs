@@ -2524,6 +2524,7 @@ pub(crate) fn app_setup(
                 #[cfg(target_os = "macos")]
                 tray_tracking::install();
                 let apply_handle = tray_handle.clone();
+                let _ = crate::tray_dials::NODES_SOURCE.set(|| crate::tray_menu_actions::daemon_get("/api/machines/overview"));
                 tray_poller::spawn_poller(move |strip| {
                     #[cfg(target_os = "macos")]
                     crate::os_integration::with_tray_on_main(&apply_handle, move |tray| {

@@ -8,6 +8,9 @@ use crate::tray_dials::Extras;
 use crate::tray_quota::{fetch_columns, fetch_extras, hub_base, render_strip_agents, screen_width_pt, strip_due, Column, Strip, POLL_SECS};
 use std::time::Duration;
 
+/// How often the node bar re-reads the nodes' load.
+const NODES_POLL_SECS: u64 = 15;
+
 /// What the strip is drawn from; the poller refreshes it, the animation and the
 /// client's agent counts redraw from it without asking the service again.
 struct Latest {
@@ -169,6 +172,7 @@ where
             ever_answered |= cols.is_some();
             let extras = fetch_extras(&base);
             crate::tray_quota::set_light_ink(crate::tray_quota::system_is_light());
+            crate::tray_dials::set_nodes_tip(crate::tray_dials::nodes_tip(&extras.nodes));
             if let Ok(mut g) = LATEST.lock() {
                 *g = Some(Latest { cols, extras, ever_answered });
             }
@@ -176,6 +180,29 @@ where
                 poll_apply(strip);
             }
             std::thread::sleep(Duration::from_secs(POLL_SECS));
+        }
+    });
+    // The node bar reads the load NOW: its own, faster loop keeps a reading at most this old plus the
+    // daemon's own 10 s cache, well inside the 30 s the bar promises.
+    let nodes_apply = apply.clone();
+    let _ = std::thread::Builder::new().name("tray-nodes".into()).spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(NODES_POLL_SECS));
+        let nodes = crate::tray_quota::fetch_nodes();
+        let changed = match LATEST.lock() {
+            Ok(mut g) => match g.as_mut() {
+                Some(l) if l.extras.nodes != nodes => {
+                    l.extras.nodes = nodes.clone();
+                    true
+                }
+                _ => false,
+            },
+            Err(_) => false,
+        };
+        if changed {
+            crate::tray_dials::set_nodes_tip(crate::tray_dials::nodes_tip(&nodes));
+            if let Some(strip) = render_latest(0) {
+                nodes_apply(strip);
+            }
         }
     });
     let _ = std::thread::Builder::new().name("tray-agents".into()).spawn(move || {
