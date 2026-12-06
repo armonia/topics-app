@@ -1,7 +1,7 @@
 /** @covers SUBAGENT-08, SUBAGENT-09, SUBAGENT-10 */
 import { describe, expect, test } from "bun:test";
 import type { AgentProfile } from "./agent-profiles";
-import { isClaudeModel, isTasteWork, resolveSubagentLaunch } from "./subagent-launch";
+import { isClaudeModel, isTasteWork, resolveSubagentLaunch, withDirectWorkPreamble } from "./subagent-launch";
 
 const scout: AgentProfile = { name: "scout", description: "Sweep.", model: "sonnet", effort: "low", source: "user", path: "/h/scout.md" };
 const oracle: AgentProfile = { name: "oracle", description: "Hard question.", model: null, effort: "max", source: "user", path: "/h/oracle.md" };
@@ -189,5 +189,18 @@ describe("mechanical roles default to sonnet only under a Claude parent", () => 
   test("an explore child of a parent with an unknown model is not forced to sonnet", () => {
     const l = launch({ agentType: "explore" }, { model: null, effort: null }, map);
     expect(l.model).toBeNull();
+  });
+});
+
+describe("a direct-work profile never delegates again", () => {
+  test("the delegate profile gets a do-it-yourself preamble, once", () => {
+    const once = withDirectWorkPreamble("sweep the logs", "delegate");
+    expect(once).toContain("Do not call the `delegate` command line tool");
+    expect(once.endsWith("sweep the logs")).toBe(true);
+    expect(withDirectWorkPreamble(once, "delegate")).toBe(once);
+  });
+  test("other profiles and no profile are untouched", () => {
+    expect(withDirectWorkPreamble("x", "scout")).toBe("x");
+    expect(withDirectWorkPreamble("x", null)).toBe("x");
   });
 });
