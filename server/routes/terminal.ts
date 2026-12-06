@@ -12,7 +12,7 @@ import { recordRetirement } from "../services/retirement";
 import { renderScreen, screenToText } from "../lib/terminal-screen";
 import type { ClaudeSessionTracker } from "../lib/claude-session-tracker";
 import { normalizePromptSnippet } from "../lib/claude-subagent-transcript";
-import { resolveSubagentLaunch } from "../lib/subagent-launch";
+import { resolveSubagentLaunch, withDirectWorkPreamble } from "../lib/subagent-launch";
 import { endedSubagents, getSubagent, insertSubagent, resumeVerdict, setSubagentState } from "../lib/subagent-store";
 import { stopRemoteChild } from "../lib/subagent-remote-stop";
 import { emptyRemoteChildLog, readRemoteChild, type RemoteChildLog } from "../lib/subagent-remote-read";
@@ -724,7 +724,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
           return errorResponse(403, "Codex bridge-only sessions cannot spawn Claude sub-agents");
         }
         const body = await readJSON(req).catch(() => ({}));
-        const prompt = typeof body.prompt === "string" ? body.prompt : "";
+        let prompt = typeof body.prompt === "string" ? body.prompt : "";
         if (!prompt) return errorResponse(400, "prompt (string) is required");
         const parent = sessions.get(parentKey);
         // A chat parent is not in `sessions` (its sessionKey is `topic:<id>`):
@@ -766,6 +766,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         });
         if (!resolved.ok) return errorResponse(400, resolved.error);
         const launch = resolved.launch;
+        prompt = withDirectWorkPreamble(prompt, launch.agent);
         const refusal = subagentLimitRefusal(parentKey, { depth: spawnedAgentDepth(parentKey), childIds: liveChildrenOf(parentKey).map((c) => c.id) });
         if (refusal) return errorResponse(429, refusal);
         // Il governo della board, e vale SOLO per chi appartiene a un task: una

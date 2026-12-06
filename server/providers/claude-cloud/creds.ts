@@ -2,6 +2,8 @@
 // (Keychain) or, with `account`, that of a vdm account, which vdm renews by itself.
 // Re-read on every call because the token rotates; never printed.
 
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -78,10 +80,38 @@ export interface DirLogin {
   expiresAt: number | null;
 }
 
-/** Reads the credentials the official CLI keeps in a folder of its own. The CLI renews them, never Topics. */
-export function readDirLogin(dir: string): DirLogin | null {
+/** Keychain service where the macOS CLI keeps the login of a CLAUDE_CONFIG_DIR: the default name plus the
+ *  first 8 hex of sha256(dir), measured 06/12/2026 on CLI 2.1.336 against a real dedicated login. */
+export function dirKeychainService(dir: string): string {
+  return `Claude Code-credentials-${createHash("sha256").update(dir).digest("hex").slice(0, 8)}`;
+}
+
+function keychainDirBlob(dir: string): string | null {
+  if (process.platform !== "darwin" || process.env.TOPICS_CREDENTIALS_KEYCHAIN === "0") return null;
   try {
-    const j = JSON.parse(readFileSync(join(dir, ".credentials.json"), "utf8")).claudeAiOauth;
+    return execFileSync("security", ["find-generic-password", "-s", dirKeychainService(dir), "-w"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 10_000,
+    });
+  } catch {
+    return null;
+  }
+}
+
+/** Reads the credentials the official CLI keeps for a folder of its own: `.credentials.json` in the folder
+ *  (Linux), else the folder's Keychain item (macOS writes only there, so the file never appears and the
+ *  login looked missing). The CLI renews them, never Topics. `readKeychain` is injectable for tests. */
+export function readDirLogin(dir: string, readKeychain: (dir: string) => string | null = keychainDirBlob): DirLogin | null {
+  let text: string | null = null;
+  try {
+    text = readFileSync(join(dir, ".credentials.json"), "utf8");
+  } catch {
+    text = readKeychain(dir);
+  }
+  if (!text) return null;
+  try {
+    const j = JSON.parse(text).claudeAiOauth;
     if (!j?.accessToken) return null;
     return { dir, accessToken: j.accessToken, scopes: j.scopes ?? [], expiresAt: typeof j.expiresAt === "number" ? j.expiresAt : null };
   } catch {
