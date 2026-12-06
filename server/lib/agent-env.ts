@@ -62,6 +62,7 @@ export function agentBaseEnv(source: NodeJS.ProcessEnv = process.env): Record<st
  * script an agent runs does not open chrome on the Mac.
  */
 export function pwPreloadPath(source: NodeJS.ProcessEnv = process.env): string {
+  // runtime-dep-ok: optional, used only when the file exists on this machine (existsSync below).
   return join(source.HOME ?? homedir(), ".claude/setup/shared/pw-offload/preload.cjs");
 }
 
