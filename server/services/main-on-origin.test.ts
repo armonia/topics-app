@@ -37,18 +37,58 @@ describe("main su origin, solo fast-forward", () => {
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
-  test("storie divergenti → niente push, mai forzato", async () => {
+  const clone = (root: string, origin: string, name: string) => {
+    const dir = join(root, name);
+    spawnSync("git", ["clone", "-q", origin, dir], { env: gitEnv() });
+    for (const [k, v] of [["user.email", "t@t"], ["user.name", "t"], ["commit.gpgsign", "false"], ["core.hooksPath", "/dev/null"]]) git(dir, "config", k, v);
+    return dir;
+  };
+
+  test("storie divergenti → si fonde origin/main e si spinge, senza forzare", async () => {
     const { root, origin, work } = setup();
     try {
-      const other = join(root, "other");
-      spawnSync("git", ["clone", "-q", origin, other], { env: gitEnv() });
-      for (const [k, v] of [["user.email", "t@t"], ["user.name", "t"], ["commit.gpgsign", "false"], ["core.hooksPath", "/dev/null"]]) git(other, "config", k, v);
+      const other = clone(root, origin, "other");
       commit(other, "x"); git(other, "push", "-q", "origin", "main");
-      const before = git(origin, "rev-parse", "main");
       commit(work, "y");
       const r = await pushMainToOrigin(work);
+      expect(r.ok).toBe(true);
+      expect(git(origin, "rev-parse", "main")).toBe(git(work, "rev-parse", "main"));
+      expect(git(origin, "ls-tree", "--name-only", "main").split("\n")).toEqual(expect.arrayContaining(["x", "y"]));
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  test("origin avanza fra la fusione locale e il push → il land arriva comunque su origin", async () => {
+    const { root, origin, work } = setup();
+    try {
+      const other = clone(root, origin, "other");
+      commit(work, "land");
+      let raced = false;
+      const run: GitRunner = (cwd, args) => {
+        if (args[0] === "push" && !raced) { raced = true; commit(other, "late"); git(other, "push", "-q", "origin", "main"); }
+        return mainPushGit(cwd, args);
+      };
+      const r = await pushMainToOrigin(work, run);
+      expect(r.ok).toBe(true);
+      expect(raced).toBe(true);
+      git(work, "fetch", "-q", "origin", "main");
+      expect(git(origin, "rev-parse", "main")).toBe(git(work, "rev-parse", "main"));
+      expect(git(origin, "ls-tree", "--name-only", "main").split("\n")).toEqual(expect.arrayContaining(["land", "late"]));
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  test("fusione in conflitto → niente push, main locale com'era, file nominati", async () => {
+    const { root, origin, work } = setup();
+    try {
+      const other = clone(root, origin, "other");
+      writeFileSync(join(other, "a"), "theirs"); git(other, "commit", "-qam", "t"); git(other, "push", "-q", "origin", "main");
+      writeFileSync(join(work, "a"), "ours"); git(work, "commit", "-qam", "o");
+      const localBefore = git(work, "rev-parse", "main"); const originBefore = git(origin, "rev-parse", "main");
+      const r = await pushMainToOrigin(work);
       expect(r.ok).toBe(false);
-      expect(git(origin, "rev-parse", "main")).toBe(before);
+      expect("reason" in r ? r.reason : "").toContain("conflitto nei file: a");
+      expect(git(work, "rev-parse", "main")).toBe(localBefore);
+      expect(git(work, "status", "--porcelain")).toBe("");
+      expect(git(origin, "rev-parse", "main")).toBe(originBefore);
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
