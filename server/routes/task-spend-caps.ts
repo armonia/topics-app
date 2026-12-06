@@ -22,6 +22,8 @@ import type { TaskService } from "../services/tasks";
 export interface SpendCapFields {
   agentCostCapCents: number;
   agentCostCapCents24h: number;
+  /** The same 24h machine limit as a project limit reads: the number and its unit (only currency, in cents). */
+  agentCostLimit24h: { value: number; unit: "currency" };
 }
 
 /** The caps plus the two cuts of the ledger: what a GET answers. */
@@ -35,7 +37,11 @@ export interface SpendSnapshot extends SpendCapFields {
 /** The caps alone: what the PATCH answer and the broadcast carry. */
 export function spendCapFields(svc: TaskService): SpendCapFields {
   const caps = svc.getSpendCaps();
-  return { agentCostCapCents: caps.perTaskCents, agentCostCapCents24h: caps.perDayCents };
+  return {
+    agentCostCapCents: caps.perTaskCents,
+    agentCostCapCents24h: caps.perDayCents,
+    agentCostLimit24h: { value: caps.perDayCents, unit: "currency" },
+  };
 }
 
 export function spendSnapshot(svc: TaskService): SpendSnapshot {
@@ -52,7 +58,14 @@ export function spendSnapshot(svc: TaskService): SpendSnapshot {
 /** Whether this PATCH body is asking to write a cap at all. */
 export function hasSpendCapPatch(body: unknown): boolean {
   const b = body as { agentCostCapCents?: unknown; agentCostCapCents24h?: unknown } | null | undefined;
-  return Number.isFinite(b?.agentCostCapCents) || Number.isFinite(b?.agentCostCapCents24h);
+  return Number.isFinite(b?.agentCostCapCents) || Number.isFinite(b?.agentCostCapCents24h) || limitPatch(body) !== undefined;
+}
+
+/** The 24h limit as `{ value, unit }` in a PATCH body: the number, or `undefined` when absent or not in currency. */
+function limitPatch(body: unknown): number | undefined {
+  const l = (body as { agentCostLimit24h?: { value?: unknown; unit?: unknown } } | null | undefined)?.agentCostLimit24h;
+  // Only currency is a unit this limit knows: any other is ignored, so a body carrying nothing else is refused as empty.
+  return l?.unit === "currency" && typeof l?.value === "number" && Number.isFinite(l.value) ? l.value : undefined;
 }
 
 /**
@@ -64,6 +77,6 @@ export function applySpendCapPatch(svc: TaskService, body: unknown): void {
   const b = body as { agentCostCapCents?: number; agentCostCapCents24h?: number } | null | undefined;
   svc.setSpendCaps({
     perTaskCents: Number.isFinite(b?.agentCostCapCents) ? b!.agentCostCapCents : undefined,
-    perDayCents: Number.isFinite(b?.agentCostCapCents24h) ? b!.agentCostCapCents24h : undefined,
+    perDayCents: limitPatch(body) ?? (Number.isFinite(b?.agentCostCapCents24h) ? b!.agentCostCapCents24h : undefined),
   });
 }
