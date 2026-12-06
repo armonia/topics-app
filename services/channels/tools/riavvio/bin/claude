@@ -1,0 +1,14 @@
+#!/bin/sh
+# claude finto: annota come parte, scrive la traccia di sessione, manda PARTE1 subito e PARTE2 dopo 12 s
+mode=""; sid=""; prev=""
+for a in "$@"; do case "$prev" in --resume) mode=resume; sid=$a;; --session-id) mode=new; sid=$a;; esac; prev=$a; done
+input=$(cat)
+ripresa=0; case "$input" in *"<ripresa>"*) ripresa=1;; esac
+echo "$(date +%s) start pid=$$ pgid=$(ps -o pgid= -p $$ | tr -d ' ') mode=$mode ripresa=$ripresa sid=$sid" >> "$CALLS"
+mkdir -p "$HOME/.claude/projects/p"; echo '{"type":"user"}' >> "$HOME/.claude/projects/p/$sid.jsonl"
+trap 'echo "$(date +%s) TERM pid=$$" >> "$CALLS"; exit 143' TERM
+if [ $ripresa = 0 ]; then "$JC" s "PARTE1 da $$" >/dev/null; fi
+sleep 12 & echo "$(date +%s) sleep pid=$!" >> "$CALLS"; wait $!
+"$JC" s "PARTE2 da $$" >/dev/null
+echo "$(date +%s) end pid=$$" >> "$CALLS"
+printf '{"subtype":"success","is_error":false,"result":"privato","session_id":"%s"}' "$sid"
