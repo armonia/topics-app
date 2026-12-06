@@ -8,7 +8,7 @@ import { type Task } from "./tasks";
 import { BRANCH_NOWHERE_REASON, carriedBranch } from "./branch-on-origin";
 import { nodeBlocked, wakeBreaker } from "./wake-breaker";
 import { homedir } from "node:os";
-import { needsMacBridge, effectiveSlots, machineFitsRequires, machineForbidden, machineLacksModel, macOnlyMatch, pickReassignTarget, reassignNote, OVERFLOW_MAX_PER_ROUND, overflowEligible, overflowNoteImmediate, pickOverflowMachine, textHoldNote, verdictHoldNote, TEXT_HOLD_OPENING, type MacBridgeCheck, type OverflowMachine } from "./dispatch-overflow";
+import { asksVisualProof, needsMacBridge, effectiveSlots, machineFitsRequires, machineForbidden, machineLacksModel, macOnlyMatch, pickReassignTarget, reassignNote, OVERFLOW_MAX_PER_ROUND, overflowEligible, overflowNoteImmediate, pickOverflowMachine, textHoldNote, verdictHoldNote, TEXT_HOLD_OPENING, type MacBridgeCheck, type OverflowMachine } from "./dispatch-overflow";
 import { capabilityWaitReason, missingCapabilities } from "./machine-capabilities";
 import { providerHold } from "../lib/provider-hold";
 import { CLOUD_HOLD_KEY } from "../lib/cloud-weekly-limit";
@@ -269,7 +269,8 @@ export function createOverflow(ctx: DispatcherCtx) {
     let machines: OverflowMachine[] = [];
     // MACHINE-20: a declared card goes only where nothing it needs is missing.
     // A card that leaves only through the Mac bridge goes only to the cloud: the bridge serves cloud sessions.
-    const cloudOnly = needsMacBridge(card, repo);
+    // A card that asks for a visual proof goes only to the cloud: its own headless browser takes it.
+    const cloudOnly = needsMacBridge(card, repo) || asksVisualProof(card);
     try { machines = deps.overflowMachines().filter((m) => m.id !== localId && (!cloudOnly || m.kind === "cloud") && !t.overflowSkipMachines?.includes(m.id) && machineFitsRequires(m, t.requires) && !wakeFailedAsleep(m)); } catch (err) { log("overflow: machine list failed", err); return false; }
     let cloudCredit = true;
     try { cloudCredit = deps.cloudCredit?.() ?? (!providerHold() && !providerHold(Date.now(), CLOUD_HOLD_KEY)); } catch { cloudCredit = false; }

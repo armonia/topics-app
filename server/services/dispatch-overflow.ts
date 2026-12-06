@@ -303,7 +303,7 @@ function declaredRequires(task: { requires?: readonly string[] | null }): readon
   return Array.isArray(task.requires) ? task.requires : null;
 }
 
-/** A card whose own text asks for a visual proof (screenshots, `visual-proof.json`): a node has no browser to take it. */
+/** The words a card asks for a visual proof with (screenshots, `visual-proof.json`). */
 const VISUAL_PROOF_TEXT = /\bscreenshots?\b|visual[- ]proof|prova visiva|\bscreen ?shot/i; // allow-italian: the words a card is written with
 
 /** Whether the bridge, when on, can carry what keeps this card on the Mac (`mac-bridge.ts#bridgeCovers`). */
@@ -319,7 +319,17 @@ export function needsMacBridge(
   repo?: { root?: string | null; home?: string | null },
 ): boolean {
   if (declaredRequires(task) != null) return false;
-  return namesMacOnlyPaths(task, repo) || VISUAL_PROOF_TEXT.test(`${task.text ?? ""}\n${task.description ?? ""}`);
+  return namesMacOnlyPaths(task, repo);
+}
+
+/**
+ * An undeclared card whose text asks for a visual proof. It does not need the
+ * Mac: a cloud session runs headless Chromium itself (measured on a card fixed
+ * on Cloud Claude). It goes only to the cloud, the one place we measured; a
+ * card that really needs the Mac (native Tauri app, macOS windows) declares os:macos.
+ */
+export function asksVisualProof(task: { text?: string | null; description?: string | null; requires?: readonly string[] | null }): boolean {
+  return declaredRequires(task) == null && VISUAL_PROOF_TEXT.test(`${task.text ?? ""}\n${task.description ?? ""}`);
 }
 
 export function overflowEligible(
