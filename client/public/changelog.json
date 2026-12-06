@@ -1,5 +1,43 @@
 [
   {
+    "version": "2.5.67",
+    "date": "2026-12-06",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Solo-Mac: il classificatore decide se la card tocca file di questa macchina, la regex resta ripiego; fuori dal ramo il lavoro non correlato",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics-check: a working card with no open run is a cards signal, never requeued",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Litestream 0.3.14: patch the checkpoint race that leaves restores malformed",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "track litestream-replica.md, the cause and patch of the malformed restore",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "restoring a Litestream replica kept in iCloud Drive (evicted segments)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.66",
     "date": "2026-12-05",
     "sections": {
@@ -15,6 +53,12 @@
           "it": "spawn deadline for the WebKit installer runner",
           "en": "",
           "scope": "preview",
+          "breaking": false
+        },
+        {
+          "it": "commenti backlog-triage nella lingua della board",
+          "en": "",
+          "scope": "triage",
           "breaking": false
         }
       ],
@@ -126,6 +170,21 @@
           "scope": null
         },
         {
+          "it": "Carico degli altri attribuito ai progetti per cwd (solo misura)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test dei wake di fine comando: l'attesa di quiete è per topic, un wake fermo su un altro turno non la tiene 25 s",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test del wake fermo: chiude il turno col suo handler",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Baseline CI: la capacità di dispatch misura il tubo del runner a 1,61 ms",
           "en": "",
           "scope": null
@@ -135,6 +194,11 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Test dei comandi: ogni attesa di quiete è per topic, un wake fermo altrove non fa sforare i 30 s",
+          "en": "",
+          "scope": null
         },
         {
           "it": "col Mac sopra soglia il bash degli agenti nativi non esegue in locale suite e calcoli lunghi (decide offload-guard via hooks.json) (#2393)",
@@ -149,6 +213,11 @@
           "breaking": false
         },
         {
+          "it": "Stay-local sweep keeps the visible-cards router pin; a second empty run skips both nodes past the pin",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "disk-budget-check: keep 60 daily samples so growth per folder is measurable (#2397)",
           "en": "",
           "scope": null
@@ -159,9 +228,52 @@
           "scope": null
         },
         {
+          "it": "Le card e i job dichiarano cosa serve loro, le macchine cosa hanno (MACHINE-20)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Attribuzione per cwd: requisito e @covers per il test (realign con main)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "write D20 visual proof for 13 file(s)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "Una voce del registro segue la sua card e si chiude con lei (T4)",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "Test dei processi: un'attesa scaduta fallisce col suo nome, non con un 'running' ambiguo",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "censimento della memoria quando il footprint supera 2/4/8/16 GB",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Prova del freno: dieci lavori pesanti estranei chiudono l'ammissione",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Log dei processi: la riga mai chiusa ha un tetto",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "exec start e args completi non riscrivono piu l'intera riga",
+          "en": "",
+          "scope": null,
+          "breaking": false
         },
         {
           "it": "aggiorna durate shard dal nightly del 2026-12-05 [skip ci]",
@@ -248,6 +360,32 @@
         },
         {
           "it": "Fase risparmio: il messaggio scritto a mano in un progetto non lavorativo chiede conferma (#2413)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Abbassa la baseline di check:dup dopo il riallineamento a origin/main",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Commenti in inglese in machine-capabilities per il cancello di lingua",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Spec MEMGROW-01/02 e @covers per i test della memoria",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "un piano esaurito non apre più una card di indagine (serve una persona)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Capacità card: i posti dei ragionamenti dalla RAM misurata, i controlli pesanti prezzati 4 GB l'uno",
           "en": "",
           "scope": null
         }
@@ -679,6 +817,11 @@
           "scope": null
         },
         {
+          "it": "Il gate delle stringhe d'istanza non scambia le unità systemd per account",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Ratchet stringhe d'istanza: i nomi di unità systemd non sono account",
           "en": "",
           "scope": null
@@ -715,6 +858,11 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Il gate delle stringhe d'istanza esclude solo il TLD .service finale",
+          "en": "",
+          "scope": null
         },
         {
           "it": "Rilancia la CI: rossi dal runner (latenza rotte e test di tmp), non dal codice",
