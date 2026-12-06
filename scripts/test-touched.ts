@@ -301,9 +301,10 @@ async function runShards(tests: string[], listOnly: boolean): Promise<number> {
  * Selecting the tests is a git walk and stays here; running them is the
  * heaviest thing an agent does, and on 2026-12-06 a `test:touched` of a Topics
  * agent ran on the Mac at 89% CPU with swap at 6.7 of 8 GB. The guard let it
- * through because topics-app is a POSIX-only repo (no Windows PC), so the run
- * goes to the Linux node, and `offload` alone chooses between node and its
- * logged Mac fallback. The board's own pre-review check (`test:touched:review`)
+ * through because topics-app is a POSIX-only repo, so the run is sent with
+ * `--posix` and `offload` alone chooses the place: today the Linux node, queued
+ * without a cap when it is full, the Mac only as its logged fallback when the
+ * node does not answer. The board's own pre-review check (`test:touched:review`)
  * runs this same script, so both roads pass here.
  *
  * Local only where there is no Mac to protect: CI, or `TOPICS_TEST_LOCAL=1`
@@ -316,7 +317,7 @@ export function shardsArgv(args: readonly string[], env: Record<string, string |
   if (env.CI || env.TOPICS_TEST_LOCAL === "1" || !which(bin)) return local;
   const quoted = local.map((a) => `'${a.replace(/'/g, `'\\''`)}'`).join(" ");
   const remote = `export PATH=$HOME/.bun/bin:$PATH; bun install --frozen-lockfile >/dev/null 2>&1; ${quoted}`;
-  return [bin, "--hetzner", "--cosa", "i test toccati di Topics", "-C", REPO_ROOT, "--mac-cmd", quoted, "--", remote];
+  return [bin, "--posix", "--cosa", "i test toccati di Topics", "-C", REPO_ROOT, "--mac-cmd", quoted, "--", remote];
 }
 
 /**
