@@ -38,7 +38,7 @@ export function WeeklyBudgetStrip({ projectPath, surface }: { projectPath?: stri
           {note === 'failed' ? tr('weeklyBudget.strip.failed') : note === 'passed' ? tr('weeklyBudget.strip.passed') : tr('weeklyBudget.strip.detail')}
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="flex flex-wrap items-center gap-1">
         <button type="button" data-testid="weekly-budget-continue" disabled={busy} onClick={() => { void answer('continue'); }} className={`${BTN} text-amber-900 dark:text-amber-100`}>
           {tr('weeklyBudget.continue')}
         </button>
