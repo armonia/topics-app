@@ -94,6 +94,28 @@ describe("a restart that cut a turn at work", () => {
   });
 });
 
+describe("an error that cut a turn at work", () => {
+  test("is continued with the note, not resent: the question is not sent twice", async () => {
+    const bodies = await sweep(chatDb([tool("success"), watchdogCut], 1));
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0].messages[0].content).toBe(
+      restartContinuationNote([{ description: "route_pipe.sh route-v6", processId: "proc-42" }], "error"),
+    );
+    expect(bodies[0].messages[0].content).not.toContain("costruisci il livello");
+  });
+
+  test("a turn that did nothing is still resent as the question", async () => {
+    const bodies = await sweep(chatDb([tool("running"), watchdogCut], 1));
+    expect(bodies[0].messages[0].content).toBe("costruisci il livello");
+  });
+
+  test("the note names the cut, not a restart", () => {
+    const note = restartContinuationNote([], "error");
+    expect(note).toContain("cut by an error");
+    expect(note).not.toContain("restarted");
+  });
+});
+
 describe("the pieces", () => {
   test("progress is a tool with an outcome, not one still running or a text", () => {
     expect(cutTurnProgressed([[tool("success")]])).toBe(true);
