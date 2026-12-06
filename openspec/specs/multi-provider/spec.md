@@ -336,3 +336,12 @@ When a provider host resolves to several addresses and the network silently drop
 #### Scenario: The user has their own proxy
 - **WHEN** HTTPS_PROXY or ALL_PROXY is already set for Topics
 - **THEN** Codex is started with the user's proxy and not with Topics' one.
+
+### Requirement: MP-FALLBACK-01 — An exhausted plan moves the chat to the next provider
+
+When a turn dies on "usage limit", a 429 "usage window exhausted" or "credit balance too low", the chat is pinned to the next configured provider (connected, not blocked, not on the same plan) instead of retrying the same one, and the error line in the chat names the provider that took over.
+
+#### Scenario: Usage limit on the current provider
+- **GIVEN** a chat on a provider whose plan is exhausted and another connected provider
+- **WHEN** the turn fails with an exhausted-plan error
+- **THEN** the chat is pinned to the other provider and the notice names it.
