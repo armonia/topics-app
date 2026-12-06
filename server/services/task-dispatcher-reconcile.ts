@@ -197,6 +197,16 @@ export function createReconcile(ctx: DispatcherCtx) {
       // (queued — an attesa that lived only in memory). A human who drags a
       // review/done card (chip null or needs_input) into In Progress is NOT an
       // orphan — leave it be.
+      // `in_progress` + `waiting` is a declared wait that never reached `todo` (a node's wait whose
+      // return was mirrored as a chip only). Nobody resumes it and it is not in the recoverable set:
+      // treat it like the queue, with a deferral that puts it back where the timer finds it.
+      if (t.dispatchState === "waiting") {
+        try {
+          ctx.events.deferWait(t.id, "attesa dichiarata rimasta in corso", undefined, "machine");
+          inCoda++;
+        } catch (err) { log(`reconcile: attesa di ${t.id} non rinviata`, err); }
+        continue;
+      }
       if (!RECOVERABLE_DISPATCH_STATES.has(t.dispatchState ?? "")) {
         ctx.admission.clearNoCheckReservation(t.id);
         // ...ma se e' stato IL SERVER a tagliarla (solo allora la card porta
