@@ -5,7 +5,7 @@ import { parseReviewChecks, serializeReviewChecks } from "./review-checks";
 
 import { parseCreatedBy } from "../../shared/created-by";
 
-import { agentCardGaps, incompleteCardNotice } from "../../shared/agent-card-contract";
+import { agentCardGaps } from "../../shared/agent-card-contract";
 
 
 import { WORKFLOW_COLUMNS } from "../../shared/workflow";
@@ -330,11 +330,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       if (input.requires != null) db.prepare("UPDATE tasks SET requires = ? WHERE id = ?").run(JSON.stringify(input.requires), id);
       const bornFingerprint = (input.fingerprint ?? "").trim();
       if (bornFingerprint) db.prepare("UPDATE tasks SET fingerprint = ? WHERE id = ?").run(bornFingerprint.slice(0, 200), id);
-      if (bornGaps?.length) {
-        try {
-          service.addComment({ taskId: id, author: "system", content: incompleteCardNotice(bornGaps), projectId: input.projectId });
-        } catch { /* best-effort: the flag on the card is what matters */ }
-      }
+      // The gap list is a label on the card (`createdMissing`), never a thread comment.
       // A card BORN pinned (`stayLocal` from the composer) has no
       // `stayLocalUntil` either, same as a human toggling it later on an
       // existing card — same reason trail applies (see `update`, above).

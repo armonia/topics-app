@@ -4,7 +4,7 @@
 import { UNASSIGNED_PROJECT_ID, type Task } from "./tasks";
 import { MAX_FANOUT, UNRESOLVED_PROJECT_PARK_REASON } from "../../shared/board";
 import { publishDispatchBlock } from "./dispatch-block-signal";
-import { isMirrorCard, HEAVY_HOLD_MAX_MS, holdKey, CHIP_QUEUED, CHIP_FAILED, CHIP_BLOCKED, describeIntruders } from "./task-dispatcher-support";
+import { isMirrorCard, HEAVY_HOLD_MAX_MS, holdKey, CHIP_QUEUED, CHIP_FAILED, CHIP_BLOCKED, describeIntruders, EXTERNAL_SESSION_NOTE_OPENINGS } from "./task-dispatcher-support";
 import { isNodeChildRun } from "./node-child-run";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 
@@ -262,6 +262,7 @@ export function createTick(ctx: DispatcherCtx) {
           ctx.queue.emit(deps.svc.setDispatchState({ taskId: t.id, state: CHIP_QUEUED }));
           deps.svc.addComment({
             taskId: t.id, author: "system", kind: "service",
+            replaces: EXTERNAL_SESSION_NOTE_OPENINGS,
             content: `Dispatch in attesa: ${describeIntruders(intruders)} e questa board lavora IN-PLACE (isolamento worktree off). ` +
               "Il task riparte da solo appena il repo torna libero. Non devi fare nulla.",
           });
