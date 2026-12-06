@@ -1,5 +1,27 @@
 [
   {
+    "version": "2.5.75",
+    "date": "2026-12-06",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "un pesante in volo e la board claude-code:auto non tengono più le card lontane dal cloud (#2589)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Riavvio senza perdite: corse e consegne dei nodi, avvio più corto, comandi che conoscono la chat (#2438)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.74",
     "date": "2026-12-06",
     "sections": {
@@ -8,7 +30,34 @@
       "perf": [],
       "internal": [
         {
+          "it": "Audit atterraggio: storia intera per gli squash e opzione topics.publishMain per origin non pubblici",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Test del land: la PR del caso deadline ha la CI verde",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "identità git esplicita per la CI",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Cloud node seats measured and managed by Topics itself",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "identità git esplicita e filler via fast-import",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Drop unused type export",
           "en": "",
           "scope": null
         }

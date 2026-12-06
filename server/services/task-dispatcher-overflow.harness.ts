@@ -73,7 +73,7 @@ function freshDb(): Database {
     dispatch_mcp TEXT,
     dispatch_retry_cap INTEGER, dispatch_retry_backoff_s INTEGER,
     max_agents_auto INTEGER, dispatch_fanout INTEGER,
-    dispatch_overflow INTEGER NOT NULL DEFAULT 1, dispatch_stay_local INTEGER NOT NULL DEFAULT 0,
+    dispatch_overflow INTEGER NOT NULL DEFAULT 1, dispatch_stay_local INTEGER NOT NULL DEFAULT 0, dispatch_placement TEXT,
     dispatch_model TEXT, dispatch_paused INTEGER NOT NULL DEFAULT 0
   )`);
   db.run(`CREATE TABLE task_comments (
@@ -130,6 +130,8 @@ export function harness(opts: {
   pcCaps?: MachineCapabilities;
   /** The card's project checkout on this machine (`repoPathOfTask`). */
   repoPath?: string;
+  /** The Mac bridge's verdict (absent = bridge off, the default). */
+  macBridge?: DispatcherDeps["macBridge"];
 } = {}) {
   const db = freshDb();
   const svc: TaskService = createTaskService(db);
@@ -211,6 +213,7 @@ export function harness(opts: {
       ...(opts.hooks ? { hooks: opts.hooks } : {}),
     },
     overflowMachines: machines,
+    ...(opts.macBridge ? { macBridge: opts.macBridge } : {}),
     ...(opts.localFilesVerdict ? { classifyLocalFiles: async () => opts.localFilesVerdict!() } : {}),
     ...(opts.localCaps ? { localCapabilities: () => opts.localCaps! } : {}),
     ...(opts.repoPath ? { repoPathOfTask: () => opts.repoPath! } : {}),

@@ -43,7 +43,7 @@
  */
 
 import { collectFeatureWeights } from './featureWeight';
-import { readProbeArming, readProbeSnapshot, writeProbeState } from './devProbeProtocol';
+import { fetchProbeState, readProbeArming, readProbeSnapshot, writeProbeState } from './devProbeProtocol';
 import { DetachedTracker, observeDetached, type DetachedReport } from './detachedCensus';
 
 const FLAG_KEY = 'dev-heap-probe';
@@ -175,9 +175,13 @@ interface ProbeSample {
   at: string;
   /** True on the first sample after a reload resumed the run: the detached tracker starts empty again. */
   boot?: boolean;
-  dom: DomCensus;
-  detached: DetachedReport;
-  owners: Record<string, HeapReport>;
+  /** The window took over a run whose owner had gone quiet (app relaunched, webview recreated). */
+  adopted?: boolean;
+  /** Why this sample carries no measurement: a tick that threw used to stop the series without a trace. */
+  error?: string;
+  dom?: DomCensus;
+  detached?: DetachedReport;
+  owners?: Record<string, HeapReport>;
 }
 
 const WINDOW_ID_KEY = 'topics.devHeapProbe.window';
@@ -200,7 +204,7 @@ function probeWindowId(): string {
 }
 
 export type RunPlan =
-  | { action: 'skip' }
+  | { action: 'skip'; retryInMs?: number }
   | { action: 'finish'; flag: { armed: false } }
   | {
       action: 'run';
@@ -209,8 +213,42 @@ export type RunPlan =
       samples: number;
       until?: number;
       resumed: boolean;
+      adopted?: boolean;
       series: ProbeSample[];
     };
+
+/**
+ * True when the run's owner has written nothing for two intervals: it is gone.
+ * Measured on 2026-12-06: a 180 minute run stopped after two samples, and after
+ * the app relaunched (new webview, empty sessionStorage) every boot found a
+ * foreign owner and skipped, so the run sat armed and silent until its deadline.
+ */
+function lastSampleAt(previous: { until?: unknown; series?: unknown } | undefined, until: number): number | null {
+  if (previous?.until !== until || !Array.isArray(previous.series) || previous.series.length === 0) return null;
+  const last = Date.parse(String((previous.series[previous.series.length - 1] as ProbeSample).at));
+  return Number.isFinite(last) ? last : null;
+}
+
+function ownerIsGone(previous: { until?: unknown; series?: unknown } | undefined, until: number, everyMs: number, now: number): boolean {
+  const last = lastSampleAt(previous, until);
+  return last !== null && now - last > 2 * everyMs;
+}
+
+/** Slack past the two-interval mark, so the retry lands after the owner counts as gone. */
+const ADOPT_RETRY_SLACK_MS = 5_000;
+
+/**
+ * When a window that skipped a foreign run should look again. Without a retry a
+ * quick relaunch (last sample under two intervals old) left the new window
+ * silent until the deadline: it skipped once at boot and never asked again.
+ * The retry lands just after the owner would count as gone; if the owner is
+ * alive the next look skips again and plans the next retry.
+ */
+function adoptRetryIn(previous: { until?: unknown; series?: unknown } | undefined, until: number, everyMs: number, now: number): number | undefined {
+  const last = lastSampleAt(previous, until);
+  const wait = last === null ? 2 * everyMs : Math.max(0, last + 2 * everyMs - now) + ADOPT_RETRY_SLACK_MS;
+  return now + wait < until ? wait : undefined;
+}
 
 /**
  * What a window does with the arming flag it found at boot.
@@ -224,7 +262,9 @@ export type RunPlan =
  * piece. Now the first window to see the flag writes `until` and its own id
  * into it; after a reload that same window finds the flag still armed, keeps
  * the series it had written, and goes on until `until`. Any other window
- * (a second desktop window, the phone) leaves the run alone.
+ * (a second desktop window, the phone) leaves the run alone, unless the owner
+ * has gone quiet for two intervals: then the first window to boot adopts the
+ * run and its series (see `ownerIsGone`).
  */
 export function planRun(arming: Record<string, unknown>, previous: unknown, windowId: string, now: number): RunPlan {
   const plan = samplingPlan(arming.minutes);
@@ -233,7 +273,17 @@ export function planRun(arming: Record<string, unknown>, previous: unknown, wind
   }
   const owner = typeof arming.owner === 'string' ? arming.owner : null;
   const until = typeof arming.until === 'number' ? arming.until : null;
-  if (owner !== null && owner !== windowId) return { action: 'skip' };
+  const prev = previous as { until?: unknown; series?: unknown } | undefined;
+  if (owner !== null && owner !== windowId) {
+    if (until === null || now >= until) return { action: 'skip' };
+    if (!ownerIsGone(prev, until, plan.everyMs, now)) {
+      const retryInMs = adoptRetryIn(prev, until, plan.everyMs, now);
+      return retryInMs === undefined ? { action: 'skip' } : { action: 'skip', retryInMs };
+    }
+    const series = prev?.series as ProbeSample[];
+    const flag = { ...arming, owner: windowId };
+    return { action: 'run', flag, everyMs: plan.everyMs, samples: plan.samples, until, resumed: true, adopted: true, series };
+  }
   if (until === null) {
     const deadline = now + (plan.samples - 1) * plan.everyMs;
     return {
@@ -247,7 +297,6 @@ export function planRun(arming: Record<string, unknown>, previous: unknown, wind
     };
   }
   if (now >= until) return { action: 'finish', flag: { armed: false } };
-  const prev = previous as { until?: unknown; series?: unknown } | undefined;
   const series = prev?.until === until && Array.isArray(prev.series) ? (prev.series as ProbeSample[]) : [];
   return { action: 'run', flag: arming, everyMs: plan.everyMs, samples: plan.samples, until, resumed: true, series };
 }
@@ -271,16 +320,36 @@ export function initDevHeapProbe(): () => void {
 
   (window as unknown as { __topicsHeapSnapshot?: typeof heapSnapshot }).__topicsHeapSnapshot = heapSnapshot;
 
-  void Promise.all([readProbeArming(FLAG_KEY), readProbeSnapshot(RESULT_KEY)]).then(([arming, previous]) => {
-    if (!arming || stopped) return;
-    const run = planRun(arming, previous, probeWindowId(), Date.now());
-    if (run.action === 'skip') return;
+  let retry: ReturnType<typeof setTimeout> | null = null;
+
+  const readLive = async (): Promise<[Record<string, unknown> | null, unknown]> => {
+    const [flag, previous] = await Promise.all([fetchProbeState(FLAG_KEY), fetchProbeState(RESULT_KEY)]);
+    const arming = (flag as { armed?: unknown } | undefined)?.armed === true ? (flag as Record<string, unknown>) : null;
+    return [arming, previous];
+  };
+
+  // The first look reads the boot snapshot (no request); a retry reads the live rows.
+  const attempt = (live: boolean): void => {
+    retry = null;
+    const read = live ? readLive() : Promise.all([readProbeArming(FLAG_KEY), readProbeSnapshot(RESULT_KEY)]);
+    void read.then(([arming, previous]) => {
+      if (!arming || stopped) return;
+      start(planRun(arming, previous, probeWindowId(), Date.now()));
+    });
+  };
+
+  const start = (run: RunPlan): void => {
+    if (run.action === 'skip') {
+      if (run.retryInMs !== undefined) retry = setTimeout(() => attempt(true), run.retryInMs);
+      return;
+    }
     void writeProbeState(FLAG_KEY, run.flag);
     if (run.action === 'finish') return;
     const tracker = new DetachedTracker();
     stopObserver = observeDetached(document.body, tracker);
     const series = run.series;
     let boot = run.resumed;
+    let adopted = run.adopted === true;
     let finished = false;
     const finish = (): void => {
       finished = true;
@@ -291,9 +360,20 @@ export function initDevHeapProbe(): () => void {
       if (run.until !== undefined) void writeProbeState(FLAG_KEY, { armed: false });
     };
     const tick = (): void => {
-      const sample: ProbeSample = { at: new Date().toISOString(), dom: domCensus(), detached: tracker.report(), owners: collectHeapReport() };
+      const at = new Date().toISOString();
+      let sample: ProbeSample;
+      try {
+        sample = { at, dom: domCensus(), detached: tracker.report(), owners: collectHeapReport() };
+        // A value JSON cannot carry would make every later write throw inside
+        // writeProbeState, where it is swallowed: the series would freeze silently.
+        JSON.stringify(sample);
+      } catch (err) {
+        sample = { at, error: err instanceof Error ? err.message : String(err) };
+      }
       if (boot) sample.boot = true;
+      if (adopted) sample.adopted = true;
       boot = false;
+      adopted = false;
       series.push(sample);
       void writeProbeState(RESULT_KEY, { samples: series.length, everyMs: run.everyMs, until: run.until, series });
       const done = run.until !== undefined ? Date.now() + run.everyMs > run.until : series.length >= run.samples;
@@ -301,10 +381,16 @@ export function initDevHeapProbe(): () => void {
     };
     tick();
     if (!finished) timer = setInterval(tick, run.everyMs);
-  });
+  };
+
+  attempt(false);
 
   return () => {
     stopped = true;
+    if (retry) {
+      clearTimeout(retry);
+      retry = null;
+    }
     stopObserver?.();
     stopObserver = null;
     if (timer) {
