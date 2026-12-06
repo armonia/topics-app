@@ -1,8 +1,8 @@
 /**
  * board-origin-filters.spec.ts - whose work a card is, readable and filterable.
  *
- * A board opens on «My work» (the person's cards and the board's, nothing in
- * progress); every card carries its owner (the person, the board, an agent by
+ * A board opens on «For you» (what waits on the person and their own cards;
+ * every card carries its owner (the person, the board, an agent by
  * name, a chat, a schedule) and its channel; the owner chips and the channel
  * menu cut the board; the density slider and the Workflow view change how it
  * reads. Screenshots at 375, 768, 1440 and 3440 px go to SHOTS for a person to
@@ -105,7 +105,7 @@ test.describe("Di chi è la card", () => {
 
   const cardOf = (page: Page, key: string) => page.locator(`[data-task-card="${ids[key]}"]`);
 
-  test("la board si apre su «Il mio lavoro», i chip dei proprietari e dei canali tagliano, «Tutto» resta ricordato", async ({ page }) => {
+  test("la board si apre su «Per te», i chip dei proprietari e dei canali tagliano, «Tutto» resta ricordato", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "KANBAN-05" });
     await page.goto("/");
     // The suite starts on «All» (playwright.config.ts): this test checks the real default.
@@ -115,12 +115,15 @@ test.describe("Di chi è la card", () => {
 
     await expect(page.getByTestId("board-preset-mine")).toHaveAttribute("aria-checked", "true");
     await expect(cardOf(page, "mine")).toBeVisible();
-    await expect(cardOf(page, "board")).toBeVisible();
-    for (const hidden of ["running", "bare", "discord", "whatsapp", "cron"]) await expect(cardOf(page, hidden)).toHaveCount(0);
+    // «For you» passes the person's own cards in every column, in progress included.
+    await expect(cardOf(page, "running")).toBeVisible();
+    // The WhatsApp card sits in review, so it waits on the person and passes too.
+    await expect(cardOf(page, "whatsapp")).toBeVisible();
+    for (const hidden of ["board", "bare", "discord", "cron"]) await expect(cardOf(page, hidden)).toHaveCount(0);
     await expect(cardOf(page, "mine").getByTestId("card-origin")).toHaveAttribute("data-owner", "me");
-    await expect(cardOf(page, "board").getByTestId("card-origin")).toHaveAttribute("data-owner", "board");
 
     await page.getByTestId("board-preset-all").click();
+    await expect(cardOf(page, "board").getByTestId("card-origin")).toHaveAttribute("data-owner", "board");
     for (const shown of ["running", "bare", "discord", "whatsapp", "cron"]) await expect(cardOf(page, shown)).toBeVisible();
     // A channel's card is its agent's (Jarvis by default), and says the channel with its mark.
     const discord = cardOf(page, "discord");
