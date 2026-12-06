@@ -1,3 +1,6 @@
+/**
+ * @covers STALE-THREADS-01
+ */
 import { describe, expect, test } from "bun:test";
 import { findStaleThreads, queryStaleThreads, type DiscordThread } from "./stale-threads";
 
