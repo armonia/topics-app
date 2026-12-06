@@ -6,10 +6,11 @@ import { MAX_FANOUT, UNRESOLVED_PROJECT_PARK_REASON } from "../../shared/board";
 import { publishDispatchBlock } from "./dispatch-block-signal";
 import { isMirrorCard, HEAVY_HOLD_MAX_MS, holdKey, CHIP_QUEUED, CHIP_FAILED, CHIP_BLOCKED, describeIntruders, EXTERNAL_SESSION_NOTE_OPENINGS } from "./task-dispatcher-support";
 import { isNodeChildRun } from "./node-child-run";
+import { overflowEligible } from "./dispatch-overflow";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 
 export function createTick(ctx: DispatcherCtx) {
-  const { capHeldNoted, clock, deps, evaluateNight, externallyHeldNoted, floorBlockSent, floorHeldNoted, graceTimers, heavyHeldNoted, heavyHoldSince, inFlight, log, memoryHeldCards, noCheckExemptions, planHeldNoted, shared } = ctx.core;
+  const { capHeldNoted, clock, delegatedPolicy, deps, evaluateNight, externallyHeldNoted, floorBlockSent, floorHeldNoted, graceTimers, heavyHeldNoted, heavyHoldSince, inFlight, log, memoryHeldCards, noCheckExemptions, planHeldNoted, shared } = ctx.core;
 
   async function tick(projectId: string): Promise<void> {
     // The one gate for a non-primary server: grace timers, blocker events and the
@@ -291,6 +292,13 @@ export function createTick(ctx: DispatcherCtx) {
       !inFlight.has(task.id) && !remoteCard(task) && ctx.admission.noCheckReservationFor(task) !== null,
     );
     const childPasses = (t: Task) => remoteCard(t) || isNodeChildRun(t);
+    // A local card that may take a free seat elsewhere goes on to the claim,
+    // where the overflow is asked first: the heavy turn holds THIS machine, not
+    // the cloud or a node. Dropped here, the overflow was never asked at all.
+    const localId = heavyBusy ? (() => { try { return deps.node?.localMachineId?.() ?? null; } catch { return null; } })() : null;
+    const mayLeave = (t: Task) => heavyBusy && !remoteCard(t)
+      && overflowEligible({ ...t, delegated: delegatedPolicy(t) !== undefined, description: t.description ?? t.descriptionPreview }, settings, localId, ctx.overflow.repoOf(t))
+      && ctx.overflow.anyOverflowSeatElsewhere(localId, t.overflowSkipMachines);
     const eligibleChildExists = heavyBusy && todos.some((task) => !inFlight.has(task.id) && isNodeChildRun(task));
     if (heavyBusy && !eligibleNoCheckTaskExists && !eligibleChildExists) {
       // Un pesante in volo blocca OGNI claim, non solo gli altri pesanti: è il
@@ -305,8 +313,9 @@ export function createTick(ctx: DispatcherCtx) {
       // esce dal blocco già «scaduto», cioè parte senza aver mai guardato se la
       // macchina si è liberata. Il tetto esiste per l'attesa che potrebbe non
       // finire mai, non per quella che finisce quando finisce un turno.
+      const leaving = new Set(todos.filter(mayLeave).map((t) => t.id));
       for (const t of todos) {
-        if (childPasses(t)) continue;
+        if (childPasses(t) || leaving.has(t.id)) continue;
         ctx.queue.noteHeavyHold(
           t,
           "In coda: c'è un task PESANTE al lavoro e si prende la macchina da solo. " +
@@ -315,7 +324,7 @@ export function createTick(ctx: DispatcherCtx) {
       }
       // A heavy turn takes THIS machine; a card running elsewhere does not
       // compete with it, so only the remote cards go on to the claim.
-      todos = todos.filter(childPasses);
+      todos = todos.filter((t) => childPasses(t) || leaving.has(t.id));
       if (todos.length === 0) return null;
     }
     const nowMs = clock();
