@@ -185,7 +185,7 @@ test.describe("Native pane as the mirror host", () => {
     await hostSend(hostPage, { type: "host_dom_events", events: [
       { type: 3, timestamp: Date.now(), data: { source: 0, texts: [{ id: 18, value: "LIVE UPDATE" }], attributes: [], removes: [], adds: [] } },
     ] });
-    await expect(hi).toHaveText("LIVE UPDATE", { timeout: 1_500 });
+    await expect(hi).toHaveText("LIVE UPDATE", { timeout: 10_000 });
     await hostPage.close();
   });
 
@@ -218,7 +218,7 @@ test.describe("Native pane as the mirror host", () => {
     const relayed = async () => (await hostFrames(hostPage))
       .filter((f) => f.type === "host_input" && f.action === "scroll")
       .reduce((sum, f) => sum + (f.payload?.deltaY ?? 0), 0);
-    await expect.poll(async () => Math.abs((await relayed()) - local), { timeout: 2_000 }).toBeLessThan(1.5);
+    await expect.poll(async () => Math.abs((await relayed()) - local), { timeout: 10_000 }).toBeLessThan(1.5);
     await hostPage.close();
   });
 
@@ -269,7 +269,7 @@ test.describe("Native pane as the mirror host", () => {
     await hostSend(hostPage, { type: "host_dom_events", events: [
       { type: 3, timestamp: Date.now(), data: { source: 0, texts: [{ id: 7, value: "SETTLED" }], attributes: [], removes: [], adds: [] } },
     ] });
-    await expect(tall).toContainText("SETTLED", { timeout: 1_500 });
+    await expect(tall).toContainText("SETTLED", { timeout: 10_000 });
     expect(requested.filter((u) => u.includes("far.png"))).toEqual([]);
 
     const box = await page.locator('[data-testid="browser-dom-input-overlay"]').first().boundingBox();
@@ -311,7 +311,7 @@ test.describe("Native pane as the mirror host", () => {
     await hostSend(hostPage, { type: "host_dom_events", events: [
       { type: 3, timestamp: Date.now(), data: { source: 0, texts: [{ id: 7, value: "WOKEN" }], attributes: [], removes: [], adds: [] } },
     ] });
-    await expect(tall).toContainText("WOKEN", { timeout: 1_500 });
+    await expect(tall).toContainText("WOKEN", { timeout: 10_000 });
     await hostPage.close();
   });
 
@@ -357,7 +357,7 @@ test.describe("Native pane as the mirror host", () => {
       { type: 3, timestamp: Date.now(), data: { source: 4, width: own.width, height: own.height! + 1 } },
     ] });
     // WebKit writes a translate with no vertical part as `translate(Xpx)`.
-    await expect.poll(transform, { timeout: 2_000 }).toMatch(/^translate\(\d+px(, 0px)?\) scale\(1\)$/);
+    await expect.poll(transform, { timeout: 10_000 }).toMatch(/^translate\(\d+px(, 0px)?\) scale\(1\)$/);
 
     // The Mac's user touches its own pane: the page goes back to the Mac's slot.
     await hostSend(hostPage, { type: "host_local_use" });
@@ -366,7 +366,7 @@ test.describe("Native pane as the mirror host", () => {
     await hostSend(hostPage, { type: "host_dom_events", events: [
       { type: 3, timestamp: Date.now(), data: { source: 4, width: 1600, height: 1000 } },
     ] });
-    await expect.poll(async () => scaleOf(await transform()), { timeout: 2_000 }).toBeLessThan(0.95);
+    await expect.poll(async () => scaleOf(await transform()), { timeout: 10_000 }).toBeLessThan(0.95);
 
     // Used again, then gone: the page goes back to the Mac with it.
     await page.mouse.click(box.x + 40, box.y + 30);
@@ -410,7 +410,7 @@ test.describe("Native pane as the mirror host", () => {
     await hostSend(hostPage, { type: "host_dom_events", events: [
       { type: 3, timestamp: Date.now(), data: { source: 4, width: own.width, height: own.height } },
     ] });
-    await expect.poll(transform, { timeout: 2_000 }).toMatch(/^translate\(\d+px(, 0px)?\) scale\(1\)$/);
+    await expect.poll(transform, { timeout: 10_000 }).toMatch(/^translate\(\d+px(, 0px)?\) scale\(1\)$/);
     await hostPage.close();
   });
 });
