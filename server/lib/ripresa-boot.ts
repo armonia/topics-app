@@ -620,7 +620,9 @@ export function restartContinuationNote(commands: ReadonlyArray<{ description: s
     `${cutBy === "restart" ? CONTINUATION_OPENING : ERROR_CONTINUATION_OPENING} Your history is intact:`,
     `the tool calls you made before ${cutBy === "restart" ? "the restart" : "the cut"} are above with their results; a call with no recorded result was cut and must be checked or run again.`,
     running,
-    "Commands that ended while the server was down report as usual.",
+    cutBy === "restart"
+      ? "Commands that ended while the server was down report as usual."
+      : "Commands that ended meanwhile report as usual.",
     "Continue the task from where you stopped, without redoing work already done.",
   ].join(" ");
 }
