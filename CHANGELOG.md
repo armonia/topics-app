@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.69 — 2026-12-06
+
+### Sotto il cofano
+- Il popup di login apre i suoi popup e si chiude davvero (#2516)
+
 ## 2.5.68 — 2026-12-06
 
 ### Sotto il cofano
@@ -45,7 +50,9 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - intestazione AGENTS.md reale, strato strumenti, lettura limitata; jcode senza suggerimento senza leva
 - Sottoagenti remoti: la risposta intera nei commenti della card, il padre li riceve
 - write D20 visual proof for 2 file(s)
+- Rami delle card sul nodo: nascono da origin/main pubblicato e la consegna misura da lì
 - Budget di tempo dei test toccati allungato dallo stesso margine di carico dei timeout (#2508)
+- Test CI: trash e keeper ermetici, gate di latenza senza env del runner, costo indice in forma relativa
 
 ## 2.5.67 — 2026-12-06
 
