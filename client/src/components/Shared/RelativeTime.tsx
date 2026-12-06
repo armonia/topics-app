@@ -21,12 +21,15 @@ export function RelativeTime({
   at,
   className = '',
   title,
+  suffix,
 }: {
   /** epoch-ms, oppure una data ISO. Valori assenti/invalidi non rendono nulla. */
   at: number | string | undefined | null;
   className?: string;
   /** Tooltip. Di default la data assoluta, che è l'unica cosa che il relativo perde. */
   title?: string;
+  /** Template with `{label}`: «12m» becomes «12m fa», so it never reads as a duration of work or of waiting. */
+  suffix?: string;
 }) {
   const now = useSharedNow();
   const locale = useActiveLocale();
@@ -34,7 +37,11 @@ export function RelativeTime({
   if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) return null;
   return (
     <span className={className} title={title ?? new Date(ms).toLocaleString()}>
-      {formatRelative(ms, now, locale)}
+      {relativeLabel(formatRelative(ms, now, locale), suffix)}
     </span>
   );
+}
+
+function relativeLabel(label: string, suffix?: string): string {
+  return suffix && /\d/.test(label) ? suffix.replace('{label}', label) : label;
 }
