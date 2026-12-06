@@ -1,6 +1,6 @@
 // @covers SYSTEM-PAGE-01
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { createMemoryStoresRouter } from "./memory-stores";
@@ -61,5 +61,28 @@ describe("GET /api/memory-stores/turn", () => {
 
   test("an agent with no grants gets only its own", async () => {
     expect((await turn("delta")).map((b) => b.store)).toEqual(["agent:delta"]);
+  });
+});
+
+describe("GET /api/memory-stores/docs", () => {
+  test("ranks passages across store folders and the extra dirs from engine.json", async () => {
+    writeFileSync(join(root, "ws-alpha", "memory", "tunnel.md"), "# Tunnel\n\nthe relay uses a tailscale tunnel for remote access");
+    const extra = join(root, "extra");
+    mkdirSync(extra);
+    writeFileSync(join(extra, "proc.md"), "# Procedure\n\nrestart the tailscale daemon after a relay change");
+    const engineFile = join(root, "engine", "engine.json");
+    const engine = JSON.parse(readFileSync(engineFile, "utf8"));
+    engine.memoryDocs = { dirs: [extra] };
+    writeFileSync(engineFile, JSON.stringify(engine));
+    // Keep the real user's project memories out of the index.
+    const savedClaude = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = join(root, "claude");
+    const ctx = { json: (data: unknown) => data } as never;
+    const router = createMemoryStoresRouter(ctx, { engineHome: () => join(root, "engine"), expand: (p) => p });
+    const url = new URL("http://x/api/memory-stores/docs?q=tailscale%20relay");
+    const got = (await router(new Request(url) as never, url, url.pathname, "GET")) as unknown as { hits: { file: string; scope: string }[] };
+    if (savedClaude === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = savedClaude;
+    expect(got.hits.map((h) => h.scope).sort()).toEqual(["agent:alpha", "docs"]);
   });
 });

@@ -1,6 +1,7 @@
 /**
  * `GET  /api/memory-stores`                         → { stores, problems } (T6, see `../memory/stores.ts`)
  * `GET  /api/memory-stores/search?q=<word>`         → { results } (SYSTEM-05: one deposit search, no external service)
+ * `GET  /api/memory-stores/docs?q=<words>&limit=`   → { hits, size } ranked passages over every store folder plus `engine.json`'s `memoryDocs.dirs` (see `../memory/docs-index.ts`)
  * `GET  /api/memory-stores/turn?agent=<id>`          → [{ store, path, content }]: the indexes that agent receives, scope applied
  * `GET  /api/memory-stores/:id/cards/:file`         → { content }
  * `POST /api/memory-stores/:id/cards/:file`         { content } → write with backup
@@ -12,6 +13,9 @@
  * authority over which folder gets written to.
  */
 import { readFileSync } from "fs";
+import { join } from "path";
+import { DocsIndex, type DocsIndexSource } from "../memory/docs-index";
+import { readJson } from "../agents/config-files";
 import { readAgents, registryHome } from "../agents/registry";
 import { homedir } from "os";
 import type { AppContext, RouteHandler } from "../types";
@@ -45,7 +49,20 @@ function loadStores(deps: MemoryStoresDeps): MemoryStore[] {
   return discoverStores(agents, { claudeProjectsHome: claudeProjectsHome(), config });
 }
 
+/** Extra folders or files to index, from `engine.json`'s `memoryDocs.dirs`: empty by default. */
+function extraDocSources(deps: MemoryStoresDeps): DocsIndexSource[] {
+  try {
+    const engine = readJson(join(deps.engineHome(), "engine.json")) as { memoryDocs?: { dirs?: unknown } };
+    const dirs = engine.memoryDocs?.dirs;
+    if (!Array.isArray(dirs)) return [];
+    return dirs.filter((d): d is string => typeof d === "string").map((d) => ({ path: deps.expand(d), scope: "docs" }));
+  } catch {
+    return [];
+  }
+}
+
 export function createMemoryStoresRouter(ctx: Pick<AppContext, "json">, deps: MemoryStoresDeps = defaultMemoryStoresDeps()): RouteHandler {
+  const docsIndex = new DocsIndex();
   return async function memoryStoresRouter(req, url, pathname, method) {
     if (!pathname.startsWith("/api/memory-stores")) return null;
 
@@ -57,6 +74,17 @@ export function createMemoryStoresRouter(ctx: Pick<AppContext, "json">, deps: Me
     if (method === "GET" && pathname === "/api/memory-stores/search") {
       const q = url.searchParams.get("q") ?? "";
       return ctx.json({ results: searchStores(loadStores(deps), q) });
+    }
+
+    if (method === "GET" && pathname === "/api/memory-stores/docs") {
+      const q = url.searchParams.get("q") ?? "";
+      const limit = Math.min(50, Math.max(1, Number(url.searchParams.get("limit")) || 10));
+      const sources: DocsIndexSource[] = [
+        ...loadStores(deps).map((s) => ({ path: s.path, scope: s.id })),
+        ...extraDocSources(deps),
+      ];
+      docsIndex.refresh(sources);
+      return ctx.json({ hits: q.trim() ? docsIndex.search(q, limit) : [], size: docsIndex.size });
     }
 
     if (method === "GET" && pathname === "/api/memory-stores/turn") {
