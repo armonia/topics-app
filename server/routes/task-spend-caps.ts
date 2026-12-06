@@ -61,17 +61,11 @@ export function hasSpendCapPatch(body: unknown): boolean {
   return Number.isFinite(b?.agentCostCapCents) || Number.isFinite(b?.agentCostCapCents24h) || limitPatch(body) !== undefined;
 }
 
-/** The 24h limit as `{ value, unit }` in a PATCH body: the number, or `undefined` when absent or not a limit. */
+/** The 24h limit as `{ value, unit }` in a PATCH body: the number, or `undefined` when absent or not in currency. */
 function limitPatch(body: unknown): number | undefined {
-  const l = (body as { agentCostLimit24h?: { value?: unknown } } | null | undefined)?.agentCostLimit24h;
-  return typeof l?.value === "number" && Number.isFinite(l.value) ? l.value : undefined;
-}
-
-/** `null` when the body is fine, else the reason: the machine limit is measured in currency only. */
-export function spendLimitPatchError(body: unknown): string | null {
-  const l = (body as { agentCostLimit24h?: { unit?: unknown } } | null | undefined)?.agentCostLimit24h;
-  if (l === undefined || l === null) return null;
-  return l.unit === "currency" ? null : "agentCostLimit24h.unit must be currency";
+  const l = (body as { agentCostLimit24h?: { value?: unknown; unit?: unknown } } | null | undefined)?.agentCostLimit24h;
+  // Only currency is a unit this limit knows: any other is ignored, so a body carrying nothing else is refused as empty.
+  return l?.unit === "currency" && typeof l?.value === "number" && Number.isFinite(l.value) ? l.value : undefined;
 }
 
 /**
