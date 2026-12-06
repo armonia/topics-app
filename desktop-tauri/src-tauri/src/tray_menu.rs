@@ -130,12 +130,8 @@ pub(crate) fn item(id: &str, label: impl Into<String>) -> Node {
 pub(crate) fn second_line(text: impl Into<String>) -> String {
     format!("\n{}", text.into())
 }
-pub(crate) fn note(label: impl Into<String>) -> Node {
-    Node::Item { id: String::new(), label: label.into(), enabled: false }
-}
-pub(crate) fn sub(label: impl Into<String>, children: Vec<Node>) -> Node {
-    Node::Sub { label: label.into(), children }
-}
+pub(crate) fn note(label: impl Into<String>) -> Node { Node::Item { id: String::new(), label: label.into(), enabled: false } }
+pub(crate) fn sub(label: impl Into<String>, children: Vec<Node>) -> Node { Node::Sub { label: label.into(), children } }
 
 /// Raw bodies of the service endpoints. `None` = that endpoint did not answer.
 #[derive(Debug, Default, Clone)]
@@ -167,6 +163,8 @@ pub struct Snapshot {
     pub primary_machines: Option<String>,
     /// `/api/mac/trust`: which running things are suspect.
     pub trust: Option<String>,
+    /// The account proxy's `/api/profiles`: logins by proxy name (what archiving needs; the board only knows the email).
+    pub profiles: Option<String>,
     /// CPU percent per process id on this computer (100 = one core), for the process table.
     pub cpu: std::collections::HashMap<u32, f64>,
 }
@@ -208,6 +206,7 @@ impl Snapshot {
             machines: crate::tray_quota::last_good_machines(http_get(base, "/api/machines")),
             primary_machines: crate::tray_menu_actions::daemon_get("/api/machines"),
             trust: http_get(base, "/api/mac/trust"),
+            profiles: http_get(&crate::tray_menu_actions::switchboard_base(), "/api/profiles"),
             cpu: cpu_by_pid(),
             backup_set: backup.is_some(),
             backup,
