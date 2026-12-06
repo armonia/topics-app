@@ -8,5 +8,9 @@ NODE_DISK_DRY=1 NODE_DISK_FREE_PCT=10 NODE_DISK_STATE=$t/s.json "$G" >/dev/null;
 grep -q '"pressure":1' $t/s.json && echo "ok   10% libero finto: pulizia sotto soglia avviata" || { echo "FAIL pressione non avviata"; fail=1; }
 NODE_DISK_DRY=1 NODE_DISK_FREE_PCT=60 NODE_DISK_STATE=$t/s.json "$G" >/dev/null; rc=$?
 [ $rc = 0 ] && grep -q '"rosso":false' $t/s.json && echo "ok   60% libero finto: verde" || { echo "FAIL 60% finto: exit $rc"; fail=1; }
+# bacino docker (06/12): col Docker rootless di offload acceso il guardiano lo vede
+if [ -S "/run/user/$(id -u offload)/docker.sock" ]; then
+  NODE_DISK_DRY=1 NODE_DISK_FREE_PCT=60 NODE_DISK_STATE=$t/s.json "$G" | grep -q "pulirei docker" && echo "ok   bacino docker visto" || { echo "FAIL bacino docker non visto"; fail=1; }
+fi
 systemctl is-active --quiet node-disk-guard.timer && echo "ok   timer attivo" || { echo "FAIL timer spento"; fail=1; }
 exit $fail

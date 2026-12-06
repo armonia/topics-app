@@ -465,8 +465,8 @@ export function createProcessesRouter(ctx: AppContext): RouteHandler {
           tool_name: "run_command", tool_input: { command },
         });
         if (!verdict.ok) return json({ error: verdict.reason }, 403);
-        const rewritten = verdict.updatedInput?.command;
-        if (typeof rewritten === "string" && rewritten.trim()) command = rewritten;
+        const replacement = verdict.updatedInput?.command;
+        if (typeof replacement === "string" && replacement.trim()) command = replacement;
         try {
           const started = startCommandProcess({
             projectPath: r.path, cwd, command, sessionKey, description: body?.description,
