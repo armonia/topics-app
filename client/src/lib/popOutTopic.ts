@@ -91,3 +91,38 @@ export async function popOutTopics(topicIds: string[]): Promise<boolean> {
 export async function popOutTopic(topicId: string): Promise<boolean> {
   return popOutTopics([topicId]);
 }
+
+/** True when the window labelled "main" currently shows `topicId`. */
+export function isTopicShownInMain(topicId: string): boolean {
+  return Object.values(useWindowPresenceStore.getState().windows).some(
+    (w) => w.windowLabel === 'main' && w.topicIds.includes(topicId),
+  );
+}
+
+const REATTACH_TIMEOUT_MS = 8_000;
+
+/**
+ * Bring a topic that lives in a detached window back into the main window.
+ * Resolves true once the main window reports the topic open: from then on its
+ * native browser views have been reparented there (marked as moving first, so
+ * this window does not close them), and the caller may close its own pane
+ * without losing the pages (same URL, same cookies, same page state).
+ * False = nothing moved, the caller keeps its pane.
+ */
+export async function reattachTopicToMain(topicId: string): Promise<boolean> {
+  if (!isTauri || !topicId) return false;
+  beginNativeViewMovesToAnotherWindow();
+  try {
+    const sent = await tauriInvoke<boolean>('window_reattach', { topics: [topicId] });
+    if (sent !== true) return false;
+    void tauriInvoke('window_focus_label', { label: 'main' }).catch(() => {});
+  } catch {
+    return false;
+  }
+  const deadline = Date.now() + REATTACH_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    if (isTopicShownInMain(topicId)) return true;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return false;
+}

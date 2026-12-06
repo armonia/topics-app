@@ -17,6 +17,13 @@ function effects(popped = true): LoginRequestEffects & { calls: string[] } {
 const REQ = { contextId: 'task-560413f6-login', url: 'https://example.test/login', topicId: 't1' };
 
 describe('handleLoginRequest', () => {
+  it('does not pop out when the main window already shows the chat', async () => {
+    const fx = { ...effects(), shownInMain: mock(() => true) };
+    const out = await handleLoginRequest({ ...REQ, detached: true }, fx);
+    expect(fx.popOut).not.toHaveBeenCalled();
+    expect(out.detached).toBe(false);
+  });
+
   it('focuses the new tab and raises the window', async () => {
     const fx = effects();
     const out = await handleLoginRequest({ ...REQ, detached: false }, fx);

@@ -8,7 +8,7 @@
  */
 import { isTauri } from './shell/index';
 import { tauriInvoke } from './shell/tauri';
-import { popOutTopics } from './popOutTopic';
+import { popOutTopics, isTopicShownInMain } from './popOutTopic';
 import { focusBrowserContextLive } from './focusBrowserContext';
 
 export interface LoginRequest {
@@ -23,6 +23,8 @@ export interface LoginRequestEffects {
   focusTab(contextId: string): void;
   /** Pops the topic out into its own window. True when a window opened. */
   popOut(topicId: string): Promise<boolean>;
+  /** True when the main window already shows the topic: no pop-out needed. */
+  shownInMain?(topicId: string): boolean;
   /** Raises the main window above the others. */
   raiseWindow(): void;
 }
@@ -35,7 +37,10 @@ export async function handleLoginRequest(req: LoginRequest, fx: LoginRequestEffe
   fx.focusTab(req.contextId);
   // Raise first: a detached window born after it stays on top of the main one.
   fx.raiseWindow();
-  const detached = req.detached && !!req.topicId ? await fx.popOut(req.topicId) : false;
+  // The chat is already in front of the person in the main window: tearing it
+  // out would only strand its browser panes in a second window.
+  const wantsPopOut = req.detached && !!req.topicId && !fx.shownInMain?.(req.topicId);
+  const detached = wantsPopOut && !!req.topicId ? await fx.popOut(req.topicId) : false;
   return { detached };
 }
 
@@ -43,6 +48,7 @@ export function handleLoginRequestLive(req: LoginRequest): Promise<LoginRequestO
   return handleLoginRequest(req, {
     focusTab: (contextId) => { void focusBrowserContextLive({ contextId, reopen: false }); },
     popOut: (topicId) => popOutTopics([topicId]),
+    shownInMain: isTopicShownInMain,
     raiseWindow: () => {
       if (isTauri) void tauriInvoke('window_focus_label', { label: 'main' }).catch(() => {});
       window.focus();
