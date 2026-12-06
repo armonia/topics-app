@@ -59,21 +59,21 @@ describe("watchdog deadline on the wall clock", () => {
 });
 
 describe("watchdog of a capped command", () => {
-  real("wrappers of commands that end at once all write their exit code, none held by an orphaned sleep", async () => {
+  real("never holds a sleep as long as the limit, so a TERM lost while it forks cannot leave one behind", async () => {
     const dir = mkdtempSync(join(tmpdir(), "wd-cmd-"));
-    // Many at once, so the machine is loaded enough for the TERM to land while the watchdog forks.
-    const runs = Array.from({ length: 16 }, (_, i) => {
-      const argv = commandArgv("exit 0", join(dir, `${i}.exit`), join(dir, `${i}.stop`), process.platform, { markPath: join(dir, `${i}.mark`), seconds: 3000 })!;
-      const child = spawn(argv[0]!, argv.slice(1), { detached: true, stdio: "ignore" });
-      const killer = setTimeout(() => { try { process.kill(-child.pid!, "SIGKILL"); } catch { /* gone */ } }, 50_000);
-      return new Promise<void>((done) => child.on("exit", () => { clearTimeout(killer); done(); }));
-    });
+    const seconds = 3000 + Math.floor(Math.random() * 500);
     try {
-      await Promise.all(runs);
-      const written = Array.from({ length: 16 }, (_, i) => existsSync(join(dir, `${i}.exit`))).filter(Boolean).length;
-      expect(written).toBe(16);
+      const argv = commandArgv("sleep 2", join(dir, "exit"), join(dir, "stop"), process.platform, { markPath: join(dir, "mark"), seconds })!;
+      const child = spawn(argv[0]!, argv.slice(1), { detached: true, stdio: "ignore" });
+      const ended = new Promise((done) => child.on("exit", done));
+      // The command is still running, so the watchdog is alive: its sleep must be a short one.
+      await Bun.sleep(700);
+      expect(pidsRunning(`sleep ${seconds}`)).toEqual([]);
+      await ended;
+      expect(existsSync(join(dir, "exit"))).toBe(true);
     } finally {
+      for (const pid of pidsRunning(`sleep ${seconds}`)) { try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ } }
       rmSync(dir, { recursive: true, force: true });
     }
-  }, 70_000);
+  }, 30_000);
 });
