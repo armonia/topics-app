@@ -3,7 +3,7 @@ import type { LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import type { Action } from '../types';
 
-type Variant = 'primary' | 'confirm' | 'secondary' | 'ghost' | 'danger';
+type Variant = 'primary' | 'confirm' | 'secondary' | 'ghost' | 'danger' | 'outline';
 
 /*
  * `confirm` is emerald-700, not the emerald-500/80 of the Board's Approve: that
@@ -15,6 +15,8 @@ const VARIANT: Record<Variant, string> = {
   secondary: 'bg-black/[0.05] text-app-text hover:bg-black/[0.08] dark:bg-white/[0.08] dark:hover:bg-white/[0.12]',
   ghost: 'text-app-text-secondary hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08]',
   danger: 'text-rose-600 hover:bg-rose-500/10 dark:text-rose-400',
+  // The bordered command of a card or a list row, as «Account e quote» draws its own.
+  outline: 'border border-app-border-light bg-elevated text-app-text hover:bg-app-hover',
 };
 
 /*
@@ -25,10 +27,16 @@ const VARIANT: Record<Variant, string> = {
 const DISABLED_LOOK = 'cursor-default bg-black/[0.04] text-app-text-tertiary dark:bg-white/[0.05]';
 const DISABLED = 'cursor-default opacity-45';
 
+/*
+ * Radius and weight travel with the size: `compact` is the 26px control of
+ * dense cards and rows (6px corners, regular weight, 12px text), beside the
+ * hand-made buttons it has to match.
+ */
 const SIZE = {
-  sm: 'h-6 gap-1 px-2 text-mini',
-  md: 'h-7 gap-1.5 px-2.5 text-prose',
-  lg: 'h-9 gap-2 px-4 text-prose',
+  compact: 'h-6.5 gap-1.25 rounded-sm px-2.25 text-compact',
+  sm: 'h-6 gap-1 rounded-lg px-2 text-mini font-medium',
+  md: 'h-7 gap-1.5 rounded-lg px-2.5 text-prose font-medium',
+  lg: 'h-9 gap-2 rounded-lg px-4 text-prose font-medium',
 } as const;
 
 export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailing, onClick, title, expanded, className, children }: {
@@ -62,13 +70,14 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
       aria-expanded={expanded}
       data-tip={title}
       className={clsx(
-        'inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-lg font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
+        'inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
         SIZE[size],
         disabled ? DISABLED_LOOK : VARIANT[variant],
+        disabled && variant === 'outline' && 'border border-app-border-light',
         className,
       )}
     >
-      {Icon && <Icon size={size === 'sm' ? 12 : 14} className="shrink-0" aria-hidden="true" />}
+      {Icon && <Icon size={size === 'sm' || size === 'compact' ? 12 : 14} className="shrink-0" aria-hidden="true" />}
       {children}
       {trailing}
     </button>
