@@ -1,5 +1,21 @@
 [
   {
+    "version": "2.5.69",
+    "date": "2026-12-06",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Il popup di login apre i suoi popup e si chiude davvero (#2516)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.68",
     "date": "2026-12-06",
     "sections": {
@@ -221,7 +237,17 @@
           "breaking": false
         },
         {
+          "it": "Rami delle card sul nodo: nascono da origin/main pubblicato e la consegna misura da lì",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Budget di tempo dei test toccati allungato dallo stesso margine di carico dei timeout (#2508)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test CI: trash e keeper ermetici, gate di latenza senza env del runner, costo indice in forma relativa",
           "en": "",
           "scope": null
         }
