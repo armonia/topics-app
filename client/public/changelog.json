@@ -1,5 +1,37 @@
 [
   {
+    "version": "2.5.73",
+    "date": "2026-12-06",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Il guard della macchina giudica anche run_command e run_script di ogni agente (#2574)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "fix/nodo spazio (#2573)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Nome inglese del comando riscritto dal guard (check:identifier-language) (#2576)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Docker rootless per offload sotto offload.slice, con tetto di 20 GB e pulizia nel guardiano del disco (#2579)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.72",
     "date": "2026-12-06",
     "sections": {
@@ -28,6 +60,12 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "se origin/main è avanti si fonde nel main locale e si ritenta il push (conflitto: abort e file nominati)",
+          "en": "",
+          "scope": null,
+          "breaking": false
         }
       ]
     }
@@ -41,12 +79,38 @@
       "perf": [],
       "internal": [
         {
+          "it": "Spawn del turno staccato: oltre il tetto di 90 s si prende l'ack tardivo invece di ripiegare nel server",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Card che lascia il nodo: corsa fermata e swept; «serve il Mac» dichiara requires os:macos e l'overflow non la rifissa",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Fallback al provider successivo quando il piano è esaurito (usage limit, finestra d'uso, credito)",
           "en": "",
           "scope": null
         },
         {
+          "it": "le domande tecniche degli agenti tornano all'agente invece di aspettare una persona",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Spawn tardivo: compatta il blocco per restare sotto la soglia di 800 righe",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Import dei canali (services/channels) alla revisione 38ab6560 del vecchio repo, senza storia",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Card che lascia il nodo: un solo ramo per la corsa da fermare, test con @covers",
           "en": "",
           "scope": null
         },
@@ -65,6 +129,12 @@
           "it": "Cloud Claude: il login di una cartella dedicata si legge anche dal Portachiavi (#2540)",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "la spec del classificatore e il @covers del suo test",
+          "en": "",
+          "scope": null,
+          "breaking": false
         },
         {
           "it": "parole del dominio del servizio importato in names.allow",
@@ -89,6 +159,12 @@
         },
         {
           "it": "touched passa da offload --posix: sceglie offload, il nodo pieno mette in coda invece di uscire 75; il test che mancava a #2536 (#2546)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "os:macos già filtrato da machineFitsRequires; prova che il DELETE della corsa spazza il worktree",
           "en": "",
           "scope": null,
           "breaking": false
@@ -445,6 +521,11 @@
           "scope": null
         },
         {
+          "it": "Account e crediti in Topics: archivio reversibile, chiavi di riserva, crediti in scadenza, limiti per modello e abbonamenti spenti, nella pane account e nella tray",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Ammette jcode (nome di prodotto) in names.allow",
           "en": "",
           "scope": null
@@ -487,7 +568,17 @@
           "scope": null
         },
         {
+          "it": "Account e crediti: correzioni del revisore (rinnovo non è scadenza, un solo importo, Muse spento senza previsione, Ripristina come i bottoni vicini, Codex, nota degli archiviati)",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Il test dell'episodio di attesa esterna segue la nota che si sostituisce",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Account e crediti: prova visiva per accountCardParts e dollars nel lib (fast refresh)",
           "en": "",
           "scope": null
         },
@@ -496,6 +587,11 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Account e crediti: negli archiviati la nota dice di chi è il token, come nella tray",
+          "en": "",
+          "scope": null
         },
         {
           "it": "Machine 24h spend limit carries a value and a unit (currency), same shape as a project limit",
@@ -509,6 +605,11 @@
         },
         {
           "it": "Keep tasks.ts within its ceiling: unit check lives in limitPatch",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Account e crediti: la riga breve sotto un archiviato va a capo, non si taglia",
           "en": "",
           "scope": null
         }
