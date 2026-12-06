@@ -2,7 +2,7 @@
 /**
  * Fills in a `scripts/launchd/com.armonia.topics-<job>.plist.in` template with
  * the paths of THIS machine and loads it. The job is the DB snapshot unless
- * `--job` names another template (`worktree-sweep`).
+ * `--job` names another template (`worktree-sweep`, `server-watchdog`, `replica`).
  *
  * The template is tracked and the filled-in plist is not, because this repo is
  * public and a concrete plist carries the home directory and the username of
@@ -54,13 +54,24 @@ function bunPath(): string {
   return execFileSync("/usr/bin/which", ["bun"], { encoding: "utf8", env: process.env }).trim();
 }
 
+/** The replica command is the user's own (keys, config paths): it comes from the environment, XML-escaped. */
+function replicaCommand(): string {
+  const cmd = process.env.TOPICS_REPLICA_RUN_COMMAND ?? "";
+  if (JOB === "replica" && !cmd) {
+    console.error("the replica job needs TOPICS_REPLICA_RUN_COMMAND (the foreground command that replicates the DB)");
+    process.exit(1);
+  }
+  return cmd.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
 const home = homedir();
 const log = process.env.TOPICS_DB_SNAPSHOT_LOG ?? join(home, "Library", "Logs", `${LABEL}.log`);
 const filled = readFileSync(TEMPLATE, "utf8")
   .replaceAll("__BUN__", bunPath())
   .replaceAll("__REPO__", REPO)
   .replaceAll("__HOME__", home)
-  .replaceAll("__LOG__", log);
+  .replaceAll("__LOG__", log)
+  .replaceAll("__REPLICA_COMMAND__", replicaCommand());
 
 const left = filled.match(/__[A-Z]+__/g);
 if (left) {
