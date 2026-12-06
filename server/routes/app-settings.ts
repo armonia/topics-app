@@ -217,6 +217,7 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   dockCount: { kind: "string", allow: new Set<string>(["lit", "needs-you"]) },
   // 0 = never: a finished subject without a question stays lit until seen.
   finishedSeenAfterHours: { kind: "int", clamp: (n) => Math.min(Math.max(Math.floor(n), 0), 24 * 365) },
+  finishedSessionPhrases: { kind: "string", normalize: (raw) => { const l = raw.split(/[\n,]/).map((p) => p.trim()).filter(Boolean); return l.length ? l.join("\n") : null; } },
   reservedAskClasses: { kind: "string", normalize: (raw) => { const l = parseReservedAskClasses(raw); return l.length ? JSON.stringify(l) : null; } },
 };
 
