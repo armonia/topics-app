@@ -2,10 +2,20 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.70 — 2026-12-06
+
+### Sotto il cofano
+- Test e2e del mirror nativo: aspettare l'evento, non il tempo (CI rossa su main)
+- Nodo fisso: il lavoro degli agenti frena a 12G e sshd sopravvive all'OOM (#2486)
+- una genitrice che aspetta una persona o un evento non apre card parent-idle
+- le cartelle dell'agente CLI sul runner non sono scritture dei test fuori da TMPDIR
+- **e2e** · aggiorna durate shard dal nightly del 2026-12-06 [skip ci]
+
 ## 2.5.69 — 2026-12-06
 
 ### Sotto il cofano
 - Il popup di login apre i suoi popup e si chiude davvero (#2516)
+- Il freno swap dei controlli non si apre nei primi 10 minuti dopo un riavvio
 
 ## 2.5.68 — 2026-12-06
 
@@ -50,8 +60,11 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - intestazione AGENTS.md reale, strato strumenti, lettura limitata; jcode senza suggerimento senza leva
 - Sottoagenti remoti: la risposta intera nei commenti della card, il padre li riceve
 - write D20 visual proof for 2 file(s)
+- Allarme fseventsd: dimezza i posti agenti e avvisa una volta del riavvio
+- Spec e @covers per l'allarme fseventsd
 - Rami delle card sul nodo: nascono da origin/main pubblicato e la consegna misura da lì
 - Budget di tempo dei test toccati allungato dallo stesso margine di carico dei timeout (#2508)
+- Rinomina buf in chunk (identifier-language)
 - Test CI: trash e keeper ermetici, gate di latenza senza env del runner, costo indice in forma relativa
 
 ## 2.5.67 — 2026-12-06
