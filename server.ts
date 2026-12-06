@@ -197,31 +197,43 @@ loadProcessRegistry();
 // ─── Boot stages ──────────────────────────────────────────────────────────────
 // Each stage is one module under server/boot/. It receives what the stages before it returned and
 // returns what the stages after it read; the order below IS the order the code ran in as one file.
+// How long each stage takes, said once the port answers: the lossless-restart bar wants
+// `/__daemon/healthz` within 5 s of the SIGTERM, and a slow stage is found here, not guessed.
+const bootStages: Array<[string, number]> = [];
+function timed<T>(name: string, run: () => T): T {
+  const t = performance.now();
+  const out = run();
+  if (out instanceof Promise) return out.finally(() => bootStages.push([name, performance.now() - t])) as T;
+  bootStages.push([name, performance.now() - t]);
+  return out;
+}
 const base = { rootDir: import.meta.dir, BOOT_COMMIT };
-const afterCore = { ...base, ...(bootCore(base)) };
-const afterBrowser = { ...afterCore, ...(await bootBrowser(afterCore)) };
-const afterTracker = { ...afterBrowser, ...(bootTracker(afterBrowser)) };
-const afterRouters1 = { ...afterTracker, ...(bootRoutersFirst(afterTracker)) };
-const afterDispatchPrep = { ...afterRouters1, ...(bootDispatchPrep(afterRouters1)) };
-const afterHeadlessTurns = { ...afterDispatchPrep, ...(bootHeadlessTurns(afterDispatchPrep)) };
-const afterDispatcher = { ...afterHeadlessTurns, ...(bootDispatcher(afterHeadlessTurns)) };
-const afterQuiescence = { ...afterDispatcher, ...(bootQuiescence(afterDispatcher)) };
-const afterPreviewDelivery = { ...afterQuiescence, ...(bootPreviewDelivery(afterQuiescence)) };
-const afterTasksRouter = { ...afterPreviewDelivery, ...(bootTasksRouter(afterPreviewDelivery)) };
-const afterRouters2 = { ...afterTasksRouter, ...(bootRoutersSecond(afterTasksRouter)) };
-const afterHeartbeat = { ...afterRouters2, ...(await bootHeartbeat(afterRouters2)) };
-const afterTerminalsWs = { ...afterHeartbeat, ...(bootTerminalsWs(afterHeartbeat)) };
-const afterBootSweeps = { ...afterTerminalsWs, ...(await bootBootSweeps(afterTerminalsWs)) };
-const afterHttp = { ...afterBootSweeps, ...(await bootHttp(afterBootSweeps)) };
-const afterFront = { ...afterHttp, ...(bootFront(afterHttp)) };
-const afterListen = { ...afterFront, ...(await bootListen(afterFront)) };
+const afterCore = { ...base, ...(timed("bootCore", () => bootCore(base))) };
+const afterBrowser = { ...afterCore, ...(await timed("bootBrowser", () => bootBrowser(afterCore))) };
+const afterTracker = { ...afterBrowser, ...(timed("bootTracker", () => bootTracker(afterBrowser))) };
+const afterRouters1 = { ...afterTracker, ...(timed("bootRoutersFirst", () => bootRoutersFirst(afterTracker))) };
+const afterDispatchPrep = { ...afterRouters1, ...(timed("bootDispatchPrep", () => bootDispatchPrep(afterRouters1))) };
+const afterHeadlessTurns = { ...afterDispatchPrep, ...(timed("bootHeadlessTurns", () => bootHeadlessTurns(afterDispatchPrep))) };
+const afterDispatcher = { ...afterHeadlessTurns, ...(timed("bootDispatcher", () => bootDispatcher(afterHeadlessTurns))) };
+const afterQuiescence = { ...afterDispatcher, ...(timed("bootQuiescence", () => bootQuiescence(afterDispatcher))) };
+const afterPreviewDelivery = { ...afterQuiescence, ...(timed("bootPreviewDelivery", () => bootPreviewDelivery(afterQuiescence))) };
+const afterTasksRouter = { ...afterPreviewDelivery, ...(timed("bootTasksRouter", () => bootTasksRouter(afterPreviewDelivery))) };
+const afterRouters2 = { ...afterTasksRouter, ...(timed("bootRoutersSecond", () => bootRoutersSecond(afterTasksRouter))) };
+const afterHeartbeat = { ...afterRouters2, ...(await timed("bootHeartbeat", () => bootHeartbeat(afterRouters2))) };
+const afterTerminalsWs = { ...afterHeartbeat, ...(timed("bootTerminalsWs", () => bootTerminalsWs(afterHeartbeat))) };
+const afterBootSweeps = { ...afterTerminalsWs, ...(await timed("bootBootSweeps", () => bootBootSweeps(afterTerminalsWs))) };
+const afterHttp = { ...afterBootSweeps, ...(await timed("bootHttp", () => bootHttp(afterBootSweeps))) };
+const afterFront = { ...afterHttp, ...(timed("bootFront", () => bootFront(afterHttp))) };
+const afterListen = { ...afterFront, ...(await timed("bootListen", () => bootListen(afterFront))) };
 bootStaleStreams(afterListen);
-const afterGovernor = { ...afterListen, ...(bootGovernor(afterListen)) };
-const afterReattach = { ...afterGovernor, ...(bootReattach(afterGovernor)) };
-const afterDeliveryAudit = { ...afterReattach, ...(bootDeliveryAudit(afterReattach)) };
-const afterRelay = { ...afterDeliveryAudit, ...(await bootRelay(afterDeliveryAudit)) };
+console.log(`[boot] in ascolto dopo ${Math.round(process.uptime() * 1000)} ms dall'avvio del processo · fasi: ${bootStages
+  .filter(([, ms]) => ms >= 50).sort((x, y) => y[1] - x[1]).map(([n, ms]) => `${n} ${Math.round(ms)}`).join(", ") || "tutte sotto 50 ms"}`);
+const afterGovernor = { ...afterListen, ...(timed("bootGovernor", () => bootGovernor(afterListen))) };
+const afterReattach = { ...afterGovernor, ...(timed("bootReattach", () => bootReattach(afterGovernor))) };
+const afterDeliveryAudit = { ...afterReattach, ...(timed("bootDeliveryAudit", () => bootDeliveryAudit(afterReattach))) };
+const afterRelay = { ...afterDeliveryAudit, ...(await timed("bootRelay", () => bootRelay(afterDeliveryAudit))) };
 bootPostListen(afterRelay);
-const afterTimersShutdown = { ...afterRelay, ...(bootTimersShutdown(afterRelay)) };
+const afterTimersShutdown = { ...afterRelay, ...(timed("bootTimersShutdown", () => bootTimersShutdown(afterRelay))) };
 // A server that handed the primary over: its DB turns read-only now that the boot has run (server/db.ts).
 applyFencedReadOnly();
 
