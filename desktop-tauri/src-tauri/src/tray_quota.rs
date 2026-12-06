@@ -242,7 +242,7 @@ impl Strip {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Face {
     /// Header and labels: the semibold system sans.
     Sans,
