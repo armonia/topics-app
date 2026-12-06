@@ -54,6 +54,8 @@ export type LandViaPrResult =
   | { status: "base-differs"; prBase: string | null; originMain: string }
   /** The pull request's checks are still running: auto-merge stays on, GitHub merges at the verdict and a later land finds it merged. The land queue is not held. */
   | { status: "waiting-ci"; pr: number }
+  /** The pull request's CI concluded and is not green (a red, a cancel, or no checks at all): nothing merges, not even locally. */
+  | { status: "ci-not-green"; pr: number }
   | { status: "failed"; reason: string };
 
 export type FastForwardMain = (cwd: string, commit: string) => Promise<{ ok: true } | { ok: false; reason: string }>;
@@ -180,6 +182,11 @@ export async function landViaPullRequest(
     const ready = await port.markReady(input.cwd, repo, pr);
     if (!ready.ok) return { status: "failed", reason: `cannot take pull request #${pr} out of draft: ${ready.error}` };
   }
+
+  // Auto-merge is armed only on a green CI. Without required checks on the base, GitHub (and gh) merge an
+  // armed pull request at once, red or pending: that is how #2574 landed on a red check (06/12).
+  if (state.value.checksPending) return { status: "waiting-ci", pr };
+  if (state.value.checksGreen !== true) return { status: "ci-not-green", pr };
 
   const auto = await port.enableAutoMerge(input.cwd, repo, pr, input.mergeMessage);
   if (!auto.ok) return failOff(`cannot enable auto-merge on pull request #${pr}: ${auto.error}`);
