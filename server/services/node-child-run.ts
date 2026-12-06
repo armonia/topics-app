@@ -15,6 +15,15 @@ import type { Task } from "./task-shapes";
 const NODE_RUN_KEY_PREFIX = "node-run:";
 const CHILD_BRANCH_PREFIX = "topics-child-";
 
+/**
+ * Any card a node mirrors from an origin board (`node-run:<originTaskId>`): its
+ * commits travel back to the origin, so its branch must start from what origin
+ * published, never from this checkout's own local main.
+ */
+export function isNodeMirror(task: Pick<Task, "claudeTaskId">): boolean {
+  return !!task.claudeTaskId?.startsWith(NODE_RUN_KEY_PREFIX);
+}
+
 export function isNodeChildRun(task: Pick<Task, "claudeTaskId" | "baseBranch" | "dispatchWeight">): boolean {
   // A child that turned out heavy (it runs the suite, it builds) is a heavy turn like any
   // other: letting it start beside the one in flight is exactly what the hold prevents.
