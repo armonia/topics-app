@@ -13,6 +13,7 @@ import { taskModelSelection, taskModelValue } from "../../shared/task-coding-mod
 import { classifyTurnError, describeTurnEnd } from "../providers/stop-reason";
 import type { DispatcherDeps } from "./task-dispatcher-types";
 import { DEFAULT_RETRY_CAP, DEFAULT_AUTO_EFFORT, CHIP_WORKING, CHIP_FAILED, CHIP_BLOCKED, rolePrompt } from "./task-dispatcher-support";
+import { isNodeMirror } from "./node-child-run";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 
 export function createFanOut(ctx: DispatcherCtx) {
@@ -40,7 +41,11 @@ export function createFanOut(ctx: DispatcherCtx) {
     let usage0: SessionUsage | null = null;
     let failure: string | null = null;
     try {
-      worktreeId = await deps.createWorktree!(resolved.projectStoreId, task.baseBranch ? { baseBranch: task.baseBranch } : undefined);
+      const born = {
+        ...(task.baseBranch ? { baseBranch: task.baseBranch } : {}),
+        ...(isNodeMirror(task) ? { publishedOnly: true } : {}),
+      };
+      worktreeId = await deps.createWorktree!(resolved.projectStoreId, Object.keys(born).length > 0 ? born : undefined);
       const routedModel = opts.provider && opts.model ? taskModelValue(opts.provider, opts.model) : opts.model;
       const wait = ctx.hold.taskPlanWait(task, routedModel, true);
       if (wait) {

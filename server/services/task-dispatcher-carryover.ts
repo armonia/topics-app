@@ -148,8 +148,10 @@ export async function resolveCarriedWorktree(input: {
   taskId: string;
   projectStoreId: string;
   baseBranch?: string | null;
+  /** A node's mirror card: its branch is born from what origin published. */
+  publishedOnly?: boolean;
   attempts?: TaskAttemptStore;
-  createWorktree: (projectStoreId: string, opts?: { baseBranch?: string }) => Promise<string>;
+  createWorktree: (projectStoreId: string, opts?: { baseBranch?: string; publishedOnly?: boolean }) => Promise<string>;
   worktreeBranch?: (worktreeId: string) => string | null;
   /** Absent = nothing is resumed (fail-closed). */
   resumeProbe?: ResumeProbe;
@@ -159,7 +161,11 @@ export async function resolveCarriedWorktree(input: {
   const baseBranch = input.baseBranch || "main";
   const fresh = async (freshReason: string | null): Promise<CarriedWorktree> => {
     if (freshReason) log?.(`not resuming previous attempt for ${taskId}: ${freshReason}`);
-    const worktreeId = await createWorktree(projectStoreId, input.baseBranch ? { baseBranch: input.baseBranch } : undefined);
+    const born = {
+      ...(input.baseBranch ? { baseBranch: input.baseBranch } : {}),
+      ...(input.publishedOnly ? { publishedOnly: true } : {}),
+    };
+    const worktreeId = await createWorktree(projectStoreId, Object.keys(born).length > 0 ? born : undefined);
     return { worktreeId, carriedBranch: null, reused: false, freshReason };
   };
   let prev: TaskAttempt | null = null;
