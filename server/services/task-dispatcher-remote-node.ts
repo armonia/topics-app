@@ -1389,11 +1389,11 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       && task.deliveryCommit !== (task.priorCommit ?? null) && task.dispatchState !== CHIP_STARTING;
   }
 
-  const resumingLanding = new Set<string>();
+  const landingsInResume = new Set<string>();
   /** Concludes, after a restart, a landing the old process had not finished: no new run, no new fetch. */
   function resumeLanding(task: Task): void {
-    if (resumingLanding.has(task.id) || measuringBeforeReview.has(task.id) || !task.machineId) return;
-    resumingLanding.add(task.id);
+    if (landingsInResume.has(task.id) || measuringBeforeReview.has(task.id) || !task.machineId) return;
+    landingsInResume.add(task.id);
     const planted = task.deliveryCommit !== UNPLANTED_DELIVERY_COMMIT;
     log(`nodo: la consegna della card ${task.id} era già qui prima del riavvio: riprendo la misura, nessuna corsa nuova`);
     void finishLanding({
@@ -1405,7 +1405,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       fireHook: (delivered) => fireNodeDeliverHook(delivered, task.machineId!, task.deliveryCommit, []),
     })
       .catch((err) => log(`nodo: ripresa della consegna di ${task.id} non riuscita`, err))
-      .finally(() => resumingLanding.delete(task.id));
+      .finally(() => landingsInResume.delete(task.id));
   }
 
   /** What concluding a landing needs: from the node's report, or after a restart from the card's own row (`resumeLanding`). */
