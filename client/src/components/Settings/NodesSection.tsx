@@ -254,6 +254,11 @@ function NodeSlots() {
                 <span className="truncate">{m.name}{m.slots === 0 ? ` (${t('settings.machines.slots.paused')})` : ''}</span>
                 {mark}
               </span>
+              {m.cloud?.slots != null && (
+                <span className="min-w-0 truncate text-mini text-app-text-muted" data-testid={`node-cloud-seats-${m.id}`} title={m.cloud.slotsReason ?? undefined}>
+                  {t('settings.machines.slots.measured', { used: m.cloud.liveSessions, n: m.cloud.slots })}{m.cloud.slotsReason ? ` · ${m.cloud.slotsReason}` : ''}
+                </span>
+              )}
               <label className="flex flex-shrink-0 items-center gap-2">
                 <span className="text-mini text-app-text-muted"><span className="sr-only">{m.name}: </span>{t('settings.machines.slots.label')}</span>
                 <input

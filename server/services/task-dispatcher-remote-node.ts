@@ -921,6 +921,14 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       // card goes back to the queue with no fixed machine, at once, and says the real cause: it
       // runs where it can, and the cloud is not chosen again for it until the answer changes.
       const reason = nodeFailureReason(err);
+      if (reason === "cloud_quota") {
+        // The account is out of allowance for now: the seats are already lowered, the card goes back to the queue.
+        const why = err instanceof Error ? err.message : String(err);
+        if (!requeueOffMachine(task.id, `«${name}» ha raggiunto il limite di uso: ${why}. Tolgo la macchina fissa e la rimetto in coda: riparte dove c'è posto.`)) {
+          parkNodeCard(task, `«${name}» ha raggiunto il limite di uso: ${why}`);
+        }
+        return;
+      }
       if (reason === "cloud_repo" || reason === "cloud_account") {
         const why = err instanceof Error ? err.message : String(err);
         if (!requeueOffMachine(task.id, `«${name}» non può lavorare questa card: ${why}. Tolgo la macchina fissa e la rimetto in coda: parte dove può girare.`)) {
