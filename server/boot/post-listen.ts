@@ -15,6 +15,7 @@ import { startBacklogTriage } from "../services/backlog-triage";
 import { startQuotaSampler } from "../usage/quota-sampler";
 import { createOrphanCensusRunner } from "../services/orphan-census";
 import { listTerminalSessionSnapshot, parkOrphanSessions } from "../routes/terminal";
+import { startExternalLimitResume } from "./external-limit-resume";
 import { startProjectQuotaSweep } from "./project-quota-sweep-start";
 import type { AfterRelay } from "./scope";
 
@@ -194,6 +195,9 @@ export function bootPostListen(scope: AfterRelay) {
   if (process.env.TOPICS_E2E !== "1") {
     startMediaCleanup(ctx.db, { mediaDir: join(ctx.APP_DATA_DIR, "media"), uploadsDir: ctx.UPLOADS_DIR, dataDir: ctx.APP_DATA_DIR });
   }
+
+  // Terminal sessions stopped on the plan limit: resumed after the reset (opt-in, paid turns).
+  startExternalLimitResume({ appDataDir: ctx.APP_DATA_DIR, knownSessionIds: () => scope.claudeSessionTracker.listSessions().map((x) => x.claudeSessionId) });
 
   // Quota history for the points count: without a writer the file never exists on a clean install (card 29aa4259).
   if (process.env.TOPICS_E2E !== "1") startQuotaSampler();
