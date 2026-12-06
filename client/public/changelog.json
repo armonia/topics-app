@@ -1,5 +1,43 @@
 [
   {
+    "version": "2.5.71",
+    "date": "2026-12-06",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "touched esegue i test via offload sul nodo: né gli agenti né il controllo pre-review li fanno più girare sul Mac (#2536)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Cloud Claude: il login di una cartella dedicata si legge anche dal Portachiavi (#2540)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Anteprima delle card sul nodo via devremote: il server di prova non gira più sul Mac, il Mac fa solo lo screenshot sulla porta del tunnel (#2541)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Main verde: lo spawn del Portachiavi di #2540 entra nella lista di sync-spawn-scan col suo perché (#2545)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "touched passa da offload --posix: sceglie offload, il nodo pieno mette in coda invece di uscire 75; il test che mancava a #2536 (#2546)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.70",
     "date": "2026-12-06",
     "sections": {
@@ -34,6 +72,22 @@
           "en": "",
           "scope": "e2e",
           "breaking": false
+        },
+        {
+          "it": "output comando con inizio e coda, parole dell'utente dopo la potatura, delegate senza seconda delega, errore no_project con la cura",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Dichiara cosa coprono i test nuovi",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Parole dell'utente dopo la potatura: file a parte per restare sotto il tetto di righe",
+          "en": "",
+          "scope": null
         }
       ]
     }
