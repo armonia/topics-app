@@ -622,15 +622,12 @@ export class AiBridgeClient {
         true,
       ).catch(async (err: unknown) => {
         // The cap fired while the daemon was still sending other sessions' bytes: its `spawned` sits
-        // behind them on this socket. Giving up here made the caller run the turn in the server while
-        // the daemon went on to start a host nobody follows. Take the late ack instead, for a bounded
-        // extra wait; the socket is dropped if it never comes, as before.
+        // behind them. Giving up made the caller run the turn in the server while the daemon started
+        // a host nobody follows. Take the late ack for a bounded extra wait; drop the socket if none.
         if (!(err instanceof BridgeAckStalled) || !err.late) { if (err instanceof BridgeAckStalled) this.dropSocket(); throw err; }
         let timer: ReturnType<typeof setTimeout> | undefined;
-        const late = await Promise.race([
-          err.late,
-          new Promise<null>((r) => { timer = setTimeout(() => r(null), SPAWN_LATE_ACK_MS); timer.unref?.(); }),
-        ]);
+        const gone = new Promise<null>((r) => { timer = setTimeout(() => r(null), SPAWN_LATE_ACK_MS); timer.unref?.(); });
+        const late = await Promise.race([err.late, gone]);
         clearTimeout(timer);
         const f = late as { type?: string; id?: string } | null;
         if (f && (f.type === "spawned" || f.type === "error") && f.id === id) {
