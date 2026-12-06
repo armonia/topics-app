@@ -1,4 +1,5 @@
 /**
+ * @covers KANBAN-07
  * A card that needs the Mac must not be fixed to a node again: an agent on the node that says so
  * leaves the card with `requires os:macos` and no machine, and the overflow does not take it back.
  */
