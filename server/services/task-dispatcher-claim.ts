@@ -11,7 +11,7 @@ import { effectiveTopicsRouting } from "../../shared/task-coding-models";
 import { overTaskSpendCap } from "./task-dispatcher-spend-cap";
 import { overflowEligible } from "./dispatch-overflow";
 import { effectiveDelegatedSettings } from "./task-dispatcher-delegated";
-import { WAITING_MEMORY, HEAVY_HOLD_MAX_MS, HELD_RESUME_REFRESH_MS, RESUME_WAIT_OPENINGS, CHIP_QUEUED, describeIntruders } from "./task-dispatcher-support";
+import { WAITING_MEMORY, HEAVY_HOLD_MAX_MS, HELD_RESUME_REFRESH_MS, RESUME_WAIT_OPENINGS, CHIP_QUEUED, describeIntruders, EXTERNAL_SESSION_NOTE_OPENINGS } from "./task-dispatcher-support";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 import type { TickPlan } from "./task-dispatcher-tick";
 import { isNodeChildRun } from "./node-child-run";
@@ -573,6 +573,7 @@ export function createClaim(ctx: DispatcherCtx) {
         try {
           deps.svc.addComment({
             taskId: t.id, author: "system", kind: "service",
+            replaces: EXTERNAL_SESSION_NOTE_OPENINGS,
             content: `Attenzione: ${describeIntruders(intruders)} mentre parte questo agent. ` +
               "L'agent lavora in un worktree isolato, ma il landing su main può incrociare quel lavoro. Controlla il diff prima di approvare.",
           });
