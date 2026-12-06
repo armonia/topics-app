@@ -92,6 +92,18 @@ async function modelForNode(input: RemoteChildSpawnInput, machineId: string): Pr
  * or there is no origin for a node to find the project by): the caller's
  * local path is what actually runs, this never decided against it.
  */
+/**
+ * A remote child runs as a board card, whose delivery is a short review summary with attachments the
+ * parent never receives. The parent reads the card's comments, so the full answer has to be in them.
+ */
+export const REMOTE_CHILD_ANSWER_RULE = [
+  "",
+  "",
+  "---",
+  "Your result goes back to a chat that cannot open attachments, previews or files, and reads only your card comments.",
+  "Put the COMPLETE answer (every table, figure and finding the task asks for) as plain text in comment_task comments before you move to review, split over several comments if it is long. Never refer to an attachment or to a 'final message' instead of writing the content. The review summary can stay short.",
+].join("\n");
+
 export async function spawnRemoteChild(input: RemoteChildSpawnInput): Promise<RemoteChildSpawnResult | null> {
   const decision = decideRemoteSpawn({ runtime: input.runtime, isGitRepo: input.isGitRepo, macOnlyResource: input.macOnlyResource });
   if (!decision.remote) return null;
@@ -110,7 +122,7 @@ export async function spawnRemoteChild(input: RemoteChildSpawnInput): Promise<Re
   const body: CreateRunBody = {
     originTaskId: input.id,
     originUrl: input.originUrl,
-    text: input.prompt,
+    text: `${input.prompt}${REMOTE_CHILD_ANSWER_RULE}`,
     description: input.name,
     model,
     effort: input.effort,
