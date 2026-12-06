@@ -313,3 +313,19 @@ export function loginBroken(b: BoardAccount): boolean {
 export function dollars(v: number, locale: string): string {
   return `$${v.toLocaleString(locale === 'en' ? 'en-GB' : 'it-IT', { minimumFractionDigits: v % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 })}`;
 }
+
+/**
+ * The short line under an archived account: when the hub's note names an
+ * email other than the account's label, that email is the fact that tells two
+ * same-label archives apart, so it leads (same rule as the tray). Otherwise
+ * the note as written; the full note stays in the tooltip either way.
+ */
+export function archivedNoteEmail(note: string | null, label: string): string | null {
+  if (!note) return null;
+  const own = label.trim().toLowerCase();
+  for (const m of note.matchAll(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g)) {
+    const email = m[0].toLowerCase();
+    if (email !== own) return email;
+  }
+  return null;
+}

@@ -71,6 +71,7 @@ const ACCOUNTS_EN: Dict = {
   'accounts.archived': 'Archived',
   'accounts.archived.say': 'out of the rotation, login kept',
   'accounts.archived.at': 'archived {when}',
+  'accounts.archived.tokenOf': 'The token answers as {email}',
   'accounts.archived.restore': 'Restore',
   'accounts.cap.fiveH': '5 hour cap',
   'accounts.cap.week': 'Week cap',
