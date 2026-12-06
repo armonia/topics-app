@@ -1807,7 +1807,7 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     expect(h.task().status).toBe("in_progress");
   });
 
-  it("a shutdown during the measure marks the card interrupted, so the boot requeues it instead of leaving it in progress", async () => {
+  it("a shutdown during the measure marks the card interrupted, so the boot sends the planted delivery to review instead of rerunning it", async () => {
     const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, () => new Promise(() => {}));
     h.seed();
     await dispatch(h);
@@ -1818,7 +1818,7 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     const next = h.restart();
     await next.reconcile({ reason: "boot" });
     await flush();
-    expect(h.task().status).not.toBe("in_progress");
+    expect(h.task().status).toBe("review");
   });
 
   it("a measure past the wall-clock ceiling is dropped and the card goes on to review", async () => {
