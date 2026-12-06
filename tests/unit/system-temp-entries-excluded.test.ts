@@ -18,6 +18,11 @@ describe("isSystemTempEntry", () => {
     expect(isSystemTempEntry("snap-private-tmp")).toBe(true);
   });
 
+  test("the agent CLI runtime entries on a runner are system entries", () => {
+    expect(isSystemTempEntry("cc-socks")).toBe(true);
+    expect(isSystemTempEntry("claude-1014")).toBe(true);
+  });
+
   test("an entry a test leaves still counts", () => {
     expect(isSystemTempEntry("topics-test-leak")).toBe(false);
   });
