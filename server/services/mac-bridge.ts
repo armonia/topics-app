@@ -146,6 +146,15 @@ export function issueCardToken(cfg: BridgeConfig, cardId: string, now: number, r
 
 export type TokenVerdict = { status: 200 } | { status: 401; reason: string };
 
+/** The card a token claims to be for (unverified: `verifyCardToken` decides). */
+export function cardOfToken(token: string | null | undefined): string | null {
+  const b64 = (token ?? "").split(".")[0];
+  if (!b64) return null;
+  const payload = Buffer.from(b64, "base64url").toString();
+  const dot = payload.lastIndexOf(".");
+  return dot > 0 ? payload.slice(0, dot) : null;
+}
+
 /**
  * 401 for: a malformed or forged token, a token of another card, an expired
  * one, or one whose card has no live run any more (`isLive`).
