@@ -2,10 +2,21 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.75 — 2026-12-06
+
+### Sotto il cofano
+- un pesante in volo e la board claude-code:auto non tengono più le card lontane dal cloud (#2589)
+- Riavvio senza perdite: corse e consegne dei nodi, avvio più corto, comandi che conoscono la chat (#2438)
+
 ## 2.5.74 — 2026-12-06
 
 ### Sotto il cofano
+- Audit atterraggio: storia intera per gli squash e opzione topics.publishMain per origin non pubblici
 - Test del land: la PR del caso deadline ha la CI verde
+- identità git esplicita per la CI
+- Cloud node seats measured and managed by Topics itself
+- identità git esplicita e filler via fast-import
+- Drop unused type export
 
 ## 2.5.73 — 2026-12-06
 
