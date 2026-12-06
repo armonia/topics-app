@@ -1801,8 +1801,6 @@ const IT: Dict = {
   'board.settings.backlogTriage': 'Smista il backlog due volte al giorno',
   'board.settings.backlogTriageTitle': 'Un modello economico sposta in todo le card del backlog che un agente può fare, chiede alla persona dove serve una decisione, e chiude una card già fatta solo con una prova confermata da un secondo modello.',
   'board.settings.stayLocal': 'Solo Mac: non spostare le card',
-  'board.settings.macFirst': 'Prima il Mac: sposta le card solo col Mac pieno',
-  'board.settings.macFirstTitle': 'Spento (predefinito): una card che il cloud o una macchina appaiata può fare parte lì anche col Mac libero. Acceso: le card si spostano solo quando il Mac è fermo per la memoria.',
   'board.settings.stayLocalTitle': 'Le card di questa board toccano il Mac stesso (processi locali, l\'agente di Topics, sessioni, macOS): restano qui anche col Mac pieno.',
   'board.settings.effort': 'Effort',
   'board.settings.model': 'Modello',
