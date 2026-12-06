@@ -66,6 +66,7 @@ import { projectPathOfAnyId } from "../lib/project-identity";
 import { CloudApi } from "../providers/claude-cloud/api";
 import { credentialsFor } from "../providers/claude-cloud/creds";
 import { recordSystemNotice } from "../attention/system-notices";
+import { createMacBridgeWiring } from "./mac-bridge-wiring";
 import { CLOUD_NODE_BASE_URL, CLOUD_NODE_HOST, CLOUD_NODE_NAME, CLOUD_NODE_TOKEN, cloudCredentialsPresent, createCloudNodeClient, isCloudBaseUrl } from "../providers/claude-cloud/node";
 import type { AfterRouters1 } from "./scope";
 import { late } from "./late";
@@ -443,7 +444,16 @@ export function bootDispatchPrep(scope: AfterRouters1) {
    * Claude Code cloud session, and this server only polls it. The machine row exists only where
    * Claude Code's credentials do, so the picker never offers a cloud nobody can reach.
    */
+  // The Mac bridge, OFF unless TOPICS_MAC_BRIDGE=1: what a cloud card may take from this Mac.
+  const macBridge = createMacBridgeWiring({
+    stateDir: ctx.STATE_DIR,
+    repoPathOfTask: (taskId) => {
+      const projectId = dispatcherSvc.get(taskId)?.task.projectId;
+      return projectId ? projectPathForNode(projectId) ?? null : null;
+    },
+  });
   const cloudNode = createCloudNodeClient({
+    bridge: macBridge?.cloud,
     api: new CloudApi(credentialsFor(process.env.TOPICS_CLAUDE_CLOUD_ACCOUNT || undefined)),
     repoPathOfTask: (taskId) => {
       const projectId = dispatcherSvc.get(taskId)?.task.projectId;
@@ -674,5 +684,5 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   // Owned here so the quiescence wait can see lands still queued or running.
   const landingQueue = createLandingQueue({ log: (m) => console.warn(m) });
 
-  return { DISPATCH_AUTONOMY, agentWorktreeDeps, cloudEnabled, cloudNode, deliveryIsOnMain, deliveryOnlyWaitsOnChecks, dispatchMemoryInputs, dispatchUsageReader, dispatcherSvc, externalSessions, isChecksHold, landingQueue, listKnownDeliveryRepoRoots, memSignal, memoryOwners, memoryPressureSignal, nodeBranchPlanter, nodeClient, projectPathForNode, recordDispatchMemoryHistory, remoteNodeRoad, announceTick, releaseWakingCards, repoRootForCard, scheduleEngine, scheduledCards, scheduledJobs, swapFreezeLedger, taskAttemptStore, tickScheduledCards, turniInVolo, worktreeGc, worktreeOfTask };
+  return { DISPATCH_AUTONOMY, agentWorktreeDeps, cloudEnabled, cloudNode, macBridge, deliveryIsOnMain, deliveryOnlyWaitsOnChecks, dispatchMemoryInputs, dispatchUsageReader, dispatcherSvc, externalSessions, isChecksHold, landingQueue, listKnownDeliveryRepoRoots, memSignal, memoryOwners, memoryPressureSignal, nodeBranchPlanter, nodeClient, projectPathForNode, recordDispatchMemoryHistory, remoteNodeRoad, announceTick, releaseWakingCards, repoRootForCard, scheduleEngine, scheduledCards, scheduledJobs, swapFreezeLedger, taskAttemptStore, tickScheduledCards, turniInVolo, worktreeGc, worktreeOfTask };
 }
