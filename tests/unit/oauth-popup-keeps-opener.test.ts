@@ -19,6 +19,20 @@
  * `about:blank`, and the only thing that builds one is the engine's own
  * new-window request, answered with `Create` so the engine does the load.
  *
+ * A POPUP OPENS POPUPS TOO. A page that lives in a popup (a login another site
+ * opened as a popup) asks for its own sized `window.open` when the user picks
+ * "Sign in with Google". The popup was built with no new-window handler, wry
+ * answers a WKWebView without one with nil, and Google Identity Services logged
+ * "Failed to open popup window ... Maybe blocked by the browser?" (reproduced
+ * 2026-12-06 on login.coinbase.com with the pane's builder in a bare tauri
+ * 2.12.5 / wry 0.57.1 app). The popup now answers with the pane's policy.
+ *
+ * AND IT CLOSES. `window.close()` in a popup is redirected to
+ * `about:blank#topics-popup-close`, which WebKit hands to the navigation
+ * handler as `about:blank%23topics-popup-close`: the exact comparison never
+ * matched and the popup stayed open on a white page. The spelling itself is
+ * held by the Rust test next to `is_popup_close_url`.
+ *
  * WHAT IT DOES NOT CLAIM. That a real Apple or Google login completes: that
  * needs a signed-in account on a built app, and it is the human's one gesture.
  * This holds the SHAPE, which is readable from any machine - the shell is
@@ -47,8 +61,23 @@ describe("an OAuth popup keeps the opener of the page that asked for it", () => 
   });
 
   test("a sized window.open is answered with Create, so the engine loads it", () => {
+    const answer = body(lib, "fn answer_new_window(");
+    expect(answer).toMatch(/features\.size\(\)\.is_some\(\)/);
+    expect(answer).toMatch(/open_page_popup\(app, pane_label, url, features\)[\s\S]{0,200}NewWindowResponse::Create \{ window \}/);
     const open = body(lib, "fn browser_open_inner(");
-    expect(open).toMatch(/features\.size\(\)\.is_some\(\)/);
-    expect(open).toMatch(/open_page_popup\(&nw_app, url, features\)[\s\S]{0,200}NewWindowResponse::Create \{ window \}/);
+    expect(open).toMatch(/\.on_new_window\(move \|url, features\| answer_new_window\(&nw_app, &nw_label, url, features\)\)/);
+  });
+
+  test("a popup answers its own page's window.open with the pane's policy", () => {
+    // The regression: no handler here and wry returns nil, so `window.open`
+    // from a page inside a popup is null. The root pane's label is passed on,
+    // so an open without a size still becomes a tab of that pane.
+    expect(popup).toMatch(/\.on_new_window\(move \|url, features\| answer_new_window\(&nw_app, &nw_pane, url, features\)\)/);
+    expect(popup).toMatch(/let nw_pane = pane_label\.to_string\(\);/);
+  });
+
+  test("window.close() in a popup is recognised however WebKit spells it", () => {
+    expect(popup).toMatch(/if !is_popup_close_url\(u\.as_str\(\)\)/);
+    expect(popup).not.toMatch(/!= POPUP_CLOSE_URL/);
   });
 });

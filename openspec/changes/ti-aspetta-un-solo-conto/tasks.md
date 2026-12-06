@@ -18,7 +18,7 @@ Lo stato di una traccia lo dice il suo comando in `specs/acceptance.md`, non la 
 - [ ] 3.1 `GET /api/needs-you`: card di tutte le board, voci del registro e attese di chat, con key, motivo, classe, scadenza, link.
 - [ ] 3.2 Impostazione `dockCount` (`lit` | `needs-you`, default `lit`): Dock, tray, PWA e badge del push contano l'elenco.
 - [ ] 3.3 `finishedSeenAfterHours` (default 0, cioè mai): un finito senza domanda più vecchio passa a visto; una domanda vera non scade.
-- [ ] 3.4 Assorbe la card 16f94cc2: i promemoria futuri e le card bloccate stanno in fondo alla colonna, l'orizzonte è un'impostazione di board.
+- [ ] 3.4 Assorbe la card 16f94cc2: niente piega «più avanti» né orizzonte: i promemoria futuri e le card bloccate stanno in fondo alla colonna, visibili, col chip che dice perché.
 
 ## T4 Una cosa, una riga
 - [x] 4.1 Una voce che nomina una card aperta riceve `taskId` alla nascita. Nell'elenco vince la card.
@@ -26,7 +26,7 @@ Lo stato di una traccia lo dice il suo comando in `specs/acceptance.md`, non la 
 - [x] 4.3 `ttl` dichiarato dal produttore e `seenAt` aggiornato a ogni riapertura; senza ttl una voce non scade mai. Le voci di accesso si riuniscono in una.
 
 ## T5 Un revisore solo
-- [ ] 5.1 Il percorso non è una persona: regola di board `reviewerCovers` (default vuota) con le classi che il revisore copre.
-- [ ] 5.2 Un diff troppo grande si giudica a pezzi o torna all'agente, mai a una persona; una domanda tecnica riceve risposta.
-- [ ] 5.3 Una board senza barra: merge-tree più giudizio, il land resta un gesto. Una card senza ramo chiude solo con la prova nel thread e mai se il testo tocca persone o soldi.
-- [ ] 5.4 Ogni esito in tabella (card, commit, esito, motivo).
+- [x] 5.1 Il percorso non è una persona: regola di board `reviewerCovers` (default vuota) con le classi che il revisore copre.
+- [x] 5.2 Un diff troppo grande si giudica a pezzi o torna all'agente, mai a una persona; una domanda tecnica riceve risposta.
+- [x] 5.3 Una board senza barra: merge-tree più giudizio, il land resta un gesto. Una card senza ramo chiude solo con la prova nel thread e mai se il testo tocca persone o soldi.
+- [x] 5.4 Ogni esito in tabella (card, commit, esito, motivo).

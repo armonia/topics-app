@@ -6,6 +6,7 @@
  */
 import type { Database } from "bun:sqlite";
 import { sqliteRetryCeilingStore } from "../services/retry-ceiling-store";
+import { noOutcomeMessage } from "../services/red-bounce";
 import type { Task } from "../services/tasks";
 import type { createCiPhase } from "./tasks-ci-phase";
 import type { TasksCore, TasksLate } from "./tasks-scope";
@@ -22,6 +23,8 @@ export interface ReviewSweepDeps {
   afterDelivery: CiPhase["afterDelivery"];
   bounceWithReason: CiPhase["bounceWithReason"];
   reviewPrMergeable?: NonNullable<TasksCore["opts"]>["reviewPrMergeable"];
+  /** The board's reviewer covers classes: a bar with no outcome goes back to the agent, not to a person as a question. */
+  reviewerCovers?: (projectId: string) => boolean;
   /** How many remeasures may run at once: the same cap the checks gate itself holds (default 1). */
   maxConcurrent?: number;
   /** Where the measure count lives, so it outlives a restart. Required: a silent in-memory fallback would lose it. */
@@ -130,6 +133,15 @@ export function createReviewSweep(deps: ReviewSweepDeps) {
     const same = prev?.commit === t.deliveryCommit;
     const tries = same ? prev!.tries + 1 : 1;
     if (tries > REVIEW_REMEASURE_TRIES) {
+      if (!(t.humanAsk ?? "").trim() && deps.reviewerCovers?.(t.projectId)) {
+        // Send back once per commit: the count stays above the cap, so the next sweep lands here again and must not repeat it.
+        if (t.deliveryCommit && prev && prev.tries <= REVIEW_REMEASURE_TRIES + 1) {
+          if (deps.bounceWithReason(t.projectId, t.id, noOutcomeMessage(t.deliveryCommit, REVIEW_REMEASURE_TRIES), { as: "no-outcome" })) {
+            reviewRemeasures.set(t.id, { commit: t.deliveryCommit, at: now, tries: REVIEW_REMEASURE_TRIES + 2 });
+          }
+        }
+        return;
+      }
       if (!(t.humanAsk ?? "").trim()) {
         try {
           const asked = svc.update({ taskId: t.id, actor: "human", by: "system", projectId: t.projectId, patch: {

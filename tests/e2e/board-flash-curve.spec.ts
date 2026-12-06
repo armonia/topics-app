@@ -33,6 +33,7 @@ import { projectRow } from "./helpers/project-row";
 import { createTopic, deleteTopic, resetPaneStore, resetProjectPanes, seedProjectPane, deleteTask } from "./helpers/api-fixtures";
 import { mkdirSync, writeFileSync } from "fs";
 import { E2E_BASE } from "./helpers/test-server";
+import { suiteStorageState } from "./helpers/tabs-position";
 import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
@@ -149,6 +150,8 @@ async function tinta(page: Page, taskId: string): Promise<string> {
 function openContext(browser: Browser) {
   return browser.newContext({
     baseURL: E2E_BASE,
+    // A fresh context drops the suite state: keep the «All» preset the specs rely on.
+    storageState: suiteStorageState(),
     viewport: VIEWPORT,
     locale: "it-IT",
     reducedMotion: "no-preference",
