@@ -47,6 +47,7 @@ import type { OutboundMessage } from "../shared/ws-outbound";
 import { imageShape } from "./services/image-shape";
 import { withMediaSizes } from "./lib/media-size";
 import { httpLogLine } from "./lib/http-log";
+import { recordCardRequest } from "./usage/card-actions";
 import {
   listGlobalOrchestratorTopicIds,
   presentGlobalOrchestratorTopic,
@@ -1297,6 +1298,8 @@ export function createAppContext(baseDir: string): AppContext {
     const now = Date.now();
     const line = httpLogLine(new Date(now), method, path, status, now - startTime);
     if (line) console.log(line);
+    // The register of card actions (usage/card-actions.ts): what splits a coordination turn among projects.
+    if (path.startsWith("/api/boards/") || path.startsWith("/api/all-boards/tasks/")) recordCardRequest(db, method, path, status, now);
   }
 
   // --- Search (hybrid: SQLite local + gateway JSONL) ---

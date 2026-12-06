@@ -63,3 +63,24 @@ export function budgetFolderForSession(db: Database, sessionKey: string | null |
   }
   return fallback;
 }
+
+/**
+ * A board coordinator (a master, the sentinel, a chat in an agent home or in
+ * ~/.claude/jarvis) works for no project of its own: it launches and feeds
+ * work for many. Its spawn or message spends the week of the project the work
+ * is aimed at, so one project past its cap stops only the work on that
+ * project, never the coordinator on the others (hare, 06/12).
+ */
+const JARVIS_REPO = /[\\/]\.claude[\\/]jarvis(?:[\\/]|$)/;
+export const isCoordinatorFolder = (folder: string | null | undefined): boolean =>
+  !folder || isAgentHome(folder) || CONTAINER.test(folder) || JARVIS_REPO.test(`${folder}`);
+
+/** The folder whose week a spawn (or a message to a child) spends: the launcher's, or the target's for a coordinator. */
+export function budgetFolderForLaunch(
+  db: Database, sessionKey: string | null | undefined, launcherFolder: string | null, targetFolder: string | null | undefined,
+): string | null {
+  const own = sessionKey ? budgetFolderForSession(db, sessionKey, null) : null;
+  if (own) return own;
+  if (isCoordinatorFolder(launcherFolder) && realFolder(targetFolder) && !isCoordinatorFolder(targetFolder)) return targetFolder!;
+  return launcherFolder;
+}
