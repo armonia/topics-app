@@ -66,6 +66,12 @@ export interface MuseProviderConfig {
 export const MUSE_STEP_TIMEOUT_MS = 5 * 60 * 1000;
 const STEP_CHECK_MS = 15_000;
 
+/** Test seam: positive integer from the environment, else the default. */
+function envMs(name: string, fallback: number): number {
+  const n = Number(process.env[name]);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
+}
+
 /** Name of the first open tool call silent for longer than `capMs`, if any. */
 export function findStalledStep(
   tasks: Iterable<{ name: string; started: boolean; closed: boolean; startedAt?: number }>,
@@ -302,6 +308,8 @@ interface MuseTurnState {
   aborted: boolean;
   /** Effective turn model (`run.model.configured`), when declared. */
   model?: string;
+  /** Set when Topics itself killed the child (turn deadline or stalled step) and already reported the error: close must neither retry fresh nor report again. */
+  killedByUs?: boolean;
   /** Wall-clock turn duration captured at close. */
   startedAt: number;
   /** Tool calls seen this turn, keyed by muse task_id. */
@@ -588,6 +596,7 @@ export class MuseProvider implements AIProvider {
       sessionKey,
       isHumanHold,
       onExpired: () => {
+        turnState.killedByUs = true;
         try { child.kill("SIGTERM"); } catch { /* best-effort: the child may already have exited */ }
         handler.onError("Muse turn timed out after 30 minutes");
         // SIGKILL fallback if it ignores SIGTERM, so the close handler runs and
@@ -602,19 +611,21 @@ export class MuseProvider implements AIProvider {
 
     // Per-step cap: a single tool call that stays open past the cap is the
     // stuck step, and the error names it instead of the generic 30 minutes.
+    const stepCapMs = envMs("MUSE_STEP_TIMEOUT_MS", MUSE_STEP_TIMEOUT_MS);
     const stepWatch = setInterval(() => {
       if (isHumanHold(sessionKey)) return;
-      const stalled = findStalledStep(turnState.toolTasks.values(), Date.now(), MUSE_STEP_TIMEOUT_MS);
+      const stalled = findStalledStep(turnState.toolTasks.values(), Date.now(), stepCapMs);
       if (!stalled) return;
       clearInterval(stepWatch);
+      turnState.killedByUs = true;
       try { child.kill("SIGTERM"); } catch { /* best-effort: the child may already have exited */ }
-      handler.onError(`Muse step "${stalled}" stalled for over ${Math.round(MUSE_STEP_TIMEOUT_MS / 60000)} minutes`);
+      handler.onError(`Muse step "${stalled}" stalled for over ${Math.round(stepCapMs / 60000)} minutes`);
       setTimeout(() => {
         if (this.activeChildren.get(sessionKey) === child) {
           try { child.kill("SIGKILL"); } catch { /* best-effort */ }
         }
       }, KILL_GRACE_MS);
-    }, STEP_CHECK_MS);
+    }, envMs("MUSE_STEP_CHECK_MS", STEP_CHECK_MS));
     stepWatch.unref?.();
 
     let fullText = "";
@@ -661,6 +672,10 @@ export class MuseProvider implements AIProvider {
 
       const state = turnState;
       if (this.sessionState.get(sessionKey) === turnState) this.sessionState.delete(sessionKey);
+
+      // Already reported by the deadline or the step cap: no fresh retry (it
+      // would hang the same way) and no second error.
+      if (state.killedByUs) return;
 
       const terminalFailed = !!state.terminal && state.terminal.status !== "completed";
       const failed = code !== 0 || terminalFailed;
