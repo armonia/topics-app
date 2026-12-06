@@ -53,7 +53,13 @@ beforeAll(() => {
   git(repo, "commit", "-q", "-m", "own work");
   feature = git(repo, "rev-parse", "HEAD");
   git(repo, "checkout", "-q", "main");
-  for (let i = 0; i < 600; i++) git(repo, "commit", "-q", "--allow-empty", "-m", `filler ${i}`);
+  // One fast-import process instead of 600 spawns: git spawning that often is too slow under load.
+  const parent = git(repo, "rev-parse", "main");
+  const stream = Array.from({ length: 600 }, (_, i) =>
+    `commit refs/heads/main\ncommitter t <t@t.invalid> ${1800000000 + i} +0000\ndata 9\nfiller ${i % 10}\n${i === 0 ? `from ${parent}\n` : ""}\n`).join("");
+  const imp = Bun.spawnSync(["git", "-C", repo, "fast-import", "--quiet"], { stdin: new TextEncoder().encode(stream), stdout: "pipe", stderr: "pipe", env: gitEnv() });
+  if (imp.exitCode !== 0) throw new Error(new TextDecoder().decode(imp.stderr));
+  git(repo, "reset", "-q", "--hard", "main");
 });
 
 afterAll(() => rmSync(root, { recursive: true, force: true }));
