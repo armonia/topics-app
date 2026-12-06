@@ -16,16 +16,16 @@ afterAll(() => setCloudApiBase(null));
 function fakeAccount(limit: number): SlotProbeApi & { open: Set<string>; stopped: number } {
   let n = 0;
   const open = new Set<string>();
-  const acc = {
+  const fake = {
     open, stopped: 0,
     defaultEnvironmentId: async () => ({ id: "env" }),
     createSession: async () => {
       if (open.size >= limit) throw new Error("429 too many concurrent sessions");
       const id = `s${++n}`; open.add(id); return id;
     },
-    stopSession: async (sid: string) => { open.delete(sid); acc.stopped++; },
+    stopSession: async (sid: string) => { open.delete(sid); fake.stopped++; },
   };
-  return acc;
+  return fake;
 }
 
 const cloudRow = { id: "cloud", name: "Cloud Claude", baseUrl: "cloud://claude", status: "online", slots: 8 };
@@ -37,11 +37,11 @@ describe("cloud seats", () => {
     const r = await measureCloudSlots(account, { repo: "o/r" });
     expect(r.accepted).toBe(24);
     expect(account.open.size).toBe(0); // every probe session is stopped
-    const gov = createCloudSlotGovernor();
-    gov.measured(r.accepted, r.refusal);
-    expect(gov.slots()).toBeNull();
-    expect(gov.state().measured).toBe(24);
-    expect(gov.state().reason).toContain("measured 24");
+    const governor = createCloudSlotGovernor();
+    governor.measured(r.accepted, r.refusal);
+    expect(governor.slots()).toBeNull();
+    expect(governor.state().measured).toBe(24);
+    expect(governor.state().reason).toContain("measured 24");
   });
 
   test("30 eligible cards, no refusal: all go to the cloud within a few rounds (row at 8 ignored)", () => {
@@ -62,16 +62,16 @@ describe("cloud seats", () => {
 
   test("a quota refusal lowers the seats to what runs, and the window reopening raises them back", () => {
     let clock = 0;
-    const gov = createCloudSlotGovernor({ now: () => clock, holdMs: 1000 });
-    gov.measured(24, null);
-    gov.quotaRefused(5, "429 usage limit reached");
-    expect(gov.slots()).toBe(5);
-    expect(gov.state().reason).toContain("quota limit");
+    const governor = createCloudSlotGovernor({ now: () => clock, holdMs: 1000 });
+    governor.measured(24, null);
+    governor.quotaRefused(5, "429 usage limit reached");
+    expect(governor.slots()).toBe(5);
+    expect(governor.state().reason).toContain("quota limit");
     // While lowered, the cloud takes nothing past what runs.
-    expect(pickOverflowMachine(wire(gov.slots()), { cloudCredit: true, githubOrigin: true, model: null, load: () => 5 })).toBeNull();
+    expect(pickOverflowMachine(wire(governor.slots()), { cloudCredit: true, githubOrigin: true, model: null, load: () => 5 })).toBeNull();
     clock = 1500;
-    expect(gov.slots()).toBeNull();
-    expect(gov.state().reason).toContain("reopened");
+    expect(governor.slots()).toBeNull();
+    expect(governor.state().reason).toContain("reopened");
   });
 
   test("a launch the account refuses for quota: reason cloud_quota, and the governor hook hears it", async () => {

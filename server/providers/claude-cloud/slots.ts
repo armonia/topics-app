@@ -91,13 +91,13 @@ export function createCloudSlotGovernor(deps: { now?: () => number; holdMs?: num
       change(null, "quota window reopened: no cap again");
     }
   };
-  const gov: CloudSlotGovernor = {
+  const governor: CloudSlotGovernor = {
     state() { reopen(); return { ...s }; },
     slots() { reopen(); return s.slots; },
     measured(accepted, refusal) {
       if (accepted <= 0) {
         // Nothing accepted is a quota answer, not a capacity: keep the last measure and lower for now.
-        if (refusal && isCloudQuotaRefusal(refusal)) gov.quotaRefused(0, refusal);
+        if (refusal && isCloudQuotaRefusal(refusal)) governor.quotaRefused(0, refusal);
         return;
       }
       s.measured = accepted;
@@ -111,7 +111,7 @@ export function createCloudSlotGovernor(deps: { now?: () => number; holdMs?: num
       change(lowered, `quota limit (${why.slice(0, 80)}): lowered to ${lowered} until ${new Date(s.loweredUntil).toISOString()}`);
     },
   };
-  return gov;
+  return governor;
 }
 
 /** The server's one governor: the dispatcher reads its seats, the cloud node lowers them, the boot measures. */
@@ -122,14 +122,14 @@ export const CLOUD_SLOT_PROBE_EVERY_MS = 12 * 3_600_000;
 
 /** Measures now and then every `everyMs`; returns the stop. A failed measurement keeps the last number. */
 export function startCloudSlotProbe(api: SlotProbeApi, opts: { repo: string; governor?: CloudSlotGovernor; everyMs?: number; log?: (msg: string, err?: unknown) => void }): () => void {
-  const gov = opts.governor ?? cloudSlotGovernor;
+  const governor = opts.governor ?? cloudSlotGovernor;
   let running = false;
   const run = async () => {
     if (running) return;
     running = true;
     try {
       const r = await measureCloudSlots(api, { repo: opts.repo });
-      gov.measured(r.accepted, r.refusal);
+      governor.measured(r.accepted, r.refusal);
       opts.log?.(`[claude-cloud] measured seats: ${r.accepted}${r.refusal ? ` (refusal: ${r.refusal.slice(0, 80)})` : ""}`);
     } catch (err) {
       opts.log?.("[claude-cloud] seat measurement failed", err);
