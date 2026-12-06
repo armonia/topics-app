@@ -19,7 +19,7 @@ import { useLocale, useT } from '../../hooks/useT';
 import { hubProse } from '../../lib/accountQuotas';
 import { tokenParts } from '../../lib/hubUsage';
 import {
-  attributionVerdict, loginBroken, subscriptionEnded, type AttributionBand, type AttributionWindow, type BoardAccount, type ProxyHealth, type TrendPoint,
+  attributionVerdict, dollars, loginBroken, subscriptionEnded, type AttributionBand, type AttributionWindow, type BoardAccount, type ProxyHealth, type TrendPoint,
 } from '../../lib/accountInsights';
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { Bar, CHIP, CHIP_TONE, CardHead, CardShell, ROW_CHIP } from './accountCardParts';
@@ -218,11 +218,6 @@ export function BoardExtras({ board: b }: { board: BoardAccount }) {
       )}
     </div>
   );
-}
-
-/** «$199.85» / «$199,85»: credits are small sums, the cents matter. */
-export function dollars(v: number, locale: string): string {
-  return `$${v.toLocaleString(locale === 'en' ? 'en-GB' : 'it-IT', { minimumFractionDigits: v % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 })}`;
 }
 
 /**
