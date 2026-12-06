@@ -1,0 +1,57 @@
+[package]
+name = "jarvis-channels"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "process", "time", "sync", "signal", "io-util"] }
+rusqlite = { version = "0.40", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+regex = "1"
+croner = "4"
+base64 = { version = "0.22", optional = true }
+chrono = "0.4"
+chrono-tz = "0.10"
+async-trait = "0.1"
+ureq = { version = "3", features = ["json"] }
+# senza "simd", che vuole il compilatore nightly
+# dal repository, non da crates.io: la 0.7.0 (agosto) non entra nelle chiamate di gruppo su invito (PR 1602/1617/1621)
+# e butta il 5% della voce in arrivo a ogni sbalzo di rete (PR 1815), che Gemini poi capisce male. Commit del 07/11 con
+# la verifica a monte tutta verde; si aggiorna a una release quando esce.
+whatsapp-rust = { git = "https://github.com/jlucaso1/whatsapp-rust", rev = "f077a5d4a5dc12d7c51e79e46598740648c3824f", optional = true, default-features = false, features = ["sqlite-storage", "sqlite-storage-bundled", "tokio-transport", "tokio-runtime", "ureq-client", "tokio-native"] }
+serenity = { version = "0.12", default-features = false, features = ["client", "gateway", "model", "rustls_backend"], optional = true }
+# chiamate WhatsApp con Gemini Live: il WebSocket è lo stesso di serenity (0.21, rustls); async-channel e futures
+# arrivano da whatsapp-rust, che li riesporta (stessa versione dei suoi fotogrammi)
+tokio-tungstenite = { version = "0.21", optional = true, default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
+# il ponte verso Topics su loopback: il suo certificato non è firmato, il verificatore va scritto (stessa 0.22 di tungstenite)
+rustls = { version = "0.22", optional = true, default-features = false, features = ["ring", "tls12", "logging"] }
+
+# kill(-gruppo, 0): sapere se il gruppo di un giro staccato è ancora vivo (detach_run.rs)
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# la build del servizio deve essere istantanea dopo una modifica: niente LTO (il collegamento rifaceva tutto, 47 s),
+# compilazione incrementale e a pezzi. Il binario cresce un po', la memoria del servizio no.
+[profile.release]
+opt-level = "s"
+lto = false
+incremental = true
+codegen-units = 64
+strip = true
+# un panic (lucchetto avvelenato, SQLite in errore) lasciava vivo un processo che non faceva più niente:
+# meglio morire, launchd riparte e la coda su disco riprende da dov'era
+panic = "abort"
+
+[features]
+# i canali veri sono opzionali: il nucleo si compila e si prova senza
+default = ["whatsapp", "discord", "voce"]
+whatsapp = ["dep:whatsapp-rust", "dep:base64"]
+# le chiamate WhatsApp: solo il codec MLOW in Rust puro, niente libopus (`voip` intero lo vorrebbe)
+voce = ["whatsapp", "whatsapp-rust/voip-mlow", "whatsapp-rust/voip-relay-native", "dep:tokio-tungstenite", "dep:rustls"]
+discord = ["dep:serenity"]
+
+# serenity 0.12.5: checked_shutdown spins forever on a socket that is already closed (None from next()).
+# Patched copy in vendor/serenity, one added match arm; drop it when upstream ships the fix.
+[patch.crates-io]
+serenity = { path = "vendor/serenity" }

@@ -302,8 +302,8 @@ async function runShards(tests: string[], listOnly: boolean): Promise<number> {
  * heaviest thing an agent does, and on 2026-12-06 a `test:touched` of a Topics
  * agent ran on the Mac at 89% CPU with swap at 6.7 of 8 GB. The guard let it
  * through because topics-app is a POSIX-only repo, so the run is sent with
- * `--posix` and `offload` alone chooses the place: today the Linux node, queued
- * without a cap when it is full, the Mac only as its logged fallback when the
+ * `--posix` and `offload` alone chooses the place: the first free of the PC's
+ * WSL and the Linux node, else a queue without a cap, the Mac only as its logged fallback when the
  * node does not answer. The board's own pre-review check (`test:touched:review`)
  * runs this same script, so both roads pass here.
  *
@@ -322,7 +322,9 @@ export function shardsArgv(args: readonly string[], env: Record<string, string |
   const tree =
     "git rm -rq --cached . >/dev/null 2>&1; git add --pathspec-from-file=.offload-manifest >/dev/null 2>&1; " +
     "git -c user.name=offload -c user.email=offload@localhost commit -qm offload --allow-empty >/dev/null 2>&1";
-  const remote = `export PATH=$HOME/.bun/bin:$PATH; ${tree}; bun install --frozen-lockfile >/dev/null 2>&1; ${quoted}`;
+  // The PC's WSL (the other POSIX place offload picks) is born without bun: install it once there.
+  const bun = "command -v bun >/dev/null || curl -fsSL https://bun.sh/install | bash >/dev/null 2>&1";
+  const remote = `export PATH=$HOME/.bun/bin:$PATH; ${bun}; ${tree}; bun install --frozen-lockfile >/dev/null 2>&1; ${quoted}`;
   return [bin, "--posix", "--cosa", "i test toccati di Topics", "-C", REPO_ROOT, "--mac-cmd", quoted, "--", remote];
 }
 
