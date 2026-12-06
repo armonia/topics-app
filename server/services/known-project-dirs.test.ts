@@ -9,13 +9,12 @@ import { join } from "node:path";
 import { knownProjectDirs, isInsideKnownProject, topicProjectPathsOf } from "./known-project-dirs";
 
 /**
- * L'UNIONE è il confine di ogni rotta che accetta un `path` dal client (icona,
- * file). Due modi di sbagliarla, ed entrambi sono già successi:
- *  - troppo stretta → sparisce l'icona di progetti veri (403 su roba che
- *    l'utente vede in lista);
- *  - troppo larga → enumerazione del disco sulla nostra origine.
- * Qui si fissa COSA ci entra, sorgente per sorgente, e soprattutto che si
- * RICALCOLA: una lista congelata trasforma un ritardo in un diniego.
+ * THE UNION is the boundary of every route that takes a `path` from the client
+ * (icon, file). Two ways to get it wrong, both already happened:
+ *  - too narrow: real projects lose their icon (403 on what the user sees listed);
+ *  - too wide: disk enumeration on our origin.
+ * This pins WHAT goes in, source by source, and above all that it is
+ * RECOMPUTED: a frozen list turns a delay into a denial.
  */
 
 let root: string;
