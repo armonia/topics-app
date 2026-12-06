@@ -101,6 +101,13 @@ if (prompt.includes("TOOL")) {
   });
 }
 
+if (prompt.includes("STUCKTOOL")) {
+  // A tool call that starts and never finishes: the per-step cap's target.
+  taskEvent("task.lifecycle.proposed", "task-stuck", { kind: "proposed", task_kind: "tool.bash" });
+  taskEvent("task.lifecycle.started", "task-stuck", { kind: "started" });
+  await new Promise(() => {});
+}
+
 if (prompt.includes("SLOW")) {
   // Announces it has ENTERED the slow turn before hanging: the test must
   // know the turn is ALIVE before aborting it, and the only thing observable
