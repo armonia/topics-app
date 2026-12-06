@@ -166,7 +166,7 @@ export function autoLandVerdict(
  * merge. A `quiet` note is the one gesture that says "not addressed to the agent".
  * With no review stamp, only a person speaking LAST counts.
  */
-function personSpokeSinceReview(reviewAt: string | null, thread: ReadonlyArray<AutoLandComment>): boolean {
+export function personSpokeSinceReview(reviewAt: string | null, thread: ReadonlyArray<AutoLandComment>): boolean {
   const byPerson = isPersonSpeech;
   if (reviewAt) return thread.some((c) => byPerson(c) && !!c.createdAt && c.createdAt >= reviewAt);
   for (let i = thread.length - 1; i >= 0; i--) {
