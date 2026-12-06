@@ -131,6 +131,8 @@ export function createWakeBreaker(
     },
     /** The liveness proof is wired once at boot (it reads the machine store). */
     useLiveness(fn: ((machineId: string) => number | null) | null): void { liveness = fn; },
+    /** The last wake of this node failed and no run has started on it since (the count survives a closed window). */
+    hasFailed(machineId: string): boolean { return (state.get(machineId)?.fails ?? 0) > 0; },
     /** True while the node must not be chosen as a sleeping target. */
     isOpen(machineId: string): boolean { return window(machineId) !== null; },
     /** When the breaker closes again, for the note on the card (null = closed). */
