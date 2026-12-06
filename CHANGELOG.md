@@ -2,6 +2,15 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.71 — 2026-12-06
+
+### Sotto il cofano
+- touched esegue i test via offload sul nodo: né gli agenti né il controllo pre-review li fanno più girare sul Mac (#2536)
+- Cloud Claude: il login di una cartella dedicata si legge anche dal Portachiavi (#2540)
+- Anteprima delle card sul nodo via devremote: il server di prova non gira più sul Mac, il Mac fa solo lo screenshot sulla porta del tunnel (#2541)
+- Main verde: lo spawn del Portachiavi di #2540 entra nella lista di sync-spawn-scan col suo perché (#2545)
+- touched passa da offload --posix: sceglie offload, il nodo pieno mette in coda invece di uscire 75; il test che mancava a #2536 (#2546)
+
 ## 2.5.70 — 2026-12-06
 
 ### Sotto il cofano
@@ -10,6 +19,9 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - una genitrice che aspetta una persona o un evento non apre card parent-idle
 - le cartelle dell'agente CLI sul runner non sono scritture dei test fuori da TMPDIR
 - **e2e** · aggiorna durate shard dal nightly del 2026-12-06 [skip ci]
+- output comando con inizio e coda, parole dell'utente dopo la potatura, delegate senza seconda delega, errore no_project con la cura
+- Dichiara cosa coprono i test nuovi
+- Parole dell'utente dopo la potatura: file a parte per restare sotto il tetto di righe
 
 ## 2.5.69 — 2026-12-06
 
