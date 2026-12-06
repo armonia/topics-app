@@ -47,6 +47,7 @@ import { expect, type APIRequestContext, type Browser, type Locator, type Page }
 import { createTopic, deleteTopic, deleteTask, resetPaneStore, resetProjectPanes, seedProjectPane } from "./helpers/api-fixtures";
 import { projectRow } from "./helpers/project-row";
 import { E2E_BASE } from "./helpers/test-server";
+import { suiteStorageState } from "./helpers/tabs-position";
 import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath } from "../../shared/board";
 import { projectPanesKey } from "../../shared/project-keys";
@@ -126,6 +127,8 @@ const clockOf = (page: Page, at: number) =>
 function openContext(browser: Browser, opts: { dark?: boolean; reduced?: boolean } = {}) {
   return browser.newContext({
     baseURL: E2E_BASE,
+    // A fresh context drops the suite state: keep the «All» preset the specs rely on.
+    storageState: suiteStorageState(),
     viewport: VIEWPORT,
     locale: "it-IT",
     colorScheme: opts.dark ? "dark" : "light",
