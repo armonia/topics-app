@@ -3216,7 +3216,9 @@ describe("priority", () => {
       // sul tick libero t1 si è preso l'unico posto, quindi t2 ha incassato
       // anche la riga del tetto pieno, che è un'altra attesa e la dice da sé.
       const esterne = h.svc.get("t2")!.comments.filter((c) => c.author === "system" && c.content.includes("sessione Claude esterna viva"));
-      expect(esterne.length).toBe(2);
+      // The note replaces itself: one line, carrying the new episode's wording.
+      expect(esterne.length).toBe(1);
+      expect(esterne[0]!.content).toContain("feature");
     });
 
     it("in-place dispatch on a FREE repo is untouched by the guard", async () => {

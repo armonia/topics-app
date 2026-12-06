@@ -12,7 +12,7 @@ import { createTasksRouter } from "./tasks";
 import { createTaskService } from "../services/tasks";
 import { freshDb, makeCtx, call } from "./tasks-test-support";
 
-async function setup(proof: string | null) {
+async function setup(proof: string | null, times = 1) {
   const db = freshDb(); const broadcasts: unknown[] = [];
   const merges: string[] = [];
   const autoMerge = {
@@ -34,8 +34,13 @@ async function setup(proof: string | null) {
   ).run(t.id);
   db.run("INSERT OR REPLACE INTO board_settings (project_id, review_checks) VALUES ('pX', ?)",
     [JSON.stringify([{ name: "gates", cmd: "true" }])]);
-  await call(router, "POST", `/api/boards/pX/tasks/${t.id}/land`, {});
-  await new Promise((r) => setTimeout(r, 50));
+  for (let i = 0; i < times; i++) {
+    await call(router, "POST", `/api/boards/pX/tasks/${t.id}/land`, {});
+    await new Promise((r) => setTimeout(r, 50));
+    // Push the first line past the 10 s retry window: only `once` can stop the repeat now.
+    db.prepare("UPDATE task_comments SET created_at = ? WHERE task_id = ?")
+      .run(new Date(Date.now() - 60_000).toISOString(), t.id);
+  }
   const after = createTaskService(db).get(t.id)!;
   const said = after.comments.map((c) => c.content).join(" ");
   return { after, said, merges };
@@ -56,5 +61,10 @@ describe("il land chiude senza misura quando il commit è già su main", () => {
     expect(after.task.status).toBe("review");
     expect(said).toContain("accodato la barra");
     expect(merges).toEqual([]);
+  });
+
+  test("due land rifiutati per lo stesso commit e motivo scrivono una sola riga", async () => {
+    const { after } = await setup(null, 2);
+    expect(after.comments.filter((c) => c.content.includes("Land rifiutato")).length).toBe(1);
   });
 });
