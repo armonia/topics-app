@@ -26,21 +26,28 @@ async function reachableRepos(token: string, org: string): Promise<string> {
   }
 }
 
+/** A CloudApi bound to the account of a dedicated login folder; null when the profile is refused. */
+export async function openCloudApi(dir: string, login: { accessToken: string }): Promise<{ api: CloudApi; token: string; org: string } | null> {
+  const profile = await fetch("https://api.anthropic.com/api/oauth/profile", {
+    headers: { Authorization: `Bearer ${login.accessToken}`, "anthropic-version": "2023-06-01", "anthropic-beta": "oauth-2025-04-20" },
+    signal: AbortSignal.timeout(20_000),
+  }).then((r) => (r.ok ? r.json() as Promise<{ organization: { uuid: string } }> : null)).catch(() => null);
+  if (!profile) return null;
+  const org = profile.organization.uuid;
+  return { api: new CloudApi(async () => ({ accessToken: login.accessToken, orgUuid: org, accountId: dir })), token: login.accessToken, org };
+}
+
 export async function probeDir(dir: string): Promise<ProbeLine> {
   // The official CLI renews the pair in that folder when it is near its end; never the proxy.
   const login = await renewedDirLogin(dir);
   if (!login) return { dir, ok: false, detail: "no credentials: run `CLAUDE_CONFIG_DIR=<dir> claude auth login --claudeai`" };
   if (!dirLoginCanOpenSessions(login)) return { dir, ok: false, detail: `login without scopes ${SESSION_SCOPES.join("+")} (setup-token?)` };
   if (login.expiresAt !== null && login.expiresAt < Date.now()) return { dir, ok: false, detail: "token expired: any `claude` call in that folder renews it" };
-  const profile = await fetch("https://api.anthropic.com/api/oauth/profile", {
-    headers: { Authorization: `Bearer ${login.accessToken}`, "anthropic-version": "2023-06-01", "anthropic-beta": "oauth-2025-04-20" },
-    signal: AbortSignal.timeout(20_000),
-  }).then((r) => (r.ok ? r.json() as Promise<{ organization: { uuid: string } }> : null)).catch(() => null);
-  if (!profile) return { dir, ok: false, detail: "profile refused or unreachable" };
-  const api = new CloudApi(async () => ({ accessToken: login.accessToken, orgUuid: profile.organization.uuid, accountId: dir }));
+  const api = await openCloudApi(dir, login);
+  if (!api) return { dir, ok: false, detail: "profile refused or unreachable" };
   try {
-    const env = await api.defaultEnvironmentId();
-    return { dir, ok: true, detail: `active environment ${env.id}; repos: ${await reachableRepos(login.accessToken, profile.organization.uuid)}` };
+    const env = await api.api.defaultEnvironmentId();
+    return { dir, ok: true, detail: `active environment ${env.id}; repos: ${await reachableRepos(api.token, api.org)}` };
   } catch (err) {
     return { dir, ok: false, detail: err instanceof Error ? err.message : String(err) };
   }
