@@ -16,7 +16,7 @@ import { dirname, join } from "path";
 import type { AppContext, RouteHandler } from "../types";
 import { claudeConfigHome } from "../memory/stores";
 import { latestJcode, jcodeHome, listRollouts, measureCodexRollout, measureNative, readRolloutHead, type RuleConflict } from "../context/startup-harnesses";
-import { latestSnapshot } from "../context/snapshots";
+import { latestSnapshot, turnToolsSize } from "../context/snapshots";
 import { codexSessionsRoot } from "../lib/codex-session";
 import { defaultPaths, readRegistry } from "./agent-config";
 import { listTranscripts, measureTranscript, RECORDED_SINCE, type TranscriptFile } from "../context/startup";
@@ -177,7 +177,7 @@ export function createHarnessStartupRouter(
     let missing: HarnessStartupResponse["missing"];
     if (harness === "topics") {
       const envelope = (deps.latestEnvelope ?? latestSnapshot)();
-      if (envelope) { latest = measureNative(envelope, conflicts); recent = [recentOf(latest)]; }
+      if (envelope) { latest = measureNative(envelope, conflicts, turnToolsSize(envelope.topicId)); recent = [recentOf(latest)]; }
       else missing = { reason: "no-session", how: "send one message in any topic" };
     } else if (harness === "codex") {
       const files = listRollouts((deps.codexRoot ?? codexSessionsRoot)());
