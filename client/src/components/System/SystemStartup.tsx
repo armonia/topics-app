@@ -22,7 +22,7 @@ import { Segmented } from '../Shared/Segmented';
 import { Switch } from '../Shared/Switch';
 import { openSystemPlace } from './systemNav';
 import { settingsFrom, startupView, type StartupRow } from './startupView';
-import { SKILL_STATES, type HarnessStartupResponse, type HarnessStartupSwitch, type SkillState } from '../../../../shared/harness-startup';
+import { SKILL_STATES, STARTUP_HARNESSES, type StartupHarness, type HarnessStartupResponse, type HarnessStartupSwitch, type SkillState } from '../../../../shared/harness-startup';
 
 /** One accent in steps, then the neutral greys: the design system has no chart palette of its own. */
 const GROUP_COLOR: Record<string, string> = {
@@ -49,6 +49,7 @@ const folderOf = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ??
 export function SystemStartup() {
   const tr = useT();
   const locale = useLocale();
+  const [harness, setHarness] = useState<StartupHarness>('claude-code');
   const [session, setSession] = useState<string | null>(null);
   const [load, setLoad] = useState<Load>({ state: 'reading' });
   const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set());
@@ -58,14 +59,14 @@ export function SystemStartup() {
 
   useEffect(() => {
     let alive = true;
-    const query = session ? `?session=${encodeURIComponent(session)}` : '';
+    const query = `?harness=${harness}${session ? `&session=${encodeURIComponent(session)}` : ''}`;
     void readJson(`/api/harness-startup${query}`, { cache: 'no-store' }).then((body) => {
       if (!alive) return;
       const answer = body as HarnessStartupResponse | null;
       setLoad(answer && 'latest' in answer && settingsFrom(answer.settings) ? { state: 'ready', answer } : { state: 'failed' });
     });
     return () => { alive = false; };
-  }, [session]);
+  }, [session, harness]);
 
   const answer = load.state === 'ready' ? load.answer : null;
   const view = useMemo(() => (answer?.latest ? startupView(answer.latest, answer.settings, touched, answer.serverNames) : null), [answer, touched]);
@@ -98,6 +99,13 @@ export function SystemStartup() {
   const header = (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <h3 className="text-prose font-semibold text-app-text">{tr('system.startup.title')}</h3>
+      <Select
+        testId="startup-harness"
+        value={harness}
+        onChange={(h) => { setHarness(h as StartupHarness); setSession(null); setTouched(new Set()); setOpen(new Set()); setError(null); setLoad({ state: 'reading' }); }}
+        ariaLabel={tr('system.startup.harness')}
+        options={STARTUP_HARNESSES.map((h) => ({ value: h, label: tr(`system.startup.harness.${h}`) }))}
+      />
       {answer && latest && answer.recent.length > 0 && (
         <Select
           testId="startup-pick"
@@ -121,7 +129,13 @@ export function SystemStartup() {
         {header}
         {load.state === 'reading' && <p className="text-prose text-app-text-muted">{tr('system.reading')}</p>}
         {load.state === 'failed' && <p data-testid="startup-unreadable" className="text-prose text-app-text-secondary">{tr('system.startup.unreadable')}</p>}
-        {answer && <p data-testid="startup-missing" className="text-prose text-app-text-secondary">{tr('system.startup.missing', { version: answer.recordedSince })}</p>}
+        {answer && (
+          <p data-testid="startup-missing" data-harness={answer.harness} className="text-prose text-app-text-secondary">
+            {answer.harness === 'claude-code'
+              ? tr('system.startup.missing', { version: answer.recordedSince })
+              : tr(`system.startup.missing.${answer.missing?.reason ?? 'no-request'}`, { harness: tr(`system.startup.harness.${answer.harness}`), how: answer.missing?.how ?? '' })}
+          </p>
+        )}
       </div>
     );
   }
@@ -234,6 +248,9 @@ export function SystemStartup() {
             )}
           </div>
         )}
+        {row.conflicts?.map((text) => (
+          <p key={text} data-testid="startup-row-conflict" className={`text-mini ${WARNING_TEXT}`}>{tr('system.startup.conflict', { text })}</p>
+        ))}
         {errorLine(saveKey)}
         {expanded && row.skills && skillList(row)}
         {expanded && row.tools && toolList(row)}
@@ -300,10 +317,14 @@ export function SystemStartup() {
         ))}
       </div>
 
+      {answer.switchable ? (
       <p data-testid="startup-next-session" className="flex items-center gap-1.5 text-mini text-app-text-secondary">
         <Info size={12} aria-hidden="true" className="flex-shrink-0" />
         {tr('system.startup.nextSession')}
       </p>
+      ) : (
+        <p data-testid="startup-measure-only" className="text-mini text-app-text-secondary">{tr('system.startup.measureOnly', { harness: tr(`system.startup.harness.${answer.harness}`) })}</p>
+      )}
     </div>
   );
 }
