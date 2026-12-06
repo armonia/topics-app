@@ -82,7 +82,7 @@ describe("the CI phase, `after` rule", () => {
       svc.updateBoardSettings(projectId, { reviewChecks: withCi });
       return r;
     };
-    const approve = async () => (await call(router, "POST", `/api/boards/${projectId}/tasks/${id}/review`, { decision: "approve" }))!;
+    const approve = async () => (await call(router, "POST", `/api/boards/${projectId}/tasks/${id}/review`, { decision: "approve" }, { "X-Topics-Action-Origin": "interface" }))!;
     const settle = async () => { for (let i = 0; i < 40; i++) await Bun.sleep(10); };
     const mark = () => (db.query("SELECT ci_after AS m FROM tasks WHERE id = ?").get(id) as { m: string | null }).m;
     /** The mark stays after the measure, settled: it is what keeps main's watch from opening a second card. */

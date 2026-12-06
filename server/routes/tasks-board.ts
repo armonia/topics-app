@@ -38,7 +38,7 @@ import { invalidateProbeCache } from "../services/url-probe-cache";
 import { staleTaskModelError, isStaleModelChange, taskModelIsCurrent } from "../services/task-model-catalog";
 import { decodeMemoryQueueRef } from "../services/dispatch-memory-reference";
 import { gateAutomationCard, isAutomationCreator } from "../services/card-dedupe";
-import { knownTopicId, resolveCreatedBy, resolveCreatedSource } from "../lib/created-by";
+import { isInterfaceRequest, knownTopicId, resolveCreatedBy, resolveCreatedSource } from "../lib/created-by";
 import { readOwnWorkflowRules, readWorkflowRules, writeWorkflowRules } from "../services/board-workflow";
 import { CI_PHASE_MODES, MAX_PERSON_PATHS, STAGE_CI, WORKFLOW_COLUMNS, parseCiPhase, parsePersonPaths, parseReviewerCovers, parseReviewerModels, parseScheduledReviewMinutes, type ReviewerModels } from "../../shared/workflow";
 import type { TasksRouterOpts, emitReviewReadyEdge } from "./tasks";
@@ -945,7 +945,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
               files,
               reviewAt: got.task.reviewAt ?? null,
               thread: got.comments ?? [],
-              byPerson: actionOrigin === "interface",
+              byPerson: isInterfaceRequest(req),
             });
             if (hold) return json({ error: hold, code: "visual_ok_missing" }, 409);
           }

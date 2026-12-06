@@ -4,6 +4,9 @@
  * their ok on the card after the delivery; a click in the interface is that ok by itself.
  */
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createTasksRouter } from "./tasks";
 import { createTaskService } from "../services/tasks";
 import { needsSightOk, hasSightOk, visualOkHold } from "../services/visual-ok-gate";
@@ -65,5 +68,23 @@ describe("approve of a UI card through the API", () => {
     const { router, t } = await setup(["server/a.ts"]);
     const r = await call(router, "POST", `/api/boards/pX/tasks/${t.id}/review`, { decision: "approve" });
     expect(r?.status).not.toBe(409);
+  });
+  test("the interface header alone is a person's click; with an agent credential it is not", async () => {
+    const { router, t } = await setup(["client/src/x.tsx"]);
+    const click = await call(router, "POST", `/api/boards/pX/tasks/${t.id}/review`, { decision: "approve" }, { "X-Topics-Action-Origin": "interface" });
+    expect(click?.status).not.toBe(409);
+    const { router: r2, t: t2 } = await setup(["client/src/x.tsx"]);
+    const home = mkdtempSync(join(tmpdir(), "visual-ok-daemon-"));
+    const token = "d".repeat(64);
+    writeFileSync(join(home, "daemon-state.json"), JSON.stringify({ pid: 1, port: 1, token, startedAt: "x" }));
+    const saved = process.env.TOPICS_HOME;
+    process.env.TOPICS_HOME = home;
+    try {
+      const spoof = await call(r2, "POST", `/api/boards/pX/tasks/${t2.id}/review`, { decision: "approve" }, { "X-Daemon-Token": token, "X-Topics-Action-Origin": "interface" });
+      expect(spoof?.status).toBe(409);
+    } finally {
+      if (saved === undefined) delete process.env.TOPICS_HOME; else process.env.TOPICS_HOME = saved;
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 });
