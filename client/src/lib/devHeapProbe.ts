@@ -43,7 +43,7 @@
  */
 
 import { collectFeatureWeights } from './featureWeight';
-import { readProbeArming, readProbeSnapshot, writeProbeState } from './devProbeProtocol';
+import { fetchProbeState, readProbeArming, readProbeSnapshot, writeProbeState } from './devProbeProtocol';
 import { DetachedTracker, observeDetached, type DetachedReport } from './detachedCensus';
 
 const FLAG_KEY = 'dev-heap-probe';
@@ -204,7 +204,7 @@ function probeWindowId(): string {
 }
 
 export type RunPlan =
-  | { action: 'skip' }
+  | { action: 'skip'; retryInMs?: number }
   | { action: 'finish'; flag: { armed: false } }
   | {
       action: 'run';
@@ -223,10 +223,31 @@ export type RunPlan =
  * the app relaunched (new webview, empty sessionStorage) every boot found a
  * foreign owner and skipped, so the run sat armed and silent until its deadline.
  */
-function ownerIsGone(previous: { until?: unknown; series?: unknown } | undefined, until: number, everyMs: number, now: number): boolean {
-  if (previous?.until !== until || !Array.isArray(previous.series) || previous.series.length === 0) return false;
+function lastSampleAt(previous: { until?: unknown; series?: unknown } | undefined, until: number): number | null {
+  if (previous?.until !== until || !Array.isArray(previous.series) || previous.series.length === 0) return null;
   const last = Date.parse(String((previous.series[previous.series.length - 1] as ProbeSample).at));
-  return Number.isFinite(last) && now - last > 2 * everyMs;
+  return Number.isFinite(last) ? last : null;
+}
+
+function ownerIsGone(previous: { until?: unknown; series?: unknown } | undefined, until: number, everyMs: number, now: number): boolean {
+  const last = lastSampleAt(previous, until);
+  return last !== null && now - last > 2 * everyMs;
+}
+
+/** Slack past the two-interval mark, so the retry lands after the owner counts as gone. */
+const ADOPT_RETRY_SLACK_MS = 5_000;
+
+/**
+ * When a window that skipped a foreign run should look again. Without a retry a
+ * quick relaunch (last sample under two intervals old) left the new window
+ * silent until the deadline: it skipped once at boot and never asked again.
+ * The retry lands just after the owner would count as gone; if the owner is
+ * alive the next look skips again and plans the next retry.
+ */
+function adoptRetryIn(previous: { until?: unknown; series?: unknown } | undefined, until: number, everyMs: number, now: number): number | undefined {
+  const last = lastSampleAt(previous, until);
+  const wait = last === null ? 2 * everyMs : Math.max(0, last + 2 * everyMs - now) + ADOPT_RETRY_SLACK_MS;
+  return now + wait < until ? wait : undefined;
 }
 
 /**
@@ -254,7 +275,11 @@ export function planRun(arming: Record<string, unknown>, previous: unknown, wind
   const until = typeof arming.until === 'number' ? arming.until : null;
   const prev = previous as { until?: unknown; series?: unknown } | undefined;
   if (owner !== null && owner !== windowId) {
-    if (until === null || now >= until || !ownerIsGone(prev, until, plan.everyMs, now)) return { action: 'skip' };
+    if (until === null || now >= until) return { action: 'skip' };
+    if (!ownerIsGone(prev, until, plan.everyMs, now)) {
+      const retryInMs = adoptRetryIn(prev, until, plan.everyMs, now);
+      return retryInMs === undefined ? { action: 'skip' } : { action: 'skip', retryInMs };
+    }
     const series = prev?.series as ProbeSample[];
     const flag = { ...arming, owner: windowId };
     return { action: 'run', flag, everyMs: plan.everyMs, samples: plan.samples, until, resumed: true, adopted: true, series };
@@ -295,10 +320,29 @@ export function initDevHeapProbe(): () => void {
 
   (window as unknown as { __topicsHeapSnapshot?: typeof heapSnapshot }).__topicsHeapSnapshot = heapSnapshot;
 
-  void Promise.all([readProbeArming(FLAG_KEY), readProbeSnapshot(RESULT_KEY)]).then(([arming, previous]) => {
-    if (!arming || stopped) return;
-    const run = planRun(arming, previous, probeWindowId(), Date.now());
-    if (run.action === 'skip') return;
+  let retry: ReturnType<typeof setTimeout> | null = null;
+
+  const readLive = async (): Promise<[Record<string, unknown> | null, unknown]> => {
+    const [flag, previous] = await Promise.all([fetchProbeState(FLAG_KEY), fetchProbeState(RESULT_KEY)]);
+    const arming = (flag as { armed?: unknown } | undefined)?.armed === true ? (flag as Record<string, unknown>) : null;
+    return [arming, previous];
+  };
+
+  // The first look reads the boot snapshot (no request); a retry reads the live rows.
+  const attempt = (live: boolean): void => {
+    retry = null;
+    const read = live ? readLive() : Promise.all([readProbeArming(FLAG_KEY), readProbeSnapshot(RESULT_KEY)]);
+    void read.then(([arming, previous]) => {
+      if (!arming || stopped) return;
+      start(planRun(arming, previous, probeWindowId(), Date.now()));
+    });
+  };
+
+  const start = (run: RunPlan): void => {
+    if (run.action === 'skip') {
+      if (run.retryInMs !== undefined) retry = setTimeout(() => attempt(true), run.retryInMs);
+      return;
+    }
     void writeProbeState(FLAG_KEY, run.flag);
     if (run.action === 'finish') return;
     const tracker = new DetachedTracker();
@@ -337,10 +381,16 @@ export function initDevHeapProbe(): () => void {
     };
     tick();
     if (!finished) timer = setInterval(tick, run.everyMs);
-  });
+  };
+
+  attempt(false);
 
   return () => {
     stopped = true;
+    if (retry) {
+      clearTimeout(retry);
+      retry = null;
+    }
     stopObserver?.();
     stopObserver = null;
     if (timer) {

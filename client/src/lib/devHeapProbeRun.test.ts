@@ -61,7 +61,11 @@ describe('planRun', () => {
   test('an owner that wrote within two intervals keeps its run', () => {
     const until = 180 * MIN;
     const previous = { until, series: [{ at: new Date(60 * MIN).toISOString() }] };
-    expect(planRun({ armed: true, minutes: 180, until, owner: 'w1' }, previous, 'w2', 69 * MIN).action).toBe('skip');
+    // ...and the other window plans to look again just after the two-interval mark.
+    expect(planRun({ armed: true, minutes: 180, until, owner: 'w1' }, previous, 'w2', 69 * MIN)).toEqual({
+      action: 'skip',
+      retryInMs: MIN + 5_000,
+    });
   });
 
   test('past the deadline the flag is switched off', () => {
