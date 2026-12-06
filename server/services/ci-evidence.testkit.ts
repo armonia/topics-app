@@ -63,7 +63,7 @@ export function fakePort(over: Partial<GithubPort> = {}): { port: GithubPort; ca
     markReady: async () => ({ ok: true, value: "ready" }),
     enableAutoMerge: async () => ({ ok: true, value: "enabled" }),
     disableAutoMerge: async () => ({ ok: true, value: "disabled" }),
-    pullRequestState: async () => ({ ok: true, value: { isDraft: false, merged: false, mergeCommit: null } }),
+    pullRequestState: async () => ({ ok: true, value: { isDraft: false, merged: false, mergeCommit: null, checksGreen: true } }),
     ...over,
   };
   // Keep the counters when a test overrides a counted method.
