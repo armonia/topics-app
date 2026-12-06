@@ -1,7 +1,7 @@
 #!/bin/bash
 # Installa il guardiano del disco sul nodo (idempotente). Dal Mac:
-#   scp -i ~/.ssh/offload_hetzner deploy/permanent-node/{node-disk-guard.sh,install-node-disk-guard.sh,test-node-disk-guard.sh} root@204.168.243.255:/root/
-#   ssh -i ~/.ssh/offload_hetzner root@204.168.243.255 'bash /root/install-node-disk-guard.sh && bash /root/test-node-disk-guard.sh'
+#   scp -i ~/.ssh/offload_hetzner deploy/permanent-node/{node-disk-guard.sh,install-node-disk-guard.sh,test-node-disk-guard.sh} root@<node>:/root/
+#   ssh -i ~/.ssh/offload_hetzner root@<node> 'bash /root/install-node-disk-guard.sh && bash /root/test-node-disk-guard.sh'
 set -eu
 install -m 755 "$(dirname "$0")/node-disk-guard.sh" /usr/local/sbin/node-disk-guard
 mkdir -p /var/lib/node-disk-guard /etc/systemd/journald.conf.d
