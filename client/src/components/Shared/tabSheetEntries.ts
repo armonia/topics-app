@@ -140,6 +140,8 @@ export interface TabSheetModel {
     reattach?: () => void;
     popOut?: () => void;
     popOutGroup?: () => void;
+    /** Detached windows only: bring the topic back into the main window. */
+    popIn?: () => void;
   };
   close?: () => void;
   closeOthers?: () => void;
@@ -311,6 +313,7 @@ export function buildTabSheetEntries(m: TabSheetModel): SheetEntry[] {
     if (l.detach) rows.push(action({ id: 'detach', label: t('tab.splitOut'), icon: Columns2, onSelect: l.detach, title: t('tab.splitOut.hint'), testId: 'tab-sheet-detach' }));
     if (l.reattach) rows.push(action({ id: 'reattach', label: t('tab.reattach'), icon: Combine, onSelect: l.reattach, title: t('tab.reattach.hint'), testId: 'tab-sheet-reattach' }));
     if (l.popOut) rows.push(action({ id: 'pop-out', label: t('tab.popOut'), icon: ExternalLink, onSelect: l.popOut, title: t('tab.popOut.hint'), testId: 'tab-sheet-pop-out' }));
+    if (l.popIn) rows.push(action({ id: 'pop-in', label: t('tab.popIn'), icon: ExternalLink, onSelect: l.popIn, title: t('tab.popIn.hint'), testId: 'tab-sheet-pop-in' }));
     if (l.popOutGroup) rows.push(action({ id: 'pop-out-group', label: t('tab.popOutGroup'), icon: ExternalLink, onSelect: l.popOutGroup, title: t('tab.popOutGroup.hint'), testId: 'tab-sheet-pop-out-group' }));
     out.push({ kind: 'level', id: 'layout', label: t('tabSheet.level.layout'), icon: LayoutGrid, children: rows });
   }
