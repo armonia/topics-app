@@ -80,6 +80,8 @@ describe("the CI phase, `after` rule", () => {
       svc.updateBoardSettings(projectId, { reviewChecks: [{ name: "ok", cmd: "true" }] });
       const r = await call(router, "PATCH", `/api/sessions/s1/tasks/${id}`, { status: "review", summary: "fatto", legMs: 10_000 });
       svc.updateBoardSettings(projectId, { reviewChecks: withCi });
+      // The fixture touches client/src: the sight-ok is a person's word in the thread after the review.
+      svc.addComment({ taskId: id, author: "user", content: "ok a vista, va bene" });
       return r;
     };
     const approve = async () => (await call(router, "POST", `/api/boards/${projectId}/tasks/${id}/review`, { decision: "approve" }))!;
