@@ -265,7 +265,7 @@ describe("what the cures cannot clear opens one card", () => {
   test("the daily cap: the fourth problem opens no card and leaves no line on the card", () => {
     const h = setup();
     for (const id of ["1", "2", "3", "4"]) h.card(id);
-    const out = h.cures.run(sample(["1", "2", "3", "4"].map((id) => stuck(id, "stay-local"))), T, ON_BOARD);
+    const out = h.cures.run(sample([stuck("1", "resources"), stuck("2", "memory"), stuck("3", "stay-local"), stuck("4", "attempts")]), T, ON_BOARD);
     expect(out.map((o) => o.outcome)).toEqual(["investigated", "investigated", "investigated", "capped"]);
     expect(h.opened()).toHaveLength(3);
     expect(h.lines("4").join(" ")).not.toContain("Tetto di");
