@@ -585,6 +585,9 @@ const ORPHAN_ERROR_TEXTS: readonly unknown[] = Object.values(ORPHAN_ERRORS);
 export const MAX_RESTART_CONTINUATIONS = 10;
 
 const CONTINUATION_OPENING = "[Topics] The server restarted in the middle of your previous turn.";
+/** The opening of the note that continues a turn an error cut, not a restart. */
+const ERROR_CONTINUATION_OPENING = "[Topics] Your previous turn was cut by an error before it finished.";
+const CONTINUATION_OPENINGS = [CONTINUATION_OPENING, ERROR_CONTINUATION_OPENING] as const;
 
 
 /** The chat's last user rows that are continuation notes, counted back to the first that is not. */
@@ -594,7 +597,8 @@ function continuationsInARow(db: Pick<Database, "query">, sessionKey: string): n
   ).all(sessionKey, MAX_RESTART_CONTINUATIONS + 1) as Array<{ content: unknown }>;
   let n = 0;
   for (const row of rows) {
-    if (!(decodeCol(row.content as never) ?? "").startsWith(CONTINUATION_OPENING)) break;
+    const text = decodeCol(row.content as never) ?? "";
+    if (!CONTINUATION_OPENINGS.some((o) => text.startsWith(o))) break;
     n++;
   }
   return n;
@@ -608,15 +612,17 @@ function continuationsInARow(db: Pick<Database, "query">, sessionKey: string): n
  * user turn: the language directive tells the model they do not change the
  * language of the answer.
  */
-export function restartContinuationNote(commands: ReadonlyArray<{ description: string; processId: string }>): string {
+export function restartContinuationNote(commands: ReadonlyArray<{ description: string; processId: string }>, cutBy: "restart" | "error" = "restart"): string {
   const running = commands.length
     ? `Background commands still running: ${commands.map((c) => `${c.description} (${c.processId})`).join("; ")}.`
     : "No background command of this chat is still running.";
   return [
-    `${CONTINUATION_OPENING} Your history is intact:`,
-    "the tool calls you made before the restart are above with their results; a call with no recorded result was cut and must be checked or run again.",
+    `${cutBy === "restart" ? CONTINUATION_OPENING : ERROR_CONTINUATION_OPENING} Your history is intact:`,
+    `the tool calls you made before ${cutBy === "restart" ? "the restart" : "the cut"} are above with their results; a call with no recorded result was cut and must be checked or run again.`,
     running,
-    "Commands that ended while the server was down report as usual.",
+    cutBy === "restart"
+      ? "Commands that ended while the server was down report as usual."
+      : "Commands that ended meanwhile report as usual.",
     "Continue the task from where you stopped, without redoing work already done.",
   ].join(" ");
 }
@@ -853,6 +859,8 @@ interface AssessedRow {
   lastUser: { id: string; content: unknown };
   chain: ResendChain;
   continuation: boolean;
+  /** The continuation answers an error cut, not a restart (the note says which). */
+  continuationByError?: boolean;
   row: RigaDaValutare;
   verdict: ResumeVerdict;
 }
@@ -895,10 +903,19 @@ async function assessLastRow(ctx: CtxRipresa, found: LastRow, ora: number): Prom
   // planned restarts now that the gate cuts it instead of waiting. A new
   // chain starts on the last user row, the same shape as a chain whose copy
   // was answered (`resendChainOf`), and the resend says why it comes.
-  const continuation = r.ruolo === "assistant" && cutByRestart(lastInterruption(blocks))
+  const cut = r.ruolo === "assistant" ? lastInterruption(blocks) : undefined;
+  const byRestart = cutByRestart(cut);
+  // A cut that is not a restart (an error, a dropped stream) that already did
+  // work is continued with a note too: resending the question made the model
+  // read the same request twice and redo its steps. It spends attempts, so a
+  // deterministic error still reaches the cap. An outage or a rate limit keeps
+  // its probe and its wait (they run before the resend); once the resend goes,
+  // it carries the note too, not the question again.
+  const byError = !!cut && !byRestart;
+  const continuation = (byRestart || byError)
     && cutTurnProgressed(turnRowsAfter(ctx.db, r.sk, lastUser.id))
-    && continuationsInARow(ctx.db, r.sk) < MAX_RESTART_CONTINUATIONS;
-  if (continuation) chain = { messageId: lastUser.id, attempts: 0, freeProbes: 0 };
+    && continuationsInARow(ctx.db, r.sk) < (byRestart ? MAX_RESTART_CONTINUATIONS : MAX_RESUME_ATTEMPTS);
+  if (continuation && byRestart) chain = { messageId: lastUser.id, attempts: 0, freeProbes: 0 };
   const card = topic.id ? cardHold(ctx.db, topic.id) : { bound: false, landed: false, inProgress: false };
   const row: RigaDaValutare = {
     sessionKey: r.sk, ruolo: r.ruolo, blocks, timestampMs: Date.parse(r.ts), attempts: chain.attempts,
@@ -924,7 +941,25 @@ async function assessLastRow(ctx: CtxRipresa, found: LastRow, ora: number): Prom
     compacted: r.ruolo === "user" && compactionCarriedOut(ctx.db, r.sk, r.id),
     openQuestion: sessionHasOpenQuestion(ctx.db, r.sk),
   };
-  return { r, blocks, topic, lastUser, chain, continuation, row, verdict: resumeVerdict(row, ora) };
+  return { r, blocks, topic, lastUser, chain, continuation, continuationByError: continuation && !byRestart, row, verdict: resumeVerdict(row, ora) };
+}
+
+/**
+ * When a resume is not possible (the cap, the notice the chat gets), the card
+ * bound to this chat gets the reason in its own thread too, so whoever reads
+ * the card learns why the turn did not pick up again. Best effort: a database
+ * with no task tables decides nothing.
+ */
+function noteCardThread(db: Pick<Database, "query" | "run">, topicId: string | undefined, text: string): void {
+  if (!topicId) return;
+  try {
+    const card = db.query("SELECT id FROM tasks WHERE assigned_topic_id = ? LIMIT 1").get(topicId) as { id: string } | undefined | null;
+    if (!card) return;
+    db.run(
+      "INSERT INTO task_comments (id, task_id, author, content, created_at, kind) VALUES (?, ?, 'system', ?, ?, 'service')",
+      [crypto.randomUUID(), card.id, `Resume not possible: ${text}`, new Date().toISOString()],
+    );
+  } catch { /* no task tables: nothing to write */ }
 }
 
 /** A "no" that a later sweep can turn around: a live turn, or a send still queued on the provider. */
@@ -1037,7 +1072,7 @@ export async function riprendiTurniInterrotti(
     for (const found of righe) {
       const assessed = await assessLastRow(ctx, found, ora);
       if (!assessed) { ctx.abandonCut?.(found.sk); continue; }
-      const { r, blocks, topic, lastUser, chain, continuation, row } = assessed;
+      const { r, blocks, topic, lastUser, chain, continuation, continuationByError, row } = assessed;
       const attempts = chain.attempts;
       if (!row.providerBusy) busyLogged.delete(r.sk);
       let verdict: ResumeVerdict = assessed.verdict;
@@ -1145,6 +1180,7 @@ export async function riprendiTurniInterrotti(
           // The chat's last word, and nothing starts after it: an open window
           // has no other way to learn of it.
           if (topic.id) ctx.broadcast?.(restartNotificationFrame(topic.id, r.sk, id, text));
+          noteCardThread(ctx.db, topic.id, text);
           console.warn(`[ripresa] ${r.sk}: ripreso gia' ${attempts} volte su questo messaggio, mi fermo e lo scrivo in chat`);
         } catch (err) {
           console.warn(`[ripresa] ${r.sk}: tetto raggiunto ma non riesco a scriverlo in chat:`, err);
@@ -1156,10 +1192,10 @@ export async function riprendiTurniInterrotti(
       // bottone «Riprova» (`handleRetry`, ChatPane), e la stessa cosa fatta
       // senza aspettare che qualcuno se ne accorga.
       const messaggio = continuation
-        ? restartContinuationNote(ctx.backgroundCommands?.(r.sk) ?? [])
+        ? restartContinuationNote(ctx.backgroundCommands?.(r.sk) ?? [], continuationByError ? "error" : "restart")
         : (decodeCol(lastUser.content) ?? "").trim();
       if (!messaggio) continue;
-      if (continuation) console.log(`[ripresa] ${r.sk}: il riavvio ha tagliato un turno che aveva già lavorato, lo continuo con la nota invece di rimandare la domanda`);
+      if (continuation) console.log(`[ripresa] ${r.sk}: ${continuationByError ? "un errore" : "il riavvio"} ha tagliato un turno che aveva già lavorato, lo continuo con la nota invece di rimandare la domanda`);
       candidati.push({ sessionKey: r.sk, messaggio, idTurno: resendRowId, blocks: rowBlocks, chain: nextResend(chain, blocks, row.timestampMs), fresh });
     }
   } catch (err) {
