@@ -16,10 +16,11 @@ const settings = { projects: { "pawmart-remake": { match: ["pawmart-remake"], bu
 const live = { projects: [{ name: "pawmart-remake", claude: 7.5 }, { name: "Big", claude: 3 }] };
 
 describe("parseHubBudgets", () => {
-  test("keeps only projects with a budget, with their share of the week; a missing match is the name", () => {
+  test("every project with its share of the week, the default cap when it has none; a missing match is the name", () => {
     expect(parseHubBudgets(settings, live)).toEqual([
-      { name: "pawmart-remake", match: ["pawmart-remake"], budgetPct: 5, claudePct: 7.5 },
-      { name: "Big", match: ["Big"], budgetPct: 40, claudePct: 3 },
+      { name: "pawmart-remake", match: ["pawmart-remake"], budgetPct: 5, claudePct: 7.5, budgetSource: "set" },
+      { name: "Free", match: ["free"], budgetPct: 10, claudePct: 0, budgetSource: "default" },
+      { name: "Big", match: ["Big"], budgetPct: 40, claudePct: 3, budgetSource: "set" },
     ]);
     expect(parseHubBudgets(null, null)).toEqual([]);
   });

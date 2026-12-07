@@ -7,6 +7,7 @@ import type { BoardProjectRef } from '../../lib/board';
 import type { ProjectCounts } from '../../lib/projectTaskCounts';
 import { POPOVER_DIVIDER, POPOVER_ITEM } from '@/lib/popoverStyles';
 import { Spinner } from '../Shared/Spinner';
+import { WeeklyBudgetMeter } from '../Shared/WeeklyBudgetMeter';
 
 /**
  * Menu content shared by OGNI superficie «scegli un progetto»: il chip del
@@ -142,6 +143,7 @@ export function ProjectPickerBody({
             >
               <ProjectFavicon path={p.path} size={13} />
               <span className="min-w-0 flex-1 truncate">{p.name}</span>
+              <WeeklyBudgetMeter path={p.path} />
               {counts?.[p.projectId] && <ProjectTaskCounts counts={counts[p.projectId]!} />}
               {isSelected(p) && <Check className="h-3 w-3 shrink-0 text-emerald-400" />}
             </button>
