@@ -234,6 +234,11 @@ done
 # Cap on the parallel jobs of the whole server (every repo that has runners here, not only
 # topics-app): ci-governor.py pauses the Listeners of idle runners over the cap, so the jobs
 # wait queued on GitHub. node-pool copies both files next to this script.
+# It reads GitHub's queue to wake the runner a queued job waits for (07/12) with a read-only fine-grained token
+# (armonia: Actions, Administration and Self-hosted runners, read) in /etc/ci-governor/github-token, root 0600. The
+# token is never in this repo nor in argv: it is put there by hand over ssh (Keychain `agenti/github.com`,
+# account `ci-governor-token`). Without the file the governor keeps its blind rules, nothing else changes.
+install -d -m 700 /etc/ci-governor
 install -m 755 /root/ci-governor.py /usr/local/sbin/ci-governor
 install -m 644 /root/ci-governor.service /etc/systemd/system/ci-governor.service
 systemctl daemon-reload
