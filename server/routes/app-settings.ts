@@ -1,3 +1,4 @@
+import { isAbsolute } from "node:path";
 import { parseReservedAskClasses } from "../../shared/ask-class";
 import { parseOwnerNames } from "../../shared/waits-on-person";
 import type { AppContext, RouteHandler } from "../types";
@@ -201,6 +202,8 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   // own zone, which is the default; a name is checked against the runtime's
   // ICU data before it is written, so a typo cannot reach a formatter later.
   timeZone: { kind: "string", normalize: normalizeTimeZone },
+  // Where the release after a land works: an absolute folder, nothing else is judged here (the release checks it is a git checkout).
+  productionCheckout: { kind: "string", normalize: (raw) => (isAbsolute(raw.trim()) ? raw.trim() : null) },
   // What a project nobody configured gets: a bounded number (a share is 1..100,
   // read by the limit code) and a closed set of units.
   quotaDefaultLimit: { kind: "int", clamp: (n) => Math.min(100000, Math.max(1, Math.round(n))) },
