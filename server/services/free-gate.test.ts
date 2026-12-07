@@ -1,6 +1,6 @@
 /** @covers FREE-01 */
 import { describe, expect, test } from "bun:test";
-import { createPaidFreeGateVerifier, parseFreeGateAnswer, runFreeGate } from "./free-gate";
+import { createBilledFreeGateVerifier, parseFreeGateAnswer, runFreeGate } from "./free-gate";
 import { FREE_GATE_FALLBACK_MARK, FREE_GATE_REJECT_MARK, freeRouteVerdict, countFreeGateRejections } from "../../shared/free-models";
 
 function card(model: string | null = "jcode:free-auto") {
@@ -58,7 +58,7 @@ describe("free gate", () => {
 describe("paid verifier", () => {
   test("never asks jcode, skips held and disconnected runtimes, reads the first JSON answer", async () => {
     const asked: string[] = [];
-    const verify = createPaidFreeGateVerifier({
+    const verify = createBilledFreeGateVerifier({
       getProvider: (name) => ({
         connected: name !== "topics",
         complete: async () => { asked.push(name); return { content: 'ok {"approve": false, "reason": "tocca file non richiesti"}' }; },
@@ -70,7 +70,7 @@ describe("paid verifier", () => {
     expect(asked).toEqual(["codex"]);
   });
   test("an empty diff is a rejection", async () => {
-    const verify = createPaidFreeGateVerifier({ getProvider: () => undefined, isHeld: () => false, diff: async () => "" });
+    const verify = createBilledFreeGateVerifier({ getProvider: () => undefined, isHeld: () => false, diff: async () => "" });
     expect((await verify({ taskId: "t", cwd: "/tmp", title: "t", description: null }))?.approve).toBe(false);
   });
   test("parseFreeGateAnswer", () => {

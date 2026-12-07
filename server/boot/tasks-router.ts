@@ -17,7 +17,7 @@ import { realMainCiPort } from "../services/main-ci-watch";
 import { buildProjectCandidates, resolveProjectPath } from "../services/project-path-resolver";
 import { classifyWorktreeSource } from "../services/worktree-manager";
 import { tryGetProvider } from "../providers";
-import { createPaidFreeGateVerifier } from "../services/free-gate";
+import { createBilledFreeGateVerifier } from "../services/free-gate";
 import { isProviderHeld } from "../lib/provider-hold";
 import { startProcessDetection, stopCardCommandProcesses } from "../routes/processes";
 import { stopTopicProcessesAndPreview } from "./chat-preview";
@@ -315,7 +315,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       return awaitCiEvidence({ ...input, branch: ref?.branch ?? null }, { onCiWait });
     },
     // A delivery written by a free model is read by a paid one before review.
-    freeGateVerifier: createPaidFreeGateVerifier({
+    freeGateVerifier: createBilledFreeGateVerifier({
       getProvider: (name) => tryGetProvider(name) as never,
       isHeld: (provider) => isProviderHeld(provider),
       diff: async (cwd) => {

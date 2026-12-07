@@ -44,18 +44,18 @@ export function resolveFreeSelection(input: FreeSelectionInput): FreeSelection {
     gateRejections: countFreeGateRejections(input.comments),
   });
   // A paid board choice survives a card-level free choice that the rule refuses.
-  const paidFallback = input.boardModel && !isFreeAutoSelection(input.boardModel) && !isFreeTaskModel(input.boardModel)
+  const billedFallback = input.boardModel && !isFreeAutoSelection(input.boardModel) && !isFreeTaskModel(input.boardModel)
     ? input.boardModel
     : undefined;
   if (!verdict.free) {
-    return { selection: paidFallback, note: `modello a pagamento: ${verdict.reason}` };
+    return { selection: billedFallback, note: `modello a pagamento: ${verdict.reason}` };
   }
   const value = !isFreeTaskModel(raw) ? FREE_VALUE
     : raw!.startsWith(`${FREE_RUNTIME}:`) ? raw! : taskModelValue(FREE_RUNTIME, raw!);
   try {
     input.resolveProvider(value);
   } catch {
-    return { selection: paidFallback, note: "modello a pagamento: jcode o free-router non sono pronti" };
+    return { selection: billedFallback, note: "modello a pagamento: jcode o free-router non sono pronti" };
   }
   return { selection: value, note: `modello gratuito: ${verdict.reason}` };
 }

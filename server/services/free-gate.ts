@@ -75,14 +75,14 @@ export function parseFreeGateAnswer(text: string): FreeGateVerdict | null {
 }
 
 /** The paid runtimes the verifier tries, cheapest capable reader first. Never jcode: that is the writer. */
-export const PAID_VERIFIERS: ReadonlyArray<{ provider: string; model?: string }> = [
+export const BILLED_VERIFIERS: ReadonlyArray<{ provider: string; model?: string }> = [
   { provider: "claude-code", model: "claude-sonnet-5-5" },
   { provider: "topics", model: "claude-sonnet-5-5" },
   { provider: "codex" },
 ];
 
 /** The production verifier: the card's diff against main, read by the first paid runtime that answers. */
-export function createPaidFreeGateVerifier(deps: {
+export function createBilledFreeGateVerifier(deps: {
   getProvider: (name: string) => { connected: boolean; complete: (m: Array<{ role: "user"; content: string }>, o: { model?: string; purpose: "goal-judge" }) => Promise<{ content?: string | null }> } | undefined;
   isHeld: (provider: string) => boolean;
   diff: (cwd: string) => Promise<string>;
@@ -92,7 +92,7 @@ export function createPaidFreeGateVerifier(deps: {
     const diff = await deps.diff(cwd);
     if (!diff.trim()) return { approve: false, reason: "il diff è vuoto: non c'è lavoro da verificare" };
     const prompt = freeGatePrompt(title, description, diff);
-    for (const candidate of PAID_VERIFIERS) {
+    for (const candidate of BILLED_VERIFIERS) {
       if (deps.isHeld(candidate.provider)) continue;
       const provider = deps.getProvider(candidate.provider);
       if (!provider?.connected) continue;
