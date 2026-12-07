@@ -52,6 +52,7 @@ import { useClock, type Clock } from './useAccountClock';
 import { ClaudeCard } from './ClaudeAccountCard';
 import { AccessAndSpend, ApiCredit, BoardExtras, LoginCard, ProxyHealthLine } from './AccountInsights';
 import { readJson } from '../../lib/readJson';
+import { FreeUsageNote } from '../Shared/FreeUsage/FreeUsageNote';
 
 // The view's strings travel with its chunk, before its first render.
 addCatalogue('it', ACCOUNTS_IT);
@@ -243,6 +244,8 @@ export function AccountQuotasPane() {
           {metered.map((m) => <MeteredCard key={`${m.provider}:${m.account}`} provider={m} board={boardAccountFor(board, m.provider, m.account)} run={run} clock={clock} />)}
           {orphans.map((b) => <LoginCard key={`${b.provider}:${b.account}`} board={b} />)}
         </div>
+
+        <FreeUsageNote variant="pane" />
 
         {archived.length > 0 && <Archived accounts={archived} run={run} clock={clock} />}
 

@@ -1,5 +1,174 @@
 [
   {
+    "version": "2.5.80",
+    "date": "2026-12-07",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "mount the swap floor through one builder so the boot window cannot be dropped silently (#2646)",
+          "en": "",
+          "scope": "checks",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "aggiorna durate shard dal nightly del 2026-12-07 [skip ci]",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "Test del lancio vero del delegate dal route di spawn: il preambolo di lavoro diretto arriva al figlio (#2645)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test del cablaggio: le card specchiate nascono con publishedOnly sul lancio singolo e sul fan-out (#2647)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/regal-spruce (card c6d45542) (#2631)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "idempotent installer with dry-run diff and missing hook target check (#2628)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/sparkling-ballad (card d7624d12) (#2632)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "ci: il job gates della CI rigiocato in locale prima del push (#2637)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/weary-mile (card 648a1468) (#2644)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/sepia-chimney (card ff8fc348) (#2641)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/slender-dwelling (card 448b4c40) (#2643)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/loyal-chimney (card 99359f2d) (#2615)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Sonda heap: una finestra aperta prende l'armamento senza ricarico (#2648)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/latent-crayon (card 4b693feb) (#2599)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/helpful-amber (card 71910df1) (#2607)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/lacquered-zircon (card 80296b19) (#2603)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Test istanza: la regola temp-hygiene è per macchina, non viaggia nel cambio primario",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "node-disk-guard: tieni le revisioni Playwright chieste dai pacchetti (#2658)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Governatore CI: sveglia il runner che ha un job in coda su GitHub (#2661)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.79",
+    "date": "2026-12-07",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Spec CHAT-NTOOL-08 e @covers per la guardia kill del bash nativo",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Modelli gratuiti per le card meccaniche (free-router via jcode) con cancello a pagamento (#2621)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.78",
+    "date": "2026-12-07",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "provider LLM gratuiti verificati a dicembre 2026, cosa è in free-router e cosa resta fuori (#2622)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Guardia pkill/pgrep/killall nel Bash del motore nativo",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/witty-lime (card 385917c5) (#2625)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.77",
     "date": "2026-12-07",
     "sections": {
@@ -63,6 +232,21 @@
         },
         {
           "it": "Riavvio senza perdite: corse e consegne dei nodi, avvio più corto, comandi che conoscono la chat (#2438)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Guardiano del loop del server e replica continua del DB dentro Topics (portati da Jarvis)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test del guardiano e voce knip",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Requisito LOOPLAG-02 e @covers del test del guardiano",
           "en": "",
           "scope": null
         }

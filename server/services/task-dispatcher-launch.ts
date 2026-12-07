@@ -7,6 +7,7 @@ import { classifyTurnError, type TurnEndInfo } from "../providers/stop-reason";
 import { effectiveDelegatedSettings, runWithDelegatedDeadline } from "./task-dispatcher-delegated";
 import { DEFAULT_RETRY_CAP, DEFAULT_AUTO_EFFORT, ATTEMPT_STATS_DEADLINE_MS, withDeadline, CHIP_WORKING, CHIP_FAILED, CHIP_BLOCKED, REUSED_SESSION_ROUTE_REASON, rolePrompt } from "./task-dispatcher-support";
 import { isNodeMirror } from "./node-child-run";
+import { resolveFreeSelection } from "./task-dispatcher-free";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 
 export function createLaunch(ctx: DispatcherCtx) {
@@ -118,7 +119,15 @@ export function createLaunch(ctx: DispatcherCtx) {
       // Concrete task model > concrete board model > general Auto. A legacy
       // provider alias restricts the automatic catalog, not the final model.
       // Reused topics retain their binding and never call the classifier.
-      const requestedSelection = task.model ?? settings.model ?? undefined;
+      // Free models (shared/free-models.ts): a free choice on a card the rule
+      // refuses becomes paid Auto here, before anything is created.
+      const free = resolveFreeSelection({
+        task, boardModel: settings.model, boardPath: resolved.path,
+        comments: deps.svc.get(taskId)?.comments ?? [],
+        resolveProvider: (value) => deps.resolveTaskProvider?.(value, false),
+      });
+      if (free.note) log(`task ${taskId}: ${free.note}`);
+      const requestedSelection = free.selection;
       const requested = taskModelSelection(requestedSelection);
       let chosenModel: string | undefined = requested.model;
       let chosenProvider: string | undefined = requested.provider;

@@ -1,4 +1,5 @@
 import type { ProvidersSnapshot } from './types';
+import { FREE_AUTO_SELECTION, FREE_RUNTIME, isFreeModelId } from './free-models';
 
 /** Provider families the Topics native engine can actually execute. Exported
  * so the chat-side resolver (`resolve-topic-provider.ts`) checks the exact
@@ -57,7 +58,9 @@ export type TopicsRoute =
 /** Task model values also carry the routing hint for non-GPT Codex slugs. */
 export function taskModelSelection(value?: string | null): { model?: string; provider?: string } {
   const model = value?.trim();
-  if (!model || model === 'auto') return {};
+  // `free:auto` is Auto with a preference the launcher reads from the raw
+  // value (shared/free-models.ts); every other reader sees plain Auto.
+  if (!model || model === 'auto' || model === FREE_AUTO_SELECTION) return {};
   if (model === 'codex') return { provider: 'codex' };
   if (model === 'muse') return { provider: 'muse' };
   const separator = model.indexOf(':');
@@ -89,7 +92,7 @@ export function taskExecutionOptions(snapshot?: ProvidersSnapshot | null): TaskE
     if (!isTaskCodingProvider(entry)) return [];
     const models = entry.name === 'codex' || entry.name === 'muse'
       ? entry.models
-      : entry.models.filter((model) => model.startsWith('claude-'));
+      : entry.models.filter((model) => model.startsWith('claude-') || (entry.name === FREE_RUNTIME && isFreeModelId(model)));
     return [{
       name: entry.name,
       label: entry.label ?? entry.name,
