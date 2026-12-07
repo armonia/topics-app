@@ -545,7 +545,8 @@ describe("a row the machine wrote is not the person's message", () => {
       await drain(live.shift()!);
       expect(await wake.outcome).toBe("sent");
       const tail = ctx.loadLocalMessages(sk).slice(-4).map((m) => `${m.role}:${m.content.split(":")[0]}`);
-      expect(tail).toEqual([`user:${MESSAGE}`, "assistant:Riprendo il build.", "user:Command `bun run build` finished", "assistant:Build finito, exit 1."]);
+      // The turn did work before the cut, so the resend is the continue note, not the question again.
+      expect(tail).toEqual([`user:[Topics] Your previous turn was cut by an error before it finished. Your history is intact`, "assistant:Riprendo il build.", "user:Command `bun run build` finished", "assistant:Build finito, exit 1."]);
       expect(await resumeSweep(sk)).toEqual([]);
     });
   }
