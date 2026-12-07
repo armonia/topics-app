@@ -136,3 +136,11 @@ describe('modelTriggerText: one closed format, «label · who» (revision §3.8,
     expect(line({ provider: 'codex', model: null }, 'task')).toBe('Automatico · Codex');
   });
 });
+
+describe('free models', () => {
+  test('say they are free, not the router id', () => {
+    expect(modelDisplayLabel('free-auto')).toBe('Gratuito (automatico)');
+    expect(modelDisplayLabel('jcode:free-auto')).toBe('Gratuito (automatico)');
+    expect(modelDisplayLabel('free-auto:nim-nemotron-ultra')).toMatch(/^Gratuito · /);
+  });
+});
