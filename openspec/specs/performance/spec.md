@@ -1154,6 +1154,26 @@ reading only in a file where a healthy minute leaves no line at all.
 - **GIVEN** a process where `phys_footprint` is not readable
 - **THEN** the line SHALL say unknown, and SHALL NOT print zero megabytes
 
+
+### Requirement: LOOPLAG-02 - A server whose loop stays stopped SHALL be sampled and restarted from outside
+
+A watchdog running OUTSIDE the server process SHALL ask `/__daemon/healthz` on a
+schedule. Any HTTP answer, a 401 included, means alive. When no answer arrives
+for five minutes in a row it SHALL take a sample of the process once per
+episode, then ask a clean restart, then the supervisor's forced restart, then
+SIGKILL the old pid only if the server is still mute. It SHALL restart at most
+once every thirty minutes, and a gap above three minutes between two ticks SHALL
+reset the count: the silence of a sleeping machine is not a mute server.
+
+#### Scenario: five silent minutes
+- **GIVEN** a server that never answers
+- **WHEN** the watchdog ticks once a minute for six minutes
+- **THEN** one sample SHALL be taken and one clean restart requested
+
+#### Scenario: a sleeping machine
+- **GIVEN** a mute tick followed by a gap of thirty minutes
+- **THEN** the count SHALL start again and no restart SHALL be requested
+
 ### Requirement: TABSWITCH-01 — A switch to a resident pane is final on its first frame
 
 A pane kept alive behind another tab (mounted, `display: none`) SHALL show its
