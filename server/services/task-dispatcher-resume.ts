@@ -124,6 +124,10 @@ export function createResume(ctx: DispatcherCtx) {
     // note of this resume and the one the tick writes for the same wall are
     // the same row.
     const plan = ctx.hold.taskPlanWait(t);
+    // A bound session cannot change engine: a wall of days opens a new session on another engine.
+    if (plan && ctx.hold.fallback.onWall(t, plan) === "moved") {
+      return { reason: "Cambio motore: la card riparte con una sessione nuova.", kind: null }; // allow-italian: task queue reason
+    }
     if (plan) return { reason: plan.reason, kind: null, slot: plan.slot };
     const drain = ctx.runs.drainBlock();
     if (drain) return { reason: drain, kind: null };

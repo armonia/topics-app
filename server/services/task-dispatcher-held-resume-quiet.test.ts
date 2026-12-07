@@ -388,6 +388,8 @@ describe("a held card across restarts", () => {
     heldCard(h.db, "walled");
     const t0 = Date.now();
     setProviderHold({ untilMs: t0 + 6 * 24 * 3_600_000, window: "usage_limit", reason: "Claude quota exhausted" });
+    // Codex is spent too: with no engine left to move to, the card keeps its one note.
+    setProviderHold({ untilMs: t0 + 6 * 24 * 3_600_000, window: "usage_limit", reason: "Codex quota exhausted", provider: "codex" });
     let d = h.dispatcher;
     for (let boot = 0; boot < 3; boot++) {
       setSystemTime(new Date(t0 + boot * 35 * 60_000));

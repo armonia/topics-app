@@ -12,9 +12,11 @@ import { providerHoldKey, providerHoldLabel } from "../../shared/provider-hold";
 import { isModelUnavailable } from "./dispatch-overflow";
 import { CHIP_QUEUED, PLAN_SPENT_NOTE } from "./task-dispatcher-support";
 import type { DispatcherCtx } from "./task-dispatcher-context";
+import { createFallback } from "./task-dispatcher-fallback";
 
 export function createProviderHold(ctx: DispatcherCtx) {
   const { clock, deps, log, shared } = ctx.core;
+  const fallback = createFallback(ctx);
 
   /** Whole days between now and the end of a hold, rounded up: past
    *  `HOLD_ASKS_A_PERSON_MS` this is always two or more, so both sentences that
@@ -178,5 +180,5 @@ export function createProviderHold(ctx: DispatcherCtx) {
     const queued = ctx.queue.releaseAndEmit({ taskId, requeue: true, rollbackAttempt: true, reason });
     markPlanWait(queued, reason);
   }
-  return { deferHeldLaunch, deferPendingProvider, markPlanWait, pendingProviderReason, permanentSetupBlock, queueChip, taskPlanWait };
+  return { fallback, deferHeldLaunch, deferPendingProvider, markPlanWait, pendingProviderReason, permanentSetupBlock, queueChip, taskPlanWait };
 }
