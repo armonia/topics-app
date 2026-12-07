@@ -15,6 +15,8 @@
  * Its own chunk (`modelListLazy.ts`): it is the content of a popover, nothing
  * of it is on screen at first paint.
  */
+import { FreeUsageNote } from '../FreeUsage/FreeUsageNote';
+import { isFreeModelId } from '../../../../../shared/free-models';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, KeyRound, Route, Search, Sparkles } from 'lucide-react';
 import type { ProvidersSnapshot } from '../../../types';
@@ -532,6 +534,7 @@ function GroupView({ group, column, props, list, expanded, onExpand, engineOpen,
           onFix={(engine) => props.onOpenProviders(engine ? { account: engine } : {})}
         />
       ))}
+      {group.rows.some((row) => isFreeModelId(row.key) || Object.values(row.ids).some((id) => isFreeModelId(id.model))) && <FreeUsageNote variant="picker" />}
       {group.connect.length > 0 && <ConnectBox group={group} disabled={props.disabled} onHide={onHide} onClose={props.onClose} onOpenProviders={props.onOpenProviders} />}
       {group.older.length > 0 && (
         <button

@@ -94,6 +94,8 @@ describe("landing_state across the CI phase", () => {
     svc.updateBoardSettings(projectId, { reviewChecks: [{ name: "ok", cmd: "true" }] });
     await call(router, "PATCH", `/api/sessions/s1/tasks/${id}`, { status: "review", summary: "fatto", legMs: 10_000 });
     svc.updateBoardSettings(projectId, { reviewChecks: withCi });
+    // The fixture touches client/src: the sight-ok is a person's word in the thread after the review.
+    svc.addComment({ taskId: id, author: "user", content: "ok a vista, va bene" });
     const settle = async () => { for (let i = 0; i < 40; i++) await Bun.sleep(10); };
     return { router, id, projectId, settle, read: () => svc.get(id)!.task };
   }
