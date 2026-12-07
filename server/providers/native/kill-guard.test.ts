@@ -1,3 +1,4 @@
+/** @covers CHAT-NTOOL-08 */
 import { describe, expect, test } from "bun:test";
 import { killGuardReason } from "./kill-guard";
 import { decide } from "./permissions";
