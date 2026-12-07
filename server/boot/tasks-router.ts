@@ -251,6 +251,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       return sha && (await commitIsAncestor(repoPath, commit, sha)) === true ? sha : null;
     },
     pushMainAfterLand: (repoPath) => pushMainToOrigin(repoPath),
+    releaseAfterLand: (repoPath, commit) => { void late.releaseToProduction?.(repoPath, commit); },
     markLandPending: (taskId) => {
       try {
         dispatcherSvc.recordLandingState({
