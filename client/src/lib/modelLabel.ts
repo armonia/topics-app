@@ -116,7 +116,12 @@ function sizeToken(word: string): boolean {
  */
 export function modelDisplayLabel(id: string, info?: { label?: string } | null): string {
   if (info?.label) return info.label;
-  let m = bareModelId(id).replace(/\[1m\]$/i, '');
+  // Free models behind free-router (shared/free-models.ts): the word that
+  // matters in the picker is that they cost nothing, not the router's id.
+  const bare = bareModelId(id);
+  if (bare === 'free-auto') return 'Gratuito (automatico)';
+  if (bare.startsWith('free-auto:')) return `Gratuito · ${modelDisplayLabel(bare.slice('free-auto:'.length))}`;
+  let m = bare.replace(/\[1m\]$/i, '');
   const slash = m.indexOf('/');
   const hadVendor = slash > 0;
   if (hadVendor) m = m.slice(slash + 1);
