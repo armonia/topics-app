@@ -13,6 +13,7 @@ import { deliveryInterruptionCount, forgetDelivery, reviewChecksStopping, swapIn
 import { bumpPendingDeliveryRound, forgetPendingDelivery, loadPendingDeliveries, savePendingDelivery, type PendingDelivery } from "../services/pending-delivery-store";
 import { ciNotMeasured, ciRemeasurable, ciRowOfThisHead } from "../services/ci-evidence";
 import type { TasksCore, TasksLate } from "./tasks-scope";
+import { gateFreeDelivery } from "../services/free-gate";
 
 /** How many pre-review check runs may execute at once (see `createChecksGate`). */
 export function checksLanes(): number {
@@ -744,7 +745,9 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
           }
         }
       }
-      const ok = runs.length === checks.length && runs.every((r) => r.ok);
+      let ok = runs.length === checks.length && runs.every((r) => r.ok);
+      // A free model's delivery also needs a paid reader of its diff (free-gate.ts).
+      if (ok && opts?.freeGateVerifier) ok = await gateFreeDelivery({ svc, taskId, projectId, cwd: ref.cwd, runs, verify: opts.freeGateVerifier });
       const comment = formatChecksComment(runs, { commit: ref.commit });
       const threadSummary = formatChecksThreadSummary(runs, { commit: ref.commit });
       try {

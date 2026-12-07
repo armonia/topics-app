@@ -6286,3 +6286,12 @@ When an agent delivers to review with a question, a cheap model SHALL classify i
 - **GIVEN** five technical questions and three that belong to a person
 - **WHEN** each is classified
 - **THEN** the technical ones go back to the agent and the others stay with the person, and a classifier that always answers "person" fails the test
+
+### Requirement: KANBAN-140 - A confirmed land releases to production through the settings' checkout, with no outside script
+
+After a land is confirmed on main, and only when the `productionCheckout` setting names a folder, the server SHALL fast-forward that checkout to the landed commit, rebuild the client from a clean worktree of that commit, and, when server code changed since the commit the process booted on, wait for a window without turns (capped, 45 minutes) and restart. The bundle of a restart release SHALL be published by the new process at boot, only when it booted on the landed commit. A failed build or a checkout that cannot fast-forward SHALL stop the chain before any restart. An empty setting SHALL disable the release.
+
+#### Scenario: a server change lands
+- **GIVEN** a production checkout in settings and a landed commit that touches `server/`
+- **WHEN** the window without turns opens
+- **THEN** the server SHALL restart and report the landed commit as its boot commit

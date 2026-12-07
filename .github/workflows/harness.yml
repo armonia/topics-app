@@ -41,6 +41,9 @@ jobs:
           set -e
           for t in harness/hooks/*-test.sh; do bash "$t"; done
 
+      - name: Installer
+        run: bash harness/install-test.sh
+
       - name: Workflows
         run: |
           set -e
