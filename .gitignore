@@ -123,6 +123,9 @@ docs/*
 # Why a Litestream restore can come out malformed, and the patch that closes it
 # (scripts/replica-doctor.ts and knip.jsonc point here).
 !docs/litestream-replica.md
+# Which free LLM providers free-router uses, their real limits and training terms, and why the
+# others were left out: shared so the next search starts from dated evidence.
+!docs/free-providers.md
 # tunnel.md descrive un PERICOLO di sicurezza — un tunnel puntato sulla porta
 # normale fa entrare Internet come proprietario — e la regola per evitarlo. Una
 # nota del genere che vive solo sulla macchina di chi l'ha scritta non protegge
