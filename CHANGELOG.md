@@ -2,6 +2,12 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.78 — 2026-12-07
+
+### Sotto il cofano
+- provider LLM gratuiti verificati a dicembre 2026, cosa è in free-router e cosa resta fuori (#2622)
+- topics/witty-lime (card 385917c5) (#2625)
+
 ## 2.5.77 — 2026-12-07
 
 ### Sotto il cofano
@@ -20,6 +26,9 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Sonda heap: dopo un rilancio rapido la nuova finestra riprova a prendere la corsa
 - Test della ripresa: dichiara il requisito che copre
 - Riavvio senza perdite: corse e consegne dei nodi, avvio più corto, comandi che conoscono la chat (#2438)
+- Guardiano del loop del server e replica continua del DB dentro Topics (portati da Jarvis)
+- Test del guardiano e voce knip
+- Requisito LOOPLAG-02 e @covers del test del guardiano
 
 ## 2.5.74 — 2026-12-06
 

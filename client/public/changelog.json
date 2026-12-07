@@ -1,5 +1,28 @@
 [
   {
+    "version": "2.5.78",
+    "date": "2026-12-07",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "provider LLM gratuiti verificati a dicembre 2026, cosa è in free-router e cosa resta fuori (#2622)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/witty-lime (card 385917c5) (#2625)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.77",
     "date": "2026-12-07",
     "sections": {
@@ -63,6 +86,21 @@
         },
         {
           "it": "Riavvio senza perdite: corse e consegne dei nodi, avvio più corto, comandi che conoscono la chat (#2438)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Guardiano del loop del server e replica continua del DB dentro Topics (portati da Jarvis)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test del guardiano e voce knip",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Requisito LOOPLAG-02 e @covers del test del guardiano",
           "en": "",
           "scope": null
         }
