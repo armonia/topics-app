@@ -26,6 +26,7 @@ import type { TasksCore, TasksLate } from "./tasks-scope";
 import { createReviewSweep, orderForSweep, sqliteRemeasureStore } from "./tasks-review-sweep";
 import { checksLanes } from "./tasks-checks-delivery";
 import { createNothingToLand } from "./tasks-land-nothing";
+import { sightOkHoldOf } from "../services/visual-ok-gate";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -726,6 +727,10 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     // l'unico posto dove chi ha chiesto il land può ancora leggerlo.
     if (!task) throw new Error(`task ${taskId} non trovato su questa board: land annullato`);
     // The automatic land's verdict is asked again INSIDE `tryMerge` (`beforeMerge`), not here.
+    // Backstop for every caller (auto-lander, board action, queue replay): a UI card with no person's
+    // sight-ok never merges, whatever door asked.
+    const sightHold = await sightOkHoldOf(svc.get(taskId, { projectId }), taskId, opts?.deliveryFiles);
+    if (sightHold) throw new Error(`visual_ok_missing: ${sightHold}`);
     const toMerge = task.deliveryCommit ?? null;
     // A FAILED LAND DOES NOT REOPEN A CARD A HUMAN CLOSED.
     //
