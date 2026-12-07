@@ -21,31 +21,9 @@
  */
 
 import { getDatabase } from "../db";
+import { normalizePreJobAwakeMinutes } from "./power-schedule";
 import { warnDeprecatedEnv } from "../lib/env-alias";
-import { normalizeWorktreeRoot } from "../lib/worktree-root-setting";
 import { SUBAGENT_MODELS } from "../lib/subagent-launch";
-import { parseReservedAskClasses, type AskClass } from "../../shared/ask-class";
-import { parseOwnerNames } from "../../shared/waits-on-person";
-import {
-  CARGO_TARGET_MODES,
-  DEFAULT_CARGO_TARGET_MODE,
-  DEFAULT_GC_FOREIGN_MODE,
-  DEFAULT_WORKTREE_ABANDON_DAYS,
-  DEFAULT_WORKTREE_DISK_FLOOR_GB,
-  DEFAULT_WORKTREE_MAX_PER_PROJECT,
-  DEFAULT_WORKTREE_QUARANTINE_DAYS,
-  GC_FOREIGN_MODES,
-  CLAUDE_WORKTREE_HOOK_MODES,
-  DEFAULT_CLAUDE_WORKTREE_HOOK_MODE,
-  type ClaudeWorktreeHookMode,
-  WORKTREE_ABANDON_DAYS_RANGE,
-  WORKTREE_QUARANTINE_DAYS_RANGE,
-  WORKTREE_DISK_FLOOR_RANGE,
-  WORKTREE_MAX_PER_PROJECT_RANGE,
-  clampInto,
-  type CargoTargetMode,
-  type GcForeignMode,
-} from "../../shared/worktree-settings";
 import {
   OUTPUT_LANGUAGES,
   type OutputLanguage,
@@ -102,6 +80,12 @@ export interface AppSettings {
   turnCheckpointsEnabled: boolean | null;
   /** Hold off idle sleep while an agent works. NULL = never touched = ON. */
   keepAwakeEnabled: boolean | null;
+  /** Also hold off idle sleep this many minutes before the next scheduled job.
+   *  NULL = never touched = 0 = off: it changes nothing until someone sets it. */
+  preJobAwakeMinutes: number | null;
+  /** macOS: set a one-shot `pmset` wake before the next scheduled job (needs
+   *  passwordless sudo for pmset). NULL = never touched = OFF. */
+  scheduleWakeEnabled: boolean | null;
   /** The calendar feed the sidebar reads (card aa641133). NULL = never touched
    *  = OFF, and nothing is fetched: see the migration on why an integration
    *  cannot start reading a calendar just because the app was installed. */
@@ -182,6 +166,10 @@ export interface AppSettings {
   dockCount: string | null; // 'lit' (default, NULL) or 'needs-you'
   finishedSeenAfterHours: number | null; // NULL or 0 = never
   finishedSessionPhrases: string | null; // NULL = defaults, `off` = never
+  /** JSON: memory history days, backup check command and max age (`server/lib/machine-health-settings.ts`). NULL = all off. */
+  machineHealth: string | null;
+  /** The opt-in process reaper, JSON (`lib/process-reaper.ts`). NULL = defaults = off. */
+  processReaper: string | null;
 }
 
 const EMPTY: AppSettings = {
@@ -205,6 +193,8 @@ const EMPTY: AppSettings = {
   profileShareToken: null,
   turnCheckpointsEnabled: null,
   keepAwakeEnabled: null,
+  preJobAwakeMinutes: null,
+  scheduleWakeEnabled: null,
   calendarEnabled: null,
   calendarFeedUrl: null,
   calendarRefreshMinutes: null,
@@ -236,6 +226,8 @@ const EMPTY: AppSettings = {
   dockCount: null,
   finishedSeenAfterHours: null,
   finishedSessionPhrases: null,
+  machineHealth: null,
+  processReaper: null,
 };
 
 interface Row {
@@ -259,6 +251,8 @@ interface Row {
   profile_share_token: string | null;
   turn_checkpoints_enabled: number | null;
   keep_awake_enabled: number | null;
+  pre_job_awake_minutes: number | null;
+  schedule_wake_enabled: number | null;
   calendar_enabled: number | null;
   calendar_feed_url: string | null;
   calendar_refresh_minutes: number | null;
@@ -290,6 +284,8 @@ interface Row {
   dock_count: string | null;
   finished_seen_after_hours: number | null;
   finished_session_phrases: string | null;
+  machine_health_json: string | null;
+  process_reaper_json: string | null;
 }
 
 function rowToSettings(r: Row): AppSettings {
@@ -319,6 +315,9 @@ function rowToSettings(r: Row): AppSettings {
       r.turn_checkpoints_enabled == null ? null : r.turn_checkpoints_enabled === 1,
     keepAwakeEnabled:
       r.keep_awake_enabled == null ? null : r.keep_awake_enabled === 1,
+    preJobAwakeMinutes: r.pre_job_awake_minutes ?? null,
+    scheduleWakeEnabled:
+      r.schedule_wake_enabled == null ? null : r.schedule_wake_enabled === 1,
     calendarEnabled: r.calendar_enabled == null ? null : r.calendar_enabled === 1,
     calendarFeedUrl: r.calendar_feed_url ?? null,
     calendarRefreshMinutes: r.calendar_refresh_minutes ?? null,
@@ -353,6 +352,8 @@ function rowToSettings(r: Row): AppSettings {
     dockCount: r.dock_count ?? null,
     finishedSeenAfterHours: r.finished_seen_after_hours ?? null,
     finishedSessionPhrases: r.finished_session_phrases ?? null,
+    machineHealth: r.machine_health_json ?? null,
+    processReaper: r.process_reaper_json ?? null,
   };
 }
 
@@ -376,7 +377,7 @@ export function readAppSettings(): AppSettings {
                 claude_code_permission_mode, codex_approval_mode, claude_code_enabled,
                 output_language, discord_presence_enabled, discord_detail_level,
                 agent_runtime, profile_publish_cost, profile_share_token,
-                turn_checkpoints_enabled, keep_awake_enabled, agent_bin_paths,
+                turn_checkpoints_enabled, keep_awake_enabled, pre_job_awake_minutes, schedule_wake_enabled, agent_bin_paths,
                 calendar_enabled, calendar_feed_url,
                 calendar_refresh_minutes, calendar_horizon_days,
                 browser_store_cache_reap_enabled, browser_store_reap_enabled,
@@ -384,7 +385,7 @@ export function readAppSettings(): AppSettings {
                 worktree_root, worktree_max_per_project, worktree_disk_floor_gb,
                 cargo_target_mode, gc_foreign, worktree_abandon_days, claude_worktree_hooks,
                 worktree_quarantine_days, command_max_minutes, time_zone, quota_default_limit, quota_default_unit, task_subagent_model,
-                owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours, production_checkout, finished_session_phrases
+                owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours, production_checkout, finished_session_phrases, machine_health_json, process_reaper_json
            FROM app_settings WHERE id = 1`,
     )
     .get() as Row | null;
@@ -427,6 +428,8 @@ const COLUMNS: Record<keyof AppSettings, string> = {
   profileShareToken: "profile_share_token",
   turnCheckpointsEnabled: "turn_checkpoints_enabled",
   keepAwakeEnabled: "keep_awake_enabled",
+  preJobAwakeMinutes: "pre_job_awake_minutes",
+  scheduleWakeEnabled: "schedule_wake_enabled",
   calendarEnabled: "calendar_enabled",
   calendarFeedUrl: "calendar_feed_url",
   calendarRefreshMinutes: "calendar_refresh_minutes",
@@ -459,11 +462,13 @@ const COLUMNS: Record<keyof AppSettings, string> = {
   dockCount: "dock_count",
   finishedSeenAfterHours: "finished_seen_after_hours",
   finishedSessionPhrases: "finished_session_phrases",
+  machineHealth: "machine_health_json",
+  processReaper: "process_reaper_json",
 };
 
 const BOOLEAN_KEYS = new Set<keyof AppSettings>([
   "claudeCodeEnabled", "discordPresenceEnabled", "profilePublishCost", "turnCheckpointsEnabled",
-  "keepAwakeEnabled", "calendarEnabled", "browserStoreCacheReapEnabled", "browserStoreReapEnabled",
+  "keepAwakeEnabled", "scheduleWakeEnabled", "calendarEnabled", "browserStoreCacheReapEnabled", "browserStoreReapEnabled",
 ]);
 
 /** Patch the singleton row: only keys in `patch` change, `null` clears one (back to env/default). */
@@ -706,90 +711,16 @@ export function resolveKeepAwakeEnabled(s = getAppSettings()): boolean {
   return s.keepAwakeEnabled !== false;
 }
 
-// ---------------------------------------------------------------------------
-// Worktree settings (change worktree-standard, T1). Like `resolveTurnCheckpoints
-// Enabled`, none has an env fallback: they are machine preferences taken from
-// one form. The one exception, `TOPICS_WORKTREES_DIR`, is the root's own
-// override and is applied by `worktreeRootDir`, which exists for test isolation.
-// ---------------------------------------------------------------------------
-
-/**
- * The root chosen in Settings, or null for "the default". A value written by
- * hand that is not an absolute folder outside the temp areas is ignored, never
- * promoted: creating checkouts in a surprising place is worse than creating
- * them where they always were.
- */
-export function resolveWorktreeRootSetting(s = getAppSettings()): string | null {
-  const raw = s.worktreeRoot;
-  if (raw == null || raw.trim() === "") return null;
-  return normalizeWorktreeRoot(raw);
+/** Minutes of keep-awake before the next scheduled job: NULL is 0 (off), clamped to the maximum. */
+export function resolvePreJobAwakeMinutes(s = getAppSettings()): number {
+  return normalizePreJobAwakeMinutes(s.preJobAwakeMinutes);
 }
 
-export function resolveWorktreeMaxPerProject(s = getAppSettings()): number {
-  return clampInto(s.worktreeMaxPerProject, WORKTREE_MAX_PER_PROJECT_RANGE, DEFAULT_WORKTREE_MAX_PER_PROJECT);
+/** Scheduled wake switch: only an explicit yes turns it on (it runs pmset through sudo). */
+export function resolveScheduleWakeEnabled(s = getAppSettings()): boolean {
+  return s.scheduleWakeEnabled === true;
 }
 
-/** Free GB under which the dispatcher stops admitting cards (replaces the old constant, which is now the default). */
-export function resolveWorktreeDiskFloorGb(s = getAppSettings()): number {
-  return clampInto(s.worktreeDiskFloorGb, WORKTREE_DISK_FLOOR_RANGE, DEFAULT_WORKTREE_DISK_FLOOR_GB);
-}
-
-export function resolveCargoTargetMode(s = getAppSettings()): CargoTargetMode {
-  const raw = (s.cargoTargetMode ?? "").trim().toLowerCase();
-  return (CARGO_TARGET_MODES as readonly string[]).includes(raw) ? (raw as CargoTargetMode) : DEFAULT_CARGO_TARGET_MODE;
-}
-
-/** An unknown or empty value falls back to the default (`merged`); only an explicit `off` looks without acting. */
-export function resolveGcForeign(s = getAppSettings()): GcForeignMode {
-  const raw = (s.gcForeign ?? "").trim().toLowerCase();
-  return (GC_FOREIGN_MODES as readonly string[]).includes(raw) ? (raw as GcForeignMode) : DEFAULT_GC_FOREIGN_MODE;
-}
-
-/** The names a waits line may carry; empty = none declared. */
-export function resolveOwnerNames(s = getAppSettings()): string[] {
-  return parseOwnerNames(s.ownerNames);
-}
-
-/** The ask classes the install reserves; empty = a `human_ask` needs no class. */
-export function resolveReservedAskClasses(s = getAppSettings()): AskClass[] {
-  return parseReservedAskClasses(s.reservedAskClasses);
-}
-
-/** Minutes a background command may run: the setting, else 10. 0 = no cap. */
-export const DEFAULT_COMMAND_MAX_MINUTES = 10;
-export function resolveCommandMaxMinutes(s = getAppSettings()): number {
-  const n = s.commandMaxMinutes;
-  if (n == null || !Number.isFinite(n) || n < 0) return DEFAULT_COMMAND_MAX_MINUTES;
-  return Math.min(Math.floor(n), 24 * 60);
-}
-
-export function resolveWorktreeQuarantineDays(s = getAppSettings()): number {
-  return clampInto(s.worktreeQuarantineDays, WORKTREE_QUARANTINE_DAYS_RANGE, DEFAULT_WORKTREE_QUARANTINE_DAYS);
-}
-
-/** Setting, then `TOPICS_WORKTREE_ABANDON_DAYS` (the old knob), then 7. */
-export function resolveWorktreeAbandonDays(s = getAppSettings(), env: NodeJS.ProcessEnv = process.env): number {
-  if (s.worktreeAbandonDays != null) {
-    return clampInto(s.worktreeAbandonDays, WORKTREE_ABANDON_DAYS_RANGE, DEFAULT_WORKTREE_ABANDON_DAYS);
-  }
-  const fromEnv = env.TOPICS_WORKTREE_ABANDON_DAYS;
-  if (fromEnv != null && fromEnv.trim() !== "" && Number.isFinite(Number(fromEnv))) {
-    return clampInto(Number(fromEnv), WORKTREE_ABANDON_DAYS_RANGE, DEFAULT_WORKTREE_ABANDON_DAYS);
-  }
-  return DEFAULT_WORKTREE_ABANDON_DAYS;
-}
-
-/**
- * The worktree hooks of the Claude sessions Topics launches. Unlike `gcForeign`
- * the default is ON: the hook only decides WHERE a worktree is born (under the
- * root, where the cleanup sees it, instead of inside the project's checkout),
- * removes nothing it did not archive, and still creates the worktree when the
- * server is down. Only an explicit `off` turns it off.
- */
-export function resolveClaudeWorktreeHooks(s = getAppSettings()): ClaudeWorktreeHookMode {
-  const raw = (s.claudeWorktreeHooks ?? "").trim().toLowerCase();
-  return (CLAUDE_WORKTREE_HOOK_MODES as readonly string[]).includes(raw) ? (raw as ClaudeWorktreeHookMode) : DEFAULT_CLAUDE_WORKTREE_HOOK_MODE;
-}
 
 /**
  * The model that overrides a sub-agent's profile when it is spawned inside a
@@ -803,3 +734,6 @@ export function resolveTaskSubagentModel(s = getAppSettings()): string | null {
   if (!raw) return null;
   return (SUBAGENT_MODELS as readonly string[]).includes(raw.toLowerCase()) ? raw.toLowerCase() : null;
 }
+
+// The worktree, owner-name, ask-class and command-cap resolvers live in their own module.
+export * from "./app-settings-worktree";

@@ -7,7 +7,8 @@ import { releaseLock } from "../services/daemon-state";
 import { giroIdleGc, IDLE_GC_EVERY_MS } from "../lib/idle-gc";
 import { runIncrementalVacuum, INCREMENTAL_VACUUM_EVERY_MS } from "../lib/db-incremental-vacuum";
 import { createKeepAwake } from "../services/keep-awake";
-import { resolveKeepAwakeEnabled } from "../services/app-settings";
+import { resolveKeepAwakeEnabled, resolvePreJobAwakeMinutes, resolveScheduleWakeEnabled } from "../services/app-settings";
+import { createWakeScheduler, nextDueInstant, shouldHoldForJob } from "../services/power-schedule";
 import { readSelfMemory, startLoopLagSampler } from "../lib/loop-lag-sampler";
 import { startHeapCensus } from "../lib/heap-census";
 import { disconnectBridge } from "../routes/terminal";
@@ -97,12 +98,26 @@ export function bootTimersShutdown(scope: AfterRelay) {
   const keepAwake = createKeepAwake({
     enabled: () => resolveKeepAwakeEnabled(),
     working: async () => (await whatIsStillWorking()).working,
+    // Opt-in lead time before a scheduled job (0 = off, the default).
+    dueSoon: () => {
+      const lead = resolvePreJobAwakeMinutes();
+      if (lead === 0) return false;
+      const now = new Date();
+      return shouldHoldForJob(nextDueInstant(ctx.db, now), now, lead);
+    },
+    log: (line) => console.log(line),
+  });
+  // Opt-in one-shot pmset wake before the next scheduled job (macOS, sudo -n only).
+  const wakeScheduler = createWakeScheduler({
+    enabled: () => resolveScheduleWakeEnabled(),
+    leadMinutes: () => resolvePreJobAwakeMinutes(),
+    nextDue: (now) => nextDueInstant(ctx.db, now),
     log: (line) => console.log(line),
   });
   // Every 30 s, not 5: each tick runs the whole `whatIsStillWorking` census
   // (profiled 2026-12-04 at ~7% of a core on an idle server at 5 s), and the
   // Mac's idle sleep is measured in minutes, so 30 s of lag costs nothing.
-  const keepAwakeTimer = setInterval(() => { void keepAwake.tick(); }, 30_000);
+  const keepAwakeTimer = setInterval(() => { void keepAwake.tick(); void wakeScheduler.tick(); }, 30_000);
   keepAwakeTimer.unref?.();
 
 

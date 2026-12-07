@@ -19,6 +19,7 @@ import { LOG_LEVELS, readEngineLog, type LogLevel } from "../system/engine-log";
 import { readConsistency } from "../system/consistency-read";
 import { collectHealth, HEALTH_PROBLEM_TYPES, type HealthAgentInput, type HealthInput } from "../system/health";
 import type { AppContext, RouteHandler } from "../types";
+import { currentWakeStatus } from "../services/power-schedule";
 
 const BASE_SOUL = join(import.meta.dir, "..", "agents", "base", "SOUL.md");
 
@@ -69,6 +70,8 @@ export function createSystemHealthRouter(ctx: Pick<AppContext, "json" | "db">): 
         level: LOG_LEVELS.includes(level as LogLevel) ? (level as LogLevel) : undefined,
       }));
     }
+    // Scheduled wake state: whether it is on, the wake set, and why it cannot be set.
+    if (pathname === "/api/system/power") return ctx.json({ scheduleWake: currentWakeStatus() });
     if (pathname !== "/api/system/agents-health") return null;
     const home = registryHome();
     const records = readAgents(home, expandTilde);

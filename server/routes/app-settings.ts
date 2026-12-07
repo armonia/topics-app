@@ -13,7 +13,10 @@ import { clampBrowserStoreReapDays } from "../../shared/browser-store-reap";
 import { OUTPUT_LANGUAGES, DISCORD_DETAIL_LEVELS, AGENT_RUNTIMES } from "../../shared/types";
 import { normalizeWorktreeRoot, worktreeRootRefusal, type WorktreeRootRefusal } from "../lib/worktree-root-setting";
 import { normalizeTimeZone } from "../lib/device-time-zone";
+import { normalizePreJobAwakeMinutes } from "../services/power-schedule";
+import { normalizeMachineHealthSetting } from "../lib/machine-health-settings";
 import { SUBAGENT_MODELS } from "../lib/subagent-launch";
+import { normalizeProcessReaperSetting } from "../lib/process-reaper";
 import { hasRootSentinel } from "../services/worktree-root-ledger";
 import { defaultWorktreeRootDir } from "../services/worktree-root";
 import { readdirSync } from "node:fs";
@@ -150,6 +153,10 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   turnCheckpointsEnabled: { kind: "bool" },
   // Keep the computer awake while an agent works. `null` = on (the default).
   keepAwakeEnabled: { kind: "bool" },
+  // Lead time before a scheduled job, in minutes. `null` = 0 = off.
+  preJobAwakeMinutes: { kind: "int", clamp: normalizePreJobAwakeMinutes },
+  // One-shot pmset wake before the next scheduled job (macOS). `null` = off.
+  scheduleWakeEnabled: { kind: "bool" },
   // The calendar (card aa641133). The switch and the address are two settings
   // on purpose: turning the sync off must not throw away the URL, or every
   // pause costs a trip back to the calendar provider to copy the secret
@@ -221,6 +228,11 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   // 0 = never: a finished subject without a question stays lit until seen.
   finishedSeenAfterHours: { kind: "int", clamp: (n) => Math.min(Math.max(Math.floor(n), 0), 24 * 365) },
   finishedSessionPhrases: { kind: "string", normalize: (raw) => { const l = raw.split(/[\n,]/).map((p) => p.trim()).filter(Boolean); return l.length ? l.join("\n") : null; } },
+  // Opt-in machine health (memory history, backup check): cleaned before it is written, all off = null.
+  machineHealth: { kind: "string", normalize: normalizeMachineHealthSetting },
+  // The opt-in process reaper: a JSON object stored in its cleaned form, so a
+  // malformed field is replaced by its default instead of reaching the rule.
+  processReaper: { kind: "string", normalize: normalizeProcessReaperSetting },
   reservedAskClasses: { kind: "string", normalize: (raw) => { const l = parseReservedAskClasses(raw); return l.length ? JSON.stringify(l) : null; } },
 };
 

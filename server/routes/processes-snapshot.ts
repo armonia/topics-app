@@ -80,6 +80,14 @@ export function listSessionOwnedProcesses(): { sessionKey: string; pid: number }
   return out;
 }
 
+/** Pids of every running entry of the registry, whoever started it: the process reaper never signals these trees. */
+export function listRunningScriptPids(): number[] {
+  loadProcessRegistry();
+  const out: number[] = [];
+  for (const sp of runningScripts.values()) if (sp.status === "running" && sp.pid) out.push(sp.pid);
+  return out;
+}
+
 /** Pids of the running scripts no session owns: a project's dev server, a build somebody started from the UI. */
 export function listUnownedScriptPids(): number[] {
   loadProcessRegistry();

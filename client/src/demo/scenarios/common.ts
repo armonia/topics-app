@@ -85,12 +85,12 @@ export function appSettings(): AppSettingsWire {
       openaiMaxTokens: null, codexModel: null, codexReasoningEffort: null, museModel: null,
       claudeCodePermissionMode: null, codexApprovalMode: null, claudeCodeEnabled: null,
       outputLanguage: null, discordPresenceEnabled: null, discordDetailLevel: null, agentRuntime: null,
-      profilePublishCost: null, profileShareToken: null, turnCheckpointsEnabled: null, keepAwakeEnabled: null,
+      profilePublishCost: null, profileShareToken: null, turnCheckpointsEnabled: null, keepAwakeEnabled: null, preJobAwakeMinutes: null, scheduleWakeEnabled: null,
       calendarEnabled: null, calendarFeedUrl: null, calendarRefreshMinutes: null,
       calendarHorizonDays: null, browserStoreCacheReapEnabled: null, browserStoreReapEnabled: null,
       browserStoreReapAfterDays: null, firstRunDoneAt: "2026-01-01T00:00:00.000Z",  securityAlertsProjectId: null, topicsCheck: null, scheduledDelivery: null, mailboxes: null,
       worktreeRoot: null, worktreeMaxPerProject: null, worktreeDiskFloorGb: null, cargoTargetMode: null, gcForeign: null, worktreeAbandonDays: null, claudeWorktreeHooks: null, worktreeQuarantineDays: null, commandMaxMinutes: null, timeZone: null, productionCheckout: null, taskSubagentModel: null, quotaDefaultLimit: null, quotaDefaultUnit: null, ownerNames: null, reservedAskClasses: null, dockCount: null, finishedSeenAfterHours: null,
-      finishedSessionPhrases: null,
+      finishedSessionPhrases: null, machineHealth: null,
     },
   };
 }

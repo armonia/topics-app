@@ -94,6 +94,15 @@ export const PROJECT_WORDS = new Set([
   "offload",
   // resync: the standard networking short form of "resynchronize", the catch-up phase after a reconnect (`client/src/lib/connectionProgress.ts`, CONNECTION-PROGRESS-01).
   "resync",
+  // meminfo, swapins: /proc/meminfo and the kernel swap-in counter, read by the memory history (`server/lib/memory-history.ts`, card 83439716).
+  "meminfo",
+  "swapins",
+  // plist, pmset: the macOS property-list format of LaunchAgents and its power-management CLI (`server/lib/machine-health-probes.ts`, `server/services/power-schedule.ts`).
+  "plist",
+  "pmset",
+  // sigterm, uid: the POSIX termination signal and user id, read by the health probes and the process reaper (`server/lib/process-reaper.ts`).
+  "sigterm",
+  "uid",
   // fseventsd: the macOS file-events daemon whose recorder alarm trims the agent seats (card c20661ce).
   "fseventsd",
   // nfd: Unicode Normalization Form D, the decomposed form a file name takes on macOS (`server/lib/primary-switch-files-citations.test.ts`).

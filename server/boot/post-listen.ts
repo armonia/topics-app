@@ -20,6 +20,12 @@ import { listTerminalSessionSnapshot, parkOrphanSessions } from "../routes/termi
 import { startExternalLimitResume } from "./external-limit-resume";
 import { startProjectQuotaSweep } from "./project-quota-sweep-start";
 import { bootProductionRelease } from "./production-release-wiring";
+import { startProcessReaper } from "../services/process-reaper";
+import { parseProcessReaperSettings } from "../lib/process-reaper";
+import { getAppSettings } from "../services/app-settings";
+import { listRunningScriptPids } from "../routes/processes-snapshot";
+import { getFleetSessionRefs } from "../routes/terminal-queries";
+import { getListeningPorts } from "../lib/listening-ports";
 import type { AfterRelay } from "./scope";
 
 export function bootPostListen(scope: AfterRelay) {
@@ -169,6 +175,16 @@ export function bootPostListen(scope: AfterRelay) {
     runPlannerStats();
     setInterval(runPlannerStats, 24 * 60 * 60_000).unref?.();
   }, 60_000).unref?.();
+
+  // The opt-in reaper of leftover and runaway processes, every 5 minutes. Off
+  // unless turned on in Settings; the settings are read on every pass, so the
+  // switch works without a restart. Topics' own trees are always shielded.
+  startProcessReaper({
+    settings: () => parseProcessReaperSettings(getAppSettings().processReaper),
+    trackedPids: () => [...listRunningScriptPids(), ...getFleetSessionRefs().map((r) => r.pid)],
+    protectedPorts: () => [server.port ?? PORT],
+    listeners: () => getListeningPorts(),
+  });
 
   // Project daily limits: opens pauses and tells every window, the bell and the owner channel.
   startProjectQuotaSweep(ctx, `${proto}://localhost:${server.port ?? PORT}`);
