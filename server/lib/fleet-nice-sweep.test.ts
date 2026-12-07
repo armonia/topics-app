@@ -1,3 +1,4 @@
+/** @covers KANBAN-78 */
 import { describe, expect, test } from "bun:test";
 import { parseNiceTable, pidsToDemote, sweepFleetNice } from "./fleet-nice-sweep";
 
