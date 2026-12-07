@@ -1,3 +1,6 @@
+/**
+ * @covers SCHED-04
+ */
 import { describe, expect, test } from "bun:test";
 import { collectSections, parseSections } from "./brief-sections";
 
