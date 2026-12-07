@@ -5,6 +5,8 @@
  */
 import { readFile, readdir, stat } from "node:fs/promises";
 import { spawnBounded } from "./bounded-spawn";
+import { getAppSettings } from "../services/app-settings";
+import { parseMachineHealthSettings } from "./machine-health-settings";
 import { PROBE_TIMEOUT_MS, type ProbeEnv, type RunResult, type Runner } from "./machine-security";
 
 export const runBounded: Runner = async (argv, timeoutMs = PROBE_TIMEOUT_MS) => {
@@ -29,5 +31,7 @@ export function createLocalProbeEnv(appDataDir: string): ProbeEnv {
     mtimeMs: async (path) => { try { return (await stat(path)).mtimeMs; } catch { return null; } },
     appDataDir,
     now: Date.now,
+    // Re-read on every probe: turning a feature on or off needs no restart.
+    machineHealth: parseMachineHealthSettings(getAppSettings().machineHealth),
   };
 }
