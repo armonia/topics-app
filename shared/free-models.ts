@@ -102,7 +102,10 @@ export function freeRouteVerdict(input: FreeRouteInput): FreeRouteVerdict {
   }
   const body = `${input.text}\n${input.description ?? ''}`;
   for (const [re, label] of FORBIDDEN) if (re.test(body)) return { free: false, reason: label };
-  for (const [re, label] of MECHANICAL) if (re.test(body)) return { free: true, reason: label };
+  // Mechanical is read on the title alone: descriptions mention docs, tests
+  // and comments on nearly every card, and read whole they made a debugging
+  // card look like a docs card (measured on 1500 closed cards, 07/12).
+  for (const [re, label] of MECHANICAL) if (re.test(input.text)) return { free: true, reason: label };
   return { free: false, reason: 'non è una card meccanica' };
 }
 
