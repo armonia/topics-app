@@ -231,7 +231,10 @@ describe("a stop the machine wanted ends as on main, and is not the person's", (
       );
 
     const free = await chatWith("topic:card-none", cut("topic:card-none"));
-    expect(await free.resentAfterRestart()).toEqual(["Envelope della card"]);
+    // The cut had already worked (a tool call), so the resume is the short continuation note, not the envelope again.
+    const [resent, ...rest] = await free.resentAfterRestart();
+    expect(rest).toEqual([]);
+    expect(resent).toStartWith("[Topics] Your previous turn was cut by an error");
 
     for (const [status, archived] of [["done", 0], ["review", 1], ["done", 1]] as const) {
       const sk = `topic:card-${status}-${archived}`;
@@ -245,7 +248,9 @@ describe("a stop the machine wanted ends as on main, and is not the person's", (
       const sk = `topic:card-live-${status}`;
       const c = await chatWith(sk, cut(sk));
       bindCard(c, sk, status, 0);
-      expect(await c.resentAfterRestart()).toEqual(["Envelope della card"]);
+      const [live, ...more] = await c.resentAfterRestart();
+      expect(more).toEqual([]);
+      expect(live).toStartWith("[Topics] Your previous turn was cut by an error");
     }
   });
 
