@@ -2,6 +2,31 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.80 — 2026-12-07
+
+### Correzioni
+- **checks** · mount the swap floor through one builder so the boot window cannot be dropped silently (#2646)
+
+### Sotto il cofano
+- **e2e** · aggiorna durate shard dal nightly del 2026-12-07 [skip ci]
+- Test del lancio vero del delegate dal route di spawn: il preambolo di lavoro diretto arriva al figlio (#2645)
+- Test del cablaggio: le card specchiate nascono con publishedOnly sul lancio singolo e sul fan-out (#2647)
+- topics/regal-spruce (card c6d45542) (#2631)
+- idempotent installer with dry-run diff and missing hook target check (#2628)
+- topics/sparkling-ballad (card d7624d12) (#2632)
+- ci: il job gates della CI rigiocato in locale prima del push (#2637)
+- topics/weary-mile (card 648a1468) (#2644)
+- topics/sepia-chimney (card ff8fc348) (#2641)
+- topics/slender-dwelling (card 448b4c40) (#2643)
+- topics/loyal-chimney (card 99359f2d) (#2615)
+- Sonda heap: una finestra aperta prende l'armamento senza ricarico (#2648)
+- topics/latent-crayon (card 4b693feb) (#2599)
+- topics/helpful-amber (card 71910df1) (#2607)
+- topics/lacquered-zircon (card 80296b19) (#2603)
+- Test istanza: la regola temp-hygiene è per macchina, non viaggia nel cambio primario
+- node-disk-guard: tieni le revisioni Playwright chieste dai pacchetti (#2658)
+- Governatore CI: sveglia il runner che ha un job in coda su GitHub (#2661)
+
 ## 2.5.79 — 2026-12-07
 
 ### Sotto il cofano
