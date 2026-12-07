@@ -1,5 +1,59 @@
 [
   {
+    "version": "2.5.76",
+    "date": "2026-12-07",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Ponte Mac→cloud (senza esporre il Mac) e cloud prima di default (#2597)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "le card che citano un repo compagno lo clonano come seconda source (#2604)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.75",
+    "date": "2026-12-06",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "un pesante in volo e la board claude-code:auto non tengono più le card lontane dal cloud (#2589)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Sonda heap: dopo un rilancio rapido la nuova finestra riprova a prendere la corsa",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test della ripresa: dichiara il requisito che copre",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Riavvio senza perdite: corse e consegne dei nodi, avvio più corto, comandi che conoscono la chat (#2438)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.74",
     "date": "2026-12-06",
     "sections": {
@@ -8,7 +62,34 @@
       "perf": [],
       "internal": [
         {
+          "it": "Audit atterraggio: storia intera per gli squash e opzione topics.publishMain per origin non pubblici",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Test del land: la PR del caso deadline ha la CI verde",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "identità git esplicita per la CI",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Cloud node seats measured and managed by Topics itself",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "identità git esplicita e filler via fast-import",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Drop unused type export",
           "en": "",
           "scope": null
         }
@@ -93,6 +174,11 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Sonda heap: una corsa lunga sopravvive al riavvio dell'app e non si ferma in silenzio",
+          "en": "",
+          "scope": null
         },
         {
           "it": "se origin/main è avanti si fonde nel main locale e si ritenta il push (conflitto: abort e file nominati)",

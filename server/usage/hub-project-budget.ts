@@ -12,6 +12,14 @@
  *   to its 429. The snapshot is read at most once a minute, the gate itself
  *   stays synchronous. FAIL OPEN: no hub, no snapshot or one older than
  *   {@link SNAPSHOT_MAX_AGE_MS} blocks nobody.
+ * - THE DEFAULT CAP. A project the hub measures but gives no `budgetPct`
+ *   gets {@link DEFAULT_WEEKLY_BUDGET}: 10% of the week, 3% at low priority
+ *   (decided 06/12). The hub's settings may carry their own
+ *   `defaults: { budgetPct, lowBudgetPct }`; a project's own `budgetPct` wins.
+ * - THE ANSWERS. When the brake fires it proposes three things, the same in
+ *   the refusal text and in the UI strip: continue this time (one pass),
+ *   raise the cap to X% until the week turns, or leave it stopped. They live
+ *   in `hub_budget_overrides` and act on the next gate, no restart.
  * - THE DEFAULT OF A CHAT PROJECT. A project born from `create_project` in a
  *   chat that is not a board card starts on the hub at low priority with a
  *   small budget ({@link CHAT_PROJECT_DEFAULTS}). A project the hub already
@@ -25,6 +33,8 @@ import { boardTaskForSession } from "../services/agent-census";
 
 export interface HubBudgetedProject {
   name: string;
+  /** "set": the hub's own `budgetPct`; "default": {@link DEFAULT_WEEKLY_BUDGET}. */
+  budgetSource?: "set" | "default";
   /** Substrings of the folder written like Claude Code's project dirs (hub `matchBudget`). */
   match: string[];
   budgetPct: number;
@@ -39,6 +49,9 @@ const FRESH_MS = 60_000;
 /** An old snapshot is no longer a fact: past this the brake opens until the hub answers again. */
 export const SNAPSHOT_MAX_AGE_MS = 15 * 60_000;
 const TIMEOUT_MS = 2_000;
+
+/** The cap of a project with no `budgetPct` of its own, in percent of the Claude week (decided 06/12). */
+export const DEFAULT_WEEKLY_BUDGET = { budgetPct: 10, lowBudgetPct: 3 } as const;
 
 /** A project a chat creates on the fly: low priority, 5% of the week (decided 03/12). */
 export const CHAT_PROJECT_DEFAULTS = { priority: "bassa", budgetPct: 5 } as const;
@@ -64,28 +77,41 @@ const num = (v: unknown): number | null => {
   return typeof n === "number" && Number.isFinite(n) ? n : null;
 };
 
-/** The budgeted projects out of `/api/project-settings` and their share out of `/api/live`. */
+/**
+ * Every project the hub knows, out of `/api/project-settings`, with its share
+ * out of `/api/live`. A project with no `budgetPct` gets the default cap
+ * (low priority: the low one); one only `/api/live` knows gets it too.
+ */
 export function parseHubBudgets(settings: unknown, live: unknown): HubBudgetedProject[] {
-  const projects = (settings as { projects?: unknown } | null)?.projects;
-  if (!projects || typeof projects !== "object") return [];
+  const doc = settings as { projects?: unknown; defaults?: { budgetPct?: unknown; lowBudgetPct?: unknown } } | null;
+  const projects = doc?.projects && typeof doc.projects === "object" ? doc.projects as Record<string, unknown> : {};
+  const normal = num(doc?.defaults?.budgetPct) ?? DEFAULT_WEEKLY_BUDGET.budgetPct;
+  const low = num(doc?.defaults?.lowBudgetPct) ?? DEFAULT_WEEKLY_BUDGET.lowBudgetPct;
   const liveRows = (live as { projects?: unknown } | null)?.projects;
-  const share = new Map<string, number>();
+  const share = new Map<string, { claude: number; priority: unknown }>();
   if (Array.isArray(liveRows)) {
     for (const r of liveRows) {
       const name = (r as { name?: unknown })?.name;
       const claude = num((r as { claude?: unknown })?.claude);
-      if (typeof name === "string" && claude != null) share.set(name, claude);
+      if (typeof name === "string" && claude != null) share.set(name, { claude, priority: (r as { priority?: unknown }).priority });
     }
   }
   const out: HubBudgetedProject[] = [];
-  for (const [name, raw] of Object.entries(projects as Record<string, unknown>)) {
-    const b = raw as { budgetPct?: unknown; match?: unknown } | null;
-    const budgetPct = num(b?.budgetPct);
-    if (budgetPct == null || budgetPct <= 0) continue;
+  const add = (name: string, raw: unknown) => {
+    const b = raw as { budgetPct?: unknown; match?: unknown; priority?: unknown } | null;
+    const own = num(b?.budgetPct);
+    const priority = b?.priority ?? share.get(name)?.priority;
+    const budgetPct = own != null && own > 0 ? own : priority === "bassa" ? low : normal;
+    if (budgetPct <= 0) return;
     const rawMatch: unknown = b?.match;
     const match = Array.isArray(rawMatch) ? rawMatch.filter((m): m is string => typeof m === "string" && m.length > 0) : [];
-    out.push({ name, match: match.length ? match : [name], budgetPct, claudePct: share.get(name) ?? 0 });
-  }
+    out.push({
+      name, match: match.length ? match : [name], budgetPct, claudePct: share.get(name)?.claude ?? 0,
+      budgetSource: own != null && own > 0 ? "set" : "default",
+    });
+  };
+  for (const [name, raw] of Object.entries(projects)) add(name, raw);
+  for (const name of share.keys()) if (!Object.prototype.hasOwnProperty.call(projects, name)) add(name, null);
   return out;
 }
 
@@ -116,16 +142,115 @@ export async function refreshHubProjectBudget(now: number = Date.now()): Promise
 /** Claude Code names a project dir after its cwd with `/`, `\` and `.` as `-` (hub `sanitizeCwd`). */
 const asProjectDir = (folder: string): string => folder.replace(/[\\/.]/g, "-");
 
-/** The hub project of `folder` when it is at or past its weekly budget, else null (also when unknown). */
-export function weeklyBudgetOverrun(folder: string | null | undefined, now: number = Date.now()): HubBudgetedProject | null {
+/** The hub project `folder` belongs to, by the hub's `match` (also when it is under its cap). */
+export function hubProjectOfFolder(folder: string | null | undefined, now: number = Date.now()): HubBudgetedProject | null {
   if (!folder || !snapshot || now - snapshot.at > SNAPSHOT_MAX_AGE_MS) return null;
   const dir = asProjectDir(folder);
-  const p = snapshot.projects.find((x) => x.match.some((m) => dir.includes(m)));
-  return p && p.claudePct >= p.budgetPct ? p : null;
+  return snapshot.projects.find((x) => x.match.some((m) => dir.includes(m))) ?? null;
 }
 
+/** @internal The snapshot's projects, for the list the UI reads. */
+export function hubBudgetProjects(now: number = Date.now()): HubBudgetedProject[] | null {
+  return snapshot && now - snapshot.at <= SNAPSHOT_MAX_AGE_MS ? snapshot.projects : null;
+}
+
+// ---- The answers to the brake --------------------------------------------
+
+export interface BudgetOverride { raisedPct: number | null; raisedUntil: number | null; passOnce: number }
+
+function readOverride(db: Database | null | undefined, project: string): BudgetOverride | null {
+  if (!db) return null;
+  try {
+    const r = db.query("SELECT raised_pct, raised_until, pass_once FROM hub_budget_overrides WHERE project = ?").get(project) as
+      { raised_pct: number | null; raised_until: number | null; pass_once: number } | null;
+    return r ? { raisedPct: r.raised_pct, raisedUntil: r.raised_until, passOnce: r.pass_once } : null;
+  } catch { return null; }
+}
+
+function writeOverride(db: Database, project: string, o: BudgetOverride): void {
+  db.run(
+    `INSERT INTO hub_budget_overrides (project, raised_pct, raised_until, pass_once, updated_at) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(project) DO UPDATE SET raised_pct = excluded.raised_pct, raised_until = excluded.raised_until,
+       pass_once = excluded.pass_once, updated_at = excluded.updated_at`,
+    [project, o.raisedPct, o.raisedUntil, o.passOnce, new Date().toISOString()],
+  );
+}
+
+/** The cap in force for `p` now: a raise until the end of the week wins until it expires on its own. */
+export function effectiveBudgetPct(db: Database | null | undefined, p: HubBudgetedProject, now: number = Date.now()): { pct: number; raisedUntil: number | null } {
+  const o = readOverride(db, p.name);
+  if (o?.raisedPct != null && o.raisedUntil != null && now < o.raisedUntil) return { pct: o.raisedPct, raisedUntil: o.raisedUntil };
+  return { pct: p.budgetPct, raisedUntil: null };
+}
+
+/** "Continue this time": the next refused turn of `project` passes, the ones after it do not. */
+export function allowOnce(db: Database, project: string): void {
+  const o = readOverride(db, project) ?? { raisedPct: null, raisedUntil: null, passOnce: 0 };
+  writeOverride(db, project, { ...o, passOnce: o.passOnce + 1 });
+}
+
+/** "Raise the cap to `pct`% until the end of the week": expires by itself at `untilMs`. */
+export function raiseUntil(db: Database, project: string, pct: number, untilMs: number): void {
+  const o = readOverride(db, project) ?? { raisedPct: null, raisedUntil: null, passOnce: 0 };
+  writeOverride(db, project, { ...o, raisedPct: pct, raisedUntil: untilMs });
+}
+
+/** "Leave it stopped": drops any raise and pass, the cap holds. */
+export function leaveStopped(db: Database, project: string): void {
+  writeOverride(db, project, { raisedPct: null, raisedUntil: null, passOnce: 0 });
+}
+
+/** Consumes one "continue this time" pass of `project`; false when there is none. */
+export function takePass(db: Database | null | undefined, project: string): boolean {
+  if (!db) return false;
+  try {
+    const r = db.query("UPDATE hub_budget_overrides SET pass_once = pass_once - 1 WHERE project = ? AND pass_once > 0 RETURNING pass_once").get(project);
+    return !!r;
+  } catch { return false; }
+}
+
+/** The end of the Claude week: the hub's pool start plus seven days, or next Monday 00:00 local when unknown. */
+export async function weekEndMs(now: number = Date.now()): Promise<number> {
+  const b = source?.base();
+  if (source && b) {
+    try {
+      const doc = await getJson(b, "projects", source.fetchImpl ?? fetch) as { pool?: { sinceMs?: unknown } } | null;
+      const since = num(doc?.pool?.sinceMs);
+      if (since != null) {
+        let end = since + 7 * 86_400_000;
+        while (end <= now) end += 7 * 86_400_000;
+        return end;
+      }
+    } catch { /* fall back to the calendar week */ }
+  }
+  const d = new Date(now);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() + (((8 - d.getDay()) % 7) || 7));
+  return d.getTime();
+}
+
+/** The hub project of `folder` when it is at or past its weekly cap in force, else null (also when unknown). */
+export function weeklyBudgetOverrun(folder: string | null | undefined, now: number = Date.now(), db?: Database | null): HubBudgetedProject | null {
+  const p = hubProjectOfFolder(folder, now);
+  if (!p) return null;
+  const { pct } = effectiveBudgetPct(db, p, now);
+  return p.claudePct >= pct ? { ...p, budgetPct: pct } : null;
+}
+
+/** The suggested raise: the next step of 5 above the share already used. */
+export const suggestedRaisePct = (p: HubBudgetedProject): number => Math.min(100, Math.ceil((Math.max(p.claudePct, p.budgetPct) + 5) / 5) * 5);
+
+/** The refusal, with the three answers a person (or the agent relaying it) can give right away. */
 export function weeklyBudgetRefusal(p: HubBudgetedProject): string {
-  return `In pausa: il progetto ${p.name} ha superato il suo budget settimanale (${p.claudePct}% della settimana, budget ${p.budgetPct}%)`;
+  const name = encodeURIComponent(p.name);
+  const raise = suggestedRaisePct(p);
+  return [
+    `In pausa: il progetto ${p.name} ha superato il suo budget settimanale (${p.claudePct}% della settimana, budget ${p.budgetPct}%).`,
+    "Tre risposte, valgono subito:",
+    `- Prosegui questa volta: POST /api/usage/weekly-budgets/${name}/continue`,
+    `- Alza il tetto a ${raise}% fino a fine settimana: POST /api/usage/weekly-budgets/${name}/raise {"pct":${raise}}`,
+    `- Lascia fermo: POST /api/usage/weekly-budgets/${name}/leave`,
+  ].join("\n");
 }
 
 /**
