@@ -85,6 +85,8 @@ QUEUE_COLD_S = int(os.environ.get("CI_QUEUE_COLD_S", "600"))     # every other p
 QUEUE_HOT_DAYS = int(os.environ.get("CI_QUEUE_HOT_DAYS", "30"))
 QUEUE_STALE_S = int(os.environ.get("CI_QUEUE_STALE_S", "180"))   # an older view of the queue is not trusted: blind rules only
 QUEUE_META_S = int(os.environ.get("CI_QUEUE_META_S", "600"))     # repo list and runner labels
+QUEUE_GIVEUP_S = int(os.environ.get("CI_QUEUE_GIVEUP_S", "120"))  # an awake runner not given its job by then: the job is not for it
+QUEUE_IGNORE_S = int(os.environ.get("CI_QUEUE_IGNORE_S", "1800"))
 EXEMPT = {x.strip().replace(":", chr(64)) + ".service" for x in os.environ.get("CI_EXEMPT", "ci-runner:0").split(",")}
 LOG = os.environ.get("CI_GOV_LOG", "/var/log/ci-governor.log")
 LOADLOG = os.environ.get("CI_LOAD_LOG", "/var/log/ci-load.log")
@@ -145,6 +147,7 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
     # who took a job or was paused is no longer an admission; one pinned (writing its log right after the wake) still is
     granted &= set(awake) | set(pinned)
     free = max(free - len([u for u in awake if u in granted]), 0)
+    queue_known = wanted is not None
     covered = set(covered or ())
     wanted = [u for u in (wanted or ()) if u in stopped]
     # chi è sveglio da troppo e ha altri in attesa cede il posto (not one a queued job is waiting for)
@@ -184,7 +187,9 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
     starving = sorted([u for u in stopped if u not in cont and now - served.get(u, now) >= starve_s],
                       key=lambda u: (served.get(u, now), u))
     awake_now = len([u for u in awake if u not in stop]) + len(cont)
-    if starving and not cont and len(active) + awake_now < max_jobs:
+    # with a fresh view of the queue starvation is not guessed: a runner nobody's job waits for is not starving, and a
+    # blind admission would only be given up again for the next queued job (07/12 21:09: wake, pause, wake every 4 s)
+    if starving and not cont and not queue_known and len(active) + awake_now < max_jobs:
         cont.append(starving[0]); granted.add(starving[0])
     return stop, stuck + cont
 
@@ -197,7 +202,7 @@ def wake_on_data(nbytes, since_pause, probes, probe_window=PROBE_WINDOW, probe_m
     return nbytes >= real_min or (since_pause <= probe_window and probes < probe_max)
 
 
-def match_queue(jobs, runners, ident, absorbed=()):
+def match_queue(jobs, runners, ident, absorbed=(), by_unit=None):
     """Which runner each job queued on GitHub is waiting for. jobs: [(repo, labels, private)] oldest first, repo
     "owner/name" and labels lowercase. runners: {unit: {"worker", "stopped"}} with a Listener (exempt ones too: they take
     jobs as well). ident: {unit: (scope, labels)}, scope "org" (any private repo of the org: the Default group refuses
@@ -205,15 +210,17 @@ def match_queue(jobs, runners, ident, absorbed=()):
     an idle awake one if there is one (GitHub gives it the job by itself), else a paused one, one runner per job.
     absorbed: units whose job started after the view was taken; each one consumes the first job it could have run, or that
     job, already gone from GitHub, would wake a second runner for nothing.
+    A job may carry its GitHub id as a 4th item; `by_unit` (dict, filled here) then says which job each unit was given.
     Returns (wanted, covered): wanted = paused units to wake, in job order; covered = awake idle units a job waits for."""
     taken, wanted, covered = set(), [], set()
     fits = lambda u, repo, labels, private: u in ident and (ident[u][0] == repo or (ident[u][0] == "org" and private)) and labels <= ident[u][1]
     jobs = list(jobs)
     for u in absorbed:
-        i = next((k for k, (repo, labels, private) in enumerate(jobs) if fits(u, repo, labels, private)), None)
+        i = next((k for k, job in enumerate(jobs) if fits(u, *job[:3])), None)
         if i is not None:
             jobs.pop(i)
-    for repo, labels, private in jobs:
+    for job in jobs:
+        repo, labels, private = job[:3]
         cands = sorted(u for u in ident if u in runners and u not in taken and not runners[u]["worker"]
                        and fits(u, repo, labels, private))
         awake = [u for u in cands if not runners[u]["stopped"]]
@@ -222,6 +229,8 @@ def match_queue(jobs, runners, ident, absorbed=()):
             continue
         taken.add(pick)
         (covered.add(pick) if awake else wanted.append(pick))
+        if by_unit is not None and len(job) > 3:
+            by_unit[pick] = job[3]
     return wanted, covered
 
 
@@ -301,9 +310,9 @@ class QueueWatch(threading.Thread):
         for path in [f"/orgs/{self.org}/actions/runners?per_page=100"] + [f"/repos/{r}/actions/runners?per_page=100" for r in sorted(self.extra_repos)]:
             for page in self.get(path):
                 for rn in (page or {}).get("runners", []):
-                    # a runner registered with --no-default-labels lists only its own label, yet takes
-                    # `runs-on: [self-hosted, fisso-x]` jobs (seen 07/12): self-hosted is implied
-                    labels[rn["name"]] = frozenset(x["name"].lower() for x in rn.get("labels", [])) | {"self-hosted"}
+                    # exactly the labels GitHub lists: a runner registered with --no-default-labels has no
+                    # `self-hosted`, and GitHub never gives it a `[self-hosted, fisso-x]` job (one queued 3 h, 07/12)
+                    labels[rn["name"]] = frozenset(x["name"].lower() for x in rn.get("labels", []))
         with self.lock:
             self.repos, self.labels, self.meta_at = repos, labels, now
             self.found = {k: v for k, v in self.found.items() if k in repos}
@@ -317,7 +326,7 @@ class QueueWatch(threading.Thread):
                     for jp in self.get(f"/repos/{name}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100"):
                         for j in (jp or {}).get("jobs", []):
                             if j.get("status") == "queued":
-                                jobs.append((j.get("created_at") or "", frozenset(x.lower() for x in j.get("labels", [])), info["private"]))
+                                jobs.append((j.get("created_at") or "", j.get("id"), frozenset(x.lower() for x in j.get("labels", [])), info["private"]))
         return jobs
 
     def round(self):
@@ -344,8 +353,8 @@ class QueueWatch(threading.Thread):
                 if jobs:                                 # a repo with jobs waiting stays hot for an hour
                     info["hot_until"] = max(info["hot_until"], now + 3600)
                 info["next"] = now + (QUEUE_HOT_S if info["hot_until"] > now else QUEUE_COLD_S)
-            allj = sorted((c, n, lab, pv) for n, js in self.found.items() for c, lab, pv in js)
-            self.snapshot = (now, [(n, lab, pv) for c, n, lab, pv in allj])
+            allj = sorted(((c, n, jid, lab, pv) for n, js in self.found.items() for c, jid, lab, pv in js), key=lambda x: (x[0], x[1], x[2] or 0))
+            self.snapshot = (now, [(n, lab, pv, jid) for c, n, jid, lab, pv in allj])
 
     def view(self):
         with self.lock:
@@ -386,21 +395,44 @@ def runner_repos(rs, org=GH_ORG):
     return out
 
 
-def queue_wants(watch, rs, gov, now, worker_since, stale_s=QUEUE_STALE_S):
-    """(wanted, covered, n_jobs) from the watcher's last view, or (None, None, None) when there is no fresh one."""
+def queue_wants(watch, rs, gov, now, worker_since, seen=None, ignored=None, stale_s=QUEUE_STALE_S,
+                giveup_s=QUEUE_GIVEUP_S, ignore_s=QUEUE_IGNORE_S, ident=None):
+    """(wanted, covered, n_jobs) from the watcher's last view, or (None, None, None) when there is no fresh one.
+    GIVE UP (07/12 21:09): a job queued 3 h that GitHub never handed to the awake runner it seemed to fit (its labels were
+    not really all there) made the governor wake that runner and pause another every few seconds. A job an awake runner
+    has been waiting for since more than giveup_s is ignored for ignore_s: GitHub would have given it over in ~20 s.
+    `seen` {job id: since when an awake runner waits for it} and `ignored` {job id: until when} live in the caller."""
     if watch is None:
         return None, None, None
     snap, labels = watch.view()
     if not snap or now - snap[0] > stale_s:
         return None, None, None
+    seen = {} if seen is None else seen
+    ignored = {} if ignored is None else ignored
+    for jid in [j for j, t in ignored.items() if t <= now]:
+        ignored.pop(jid)
+    jobs = [j for j in snap[1] if len(j) < 4 or j[3] not in ignored]
     live = {u: r for u, r in rs.items() if r.get("listener")}
-    ident = {u: i for u, i in ((u, runner_ident(r["listener"], labels)) for u, r in live.items()) if i}
+    if ident is None:
+        ident = {u: i for u, i in ((u, runner_ident(r["listener"], labels)) for u, r in live.items()) if i}
     absorbed = [u for u, t in worker_since.items() if t >= snap[0]]
-    wanted, covered = match_queue(snap[1], live, ident, absorbed)
-    return [u for u in wanted if u in gov], {u for u in covered if u in gov}, len(snap[1])
+    by_unit = {}
+    wanted, covered = match_queue(jobs, live, ident, absorbed, by_unit)
+    waited = {by_unit[u] for u in covered if by_unit.get(u) is not None}
+    for jid in list(seen):
+        if jid not in waited:
+            seen.pop(jid)
+    for jid in waited:
+        if now - seen.setdefault(jid, now) > giveup_s:
+            ignored[jid] = now + ignore_s
+            seen.pop(jid)
+            log(f"job {jid} in coda che nessun runner prende da {int(giveup_s)} s: ignorato per {int(ignore_s / 60)} min")
+    return [u for u in wanted if u in gov], {u for u in covered if u in gov}, len(jobs)
 
 
 def selftest():
+    global LOG
+    LOG = os.devnull                                 # a selftest run as root on the node must not write the real log
     R = lambda w, s: {"worker": w, "stopped": s}
     D = lambda *a, **k: decide(*a, max_jobs=3, load_cap=20, rotate_s=20, **k)   # indipendenti dai default di ambiente
     # 3 job in corso, tetto 3: tutti i liberi fermi
@@ -588,7 +620,7 @@ def selftest():
         "/repos/armonia/zenocms-sdk/actions/runs?status=queued&per_page=100": (200, "e4", {"workflow_runs": [{"id": 7}]}, None),
         "/repos/armonia/zenocms-sdk/actions/runs?status=in_progress&per_page=100": (200, "e5", {"workflow_runs": []}, None),
         "/repos/armonia/zenocms-sdk/actions/runs/7/jobs?filter=latest&per_page=100": (200, "e6", {"jobs": [
-            {"status": "queued", "labels": ["self-hosted", "hetzner"], "created_at": "2026-12-07T20:30:00Z"},
+            {"status": "queued", "id": 41, "labels": ["self-hosted", "hetzner"], "created_at": "2026-12-07T20:30:00Z"},
             {"status": "completed", "labels": ["self-hosted", "hetzner"], "created_at": "2026-12-07T20:29:00Z"}]}, None),
         "/repos/armonia/old/actions/runs?status=queued&per_page=100": (200, "e7", {"workflow_runs": []}, None),
         "/repos/armonia/old/actions/runs?status=in_progress&per_page=100": (200, "e8", {"workflow_runs": []}, None),
@@ -602,8 +634,8 @@ def selftest():
     w = QueueWatch("t", fetch=fake, clock=lambda: clock[0])
     w.round()
     snap, labels = w.view()
-    assert snap[1] == [("armonia/zenocms-sdk", fz({"self-hosted", "hetzner"}), True)], snap
-    assert labels == {"topics-permanent-node-org": fz({"self-hosted", "hetzner"}), "topics-permanent-node-acme-1": fz({"self-hosted", "fisso-acme"})}, labels
+    assert snap[1] == [("armonia/zenocms-sdk", fz({"self-hosted", "hetzner"}), True, 41)], snap
+    assert labels == {"topics-permanent-node-org": fz({"self-hosted", "hetzner"}), "topics-permanent-node-acme-1": fz({"fisso-acme"})}, labels
     assert "armonia/gone" not in w.repos, "archived repos are not polled"
     assert w.repos["armonia/zenocms-sdk"]["next"] == clock[0] + QUEUE_HOT_S and w.repos["armonia/old"]["next"] == clock[0] + QUEUE_COLD_S
     calls.clear(); clock[0] += QUEUE_HOT_S
@@ -621,6 +653,30 @@ def selftest():
     except RuntimeError:
         pass
     assert w.view()[0][0] == t_ok
+    # labels are exact: a runner listed with only `fisso-acme` does not take a [self-hosted, fisso-acme] job (07/12: one
+    # such job sat queued 3 h with the runner idle), so it is not woken for it
+    acme = {"m": ("armonia/acme", fz({"fisso-acme"}))}
+    assert match_queue([("armonia/acme", fz({"self-hosted", "fisso-acme"}), True, 5)], {"m": P(0, 1)}, acme) == ([], set())
+    # GIVE UP: an awake runner that GitHub does not give the job it seemed to fit: after giveup_s the job is ignored, so the
+    # runner is neither covered nor woken again for it (07/12 21:09: wake and pause every 4 s)
+    class FakeWatch:
+        def view(self):
+            return (1000, [("armonia/q", fz({"fisso-q"}), True, 77)]), {}
+    qi = {"q1": ("armonia/q", fz({"fisso-q"}))}
+    seen, ign = {}, {}
+    w1 = queue_wants(FakeWatch(), {"q1": {"listener": 1, "worker": False, "stopped": False}}, {"q1": 1}, 1010, {}, seen, ign, giveup_s=120, ident=qi)
+    assert w1 == ([], {"q1"}, 1) and seen == {77: 1010}, (w1, seen)
+    w2 = queue_wants(FakeWatch(), {"q1": {"listener": 1, "worker": False, "stopped": False}}, {"q1": 1}, 1131, {}, seen, ign, giveup_s=120, stale_s=999, ident=qi)
+    assert 77 in ign, ign
+    w3 = queue_wants(FakeWatch(), {"q1": {"listener": 1, "worker": False, "stopped": True}}, {"q1": 1}, 1140, {}, seen, ign, stale_s=999, ident=qi)
+    assert w3 == ([], set(), 0), ("ignored: nobody woken for it", w3)
+    # an old view is not trusted: the blind rules decide
+    assert queue_wants(FakeWatch(), {}, {}, 1000 + QUEUE_STALE_S + 1, {}, ident=qi) == (None, None, None)
+    # with a fresh view starvation is not guessed: a runner nobody's job waits for is not woken "per fame"
+    g = set()
+    st, co = decide({"a": P(1, 0), "z": P(0, 1)}, 30, N, {}, served={"z": N - 40 * 60}, granted=g, wanted=[], covered=set(),
+                    max_jobs=2, load_cap=24, starve_s=1200)
+    assert co == [] and not g, (st, co, g)
     # lettura dei segnali su Linux: socket con byte non letti e log del Listener appena scritto
     if os.path.exists("/proc/net/tcp"):
         import socket, tempfile
@@ -857,8 +913,8 @@ def main():
             w = QueueWatch(token, extra_repos=runner_repos(rs))
             w.round()
             snap, _ = w.view()
-            for repo, labels, private in snap[1]:
-                print(f"in coda: {repo} {sorted(labels)}")
+            for repo, labels, private, jid in snap[1]:
+                print(f"in coda: {repo} {sorted(labels)} job {jid}")
             gov = {u: r for u, r in rs.items() if u not in EXEMPT and r["listener"]}
             wanted, covered, n = queue_wants(w, rs, gov, time.time(), {})
             print(f"job in coda {n}, da svegliare {wanted}, svegli con un job in arrivo {sorted(covered)}")
@@ -874,7 +930,7 @@ def main():
     for u in rs:
         served.setdefault(u, time.time())
     log(f"avvio: tetto {MAX_JOBS} job, load1 massimo per ammetterne di nuovi {LOAD_CAP}, sveglio almeno {ROTATE_S} s, fame dopo {STARVE_S} s, esenti {sorted(EXEMPT)}")
-    watch, worker_since = None, {}
+    watch, worker_since, q_seen, q_ignored = None, {}, {}, {}
     if token:
         watch = QueueWatch(token, extra_repos=runner_repos(rs))
         watch.start()
@@ -920,7 +976,7 @@ def main():
                 worker_since.setdefault(u, now)
             else:
                 worker_since.pop(u, None)
-        wanted, covered, queued = queue_wants(watch, rs, gov, now, worker_since)
+        wanted, covered, queued = queue_wants(watch, rs, gov, now, worker_since, q_seen, q_ignored)
         stop, cont = decide(gov, load1, now, last_awake, extra=extra, served=served, granted=granted, wanted=wanted, covered=covered)
         for u in stop:
             fresh = scan().get(u)                   # ultimo sguardo prima di congelare: il job puo' essere arrivato adesso
