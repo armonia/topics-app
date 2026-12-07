@@ -54,7 +54,7 @@ export interface ReleaseDeps {
   pollMs?: number;
 }
 
-export type ReleaseOutcome =
+export type ProductionReleaseOutcome =
   | { status: "disabled" }
   | { status: "checkout-refused"; reason: string }
   | { status: "nothing-to-release" }
@@ -122,7 +122,7 @@ export interface ReleaseInput {
   publish(staging: string, publicDir: string): { broken: string | null };
 }
 
-export async function releaseToProduction(input: ReleaseInput, deps: ReleaseDeps): Promise<ReleaseOutcome> {
+export async function releaseToProduction(input: ReleaseInput, deps: ReleaseDeps): Promise<ProductionReleaseOutcome> {
   const checkout = input.checkout?.trim();
   if (!checkout) return { status: "disabled" };
   const { commit } = input;
