@@ -6,6 +6,7 @@
  * and the card's model goes back to Auto, which the free rule then keeps paid,
  * with the reason left in the thread.
  */
+import type { CheckRun } from "./review-checks";
 import { countFreeGateRejections, freeGateOutcome, isFreeTaskModel } from "../../shared/free-models";
 
 export interface FreeGateVerdict { approve: boolean; reason: string }
@@ -105,4 +106,34 @@ export function createPaidFreeGateVerifier(deps: {
     }
     return null;
   };
+}
+
+/** The delivery round's side of the gate: a no-op unless the card ran on a free model.
+ *  The verdict becomes one more check row, so a rejection reads red wherever the bar is read. */
+export async function gateFreeDelivery(args: {
+  svc: {
+    get: (taskId: string, opts?: { projectId?: string }) => { task: { id: string; text: string; description: string | null; model?: string | null }; comments: Array<{ content?: string | null }> } | null;
+    addComment: (input: { taskId: string; author: string; kind: "comment"; content: string }) => unknown;
+    update: (input: { taskId: string; actor: "agent"; by: string; patch: { model: string | null }; projectId?: string }) => unknown;
+  };
+  taskId: string;
+  projectId?: string;
+  cwd: string;
+  runs: CheckRun[];
+  verify: FreeGateVerifier;
+}): Promise<boolean> {
+  const { svc, taskId, projectId } = args;
+  const current = svc.get(taskId, { projectId });
+  if (!current || !isFreeTaskModel(current.task.model)) return true;
+  const t0 = Date.now();
+  const gate = await runFreeGate(
+    { task: current.task, comments: current.comments, checksOk: true, cwd: args.cwd },
+    {
+      verify: args.verify,
+      addComment: (content) => { svc.addComment({ taskId, author: "system", kind: "comment", content }); },
+      setModel: (model) => { svc.update({ taskId, actor: "agent", by: "system", patch: { model }, projectId }); },
+    },
+  );
+  args.runs.push({ name: "paid verifier", cmd: "free-gate", ok: gate.pass, code: gate.pass ? 0 : 1, ms: Date.now() - t0, timedOut: false, tail: gate.reason ?? "" });
+  return gate.pass;
 }

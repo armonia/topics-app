@@ -13,8 +13,7 @@ import { deliveryInterruptionCount, forgetDelivery, reviewChecksStopping, swapIn
 import { bumpPendingDeliveryRound, forgetPendingDelivery, loadPendingDeliveries, savePendingDelivery, type PendingDelivery } from "../services/pending-delivery-store";
 import { ciNotMeasured, ciRemeasurable, ciRowOfThisHead } from "../services/ci-evidence";
 import type { TasksCore, TasksLate } from "./tasks-scope";
-import { runFreeGate } from "../services/free-gate";
-import { isFreeTaskModel } from "../../shared/free-models";
+import { gateFreeDelivery } from "../services/free-gate";
 
 /** How many pre-review check runs may execute at once (see `createChecksGate`). */
 export function checksLanes(): number {
@@ -747,25 +746,8 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
         }
       }
       let ok = runs.length === checks.length && runs.every((r) => r.ok);
-      // A delivery written by a free model also needs a paid reader of its
-      // diff (server/services/free-gate.ts). Its verdict is one more row, so a
-      // rejection reads as red everywhere the bar is read.
-      if (ok && opts?.freeGateVerifier) {
-        const current = svc.get(taskId, { projectId });
-        if (current && isFreeTaskModel(current.task.model)) {
-          const t0 = Date.now();
-          const gate = await runFreeGate(
-            { task: current.task, comments: current.comments, checksOk: true, cwd: ref.cwd },
-            {
-              verify: opts.freeGateVerifier,
-              addComment: (content) => { svc.addComment({ taskId, author: "system", kind: "comment", content }); },
-              setModel: (model) => { svc.update({ taskId, actor: "agent", by: "system", patch: { model }, projectId }); },
-            },
-          );
-          runs.push({ name: "paid verifier", cmd: "free-gate", ok: gate.pass, code: gate.pass ? 0 : 1, ms: Date.now() - t0, timedOut: false, tail: gate.reason ?? "" });
-          ok = gate.pass;
-        }
-      }
+      // A free model's delivery also needs a paid reader of its diff (free-gate.ts).
+      if (ok && opts?.freeGateVerifier) ok = await gateFreeDelivery({ svc, taskId, projectId, cwd: ref.cwd, runs, verify: opts.freeGateVerifier });
       const comment = formatChecksComment(runs, { commit: ref.commit });
       const threadSummary = formatChecksThreadSummary(runs, { commit: ref.commit });
       try {
