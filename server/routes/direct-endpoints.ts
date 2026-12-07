@@ -23,6 +23,7 @@ import {
 } from "../services/direct-endpoint-store";
 import { validateDirectEndpoint, type DirectEndpointConfig } from "../../shared/direct-endpoints";
 import { OpenAICompatibleProvider } from "../providers/openai-compatible";
+import { FREE_ENDPOINT_ID } from "../../shared/free-models";
 
 /** What a client is allowed to see: everything except the secret. */
 export function publicEndpointView(
@@ -75,6 +76,21 @@ export function createDirectEndpointsRouter(deps: EndpointRouterDeps) {
         endpoints: listDirectEndpoints(stateDir).map((endpoint) =>
           publicEndpointView(endpoint, Boolean(readEndpointSecret(endpoint.id, stateDir)))),
       });
+    }
+
+    // GET /api/providers/endpoints/free-router/usage: today's free tokens per
+    // channel, read from the router (shared/free-models.ts). The client cannot
+    // reach 127.0.0.1:18791 itself from another device, so the server relays.
+    if (method === "GET" && pathname === `/api/providers/endpoints/${FREE_ENDPOINT_ID}/usage`) {
+      const endpoint = getDirectEndpoint(FREE_ENDPOINT_ID, stateDir);
+      if (!endpoint) return json({ ok: false, error: "free-router is not configured." }, 404);
+      try {
+        const res = await fetch(`${endpoint.baseUrl}/usage`, { signal: AbortSignal.timeout(5_000) });
+        if (!res.ok) return json({ ok: false, error: `free-router answered ${res.status}.` }, 502);
+        return json({ ok: true, usage: await res.json() });
+      } catch (err) {
+        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 502);
+      }
     }
 
     // POST /api/providers/endpoints/test — probe without saving.
