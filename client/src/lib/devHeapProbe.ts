@@ -45,9 +45,12 @@
 import { collectFeatureWeights } from './featureWeight';
 import { fetchProbeState, readProbeArming, readProbeSnapshot, writeProbeState } from './devProbeProtocol';
 import { DetachedTracker, observeDetached, type DetachedReport } from './detachedCensus';
+import { subscribeFrames } from './wsFrameBus';
 
 const FLAG_KEY = 'dev-heap-probe';
 const RESULT_KEY = 'dev-heap-probe-result';
+/** Spread of the claim delay when several open windows hear the same arming. */
+const LIVE_ARM_JITTER_MS = 2_000;
 
 /** Cosa un proprietario di stato dichiara di tenere. */
 export interface HeapReport {
@@ -321,6 +324,7 @@ export function initDevHeapProbe(): () => void {
   (window as unknown as { __topicsHeapSnapshot?: typeof heapSnapshot }).__topicsHeapSnapshot = heapSnapshot;
 
   let retry: ReturnType<typeof setTimeout> | null = null;
+  let active = false;
 
   const readLive = async (): Promise<[Record<string, unknown> | null, unknown]> => {
     const [flag, previous] = await Promise.all([fetchProbeState(FLAG_KEY), fetchProbeState(RESULT_KEY)]);
@@ -345,6 +349,7 @@ export function initDevHeapProbe(): () => void {
     }
     void writeProbeState(FLAG_KEY, run.flag);
     if (run.action === 'finish') return;
+    active = true;
     const tracker = new DetachedTracker();
     stopObserver = observeDetached(document.body, tracker);
     const series = run.series;
@@ -353,6 +358,7 @@ export function initDevHeapProbe(): () => void {
     let finished = false;
     const finish = (): void => {
       finished = true;
+      active = false;
       if (timer) clearInterval(timer);
       timer = null;
       stopObserver?.();
@@ -385,8 +391,26 @@ export function initDevHeapProbe(): () => void {
 
   attempt(false);
 
+  // Arming used to be read only at boot, so a flag armed while the app stayed
+  // open sat unowned until somebody reloaded (card 17fede3d: armed at 08:35,
+  // nobody took it in half an hour). A fresh arming carries no owner yet: every
+  // open window hears it, waits a random beat so they do not all claim it at
+  // once, then re-reads the live flag; whoever reads it already owned skips.
+  const stopListening = subscribeFrames(
+    (raw) => {
+      const frame = raw as { key?: unknown; value?: unknown } | null;
+      if (frame?.key !== FLAG_KEY || stopped || active) return;
+      const value = frame.value as { armed?: unknown; owner?: unknown } | null;
+      if (value?.armed !== true || value.owner !== undefined) return;
+      if (retry) clearTimeout(retry);
+      retry = setTimeout(() => attempt(true), Math.floor(Math.random() * LIVE_ARM_JITTER_MS));
+    },
+    { types: ['ui-state:updated'] },
+  );
+
   return () => {
     stopped = true;
+    stopListening();
     if (retry) {
       clearTimeout(retry);
       retry = null;

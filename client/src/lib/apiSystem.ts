@@ -293,6 +293,8 @@ export interface AppBehaviorSettings {
   commandMaxMinutes: number | null;
   /** IANA zone every time shown to the user is written in. `null` = the device's own zone. */
   timeZone: string | null;
+  /** Folder of the checkout served in production; the release after a land works there. `null` = no release. */
+  productionCheckout: string | null;
   quotaDefaultLimit: number | null;
   quotaDefaultUnit: string | null;
   /** The model every sub-agent spawned inside a board task uses instead of its
