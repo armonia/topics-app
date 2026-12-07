@@ -47,6 +47,13 @@ describe("approve of a UI card through the API", () => {
     expect((await r!.json()).code).toBe("visual_ok_missing");
     expect(svc.get(t.id)!.task.status).toBe("review");
   });
+  test("the land button is held too: 409, the card stays in review", async () => {
+    const { svc, router, t } = await setup(["client/src/x.tsx"]);
+    const r = await call(router, "POST", `/api/boards/pX/tasks/${t.id}/land`, {});
+    expect(r?.status).toBe(409);
+    expect((await r!.json()).code).toBe("visual_ok_missing");
+    expect(svc.get(t.id)!.task.status).toBe("review");
+  });
   test("held when the brief says ok a vista, even with server-only files", async () => {
     const { router, t } = await setup(["server/a.ts"], "non unire senza l'ok a vista");
     const r = await call(router, "POST", `/api/boards/pX/tasks/${t.id}/review`, { decision: "approve" });

@@ -22,7 +22,7 @@ import { answerPendingMailFromThread } from "../lib/outbound-mail-ledger";
 import { isLandActionLabel, isPublishActionLabel, projectIdForPath, TaskServiceError, UNASSIGNED_PROJECT_ID, type Task, type TaskService } from "../services/tasks";
 import { interceptBoardAction } from "../services/board-actions";
 import { gateThenLoadBeforeLand } from "../services/land-gate";
-import { visualOkHold } from "../services/visual-ok-gate";
+import { sightOkHoldOf } from "../services/visual-ok-gate";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { LandingQueue, LandingTicket } from "../services/landing-queue";
@@ -937,19 +937,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // A UI card (or one whose brief asks for a sight-ok) is not approved through the API until a person
         // wrote their ok in the thread: no header counts, any API client can send it.
         {
-          const got = svc.get(bReview.taskId, { projectId: bReview.projectId });
-          if (got && got.task.status === "review") {
-            let files: string[] | null = null;
-            // Files that cannot be read count as UI until verified: the brief alone is not enough.
-            try { files = got.task.deliveryCommit && opts?.deliveryFiles ? await opts.deliveryFiles(bReview.taskId, got.task.deliveryCommit) : null; } catch { files = got.task.deliveryCommit ? ["client/src/(unverified)"] : null; }
-            const hold = visualOkHold({
-              brief: `${got.task.text}\n${(got.task as { description?: string }).description ?? ""}`,
-              files,
-              reviewAt: got.task.reviewAt ?? null,
-              thread: got.comments ?? [],
-            });
-            if (hold) return json({ error: hold, code: "visual_ok_missing" }, 409);
-          }
+          const hold = await sightOkHoldOf(svc.get(bReview.taskId, { projectId: bReview.projectId }), bReview.taskId, opts?.deliveryFiles);
+          if (hold) return json({ error: hold, code: "visual_ok_missing" }, 409);
         }
         // A card in review with no delivery but a `prior_branch` (sent back to the queue, then returned to
         // review by hand) still holds that work: without the branch the approve skipped the CI phase and
@@ -1234,6 +1223,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // `checksRedGate`.
         const gate = await checksRedGate(bLand.projectId, bLand.taskId, landBody?.force);
         if (gate) return gate;
+        // The land button is not a weaker approve: the same sight-ok gate holds here.
+        const sightHold = await sightOkHoldOf(svc.get(bLand.taskId, { projectId: bLand.projectId }), bLand.taskId, opts?.deliveryFiles);
+        if (sightHold) return json({ error: sightHold, code: "visual_ok_missing" }, 409);
         // ── L'ORDINE È IL DIFETTO ──────────────────────────────────────────
         //
         // Qui una card in `review` veniva APPROVATA — cioè portata a `done`,

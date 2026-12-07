@@ -51,3 +51,28 @@ export function visualOkHold(args: {
   if (hasSightOk(args.reviewAt, args.thread)) return null;
   return "this card touches the interface or asks for a sight-ok: it stays in review until a person writes their ok on it";
 }
+
+interface HoldTask { status: string; text: string; description?: string | null; deliveryCommit?: string | null; reviewAt?: string | null; landIntent?: string | null }
+
+/**
+ * The hold for a card in review, reading the delivered files itself. Every path that lands a card
+ * (approve, the land button, the board action, the auto-lander) asks this one question.
+ * Files that cannot be read count as UI until verified: the brief alone is not enough.
+ */
+export async function sightOkHoldOf(
+  got: { task: HoldTask; comments?: ReadonlyArray<VisualOkComment> } | undefined | null,
+  taskId: string,
+  deliveryFiles?: (taskId: string, commit: string) => Promise<readonly string[] | null>,
+): Promise<string | null> {
+  if (!got || got.task.status !== "review") return null;
+  // A person's decision already passed this gate (a green re-delivery after a red keeps it): not asked twice.
+  if (got.task.landIntent === "human") return null;
+  let files: readonly string[] | null = null;
+  try { files = got.task.deliveryCommit && deliveryFiles ? await deliveryFiles(taskId, got.task.deliveryCommit) : null; } catch { files = got.task.deliveryCommit ? ["client/src/(unverified)"] : null; }
+  return visualOkHold({
+    brief: `${got.task.text}\n${got.task.description ?? ""}`,
+    files,
+    reviewAt: got.task.reviewAt ?? null,
+    thread: got.comments ?? [],
+  });
+}
