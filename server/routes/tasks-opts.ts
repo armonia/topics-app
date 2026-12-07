@@ -288,6 +288,8 @@ export interface TasksRouterOpts {
    * An `ok:false` does NOT undo the land (the work is on the local main): the
    * card gets `unpushed` plus a thread line, and the periodic sweep retries.
    */
+  /** Starts the release to production after a confirmed land (`late.releaseToProduction`); fire and forget, it reports in the log. Absent = none. */
+  releaseAfterLand?: (repoPath: string, commit: string) => void;
   pushMainAfterLand?: (repoPath: string) => Promise<{ ok: true; pushed: number } | { ok: false; reason: string }>;
   /**
    * Close the delivery's draft pull request and delete its branch on origin.

@@ -16,6 +16,7 @@ import { startQuotaSampler } from "../usage/quota-sampler";
 import { createOrphanCensusRunner } from "../services/orphan-census";
 import { listTerminalSessionSnapshot, parkOrphanSessions } from "../routes/terminal";
 import { startProjectQuotaSweep } from "./project-quota-sweep-start";
+import { bootProductionRelease } from "./production-release-wiring";
 import type { AfterRelay } from "./scope";
 
 export function bootPostListen(scope: AfterRelay) {
@@ -36,6 +37,9 @@ export function bootPostListen(scope: AfterRelay) {
   // Phase B · DAEMON-01: finalise state file once Bun.serve owns a port.
   // `server.port` reflects the *actual* port (Bun resolves 0 → ephemeral).
   const daemonState = writeState(server.port ?? PORT);
+
+  // The release after a land: its hook, and the end of one a restart interrupted.
+  void bootProductionRelease(scope);
 
   console.log(`[Daemon] state written → pid=${daemonState.pid} port=${daemonState.port}`);
 
