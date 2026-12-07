@@ -100,6 +100,11 @@ export interface NodeDeps {
    * lane needs the identity.
    */
   skipsGitIdentity?: (baseUrl: string) => boolean;
+  /**
+   * Cloud spending pace: a reason (words a person reads) while the cloud account burns faster than its
+   * pace and this card is not urgent, else null. Asked only for a launch on the cloud's address.
+   */
+  cloudPaceHold?: (task: Task, baseUrl: string) => string | null;
   plantBranch: (input: PlantBranchInput) => Promise<PlantBranchResult>;
   /**
    * Makes sure a card's own branch is on origin, pushing it when this checkout
@@ -298,6 +303,8 @@ export interface RemoteNodeHost {
   measureDeliveryRed?: (taskId: string) => Promise<string | null | undefined>;
   /** Wall-clock ceiling of that measure; a default of 90 minutes when unset. */
   measureCeilingMs?: number;
+  /** Why a card must wait before going to this cloud node (spending pace); null or absent = it may go. */
+  cloudPaceHold?: (task: Task, baseUrl: string) => string | null;
   /**
    * Land one of the node's own attachments under THIS machine's media, and hand
    * back the local path. `null` = could not be saved (fetch failed, nowhere to
@@ -466,6 +473,9 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     return typeof r === "string" ? r : null;
   }
 
+  /** The block of the last empty run per card (`returnEmptyNodeRunToTodo`). */
+  const emptyRunBlocks = new Map<string, string>();
+
   /**
    * The node did not answer: the card waits HERE, in the queue, and says why.
    * It NEVER falls back to a local turn - that is the whole point of choosing a
@@ -578,6 +588,12 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         task,
         `il nodo «${name}» non risponde` + (baseUrl ? " (nessun accoppiamento valido)" : " (nessun indirizzo noto)"),
       );
+      return;
+    }
+    // Over the cloud's pace: the card waits in the queue, the reason on its chip. Urgent cards never get here.
+    const paceReason = host.cloudPaceHold?.(task, baseUrl) ?? null;
+    if (paceReason) {
+      deferForSilentNode(task, paceReason, Date.now() + 30 * 60_000);
       return;
     }
     // THE BREAKER IS READ BEFORE THE HOOK. An open breaker means recent runs could not start
@@ -1375,7 +1391,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       ? !!fresh && planted.commitCount === 0
       : !branch && !report.reason && !report.dispatchError;
     if (fresh && producedNothing && await returnEmptyNodeRunToTodo(
-      { svc, releaseAndEmit, emit, log, nameOf: nodeName, deliveryLanded: host.deliveryLanded, repoPathOfTask: host.repoPathOfTask, mainIsRed: host.mainIsRed },
+      { svc, releaseAndEmit, emit, log, lastBlock: emptyRunBlocks, nameOf: nodeName, deliveryLanded: host.deliveryLanded, repoPathOfTask: host.repoPathOfTask, mainIsRed: host.mainIsRed },
       fresh, name,
     )) return;
     // Everything from here on is the verdict on the delivery, run once the pre-review bar has answered.
