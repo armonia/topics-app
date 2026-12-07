@@ -296,9 +296,9 @@ export function createCures(deps: CureDeps) {
         // A bounce is only a problem for a card that is still waiting in todo.
         if (!state || (raw.cause === "bounce" && state.task.status !== "todo")) continue;
         // A hung node is one problem for the node, however many cards sit on it.
-        // The memory floor is the machine's, not the card's: one problem per machine (queued cards carry no pin, so they share "local").
+        // The memory and the disk/RAM floors are the machine's, not the card's: one problem per machine (queued cards carry no pin, so they share "local").
         const key = raw.cause === "hung-node" && state.task.machineId ? `hung-node:${state.task.machineId}`
-          : raw.cause === "memory" ? `memory:${state.task.machineId ?? "local"}`
+          : raw.cause === "memory" || raw.cause === "resources" ? `${raw.cause}:${state.task.machineId ?? "local"}`
           : raw.key;
         if (seen.has(key)) continue;
         seen.add(key);
