@@ -17,6 +17,8 @@ import { realMainCiPort } from "../services/main-ci-watch";
 import { buildProjectCandidates, resolveProjectPath } from "../services/project-path-resolver";
 import { classifyWorktreeSource } from "../services/worktree-manager";
 import { tryGetProvider } from "../providers";
+import { createPaidFreeGateVerifier } from "../services/free-gate";
+import { isProviderHeld } from "../lib/provider-hold";
 import { startProcessDetection, stopCardCommandProcesses } from "../routes/processes";
 import { stopTopicProcessesAndPreview } from "./chat-preview";
 import { createTasksRouter, ownBranchFiles, runGitCap } from "../routes/tasks";
@@ -312,6 +314,16 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       const ref = await resolveDeliveryBranch(deliveryBranchDeps(), input.taskId).catch(() => null);
       return awaitCiEvidence({ ...input, branch: ref?.branch ?? null }, { onCiWait });
     },
+    // A delivery written by a free model is read by a paid one before review.
+    freeGateVerifier: createPaidFreeGateVerifier({
+      getProvider: (name) => tryGetProvider(name) as never,
+      isHeld: (provider) => isProviderHeld(provider),
+      diff: async (cwd) => {
+        const r = await spawnCapped(["git", "diff", `origin/${CI_BASE_BRANCH}...HEAD`], cwd);
+        return r.code === 0 ? r.out : "";
+      },
+      log: (message) => console.warn(`[free-gate] ${message}`),
+    }),
     // A round on a new branch ends the pull requests of the card's earlier rounds.
     supersedeEarlierRounds: ({ cwd, taskId }) => supersedeEarlierRounds(githubPort(), { cwd, taskId, baseBranch: CI_BASE_BRANCH }),
     // The review sweep asks whether a green card's pull request still merges into main.

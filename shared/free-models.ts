@@ -16,6 +16,9 @@
  * touches security, merges, data migrations or real people's data.
  */
 
+/** Id of the free-router endpoint in Settings (`/api/providers/endpoints`). */
+export const FREE_ENDPOINT_ID = 'free-router';
+
 /** The runtime that runs a free card: jcode over ACP, with tools. */
 export const FREE_RUNTIME = 'jcode';
 
