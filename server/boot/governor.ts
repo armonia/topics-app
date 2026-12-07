@@ -20,6 +20,7 @@ import { treeFootprintKB } from "../lib/card-memory-peaks";
 import { machineCores } from "../lib/machine-cores";
 import { createBudgetGovernor, freezableRuns, liveCheckTreeGB, setActiveBudgetGovernor, signalProcessTree } from "../services/budget-governor";
 import { createSwapBrake, killCheckTree } from "../services/review-checks-brakes";
+import { defaultNiceSweepDeps, sweepFleetNice } from "../lib/fleet-nice-sweep";
 import { getDescendantPids } from "../lib/process-tree";
 import { orphanChildSessions } from "../services/agent-census";
 import { closeSystemCycle, openSystemCycle } from "../attention/system-notices";
@@ -284,6 +285,17 @@ export function bootGovernor(scope: AfterListen) {
   const MEMSIG_EVERY_MS = 60_000;
 
   let memsigAt = 0;
+
+  // Ceiling on the children: keep every agent tree at agent priority so the
+  // server is served first under load (card d7624d12).
+  const niceSweepDeps = defaultNiceSweepDeps(() => [
+    ...getAgentPtyCliPids().map((p) => p.pid),
+    ...listSessionCliPids().map((p) => p.pid),
+  ]);
+  const niceSweepTimer = setInterval(() => {
+    void sweepFleetNice(niceSweepDeps).catch(() => { /* best-effort */ });
+  }, 20_000);
+  niceSweepTimer.unref?.();
 
   const dispatchTimer = setInterval(() => {
     void memSignal.sample().then(() => {
