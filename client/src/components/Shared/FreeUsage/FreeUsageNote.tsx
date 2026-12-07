@@ -12,7 +12,7 @@ import { freeUsageRows, type FreeUsageReport } from '../../../../../shared/free-
 
 const POLL_MS = 60_000;
 
-export function useFreeUsage(): FreeUsageReport | null {
+function useFreeUsage(): FreeUsageReport | null {
   const [report, setReport] = useState<FreeUsageReport | null>(null);
   useEffect(() => {
     let alive = true;
