@@ -80,7 +80,7 @@ describe("runner", () => {
     ]);
     const { h } = recorder();
     await new CloudSessionRunner(api).sendTurn("card-2", "fai y", h, { ...base, onPermission: async () => ({ allow: true }) });
-    const resp = (posts[1] as { events: Array<{ type: string; response: { request_id: string; response: { behavior: string } } }> }).events[0];
+    const resp = (posts[2] as { events: Array<{ type: string; response: { request_id: string; response: { behavior: string } } }> }).events[0];
     expect(resp.type).toBe("control_response");
     expect(resp.response.request_id).toBe("req_1");
     expect(resp.response.response.behavior).toBe("allow");
@@ -109,7 +109,7 @@ describe("runner", () => {
     const { h } = recorder();
     await run.sendTurn("card-4", "uno", h, base);
     await run.sendTurn("card-4", "due", h, base);
-    const msg = (posts[1] as { events: Array<{ type: string; message: { content: string } }> }).events[0];
+    const msg = (posts[2] as { events: Array<{ type: string; message: { content: string } }> }).events[0];
     expect(msg.type).toBe("user");
     expect(msg.message.content).toBe("due");
   });
