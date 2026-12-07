@@ -44,3 +44,30 @@ describe("gate", () => {
     expect(cloudPaceHoldReason(4, NOW)).toBeNull();
   });
 });
+
+describe("overflow over pace", () => {
+  test("a normal card does not go to the cloud, a priority one does", async () => {
+    const { pickOverflowMachine } = await import("../services/dispatch-overflow");
+    const cloud = { id: "c", name: "Cloud", kind: "cloud" as const, online: true };
+    const base = { cloudCredit: true, githubOrigin: true, model: null, load: () => 0 };
+    expect(pickOverflowMachine([cloud], { ...base, cloudPaced: true })).toBeNull();
+    expect(pickOverflowMachine([cloud], { ...base, cloudPaced: false })?.id).toBe("c");
+  });
+});
+
+describe("empty run with the same block", () => {
+  test("the second one becomes a question instead of a relaunch", async () => {
+    const { returnEmptyNodeRunToTodo } = await import("../services/task-dispatcher-remote-node-empty");
+    const patches: unknown[] = [];
+    const comments = [{ author: "agent", content: "Ho rifatto i controlli, la situazione è la stessa.", kind: "text" }]; // allow-italian: agent words
+    const deps = {
+      svc: { get: () => ({ comments }), update: (a: { patch: unknown }) => { patches.push(a.patch); return {}; }, addComment: () => undefined } as never,
+      releaseAndEmit: () => ({}) as never, emit: () => undefined, log: () => undefined, lastBlock: new Map<string, string>(),
+    };
+    const task = { id: "t1", machineId: "n", overflowedAt: "x", text: "x", description: null } as never;
+    await returnEmptyNodeRunToTodo(deps, task, "Cloud");
+    expect(patches.some((p) => (p as { status?: string }).status === "review")).toBe(false);
+    expect(await returnEmptyNodeRunToTodo(deps, task, "Cloud")).toBe(true);
+    expect(patches.at(-1)).toEqual({ status: "review" });
+  });
+});
