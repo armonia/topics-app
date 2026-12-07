@@ -15,6 +15,7 @@ import { existsSync } from "fs";
 import { readAgentActivity, readAgentTurns, type AgentActivityRow, type AgentTurn } from "../services/agent-activity";
 import { readChannelPlacesById } from "../services/channel-place";
 import { channelsDbPath } from "../services/channels-db-path";
+import { botFetch, queryStaleThreads } from "../services/stale-threads";
 import type { AppContext, RouteHandler } from "../types";
 
 export { channelsDbPath };
@@ -114,6 +115,19 @@ export function createAgentChannelsRouter(ctx: Pick<AppContext, "json">, path: (
     // `GET /api/agent-channels/card/<id>`: the Discord threads opened for that card, with their links.
     const card = /^\/api\/agent-channels\/card\/([\w-]+)$/.exec(pathname);
     if (card && method === "GET") return ctx.json({ threads: readCardThreads(path(), card[1]) });
+    // `GET /api/agent-channels/stale-threads?guild=<id>&maxAgeHours=<n>`: bot-owned Discord threads left idle.
+    // Token from DISCORD_BOT_TOKEN, no built-in guild: without both it answers 400 and touches nothing.
+    if (pathname === "/api/agent-channels/stale-threads" && method === "GET") {
+      const token = process.env.DISCORD_BOT_TOKEN;
+      const guild = _url.searchParams.get("guild");
+      if (!token || !guild) return ctx.json({ error: "DISCORD_BOT_TOKEN and ?guild= are required" }, 400);
+      const max = Number(_url.searchParams.get("maxAgeHours") ?? 24);
+      try {
+        return ctx.json({ stale: await queryStaleThreads(botFetch(token), guild, Date.now(), Number.isFinite(max) ? max : 24) });
+      } catch (e) {
+        return ctx.json({ error: `discord query failed: ${(e as Error).message}` }, 502);
+      }
+    }
     // `GET /api/agent-channels/places`: the server/channel/thread each chat lives in — the Agents
     // channel tree (Configure › Canali e chat) groups chats under their Discord server with it.
     if (pathname === "/api/agent-channels/places" && method === "GET") {
