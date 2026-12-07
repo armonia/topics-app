@@ -69,3 +69,12 @@ test("isFreeTaskModel", () => {
   expect(isFreeTaskModel("claude-opus-5")).toBe(false);
   expect(isFreeTaskModel(null)).toBe(false);
 });
+
+test("freeUsageRows keeps used or capped channels, busiest first", async () => {
+  const { freeUsageRows } = await import("./free-models");
+  const ch = (id: string, tokens: number, cap = false) => ({ id, requests: tokens ? 1 : 0, tokens, estimated: 0, cap: cap ? { unit: "tokens" as const, limit: 10, period: "day" } : null, remaining: cap ? 10 - tokens : null, benched: null });
+  const out = freeUsageRows({ day: "d", total_tokens: 7, channels: [ch("a", 2), ch("b", 0), ch("c", 5, true), ch("d", 0, true)] });
+  expect(out.usedTokens).toBe(7);
+  expect(out.rows.map((r) => r.id)).toEqual(["c", "a", "d"]);
+  expect(freeUsageRows(null)).toEqual({ usedTokens: 0, rows: [] });
+});

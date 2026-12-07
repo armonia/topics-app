@@ -146,3 +146,30 @@ export function freeGateOutcome(args: {
   }
   return { pass: false, comments };
 }
+
+/** One channel of free-router's GET /v1/usage. */
+export interface FreeUsageChannel {
+  id: string;
+  requests: number;
+  tokens: number;
+  estimated: number;
+  cap: { unit: 'tokens' | 'requests'; limit: number; period: string } | null;
+  remaining: number | null;
+  benched: string | null;
+}
+
+export interface FreeUsageReport {
+  day: string;
+  total_tokens: number;
+  channels: FreeUsageChannel[];
+}
+
+/** What the picker and the hub draw: today's free tokens, and the channels
+ *  worth a line (used today, or with a known cap), busiest first. */
+export function freeUsageRows(report: FreeUsageReport | null): { usedTokens: number; rows: FreeUsageChannel[] } {
+  if (!report) return { usedTokens: 0, rows: [] };
+  const rows = report.channels
+    .filter((c) => c.requests > 0 || c.cap)
+    .sort((a, b) => b.tokens - a.tokens || a.id.localeCompare(b.id));
+  return { usedTokens: report.total_tokens, rows };
+}
