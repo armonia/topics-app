@@ -1,5 +1,21 @@
 [
   {
+    "version": "2.5.77",
+    "date": "2026-12-07",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Tetti settimanali per progetto con attribuzione alla board e blocco che propone (#2594)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.76",
     "date": "2026-12-07",
     "sections": {
