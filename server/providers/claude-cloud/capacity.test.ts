@@ -5,7 +5,7 @@ import { cloudCapacity, readCloudCapacity, setCloudCapacityReader } from "./capa
 describe("cloudCapacity", () => {
   test("16 GB per live session, free seats from the measured slots", () => {
     expect(cloudCapacity({ liveSessions: 3, slots: 8, quotaLeft: 0.4 })).toEqual({
-      liveSessions: 3, gbInUse: 48, slots: 8, freeSlots: 5, gbTotal: 128, quotaLeft: 0.4, offReason: null, slotsReason: null, accounts: null,
+      liveSessions: 3, gbInUse: 48, slots: 8, freeSlots: 5, gbTotal: 128, quotaLeft: 0.4, offReason: null, slotsReason: null, accounts: null, pace: [],
     });
   });
   test("unmeasured seats stay null, never 0, and the reason of an off node rides along", () => {
