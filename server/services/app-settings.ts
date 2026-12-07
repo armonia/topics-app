@@ -162,8 +162,7 @@ export interface AppSettings {
   /** The IANA time zone every time of day shown to the user is written in. NULL =
    *  the device's own zone (`deviceTimeZone()`), which is the default that matters. */
   timeZone: string | null;
-  /** Absolute folder of the checkout this machine serves in production; the release after a land works there. NULL = no release. */
-  productionCheckout: string | null;
+  productionCheckout: string | null; // folder served in production; NULL = no release after a land
   /** The limit proposed when a person sets one for a project, written in `quotaDefaultUnit`. NULL = 10. */
   quotaDefaultLimit: number | null;
   /** `pct` | `points` | `currency`. NULL = pct (a share of the day's quota). */
@@ -227,8 +226,7 @@ const EMPTY: AppSettings = {
   claudeWorktreeHooks: null,
   worktreeQuarantineDays: null,
   commandMaxMinutes: null,
-  timeZone: null,
-  productionCheckout: null,
+  timeZone: null, productionCheckout: null,
   quotaDefaultLimit: null,
   quotaDefaultUnit: null,
   taskSubagentModel: null,
@@ -281,8 +279,7 @@ interface Row {
   claude_worktree_hooks: string | null;
   worktree_quarantine_days: number | null;
   command_max_minutes: number | null;
-  time_zone: string | null;
-  production_checkout: string | null;
+  time_zone: string | null; production_checkout: string | null;
   quota_default_limit: number | null;
   quota_default_unit: string | null;
   task_subagent_model: string | null;

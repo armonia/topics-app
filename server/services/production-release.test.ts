@@ -1,3 +1,6 @@
+/**
+ * @covers KANBAN-140
+ */
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
