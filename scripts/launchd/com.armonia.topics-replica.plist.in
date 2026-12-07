@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Continuous replica of the DB (Litestream or any tool that stays in the
+  foreground), kept alive by launchd. The command is yours: the installer takes
+  it from TOPICS_REPLICA_RUN_COMMAND, so nothing about your keys or paths lives
+  in this repo. The stop/start pair used around a primary switch
+  (TOPICS_REPLICA_STOP_COMMAND / START_COMMAND) should target this label.
+    TOPICS_REPLICA_RUN_COMMAND='litestream replicate -config ...' \
+      bun scripts/install-db-snapshot.ts --job replica
+-->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.armonia.topics-replica</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>-c</string>
+		<string>__REPLICA_COMMAND__</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>HOME</key>
+		<string>__HOME__</string>
+		<key>PATH</key>
+		<string>/usr/bin:/bin:/usr/sbin:/opt/homebrew/bin</string>
+	</dict>
+	<key>KeepAlive</key>
+	<true/>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>__LOG__</string>
+	<key>StandardErrorPath</key>
+	<string>__LOG__</string>
+</dict>
+</plist>
