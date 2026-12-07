@@ -128,6 +128,11 @@
       "perf": [],
       "internal": [
         {
+          "it": "Spec CHAT-NTOOL-08 e @covers per la guardia kill del bash nativo",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Modelli gratuiti per le card meccaniche (free-router via jcode) con cancello a pagamento (#2621)",
           "en": "",
           "scope": null
@@ -148,6 +153,11 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Guardia pkill/pgrep/killall nel Bash del motore nativo",
+          "en": "",
+          "scope": null
         },
         {
           "it": "topics/witty-lime (card 385917c5) (#2625)",
