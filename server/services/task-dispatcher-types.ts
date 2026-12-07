@@ -497,6 +497,11 @@ export interface DispatcherDeps {
    * does it have to touch files of this machine outside its repo? `null` = no
    * answer, and the text rule stands. Absent = the text rule alone.
    */
+  /**
+   * The Mac bridge (`mac-bridge.ts`), present only while it is switched on: whether it carries
+   * to the cloud what keeps a card here (its Mac files, a visual proof). `roots` = the card's repo.
+   */
+  macBridge?: { covers: (task: { text?: string | null; description?: string | null }, roots: readonly string[]) => boolean };
   classifyLocalFiles?: (task: { text: string; description?: string | null }) => Promise<boolean | null>;
   /** Does the Claude plan have credit for a cloud run? Absent = no Claude provider hold. */
   cloudCredit?: () => boolean;

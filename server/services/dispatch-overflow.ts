@@ -306,6 +306,22 @@ function declaredRequires(task: { requires?: readonly string[] | null }): readon
 /** A card whose own text asks for a visual proof (screenshots, `visual-proof.json`): a node has no browser to take it. */
 const VISUAL_PROOF_TEXT = /\bscreenshots?\b|visual[- ]proof|prova visiva|\bscreen ?shot/i; // allow-italian: the words a card is written with
 
+/** Whether the bridge, when on, can carry what keeps this card on the Mac (`mac-bridge.ts#bridgeCovers`). */
+export interface MacBridgeCheck { covers: (task: { text?: string | null; description?: string | null }) => boolean }
+
+/**
+ * An undeclared card the text rules keep on this Mac: it names the Mac's own
+ * files or asks for a visual proof. Such a card leaves only through the bridge,
+ * so only to the cloud (a paired node has neither those files nor the bridge).
+ */
+export function needsMacBridge(
+  task: { text?: string | null; description?: string | null; requires?: readonly string[] | null },
+  repo?: { root?: string | null; home?: string | null },
+): boolean {
+  if (declaredRequires(task) != null) return false;
+  return namesMacOnlyPaths(task, repo) || VISUAL_PROOF_TEXT.test(`${task.text ?? ""}\n${task.description ?? ""}`);
+}
+
 export function overflowEligible(
   task: {
     machineId: string | null;
@@ -323,12 +339,13 @@ export function overflowEligible(
   board: { dispatchOverflow?: boolean; dispatchStayLocal?: boolean },
   localMachineId: string | null,
   repo?: { root?: string | null; home?: string | null },
+  bridge?: MacBridgeCheck,
 ): boolean {
   if (board.dispatchOverflow === false || board.dispatchStayLocal) return false;
   if (task.stayLocal || task.delegated || task.planFirst) return false;
-  if (declaredRequires(task) == null && namesMacOnlyPaths(task, repo)) return false;
-  // A card that asks for a visual proof (undeclared) is never fixed to a node (a declared os:macos is already filtered by machineFitsRequires): it burned a round to say so.
-  if (declaredRequires(task) == null && VISUAL_PROOF_TEXT.test(`${task.text ?? ""}\n${task.description ?? ""}`)) return false;
+  // What would keep the card here is the Mac's own files or a visual proof: the
+  // bridge (`mac-bridge.ts`) carries both to the cloud, and only to the cloud.
+  if (needsMacBridge(task, repo) && !bridge?.covers(task)) return false;
   if (task.claudeTaskId?.startsWith(MIRROR_KEY_PREFIX)) return false;
   if ((task.deliveryUncommittedFiles ?? 0) > 0 || (task.priorUncommittedFiles ?? 0) > 0) return false;
   return task.machineId == null || (localMachineId != null && task.machineId === localMachineId);

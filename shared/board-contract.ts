@@ -331,6 +331,7 @@ export interface CheckRun {
 }
 
 /** Config di dispatch per board (riga `board_settings`). */
+export type DispatchPlacement = "cloud_first" | "mac_first";
 export interface BoardSettings {
   projectId: string;
   /**
@@ -428,6 +429,8 @@ export interface BoardSettings {
    * a single card carries as `stayLocal`.
    */
   dispatchStayLocal: boolean;
+  /** `cloud_first` (default): a free seat elsewhere wins even with this Mac free; `mac_first`: only while the Mac's floor holds. */
+  dispatchPlacement: DispatchPlacement;
   /**
    * Twice a day a cheap model sorts the backlog of this board: a card an agent
    * can do goes to todo, one that needs a person gets a question, one already
