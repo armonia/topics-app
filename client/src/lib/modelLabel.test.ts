@@ -138,9 +138,9 @@ describe('modelTriggerText: one closed format, «label · who» (revision §3.8,
 });
 
 describe('free models', () => {
-  test('say they are free, not the router id', () => {
-    expect(modelDisplayLabel('free-auto')).toBe('Gratuito (automatico)');
-    expect(modelDisplayLabel('jcode:free-auto')).toBe('Gratuito (automatico)');
-    expect(modelDisplayLabel('free-auto:nim-nemotron-ultra')).toMatch(/^Gratuito · /);
+  test('carry the router brand', () => {
+    expect(modelDisplayLabel('free-auto')).toBe('free-router · auto');
+    expect(modelDisplayLabel('jcode:free-auto')).toBe('free-router · auto');
+    expect(modelDisplayLabel('free-auto:nim-nemotron-ultra')).toMatch(/^free-router · /);
   });
 });

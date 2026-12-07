@@ -36,7 +36,7 @@ export const FREE_GATE_MAX_REJECTIONS = 2;
 /** Prefix of the thread comment that records a rejection: counting them in the
  *  thread keeps the count where the reason already lives, with no new column. */
 export const FREE_GATE_REJECT_MARK = '**Cancello gratuiti: bocciata.**';
-export const FREE_GATE_FALLBACK_MARK = '**Cancello gratuiti: torna a un modello a pagamento.**';
+export const FREE_GATE_FALLBACK_MARK = '**Cancello gratuiti: torna a un modello a pagamento.**'; // allow-italian: board notes are written in Italian like every other service comment
 
 export function isFreeModelId(model: string | null | undefined): boolean {
   if (!model) return false;
@@ -77,7 +77,7 @@ const MECHANICAL: Array<[RegExp, string]> = [
   [/\b(tradu\w*|translat\w*|traduzion\w*|i18n|l10n|lingue|locali[sz]\w*)\b/i, 'traduzione'],
   [/\b(sweep|censiment\w*|elenc[ao] (tutti|i)|trova tutti|call site|rinomin\w*|rename)\b/i, 'sweep'],
   [/\b(documentazion\w*|docs?|readme|commenti|jsdoc|changelog)\b/i, 'documentazione'],
-  [/\b(scriv\w* (i |dei )?test|test da scrivere|aggiung\w* (i |dei )?test|copertura|coverage|write tests?)\b/i, 'test da scrivere'],
+  [/\b(scriv\w* (i |dei )?test|test da scrivere|aggiung\w* (i |dei )?test|copertura|coverage|write tests?)\b/i, 'test da scrivere'], // allow-italian: the reason lands in the Italian thread
   [/\b(refactor\w*|estra[ir]\w* (in|una)|dedup\w*|pulizia del codice)\b.*\b(test (gi[aà] )?verdi|green tests?|con i test)\b/is, 'refactor con test verdi'],
   [/\b(typo|refuso|refusi|lint|formattazion\w*)\b/i, 'ritocco meccanico'],
 ];
@@ -96,7 +96,7 @@ export type FreeRouteVerdict =
 
 /** May this card run on a free model? The answer carries the reason, for the thread. */
 export function freeRouteVerdict(input: FreeRouteInput): FreeRouteVerdict {
-  if (isPrivateBoard(input.board)) return { free: false, reason: 'board privata: i gratuiti possono addestrare sui prompt' };
+  if (isPrivateBoard(input.board)) return { free: false, reason: 'board privata: i gratuiti possono addestrare sui prompt' }; // allow-italian: thread note, Italian like every service comment
   if ((input.gateRejections ?? 0) >= FREE_GATE_MAX_REJECTIONS) {
     return { free: false, reason: `il cancello ha bocciato ${input.gateRejections} volte` };
   }
@@ -106,7 +106,7 @@ export function freeRouteVerdict(input: FreeRouteInput): FreeRouteVerdict {
   // and comments on nearly every card, and read whole they made a debugging
   // card look like a docs card (measured on 1500 closed cards, 07/12).
   for (const [re, label] of MECHANICAL) if (re.test(input.text)) return { free: true, reason: label };
-  return { free: false, reason: 'non è una card meccanica' };
+  return { free: false, reason: 'non è una card meccanica' }; // allow-italian: thread note, Italian like every service comment
 }
 
 /** Rejections recorded in a thread, by the comment mark. */
@@ -135,11 +135,11 @@ export function freeGateOutcome(args: {
 }): FreeGateOutcome {
   if (!args.checksOk) return { pass: false, comments: [] };
   if (args.verifier?.approve) return { pass: true, comments: [] };
-  const reason = args.verifier?.reason?.trim() || 'il verifier a pagamento non ha risposto: senza la sua lettura non si chiude';
+  const reason = args.verifier?.reason?.trim() || 'il verifier a pagamento non ha risposto: senza la sua lettura non si chiude'; // allow-italian: thread note, Italian like every service comment
   const rejections = args.priorRejections + 1;
   const comments = [`${FREE_GATE_REJECT_MARK} (${rejections}/${FREE_GATE_MAX_REJECTIONS}) ${reason}`];
   if (rejections >= FREE_GATE_MAX_REJECTIONS) {
-    comments.push(`${FREE_GATE_FALLBACK_MARK} Due bocciature sul diff del modello gratuito. Ultimo motivo: ${reason}`);
+    comments.push(`${FREE_GATE_FALLBACK_MARK} Due bocciature sul diff del modello gratuito. Ultimo motivo: ${reason}`); // allow-italian: thread note, Italian like every service comment
     // `null` = Auto: with two rejections in the thread `freeRouteVerdict` says
     // no, so Auto can only pick a paid model.
     return { pass: false, comments, fallbackModel: null };
