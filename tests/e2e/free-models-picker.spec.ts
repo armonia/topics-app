@@ -64,6 +64,16 @@ test('the card picker names the free model and shows today\'s free tokens', asyn
     await expect(note).toContainText('48.210');
     await expect(note.getByTestId('free-usage-row')).toHaveCount(3);
     await panel.screenshot({ path: testInfo.outputPath('free-picker.png') });
+    // Visual proof for check-design-system (openspec/changes/free-models/visual-proof.json).
+    for (const width of [375, 768, 1440, 3440]) {
+      // A resize can close the popover (the phone layout swaps it for a sheet): reopen it at each width.
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/task/${task.id}`);
+      await drawer.getByTestId('task-details-toggle').click();
+      await drawer.getByTestId('task-model-chip').click();
+      await expect(panel.getByTestId('free-usage-picker')).toBeVisible();
+      await page.screenshot({ path: testInfo.outputPath(`review-${width}.jpg`), type: 'jpeg', quality: 70 });
+    }
   } finally {
     await deleteTask(request, projectId, task.id).catch(() => {});
     removeTmpDir(projectPath);
