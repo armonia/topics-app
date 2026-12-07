@@ -6286,3 +6286,12 @@ When an agent delivers to review with a question, a cheap model SHALL classify i
 - **GIVEN** five technical questions and three that belong to a person
 - **WHEN** each is classified
 - **THEN** the technical ones go back to the agent and the others stay with the person, and a classifier that always answers "person" fails the test
+
+### Requirement: KANBAN-CTX-CEILING-01 - A card agent over the context ceiling is compacted before its next turn
+
+When the context of an agent bound to a live board card exceeds the ceiling (`TOPICS_CONTEXT_CEILING_TOKENS`, default 300000, `0` = off), the session SHALL be compacted before the next turn. When compaction is not possible or fails, the turn SHALL carry a note asking the agent to hand long reads to a sub-agent.
+
+#### Scenario: session over the ceiling
+- **GIVEN** a card session whose context is above the ceiling
+- **WHEN** the next turn is about to start
+- **THEN** the session is compacted first and the context left is under half of what it was

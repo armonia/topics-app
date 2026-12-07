@@ -1,3 +1,6 @@
+/**
+ * @covers KANBAN-CTX-CEILING-01
+ */
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
