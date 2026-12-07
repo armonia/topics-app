@@ -1,5 +1,7 @@
 /**
- * The cloud's spending pace gate (card 5837be63).
+ * The cloud spending pace gate (card 5837be63).
+ *
+ * @covers KANBAN-132
  */
 import { describe, expect, test } from "bun:test";
 import { cloudPace, cloudPaceHoldReason, paceBypass } from "./cloud-pace";
