@@ -2,10 +2,18 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.76 — 2026-12-07
+
+### Sotto il cofano
+- Ponte Mac→cloud (senza esporre il Mac) e cloud prima di default (#2597)
+- le card che citano un repo compagno lo clonano come seconda source (#2604)
+
 ## 2.5.75 — 2026-12-06
 
 ### Sotto il cofano
 - un pesante in volo e la board claude-code:auto non tengono più le card lontane dal cloud (#2589)
+- Sonda heap: dopo un rilancio rapido la nuova finestra riprova a prendere la corsa
+- Test della ripresa: dichiara il requisito che copre
 - Riavvio senza perdite: corse e consegne dei nodi, avvio più corto, comandi che conoscono la chat (#2438)
 
 ## 2.5.74 — 2026-12-06
@@ -36,6 +44,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - touched sul nodo dà il verdetto vero: la copia ha il suo commit (dal manifest di offload) e «offload» è un account di servizio (#2557)
 - Agenti nativi: NODE_OPTIONS col preload dei browser nell'ambiente di ogni comando (#2549)
 - touched anche nel WSL del PC: bun si installa la prima volta, devsrv è un account di servizio (#2561)
+- Sonda heap: una corsa lunga sopravvive al riavvio dell'app e non si ferma in silenzio
 - se origin/main è avanti si fonde nel main locale e si ritenta il push (conflitto: abort e file nominati)
 
 ## 2.5.71 — 2026-12-06
