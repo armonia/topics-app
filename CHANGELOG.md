@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.77 — 2026-12-07
+
+### Sotto il cofano
+- Tetti settimanali per progetto con attribuzione alla board e blocco che propone (#2594)
+
 ## 2.5.76 — 2026-12-07
 
 ### Sotto il cofano
