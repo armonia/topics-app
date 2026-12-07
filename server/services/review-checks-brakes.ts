@@ -201,6 +201,17 @@ export const BOOT_GRACE_MS = 10 * 60_000;
 /** One release per window across rounds: the herd of 15/09 (four commands on one poll) cannot recur. */
 export const RELEASE_SPACING_MS = 120_000;
 
+/** The floor the server mounts for pre-review checks. Built here, not inline in the router, so a test can
+ *  hold the boot-window wiring: a floor without `bootedAt` silently turns the restart cure off. */
+export function serverChecksMemoryFloor(deps: {
+  held: MemoryFloor["held"]; swap: MemoryFloor["swap"]; floorGB: () => number; loadPerCore: () => number;
+  uptimeSec?: () => number; nowMs?: () => number;
+}): MemoryFloor {
+  const uptimeSec = deps.uptimeSec ?? (() => process.uptime());
+  const nowMs = deps.nowMs ?? Date.now;
+  return { held: deps.held, swap: deps.swap, floorGB: deps.floorGB, loadPerCore: deps.loadPerCore, bootedAt: () => nowMs() - uptimeSec() * 1000 };
+}
+
 export type WaitReason = "swap" | "load" | "measuring" | "room" | "spacing" | "turn";
 
 /**

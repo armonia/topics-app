@@ -12,6 +12,7 @@ import type { BundleResult, CreateRunBody, NodeRunComment, NodeRunReport } from 
 import { CloudQuotaError, createCloudSlots, isQuotaRefusal, measureCloudSlots } from "./slots";
 import { CloudApi, CloudRepoAccessError, CloudSetupError, cloudApiIsReal, type CloudEvent, type CloudSource } from "./api";
 import { isPermissionAsk } from "./events";
+import { decideCloudPermission } from "./permission-policy";
 import { cloudConfigDirs, pickDirLogin } from "./creds";
 import { runBounded } from "../../lib/bounded-spawn";
 import { runGit } from "../../lib/run-git";
@@ -572,10 +573,14 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       const comments: NodeRunComment[] = [];
       await runBridgeAsks(input.runId, run);
       if (!first && run.bridgeNotes?.length) comments.push(...run.bridgeNotes.splice(0));
-      if (!first) {
-        for (const [id, a] of run.asks) {
-          if (!a.answered) comments.push(note(`ask-${id}`, `La sessione cloud chiede il permesso per ${a.tool}: rispondi su ${link}`));
-        }
+      // Same policy as the local cards: ordinary tools are allowed at once; only what needs a
+      // person's words becomes a question in the thread (never a push on the Claude app).
+      for (const [id, a] of run.asks) {
+        if (a.answered) continue;
+        const verdict = decideCloudPermission(a.tool);
+        try { await deps.api.respondPermission(input.runId, id, verdict.allow, verdict.message, run.account); } catch { continue; }
+        a.answered = true;
+        if (verdict.needsPerson && !first) comments.push(note(`ask-${id}`, `La sessione cloud voleva chiederti qualcosa (${a.tool}): ho risposto di scegliere da sola. Guardala su ${link}`)); // allow-italian: text a person reads
       }
       if (first) return { status: "in_progress", dispatchState: "working", dispatchError: null, comments, ...EMPTY };
 
