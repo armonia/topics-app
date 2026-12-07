@@ -2607,6 +2607,8 @@ const IT: Dict = {
   'sidebar.restoreProject': 'Ripristina il progetto',
   'sidebar.closeTab': 'Chiudi',
   'sidebar.archiveRow': 'Archivia',
+  'chat.closeChat': 'Archivia la chat',
+  'chat.closeChatDone': 'Chat archiviata',
   'sidebar.undoPending': 'Annulla',
   'sidebar.archiveProject': 'Archivia il progetto',
   'sidebar.terminal.openAsProject': 'Apri come progetto',

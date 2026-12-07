@@ -1641,6 +1641,21 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     };
   }, [archiveTopic, topicsRef, closePolicyRef]);
 
+  // "Archive the chat" under a final answer that says the chat can be closed
+  // (card 36b16d40): the context menu's archive, with an Undo toast.
+  useEffect(() => {
+    const onRequested = (e: Event) => {
+      const id = (e as CustomEvent<{ topicId?: string }>).detail?.topicId;
+      const t = id ? topicsRef.current[id] : undefined;
+      if (!id || !t || t.isGlobalOrchestrator) return;
+      void archiveTopic(id, true).then((ok) => {
+        if (ok) toast.info(tr('chat.closeChatDone'), 8000, { label: tr('sidebar.undoPending'), onClick: () => { void archiveTopic(id, false); } });
+      });
+    };
+    window.addEventListener('topic-archive-requested', onRequested);
+    return () => window.removeEventListener('topic-archive-requested', onRequested);
+  }, [archiveTopic, topicsRef, toast, tr]);
+
   // A closed chat whose record falls off the bounded closed stack is archived
   // (`agedOutChats`): without it the chat had neither a closed row nor an
   // archive entry, and only search found it. Two states: the close archived it.
