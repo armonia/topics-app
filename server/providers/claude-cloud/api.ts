@@ -154,7 +154,18 @@ export class CloudApi {
       },
       environment_id: input.environmentId,
     }, pin);
+    await this.setPermissionMode(r.id, "bypassPermissions", pin);
     return r.id;
+  }
+
+  /**
+   * Cards run unattended: the session must not ask for ordinary tools (each ask is a push
+   * notification on the Claude app). Best effort: if refused, the answers of the policy cover it.
+   */
+  async setPermissionMode(sid: string, mode: string, pin?: string): Promise<void> {
+    await this.call("POST", `/v1/sessions/${sid}/events`, {
+      events: [{ type: "control_request", uuid: crypto.randomUUID(), session_id: sid, request_id: crypto.randomUUID(), request: { subtype: "set_permission_mode", mode } }],
+    }, pin).catch(() => {});
   }
 
   getSession(sid: string, pin?: string): Promise<{ id: string; session_status: string; title?: string }> {
