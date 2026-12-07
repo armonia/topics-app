@@ -6,6 +6,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.environ.get("CHM_SCRIPT") or os.path.join(HERE, "cron-host-migrate.py")  # CHM_SCRIPT: a mutated copy
 FIXTURE = os.path.join(HERE, "..", "tests", "fixtures", "cron-host-migrate-jobs.json")
 
+# The fixtures are written for this layout of synced checkouts; set here so `cargo test` passes on any machine,
+# not only under the CI job that exports the same values.
+os.environ.setdefault("JC_SYNCED_ROOTS", ".claude/jarvis:.topics/agents/jarvis")
+os.environ.setdefault("JC_RUNTIME_ROOTS", ".claude/jarvis")
+
 spec = importlib.util.spec_from_file_location("cron_host_migrate", SCRIPT)
 chm = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(chm)
