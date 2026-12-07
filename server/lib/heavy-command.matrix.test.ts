@@ -5,6 +5,7 @@
  * call each of them heavy, and keep light commands light.
  * The external harnesses (jcode, Claude Code, Codex) share the machine's own
  * guard, which lives outside this repository.
+ * @covers HOOKS-02
  */
 import { describe, expect, test } from "bun:test";
 import { isHeavyCommand } from "./heavy-command";
