@@ -22,6 +22,7 @@ import { answerPendingMailFromThread } from "../lib/outbound-mail-ledger";
 import { isLandActionLabel, isPublishActionLabel, projectIdForPath, TaskServiceError, UNASSIGNED_PROJECT_ID, type Task, type TaskService } from "../services/tasks";
 import { interceptBoardAction } from "../services/board-actions";
 import { gateThenLoadBeforeLand } from "../services/land-gate";
+import { visualOkHold } from "../services/visual-ok-gate";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { LandingQueue, LandingTicket } from "../services/landing-queue";
@@ -37,7 +38,7 @@ import { invalidateProbeCache } from "../services/url-probe-cache";
 import { staleTaskModelError, isStaleModelChange, taskModelIsCurrent } from "../services/task-model-catalog";
 import { decodeMemoryQueueRef } from "../services/dispatch-memory-reference";
 import { gateAutomationCard, isAutomationCreator } from "../services/card-dedupe";
-import { knownTopicId, resolveCreatedBy, resolveCreatedSource } from "../lib/created-by";
+import { isInterfaceRequest, knownTopicId, resolveCreatedBy, resolveCreatedSource } from "../lib/created-by";
 import { readOwnWorkflowRules, readWorkflowRules, writeWorkflowRules } from "../services/board-workflow";
 import { CI_PHASE_MODES, MAX_PERSON_PATHS, STAGE_CI, WORKFLOW_COLUMNS, parseCiPhase, parsePersonPaths, parseReviewerCovers, parseReviewerModels, parseScheduledReviewMinutes, type ReviewerModels } from "../../shared/workflow";
 import type { TasksRouterOpts, emitReviewReadyEdge } from "./tasks";
@@ -933,6 +934,23 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // "Done for me" means it goes to main. On a board with the CI phase an approval of a card whose
         // branch is not on main yet is a land: it enters the phase and closes when main confirms it.
         let cur = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task;
+        // A UI card (or one whose brief asks for a sight-ok) is not approved through the API until a person
+        // wrote their ok on it: a click in the interface is that ok by itself.
+        {
+          const got = svc.get(bReview.taskId, { projectId: bReview.projectId });
+          if (got && got.task.status === "review") {
+            let files: string[] | null = null;
+            try { files = got.task.deliveryCommit && opts?.deliveryFiles ? await opts.deliveryFiles(bReview.taskId, got.task.deliveryCommit) : null; } catch { files = null; }
+            const hold = visualOkHold({
+              brief: `${got.task.text}\n${(got.task as { description?: string }).description ?? ""}`,
+              files,
+              reviewAt: got.task.reviewAt ?? null,
+              thread: got.comments ?? [],
+              byPerson: isInterfaceRequest(req),
+            });
+            if (hold) return json({ error: hold, code: "visual_ok_missing" }, 409);
+          }
+        }
         // A card in review with no delivery but a `prior_branch` (sent back to the queue, then returned to
         // review by hand) still holds that work: without the branch the approve skipped the CI phase and
         // closed `done` with the code off main (card af67140e). Put the branch back; the capture below

@@ -19,6 +19,9 @@ import { freshDb, makeCtx, call, setCiPhaseMode } from "./tasks-test-support";
 import type { IntegrationMeasure } from "../services/integration-queue";
 import { RED_BOUNCE_NOTE } from "../services/red-bounce";
 
+// The fixture touches client/src, so a person's approval is the interface click that carries this marker.
+const PERSON = { "X-Topics-Action-Origin": "interface" };
+
 const MERGED = {
   status: "merged", commit: "a5f83e0e", branch: "topics/ci", repoPath: "/repo",
   touchedClient: false, touchedServer: true, touchedNative: false,
@@ -92,7 +95,7 @@ describe("the CI phase", () => {
     const s = await setup();
     await s.deliver();
     expect(s.read().status).toBe("review");
-    const r = (await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/review`, { decision: "approve" }))!;
+    const r = (await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/review`, { decision: "approve" }, PERSON))!;
     expect(r.status).toBe(202);
     expect(s.read()).toMatchObject({ status: "review", stage: "ci", landIntent: "human" });
     await s.settle();
@@ -106,7 +109,7 @@ describe("the CI phase", () => {
     const s = await setup();
     await s.deliver();
     verdicts = ["fail"];
-    await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/review`, { decision: "approve" });
+    await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/review`, { decision: "approve" }, PERSON);
     await s.settle();
     const bounced = svc.get(s.id)!;
     expect(bounced.task.status).toBe("in_progress");
@@ -130,7 +133,7 @@ describe("the CI phase", () => {
     const s = await setup();
     await s.deliver();
     verdicts = ["fail"];
-    await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/review`, { decision: "approve" });
+    await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/review`, { decision: "approve" }, PERSON);
     await s.settle();
     expect(s.read().landIntent).toBe("human");
     db.prepare("UPDATE tasks SET status = 'review' WHERE id = ?").run(s.id);
@@ -146,7 +149,7 @@ describe("the CI phase", () => {
     expect((await put.json()).rules).toEqual({ ciPhase: "off", personPaths: [{ pattern: "server/lib/**", why: "this board" }], scheduledReviewMinutes: 0, reviewerModels: {} });
     expect((await call(s.router, "PUT", `/api/boards/${s.projectId}/workflow`, { personPaths: "server/**" }))!.status).toBe(400);
     await s.deliver();
-    const r = (await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/review`, { decision: "approve" }))!;
+    const r = (await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/review`, { decision: "approve" }, PERSON))!;
     expect(r.status).toBe(200);
     expect(s.read().stage).toBeUndefined();
     expect(measured).toEqual([]);
@@ -156,7 +159,7 @@ describe("the CI phase", () => {
     const s = await setup();
     s.noCi();
     await s.deliver();
-    const r = (await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/review`, { decision: "approve" }))!;
+    const r = (await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/review`, { decision: "approve" }, PERSON))!;
     expect(r.status).toBe(200);
     expect(s.read().stage).toBeUndefined();
     expect(measured).toEqual([]);
@@ -166,7 +169,7 @@ describe("the CI phase", () => {
     const s = await setup();
     await s.deliver();
     verdicts = ["fail"];
-    await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/review`, { decision: "approve" });
+    await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/review`, { decision: "approve" }, PERSON);
     await s.settle();
     commit = "def5678";
     between = ["server/lib/x.ts", "client/src/Other.tsx"];
@@ -183,7 +186,7 @@ describe("the CI phase", () => {
     const s = await setup();
     await s.deliver();
     landSkips = true;
-    await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/review`, { decision: "approve" });
+    await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/review`, { decision: "approve" }, PERSON);
     await s.settle();
     for (let i = 0; i < 3; i++) { await sweep!(); await s.settle(); }
     expect(measured.length).toBe(1);
@@ -196,7 +199,7 @@ describe("the CI phase", () => {
     const s = await setup();
     await s.deliver();
     verdicts = ["unmeasured", "unmeasured", "unmeasured"];
-    await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/review`, { decision: "approve" });
+    await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/review`, { decision: "approve" }, PERSON);
     await s.settle();
     for (let i = 0; i < 3; i++) { await sweep!(); await s.settle(); }
     expect(measured.length).toBe(2);
@@ -212,7 +215,7 @@ describe("the CI phase", () => {
     // to, or the recapture would just restore the real commit above and this
     // would stop testing the "verified empty" case it is named for.
     commit = null;
-    const r = (await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/review`, { decision: "approve" }))!;
+    const r = (await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/review`, { decision: "approve" }, PERSON))!;
     expect(r.status).toBe(200);
     expect(s.read().stage).toBeUndefined();
     expect(measured).toEqual([]);
@@ -223,7 +226,7 @@ describe("the CI phase", () => {
     await s.deliver();
     let open: () => void = () => undefined;
     measureGate = new Promise((r) => { open = r; });
-    await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/review`, { decision: "approve" });
+    await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/review`, { decision: "approve" }, PERSON);
     await Bun.sleep(5);
     svc.addComment({ taskId: s.id, author: "user", content: "aspetta, cambio idea sul colore" });
     open();
@@ -237,7 +240,7 @@ describe("the CI phase", () => {
     const s = await setup();
     await s.deliver();
     svc.recordLandingState({ taskId: s.id, state: "landed" as never, checkedAt: new Date().toISOString(), witnessed: true });
-    const r = (await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/review`, { decision: "approve" }))!;
+    const r = (await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/review`, { decision: "approve" }, PERSON))!;
     expect(r.status).toBe(200);
     expect(s.read().status).toBe("done");
     // Not even a card that already carries the decision: the sweep leaves it alone.
@@ -251,7 +254,7 @@ describe("the CI phase", () => {
   test("an approval with a comment enters the CI phase too, and the comment is kept", async () => {
     const s = await setup();
     await s.deliver();
-    const r = (await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/review`, { decision: "approve", comment: "ok, sistemati i due rossi" }))!;
+    const r = (await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/review`, { decision: "approve", comment: "ok, sistemati i due rossi" }, PERSON))!;
     expect(r.status).toBe(202);
     expect(s.read().stage).toBe("ci");
     await s.settle();
