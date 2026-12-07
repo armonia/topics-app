@@ -546,3 +546,15 @@ SHALL essere saltata con un avviso, non tenuta intera in memoria.
 - **GIVEN** un transcript con un arretrato molto più grande della finestra
 - **WHEN** il tracker legge la coda
 - **THEN** ogni passata tiene al più una finestra in memoria e nessuna riga va persa
+
+### Requirement: EXTLIMIT-01 — Una sessione da terminale ferma sul limite d'uso si riprende una volta, dopo il reset
+
+Con `TOPICS_RESUME_EXTERNAL_LIMITS=1`, Topics SHALL riprendere con `claude -p --resume` una sessione da terminale
+il cui ultimo messaggio è il limite d'uso, ferma da 20 minuti a 48 ore, solo dopo l'ora di reset scritta nel messaggio,
+una volta per fermata e al più tre per giro. Un limite di spesa e le sessioni che Topics già possiede SHALL restare fuori.
+
+#### Scenario: reset passato
+
+- **GIVEN** un transcript da terminale che finisce su «You've hit your limit · resets 10am (UTC)» e sono le 12
+- **WHEN** passa il giro di ripresa
+- **THEN** la sessione è ripresa una volta, e al giro dopo no

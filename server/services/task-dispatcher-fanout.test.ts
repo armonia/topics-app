@@ -720,3 +720,55 @@ describe("storico: anche un dispatch singolo lascia la sua riga", () => {
     expect(h.task("t1")?.status).not.toBe("todo");
   });
 });
+
+describe("task-dispatcher: node mirror cards are born from the published main", () => {
+  /** Seeds a card the way a node mirrors it from an origin board. */
+  function seedMirror(h: ReturnType<typeof harness>, id: string, key: string | null) {
+    seedTask(h.db, { id, status: "todo" });
+    if (key) h.db.run("UPDATE tasks SET claude_task_id = ? WHERE id = ?", [key, id]);
+  }
+  function capture() {
+    const born: ({ baseBranch?: string; publishedOnly?: boolean } | undefined)[] = [];
+    const createWorktree: NonNullable<DispatcherDeps["createWorktree"]> = async (_s, opts) => {
+      born.push(opts);
+      return `wt-${born.length}`;
+    };
+    return { born, createWorktree };
+  }
+
+  it("single launch: a mirrored card asks for publishedOnly", async () => {
+    const c = capture();
+    const h = harness({ createWorktree: c.createWorktree });
+    boardWithFanOut(h, 1);
+    seedMirror(h, "m1", "node-run:origin-1");
+    await h.dispatcher.tick(PID);
+    await flush();
+    expect(c.born.length).toBe(1);
+    expect(c.born[0]?.publishedOnly).toBe(true);
+    h.finishAll();
+  });
+
+  it("fan-out: every attempt of a mirrored card asks for publishedOnly", async () => {
+    const c = capture();
+    const h = harness({ createWorktree: c.createWorktree });
+    boardWithFanOut(h, 2);
+    seedMirror(h, "m2", "node-run:origin-2");
+    await h.dispatcher.tick(PID);
+    await flush();
+    expect(c.born.length).toBe(2);
+    expect(c.born.every((o) => o?.publishedOnly === true)).toBe(true);
+    h.finishAll();
+  });
+
+  it("a local card keeps the default base (no publishedOnly)", async () => {
+    const c = capture();
+    const h = harness({ createWorktree: c.createWorktree });
+    boardWithFanOut(h, 1);
+    seedMirror(h, "l1", null);
+    await h.dispatcher.tick(PID);
+    await flush();
+    expect(c.born.length).toBe(1);
+    expect(c.born[0]?.publishedOnly).toBeUndefined();
+    h.finishAll();
+  });
+});

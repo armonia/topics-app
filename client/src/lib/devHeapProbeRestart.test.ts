@@ -96,3 +96,63 @@ describe('initDevHeapProbe after a quick relaunch', () => {
     expect(planRun({ armed: true, minutes: 180, until, owner: 'w1' }, previous, 'w2', 6 * MIN)).toEqual({ action: 'skip' });
   });
 });
+
+describe('initDevHeapProbe when the flag is armed while the app stays open', () => {
+  const setup = (live: Record<string, unknown>) => {
+    for (const k of STUBBED) saved[k] = g[k];
+    const puts: { key: string; body: Record<string, unknown> }[] = [];
+    g.window = globalThis;
+    g.document = { body: {} };
+    g.sessionStorage = { getItem: () => 'open-window', setItem: () => {} };
+    g.setInterval = (() => 0) as unknown as typeof setInterval;
+    g.clearInterval = (() => {}) as unknown as typeof clearInterval;
+    g.fetch = (async (url: string, init?: RequestInit) => {
+      const key = decodeURIComponent(String(url).split('/api/ui-state/')[1] ?? '');
+      if (init?.method === 'PUT') {
+        puts.push({ key, body: JSON.parse(String(init.body)) });
+        return new Response('{}');
+      }
+      return new Response(JSON.stringify(key in live ? { value: live[key] } : null));
+    }) as unknown as typeof fetch;
+    return puts;
+  };
+
+  test('a fresh arming is claimed without a reload', async () => {
+    const live: Record<string, unknown> = {};
+    const puts = setup(live);
+    const stop = initDevHeapProbe();
+    dispatchFrame({ type: 'ui-state:init', data: {}, meta: {} });
+    await flush();
+    expect(puts).toHaveLength(0);
+
+    const flag = { armed: true, minutes: 180 };
+    live['dev-heap-probe'] = flag;
+    dispatchFrame({ type: 'ui-state:updated', key: 'dev-heap-probe', value: flag });
+    await new Promise((r) => (saved.setTimeout as typeof setTimeout)(r, 2_100));
+    await flush();
+
+    const flagWrite = puts.find((p) => p.key === 'dev-heap-probe');
+    expect(flagWrite?.body.owner).toBe('open-window');
+    expect(typeof flagWrite?.body.until).toBe('number');
+    const resultWrite = puts.find((p) => p.key === 'dev-heap-probe-result');
+    expect(resultWrite?.body.series as unknown[]).toHaveLength(1);
+    stop();
+  });
+
+  test('an arming another window already owns is left alone', async () => {
+    const live: Record<string, unknown> = {};
+    const puts = setup(live);
+    const stop = initDevHeapProbe();
+    dispatchFrame({ type: 'ui-state:init', data: {}, meta: {} });
+    await flush();
+
+    const owned = { armed: true, minutes: 180, until: Date.now() + 170 * MIN, owner: 'other-window' };
+    live['dev-heap-probe'] = owned;
+    dispatchFrame({ type: 'ui-state:updated', key: 'dev-heap-probe', value: owned });
+    await new Promise((r) => (saved.setTimeout as typeof setTimeout)(r, 2_100));
+    await flush();
+
+    expect(puts).toHaveLength(0);
+    stop();
+  });
+});
