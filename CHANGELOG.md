@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.79 — 2026-12-07
+
+### Sotto il cofano
+- Modelli gratuiti per le card meccaniche (free-router via jcode) con cancello a pagamento (#2621)
+
 ## 2.5.78 — 2026-12-07
 
 ### Sotto il cofano
