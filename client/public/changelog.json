@@ -1,5 +1,21 @@
 [
   {
+    "version": "2.5.79",
+    "date": "2026-12-07",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Modelli gratuiti per le card meccaniche (free-router via jcode) con cancello a pagamento (#2621)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.78",
     "date": "2026-12-07",
     "sections": {
