@@ -25,6 +25,7 @@ import {
   memoryWaiter,
   releaseDecision,
   BOOT_GRACE_MS,
+  serverChecksMemoryFloor,
   LOAD_CEILING_PER_CORE,
   stopReviewChecks,
   swapInterruptedDelivery,
@@ -229,7 +230,7 @@ describe("checks under load: the semaphore, the memory floor, the shutdown", () 
     // number written here instead of a call would be read ONCE at boot, so
     // moving the field in the panel would change nothing until the next restart
     // and nothing would say so.
-    expect(server).toMatch(/checksMemoryFloor:\s*\{\s*held:\s*\(\)\s*=>\s*memSignal\.held\(\),\s*swap:\s*\(\)\s*=>\s*memSignal\.swap\(\),\s*floorGB:\s*\(\)\s*=>\s*dispatcherSvc\.getChecksMemFloorGB\(\),\s*loadPerCore:\s*\(\)\s*=>[^}]*loadavg\(\)[^}]*\}/);
+    expect(server).toMatch(/checksMemoryFloor:\s*serverChecksMemoryFloor\(\{\s*held:\s*\(\)\s*=>\s*memSignal\.held\(\),\s*swap:\s*\(\)\s*=>\s*memSignal\.swap\(\),\s*floorGB:\s*\(\)\s*=>\s*dispatcherSvc\.getChecksMemFloorGB\(\),\s*loadPerCore:\s*\(\)\s*=>[^}]*loadavg\(\)[^}]*\}\)/);
     // And it does not go back to a constant by another name.
     expect(server).not.toMatch(/floorGB:\s*DISPATCH_MEM_FLOOR/);
     // The brake reads the verdict of the sample just taken on the same beat.
@@ -321,6 +322,21 @@ describe("the checks waiter: the window, the swap, one release per window", () =
     expect(done).toBe(false);
     for (let i = 0; i < 120; i++) await clock.step(5_000);
     expect(done).toBe(true);
+  });
+
+  test("the floor the server mounts carries the boot window: a just-restarted server holds past the budget", async () => {
+    const clock = steppedClock();
+    const floor = serverChecksMemoryFloor({ held: () => fullWindow(11), swap: () => SUSTAINED, floorGB: () => 6, loadPerCore: () => 0, uptimeSec: () => 30, nowMs: clock.now });
+    const wait = memoryWaiter({ ...floor, maxWaitMs: 60_000, pollMs: 5_000, now: clock.now, sleep: clock.sleep });
+    let done = false;
+    void wait("x").then(() => { done = true; });
+    for (let i = 0; i < 20; i++) await clock.step(5_000);
+    expect(done).toBe(false);
+  });
+
+  test("the tasks router mounts its floor through serverChecksMemoryFloor", () => {
+    const src = readFileSync(join(import.meta.dir, "../boot/tasks-router.ts"), "utf8");
+    expect(src).toMatch(/checksMemoryFloor:\s*serverChecksMemoryFloor\(/);
   });
 
   test("an exhausted load clock releases only the load: sustained swap and the spacing keep holding", () => {
