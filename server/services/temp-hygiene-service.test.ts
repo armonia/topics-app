@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { normalizeTempHygieneRule, runTempHygiene, type TempHygieneRule } from "./temp-hygiene-service";
+import { holdsOpenFile, normalizeTempHygieneRule, runTempHygiene, type TempHygieneRule } from "./temp-hygiene-service";
 
 let root: string;
 beforeEach(() => { root = mkdtempSync(join(tmpdir(), "hyg-")); });
@@ -48,4 +48,12 @@ test("disabled rule and symlinks touch nothing", () => {
 test("normalize drops unusable targets", () => {
   const r = normalizeTempHygieneRule({ enabled: true, targets: [{ dir: "rel", prefixes: ["abc"] }, { dir: "/x", prefixes: ["a"] }, { dir: "/x", prefixes: ["abc"], olderThanDays: 0 }] });
   expect(r.targets).toEqual([{ dir: "/x", prefixes: ["abc"], olderThanDays: 3 }]);
+});
+
+test("an lsof that times out or is missing counts as open", () => {
+  const fake = (r: object) => (() => r) as never;
+  expect(holdsOpenFile("/x", fake({ status: null, error: new Error("ETIMEDOUT"), stdout: "" }))).toBe(true);
+  expect(holdsOpenFile("/x", fake({ status: null, stdout: "" }))).toBe(true);
+  expect(holdsOpenFile("/x", fake({ status: 0, stdout: "p1\n" }))).toBe(true);
+  expect(holdsOpenFile("/x", fake({ status: 1, stdout: "" }))).toBe(false);
 });

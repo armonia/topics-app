@@ -81,10 +81,16 @@ function measure(path: string): { newest: number; bytes: number } {
   return { newest, bytes };
 }
 
-/** True when some process has a file open under `dir`. An absent `lsof` reads as "not open". */
-function holdsOpenFile(dir: string): boolean {
-  const r = spawnSync("lsof", ["+D", dir], { timeout: 30_000, encoding: "utf8" });
-  return r.status === 0 && r.stdout.trim().length > 0;
+/**
+ * True when some process may have a file open under `dir`. Fail closed: a missing or
+ * timed-out `lsof` (no status) or any unexpected exit code reads as "open", so the
+ * directory is kept. lsof exits 1 with empty output when nothing is open.
+ */
+export function holdsOpenFile(dir: string, run: typeof spawnSync = spawnSync): boolean {
+  const r = run("lsof", ["+D", dir], { timeout: 30_000, encoding: "utf8" });
+  if (r.error || r.status === null) return true;
+  if (r.status === 0) return String(r.stdout ?? "").trim().length > 0;
+  return r.status !== 1;
 }
 
 interface TempHygieneDeps {
