@@ -65,10 +65,10 @@ describe("approve of a UI card through the API", () => {
   });
   test("the interface header is not a person's ok, with no credential or with the gateway token", async () => {
     const { router, svc, t } = await setup(["client/src/x.tsx"]);
-    const hdr = { "X-Topics-Action-Origin": "interface" };
-    const bare = await call(router, "POST", `/api/boards/pX/tasks/${t.id}/review`, { decision: "approve" }, hdr);
+    const interfaceMark = { "X-Topics-Action-Origin": "interface" };
+    const bare = await call(router, "POST", `/api/boards/pX/tasks/${t.id}/review`, { decision: "approve" }, interfaceMark);
     expect(bare?.status).toBe(409);
-    const gw = await call(router, "POST", `/api/boards/pX/tasks/${t.id}/review`, { decision: "approve" }, { ...hdr, Authorization: "Bearer gateway-token" });
+    const gw = await call(router, "POST", `/api/boards/pX/tasks/${t.id}/review`, { decision: "approve" }, { ...interfaceMark, Authorization: "Bearer gateway-token" });
     expect(gw?.status).toBe(409);
     expect(svc.get(t.id)!.task.status).toBe("review");
   });
