@@ -48,7 +48,7 @@ export type CeilingOutcome =
   | { action: "compacted"; before: number; after?: number }
   | { action: "nudge"; used: number };
 
-type CompactableProvider = AIProvider & { compactNow?: (key: string) => CompactNowResult };
+type ProviderWithCompaction = AIProvider & { compactNow?: (key: string) => CompactNowResult };
 
 /** The line a turn carries when the context is over the ceiling and could not be compacted. */
 export function delegationNudge(usedTokens: number): string {
@@ -90,7 +90,7 @@ export async function enforceContextCeiling(input: {
   const used = getSessionContext(input.db, input.sessionKey)?.usedTokens ?? 0;
   if (used <= ceiling) return { action: "none" };
 
-  const engine = input.provider as CompactableProvider;
+  const engine = input.provider as ProviderWithCompaction;
   let before = used;
   let after: number | undefined;
   let compacted = false;
