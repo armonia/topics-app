@@ -13,6 +13,11 @@
  *   - Linux  `systemd-inhibit --what=idle ... tail --pid=<server pid> -f /dev/null`
  *   - Windows a PowerShell that sets ES_CONTINUOUS | ES_SYSTEM_REQUIRED and waits for the server pid
  * Each one also ends by itself when the server dies, so a crash releases it.
+ *
+ * Optionally (`dueSoon`, see power-schedule.ts) it is also held during the
+ * few minutes before the next scheduled job, so the machine does not idle into
+ * sleep right before work it was asked to do. That window ends when the job
+ * starts, and the job's own turn takes over.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 
@@ -45,6 +50,8 @@ export interface KeepAwakeDeps {
   enabled: () => boolean;
   /** Is any turn in flight? */
   working: () => Promise<boolean>;
+  /** Is a scheduled job due within the lead time? Absent = never. */
+  dueSoon?: () => boolean;
   platform?: NodeJS.Platform;
   serverPid?: number;
   /** Replaceable so a test does not start a real process. */
@@ -58,6 +65,7 @@ export function createKeepAwake(deps: KeepAwakeDeps) {
   let helper: Helper | null = null;
   // The "held" line is written once per busy period, so a missing helper tool does not log every retry.
   let announced = false;
+  let reason = "a turn is in flight";
 
   function release() {
     if (!helper) return;
@@ -77,7 +85,7 @@ export function createKeepAwake(deps: KeepAwakeDeps) {
       h.on("error", () => { if (helper === h) helper = null; });
       if (!announced) {
         announced = true;
-        deps.log?.("[keep-awake] held while a turn is in flight");
+        deps.log?.(`[keep-awake] held while ${reason}`);
       }
     } catch {
       helper = null;
@@ -86,7 +94,13 @@ export function createKeepAwake(deps: KeepAwakeDeps) {
 
   async function tick() {
     let want = false;
-    try { want = deps.enabled() && await deps.working(); } catch { want = false; }
+    try {
+      if (deps.enabled()) {
+        // The cheap clock check first: it spares the turn census when a job is due anyway.
+        if (deps.dueSoon?.()) { want = true; reason = "a scheduled job is due"; }
+        else { want = await deps.working(); reason = "a turn is in flight"; }
+      }
+    } catch { want = false; }
     if (want) acquire();
     else {
       announced = false;

@@ -8,6 +8,10 @@
  * already does: the row's address and the device token. The probe runs ON the
  * node (same Topics code); if the node does not answer, or is a version that
  * does not know the probe, its last result stays, with its own time.
+ *
+ * With `machineHealth.historyDays` set, a second loop appends this machine's
+ * memory reading to `<APP_DATA_DIR>/machine-health/memory-history.jsonl` every
+ * 5 minutes (`lib/memory-history.ts`); the `pressure` check reads it.
  */
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -26,6 +30,9 @@ import { NODE_SESSION_COOKIE, readNodeToken } from "../services/node-client";
 import { isCloudBaseUrl } from "../providers/claude-cloud/node";
 import { createTaskService } from "../services/tasks";
 import { getAppSettings } from "../services/app-settings";
+import { parseMachineHealthSettings } from "../lib/machine-health-settings";
+import { createMemoryHistory, MEMORY_HISTORY_STEP_MS, memoryHistoryPath } from "../lib/memory-history";
+import { localMemoryReadDeps, readMemory } from "../lib/memory-history-read";
 import { createSecurityAlertsRound } from "./machine-security-alerts";
 import { AUDIT_POLL_MS, createDependencyAuditRound, fetchLatestAuditRun, resolveAuditSource } from "./dependency-audit-alert";
 
@@ -190,7 +197,19 @@ export function startMachineHealth(ctx: AppContext): void {
     },
   });
 
+  // Opt-in (`machineHealth.historyDays`): off, a round reads the setting and returns.
+  const memoryReadDeps = localMemoryReadDeps(runBounded, async (path) => { try { return await readFile(path, "utf8"); } catch { return null; } });
+  const memoryHistory = createMemoryHistory({
+    path: memoryHistoryPath(ctx.APP_DATA_DIR),
+    historyDays: () => parseMachineHealthSettings(getAppSettings().machineHealth).historyDays,
+    read: () => readMemory(memoryReadDeps),
+    now: Date.now,
+    log: (msg) => console.warn(msg),
+  });
+
   setTimeout(() => {
+    void memoryHistory.tick();
+    setInterval(() => void memoryHistory.tick(), MEMORY_HISTORY_STEP_MS).unref?.();
     void auditRound().catch((err) => console.warn("[dependency-audit]", err));
     setInterval(() => void auditRound().catch((err) => console.warn("[dependency-audit]", err)), AUDIT_POLL_MS).unref?.();
     void health.tick();

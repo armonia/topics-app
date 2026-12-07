@@ -215,6 +215,8 @@ export interface AppBehaviorSettings {
   dockCount: string | null;
   finishedSeenAfterHours: number | null;
   finishedSessionPhrases: string | null;
+  /** JSON: memory history, backup check (`server/lib/machine-health-settings.ts`). `null` = all off. */
+  machineHealth: string | null;
   aiProvider: string | null;
   claudeModel: string | null;
   claudeMaxTokens: number | null;
@@ -249,6 +251,10 @@ export interface AppBehaviorSettings {
   turnCheckpointsEnabled: boolean | null;
   /** Hold off idle sleep while an agent works. `null` = on. */
   keepAwakeEnabled: boolean | null;
+  /** Minutes of keep-awake before the next scheduled job. `null` = 0 = off. */
+  preJobAwakeMinutes: number | null;
+  /** macOS: one-shot pmset wake before the next scheduled job. `null` = off. */
+  scheduleWakeEnabled: boolean | null;
   /** The calendar sync (card aa641133). `null` or `false` = off, and nothing
    *  is fetched. */
   calendarEnabled: boolean | null;

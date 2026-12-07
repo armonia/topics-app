@@ -15,7 +15,9 @@ import { coded, WHY_CODE } from "./machine-security-msgs";
 import { assessFirewall, hasGlobalIpv6, parseListenSockets, type FirewallVerdict, type ListenSocket } from "./machine-firewall";
 import { zonedParts } from "./device-time-zone";
 import { compareVersions } from "../../shared/modelMergeKey";
-import type { CheckMsg, AccessFacts, CheckKey, CheckStatus, MachineSecurityReport, SecurityCheck, SecurityStatus } from "../../shared/machine-health";
+import type { MachineHealthSettings } from "./machine-health-settings";
+import { optionalHealthChecks } from "./machine-health-probes";
+import type { CheckMsg, AccessFacts, CheckKey, SecurityCheckKey, CheckStatus, MachineSecurityReport, SecurityCheck, SecurityStatus } from "../../shared/machine-health";
 
 /** Deadline of a probe. */
 export const PROBE_TIMEOUT_MS = 5_000;
@@ -62,6 +64,10 @@ export interface ProbeEnv {
   /** Topics' app data folder (where `harness-sync.json` lives). */
   appDataDir: string;
   now: () => number;
+  /** The opt-in health features (`machineHealth` setting); absent = all off. */
+  machineHealth?: MachineHealthSettings;
+  /** The user's home (where `Library/LaunchAgents` is); absent = `os.homedir()`. */
+  homeDir?: string;
 }
 
 const SEVERITY: Record<CheckStatus, number> = { ok: 0, info: 0, unknown: -1, warn: 1, problem: 2 };
@@ -689,13 +695,13 @@ export function composeAccess(f: AccessFacts): SecurityCheck {
 
 type Probe = (env: ProbeEnv) => Promise<SecurityCheck | AccessCheck>;
 
-const PROBES: Record<string, Record<CheckKey, Probe> | undefined> = {
+const PROBES: Record<string, Record<SecurityCheckKey, Probe> | undefined> = {
   darwin: { updates: macUpdates, disk: macDisk, access: macAccess, antivirus: macAntivirus },
   linux: { updates: linuxUpdates, disk: linuxDisk, access: linuxAccess, antivirus: linuxAntivirus },
   win32: { updates: winUpdates, disk: winDisk, access: winAccess, antivirus: winAntivirus },
 };
 
-const KEYS: CheckKey[] = ["updates", "disk", "access", "antivirus"];
+const KEYS: SecurityCheckKey[] = ["updates", "disk", "access", "antivirus"];
 
 /** A runner that does not repeat the same command within one round (two probes read the same register). */
 function memoRunner(run: Runner): Runner {
@@ -714,7 +720,7 @@ export function probeUnavailableReport(nowMs: number): MachineSecurityReport {
   return { checked_at: Math.floor(nowMs / 1000), status: "unknown", checks };
 }
 
-/** This machine's four probes, in parallel; every failure becomes an `unknown`, never an exception. */
+/** This machine's four probes, in parallel, then the optional health checks; every failure becomes an `unknown`, never an exception. */
 export async function probeMachineSecurity(env: ProbeEnv): Promise<MachineSecurityReport> {
   const probes = PROBES[env.platform];
   const shared: ProbeEnv = { ...env, run: memoRunner(env.run) };
@@ -727,5 +733,7 @@ export async function probeMachineSecurity(env: ProbeEnv): Promise<MachineSecuri
       return check;
     } catch { return unknown(key, "Controllo", "lettura non riuscita"); }
   }));
+  // Pressure, services, backup: present only where they apply, after the four security checks.
+  checks.push(...await optionalHealthChecks(shared));
   return { checked_at: Math.floor(env.now() / 1000), status: worstStatus(checks), checks, ...(accessFacts ? { access_facts: accessFacts } : {}) };
 }
