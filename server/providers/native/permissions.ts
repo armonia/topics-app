@@ -30,6 +30,7 @@
  * of configuration must not be able to run `rm -rf`.
  */
 
+import { killGuardReason } from "./kill-guard";
 import { isAbsolute, relative, resolve } from "path";
 import { tmpdir } from "os";
 import type { AutonomyLevel } from "../../../shared/types";
@@ -228,6 +229,12 @@ export function decide(
         `Questa conversazione è in modalità «chiedi prima»: puoi leggere e cercare, ` +
         `ma non modificare né eseguire. Descrivi cosa faresti e lascia decidere all'utente.`,
     };
+  }
+
+  // Not an autonomy matter: a mistyped option order kills processes that are not ours, at every level.
+  if (tool === "bash") {
+    const killReason = killGuardReason(String(input.command ?? ""));
+    if (killReason) return { allow: false, reason: killReason };
   }
 
   if (level === "yolo") return { allow: true };
