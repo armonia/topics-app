@@ -993,6 +993,9 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         // pipeline" of the header comment did not exist, and 18 lands sat on
         // this disk only, their cards in Done. A failed push does not undo the
         // land, but it SAYS so: verdict `unpushed` and a line in the thread.
+        if (proof === true) {
+          try { opts?.releaseAfterLand?.(res.repoPath, res.commit); } catch { /* the release is not part of the land */ }
+        }
         if (proof === true && opts?.pushMainAfterLand) {
           let push: { ok: true; pushed: number } | { ok: false; reason: string };
           try { push = await opts.pushMainAfterLand(res.repoPath); }

@@ -162,6 +162,8 @@ export interface AppSettings {
   /** The IANA time zone every time of day shown to the user is written in. NULL =
    *  the device's own zone (`deviceTimeZone()`), which is the default that matters. */
   timeZone: string | null;
+  /** Absolute folder of the checkout this machine serves in production; the release after a land works there. NULL = no release. */
+  productionCheckout: string | null;
   /** The limit proposed when a person sets one for a project, written in `quotaDefaultUnit`. NULL = 10. */
   quotaDefaultLimit: number | null;
   /** `pct` | `points` | `currency`. NULL = pct (a share of the day's quota). */
@@ -226,6 +228,7 @@ const EMPTY: AppSettings = {
   worktreeQuarantineDays: null,
   commandMaxMinutes: null,
   timeZone: null,
+  productionCheckout: null,
   quotaDefaultLimit: null,
   quotaDefaultUnit: null,
   taskSubagentModel: null,
@@ -279,6 +282,7 @@ interface Row {
   worktree_quarantine_days: number | null;
   command_max_minutes: number | null;
   time_zone: string | null;
+  production_checkout: string | null;
   quota_default_limit: number | null;
   quota_default_unit: string | null;
   task_subagent_model: string | null;
@@ -340,6 +344,7 @@ function rowToSettings(r: Row): AppSettings {
     worktreeQuarantineDays: r.worktree_quarantine_days ?? null,
     commandMaxMinutes: r.command_max_minutes ?? null,
     timeZone: r.time_zone ?? null,
+    productionCheckout: r.production_checkout ?? null,
     quotaDefaultLimit: r.quota_default_limit ?? null,
     quotaDefaultUnit: r.quota_default_unit ?? null,
     taskSubagentModel: r.task_subagent_model ?? null,
@@ -378,7 +383,7 @@ export function readAppSettings(): AppSettings {
                 worktree_root, worktree_max_per_project, worktree_disk_floor_gb,
                 cargo_target_mode, gc_foreign, worktree_abandon_days, claude_worktree_hooks,
                 worktree_quarantine_days, command_max_minutes, time_zone, quota_default_limit, quota_default_unit, task_subagent_model,
-                owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours
+                owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours, production_checkout
            FROM app_settings WHERE id = 1`,
     )
     .get() as Row | null;
@@ -444,6 +449,7 @@ const COLUMNS: Record<keyof AppSettings, string> = {
   worktreeQuarantineDays: "worktree_quarantine_days",
   commandMaxMinutes: "command_max_minutes",
   timeZone: "time_zone",
+  productionCheckout: "production_checkout",
   quotaDefaultLimit: "quota_default_limit",
   quotaDefaultUnit: "quota_default_unit",
   taskSubagentModel: "task_subagent_model",
