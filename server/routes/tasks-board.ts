@@ -38,7 +38,7 @@ import { invalidateProbeCache } from "../services/url-probe-cache";
 import { staleTaskModelError, isStaleModelChange, taskModelIsCurrent } from "../services/task-model-catalog";
 import { decodeMemoryQueueRef } from "../services/dispatch-memory-reference";
 import { gateAutomationCard, isAutomationCreator } from "../services/card-dedupe";
-import { isInterfaceRequest, knownTopicId, resolveCreatedBy, resolveCreatedSource } from "../lib/created-by";
+import { knownTopicId, resolveCreatedBy, resolveCreatedSource } from "../lib/created-by";
 import { readOwnWorkflowRules, readWorkflowRules, writeWorkflowRules } from "../services/board-workflow";
 import { CI_PHASE_MODES, MAX_PERSON_PATHS, STAGE_CI, WORKFLOW_COLUMNS, parseCiPhase, parsePersonPaths, parseReviewerCovers, parseReviewerModels, parseScheduledReviewMinutes, type ReviewerModels } from "../../shared/workflow";
 import type { TasksRouterOpts, emitReviewReadyEdge } from "./tasks";
@@ -935,18 +935,18 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // branch is not on main yet is a land: it enters the phase and closes when main confirms it.
         let cur = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task;
         // A UI card (or one whose brief asks for a sight-ok) is not approved through the API until a person
-        // wrote their ok on it: a click in the interface is that ok by itself.
+        // wrote their ok in the thread: no header counts, any API client can send it.
         {
           const got = svc.get(bReview.taskId, { projectId: bReview.projectId });
           if (got && got.task.status === "review") {
             let files: string[] | null = null;
-            try { files = got.task.deliveryCommit && opts?.deliveryFiles ? await opts.deliveryFiles(bReview.taskId, got.task.deliveryCommit) : null; } catch { files = null; }
+            // Files that cannot be read count as UI until verified: the brief alone is not enough.
+            try { files = got.task.deliveryCommit && opts?.deliveryFiles ? await opts.deliveryFiles(bReview.taskId, got.task.deliveryCommit) : null; } catch { files = got.task.deliveryCommit ? ["client/src/(unverified)"] : null; }
             const hold = visualOkHold({
               brief: `${got.task.text}\n${(got.task as { description?: string }).description ?? ""}`,
               files,
               reviewAt: got.task.reviewAt ?? null,
               thread: got.comments ?? [],
-              byPerson: isInterfaceRequest(req),
             });
             if (hold) return json({ error: hold, code: "visual_ok_missing" }, 409);
           }

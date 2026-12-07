@@ -7,8 +7,10 @@
  *
  * A card needs the ok when it touches `client/src` or its brief asks for one
  * ("ok a vista"). The ok is any person's word in the thread after the card
- * entered review. A person's own click in the interface is that ok by itself
- * (`byPerson`), so only an approval coming through the API is held.
+ * entered review. Nothing in the request itself counts as the ok: the interface
+ * mark is a header any API client can send, so only the thread is trusted.
+ * `TOPICS_SIGHT_OK_APPROVERS` (comma separated authors) narrows who may give
+ * it; empty means any person.
  */
 import { isPersonSpeech } from "../../shared/board";
 
@@ -28,9 +30,14 @@ export function needsSightOk(brief: string, files: readonly string[] | null): bo
   return (files ?? []).some((f) => UI_PATH_RE.test(f));
 }
 
+function approversFromEnv(): string[] {
+  return (process.env.TOPICS_SIGHT_OK_APPROVERS ?? "").split(",").map((a) => a.trim().toLowerCase()).filter(Boolean);
+}
+
 /** True when a person spoke on the card after the delivery entered review. */
-export function hasSightOk(reviewAt: string | null | undefined, thread: ReadonlyArray<VisualOkComment>): boolean {
-  return thread.some((c) => isPersonSpeech(c) && (!reviewAt || (!!c.createdAt && c.createdAt >= reviewAt)));
+export function hasSightOk(reviewAt: string | null | undefined, thread: ReadonlyArray<VisualOkComment>, approvers: readonly string[] = approversFromEnv()): boolean {
+  const listed = (c: VisualOkComment) => approvers.length === 0 || approvers.includes((c.author ?? "").trim().toLowerCase());
+  return thread.some((c) => isPersonSpeech(c) && listed(c) && (!reviewAt || (!!c.createdAt && c.createdAt >= reviewAt)));
 }
 
 /** The reason to hold the land, or `null` when it may go ahead. */
@@ -39,9 +46,7 @@ export function visualOkHold(args: {
   files: readonly string[] | null;
   reviewAt?: string | null;
   thread: ReadonlyArray<VisualOkComment>;
-  byPerson: boolean;
 }): string | null {
-  if (args.byPerson) return null;
   if (!needsSightOk(args.brief, args.files)) return null;
   if (hasSightOk(args.reviewAt, args.thread)) return null;
   return "this card touches the interface or asks for a sight-ok: it stays in review until a person writes their ok on it";

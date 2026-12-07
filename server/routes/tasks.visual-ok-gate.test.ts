@@ -4,12 +4,9 @@
  * their ok on the card after the delivery; a click in the interface is that ok by itself.
  */
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { createTasksRouter } from "./tasks";
 import { createTaskService } from "../services/tasks";
-import { needsSightOk, hasSightOk, visualOkHold } from "../services/visual-ok-gate";
+import { needsSightOk, hasSightOk } from "../services/visual-ok-gate";
 import { freshDb, makeCtx, call, setCiPhaseMode } from "./tasks-test-support";
 import type { IntegrationMeasure } from "../services/integration-queue";
 
@@ -40,9 +37,6 @@ describe("pure gate", () => {
     expect(hasSightOk("2026-12-06T03:00:00.000Z", [{ author: "user", createdAt: "2026-12-06T02:00:00.000Z" }])).toBe(false);
     expect(hasSightOk("2026-12-06T03:00:00.000Z", [{ author: "user", createdAt: "2026-12-06T04:00:00.000Z" }])).toBe(true);
   });
-  test("a person's own click passes", () => {
-    expect(visualOkHold({ brief: "ok a vista", files: [], thread: [], byPerson: true })).toBeNull();
-  });
 });
 
 describe("approve of a UI card through the API", () => {
@@ -69,22 +63,29 @@ describe("approve of a UI card through the API", () => {
     const r = await call(router, "POST", `/api/boards/pX/tasks/${t.id}/review`, { decision: "approve" });
     expect(r?.status).not.toBe(409);
   });
-  test("the interface header alone is a person's click; with an agent credential it is not", async () => {
-    const { router, t } = await setup(["client/src/x.tsx"]);
-    const click = await call(router, "POST", `/api/boards/pX/tasks/${t.id}/review`, { decision: "approve" }, { "X-Topics-Action-Origin": "interface" });
-    expect(click?.status).not.toBe(409);
-    const { router: r2, t: t2 } = await setup(["client/src/x.tsx"]);
-    const home = mkdtempSync(join(tmpdir(), "visual-ok-daemon-"));
-    const token = "d".repeat(64);
-    writeFileSync(join(home, "daemon-state.json"), JSON.stringify({ pid: 1, port: 1, token, startedAt: "x" }));
-    const saved = process.env.TOPICS_HOME;
-    process.env.TOPICS_HOME = home;
-    try {
-      const spoof = await call(r2, "POST", `/api/boards/pX/tasks/${t2.id}/review`, { decision: "approve" }, { "X-Daemon-Token": token, "X-Topics-Action-Origin": "interface" });
-      expect(spoof?.status).toBe(409);
-    } finally {
-      if (saved === undefined) delete process.env.TOPICS_HOME; else process.env.TOPICS_HOME = saved;
-      rmSync(home, { recursive: true, force: true });
-    }
+  test("the interface header is not a person's ok, with no credential or with the gateway token", async () => {
+    const { router, svc, t } = await setup(["client/src/x.tsx"]);
+    const hdr = { "X-Topics-Action-Origin": "interface" };
+    const bare = await call(router, "POST", `/api/boards/pX/tasks/${t.id}/review`, { decision: "approve" }, hdr);
+    expect(bare?.status).toBe(409);
+    const gw = await call(router, "POST", `/api/boards/pX/tasks/${t.id}/review`, { decision: "approve" }, { ...hdr, Authorization: "Bearer gateway-token" });
+    expect(gw?.status).toBe(409);
+    expect(svc.get(t.id)!.task.status).toBe("review");
+  });
+  test("files that cannot be read count as UI", async () => {
+    const { db, svc, t } = await setup(["server/a.ts"]);
+    const router = createTasksRouter(makeCtx(db, []), undefined, {
+      integrationCollectMs: 0,
+      deliveryFiles: async () => { throw new Error("boom"); },
+      taskDeliveryRef: async () => ({ branch: "topics/x", commit: "abc123456789" }),
+    } as Parameters<typeof createTasksRouter>[2]);
+    const r = await call(router, "POST", `/api/boards/pX/tasks/${t.id}/review`, { decision: "approve" });
+    expect(r?.status).toBe(409);
+    expect(svc.get(t.id)!.task.status).toBe("review");
+  });
+  test("an explicit approvers list excludes other persons", () => {
+    const thread = [{ author: "user", createdAt: "2026-12-06T04:00:00.000Z" }];
+    expect(hasSightOk("2026-12-06T03:00:00.000Z", thread, ["someone"])).toBe(false);
+    expect(hasSightOk("2026-12-06T03:00:00.000Z", thread, ["user"])).toBe(true);
   });
 });
