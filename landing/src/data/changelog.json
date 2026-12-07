@@ -1,5 +1,19 @@
 [
   {
+    "version": "2.5.80",
+    "date": "2026-12-07",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "mount the swap floor through one builder so the boot window cannot be dropped silently (#2646)",
+          "scope": "checks"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.66",
     "date": "2026-12-05",
     "sections": {
