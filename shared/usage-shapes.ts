@@ -240,3 +240,26 @@ export interface ProjectQuotaResult {
 export interface ProjectQuotaResponse extends ProjectQuotaResult {
   cachedAt: string;
 }
+
+/** One Topics project in `GET /api/usage/weekly-budgets` (USAGE-33): its share of the Claude week against the cap in force. */
+export interface WeeklyBudgetRow {
+  projectId: string;
+  path: string;
+  /** The usage hub's project this folder spends. */
+  hubProject: string;
+  /** Share of the Claude week used, in percent. */
+  usedPct: number;
+  /** The cap in force now, in percent of the week. */
+  capPct: number;
+  /** The cap without a temporary raise. */
+  baseCapPct: number;
+  /** "set" on the hub, "default" (no budget of its own), "raised" until the end of the week. */
+  capSource: "set" | "default" | "raised";
+  /** When the raise expires (epoch ms), null without one. */
+  raisedUntil: number | null;
+  over: boolean;
+  /** The cap "Raise" offers. */
+  suggestedRaisePct: number;
+}
+
+export interface WeeklyBudgetsResponse { projects: WeeklyBudgetRow[] }

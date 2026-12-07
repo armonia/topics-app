@@ -25,6 +25,7 @@ import type { SessionUsageResponse } from "../../shared/usage-shapes";
 import type { Database } from "bun:sqlite";
 import { computeCalls, peopleUsage, personDetail, type Computed } from "../usage/person-usage";
 import { sharedProjectQuota, withLimits } from "../usage/project-quota";
+import { weeklyBudgetsRoute } from "./weekly-budgets";
 import type { ProjectQuotaResponse } from "../../shared/usage-shapes";
 import { claudeProjectsRoot, topSessions } from "../usage/top-sessions";
 import { sendToSession } from "../usage/top-sessions-send";
@@ -203,6 +204,12 @@ export function createUsageRouter(ctx: AppContext, deps: { waiting?: WaitingStor
         console.error("[Usage] record insert failed:", err);
         return ctx.errorResponse(500, err instanceof Error ? err.message : "Failed to store usage record");
       }
+    }
+
+    // The hub's weekly budgets and the three answers to their brake (USAGE-33).
+    if (pathname.startsWith("/api/usage/weekly-budgets")) {
+      const res = await weeklyBudgetsRoute(db, _req, method, pathname);
+      if (res) return res;
     }
 
     // GET /api/usage/projects/quota: every project's share of the weekly Claude
