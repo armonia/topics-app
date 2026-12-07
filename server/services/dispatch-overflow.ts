@@ -75,6 +75,8 @@ export interface OverflowMachine {
   models?: readonly string[];
   /** MACHINE-20: what the machine has; a declared card goes only where nothing is missing. */
   capabilities?: MachineCapabilities;
+  /** A node only: when its last heartbeat arrived (epoch ms); absent = unknown, which never reads as silent. */
+  lastHeartbeatMs?: number;
 }
 
 /** A cloud session: a Linux box with the repo, and nothing of ours reported on it. */
@@ -148,6 +150,8 @@ export interface OverflowChoice {
   load: (machineId: string) => number;
   /** A machine, node or cloud, with a breaker open (`wake-breaker.ts`): not chosen for now. */
   wakeBlocked?: (machineId: string) => boolean;
+  /** What the card declared it needs (`requires`): a machine missing any of it is not chosen when reassigning. */
+  requires?: readonly string[] | null;
 }
 
 /**
@@ -214,6 +218,40 @@ export function machineForbidden(m: OverflowMachine, wakeBlocked?: (machineId: s
   return !m.wakeable;
 }
 
+/** How long an offline node may stay silent before a card pinned to it is moved elsewhere. */
+export const MACHINE_MUTE_MS = 15 * 60_000;
+
+/** An offline node whose last heartbeat is older than `MACHINE_MUTE_MS`; the cloud row and an unknown heartbeat never are. */
+export function machineMute(m: OverflowMachine, now: number): boolean {
+  if (m.kind !== "node" || m.online || m.lastHeartbeatMs === undefined) return false;
+  return now - m.lastHeartbeatMs > MACHINE_MUTE_MS;
+}
+
+/**
+ * Why a card pinned to a mute machine must stay there, or null when it may move:
+ * «this Mac only», a `requires` no other machine satisfies, or a text that names the machine.
+ */
+export function pinBoundReason(
+  task: { stayLocal?: boolean | null; requires?: readonly string[] | null; text?: string | null; description?: string | null },
+  pinned: Pick<OverflowMachine, "name">,
+  others: readonly Pick<OverflowMachine, "capabilities">[],
+): string | null {
+  if (task.stayLocal) return "è segnata «solo questo Mac»"; // allow-italian: text a person reads
+  if (Array.isArray(task.requires) && task.requires.length > 0 && !others.some((m) => machineFitsRequires(m, task.requires))) {
+    return `chiede ${task.requires.join(", ")} e solo quella macchina lo ha`; // allow-italian: text a person reads
+  }
+  const name = pinned.name.trim().toLowerCase();
+  if (name.length >= 3 && `${task.text ?? ""}\n${task.description ?? ""}`.toLowerCase().includes(name)) {
+    return `il suo testo nomina ${pinned.name}`; // allow-italian: text a person reads
+  }
+  return null;
+}
+
+/** The one line when a card stays on a silent machine, and why. */
+export function pinBoundNote(machineName: string, reason: string): string {
+  return `Resta su ${machineName} anche se non risponde: ${reason}.`; // allow-italian: text a person reads
+}
+
 /**
  * Where a card pinned to a forbidden machine goes: the best allowed machine
  * with free room (the same order as the overflow), or `null` meaning "this
@@ -224,7 +262,7 @@ export function pickReassignTarget(
   pinnedId: string,
   opts: OverflowChoice,
 ): OverflowMachine | null {
-  const allowed = machines.filter((m) => m.id !== pinnedId && !machineForbidden(m, opts.wakeBlocked));
+  const allowed = machines.filter((m) => m.id !== pinnedId && !machineForbidden(m, opts.wakeBlocked) && machineFitsRequires(m, opts.requires));
   return pickOverflowMachine(allowed, opts);
 }
 
@@ -363,7 +401,10 @@ export function overflowNoteImmediate(machineName: string): string {
 }
 
 /** The line on a card moved off a machine that cannot run it. */
-export function reassignNote(fromName: string, toName: string | null): string {
+export function reassignNote(fromName: string, toName: string | null, muteMinutes?: number): string {
+  if (muteMinutes !== undefined) {
+    return `Spostata da ${fromName} a ${toName ?? "questo Mac"}: ${fromName} non dà segni di vita da ${muteMinutes} minuti.`;
+  }
   return `Spostata da ${fromName} a ${toName ?? "questo Mac"}: quella macchina non può accendersi o non prende più card, ` +
     `e la card sarebbe rimasta in coda senza fine.`;
 }
@@ -384,6 +425,8 @@ export interface OverflowMachineRow {
   capabilities?: MachineCapabilities | null;
   /** The OS column of the row (`darwin`, `linux`, `win32`), the fallback when nothing was reported. */
   platform?: string | null;
+  /** ISO time of the node's last heartbeat. */
+  lastHeartbeatAt?: string | null;
 }
 
 /** The note on a node's line when it reported no free RAM. */
@@ -422,7 +465,7 @@ export function overflowMachinesFrom(input: {
     if (!m.baseUrl) continue;
     out.push(input.isCloud(m.baseUrl)
       ? { id: m.id, name: m.name, kind: "cloud", online: input.cloudEnabled && m.status === "online" && input.environmentOk !== false, ...(input.environmentOk === false ? { refused: true } : {}), ...cloudSeats(m.slots, input.cloudSlots), capabilities: CLOUD_CAPABILITIES }
-      : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramNote: RAM_NOT_REPORTED }), capabilities: m.capabilities ?? { os: osOfPlatform(m.platform), tools: [], secrets: [] } });
+      : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramNote: RAM_NOT_REPORTED }), capabilities: m.capabilities ?? { os: osOfPlatform(m.platform), tools: [], secrets: [] }, ...(m.lastHeartbeatAt && Number.isFinite(Date.parse(m.lastHeartbeatAt)) ? { lastHeartbeatMs: Date.parse(m.lastHeartbeatAt) } : {}) });
   }
   return out;
 }

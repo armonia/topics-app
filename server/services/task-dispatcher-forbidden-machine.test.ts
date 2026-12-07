@@ -125,3 +125,43 @@ describe("nodeStatus carries the RAM note", () => {
     expect(node.ramNote).toBe("RAM non riportata"); // allow-italian: the text a person reads
   });
 });
+
+describe("dispatcher: card pinned to a machine that went mute", () => {
+  const silent = (extra: Partial<OverflowMachine> = {}, silentMs = 20 * 60_000) => {
+    const base = Date.UTC(2026, 8, 6, 10, 0, 0);
+    return machines({ [FORBIDDEN]: { slots: undefined, wakeable: true, lastHeartbeatMs: base - silentMs, capabilities: { os: "windows", tools: [], secrets: [] }, ...extra }, [ALLOWED]: { capabilities: { os: "linux", tools: [], secrets: [] } } });
+  };
+
+  it("moves to an online machine once the node is silent past the limit, and says why", async () => {
+    const h = setup(silent());
+    h.seed();
+    await dispatch(h);
+    expect(h.task().machineId).toBe(ALLOWED);
+    expect(h.comments().some((c) => c.kind === "service" && c.content.includes("first") && c.content.includes("second") && c.content.includes("minuti"))).toBe(true);
+  });
+
+  it("keeps the card while the silence is short", async () => {
+    const h = setup(silent({}, 2 * 60_000));
+    h.seed();
+    await dispatch(h);
+    expect(h.task().machineId).toBe(FORBIDDEN);
+  });
+
+  it("a card that requires os:windows stays on the PC and the thread says why", async () => {
+    const h = setup(silent());
+    h.seed();
+    h.db.run("UPDATE tasks SET requires = ? WHERE id = ?", [JSON.stringify(["os:windows"]), h.task().id]);
+    await dispatch(h);
+    await dispatch(h);
+    expect(h.task().machineId).toBe(FORBIDDEN);
+    expect(h.comments().filter((c) => c.content.includes("Resta su first") && c.content.includes("os:windows")).length).toBe(1);
+  });
+
+  it("a card whose text names the machine stays", async () => {
+    const h = setup(silent());
+    h.seed();
+    h.db.run("UPDATE tasks SET description = 'serve proprio first' WHERE id = ?", [h.task().id]);
+    await dispatch(h);
+    expect(h.task().machineId).toBe(FORBIDDEN);
+  });
+});

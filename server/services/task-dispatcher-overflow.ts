@@ -8,7 +8,7 @@ import { type Task } from "./tasks";
 import { BRANCH_NOWHERE_REASON, carriedBranch } from "./branch-on-origin";
 import { nodeBlocked, wakeBreaker } from "./wake-breaker";
 import { homedir } from "node:os";
-import { needsMacBridge, effectiveSlots, machineFitsRequires, machineForbidden, machineLacksModel, macOnlyMatch, pickReassignTarget, reassignNote, OVERFLOW_MAX_PER_ROUND, overflowEligible, overflowNoteImmediate, pickOverflowMachine, textHoldNote, verdictHoldNote, TEXT_HOLD_OPENING, type MacBridgeCheck, type OverflowMachine } from "./dispatch-overflow";
+import { needsMacBridge, effectiveSlots, machineFitsRequires, machineForbidden, machineLacksModel, machineMute, pinBoundNote, pinBoundReason, macOnlyMatch, pickReassignTarget, reassignNote, OVERFLOW_MAX_PER_ROUND, overflowEligible, overflowNoteImmediate, pickOverflowMachine, textHoldNote, verdictHoldNote, TEXT_HOLD_OPENING, type MacBridgeCheck, type OverflowMachine } from "./dispatch-overflow";
 import { capabilityWaitReason, missingCapabilities } from "./machine-capabilities";
 import { providerHold } from "../lib/provider-hold";
 import { CLOUD_HOLD_KEY } from "../lib/cloud-weekly-limit";
@@ -57,6 +57,7 @@ export function createOverflow(ctx: DispatcherCtx) {
    * is free, instead of waiting for ever. Delegated and mirror cards are bound
    * to their machine and stay. `true` = the card moved.
    */
+  const boundNoted = new Set<string>();
   function reassignFromForbidden(
     t: Task,
     settings: { dispatchModel?: string | null },
@@ -67,7 +68,21 @@ export function createOverflow(ctx: DispatcherCtx) {
     try { machines = deps.overflowMachines(); } catch (err) { log("reassign: machine list failed", err); return false; }
     const pinned = machines.find((m) => m.id === t.machineId);
     const wantedModel = t.model ?? (settings.dispatchModel && settings.dispatchModel !== "auto" ? settings.dispatchModel : null);
-    if (!pinned || !(machineForbidden(pinned, nodeBlocked) || machineLacksModel(pinned, wantedModel))) return false;
+    if (!pinned) return false;
+    const now = clock();
+    const mute = machineMute(pinned, now);
+    if (!(machineForbidden(pinned, nodeBlocked) || machineLacksModel(pinned, wantedModel) || mute)) return false;
+    // A mute machine keeps the cards that are bound to it, and the thread says why (once per card).
+    if (mute && !machineForbidden(pinned, nodeBlocked) && !machineLacksModel(pinned, wantedModel)) {
+      const bound = pinBoundReason({ ...t, description: t.description ?? t.descriptionPreview }, pinned, machines.filter((m) => m.id !== pinned.id));
+      if (bound) {
+        if (!boundNoted.has(t.id)) {
+          boundNoted.add(t.id);
+          try { deps.svc.addComment({ taskId: t.id, author: "system", kind: "service", content: pinBoundNote(pinned.name, bound) }); } catch (err) { log(`reassign: note on ${t.id} failed`, err); }
+        }
+        return false;
+      }
+    }
     let cloudCredit = true;
     try { cloudCredit = deps.cloudCredit?.() ?? (!providerHold() && !providerHold(Date.now(), CLOUD_HOLD_KEY)); } catch { cloudCredit = false; }
     const origin = overflowOriginOf(t.projectId);
@@ -77,11 +92,12 @@ export function createOverflow(ctx: DispatcherCtx) {
       model: t.model ?? (settings.dispatchModel && settings.dispatchModel !== "auto" ? settings.dispatchModel : null),
       load: machineLoad,
       wakeBlocked: nodeBlocked,
+      requires: t.requires,
     });
     try {
       const moved = deps.svc.update({ taskId: t.id, actor: "agent", by: "dispatcher", patch: { machineId: target?.id ?? null } });
       ctx.queue.emit(moved);
-      deps.svc.addComment({ taskId: t.id, author: "system", kind: "service", content: reassignNote(pinned.name, target?.name ?? null) });
+      deps.svc.addComment({ taskId: t.id, author: "system", kind: "service", content: reassignNote(pinned.name, target?.name ?? null, mute && !machineForbidden(pinned, nodeBlocked) ? Math.round((now - (pinned.lastHeartbeatMs ?? now)) / 60_000) : undefined) });
     } catch (err) { log(`reassign: move of ${t.id} failed`, err); return false; }
     log(`reassign: ${t.id} left ${pinned.name}, now ${target?.name ?? "local"}`);
     return true;
