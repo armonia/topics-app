@@ -20,6 +20,8 @@ import type { AIProvider, ProviderConfig, ClaudeProviderConfig, ClaudeCodeProvid
 import { providerNameForConfig } from "./types";
 import { readApiProviderKey } from "../services/api-provider-credentials";
 import { KNOWN_ACP_AGENTS, mergeAcpAgents, parseAcpAgentsEnv } from "./acp/agents";
+import { listDirectEndpoints } from "../services/direct-endpoint-store";
+import { FREE_ENDPOINT_ID } from "../../shared/free-models";
 import { existsSync } from "fs";
 import { resolveClaudeBin } from "../lib/claude-bin";
 import { resolveCodexBin } from "../lib/codex-bin";
@@ -615,6 +617,14 @@ export async function initProviders(): Promise<AIProvider[]> {
  * l'alternativa per provarlo sarebbe far partire `initProviders` intero — cioè
  * spawnare CLI vere per misurare una decisione che è una riga di filtro.
  */
+function freeModelsConfigured(): boolean {
+  try {
+    return listDirectEndpoints().some((endpoint) => endpoint.id === FREE_ENDPOINT_ID);
+  } catch {
+    return false;
+  }
+}
+
 export function resolveAcpAgents(): ReturnType<typeof mergeAcpAgents> {
   const { agents, skipped } = parseAcpAgentsEnv(process.env.ACP_AGENTS);
   if (skipped > 0) {
@@ -634,7 +644,11 @@ export function resolveAcpAgents(): ReturnType<typeof mergeAcpAgents> {
   // meccanica non deve sovrascrivere una richiesta nominale.
   if (resolveAgentRuntime() === "jcode") return merged;
   const declaredByHand = new Set(agents.map((a) => a.name));
-  return merged.filter((spec) => spec.name !== "jcode" || declaredByHand.has("jcode"));
+  // Free models (shared/free-models.ts) run through jcode: once the free-router
+  // endpoint is configured, jcode is asked for by name, as with ACP_AGENTS.
+  // It joins as a task runtime, not as the runtime of whoever did not choose.
+  const freeModels = freeModelsConfigured();
+  return merged.filter((spec) => spec.name !== "jcode" || declaredByHand.has("jcode") || freeModels);
 }
 
 /**

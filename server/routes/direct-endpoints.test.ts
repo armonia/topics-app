@@ -184,3 +184,22 @@ describe("the test button", () => {
     expect((listed?.body.endpoints as unknown[]).length).toBe(0);
   });
 });
+
+describe("free-router usage", () => {
+  test("relays GET /v1/usage of the configured free-router, 404 when absent", async () => {
+    const root = newRoot();
+    const r = router(root);
+    expect((await r.call("GET", "/api/providers/endpoints/free-router/usage"))?.status).toBe(404);
+    const { saveDirectEndpoint } = await import("../services/direct-endpoint-store");
+    saveDirectEndpoint({ id: "free-router", label: "Gratuiti", baseUrl: "http://127.0.0.1:18791/v1", auth: "none" }, root);
+    const asked: string[] = [];
+    globalThis.fetch = (async (url: string) => {
+      asked.push(String(url));
+      return new Response(JSON.stringify({ day: "2026-12-07", total_tokens: 29, channels: [] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const res = await r.call("GET", "/api/providers/endpoints/free-router/usage");
+    expect(res?.status).toBe(200);
+    expect(asked).toEqual(["http://127.0.0.1:18791/v1/usage"]);
+    expect((res?.body.usage as { total_tokens: number }).total_tokens).toBe(29);
+  });
+});

@@ -376,6 +376,12 @@ export interface TasksRouterOpts {
    */
   supersedeEarlierRounds?: (input: { cwd: string; taskId: string }) => Promise<unknown>;
   /**
+   * A paid model's reading of the diff of a delivery written by a free model
+   * (server/services/free-gate.ts). Absent = no free-model gate, which is what
+   * the route tests that do not exercise it need.
+   */
+  freeGateVerifier?: import("../services/free-gate").FreeGateVerifier;
+  /**
    * GitHub's `mergeable` for the open pull request whose head is `branch`
    * (`CONFLICTING`, `MERGEABLE`, `UNKNOWN`), or null when there is none or the
    * read failed. Read by the review sweep for green cards waiting on a person.
