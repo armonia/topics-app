@@ -30,12 +30,14 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ## 2.5.79 — 2026-12-07
 
 ### Sotto il cofano
+- Spec CHAT-NTOOL-08 e @covers per la guardia kill del bash nativo
 - Modelli gratuiti per le card meccaniche (free-router via jcode) con cancello a pagamento (#2621)
 
 ## 2.5.78 — 2026-12-07
 
 ### Sotto il cofano
 - provider LLM gratuiti verificati a dicembre 2026, cosa è in free-router e cosa resta fuori (#2622)
+- Guardia pkill/pgrep/killall nel Bash del motore nativo
 - topics/witty-lime (card 385917c5) (#2625)
 
 ## 2.5.77 — 2026-12-07
