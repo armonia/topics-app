@@ -238,6 +238,15 @@ const hourLabel = (ms: number): string => new Date(ms).toLocaleTimeString("it-IT
 /** Longest wait for a node to archive one retired mirror: past it, the next round tries again. */
 export const MIRROR_CANCEL_TIMEOUT_MS = 10_000;
 
+/** How long a node that does not answer keeps its card's run after a restart before the card goes back to the queue. */
+export const NODE_REATTACH_PATIENCE_MS = 30 * 60_000;
+
+/** The node never answered: no route, or no answer in time. A node that answered with any status did. */
+function nodeDidNotAnswer(err: unknown): boolean {
+  if (isNodeError(err)) return err.status === null && err.reason === "unreachable";
+  return err instanceof Error && /^no answer in \d+ ms$/.test(err.message);
+}
+
 /** How long a mirror the node refused (an HTTP verdict, e.g. 409) waits before the sweep asks again. */
 export const MIRROR_REFUSED_RETRY_MS = 10 * 60_000;
 
@@ -350,7 +359,11 @@ export interface RemoteNodeLane {
    * launch of this process is still on its way to the node), `null` not this
    * lane's card.
    */
-  queueAfterRestart(task: Task): Promise<boolean | null>;
+  /**
+   * null = not a node card · true = requeued · "reattached" = its run is still open on the node
+   * and the slot is back · "waiting" = the node is silent, the run stays the card's · false = left alone.
+   */
+  queueAfterRestart(task: Task): Promise<boolean | "reattached" | "waiting" | null>;
   /** Cancel one confined remote run without touching another slot. */
   /** null = not remote, false = remote cancellation still unconfirmed, true = stopped. */
   cancelTask(taskId: string): Promise<boolean | null>;
@@ -921,6 +934,14 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       // card goes back to the queue with no fixed machine, at once, and says the real cause: it
       // runs where it can, and the cloud is not chosen again for it until the answer changes.
       const reason = nodeFailureReason(err);
+      if (reason === "cloud_quota") {
+        // The account is out of allowance for now: the seats are already lowered, the card goes back to the queue.
+        const why = err instanceof Error ? err.message : String(err);
+        if (!requeueOffMachine(task.id, `«${name}» ha raggiunto il limite di uso: ${why}. Tolgo la macchina fissa e la rimetto in coda: riparte dove c'è posto.`)) {
+          parkNodeCard(task, `«${name}» ha raggiunto il limite di uso: ${why}`);
+        }
+        return;
+      }
       if (reason === "cloud_repo" || reason === "cloud_account") {
         const why = err instanceof Error ? err.message : String(err);
         if (!requeueOffMachine(task.id, `«${name}» non può lavorare questa card: ${why}. Tolgo la macchina fissa e la rimetto in coda: parte dove può girare.`)) {
@@ -1230,20 +1251,20 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
    * event with the node's own account of the run, because its chat lives in the node's database.
    * Detached and swallowed: a delivery that already landed must not wait on, or fail for, a hook.
    */
-  function fireNodeDeliverHook(delivered: { id: string; projectId: string }, node: NodeSlot, report: NodeRunReport): void {
+  function fireNodeDeliverHook(delivered: { id: string; projectId: string }, machineId: string, commit: string | null | undefined, nodeComments: NodeRunReport["comments"]): void {
     try {
       const hooks = host.client?.hooks ?? defaultLifecycleHooks();
       if (hooks.declares && !hooks.declares("task-deliver")) return;
-      const comments = report.comments.slice(-12).map((c) => ({ author: c.author, content: c.content.slice(0, 2000) }));
+      const comments = nodeComments.slice(-12).map((c) => ({ author: c.author, content: c.content.slice(0, 2000) }));
       void hooks.run("task-deliver", {
         hook_event_name: "task-deliver",
         session_id: delivered.id,
         cwd: host.client?.projectPathOf?.(delivered.projectId) ?? "",
         task_id: delivered.id,
         project_id: delivered.projectId,
-        commit: report.deliveryCommit,
+        commit,
         node_run: true,
-        machine_id: node.machineId,
+        machine_id: machineId,
         node_comments: comments,
       }).catch((err) => log(`nodo: hook task-deliver di ${delivered.id} non riuscito`, err));
     } catch (err) { log(`nodo: hook task-deliver di ${delivered.id} non avviato`, err); }
@@ -1358,6 +1379,53 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       fresh, name,
     )) return;
     // Everything from here on is the verdict on the delivery, run once the pre-review bar has answered.
+    await finishLanding({
+      taskId, name, branch: branch ?? null, planted, fresh: !!fresh,
+      dispatchError: report.dispatchError ?? null, reportCommit: report.deliveryCommit ?? null, delegated: !!node.delegation,
+      fireHook: (delivered) => fireNodeDeliverHook(delivered, node.machineId, report.deliveryCommit, report.comments),
+    });
+  }
+
+  /**
+   * A delivery of THIS round, recorded before a restart and never concluded: the run is closed
+   * (`landNodeDeliveryUnguarded` closes it first), the card is still in progress, and the
+   * recorded tip is not the one a review sent back (`priorCommit`). A chip at `starting` is a
+   * launch cut before its run (see `queueAfterRestart`), never a landing.
+   */
+  function landedNotConcluded(task: Task): boolean {
+    return task.status === "in_progress" && !!svc.nodeRunOf(task.id) && !!task.deliveryCommit
+      && task.deliveryCommit !== (task.priorCommit ?? null) && task.dispatchState !== CHIP_STARTING;
+  }
+
+  const landingsInResume = new Set<string>();
+  /** Concludes, after a restart, a landing the old process had not finished: no new run, no new fetch. */
+  function resumeLanding(task: Task): void {
+    if (landingsInResume.has(task.id) || measuringBeforeReview.has(task.id) || !task.machineId) return;
+    landingsInResume.add(task.id);
+    const planted = task.deliveryCommit !== UNPLANTED_DELIVERY_COMMIT;
+    log(`nodo: la consegna della card ${task.id} era già qui prima del riavvio: riprendo la misura, nessuna corsa nuova`);
+    void finishLanding({
+      taskId: task.id, name: nodeName(task.machineId), branch: task.deliveryBranch ?? null, fresh: true,
+      planted: planted
+        ? { planted: true, commit: task.deliveryCommit ?? null, commitCount: 1, reason: null }
+        : { planted: false, commit: null, commitCount: 0, reason: "il ramo non era arrivato prima del riavvio" },
+      dispatchError: null, reportCommit: task.deliveryCommit ?? null, delegated: !!task.delegatedStartCapabilityId,
+      fireHook: (delivered) => fireNodeDeliverHook(delivered, task.machineId!, task.deliveryCommit, []),
+    })
+      .catch((err) => log(`nodo: ripresa della consegna di ${task.id} non riuscita`, err))
+      .finally(() => landingsInResume.delete(task.id));
+  }
+
+  /** What concluding a landing needs: from the node's report, or after a restart from the card's own row (`resumeLanding`). */
+  type Landing = {
+    taskId: string; name: string; branch: string | null; planted: PlantBranchResult; fresh: boolean;
+    dispatchError: string | null; reportCommit: string | null; delegated: boolean;
+    fireHook: (delivered: { id: string; projectId: string }) => void;
+  };
+
+  /** The measure before review and the move to review (or back to the agent on a red): the end of every landing. */
+  async function finishLanding(l: Landing): Promise<void> {
+    const { taskId, name, branch, planted } = l;
     const conclude = async (red: string | null): Promise<void> => {
       if (svc.get(taskId)?.task?.status === "done") return;
       const bounced = svc.get(taskId)?.comments.filter((c) => c.author === "system" && c.content.startsWith(NODE_PRE_REVIEW_RED_NOTE)).length ?? 0;
@@ -1384,18 +1452,18 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
         // Passed as `nextMove` it became the card's `human_ask`, and a card that asks something is never
         // landed alone nor sent back on a red: every green node delivery waited for a person (14/11, 19d684fb).
         const delivered = planted.planted
-          ? svc.deliverToReviewBySystem({ taskId, reason: `${reason} ${nextMove}`, quietReason: true, deliveredTip: planted.commit ?? report.deliveryCommit ?? null })
-          : svc.deliverToReviewBySystem({ taskId, reason, nextMove, quietReason: true, deliveredTip: planted.commit ?? report.deliveryCommit ?? null });
-        if (node.delegation) {
+          ? svc.deliverToReviewBySystem({ taskId, reason: `${reason} ${nextMove}`, quietReason: true, deliveredTip: planted.commit ?? l.reportCommit ?? null })
+          : svc.deliverToReviewBySystem({ taskId, reason, nextMove, quietReason: true, deliveredTip: planted.commit ?? l.reportCommit ?? null });
+        if (l.delegated) {
           try { host.recordDelegatedPhase?.({ taskId, phase: "completed", outcome: "review" }); }
           catch { /* audit never blocks delivery */ }
         }
         emit(delivered);
-        fireNodeDeliverHook(delivered, node, report);
+        l.fireHook(delivered);
         // The review rewrites the chip and clears dispatch_error: a node that closed on an error
         // (the Claude cloud does) gets its code back, so the card does not read like a success.
-        if (report.dispatchError) {
-          try { emit(svc.setDispatchState({ taskId, state: delivered.dispatchState ?? "needs_input", error: report.dispatchError })); }
+        if (l.dispatchError) {
+          try { emit(svc.setDispatchState({ taskId, state: delivered.dispatchState ?? "needs_input", error: l.dispatchError })); }
           catch (err) { log(`nodo: errore non specchiato su ${taskId}`, err); }
         }
         // Same edge the local system delivery emits: without it the review-ready
@@ -1414,13 +1482,13 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
         }
         // A run that closed on an error (a quota stop with half a commit) is planted so a person can
         // see what it left, but it is never measured for a land of its own.
-        if (planted.planted && !report.dispatchError) void host.measureDelivery?.(taskId)?.catch((err) => log(`nodo: misura della consegna ${taskId} fallita`, err));
+        if (planted.planted && !l.dispatchError) void host.measureDelivery?.(taskId)?.catch((err) => log(`nodo: misura della consegna ${taskId} fallita`, err));
       } catch (err) { log(`nodo: consegna in review non riuscita per ${taskId}`, err); }
     };
     // The same gate a local delivery passes: a red goes back to the agent inside its run, not into a review round.
     // Detached from the reconcile pass: the measure can last minutes and the pass polls every other run, so the
     // verdict comes back through `conclude` and the card is held out of every sweep while it is measured.
-    if (fresh && planted.planted && !report.dispatchError && host.measureDeliveryRed) {
+    if (l.fresh && planted.planted && !l.dispatchError && host.measureDeliveryRed) {
       measuringBeforeReview.add(taskId);
       const measuredRun = svc.nodeRunOf(taskId);
       // A wall-clock ceiling: the meter caps its legs, not a hung checkout or gate. Null means "go on to review".
@@ -1707,7 +1775,7 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
    * creating a new one (KANBAN-77). export-morti-2 lost 257 files and a clean
    * typecheck to three restarts before this (22/11, 0ed45466).
    */
-  async function queueAfterRestart(task: Task): Promise<boolean | null> {
+  async function queueAfterRestart(task: Task): Promise<boolean | "reattached" | "waiting" | null> {
     if (!task.machineId || !host.client) return null;
     // Pinned to THIS machine: not a node card, the local recovery resumes it (same test as `remoteLaunch`).
     if (task.machineId === localMachineId()) return null;
@@ -1717,6 +1785,12 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
     // (needs_input, waiting...). What persists is whether a run is still open on the node. A card a
     // human closed and dragged back to In Progress has none: nothing to relaunch, leave it be.
     const runOpen = svc.nodeRunIsOpen(task.id);
+    // LANDED, NOT YET CONCLUDED. A delivery closes the run, records the branch and plants it
+    // here, then the card stays in_progress while the gate measures it (`finishLanding`). That
+    // measure lived only in memory: a restart in it read the card as a launch cut before its
+    // run, requeued it, and the node redid from scratch work already planted here (e8ca17e0
+    // and 575c375d on 05/12). The row says all a landing needs, so it resumes from there.
+    if (!runOpen && landedNotConcluded(task)) { resumeLanding(task); return false; }
     if (!runOpen) {
       // With no open run a card is either dragged to In Progress by hand (not an orphan: leave
       // it) or CUT BY THE SERVER while the launch had not created the run yet. The two differ by
@@ -1768,7 +1842,11 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
     const runId = runOpen ? svc.nodeRunOf(task.id) : null;
     if (runOpen && runId) {
       const outcome = await reattachOpenRun(task, runId);
-      if (outcome !== "queue") return false; // reattached, or another path already owns the card
+      // Said apart, not folded into `false`: the boot line counted every card resumed here as
+      // nothing, and 7 cut against 4 resumed read as 3 lost (06/12, 21:15).
+      if (outcome === "reattached") return "reattached";
+      if (outcome === "skip" && !stillOursToHandle(task.id, runId)) return false;
+      if (outcome !== "queue") return "waiting";
     }
     // A race can land here too (readRun said the run is closed WHILE another path was
     // already relaunching the same card): the same freshness check `reattachOpenRun`
@@ -1798,6 +1876,9 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
    * cancelled or finished run was read as "still open").
    */
   const OPEN_NODE_RUN_STATUSES = new Set(["in_progress", "todo", "review"]);
+
+  /** Since when each card's node has not answered the reattach (in memory: a restart starts the patience over). */
+  const unansweredSince = new Map<string, number>();
 
   /**
    * Is this card still exactly what `queueAfterRestart`/`reattachOpenRun` read at the
@@ -1854,9 +1935,32 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
       // a node that never answers must not hold up every other card behind it.
       report = await withTimeout(client.readRun({ baseUrl, token, runId, delegation }), MIRROR_CANCEL_TIMEOUT_MS);
     } catch (err) {
-      log(`nodo: la corsa ${runId} della card ${task.id} non è stata ritrovata dopo il riavvio, la rimetto in coda`, err);
+      // NOT ANSWERING IS NOT «GONE». Right after a restart the road to the node
+      // (its tunnel) is often still coming back: «Unable to connect» there was read
+      // as «the run is gone», the card went back to the queue, and the dispatch
+      // after it CANCELLED the run that was still working on the node, to start
+      // it over. Measured: b8599947, e6e7045a, 9921f549 lost their run at every
+      // restart from 04/12 to 05/12, never once because the node said it was
+      // closed. So a node that did not answer keeps the card's run: the next
+      // reconcile asks again, and only past `NODE_REATTACH_PATIENCE_MS` of silence
+      // does the card go back to the queue. A node that ANSWERED (404, a closed
+      // status, below) is believed at once, as before.
+      if (nodeDidNotAnswer(err)) {
+        const t = (host.now ?? Date.now)();
+        const since = unansweredSince.get(task.id) ?? t;
+        if (!unansweredSince.has(task.id)) {
+          unansweredSince.set(task.id, t);
+          log(`nodo: la corsa ${runId} della card ${task.id} non risponde dopo il riavvio: resta sua, riprovo al prossimo giro`, err);
+        }
+        if (t - since < NODE_REATTACH_PATIENCE_MS) return "skip";
+        log(`nodo: la corsa ${runId} della card ${task.id} non risponde da ${Math.round((t - since) / 60_000)} min, la rimetto in coda`);
+      } else {
+        log(`nodo: la corsa ${runId} della card ${task.id} non è stata ritrovata dopo il riavvio, la rimetto in coda`, err);
+      }
+      unansweredSince.delete(task.id);
       return "queue";
     }
+    unansweredSince.delete(task.id);
     if (!OPEN_NODE_RUN_STATUSES.has(report.status)) {
       log(`nodo: la corsa ${runId} della card ${task.id} è chiusa sul nodo (${report.status}), la rimetto in coda`);
       return "queue";

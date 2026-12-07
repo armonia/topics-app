@@ -1335,6 +1335,7 @@ const EN = {
   'settings.machines.provider.placeholder': "API token",
   'settings.machines.provider.save': "Save",
   'settings.machines.slots.label': 'Cards at once',
+  'settings.machines.slots.measured': '{used} of {n} seats in use (measured)',
   'settings.machines.slots.paused': 'Paused: no new cards',
   'settings.machines.pair.address': 'Node address',
   'settings.machines.pair.addressPlaceholder': 'https://node.local:3333',

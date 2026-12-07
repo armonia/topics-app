@@ -1,5 +1,102 @@
 [
   {
+    "version": "2.5.76",
+    "date": "2026-12-07",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Ponte Mac→cloud (senza esporre il Mac) e cloud prima di default (#2597)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "le card che citano un repo compagno lo clonano come seconda source (#2604)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.75",
+    "date": "2026-12-06",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "un pesante in volo e la board claude-code:auto non tengono più le card lontane dal cloud (#2589)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Sonda heap: dopo un rilancio rapido la nuova finestra riprova a prendere la corsa",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test della ripresa: dichiara il requisito che copre",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Riavvio senza perdite: corse e consegne dei nodi, avvio più corto, comandi che conoscono la chat (#2438)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.74",
+    "date": "2026-12-06",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Audit atterraggio: storia intera per gli squash e opzione topics.publishMain per origin non pubblici",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test del land: la PR del caso deadline ha la CI verde",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "identità git esplicita per la CI",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Cloud node seats measured and managed by Topics itself",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "identità git esplicita e filler via fast-import",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Drop unused type export",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.73",
     "date": "2026-12-06",
     "sections": {
@@ -23,10 +120,21 @@
           "scope": null
         },
         {
+          "it": "un nodo addormentato con sveglia fallita non è un posto libero",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "Docker rootless per offload sotto offload.slice, con tetto di 20 GB e pulizia nel guardiano del disco (#2579)",
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Il land arma l'unione automatica solo con la CI verde",
+          "en": "",
+          "scope": null
         }
       ]
     }
@@ -45,6 +153,12 @@
           "scope": null
         },
         {
+          "it": "dopo il kill per passo fermo il turno non riparte da capo e non segnala due volte",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "touched sul nodo dà il verdetto vero: la copia ha il suo commit (dal manifest di offload) e «offload» è un account di servizio (#2557)",
           "en": "",
           "scope": null,
@@ -60,6 +174,11 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Sonda heap: una corsa lunga sopravvive al riavvio dell'app e non si ferma in silenzio",
+          "en": "",
+          "scope": null
         },
         {
           "it": "se origin/main è avanti si fonde nel main locale e si ritenta il push (conflitto: abort e file nominati)",
@@ -82,6 +201,12 @@
           "it": "Spawn del turno staccato: oltre il tetto di 90 s si prende l'ack tardivo invece di ripiegare nel server",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "il test del tetto per passo dichiara cosa copre",
+          "en": "",
+          "scope": null,
+          "breaking": false
         },
         {
           "it": "Card che lascia il nodo: corsa fermata e swept; «serve il Mac» dichiara requires os:macos e l'overflow non la rifissa",
@@ -143,12 +268,22 @@
           "breaking": false
         },
         {
+          "it": "Il ritorno dal nodo applica l'attesa dichiarata: card in todo con rinvio, corsa chiusa; il boot riprende in_progress+waiting",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Anteprima delle card sul nodo via devremote: il server di prova non gira più sul Mac, il Mac fa solo lo screenshot sulla porta del tunnel (#2541)",
           "en": "",
           "scope": null
         },
         {
           "it": "Il nome del vecchio gateway è ammesso nel servizio dei canali importato (strato di compatibilità)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Cloud Claude: script che misura quante sessioni insieme accetta un account (card 015a6d64)",
           "en": "",
           "scope": null
         },
@@ -206,6 +341,12 @@
           "it": "aggiorna durate shard dal nightly del 2026-12-06 [skip ci]",
           "en": "",
           "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "tetto per passo che nomina il passo fermo, ~/bin nel PATH del harness",
+          "en": "",
+          "scope": null,
           "breaking": false
         },
         {

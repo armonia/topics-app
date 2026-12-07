@@ -185,6 +185,19 @@ describe("la card parte sul nodo, non qui", () => {
     console.log("TESTO SULLA CARD:", said.split("\n").find((l: string) => l.includes("accesso al repository")));
   });
 
+  it("the cloud answers with a usage limit: the card goes back to todo with the reason, not to the backlog", async () => {
+    const h = harness({ createRun: () => Promise.reject(Object.assign(new Error("il cloud ha raggiunto il limite di uso (429 usage limit)"), { reason: "cloud_quota" })) });
+    h.seed();
+
+    await dispatch(h);
+
+    const t = h.task();
+    expect(t.status).toBe("todo");
+    expect(t.machineId ?? null).toBeNull();
+    const said = h.svc.get(TASK)!.comments.map((c: { content: string }) => c.content).join("\n");
+    expect(said).toContain("limite di uso");
+  });
+
   it("account rifiutato dal cloud: stessa cosa, la card esce dal cloud senza attese", async () => {
     const h = harness({ createRun: () => Promise.reject(Object.assign(new Error("l'API del cloud rifiuta l'account (403 su /v1/environment_providers)"), { reason: "cloud_account" })) });
     h.seed();
@@ -1807,8 +1820,10 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     expect(h.task().status).toBe("in_progress");
   });
 
-  it("a shutdown during the measure marks the card interrupted, so the boot sends the planted delivery to review instead of rerunning it", async () => {
-    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, () => new Promise(() => {}));
+  it("a shutdown during the measure: the boot resumes the measure on the planted delivery, no new run, then review", async () => {
+    let measures = 0;
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1,
+      () => (++measures === 1 ? new Promise<string | null>(() => {}) : Promise.resolve(null)));
     h.seed();
     await dispatch(h);
     await poll(h);
@@ -1817,8 +1832,11 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     h.svc.updateBoardSettings(PID, { autoDispatch: false });
     const next = h.restart();
     await next.reconcile({ reason: "boot" });
-    await flush();
+    await flush(40);
+    expect(measures).toBe(2);
     expect(h.task().status).toBe("review");
+    expect(h.task().deliveryCommit).toBe("c0ffeec0ffee");
+    expect(h.calls.filter((c) => c === "create")).toHaveLength(1);
   });
 
   it("a measure past the wall-clock ceiling is dropped and the card goes on to review", async () => {

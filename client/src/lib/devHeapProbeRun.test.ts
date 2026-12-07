@@ -45,6 +45,29 @@ describe('planRun', () => {
     expect(planRun({ armed: true, minutes: 180, until: 180 * MIN, owner: 'w1' }, undefined, 'w2', 0).action).toBe('skip');
   });
 
+  test('a window adopts a run whose owner went quiet for two intervals, series included', () => {
+    // 2026-12-06: the app relaunched, the new webview had a new id, and the run sat armed and silent.
+    const until = 180 * MIN;
+    const previous = { until, series: [{ at: new Date(0).toISOString() }, { at: new Date(5 * MIN).toISOString() }] };
+    const run = planRun({ armed: true, minutes: 180, until, owner: 'w1' }, previous, 'w2', 70 * MIN);
+    expect(run.action).toBe('run');
+    if (run.action !== 'run') return;
+    expect(run.flag).toEqual({ armed: true, minutes: 180, until, owner: 'w2' });
+    expect(run.adopted).toBe(true);
+    expect(run.resumed).toBe(true);
+    expect(run.series).toHaveLength(2);
+  });
+
+  test('an owner that wrote within two intervals keeps its run', () => {
+    const until = 180 * MIN;
+    const previous = { until, series: [{ at: new Date(60 * MIN).toISOString() }] };
+    // ...and the other window plans to look again just after the two-interval mark.
+    expect(planRun({ armed: true, minutes: 180, until, owner: 'w1' }, previous, 'w2', 69 * MIN)).toEqual({
+      action: 'skip',
+      retryInMs: MIN + 5_000,
+    });
+  });
+
   test('past the deadline the flag is switched off', () => {
     expect(planRun({ armed: true, minutes: 180, until: 10, owner: 'w1' }, undefined, 'w1', 11)).toEqual({
       action: 'finish',

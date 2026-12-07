@@ -163,7 +163,8 @@ export function cloudRunsModel(selection: string | null | undefined): boolean {
   const model = parts.at(-1)!.trim();
   const provider = parts.length > 1 ? parts[0]!.trim() : "";
   if (provider && !provider.startsWith("claude")) return false;
-  return !model || model === "opus" || model === "sonnet" || model === "haiku" || model.startsWith("claude-");
+  // `auto` (a board's `claude-code:auto`) is no choice: the cloud's own default runs it.
+  return !model || model === "auto" || model === "opus" || model === "sonnet" || model === "haiku" || model.startsWith("claude-");
 }
 
 /**
@@ -305,6 +306,22 @@ function declaredRequires(task: { requires?: readonly string[] | null }): readon
 /** A card whose own text asks for a visual proof (screenshots, `visual-proof.json`): a node has no browser to take it. */
 const VISUAL_PROOF_TEXT = /\bscreenshots?\b|visual[- ]proof|prova visiva|\bscreen ?shot/i; // allow-italian: the words a card is written with
 
+/** Whether the bridge, when on, can carry what keeps this card on the Mac (`mac-bridge.ts#bridgeCovers`). */
+export interface MacBridgeCheck { covers: (task: { text?: string | null; description?: string | null }) => boolean }
+
+/**
+ * An undeclared card the text rules keep on this Mac: it names the Mac's own
+ * files or asks for a visual proof. Such a card leaves only through the bridge,
+ * so only to the cloud (a paired node has neither those files nor the bridge).
+ */
+export function needsMacBridge(
+  task: { text?: string | null; description?: string | null; requires?: readonly string[] | null },
+  repo?: { root?: string | null; home?: string | null },
+): boolean {
+  if (declaredRequires(task) != null) return false;
+  return namesMacOnlyPaths(task, repo) || VISUAL_PROOF_TEXT.test(`${task.text ?? ""}\n${task.description ?? ""}`);
+}
+
 export function overflowEligible(
   task: {
     machineId: string | null;
@@ -322,12 +339,13 @@ export function overflowEligible(
   board: { dispatchOverflow?: boolean; dispatchStayLocal?: boolean },
   localMachineId: string | null,
   repo?: { root?: string | null; home?: string | null },
+  bridge?: MacBridgeCheck,
 ): boolean {
   if (board.dispatchOverflow === false || board.dispatchStayLocal) return false;
   if (task.stayLocal || task.delegated || task.planFirst) return false;
-  if (declaredRequires(task) == null && namesMacOnlyPaths(task, repo)) return false;
-  // A card that asks for a visual proof (undeclared) is never fixed to a node (a declared os:macos is already filtered by machineFitsRequires): it burned a round to say so.
-  if (declaredRequires(task) == null && VISUAL_PROOF_TEXT.test(`${task.text ?? ""}\n${task.description ?? ""}`)) return false;
+  // What would keep the card here is the Mac's own files or a visual proof: the
+  // bridge (`mac-bridge.ts`) carries both to the cloud, and only to the cloud.
+  if (needsMacBridge(task, repo) && !bridge?.covers(task)) return false;
   if (task.claudeTaskId?.startsWith(MIRROR_KEY_PREFIX)) return false;
   if ((task.deliveryUncommittedFiles ?? 0) > 0 || (task.priorUncommittedFiles ?? 0) > 0) return false;
   return task.machineId == null || (localMachineId != null && task.machineId === localMachineId);
@@ -371,6 +389,13 @@ export interface OverflowMachineRow {
 /** The note on a node's line when it reported no free RAM. */
 export const RAM_NOT_REPORTED = "RAM non riportata"; // allow-italian: the text a person reads
 
+/** The cloud row's seats: the measured number, unless the row declares a drain. */
+function cloudSeats(declared: number | null | undefined, measured: number | null | undefined): { slots?: number } {
+  if (declared === 0) return { slots: 0 };
+  if (measured != null) return { slots: measured };
+  return declared != null ? { slots: declared } : {};
+}
+
 /**
  * THE WIRING of `DispatcherDeps.overflowMachines` (server.ts): the store's rows
  * with an address, as overflow targets. The cloud row has no heartbeat of its
@@ -385,12 +410,18 @@ export function overflowMachinesFrom(input: {
   cloudEnabled: boolean;
   environmentOk: boolean | null;
   wakeable: boolean;
+  /**
+   * Seats the cloud account was measured to take (0 while a quota refusal holds them down); null = not
+   * measured. It beats the row's own number, which is capped at 8 like a real machine's, except a
+   * deliberate drain (0).
+   */
+  cloudSlots?: number | null;
 }): OverflowMachine[] {
   const out: OverflowMachine[] = [];
   for (const m of input.rows) {
     if (!m.baseUrl) continue;
     out.push(input.isCloud(m.baseUrl)
-      ? { id: m.id, name: m.name, kind: "cloud", online: input.cloudEnabled && m.status === "online" && input.environmentOk !== false, ...(input.environmentOk === false ? { refused: true } : {}), capabilities: CLOUD_CAPABILITIES }
+      ? { id: m.id, name: m.name, kind: "cloud", online: input.cloudEnabled && m.status === "online" && input.environmentOk !== false, ...(input.environmentOk === false ? { refused: true } : {}), ...cloudSeats(m.slots, input.cloudSlots), capabilities: CLOUD_CAPABILITIES }
       : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramNote: RAM_NOT_REPORTED }), capabilities: m.capabilities ?? { os: osOfPlatform(m.platform), tools: [], secrets: [] } });
   }
   return out;
