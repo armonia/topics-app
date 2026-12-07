@@ -11,11 +11,14 @@ import { runStayLocalSweep } from "../services/stay-local-sweep";
 import { createCures, cureDepsOf } from "../services/topics-check-cures";
 import { startTopicsCheckDaily } from "../services/topics-check-daily";
 import { startMediaCleanup } from "../services/media-cleanup-service";
+import { startTempHygiene } from "../services/temp-hygiene-service";
 import { startBacklogTriage } from "../services/backlog-triage";
 import { startQuotaSampler } from "../usage/quota-sampler";
 import { createOrphanCensusRunner } from "../services/orphan-census";
 import { listTerminalSessionSnapshot, parkOrphanSessions } from "../routes/terminal";
+import { startExternalLimitResume } from "./external-limit-resume";
 import { startProjectQuotaSweep } from "./project-quota-sweep-start";
+import { bootProductionRelease } from "./production-release-wiring";
 import type { AfterRelay } from "./scope";
 
 export function bootPostListen(scope: AfterRelay) {
@@ -36,6 +39,9 @@ export function bootPostListen(scope: AfterRelay) {
   // Phase B · DAEMON-01: finalise state file once Bun.serve owns a port.
   // `server.port` reflects the *actual* port (Bun resolves 0 → ephemeral).
   const daemonState = writeState(server.port ?? PORT);
+
+  // The release after a land: its hook, and the end of one a restart interrupted.
+  void bootProductionRelease(scope);
 
   console.log(`[Daemon] state written → pid=${daemonState.pid} port=${daemonState.port}`);
 
@@ -193,7 +199,11 @@ export function bootPostListen(scope: AfterRelay) {
   // Standing attachments cleanup: does nothing until the rule is turned on in Settings; useless files go to the Trash.
   if (process.env.TOPICS_E2E !== "1") {
     startMediaCleanup(ctx.db, { mediaDir: join(ctx.APP_DATA_DIR, "media"), uploadsDir: ctx.UPLOADS_DIR, dataDir: ctx.APP_DATA_DIR });
+    startTempHygiene(ctx.APP_DATA_DIR);
   }
+
+  // Terminal sessions stopped on the plan limit: resumed after the reset (opt-in, paid turns).
+  startExternalLimitResume({ appDataDir: ctx.APP_DATA_DIR, knownSessionIds: () => scope.claudeSessionTracker.listSessions().map((x) => x.claudeSessionId) });
 
   // Quota history for the points count: without a writer the file never exists on a clean install (card 29aa4259).
   if (process.env.TOPICS_E2E !== "1") startQuotaSampler();

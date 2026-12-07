@@ -96,6 +96,8 @@ export const late = {
    * a chat, and nothing un-asks a land.
    */
   restartAtZeroTurns: false,
+  /** The release after a land (`production-release-wiring.ts`): assigned at boot, called with the repo and the landed commit. */
+  releaseToProduction: null as ((repoPath: string, commit: string) => Promise<void>) | null,
   // Built later than the closures that read them; the stage that owns each assigns it right after it is declared.
   taskDispatcher: undefined as unknown as ReturnType<typeof createTaskDispatcher>,
   /** The wake of a chat that waits for a mail: filled once the boot has the chat route (`reattach.ts`); until then the wake stays owed. */
