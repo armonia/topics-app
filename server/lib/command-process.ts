@@ -57,7 +57,7 @@ function waitForGroupMembersScript(platform: NodeJS.Platform): string {
     // A helper killed by a Stop's TERM leaves its substitution empty: that is a failed scan, never an empty group.
     '  case "$_topics_now$_topics_uid" in ""|*[!0-9]*) return 2 ;; esac',
     "  _topics_ts=0",
-    '  { IFS= read -r _topics_ts; } < "$_topics_snap" 2>/dev/null',
+    '  { IFS= read -r _topics_ts; } 2>/dev/null < "$_topics_snap"',
     '  case "$_topics_ts" in ""|*[!0-9]*) _topics_ts=0 ;; esac',
     // Reuse a snapshot that is newer than this drain's marker (its mtime is stamped from BEFORE its `ps` ran, so it cannot predate a peer the command left) and younger than the window; otherwise refresh it under a lock. A lock whose snapshot is over 10 s old belongs to a killed refresher and is ignored.
     '  _topics_fresh=1',
@@ -79,12 +79,14 @@ function waitForGroupMembersScript(platform: NodeJS.Platform): string {
     '      if [ -n "$_topics_marker" ] && [ -z "$(find "$_topics_snap" -newer "$_topics_marker" 2>/dev/null)" ]; then return 0; fi',
     "    fi",
     "  fi",
+    // The directory can vanish under a drain; that is a failed scan, not an empty group.
+    '  [ -r "$_topics_snap" ] || return 2',
     "  _topics_found=0",
     "  _topics_first=1",
     '  while IFS=" " read -r _topics_pid _topics_ppid _topics_pgid; do',
     '    if [ "$_topics_first" -eq 1 ]; then _topics_first=0; continue; fi',
     '    if [ "$_topics_pgid" = "$$" ] && [ "$_topics_pid" != "$$" ] && [ "$_topics_ppid" != "$$" ]; then _topics_found=1; fi',
-    '  done < "$_topics_snap"',
+    '  done 2>/dev/null < "$_topics_snap"',
     '  [ "$_topics_found" -eq 1 ]',
     "}",
     "_topics_wait_for_group_members() {",
