@@ -120,6 +120,10 @@ export interface Harness {
   /** Tutti i giri, dal mount in poi. */
   passes(): RenderPass[];
   unmount(): void;
+  /** Runs `fn` with its state updates batched into ONE render, as React does
+   *  for an event handler. Without it every setState renders on its own, and
+   *  a handler that sets the order and then the focus is seen half-done. */
+  batch(fn: () => void): void;
 }
 
 /**
@@ -134,6 +138,7 @@ export function mount(element: React.ReactNode): Harness {
   let disposed = false;
   let rendering = false;
   let dirty = false;
+  let batching = false;
 
   // Effetti da eseguire alla fine del giro corrente.
   let pending: Array<{ slot: Slot; create: () => (() => void) | void }> = [];
@@ -157,7 +162,7 @@ export function mount(element: React.ReactNode): Harness {
 
   const scheduleRender = (): void => {
     if (disposed) return;
-    if (rendering) { dirty = true; return; }
+    if (rendering || batching) { dirty = true; return; }
     runUntilQuiet();
   };
 
@@ -331,5 +336,10 @@ export function mount(element: React.ReactNode): Harness {
     last: () => passList[passList.length - 1]!,
     passes: () => passList,
     unmount: () => { if (disposed) return; disposed = true; teardown(root); },
+    batch: (fn) => {
+      batching = true;
+      try { fn(); } finally { batching = false; }
+      if (dirty && !disposed) runUntilQuiet();
+    },
   };
 }
