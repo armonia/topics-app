@@ -76,11 +76,10 @@ import { SEGNALE_ATTESA } from './chromeSignals';
  * in flow would lift it by half a word. To leave it room without a band too
  * (square screen) the slab never goes below `MIN_HEIGHT`.
  *
- * ── LA FILA ARRIVA AL BORDO DEL TELEFONO, E NE SEGUE LA CURVA ──────────────
- * Il primo e l'ultimo tasto hanno il bordo esterno SUL bordo dello schermo:
- * niente rientro, solo la fascia di sicurezza quando c'è (in orizzontale, il
- * notch). Ci arrivano perché il loro angolo basso esterno è tondo e concentrico
- * a quello del vetro.
+ * ── LA FILA SEGUE LA CURVA DEL TELEFONO ───────────────────────────────────
+ * Il primo e l'ultimo tasto stanno a un PASSO dal bordo, come fra loro (dal
+ * 08/12; prima stavano a filo), e il loro angolo basso esterno è tondo e
+ * concentrico a quello del vetro.
  * On a portrait iPhone (slab 78×73, radius 55) the concentric radius fits
  * whole and no button has to rise: all five have the SAME height and the same
  * bottom edge, and the curve lives in the corner radius, not in a step (asked
@@ -92,7 +91,7 @@ import { SEGNALE_ATTESA } from './chromeSignals';
  * nessun ramo dedicato.
  *
  * ── E RIEMPIONO TUTTA LA LARGHEZZA ─────────────────────────────────────────
- * Cinque tasti `flex-1`, sei pixel fra l'uno e l'altro e nient'altro. Prima
+ * Cinque tasti `flex-1`, sei pixel fra l'uno e l'altro e ai due lati. Prima
  * erano quattro scatole da 64 minimi spinte agli angoli da uno `justify-
  * between`: fra una e l'altra restavano trenta pixel di barra che sembravano
  * premibili e non lo erano, ed è il modo più comune di sbagliare il bersaglio
@@ -113,8 +112,8 @@ import { SEGNALE_ATTESA } from './chromeSignals';
 /** L'altezza pubblicata: la leggono la radice dell'app e il cassetto. */
 export const MOBILE_CHROME_H_VAR = '--mobile-chrome-h';
 
-/** Il passo fra un tasto e il suo vicino. È l'unico spazio orizzontale della
- *  fila: ai lati non ce n'è, perché il primo e l'ultimo stanno A FILO. */
+/** Il passo fra un tasto e il suo vicino, e fra i due estremi e il bordo
+ *  dello schermo: un numero solo per tutta l'aria orizzontale della fila. */
 const PASSO = 6;
 /** Aria sopra le scatole, dentro la barra. */
 const SOPRA = 6;
@@ -283,11 +282,13 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
       className="fixed bottom-0 left-0 right-0 flex"
       style={{
         zIndex: 60,
-        // A FILO. Nessun rientro scelto a mano: resta solo la fascia di
-        // sicurezza dichiarata dal sistema, che in verticale è zero e in
-        // orizzontale è il notch — l'unico posto dove il vetro davvero manca.
-        paddingLeft: 'var(--sal)',
-        paddingRight: 'var(--sar)',
+        // ONE STEP FROM THE EDGE, the same as between the buttons (asked on
+        // 08/12: «i tasti non si distanziano dal bordo della stessa distanza
+        // che c'è fra di loro»). In landscape the notch band wins when wider.
+        // The arc reads the real boxes (`misura`), so the outer corner stays
+        // concentric with the glass at this inset too.
+        paddingLeft: `max(var(--sal, 0px), ${PASSO}px)`,
+        paddingRight: `max(var(--sar, 0px), ${PASSO}px)`,
         paddingTop: SOPRA,
         gap: `${PASSO}px`,
         height: `${Math.round(SOPRA + buttonHeight)}px`,

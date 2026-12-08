@@ -9,8 +9,8 @@
  *
  * Every entry here is a number read from the DOM at 390x844 with a finger:
  *
- *  MOBILE-CHROME-07  at the top the row is compact (44) past `--sat`, on scroll
- *                    it reveals itself whole (56); at rest the first row sits
+ *  MOBILE-CHROME-07  the row is 44 past `--sat` at rest and while scrolling
+ *                    (one size since 08/12); at rest the first row sits
  *                    one step under it; the sheet has
  *                    two levels and the Topics menu is reached from the root
  *  MOBILE-CHROME-08  first/last key with the low outer radius above 12px,
@@ -104,7 +104,7 @@ async function visibleMessages(page: Page): Promise<number> {
     }).length);
 }
 
-test("MOBILE-CHROME-07: compatta in cima, intera appena si scorre, prima riga sotto il titolo", async ({ page }) => {
+test("MOBILE-CHROME-07: una misura sola, ferma o scorrendo, prima riga sotto il titolo", async ({ page }) => {
   test.info().annotations.push({ type: "spec", description: "MOBILE-CHROME-07" });
   await open(page);
   await notch(page, NOTCH);
@@ -116,7 +116,6 @@ test("MOBILE-CHROME-07: compatta in cima, intera appena si scorre, prima riga so
     const rows = Array.from(sc.querySelectorAll<HTMLElement>('[role="treeitem"]'));
     const hr = header.getBoundingClientRect();
     return {
-      compact: header.getAttribute("data-compact"),
       headerH: Math.round(hr.height),
       headerBottom: hr.bottom,
       padding: parseFloat(getComputedStyle(sc).paddingTop),
@@ -126,26 +125,19 @@ test("MOBILE-CHROME-07: compatta in cima, intera appena si scorre, prima riga so
     };
   });
 
-  // At the top: compact, past the notch, and the first row one step under it
+  // At the top: 44, past the notch, and the first row one step under it
   // instead of behind its veil (mobile-sidebar-first-row.spec.ts, 27/11).
   const top = await read();
-  expect(top.compact).toBe("true");
   expect(top.headerH).toBe(MOBILE_SIDEBAR_HEADER_H_COMPACT);
   expect(Math.abs(top.padding - (NOTCH + MOBILE_SIDEBAR_HEADER_H_COMPACT + COLUMN_GAP))).toBeLessThanOrEqual(1);
   expect(Math.abs(top.firstTop! - (top.headerBottom + COLUMN_GAP))).toBeLessThanOrEqual(1);
   expect(top.overflow, "the list must overflow, or there is nothing to reveal on scroll").toBeGreaterThan(0);
 
-  // On scroll: the row reveals itself whole and the rows travel under it.
+  // On scroll: the rows travel under it and the row keeps its size (asked on
+  // 08/12: «l'header cambia dimensione quando scrollo, e non dovrebbe»).
   await page.evaluate((sel) => { document.querySelector<HTMLElement>(sel)!.scrollTop = 120; }, SCROLLER);
-  await expect.poll(async () => (await read()).compact).toBe("false");
-  const scrolled = await read();
-  expect(scrolled.headerH).toBe(56);
-  expect(scrolled.behind, "no row travels behind the revealed header").toBe(true);
-
-  // And scrolling back to the top it turns compact again: the reveal is reversible.
-  await page.evaluate((sel) => { document.querySelector<HTMLElement>(sel)!.scrollTop = 0; }, SCROLLER);
-  await expect.poll(async () => (await read()).compact).toBe("true");
-  expect((await read()).headerH).toBe(44);
+  await expect.poll(async () => (await read()).behind, { message: "rows travel behind the header" }).toBe(true);
+  expect((await read()).headerH).toBe(MOBILE_SIDEBAR_HEADER_H_COMPACT);
 });
 
 test("MOBILE-CHROME-07b: il menu Topics si raggiunge dal menu utente", async ({ page }) => {
@@ -223,6 +215,10 @@ test("MOBILE-CHROME-08: raggi, aria e glifi al centro", async ({ page }) => {
     expect(Math.abs(gap - 6), `buco fra ${doors[i - 1]!.id} e ${doors[i]!.id}`).toBeLessThanOrEqual(1);
   }
   expect(Math.abs(barH - first.h - 6)).toBeLessThanOrEqual(1);
+  // And the same step at the two sides (08/12): no button sits flush on the glass.
+  const vw = page.viewportSize()!.width;
+  expect(Math.abs(first.x - 6), "aria a sinistra").toBeLessThanOrEqual(1);
+  expect(Math.abs(vw - (last.x + last.w) - 6), "aria a destra").toBeLessThanOrEqual(1);
 
   // The glyph centred on both axes, the word below outside the flow
   // with measurable air between the glyph and the bottom of the key.
