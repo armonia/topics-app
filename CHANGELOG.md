@@ -2,6 +2,15 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.86 — 2026-12-09
+
+### Correzioni
+- **mobile** · una chat di progetto si apre anche con la board davanti, badge della campanella intero
+
+### Sotto il cofano
+- **mobile** · ref del fuoco nelle dipendenze di Effect B
+- Un 402 di fatturazione esclude il provider e la chat ripiega su un altro motore (#2673)
+
 ## 2.5.85 — 2026-12-08
 
 ### Sotto il cofano
