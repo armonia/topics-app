@@ -1,5 +1,60 @@
 [
   {
+    "version": "2.5.85",
+    "date": "2026-12-08",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "chat che si aprono dal telefono, campanella che non manda in crash, sheet e toast fuori dalla safe area",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "toast sopra la barra via CSS, cronologia senza righe doppie",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "la riga dell'obiettivo in chat non si sovrappone più",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Test icone campanella: dichiara ATTN-09",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "un solo formattatore dei conteggi; commenti nuovi in inglese",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Baseline dei nomi non inglesi abbassata (via compatto)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Prove visive a quattro larghezze delle superfici toccate; tasto premuto della barra in CSS",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Ignora direct-endpoints.json, stato di runtime come provider-hold e swap-freeze",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.84",
     "date": "2026-12-08",
     "sections": {

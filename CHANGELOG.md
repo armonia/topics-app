@@ -2,6 +2,18 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.85 — 2026-12-08
+
+### Sotto il cofano
+- chat che si aprono dal telefono, campanella che non manda in crash, sheet e toast fuori dalla safe area
+- toast sopra la barra via CSS, cronologia senza righe doppie
+- la riga dell'obiettivo in chat non si sovrappone più
+- Test icone campanella: dichiara ATTN-09
+- un solo formattatore dei conteggi; commenti nuovi in inglese
+- Baseline dei nomi non inglesi abbassata (via compatto)
+- Prove visive a quattro larghezze delle superfici toccate; tasto premuto della barra in CSS
+- Ignora direct-endpoints.json, stato di runtime come provider-hold e swap-freeze
+
 ## 2.5.84 — 2026-12-08
 
 ### Sotto il cofano
