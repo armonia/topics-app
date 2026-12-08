@@ -460,11 +460,11 @@ function BottoneFila({ etichetta, onClick, children, attivo, testId, titolo, for
   // «In attesa» at zero opens the Inbox's Now). MOBILE-CHROME-06 still
   // measures the ground of every door at rest.
   // The pressed door keeps the OPAQUE ground of the others and darkens it with
-  // a tint layered on top (a background-image over `.raised-control`'s colour).
+  // a tint layered on top (`.raised-control-pressed`, index.css).
   // The sidebar's active tint alone is 5% black over nothing: the Board's cards
   // scrolling under the bar read straight through the «Tab» door.
   const tone = attivo
-    ? `${RAISED_CONTROL} bg-[linear-gradient(rgb(0_0_0/0.06),rgb(0_0_0/0.06))] dark:bg-[linear-gradient(rgb(255_255_255/0.08),rgb(255_255_255/0.08))] text-primary`
+    ? `${RAISED_CONTROL} raised-control-pressed text-primary`
     : `${RAISED_CONTROL} text-app-text`;
   return (
     <button
