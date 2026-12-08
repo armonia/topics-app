@@ -6,7 +6,7 @@
  * API (GET :3343/search). This is the PULL half of the agent memory: instead of the
  * old omega-surface.py hook injecting top-K memories into every prompt (noisy),
  * the agent calls this tool only when it actually needs to recall past
- * decisions/fixes/preferences — mirroring OpenClaw's `memory_search`.
+ * decisions/fixes/preferences — mirroring a `memory_search` tool.
  *
  * Mounted as a PARKED gateway child (autoMount:false): brought online with
  * gateway_mount({name:"omega"}) when recall is wanted, otherwise absent from the

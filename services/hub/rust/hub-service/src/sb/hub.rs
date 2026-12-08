@@ -1,7 +1,7 @@
 //! The hub endpoints that used to live in the Node hub (:3360) and that the single service now answers too:
 //! `/api/overview`, `/api/feedback` (GET and POST) and `/api/automations*`. Same JSON as server.mjs.
 //! The feedback log, its validation and the delegation queue are hub-core's code (one copy, shared with `hub-core`).
-//! What needs the automations model (OpenClaw, launchd, cron scan) or the quota collectors is computed by the Node hub:
+//! What needs the automations model (the automations scheduler, launchd, cron scan) or the quota collectors is computed by the Node hub:
 //! `--hub-upstream` points at it; without it the answers degrade (overview `{ok:false}`, automations 502), never 501.
 use super::Sb;
 use super::proxy::json_response;
