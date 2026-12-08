@@ -311,7 +311,10 @@ fn ask_owner(t: &Turn) -> String {
     if t.meta.walled {
         format!("Per chiederglielo: nel testo finale una riga che inizia con `{}` con cosa serve e perché (la voce gli arriva in «Ti aspetta»), e nella chat di' solo che serve un suo passaggio. Una richiesta già fatta e senza novità non si ripete.", crate::texts::owner_tag())
     } else if t.meta.owner && t.chat_type == "dm" {
-        "Qui il proprietario ti legge: chiediglielo in questa chat, in una riga, con la scelta che consigli per prima.".into()
+        format!(
+            "Qui {} ti legge: chiediglielo in questa chat, in una riga, con la scelta che consigli per prima.",
+            crate::texts::owner_name().unwrap_or("il proprietario")
+        )
     } else if t.channel == "discord" && !is_cron(t) {
         format!(
             "Per chiederglielo: qui, nel thread del lavoro, taggandolo {}, in una riga con la scelta che consigli per prima (sua direttiva: le cose da confermare stanno nel thread dove sono nate). Se ha scritto lui in questo turno, quello che chiede è già il suo ok.",
