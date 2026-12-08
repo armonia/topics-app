@@ -204,7 +204,13 @@ interface CloudRun {
   finished?: boolean;
   /** The ready bundle, computed when the session finishes (base = what the checkout already has). */
   bundle?: { base: string; result: BundleResult };
+  /** Images and videos the branch adds, copied here so the card gets them as attachments. */
+  media?: string[];
 }
+
+/** What a delivered branch carries as a visual proof: the cloud has no way to attach a file to the card. */
+const PROOF_MEDIA = /\.(png|jpe?g|gif|webp|webm|mp4)$/i;
+const PROOF_MEDIA_MAX = 10;
 
 /** `account`: the login folder that created the session; every later call goes through it. */
 interface PersistedRun { taskId: string; originUrl: string; branch: string; account?: string }
@@ -221,6 +227,7 @@ function prompt(body: CreateRunBody, branch: string, revision: string, bridgeSec
     // wins. What counts is that it reaches origin, because work left only in the VM is lost (b5ab4b4c).
     "Se la tua sessione ti impone un altro nome di ramo, o un suffisso, usa quello. In ogni caso, prima di chiudere, fai push del ramo con `git push -u origin HEAD`: il lavoro che resta solo nella sessione si perde.",
     "Non aprire pull request e non toccare altri rami.",
+    "Una prova visiva (screenshot, video .webm) la committi nel ramo sotto `proof/`: arriva sulla card come allegato.",
     "Chiudi con un riassunto breve: cosa hai cambiato e come l'hai verificato.",
   ].join("\n");
 }
@@ -233,6 +240,8 @@ const EMPTY: Omit<NodeRunReport, "status" | "dispatchState" | "dispatchError" | 
 
 export function createCloudNodeClient(deps: CloudNodeDeps) {
   const git = deps.git ?? realGit;
+  /** Files `proofMedia` wrote: the only extra paths `fetchMedia` hands out. */
+  const ownedMedia = new Set<string>();
   const runs = new Map<string, CloudRun>();
   const stallMs = deps.stallMs ?? 15 * 60_000;
   const now = deps.now ?? Date.now;
@@ -305,6 +314,21 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
    * (a checkout behind origin would not have it, and the plumbing would refuse).
    * Temporary bare repo with the checkout's objects borrowed: the checkout is left untouched.
    */
+  /** Media files the session committed, checked out of the temporary repo into a folder of this run. */
+  async function proofMedia(dir: string, base: string, tip: string, taskId: string): Promise<string[]> {
+    const listed = await git(["diff", "--name-only", "--diff-filter=AM", base, tip], dir);
+    if (listed.code !== 0) return [];
+    const paths = listed.stdout.split("\n").map((l) => l.trim()).filter((l) => PROOF_MEDIA.test(l)).slice(0, PROOF_MEDIA_MAX);
+    if (!paths.length) return [];
+    const out = join(tmpdir(), "topics-cloud-media", `${taskId.slice(0, 8)}-${tip.slice(0, 8)}`);
+    mkdirSync(out, { recursive: true });
+    const r = await git(["--work-tree", out, "checkout", tip, "--", ...paths], dir);
+    if (r.code !== 0) return [];
+    const files = paths.map((p) => join(out, p)).filter((f) => existsSync(f));
+    for (const f of files) ownedMedia.add(f);
+    return files;
+  }
+
   async function prepareBundle(run: CloudRun, branch: string): Promise<{ base: string; result: BundleResult }> {
     const repo = deps.repoPathOfTask(run.taskId);
     if (!repo) throw new Error("questo progetto non ha un checkout su questa macchina");
@@ -323,6 +347,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       const base = await must(["merge-base", `refs/heads/${branch}`, localHead], dir, "il ramo non ha storia in comune col checkout");
       const tip = await must(["rev-parse", `refs/heads/${branch}`], dir, "punta del ramo");
       if (tip === base) return { base, result: { empty: true } };
+      run.media = await proofMedia(dir, base, tip, run.taskId).catch(() => []);
       const file = join(dir, "out.bundle");
       await must(["bundle", "create", file, `refs/heads/${branch}`, `^${base}`], dir, "bundle");
       return { base, result: { empty: false, bytes: new Uint8Array(await readFile(file)) } };
@@ -650,12 +675,18 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
         const why = err instanceof Error ? err.message : String(err);
         return { status: "review", dispatchState: "needs_input", dispatchError: "cloud_bundle_failed", comments, reason: `il ramo \`${branch}\` è su origin ma non si è potuto preparare qui (${why})`, ...EMPTY };
       }
+      if (run.media?.length) {
+        comments.push({
+          id: `proof-${input.runId}`, author: "agent", kind: "delivery", createdAt: new Date().toISOString(),
+          content: `Prova visiva committata dalla sessione cloud (${run.media.length} file).`, media: run.media,
+        });
+      }
       return { status: "review", dispatchState: "delivered", dispatchError: null, comments, deliveryBranch: branch, deliveryCommit: commit, baseSha: run.bundle.base, stat: null };
     },
 
     /** A bridge attachment's bytes: only files the bridge itself wrote, never another path. */
     async fetchMedia(input: { path: string }): Promise<Uint8Array | null> {
-      if (!deps.bridge?.ownsMedia(input.path)) return null;
+      if (!ownedMedia.has(input.path) && !deps.bridge?.ownsMedia(input.path)) return null;
       try { return new Uint8Array(await readFile(input.path)); } catch { return null; }
     },
 
