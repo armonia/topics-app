@@ -1,5 +1,22 @@
 [
   {
+    "version": "2.5.83",
+    "date": "2026-12-08",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "anche la riga «chiediglielo in questa chat» del proprietario in privato usa il nome configurato",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.82",
     "date": "2026-12-08",
     "sections": {
@@ -9,6 +26,18 @@
       "internal": [
         {
           "it": "il test del fuso legge l'istante con date -d @ sui runner Linux",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "i processi a colpo singolo usano il nome del proprietario dalla config",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "l'intestazione della memoria centrale usa il nome del proprietario configurato, come il binario di prima",
           "en": "",
           "scope": null,
           "breaking": false
