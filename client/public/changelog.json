@@ -1,5 +1,22 @@
 [
   {
+    "version": "2.5.84",
+    "date": "2026-12-08",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "aggiorna durate shard dal nightly del 2026-12-08 [skip ci]",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.83",
     "date": "2026-12-08",
     "sections": {
@@ -325,6 +342,11 @@
           "scope": null
         },
         {
+          "it": "Prova visiva di Sistema > Memorie a quattro larghezze e spec MEM-01 anche su WebKit",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Test del land: la PR del caso deadline ha la CI verde",
           "en": "",
           "scope": null
@@ -363,6 +385,11 @@
       "perf": [],
       "internal": [
         {
+          "it": "Tab progetto: niente riga per-pane accanto alla somma del progetto",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Il guard della macchina giudica anche run_command e run_script di ogni agente (#2574)",
           "en": "",
           "scope": null
@@ -388,6 +415,11 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Barretta nodi nella striscia tray: una porzione per nodo col carico misurato (load1/core)",
+          "en": "",
+          "scope": null
         },
         {
           "it": "Il land arma l'unione automatica solo con la CI verde",
@@ -594,6 +626,11 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Prova visiva della tab bar con la RAM per tab e progetto",
+          "en": "",
+          "scope": null
         },
         {
           "it": "aggiorna durate shard dal nightly del 2026-12-06 [skip ci]",
@@ -1692,6 +1729,12 @@
       "perf": [],
       "internal": [
         {
+          "it": "le righe dei tooltip passano il cancello sulla lingua della UI",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "Cambio di tab: la spec misura clic → primo frame con il server a 5 s e tiene la barra dei 100 ms (TABSWITCH-04) (#2270)",
           "en": "",
           "scope": null
@@ -2022,6 +2065,12 @@
           "breaking": false
         },
         {
+          "it": "la RAM dei processi lanciati da una chat e la somma del progetto nei tooltip delle tab",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "il server Hetzner non compare due volte quando il servizio risponde lento (#2266)",
           "en": "",
           "scope": null,
@@ -2111,6 +2160,11 @@
         },
         {
           "it": "Avvio delle sessioni: nomi che il cancello dei nomi riconosce come inglesi (scaleToTotal, SWITCH_RULE, block, baseTools, byWeight)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Memoria in un sistema solo: ruoli per deposito, richiamo da una rotta, passaggio di consegne per id di sessione o card, problema di Salute sull'indice oltre il 60%, ritiro con archivio (T2)",
           "en": "",
           "scope": null
         }
