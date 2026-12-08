@@ -140,8 +140,41 @@ export function providerHold(nowMs: number = Date.now(), key: string = DEFAULT_K
  *  question the dispatcher and the automatic classifier actually ask, since
  *  they know provider ids like "claude-code" or "codex", not hold keys. */
 export function isProviderHeld(provider: string, nowMs: number = Date.now()): boolean {
-  const key = providerHoldKey(provider);
-  return key != null && providerHold(nowMs, key) != null;
+  return providerHold(nowMs, runtimeHoldKey(provider)) != null;
+}
+
+/** The hold key of a runtime provider: its plan's key ("claude", "codex"),
+ *  else one of its own for a provider on a plan of its own (muse). Prefixed:
+ *  the metered `claude` SDK provider is not the Claude plan, and a bare name
+ *  would read the plan's hold. */
+function runtimeHoldKey(provider: string): string {
+  return providerHoldKey(provider) ?? `runtime:${provider}`;
+}
+
+/**
+ * HOW LONG A FAILED BILLING HOLDS A PROVIDER. A 402 does not heal by waiting a
+ * few seconds, and nobody publishes when it will: an hour keeps the fallback
+ * and new chats off it, then the next turn sent there is the probe. A turn it
+ * answers lifts the hold at once (`clearRuntimeHold`).
+ */
+export const BILLING_HOLD_MS = 60 * 60_000;
+
+/** Hold `provider` after its API refused a turn for billing (HTTP 402). */
+export function holdForBillingFailure(provider: string, nowMs: number = Date.now()): ProviderHold {
+  return setProviderHold({
+    untilMs: nowMs + BILLING_HOLD_MS,
+    window: "usage_limit",
+    reason: `${provider}: billing failed (HTTP 402)`,
+    provider: runtimeHoldKey(provider),
+  }, nowMs);
+}
+
+/** A turn on `provider` was answered: a billing hold on a provider with a
+ *  plan of its own is gone. Claude and Codex holds have their own readers of
+ *  the plan's windows and are not lifted from here. */
+export function clearRuntimeHold(provider: string): void {
+  if (providerHoldKey(provider) != null) return;
+  clearProviderHold(runtimeHoldKey(provider));
 }
 
 /**
