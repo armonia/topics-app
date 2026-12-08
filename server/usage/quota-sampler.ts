@@ -72,6 +72,7 @@ export async function sampleQuotaOnce(deps: SampleDeps = {}): Promise<boolean> {
     if (usage.fiveHour) s[`claude|${label}|5h`] = usage.fiveHour.utilization;
     // The week's reset instant lets the day's quota divide what is left by the days that remain.
     const r: Record<string, number> = {};
+    if (usage.fiveHour?.resetsAtMs) r[`claude|${label}|5h`] = Math.floor(usage.fiveHour.resetsAtMs / 1000);
     if (usage.sevenDay.resetsAtMs) r[key7] = Math.floor(usage.sevenDay.resetsAtMs / 1000);
     mkdirSync(dirname(file), { recursive: true });
     appendFileSync(file, `${JSON.stringify({ t: Math.floor(nowMs / 1000), s, ...(Object.keys(r).length ? { r } : {}) })}\n`);

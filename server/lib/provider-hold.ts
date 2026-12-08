@@ -22,6 +22,7 @@
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { DispatchBrake, PlanUsage, PlanUsageWindow, ProviderHold, UsageWindowKind } from "../../shared/provider-hold";
+import { currentFiveHour } from "../usage/quota-readings";
 import { PLAN_DISPATCH_HOLD_AT, providerHoldKey, readDeclaredReset } from "../../shared/provider-hold";
 import { deviceTimeZone } from "./device-time-zone";
 export type { PlanUsage, ProviderHold, UsageWindowKind };
@@ -281,6 +282,17 @@ function live(w: PlanUsageWindow | null, nowMs: number): PlanUsageWindow | null 
 
 /** The reading in force at `nowMs`, or null once both windows have reset. */
 export function planUsage(nowMs: number = Date.now()): PlanUsage | null {
+  const base = memoUsage(nowMs);
+  // The window of the account Topics reads (the quota history, the same
+  // reading `/api/quota-readings` serves) wins when it is newer than the memo.
+  // The memo is fed by turns only: a fleet running on the CLI left it empty
+  // while the account was at 56%, and the early stop never saw it.
+  const hist = currentFiveHour(nowMs);
+  if (!hist || (base?.fiveHour && base.observedAtMs >= hist.observedAtMs)) return base;
+  return { fiveHour: { utilization: hist.utilization, resetsAtMs: hist.resetsAtMs }, sevenDay: base?.sevenDay ?? null, observedAtMs: Math.max(hist.observedAtMs, base?.observedAtMs ?? 0) };
+}
+
+function memoUsage(nowMs: number): PlanUsage | null {
   if (!usage) return null;
   const fiveHour = live(usage.fiveHour, nowMs);
   const sevenDay = live(usage.sevenDay, nowMs);
@@ -370,9 +382,9 @@ let earlyStopLiftedFor: number | null = null;
  * lifted it for this window. The dispatcher, the automatic picker and the
  * chip all ask this, so the three never disagree about the margin.
  */
-export function claudeEarlyStop(nowMs: number = Date.now()): { utilization: number; resetsAtMs: number } | null {
+export function claudeEarlyStop(nowMs: number = Date.now(), atPct: number = PLAN_DISPATCH_HOLD_AT): { utilization: number; resetsAtMs: number } | null {
   const five = planUsage(nowMs)?.fiveHour;
-  if (!five || five.utilization < PLAN_DISPATCH_HOLD_AT || five.resetsAtMs == null || five.resetsAtMs <= nowMs) return null;
+  if (!five || five.utilization < atPct || five.resetsAtMs == null || five.resetsAtMs <= nowMs) return null;
   if (earlyStopLiftedFor === five.resetsAtMs) return null;
   return { utilization: five.utilization, resetsAtMs: five.resetsAtMs };
 }

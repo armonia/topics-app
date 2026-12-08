@@ -40,6 +40,8 @@ export interface HubBudgetedProject {
   budgetPct: number;
   /** The project's share of the Claude week, in percent. */
   claudePct: number;
+  /** A client's project: the hub says so (`client: true`, or priority `alta`). Its work keeps the quota margin. */
+  client?: boolean;
 }
 
 interface Source { base: () => string | null; fetchImpl?: typeof fetch }
@@ -98,7 +100,7 @@ export function parseHubBudgets(settings: unknown, live: unknown): HubBudgetedPr
   }
   const out: HubBudgetedProject[] = [];
   const add = (name: string, raw: unknown) => {
-    const b = raw as { budgetPct?: unknown; match?: unknown; priority?: unknown } | null;
+    const b = raw as { budgetPct?: unknown; match?: unknown; priority?: unknown; client?: unknown } | null;
     const own = num(b?.budgetPct);
     const priority = b?.priority ?? share.get(name)?.priority;
     const budgetPct = own != null && own > 0 ? own : priority === "bassa" ? low : normal;
@@ -108,6 +110,7 @@ export function parseHubBudgets(settings: unknown, live: unknown): HubBudgetedPr
     out.push({
       name, match: match.length ? match : [name], budgetPct, claudePct: share.get(name)?.claude ?? 0,
       budgetSource: own != null && own > 0 ? "set" : "default",
+      ...(b?.client === true || priority === "alta" || priority === "high" ? { client: true } : {}),
     });
   };
   for (const [name, raw] of Object.entries(projects)) add(name, raw);
@@ -147,6 +150,11 @@ export function hubProjectOfFolder(folder: string | null | undefined, now: numbe
   if (!folder || !snapshot || now - snapshot.at > SNAPSHOT_MAX_AGE_MS) return null;
   const dir = asProjectDir(folder);
   return snapshot.projects.find((x) => x.match.some((m) => dir.includes(m))) ?? null;
+}
+
+/** True when the hub knows `folder` as a client's project. Unknown (no hub, stale snapshot) is false. */
+export function isClientFolder(folder: string | null | undefined, now: number = Date.now()): boolean {
+  return hubProjectOfFolder(folder, now)?.client === true;
 }
 
 /** @internal The snapshot's projects, for the list the UI reads. */
