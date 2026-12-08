@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.82 — 2026-12-08
+
+### Sotto il cofano
+- il test del fuso legge l'istante con date -d @ sui runner Linux
+
 ## 2.5.80 — 2026-12-07
 
 ### Correzioni
@@ -38,7 +43,9 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ### Sotto il cofano
 - provider LLM gratuiti verificati a dicembre 2026, cosa è in free-router e cosa resta fuori (#2622)
 - Guardia pkill/pgrep/killall nel Bash del motore nativo
+- porta dal vecchio crate lo stop ai termini privati nei gruppi (0dc56c55), il vecchio ora è chiuso
 - topics/witty-lime (card 385917c5) (#2625)
+- i test dello script di migrazione passano anche fuori dalla CI (radici sincronizzate di default nel test)
 
 ## 2.5.77 — 2026-12-07
 
