@@ -2,6 +2,8 @@
  * THE QUOTA MARGIN FOR CLIENT WORK, in three cases: the window read is the
  * account's own (the quota history), a live client chat stops new cards at 70%,
  * and past 70% only client and urgent cards start.
+ *
+ * @covers HOLD-33
  */
 import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
