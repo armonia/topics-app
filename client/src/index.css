@@ -2694,6 +2694,11 @@ html.native-frost.dark .edge-lit::before {
  * come una selezione. */
 .raised-control { background-color: var(--bg-elevated); }
 .raised-control:hover { background-color: var(--bg-hover); }
+/* A pressed door of the phone's bottom bar: the opaque ground of its
+ * neighbours, darkened by a layer on top rather than replaced by a translucent
+ * tint (the Board's cards read straight through that one). */
+.raised-control-pressed { background-image: linear-gradient(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.06)); }
+.dark .raised-control-pressed { background-image: linear-gradient(rgb(255 255 255 / 0.08), rgb(255 255 255 / 0.08)); }
 html.native-frost .raised-control { background-color: rgb(0 0 0 / 0.06); }
 html.native-frost .raised-control:hover { background-color: rgb(0 0 0 / 0.10); }
 html.native-frost.dark .raised-control { background-color: rgb(255 255 255 / 0.10); }
