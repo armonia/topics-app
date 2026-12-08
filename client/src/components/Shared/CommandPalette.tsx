@@ -651,9 +651,19 @@ export function CommandPalette({
   // Not on any change of the list: it changes on every topic:updated (the end
   // of a turn in any chat), and a finger scroll leaves the selection on 0.
   useEffect(() => {
+    // On a phone the two columns stack into one: projects first, then «Crea»,
+    // then the history. The default selection (0) is «Crea › Chat», drawn
+    // BELOW the whole project list, so following it opened the search
+    // scrolled to the bottom with the first projects cut off. Nobody arrows
+    // through a phone's list: there the default row stays put and the list
+    // starts from its top.
+    if (isMobile && selectedIndex === 0) {
+      if (listRef.current) listRef.current.scrollTop = 0;
+      return;
+    }
     const el = listRef.current?.querySelector(`[data-cmd-idx="${selectedIndex}"]`);
     el?.scrollIntoView({ block: 'nearest' });
-  }, [selectedIndex, query, historyKind, historyRange, scope]);
+  }, [selectedIndex, query, historyKind, historyRange, scope, isMobile]);
 
   if (!isOpen) return null;
 

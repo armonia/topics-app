@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { Building2, Github, Link as LinkIcon, Mail, MapPin } from 'lucide-react';
-import { useT } from '@/hooks/useT';
+import { useLocale, useT } from '@/hooks/useT';
 import { peopleApi, type PersonWithProfile } from '@/lib/api';
 import { PersonAvatar } from './PersonAvatar';
 import { openLink, isExternalLinkGesture } from '@/lib/openLink';
@@ -38,6 +38,9 @@ import { openLink, isExternalLinkGesture } from '@/lib/openLink';
 
 function compactNum(n: number): string {
   const a = Math.abs(n);
+  // Billions too: the input tokens of a heavy user pass 1e11, and «114109.1M»
+  // overflowed its tile on a phone.
+  if (a >= 1e9) return `${(n / 1e9).toFixed(1).replace(/\.0$/, '')}B`;
   if (a >= 1e6) return `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M`;
   if (a >= 1e3) return `${(n / 1e3).toFixed(1).replace(/\.0$/, '')}k`;
   return String(Math.round(n));
@@ -64,13 +67,16 @@ function Meta({ icon: Icon, children }: { icon: typeof MapPin; children: React.R
 function Counter({ n, label, onClick, testId }: {
   n: number; label: string; onClick?: () => void; testId: string;
 }) {
+  // `items-center`, not `items-baseline`: with a finger the button is 44 tall
+  // and a baseline row sits at its top, so the figures rode above the dots and
+  // the «Persone» button beside them. Number and word share one size anyway.
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={!onClick}
       data-testid={testId}
-      className="inline-flex items-baseline gap-1 rounded px-1 py-0.5 text-prose text-app-text-secondary hover:bg-app-hover hover:text-app-text disabled:pointer-events-none coarse:min-h-11"
+      className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-prose text-app-text-secondary hover:bg-app-hover hover:text-app-text disabled:pointer-events-none coarse:min-h-11"
     >
       <span className="font-semibold text-app-text tabular-nums">{compactNum(n)}</span>
       {label}
@@ -291,6 +297,7 @@ export function ProfileHeader({ persona, onChanged, onOpenFollowers, onOpenFollo
 /** The Topics half of the header: the part GitHub has no way of knowing. */
 export function ProfileTopicsStats({ persona }: { persona: PersonWithProfile }) {
   const t = useT();
+  const locale = useLocale();
   if (!persona.stats) {
     return (
       <p data-testid="profile-stats-hidden" className="text-compact text-app-text-muted">
@@ -299,6 +306,7 @@ export function ProfileTopicsStats({ persona }: { persona: PersonWithProfile }) 
     );
   }
   const s = persona.stats;
+  const dateLocale = locale === 'en' ? 'en-GB' : 'it-IT';
   const figures: Array<[string, string]> = [
     [compactNum(s.prompts), t('profile.topics.prompts')],
     [compactNum(s.inputTokens), t('profile.topics.tokensIn')],
@@ -319,7 +327,7 @@ export function ProfileTopicsStats({ persona }: { persona: PersonWithProfile }) 
       </dl>
       {s.ultimoPrompt && (
         <p className="mt-2 text-mini text-app-text-muted">
-          {t('profile.topics.lastPrompt')}: {new Date(s.ultimoPrompt).toLocaleString()}
+          {t('profile.topics.lastPrompt')}: {new Date(s.ultimoPrompt).toLocaleString(dateLocale, { dateStyle: 'short', timeStyle: 'short' })}
         </p>
       )}
     </div>
