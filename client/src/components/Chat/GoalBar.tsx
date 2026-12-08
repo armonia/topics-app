@@ -234,7 +234,7 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
             {goal.content}
           </span>
           {/* The words on a wide row, a glyph on a phone: at 390 the pill,
-              the count and «in attesa di te» did not fit beside the goal, the
+              the count and the loop state did not fit beside the goal, the
               goal's text shrank to nothing and the count was drawn over the
               loop state. */}
           {byAgent && (
