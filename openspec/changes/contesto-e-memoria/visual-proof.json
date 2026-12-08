@@ -48,5 +48,15 @@
       "3440": "proof/tools/3440.jpg"
     },
     "reference": "No earlier version: the per-source list is new. Same shots as SystemTools.tsx: each row has its startup weight, the sessions of the last 30 days that called it, and its switch."
+  },
+  {
+    "component": "client/src/components/System/SystemMemory.tsx",
+    "widths": {
+      "375": "proof/memory/375.jpg",
+      "768": "proof/memory/768.jpg",
+      "1440": "proof/memory/1440.jpg",
+      "3440": "proof/memory/3440.jpg"
+    },
+    "reference": "No earlier version of the new parts: each store now shows its role (source, reader, index, retired) and a list of handoffs sits under the stores, with delivered or waiting state. Shots from tests/e2e/system-memory-handoff.spec.ts (MEM-01) on WebKit, demo data, a handoff addressed to a card still waiting."
   }
 ]
