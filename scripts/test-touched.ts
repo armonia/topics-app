@@ -324,7 +324,8 @@ export function shardsArgv(args: readonly string[], env: Record<string, string |
     "git -c user.name=offload -c user.email=offload@localhost commit -qm offload --allow-empty >/dev/null 2>&1";
   // The PC's WSL (the other POSIX place offload picks) is born without bun: install it once there.
   const bun = "command -v bun >/dev/null || curl -fsSL https://bun.sh/install | bash >/dev/null 2>&1";
-  const remote = `export PATH=$HOME/.bun/bin:$PATH; ${bun}; ${tree}; bun install --frozen-lockfile >/dev/null 2>&1; ${quoted}`;
+  // The client has its own lockfile: without its install every client test on a fresh copy fails on `react`.
+  const remote = `export PATH=$HOME/.bun/bin:$PATH; ${bun}; ${tree}; bun install --frozen-lockfile >/dev/null 2>&1; (cd client && bun install --frozen-lockfile >/dev/null 2>&1); ${quoted}`;
   return [bin, "--posix", "--cosa", "i test toccati di Topics", "-C", REPO_ROOT, "--mac-cmd", quoted, "--", remote];
 }
 
