@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.84 — 2026-12-08
+
+### Sotto il cofano
+- **e2e** · aggiorna durate shard dal nightly del 2026-12-08 [skip ci]
+
 ## 2.5.83 — 2026-12-08
 
 ### Sotto il cofano
@@ -80,6 +85,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 
 ### Sotto il cofano
 - Audit atterraggio: storia intera per gli squash e opzione topics.publishMain per origin non pubblici
+- Prova visiva di Sistema > Memorie a quattro larghezze e spec MEM-01 anche su WebKit
 - Test del land: la PR del caso deadline ha la CI verde
 - identità git esplicita per la CI
 - Cloud node seats measured and managed by Topics itself
@@ -89,11 +95,13 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ## 2.5.73 — 2026-12-06
 
 ### Sotto il cofano
+- Tab progetto: niente riga per-pane accanto alla somma del progetto
 - Il guard della macchina giudica anche run_command e run_script di ogni agente (#2574)
 - fix/nodo spazio (#2573)
 - Nome inglese del comando riscritto dal guard (check:identifier-language) (#2576)
 - un nodo addormentato con sveglia fallita non è un posto libero
 - Docker rootless per offload sotto offload.slice, con tetto di 20 GB e pulizia nel guardiano del disco (#2579)
+- Barretta nodi nella striscia tray: una porzione per nodo col carico misurato (load1/core)
 - Il land arma l'unione automatica solo con la CI verde
 
 ## 2.5.72 — 2026-12-06
@@ -138,6 +146,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Nodo fisso: il lavoro degli agenti frena a 12G e sshd sopravvive all'OOM (#2486)
 - una genitrice che aspetta una persona o un evento non apre card parent-idle
 - le cartelle dell'agente CLI sul runner non sono scritture dei test fuori da TMPDIR
+- Prova visiva della tab bar con la RAM per tab e progetto
 - **e2e** · aggiorna durate shard dal nightly del 2026-12-06 [skip ci]
 - tetto per passo che nomina il passo fermo, ~/bin nel PATH del harness
 - output comando con inizio e coda, parole dell'utente dopo la potatura, delegate senza seconda delega, errore no_project con la cura
@@ -361,6 +370,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ## 2.5.63 — 2026-12-04
 
 ### Sotto il cofano
+- le righe dei tooltip passano il cancello sulla lingua della UI
 - Cambio di tab: la spec misura clic → primo frame con il server a 5 s e tiene la barra dei 100 ms (TABSWITCH-04) (#2270)
 - topics/zenith-haze (card f858e3a3) (#2259)
 - topics/cheery-cedar (card 015a6d64) (#2255)
@@ -425,6 +435,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ### Sotto il cofano
 - Cambio di tab: la spec misura clic → primo frame con il server a 5 s e tiene la barra dei 100 ms (TABSWITCH-04)
 - lo spinner di caricamento compare anche sulla tab di progetto aperta
+- la RAM dei processi lanciati da una chat e la somma del progetto nei tooltip delle tab
 - il server Hetzner non compare due volte quando il servizio risponde lento (#2266)
 - la cache dei transcript tiene la settimana intera e il ricalcolo della quota non ri-legge più tutto a ogni minuto
 - **e2e** · aggiorna durate shard dal nightly del 2026-12-03 [skip ci]
@@ -446,6 +457,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - openspec contesto-e-memoria: anche gli strumenti, con peso, uso misurato e leva in Sistema › Strumenti (T4)
 - Sistema › Harness: avvio delle sessioni misurato strato per strato, con gli interruttori (T1 di contesto-e-memoria)
 - Avvio delle sessioni: nomi che il cancello dei nomi riconosce come inglesi (scaleToTotal, SWITCH_RULE, block, baseTools, byWeight)
+- Memoria in un sistema solo: ruoli per deposito, richiamo da una rotta, passaggio di consegne per id di sessione o card, problema di Salute sull'indice oltre il 60%, ritiro con archivio (T2)
 
 ## 2.5.59 — 2026-12-02
 
