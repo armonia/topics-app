@@ -11,6 +11,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { clearPlanUsage, recordPlanUsage, planUsage, dispatchBrakes, claudeEarlyStop } from "../lib/provider-hold";
 
+import { sampleQuotaOnce } from "../usage/quota-sampler";
+import { parseHubBudgets, setHubBudgetSnapshotForTests, isClientFolder } from "../usage/hub-project-budget";
 import { Database } from "bun:sqlite";
 import { createTaskService, type TaskService } from "./tasks";
 import { createTaskDispatcher, type DispatcherDeps } from "./task-dispatcher";
@@ -170,5 +172,38 @@ describe("freno quota per le chat dei clienti", () => {
     seedTask(client.db, "k1");
     await client.dispatcher.tick(PID); await flush();
     expect(client.turns.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("il freno legge l'account in uso, non la lettura piu' recente di un altro", async () => {
+    const t = Math.floor(Date.now() / 1000);
+    const file = join(dir, "history.jsonl");
+    const reset = Math.floor(resetAhead() / 1000);
+    // The login in use is sampled first (it records its own label), then another account writes an idle reading newer than it.
+    await sampleQuotaOnce({ file, nowMs: (t - 60) * 1000, account: async () => "claude4", read: async () => ({ fiveHour: { utilization: 41, resetsAtMs: reset * 1000 }, sevenDay: { utilization: 30, resetsAtMs: null } }) as never });
+    writeFileSync(file, `${JSON.stringify({ t, s: { "claude|claude3|7d": 5, "claude|claude3|5h": 0 }, r: { "claude|claude3|5h": reset } })}\n`, { flag: "a" });
+    expect(planUsage()?.fiveHour?.utilization).toBe(41);
+  });
+
+  it("cliente e' solo chi il hub marca client: true; la priorita' alta non basta, una chat ORL viva ferma le card interne", async () => {
+    const projects = parseHubBudgets({ projects: {
+      quadra: { priority: "alta", match: ["quadra"] },
+      orl: { client: true, match: ["orl-defense"] },
+    } }, null);
+    expect(projects.find((p) => p.name === "quadra")?.client).toBeUndefined();
+    setHubBudgetSnapshotForTests(projects);
+    try {
+      expect(isClientFolder("/work/quadra")).toBe(false);
+      expect(isClientFolder("/work/orl-defense")).toBe(true);
+      // The boot wiring: a live turn on the ORL topic is a client's chat.
+      const h = harness({ liveClientTurn: () => isClientFolder("/work/orl-defense"), isClientProject: () => isClientFolder("/work/quadra") });
+      board(h);
+      seedTask(h.db, "i1", { priority: 2 });
+      recordPlanUsage({ fiveHour: { utilization: 72, resetsAtMs: resetAhead() }, sevenDay: null });
+      await h.dispatcher.tick(PID); await flush();
+      expect(h.turns.length).toBe(0);
+      expect(h.task("i1")!.dispatchError).toContain("chat cliente");
+    } finally {
+      setHubBudgetSnapshotForTests(null);
+    }
   });
 });

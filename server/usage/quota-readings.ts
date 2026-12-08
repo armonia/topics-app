@@ -5,6 +5,7 @@
  * here is the percentage `usage-hub pace` prints (card 7526e05d).
  */
 import { statSync } from "node:fs";
+import { activeQuotaAccount } from "./quota-sampler";
 import { readHistory, usageHistoryFile, type QuotaHistorySample } from "./person-usage";
 
 export interface QuotaReading {
@@ -57,22 +58,31 @@ function cachedReadings(file: string): QuotaReading[] | null {
 }
 
 /**
- * The five-hour window of the Claude account Topics reads, as the history file
- * has it: the freshest `5h` reading of any claude account (the sampler reads
- * the login Topics itself runs on). Null when there is none or it is stale.
- * The reset is the recorded one, else the reading plus the window's length,
- * the latest the window can still last.
+ * The five-hour window of the Claude account Topics actually uses: the login
+ * the sampler reads. When that account has no fresh reading (another writer
+ * covers the round under a label of its own) the fullest fresh claude account
+ * counts, never the newest: an idle account written a second ago must not
+ * open the brake while the one in use is at 41%.
+ * Null when there is none or all are stale. The reset is the recorded one,
+ * else the reading plus the window's length, the latest the window can last.
  */
-export function currentFiveHour(nowMs: number = Date.now(), file: string = usageHistoryFile()): { utilization: number; resetsAtMs: number; observedAtMs: number } | null {
-  let best: QuotaReading["fiveH"] = null;
+export function currentFiveHour(
+  nowMs: number = Date.now(),
+  file: string = usageHistoryFile(),
+  account: string | null = activeQuotaAccount(),
+): { utilization: number; resetsAtMs: number; observedAtMs: number } | null {
+  const fresh: { pct: number; t: number; resetsAtMs: number; account: string }[] = [];
   for (const r of cachedReadings(file) ?? []) {
     if (r.provider !== "claude" || !r.fiveH) continue;
-    if (!best || r.fiveH.t > best.t) best = r.fiveH;
+    const observedAtMs = r.fiveH.t * 1000;
+    if (nowMs - observedAtMs > FIVE_HOUR_READING_MAX_AGE_MS) continue;
+    const resetsAtMs = r.fiveH.resetsAtMs ?? observedAtMs + FIVE_HOUR_MS;
+    if (resetsAtMs <= nowMs) continue;
+    fresh.push({ pct: r.fiveH.pct, t: r.fiveH.t, resetsAtMs, account: r.account });
   }
-  if (!best) return null;
-  const observedAtMs = best.t * 1000;
-  if (nowMs - observedAtMs > FIVE_HOUR_READING_MAX_AGE_MS) return null;
-  const resetsAtMs = best.resetsAtMs ?? observedAtMs + FIVE_HOUR_MS;
-  if (resetsAtMs <= nowMs) return null;
-  return { utilization: best.pct, resetsAtMs, observedAtMs };
+  if (!fresh.length) return null;
+  const own = account ? fresh.filter((f) => f.account === account) : [];
+  const pool = own.length ? own : fresh;
+  const best = pool.reduce((a, b) => (b.pct > a.pct || (b.pct === a.pct && b.t > a.t) ? b : a));
+  return { utilization: best.pct, resetsAtMs: best.resetsAtMs, observedAtMs: best.t * 1000 };
 }

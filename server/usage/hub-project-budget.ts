@@ -40,7 +40,7 @@ export interface HubBudgetedProject {
   budgetPct: number;
   /** The project's share of the Claude week, in percent. */
   claudePct: number;
-  /** A client's project: the hub says so (`client: true`, or priority `alta`). Its work keeps the quota margin. */
+  /** A client's project: the hub says so with an explicit `client: true` (priority says nothing). Its work keeps the quota margin. */
   client?: boolean;
 }
 
@@ -110,7 +110,7 @@ export function parseHubBudgets(settings: unknown, live: unknown): HubBudgetedPr
     out.push({
       name, match: match.length ? match : [name], budgetPct, claudePct: share.get(name)?.claude ?? 0,
       budgetSource: own != null && own > 0 ? "set" : "default",
-      ...(b?.client === true || priority === "alta" || priority === "high" ? { client: true } : {}),
+      ...(b?.client === true ? { client: true } : {}),
     });
   };
   for (const [name, raw] of Object.entries(projects)) add(name, raw);
