@@ -2,10 +2,17 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.83 — 2026-12-08
+
+### Sotto il cofano
+- anche la riga «chiediglielo in questa chat» del proprietario in privato usa il nome configurato
+
 ## 2.5.82 — 2026-12-08
 
 ### Sotto il cofano
 - il test del fuso legge l'istante con date -d @ sui runner Linux
+- i processi a colpo singolo usano il nome del proprietario dalla config
+- l'intestazione della memoria centrale usa il nome del proprietario configurato, come il binario di prima
 
 ## 2.5.80 — 2026-12-07
 
