@@ -1,0 +1,60 @@
+{
+  "name": "mcp-hot-gateway",
+  "version": "2.1.0",
+  "description": "An MCP server that mounts and unmounts other MCP servers at runtime - the agent calls mount/unmount itself, child tools appear instantly via tools/list_changed, no session restart. Runs as a shared HTTP daemon so N client sessions share ONE pool of child processes.",
+  "type": "module",
+  "bin": {
+    "mcp-hot-gateway": "index.mjs"
+  },
+  "main": "index.mjs",
+  "files": [
+    "index.mjs",
+    "idle-park.mjs",
+    "platform-filter.mjs",
+    "config.mjs",
+    "gateway-config.example.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "start": "node index.mjs",
+    "test": "node test/platform-filter.mjs && node test/config.mjs && node test/package-files.mjs && node test/smoke.mjs && node test/persist.mjs && node test/mount-details.mjs && node test/idle-park.mjs"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "mcp-server",
+    "mcp-gateway",
+    "mcp-proxy",
+    "mcp-aggregator",
+    "dynamic",
+    "hot-reload",
+    "list-changed",
+    "claude",
+    "anthropic",
+    "llm",
+    "agent",
+    "tools",
+    "daemon",
+    "http",
+    "shared",
+    "observability"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "repository": {
+    "type": "git",
+    "directory": "services/mcp-gateway",
+    "url": "git+https://github.com/armonia/topics-app.git"
+  },
+  "bugs": {
+    "url": "https://github.com/armonia/topics-app/issues"
+  },
+  "homepage": "https://github.com/armonia/topics-app/tree/main/services/mcp-gateway#readme",
+  "license": "MIT",
+  "author": "Armonia",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.29.0"
+  }
+}
