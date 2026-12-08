@@ -258,7 +258,7 @@ pub fn offload_jobs(dir: &Path) -> Vec<Value> {
 
 fn pid_alive(pid: i32) -> bool {
     // SAFETY: signal 0 only checks that the process exists.
-    unsafe { libc::kill(pid, 0) == 0 || *libc::__error() == libc::EPERM }
+    unsafe { libc::kill(pid, 0) == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) }
 }
 
 // ---- the 24 h history of the PC (written by the scheduled round of the channels service; here only read) ----
