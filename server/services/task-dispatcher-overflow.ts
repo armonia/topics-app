@@ -71,7 +71,8 @@ export function createOverflow(ctx: DispatcherCtx) {
     let cloudCredit = true;
     try { cloudCredit = deps.cloudCredit?.() ?? (!providerHold() && !providerHold(Date.now(), CLOUD_HOLD_KEY)); } catch { cloudCredit = false; }
     const origin = overflowOriginOf(t.projectId);
-    const target = pickReassignTarget(machines, pinned.id, {
+    // A sleeping node whose last wake failed is no target here either (same rule as the overflow).
+    const target = pickReassignTarget(machines.filter((m) => m.id === pinned.id || !wakeFailedAsleep(m)), pinned.id, {
       cloudCredit,
       githubOrigin: origin.github && !cloudRefusesProject(t.projectId),
       model: t.model ?? (settings.dispatchModel && settings.dispatchModel !== "auto" ? settings.dispatchModel : null),
