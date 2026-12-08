@@ -1,5 +1,34 @@
 [
   {
+    "version": "2.5.86",
+    "date": "2026-12-09",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "una chat di progetto si apre anche con la board davanti, badge della campanella intero",
+          "en": "",
+          "scope": "mobile",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "ref del fuoco nelle dipendenze di Effect B",
+          "en": "",
+          "scope": "mobile",
+          "breaking": false
+        },
+        {
+          "it": "Un 402 di fatturazione esclude il provider e la chat ripiega su un altro motore (#2673)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.85",
     "date": "2026-12-08",
     "sections": {
