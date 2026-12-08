@@ -495,6 +495,11 @@ mem-samples.json.tmp
 # changed file. Found untracked in the prod checkout on 24/09/2026.
 swap-freeze.json
 swap-freeze.json.tmp
+# The direct endpoints (server/services/direct-endpoint-store.ts), state of
+# the same kind written at the same place: tracked by nobody, and left untracked
+# it made the production checkout dirty, so the zero-turn restart refused to run.
+/direct-endpoints.json
+/direct-endpoints.json.tmp
 output/
 
 # The node breakers' open windows (server/services/wake-breaker.ts), kept across a
