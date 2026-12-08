@@ -116,7 +116,11 @@ export function Inbox({
         <NotificationBadge
           count={badge.count}
           variant={BADGE_VARIANT[badge.tone]}
-          className="absolute -top-1 -right-1"
+          // On a phone the bell sits at the very top of the viewport (the
+          // header's `top` is the safe-area inset, 0 under the status bar of a
+          // PWA or a Safari tab): 4px above the button meant 4px outside the
+          // page, and the chip was cut flat. There it stays inside the button.
+          className={isMobile ? 'absolute top-0.5 right-0' : 'absolute -top-1 -right-1'}
           ariaLabel={label}
           testId="inbox-count"
         />
