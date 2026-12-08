@@ -1,0 +1,12 @@
+[
+  {
+    "component": "client/src/components/Sidebar/Inbox.tsx",
+    "widths": {
+      "375": "bell-375.jpg",
+      "768": "bell-768.jpg",
+      "1440": "bell-1440.jpg",
+      "3440": "bell-3440.jpg"
+    },
+    "reference": "bell-1440.jpg"
+  }
+]

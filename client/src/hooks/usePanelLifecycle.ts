@@ -575,12 +575,23 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     const storeOrder = s.groups['group:default']?.paneIds ?? [];
     const changed = storeOrder.length !== openPanels.length || !storeOrder.every((id, i) => id === openPanels[i]);
     if (changed) {
+      // The focus goes first. This dispatch wakes Effect A synchronously, and
+      // Effect A raises `storeSyncInternalRef` for the rest of this commit, so
+      // Effect C below skips. When the same click changed the order AND the
+      // focus (the phone's project chat: `[projectPane]` plus its focus, the
+      // pane already registered so no OPEN_PANE plants it), Effect A resolved
+      // the focus against the store's STALE one, still in the order, and put
+      // it back: the drawer closed on the board, the chat never opened.
+      const focus = focusedPanelIdRef.current;
+      if (focus !== null && s.focusedPaneId !== focus && openPanels.includes(focus)) {
+        s.dispatch({ type: 'FOCUS_PANE', payload: { id: focus } });
+      }
       s.dispatch({
         type: 'REORDER_PANES',
         payload: { groupId: 'group:default', paneIds: openPanels },
       });
     }
-  }, [openPanels, isDetached]);
+  }, [openPanels, isDetached, focusedPanelIdRef]);
 
   // Effect C: React -> store focusedPanelId
   useEffect(() => {
