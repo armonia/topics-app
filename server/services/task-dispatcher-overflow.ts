@@ -236,11 +236,12 @@ export function createOverflow(ctx: DispatcherCtx) {
    * board's round, `round.moved` its moves so far.
    */
   /**
-   * A sleeping node whose last wake failed is not a seat: moving a card there only
-   * costs a slot and another wake until it beats again (no run started = no `success`).
+   * Not a seat: a node silent for days, or one whose last wake / node-prep failed with no
+   * beat of its own since (online or not). Moving a card there only costs a slot and a wake
+   * until it answers again (a started run or a fresh beat clears it).
    */
   function wakeFailedAsleep(m: OverflowMachine): boolean {
-    return m.kind === "node" && !m.online && wakeBreaker.hasFailed(m.id);
+    return m.kind === "node" && (m.staleOffline === true || wakeBreaker.hasFailed(m.id));
   }
   function overflowCardToFreeSeat(
     t: Task,

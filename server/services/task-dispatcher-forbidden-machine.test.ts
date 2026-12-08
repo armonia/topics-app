@@ -125,3 +125,40 @@ describe("nodeStatus carries the RAM note", () => {
     expect(node.ramNote).toBe("RAM non riportata"); // allow-italian: the text a person reads
   });
 });
+
+describe("ee28 never choose a dead or failing node", () => {
+  const PC = "node-3";
+  async function run(pc: Partial<OverflowMachine>) {
+    const list: OverflowMachine[] = [
+      { id: FORBIDDEN, name: "first", kind: "node", online: false, wakeable: false, slots: 0 },
+      { id: PC, name: "PC Windows", kind: "node", online: false, wakeable: true, slots: 2, ...pc },
+    ];
+    const h = harness({}, { overflowMachines: () => list });
+    h.db.run("INSERT INTO machines (id) VALUES (?)", [PC]);
+    h.seed();
+    await dispatch(h);
+    await flush();
+    return h;
+  }
+  it("an offline node silent for days (stale heartbeat) gets no card, with no wake failure on record", async () => {
+    wakeBreaker.success(PC);
+    const h = await run({ staleOffline: true });
+    expect(h.task().machineId).not.toBe(PC);
+  });
+  it("an ONLINE node whose node-prep failed once gets no card until it beats again", async () => {
+    wakeBreaker.success(PC);
+    wakeBreaker.failure(PC);
+    try {
+      const h = await run({ online: true, wakeable: false });
+      expect(h.task().machineId).not.toBe(PC);
+    } finally { wakeBreaker.success(PC); }
+  });
+  it("overflowMachinesFrom marks an offline node stale from its last heartbeat", () => {
+    const now = Date.parse("2026-12-09T00:00:00Z");
+    const row = (lastHeartbeatAt: string | null) => ({ id: "n", name: "n", baseUrl: "http://x", status: "offline", lastHeartbeatAt });
+    const mk = (r: ReturnType<typeof row>) => overflowMachinesFrom({ rows: [r], isCloud: () => false, cloudEnabled: false, environmentOk: null, wakeable: true, now })[0]!;
+    expect(mk(row("2026-12-02T02:33:00Z")).staleOffline).toBe(true);
+    expect(mk(row(null)).staleOffline).toBe(true);
+    expect(mk(row("2026-12-08T20:00:00Z")).staleOffline).toBeUndefined();
+  });
+});

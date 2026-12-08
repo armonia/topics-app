@@ -75,7 +75,12 @@ export interface OverflowMachine {
   models?: readonly string[];
   /** MACHINE-20: what the machine has; a declared card goes only where nothing is missing. */
   capabilities?: MachineCapabilities;
+  /** A node only: offline with a last heartbeat older than `STALE_NODE_MS` (or never seen). Never a target, whatever a wake hook could do. */
+  staleOffline?: boolean;
 }
+
+/** A node silent for this long is treated as gone, not asleep: moving a card there only parks it. */
+export const STALE_NODE_MS = 24 * 3600_000;
 
 /** A cloud session: a Linux box with the repo, and nothing of ours reported on it. */
 const CLOUD_CAPABILITIES: MachineCapabilities = { os: "linux", tools: [], secrets: [] };
@@ -384,6 +389,8 @@ export interface OverflowMachineRow {
   capabilities?: MachineCapabilities | null;
   /** The OS column of the row (`darwin`, `linux`, `win32`), the fallback when nothing was reported. */
   platform?: string | null;
+  /** ISO time of the node's last heartbeat; absent or unreadable = never seen. */
+  lastHeartbeatAt?: string | null;
 }
 
 /** The note on a node's line when it reported no free RAM. */
@@ -416,13 +423,16 @@ export function overflowMachinesFrom(input: {
    * deliberate drain (0).
    */
   cloudSlots?: number | null;
+  /** Clock for the staleness of a silent node (tests). */
+  now?: number;
 }): OverflowMachine[] {
+  const now = input.now ?? Date.now();
   const out: OverflowMachine[] = [];
   for (const m of input.rows) {
     if (!m.baseUrl) continue;
     out.push(input.isCloud(m.baseUrl)
       ? { id: m.id, name: m.name, kind: "cloud", online: input.cloudEnabled && m.status === "online" && input.environmentOk !== false, ...(input.environmentOk === false ? { refused: true } : {}), ...cloudSeats(m.slots, input.cloudSlots), capabilities: CLOUD_CAPABILITIES }
-      : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramNote: RAM_NOT_REPORTED }), capabilities: m.capabilities ?? { os: osOfPlatform(m.platform), tools: [], secrets: [] } });
+      : { id: m.id, name: m.name, kind: "node", online: m.status === "online", ...(m.status !== "online" && !(now - Date.parse(m.lastHeartbeatAt ?? "") < STALE_NODE_MS) ? { staleOffline: true } : {}), wakeable: input.wakeable, ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramNote: RAM_NOT_REPORTED }), capabilities: m.capabilities ?? { os: osOfPlatform(m.platform), tools: [], secrets: [] } });
   }
   return out;
 }
