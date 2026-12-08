@@ -1,0 +1,122 @@
+[
+  {
+    "component": "client/src/app/TopicsMenuPortal.tsx",
+    "widths": {
+      "375": "topicsMenu-375.jpg",
+      "768": "topicsMenu-768.jpg",
+      "1440": "topicsMenu-1440.jpg",
+      "3440": "topicsMenu-3440.jpg"
+    },
+    "reference": "topicsMenu-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/GoalBar.tsx",
+    "widths": {
+      "375": "goal-375.jpg",
+      "768": "goal-768.jpg",
+      "1440": "goal-1440.jpg",
+      "3440": "goal-3440.jpg"
+    },
+    "reference": "goal-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Profile/ProfileHeader.tsx",
+    "widths": {
+      "375": "profile-375.jpg",
+      "768": "profile-768.jpg",
+      "1440": "profile-1440.jpg",
+      "3440": "profile-3440.jpg"
+    },
+    "reference": "profile-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Profile/SelfProfile.tsx",
+    "widths": {
+      "375": "profile-375.jpg",
+      "768": "profile-768.jpg",
+      "1440": "profile-1440.jpg",
+      "3440": "profile-3440.jpg"
+    },
+    "reference": "profile-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/ProfileStatsSection.tsx",
+    "widths": {
+      "375": "profile-375.jpg",
+      "768": "profile-768.jpg",
+      "1440": "profile-1440.jpg",
+      "3440": "profile-3440.jpg"
+    },
+    "reference": "profile-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/CommandPalette.tsx",
+    "widths": {
+      "375": "search-375.jpg",
+      "768": "search-768.jpg",
+      "1440": "search-1440.jpg",
+      "3440": "search-3440.jpg"
+    },
+    "reference": "search-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/Menu.tsx",
+    "widths": {
+      "375": "bell-375.jpg",
+      "768": "bell-768.jpg",
+      "1440": "bell-1440.jpg",
+      "3440": "bell-3440.jpg"
+    },
+    "reference": "bell-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/Toast.tsx",
+    "widths": {
+      "375": "home-375.jpg",
+      "768": "home-768.jpg",
+      "1440": "home-1440.jpg",
+      "3440": "home-3440.jpg"
+    },
+    "reference": "home-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/MobileChromeBar.tsx",
+    "widths": {
+      "375": "board-375.jpg",
+      "768": "board-768.jpg",
+      "1440": "board-1440.jpg",
+      "3440": "board-3440.jpg"
+    },
+    "reference": "board-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/SidebarSystemMenu.tsx",
+    "widths": {
+      "375": "agents-375.jpg",
+      "768": "agents-768.jpg",
+      "1440": "agents-1440.jpg",
+      "3440": "agents-3440.jpg"
+    },
+    "reference": "agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/InboxPanel.tsx",
+    "widths": {
+      "375": "bell-375.jpg",
+      "768": "bell-768.jpg",
+      "1440": "bell-1440.jpg",
+      "3440": "bell-3440.jpg"
+    },
+    "reference": "bell-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/TopicTree.tsx",
+    "widths": {
+      "375": "goal-375.jpg",
+      "768": "goal-768.jpg",
+      "1440": "goal-1440.jpg",
+      "3440": "goal-3440.jpg"
+    },
+    "reference": "goal-1440.jpg"
+  }
+]
