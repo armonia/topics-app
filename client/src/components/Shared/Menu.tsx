@@ -12,7 +12,7 @@ import { SheetGrabber } from './SheetGrabber';
 // una riga.
 import { computeMenuPosition } from '../../lib/popoverPosition';
 import { toFixed } from '../../lib/fixedFrame';
-import { POPOVER_SURFACE, POPOVER_SHEET, Z_POPOVER } from '../../lib/popoverStyles';
+import { MOBILE_SHEET_MAX_H, POPOVER_SURFACE, POPOVER_SHEET, Z_POPOVER } from '../../lib/popoverStyles';
 import { useExitGhost } from '../../lib/exitGhost';
 import { keepSystemMenuOffPanel } from '../../lib/contextMenuOrigin';
 
@@ -277,7 +277,7 @@ export function Menu({
             ? {
                 zIndex: Z_POPOVER,
                 paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 8px)',
-                maxHeight: 'calc(100dvh - 3rem)',
+                maxHeight: MOBILE_SHEET_MAX_H,
                 overflowY: 'auto',
               }
             : {
