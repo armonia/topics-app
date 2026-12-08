@@ -1,6 +1,7 @@
 /**
  * Every inbox kind has a row icon. A kind without one rendered an undefined
  * element type: a scheduled job waiting in the bell crashed the app on open.
+ * @covers ATTN-09
  */
 import { describe, test, expect } from 'bun:test';
 import { readFileSync } from 'node:fs';
