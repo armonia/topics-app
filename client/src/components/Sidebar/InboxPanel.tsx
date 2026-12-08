@@ -26,7 +26,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { ChildWorkMeter } from '../Board/ChildWorkMeter';
 import {
-  Bot, Check, ChevronDown, CircleAlert, CircleCheck, CircleX, ClipboardCheck, CloudOff, Eye, Gauge, GitPullRequest, Hand,
+  Bot, CalendarClock, Check, ChevronDown, CircleAlert, CircleCheck, CircleX, ClipboardCheck, CloudOff, Eye, Gauge, GitPullRequest, Hand,
   MessageCircleQuestion, MessageSquare, PauseCircle, Settings, ShieldAlert, SquareCheck, TerminalSquare,
   type LucideIcon,
 } from 'lucide-react';
@@ -39,7 +39,7 @@ import { useTabNotifications } from '../../hooks/useTabNotifications';
 import { rereadBellExtras } from '../../state/bellExtras';
 import { chatApi } from '../../lib/api';
 import { sendAttentionSeenItems } from '../../state/attention';
-import { markAllSeenItems, quietItemsOf, type InboxItem, type InboxModel, type InboxQuietItem } from '../../lib/inboxModel';
+import { markAllSeenItems, quietItemsOf, type InboxItem, type InboxKind, type InboxModel, type InboxQuietItem } from '../../lib/inboxModel';
 import { useActiveAgentRows } from '../../state/signals';
 import { useOutsideAgents } from '../../state/atWork';
 import { useAttentionRows } from '../../state/attention';
@@ -63,7 +63,10 @@ const REASON_ICON: Record<string, LucideIcon> = {
   parked: PauseCircle,
 };
 
-const KIND_ICON: Record<string, LucideIcon> = { chat: MessageSquare, terminal: TerminalSquare, card: SquareCheck };
+// Typed on InboxKind, not string: a kind missing here rendered an undefined
+// element type, and a scheduled job waiting in the bell crashed the whole app
+// on open (React #130), on the phone and on the desktop alike.
+const KIND_ICON: Record<InboxKind, LucideIcon> = { chat: MessageSquare, terminal: TerminalSquare, card: SquareCheck, job: CalendarClock };
 
 type Tab = 'now' | 'history';
 
@@ -197,7 +200,7 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
   };
 
   return (
-    <div className="flex flex-col min-h-0" style={{ maxHeight: 'min(880px, calc(100dvh - 52px))' }} onKeyDown={onKeyDown}>
+    <div className="flex flex-col min-h-0" style={{ maxHeight: 'min(880px, calc(100dvh - max(52px, env(safe-area-inset-top, 0px) + 16px)))' }} onKeyDown={onKeyDown}>
       <div className="flex items-center gap-2 px-3 pt-2.5 pb-2 flex-shrink-0">
         <span className={`${isTouch ? 'text-body-lg' : 'text-compact'} font-semibold text-app-text`}>{tr('inbox.title')}</span>
         <div role="tablist" aria-label={tr('inbox.title')} className="ml-auto flex items-center gap-0.5 rounded-md bg-black/[0.05] dark:bg-white/[0.06] p-0.5">

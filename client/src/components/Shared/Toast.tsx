@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, createContext, useContext } from 'react';
 import { useT } from '../../hooks/useT';
+import { useMobile } from '../../hooks/useMobile';
 import { Check, X, AlertTriangle, Info } from 'lucide-react';
 import { generateUUID } from '../../utils/uuid';
 import { MOTION } from '../../lib/motion';
@@ -211,6 +212,7 @@ export function ToastOutlet({ fixed = false, fallback = false }: { fixed?: boole
   // toast lo sveglierebbe di nuovo.
   const { toasts, scopedOutletCount } = useContext(ToastStateContext);
   const { removeToast, registerOutlet } = useToast();
+  const { isMobile } = useMobile();
 
   // Only scoped (= non-fallback) outlets register. The fallback then
   // checks the count and bows out if a scoped outlet is mounted.
@@ -222,12 +224,26 @@ export function ToastOutlet({ fixed = false, fallback = false }: { fixed?: boole
   if (fallback && scopedOutletCount > 0) return null;
   if (toasts.length === 0) return null;
 
-  const posClass = fixed
-    ? 'fixed bottom-4 right-4 z-[100] max-w-xs'
-    : 'absolute bottom-3 left-3 right-3 z-50';
+  // On a phone the fixed outlet sat 16px off the glass: over the bottom bar
+  // (z 60) and inside the home indicator's band, with its corners on the
+  // screen's curve. There it stands above the bar, or above the band when the
+  // bar is not mounted, edge to edge within the side insets.
+  const phone = fixed && isMobile;
+  const posClass = phone
+    ? 'fixed z-[100]'
+    : fixed
+      ? 'fixed bottom-4 right-4 z-[100] max-w-xs'
+      : 'absolute bottom-3 left-3 right-3 z-50';
+  const phoneStyle = phone
+    ? {
+        bottom: 'calc(max(var(--mobile-chrome-h, 0px), env(safe-area-inset-bottom, 0px)) + 8px)',
+        left: 'calc(env(safe-area-inset-left, 0px) + 12px)',
+        right: 'calc(env(safe-area-inset-right, 0px) + 12px)',
+      }
+    : undefined;
 
   return (
-    <div className={`${posClass} flex flex-col gap-1.5 pointer-events-auto`}>
+    <div className={`${posClass} flex flex-col gap-1.5 pointer-events-auto`} style={phoneStyle} data-testid="toast-outlet">
       {toasts.map(t => <ToastItem key={t.id} toast={t} onRemove={removeToast} />)}
     </div>
   );
