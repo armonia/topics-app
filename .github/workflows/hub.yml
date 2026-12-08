@@ -1,0 +1,47 @@
+name: hub
+
+# The tests of the hub service, and only when it changes. The service is a
+# separate process installed and updated by Topics: it is never built by the app
+# release flow (tests/unit/release-flow-skips-modules.test.ts).
+
+on:
+  pull_request:
+    paths:
+      - "services/hub/**"
+      - ".github/workflows/hub.yml"
+  push:
+    branches: [main]
+    paths:
+      - "services/hub/**"
+      - ".github/workflows/hub.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: hub-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  hub:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: services/hub
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            services/hub/target
+          key: hub-${{ runner.os }}-${{ hashFiles('services/hub/Cargo.lock') }}
+          restore-keys: hub-${{ runner.os }}-
+
+      - name: Cargo test
+        run: cargo test --manifest-path services/hub/Cargo.toml
