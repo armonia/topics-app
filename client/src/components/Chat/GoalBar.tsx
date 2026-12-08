@@ -17,6 +17,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import {
+  Bot,
   Check,
   ChevronRight,
   Circle,
@@ -228,16 +229,22 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
           <span
             ref={textRef}
             data-testid="goal-bar-text"
-            className="min-w-0 flex-1 truncate text-compact font-medium text-app-text"
+            className="min-w-12 flex-1 truncate text-compact font-medium text-app-text"
           >
             {goal.content}
           </span>
+          {/* The words on a wide row, a glyph on a phone: at 390 the pill,
+              the count and the loop state did not fit beside the goal, the
+              goal's text shrank to nothing and the count was drawn over the
+              loop state. */}
           {byAgent && (
             <span
               data-testid="goal-by-agent"
+              title={tr('goal.byAgent')}
               className="flex-shrink-0 rounded border border-app-border px-1 py-px text-mini uppercase tracking-wide text-app-text-muted"
             >
-              {tr('goal.byAgent')}
+              <Bot size={11} aria-hidden="true" className="sm:hidden" />
+              <span className="max-sm:sr-only">{tr('goal.byAgent')}</span>
             </span>
           )}
           {rows.length > 0 && (

@@ -2694,6 +2694,11 @@ html.native-frost.dark .edge-lit::before {
  * come una selezione. */
 .raised-control { background-color: var(--bg-elevated); }
 .raised-control:hover { background-color: var(--bg-hover); }
+/* A pressed door of the phone's bottom bar: the opaque ground of its
+ * neighbours, darkened by a layer on top rather than replaced by a translucent
+ * tint (the Board's cards read straight through that one). */
+.raised-control-pressed { background-image: linear-gradient(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.06)); }
+.dark .raised-control-pressed { background-image: linear-gradient(rgb(255 255 255 / 0.08), rgb(255 255 255 / 0.08)); }
 html.native-frost .raised-control { background-color: rgb(0 0 0 / 0.06); }
 html.native-frost .raised-control:hover { background-color: rgb(0 0 0 / 0.10); }
 html.native-frost.dark .raised-control { background-color: rgb(255 255 255 / 0.10); }
@@ -5120,4 +5125,17 @@ details[open] > :not(summary) {
 @media (prefers-reduced-motion: reduce) {
   .first-run-rise { animation: none; }
   .first-run-glow { animation: none; }
+}
+
+/* Global toasts on a phone: above the bottom bar (its height is published as
+ * `--mobile-chrome-h`), or above the home indicator's band when the bar is not
+ * mounted, edge to edge within the side insets. On the desktop corner rule the
+ * toast sat under the bar (z 60) with its corners on the screen's curve. */
+@media (max-width: 767px) {
+  .toast-outlet-fixed {
+    bottom: calc(max(var(--mobile-chrome-h, 0px), env(safe-area-inset-bottom, 0px)) + 8px);
+    left: calc(env(safe-area-inset-left, 0px) + 12px);
+    right: calc(env(safe-area-inset-right, 0px) + 12px);
+    max-width: none;
+  }
 }
