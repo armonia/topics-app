@@ -651,8 +651,9 @@ export function CommandPalette({
   // Not on any change of the list: it changes on every topic:updated (the end
   // of a turn in any chat), and a finger scroll leaves the selection on 0.
   useEffect(() => {
-    // On a phone the two columns stack into one: projects first, then «Crea»,
-    // then the history. The default selection (0) is «Crea › Chat», drawn
+    // On a phone the two columns stack into one: projects first, then the
+    // create group, then the history. The default selection (0) is the new
+    // chat entry of the create group, drawn
     // BELOW the whole project list, so following it opened the search
     // scrolled to the bottom with the first projects cut off. Nobody arrows
     // through a phone's list: there the default row stays put and the list
