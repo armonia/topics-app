@@ -3,7 +3,7 @@ import { Kanban, LayoutGrid, List, Search, User, type LucideIcon } from 'lucide-
 import { getPaneConfig } from '@/state/pane/adapters/paneConfig';
 import { useMobile } from '@/hooks/useMobile';
 import { formaFila, raggioSchermo, type FormaScatola } from '@/lib/safeAreaArc';
-import { BAR_LABEL_TOP, RAISED_CONTROL, SIDEBAR_ACTIVE } from '@/lib/selectionStyles';
+import { BAR_LABEL_TOP, RAISED_CONTROL } from '@/lib/selectionStyles';
 import { STATUS_ICON } from '@/lib/statusVisual';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
 import { useT } from '@/hooks/useT';
@@ -459,8 +459,12 @@ function BottoneFila({ etichetta, onClick, children, attivo, testId, titolo, for
   // No `disabled`: every door of the row answers (A5 took the last dead one —
   // «In attesa» at zero opens the Inbox's Now). MOBILE-CHROME-06 still
   // measures the ground of every door at rest.
+  // The pressed door keeps the OPAQUE ground of the others and darkens it with
+  // a tint layered on top (`.raised-control-pressed`, index.css).
+  // The sidebar's active tint alone is 5% black over nothing: the Board's cards
+  // scrolling under the bar read straight through the «Tab» door.
   const tone = attivo
-    ? `${SIDEBAR_ACTIVE} text-primary`
+    ? `${RAISED_CONTROL} raised-control-pressed text-primary`
     : `${RAISED_CONTROL} text-app-text`;
   return (
     <button
