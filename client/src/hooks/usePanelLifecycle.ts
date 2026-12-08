@@ -591,7 +591,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
         payload: { groupId: 'group:default', paneIds: openPanels },
       });
     }
-  }, [openPanels, isDetached]);
+  }, [openPanels, isDetached, focusedPanelIdRef]);
 
   // Effect C: React -> store focusedPanelId
   useEffect(() => {
