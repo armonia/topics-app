@@ -1,5 +1,22 @@
 [
   {
+    "version": "2.5.82",
+    "date": "2026-12-08",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "il test del fuso legge l'istante con date -d @ sui runner Linux",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.80",
     "date": "2026-12-07",
     "sections": {
@@ -160,7 +177,19 @@
           "scope": null
         },
         {
+          "it": "porta dal vecchio crate lo stop ai termini privati nei gruppi (0dc56c55), il vecchio ora è chiuso",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "topics/witty-lime (card 385917c5) (#2625)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "i test dello script di migrazione passano anche fuori dalla CI (radici sincronizzate di default nel test)",
           "en": "",
           "scope": null,
           "breaking": false
