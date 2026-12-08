@@ -104,10 +104,10 @@ describe("billing failure on muse", () => {
 
       // What the nudged sweep does: resend the unanswered message, routed by the topic's pin.
       await send();
-      const openai = handlers.get("openai");
-      expect(openai).toBeDefined();
-      openai!.onTextDelta("answer from openai", "answer from openai");
-      openai!.onDone();
+      const answering = handlers.get("openai");
+      expect(answering).toBeDefined();
+      answering!.onTextDelta("answer from openai", "answer from openai");
+      answering!.onDone();
       await settle();
       const last = ctx.loadLocalMessages(sessionKey).filter((m) => m.role === "assistant").at(-1);
       expect(last?.content).toContain("answer from openai");
