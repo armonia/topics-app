@@ -257,9 +257,10 @@ fn core_blocks(ws: &Path) -> Option<String> {
         return None;
     }
     Some(format!(
-        "<memoria-centrale>\nBlocchi che tieni aggiornati tu. Se il proprietario ti corregge o un fatto qui è cambiato, correggilo subito: \
+        "<memoria-centrale>\nBlocchi che tieni aggiornati tu. Se {} ti corregge o un fatto qui è cambiato, correggilo subito: \
          `~/bin/memblocks replace <blocco> \"testo vecchio\" \"testo nuovo\"` o `~/bin/memblocks append <blocco> \"- riga\"` \
          (tetto per blocco: oltre, il comando rifiuta e va accorciato).\n{}\n</memoria-centrale>",
+        crate::texts::owner_name().unwrap_or("il proprietario"),
         parts.join("\n")
     ))
 }
