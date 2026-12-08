@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { Building2, Github, Link as LinkIcon, Mail, MapPin } from 'lucide-react';
-import { useT } from '@/hooks/useT';
+import { useLocale, useT } from '@/hooks/useT';
+import { compactCount } from '@/lib/compactCount';
 import { peopleApi, type PersonWithProfile } from '@/lib/api';
 import { PersonAvatar } from './PersonAvatar';
 import { openLink, isExternalLinkGesture } from '@/lib/openLink';
@@ -36,13 +37,6 @@ import { openLink, isExternalLinkGesture } from '@/lib/openLink';
  * relationship that does not exist.
  */
 
-function compactNum(n: number): string {
-  const a = Math.abs(n);
-  if (a >= 1e6) return `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M`;
-  if (a >= 1e3) return `${(n / 1e3).toFixed(1).replace(/\.0$/, '')}k`;
-  return String(Math.round(n));
-}
-
 /** A blog URL as GitHub prints it: no scheme, no trailing slash, still a link. */
 function linkLabel(url: string): string {
   return url.replace(/^https?:\/\//, '').replace(/\/$/, '');
@@ -64,15 +58,18 @@ function Meta({ icon: Icon, children }: { icon: typeof MapPin; children: React.R
 function Counter({ n, label, onClick, testId }: {
   n: number; label: string; onClick?: () => void; testId: string;
 }) {
+  // `items-center`, not `items-baseline`: with a finger the button is 44 tall
+  // and a baseline row sits at its top, so the figures rode above the dots and
+  // the «Persone» button beside them. Number and word share one size anyway.
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={!onClick}
       data-testid={testId}
-      className="inline-flex items-baseline gap-1 rounded px-1 py-0.5 text-prose text-app-text-secondary hover:bg-app-hover hover:text-app-text disabled:pointer-events-none coarse:min-h-11"
+      className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-prose text-app-text-secondary hover:bg-app-hover hover:text-app-text disabled:pointer-events-none coarse:min-h-11"
     >
-      <span className="font-semibold text-app-text tabular-nums">{compactNum(n)}</span>
+      <span className="font-semibold text-app-text tabular-nums">{compactCount(n)}</span>
       {label}
     </button>
   );
@@ -291,6 +288,7 @@ export function ProfileHeader({ persona, onChanged, onOpenFollowers, onOpenFollo
 /** The Topics half of the header: the part GitHub has no way of knowing. */
 export function ProfileTopicsStats({ persona }: { persona: PersonWithProfile }) {
   const t = useT();
+  const locale = useLocale();
   if (!persona.stats) {
     return (
       <p data-testid="profile-stats-hidden" className="text-compact text-app-text-muted">
@@ -299,10 +297,11 @@ export function ProfileTopicsStats({ persona }: { persona: PersonWithProfile }) 
     );
   }
   const s = persona.stats;
+  const dateLocale = locale === 'en' ? 'en-GB' : 'it-IT';
   const figures: Array<[string, string]> = [
-    [compactNum(s.prompts), t('profile.topics.prompts')],
-    [compactNum(s.inputTokens), t('profile.topics.tokensIn')],
-    [compactNum(s.outputTokens), t('profile.topics.tokensOut')],
+    [compactCount(s.prompts), t('profile.topics.prompts')],
+    [compactCount(s.inputTokens), t('profile.topics.tokensIn')],
+    [compactCount(s.outputTokens), t('profile.topics.tokensOut')],
   ];
   return (
     <div data-testid="profile-topics-stats">
@@ -319,7 +318,7 @@ export function ProfileTopicsStats({ persona }: { persona: PersonWithProfile }) 
       </dl>
       {s.ultimoPrompt && (
         <p className="mt-2 text-mini text-app-text-muted">
-          {t('profile.topics.lastPrompt')}: {new Date(s.ultimoPrompt).toLocaleString()}
+          {t('profile.topics.lastPrompt')}: {new Date(s.ultimoPrompt).toLocaleString(dateLocale, { dateStyle: 'short', timeStyle: 'short' })}
         </p>
       )}
     </div>
