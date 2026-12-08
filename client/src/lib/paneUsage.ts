@@ -28,6 +28,8 @@ export interface PaneUsageEntry {
   /** `null` = NON MISURATO (nessuna base CPU ancora), che non è zero. */
   cpuPercent: number | null;
   processCount: number;
+  /** Project the session was attributed to by the server (topic row, else cwd). */
+  projectPath?: string;
 }
 
 interface UsageSnapshot {
@@ -99,7 +101,7 @@ export function getPaneUsageVersion(): number {
 const CPU_CORES = Math.max(1, (globalThis.navigator?.hardwareConcurrency ?? 1) || 1);
 
 interface FleetPayload {
-  sessions?: { sessionId: string; memoryMB: number; cpuPercent: number | null; processCount: number }[];
+  sessions?: { sessionId: string; memoryMB: number; cpuPercent: number | null; processCount: number; projectPath?: string }[];
   cpuCores?: number;
   memMetric?: string;
 }
@@ -159,6 +161,7 @@ export function ensurePaneUsageFresh(): void {
           memoryMB: s.memoryMB,
           cpuPercent: s.cpuPercent,
           processCount: s.processCount,
+          ...(s.projectPath ? { projectPath: s.projectPath } : {}),
         });
       }
       const byWebviewLabel = new Map<string, PaneUsageEntry>();
@@ -192,6 +195,36 @@ export function ensurePaneUsageFresh(): void {
 export function getPaneUsage(sessionId: string | null | undefined): PaneUsageEntry | null {
   if (!sessionId || !snapshot) return null;
   return snapshot.bySession.get(sessionId) ?? null;
+}
+
+/**
+ * Everything the sessions of one project drag along (their CLI, turn hosts,
+ * shells, dev servers, headless browsers), summed from the snapshot the tab
+ * tooltips already paid for (RES-ATTR-04: no extra measurement). Browser
+ * webviews live in the shell and are not attributed to a project here.
+ */
+export function getProjectUsage(projectPath: string | null | undefined): PaneUsageEntry | null {
+  if (!projectPath || !snapshot) return null;
+  let total: PaneUsageEntry | null = null;
+  for (const e of snapshot.bySession.values()) {
+    if (e.projectPath !== projectPath) continue;
+    total = total
+      ? {
+          memoryMB: total.memoryMB + e.memoryMB,
+          cpuPercent: total.cpuPercent == null && e.cpuPercent == null ? null : (total.cpuPercent ?? 0) + (e.cpuPercent ?? 0),
+          processCount: total.processCount + e.processCount,
+        }
+      : { memoryMB: e.memoryMB, cpuPercent: e.cpuPercent, processCount: e.processCount };
+  }
+  return total;
+}
+
+/** Tooltip line for a project tab: the summed footprint of its sessions' process trees. */
+export function formatProjectUsageLine(projectPath: string | null | undefined): string {
+  const u = getProjectUsage(projectPath);
+  if (!u) return '';
+  const proc = u.processCount === 1 ? '1 processo' : `${u.processCount} processi`;
+  return `\nConsumo del progetto: ${u.memoryMB} MB · ${proc}`; // allow-italian: tooltip copy in the app language of this file, tests compare it by value
 }
 
 /**
@@ -255,8 +288,19 @@ export function formatPaneUsageLine(
   /** Chat: la sua `sessionKey`, per contare i messaggi che tiene in memoria.
    *  Assente ⇒ si ricade sulla riga generica, come prima. */
   chatSessionKey?: string | null,
+  /** Project tab: it has its own sum line, so the per-pane line would only
+   *  contradict it ("no process of its own" next to "549 MB"). */
+  isProjectTab?: boolean,
 ): string {
+  if (isProjectTab) return '';
   if (!hasOwnProcess) {
+    // A chat whose agent has a live process tree (CLI, turn host, shells, dev
+    // servers it launched) is attributed that tree's memory, by session key.
+    const tree = getPaneUsage(chatSessionKey);
+    if (tree) {
+      const proc = tree.processCount === 1 ? '1 processo' : `${tree.processCount} processi`;
+      return `\nConsumo (sessione e processi lanciati): ${tree.memoryMB} MB · ${proc}`; // allow-italian: tooltip copy in the app language of this file, tests compare it by value
+    }
     const n = chatSessionKey ? getSessionMessagesFromStore(chatSessionKey).length : 0;
     if (n > 0) {
       return `\nIn memoria: ${n} ${n === 1 ? 'messaggio' : 'messaggi'}`
@@ -297,13 +341,14 @@ export function _resetPaneUsage(): void {
 
 /** @internal Test seam: inietta uno snapshot senza passare dalla rete. */
 export function _setPaneUsageSnapshot(
-  sessions: { sessionId: string; memoryMB: number; cpuPercent: number | null; processCount: number }[],
+  sessions: { sessionId: string; memoryMB: number; cpuPercent: number | null; processCount: number; projectPath?: string }[],
   opts?: { cpuCores?: number; memMetric?: string; webviews?: { label: string; memoryMB: number; cpuPercent: number | null }[] },
 ): void {
   snapshot = {
     at: Date.now(),
     bySession: new Map(sessions.map(s => [s.sessionId, {
       memoryMB: s.memoryMB, cpuPercent: s.cpuPercent, processCount: s.processCount,
+      ...(s.projectPath ? { projectPath: s.projectPath } : {}),
     }])),
     byWebviewLabel: new Map((opts?.webviews ?? []).map(w => [w.label, {
       memoryMB: w.memoryMB, cpuPercent: w.cpuPercent, processCount: 1,
