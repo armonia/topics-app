@@ -22,6 +22,8 @@ hermetic(test);
  *
  * Both are measured here: the row the reader is looking at may move only by
  * what the finger moved, and once the finger lifts nothing moves at all.
+ * Chromium only (the finger is driven through CDP); the parked case was also
+ * measured green in WebKit at the same size.
  *
  * @covers CHAT-01
  */
@@ -121,6 +123,7 @@ test.describe.serial("a streaming answer on the phone", () => {
   }
 
   test("parked at the bottom, the bottom stays glued on every painted frame", async ({ page }) => {
+    test.info().annotations.push({ type: "spec", description: "CHAT-01" });
     const { scroller, chunk, end } = await open(page);
     await record(scroller);
     await stream(page, chunk, 60);
@@ -132,8 +135,8 @@ test.describe.serial("a streaming answer on the phone", () => {
     expect(off, "a painted frame left the bottom while the answer streamed").toEqual([]);
   });
 
-  test("a finger that drags the transcript down mid-stream owns it: nothing slides under it, nothing moves once it lifts", async ({ page, browserName }) => {
-    test.skip(browserName !== "chromium", "touch is driven through CDP, which only Chromium has");
+  test("a finger that drags the transcript down mid-stream owns it: nothing slides under it, nothing moves once it lifts", async ({ page }) => {
+    test.info().annotations.push({ type: "spec", description: "CHAT-01" });
     const { scroller, chunk, end } = await open(page);
     await stream(page, chunk, 10);
     await record(scroller);

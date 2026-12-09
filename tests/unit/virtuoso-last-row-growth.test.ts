@@ -3,6 +3,8 @@
  * (`client/virtuosoLastRowGrowth.ts`): it must find the code it rewrites in
  * the INSTALLED version, exactly once, and the rewritten scan must leave the
  * last row's own growth out while still compensating rows above.
+ *
+ * @covers CHAT-01
  */
 import { describe, it, expect } from "bun:test";
 import { readFileSync } from "node:fs";
