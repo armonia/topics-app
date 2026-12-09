@@ -41,6 +41,7 @@ import type { OutputLanguage } from "../../shared/types";
 import { createRunWithBundle } from "./node-bundle-ladder";
 import { type LaunchEntry, launchesInFlight, type ParkDeps, parkRun, runsOn } from "./task-dispatcher-remote-node-park";
 import { deviceTimeZone } from "../lib/device-time-zone";
+import { SERVER_RESTART_NOTE } from "./rework-notes";
 
 /**
  * THE REMOTE LANE'S HOST CAPABILITY: how this board talks to a paired node, and
@@ -1891,7 +1892,7 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
       svc.claimInterruption({
         taskId: task.id,
         note:
-          "Il server è ripartito mentre questa card girava su un nodo: la rimetto in coda (nessun tentativo consumato). " +
+          `${SERVER_RESTART_NOTE}: la rimetto in coda (nessun tentativo consumato). ` +
           "Riparte sul nodo, dopo aver cancellato la corsa vecchia.",
       });
       releaseAndEmit({ taskId: task.id, requeue: true, rollbackAttempt: true });

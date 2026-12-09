@@ -147,6 +147,15 @@ async fn main() {
                 Err(e) => { eprintln!("thread non chiuso: {e}"); std::process::exit(1); }
             }
         }
+        // an open promise waits on a shell command instead of a model: `jarvis-channels attendi <promise id> <command>`
+        Some("attendi") if args.len() >= 3 => {
+            let id: i64 = args[1].trim_start_matches('#').parse().unwrap_or(0);
+            if jarvis_channels::promises::set_watch(&db(&home()), id, &args[2..].join(" ")) {
+                println!("promessa #{id}: il modello si sveglia solo quando l'output del comando cambia");
+            } else {
+                eprintln!("promessa #{id} non trovata o già chiusa"); std::process::exit(1);
+            }
+        }
         // pausa di Jarvis: il thread aspetta altro lavoro, non il proprietario (⏸️ al posto di 🟢)
         Some("thread") if args.len() >= 2 && matches!(args[1].as_str(), "-h" | "--help" | "help") => {
             println!("uso: jc thread chiudi <id thread>            ✅ e archivia (cancella la pausa)\n     jc thread pausa <id thread> [\"motivo\"]  ⏸️: Jarvis aspetta altro lavoro, non il proprietario\n     jc thread riprendi <id thread>          toglie la pausa (torna 🟢)\nIn pausa: ⏳ durante un turno o lavoro, 🕒 se c'è un job futuro; il padre mostra 🟢 se un altro thread aspetta il proprietario.");
