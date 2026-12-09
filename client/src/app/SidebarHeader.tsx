@@ -116,6 +116,22 @@ export function SidebarHeader({
     />
   );
 
+  // THE PHONE'S HOME HAS NO TOP ROW (Attilio, 09/12): the list runs under the
+  // status bar and fades there (`.sidebar-column` in index.css), as in the
+  // Claude app. Nothing it held is gone, it moved:
+  //   · the Topics menu  -> the Profile pane's head (`ProfileHomeTools`)
+  //   · the load dot     -> the Profile door of the bottom row
+  //   · the bell         -> the Profile pane's head; the inbox sheet itself
+  //                         stays mounted here, trigger-less, so every
+  //                         `OPEN_INBOX_EVENT` (the Waiting door) still lands.
+  if (isMobile) {
+    return (
+      <Suspense fallback={null}>
+        <Inbox onWSMessage={onWSMessage} isMobile trigger={false} />
+      </Suspense>
+    );
+  }
+
   return (
         /* Header - draggable for window move. Horizontal inset = ROW_INSET,
             the same 6px the tab strip, the sidebar cards, and the list's

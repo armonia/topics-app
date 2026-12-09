@@ -440,6 +440,13 @@ export const ROW_GAP = 'gap-2';
  */
 export const TAB_LABEL_TYPE = 'text-body-lg md:text-prose font-medium leading-5';
 export const TAB_LABEL = `${TAB_LABEL_TYPE} text-app-text`;
+/**
+ * A surface's name used as a title (the phone's header, the desktop cell's
+ * title tab): it wraps to a second line instead of truncating, then ellipsis.
+ * `leading-tight` is what makes two lines fit the 40px phone row and the 34px
+ * title tab without growing either.
+ */
+export const TITLE_WRAP = 'line-clamp-2 break-words whitespace-normal leading-tight';
 
 /**
  * The single horizontal inset (px) of a list of tabs/rows from its panel edge —

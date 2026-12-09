@@ -337,7 +337,10 @@ test.describe("agents and jobs", () => {
       };
       if (withTopics) await stageTopics(page, { working: topicIds[0]!, waiting: topicIds[1]! }, open);
       else await open(page);
-      await page.getByTestId("sidebar-topics-menu").tap();
+      await page.getByTestId("mobile-chrome-profile").tap();
+      const tools = page.getByTestId("profile-home-tools");
+      await expect(tools).toBeVisible();
+      await tools.getByTestId("sidebar-topics-menu").tap();
       const menu = page.getByTestId("sidebar-system-menu");
       await expect(menu).toBeVisible({ timeout: 15_000 });
       await menu.getByTestId("menu-system-status").tap();

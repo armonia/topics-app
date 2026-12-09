@@ -38,7 +38,7 @@ import { seedMessage } from "./helpers/seed-messages";
 import { E2E_BASE } from "./helpers/test-server";
 import { waitForLayoutSettled } from "./helpers/layout";
 import { hermetic } from "./fixtures/hermetic";
-import { COLUMN_GAP, MOBILE_SIDEBAR_HEADER_H_COMPACT } from "../../client/src/lib/selectionStyles";
+import { COLUMN_GAP } from "../../client/src/lib/selectionStyles";
 
 hermetic(test);
 
@@ -120,7 +120,6 @@ test("MOBILE-CHROME-07: una misura sola, ferma o scorrendo, prima riga sotto il 
     const rows = Array.from(sc.querySelectorAll<HTMLElement>('[role="treeitem"]'));
     const hr = header.getBoundingClientRect();
     return {
-      headerH: Math.round(hr.height),
       headerBottom: hr.bottom,
       padding: parseFloat(getComputedStyle(sc).paddingTop),
       firstTop: rows.length ? rows[0]!.getBoundingClientRect().top : null,
@@ -129,27 +128,25 @@ test("MOBILE-CHROME-07: una misura sola, ferma o scorrendo, prima riga sotto il 
     };
   });
 
-  // At the top: 44, past the notch, and the first row one step under it
-  // instead of behind its veil (mobile-sidebar-first-row.spec.ts, 27/11).
+  // The phone home has no title row: the list starts after the safe area and one column step.
   const top = await read();
-  expect(top.headerH).toBe(MOBILE_SIDEBAR_HEADER_H_COMPACT);
-  expect(Math.abs(top.padding - (NOTCH + MOBILE_SIDEBAR_HEADER_H_COMPACT + COLUMN_GAP))).toBeLessThanOrEqual(1);
-  expect(Math.abs(top.firstTop! - (top.headerBottom + COLUMN_GAP))).toBeLessThanOrEqual(1);
+  expect(Math.abs(top.padding - (NOTCH + COLUMN_GAP))).toBeLessThanOrEqual(1);
   expect(top.overflow, "the list must overflow, or there is nothing to reveal on scroll").toBeGreaterThan(0);
 
-  // On scroll: the rows travel under it and the row keeps its size (asked on
-  // 08/12: the header must not change size while scrolling).
+  // On scroll, the rows still travel under the first child layer.
   await page.evaluate((sel) => { document.querySelector<HTMLElement>(sel)!.scrollTop = 120; }, SCROLLER);
   await expect.poll(async () => (await read()).behind, { message: "rows travel behind the header" }).toBe(true);
-  expect((await read()).headerH).toBe(MOBILE_SIDEBAR_HEADER_H_COMPACT);
 });
 
 test("MOBILE-CHROME-07b: il menu Topics si raggiunge dal menu utente", async ({ page }) => {
   test.info().annotations.push({ type: "spec", description: "MOBILE-CHROME-07" });
   await open(page);
 
-  // The sheet opens at the root: identity, Topics entry, status.
-  await page.locator('[data-testid="sidebar-topics-menu"]').tap();
+  // Open the Profile door, then reach Topics from its home tools.
+  await page.locator('[data-testid="mobile-chrome-profile"]').tap();
+  const tools = page.locator('[data-testid="profile-home-tools"]');
+  await expect(tools).toBeVisible();
+  await tools.locator('[data-testid="sidebar-topics-menu"]').tap();
   const entry = page.locator('[data-testid="user-menu-topics-entry"]');
   await expect(entry).toBeVisible();
   await expect(page.locator('[data-testid="menu-system-status"]')).toBeVisible();
