@@ -6287,6 +6287,15 @@ When an agent delivers to review with a question, a cheap model SHALL classify i
 - **WHEN** each is classified
 - **THEN** the technical ones go back to the agent and the others stay with the person, and a classifier that always answers "person" fails the test
 
+### Requirement: KANBAN-CTX-CEILING-01 - A card agent over the context ceiling is compacted before its next turn
+
+When the context of an agent bound to a live board card exceeds the ceiling (`TOPICS_CONTEXT_CEILING_TOKENS`, default 300000, `0` = off), the session SHALL be compacted before the next turn. When compaction is not possible or fails, the turn SHALL carry a note asking the agent to hand long reads to a sub-agent.
+
+#### Scenario: session over the ceiling
+- **GIVEN** a card session whose context is above the ceiling
+- **WHEN** the next turn is about to start
+- **THEN** the session is compacted first and the context left is under half of what it was
+
 ### Requirement: KANBAN-140 - A confirmed land releases to production through the settings' checkout, with no outside script
 
 After a land is confirmed on main, and only when the `productionCheckout` setting names a folder, the server SHALL fast-forward that checkout to the landed commit, rebuild the client from a clean worktree of that commit, and, when server code changed since the commit the process booted on, wait for a window without turns (capped, 45 minutes) and restart. The bundle of a restart release SHALL be published by the new process at boot, only when it booted on the landed commit. A failed build or a checkout that cannot fast-forward SHALL stop the chain before any restart. An empty setting SHALL disable the release.
