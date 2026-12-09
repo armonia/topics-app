@@ -149,7 +149,10 @@ function play(m: Mark): boolean {
     { duration: ROW_EXIT_MS, easing: EASE.exit, fill: 'forwards' },
   );
   if (!a) { copy.remove(); return false; }
-  const done = () => copy.remove();
+  // Cancelled once the copy is out: in WebKit a finished animation that still
+  // fills forwards stays in the document timeline for good, and holds its
+  // target with it.
+  const done = () => { copy.remove(); a.cancel(); };
   a.finished.then(done, done);
   return true;
 }
