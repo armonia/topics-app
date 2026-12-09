@@ -313,7 +313,7 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
         </button>
       </div>
 
-      {/* THE PHONE'S COMMANDS, opened with the bar (08/12: the 16px glyphs on
+      {/* THE PHONE'S COMMANDS, opened with the bar (08/12: the tiny glyphs on
           the row were not a finger's target). One finger-sized row each, the
           menus' own row, under the goal they act on. */}
       {expanded && (
