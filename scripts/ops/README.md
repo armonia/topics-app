@@ -1,0 +1,50 @@
+# scripts/ops
+
+Generic operations scripts imported from the old repo (revision 96152bdd), without
+history. They keep a Mac healthy while many agents open worktrees and write logs.
+They have no build and are not part of the app release
+(`tests/unit/release-flow-skips-modules.test.ts`); CI runs the module only when it
+changes (`.github/workflows/ops.yml`, macOS runner: APFS clones, BSD `date`, lldb).
+
+Nothing here holds instance data. What varies is an environment variable with an
+empty or neutral default.
+
+## Inside
+
+| Script | What it does | Knobs |
+|---|---|---|
+| `finished-worktrees` (+ `-test.sh`) | removes git worktrees that are really finished (clean, idle, work already in main or idle 14 days; the branch stays) | `WT_ROOTS` (default `$HOME/Projects`) |
+| `prune-worktrees` | removes clean idle worktrees whose commit is already on a remote | `--days`, `--dry-run` |
+| `dedup-worktree-clones` | turns identical tracked heavy files across worktrees into APFS clones | `--report`, `--dry-run` |
+| `dedup-clones` | same, for identical files inside plain folders | `--dry-run` |
+| `disk-basins-check` | exits 1 when a disk basin grows back (finished worktrees, desktop VM image, full copies, staging in `~/.cache`, loss rate) | `DISK_BASINS_REPOS`, `DISK_BASINS_LEDGER`, `DISK_BASINS_CACHE` |
+| `born-scan` | where the files born in the last N minutes sit, and what holds deleted space | N minutes |
+| `rotate-logs.sh` | inode-safe truncate of big logs, expiry of old event files | `LOG_DIR`, `LOG_FILES`, `EVENT_DIR` |
+| `jcode-log-expire` (+ `-test.sh`) | expires old lines of the jcode logs, line by line, keeping the inode | `JCODE_LOG_DIR`, `JCODE_LOG_DAYS` |
+| `zombie-reap` | reaps the zombies of a live process through lldb, without stopping it | `ZOMBIE_REAP_ONLY`, `ZOMBIE_REAP_NOTIFY`, `ZOMBIE_REAP_MIN_AGE` |
+| `gates-ci-local` | runs the CI "gates" job of this repo locally before a push | repo dir |
+| `ci-failed-specs.py` | final failed Playwright specs per CI job | run id |
+| `projects-check` (+ `-test.sh`) | fails on duplicate or stale pinned projects in a Topics server | `--base`, `--fixture` |
+| `ui-audit.js` | deterministic layout audit through the DOM | options in its header |
+
+## Left out, and why
+
+About 250 files of the source were not imported, in five groups:
+
+- **Tied to a person or a private channel**: messaging, chat and voice scripts, the
+  morning brief, invoicing and payment scripts, account, login and token handling,
+  device re-signing, scripts named after one customer or person.
+- **Tied to one machine or one installation**: the tools of a Windows PC, the
+  maintenance and health runners of one Mac, the launchd restart and update scripts
+  of one app install, the on-demand jcode server sweep and its auth sync, the
+  public-mirror publishing scripts, the one-off setup and its bars.
+- **Tied to one board and its house conventions**: scripts that read a private
+  Topics database, a card convention or an agent phrase (board sentinel, rework
+  rate, finished-session gate, task sync, estimates, the request registry).
+- **Watchers and one-off studies**: competitor and market watchers, accounting
+  checks, demos, fixtures of other scripts.
+- **Redundant**: the Italian `dedup-cloni`, same job as `dedup-clones`.
+
+`zombie-reap` was cleaned: the call to a private local endpoint became the optional
+`ZOMBIE_REAP_NOTIFY` hook, and the default of `ZOMBIE_REAP_ONLY` is empty (report
+every parent, reap none).

@@ -1,0 +1,11 @@
+[workspace]
+resolver = "3"
+members = ["rust/hub-core", "rust/hub-service"]
+
+[profile.release]
+opt-level = "s"
+lto = false
+incremental = true
+codegen-units = 64
+strip = true
+panic = "abort"

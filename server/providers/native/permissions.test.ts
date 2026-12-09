@@ -204,3 +204,52 @@ describe("`yolo`: chi lo sceglie sa cosa sta dicendo", () => {
     expect(decide("write_file", {}, "yolo").allow).toBe(true);
   });
 });
+
+describe("destructive patterns: exact label and whitespace tolerance", () => {
+  const cases: Array<[string, string]> = [
+    ["git  reset  --hard", "git reset --hard"],
+    ["git reset --hard", "git reset --hard"],
+    ["git  clean  -xf", "git clean -f"],
+    ["git clean -f", "git clean -f"],
+    ["git push origin x --force", "git push forzato"],
+    ["git  push  -f", "git push forzato"],
+    ["git  branch  -D  x", "cancellazione forzata di un ramo"],
+    ["mkfs /dev/x", "scrittura diretta su disco"],
+    ["chmod  -R  777 .", "chmod -R 777"],
+    ["echo x > /dev/sda", "scrittura su un device"],
+    ["echo x >/dev/disk1", "scrittura su un device"],
+  ];
+  for (const [command, label] of cases) {
+    test(`blocks \`${command}\` naming «${label}»`, () => {
+      const d = decide("bash", { command }, "auto-apply");
+      expect(d.allow).toBe(false);
+      expect(d.allow === false && d.reason).toContain(`(${label})`);
+    });
+  }
+
+  test("a harmless neighbour of each pattern passes", () => {
+    for (const command of ["git reset --soft HEAD", "git clean -n", "git push origin x", "git branch -d x", "chmod 644 a", "echo x > /dev/null", "echo x > out.txt"]) {
+      expect(decide("bash", { command }, "auto-apply").allow, command).toBe(true);
+    }
+  });
+
+  test("rm with extra spaces is still caught, and a root target needs its own token", () => {
+    expect(decide("bash", { command: "rm  -rf  build" }, "auto-apply").allow).toBe(false);
+    expect(decide("bash", { command: "rm  -rf  /" }, "auto-apply").allow).toBe(false);
+    expect(decide("bash", { command: "rm  -f  ~" }, "auto-apply").allow).toBe(false);
+    expect(decide("bash", { command: "rm  -rf  $HOME" }, "auto-apply").allow).toBe(false);
+    expect(decide("bash", { command: "rm -rf /tmp/x/" }, "auto-apply").allow).toBe(true);
+    expect(decide("bash", { command: "rm -rf /tmp/x y" }, "auto-apply").allow).toBe(false);
+  });
+
+  test("worktree add targets are tracked whatever the spacing", () => {
+    expect(pathsCreatedBy("git  worktree  add  /tmp/wt1 main", "/work")).toEqual(["/tmp/wt1"]);
+    expect(pathsCreatedBy("git worktree add /tmp/wt2", "/work")).toEqual(["/tmp/wt2"]);
+  });
+
+  test("levelFor maps each real level to itself and the empty string to the default", () => {
+    expect(levelFor("")).toBe("auto-apply");
+    expect(levelFor("auto-apply")).toBe("auto-apply");
+    expect(levelFor("ask")).toBe("ask");
+  });
+});
