@@ -115,8 +115,8 @@ export function createRelayReader(deps: {
       try {
         const fd = openSync(v.real, "r");
         try {
-          const buf = Buffer.alloc(Math.min(room, size));
-          bytes = buf.subarray(0, readSync(fd, buf, 0, buf.length, 0));
+          const chunk = Buffer.alloc(Math.min(room, size));
+          bytes = chunk.subarray(0, readSync(fd, chunk, 0, chunk.length, 0));
         } finally { closeSync(fd); }
       } catch { return reply(404, "not readable"); }
       u.bytes += bytes.length;
