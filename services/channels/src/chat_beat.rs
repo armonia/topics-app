@@ -111,7 +111,44 @@ pub(crate) fn beat_prompt(minutes: i64, lead: &Open, others: &[&Open]) -> String
     }
 }
 
+/// How often the model-free watcher reads a waited state.
+const WATCH_EVERY_MS: i64 = 5 * 60_000;
+/// A watcher command that runs longer than this counts as no reading.
+const WATCH_TIMEOUT_SECS: u64 = 30;
+
+/// The round for a waited state that changed: the agent gets the new reading, not a «how is it going» check.
+pub(crate) fn watch_prompt(minutes: i64, lead: &Open, change: &str) -> String {
+    let quote = format!("#{} «{}»", lead.id, crate::tick::fit(lead.text.trim(), 160));
+    format!(
+        "(attesa cambiata) Dopo {minutes} min lo stato che aspettavi per: {quote} è cambiato. Lettura ora:\n{}\n\
+         Scrivi qui con `jc s` UNA riga con l'esito (apri con «Fatto:» se è finito). Se non è ancora l'esito che aspettavi, \
+         chiudi la risposta con NO_REPLY e si continua ad aspettare; se l'impegno non vale più, la riga «CHIUSE: #{}».",
+        crate::tick::fit(change.trim(), 800),
+        lead.id
+    )
+}
+
 impl TurnQueue {
+    /// Reads the waited state of every watched promise, without any model: the command runs in a shell, and only a different
+    /// output is kept as `watch_change` for the beat to hand to the agent.
+    fn watch_reads(self: &Arc<Self>, now: i64, open: &[Open]) {
+        for p in open {
+            let Some(cmd) = p.watch.clone() else { continue };
+            if now - p.watch_checked < WATCH_EVERY_MS {
+                continue;
+            }
+            promises::mark_watch_checked(&self.db, p.id, now);
+            let (db, id) = (self.db.clone(), p.id);
+            self.spawn_counted(async move {
+                let run = tokio::process::Command::new("/bin/sh").arg("-c").arg(&cmd).kill_on_drop(true).output();
+                match tokio::time::timeout(std::time::Duration::from_secs(WATCH_TIMEOUT_SECS), run).await {
+                    Ok(Ok(o)) if o.status.success() => promises::record_watch(&db, id, String::from_utf8_lossy(&o.stdout).trim()),
+                    other => note(&db, "attesa_lettura_fallita", &format!("promessa:{id} {}", other.map_or("tempo scaduto".to_string(), |r| r.map_or_else(|e| e.to_string(), |o| format!("{}", o.status))))),
+                }
+            });
+        }
+    }
+
     /// Un giro del battito per chat. `now` in millisecondi, come `bg_tick`.
     pub(crate) fn chat_beats(self: &Arc<Self>, now: i64) {
         let night = chrono::DateTime::from_timestamp_millis(now).is_some_and(crate::cron::is_night);
@@ -124,16 +161,22 @@ impl TurnQueue {
                 open.push(p);
             }
         }
+        self.watch_reads(now, &open);
         // un giro per chat: guida la più vecchia fra quelle dovute, e il battito vale per tutte le dovute di quella chat
         let mut done: Vec<(String, String, Option<String>)> = vec![];
         for p in &open {
             let chat = (p.channel.clone(), p.chat.clone(), p.thread.clone());
             let due = promises::beats_due(now - p.created);
-            if due <= p.nudges || done.contains(&chat) || turn_running(&self.db, p) {
+            // a watched wait costs no model turn until its state changes: the cadence beat does not apply to it
+            let changed = p.watch_change.clone();
+            if p.watch.is_some() && changed.is_none() {
+                continue;
+            }
+            if (changed.is_none() && due <= p.nudges) || done.contains(&chat) || turn_running(&self.db, p) {
                 continue;
             }
             let quiet = if has_open_job(&self.db, p) { JOB_QUIET_MS } else { QUIET_MS };
-            if now - last_said(&self.db, p) < quiet || (night && !owner_awake_chat(&self.db, &p.channel, &p.chat, now)) {
+            if (changed.is_none() && now - last_said(&self.db, p) < quiet) || (night && !owner_awake_chat(&self.db, &p.channel, &p.chat, now)) {
                 continue;
             }
             let Some((turn_id, key, chat_type, meta)) = last_turn(&self.db, p) else { continue };
@@ -150,8 +193,14 @@ impl TurnQueue {
             let mut before_nudges: Vec<(i64, i64)> = vec![];
             let same: Vec<&Open> = open.iter().filter(|o| o.same_chat(p)).collect();
             let others: Vec<&Open> = same.iter().filter(|o| o.id != p.id).copied().collect();
-            let prompt = beat_prompt((now - p.created) / 60_000, p, &others);
-            for o in &same {
+            let prompt = match &changed {
+                Some(c) => watch_prompt((now - p.created) / 60_000, p, c),
+                None => beat_prompt((now - p.created) / 60_000, p, &others),
+            };
+            if changed.is_some() {
+                promises::set_watch_change(&self.db, p.id, None);
+            }
+            for o in same.iter().filter(|o| o.watch.is_none()) {
                 let d = promises::beats_due(now - o.created);
                 if d > o.nudges {
                     before_nudges.push((o.id, o.nudges));
@@ -177,6 +226,9 @@ impl TurnQueue {
                 if answer.as_ref().is_err_and(|e| crate::quota::is_quota_error(e)) {
                     for (id, n) in &before_nudges {
                         promises::mark_nudged(&me.db, &[*id], *n);
+                    }
+                    if let Some(c) = &changed {
+                        promises::set_watch_change(&me.db, p.id, Some(c));
                     }
                     note(&me.db, "promessa_battito_quota", &format!("{}:{} promessa:{}", p.channel, p.chat, p.id));
                 } else if !sent && closed == 0 {
