@@ -189,6 +189,82 @@ describe("judge", () => {
   });
 });
 
+/** A flat WebKit run: no heap and no listeners, attached and live nodes unchanged over 120 cycles. */
+const WEBKIT_FLAT: GrowthMeasure = {
+  engine: "webkit",
+  measured_at: "2026-12-10T10:00:00.000Z",
+  protocol: { cycles: 150, baseline_cycle: 30, final_cycle: 150 },
+  ratio: { dom_nodes: 1.02, retained_nodes: 1.03 },
+  witness: {
+    cycles_completed: 150,
+    panes_reopened: 150,
+    messages_streamed: 300,
+    gc_forced: true,
+    first: { cycle: 30, heap_bytes: 0, dom_nodes: 640, listeners: 0, retained_nodes: 700, detached_nodes: 60 },
+    last: { cycle: 150, heap_bytes: 0, dom_nodes: 650, listeners: 0, retained_nodes: 720, detached_nodes: 70 },
+  },
+};
+
+const webkitWith = (patch: Patch): GrowthMeasure => ({
+  ...WEBKIT_FLAT,
+  ...patch,
+  ratio: { ...WEBKIT_FLAT.ratio, ...(patch.ratio ?? {}) },
+  witness: { ...WEBKIT_FLAT.witness, ...(patch.witness ?? {}) },
+});
+
+describe("judge on WebKit", () => {
+  it("is green on a flat run, and judges only the two ratios WebKit can give", () => {
+    const o = judge(WEBKIT_FLAT, RECORDED);
+    expect(o.code).toBe(0);
+    expect(o.rows).toHaveLength(2);
+    expect(o.rows.join("\n")).not.toContain("heap");
+  });
+
+  it("does not wait for a Chromium recording: the WebKit budgets are declared", () => {
+    expect(judge(WEBKIT_FLAT, UNRECORDED).code).toBe(0);
+  });
+
+  it("holds WebKit to a tighter DOM budget than Chromium's, over its longer run", () => {
+    expect(BASELINE.webkit!.budget.dom_nodes).toBeLessThan(BASELINE.budget.dom_nodes);
+    expect(BASELINE.webkit!.budget.retained_nodes).toBeLessThan(BASELINE.budget.dom_nodes);
+    // x1.30 passes Chromium's x1.40 and must be red here.
+    expect(judge(with_({ ratio: { dom_nodes: 1.3 } }), RECORDED).code).toBe(0);
+    expect(judge(webkitWith({ ratio: { dom_nodes: 1.3 } }), RECORDED).code).toBe(1);
+  });
+
+  it("goes red on detached subtrees that stay alive while the attached DOM is flat", () => {
+    const o = judge(webkitWith({ ratio: { retained_nodes: 1.6 } }), RECORDED);
+    expect(o.code).toBe(1);
+    expect(o.over).toHaveLength(1);
+    expect(o.over[0]).toContain("retained_nodes");
+  });
+
+  it("refuses a WebKit run as short as a Chromium one", () => {
+    const o = judge(
+      webkitWith({ witness: { cycles_completed: 50, panes_reopened: 50, messages_streamed: 100 } }),
+      RECORDED,
+    );
+    expect(o.code).toBe(2);
+    expect(o.blockers.join(" ")).toContain("cycles completed");
+  });
+
+  it("does not ask WebKit for a heap floor it cannot have", () => {
+    expect(judge(WEBKIT_FLAT, RECORDED).blockers).toEqual([]);
+  });
+
+  it("treats a missing live-nodes ratio as a broken bench, not a flat app", () => {
+    const broken = { ...WEBKIT_FLAT, ratio: { dom_nodes: 1.0 } } as GrowthMeasure;
+    const o = judge(broken, RECORDED);
+    expect(o.code).toBe(2);
+    expect(o.blockers.join(" ")).toContain("retained_nodes");
+  });
+
+  it("throws when the baseline has no WebKit profile to judge by", () => {
+    const { webkit: _dropped, ...without } = RECORDED;
+    expect(() => judge(WEBKIT_FLAT, without as GrowthBaseline)).toThrow(/webkit/);
+  });
+});
+
 describe("updatedBudget", () => {
   it("adds the margin instead of multiplying it", () => {
     // A ratio near one multiplied by two is not a budget: 1.02 x 2 = 2.04 would
