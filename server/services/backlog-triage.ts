@@ -6,7 +6,11 @@
  *    blocks it, and it still applies. Moving it costs nothing by itself: the
  *    dispatcher's own brakes (spend cap, memory brake) decide when it runs.
  *  - `ask`: it needs a person (spend, anything public, anything irreversible,
- *    real people's data, visual taste). The card does NOT move: it stays in the
+ *    real people's data, visual taste the card leaves open). A card where its
+ *    author already wrote the visual direction is todo: the agent makes the
+ *    remaining choices and the person approves them in review, on the before
+ *    and after. Asking them their "preferences" again parked such a card for
+ *    days, out of their sight. The card does NOT move: it stays in the
  *    backlog with a one-line "needs a person" comment (the person's decisions
  *    already reach them through another channel, so a status move would only
  *    fight it), and the park rule never archives it.
@@ -166,7 +170,8 @@ function buildTriagePrompt(cards: TriageCard[], language: string): string {
     'Fields: {"id": string, "action": "todo"|"ask"|"done"|"stay", "reason": one line, "question": string, "proof": string}.',
     `Write \`reason\` and \`question\` in ${language}.`,
     "- todo: an agent can do it with no decision from a person, no open card blocks it, and it still applies today.",
-    "- ask: it needs a person: spend, anything public, anything irreversible, real people's data, visual taste. Give `question` (one line). A technical choice (which approach, which design, whether to publish a probe) is NOT ask: an agent decides it, so it is todo.",
+    "- ask: it needs a person: spend, anything public, anything irreversible, real people's data, visual taste the card leaves open. Give `question` (one line). A technical choice (which approach, which design, whether to publish a probe) is NOT ask: an agent decides it, so it is todo.",
+    "- Feedback where the person already describes what to change and how it should look (even loosely, even dictated) is todo, never ask: the agent decides the details and the person approves them in review. Do not ask them their preferences again.",
     "- done: it was already done. `proof` is REQUIRED: `commit:<sha>` of a commit on the main branch or `card:<id>` of the finished card that did it. No proof you can name means stay, not done.",
     "- A card whose blocker is already done is NOT blocked: it does not wake up by itself, so it is todo like any other workable card. A subtask is sorted like any card, and keeps its parent.",
     "- stay: blocked by an open card, or an idea that is not ready. `reason` says which.",

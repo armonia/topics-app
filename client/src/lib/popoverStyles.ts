@@ -163,6 +163,15 @@ export const POPOVER_ITEM_DANGER =
 export const POPOVER_DIVIDER = 'my-1 h-px bg-app-border';
 
 /**
+ * How tall a phone's bottom sheet may grow. A flat `100dvh - 3rem` put its top
+ * 48px from the edge, which is UNDER the status bar wherever the page runs
+ * edge to edge (Safari with `viewport-fit=cover`: the inset is 47 to 62):
+ * the grabber and the sheet's title were cut by the safe area. The sheet now
+ * stops 12px below the inset, and keeps the 3rem where there is none.
+ */
+export const MOBILE_SHEET_MAX_H = 'calc(100dvh - max(3rem, env(safe-area-inset-top, 0px) + 12px))';
+
+/**
  * Mobile bottom-sheet variant (DropdownPortal's mobile path): pinned to the
  * bottom edge, only the top corners rounded, top border only. Combine with the
  * call site's safe-area padding.

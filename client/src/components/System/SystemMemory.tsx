@@ -25,7 +25,9 @@ interface Store {
   cards: { file: string; name: string; description: string; type: string }[];
   receivedBy: string[];
   readableBy: string[];
+  role?: 'source' | 'reader' | 'index' | 'retired';
 }
+interface Handoff { id: string; fromSession: string | null; toSession: string | null; toCard: string | null; body: string; createdAt: string; deliveredAt: string | null; deliveredTo: string | null }
 interface Problem { storeId: string; kind: string; text: string }
 interface Result { storeId: string; file: string; name: string; description: string; type: string; snippet: string }
 interface Open { storeId: string; file: string; content: string }
@@ -42,11 +44,14 @@ export function SystemMemory() {
   const [open, setOpen] = useState<Open | null>(null);
   const [draft, setDraft] = useState('');
   const [note, setNote] = useState<string | null>(null);
+  const [handoffs, setHandoffs] = useState<Handoff[]>([]);
   const [projects, setProjects] = useState<{ name: string; path: string }[]>([]);
 
   const load = useCallback(async () => {
     const body = await readJson('/api/memory-stores', { cache: 'no-store' }) as { stores?: Store[]; problems?: Problem[] } | null;
     if (body?.stores) { setStores(body.stores); setProblems(body.problems ?? []); }
+    const h = await readJson('/api/handoffs', { cache: 'no-store' }) as { handoffs?: Handoff[] } | null;
+    if (h?.handoffs) setHandoffs(h.handoffs);
   }, []);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- the read starts on mount; the state is set when the fetch resolves
   useEffect(() => { void load(); }, [load]);
@@ -154,6 +159,21 @@ export function SystemMemory() {
         </div>
       )}
 
+      {handoffs.length > 0 && (
+        <div data-testid="memory-handoffs">
+          <h3 className="mb-1 text-prose font-semibold text-app-text">{tr('system.memory.handoffs')}</h3>
+          <ul className="space-y-1">
+            {handoffs.map((h) => (
+              <li key={h.id} data-testid="memory-handoff" data-delivered={h.deliveredAt ? 'true' : 'false'} className="rounded border border-app-border p-2 text-mini text-app-text-secondary">
+                <span className="text-app-text">{h.toCard ? tr('system.memory.handoffToCard', { id: h.toCard }) : h.toSession ? tr('system.memory.handoffToSession', { id: h.toSession }) : tr('system.memory.handoffNoAddressee')}</span>
+                {' · '}
+                {h.deliveredAt ? tr('system.memory.handoffDelivered', { at: new Date(h.deliveredAt).toLocaleString(), to: h.deliveredTo ?? '' }) : tr('system.memory.handoffWaiting')}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <div>
         <h3 className="mb-1 text-prose font-semibold text-app-text">{tr('system.memory.stores')}</h3>
         {stores === null ? <p className="text-prose text-app-text-muted">{tr('system.reading')}</p> : stores.length === 0 ? (
@@ -168,6 +188,7 @@ export function SystemMemory() {
                   <div className="flex flex-wrap items-baseline gap-x-3">
                     <span className="text-prose font-medium text-app-text">{label(s.id)}</span>
                     <span className="text-mini text-app-text-muted">{tr(s.cards.length === 1 ? 'system.memory.cardOne' : 'system.memory.cardCount', { n: s.cards.length })}</span>
+                    {s.role && <span data-testid="memory-store-role" className="text-mini text-app-text-muted">{tr(`system.memory.role.${s.role}`)}</span>}
                     <span className="text-mini text-app-text-muted">{s.index ? tr('system.memory.indexLines', { n: s.index.lines }) : tr('system.memory.noIndex')}</span>
                   </div>
                   <p className="text-mini text-app-text-secondary">
