@@ -82,6 +82,8 @@ export interface TasksRouterOpts {
    * Chi distrugge usa questa; chi solo consiglia usa `taskWorktreeDirt`.
    */
   taskWorktreeDirtProbe?: (taskId: string) => Promise<{ ok: boolean; paths: string[] } | null>;
+  /** The refusal text when the card's worktree visited another local branch holding commits outside the delivered one; null = nothing to say. */
+  taskStrayBranches?: (taskId: string) => Promise<string | null>;
   /** Ceiling (ms) for the delivery steps with no poll leg: the user hook and the worktree probe. */
   stepTimeoutMs?: number;
   /**
