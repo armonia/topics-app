@@ -22,7 +22,7 @@ describe("index budget", () => {
     const problems = storeProblems(s);
     expect(problems.map((p) => p.kind)).toEqual(["index-near-limit"]);
     expect(problems[0]!.percent).toBe(82);
-    const health = collectHealth({ agents: [], stores: [s], jobs: [], chats: [], contradictions: [], tools: [], sharedRulesPresent: true });
+    const health = collectHealth({ agents: [], stores: [s], jobs: [], chats: [], contradictions: [], tools: [], sharedRulesPresent: true, consistency: { projectIssues: [], notificationIssues: { ghostTopics: [], staleReviews: [] }, rework: null } });
     expect(health.map((h) => h.type)).toEqual(["memory-index-near-limit"]);
     expect(health[0]!.sentence).toContain("82%");
     expect(health[0]!.destination).toBeTruthy();

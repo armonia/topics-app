@@ -190,6 +190,12 @@ pub struct Open {
     pub created: i64,
     pub nudges: i64,
     pub owner: bool,
+    /// Shell command that prints the state being waited for (a PR, a CI run, a date). Set: no model turn until it changes.
+    pub watch: Option<String>,
+    pub watch_state: Option<String>,
+    pub watch_checked: i64,
+    /// The new state seen by the watcher and not yet handed to the agent.
+    pub watch_change: Option<String>,
 }
 
 impl Open {
@@ -202,9 +208,9 @@ impl Open {
 /// Le promesse aperte, del proprietario e dei gruppi, dalla più vecchia.
 pub fn open(db: &Db) -> Vec<Open> {
     let c = db.lock().unwrap();
-    let Ok(mut q) = c.prepare("SELECT id, channel, chat, thread, text, created, nudges, owner FROM promises WHERE closed IS NULL ORDER BY created, id") else { return vec![] };
+    let Ok(mut q) = c.prepare("SELECT id, channel, chat, thread, text, created, nudges, owner, watch_cmd, watch_state, watch_checked, watch_change FROM promises WHERE closed IS NULL ORDER BY created, id") else { return vec![] };
     q.query_map([], |r| {
-        Ok(Open { id: r.get(0)?, channel: r.get(1)?, chat: r.get(2)?, thread: r.get(3)?, text: r.get(4)?, created: r.get(5)?, nudges: r.get(6)?, owner: r.get::<_, i64>(7)? == 1 })
+        Ok(Open { id: r.get(0)?, channel: r.get(1)?, chat: r.get(2)?, thread: r.get(3)?, text: r.get(4)?, created: r.get(5)?, nudges: r.get(6)?, owner: r.get::<_, i64>(7)? == 1, watch: r.get(8)?, watch_state: r.get(9)?, watch_checked: r.get(10)?, watch_change: r.get(11)? })
     })
     .map(|m| m.flatten().collect())
     .unwrap_or_default()
@@ -256,4 +262,33 @@ pub fn mark_nudged(db: &Db, ids: &[i64], nudges: i64) {
 pub fn expire(db: &Db, p: &Open, now: i64) {
     let _ = db.lock().unwrap().execute("UPDATE promises SET closed = ?2, closed_text = 'scaduta' WHERE id = ?1 AND closed IS NULL", (p.id, now));
     note(db, "promessa_scaduta", &format!("{}:{} {}", p.channel, p.chat, p.text));
+}
+
+/// Hands a wait to the model-free watcher: from now on the beat runs `cmd` and wakes the agent only when its output changes.
+/// False when the promise does not exist or is closed.
+pub fn set_watch(db: &Db, id: i64, cmd: &str) -> bool {
+    let n = db
+        .lock()
+        .unwrap()
+        .execute("UPDATE promises SET watch_cmd = ?2, watch_state = NULL, watch_change = NULL, watch_checked = 0 WHERE id = ?1 AND closed IS NULL", (id, cmd))
+        .unwrap_or(0);
+    n > 0
+}
+
+/// One watcher reading. `state` is the command's output; the first reading is the baseline, a different one is a change.
+pub fn record_watch(db: &Db, id: i64, state: &str) {
+    let c = db.lock().unwrap();
+    let _ = c.execute(
+        "UPDATE promises SET watch_change = CASE WHEN watch_state IS NOT NULL AND watch_state <> ?2 THEN ?2 ELSE watch_change END, watch_state = ?2 WHERE id = ?1",
+        (id, state),
+    );
+}
+
+pub fn mark_watch_checked(db: &Db, id: i64, now: i64) {
+    let _ = db.lock().unwrap().execute("UPDATE promises SET watch_checked = ?2 WHERE id = ?1", (id, now));
+}
+
+/// Sets the change aside once the agent got it (or puts it back when the round did not run).
+pub fn set_watch_change(db: &Db, id: i64, change: Option<&str>) {
+    let _ = db.lock().unwrap().execute("UPDATE promises SET watch_change = ?2 WHERE id = ?1", (id, change));
 }
