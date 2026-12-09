@@ -3,7 +3,7 @@
  * in its project's channel, mentions the owner and links the card to the
  * THREAD's topic; technical questions open nothing and a card that already has
  * a thread writes there (cards 1cabbf2f, f8862a4f).
- * @covers KANBAN-05
+ * @covers KANBAN-REVIEW-THREAD-01
  */
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
