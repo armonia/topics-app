@@ -122,6 +122,27 @@ describe("live-checkout-check.sh", () => {
     expect(check(dir).code).toBe(0);
   });
 
+  test("for a production caller a missing marker is never a silent pass: judged, and alarmed", () => {
+    const dir = live();
+    git(dir, "config", "--unset", "topics.production");
+    git(dir, "switch", "-q", "topics/card");
+    const off = check(dir, { TOPICS_PRODUCTION_CHECK: "1" });
+    expect(off.code).toBe(1);
+    const ok = live();
+    git(ok, "config", "--unset", "topics.production");
+    const r = check(ok, { TOPICS_PRODUCTION_CHECK: "1" });
+    expect(r.code).toBe(0);
+    expect(r.log).toContain("marcatore topics.production mancante");
+  });
+
+  test("start-prod.sh and the watcher are production callers, and start-prod never ignores a failed marker write", () => {
+    expect(START_PROD).toContain("export TOPICS_PRODUCTION_CHECK=1");
+    expect(START_PROD).toMatch(/! git config topics\.production true/);
+    expect(START_PROD).toContain('pwd -P)"');
+    const watch = readFileSync(join(import.meta.dir, "server-watch.sh"), "utf8");
+    expect(watch).toContain('TOPICS_PRODUCTION_CHECK=1 "$APP_DIR/scripts/server-reload-gate.sh"');
+  });
+
   test("start-prod.sh asks it before every launch of the server, not only the hot reload", () => {
     const loop = START_PROD.indexOf("scripts/live-checkout-check.sh");
     const spawn = START_PROD.indexOf('"$BUN" run "$RUN_DIR/server.ts" &');

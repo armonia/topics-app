@@ -18,7 +18,14 @@ g() { git -C "$APP_DIR" "$@"; }
 
 # Only the checkout start-prod.sh marked as production (topics.production): a
 # developer's clone or a CI checkout on a detached PR head is none of this.
-[ "$(g config --bool topics.production 2>/dev/null)" = true ] || exit 0
+# The production callers (start-prod.sh, and the reload gate it runs through
+# the watcher) set TOPICS_PRODUCTION_CHECK=1: for them a missing marker is an
+# alarm of its own and the checkout is judged all the same, never a silent pass.
+marker_missing=""
+if [ "$(g config --bool topics.production 2>/dev/null)" != true ]; then
+  [ "${TOPICS_PRODUCTION_CHECK:-}" = 1 ] || exit 0
+  marker_missing="marcatore topics.production mancante"
+fi
 gd=$(g rev-parse --path-format=absolute --git-dir 2>/dev/null) || exit 0
 [ "$gd" = "$(g rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ] || exit 0
 
@@ -66,12 +73,13 @@ fi
 if [ -z "$refuse" ]; then
   mkdir -p "$HOME/.topics" 2>/dev/null && g rev-parse HEAD > "$HOME/.topics/last-good-sha" 2>/dev/null
 fi
+[ -n "$marker_missing" ] && late="${late:+$late; }$marker_missing"
 [ -z "$refuse" ] && [ -z "$late" ] && exit 0
 
 if [ -n "$refuse" ]; then
   msg="il checkout di produzione $refuse: il server non parte su codice non unito (gira l'ultimo SHA buono)"
 else
-  msg="il checkout di produzione: $late (push fallito?)"
+  msg="il checkout di produzione: $late"
 fi
 echo "$msg"
 # The alarm: the log line (read by the Punto), a Topics notification when the
