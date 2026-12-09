@@ -1,5 +1,6 @@
 /**
  * Card abb64bc7: the whole-app memory range must read the same in both files.
+ * @covers MEMGROW-03
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
