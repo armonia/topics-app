@@ -1402,6 +1402,7 @@ const IT: Dict = {
   'settings.machines.provider.placeholder': "Token API",
   'settings.machines.provider.save': "Salva",
   'settings.machines.slots.label': 'Card insieme',
+  'settings.machines.pace.row': '{account}: {used}% usato, {rate} pt/h su {allowed} consentiti, rinnova {reset}',
   'settings.machines.slots.measured': '{used} posti su {n} in uso (misurati)',
   'settings.machines.slots.paused': 'In pausa: nessuna card nuova',
   'settings.machines.pair.address': 'Indirizzo del nodo',

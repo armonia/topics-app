@@ -1,0 +1,75 @@
+/**
+ * The cloud spending pace gate (card 5837be63).
+ *
+ * @covers KANBAN-132
+ */
+import { describe, expect, test } from "bun:test";
+import { cloudPace, cloudPaceHoldReason, paceBypass } from "./cloud-pace";
+import type { QuotaHistorySample } from "./person-usage";
+
+const HOUR = 3_600_000;
+const NOW = Date.parse("2026-11-26T12:00:00Z");
+const sec = (ms: number) => Math.floor(ms / 1000);
+
+function series(account: string, from: number, to: number, resetsAtMs: number): QuotaHistorySample[] {
+  const key = `claude|${account}|7d`;
+  return [3, 2, 1, 0].map((h) => ({
+    t: sec(NOW - h * HOUR),
+    s: { [key]: from + ((to - from) * (3 - h)) / 3 },
+    r: { [key]: sec(resetsAtMs) },
+  }));
+}
+
+describe("cloudPace", () => {
+  test("an account burning faster than what is left allows is over", () => {
+    const p = cloudPace(series("a", 40, 60, NOW + 24 * HOUR), NOW);
+    expect(p.over).toBe(true);
+    expect(p.lead?.account).toBe("a");
+    expect(p.lead?.allowedPerHour).toBe(1.7);
+  });
+
+  test("a slow burn is under pace", () => {
+    expect(cloudPace(series("a", 10, 11, NOW + 24 * HOUR), NOW).over).toBe(false);
+  });
+
+  test("no history: nothing is over", () => {
+    const p = cloudPace([], NOW);
+    expect(p.lead).toBeNull();
+    expect(p.over).toBe(false);
+  });
+});
+
+describe("gate", () => {
+  test("high priority bypasses, default does not", () => {
+    expect(paceBypass(3)).toBe(true);
+    expect(paceBypass(null)).toBe(false);
+    expect(cloudPaceHoldReason(4, NOW)).toBeNull();
+  });
+});
+
+describe("overflow over pace", () => {
+  test("a normal card does not go to the cloud, a priority one does", async () => {
+    const { pickOverflowMachine } = await import("../services/dispatch-overflow");
+    const cloud = { id: "c", name: "Cloud", kind: "cloud" as const, online: true };
+    const base = { cloudCredit: true, githubOrigin: true, model: null, load: () => 0 };
+    expect(pickOverflowMachine([cloud], { ...base, cloudPaced: true })).toBeNull();
+    expect(pickOverflowMachine([cloud], { ...base, cloudPaced: false })?.id).toBe("c");
+  });
+});
+
+describe("empty run with the same block", () => {
+  test("the second one becomes a question instead of a relaunch", async () => {
+    const { returnEmptyNodeRunToTodo } = await import("../services/task-dispatcher-remote-node-empty");
+    const patches: unknown[] = [];
+    const comments = [{ author: "agent", content: "Ho rifatto i controlli, la situazione è la stessa.", kind: "text" }]; // allow-italian: agent words
+    const deps = {
+      svc: { get: () => ({ comments }), update: (a: { patch: unknown }) => { patches.push(a.patch); return {}; }, addComment: () => undefined } as never,
+      releaseAndEmit: () => ({}) as never, emit: () => undefined, log: () => undefined, lastBlock: new Map<string, string>(),
+    };
+    const task = { id: "t1", machineId: "n", overflowedAt: "x", text: "x", description: null } as never;
+    await returnEmptyNodeRunToTodo(deps, task, "Cloud");
+    expect(patches.some((p) => (p as { status?: string }).status === "review")).toBe(false);
+    expect(await returnEmptyNodeRunToTodo(deps, task, "Cloud")).toBe(true);
+    expect(patches.at(-1)).toEqual({ status: "review" });
+  });
+});

@@ -17,6 +17,17 @@ export interface CloudCapacity {
   offReason: string | null;
   /** Why the seats last changed (measured, lowered by a quota refusal); null before any change. */
   slotsReason: string | null;
+  /** Per account: week used, burn rate, allowed pace and renewal (`usage/cloud-pace.ts`); empty when unread. */
+  pace: CloudAccountPace[];
+}
+
+export interface CloudAccountPace {
+  account: string;
+  usedPct: number;
+  ratePerHour: number;
+  allowedPerHour: number;
+  resetsAtMs: number | null;
+  over: boolean;
 }
 
 export interface CloudCapacityInput {
@@ -28,6 +39,7 @@ export interface CloudCapacityInput {
   /** The measured seats, when there are any: they beat the row's number. */
   measuredSlots?: number | null;
   slotsReason?: string | null;
+  pace?: CloudAccountPace[];
 }
 
 export function cloudCapacity(i: CloudCapacityInput): CloudCapacity {
@@ -42,6 +54,7 @@ export function cloudCapacity(i: CloudCapacityInput): CloudCapacity {
     quotaLeft: i.quotaLeft ?? null,
     offReason: i.offReason ?? null,
     slotsReason: i.slotsReason ?? null,
+    pace: i.pace ?? [],
   };
 }
 

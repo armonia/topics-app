@@ -59,6 +59,9 @@ export function createOverflow(ctx: DispatcherCtx) {
    * is free, instead of waiting for ever. Delegated and mirror cards are bound
    * to their machine and stay. `true` = the card moved.
    */
+  function safePaced(t: Task): boolean {
+    try { return deps.cloudPaced?.(t) ?? false; } catch { return false; }
+  }
   function reassignFromForbidden(
     t: Task,
     settings: { dispatchModel?: string | null },
@@ -76,6 +79,7 @@ export function createOverflow(ctx: DispatcherCtx) {
     // A sleeping node whose last wake failed is no target here either (same rule as the overflow).
     const target = pickReassignTarget(machines.filter((m) => m.id === pinned.id || !wakeFailedAsleep(m)), pinned.id, {
       cloudCredit,
+      cloudPaced: safePaced(t),
       githubOrigin: origin.github && !cloudRefusesProject(t.projectId),
       model: t.model ?? (settings.dispatchModel && settings.dispatchModel !== "auto" ? settings.dispatchModel : null),
       load: machineLoad,
@@ -315,6 +319,7 @@ export function createOverflow(ctx: DispatcherCtx) {
     for (const m of machines) if (m.kind === "node") wakeProbe.settle(m.id);
     const target = pickOverflowMachine(machines.filter((m) => !wakeFailedAsleep(m)), {
       cloudCredit,
+      cloudPaced: safePaced(t),
       githubOrigin: origin.github && !cloudRefusesProject(t.projectId),
       // The model the run would use: the card's, else the board's (`auto` = no choice).
       model: wantedModel,
