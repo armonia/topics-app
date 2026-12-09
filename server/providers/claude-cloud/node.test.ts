@@ -41,12 +41,17 @@ function fakeCloud() {
   } | null = null;
   const creates: string[] = [];
   const posts: string[] = [];
+  const bodies: Array<{ events?: Array<{ type?: string; request?: { subtype?: string; mode?: string }; response?: { response?: { behavior?: string } } }> }> = [];
   const f: FetchLike = async (url, init) => {
     const path = url.replace(/^https?:\/\/[^/]+/, "");
     const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
     if (path === "/v1/environment_providers") return json({ environments: [{ environment_id: "env_x", kind: "anthropic_cloud", state: "active" }] });
     if (path === "/v1/sessions" && init?.method === "POST") { created = JSON.parse(String(init.body)); creates.push("session_n"); return json({ id: "session_n" }); }
-    if (init?.method === "POST") posts.push(path);
+    if (init?.method === "POST") {
+      const b = init.body ? JSON.parse(String(init.body)) : {};
+      bodies.push(b);
+      if (b.events?.[0]?.request?.subtype !== "set_permission_mode") posts.push(path);
+    }
     if (path === "/v1/sessions/session_n/archive") return json({});
     if (path.startsWith("/v1/sessions/session_n/events")) {
       if (init?.method === "POST") return json({});
@@ -62,6 +67,7 @@ function fakeCloud() {
     events,
     creates,
     posts,
+    bodies,
     branch: () => created!.session_context.outcomes[0].git_info.branches[0],
     model: () => created!.session_context.model,
     revision: () => created!.session_context.sources[0].revision,
@@ -327,17 +333,17 @@ describe("nodo cloud", () => {
     expect(r.deliveryBranch).toBeNull();
   });
 
-  test("permesso in sospeso: la card lo dice, una volta per richiesta", async () => {
+  test("un permesso chiesto riceve la risposta della politica, una volta sola", async () => {
     const cloud = fakeCloud();
     const node = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout });
     const { runId } = await node.createRun({ body: { ...body, originUrl: origin } });
     await node.readRun({ runId });
     cloud.events.push({ type: "control_request", uuid: "c1", request_id: "req_1", request: { tool_name: "Bash" } });
-    const r = await node.readRun({ runId });
-    expect(r.status).toBe("in_progress");
-    expect(r.comments.map((c) => c.id)).toEqual(["ask-req_1"]);
-    cloud.events.push({ type: "control_response", uuid: "c2", response: { request_id: "req_1" } });
-    expect((await node.readRun({ runId })).comments).toEqual([]);
+    await node.readRun({ runId });
+    const answers = () => cloud.bodies.filter((b) => b.events?.[0]?.type === "control_response").length;
+    expect(answers()).toBe(1);
+    await node.readRun({ runId });
+    expect(answers()).toBe(1);
   });
 
   test("con l'API vera, un origin non GitHub va in review col motivo, senza sessione", async () => {
@@ -450,20 +456,27 @@ describe("nodo cloud", () => {
     cloud.events.push({ type: "control_request", uuid: "x1", request_id: "r-int", request: { subtype: "interrupt", cancel_queued: true } });
     cloud.events.push({ type: "control_request", uuid: "x2", request_id: "r-end", request: { subtype: "end_session", reason: "archived" } });
     cloud.events.push({ type: "control_request", uuid: "x3", request_id: "r-ask", request: { subtype: "can_use_tool", tool_name: "Bash" } });
-    expect((await node.readRun({ runId })).comments.map((c) => c.id)).toEqual(["ask-r-ask"]);
+    // An ordinary tool is answered by the policy: allowed, and nothing reaches the thread.
+    expect((await node.readRun({ runId })).comments).toEqual([]);
+    expect(cloud.bodies.at(-1)?.events?.[0]?.response?.response?.behavior).toBe("allow");
   });
 
-  test("una domanda aperta non è uno stallo", async () => {
+  test("la sessione nasce senza richieste di permesso", async () => {
     const cloud = fakeCloud();
-    let t = 1_000;
-    const node = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout, stallMs: 60_000, now: () => t });
+    const node = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout });
+    await node.createRun({ body: { ...body, originUrl: origin } });
+    const req = cloud.bodies.map((b) => b.events?.[0]?.request).find((r) => r?.subtype === "set_permission_mode");
+    expect(req?.mode).toBe("bypassPermissions");
+  });
+
+  test("una domanda che serve a una persona va nel thread, non sull'app Claude", async () => {
+    const cloud = fakeCloud();
+    const node = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout });
     const { runId } = await node.createRun({ body: { ...body, originUrl: origin } });
     await node.readRun({ runId });
-    cloud.events.push({ type: "control_request", uuid: "c9", request_id: "req_9", request: { tool_name: "Bash" } });
-    await node.readRun({ runId });
-    t += 16 * 60_000;
-    expect((await node.readRun({ runId })).status).toBe("in_progress");
-    expect(cloud.posts).toEqual([]);
+    cloud.events.push({ type: "control_request", uuid: "x4", request_id: "r-q", request: { subtype: "can_use_tool", tool_name: "AskUserQuestion" } });
+    expect((await node.readRun({ runId })).comments.map((c) => c.id)).toEqual(["ask-r-q"]);
+    expect(cloud.bodies.at(-1)?.events?.[0]?.response?.response?.behavior).toBe("deny");
   });
 
   test("una domanda ritirata dalla sessione non tiene la card appesa", async () => {

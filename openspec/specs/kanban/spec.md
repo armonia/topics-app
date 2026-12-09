@@ -6142,7 +6142,7 @@ a comment, and the session-scoped `create_task` and `update_task` routes SHALL p
 
 ### Requirement: KANBAN-125 — The backlog sorts itself twice a day, off by default, per board
 
-A board with the setting on SHALL, once per half-day slot, read each backlog card with a cheap model and decide one of four things: move it to todo (workable by an agent, not blocked by an open card, still current), ask a person (the question goes on the card in review with the system signature, through the task service), close it as already done, or leave it with a one-line reason. A card SHALL close as already done only when the code found a proof (a commit on the project's origin main after a fetch, or the id of the card that did it) AND a second model confirmed it; the closing is signed by the system, never by a person. A subtask SHALL keep its parent. The setting SHALL be off by default and no name or path of a user SHALL appear in it.
+A board with the setting on SHALL, once per half-day slot, read each backlog card with a cheap model and decide one of four things: move it to todo (workable by an agent, not blocked by an open card, still current), ask a person (the question goes on the card in review with the system signature, through the task service; feedback whose author already wrote what to change and how it should look is todo, never a question of taste, and the person approves the result in review), close it as already done, or leave it with a one-line reason. A card SHALL close as already done only when the code found a proof (a commit on the project's origin main after a fetch, or the id of the card that did it) AND a second model confirmed it; the closing is signed by the system, never by a person. A subtask SHALL keep its parent. The setting SHALL be off by default and no name or path of a user SHALL appear in it.
 
 #### Scenario: workable, human decision, done without proof
 - **GIVEN** three backlog cards: one workable, one needing a human decision, one that looks done but has no verified proof
@@ -6286,3 +6286,12 @@ When an agent delivers to review with a question, a cheap model SHALL classify i
 - **GIVEN** five technical questions and three that belong to a person
 - **WHEN** each is classified
 - **THEN** the technical ones go back to the agent and the others stay with the person, and a classifier that always answers "person" fails the test
+
+### Requirement: KANBAN-140 - A confirmed land releases to production through the settings' checkout, with no outside script
+
+After a land is confirmed on main, and only when the `productionCheckout` setting names a folder, the server SHALL fast-forward that checkout to the landed commit, rebuild the client from a clean worktree of that commit, and, when server code changed since the commit the process booted on, wait for a window without turns (capped, 45 minutes) and restart. The bundle of a restart release SHALL be published by the new process at boot, only when it booted on the landed commit. A failed build or a checkout that cannot fast-forward SHALL stop the chain before any restart. An empty setting SHALL disable the release.
+
+#### Scenario: a server change lands
+- **GIVEN** a production checkout in settings and a landed commit that touches `server/`
+- **WHEN** the window without turns opens
+- **THEN** the server SHALL restart and report the landed commit as its boot commit

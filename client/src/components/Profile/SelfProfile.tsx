@@ -72,7 +72,19 @@ export function SelfProfile({ open, onOpen }: {
     return () => { canceled = true; };
   }, [meId, wanted]);
 
-  if (!ready) return null;
+  // While the address book arrives the pane drew NOTHING: on a phone over
+  // Tailscale, with the server busy, that was seconds of an empty page that
+  // read as broken. The shape of the header stands in, as the chat list does.
+  if (!ready) {
+    return (
+      <div data-testid="self-profile-loading" aria-busy="true" className="space-y-3 animate-pulse">
+        <div className="h-20 w-20 rounded-full bg-black/10 dark:bg-white/10" />
+        <div className="h-6 w-48 max-w-full rounded bg-black/10 dark:bg-white/10" />
+        <div className="h-4 w-32 rounded bg-black/10 dark:bg-white/10" />
+        <div className="h-4 w-64 max-w-full rounded bg-black/10 dark:bg-white/10" />
+      </div>
+    );
+  }
   if (!me) {
     return (
       <p data-testid="self-profile-missing" className="text-prose text-app-text-muted">
