@@ -426,7 +426,8 @@ export function PaneAddMenu({
   // quello di WhatsApp, mi sembra più piccolo». In una scatola da 28 un glifo
   // da 14 occupa metà larghezza e legge come mezzo comando; 16 la riempie
   // senza toccarne i bordi. Col dito la scatola è 36, quindi il glifo sale a 20.
-  const triggerIconSize = triggerVariant === 'bar' ? 22 : isMobile ? 20 : 16;
+  // The bar variant draws its own glyph at BAR_GLYPH, so it never reads this.
+  const triggerIconSize = isMobile ? 20 : 16;
 
   const menuItems = (
     <PaneAddMenuItems
