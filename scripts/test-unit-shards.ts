@@ -556,6 +556,11 @@ if (import.meta.main) {
   const shardTotal = Number(process.env.TOPICS_UNIT_SHARD_TOTAL);
   const externalShard = Number.isInteger(shardIndex) && Number.isInteger(shardTotal) && shardTotal > 0 && shardIndex >= 0 && shardIndex < shardTotal;
   const shardFiles = externalShard ? partitionShards([...parallel, ...serial], shardTotal, durations)[shardIndex]! : null;
+  // The shard is THIS run's split, not the tests'. Tests that launch this
+  // runner (or test-touched) would inherit it and split their own fixture list,
+  // so it is dropped before any child is spawned.
+  delete process.env.TOPICS_UNIT_SHARD_INDEX;
+  delete process.env.TOPICS_UNIT_SHARD_TOTAL;
   const seed = shuffleSeedOf(argv);
   const order = seed === null ? orderByDuration(parallel, durations) : shuffleSeeded(parallel, seed);
   if (seed !== null) console.error(`test-unit-shards: shuffle seed ${seed} (repeat with --shuffle=${seed})`);
