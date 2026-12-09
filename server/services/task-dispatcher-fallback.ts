@@ -13,6 +13,10 @@
  * - a card with a session already bound gets a NEW session on the fallback
  *   engine (the model is pinned to a session), with what the old one did
  *   written in the thread, which is the brief the new session reads;
+ * - the next ACCOUNT of the same engine is tried before this module acts: the
+ *   native provider skips a spent credential source in the same round
+ *   (`providers/native/auth.ts`, account failover) and the engine hold that
+ *   triggers a move is only set once every account of that engine is spent;
  * - when the original engine is back, cards that have not started return to
  *   their own model.
  */
