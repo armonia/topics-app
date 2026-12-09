@@ -64,7 +64,7 @@ function substitutions(text: string): string[] {
 }
 
 interface Pending {
-  delim: string;
+  terminator: string;
   dash: boolean;
   keep: boolean;
   quoted: boolean;
@@ -116,20 +116,20 @@ export function stripExecuted(s: string, depth = 0): string {
       if (dash) j++;
       while (j < n && " \t".includes(s[j] as string)) j++;
       let quoted = j < n && "'\"".includes(s[j] as string);
-      let delim: string;
+      let terminator: string;
       if (quoted) {
         const q = s[j] as string;
         let k = s.indexOf(q, j + 1);
         if (k < 0) k = n;
-        delim = s.slice(j + 1, k);
+        terminator = s.slice(j + 1, k);
         j = k + 1;
       } else {
         const word = /^[^\s;&|()<>]+/.exec(s.slice(j))?.[0] ?? "";
         quoted = /[\\'"]/.test(word);
-        delim = word.replace(/[\\'"]/g, "");
+        terminator = word.replace(/[\\'"]/g, "");
         j += word.length;
       }
-      pending.push({ delim, dash, keep: shellFed(tail()), quoted });
+      pending.push({ terminator, dash, keep: shellFed(tail()), quoted });
       out.push(" ");
       i = j;
     } else if (c === "\n" && pending.length) {
@@ -142,7 +142,7 @@ export function stripExecuted(s: string, depth = 0): string {
           if (k < 0) k = n;
           const line = s.slice(i, k);
           i = Math.min(k + 1, n);
-          if ((p.dash ? line.replace(/^\t+/, "") : line) === p.delim) break;
+          if ((p.dash ? line.replace(/^\t+/, "") : line) === p.terminator) break;
           body.push(line);
         }
         const text = body.join("\n");
