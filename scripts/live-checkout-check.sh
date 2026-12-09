@@ -16,6 +16,9 @@ set -uo pipefail
 APP_DIR="${1:?usage: live-checkout-check.sh APP_DIR}"
 g() { git -C "$APP_DIR" "$@"; }
 
+# Only the checkout start-prod.sh marked as production (topics.production): a
+# developer's clone or a CI checkout on a detached PR head is none of this.
+[ "$(g config --bool topics.production 2>/dev/null)" = true ] || exit 0
 gd=$(g rev-parse --path-format=absolute --git-dir 2>/dev/null) || exit 0
 [ "$gd" = "$(g rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ] || exit 0
 

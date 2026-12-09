@@ -1,4 +1,8 @@
-/** A native chat bound to the production checkout gets a checkout of its own; any other folder is left as is. */
+/**
+ * A native chat bound to the production checkout gets a checkout of its own; any other folder is left as is.
+ *
+ * @covers RGATE-14
+ */
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

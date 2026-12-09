@@ -14,6 +14,10 @@
  */
 import { describe, expect, test } from "bun:test";
 import { gitEnv } from "../../../tests/setup/bun-test-preload";
+import { mkdtempSync, realpathSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { decide, levelFor, DEFAULT_AUTONOMY, turnTempDir, pathsCreatedBy } from "./permissions";
 
 describe("il livello di autonomia", () => {
@@ -209,11 +213,8 @@ describe("`yolo`: chi lo sceglie sa cosa sta dicendo", () => {
 describe("il checkout di produzione non cambia ramo", () => {
   // 09/12: turni nativi hanno fatto `git checkout topics/<card>` nel checkout da cui gira
   // il server; il rilascio di #2818 è abortito e il server ha girato su codice non unito.
-  const { mkdtempSync, realpathSync } = require("node:fs") as typeof import("node:fs");
-  const { spawnSync } = require("node:child_process") as typeof import("node:child_process");
-  const { join } = require("node:path") as typeof import("node:path");
   const git = (cwd: string, ...args: string[]) => spawnSync("git", ["-C", cwd, ...args], { encoding: "utf-8", env: gitEnv({}) });
-  const root = realpathSync(mkdtempSync(join(require("node:os").tmpdir(), "live-checkout-")));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "live-checkout-")));
   git(root, "init", "-q", "-b", "main");
   git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base");
   git(root, "branch", "topics/card");
@@ -240,7 +241,7 @@ describe("il checkout di produzione non cambia ramo", () => {
   });
 
   test("un altro repo (checkout principale non di produzione) resta libero", () => {
-    const other = realpathSync(mkdtempSync(join(require("node:os").tmpdir(), "other-repo-")));
+    const other = realpathSync(mkdtempSync(join(tmpdir(), "other-repo-")));
     git(other, "init", "-q", "-b", "main");
     expect(decide("bash", { command: "git checkout -b x" }, "yolo", { cwd: other, productionRoot: root }).allow).toBe(true);
   });

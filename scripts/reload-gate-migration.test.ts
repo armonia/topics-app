@@ -323,6 +323,7 @@ describe("server-reload-gate.sh — il checkout di produzione e' su main", () =>
     const dir = fakeAppDir({ withDb: false });
     daPulire.push(dir);
     git(dir, "init", "-q", "-b", "main");
+    git(dir, "config", "topics.production", "true");
     git(dir, "commit", "-q", "--allow-empty", "-m", "base");
     if (branch && branch !== "main") git(dir, "switch", "-q", "-c", branch);
     else if (!branch)

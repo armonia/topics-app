@@ -21,6 +21,11 @@ cd "$APP_DIR"
 # The production checkout stays on main: its post-checkout puts HEAD back and
 # fails any branch move (scripts/git-hooks/live-checkout-post-checkout). Copied
 # at every start so a lost hook comes back; only into the main working tree.
+# It is also marked as production (topics.production), which is what
+# scripts/live-checkout-check.sh asks before judging a checkout.
+if [ "$(git rev-parse --path-format=absolute --git-dir 2>/dev/null)" = "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ]; then
+  [ "$(git config --bool topics.production 2>/dev/null)" = true ] || git config topics.production true
+fi
 if [ "$(git rev-parse --path-format=absolute --git-dir 2>/dev/null)" = "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ] \
    && ! cmp -s scripts/git-hooks/live-checkout-post-checkout .git/hooks/post-checkout; then
   cp scripts/git-hooks/live-checkout-post-checkout .git/hooks/post-checkout && chmod +x .git/hooks/post-checkout \
