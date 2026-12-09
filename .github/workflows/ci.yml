@@ -218,11 +218,21 @@ jobs:
   # the same thing a pull request does. The scratch directory of every file is
   # checked and removed by the runner, and a file that litters it is red.
   # scripts/test-unit-shards.ts has the whole story and the measurements.
-  unit:
+  # FOUR JOBS, ONE VERDICT (09/12). A pull request that touched a shared file
+  # ran ~500 s of tests on one runner (#2677: 512 s, the whole CI waited on it).
+  # The files are split over four jobs by their measured duration
+  # (`partitionShards`, scripts/test-unit-shards.ts), each file in exactly one;
+  # `unit` below is the single check the rest of the pipeline reads.
+  unit-shard:
+    name: unit (${{ matrix.shard }})
     timeout-minutes: 20
     # Only to skip a tree already judged (the `changes` job): ~15 s after the start.
     needs: [changes, light-placement]
     if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v5
@@ -297,19 +307,77 @@ jobs:
         if: ${{ github.event_name == 'pull_request' }}
         # --budget: fails past 10 minutes and names the slowest files
         run: bun run scripts/test-touched.ts --base "origin/${{ github.base_ref }}" --budget=600
+        env:
+          TOPICS_UNIT_SHARD_INDEX: ${{ matrix.shard }}
+          TOPICS_UNIT_SHARD_TOTAL: 4
 
-      - name: Unit + integration tests (one process per file)
+      - name: Unit + integration tests (one process per file, this shard's share)
         if: ${{ github.event_name != 'pull_request' }}
         run: bun run scripts/slot.ts test:unit -- "bun run scripts/test-unit-shards.ts"
         # On a push to main every file also writes its JUnit, merged into one
         # report for the `living-doc` job: it is the outcome of most requirements
         # on specflow.armonia.io. Same run, not a second one (scripts/test-unit-shards.ts).
         env:
-          TOPICS_UNIT_JUNIT_OUT: ${{ github.event_name == 'push' && 'test-results/bun-junit.xml' || '' }}
+          TOPICS_UNIT_SHARD_INDEX: ${{ matrix.shard }}
+          TOPICS_UNIT_SHARD_TOTAL: 4
+          TOPICS_UNIT_JUNIT_OUT: ${{ github.event_name == 'push' && format('test-results/bun-junit-{0}.xml', matrix.shard) || '' }}
+
+      # Each shard's share; `unit` merges the four into the one report the
+      # living-doc reads.
+      - name: Upload this shard's unit JUnit
+        if: ${{ always() && github.event_name == 'push' }}
+        # Never the reason a shard or `unit` goes red: the living-doc is not the verdict.
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: specflow-unit-junit-${{ matrix.shard }}
+          path: test-results/bun-junit-${{ matrix.shard }}.xml
+          if-no-files-found: ignore
+          retention-days: 1
+          # A re-run of a failed job uploads the same name again: without this, 409 and red.
+          overwrite: true
+
+  # The one `unit` check: green only if every shard is. `check`, `living-doc`
+  # and the merge gate read this name, so splitting the work changed none of them.
+  unit:
+    timeout-minutes: 10
+    needs: [changes, unit-shard]
+    if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Every shard green
+        env:
+          SHARD_RESULT: ${{ needs.unit-shard.result }}
+        run: |
+          echo "unit shards of this run: $SHARD_RESULT"
+          [ "$SHARD_RESULT" = success ]
+
+      - uses: actions/checkout@v5
+        if: ${{ always() && github.event_name == 'push' }}
+
+      - name: Setup Bun
+        if: ${{ always() && github.event_name == 'push' }}
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Download the shards' unit JUnit
+        if: ${{ always() && github.event_name == 'push' }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: specflow-unit-junit-*
+          path: unit-junit
+          merge-multiple: true
+
+      - name: Merge the shards' unit JUnit
+        if: ${{ always() && github.event_name == 'push' }}
+        continue-on-error: true
+        run: bun run scripts/merge-unit-junit.ts unit-junit --out test-results/bun-junit.xml
 
       - name: Upload the unit JUnit for the living-doc
         if: ${{ always() && github.event_name == 'push' }}
-        # Never the reason a shard or `unit` goes red: the living-doc is not the verdict.
+        # Never the reason `unit` goes red: the living-doc is not the verdict.
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:

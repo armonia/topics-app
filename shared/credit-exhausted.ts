@@ -17,3 +17,14 @@ export const CREDIT_EXHAUSTED_RE = /credit balance is too low|purchase (?:more )
 export function isCreditExhausted(status: number, body: string): boolean {
   return status === 400 && CREDIT_EXHAUSTED_RE.test(body);
 }
+
+/**
+ * The API's words when the account's billing is broken: HTTP 402, a failed
+ * billing verification, a payment the vendor wants first.
+ *
+ * Same verdict as a spent quota: the request is fine, the account cannot pay
+ * for it now, and sending it again gets the same answer until a person fixes
+ * the billing. Measured on the muse provider: "API error 402 ... Billing
+ * verification failed. Billing Issue." closed every turn rerouted to it.
+ */
+export const BILLING_FAILED_RE = /\b(?:API error|HTTP|status) 402\b|payment required|billing verification failed|billing issue/i;

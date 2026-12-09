@@ -27,6 +27,17 @@ function page(url: string, at: number, title = ''): PageVisit {
 }
 
 describe('buildHistoryRows', () => {
+  test('one row per id: a tab closed twice comes out once, at its newest closing', () => {
+    const rows = buildHistoryRows({
+      closedTabs: [tab({ id: 'chat:x', closedAt: T0 }), tab({ id: 'chat:x', closedAt: T0 + 3_000 })],
+      pages: [page('https://esempio.dev/x', T0 + 1_000), page('https://esempio.dev/x', T0 + 2_000)],
+    });
+    expect(rows.map((r) => [r.id, r.at])).toEqual([
+      ['tab:chat:x', T0 + 3_000],
+      ['page:https://esempio.dev/x', T0 + 2_000],
+    ]);
+  });
+
   test('mescola le due sorgenti in ordine di tempo, dal più recente', () => {
     const rows = buildHistoryRows({
       closedTabs: [tab({ id: 'a', closedAt: T0 + 2_000 })],
