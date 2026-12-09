@@ -57,8 +57,27 @@ gd=$(git -C "$APP_DIR" rev-parse --path-format=absolute --git-dir 2>/dev/null ||
 cd_=$(git -C "$APP_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
 if [ -n "$gd" ] && [ "$gd" = "$cd_" ]; then
   branch=$(git -C "$APP_DIR" symbolic-ref -q --short HEAD || echo "HEAD staccato su $(git -C "$APP_DIR" rev-parse --short HEAD)")
+  refuse=""
   if [ "$branch" != main ]; then
-    echo "[reload-gate] il checkout di produzione e' su «${branch}», non su main: niente riavvio su codice non unito"
+    refuse="e' su «${branch}», non su main"
+  # main moved by a door post-checkout never sees (reset --hard, update-ref,
+  # rebase, bisect, a local commit or merge): every commit must already be on
+  # origin/main. A ref that does not exist yet (fresh clone) is not judged.
+  elif git -C "$APP_DIR" rev-parse -q --verify origin/main >/dev/null \
+       && [ -n "$(git -C "$APP_DIR" rev-list -n 1 origin/main..HEAD 2>/dev/null)" ]; then
+    refuse="ha su main commit che non sono su origin/main ($(git -C "$APP_DIR" rev-list --count origin/main..HEAD))"
+  # Staged changes are someone's work on its way to a commit on main.
+  elif ! git -C "$APP_DIR" diff --cached --quiet 2>/dev/null; then
+    refuse="ha modifiche in staging ($(git -C "$APP_DIR" diff --cached --name-only | head -3 | tr '\n' ' '))"
+  fi
+  if [ -n "$refuse" ]; then
+    msg="il checkout di produzione $refuse: niente riavvio su codice non unito"
+    echo "[reload-gate] $msg"
+    # Never silent: the same line goes where the alarms are read.
+    mkdir -p "$HOME/.topics/logs" 2>/dev/null
+    echo "== $(date '+%F %T') reload refused: $msg" >> "$HOME/.topics/logs/live-checkout-refused.log" 2>/dev/null
+    command -v osascript >/dev/null 2>&1 && [ -z "${TOPICS_GATE_NO_NOTIFY:-}" ] \
+      && osascript -e "display notification \"$msg\" with title \"Topics: riavvio bloccato\"" >/dev/null 2>&1
     exit 1
   fi
 fi
