@@ -17,6 +17,7 @@
  * Both go through the service's projectId guard, so a caller can only touch
  * tasks on the project it named/owns (no cross-project IDOR).
  */
+import { restartAskRefusal } from "../../shared/ask-class";
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import { homedir } from "node:os";
@@ -1137,6 +1138,10 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
           code: "comment_too_long",
         }, 400);
       }
+      if (Array.isArray(body?.options) && body.options.length > 0) {
+        const restartRefusal = restartAskRefusal(body?.content);
+        if (restartRefusal) return json({ error: restartRefusal, code: "restart_ask_refused" }, 400);
+      }
       // Resolve the target's board at the point of mutation. No project id in
       // the payload is used or accepted by this focused surface.
       const target = resolveGlobalTask(globalCommentsRoute.taskId);
@@ -1349,6 +1354,10 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
           error: `comment too long (${body.content.length} chars, max ${AGENT_COMMENT_MAX_CHARS}). Summarize: 1-2 short sentences, no logs or code dumps`,
           code: "comment_too_long",
         }, 400);
+      }
+      if (Array.isArray(body?.options) && body.options.length > 0) {
+        const restartRefusal = restartAskRefusal(body?.content);
+        if (restartRefusal) return json({ error: restartRefusal, code: "restart_ask_refused" }, 400);
       }
       // Attachments outside the allowlist must FAIL LOUDLY for an agent: the
       // silent drop shipped a "PDF allegato qui" comment with no PDF and
