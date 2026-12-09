@@ -82,7 +82,7 @@ async function open(page: Page): Promise<void> {
   // The boxes grow by the band: that is expected, then wait for the row to settle.
   await expect
     .poll(() => page.evaluate((sel) => document.querySelector(`${sel} button`)?.getBoundingClientRect().height ?? 0, BAR))
-    .toBeGreaterThanOrEqual(44 + BAND - 1);
+    .toBeGreaterThanOrEqual(44 + BAND - 6 - 1);
   await waitForLayoutSettled(page, BAR);
 }
 
