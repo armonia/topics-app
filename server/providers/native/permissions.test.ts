@@ -224,4 +224,20 @@ describe("a native agent never moves HEAD of a live checkout (card adb4aa70)", (
       rmSync(repo, { recursive: true, force: true });
     }
   });
+
+  test("lets the same command through in a linked worktree", () => {
+    const repo = mkdtempSync(join(tmpdir(), "live-co-"));
+    const linked = join(repo, "..", `linked-${Date.now()}`);
+    try {
+      const run = (args: string[]) => spawnSync("git", ["-C", repo, ...args], { env: gitEnv() });
+      run(["init", "-q"]);
+      run(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"]);
+      run(["worktree", "add", "-q", "--detach", linked]);
+      const v = decide("bash", { command: `cd ${linked} && git checkout -q --detach HEAD` }, "yolo", { cwd: tmpdir() });
+      expect(v.allow).toBe(true);
+    } finally {
+      rmSync(linked, { recursive: true, force: true });
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
 });
