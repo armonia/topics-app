@@ -38,8 +38,10 @@ function reworkCounts(db: Database, since: string): Record<ReworkCauseId, number
   return counts;
 }
 
-/** `reworkThreshold`: the sent-back notes in the window above which the rework is a problem. */
-export function readConsistency(db: Database, reworkThreshold: number, now = Date.now()): ConsistencyInput {
+/** Sent-back notes in the window above which the rework is a problem. */
+export const REWORK_ALERT_THRESHOLD = 15;
+
+export function readConsistency(db: Database, reworkThreshold = REWORK_ALERT_THRESHOLD, now = Date.now()): ConsistencyInput {
   const projects = (db.query("SELECT id, name, path, archived FROM projects").all() as Array<{ id: string; name: string; path: string; archived: number }>)
     .map((p) => ({ id: p.id, name: p.name, path: p.path, archived: p.archived !== 0 }));
   const ids = (sql: string): Set<string> => new Set((db.query(sql).all() as Array<{ id: string }>).map((r) => r.id));

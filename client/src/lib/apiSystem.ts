@@ -291,7 +291,6 @@ export interface AppBehaviorSettings {
   claudeWorktreeHooks: 'off' | 'topics' | null;
   worktreeQuarantineDays: number | null;
   commandMaxMinutes: number | null;
-  reworkAlertThreshold: number | null;
   /** IANA zone every time shown to the user is written in. `null` = the device's own zone. */
   timeZone: string | null;
   /** Folder of the checkout served in production; the release after a land works there. `null` = no release. */

@@ -197,7 +197,6 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   worktreeAbandonDays: { kind: "int", clamp: (n) => clampInto(n, WORKTREE_ABANDON_DAYS_RANGE, DEFAULT_WORKTREE_ABANDON_DAYS) },
   claudeWorktreeHooks: { kind: "string", allow: new Set<string>(CLAUDE_WORKTREE_HOOK_MODES) },
   commandMaxMinutes: { kind: "int", clamp: (n) => Math.min(Math.max(Math.floor(n), 0), 24 * 60) },
-  reworkAlertThreshold: { kind: "int", clamp: (n) => Math.min(Math.max(Math.floor(n), 0), 10_000) },
   worktreeQuarantineDays: { kind: "int", clamp: (n) => clampInto(n, WORKTREE_QUARANTINE_DAYS_RANGE, DEFAULT_WORKTREE_QUARANTINE_DAYS) },
   // The zone every time shown to the user is written in. `null` = the device's
   // own zone, which is the default; a name is checked against the runtime's

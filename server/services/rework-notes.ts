@@ -4,7 +4,7 @@
  *
  * One place, because two readers count them by their opening words: the writers
  * below build their note from these constants, and the system health list
- * (`server/system/rework.ts`) counts the comments that start with them. A
+ * (`server/system/consistency-read.ts`) counts the comments that start with them. A
  * rewording in a writer that did not touch this file would make the count read
  * zero without anything failing.
  *

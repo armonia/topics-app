@@ -68,8 +68,8 @@ describe("GET /api/system/agents-health: consistency checks", () => {
     expect(found["notification-stale-review:all"]).toStartWith("1 unseen");
     expect(found["rework-high:day"]).toBe("The server sent work back 16 times in the last 24 hours, most of all because of red checks.");
 
-    // The threshold is a setting: raised above the count, the rework is no problem; the rest stays.
-    db.run("UPDATE app_settings SET rework_alert_threshold = 16 WHERE id = 1");
+    // One note fewer puts the count at the threshold (15), which is not above it.
+    db.run("DELETE FROM task_comments WHERE id = 'c0'");
     db.run("UPDATE notification_log SET seen_at = ?", [now]);
     db.run("UPDATE projects SET archived = 1 WHERE id = 'p2'");
     db.run("DELETE FROM ui_state");

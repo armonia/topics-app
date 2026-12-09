@@ -322,7 +322,6 @@ export const APP_SETTINGS_DDL = `CREATE TABLE IF NOT EXISTS app_settings (
   claude_worktree_hooks TEXT,
   worktree_quarantine_days INTEGER,
   command_max_minutes INTEGER,
-  rework_alert_threshold INTEGER,
   time_zone TEXT,
   task_subagent_model TEXT,
   owner_names_json TEXT,
