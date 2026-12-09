@@ -116,7 +116,7 @@ export function userTurn(dialog: Dialog, name: string, phrase: string, heard: st
     return t;
   }
   t += `${name} adesso ha detto: «${phrase.trim()}»`;
-  if (h && h.toLowerCase() !== phrase.trim().toLowerCase()) t += ` (la voce aveva capito: «${h}»)`;
+  if (h && h.toLowerCase() !== phrase.trim().toLowerCase()) t += ` (la voce aveva capito: «${h}»). Sono due ascolti della stessa frase: usa quello che ha più senso nel discorso, senza citare parole che compaiono in uno solo.`;
   if (doubt === "partial") t += "\n(Trascrizione incerta: dal telefono è arrivato solo questo, il resto non si è sentito. Se non basta a capire, chiedigli in breve di ripetere, senza tirare a indovinare.)";
   return t;
 }

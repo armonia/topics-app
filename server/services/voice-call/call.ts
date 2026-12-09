@@ -428,12 +428,18 @@ export class Call extends CallAudio {
         this.replySince = this.replies.length === 0 ? null : this.deps.now();
         this.deps.log("risultato_nel_pensiero", { n: known });
       }
+      // the quick voice has just said "Ok, I open the mail": the brain's own "I take a look" on top of it is the same
+      // acknowledgement twice (25 of 93 sentences in the bench of 09/12). Its words stay in the dialog, they are not spoken.
+      const doubled =
+        this.ackSaid?.round === round && t.say !== "" && (echoOf(this.ackSaid.line, t.say) || (t.task !== "" && t.say.split(/\s+/).filter(Boolean).length <= 6));
+      if (doubled) this.deps.log("risposta_doppia_evitata", { voce_veloce: this.ackSaid?.line, di: t.say });
+      const say = doubled ? "" : t.say;
       const answer = (): void => {
-        if (t.say) this.answerDue = this.deps.now();
+        if (say) this.answerDue = this.deps.now();
         this.toolResponse(
           id,
           name,
-          t.say ? `${this.persona.assistant} risponde: «${t.say}». Dillo adesso così, con naturalezza, senza aggiungere altro.` : `${this.persona.assistant} non ha niente da aggiungere: non dire niente.`,
+          say ? `${this.persona.assistant} risponde: «${say}». Dillo adesso così, con naturalezza, senza aggiungere altro.` : `${this.persona.assistant} non ha niente da aggiungere: non dire niente.`,
         );
       };
       // the close is decided now; the tool answer waits for the handoff, as the Rust one did synchronously

@@ -45,6 +45,8 @@ export abstract class CallState {
   protected ackedRound = 0;
   protected stillRound = 0;
   protected ackLine: { round: number; line: string } | null = null;
+  /** the quick line really said for a round: the brain's own acknowledgement must not follow it with the same words */
+  protected ackSaid: { round: number; line: string } | null = null;
   protected stepLine: { line: string; at: number } | null = null;
   protected stepsSeen = 0;
   protected progressSaid: number;
