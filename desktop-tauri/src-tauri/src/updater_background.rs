@@ -38,6 +38,11 @@ pub(crate) fn staged_version() -> Option<String> {
 /// debug build is a developer's own compile and is never swapped for CI's.
 /// `TOPICS_AUTO_UPDATE` forces it either way.
 pub(crate) fn background_update_enabled() -> bool {
+    // On Windows `install()` runs the installer and exits the process, which
+    // would close the window; only the macOS swap leaves the app running.
+    if !cfg!(target_os = "macos") {
+        return false;
+    }
     if let Ok(v) = std::env::var("TOPICS_AUTO_UPDATE") {
         match v.trim().to_ascii_lowercase().as_str() {
             "1" | "true" | "yes" | "on" => return true,
