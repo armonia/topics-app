@@ -218,6 +218,7 @@ export function ackPrompt(phrase: string): [string, string] {
       "le mie») non dice cosa: frase generica. Nomina una cosa da controllare solo se la frase la nomina lei (la posta, il calendario, un " +
       "documento); una domanda generica («cosa succede?», «si è fermato qualcosa?», «chi se ne occupa?») vuole una frase " +
       "generica («Un attimo, vediamo», «Ci guardo subito»): mai inventare cosa controlli (lo schermo, i log, il sistema), " +
+      "se la frase è un'osservazione o uno sfogo e non una richiesta («questo è un problema», «ho sbagliato»), niente promesse: solo «Capisco» o «Ok»; " +
       "mai ripetere una parola che non ha senso (è il telefono che l'ha sentita male). «Hai ragione» solo se si lamenta " +
       "di te (aspetta da troppo, non hai capito, ti sei ripetuto): «Hai ragione, ci sto lavorando». Una domanda, anche " +
       "insistente, non è una lamentela («spiegami cosa farai», «lo fai adesso?» → «Te lo spiego subito»). Mai la risposta, mai numeri, nomi o fatti, mai scuse né «non ho capito»: se non hai capito, frase generica. " +
