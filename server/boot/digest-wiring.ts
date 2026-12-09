@@ -3,7 +3,6 @@
  * scheduled jobs, the owner delivery adapter and the board's comment route.
  * Off until `scheduledDelivery.digest.hours` is set; only the primary sends.
  */
-import { createDigestRouter } from "../routes/digest";
 import { boardCommentPoster, cardQuestionOf, createDigestService } from "../digest/service";
 import { DIGEST_STATE, instanceEntryPath } from "../lib/instance-files";
 import { isThisServerPrimary } from "../lib/primary-role";
@@ -41,5 +40,5 @@ export function bootDigest(ctx: AppContext, deps: DigestWiringDeps) {
     if (!isThisServerPrimary()) return;
     void digest.tick().catch((error) => console.warn("[digest] tick failed:", (error as Error)?.message || error));
   }, TICK_MS).unref();
-  return { digestRouter: createDigestRouter(ctx, { digest }) };
+  return { digest };
 }
