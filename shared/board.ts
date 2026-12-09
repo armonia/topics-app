@@ -49,7 +49,7 @@ export interface CodeToLandEvidence {
  * May this card close as `done` right now? A branch that is not on main with the merge switch
  * off closes the card with its work parked, or lost. (On the local main only counts as landed.)
  * A card whose branch is verified empty (`deliveryFilesChanged === 0`) has no code to lose.
- * With the merge switch on, closing is what starts the land, so it stays allowed.
+ * With the merge switch on the PATCH does not close such a card: it holds it in review and lands it.
  */
 export function doneBlockedByBranch(task: CodeToLandEvidence, autoMergeOn: boolean): boolean {
   if (!task.deliveryBranch) return false;

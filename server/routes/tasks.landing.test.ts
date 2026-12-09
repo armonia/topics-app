@@ -107,6 +107,19 @@ describe("approve decoupled from landing", () => {
     expect(merges).toEqual([]);
   });
 
+  test("auto-merge ON: Done with code to land stays in review until main confirms the land", async () => {
+    const id = await reviewTask();
+    await autoMergeOn();
+    db.prepare("UPDATE tasks SET delivery_branch = 'topics/x', delivery_commit = 'abc123', delivery_files_changed = 3 WHERE id = ?").run(id);
+    const r = await call(router, "PATCH", `/api/boards/pX/tasks/${id}`, { status: "done" });
+    await flushLand();
+
+    expect(r?.status).toBe(200);
+    expect(merges).toContain(id);
+    // The land answered "nothing": main never confirmed, so the card did not close.
+    expect(createTaskService(db).get(id)!.task.status).toBe("review");
+  });
+
   test("a branch verified empty still closes with the merge switch off", async () => {
     const id = await reviewTask();
     db.prepare("UPDATE tasks SET delivery_branch = 'topics/x', delivery_files_changed = 0 WHERE id = ?").run(id);

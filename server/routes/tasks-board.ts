@@ -1657,8 +1657,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           }
           // `done` with the branch off main loses the work in silence (cards e22dffa9, d42aeb56: done with
           // the PR still open). Refuse it; a branch verified empty, landed or superseded still closes.
+          let autoMergeOn = false;
           if (parsed.patch.status === "done" && prevStatus !== "done" && prevTask) {
-            let autoMergeOn = false;
             try { autoMergeOn = svc.getBoardSettings(projectId).dispatchAutoMerge; } catch (err) { console.warn("[done] board settings unreadable for", projectId, err); }
             if (doneBlockedByBranch(prevTask, autoMergeOn)) {
               return json({
@@ -1675,11 +1675,17 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // A silent CI would hold the land of a card closed here: it stays in review instead of closing unmerged.
           const heldForCi = parsed.patch.status === "done" && prevStatus === "review" && deps.holdDoneForSilentCi(projectId, taskId);
           if (heldForCi) delete parsed.patch.status;
+          // With the merge switch on, Done is the land's verdict, not the drag's: a card with code to land
+          // stays in review and the land closes it once main confirms it (a failed land leaves it there).
+          const heldForLand = !heldForCi && parsed.patch.status === "done" && prevStatus === "review"
+            && autoMergeOn && !!prevTask && hasCodeToLand(prevTask);
+          if (heldForLand) delete parsed.patch.status;
           let task = Object.keys(parsed.patch).length
             ? svc.update({ taskId, actor: "human", by: HUMAN, projectId, origin: actionOrigin, patch: parsed.patch })
             : svc.get(taskId, { projectId })!.task;
           if (prevStatus !== "done" && task.status === "done") requestCardProcessStop(taskId);
           task = await captureDelivery(task, prevStatus);
+          if (heldForLand) enqueueLand(projectId, taskId);
           broadcastToAll({ type: "task:updated", projectId, task });
           emitReviewReadyEdge(broadcastToAll, projectId, task, prevStatus, undefined,
             () => svc.get(taskId)?.comments);
