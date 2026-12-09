@@ -103,6 +103,15 @@ stessa media e varianze diverse non sono la stessa cosa.
 - **GIVEN** varianze diverse
 - **THEN** SHALL essere dichiarate
 
+### Requirement: BENCH-05 — README e bench/README dicono lo stesso numero di footprint
+
+L'intervallo di memoria dell'app intera citato nel README radice SHALL essere
+identico a quello di bench/README, che ne documenta il metodo.
+
+#### Scenario: i due file divergono
+- **GIVEN** un intervallo diverso nei due file
+- **THEN** il test di concordanza SHALL fallire
+
 ### Requirement: DOCTOR-01 — Per OGNI controllo, un caso che scatta E uno che NON scatta
 
 Per OGNI controllo del sorvegliante SHALL esistere un caso che fa scattare il
