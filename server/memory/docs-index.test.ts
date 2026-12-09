@@ -1,3 +1,4 @@
+// @covers SYSTEM-05
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "fs";
 import { tmpdir } from "os";

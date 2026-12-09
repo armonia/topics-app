@@ -125,8 +125,8 @@ export class DocsIndex {
       let score = 0;
       for (const [t, f] of tf) {
         const n = df.get(t) ?? 0;
-        const inverseFreq = Math.log(1 + (chunks.length - n + 0.5) / (n + 0.5));
-        score += (inverseFreq * f * (K1 + 1)) / (f + K1 * (1 - B + (B * c.tokens.length) / avg));
+        const rarity = Math.log(1 + (chunks.length - n + 0.5) / (n + 0.5));
+        score += (rarity * f * (K1 + 1)) / (f + K1 * (1 - B + (B * c.tokens.length) / avg));
       }
       if (score <= 0) continue;
       const key = `${c.storeId}\0${c.file}`;
