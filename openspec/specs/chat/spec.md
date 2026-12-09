@@ -3259,6 +3259,10 @@ Anche FUORI dalla chat il segnale SHALL dire FERMA, non «sta lavorando».
 - **GIVEN** lo stesso turno
 - **THEN** il segnale esterno SHALL dire «ferma»
 
+#### Scenario: sul telefono il conto non copre l'obiettivo
+- **GIVEN** a 390 di larghezza una chat con obiettivo e un turno parcheggiato col suo conto
+- **THEN** la striscia del conto SHALL andare a capo dentro la propria riga, e il suo riquadro NON SHALL intersecare la barra dell'obiettivo sotto
+
 ### Requirement: CHAT-BANNER-01 — Un messaggio genera UN banner, anche con due finestre aperte
 
 Un avviso nato da un frame diffuso a TUTTE le finestre SHALL produrre UN SOLO
