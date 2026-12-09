@@ -6295,3 +6295,12 @@ After a land is confirmed on main, and only when the `productionCheckout` settin
 - **GIVEN** a production checkout in settings and a landed commit that touches `server/`
 - **WHEN** the window without turns opens
 - **THEN** the server SHALL restart and report the landed commit as its boot commit
+
+### Requirement: KANBAN-141 - A delivery with commits only on another local branch is refused
+
+When a card in a branch worktree moves to review, the server SHALL refuse the move if the worktree visited another local branch that holds commits neither the delivered branch nor origin's default branch has, naming each branch and its commit count. The board publishes and lands only the card's own branch, so such work would never leave the machine.
+
+#### Scenario: the fix sits on a branch the agent made up
+- **GIVEN** a card whose worktree switched to a local branch and committed there
+- **WHEN** the agent sets the card to review
+- **THEN** the server SHALL answer 409 `review_commits_off_branch` listing that branch
