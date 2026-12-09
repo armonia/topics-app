@@ -32,7 +32,7 @@ import { DEFAULT_CHARS_PER_TOKEN, compact } from "./compaction";
 import type { Calibration } from "./context-window";
 import { levelFor } from "./permissions";
 import { PRODUCTION_CHECKOUT_ROOT } from "../../lib/live-checkout-branch-guard";
-import { ensureIsolatedWorkspace, readyIsolatedPath } from "./production-isolation";
+import { ensureIsolatedWorkspace, sessionWorkspace } from "./production-isolation";
 import { topicsToolSpecs, type TopicsToolContext } from "./topics-tools";
 import { ensureMcpFleet, mcpFleetStatus, mcpToolSpecs, closeMcpFleet } from "./mcp-fleet";
 import { homedir } from "node:os";
@@ -649,7 +649,7 @@ export class NativeProvider implements AIProvider {
       || null;
     // Never the production checkout: its own checkout instead, which `sendChat`
     // makes before the first turn (production-isolation.ts).
-    const workspace = readyIsolatedPath(bound, sessionKey, PRODUCTION_CHECKOUT_ROOT) ?? bound;
+    const workspace = sessionWorkspace(bound, sessionKey, PRODUCTION_CHECKOUT_ROOT);
     // UNA SESSIONE FRESCA NON È UNA CONVERSAZIONE NUOVA.
     //
     // Questa Map muore col processo, e su una macchina con
@@ -705,13 +705,12 @@ export class NativeProvider implements AIProvider {
       handler.onError("the global coordinator is Codex-only; reopen it from the Kanban");
       return {};
     }
-    if (!this.sessions.has(sessionKey)) {
-      try {
-        await ensureIsolatedWorkspace(getTopicWorkspaceForSession(sessionKey) || this.config.defaultWorkspace || null, sessionKey, PRODUCTION_CHECKOUT_ROOT);
-      } catch (err) {
-        handler.onError(err instanceof Error ? err.message : String(err));
-        return {};
-      }
+    // Every turn, not just the first: a checkout removed while the session lives is made again (or the turn fails).
+    try {
+      await ensureIsolatedWorkspace(getTopicWorkspaceForSession(sessionKey) || this.config.defaultWorkspace || null, sessionKey, PRODUCTION_CHECKOUT_ROOT);
+    } catch (err) {
+      handler.onError(err instanceof Error ? err.message : String(err));
+      return {};
     }
     const session = this.sessionFor(sessionKey, options?.messageRows);
     const adopted = await this.adoptStrayTurn(sessionKey, session);

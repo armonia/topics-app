@@ -49,37 +49,11 @@ set -uo pipefail
 APP_DIR="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 BUN="${BUN:-$(command -v bun || echo "$HOME/.bun/bin/bun")}"
 
-# Production runs main and nothing else (09/12: a native turn checked out
-# topics/mercurial-orbit in the live checkout, merged origin/main into it, and
-# this watcher restarted the server on that unmerged branch). Only the main
-# working tree is judged: a linked worktree carries its own branch by design.
-gd=$(git -C "$APP_DIR" rev-parse --path-format=absolute --git-dir 2>/dev/null || true)
-cd_=$(git -C "$APP_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
-if [ -n "$gd" ] && [ "$gd" = "$cd_" ]; then
-  branch=$(git -C "$APP_DIR" symbolic-ref -q --short HEAD || echo "HEAD staccato su $(git -C "$APP_DIR" rev-parse --short HEAD)")
-  refuse=""
-  if [ "$branch" != main ]; then
-    refuse="e' su «${branch}», non su main"
-  # main moved by a door post-checkout never sees (reset --hard, update-ref,
-  # rebase, bisect, a local commit or merge): every commit must already be on
-  # origin/main. A ref that does not exist yet (fresh clone) is not judged.
-  elif git -C "$APP_DIR" rev-parse -q --verify origin/main >/dev/null \
-       && [ -n "$(git -C "$APP_DIR" rev-list -n 1 origin/main..HEAD 2>/dev/null)" ]; then
-    refuse="ha su main commit che non sono su origin/main ($(git -C "$APP_DIR" rev-list --count origin/main..HEAD))"
-  # Staged changes are someone's work on its way to a commit on main.
-  elif ! git -C "$APP_DIR" diff --cached --quiet 2>/dev/null; then
-    refuse="ha modifiche in staging ($(git -C "$APP_DIR" diff --cached --name-only | head -3 | tr '\n' ' '))"
-  fi
-  if [ -n "$refuse" ]; then
-    msg="il checkout di produzione $refuse: niente riavvio su codice non unito"
-    echo "[reload-gate] $msg"
-    # Never silent: the same line goes where the alarms are read.
-    mkdir -p "$HOME/.topics/logs" 2>/dev/null
-    echo "== $(date '+%F %T') reload refused: $msg" >> "$HOME/.topics/logs/live-checkout-refused.log" 2>/dev/null
-    command -v osascript >/dev/null 2>&1 && [ -z "${TOPICS_GATE_NO_NOTIFY:-}" ] \
-      && osascript -e "display notification \"$msg\" with title \"Topics: riavvio bloccato\"" >/dev/null 2>&1
-    exit 1
-  fi
+# Production runs main and nothing else: the same check as every launch in
+# start-prod.sh (live-checkout-check.sh, which also raises the alarm).
+if ! why=$("$(dirname "${BASH_SOURCE[0]}")/live-checkout-check.sh" "$APP_DIR"); then
+  echo "[reload-gate] $why"
+  exit 1
 fi
 
 if [ ! -x "$BUN" ] && ! command -v "$BUN" >/dev/null 2>&1; then

@@ -317,6 +317,7 @@ describe("server-reload-gate.sh — il checkout di produzione e' su main", () =>
   // un ramo di card checkoutato dentro il checkout live.
   const git = (cwd: string, ...args: string[]) =>
     Bun.spawnSync(["git", "-C", cwd, "-c", "user.email=t@t", "-c", "user.name=t", "-c", "core.hooksPath=/dev/null", ...args]);
+  const home = () => { const h = mkdtempSync(join(tmpdir(), "gate-home-")); daPulire.push(h); return h; };
   function repoOn(branch: string | null): string {
     const dir = fakeAppDir({ withDb: false });
     daPulire.push(dir);
@@ -329,17 +330,17 @@ describe("server-reload-gate.sh — il checkout di produzione e' su main", () =>
   }
 
   it("su un ramo di card → exit 1, niente riavvio", () => {
-    const { code, out } = eseguiCancello(repoOn("topics/mercurial-orbit"));
+    const { code, out } = eseguiCancello(repoOn("topics/mercurial-orbit"), { HOME: home(), TOPICS_PORT: "9", TOPICS_ALARM_BANNER: "0" });
     expect(code).toBe(1);
     expect(out).toContain("topics/mercurial-orbit");
   });
 
   it("HEAD staccato → exit 1", () => {
-    expect(eseguiCancello(repoOn(null)).code).toBe(1);
+    expect(eseguiCancello(repoOn(null), { HOME: home(), TOPICS_PORT: "9", TOPICS_ALARM_BANNER: "0" }).code).toBe(1);
   });
 
   it("su main → il cancello prosegue", () => {
-    const out = eseguiCancello(repoOn("main"), { TOPICS_GATE_NO_NOTIFY: "1" }).out;
+    const out = eseguiCancello(repoOn("main"), { TOPICS_ALARM_BANNER: "0" }).out;
     expect(out).not.toContain("niente riavvio");
   });
 
@@ -353,23 +354,22 @@ describe("server-reload-gate.sh — il checkout di produzione e' su main", () =>
     git(dir, "switch", "-q", "main");
     return dir;
   }
-  const home = () => { const h = mkdtempSync(join(tmpdir(), "gate-home-")); daPulire.push(h); return h; };
 
   it("main portato con reset --hard su un commit non pubblicato → exit 1 e allarme scritto", () => {
     const dir = liveWithOrigin();
     git(dir, "reset", "-q", "--hard", "topics/card");
     const h = home();
-    const { code, out } = eseguiCancello(dir, { HOME: h, TOPICS_GATE_NO_NOTIFY: "1" });
+    const { code, out } = eseguiCancello(dir, { HOME: h, TOPICS_PORT: "9", TOPICS_ALARM_BANNER: "0" });
     expect(code).toBe(1);
     expect(out).toContain("non sono su origin/main");
-    expect(readFileSync(join(h, ".topics", "logs", "live-checkout-refused.log"), "utf8")).toContain("reload refused");
+    expect(readFileSync(join(h, ".topics", "logs", "live-checkout-refused.log"), "utf8")).toContain("production refused");
   });
 
   it("modifiche in staging su main → exit 1", () => {
     const dir = liveWithOrigin();
     writeFileSync(join(dir, "estraneo.ts"), "x");
     git(dir, "add", "estraneo.ts");
-    const { code, out } = eseguiCancello(dir, { HOME: home(), TOPICS_GATE_NO_NOTIFY: "1" });
+    const { code, out } = eseguiCancello(dir, { HOME: home(), TOPICS_PORT: "9", TOPICS_ALARM_BANNER: "0" });
     expect(code).toBe(1);
     expect(out).toContain("estraneo.ts");
   });
@@ -379,7 +379,7 @@ describe("server-reload-gate.sh — il checkout di produzione e' su main", () =>
     git(dir, "switch", "-q", "topics/card");
     writeFileSync(join(dir, "server.ts"), "export const x = 2;\n");
     const h = home();
-    const { code } = eseguiCancello(dir, { HOME: h, TOPICS_GATE_NO_NOTIFY: "1" });
+    const { code } = eseguiCancello(dir, { HOME: h, TOPICS_PORT: "9", TOPICS_ALARM_BANNER: "0" });
     expect(code).toBe(1);
     expect(readFileSync(join(h, ".topics", "logs", "live-checkout-refused.log"), "utf8")).toContain("topics/card");
   });

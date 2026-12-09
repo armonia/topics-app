@@ -33,10 +33,13 @@ export function isolatedPathFor(workspace: string | null, sessionKey: string, pr
   return join(ensureScratchDir("native-chat", root), scratchId(sessionKey));
 }
 
-/** The session's own checkout when `workspace` is production and that checkout is already made, else null. */
-export function readyIsolatedPath(workspace: string | null, sessionKey: string, productionRoot: string | undefined, root?: string): string | null {
-  const path = isolatedPathFor(workspace, sessionKey, productionRoot, root);
-  return path && existsSync(join(path, ".git")) ? path : null;
+/**
+ * The folder a native session works in: its own checkout when it is bound to
+ * production, EVEN BEFORE that checkout exists (a tool run there then fails on
+ * a missing folder instead of landing in production), else `bound`.
+ */
+export function sessionWorkspace(bound: string | null, sessionKey: string, productionRoot: string | undefined, root?: string): string | null {
+  return isolatedPathFor(bound, sessionKey, productionRoot, root) ?? bound;
 }
 
 /**

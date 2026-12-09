@@ -357,6 +357,16 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
   # The Bun is asked again too, after the file: the checkout this launch runs
   # may pin another version, and a BUN written in the file does not win over it.
   BUN="$(pinned_bun)"
+  # Every launch (boot, crash relaunch, restart-when-idle) runs only a checkout
+  # fit for production (live-checkout-check.sh: main, nothing foreign on it).
+  # Otherwise wait for it to be fixed, alarming once every 10 minutes.
+  _refused_at=0
+  while ! _why=$(TOPICS_GATE_NO_NOTIFY=$([ $(( $(date +%s) - _refused_at )) -ge 600 ] || echo 1) "$APP_DIR/scripts/live-checkout-check.sh" "$APP_DIR"); do
+    [ $(( $(date +%s) - _refused_at )) -ge 600 ] && { echo "[start-prod] avvio SOSPESO: $_why"; _refused_at=$(date +%s); }
+    [ "$SHUTTING_DOWN" = 1 ] && break
+    sleep "${LIVE_CHECK_POLL_S:-15}"
+  done
+  [ "$SHUTTING_DOWN" = 1 ] && break
   _boot_t="$(date +%s)"
   if [ -n "${TOPICS_SERVER_BUN_OPTIONS:-}" ]; then
     echo "[start-prod] server with BUN_OPTIONS='${TOPICS_SERVER_BUN_OPTIONS}' (from ~/.topics-server-env)"
