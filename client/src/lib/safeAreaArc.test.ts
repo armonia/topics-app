@@ -26,6 +26,10 @@ describe('raggioSchermo', () => {
     expect(raggioSchermo(34, undefined, { width: 402, height: 874 })).toBe(62);
     expect(raggioSchermo(34, undefined, { width: 874, height: 402 })).toBe(62);
     expect(knownDisplayRadius(393, 852)).toBe(55);
+    // 375x812 is also a 15/16 Pro under Display Zoom: no table value, the
+    // band estimate (54), which does not cut a ~58 corner the way 44 would.
+    expect(knownDisplayRadius(375, 812)).toBeUndefined();
+    expect(raggioSchermo(34, undefined, { width: 375, height: 812 })).toBe(54);
     // An unknown size keeps the band estimate, and no band still means a square screen.
     expect(raggioSchermo(34, undefined, { width: 999, height: 999 })).toBe(54);
     expect(raggioSchermo(0, undefined, { width: 402, height: 874 })).toBe(0);
