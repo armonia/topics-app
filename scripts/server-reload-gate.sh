@@ -49,6 +49,20 @@ set -uo pipefail
 APP_DIR="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 BUN="${BUN:-$(command -v bun || echo "$HOME/.bun/bin/bun")}"
 
+# Production runs main and nothing else (09/12: a native turn checked out
+# topics/mercurial-orbit in the live checkout, merged origin/main into it, and
+# this watcher restarted the server on that unmerged branch). Only the main
+# working tree is judged: a linked worktree carries its own branch by design.
+gd=$(git -C "$APP_DIR" rev-parse --path-format=absolute --git-dir 2>/dev/null || true)
+cd_=$(git -C "$APP_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
+if [ -n "$gd" ] && [ "$gd" = "$cd_" ]; then
+  branch=$(git -C "$APP_DIR" symbolic-ref -q --short HEAD || echo "HEAD staccato su $(git -C "$APP_DIR" rev-parse --short HEAD)")
+  if [ "$branch" != main ]; then
+    echo "[reload-gate] il checkout di produzione e' su «${branch}», non su main: niente riavvio su codice non unito"
+    exit 1
+  fi
+fi
+
 if [ ! -x "$BUN" ] && ! command -v "$BUN" >/dev/null 2>&1; then
   # Senza bun non possiamo giudicare: non è un motivo per bloccare il reload,
   # che senza bun non partirebbe comunque. Lascia passare e non mentire.
