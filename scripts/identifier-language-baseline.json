@@ -1783,8 +1783,7 @@
     ],
     "client/src/state/taskBrowserTabs.ts": [
       "dst",
-      "neighbourActive",
-      "resyncTaskTabsFromServer"
+      "neighbourActive"
     ],
     "client/src/state/taskSessions.test.ts": [
       "woken",
@@ -1819,7 +1818,6 @@
       "acc",
       "buf",
       "listLatencies",
-      "resyncGap",
       "synthStore"
     ],
     "scripts/bench/ai-latency-shape.ts": [
@@ -7283,9 +7281,6 @@
     ],
     "tests/integration/shutdown-wiring.test.ts": [
       "righe"
-    ],
-    "tests/integration/stale-stream-sweep.test.ts": [
-      "resyncs"
     ],
     "tests/integration/task-tab-teardown.test.ts": [
       "PROJ"
