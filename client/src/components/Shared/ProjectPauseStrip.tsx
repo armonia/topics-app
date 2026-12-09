@@ -54,7 +54,7 @@ export function ProjectPauseStrip({ projectPath, surface }: { projectPath?: stri
           <div className="text-mini text-app-text-secondary">
             {failed ? tr('projectPause.failed') : tr(held ? 'projectPause.detail.hold' : 'projectPause.detail.limit', { used: usedShare })}
           </div>
-          <div className="text-mini text-app-text-secondary">
+          <div data-testid="project-pause-when" className="text-mini text-app-text-secondary">
             {tr(held ? 'projectPause.when.hold' : 'projectPause.when.limit')}
           </div>
         </div>
