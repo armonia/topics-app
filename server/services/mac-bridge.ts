@@ -78,7 +78,9 @@ const DENY: RegExp[] = [
   /(^|\/)\.(kube|docker|gcloud|azure)(\/|$)/,
   /(^|\/)\.config\/(gh|op|gcloud)(\/|$)/,
   /(^|\/)\.git\/config$/,
-  /(^|\/)\.?secrets?(\.[^/]*)?$/,
+  /secret/, // any name that says so, archives of them included
+  /\.(tar|tgz|taz|gz|bz2|xz|zst|zip|7z|rar|dmg)$/, // an archive hides what the other rules look for in names
+  /\.tar\.[a-z0-9]+$/,
   /(^|\/)data(\/|$)/, // the repo's runtime data: databases, provider tokens
   /\.db(-wal|-shm|-journal)?$/,
   /\.sqlite3?(-wal|-shm)?$/,

@@ -26,6 +26,9 @@ const RATE_PER_MINUTE = 60;
 /** Asks in flight at once, all keys together: random keys must not flood the Mac. */
 const MAX_PENDING = 50;
 const MAX_TRACKED_KEYS = 5_000;
+/** Refused keys from one address inside a minute before that address is locked out. */
+const MAX_REFUSALS_PER_MINUTE = 10;
+const LOCKOUT_MS = 5 * 60_000;
 
 const TOOL = {
   name: "read_file",
@@ -53,6 +56,18 @@ export function createRelayServer(opts: {
   let mac: ServerWebSocket<unknown> | null = null;
   const pending = new Map<string, (a: { status: number; body: string }) => void>();
   const hits = new Map<string, number[]>();
+  /** Refusals per address, and the addresses locked out until a time. */
+  const refusals = new Map<string, number[]>();
+  const lockedUntil = new Map<string, number>();
+  function noteRefusal(addr: string): void {
+    const t = now();
+    const recent = (refusals.get(addr) ?? []).filter((x) => t - x < 60_000);
+    recent.push(t);
+    refusals.set(addr, recent);
+    if (recent.length >= MAX_REFUSALS_PER_MINUTE) { lockedUntil.set(addr, t + LOCKOUT_MS); refusals.delete(addr); }
+    if (refusals.size > MAX_TRACKED_KEYS) refusals.clear();
+    if (lockedUntil.size > MAX_TRACKED_KEYS) lockedUntil.clear();
+  }
   const off = () => env.MAC_BRIDGE_RELAY_OFF === "1" || (!!opts.killFile && existsSync(opts.killFile));
 
   const rpc = (id: unknown, result: unknown) => Response.json({ jsonrpc: "2.0", id, result });
@@ -101,6 +116,8 @@ export function createRelayServer(opts: {
       }
       if (url.pathname !== "/mcp") return new Response("not found", { status: 404 });
       if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
+      const addr = srv.requestIP(req)?.address ?? "unknown";
+      if ((lockedUntil.get(addr) ?? 0) > now()) return new Response("locked out", { status: 429 });
       if (!bearer) return new Response("unauthorized", { status: 401, headers: { "www-authenticate": "Bearer" } });
       if (!rateOk(bearer)) return new Response("too many requests", { status: 429 });
       const len = Number(req.headers.get("content-length") ?? "0");
@@ -120,7 +137,7 @@ export function createRelayServer(opts: {
         case "tools/call": {
           const a = await askMac(bearer, msg.params?.name ?? "", msg.params?.arguments);
           // A refused key is an HTTP 401, so a client that retries on auth errors stops here.
-          if (a.status === 401) return rpcError(msg.id, -32001, a.body, 401);
+          if (a.status === 401) { noteRefusal(addr); return rpcError(msg.id, -32001, a.body, 401); }
           return rpc(msg.id, { content: [{ type: "text", text: a.status === 200 ? a.body : `refused (${a.status}): ${a.body}` }], isError: a.status !== 200 });
         }
         default:

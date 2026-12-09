@@ -239,3 +239,46 @@ describe("repo runtime data and local settings", () => {
     }
   });
 });
+
+describe("second verifier pass: archives, forged audit, runs, lockout", () => {
+  test("archives and anything named secret are unreadable on the real allowlist", () => {
+    const names = ["legacy-secrets-2024.tar", "backup.tar.gz", "x.tgz", "keys.zip", "my-secret-notes.txt", "SECRETS.txt"];
+    for (const n of names) writeFileSync(join(home, "bin", n), "KEY");
+    for (const n of names) {
+      expect(checkBridgePath(cfg(), join(home, "bin", n), []).ok).toBe(false);
+      expect(checkBridgePath(cfg(), `~/bin/${n}`, [repo]).ok).toBe(false);
+    }
+    expect(checkBridgePath(cfg(), "~/bin/x", []).ok).toBe(true);
+  });
+  test("a bad signature writes nothing in any card's thread", async () => {
+    const s = rig(); await s.ready();
+    const forged = `${Buffer.from(`a.${s.t.now + 1000}`).toString("base64url")}.AAAA`;
+    s.reader.issueKey("a");
+    const before = s.audit.length;
+    expect((await s.read(forged, "~/bin/x")).http).toBe(401);
+    expect(s.audit.length).toBe(before);
+    s.done();
+  });
+  test("a key of an earlier run of the same card dies when the card is launched again", async () => {
+    const s = rig(); await s.ready();
+    const first = s.reader.issueKey("a");
+    expect((await s.read(first, "~/bin/x")).http).toBe(200);
+    s.reader.issueKey("a");
+    expect((await s.read(first, "~/bin/x")).http).toBe(401);
+    s.done();
+  });
+  test("a key whose run ended is dead even if the card is in progress again", async () => {
+    const s = rig(); await s.ready();
+    const key = s.reader.issueKey("a");
+    s.reader.endRun("a");
+    expect((await s.read(key, "~/bin/x")).http).toBe(401);
+    s.done();
+  });
+  test("an address that keeps sending refused keys is locked out, even for a good key", async () => {
+    const s = rig(); await s.ready();
+    const good = s.reader.issueKey("a");
+    for (let i = 0; i < 12; i++) await s.read(`bad${i}`, "~/bin/x");
+    expect((await s.read(good, "~/bin/x")).http).toBe(429);
+    s.done();
+  });
+});

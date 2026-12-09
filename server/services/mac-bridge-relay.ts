@@ -20,7 +20,7 @@
  * The relay checks nothing of this: the Mac decides, so a compromised relay can
  * ask only what a valid key could.
  */
-import { createHmac } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import {
   cardOfToken,
@@ -35,8 +35,8 @@ import {
 export const RELAY_KEY_TTL_MS = 2 * 3_600_000;
 
 /** Relay keys are signed with a derived secret and the 2 hour cap, so a launch token (12 hours, main secret) is no key. */
-function relayCfg(cfg: BridgeConfig): BridgeConfig {
-  const secret = createHmac("sha256", cfg.secret).update("mac-bridge-relay-key").digest();
+function relayCfg(cfg: BridgeConfig, runNonce = ""): BridgeConfig {
+  const secret = createHmac("sha256", cfg.secret).update(`mac-bridge-relay-key:${runNonce}`).digest();
   return { ...cfg, secret, tokenTtlMs: RELAY_KEY_TTL_MS };
 }
 /** Bytes a card may read through the relay, all reads together. */
@@ -76,13 +76,19 @@ export function createRelayReader(deps: {
   const maxReqs = deps.maxRequestsPerCard ?? RELAY_MAX_REQUESTS_PER_CARD;
   const used = new Map<string, { bytes: number; reqs: number }>();
   let killed = false;
+  /** The nonce of each card's current run: it is part of the signing secret, so a key of an earlier run of the same card signs nothing. */
+  const runNonce = new Map<string, string>();
 
   return {
     /** A key for one card's session: expires at the session's end or after 2 hours, whichever first. */
     issueKey(cardId: string, sessionEndsAt?: number): string {
       const cap = now() + RELAY_KEY_TTL_MS;
-      return issueCardToken(relayCfg(deps.cfg), cardId, now(), Math.min(cap, sessionEndsAt ?? cap));
+      const nonce = randomBytes(16).toString("hex");
+      runNonce.set(cardId, nonce);
+      return issueCardToken(relayCfg(deps.cfg, nonce), cardId, now(), Math.min(cap, sessionEndsAt ?? cap));
     },
+    /** The card's run is over: its key is dead even before it expires. */
+    endRun(cardId: string): void { runNonce.delete(cardId); },
     /** The general switch: from now on every ask is refused. */
     kill(): void { killed = true; },
     answer(ask: RelayAsk): RelayAnswer {
@@ -90,8 +96,12 @@ export function createRelayReader(deps: {
       if (killed || !deps.cfg.enabled) return reply(503, "bridge off");
       const cardId = cardOfToken(ask.key);
       if (!cardId) return reply(401, "malformed key");
-      const auth = verifyCardToken(relayCfg(deps.cfg), ask.key, cardId, now(), deps.cardInProgress);
+      const nonce = runNonce.get(cardId);
+      if (nonce === undefined) return reply(401, "no run for this key");
+      const auth = verifyCardToken(relayCfg(deps.cfg, nonce), ask.key, cardId, now(), deps.cardInProgress);
       if (auth.status === 401) {
+        // A refusal for a bad signature names a card nobody proved: it writes to no thread.
+        if (auth.reason === "malformed token" || auth.reason === "bad signature") return reply(401, auth.reason);
         deps.audit({ cardId, action: "refused", target: ask.tool, bytes: 0, reason: auth.reason });
         return reply(401, auth.reason);
       }

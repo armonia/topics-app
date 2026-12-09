@@ -90,7 +90,7 @@ export function createMacBridgeWiring(opts: {
       },
       act: (taskId, req) => actions.handle(taskId, req),
       ownsMedia: (p) => actions.ownsMedia(p),
-      end: (taskId) => { live.delete(taskId); },
+      end: (taskId) => { live.delete(taskId); reader?.endRun(taskId); },
     },
   };
 }
