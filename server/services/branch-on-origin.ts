@@ -50,7 +50,8 @@ export const BRANCH_NOWHERE_REASON = "il ramo non c'è né qui né su origin";
  */
 export const UNPLANTED_DELIVERY_COMMIT = "0".repeat(40);
 
-export type BranchOnOrigin = { ok: true } | { ok: false; reason: string };
+/** `guard` is set when the push-guard (not git itself) refused: its own list of what it found. */
+export type BranchOnOrigin = { ok: true } | { ok: false; reason: string; guard?: string };
 export type BundleReach = number | "whole";
 
 /** The real git: bounded, no prompt for credentials (a prompt nobody answers is a hang). */
@@ -78,7 +79,27 @@ export async function ensureBranchOnOrigin(
   const push = await run(repoPath, ["push", "origin", `refs/heads/${branch}:refs/heads/${branch}`]);
   if (push.code === 0) return { ok: true };
   if (await originContains(repoPath, branch, run)) return { ok: true };
-  return { ok: false, reason: `push rifiutato: ${pushRefusalReason(push.stderr || push.stdout, push.code)}` };
+  const output = push.stderr || push.stdout;
+  const guard = pushGuardFindings(output);
+  return { ok: false, reason: `push rifiutato: ${pushRefusalReason(output, push.code)}`, ...(guard ? { guard } : {}) };
+}
+
+/**
+ * What the push-guard said, when it is the one that refused: its `✗` header and
+ * the indented lines under it (the commits, the file:line hits), without the
+ * boilerplate on how to bypass it. `null` = the refusal came from somewhere else.
+ */
+export function pushGuardFindings(output: string): string | null {
+  if (!/pubblicherebbe|il controllo non ha potuto misurare|push-guard/i.test(output)) return null;
+  const lines = output.split("\n").map((l) => l.trimEnd());
+  const start = lines.findIndex((l) => /^\s*✗/.test(l));
+  if (start < 0) return null;
+  const kept: string[] = [];
+  for (const l of lines.slice(start)) {
+    if (/^Il push e' fermo/.test(l)) break;
+    if (l.trim()) kept.push(l.trim());
+  }
+  return kept.join("\n").slice(0, 1500);
 }
 
 /**
