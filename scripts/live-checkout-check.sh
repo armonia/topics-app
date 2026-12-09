@@ -26,7 +26,7 @@ if [ "$branch" != main ]; then
 elif g rev-parse -q --verify origin/main >/dev/null; then
   # Ahead of origin on main's own line: only the merges a Topics land makes,
   # which sit here until the push right after the land. A land merge is a
-  # two-parent commit "merge task <uuid>..." whose task exists on the board (its status may still be moving to done)
+  # two-parent commit "merge task <uuid>..." that brings in that card's delivered commit
   # (the author cannot tell: every commit here carries the same identity).
   # Anything else is someone's commit or merge on production.
   db="${DATA_DIR:-$APP_DIR/data}/topics.db"
@@ -34,8 +34,16 @@ elif g rev-parse -q --verify origin/main >/dev/null; then
   while IFS=$'\t' read -r sha ts parents subject; do
     id=$(printf '%s' "$subject" | sed -nE 's/^merge task ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}).*/\1/p')
     set -- $parents
-    if [ -n "$id" ] && [ $# -eq 2 ] && command -v sqlite3 >/dev/null 2>&1 \
-       && [ "$(sqlite3 -readonly "$db" "select count(*) from tasks where id='$id'" 2>/dev/null)" = 1 ]; then
+    # The card's own delivered commit must come in through THIS merge (in its
+    # second parent, not already on the first), and the card must have moved
+    # in the last day: a hand-written "merge task <any uuid>" of some other
+    # branch does not carry that commit.
+    delivered=""
+    if [ -n "$id" ] && [ $# -eq 2 ] && command -v sqlite3 >/dev/null 2>&1; then
+      delivered=$(sqlite3 -readonly "$db" "select delivery_commit from tasks where id='$id' and delivery_commit <> '' and updated_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')" 2>/dev/null)
+    fi
+    if [ -n "$delivered" ] && g merge-base --is-ancestor "$delivered" "$2" 2>/dev/null \
+       && ! g merge-base --is-ancestor "$delivered" "$1" 2>/dev/null; then
       oldest_land=$ts
     else
       foreign="$foreign$sha $subject; "
@@ -51,10 +59,14 @@ fi
 if [ -z "$refuse" ] && ! g diff --cached --quiet 2>/dev/null; then
   refuse="ha modifiche in staging ($(g diff --cached --name-only | head -3 | tr '\n' ' '))"
 fi
+# The last SHA fit for production: what start-prod.sh runs when a later check fails.
+if [ -z "$refuse" ]; then
+  mkdir -p "$HOME/.topics" 2>/dev/null && g rev-parse HEAD > "$HOME/.topics/last-good-sha" 2>/dev/null
+fi
 [ -z "$refuse" ] && [ -z "$late" ] && exit 0
 
 if [ -n "$refuse" ]; then
-  msg="il checkout di produzione $refuse: il server non parte su codice non unito"
+  msg="il checkout di produzione $refuse: il server non parte su codice non unito (gira l'ultimo SHA buono)"
 else
   msg="il checkout di produzione: $late (push fallito?)"
 fi
