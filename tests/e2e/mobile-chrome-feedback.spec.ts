@@ -14,7 +14,8 @@
  *                    one step under it; the sheet has
  *                    two levels and the Topics menu is reached from the root
  *  MOBILE-CHROME-08  first/last key with the low outer radius above 12px,
- *                    STEP between keys, ROOM above, glyphs centred (±1px)
+ *                    STEP between keys and under them, ROOM above,
+ *                    glyphs centred (±1px)
  *                    and the word below, outside the flow
  *  MOBILE-CHROME-09  the Search toggle keeps the step of the other keys
  *                    (edges and glyph centres, ±1px)
@@ -52,6 +53,8 @@ const SCROLLER = `${COLUMN} .sidebar-column`;
 /** The home indicator band and the radius of a portrait iPhone. */
 const BAND = 34;
 const RADIUS = 55;
+/** The air between two keys, at the sides and, since 08/12, under the keys. */
+const STEP = 6;
 /** A notch to force: `--sat` at zero cannot tell "past the safe area" from "from y=0". */
 const NOTCH = 24;
 /** Enough rows to overflow at 844px on their own (see mobile-list-under-chrome). */
@@ -79,10 +82,11 @@ async function open(page: Page): Promise<void> {
     s.setProperty("--screen-corner-radius", `${radius}px`);
     window.dispatchEvent(new Event("resize"));
   }, [BAND, RADIUS] as const);
-  // The boxes grow by the band: that is expected, then wait for the row to settle.
+  // The boxes grow by the band, less the step of air they keep off the glass:
+  // that is expected, then wait for the row to settle.
   await expect
     .poll(() => page.evaluate((sel) => document.querySelector(`${sel} button`)?.getBoundingClientRect().height ?? 0, BAR))
-    .toBeGreaterThanOrEqual(44 + BAND - 1);
+    .toBeGreaterThanOrEqual(44 + BAND - STEP - 1);
   await waitForLayoutSettled(page, BAR);
 }
 
@@ -167,9 +171,10 @@ test("MOBILE-CHROME-07b: il menu Topics si raggiunge dal menu utente", async ({ 
 async function buttons(page: Page) {
   return page.evaluate(() => {
     const bar = document.querySelector('[data-testid="mobile-chrome-bar"]')!;
-    const barH = bar.getBoundingClientRect().height;
+    const barRect = bar.getBoundingClientRect();
     return {
-      barH,
+      barTop: barRect.top,
+      barBottom: barRect.bottom,
       doors: Array.from(bar.querySelectorAll<HTMLElement>("button")).map((b) => {
         const r = b.getBoundingClientRect();
         const g = (b.querySelector("svg") ?? b.querySelector<HTMLElement>(".rounded-full")) as Element;
@@ -182,7 +187,7 @@ async function buttons(page: Page) {
         const px = (v: string) => parseFloat(v) || 0;
         return {
           id: b.getAttribute("data-testid") ?? b.getAttribute("title"),
-          x: r.x, w: r.width, h: r.height,
+          x: r.x, y: r.y, w: r.width, h: r.height, bottom: r.bottom,
           cx: gr.left + gr.width / 2,
           dcx: gr.left + gr.width / 2 - (r.left + r.width / 2),
           dcy: gr.top + gr.height / 2 - (r.top + r.height / 2),
@@ -200,7 +205,7 @@ async function buttons(page: Page) {
 test("MOBILE-CHROME-08: raggi, aria e glifi al centro", async ({ page }) => {
   test.info().annotations.push({ type: "spec", description: "MOBILE-CHROME-08" });
   await open(page);
-  const { barH, doors } = await buttons(page);
+  const { barTop, barBottom, doors } = await buttons(page);
   expect(doors.length).toBe(5);
   const first = doors[0]!;
   const last = doors[doors.length - 1]!;
@@ -214,7 +219,11 @@ test("MOBILE-CHROME-08: raggi, aria e glifi al centro", async ({ page }) => {
     const gap = doors[i]!.x - (doors[i - 1]!.x + doors[i - 1]!.w);
     expect(Math.abs(gap - 6), `buco fra ${doors[i - 1]!.id} e ${doors[i]!.id}`).toBeLessThanOrEqual(1);
   }
-  expect(Math.abs(barH - first.h - 6)).toBeLessThanOrEqual(1);
+  expect(Math.abs(first.y - barTop - STEP), "aria sopra").toBeLessThanOrEqual(1);
+  // And one step under the keys too (08/12): no key sits flush on the bottom edge.
+  for (const d of doors) {
+    expect(Math.abs(barBottom - d.bottom - STEP), `${d.id} aria sotto`).toBeLessThanOrEqual(1);
+  }
   // And the same step at the two sides (08/12): no button sits flush on the glass.
   const vw = page.viewportSize()!.width;
   expect(Math.abs(first.x - 6), "aria a sinistra").toBeLessThanOrEqual(1);

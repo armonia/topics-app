@@ -22,6 +22,13 @@ let projectTopicId: string | null = null;
 // keeps its own sidebar button.
 const PROJECT_PATH = canonicalTmpDir("e2e-project-tabs");
 
+/** The panes a project window holds, sorted: the ids its layout publishes on
+ *  `data-project-panes`, which is there with or without a strip of tabs. */
+async function heldIds(win: import("@playwright/test").Locator): Promise<string[]> {
+  const raw = await win.locator("[data-project-panes]").first().getAttribute("data-project-panes");
+  return [...new Set((raw ?? "").split(/\s+/))].filter(Boolean).sort();
+}
+
 test.describe("Project Tabs", () => {
   test.beforeAll(async ({ request }) => {
     mkdirSync(PROJECT_PATH, { recursive: true });
@@ -567,10 +574,12 @@ test.describe("Project Tabs", () => {
   });
 
   // Regression: a project must NOT split on a phone. Open it on desktop, put
-  // two panes in it, then shrink to a phone viewport — GroupLayout must bypass
+  // two panes in it, then shrink to a phone viewport: GroupLayout must bypass
   // SplitTree entirely (zero `data-group-cell`) and flatten every group into
-  // ONE tab strip that still carries every pane as a tab.
-  test("PROJECT-TABS-MOBILE-01: project flattens to a single tab strip on a phone", async ({
+  // one layout that still holds every pane. Since 08/12 that layout draws no
+  // strip of tabs on the phone (chromeless, the commands sit on the title
+  // row), so the panes are read off the window's `data-project-panes`.
+  test("PROJECT-TABS-MOBILE-01: project flattens to one pane at a time on a phone", async ({
     page,
   }) => {
     test.info().annotations.push({
@@ -617,6 +626,10 @@ test.describe("Project Tabs", () => {
     // questo numero che deve ricomparire tale e quale sul telefono, ed è
     // proprio quello il contratto.
     const suDesktop = await visibleIds(tabOfProject);
+    // What the window holds, read the way the phone half reads it: every tab
+    // seen on desktop is in it, so the comparison below covers them all.
+    const heldOnDesktop = await heldIds(finestra);
+    expect(heldOnDesktop).toEqual(expect.arrayContaining(suDesktop));
     // Sul desktop il progetto passa da SplitTree, che è la metà del confronto:
     // se sparisse anche qui, lo zero di sotto non direbbe più niente.
     expect(await finestra.locator("[data-group-cell]").count()).toBeGreaterThanOrEqual(1);
@@ -624,42 +637,16 @@ test.describe("Project Tabs", () => {
     // Shrink to a phone — the resize listener flips GroupLayout to mobile.
     await page.setViewportSize({ width: 390, height: 844 });
 
-    // SplitTree never renders on mobile → no group cells, and exactly una
-    // striscia di tab VISIBILE che porta TUTTE le pane.
+    // SplitTree never renders on mobile: no group cells.
     await expect(page.locator("[data-group-cell]")).toHaveCount(0, {
       timeout: 5000,
     });
-    // `:visible` e non il conteggio nudo, e la differenza conta (2026-07-29).
-    // La pane `project` non attiva resta MONTATA dietro il suo guscio
-    // `display:none` — è il keep-alive che fa il suo mestiere — e il
-    // `GroupLayout` annidato lì dentro disegna la propria barra, nascosta e
-    // senza tab. Contarla non dice niente sul layout che l'utente vede, che è
-    // ciò che questo test vuole dimostrare: sul telefono il progetto non si
-    // splitta, c'è UNA striscia sola.
-    //
-    // Prima passava per un motivo che non era un contratto: l'auto-split
-    // ri-montava `StandaloneChatGroup`, e il vecchio `visitedKeys` — stato
-    // locale del componente — si azzerava, buttando via il keep-alive di ogni
-    // pane non attiva. Il registro di residenza non si azzera a un remount,
-    // quindi la pane sopravvive: è il comportamento voluto, non un effetto
-    // collaterale.
-    //
-    // Una sola striscia in TUTTA la pagina, non solo dentro il progetto: sotto
-    // i 768px la riga standalone lascia il posto al nome della superficie
-    // (`mobile-pane-title`), quindi l'unica striscia rimasta è quella piatta
-    // del progetto. È la misura che il test prometteva.
-    const bars = page.locator('[data-testid="panel-tab-bar"]:visible');
-    await expect(bars).toHaveCount(1);
-    // `[data-pane-id]` e non `[draggable="true"]`: nella vista piatta il
-    // riordino non è cablato, quindi nessuna tab è trascinabile. Contando
-    // quelle si contava la striscia STANDALONE, che è l'unica ad averle —
-    // cioè si misurava la superficie sbagliata, in verde.
-    // Le STESSE pane, non «lo stesso numero di tab»: il contratto è che nessuna
-    // si perda nel passaggio, e un insieme lo dice — un rosso qui nomina QUALE
-    // pane manca, invece di far leggere due numeri e indovinare.
-    await expect
-      .poll(async () => visibleIds(bars.first().locator("[data-pane-id]")), { timeout: 10000 })
-      .toEqual(suDesktop);
+    // Since 08/12 the phone's project window is chromeless: no strip of tabs
+    // inside it. The panes it holds are what must survive the resize, and the
+    // window publishes them (`data-project-panes`, every group of its live
+    // layout): the SAME set as on desktop, so a red names the pane that went.
+    await expect(finestra.locator('[data-testid="panel-tab-bar"]:visible')).toHaveCount(0);
+    await expect.poll(() => heldIds(finestra), { timeout: 10000 }).toEqual(heldOnDesktop);
   });
   // Regression (CI, 29/09): PROJECT-TABS-MOBILE-01 failed on every first
   // attempt, always with the same pane missing from the phone strip — a Git
@@ -727,11 +714,12 @@ test.describe("Project Tabs", () => {
     const desktopSize = page.viewportSize()!;
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.locator("[data-group-cell]")).toHaveCount(0, { timeout: 5000 });
-    const bars = page.locator('[data-testid="panel-tab-bar"]:visible');
-    await expect(bars).toHaveCount(1);
-    // `arrayContaining`: a pane that arrives late may join, none may leave.
+    // No strip on the phone (chromeless since 08/12): the panes are read off
+    // the window. `arrayContaining`: a pane that arrives late may join, none
+    // may leave.
+    await expect(projectWin.locator('[data-testid="panel-tab-bar"]:visible')).toHaveCount(0);
     await expect
-      .poll(async () => visibleIds(bars.first().locator("[data-pane-id]")), { timeout: 10000 })
+      .poll(() => heldIds(projectWin), { timeout: 10000 })
       .toEqual(expect.arrayContaining(onDesktop));
 
     // And back: the same remount happens the other way.
