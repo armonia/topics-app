@@ -3486,6 +3486,18 @@ puntatore, non l'assenza di un nome.
   schermo, quelli in mezzo il raggio standard; la parola SHALL pendere sotto il glifo senza spostarlo
   (`mobile-bottom-bar-geometry.spec.ts`, MOBILE-GEOM-01/02/03)
 
+#### Scenario: i glifi della fila sono un set solo, centrati sull'inchiostro
+- **GIVEN** la fila in basso su un iPhone 402x874
+- **WHEN** si misura l'INCHIOSTRO di ogni glifo (geometria dell'SVG piu' il tratto, o il disco della faccia)
+- **THEN** il centro dell'inchiostro SHALL coincidere col centro del tasto su entrambi gli assi (±0,5px);
+  le cinque parole SHALL avere la stessa baseline (±0,5px); i glifi a tratto SHALL avere tutti lo stesso
+  spessore e ogni inchiostro SHALL riempire lo stesso quadrato (18-20,5 di lato), per questo la board, la
+  matita e il profilo usano la forma in riquadro o in cerchio (`BAR_GLYPH`)
+- **AND** tutti e cinque i tasti SHALL portare la parola: la fila ha una porta che cambia faccia
+  (Task/Tab) e un glifo solo non lo dice, come nelle tab bar di iOS che etichettano sempre
+- **AND** il tasto davanti SHALL tingere glifo e parola dello stesso accento, gli altri restano nel
+  colore del testo (`mobile-bar-glyphs.spec.ts`, MOBILE-GLYPH-01/02/03/04)
+
 #### Scenario: la PWA va sotto l'home indicator, la barra di stato resta opaca
 - **GIVEN** la app aperta da iPhone in modalita' standalone
 - **THEN** la pagina SHALL dichiarare `viewport-fit=cover` e `apple-mobile-web-app-status-bar-style:
