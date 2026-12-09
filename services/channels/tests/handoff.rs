@@ -15,8 +15,52 @@ struct Machine {
     os: &'static str,
 }
 
+/// Removes the `jc-handoff-*-<pid>` folders left by earlier runs whose process is gone. Drop cleans up after a test
+/// that ends, even in a panic, but a run killed from outside (a timeout, a cut turn, SIGKILL) never reaches Drop: every
+/// machine in flight at that moment stayed in the temp dir, 100-300 MB each. Runs once per test process.
+fn sweep_dead_runs() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else { return };
+        for e in entries.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let Some(rest) = name.strip_prefix("jc-handoff-") else { continue };
+            let Some(pid) = rest.rsplit('-').next().and_then(|p| p.parse::<i32>().ok()) else { continue };
+            if pid == std::process::id() as i32 {
+                continue;
+            }
+            // ESRCH = no such process; EPERM means alive under another user, so it stays
+            let gone = unsafe { libc::kill(pid, 0) } != 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
+            if gone {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
+    });
+}
+
+/// Removes a folder when it goes out of scope, panic included.
+struct TempDir(PathBuf);
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A service started by a test: killed and reaped when it goes out of scope, so a failed assert never leaves it running
+/// and writing into a folder that the cleanup has just removed.
+struct Running(std::process::Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 impl Machine {
     fn new(tag: &str, os: &'static str) -> Machine {
+        sweep_dead_runs();
         let root = std::env::temp_dir().join(format!("jc-handoff-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let script = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tools/cutover.sh")).unwrap();
@@ -234,15 +278,17 @@ fn handoff_pack_stops_first_and_the_origin_cannot_be_restarted_by_mistake() {
 /// keeps the folder.
 #[test]
 fn a_second_service_on_the_same_folder_refuses_to_start() {
+    sweep_dead_runs();
     let home = std::env::temp_dir().join(format!("jc-handoff-lock-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
+    let _cleanup = TempDir(home.clone());
     std::fs::create_dir_all(&home).unwrap();
     std::fs::write(home.join("config.json"), "{\"turn\": {\"maxSeconds\": 60}}").unwrap();
     let start = || Command::new(BIN).arg("run").env("JARVIS_CHANNELS_HOME", &home).env("JARVIS_HOST_ROLE", "tutti").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped()).spawn().unwrap();
-    let mut first = start();
+    let first = Running(start());
     // the first holds the lock once instance.lock carries its pid
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
-    while std::fs::read_to_string(home.join("instance.lock")).unwrap_or_default().trim() != first.id().to_string() {
+    while std::fs::read_to_string(home.join("instance.lock")).unwrap_or_default().trim() != first.0.id().to_string() {
         assert!(std::time::Instant::now() < deadline, "the first service never took the lock");
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
@@ -257,8 +303,7 @@ fn a_second_service_on_the_same_folder_refuses_to_start() {
     }
     let _ = second_child.kill();
     let second = second_child.wait_with_output().unwrap();
-    let _ = first.kill();
-    let _ = first.wait();
+    drop(first);
     let _ = std::fs::remove_dir_all(&home);
     assert_eq!(second.status.code(), Some(75), "{}", String::from_utf8_lossy(&second.stderr));
     assert!(String::from_utf8_lossy(&second.stderr).contains("non parto"));
