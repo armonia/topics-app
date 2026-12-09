@@ -127,7 +127,7 @@ export function parseReviewerModels(v: unknown): ReviewerModels | null {
  */
 export type CiPhaseMode = 'before' | 'after' | 'off';
 export const CI_PHASE_MODES: readonly CiPhaseMode[] = ['before', 'after', 'off'];
-export const DEFAULT_CI_PHASE: CiPhaseMode = 'after';
+export const DEFAULT_CI_PHASE: CiPhaseMode = 'before';
 
 /** A mode, or the boolean the switch used to be (`true` = before, `false` = off); `null` when it is neither. */
 export function parseCiPhase(v: unknown): CiPhaseMode | null {
