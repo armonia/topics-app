@@ -243,7 +243,7 @@ MISURA: `bun test server/lib/replica-health.test.ts` green.
 
 `bun scripts/test-placement-report.ts <runs.jsonl>` SHALL group the runs of the last N hours that lasted longer than the threshold by the machine name written in the log, busiest first, skipping malformed lines. It SHALL only read, and SHALL NOT know any machine name in advance.
 
-MISURA: `bun test server/services/test-placement-report.test.ts` green.
+MISURA: `bun test tests/unit/test-placement-report.test.ts` green.
 
 #### Scenario: short, old and torn records
 - **GIVEN** a log with runs on two machines, one too short, one too old and a torn last line
