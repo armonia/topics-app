@@ -82,7 +82,7 @@ async function open(page: Page): Promise<void> {
   // The boxes grow by the band: that is expected, then wait for the row to settle.
   await expect
     .poll(() => page.evaluate((sel) => document.querySelector(`${sel} button`)?.getBoundingClientRect().height ?? 0, BAR))
-    .toBeGreaterThanOrEqual(44 + BAND - 1);
+    .toBeGreaterThanOrEqual(44 + BAND - 6 - 1);
   await waitForLayoutSettled(page, BAR);
 }
 
@@ -214,7 +214,8 @@ test("MOBILE-CHROME-08: raggi, aria e glifi al centro", async ({ page }) => {
     const gap = doors[i]!.x - (doors[i - 1]!.x + doors[i - 1]!.w);
     expect(Math.abs(gap - 6), `buco fra ${doors[i - 1]!.id} e ${doors[i]!.id}`).toBeLessThanOrEqual(1);
   }
-  expect(Math.abs(barH - first.h - 6)).toBeLessThanOrEqual(1);
+  // One step above and, since 08/12, one below (off the glass).
+  expect(Math.abs(barH - first.h - 12)).toBeLessThanOrEqual(1);
   // And the same step at the two sides (08/12): no button sits flush on the glass.
   const vw = page.viewportSize()!.width;
   expect(Math.abs(first.x - 6), "aria a sinistra").toBeLessThanOrEqual(1);
