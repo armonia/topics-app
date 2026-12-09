@@ -48,9 +48,9 @@ test.afterAll(async ({ request }) => {
 });
 
 /** Boxes that are MEANT to scroll sideways on a phone: a code block, the
- *  board's columns and toolbar, the composer's control row. Anything else that
+ *  board's columns, toolbar and filter chips, the composer's control rows. Anything else that
  *  can scroll sideways is a culprit. */
-const DECLARED_SCROLLERS = ["kanban-columns-row", "board-toolbar", "composer-controls"];
+const DECLARED_SCROLLERS = ["kanban-columns-row", "board-toolbar", "composer-controls", "board-origin-filters", "board-composer-chips"];
 
 /** Every box that scrolls sideways and is not declared, with its overflow.
  *  `html`, `body` and `#root` are `overflow: hidden`, so the document's own
