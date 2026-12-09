@@ -4,10 +4,9 @@
 # script's REAL entrypoint (`main`, sourced then called), not a reimplementation:
 # a change to the real logic that is not mirrored here would be caught.
 # The failures it guards: a job sent to our label while the pool is off (it
-# queues forever, no self-hosted runner ever claims it), and a job sent to our
-# label while every runner of it is already busy (it queues behind someone
-# else's work instead of going to GitHub right away, which is the whole point
-# of GitHub being the reserve).
+# queues forever, no self-hosted runner ever claims it), and a job sent to
+# GitHub while the pool is online but busy (it then waits behind the account's
+# 20-hosted-job cap, the long queue under a burst: see the script header).
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
@@ -51,10 +50,9 @@ ok "no light runner -> GitHub" "$(place "$tmp/none.json")" ""
 seed "online:false:permanent-light online:true:permanent-light" "$tmp/mixed.json"
 ok "one free, one busy -> label" "$(place "$tmp/mixed.json")" "permanent-light"
 
-# Both online but busy with other jobs (card e2e2c6c9's "pieno" case): GitHub,
-# not a queue behind someone else's run.
+# Both online but busy: still our label, a short queue beats the hosted cap.
 seed "online:true:permanent-light online:true:permanent-light" "$tmp/full.json"
-ok "pool online but full -> GitHub" "$(place "$tmp/full.json")" ""
+ok "pool online but busy -> label" "$(place "$tmp/full.json")" "permanent-light"
 
 # A runner carrying another repo's label of the same name does not count: the
 # pool filter is only the label, scoped per-repo by GITHUB_REPOSITORY already.
