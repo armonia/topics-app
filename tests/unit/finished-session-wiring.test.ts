@@ -1,0 +1,27 @@
+/**
+ * THE BOOT SWEEPS FINISHED CHATS THROUGH THE ONE `archiveTopic`, WITH ITS OWN REASON.
+ *
+ * Textual and narrow: the sweep's rules are driven with real rows in
+ * `finished-session-archive.test.ts`; what they cannot see is the boot passing
+ * the settings resolver and the retirement consequences on. Break either and
+ * the suites stay green while chats that said "done" never get archived, or are
+ * archived as if a person did it.
+ *
+ * @covers TOPIC-DONE-01
+ */
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+
+const ROOT = resolve(import.meta.dir, "..", "..");
+const code = readFileSync(join(ROOT, "server/boot/routers-first.ts"), "utf8")
+  .replace(/\/\*[\s\S]*?\*\//g, "")
+  .replace(/(^|[^:])\/\/.*$/gm, "$1");
+
+test("routers-first runs sweepFinishedSessions with the settings phrases and retirementConsequences.archiveTopic", () => {
+  const at = code.indexOf("sweepFinishedSessions({");
+  expect(at).toBeGreaterThan(-1);
+  const call = code.slice(at, at + 400);
+  expect(call).toMatch(/phrases:\s*\(\)\s*=>\s*resolveFinishedSessionPhrases\(\)/);
+  expect(call).toMatch(/retirementConsequences\.archiveTopic\(id,\s*"finished-session"\)/);
+});
