@@ -221,7 +221,8 @@ for i in 0 $(seq 1 "$N") $(seq 1 "$N_LIGHT" | sed 's/^/l/'); do
     [ "$i" = 0 ] && /srv/runner-0/bin/installdependencies.sh >/var/log/ci-runner-deps.log 2>&1
     chown -R "$u:ci" "/srv/runner-$i"
     case "$i" in
-      0) l=permanent-prep ;;
+      # permanent-release: the light jobs of a release PR (scripts/light-placement.sh, 09/12).
+      0) l=permanent-prep,permanent-release ;;
       l*) l=permanent-light ;;
       *) l=permanent ;;
     esac

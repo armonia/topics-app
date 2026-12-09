@@ -65,7 +65,7 @@ jobs:
   light-placement:
     name: light job placement
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     if: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && (vars.PERMANENT_NODE_CI || '1') != '0' }}
     continue-on-error: true
     outputs:
@@ -79,9 +79,10 @@ jobs:
 
       - name: Is the permanent-light pool online?
         id: place
-        timeout-minutes: 1
+        timeout-minutes: 2
         env:
           GH_TOKEN: ${{ secrets.RUNNER_ADMIN_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: echo "label=$(bash scripts/light-placement.sh)" >> "$GITHUB_OUTPUT"
 
   # WHICH HEAVY JOBS THIS CHANGE CAN REACH. The rule and the measurements are in
