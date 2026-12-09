@@ -2,6 +2,7 @@
  * A question born in a channel comes back to that channel when its chat's turn
  * ends with an answer: once, with the thread, and owed again when the bridge
  * refuses. Real SQLite with the real migration, a fake bridge runner.
+ * @covers CHAT-RECALL-01
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";

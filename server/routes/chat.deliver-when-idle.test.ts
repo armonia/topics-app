@@ -5,6 +5,7 @@
  * interrupt the turn and must not be lost: instead of `stream_in_flight` it is
  * answered 202, held, and sent as a turn of its own the moment the running
  * turn ends. Real route, real database, a provider that never answers on its own.
+ * @covers CHAT-QUEUE-09
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
