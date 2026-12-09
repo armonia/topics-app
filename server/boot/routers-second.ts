@@ -51,6 +51,7 @@ import { internalRequest, STOP_CAUSE_HEADER } from "../lib/abort-cause";
 import type { AfterTasksRouter } from "./scope";
 import { late } from "./late";
 import { bootDigest } from "./digest-wiring";
+import { createDigestRouter } from "../routes/digest";
 
 export function bootRoutersSecond(scope: AfterTasksRouter) {
   const { browserService, claudeSessionTracker, ctx, needsYouList, nodeClient, retirementConsequences, scheduleDelivery, scheduleEngine, scheduledJobs, taskDispatcher, tasksRouter, tickScheduledCards, worktreeGc, worktreeOfTask } = scope;
@@ -114,7 +115,8 @@ export function bootRoutersSecond(scope: AfterTasksRouter) {
   });
 
   // The numbered digest of what waits for the owner, and the replies to it.
-  const { digestRouter } = bootDigest(ctx, { needsYouList, scheduleDelivery, scheduledJobs, tasksRouter });
+  const { digest } = bootDigest(ctx, { needsYouList, scheduleDelivery, scheduledJobs, tasksRouter });
+  const digestRouter = createDigestRouter(ctx, { digest });
 
   // The rules on incoming mail and the history of their actions (P9).
   const mailRulesRouter = createMailRulesRouter(ctx, ctx.db);
