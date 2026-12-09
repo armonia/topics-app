@@ -37,7 +37,6 @@ export function LoadingState({ title, lines = 3, className }: { title: string; l
  * with a red glyph, one plain line, an optional sentence, the way on, and the
  * technical details in a quiet box for whoever has to report it.
  * `data-error` marks it.
- * @knipignore used by the ui kit and its gallery, outside the production graph
  */
 export function ErrorState({ title, body, action, details, className }: {
   title: string;
