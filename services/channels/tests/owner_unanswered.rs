@@ -193,3 +193,28 @@ async fn an_answer_from_one_of_our_bots_means_no_round() {
     assert!(calls[0].contains("rifai la prova sul server"), "{}", calls[0]);
     h.done();
 }
+
+/// Seen on 07/12: the owner writes in the main channel, our answer opens a thread under the message. The main-channel line stays
+/// the «last line without an answer» and its turn lives in the thread, so the beat used to fire a duplicate «I had answered you».
+#[tokio::test]
+async fn a_main_channel_message_answered_in_a_later_thread_gets_no_round() {
+    let h = H::new("risposta-in-thread");
+    let t0 = day();
+    for chat in ["c1", "c2"] {
+        h.owner_says(chat, t0, "manda il report al gruppo");
+        h.turn("discord", chat, "done", &owner(), t0, "manda il report al gruppo");
+    }
+    // c1: the answer lives in a thread born after the message, and the turn too
+    {
+        let c = h.db.lock().unwrap();
+        c.execute("INSERT INTO threads (marker, channel, chat, thread, title, link, origin, created) VALUES ('m1', 'discord', 'c1', 't9', 'x', '', 'o', ?1)", [t0 + MIN]).unwrap();
+        c.execute("UPDATE turns SET thread = 't9' WHERE chat = 'c1'", []).unwrap();
+        c.execute("INSERT INTO chat_log (channel, chat, thread, t, who, text) VALUES ('discord', 'c1', 't9', ?1, 'Jarvis', 'Fatto.')", [t0 + 2 * MIN]).unwrap();
+    }
+    h.tick(t0 + 21 * MIN).await;
+    let calls = h.calls();
+    assert_eq!(calls.len(), 1, "only the chat with no answer anywhere: {calls:?}");
+    assert!(calls[0].contains("manda il report al gruppo"), "{}", calls[0]);
+    assert_eq!(h.logged("proprietario_battito"), 1);
+    h.done();
+}
