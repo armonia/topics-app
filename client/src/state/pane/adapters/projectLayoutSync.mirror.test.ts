@@ -26,7 +26,7 @@ mod.loadProjectLayout(projectPanesLocalKey("/other/project"), "/other/project", 
 const JAPAN = "/Users/someone/Pictures/Japan";
 const KEY = projectPanesLocalKey(JAPAN);
 const serverRecord = {
-  nonChatPanes: [{ id: "browser:term-1", type: "browser", title: "Darkroom", url: "https://macbook:3737/p/japan" }],
+  nonChatPanes: [{ id: "browser:term-1", type: "browser", title: "Photos", url: "https://host.test/p/japan" }],
   openChatTopicIds: [],
 };
 
