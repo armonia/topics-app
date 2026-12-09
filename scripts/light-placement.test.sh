@@ -19,11 +19,18 @@ gh_api() {
   local m=$1 p=$2
   case "$m $p" in
     "GET /actions/runners?"*) jq '{runners}' "$STATE" ;;
+    "GET /issues/"*"/labels") jq '.prlabels // []' "$STATE" ;;
+    "GET /actions/runs?status=queued"*) jq '{workflow_runs: [{id: 1}]}' "$STATE" ;;
+    "GET /actions/runs?"*) echo '{"workflow_runs":[]}' ;;
+    "GET /actions/runs/1/jobs"*) jq '{jobs: (.jobs // [])}' "$STATE" ;;
   esac
 }
 EOS
 export HERE=$here
-place() { STATE="$1" bash -c "source '$tmp/fake.sh'; main"; }
+place() { STATE="$1" PR_NUMBER="${PR:-}" bash -c "source '$tmp/fake.sh'; main"; }
+queue() {  # <json file> <queued light> <queued hosted>: add fake queued jobs
+  jq --argjson a "$2" --argjson b "$3" '.jobs = ([range($a)] | map({status: "queued", labels: ["permanent-light"]})) + ([range($b)] | map({status: "queued", labels: ["ubuntu-24.04"]}))' "$1" > "$1.q" && mv "$1.q" "$1"
+}
 
 seed() {  # <"status:busy:label" ...>
   local js='[]' st b l
@@ -58,5 +65,24 @@ ok "pool online but busy -> label" "$(place "$tmp/full.json")" "permanent-light"
 # pool filter is only the label, scoped per-repo by GITHUB_REPOSITORY already.
 seed "online:false:permanent" "$tmp/wrong-label.json"
 ok "wrong label -> GitHub" "$(place "$tmp/wrong-label.json")" ""
+
+# Light queue far longer than the hosted one (09/12 16:10: 89 on 2 runners vs 34 on 20): GitHub.
+seed "online:true:permanent-light online:true:permanent-light" "$tmp/long.json"; queue "$tmp/long.json" 89 34
+ok "light queue longer -> GitHub" "$(place "$tmp/long.json")" ""
+
+# Hosted queue longer per slot: our label.
+seed "online:true:permanent-light online:true:permanent-light" "$tmp/hlong.json"; queue "$tmp/hlong.json" 3 60
+ok "hosted queue longer -> label" "$(place "$tmp/hlong.json")" "permanent-light"
+
+# A release PR goes to the release runner, whatever the queues.
+seed "online:true:permanent-light online:false:permanent-release" "$tmp/rel.json"; queue "$tmp/rel.json" 89 34
+jq '.prlabels = [{name: "rilascio"}]' "$tmp/rel.json" > "$tmp/rel2.json"
+ok "release PR -> release runner" "$(PR=2768 place "$tmp/rel2.json")" "permanent-release"
+ok "PR without the label -> queues decide" "$(PR=2768 place "$tmp/rel.json")" ""
+
+# Release runner offline: the release falls back to the normal rule.
+seed "online:true:permanent-light offline:false:permanent-release" "$tmp/reloff.json"
+jq '.prlabels = [{name: "rilascio"}]' "$tmp/reloff.json" > "$tmp/reloff2.json"
+ok "release runner offline -> normal rule" "$(PR=2768 place "$tmp/reloff2.json")" "permanent-light"
 
 exit "$fail"
