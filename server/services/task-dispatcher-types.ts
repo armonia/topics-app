@@ -537,6 +537,10 @@ export interface DispatcherDeps {
   awaitsSubagentWake?: (sessionKey: string) => boolean;
   /** A turn in flight on the session that the dispatcher did not start: a command's wake, a person's message (`activeStreams`). */
   isSessionBusy?: (sessionKey: string) => boolean;
+  /** A turn is streaming on a topic of a client's project right now: the quota margin is theirs. Absent: never. */
+  liveClientTurn?: () => boolean;
+  /** The board's project belongs to a client: its cards start on a tight quota. Absent: none does. */
+  isClientProject?: (projectId: string) => boolean;
   /**
    * When the session's last chat row was written (ms), or null: where a
    * restart finds the start of the silence a command wait is bounded by.
