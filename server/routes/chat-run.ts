@@ -6,6 +6,7 @@ import type { Tool } from "@anthropic-ai/sdk/resources/messages";
 import { isPassthroughProvider } from "../browser-tools-adapters";
 import { browserTools } from "../browser-tools";
 import { controlTools } from "../control-tools";
+import { delegationNudge, enforceContextCeiling } from "../services/context-ceiling";
 import type { ChatTurnScope } from "./chat-turn-scope";
 
 /** Sends the turn to the provider and drives it until it ends or throws. */
@@ -32,6 +33,18 @@ export async function runProviderTurn(turn: ChatTurnScope): Promise<Response | u
       providerName: turn.topicProvider.name,
       providerStrategy: getProviderStrategy(turn.topicProvider),
     };
+    // A card agent past the context ceiling is compacted BEFORE this turn
+    // (or told to delegate long reads when it cannot be): every call of the
+    // turn re-reads the whole context.
+    if (!isReattach && !isWoken) {
+      const ceiling = await enforceContextCeiling({ db: ctx.db, sessionKey, topicId: matchedTopic?.id, provider: turn.topicProvider });
+      if (ceiling.action === "nudge") {
+        envForProvider = {
+          ...envForProvider,
+          userMessage: { ...envelope.userMessage, content: `${envelope.userMessage.content}\n\n${delegationNudge(ceiling.used)}` },
+        };
+      }
+    }
     // Claude Code's memory recall for THIS prompt, native runtime only:
     // `claude` and `codex` run the same `memrecall` as their own hook.
     // It goes AFTER the person's words, not in the preamble: a per-prompt
