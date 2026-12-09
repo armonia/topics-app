@@ -12,7 +12,10 @@
  * MOBILE-GLYPH-03  one set: every stroked glyph has the same stroke width, and
  *                  every glyph's ink fills the same square (18 to 20.5 a side)
  * MOBILE-GLYPH-04  the door in front (the board's, with the board open) tints
- *                  glyph AND word with the accent, the others stay the text colour
+ *                  glyph AND word with the accent, the others stay the text colour.
+ *                  Not changed by this card: it guards the active state the new
+ *                  glyphs must keep. The profile is left out because its face can
+ *                  be a photo, which carries no text colour to compare.
  *
  * @covers LAYOUT-02
  */
@@ -28,7 +31,7 @@ test.use({ viewport: { width: 402, height: 874 }, hasTouch: true, isMobile: true
 const BAR = '[data-testid="mobile-chrome-bar"]';
 const TOLERANCE = 0.5;
 
-interface Door { id: string; dx: number; dy: number; side: number; stroke: number | null; baseline: number; glyphColor: string; wordColor: string }
+interface Door { id: string; scale: number | null; dx: number; dy: number; side: number; stroke: number | null; baseline: number; glyphColor: string; wordColor: string }
 
 /** Reads every door: ink box of the glyph (SVG geometry, so the stroke is
  *  added back) or of the face, and the word's baseline via a zero-size marker. */
@@ -40,11 +43,12 @@ function readDoors(page: Page): Promise<Door[]> {
       const cx = r.left + r.width / 2;
       const cy = r.top + r.height / 2;
       const svg = b.querySelector("svg");
-      let ink: { x: number; y: number; w: number }; let stroke: number | null = null; let glyphColor: string;
+      let ink: { x: number; y: number; w: number }; let stroke: number | null = null; let scale: number | null = null; let glyphColor: string;
       if (svg) {
         const bb = svg.getBBox();
         const sr = svg.getBoundingClientRect();
         const k = sr.width / svg.viewBox.baseVal.width;
+        scale = k;
         stroke = parseFloat(getComputedStyle(svg).strokeWidth) * k;
         ink = { x: sr.left + (bb.x + bb.width / 2) * k, y: sr.top + (bb.y + bb.height / 2) * k, w: Math.max(bb.width, bb.height) * k + stroke };
         glyphColor = getComputedStyle(svg).color;
@@ -60,7 +64,7 @@ function readDoors(page: Page): Promise<Door[]> {
       word.appendChild(mark);
       const baseline = mark.getBoundingClientRect().bottom;
       mark.remove();
-      return { id: b.dataset.testid ?? "", dx: ink.x - cx, dy: ink.y - cy, side: ink.w, stroke, baseline, glyphColor, wordColor: getComputedStyle(word).color };
+      return { id: b.dataset.testid ?? "", scale, dx: ink.x - cx, dy: ink.y - cy, side: ink.w, stroke, baseline, glyphColor, wordColor: getComputedStyle(word).color };
     });
   }, BAR);
 }
@@ -86,6 +90,9 @@ test("MOBILE-GLYPH-01/02/03: ink centred, one baseline, one set", async ({ page 
   const strokes = doors.map((d) => d.stroke).filter((s): s is number => s !== null);
   expect(strokes.length).toBeGreaterThanOrEqual(4);
   expect(Math.max(...strokes) - Math.min(...strokes)).toBeLessThan(0.01);
+  // The row's own stroke (BAR_GLYPH), not lucide's default 2: equal strokes alone
+  // would also hold for the old bold set.
+  for (const d of doors.filter((x) => x.stroke !== null)) expect(d.stroke!, `${d.id} stroke`).toBeCloseTo(1.75 * d.scale!, 2);
 });
 
 test("MOBILE-GLYPH-04: the door in front tints glyph and word alike", async ({ page }) => {
@@ -96,5 +103,6 @@ test("MOBILE-GLYPH-04: the door in front tints glyph and word alike", async ({ p
   const doors = await readDoors(page);
   const front = doors.find((d) => d.id === "mobile-chrome-board")!;
   expect(front.wordColor).toBe(front.glyphColor);
+  // The profile is skipped: with an avatar its glyph is a photo, not a tinted stroke.
   for (const d of doors.filter((x) => x.id !== front.id && x.id !== "mobile-chrome-profile")) expect(d.glyphColor).toBe(rest.glyphColor);
 });
