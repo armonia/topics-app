@@ -119,16 +119,16 @@ describe("la card parte sul nodo, non qui", () => {
     expect(h.topics).toEqual([]);
   });
 
-  it("413 dal nodo: la card si parcheggia col motivo, non resta in coda come node_unreachable", async () => {
+  it("413 dal nodo: la card torna in coda senza macchina fissa, con una riga nel thread, non in backlog", async () => {
     const h = harness({ createRun: () => Promise.reject(Object.assign(new Error("create run answered 413 (request body 999 bytes)"), { reason: "payload_too_large" })) });
     h.seed();
 
     await dispatch(h);
 
     const t = h.task();
+    expect(t.status).toBe("todo");
+    expect(t.machineId ?? null).toBeNull();
     expect(t.dispatchError).not.toBe("node_unreachable");
-    expect(t.dispatchDeferredUntil).toBeNull();
-    expect(t.dispatchError ?? "").toContain("troppo grande");
   });
 
   it("400 dal nodo (modello fuori catalogo): la card si parcheggia col motivo del nodo, non resta in coda come node_unreachable", async () => {

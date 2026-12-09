@@ -937,15 +937,14 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         );
         return;
       }
-      // A 413 is a verdict on the request, not a silence: the same body is refused
-      // every time, so retrying every 5 minutes forever helps nobody. Park with the size.
+      // A 413 is a verdict on the request, not a silence: the same body is refused every time. The
+      // card goes back to the queue with no fixed machine and this node skipped, so it runs on the
+      // local machine instead of sitting in backlog (a customer card stopped that way on 08/12).
       if (nodeFailureReason(err) === "payload_too_large") {
         const why = err instanceof Error ? err.message : String(err);
-        parkNodeCard(
-          task,
-          `Il nodo «${name}» ha rifiutato la card perché troppo grande: ${why}. ` +
-            "Accorcia la descrizione o il thread della card, oppure togli la macchina dalla card.",
-        );
+        if (!requeueOffMachine(task.id, `Il nodo «${name}» ha rifiutato la card perché troppo grande: ${why}. La rimetto in coda senza macchina fissa: riparte dove il carico entra.`, undefined, machineId)) {
+          parkNodeCard(task, `Il nodo «${name}» ha rifiutato la card perché troppo grande: ${why}.`);
+        }
         return;
       }
       // The project is paused (here, or on the node): nothing started there. Back to the
