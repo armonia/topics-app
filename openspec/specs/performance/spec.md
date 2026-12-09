@@ -1631,3 +1631,25 @@ che non va mai a capo SHALL avere un tetto.
 - **GIVEN** il footprint passa da 1,5 a 4,5 GB
 - **WHEN** il censimento legge la memoria
 - **THEN** scrive una riga per le soglie 2 e 4 GB e non le ripete
+
+### Requirement: MEMGROW-03 - Un'animazione finita non tiene in vita il suo elemento
+Ogni animazione Web avviata dal client con `fill` che resta applicato SHALL
+essere annullata appena il suo elemento esce dal documento, perché WebKit tiene
+nella timeline del documento un'animazione finita che continua a riempire, e con
+lei l'elemento, il suo sottoalbero e le closure dei listener.
+
+#### Scenario: un fold chiuso a mano
+- **GIVEN** un corpo di fold chiuso con l'animazione di chiusura finita
+- **WHEN** il corpo esce dall'albero
+- **THEN** la sua animazione è annullata e non tiene più l'elemento
+
+### Requirement: MEMGROW-04 - La memoria di Topics si misura ogni ora e sopra soglia apre una card sola
+Il server SHALL leggere ogni ora il `phys_footprint` di server, app, processi
+WebKit e terminali, sommati come nel banco dell'IDE, e scrivere una riga per
+lettura. Sopra la soglia SHALL aprire una card sulla board delle indagini, o
+aggiornare quella già aperta, mai una seconda.
+
+#### Scenario: due letture sopra soglia
+- **GIVEN** due letture orarie sopra la soglia
+- **WHEN** la seconda trova la card aperta dalla prima
+- **THEN** la aggiorna e non ne apre un'altra
