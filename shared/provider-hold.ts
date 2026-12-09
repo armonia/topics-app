@@ -49,8 +49,8 @@ export const PLAN_DISPATCH_HOLD_AT = 90;
  */
 export const PLAN_CLIENT_MARGIN_AT = 70;
 
-/** The priority (0 to 4, higher is more urgent; the card asks for 1) from which a card starts past `PLAN_CLIENT_MARGIN_AT`. */
-export const PLAN_PRIORITY_CARD_MIN = 1;
+/** The priority (0 to 4, higher is more urgent; 3 is high, 2 the default and held) from which a card starts past `PLAN_CLIENT_MARGIN_AT`. */
+export const PLAN_PRIORITY_CARD_MIN = 3;
 
 export interface ProviderHold {
   /** When the provider is expected to accept requests again (ms epoch). */

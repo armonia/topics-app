@@ -18,3 +18,23 @@ export function isClientChat(chat: ChatFacts, ids: (ref: string) => string[] = b
     return [chat.topicId, chat.sessionKey].some((ref) => !!ref && ids(ref).some((id) => isClientToken(id)));
   } catch { return false; }
 }
+
+/**
+ * Whether any of the streaming sessions is a client's chat. A board card's own
+ * session never counts, even on a client's board: the card is the work this
+ * margin holds back for the chat, not the chat.
+ */
+export function anyLiveClientChat(
+  keys: Iterable<string>,
+  factsOf: (sessionKey: string) => Omit<ChatFacts, "sessionKey"> | null | undefined,
+  isCardSession: (sessionKey: string) => boolean,
+  ids?: (ref: string) => string[],
+): boolean {
+  for (const key of keys) {
+    let card = false;
+    try { card = isCardSession(key); } catch { /* unsure: treat as a chat */ }
+    if (card) continue;
+    if (isClientChat({ sessionKey: key, ...factsOf(key) }, ids)) return true;
+  }
+  return false;
+}
