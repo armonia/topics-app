@@ -1,4 +1,5 @@
 /**
+ * @covers MEMGROW-03
  * A ROW'S EXIT COPY IS LET GO WITH ITS ANIMATION.
  *
  * The copy fades with a `forwards` fill and is removed when the fade ends. In

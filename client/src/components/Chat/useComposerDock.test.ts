@@ -1,4 +1,5 @@
 /**
+ * @covers MEMGROW-03
  * THE DESCENT DOES NOT KEEP THE DRAFT'S GREETING, NOR ITS COMPOSER.
  *
  * On a draft's first send the composer slides down and the greeting fades,

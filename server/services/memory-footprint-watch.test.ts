@@ -1,4 +1,5 @@
 /**
+ * @covers MEMGROW-04
  * The hourly memory reading (card 2a344f13): one line per round, and over the threshold ONE card on the
  * investigation board, which later rounds update instead of opening a second one. Below the threshold, or
  * with no board chosen, no card. The process grouping is checked on a fake `ps` table.

@@ -1,4 +1,5 @@
 /**
+ * @covers MEMGROW-03
  * A CLOSED FOLD LETS ITS ANIMATION GO.
  *
  * The close animation fills `both`, and WebKit keeps a finished animation that
