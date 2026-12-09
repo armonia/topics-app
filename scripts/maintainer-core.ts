@@ -26,7 +26,7 @@ export interface MaintainerState {
 }
 
 export type Action =
-  | { kind: "card"; key: string; title: string; desc: string; update?: boolean }
+  | { kind: "card"; key: string; title: string; description: string; update?: boolean }
   | { kind: "resolved"; key: string; note: string }
   | { kind: "ask"; key: string; title: string; why: string }
   | { kind: "cure"; cure: string; target: string };
@@ -67,18 +67,18 @@ export function processFindings(
       continue;
     }
     const open = state.open[f.key];
-    const desc = `${f.facts}\n\nOpened by the maintainer loop; it closes by itself when the signal turns green.`;
+    const description = `${f.facts}\n\nOpened by the maintainer loop; it closes by itself when the signal turns green.`;
     if (!open) {
       said.push(`card: ${f.title}`);
       if (dry) continue;
-      act({ kind: "card", key: CARD_PREFIX + f.key, title: f.title, desc });
+      act({ kind: "card", key: CARD_PREFIX + f.key, title: f.title, description });
       if (f.decision) act({ kind: "ask", key: `maint-${f.key}`, title: f.title, why: f.decision });
       state.open[f.key] = { since: nowSec, updated: nowSec };
     } else if (nowSec - open.updated >= REFRESH_HOURS * 3600) {
       said.push(`updated: ${f.title}`);
       if (dry) continue;
       const hours = Math.round((nowSec - open.since) / 3600);
-      act({ kind: "card", key: CARD_PREFIX + f.key, title: f.title, desc: `${desc}\n\nLasting ${hours} hours.`, update: true });
+      act({ kind: "card", key: CARD_PREFIX + f.key, title: f.title, description: `${description}\n\nLasting ${hours} hours.`, update: true });
       open.updated = nowSec;
     }
   }
@@ -90,7 +90,7 @@ export function deadManSwitch(beatAgeMinutes: number, maxMinutes: number, label 
   if (beatAgeMinutes <= maxMinutes) return [];
   const why = `The ${label} loop has not run for ${Math.round(beatAgeMinutes)} minutes: nobody is watching.`;
   return [
-    { kind: "card", key: `${CARD_PREFIX}stopped`, title: `The ${label} loop is stopped`, desc: why, update: true },
+    { kind: "card", key: `${CARD_PREFIX}stopped`, title: `The ${label} loop is stopped`, description: why, update: true },
     { kind: "ask", key: "maint-stopped", title: `The ${label} loop is stopped`, why },
   ];
 }
