@@ -223,6 +223,11 @@ describe("shardsArgv: where the selected tests run", () => {
     expect(argv).not.toContain("--hetzner");
     expect(argv.at(-1)).toContain("'scripts/test-unit-shards.ts' 'a.test.ts'");
   });
+  test("OFFLOAD_BIN and OFFLOAD_ARGS configure the adapter", () => {
+    const argv = shardsArgv(["a.test.ts"], { OFFLOAD_BIN: "send-to-node", OFFLOAD_ARGS: "--pool linux" }, has);
+    expect(argv.slice(0, 3)).toEqual(["send-to-node", "--pool", "linux"]);
+    expect(argv).not.toContain("--posix");
+  });
   test("CI, an explicit opt-out and a machine without offload run here", () => {
     expect(shardsArgv(["a.test.ts"], { CI: "true" }, has)[0]).toBe("bun");
     expect(shardsArgv(["a.test.ts"], { TOPICS_TEST_LOCAL: "1" }, has)[0]).toBe("bun");

@@ -344,7 +344,10 @@ export function shardsArgv(args: readonly string[], env: Record<string, string |
   const bun = "command -v bun >/dev/null || curl -fsSL https://bun.sh/install | bash >/dev/null 2>&1";
   // The client has its own lockfile: without its install every client test on a fresh copy fails on `react`.
   const remote = `export PATH=$HOME/.bun/bin:$PATH; ${bun}; ${tree}; bun install --frozen-lockfile >/dev/null 2>&1; (cd client && bun install --frozen-lockfile >/dev/null 2>&1); ${quoted}`;
-  return [bin, "--posix", "--cosa", "i test toccati di Topics", "-C", REPO_ROOT, "--mac-cmd", quoted, "--", remote];
+  // The adapter's own flags are configuration: `OFFLOAD_ARGS` (whitespace-separated) replaces the default selection of
+  // a POSIX place, so another command or another machines table needs no code change.
+  const adapterArgs = env.OFFLOAD_ARGS?.trim() ? env.OFFLOAD_ARGS.trim().split(/\s+/) : ["--posix"];
+  return [bin, ...adapterArgs, "-C", REPO_ROOT, "--mac-cmd", quoted, "--", remote];
 }
 
 /**
