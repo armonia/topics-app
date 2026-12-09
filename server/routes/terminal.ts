@@ -745,7 +745,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         // The hub's weekly budget too (usage/hub-project-budget.ts): read at most once a minute, fail-open.
         await refreshHubProjectBudget();
         const launcherCwd = parent?.cwd ?? topicCwd ?? cwd;
-        const spawnGate = turnGate(getDatabase(), automation("agent-spawn"), launcherProjectId(parentKey, launcherCwd), Date.now(), { folder: launcherFolder(parentKey, launcherCwd), sessionKey: parentKey });
+        const spawnGate = turnGate(getDatabase(), automation("agent-spawn"), launcherProjectId(parentKey, launcherCwd), Date.now(), { folder: launcherFolder(parentKey, launcherCwd), sessionKey: parentKey, targetFolder: cwd });
         if (!spawnGate.allowed) {
           return errorResponse(429, spawnGate.message ?? "In pausa: limite del progetto");
         }
@@ -978,7 +978,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
           const ownsChild = getSubagent(getDatabase(), agentId)?.parentSessionKey === parentKey || !!resolveOwnedChild(parentKey, agentId);
           await refreshHubProjectBudget();
           const sendGate: GateAnswer = ownsChild
-            ? turnGate(getDatabase(), automation("child-send"), projectId, Date.now(), { folder: launcherFolder(parentKey), sessionKey: parentKey })
+            ? turnGate(getDatabase(), automation("child-send"), projectId, Date.now(), { folder: launcherFolder(parentKey), sessionKey: parentKey, targetFolder: getSubagent(getDatabase(), agentId)?.cwd ?? null })
             : { allowed: true, reason: null };
           // Past the weekly budget nothing would release a held message before the week turns: refused, not parked.
           if (sendGate.reason === "project-over-budget") {

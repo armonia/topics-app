@@ -125,3 +125,14 @@ describe('"Download" downloads', () => {
     expect(updater.updateTitle(s).key).toBe('update.err.network');
   });
 });
+
+describe('an update the shell already staged in the background', () => {
+  test('is `ready` (only the relaunch is left), not `update-available`', async () => {
+    const api = updater.getUpdaterApi()!;
+    nextResult = { version: '9.9.9', staged: true };
+    await api.checkForUpdates({ silent: true });
+    const s = await api.status();
+    expect(s.state).toBe('ready');
+    expect(s.version).toBe('9.9.9');
+  });
+});
