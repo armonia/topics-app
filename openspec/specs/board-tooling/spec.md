@@ -248,3 +248,7 @@ configurazione l'agenda SHALL restare vuota invece di fallire.
 #### Scenario: l'esportazione rifiuta un limite non numerico
 - **WHEN** `export.sh` riceve un limite che non è un numero
 - **THEN** esce 2 senza toccare il database
+
+#### Scenario: la coda dei promemoria scarta le richieste non valide
+- **WHEN** `reminders_act.py` trova in coda un id che non è un UUID e un `add` verso una lista sconosciuta
+- **THEN** nessuna delle due arriva a `remindctl`, i file finiscono in `queue/failed` e la richiesta valida viene eseguita
