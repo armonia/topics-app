@@ -16,9 +16,9 @@
  *     error, a nudge nobody followed, a block the agent repeated unchanged);
  *   - never fired: declared in a settings file, zero events in the window.
  *
- * Instruction files cannot be blocked, so they get a load count, their size and
- * the lines that a hook block quoted. A file with no quoted line is reported as
- * "no harm attributable", which is a measurement gap, not proof of uselessness.
+ * Instruction files cannot be blocked: they get the same verdicts, with the proof
+ * being the lines a hook block quoted (stopped) or the load count (noise). A
+ * file with no quoted line is a measurement gap, not proof of uselessness.
  *
  * Cuts are a proposal. `apply` only touches what has a recorded `cut` decision
  * and refuses everything else.
@@ -50,7 +50,10 @@ export interface InstructionReport {
   chars: number;
   sessionsLoaded: number;
   quotedLines: string[];
-  verdict: "quoted_by_block" | "no_harm_attributable" | "never_loaded";
+  /** stopped: a blocking hook quoted it; noise: loaded but no block quoted it; never_fired: declared, never loaded. */
+  verdict: Verdict;
+  /** the proof for the verdict: quoted lines for stopped, load count otherwise */
+  proof: string;
 }
 
 export interface UsageReport {
@@ -70,6 +73,24 @@ interface Tally {
   noise: number;
   stoppedEx: Evidence[];
   noiseEx: Evidence[];
+}
+
+/**
+ * One id per hook script: the same script reaches the transcripts under many
+ * paths (a node home, a temp home of a test) and with an event argument.
+ * Placeholder ids the CLI invents (`command hook 3`, `callback`, a bare event
+ * name) carry no script and return null.
+ */
+export function hookGroupId(raw: string): string | null {
+  const text = raw.trim();
+  if (!text || /^(command hook \d+|callback)$/i.test(text)) return null;
+  if (/^(UserPromptSubmit|Stop|SessionStart|SessionEnd|PreToolUse|PostToolUse|Notification|PreCompact|SubagentStop)(:[\w.*-]+)?$/.test(text)) return null;
+  if (/^https?:\/\//.test(text)) return text.replace(/^(https?:\/\/)[^/]+/, "$1<host>");
+  const inline = /^bun -e\s+['"]?(.{0,50})/.exec(text);
+  if (inline) return `bun -e ${inline[1].replace(/\s+/g, " ")}...`;
+  const quoted = /^"([^"]+)"/.exec(text);
+  const script = quoted ? quoted[1] : text.split(/\s+/)[0];
+  return script.split(/[\\/]/).pop() || script;
 }
 
 const BLOCK_RE = /^(\w+(?::[\w.*-]+)?) hook error: \[([\s\S]*?)\]: ([\s\S]*)$/;
@@ -146,7 +167,10 @@ export function buildReport(opts: {
   const days = opts.days ?? 30;
   const since = (opts.now ?? Date.now()) - days * 86_400_000;
   const counters = new Map<string, Tally>();
-  const tally = (id: string, event: string): Tally => {
+  const tally = (rawId: string, event: string): Tally => {
+    const id = hookGroupId(rawId);
+    // a placeholder id has no script to judge: count into a scratch tally nobody reports
+    if (!id) return { event, fired: 0, stopped: 0, noise: 0, stoppedEx: [], noiseEx: [] };
     let t = counters.get(id);
     if (!t) {
       t = { event, fired: 0, stopped: 0, noise: 0, stoppedEx: [], noiseEx: [] };
@@ -170,7 +194,7 @@ export function buildReport(opts: {
 
   for (const file of listTranscripts(opts.projectsDir)) {
     const lines = parseLines(file);
-    const session = file.split("/").pop()?.replace(".jsonl", "") ?? file;
+    const session = file.split(/[\\/]/).pop()?.replace(".jsonl", "") ?? file;
     const known = new Set<string>();
     for (const l of lines) {
       const a = l.attachment as { command?: string } | undefined;
@@ -226,10 +250,16 @@ export function buildReport(opts: {
 
       if (l.type === "system" && l.subtype === "stop_hook_summary") {
         const infos = (l.hookInfos as Array<{ command: string }> | undefined) ?? [];
+        const errors = (l.hookErrors as string[] | undefined) ?? [];
+        const context = (l.hookAdditionalContext as string[] | undefined) ?? [];
+        // A Stop hook that produced output the agent saw (it blocked the stop, or fed context back) acted;
+        // output made only of errors is a hook that failed to run, which is noise.
+        const acted = l.preventedContinuation === true || (l.hasOutput === true && errors.length === 0);
+        const detail = String(l.stopReason || context.join(" ") || errors.join(" ")).slice(0, 200);
         for (const info of infos) {
-          const blocked = l.preventedContinuation === true;
-          const ev = { at, session, detail: String(l.stopReason ?? "").slice(0, 200) };
-          if (blocked) mark(info.command, "Stop", "stopped", ev);
+          const ev = { at, session, detail };
+          if (acted) mark(info.command, "Stop", "stopped", ev);
+          else if (errors.length > 0) mark(info.command, "Stop", "noise", ev);
           else tally(info.command, "Stop").fired += 1;
         }
       }
@@ -274,13 +304,12 @@ export function buildReport(opts: {
         return tokens.some((tok) => blockTexts.some((b) => b.includes(tok)));
       })
       .map((line) => line.slice(0, 160));
-    return {
-      path,
-      chars: instructionChars.get(path) ?? 0,
-      sessionsLoaded: sessions.size,
-      quotedLines,
-      verdict: quotedLines.length > 0 ? "quoted_by_block" : "no_harm_attributable",
-    };
+    const verdict: Verdict = sessions.size === 0 ? "never_fired" : quotedLines.length > 0 ? "stopped" : "noise";
+    const proof =
+      verdict === "stopped"
+        ? `${quotedLines.length} line(s) quoted by a block: ${quotedLines[0]}`
+        : `loaded in ${sessions.size} session(s), no hook block quotes it`;
+    return { path, chars: instructionChars.get(path) ?? 0, sessionsLoaded: sessions.size, quotedLines, verdict, proof };
   });
 
   return { windowDays: days, hooks, instructions };
@@ -303,7 +332,7 @@ export function recordDecision(file: string, id: string, choice: "keep" | "cut",
   writeFileSync(file, `${JSON.stringify(all, null, 2)}\n`);
 }
 
-/** Remove from the settings files only the hooks with a recorded `cut` decision. Returns the removed ids. */
+/** Remove from the settings files only the hooks with a recorded `cut` decision (by script id as the report shows it, or by full command). Returns the removed ids. */
 export function applyCuts(settingsFiles: string[], decisionsFile: string): string[] {
   const cuts = new Set(
     readDecisions(decisionsFile)
@@ -322,7 +351,7 @@ export function applyCuts(settingsFiles: string[], decisionsFile: string): strin
       for (const group of groups) {
         const before = group.hooks?.length ?? 0;
         group.hooks = (group.hooks ?? []).filter((h) => {
-          const cut = h.command !== undefined && cuts.has(h.command);
+          const cut = h.command !== undefined && (cuts.has(h.command) || cuts.has(hookGroupId(h.command) ?? ""));
           if (cut && h.command) removed.push(h.command);
           return !cut;
         });
@@ -346,7 +375,7 @@ export function renderMarkdown(report: UsageReport): string {
     .filter((h) => h.verdict !== "stopped")
     .map((h) => `- \`${h.id.slice(0, 100)}\`: ${h.fired} firings\n${h.examples.map((e) => `  - ${e.at} ${e.session}: ${e.detail}`).join("\n") || "  - (no events)"}`);
   const instruction = report.instructions.map(
-    (r) => `| ${r.path} | ${r.chars} | ${r.sessionsLoaded} | ${r.quotedLines.length} | ${r.verdict} |`,
+    (r) => `| ${r.path.replace(/\|/g, "/")} | ${r.chars} | ${r.sessionsLoaded} | ${r.quotedLines.length} | ${label[r.verdict]} | ${r.proof.replace(/\|/g, "/")} |`,
   );
   return [
     `# Harness usage, last ${report.windowDays} days`,
@@ -357,8 +386,8 @@ export function renderMarkdown(report: UsageReport): string {
     ...rows,
     "",
     "## Instruction files",
-    "| file | chars | sessions | quoted lines | verdict |",
-    "|---|---|---|---|---|",
+    "| file | chars | sessions | quoted lines | verdict | proof |",
+    "|---|---|---|---|---|---|",
     ...instruction,
     "",
     "## Proposed cuts (hooks that never stopped harm)",
