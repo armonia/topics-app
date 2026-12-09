@@ -57,6 +57,18 @@ rows = con.execute(
        SELECT chat, thread, t, text FROM r WHERE n = 1 AND base = 'discord' AND who LIKE '%proprietario' AND t < ? ORDER BY t""",
     (since, at_ms, at_ms - STALE_MS),
 ).fetchall()
+
+
+def answered_in_thread(chat, t):
+    """Same exclusion as owner_beat.rs: a later line of ours in a thread of the chat answers a main-channel message."""
+    return con.execute(
+        """SELECT 1 FROM chat_log WHERE (channel = 'discord' OR channel LIKE 'discord:%') AND chat = ? AND COALESCE(thread, '') <> ''
+           AND t >= ? AND t <= ? AND who <> 'Sistema' AND who NOT LIKE '%proprietario' LIMIT 1""",
+        (chat, t, at_ms),
+    ).fetchone() is not None
+
+
+rows = [r for r in rows if r[1] or not answered_in_thread(r[0], r[2])]
 real = 0
 for chat, thread, t, text in rows:
     f = flag(text)
