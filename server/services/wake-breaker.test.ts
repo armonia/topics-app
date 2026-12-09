@@ -17,7 +17,7 @@ import { pickOverflowMachine, type OverflowMachine } from "./dispatch-overflow";
 import { createWakeBreaker, nodeOwnBeat, NODE_BREAKERS_FILE, WAKE_BEAT_FRESH_MS, WAKE_OPEN_BASE_MS } from "./wake-breaker";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 
-const pc: OverflowMachine = { id: "pc", name: "PC", kind: "node", online: false, wakeable: true };
+const pc: OverflowMachine = { id: "pc", name: "PC", kind: "node", online: true, wakeable: true };
 const opts = { cloudCredit: false, githubOrigin: false, model: null, load: () => 0 };
 
 const dirs: string[] = [];
@@ -76,7 +76,7 @@ test("riavvio a finestra aperta: il freno ricreato dallo stesso file resta apert
   expect(restart("wake", file, clock).isOpen("pc")).toBe(false);
 });
 
-test("una finestra già scaduta al riavvio si scarta: il nodo riparte da zero", () => {
+test("una finestra già scaduta al riavvio si scarta: il fallimento resta, la finestra no", () => {
   const clock = { t: 1_000_000 };
   const file = breakerFile();
   const before = restart("wake", file, clock);
@@ -86,9 +86,10 @@ test("una finestra già scaduta al riavvio si scarta: il nodo riparte da zero", 
   clock.t = before.openUntil("pc")! + 1;
   const after = restart("wake", file, clock);
   expect(after.isOpen("pc")).toBe(false);
-  // Dropped, not carried: one failure is below the threshold again.
+  // The window is gone, the failure is not: the node still counts as a failed wake and the next one doubles.
+  expect(after.hasFailed("pc")).toBe(true);
   after.failure("pc");
-  expect(after.isOpen("pc")).toBe(false);
+  expect(after.isOpen("pc")).toBe(true);
 });
 
 test("file assente o corrotto: stato vuoto, mai un'eccezione, e la prossima scrittura lo rifà valido", () => {
