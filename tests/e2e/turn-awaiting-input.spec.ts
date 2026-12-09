@@ -303,6 +303,14 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     expect(s.y + s.height).toBeLessThanOrEqual(b.y);
     await page.screenshot({ path: "test-results/turno-in-attesa-390-obiettivo.png" });
 
+    // And between 640 and 767, where a viewport breakpoint at `sm` left the
+    // fixed box back on: the rule follows the content, not the viewport.
+    await page.setViewportSize({ width: 700, height: 844 });
+    await split.scrollIntoViewIfNeeded();
+    const f2 = (await footer.boundingBox())!;
+    const b2 = (await bar.boundingBox())!;
+    expect(f2.y + f2.height).toBeLessThanOrEqual(b2.y);
+
     ws.send({ type: "stream:end", sessionKey, topicId, messageId: "msg_awaiting_narrow_e2e" });
     await request.delete(`/api/topics/${topicId}/goal`).catch(() => {});
   });

@@ -668,12 +668,16 @@ export const MessageBubble = memo(function MessageBubble({
               // box keeps the finished row's 14px footprint and lets it overflow,
               // so the end of the turn moves nothing (chat-scroll-at-rest).
               // Parked on a question, the closing strip (tokens, cache, cost)
-              // joins this row and on a phone it wraps onto more lines: inside
-              // a 14px box those lines spilled over the goal bar below. On
-              // narrow screens the waiting row grows with its content instead;
-              // desktop keeps the fixed box, where the strip fits on one line.
-              className={`text-mini mt-0.5 h-3.5 flex items-start whitespace-nowrap justify-start${
-                awaitingInput ? ' max-sm:h-auto max-sm:min-h-3.5 max-sm:flex-wrap max-sm:whitespace-normal' : ''
+              // joins this row and wraps wherever the PANE is narrow (a phone,
+              // or a desktop pane resized thin): inside a 14px box those lines
+              // spilled over the goal bar below. So the waiting row grows with
+              // its content at every width, not under a viewport breakpoint,
+              // which a narrow pane on a wide screen never crosses. The fixed
+              // box is for the working <-> finished swap; entering and leaving
+              // the wait already moves the page (the question card arrives,
+              // the answer is appended), so growing here adds no jump of its own.
+              className={`text-mini mt-0.5 flex items-start justify-start${
+                awaitingInput ? ' min-h-3.5 flex-wrap' : ' h-3.5 whitespace-nowrap'
               }`}
             >
               <TurnActivityIndicator
