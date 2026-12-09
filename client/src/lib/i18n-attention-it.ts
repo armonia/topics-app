@@ -29,6 +29,8 @@ const ATTENTION_IT: Dict = {
   'inbox.tab.now': 'Ora',
   'inbox.tab.history': 'Cronologia',
   'inbox.empty': 'Niente aspetta te.',
+  'inbox.loading': 'Carico le cose in attesa…',
+  'inbox.loadError': 'Non riesco a caricare le cose in attesa.',
   'inbox.section.waiting': 'Decidi tu',
   'inbox.section.finished': 'Finite',
   'inbox.markAll': 'Segna tutte viste',
