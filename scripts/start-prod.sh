@@ -374,7 +374,7 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
   fi
   # The fallback tree runs with the live state, never a copy of its own.
   RUN_ENV=()
-  [ "$RUN_DIR" != "$APP_DIR" ] && RUN_ENV=(TOPICS_DATA_DIR="$APP_DIR" TOPICS_PUBLIC_DIR="$APP_DIR/public")
+  [ "$RUN_DIR" != "$APP_DIR" ] && RUN_ENV=(TOPICS_DATA_DIR="$APP_DIR" TOPICS_PUBLIC_DIR="$APP_DIR/public" TOPICS_LIVE_CHECKOUT="$APP_DIR")
   _boot_t="$(date +%s)"
   if [ -n "${TOPICS_SERVER_BUN_OPTIONS:-}" ]; then
     echo "[start-prod] server with BUN_OPTIONS='${TOPICS_SERVER_BUN_OPTIONS}' (from ~/.topics-server-env)"

@@ -19,6 +19,10 @@ sha=$(cat "$HOME/.topics/last-good-sha" 2>/dev/null)
 g cat-file -e "${sha:-x}^{commit}" 2>/dev/null || sha=$(g rev-parse -q --verify origin/main) || exit 1
 
 if [ -e "$TREE/.git" ]; then
+  # The links of the previous round go first: a SHA that tracks one of those
+  # paths would make the checkout refuse to overwrite it.
+  find "$TREE" -maxdepth 1 -type l -delete
+  rm -f "$TREE/client/node_modules" 2>/dev/null
   git -C "$TREE" checkout -q --detach "$sha" 2>/dev/null || exit 1
 else
   mkdir -p "$(dirname "$TREE")"

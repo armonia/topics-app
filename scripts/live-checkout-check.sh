@@ -73,7 +73,14 @@ fi
 echo "$msg"
 # The alarm: the log line (read by the Punto), a Topics notification when the
 # server answers, and a macOS banner. Each is best effort; the exit code is not.
+# The same alarm at most once an hour (the periodic check runs every 10 minutes).
+stamp="$HOME/.topics/live-checkout-alarm"
+last=$(cat "$stamp" 2>/dev/null)
+if [ "${last#* }" = "$msg" ] && [ $(( $(date +%s) - ${last%% *} )) -lt "${ALARM_REPEAT_S:-3600}" ]; then
+  TOPICS_GATE_NO_NOTIFY=1
+fi
 if [ -z "${TOPICS_GATE_NO_NOTIFY:-}" ]; then
+  mkdir -p "$HOME/.topics" 2>/dev/null && echo "$(date +%s) $msg" > "$stamp"
   mkdir -p "$HOME/.topics/logs" 2>/dev/null
   echo "== $(date '+%F %T') production refused: $msg" >> "$HOME/.topics/logs/live-checkout-refused.log" 2>/dev/null
   body=$(printf '{"title":"Topics: produzione fuori da main","body":%s,"dedupeKey":"live-checkout-%s"}' "$(printf '%s' "$msg" | sed 's/\\/\\\\/g; s/"/\\"/g; s/^/"/; s/$/"/')" "$(date +%Y%m%d%H)")
