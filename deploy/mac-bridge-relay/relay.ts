@@ -23,6 +23,9 @@ import type { ServerWebSocket } from "bun";
 const MAX_BODY = 64 * 1024;
 const CALL_TIMEOUT_MS = 20_000;
 const RATE_PER_MINUTE = 60;
+/** Asks in flight at once, all keys together: random keys must not flood the Mac. */
+const MAX_PENDING = 50;
+const MAX_TRACKED_KEYS = 5_000;
 
 const TOOL = {
   name: "read_file",
@@ -58,6 +61,10 @@ export function createRelayServer(opts: {
 
   function rateOk(key: string): boolean {
     const t = now();
+    if (hits.size > MAX_TRACKED_KEYS) {
+      for (const [k, v] of hits) if (v.every((x) => t - x >= 60_000)) hits.delete(k);
+      if (hits.size > MAX_TRACKED_KEYS) return false;
+    }
     const recent = (hits.get(key) ?? []).filter((x) => t - x < 60_000);
     recent.push(t);
     hits.set(key, recent);
@@ -66,6 +73,7 @@ export function createRelayServer(opts: {
 
   function askMac(key: string, tool: string, args: unknown): Promise<{ status: number; body: string }> {
     if (!mac) return Promise.resolve({ status: 503, body: "the Mac is not connected" });
+    if (pending.size >= MAX_PENDING) return Promise.resolve({ status: 429, body: "too many asks in flight" });
     const id = crypto.randomUUID();
     return new Promise((resolve) => {
       const timer = setTimeout(() => { pending.delete(id); resolve({ status: 504, body: "the Mac did not answer" }); }, CALL_TIMEOUT_MS);
@@ -77,6 +85,8 @@ export function createRelayServer(opts: {
   const server = Bun.serve({
     port: opts.port ?? 0,
     hostname: opts.hostname ?? "127.0.0.1",
+    // The cap holds for chunked bodies too, which carry no content-length.
+    maxRequestBodySize: MAX_BODY,
     async fetch(req, srv) {
       const url = new URL(req.url);
       if (off()) {
@@ -99,6 +109,7 @@ export function createRelayServer(opts: {
       if (raw.length > MAX_BODY) return new Response("body too large", { status: 413 });
       let msg: { id?: unknown; method?: string; params?: { name?: string; arguments?: unknown } };
       try { msg = JSON.parse(raw); } catch { return rpcError(null, -32700, "parse error", 400); }
+      if (!msg || typeof msg !== "object" || Array.isArray(msg)) return rpcError(null, -32600, "invalid request", 400);
       switch (msg.method) {
         case "initialize":
           return rpc(msg.id, { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "mac-bridge", version: "1" } });
