@@ -8,6 +8,7 @@ import { type Task } from "../task-shapes";
 import { markTargetNotificationsSeen } from "../../db/notification-log";
 import { WORKFLOW_COLUMNS } from "../../../shared/workflow";
 import { parseAskClass, SYSTEM_ASK_CLASS } from "../../../shared/ask-class";
+import { openReviewThread } from "../review-discord-thread";
 import { liveAgentCount } from "../agent-census";
 import { agentWaitWindowMinutes } from "../../../shared/agent-wait-cap";
 import { PARKED_CHILDREN_CANDIDATES_SQL, PARKED_IN_SERIES_SQL, UNOWNED_BACKLOG_SQL, QUEUED_ROOT_BOARDS_SQL } from "../../lib/task-timer-reads";
@@ -925,6 +926,16 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
       // Hand-off into review without an explicit preview: promote the
       // delivery comment's evidence (comment-first delivery order).
       if (patch.status === "review") promoteReviewPreview(taskId);
+      // A real question for the person and no channel yet: open its Discord thread (off unless configured).
+      if (patch.status === "review" && !row.parent_task_id && humanAsk && !askFromFallback) {
+        const latest = getTaskRow(taskId);
+        if (latest) {
+          void openReviewThread(db, {
+            id: taskId, text: latest.text, projectId: latest.project_id ?? null, humanAsk,
+            channelTopicId: latest.channel_topic_id ?? null, previewImage: latest.preview_image ?? null,
+          });
+        }
+      }
       // Anteprima messa a mano: nessun gate (l'agente ha SCELTO quel file, e un
       // rifiuto qui sarebbe il quarto cancello di review che non vogliamo) —
       // ma il riciclo di un'evidenza altrui va almeno detto.
