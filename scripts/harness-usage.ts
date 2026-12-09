@@ -13,7 +13,7 @@
  *     something different (the action was blocked or corrected), or a context
  *     hook was followed by the action it asked for;
  *   - noise: it fired and changed nothing (failed to run, a non-blocking
- *     error, a nudge nobody followed, a block the agent retried unchanged);
+ *     error, a nudge nobody followed, a block the agent repeated unchanged);
  *   - never fired: declared in a settings file, zero events in the window.
  *
  * Instruction files cannot be blocked, so they get a load count, their size and
@@ -145,19 +145,19 @@ export function buildReport(opts: {
 }): UsageReport {
   const days = opts.days ?? 30;
   const since = (opts.now ?? Date.now()) - days * 86_400_000;
-  const tallies = new Map<string, Tally>();
+  const counters = new Map<string, Tally>();
   const tally = (id: string, event: string): Tally => {
-    let t = tallies.get(id);
+    let t = counters.get(id);
     if (!t) {
       t = { event, fired: 0, stopped: 0, noise: 0, stoppedEx: [], noiseEx: [] };
-      tallies.set(id, t);
+      counters.set(id, t);
     }
     return t;
   };
   for (const hook of (opts.settingsFiles ?? []).flatMap(declaredHooks)) tally(hook.command, hook.event);
 
-  const instrChars = new Map<string, number>();
-  const instrSessions = new Map<string, Set<string>>();
+  const instructionChars = new Map<string, number>();
+  const instructionSessions = new Map<string, Set<string>>();
   const blockTexts: string[] = [];
 
   const mark = (id: string, event: string, kind: "stopped" | "noise", ev: Evidence) => {
@@ -181,36 +181,36 @@ export function buildReport(opts: {
       const at = String(l.timestamp ?? "");
       const ts = Date.parse(at);
       if (!Number.isNaN(ts) && ts < since) continue;
-      const att = l.attachment as Record<string, unknown> | undefined;
+      const attachment = l.attachment as Record<string, unknown> | undefined;
 
-      if (att?.type === "instructions" && Array.isArray(att.files)) {
-        for (const f of att.files as Array<{ path: string; content?: string }>) {
+      if (attachment?.type === "instructions" && Array.isArray(attachment.files)) {
+        for (const f of attachment.files as Array<{ path: string; content?: string }>) {
           // every worktree of a project carries its own copy of the same file: count them as one
           const key = f.path.replace(/\/\.topics\/worktrees\/([^/]+)\/[^/]+\//, "/.topics/worktrees/$1/*/");
-          instrChars.set(key, f.content?.length ?? 0);
-          if (!instrSessions.has(key)) instrSessions.set(key, new Set());
-          instrSessions.get(key)?.add(session);
+          instructionChars.set(key, f.content?.length ?? 0);
+          if (!instructionSessions.has(key)) instructionSessions.set(key, new Set());
+          instructionSessions.get(key)?.add(session);
         }
       }
 
-      if (att?.type === "hook_success" || att?.type === "hook_non_blocking_error") {
-        const id = String(att.command ?? att.hookName);
-        const event = String(att.hookEvent ?? "");
-        const ev = { at, session, detail: String(att.stderr || att.stdout || "").slice(0, 200) };
-        const failed = att.type === "hook_non_blocking_error" || Number(att.exitCode) !== 0;
+      if (attachment?.type === "hook_success" || attachment?.type === "hook_non_blocking_error") {
+        const id = String(attachment.command ?? attachment.hookName);
+        const event = String(attachment.hookEvent ?? "");
+        const ev = { at, session, detail: String(attachment.stderr || attachment.stdout || "").slice(0, 200) };
+        const failed = attachment.type === "hook_non_blocking_error" || Number(attachment.exitCode) !== 0;
         if (failed) mark(id, event, "noise", ev);
         else tally(id, event).fired += 1;
       }
 
-      if (att?.type === "hook_additional_context") {
+      if (attachment?.type === "hook_additional_context") {
         const id = lines
           .slice(Math.max(0, i - 3), i + 1)
           .map((p) => (p.attachment as { command?: string } | undefined)?.command)
           .filter(Boolean)
           .pop();
         if (!id) continue;
-        const event = String(att.hookEvent ?? "");
-        const text = (Array.isArray(att.content) ? att.content.join(" ") : String(att.content ?? "")).slice(0, 200);
+        const event = String(attachment.hookEvent ?? "");
+        const text = (Array.isArray(attachment.content) ? attachment.content.join(" ") : String(attachment.content ?? "")).slice(0, 200);
         // the nudge counted as a firing above; it only counts as stopped when the agent then acted on it
         const next = lines.slice(i + 1, i + 12).flatMap(toolUses)[0];
         const followed = Boolean(next && /spawn_agent|delegate|Agent/.test(next.name));
@@ -244,15 +244,15 @@ export function buildReport(opts: {
           .flatMap(toolUses)
           .pop();
         const next = lines.slice(i + 1, i + 15).flatMap(toolUses)[0];
-        const retried = Boolean(blockedUse && next && next.name === blockedUse.name && next.input === blockedUse.input);
+        const repeated = Boolean(blockedUse && next && next.name === blockedUse.name && next.input === blockedUse.input);
         const ev = { at, session, detail: message.slice(0, 200) };
         blockTexts.push(message);
-        mark(command, label.split(":")[0], retried ? "noise" : "stopped", ev);
+        mark(command, label.split(":")[0], repeated ? "noise" : "stopped", ev);
       }
     }
   }
 
-  const hooks: HookReport[] = [...tallies.entries()].map(([id, t]) => {
+  const hooks: HookReport[] = [...counters.entries()].map(([id, t]) => {
     const verdict: Verdict = t.fired === 0 ? "never_fired" : t.stopped > 0 ? "stopped" : "noise";
     return {
       id,
@@ -265,7 +265,7 @@ export function buildReport(opts: {
     };
   });
 
-  const instructions: InstructionReport[] = [...instrSessions.entries()].map(([path, sessions]) => {
+  const instructions: InstructionReport[] = [...instructionSessions.entries()].map(([path, sessions]) => {
     const body = existsSync(path) ? readFileSync(path, "utf8") : "";
     const quotedLines = body
       .split("\n")
@@ -276,7 +276,7 @@ export function buildReport(opts: {
       .map((line) => line.slice(0, 160));
     return {
       path,
-      chars: instrChars.get(path) ?? 0,
+      chars: instructionChars.get(path) ?? 0,
       sessionsLoaded: sessions.size,
       quotedLines,
       verdict: quotedLines.length > 0 ? "quoted_by_block" : "no_harm_attributable",
@@ -345,7 +345,7 @@ export function renderMarkdown(report: UsageReport): string {
   const proposals = report.hooks
     .filter((h) => h.verdict !== "stopped")
     .map((h) => `- \`${h.id.slice(0, 100)}\`: ${h.fired} firings\n${h.examples.map((e) => `  - ${e.at} ${e.session}: ${e.detail}`).join("\n") || "  - (no events)"}`);
-  const instr = report.instructions.map(
+  const instruction = report.instructions.map(
     (r) => `| ${r.path} | ${r.chars} | ${r.sessionsLoaded} | ${r.quotedLines.length} | ${r.verdict} |`,
   );
   return [
@@ -359,7 +359,7 @@ export function renderMarkdown(report: UsageReport): string {
     "## Instruction files",
     "| file | chars | sessions | quoted lines | verdict |",
     "|---|---|---|---|---|",
-    ...instr,
+    ...instruction,
     "",
     "## Proposed cuts (hooks that never stopped harm)",
     ...proposals,
