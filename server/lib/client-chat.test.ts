@@ -43,7 +43,7 @@ afterEach(() => {
 describe("isClientChat", () => {
   it("CLIENT_A and Studio chats are clients by channel/thread ids, an internal chat is not", () => {
     setHubBudgetSnapshotForTests(parseHubBudgets({ projects: {
-      client-a: { client: true, match: ["1577800000000000001", "1577800000000000002"] },
+      clientA: { client: true, match: ["1577800000000000001", "1577800000000000002"] },
       studio: { client: true, match: ["1577500000000000002"] },
     } }, null));
     const path = mapFile();
@@ -55,7 +55,7 @@ describe("isClientChat", () => {
   });
 
   it("the session key carrying a client's match counts", () => {
-    setHubBudgetSnapshotForTests(parseHubBudgets({ projects: { client-a: { client: true, match: ["client-a-defense"] } } }, null));
+    setHubBudgetSnapshotForTests(parseHubBudgets({ projects: { clientA: { client: true, match: ["client-a-defense"] } } }, null));
     expect(isClientChat({ sessionKey: "discord:default:client-a-defense:7", projectPath: HOME })).toBe(true);
     expect(isClientChat({ sessionKey: "discord:default:other:7", projectPath: HOME })).toBe(false);
   });
