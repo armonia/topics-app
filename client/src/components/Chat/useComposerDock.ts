@@ -258,6 +258,12 @@ export function useComposerDock({ topicId, paneRootRef, inputAreaRef, greetingRe
 
   // The draft's first send: the descent starts on the key.
   const descentRef = useRef<{ draftId: string; played: Animation[] } | null>(null);
+  // The descent fills forwards, and in WebKit a finished animation that still
+  // fills stays in the document timeline for good, with the element it holds.
+  // Never cancelled, each promoted draft kept its greeting in memory after the
+  // greeting left, and a pane closed mid-descent kept its composer. So the fade
+  // is held only while the greeting lingers, and the rest goes on unmount.
+  const heldFadesRef = useRef<Animation[]>([]);
   const startDescent = useCallback(() => {
     const area = inputAreaRef.current;
     const offset = offsetRef.current;
@@ -281,11 +287,31 @@ export function useComposerDock({ topicId, paneRootRef, inputAreaRef, greetingRe
     if (topicIdRef.current !== d.draftId) {
       const slide = d.played.find((a) => a.effect instanceof KeyframeEffect && a.effect.target === inputAreaRef.current);
       if (slide) void slide.finished.then(() => slide.cancel(), () => {});
+      for (const a of d.played) {
+        if (a === slide) continue;
+        const target = a.effect instanceof KeyframeEffect ? a.effect.target : null;
+        if (target?.isConnected) heldFadesRef.current.push(a);
+        else a.cancel();
+      }
       return;
     }
     cancelDescent(d.draftId);
     for (const a of d.played) a.cancel();
   }, [inputAreaRef]);
+
+  // Let go in the layout phase of the commit that removed the greeting, before
+  // the paint: a fade cancelled while its target is still drawn would show it.
+  useLayoutEffect(() => {
+    if (showGreeting) return;
+    for (const a of heldFadesRef.current) a.cancel();
+    heldFadesRef.current = [];
+  }, [showGreeting]);
+  useLayoutEffect(() => () => {
+    for (const a of heldFadesRef.current) a.cancel();
+    heldFadesRef.current = [];
+    for (const a of descentRef.current?.played ?? []) a.cancel();
+    descentRef.current = null;
+  }, []);
 
   // A NEW chat is born to be written in: focusing its field steals nothing, an
   // empty chat has nothing else the user could have focused on purpose.
