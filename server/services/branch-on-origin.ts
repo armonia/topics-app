@@ -86,7 +86,7 @@ export async function ensureBranchOnOrigin(
 
 /**
  * What the push-guard said, when it is the one that refused. Two shapes:
- * the real one (a `[push-guard] <remote> ... push fermato, N dati` header, then
+ * the real one (a `[push-guard] <remote> ... push fermato, N dati` header, then // allow-italian: quotes the guard wording
  * one `<sha>  <file>:<line>  <kind>` row per finding, then a how-to-fix tail)
  * and the older `✗ ... pubblicherebbe` one. The header and the rows are kept,
  * the tail (rewrite hint, bypass switch) is dropped. `null` = the refusal came
