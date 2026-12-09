@@ -1273,7 +1273,7 @@ export function ChatInput({
     <>
       {/* Status banners (outside floating card) */}
       <ProjectPauseStrip projectPath={topic.projectPath} surface="chat" />
-      <WeeklyBudgetStrip projectPath={topic.projectPath} surface="chat" />
+      <WeeklyBudgetStrip projectPath={topic.projectPath} sessionKey={isDraftTopic ? null : topic.sessionKey} surface="chat" />
       {isCallActive && (
         <div className={`${CHAT_STRIP} bg-gradient-to-r from-green-500/20 to-blue-500/20 border border-green-500/30 px-3 py-2 flex items-center gap-3 flex-shrink-0`}>
           <div className={`w-3 h-3 rounded-full ${
@@ -1494,7 +1494,11 @@ export function ChatInput({
         // una somma: dove la safe-area è più stretta del margine (o è zero, cioè
         // ovunque tranne un iPhone) resta il margine di sempre, e la riga non
         // cambia niente per nessun altro.
-        style={{ maxWidth: '100%', marginBottom: 'max(var(--composer-gap), env(safe-area-inset-bottom, 0px))' }}
+        // UNDER THE PHONE'S BOTTOM BAR THE BAND IS ALREADY PAID (09/12): the bar
+        // covers the home indicator and the pane reserves its height, so adding
+        // the 34 again left that much dead space between the composer and the
+        // bar. Only the part of the band the bar does not cover still counts.
+        style={{ maxWidth: '100%', marginBottom: 'max(var(--composer-gap), calc(env(safe-area-inset-bottom, 0px) - var(--mobile-chrome-h, 0px)))' }}
       >
         {isRecording ? (
           <div className={`${COMPOSER_CARD} flex gap-2 items-center p-3`}>

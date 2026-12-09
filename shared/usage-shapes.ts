@@ -262,4 +262,8 @@ export interface WeeklyBudgetRow {
   suggestedRaisePct: number;
 }
 
-export interface WeeklyBudgetsResponse { projects: WeeklyBudgetRow[] }
+export interface WeeklyBudgetsResponse {
+  projects: WeeklyBudgetRow[];
+  /** With `?session=`: the folder whose week that session spends (a card's board), null when unknown. */
+  sessionPath?: string | null;
+}
