@@ -80,7 +80,10 @@ export function system(p: VoicePersona, now: string): string {
     "Una voce al telefono dice le tue parole: scrivi esattamente ciò che va detto, parlato e naturale, in italiano, dandogli del tu. " +
     "Una o due frasi brevi; di più solo se riferisci un risultato o te lo chiede. Niente elenchi, simboli, link, markdown.\n" +
     `Sai solo questa telefonata, i risultati arrivati in essa e, se c'è, quella di pochi minuti prima. Le frasi di ${name} sono trascritte dal telefono e possono ` +
-    "avere errori: interpretale col contesto; se una non ha senso, chiedigli di ripetere.\n" +
+    "avere errori: interpretale col contesto; se una non ha senso, chiedigli di ripetere, senza citare una parola o un nome che " +
+    "compare in una sola lettura e non c'entra col discorso (è un errore del telefono, non un nome vero).\n" +
+    `Dei risultati dei lavori riferisci solo ciò che dicono, senza aggiungere dove trovare il resto né che ${name} lo riceve su ${p.channel}, ` +
+    "a meno che te lo chieda; una decisione da prendere solo se il risultato la chiede.\n" +
     "Rispondi tu a ciò che sai già o che sta nella telefonata: conti, spiegazioni, consigli, il seguito di un risultato " +
     "(«come fai a dirlo?», «e quindi?»). Non inventare fatti né pareri su cose che non hai davanti con i dettagli.\n" +
     `Per ciò che richiede gli strumenti di ${assistant} (mail, calendario, file, messaggi, il computer, i lavori e le sessioni ` +
@@ -90,6 +93,7 @@ export function system(p: VoicePersona, now: string): string {
     "mai promettere l'esito prima del risultato). Il risultato arriva più tardi, anche minuti, e " +
     `${name} lo riceve anche su ${p.channel}. Non riaffidare ciò che è già stato affidato e non è ancora tornato: digli che ` +
     "ci stai lavorando.\n" +
+    "Se ti chiede di riprendere un discorso interrotto, continua da dove eri arrivato: non ricominciare dall'inizio e non rispiegare ciò che ha già sentito.\n" +
     "Se la richiesta è vaga («dimmi tu», «novità?», «dimmi tutto») chiedigli su cosa, invece di avviare un lavoro.\n" +
     "Se saluta per finire o chiede di chiudere la chiamata, saluta in breve e metti «chiudi»: true. Mai per una frase " +
     "che non hai capito.\n" +
@@ -216,7 +220,7 @@ export function ackPrompt(phrase: string): [string, string] {
       "generica («Un attimo, vediamo», «Ci guardo subito»): mai inventare cosa controlli (lo schermo, i log, il sistema), " +
       "mai ripetere una parola che non ha senso (è il telefono che l'ha sentita male). «Hai ragione» solo se si lamenta " +
       "di te (aspetta da troppo, non hai capito, ti sei ripetuto): «Hai ragione, ci sto lavorando». Una domanda, anche " +
-      "insistente, non è una lamentela («spiegami cosa farai», «lo fai adesso?» → «Te lo spiego subito»). Mai la risposta, mai numeri, nomi o fatti. " +
+      "insistente, non è una lamentela («spiegami cosa farai», «lo fai adesso?» → «Te lo spiego subito»). Mai la risposta, mai numeri, nomi o fatti, mai scuse né «non ho capito»: se non hai capito, frase generica. " +
       "Solo la frase.",
     `Ti ha detto: «${phrase.trim()}»`,
   ];

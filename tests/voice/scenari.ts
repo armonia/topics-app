@@ -18,6 +18,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { addedWords, contradiction, repeatedChunk, thoughtLeak } from "./checks";
 
 type Json = Record<string, any>;
 type Ev = { t: number; event: string; data: Json };
@@ -259,6 +260,8 @@ async function playScenario(sc: Json, round: number): Promise<Json> {
     return { id, giro: round, passi: [{ falliti: ["non saluta"], eventi: r.events.map((e) => ({ s: Math.round(e.t - s0) / 1000, evento: e.event, dati: e.data })) }] };
   }
   let closed = false;
+  // what the agent reported so far: the only source of what the assistant may say about results
+  let reported = "";
   // where the previous step began: the step that barges in reads the answer from there
   let prevStart = s0;
   for (const p of sc.passi as Json[]) {
@@ -267,6 +270,7 @@ async function playScenario(sc: Json, round: number): Promise<Json> {
       continue;
     }
     const handedBefore = r.handed.length;
+    for (const k of ["risultato", "risultato_durante"]) if (typeof p[k] === "string") reported += ` ${p[k]}`;
     const s = now();
     const bargeFailed: string[] = [];
     const barges = typeof p.interrompe_dopo_ms === "number" || typeof p.interrompe_dopo_voce_ms === "number";
@@ -450,6 +454,9 @@ async function playScenario(sc: Json, round: number): Promise<Json> {
     if (p.breve === true && [...said].length > 350) failed.push(`troppo lungo: ${[...said].length} caratteri detti`);
     // while the agent works only the mouth talks, which makes no turns: there the step said is enough
     if (said.trim() === "" && !closes && p.lavora === undefined && p.non_aspetta !== true) failed.push("non ha risposto");
+    // the words said: no thought, no English, no piece twice in a row, nothing added to the result, no quick voice against the answer
+    failed.push(...thoughtLeak(said), ...repeatedChunk(said), ...contradiction([...ev.filter((e) => e.event === "voce_veloce_detta").map((e) => String(e.data.frase ?? "")), said]));
+    if (reported.trim() !== "") failed.push(...addedWords(said, `${reported} ${heard}`));
     closed = closes;
     played.push({
       passo: p,

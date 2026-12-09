@@ -20,7 +20,7 @@ import { joinSamples } from "./audio/pcm";
 import { clampSpeed, echoOf, heardWrong } from "./audio/natural";
 import { asksToLeave, namesAssistant, repeatedQuestion } from "./prompts";
 import { CallAudio } from "./call-audio";
-import { CLOCK_MS, FOLLOW_UP, onlyGreeting, onlyListening, MUSIC_HOLD, PROGRESS_EVERY, PROGRESS_FROM, ms, type CallOutcome, type WhisperResult } from "./call-rules";
+import { CLOCK_MS, FOLLOW_UP, ackFits, onlyGreeting, onlyListening, MUSIC_HOLD, PROGRESS_EVERY, PROGRESS_FROM, ms, spokenText, type CallOutcome, type WhisperResult } from "./call-rules";
 
 export * from "./call-rules";
 
@@ -157,6 +157,7 @@ export class Call extends CallAudio {
         this.heard = "";
         this.prevSaid = this.said;
         this.said = "";
+        this.rawSaid = "";
         this.anchored = false;
         return;
       }
@@ -182,7 +183,8 @@ export class Call extends CallAudio {
         return;
       }
       case "said": {
-        this.said += e.text;
+        this.rawSaid += e.text;
+        this.said = spokenText(this.rawSaid);
         if (!this.textTurn) this.anchor();
         this.tryHint();
         return;
@@ -525,7 +527,8 @@ export class Call extends CallAudio {
   protected onQuick(round: number, line: string | null, took: number): void {
     if (this.ended) return;
     this.deps.log("voce_veloce", { ms: ms(took), frase: line });
-    if (line) this.ackLine = { round, line };
+    if (line && this.asking?.round === round && ackFits(line, this.asking.phrase)) this.ackLine = { round, line };
+    else if (line) this.deps.log("voce_veloce_scartata", { frase: line });
   }
 
   protected onProgressLine(line: string | null): void {
