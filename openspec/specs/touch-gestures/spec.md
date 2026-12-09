@@ -211,7 +211,10 @@ vibrazione mancata non è un motivo per non premere un bottone.
 Il raggio dello schermo SHALL essere DEDOTTO dalla fascia sicura quando non è
 dichiarato, e SHALL essere ZERO dove la fascia non c'è: uno schermo squadrato non
 ha un arco da seguire. Un raggio DICHIARATO SHALL battere la stima; uno dichiarato
-non valido NO.
+non valido NO. Quando la misura dello schermo in verticale nomina un modello di
+iPhone noto, il raggio SHALL essere quello vero del modello (16 Pro: 62) e non la
+stima dalla fascia, in tutte e due le orientazioni; una misura non nota SHALL
+tenere la stima.
 
 L'alzata dovuta all'arco SHALL essere massima sul bordo e nulla alla fine
 dell'arco, SHALL essere MONOTONA con la distanza dal bordo, e a metà raggio SHALL
