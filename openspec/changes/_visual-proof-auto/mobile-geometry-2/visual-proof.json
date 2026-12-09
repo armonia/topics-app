@@ -1,0 +1,5 @@
+[
+  {"component": "client/src/components/Project/ProjectSidebar.tsx", "widths": {"375": "geometry-375.jpg", "768": "geometry-768.jpg", "1440": "geometry-1440.jpg", "3440": "geometry-3440.jpg"}, "reference": "geometry-1440.jpg"},
+  {"component": "client/src/components/Chat/ChatInput.tsx", "widths": {"375": "geometry-375.jpg", "768": "geometry-768.jpg", "1440": "geometry-1440.jpg", "3440": "geometry-3440.jpg"}, "reference": "geometry-1440.jpg"},
+  {"component": "client/src/components/Sidebar/MobileChromeBar.tsx", "widths": {"375": "geometry-375.jpg", "768": "geometry-768.jpg", "1440": "geometry-1440.jpg", "3440": "geometry-3440.jpg"}, "reference": "geometry-1440.jpg"}
+]
