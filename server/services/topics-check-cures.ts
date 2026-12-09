@@ -28,6 +28,8 @@ const INVESTIGATION_KEY = "topics-check:";
 const UNKNOWN_CURE_AUTHOR = "topics-check";
 /** Fresh shots an "unknown" card gets before it is parked for a human to look at it. */
 export const UNKNOWN_RETRY_CAP = 2;
+/** Opening of the note the attempts cure leaves; the retry count reads it back. */
+const ATTEMPTS_NOTE = "Tentativi azzerati"; // allow-italian: board comment
 
 export interface CureDeps {
   db: Database;
@@ -125,6 +127,11 @@ export function createCures(deps: CureDeps) {
     (db.query("SELECT COUNT(*) AS n FROM task_comments WHERE task_id = ? AND author = ? AND content LIKE 'Rimessa in coda%' AND created_at > ?")
       .get(taskId, UNKNOWN_CURE_AUTHOR, personReopenedAt(taskId) ?? "") as { n: number }).n;
 
+  /** How many times this cure already restarted the card's retry budget since a person last requeued it. */
+  const attemptRetries = (taskId: string): number =>
+    (db.query("SELECT COUNT(*) AS n FROM task_comments WHERE task_id = ? AND author = ? AND content LIKE ? AND created_at > ?")
+      .get(taskId, UNKNOWN_CURE_AUTHOR, `${ATTEMPTS_NOTE}%`, personReopenedAt(taskId) ?? "") as { n: number }).n;
+
   /** The card as the database has it now; null when it is gone or archived. */
   function read(taskId: string): CardState | null {
     const task = svc.get(taskId)?.task;
@@ -183,6 +190,21 @@ export function createCures(deps: CureDeps) {
         const freed = svc.update({ taskId: task.id, actor: "agent", by: "topics-check", patch: { parentTaskId: null } });
         deps.emit(freed);
         note(task.id, "Il genitore non è più al lavoro: questo passo diventa una card a sé, così la coda lo prende."); // allow-italian: board comment
+        return true;
+      }
+      case "attempts": {
+        // The retry budget ran out while the card sat in `todo`: nobody re-queues it, so the budget restarts from
+        // zero. Bounded like "unknown": a card that burns the budget again and again is left to an investigation.
+        if (task.status !== "todo" || runOpen || bound || waitingOnSomeoneElse || task.blockedByTaskId) return false;
+        const tries = attemptRetries(task.id);
+        if (tries >= UNKNOWN_RETRY_CAP) return false;
+        db.query("UPDATE tasks SET dispatch_attempts = 0, dispatch_deferred_until = NULL, dispatch_error = NULL WHERE id = ? AND status = 'todo'").run(task.id);
+        const fresh = svc.get(task.id)?.task;
+        if (fresh) deps.emit(fresh);
+        svc.addComment({
+          taskId: task.id, author: UNKNOWN_CURE_AUTHOR, kind: "service",
+          content: `${ATTEMPTS_NOTE} (giro ${tries + 1} di ${UNKNOWN_RETRY_CAP}): i tentativi erano esauriti, riparte da zero.`, // allow-italian: board comment
+        });
         return true;
       }
       // "chain-parked" has no cure of its own here: `deriveQueueReason` (shared/board.ts) only reports a card's

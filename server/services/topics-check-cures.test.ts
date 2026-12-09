@@ -761,3 +761,18 @@ describe("the investigation card goes through the automation gate", () => {
     expect(row.fingerprint).toStartWith("topics-check:");
   });
 });
+
+describe("attempts: the retry budget restarts, twice, then an investigation", () => {
+  test("a todo card with spent attempts gets its budget back and a note", () => {
+    const h = setup(); h.card("a");
+    h.db.query("UPDATE tasks SET dispatch_attempts = 2 WHERE id = 'a'").run();
+    expect(h.cures.run(sample([stuck("a", "attempts")]), T, OFF)).toEqual([{ key: "attempts:a", outcome: "cured" }]);
+    expect(h.db.query("SELECT dispatch_attempts AS n FROM tasks WHERE id = 'a'").get()).toEqual({ n: 0 });
+    expect(h.lines("a").join(" ")).toContain("giro 1 di 2");
+  });
+  test("after the cap of restarts the cure gives up and opens an investigation", () => {
+    const h = setup(); h.card("a");
+    for (let i = 0; i < UNKNOWN_RETRY_CAP; i++) h.svc.addComment({ taskId: "a", author: "topics-check", content: `Tentativi azzerati (giro ${i + 1})` });
+    expect(h.cures.run(sample([stuck("a", "attempts")]), T, ON_BOARD)[0]!.outcome).toBe("investigated");
+  });
+});
