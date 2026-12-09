@@ -238,12 +238,12 @@ export function harness(nodeOverrides: NodeFakeOptions = {}, depOverrides: Parti
      */
     restart: () => { dispatcher.shutdown(); return createTaskDispatcher(deps); },
     /** A todo that names the node: the only difference from any other card. */
-    seed: (id: string = TASK) => {
+    seed: (id: string = TASK, description = 'con il ramo') => {
       const ts = new Date(now).toISOString();
       db.run(
         `INSERT INTO tasks (id, project_id, text, description, status, created_at, updated_at, dispatch_attempts, machine_id)
-         VALUES (?, ?, 'porta a casa la corsia remota', 'con il ramo', 'todo', ?, ?, 0, ?)`,
-        [id, PID, ts, ts, MACHINE],
+         VALUES (?, ?, 'porta a casa la corsia remota', ?, 'todo', ?, ?, 0, ?)`,
+        [id, PID, description, ts, ts, MACHINE],
       );
     },
   };
