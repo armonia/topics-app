@@ -239,7 +239,10 @@ function ProjectCard({
  * step on all four sides (26/11). Inside the closed card it is one step down.
  */
 function railBoxClass(compact: boolean, active: boolean): string {
-  return `relative ${compact ? 'w-6 h-6 md:w-5 md:h-5 rounded-md flex items-center justify-center transition-colors flex-shrink-0' : `${TAB_BUTTON} ${TAB_BUTTON_SQUARE}`} edge-lit ${
+  // ON THE PHONE THE BOX IS THE TITLE ROW'S OWN 36, the sidebar toggle's
+  // (09/12): a 44 box in the 40 row was cut at the top and bottom by its
+  // `overflow-hidden`. The finger keeps its 44 through `tap-expand`.
+  return `relative ${compact ? 'w-6 h-6 md:w-5 md:h-5 rounded-md flex items-center justify-center transition-colors flex-shrink-0' : `${TAB_BUTTON} ${TAB_BUTTON_SQUARE} max-md:w-9 max-md:h-9 max-md:min-w-9 tap-expand`} edge-lit ${
     active ? 'text-primary bg-primary/10' : `${RAISED_CONTROL} text-app-text`
   }`;
 }
@@ -300,7 +303,7 @@ function RailButton({
           un cerchio chiaro attorno a un numero colorato è una terza cosa che non
           dice niente. */}
       {badge !== null && badge > 0 && (
-        <span className={`absolute -bottom-1 -right-1 min-w-3.75 h-3.75 px-0.75 flex items-center justify-center rounded-full text-mini font-bold leading-none tabular-nums ${toneClass}`}>
+        <span className={`absolute -bottom-1 -right-1 max-md:-bottom-0.5 max-md:-right-0.5 min-w-3.75 h-3.75 px-0.75 flex items-center justify-center rounded-full text-mini font-bold leading-none tabular-nums ${toneClass}`}>
           {badge > 99 ? '99+' : badge}
         </span>
       )}
