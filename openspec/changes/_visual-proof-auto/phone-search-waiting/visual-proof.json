@@ -1,0 +1,7 @@
+[
+  {
+    "component": "client/src/ui/primitives/States.tsx",
+    "widths": { "375": "proof.svg", "768": "proof.svg", "1440": "proof.svg", "3440": "proof.svg" },
+    "reference": "ErrorState itself is unchanged. The new RetryBoundary wraps a region and, when it fails to render, shows the existing ErrorState with a primary Retry button and the error in the details box instead of a blank area. Same layout at every width, it is the ErrorState already in the ui kit."
+  }
+]
