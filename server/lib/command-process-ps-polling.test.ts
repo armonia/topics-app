@@ -65,3 +65,40 @@ test("a command that ends with no peers is seen to end within 1 second", async (
   expect(Date.now() - started).toBeLessThan(1000 + baseline * 3);
   expect(readFileSync(exitPath, "utf8").trim()).toBe("3");
 });
+
+// A refresher killed mid-scan leaves the shared lock behind; the next drains must not stall on it.
+test("a lock left by a dead refresher does not stall the next command", async () => {
+  const tmp = join(dir, "tmp3");
+  mkdirSync(tmp);
+  const uid = process.getuid?.() ?? 0;
+  const lock = join(tmp, `topics-ps-snapshot-${uid}.lock`);
+  mkdirSync(lock);
+  const gone = Bun.spawn(["true"], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+  await gone.exited;
+  writeFileSync(join(lock, "pid"), `${gone.pid}\n`);
+  const exitPath = join(dir, "after-dead-lock.exit");
+  const argv = commandArgv("exit 4", exitPath, join(dir, "after-dead-lock.stop"));
+  if (!argv) throw new Error("POSIX command shell is unavailable");
+  const started = Date.now();
+  const proc = Bun.spawn(argv, { stdin: "ignore", stdout: "ignore", stderr: "ignore", detached: true, env: { ...process.env, TMPDIR: tmp } });
+  live.push(proc);
+  await proc.exited;
+  expect(Date.now() - started).toBeLessThan(3000);
+  expect(readFileSync(exitPath, "utf8").trim()).toBe("4");
+});
+
+test("a lock with no owner written is taken over after a few ticks", async () => {
+  const tmp = join(dir, "tmp4");
+  mkdirSync(tmp);
+  const uid = process.getuid?.() ?? 0;
+  mkdirSync(join(tmp, `topics-ps-snapshot-${uid}.lock`));
+  const exitPath = join(dir, "after-blank-lock.exit");
+  const argv = commandArgv("exit 5", exitPath, join(dir, "after-blank-lock.stop"));
+  if (!argv) throw new Error("POSIX command shell is unavailable");
+  const started = Date.now();
+  const proc = Bun.spawn(argv, { stdin: "ignore", stdout: "ignore", stderr: "ignore", detached: true, env: { ...process.env, TMPDIR: tmp } });
+  live.push(proc);
+  await proc.exited;
+  expect(Date.now() - started).toBeLessThan(8000);
+  expect(readFileSync(exitPath, "utf8").trim()).toBe("5");
+}, 15_000);
