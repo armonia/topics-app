@@ -54,13 +54,13 @@ function Fold({ onSetter }: { onSetter: (set: (open: boolean) => void) => void }
   return createElement(DisclosureBody, { open, children: 'tool output' });
 }
 
-const savedRaf = globalThis.requestAnimationFrame;
+const savedFrameRequest = globalThis.requestAnimationFrame;
 beforeEach(() => {
   played.length = 0;
   globalThis.requestAnimationFrame = (() => 0) as unknown as typeof requestAnimationFrame;
 });
 afterEach(() => {
-  globalThis.requestAnimationFrame = savedRaf;
+  globalThis.requestAnimationFrame = savedFrameRequest;
 });
 
 function mountWithTrack(): Harness {
