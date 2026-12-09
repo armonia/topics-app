@@ -26,7 +26,7 @@ import type { Database } from "bun:sqlite";
 import { computeCalls, peopleUsage, personDetail, type Computed } from "../usage/person-usage";
 import { sharedProjectQuota, withLimits } from "../usage/project-quota";
 import { weeklyBudgetsRoute } from "./weekly-budgets";
-import { readCardActions } from "../usage/card-actions";
+import { backfillCardActions, readCardActions } from "../usage/card-actions";
 import type { ProjectQuotaResponse } from "../../shared/usage-shapes";
 import { claudeProjectsRoot, topSessions } from "../usage/top-sessions";
 import { sendToSession } from "../usage/top-sessions-send";
@@ -51,6 +51,8 @@ const PROJECT_TTL_MS = 60_000;
 
 /** One transcript scan is shared by every reader for a minute. */
 const TOP_SESSIONS_TTL_MS = 60_000;
+
+let cardActionsBackfilled = false;
 
 export function createUsageRouter(ctx: AppContext, deps: { waiting?: WaitingStore; topSessionsRoot?: string } = {}): RouteHandler {
   const { db, json } = ctx;
@@ -98,22 +100,25 @@ export function createUsageRouter(ctx: AppContext, deps: { waiting?: WaitingStor
     }
 
     /**
+     * GET /api/usage/card-actions?since=<ms>: the register of card actions
+     * (usage/card-actions.ts). The usage hub links each to the coordination
+     * turn whose tool call names the card, and splits that turn's cost. The
+     * first read after a start fills the days before the register existed
+     * from the cards' comments (idempotent).
+     */
+    if (method === "GET" && pathname === "/api/usage/card-actions") {
+      const since = Number(url.searchParams.get("since")) || Date.now() - 7 * 86_400_000;
+      if (!cardActionsBackfilled) { cardActionsBackfilled = true; backfillCardActions(db, { sinceMs: since }); }
+      return json({ actions: readCardActions(db, since) });
+    }
+
+    /**
      * GET /api/usage/consumption: what each LIVE session costs, process by
      * process: the same answer the load screen of the PC reads, joined from the
      * existing sources (the fleet's process table, the native registry, the
      * transcripts, the card's counter) and written nowhere. It reads a cached
      * table (2 s), so it is safe to poll.
      */
-    /**
-     * GET /api/usage/card-actions?since=<ms>: the register of card actions
-     * (usage/card-actions.ts). The usage hub links each to the coordination
-     * turn whose tool call names the card, and splits that turn's cost.
-     */
-    if (method === "GET" && pathname === "/api/usage/card-actions") {
-      const since = Number(url.searchParams.get("since")) || Date.now() - 7 * 86_400_000;
-      return json({ actions: readCardActions(db, since) });
-    }
-
     if (method === "GET" && pathname === "/api/usage/consumption") {
       return json(await getSessionConsumption(ctx).read());
     }

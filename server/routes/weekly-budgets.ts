@@ -4,7 +4,10 @@
  * - `GET /api/usage/weekly-budgets`: every Topics project with the hub project
  *   it spends, its share of the Claude week and the cap in force (the hub's
  *   own, the default, or a raise until the end of the week). The selector shows
- *   "9% of 15%", the strip shows the three answers when `over`.
+ *   "9% of 15%", the strip shows the three answers when `over`. With
+ *   `?session=<key>` it also names `sessionPath`, the folder whose week that
+ *   session spends: a card's chat running in an agent home shows the strip of
+ *   its board's project (`usage/budget-attribution.ts`).
  * - `POST /api/usage/weekly-budgets/:project/continue | raise | leave`: the
  *   three answers to the brake. They act on the next gate, no restart.
  */
@@ -13,6 +16,7 @@ import {
   allowOnce, effectiveBudgetPct, hubBudgetProjects, hubProjectOfFolder, leaveStopped, raiseUntil,
   refreshHubProjectBudget, suggestedRaisePct, weekEndMs,
 } from "../usage/hub-project-budget";
+import { budgetFolderForSession } from "../usage/budget-attribution";
 import type { WeeklyBudgetRow, WeeklyBudgetsResponse } from "../../shared/usage-shapes";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -39,7 +43,9 @@ export function weeklyBudgetRows(db: Database, now: number = Date.now()): Weekly
 export async function weeklyBudgetsRoute(db: Database, req: Request, method: string, pathname: string): Promise<Response | null> {
   if (pathname === "/api/usage/weekly-budgets" && method === "GET") {
     await refreshHubProjectBudget();
+    const session = new URL(req.url).searchParams.get("session");
     const body: WeeklyBudgetsResponse = { projects: weeklyBudgetRows(db) };
+    if (session) body.sessionPath = budgetFolderForSession(db, session, null);
     return json(body);
   }
   const m = /^\/api\/usage\/weekly-budgets\/([^/]+)\/(continue|raise|leave)$/.exec(pathname);

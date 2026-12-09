@@ -156,23 +156,26 @@ export function hubBudgetProjects(now: number = Date.now()): HubBudgetedProject[
 
 // ---- The answers to the brake --------------------------------------------
 
-export interface BudgetOverride { raisedPct: number | null; raisedUntil: number | null; passOnce: number }
+export interface BudgetOverride { raisedPct: number | null; raisedUntil: number | null; passOnce: number; passUntil: number | null }
+
+/** How long a "continue this time" pass waits for the turn it answers: it is an answer to a refusal happening now. */
+export const PASS_TTL_MS = 60 * 60_000;
 
 function readOverride(db: Database | null | undefined, project: string): BudgetOverride | null {
   if (!db) return null;
   try {
-    const r = db.query("SELECT raised_pct, raised_until, pass_once FROM hub_budget_overrides WHERE project = ?").get(project) as
-      { raised_pct: number | null; raised_until: number | null; pass_once: number } | null;
-    return r ? { raisedPct: r.raised_pct, raisedUntil: r.raised_until, passOnce: r.pass_once } : null;
+    const r = db.query("SELECT raised_pct, raised_until, pass_once, pass_until FROM hub_budget_overrides WHERE project = ?").get(project) as
+      { raised_pct: number | null; raised_until: number | null; pass_once: number; pass_until: number | null } | null;
+    return r ? { raisedPct: r.raised_pct, raisedUntil: r.raised_until, passOnce: r.pass_once, passUntil: r.pass_until } : null;
   } catch { return null; }
 }
 
 function writeOverride(db: Database, project: string, o: BudgetOverride): void {
   db.run(
-    `INSERT INTO hub_budget_overrides (project, raised_pct, raised_until, pass_once, updated_at) VALUES (?, ?, ?, ?, ?)
+    `INSERT INTO hub_budget_overrides (project, raised_pct, raised_until, pass_once, pass_until, updated_at) VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT(project) DO UPDATE SET raised_pct = excluded.raised_pct, raised_until = excluded.raised_until,
-       pass_once = excluded.pass_once, updated_at = excluded.updated_at`,
-    [project, o.raisedPct, o.raisedUntil, o.passOnce, new Date().toISOString()],
+       pass_once = excluded.pass_once, pass_until = excluded.pass_until, updated_at = excluded.updated_at`,
+    [project, o.raisedPct, o.raisedUntil, o.passOnce, o.passUntil, new Date().toISOString()],
   );
 }
 
@@ -183,28 +186,32 @@ export function effectiveBudgetPct(db: Database | null | undefined, p: HubBudget
   return { pct: p.budgetPct, raisedUntil: null };
 }
 
-/** "Continue this time": the next refused turn of `project` passes, the ones after it do not. */
-export function allowOnce(db: Database, project: string): void {
-  const o = readOverride(db, project) ?? { raisedPct: null, raisedUntil: null, passOnce: 0 };
-  writeOverride(db, project, { ...o, passOnce: o.passOnce + 1 });
+/**
+ * "Continue this time": the next refused turn of `project` passes, the ones
+ * after it do not. The pass expires after {@link PASS_TTL_MS}; one still
+ * waiting is not stacked on, so repeated clicks never bank several turns.
+ */
+export function allowOnce(db: Database, project: string, now: number = Date.now()): void {
+  const o = readOverride(db, project) ?? { raisedPct: null, raisedUntil: null, passOnce: 0, passUntil: null };
+  writeOverride(db, project, { ...o, passOnce: 1, passUntil: now + PASS_TTL_MS });
 }
 
 /** "Raise the cap to `pct`% until the end of the week": expires by itself at `untilMs`. */
 export function raiseUntil(db: Database, project: string, pct: number, untilMs: number): void {
-  const o = readOverride(db, project) ?? { raisedPct: null, raisedUntil: null, passOnce: 0 };
+  const o = readOverride(db, project) ?? { raisedPct: null, raisedUntil: null, passOnce: 0, passUntil: null };
   writeOverride(db, project, { ...o, raisedPct: pct, raisedUntil: untilMs });
 }
 
 /** "Leave it stopped": drops any raise and pass, the cap holds. */
 export function leaveStopped(db: Database, project: string): void {
-  writeOverride(db, project, { raisedPct: null, raisedUntil: null, passOnce: 0 });
+  writeOverride(db, project, { raisedPct: null, raisedUntil: null, passOnce: 0, passUntil: null });
 }
 
-/** Consumes one "continue this time" pass of `project`; false when there is none. */
-export function takePass(db: Database | null | undefined, project: string): boolean {
+/** Consumes the "continue this time" pass of `project`; false when there is none or it expired. */
+export function takePass(db: Database | null | undefined, project: string, now: number = Date.now()): boolean {
   if (!db) return false;
   try {
-    const r = db.query("UPDATE hub_budget_overrides SET pass_once = pass_once - 1 WHERE project = ? AND pass_once > 0 RETURNING pass_once").get(project);
+    const r = db.query("UPDATE hub_budget_overrides SET pass_once = pass_once - 1 WHERE project = ? AND pass_once > 0 AND pass_until > ? RETURNING pass_once").get(project, now);
     return !!r;
   } catch { return false; }
 }
@@ -240,16 +247,23 @@ export function weeklyBudgetOverrun(folder: string | null | undefined, now: numb
 /** The suggested raise: the next step of 5 above the share already used. */
 export const suggestedRaisePct = (p: HubBudgetedProject): number => Math.min(100, Math.ceil((Math.max(p.claudePct, p.budgetPct) + 5) / 5) * 5);
 
-/** The refusal, with the three answers a person (or the agent relaying it) can give right away. */
+/**
+ * The refusal an agent reads. It names the three answers but carries no way to
+ * give them: they belong to a person (the strip in the chat and on the board,
+ * the hub), so an agent cannot lift its own brake by calling an endpoint
+ * quoted back to it. It also states the perimeter: only automatic launches of
+ * this project stop; a person's turns, comments and status changes do not.
+ */
 export function weeklyBudgetRefusal(p: HubBudgetedProject): string {
-  const name = encodeURIComponent(p.name);
   const raise = suggestedRaisePct(p);
   return [
     `In pausa: il progetto ${p.name} ha superato il suo budget settimanale (${p.claudePct}% della settimana, budget ${p.budgetPct}%).`,
-    "Tre risposte, valgono subito:",
-    `- Prosegui questa volta: POST /api/usage/weekly-budgets/${name}/continue`,
-    `- Alza il tetto a ${raise}% fino a fine settimana: POST /api/usage/weekly-budgets/${name}/raise {"pct":${raise}}`,
-    `- Lascia fermo: POST /api/usage/weekly-budgets/${name}/leave`,
+    "Si fermano solo i nuovi sottoagenti e i messaggi ai sottoagenti di questo progetto; i turni di una persona, i commenti e i cambi di stato restano liberi.",
+    "Decide una persona, dalla striscia nella chat o sulla bacheca, o dall'hub dei consumi:",
+    "- Prosegui questa volta (vale per un solo turno, entro un'ora)",
+    `- Alza il tetto a ${raise}% fino a fine settimana (poi torna da solo al tetto di prima)`,
+    "- Lascia fermo",
+    "Riferisci queste tre scelte a chi ti segue, senza provare a sbloccarti da solo.",
   ].join("\n");
 }
 

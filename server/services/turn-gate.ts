@@ -72,7 +72,7 @@ export function turnGate(
   if (WEEKLY_BUDGET_SOURCES.has(origin.source)) {
     const folder = budgetFolderForLaunch(db, opts.sessionKey, opts.folder ?? null, opts.targetFolder);
     const over = weeklyBudgetOverrun(folder, nowMs, db);
-    if (over && !takePass(db, over.name)) return { allowed: false, reason: "project-over-budget", message: weeklyBudgetRefusal(over) };
+    if (over && !takePass(db, over.name, nowMs)) return { allowed: false, reason: "project-over-budget", message: weeklyBudgetRefusal(over) };
   }
   return { allowed: true, reason: null };
 }

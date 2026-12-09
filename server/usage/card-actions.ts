@@ -2,8 +2,9 @@
  * WHICH PROJECT A COORDINATION TURN WORKS FOR: the register of card actions.
  *
  * The board serves many projects, but the sessions that drive it (a master in
- * jcode, the sentinel, the maintainer, a chat in ~/.claude/jarvis) run in a
- * folder that names none of them: the hub charged all of it to Jarvis (06/12).
+ * terminal, the sentinel, the maintainer, a chat in an agent home) run in a
+ * folder that names none of them: the hub charged all of it to the assistant's
+ * own project (06/12).
  * The fix splits a coordination turn among the projects of the cards it acts
  * on, and Topics is the one source of "which card, which project, what kind
  * of action": every card request through the API lands here.
@@ -53,16 +54,6 @@ export function classifyCardRequest(method: string, pathname: string): Classifie
   return null;
 }
 
-const ready = new WeakSet<Database>();
-function ensureTable(db: Database): void {
-  if (ready.has(db)) return;
-  db.run(`CREATE TABLE IF NOT EXISTS card_actions (
-    at INTEGER NOT NULL, task_id TEXT, project_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('write','read_one')),
-    UNIQUE (at, task_id, project_id, kind))`);
-  db.run("CREATE INDEX IF NOT EXISTS idx_card_actions_at ON card_actions(at)");
-  ready.add(db);
-}
-
 /** The card behind a full id or an 8-character prefix, with its board. */
 function resolveCard(db: Database, ref: string, projectId: string | null): { id: string; projectId: string } | null {
   // A prefix that two cards share names neither.
@@ -77,7 +68,6 @@ export function recordCardRequest(db: Database, method: string, pathname: string
   const c = classifyCardRequest(method, pathname);
   if (!c || c.kind === "read_wide") return false;
   try {
-    ensureTable(db);
     let taskId: string | null = null;
     let projectId = c.projectId;
     if (c.taskRef) {
@@ -96,7 +86,6 @@ export function recordCardRequest(db: Database, method: string, pathname: string
 /** The register from `sinceMs` on, with each board's folder. */
 export function readCardActions(db: Database, sinceMs: number): CardAction[] {
   try {
-    ensureTable(db);
     return db.query(`SELECT a.at, a.task_id AS taskId, a.project_id AS projectId, p.path AS projectPath, a.kind
       FROM card_actions a LEFT JOIN projects p ON p.id = a.project_id WHERE a.at >= ? ORDER BY a.at`).all(sinceMs) as CardAction[];
   } catch {
@@ -120,7 +109,6 @@ export function backfillCardActions(db: Database, opts: { logLines?: Iterable<st
     if (at >= opts.sinceMs && recordCardRequest(db, m[2]!, m[3]!, Number(m[4]), at)) n++;
   }
   try {
-    ensureTable(db);
     const since = new Date(opts.sinceMs).toISOString();
     const r = db.query(`INSERT OR IGNORE INTO card_actions (at, task_id, project_id, kind)
       SELECT CAST(strftime('%s', c.created_at) AS INTEGER) * 1000 + CAST(substr(strftime('%f', c.created_at), 4) AS INTEGER), c.task_id, t.project_id, 'write'

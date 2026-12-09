@@ -16,6 +16,7 @@
  * Nothing found: the caller's folder (the old rule). Never throws.
  */
 import type { Database } from "bun:sqlite";
+import { delimiter } from "node:path";
 import { boardTaskForSession } from "../services/agent-census";
 
 /** An agent's home: the folder a turn lands in when nobody said where to work. */
@@ -65,15 +66,22 @@ export function budgetFolderForSession(db: Database, sessionKey: string | null |
 }
 
 /**
- * A board coordinator (a master, the sentinel, a chat in an agent home or in
- * ~/.claude/jarvis) works for no project of its own: it launches and feeds
- * work for many. Its spawn or message spends the week of the project the work
- * is aimed at, so one project past its cap stops only the work on that
- * project, never the coordinator on the others (hare, 06/12).
+ * A board coordinator (a master, the sentinel, a chat in an agent home or in a
+ * folder the installation names) works for no project of its own: it launches
+ * and feeds work for many. Its spawn or message spends the week of the project
+ * the work is aimed at, so one project past its cap stops only the work on that
+ * project, never the coordinator on the others (card 4f7fd471).
+ *
+ * Which extra folders are coordinators varies per installation:
+ * `TOPICS_COORDINATOR_FOLDERS`, a list split on commas or the path delimiter,
+ * empty by default (agent homes and container folders are always coordinators).
  */
-const JARVIS_REPO = /[\\/]\.claude[\\/]jarvis(?:[\\/]|$)/;
+function configuredCoordinatorFolders(): string[] {
+  return (process.env.TOPICS_COORDINATOR_FOLDERS ?? "").split(new RegExp(`[,${delimiter}]`)).map((f) => f.trim().replace(/[\\/]+$/, "")).filter(Boolean);
+}
+const underFolder = (folder: string, root: string): boolean => folder === root || folder.startsWith(`${root}/`) || folder.startsWith(`${root}\\`);
 export const isCoordinatorFolder = (folder: string | null | undefined): boolean =>
-  !folder || isAgentHome(folder) || CONTAINER.test(folder) || JARVIS_REPO.test(`${folder}`);
+  !folder || isAgentHome(folder) || CONTAINER.test(folder) || configuredCoordinatorFolders().some((root) => underFolder(folder, root));
 
 /** The folder whose week a spawn (or a message to a child) spends: the launcher's, or the target's for a coordinator. */
 export function budgetFolderForLaunch(
