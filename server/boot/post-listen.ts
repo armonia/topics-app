@@ -10,6 +10,7 @@ import { startTopicsCheck } from "../services/topics-check";
 import { runStayLocalSweep } from "../services/stay-local-sweep";
 import { createCures, cureDepsOf } from "../services/topics-check-cures";
 import { startTopicsCheckDaily } from "../services/topics-check-daily";
+import { startMemoryWatch } from "../services/memory-footprint-watch";
 import { startMediaCleanup } from "../services/media-cleanup-service";
 import { startTempHygiene } from "../services/temp-hygiene-service";
 import { startBacklogTriage } from "../services/backlog-triage";
@@ -194,6 +195,8 @@ export function bootPostListen(scope: AfterRelay) {
     startTopicsCheckDaily(ctx.db, (inv, title, body) => cures.openDaily(inv, title, body));
     // Backlog triage: off per board by default; the model call is paid, so the e2e server skips it.
     startBacklogTriage(ctx.db, dispatcherSvc);
+    // Hourly memory reading of the live install: one line an hour, one card over the threshold.
+    startMemoryWatch(dispatcherSvc, (t) => taskDispatcher.emitTask(t));
   }
 
   // Standing attachments cleanup: does nothing until the rule is turned on in Settings; useless files go to the Trash.
