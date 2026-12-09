@@ -11,6 +11,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "os";
 import { join } from "path";
 import type { Database } from "bun:sqlite";
+import { zonedWallToMs } from "../lib/device-time-zone";
 import { closeDatabase, getDatabase, initDatabase } from "../db";
 import { logActivity, logStreamError, logStreamHardTimeout } from "../db/activity-log";
 import { createTopicsCheck, parseSettings, type Runner, type Sample } from "./topics-check";
@@ -28,7 +29,9 @@ const readVerdict = (db: Database, day: string): DailyVerdict | null => {
 
 const H = 3_600_000;
 const DAY = 24 * H;
-const NOW = new Date(2026, 10, 22, 9, 0, 0).getTime();
+// Wall clock in the zone the service reads, not the process zone: they differ when the device zone changed under a running process.
+const at = (hour: number, minute = 0) => zonedWallToMs({ year: 2026, month: 11, day: 22, hour, minute });
+const NOW = at(9);
 const iso = (ms: number) => new Date(ms).toISOString();
 
 let tmpRoot: string;
@@ -89,9 +92,9 @@ describe("when the round runs", () => {
 
   test("it runs at exactly the settings hour, not before, and again the next day", async () => {
     const h = harness();
-    expect(await runDaily(d, { ...h.deps, now: () => new Date(2026, 10, 22, 6, 59).getTime() })).toBeNull();
+    expect(await runDaily(d, { ...h.deps, now: () => at(6, 59) })).toBeNull();
     expect(h.prompts.length).toBe(0);
-    expect(await runDaily(d, { ...h.deps, now: () => new Date(2026, 10, 22, 7, 0, 0).getTime() })).not.toBeNull();
+    expect(await runDaily(d, { ...h.deps, now: () => at(7) })).not.toBeNull();
     await runDaily(d, { ...h.deps, now: () => NOW + DAY });
     expect(h.prompts.length).toBe(2);
   });
