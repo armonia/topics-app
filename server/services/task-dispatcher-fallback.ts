@@ -3,7 +3,7 @@
  * the first engine that still has quota instead of waiting days for a person.
  *
  * The rules, in one place:
- * - only a wait longer than `FAILOVER_MIN_WAIT_MS` moves a card: a window that
+ * - only a wait longer than `FALLBACK_MIN_WAIT_MS` moves a card: a window that
  *   resets within hours is cheaper to wait for;
  * - the order is `FALLBACK_ORDER`, and a free model is never a fallback: they
  *   closed 2 cards out of 10 well, so they stay a manual choice;
@@ -21,7 +21,7 @@ import type { DispatcherCtx } from "./task-dispatcher-context";
 import { BOARD_HOLD_KEY, claudeEarlyStop, holdUntilLabel, planUsage, providerHold } from "../lib/provider-hold";
 import { isFreeModelId } from "../../shared/free-models";
 
-export const FAILOVER_MIN_WAIT_MS = 6 * 3_600_000;
+export const FALLBACK_MIN_WAIT_MS = 6 * 3_600_000;
 export const RESERVE_REMAINING_PCT = 30;
 /** Urgent on the board's 0-4 scale. */
 export const RESERVE_PRIORITY = 4;
@@ -94,7 +94,7 @@ export function createFallback(ctx: DispatcherCtx) {
    * when it stays and the thread says when, or null when nothing applies.
    */
   function onWall(task: Task, wait: FallbackWait): "moved" | "reserved" | null {
-    if (wait.untilMs === undefined || wait.untilMs - clock() <= FAILOVER_MIN_WAIT_MS) return null;
+    if (wait.untilMs === undefined || wait.untilMs - clock() <= FALLBACK_MIN_WAIT_MS) return null;
     if (isFreeModelId(task.model ?? "")) return null;
     const label = ENGINE_LABEL[wait.provider] ?? wait.provider;
     const until = holdUntilLabel({ untilMs: wait.untilMs }, clock());
