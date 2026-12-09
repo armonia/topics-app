@@ -3,7 +3,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ensureIsolatedWorkspace, readyIsolatedPath } from "./production-isolation";
+import { ensureIsolatedWorkspace, isolatedPathFor, sessionWorkspace } from "./production-isolation";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "prod-isolation-")));
 const prod = join(base, "prod");
@@ -20,10 +20,20 @@ describe("native chat in the production checkout", () => {
     expect(ws).not.toBe(prod);
     expect(ws!.startsWith(root)).toBe(true);
     expect(existsSync(join(ws!, ".git"))).toBe(true);
-    expect(readyIsolatedPath(prod, "topic:abc", prod, root)).toBe(ws);
+    expect(isolatedPathFor(prod, "topic:abc", prod, root)).toBe(ws);
     // Same session, same checkout: nothing made twice.
     expect(await ensureIsolatedWorkspace(prod, "topic:abc", prod, { root })).toBe(ws);
     expect(new TextDecoder().decode(git(prod, "symbolic-ref", "--short", "HEAD").stdout).trim()).toBe("main");
+  });
+
+  test("its checkout removed while the session lives: made again, the path never becomes production", async () => {
+    const ws = await ensureIsolatedWorkspace(prod, "topic:gone", prod, { root });
+    git(prod, "worktree", "remove", "--force", ws!);
+    expect(existsSync(ws!)).toBe(false);
+    // The session's folder is still the isolated one, even before it is made again.
+    expect(sessionWorkspace(prod, "topic:gone", prod, root)).toBe(ws);
+    expect(await ensureIsolatedWorkspace(prod, "topic:gone", prod, { root })).toBe(ws);
+    expect(existsSync(join(ws!, ".git"))).toBe(true);
   });
 
   test("another folder is untouched", async () => {
