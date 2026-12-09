@@ -43,7 +43,7 @@
  */
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Pencil, Plus } from 'lucide-react';
+import { Check, Plus, SquarePen, SquarePlus } from 'lucide-react';
 import { useClaudeSkipPermissions } from '../../hooks/useClaudePrefs';
 import { useMobile } from '../../hooks/useMobile';
 import { useDismissable } from '../../hooks/useDismissable';
@@ -54,7 +54,7 @@ import { type PaneScope } from '../../state/pane/adapters';
 import { NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 import { MODAL_BACKDROP, MODAL_PANEL, MODAL_LAYER } from '../../lib/modalStyles';
 import { POPOVER_ITEM, POPOVER_DIVIDER } from '../../lib/popoverStyles';
-import { BAR_LABEL_TOP, GLYPH_KBD_PADDING, RAISED_CONTROL, ROW_ACTION_BOX, TAB_BUTTON, TAB_BUTTON_SQUARE, tabButton } from '../../lib/selectionStyles';
+import { BAR_GLYPH, BAR_LABEL_TOP, GLYPH_KBD_PADDING, RAISED_CONTROL, ROW_ACTION_BOX, TAB_BUTTON, TAB_BUTTON_SQUARE, tabButton } from '../../lib/selectionStyles';
 import { Menu } from './Menu';
 import { LiveTerminalsLevel } from './LiveTerminalsLevel';
 import { loadSettings } from '../../lib/settings';
@@ -464,7 +464,8 @@ export function PaneAddMenu({
             The other variants are as tall as their content. */}
         {triggerVariant === 'bar' ? (
           <>
-            {quickChat ? <Pencil size={triggerIconSize} aria-hidden="true" /> : <Plus size={triggerIconSize} aria-hidden="true" />}
+            {/* The row's glyph measure (BAR_GLYPH): the boxed pen and plus, so their ink matches the other four doors. */}
+            {quickChat ? <SquarePen {...BAR_GLYPH} aria-hidden="true" /> : <SquarePlus {...BAR_GLYPH} aria-hidden="true" />}
             {triggerLabel && <span className="pointer-events-none absolute inset-x-0 text-center text-mini font-medium leading-none" style={{ top: BAR_LABEL_TOP }}>{triggerLabel}</span>}
           </>
         ) : (
