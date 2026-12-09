@@ -11,6 +11,7 @@ import { join } from "path";
 import { readAgents, registryHome } from "../agents/registry";
 import { planSoulSplit } from "../agents/soul-sections";
 import { claudeProjectsHome, discoverStores, readMemoryStoresConfig } from "../memory/stores";
+import { readRolesConfig } from "../memory/roles";
 import { mcpFleetStatus } from "../providers/native/mcp-fleet";
 import { channelsDbPath, readChannelTitles, readTurnChannels } from "./agent-channels";
 import { registryHealthInput } from "../system/registry-health";
@@ -82,6 +83,7 @@ export function createSystemHealthRouter(ctx: Pick<AppContext, "json" | "db">): 
     const problems = collectHealth({
       agents,
       stores,
+      outsideSystems: readRolesConfig(home).outside,
       jobs: [...jobsInput(ctx.db), ...registry.jobs],
       chats: registry.chats,
       contradictions: registry.contradictions,

@@ -288,6 +288,8 @@ export interface TasksRouterOpts {
    * An `ok:false` does NOT undo the land (the work is on the local main): the
    * card gets `unpushed` plus a thread line, and the periodic sweep retries.
    */
+  /** Starts the release to production after a confirmed land (`late.releaseToProduction`); fire and forget, it reports in the log. Absent = none. */
+  releaseAfterLand?: (repoPath: string, commit: string) => void;
   pushMainAfterLand?: (repoPath: string) => Promise<{ ok: true; pushed: number } | { ok: false; reason: string }>;
   /**
    * Close the delivery's draft pull request and delete its branch on origin.
@@ -375,6 +377,12 @@ export interface TasksRouterOpts {
    * Housekeeping: never awaited by the round, never allowed to throw into it.
    */
   supersedeEarlierRounds?: (input: { cwd: string; taskId: string }) => Promise<unknown>;
+  /**
+   * A paid model's reading of the diff of a delivery written by a free model
+   * (server/services/free-gate.ts). Absent = no free-model gate, which is what
+   * the route tests that do not exercise it need.
+   */
+  freeGateVerifier?: import("../services/free-gate").FreeGateVerifier;
   /**
    * GitHub's `mergeable` for the open pull request whose head is `branch`
    * (`CONFLICTING`, `MERGEABLE`, `UNKNOWN`), or null when there is none or the
