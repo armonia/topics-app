@@ -37,6 +37,8 @@ import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore, seedProjectInnerChats, seedProjectPane, waitForPaneStoreQuiet } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
 import { chooseInTabSheet } from "./helpers/tab-sheet";
+import { seedMessage } from "./helpers/seed-messages";
+import { E2E_BASE } from "./helpers/test-server";
 import { waitForLayoutSettled } from "./helpers/layout";
 import { canonicalTmpDir } from "./helpers/file-project";
 
@@ -279,6 +281,11 @@ test.describe("La riga di chrome subordinata", () => {
     // again in the composer's margin left 34 of dead space under the input.
     const chat = await createTopic(request, "Compositore sulla fila");
     try {
+      // A message in it: an EMPTY chat centres its composer on the screen.
+      const topics = (await (await request.get(`${E2E_BASE}/api/topics`)).json()) as { topics: Record<string, { sessionKey?: string }> };
+      const sessionKey = topics.topics[chat.id]?.sessionKey;
+      if (!sessionKey) throw new Error("the seeded chat has no sessionKey");
+      await seedMessage(request, { sessionKey, role: "user", content: "ciao" });
       await resetPaneStore(request, [chat.id]);
       await waitForPaneStoreQuiet(request);
       await page.setViewportSize({ width: 390, height: 844 });
