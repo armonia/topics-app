@@ -29,6 +29,8 @@ const ATTENTION_EN: Dict = {
   'inbox.tab.now': 'Now',
   'inbox.tab.history': 'History',
   'inbox.empty': 'Nothing waits for you.',
+  'inbox.loading': 'Loading what waits for you…',
+  'inbox.loadError': 'Could not load what waits for you.',
   'inbox.section.waiting': 'Decide',
   'inbox.section.finished': 'Finished',
   'inbox.markAll': 'Mark all seen',

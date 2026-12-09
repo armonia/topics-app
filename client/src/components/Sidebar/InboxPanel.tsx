@@ -50,10 +50,13 @@ import type { HistoryFilter } from '../../lib/bellHistory';
 import { openDeepLinkInApp } from '../../lib/deepLinkEntry';
 import { openUserMenu } from '../../lib/openUserMenu';
 import { WARNING_TEXT, DANGER_TEXT } from '../../lib/popoverStyles';
+import { STATUS_CHIP, STATUS_DOT } from '../../lib/statusVisual';
 import { useSharedNow } from '../../state/useSharedNow';
 import { BellTime, HubRow, RowShell, useBellButton } from './BellRows';
 import { History } from './BellHistory';
 import { MailWaitsList } from '../MailWaits/MailWaitsList';
+import { EmptyState } from '../../ui/primitives/EmptyState';
+import { Button } from '../../ui/primitives/Button';
 
 const REASON_ICON: Record<string, LucideIcon> = {
   question: MessageCircleQuestion,
@@ -90,8 +93,8 @@ const GROUP_CHIP: Record<BellGroupKey, string> = {
 
 /** The chips of the two groups that ask something carry their colour; the others are neutral. */
 const CHIP_TONE: Partial<Record<BellGroupKey, string>> = {
-  decide: `bg-amber-500/15 hover:bg-amber-500/25 ${WARNING_TEXT}`,
-  broken: `bg-red-500/15 hover:bg-red-500/25 ${DANGER_TEXT}`,
+  decide: STATUS_CHIP.wait,
+  broken: STATUS_CHIP.danger,
 };
 
 /** The testids the inbox's specs already read: the two groups of before keep theirs. */
@@ -241,22 +244,32 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
       <div ref={listRef} tabIndex={-1} role="tabpanel" className="overflow-y-auto overscroll-contain min-h-0 outline-none" data-testid={`inbox-panel-${tab}`}>
         {tab === 'now' ? (
           <>
-            {groups.length === 0 && (
+            {groups.length === 0 && (isTouch ? (
+              // On a phone the sheet's empty place is the design system's one, as on every other phone view.
+              <div data-testid="inbox-empty">
+                <EmptyState
+                  icon={CircleCheck}
+                  title={tr(unread.length > 0 ? 'bell.emptyUnread' : answering ? 'bell.empty' : 'inbox.empty')}
+                  action={<span data-testid="inbox-empty-history"><Button variant="secondary" onClick={() => setTab('history')}>{tr('inbox.tab.history')}</Button></span>}
+                  className="py-8"
+                />
+              </div>
+            ) : (
               // The mockup's line: nothing waits, and (with the hub answering) nothing is broken; the log one click away.
-              <div className={`flex items-center gap-2 text-app-text-secondary ${isTouch ? 'py-2 pl-3.5 pr-2 text-prose' : 'p-3 text-compact'}`} data-testid="inbox-empty">
-                <CircleCheck size={14} className="flex-shrink-0 text-green-600 dark:text-green-400" aria-hidden="true" />
+              <div className="flex items-center gap-2 p-3 text-compact text-app-text-secondary" data-testid="inbox-empty">
+                <CircleCheck size={14} className="flex-shrink-0 text-app-text-tertiary" aria-hidden="true" />
                 <span className="min-w-0 flex-1">{tr(unread.length > 0 ? 'bell.emptyUnread' : answering ? 'bell.empty' : 'inbox.empty')}</span>
                 <button
                   type="button"
                   tabIndex={-1}
                   onClick={() => setTab('history')}
-                  className={`flex-shrink-0 font-medium text-primary hover:underline ${isTouch ? 'min-h-11 px-1.5' : ''}`}
+                  className="flex-shrink-0 font-medium text-primary hover:underline"
                   data-testid="inbox-empty-history"
                 >
                   {tr('inbox.tab.history')}
                 </button>
               </div>
-            )}
+            ))}
             {groups.map((g, gi) => (
               <GroupSection
                 key={g.key}
@@ -616,7 +629,7 @@ function QuietLine({ working, outside, hubDown, downSince, onClose }: {
         aria-expanded={busy ? open : undefined}
         className={`w-full flex items-center gap-2 ${isTouch ? 'min-h-11 px-3.5 text-prose' : 'min-h-8.5 px-3 text-compact'} text-left text-app-text-secondary enabled:hover:bg-app-hover focus-visible:bg-app-hover outline-none transition-colors disabled:cursor-default`}
       >
-        <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${busy ? 'bg-green-500' : 'bg-app-text-muted'}`} aria-hidden="true" />
+        <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${busy ? STATUS_DOT.ok : 'bg-app-text-muted'}`} aria-hidden="true" />
         <span className="flex-1 truncate tabular-nums">{busy ? tr('inbox.quiet.working', { n: total }) : tr('bell.footer.idle')}</span>
         {hubDown && <span className="flex-shrink-0 text-app-text-muted" data-testid="bell-footer-hub">{hubDownLabel(downSince, now, tr)}</span>}
         {busy && <ChevronDown size={13} className={`flex-shrink-0 text-app-text-muted transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />}
@@ -648,7 +661,7 @@ function HubDownBand() {
     try { await retryHub(); } finally { setBusy(false); }
   };
   return (
-    <div className={`flex items-center gap-2 flex-shrink-0 bg-amber-500/15 ${WARNING_TEXT} ${isTouch ? 'py-2 pl-3.5 pr-2 text-prose' : 'py-1.5 pl-3 pr-2.5 text-compact'}`} role="status" data-testid="bell-hub-down">
+    <div className={`flex items-center gap-2 flex-shrink-0 ${STATUS_CHIP.wait} ${isTouch ? 'py-2 pl-3.5 pr-2 text-prose' : 'py-1.5 pl-3 pr-2.5 text-compact'}`} role="status" data-testid="bell-hub-down">
       <CloudOff size={14} className="flex-shrink-0" aria-hidden="true" />
       <span className="min-w-0 flex-1">{tr('bell.hubDown')}</span>
       <button type="button" tabIndex={-1} disabled={busy} onClick={() => void retry()} className={button.secondary} data-testid="bell-hub-retry">
@@ -673,7 +686,7 @@ function HubUnreadBand({ topics }: { topics: HubLiveTopic[] }) {
     try { await retryHub(); } finally { setBusy(false); }
   };
   return (
-    <div className={`flex items-center gap-2 flex-shrink-0 bg-amber-500/15 ${WARNING_TEXT} ${isTouch ? 'py-2 pl-3.5 pr-2 text-prose' : 'py-1.5 pl-3 pr-2.5 text-compact'}`} role="status" data-testid="bell-hub-unread" data-topics={topics.join(',')}>
+    <div className={`flex items-center gap-2 flex-shrink-0 ${STATUS_CHIP.wait} ${isTouch ? 'py-2 pl-3.5 pr-2 text-prose' : 'py-1.5 pl-3 pr-2.5 text-compact'}`} role="status" data-testid="bell-hub-unread" data-topics={topics.join(',')}>
       <CloudOff size={14} className="flex-shrink-0" aria-hidden="true" />
       <span className="min-w-0 flex-1">{tr('bell.unread', { what: topics.map((t) => tr(`bell.unread.${t}`)).join(', ') })}</span>
       <button type="button" tabIndex={-1} disabled={busy} onClick={() => void retry()} className={button.secondary} data-testid="bell-unread-retry">

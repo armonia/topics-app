@@ -104,6 +104,25 @@ accessibile SHALL portare il numero, zero compreso.
 - **WHEN** la si tocca
 - **THEN** si apre il pannello Inbox sul Now
 
+### Requirement: MOBILE-CHROME-13 — «In attesa» non resta mai vuota
+
+Sotto i 768px il foglio che «In attesa» apre SHALL dire sempre in che fase è:
+mentre il suo pezzo di codice viaggia SHALL mostrare lo stato di caricamento
+del design system (`LoadingState`, `data-loading`), se il pezzo non arriva
+SHALL mostrare l'errore (`ErrorState`, `data-error`) con un tasto Riprova che
+ricarica, e a pezzo arrivato il Now; senza nulla in attesa lo stato vuoto del
+design system (`EmptyState`, `data-empty`). Un foglio aperto senza nessuna di
+queste fasi è il difetto.
+
+#### Scenario: rete lenta, poi un errore, poi Riprova
+- **GIVEN** un viewport da telefono e il pezzo del pannello rallentato
+- **WHEN** si tocca «In attesa»
+- **THEN** entro un secondo il foglio mostra lo stato di caricamento
+- **WHEN** il pezzo fallisce
+- **THEN** il foglio mostra l'errore con Riprova
+- **WHEN** si tocca Riprova e il pezzo arriva
+- **THEN** il foglio mostra il Now
+
 ### Requirement: MOBILE-CHROME-12 — La matita apre subito una chat, tenuta premuta apre il menu
 
 Sotto i 768px la porta di creazione (`pane-add-menu-trigger`, glifo `Pencil`)
