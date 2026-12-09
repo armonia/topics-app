@@ -1187,7 +1187,8 @@ jobs:
   # the tree was already judged (`changes` skips gates and gates-2 then), because
   # nothing else applies this budget (the nightly only records the measure).
   growth:
-    timeout-minutes: 25
+    # 35 and not 25: the WebKit bench (150 cycles) runs after the Chromium one in the same job.
+    timeout-minutes: 35
     needs: light-placement
     if: ${{ !cancelled() && github.event_name == 'push' }}
     runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
@@ -1239,6 +1240,23 @@ jobs:
           set -e
           if [ "$rc" -eq 2 ]; then
             echo "::warning title=Crescita di sessione non misurata::Il banco non ha prodotto una misura utilizzabile su questo runner (o la baseline non c'e'). Questo verde NON dice niente su heap, nodi DOM e listener."
+            exit 0
+          fi
+          exit "$rc"
+
+      # The same bench on WebKit, the engine of the desktop shell: no heap or listener
+      # there, so it judges attached DOM and live (attached + detached-alive) nodes over
+      # 150 cycles against its own, tighter budget (`webkit` in session-growth-baseline.json).
+      # `!cancelled()`: a red Chromium step must not hide this verdict.
+      - name: Long-session growth budget (WebKit)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && (github.event_name == 'push') }}
+        run: |
+          set +e
+          bun run check:growth -- --engine webkit
+          rc=$?
+          set -e
+          if [ "$rc" -eq 2 ]; then
+            echo "::warning title=Crescita di sessione su WebKit non misurata::Il banco WebKit non ha prodotto una misura utilizzabile su questo runner. Questo verde NON dice niente su nodi DOM vivi o staccati."
             exit 0
           fi
           exit "$rc"
