@@ -8,6 +8,7 @@
  * without passing through the person again. A person's reject takes the
  * decision back.
  */
+import { pickFeedback } from "../services/delivery-feedback";
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -80,7 +81,7 @@ describe("the CI phase", () => {
       // The delivery's own bar runs on the local row only (no GitHub here); the CI row is declared again
       // right after, which is what the CI phase reads.
       svc.updateBoardSettings(projectId, { reviewChecks: [{ name: "ok", cmd: "true" }] });
-      const r = await call(router, "PATCH", `/api/sessions/s1/tasks/${id}`, { status: "review", summary: "fatto", legMs: 10_000 });
+      const r = await call(router, "PATCH", `/api/sessions/s1/tasks/${id}`, { status: "review", summary: `fatto${pickFeedback(svc.get(id)!.comments).map((f) => `\n[${f.tag}] sì: visto`).join("")}`, legMs: 10_000 });
       if (ciRows) svc.updateBoardSettings(projectId, { reviewChecks: withCi });
       // The fixture touches client/src: the sight-ok is a person's word in the thread after the review.
       svc.addComment({ taskId: id, author: "user", content: "ok a vista, va bene" });
