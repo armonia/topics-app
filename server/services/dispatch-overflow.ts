@@ -41,6 +41,7 @@
  */
 import { CLAUDE_CODING_PROVIDERS, taskModelSelection } from "../../shared/task-coding-models";
 import { missingCapabilities, osOfPlatform, type MachineCapabilities } from "./machine-capabilities";
+import { DEFAULT_WORKTREE_DISK_FLOOR_GB } from "../../shared/worktree-settings";
 
 /**
  * How many overflowed or hand-sent cards a machine runs at once before the
@@ -69,6 +70,8 @@ export interface OverflowMachine {
   refused?: boolean;
   /** Free RAM the node last reported, in MB (optional heartbeat field). */
   freeMemoryMb?: number;
+  /** Free disk the node last reported, in GB; absent = not reported, which never closes it. */
+  freeDiskGb?: number;
   /** A node only: says the machine's line carries no RAM figure, so its declared slots apply (never zero in silence). */
   ramNote?: string;
   /** Coding model ids the node reported it runs; absent = not reported, which never excludes it. */
@@ -99,6 +102,8 @@ export const NODE_SAFETY_CEILING = 50;
  */
 export function effectiveSlots(m: OverflowMachine, running = 0): number {
   const declared = m.slots ?? OVERFLOW_SLOTS[m.kind];
+  // A node whose disk is under the floor takes no new card: a full disk does not reabsorb itself.
+  if (m.kind === "node" && m.freeDiskGb !== undefined && m.freeDiskGb < DEFAULT_WORKTREE_DISK_FLOOR_GB) return 0;
   if (m.kind !== "node" || m.freeMemoryMb === undefined) return declared;
   if (declared === 0) return 0; // an explicit drain stays a drain
   const ceiling = Math.max(declared, NODE_SAFETY_CEILING);
@@ -392,6 +397,8 @@ export interface OverflowMachineRow {
   models?: readonly string[] | null;
   /** Free RAM the node reported on its last probe, in MB; absent = not reported. */
   freeMemoryMb?: number | null;
+  /** Free disk the node reported on its last probe, in GB; absent = not reported. */
+  freeDiskGb?: number | null;
   /** MACHINE-20: what the node reported it has; absent = never reported. */
   capabilities?: MachineCapabilities | null;
   /** The OS column of the row (`darwin`, `linux`, `win32`), the fallback when nothing was reported. */
@@ -436,7 +443,7 @@ export function overflowMachinesFrom(input: {
     if (!m.baseUrl) continue;
     out.push(input.isCloud(m.baseUrl)
       ? { id: m.id, name: m.name, kind: "cloud", online: input.cloudEnabled && m.status === "online" && input.environmentOk !== false, ...(input.environmentOk === false ? { refused: true } : {}), ...cloudSeats(m.slots, input.cloudSlots), capabilities: CLOUD_CAPABILITIES }
-      : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramNote: RAM_NOT_REPORTED }), capabilities: m.capabilities ?? { os: osOfPlatform(m.platform), tools: [], secrets: [] } });
+      : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramNote: RAM_NOT_REPORTED }), ...(m.freeDiskGb != null ? { freeDiskGb: m.freeDiskGb } : {}), capabilities: m.capabilities ?? { os: osOfPlatform(m.platform), tools: [], secrets: [] } });
   }
   return out;
 }
