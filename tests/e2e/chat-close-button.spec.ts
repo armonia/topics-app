@@ -12,7 +12,7 @@
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { test } from "./fixtures/chat.fixture";
 import { goToApp, openTopic } from "./helpers";
-import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
+import { createTopic, deleteTopic, fetchTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { seedMessage } from "./helpers/seed-messages";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
@@ -57,9 +57,9 @@ test.describe("Archivia la chat dal messaggio finale", () => {
     }
     await button.click();
     await expect(page.getByTestId("toast-action")).toBeVisible();
-    await expect.poll(async () => (await topicState(request, id)).archived).toBe(true);
+    await expect.poll(async () => (await fetchTopic(request, id))?.archived).toBe(true);
     await page.getByTestId("toast-action").click();
-    await expect.poll(async () => !!(await topicState(request, id)).archived).toBe(false);
+    await expect.poll(async () => !!(await fetchTopic(request, id))?.archived).toBe(false);
   });
 
   test("«Non chiuderla: aspetta X» non mostra il tasto", async ({ page, request }) => {
