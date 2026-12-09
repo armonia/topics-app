@@ -123,5 +123,7 @@ export function readLocalMetrics(now = Date.now()): MachineMetrics {
     uptimeSec: Math.round(os.uptime()),
     rebootRequired: process.platform === "linux" ? existsSync(REBOOT_FLAG) : null,
     cores: machineCores(),
+    // Windows reports a flat zero load average: that is no reading, not an idle machine.
+    load1: process.platform === "win32" ? null : Math.round(os.loadavg()[0]! * 100) / 100,
   };
 }

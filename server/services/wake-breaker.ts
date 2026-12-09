@@ -67,7 +67,7 @@ export function beatClosesWindow(lastFailureAt: number, beat: number | null, now
 }
 
 /** What the file holds: one section per breaker, machine id -> state. Read as untrusted. */
-type BreakerFile = Record<string, Record<string, Partial<BreakerState> | null> | null>;
+type BreakerFile = Record<string, Record<string, (Partial<BreakerState> & Partial<ProbeState>) | null> | null>;
 
 function readBreakerFile(path: string): BreakerFile {
   try {
@@ -132,7 +132,10 @@ export function createWakeBreaker(
     /** The liveness proof is wired once at boot (it reads the machine store). */
     useLiveness(fn: ((machineId: string) => number | null) | null): void { liveness = fn; },
     /** The last wake of this node failed and no run has started on it since (the count survives a closed window). */
-    hasFailed(machineId: string): boolean { return (state.get(machineId)?.fails ?? 0) > 0; },
+    hasFailed(machineId: string): boolean {
+      const s = state.get(machineId);
+      return !!s && s.fails > 0 && !beatClosesWindow(s.lastFailureAt, liveness?.(machineId) ?? null, clock());
+    },
     /** True while the node must not be chosen as a sleeping target. */
     isOpen(machineId: string): boolean { return window(machineId) !== null; },
     /** When the breaker closes again, for the note on the card (null = closed). */
@@ -143,17 +146,83 @@ export function createWakeBreaker(
      */
     persistTo(path: string): void {
       file = path;
-      const now = clock();
       for (const [machineId, s] of Object.entries(readBreakerFile(path)[name] ?? {})) {
         const fails = s?.fails;
         const openUntil = s?.openUntil;
         // A file written before `lastFailureAt` existed reads as 0: any fresh beat then outranks it.
         const lastFailureAt = typeof s?.lastFailureAt === "number" ? s.lastFailureAt : 0;
-        if (typeof fails === "number" && typeof openUntil === "number" && openUntil > now) state.set(machineId, { fails, openUntil, lastFailureAt });
+        // An expired window is kept too: the count and the instant of the failure outlive the timer
+        // (`hasFailed`), so a restart never gives a node whose last wake failed a fresh start.
+        if (typeof fails === "number" && fails > 0 && typeof openUntil === "number") state.set(machineId, { fails, openUntil, lastFailureAt });
       }
     },
   };
 }
+
+export const WAKE_PROBE_BASE_MS = 3_600_000;
+export const WAKE_PROBE_MAX_MS = 12 * 3_600_000;
+
+interface ProbeState { lastAt: number; fails: number }
+
+/**
+ * THE WAKE PROBE: waking a sleeping node is separate from giving it a card. The dispatcher
+ * may try to wake it, at most once per interval (1 h, doubling while no beat of the node
+ * follows the last probe, capped at 12 h); a card goes there only once the node beats.
+ * The last probe and its count are written to the breakers' file, so a restart does not
+ * start a fresh series.
+ */
+export function createWakeProbe(clock: () => number = Date.now) {
+  const state = new Map<string, ProbeState>();
+  let liveness: ((machineId: string) => number | null) | null = null;
+  let file: string | null = null;
+  function save(): void {
+    if (!file) return;
+    try {
+      const all = readBreakerFile(file);
+      all.probe = Object.fromEntries(state);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, JSON.stringify(all));
+    } catch { /* a failed write never blocks the dispatcher */ }
+  }
+  return {
+    /** May a wake be tried now? */
+    due(machineId: string): boolean {
+      const s = state.get(machineId);
+      return !s || clock() - s.lastAt >= Math.min(WAKE_PROBE_BASE_MS * 2 ** s.fails, WAKE_PROBE_MAX_MS);
+    },
+    /** A wake is being tried now: the series restarts when the node beat since the previous one. */
+    begin(machineId: string): void {
+      const prev = state.get(machineId);
+      const beat = liveness?.(machineId) ?? null;
+      const answered = !prev || (beat !== null && beat > prev.lastAt);
+      state.set(machineId, { lastAt: clock(), fails: answered ? 0 : prev.fails + 1 });
+      save();
+    },
+    /** A node that beat again starts a fresh series. */
+    forget(machineId: string): void { if (state.delete(machineId)) save(); },
+    /** A beat newer than the last probe: the node answered, so its series restarts at zero (backoff cleared). */
+    settle(machineId: string): void {
+      const s = state.get(machineId);
+      const beat = liveness?.(machineId) ?? null;
+      if (s && beat !== null && beat > s.lastAt) this.forget(machineId);
+    },
+    /** When the next probe may run (ms), or null when none ran. */
+    nextAt(machineId: string): number | null {
+      const s = state.get(machineId);
+      return s ? s.lastAt + Math.min(WAKE_PROBE_BASE_MS * 2 ** s.fails, WAKE_PROBE_MAX_MS) : null;
+    },
+    lastAt(machineId: string): number | null { return state.get(machineId)?.lastAt ?? null; },
+    useLiveness(fn: ((machineId: string) => number | null) | null): void { liveness = fn; },
+    persistTo(path: string): void {
+      file = path;
+      for (const [machineId, s] of Object.entries(readBreakerFile(path).probe ?? {})) {
+        if (typeof s?.lastAt === "number" && typeof s.fails === "number") state.set(machineId, { lastAt: s.lastAt, fails: s.fails });
+      }
+    },
+  };
+}
+
+export const wakeProbe = createWakeProbe();
 
 /** The one breaker the dispatcher and the remote-node launcher share. */
 export const wakeBreaker = createWakeBreaker("wake");
@@ -171,6 +240,7 @@ export const NODE_BREAKERS_FILE = "node-breakers.json";
 export function persistNodeBreakers(path: string): void {
   wakeBreaker.persistTo(path);
   hangBreaker.persistTo(path);
+  wakeProbe.persistTo(path);
 }
 
 /**

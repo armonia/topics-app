@@ -1762,7 +1762,11 @@ export function GroupLayout({
 
     return (
       <div className={`relative flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden ${cardVar(true).className}`} style={cardVar(true).style}>
-        <div className={barraSub(true)}>
+        {/* No bar of its own when `chromeless` (the phone since 08/12): the
+            panes are rows of the column and the window's commands sit on the
+            title row, so a strip of tabs with a "+" here was the desktop's
+            top-tabs grammar on a screen that does not have it. */}
+        {!chromeless && <div className={barraSub(true)}>
           {leadingSlot && <LeadingSlot node={leadingSlot} />}
           <div className="flex-1 flex items-center min-w-0 overflow-hidden">
             <PaneTabBar
@@ -1796,10 +1800,10 @@ export function GroupLayout({
               onOpenPaneInProject={onOpenPaneInProject}
             />
           </div>
-        </div>
+        </div>}
         {belowSlot && <LeadingSlot node={belowSlot} />}
         {/* Stessa cosa nella vista piatta: vedi CHROME_BAR_CONSUMED. */}
-        <div className={`flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden relative ${belowSlot ? CHROME_BAR_CONSUMED : ''}`}>
+        <div className={`flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden relative ${belowSlot || chromeless ? CHROME_BAR_CONSUMED : ''}`}>
           {/* Shell order again, for the same reason as the grouped branch. */}
           {paneShellOrder(
             flatPanes.filter((p) => isResidentPane(p) || p.id === activePaneId),

@@ -256,7 +256,7 @@ function App() {
   // is the source, cross-device as a consequence, and no boot kills a chat in
   // progress any more.
   const sidebarContentRef = useRef<HTMLDivElement>(null);
-  const topicsMenu = useTopicsMenu(isMobile, sidebarContentRef);
+  const topicsMenu = useTopicsMenu(isMobile);
 
   const {
     topics,
