@@ -1,6 +1,8 @@
 // What the tray reads about the «Cloud Claude» node: sessions alive, GB in use (every session is
 // a 16 GB VM), free seats, total GB, the plan quota left and the reason the node is off.
 
+import type { CloudAccountRow } from "./accounts";
+
 /** RAM of one cloud session VM, from the vendor documentation. */
 export const CLOUD_SESSION_GB = 16;
 
@@ -17,6 +19,8 @@ export interface CloudCapacity {
   offReason: string | null;
   /** Why the seats last changed (measured, lowered by a quota refusal); null before any change. */
   slotsReason: string | null;
+  /** One line per vdm account (priority order): live sessions, quota, state; null = single login. */
+  accounts: CloudAccountRow[] | null;
 }
 
 export interface CloudCapacityInput {
@@ -28,6 +32,7 @@ export interface CloudCapacityInput {
   /** The measured seats, when there are any: they beat the row's number. */
   measuredSlots?: number | null;
   slotsReason?: string | null;
+  accounts?: CloudAccountRow[] | null;
 }
 
 export function cloudCapacity(i: CloudCapacityInput): CloudCapacity {
@@ -42,6 +47,7 @@ export function cloudCapacity(i: CloudCapacityInput): CloudCapacity {
     quotaLeft: i.quotaLeft ?? null,
     offReason: i.offReason ?? null,
     slotsReason: i.slotsReason ?? null,
+    accounts: i.accounts ?? null,
   };
 }
 

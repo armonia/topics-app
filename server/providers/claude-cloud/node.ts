@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { BundleResult, CreateRunBody, NodeRunComment, NodeRunReport } from "../../services/node-client";
+import type { CloudAccountRotation } from "./accounts";
 import { CloudQuotaError, createCloudSlots, isQuotaRefusal, measureCloudSlots } from "./slots";
 import { CloudApi, CloudRepoAccessError, CloudSetupError, cloudApiIsReal, type CloudEvent, type CloudSource } from "./api";
 import { isPermissionAsk } from "./events";
@@ -172,6 +173,8 @@ export interface CloudNodeDeps {
   /** Measure cadence and quota hold of the seats (see `createCloudSlots`). */
   slotsEveryMs?: number;
   slotsHoldMs?: number;
+  /** All the vdm accounts, in priority order: a launch tries them in turn (`accounts.ts`). Absent = the one login. */
+  rotation?: CloudAccountRotation;
   /** The Mac bridge, absent while it is off (the default). */
   bridge?: CloudBridge;
 }
@@ -469,6 +472,8 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
   return {
     /** Sessions this server started that are not finished: what the tray counts as live. */
     liveCount(): number { return [...runs.values()].filter((r) => !r.done && !r.finished && !r.refused).length; },
+    /** Live sessions per launching account (the cloud row's per-account line). */
+    liveCountOf(account: string): number { return [...runs.values()].filter((r) => !r.done && !r.finished && !r.refused && r.account === account).length; },
     /** The last definite answer on the account's cloud environment: `null` = none yet. */
     environmentReady(): { ok: boolean; reason: string } | null {
       return envReady ? { ok: envReady.ok, reason: envReady.reason } : null;
@@ -509,25 +514,61 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
         runs.set(sid, { ...newRun({ taskId: body.originTaskId, originUrl: body.originUrl, branch: "" }), refused: `il cloud di Claude clona solo da GitHub, e l'origin di questo progetto è ${body.originUrl}` });
         return { runId: sid };
       }
-      // The account first: without an active environment nothing can start, and the error is a
-      // `CloudSetupError` the lane parks the card with, not a silent node it retries for half an hour.
-      const { id: environment, account: launchAccount } = await environmentId();
       // A card that already has a branch starts from it, not from main: started from main, the
       // delivery lacked that branch's commits and conflicted with them at the land (df5fd8c5).
       const revision = body.baseBranch?.trim() || await defaultBranch(body.originUrl);
       const branch = `claude/card-${body.originTaskId.slice(0, 8)}-${crypto.randomUUID().slice(0, 4)}`;
       const bridged = deps.bridge?.launch(body) ?? { section: "", notes: [] };
-      let sid: string;
-      try { sid = await deps.api.createSession({
+      const session = (environment: string) => ({
         title: body.text.slice(0, 60),
         prompt: prompt(body, branch, revision, bridged.section),
         source: { repo: slug ?? body.originUrl, revision },
-        extraSources: companionSources(`${body.text}\n${body.description ?? ""}`, slug),
+        extraSources: companionSources(`${body.text}
+${body.description ?? ""}`, slug),
         deliveryBranch: branch,
         model: cloudModelFor(body.model),
         effort: body.effort ?? undefined,
         environmentId: environment,
-      }, launchAccount ?? undefined); } catch (err) {
+      });
+      const started = (id: string, account: string | null | undefined) => {
+        const p: PersistedRun = { taskId: body.originTaskId, originUrl: body.originUrl, branch, ...(account ? { account } : {}) };
+        const fresh = newRun(p);
+        fresh.bridgeNotes = bridged.notes.map((content, i) => note(`bridge-pack-${id}-${i}`, content));
+        runs.set(id, fresh);
+        persist(id, p);
+        return { runId: id };
+      };
+      const quotaRefused = (err: unknown): never => {
+        const why = err instanceof Error ? err.message : String(err);
+        cloudSlots.quotaRefused(why);
+        throw new CloudQuotaError(`il cloud ha raggiunto il limite di uso (${why.slice(0, 120)})`); // allow-italian: the text a person reads
+      };
+      // Several accounts: the best one with quota, linked to GitHub and not just refused; each refusal
+      // moves to the next. Only when every account refused does the card see an error.
+      const candidates = deps.rotation?.order() ?? [];
+      if (candidates.length > 0) {
+        let last: unknown = null;
+        for (const account of candidates) {
+          try {
+            const env = await deps.api.defaultEnvironmentId(account);
+            return started(await deps.api.createSession(session(env.id), account), account);
+          } catch (err) {
+            last = err;
+            const why = err instanceof Error ? err.message : String(err);
+            if (err instanceof CloudRepoAccessError) deps.rotation!.block(account, "github", why);
+            else if (isQuotaRefusal(err)) deps.rotation!.block(account, "quota", why);
+            else if (err instanceof CloudSetupError) deps.rotation!.block(account, "refused", why);
+            else throw err; // a network error is not the account's answer
+          }
+        }
+        if (isQuotaRefusal(last) || last instanceof CloudRepoAccessError || last instanceof CloudSetupError) return quotaRefused(last);
+        throw last;
+      }
+      // The account first: without an active environment nothing can start, and the error is a
+      // `CloudSetupError` the lane parks the card with, not a silent node it retries for half an hour.
+      const { id: environment, account: launchAccount } = await environmentId();
+      let sid: string;
+      try { sid = await deps.api.createSession(session(environment), launchAccount ?? undefined); } catch (err) {
         if (err instanceof CloudRepoAccessError && slug) {
           const account = err.account ?? currentAccount;
           syncAccount(account);
@@ -537,19 +578,10 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
           throw Object.assign(new Error(words), { reason: err.reason });
         }
         if (err instanceof CloudSetupError) accountRefused(err);
-        if (isQuotaRefusal(err)) {
-          const why = err instanceof Error ? err.message : String(err);
-          cloudSlots.quotaRefused(why);
-          throw new CloudQuotaError(`il cloud ha raggiunto il limite di uso (${why.slice(0, 120)})`); // allow-italian: the text a person reads
-        }
+        if (isQuotaRefusal(err)) quotaRefused(err);
         throw err;
       }
-      const p: PersistedRun = { taskId: body.originTaskId, originUrl: body.originUrl, branch, ...(launchAccount ? { account: launchAccount } : {}) };
-      const fresh = newRun(p);
-      fresh.bridgeNotes = bridged.notes.map((content, i) => note(`bridge-pack-${sid}-${i}`, content));
-      runs.set(sid, fresh);
-      persist(sid, p);
-      return { runId: sid };
+      return started(sid, launchAccount);
     },
 
     async readRun(input: { runId: string }): Promise<NodeRunReport> {
