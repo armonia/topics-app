@@ -447,6 +447,10 @@ export const TAB_LABEL = `${TAB_LABEL_TYPE} text-app-text`;
  * title tab without growing either.
  */
 export const TITLE_WRAP = 'line-clamp-2 break-words whitespace-normal leading-tight';
+/** The phone header's title: `TAB_LABEL`'s type without its `leading-5`, so
+ *  the wrap's `leading-tight` is the only line height on the element and no
+ *  CSS order decides between two. */
+export const TITLE_LABEL = `text-body-lg md:text-prose font-medium text-app-text ${TITLE_WRAP}`;
 
 /**
  * The single horizontal inset (px) of a list of tabs/rows from its panel edge —
@@ -479,10 +483,9 @@ export const ROW_INSET = 6;
  * {@link COLUMN_GAP}: 0 with the tabs at the side (34 buttons in a 46 row,
  * already one step), half of it with the strip (34 in its 40 row).
  *
- * On a phone it is the safe area, the compact row
- * ({@link MOBILE_SIDEBAR_HEADER_H_COMPACT}, the row at rest) and one
- * {@link COLUMN_GAP}: at rest the first row sits one step under the title, as
- * under the desktop header, and only the rows that scroll pass behind it.
+ * On a phone it is the safe area and one {@link COLUMN_GAP}: the home has no
+ * top row (MOBILE-CHROME-07), so at rest the first row sits one step under the
+ * status bar and the rows that scroll fade under it.
  */
 export const SIDEBAR_SCROLL_TOP_PROPERTY = '--sidebar-scroll-top';
 /**
@@ -505,12 +508,6 @@ export const SIDEBAR_SCROLL_BOTTOM_PROPERTY = '--sidebar-scroll-bottom';
  * screens that still let the root reserve the band.
  */
 export const BAND_OWN_PROPERTY = '--mobile-band-own-h';
-/**
- * The phone's header row: 44, exactly its buttons, at rest and while the list
- * scrolls (one size since 08/12; it used to grow to 56 on scroll). The list
- * starts one {@link COLUMN_GAP} under it, so at rest nothing sits behind it.
- */
-export const MOBILE_SIDEBAR_HEADER_H_COMPACT = 44;
 /**
  * Where the word of a bottom-row button starts: under the glyph, which is CENTRED
  * in the button. Half a 22px glyph (11) plus 2 of air. The word is out of flow so

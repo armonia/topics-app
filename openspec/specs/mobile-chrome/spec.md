@@ -20,7 +20,7 @@ annotazioni `spec` dei test, non nei titoli.
 Sotto i 768px la home SHALL NOT avere una riga in alto (dal 09/12, Attilio: come
 l'app di Claude). La lista SHALL partire a `--sat` più un passo della colonna
 (`COLUMN_GAP`) e, scorrendo, le righe SHALL passare sotto la safe area sfumando
-(`MOBILE-CHROME-13`). Nessun comando di quella riga SHALL sparire:
+(`MOBILE-CHROME-14`). Nessun comando di quella riga SHALL sparire:
 - il menu «Topics» (`sidebar-topics-menu`) e la campanella (`inbox-button`)
   SHALL stare in testa alla pane Profilo (`profile-home-tools`);
 - il pallino del carico (`connection-status`) SHALL stare sulla porta Profilo
@@ -119,7 +119,7 @@ alla pressione lunga, senza aprire nessuna chat.
 - **WHEN** invece la si tiene premuta
 - **THEN** si apre il menu «+» con le sue righe e nessuna chat si apre
 
-### Requirement: MOBILE-CHROME-13 — Il contenuto sfuma sotto il chrome, il titolo va a capo
+### Requirement: MOBILE-CHROME-14 — Il contenuto sfuma sotto il chrome, il titolo va a capo
 
 Sotto i 768px ogni lista che scorre sotto il chrome (trascritto della chat,
 lista della home, `.scroll-under-chrome`: Profilo, Dashboard, Board) SHALL

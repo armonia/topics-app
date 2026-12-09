@@ -1,10 +1,8 @@
-import { Bell, ChevronDown } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { useMobile } from '../../hooks/useMobile';
 import { openUserMenu } from '../../lib/openUserMenu';
-import { OPEN_INBOX_EVENT } from '../../lib/inboxEvents';
-import { TAB_BUTTON, TAB_BUTTON_SQUARE, tabButton } from '../../lib/selectionStyles';
-import { NotificationBadge } from '../Shared/NotificationBadge';
-import { useInboxBadge } from '../Sidebar/Inbox';
+import { tabButton } from '../../lib/selectionStyles';
+import { InboxBell, toggleInbox, useInboxOpen } from '../Sidebar/Inbox';
 
 /**
  * What the phone's home row used to hold, at the head of the Profile pane.
@@ -13,12 +11,13 @@ import { useInboxBadge } from '../Sidebar/Inbox';
  * the Claude app's), and the Profile door is where the person goes for "me and
  * this install": the Topics menu (archived, view, settings, account) and the
  * bell sit here now. Both are doors to the SAME surfaces as before, opened by
- * their buses (`openUserMenu`, `OPEN_INBOX_EVENT`), never a second copy.
+ * their buses (`openUserMenu`, the inbox open/close pair) and the bell is the
+ * column's own `InboxBell`, never a second copy.
  * The desktop keeps them in the column's header: nothing renders there.
  */
 export function ProfileHomeTools() {
   const { isMobile } = useMobile();
-  const { badge, label, variant } = useInboxBadge();
+  const inboxOpen = useInboxOpen();
   if (!isMobile) return null;
   return (
     <div data-testid="profile-home-tools" className="mb-3 flex items-center justify-between gap-2">
@@ -31,17 +30,7 @@ export function ProfileHomeTools() {
         <span className="text-title font-semibold tracking-[-0.01em] text-app-text">Topics</span>
         <ChevronDown size={14} aria-hidden="true" className="text-app-text-secondary" />
       </button>
-      <button
-        type="button"
-        onClick={() => window.dispatchEvent(new CustomEvent(OPEN_INBOX_EVENT))}
-        data-testid="inbox-button"
-        aria-label={label}
-        aria-haspopup="dialog"
-        className={`relative ${TAB_BUTTON} ${TAB_BUTTON_SQUARE} ${tabButton(false)}`}
-      >
-        <Bell size={18} aria-hidden="true" />
-        <NotificationBadge count={badge.count} variant={variant} className="absolute top-0.5 right-0" ariaLabel={label} testId="inbox-count" />
-      </button>
+      <InboxBell open={inboxOpen} onClick={toggleInbox} isMobile />
     </div>
   );
 }

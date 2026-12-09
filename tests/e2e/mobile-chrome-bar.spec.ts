@@ -638,7 +638,7 @@ test.describe.serial("La chrome del telefono", () => {
     // inside its scroll: at rest the first row sits one step under the notch.
     expect(riga.scrollerTop).toBeLessThanOrEqual(1);
     expect(Math.abs(riga.padding - (riga.sat + COLUMN_GAP))).toBeLessThanOrEqual(1);
-    // What climbs under the status bar fades out (MOBILE-CHROME-13).
+    // What climbs under the status bar fades out (MOBILE-CHROME-14).
     expect(riga.mask).toContain("linear-gradient");
 
     await page.setViewportSize({ width: 390, height: 420 });
