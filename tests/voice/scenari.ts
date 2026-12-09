@@ -453,7 +453,9 @@ async function playScenario(sc: Json, round: number): Promise<Json> {
     // a long result is summed up: read whole, the mail one of 13/11 lasted 18 s of list
     if (p.breve === true && [...said].length > 350) failed.push(`troppo lungo: ${[...said].length} caratteri detti`);
     // while the agent works only the mouth talks, which makes no turns: there the step said is enough
-    if (said.trim() === "" && !closes && p.lavora === undefined && p.non_aspetta !== true) failed.push("non ha risposto");
+    // the quick voice's acknowledgement is an answer too: it goes through the mouth, so it is not in Gemini's turns
+    const quickSaid = ev.some((e) => e.event === "voce_veloce_detta");
+    if (said.trim() === "" && !quickSaid && !closes && p.lavora === undefined && p.non_aspetta !== true) failed.push("non ha risposto");
     // the words said: no thought, no English, no piece twice in a row, nothing added to the result, no quick voice against the answer
     failed.push(...thoughtLeak(said), ...repeatedChunk(said), ...contradiction([...ev.filter((e) => e.event === "voce_veloce_detta").map((e) => String(e.data.frase ?? "")), said]));
     if (reported.trim() !== "") failed.push(...addedWords(said, `${reported} ${heard}`));
