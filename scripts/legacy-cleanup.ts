@@ -117,10 +117,10 @@ function pausedSince(jobs: Job[]): Map<string, number> {
   for (const f of readdirSync(channelsDir)) {
     if (!/^jobs[.-].*\.json/.test(f) && !/^jobs\.json\.bak/.test(f)) continue;
     if (f === "jobs-archiviati.json" || f.startsWith("jobs-archiviati")) continue;
-    const arr = readJson<unknown>(join(channelsDir, f), null);
-    if (!Array.isArray(arr)) continue;
+    const list = readJson<unknown>(join(channelsDir, f), null);
+    if (!Array.isArray(list)) continue;
     const m = statSync(join(channelsDir, f)).mtimeMs;
-    for (const j of arr as Job[]) if (j?.id && isOff(j)) since.set(j.id, Math.min(since.get(j.id) ?? m, m));
+    for (const j of list as Job[]) if (j?.id && isOff(j)) since.set(j.id, Math.min(since.get(j.id) ?? m, m));
   }
   // A job that is off and has not run for a long time has been off at least that long, bar a rare slow cron.
   const lastRun = lastRuns();
@@ -151,14 +151,14 @@ function oldBackups(): string[] {
     const i = f.search(MARK);
     if (i < 0) continue;
     const type = i === 0 ? "jobs" : f.slice(0, i);
-    const arr = byType.get(type) ?? [];
-    arr.push({ f, m: statSync(join(channelsDir, f)).mtimeMs });
-    byType.set(type, arr);
+    const list = byType.get(type) ?? [];
+    list.push({ f, m: statSync(join(channelsDir, f)).mtimeMs });
+    byType.set(type, list);
   }
   const out: string[] = [];
-  for (const arr of byType.values()) {
-    arr.sort((a, b) => b.m - a.m);
-    for (const x of arr.slice(1)) if (now - x.m > 14 * DAY) out.push(x.f);
+  for (const list of byType.values()) {
+    list.sort((a, b) => b.m - a.m);
+    for (const x of list.slice(1)) if (now - x.m > 14 * DAY) out.push(x.f);
   }
   return out;
 }
