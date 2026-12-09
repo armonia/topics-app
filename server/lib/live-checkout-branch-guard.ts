@@ -20,8 +20,12 @@
 
 import { spawnSync } from "node:child_process";
 
-/** The production checkout: the main working tree this server's own source sits in. */
-export const PRODUCTION_CHECKOUT_ROOT: string | undefined = (() => {
+/**
+ * The production checkout. Normally the main working tree this server's own
+ * source sits in; when start-prod.sh runs the fallback tree it names the live
+ * checkout in TOPICS_LIVE_CHECKOUT, and that one is still what must be guarded.
+ */
+export const PRODUCTION_CHECKOUT_ROOT: string | undefined = process.env.TOPICS_LIVE_CHECKOUT || (() => {
   const r = spawnSync("git", ["-C", import.meta.dir, "rev-parse", "--show-toplevel"], { encoding: "utf-8", timeout: 5000 });
   return r.status === 0 ? r.stdout.trim() : undefined;
 })();
