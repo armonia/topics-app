@@ -71,10 +71,12 @@
  * The portrait size in CSS pixels is the one public trace of the model; values
  * are the system's own `displayCornerRadius`. A size two models share keeps
  * the larger radius (the error that does not clip), and a size not listed
- * falls back to the band estimate below.
+ * falls back to the band estimate below. 375x812 is left out on purpose: it is
+ * the X (39) and the minis (44), but also what a 15 or 16 Pro reports with
+ * Display Zoom on (its glass still turns at ~58 CSS px there), so a table value
+ * would cut the corner on those; the estimate errs on the side that does not.
  */
 const DISPLAY_RADIUS_BY_SIZE: Record<string, number> = {
-  '375x812': 44, // X, XS, 11 Pro (39), 12 mini, 13 mini (44)
   '414x896': 41.5, // XR, 11 (41.5), XS Max, 11 Pro Max (39)
   '390x844': 47.33, // 12, 12 Pro, 13, 13 Pro, 14
   '428x926': 53.33, // 12 Pro Max, 13 Pro Max, 14 Plus
