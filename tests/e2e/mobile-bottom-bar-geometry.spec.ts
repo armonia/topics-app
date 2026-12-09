@@ -10,7 +10,7 @@
  * MOBILE-GEOM-02  the centre of the icon is the centre of the button, both
  *                 horizontally and vertically, first and last included (±1px)
  * MOBILE-GEOM-03  the OUTER bottom corner of the first and the last carries the
- *                 screen radius (concentric, flush with the edge), the ones in
+ *                 screen radius less the 6px step from the edge (concentric), the ones in
  *                 the middle stay standard
  * MOBILE-GEOM-04  with the «Utilizzo Claude» band on screen the list scrolls
  *                 UNDER the band (its ground is translucent, the scroller
@@ -127,8 +127,9 @@ test("MOBILE-GEOM-01/02/03 — cinque tasti alla stessa altezza, icone centrate,
   // 03 — first and last: outer corner concentric with the glass; the rest standard.
   const first = t[0]!;
   const last = t[4]!;
-  expect(first.radii.bottomLeft).toBeCloseTo(RADIUS, 0);
-  expect(last.radii.bottomRight).toBeCloseTo(RADIUS, 0);
+  // One step (6px) in from the edge since 08/12, so concentric is RADIUS - 6.
+  expect(first.radii.bottomLeft).toBeCloseTo(RADIUS - 6, 0);
+  expect(last.radii.bottomRight).toBeCloseTo(RADIUS - 6, 0);
   expect(first.radii.bottomRight).toBe(STANDARD);
   expect(last.radii.bottomLeft).toBe(STANDARD);
   for (const x of t.slice(1, -1)) {

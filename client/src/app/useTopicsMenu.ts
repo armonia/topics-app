@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback, type RefObject } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { useUserMenuRequest } from '../hooks/useUserMenuHost';
 import { prefetchTopicsMenuItems } from '../components/Sidebar/topicsMenuItemsLazy';
 import { useSheetDrag } from '../hooks/useSheetDrag';
@@ -9,13 +9,11 @@ import { useExitGhost } from '../lib/exitGhost';
  * State, refs and effects of the «Topics» title menu: the dropdown on the
  * desktop, the two-floor sheet on the phone (where it IS the user menu).
  */
-export function useTopicsMenu(isMobile: boolean, sidebarContentRef: RefObject<HTMLDivElement | null>) {
+export function useTopicsMenu(isMobile: boolean) {
   const [showTopicsMenu, setShowTopicsMenu] = useState(false);
-  // A1: two states that live on the phone only. `mobileTopFull`: the top row
-  // is compact at the head of the list and reveals itself whole once the list
-  // moves. `mobileSheetTopics`: the user sheet has two floors, the root and
-  // the Topics floor, false is the root, where the sheet always opens.
-  const [mobileTopFull, setMobileTopFull] = useState(false);
+  // Phone only: the user sheet has two floors, the root and the Topics floor;
+  // false is the root, where the sheet always opens. (The top row used to grow
+  // from 44 to 56 on scroll; asked on 08/12 to keep one size, it no longer does.)
   const [mobileSheetTopics, setMobileSheetTopics] = useState(false);
   const topicsMenuRef = useRef<HTMLDivElement>(null);
   const topicsDropdownRef = useRef<HTMLDivElement>(null);
@@ -65,29 +63,10 @@ export function useTopicsMenu(isMobile: boolean, sidebarContentRef: RefObject<HT
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the floor follows the request that opened the sheet; one boolean set when the sheet opens or a door asks for a level, and it converges in one pass
     setMobileSheetTopics(level === 'appearance' || level === 'notifications' || level === 'view');
   }, [showTopicsMenu, isMobile, topicsMenuRequest]);
-  // A1: THE TOP ROW REVEALS ITSELF ON SCROLL. At the head it is compact (44,
-  // its buttons and nothing else); once the list moves it takes the whole
-  // size. The listener is on CAPTURE on the wrapper: `scroll` does not
-  // bubble, so it does not matter which scroller is inside right now (the
-  // list or the skeleton). One boolean, and only when it flips: a state per
-  // pixel would be a render per pixel.
-  useEffect(() => {
-    if (!isMobile) return;
-    const wrap = sidebarContentRef.current;
-    if (!wrap) return;
-    const onScroll = (e: Event) => {
-      const top = (e.target as HTMLElement | null)?.scrollTop ?? 0;
-      // Same boolean, no render: React bails out by itself when the value is
-      // unchanged, so no hand-written guard is needed here.
-      setMobileTopFull(top > 8);
-    };
-    wrap.addEventListener('scroll', onScroll, { capture: true, passive: true });
-    return () => wrap.removeEventListener('scroll', onScroll, { capture: true });
-  }, [isMobile, sidebarContentRef]);
 
   return {
     showTopicsMenu, setShowTopicsMenu,
-    mobileTopFull, mobileSheetTopics, setMobileSheetTopics,
+    mobileSheetTopics, setMobileSheetTopics,
     topicsMenuRef, topicsDropdownRef, topicsScrimRef,
     topicsMenuPos, setTopicsMenuPos,
     topicsMenuRequest, resetTopicsMenuRequest,

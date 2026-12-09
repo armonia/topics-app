@@ -15,7 +15,7 @@ import { PaneAddMenu } from '../components/Shared/PaneAddMenu';
 import { SidebarToggleButton } from '../components/Shared/SidebarToggleButton';
 import { TopicsLoadDot } from '../components/Sidebar/TopicsLoadDot';
 import { shortcut, usesCtrl } from '../lib/shortcutLabel';
-import { GLYPH_KBD_PADDING, MOBILE_SIDEBAR_HEADER_H, MOBILE_SIDEBAR_HEADER_H_COMPACT, ROW_INSET, ROW_PX, SIDEBAR_ACTIVE, SIDEBAR_HOVER, TAB_BUTTON, TAB_BUTTON_SQUARE, chromeRowPx, tabButton } from '../lib/selectionStyles';
+import { GLYPH_KBD_PADDING, MOBILE_SIDEBAR_HEADER_H_COMPACT, ROW_INSET, ROW_PX, SIDEBAR_ACTIVE, SIDEBAR_HOVER, TAB_BUTTON, TAB_BUTTON_SQUARE, chromeRowPx, tabButton } from '../lib/selectionStyles';
 import type { useWebSocket } from '../hooks/useWebSocket';
 import type { TopicsMenuState } from './useTopicsMenu';
 import { Inbox } from './lazyHosts';
@@ -57,7 +57,7 @@ export function SidebarHeader({
 }: SidebarHeaderProps) {
   const tr = useT();
   const {
-    showTopicsMenu, setShowTopicsMenu, mobileTopFull, topicsMenuRef,
+    showTopicsMenu, setShowTopicsMenu, topicsMenuRef,
     setTopicsMenuPos, resetTopicsMenuRequest,
   } = topicsMenu;
   // THE TWO COMMANDS OF THE COLUMN, defined ONCE and mounted where needed.
@@ -166,11 +166,10 @@ export function SidebarHeader({
             // class): the wrappers let everything through.
             isMobile ? 'mobile-top-veil pointer-events-none absolute inset-x-0 z-10' : ''
           }`} data-window-chrome={windowChrome} {...DRAG_REGION}
-          // A1: compact at the head (44, the buttons), whole while scrolling
-          // (56). Out of flow in both cases, so the size moves nothing,
-          // `data-compact` is the spec's handle. At rest the list starts one
-          // step under the compact row (`--sidebar-scroll-top`, AppSidebar).
-          data-compact={isMobile ? String(!mobileTopFull) : undefined}
+          // ONE SIZE: 44, exactly its buttons, at rest and while scrolling.
+          // It used to grow to 56 once the list moved (A1); on 08/12 Attilio
+          // asked that the header keep its size while scrolling. The
+          // list starts one step under it (`--sidebar-scroll-top`, AppSidebar).
           style={{
             paddingRight: ROW_INSET,
             paddingLeft: ROW_INSET,
@@ -184,7 +183,7 @@ export function SidebarHeader({
             // spec can force a notch, which `env()` cannot be made to show).
             ...(isMobile ? {
               top: 'var(--sat, 0px)',
-              height: mobileTopFull ? MOBILE_SIDEBAR_HEADER_H : MOBILE_SIDEBAR_HEADER_H_COMPACT,
+              height: MOBILE_SIDEBAR_HEADER_H_COMPACT,
             } : { height: chromeRowPx(tabStrip) }),
           }}
         >

@@ -499,15 +499,9 @@ export const SIDEBAR_SCROLL_BOTTOM_PROPERTY = '--sidebar-scroll-bottom';
  */
 export const BAND_OWN_PROPERTY = '--mobile-band-own-h';
 /**
- * 56 is `h-14`, the height the phone's header row has while the list scrolls:
- * two 44px commands plus {@link ROW_INSET} above and below.
- */
-export const MOBILE_SIDEBAR_HEADER_H = 56;
-/**
- * The header's height at the top of the run (mobile-chrome-feedback A1): the
- * row is compact there (44, exactly its buttons) and reveals the full 56 when
- * the list scrolls. The list starts one {@link COLUMN_GAP} under the compact
- * row, so at rest nothing sits behind it.
+ * The phone's header row: 44, exactly its buttons, at rest and while the list
+ * scrolls (one size since 08/12; it used to grow to 56 on scroll). The list
+ * starts one {@link COLUMN_GAP} under it, so at rest nothing sits behind it.
  */
 export const MOBILE_SIDEBAR_HEADER_H_COMPACT = 44;
 /**
