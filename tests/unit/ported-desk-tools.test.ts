@@ -55,6 +55,23 @@ describe("desk agenda", () => {
   });
 });
 
+describe("desk agenda with a broken event", () => {
+  test("an event with an empty start is dropped and agenda.json is still written", () => {
+    const dir = mkdtempSync(join(tmpdir(), "desk-broken-"));
+    try {
+      const cli = join(dir, "fake-calendar.sh");
+      writeFileSync(cli, `#!/bin/sh\necho '{"events":[{"summary":"broken","start":""},{"summary":"odd","start":"not-a-date"}]}'\n`);
+      chmodSync(cli, 0o755);
+      writeFileSync(join(dir, "agenda-sources.json"), JSON.stringify([{ tag: "P", account: "acct" }]));
+      const r = run(["python3", "tools/desk/desk_agenda.py"], { REMINDERS_DESK_DIR: dir, AGENDA_CALENDAR_CLI: cli });
+      expect(r.exitCode).toBe(0);
+      expect(JSON.parse(readFileSync(join(dir, "agenda.json"), "utf8")).events).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("desk reminders queue", () => {
   test("a non UUID id is dropped and an unknown list creates nothing", () => {
     const dir = mkdtempSync(join(tmpdir(), "desk-queue-"));
