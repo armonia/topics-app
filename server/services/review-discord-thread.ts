@@ -7,11 +7,20 @@
  * (feature off):
  *  - `TOPICS_REVIEW_THREAD_CHANNELS`: JSON map `{ "<project id | name | slug>": "<channel id>" }`.
  *  - `TOPICS_REVIEW_THREAD_COMMAND`: the bridge command, split on spaces; it is
- *    called as `<command> <channel id> <nuovo:uuid:card|title> <message> [--image <path>]` // allow-italian: bridge protocol word
- *    (the `nuovo:` placeholder is what the bridge reads as "open a new thread"). // allow-italian: bridge protocol word
+ *    called as `<command> send-to discord <channel id> --thread "nuovo:<uuid>:<card id>|<title>" "<message>"` // allow-italian: bridge protocol word
+ *    (the `nuovo:` placeholder is what the bridge reads as "open a new thread"; // allow-italian: bridge protocol word
+ *    the full card id lets the bridge comment on the card). An image goes as a
+ *    `MEDIA:<absolute path>` line inside the message.
+ *
+ * The card is linked to the channel's EXISTING topic (the bridge's topics map,
+ * key `discord:<channel>:`, sits next to the bridge database), never to a new
+ * one: only that topic carries the Discord chip.
  */
 import type { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { channelsDbPath } from "./channels-db-path";
 
 export interface ReviewThreadConfig {
   channels: Record<string, string>;
@@ -46,6 +55,17 @@ export interface ReviewThreadCard {
   previewImage: string | null;
 }
 
+/** The topic the bridge keeps for the channel itself, as a row id of the topics table. */
+function channelTopicId(db: Database, channel: string): string | null {
+  try {
+    const map = JSON.parse(readFileSync(join(dirname(channelsDbPath()), "topics.json"), "utf-8")) as Record<string, { sessionKey?: string }>;
+    const key = map[`discord:${channel}:`]?.sessionKey;
+    if (!key) return null;
+    const row = db.query("SELECT id FROM topics WHERE session_key = ?").get(key) as { id: string } | null;
+    return row?.id ?? null;
+  } catch { return null; }
+}
+
 /** Cards a thread is being opened for right now: a second review pass in the same tick must not open another. */
 const inFlight = new Set<string>();
 
@@ -73,20 +93,15 @@ export async function openReviewThread(
     // Re-read: another pass may have linked the card since the caller read it.
     const fresh = db.query("SELECT channel_topic_id FROM tasks WHERE id = ?").get(card.id) as { channel_topic_id: string | null } | null;
     if (!fresh || fresh.channel_topic_id) return null;
-    const topicId = randomUUID();
+    const topicId = channelTopicId(db, channel);
+    if (!topicId) return null;
     const title = card.text.replace(/\s+/g, " ").trim().slice(0, 90);
-    const argv = [...config.command, channel, `nuovo:${topicId}:${card.id.slice(0, 8)}|${title}`, card.humanAsk];
-    if (card.previewImage) argv.push("--image", card.previewImage);
+    const body = card.previewImage ? `${card.humanAsk}\nMEDIA:${card.previewImage}` : card.humanAsk;
+    const argv = [...config.command, "send-to", "discord", channel, "--thread", `nuovo:${randomUUID()}:${card.id}|${title}`, body];
     const res = await (opts.run ?? defaultRunner)(argv);
     if (res.code !== 0) return null;
-    const now = new Date().toISOString();
-    db.run(
-      `INSERT INTO topics (id, name, slug, session_key, icon, provider, created_at, updated_at) VALUES (?, ?, ?, ?, 'Discord', 'codex', ?, ?)`,
-      [topicId, title, `discord-thread-${topicId.slice(0, 8)}`, `discord-thread:${topicId}`, now, now],
-    );
     db.run("UPDATE tasks SET channel_topic_id = ? WHERE id = ? AND channel_topic_id IS NULL", [topicId, card.id]);
     return topicId;
-  } catch {
     return null;
   } finally {
     inFlight.delete(card.id);

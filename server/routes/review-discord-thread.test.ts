@@ -12,24 +12,23 @@ import { join } from "node:path";
 import { createTasksRouter } from "./tasks";
 import { call, freshDb, makeCtx } from "./tasks-test-support";
 
-process.env.JARVIS_CHANNELS_DB = "/nonexistent/channels.sqlite";
-
 const dir = mkdtempSync(join(tmpdir(), "review-thread-"));
+process.env.JARVIS_CHANNELS_DB = join(dir, "channels.sqlite");
+const channelKey = "topic:abcd1234";
+writeFileSync(join(dir, "topics.json"), JSON.stringify({ "discord:100000000000000001:": { sessionKey: channelKey } }));
 const log = join(dir, "calls.log");
 const bridge = join(dir, "bridge.sh");
 writeFileSync(bridge, `#!/bin/sh\nprintf '%s\\n' "$*" >> "${log}"\n`, { mode: 0o755 });
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-const settle = () => new Promise((r) => setTimeout(r, 250));
+const settle = () => new Promise((r) => setTimeout(r, 1500));
 
 describe("review opens a Discord thread", () => {
   let db: Database;
   let router: ReturnType<typeof createTasksRouter>;
   beforeEach(() => {
     db = freshDb();
-    db.run("ALTER TABLE topics ADD COLUMN slug TEXT");
-    db.run("ALTER TABLE topics ADD COLUMN created_at TEXT");
-    db.run("ALTER TABLE topics ADD COLUMN updated_at TEXT");
+    db.run("INSERT INTO topics (id, name, session_key, provider, icon) VALUES ('abcd1234-0000', '#channel', ?, 'codex', 'Discord')", [channelKey]);
     if (existsSync(log)) rmSync(log);
     process.env.TOPICS_REVIEW_THREAD_COMMAND = bridge;
     process.env.TOPICS_REVIEW_THREAD_CHANNELS = JSON.stringify({ pX: "100000000000000001" });
@@ -45,13 +44,14 @@ describe("review opens a Discord thread", () => {
     const first = (await toReview(task.id))!;
     expect(first.status).toBeLessThan(300);
     await settle();
-    const linked = await (await call(router, "GET", `/api/boards/pX/tasks`))!.json();
-    const card = (Array.isArray(linked) ? linked : linked.tasks).find((t: { id: string }) => t.id === task.id);
+    const card = (await (await call(router, "GET", `/api/boards/pX/tasks/${task.id}`))!.json()).task;
     expect(card.channel?.kind).toBe("discord");
+    expect(card.channel?.topicId).toBe("abcd1234-0000");
     const calls = readFileSync(log, "utf-8").trim().split("\n");
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toContain("100000000000000001");
-    expect(calls[0]).toContain(`:${task.id.slice(0, 8)}|Scelta versione`);
+    expect(calls[0]).toStartWith("send-to discord 100000000000000001 --thread nuovo:");
+    expect(calls[0]).toContain(`:${task.id}|Scelta versione`);
+    expect(calls[0]).not.toContain("--image");
 
     await call(router, "PATCH", `/api/boards/pX/tasks/${task.id}`, { status: "in_progress" });
     await toReview(task.id);
