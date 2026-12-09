@@ -5,6 +5,7 @@
  *   bun run check:growth                        measure, then judge
  *   bun run check:growth -- --from FILE.json    judge a measurement already taken
  *   bun run check:growth -- --update-baseline   record the new numbers
+ *   bun run check:growth -- --engine webkit     the same bench on WebKit (see below)
  *   TOPICS_GROWTH_LEAK_NODES=120 bun run check:growth   prove it can go red
  *
  * WHY. The goal asks for no meaningful progressive heap, DOM node, listener or
@@ -25,6 +26,13 @@
  * JUDGEMENT is here. Same split as the fluidity and drag gates, for the same
  * reason: the suite must not go red because a laptop was busy.
  *
+ * WEBKIT. The engine of the desktop shell has no CDP and no `performance.memory`,
+ * so the Chromium heap and listener ratios do not exist there. What it can count
+ * from inside the page is the attached DOM and the DOM that left the document
+ * but is still referenced (WeakRef census, forced GC by allocation pressure).
+ * Those two ratios are judged over a LONGER run (more cycles, a later baseline
+ * sample) against their own budgets, `webkit` in the baseline JSON.
+ *
  * THREE EXITS:
  *   0  flat enough
  *   1  GROWTH: something accumulates cycle after cycle
@@ -44,22 +52,36 @@ import { join, resolve } from "node:path";
 const REPO_ROOT = join(import.meta.dir, "..");
 const BASELINE_PATH = join(REPO_ROOT, "scripts/session-growth-baseline.json");
 const SPEC_PATH = "tests/e2e/long-session-growth.spec.ts";
-const DEFAULT_OUT = join(REPO_ROOT, "test-results/session-growth-measure.json");
+/** One file per engine: the nightly runs both specs in the same checkout. */
+const DEFAULT_OUT: Record<GrowthEngine, string> = {
+  chromium: join(REPO_ROOT, "test-results/session-growth-measure.json"),
+  webkit: join(REPO_ROOT, "test-results/session-growth-measure-webkit.json"),
+};
 
 export interface GrowthSample {
   cycle: number;
+  /** Zero on WebKit, which has no heap reading. */
   heap_bytes: number;
   dom_nodes: number;
   listeners: number;
   retained_nodes?: number;
   documents?: number;
+  /** WebKit: elements under detached subtrees that are still alive after the settle loop. */
+  detached_nodes?: number;
+  detached_roots?: number;
 }
 
+/** The engines the bench runs on. Chromium answers over CDP, WebKit has no such channel. */
+export type GrowthEngine = "chromium" | "webkit";
+
 export interface GrowthMeasure {
+  /** Absent on measurements taken before WebKit joined: they are Chromium ones. */
+  engine?: GrowthEngine;
   measured_at?: string;
   leak_injected_nodes?: number;
   protocol?: { cycles?: number; baseline_cycle?: number; final_cycle?: number };
-  ratio: { heap: number; dom_nodes: number; listeners: number; retained_nodes?: number };
+  /** `heap` and `listeners` come from CDP, so a WebKit measurement does not carry them. */
+  ratio: { heap?: number; dom_nodes: number; listeners?: number; retained_nodes?: number };
   witness: {
     cycles_completed: number;
     panes_reopened: number;
@@ -70,18 +92,33 @@ export interface GrowthMeasure {
   };
 }
 
+interface GrowthGuards {
+  cycles_completed_floor: number;
+  panes_reopened_floor: number;
+  messages_streamed_floor: number;
+  /** Chromium only: WebKit has no heap reading to put a floor under. */
+  first_heap_bytes_floor?: number;
+  first_dom_nodes_floor: number;
+}
+
 export interface GrowthBaseline {
   /** False until a real run wrote real numbers here. See `recorded_why`. */
   recorded: boolean;
   budget: { heap: number; dom_nodes: number; listeners: number };
-  guards: {
-    cycles_completed_floor: number;
-    panes_reopened_floor: number;
-    messages_streamed_floor: number;
-    first_heap_bytes_floor: number;
-    first_dom_nodes_floor: number;
-  };
+  guards: GrowthGuards;
   update_rule: Record<string, { floor: number; margin: number }>;
+  /**
+   * The WebKit profile: its own budgets, over its own (longer) run. It has no
+   * `recorded` flag on purpose: the numbers are reasoned from the Chromium runs
+   * (`why`), not measured on WebKit yet, and a gate that abstained until someone
+   * recorded them would stay green over exactly the growth it was added to catch.
+   */
+  webkit?: {
+    budget: { dom_nodes: number; retained_nodes: number };
+    guards: GrowthGuards;
+    baseline_cycle: number;
+    cycles: number;
+  };
 }
 
 /** 0 flat, 1 growth, 2 not measurable. See the header. */
@@ -103,6 +140,23 @@ const METRICS = [
 ] as const;
 
 /**
+ * What WebKit can be asked. No `performance.memory`, no CDP: the two things it
+ * can count from inside the page are the attached DOM and the DOM that left the
+ * document but is still referenced (a WeakRef census, see the spec). Their sum
+ * is the analogue of Chromium's `Nodes` counter.
+ */
+const WEBKIT_METRICS = [
+  { key: "dom_nodes", label: "DOM nodes", meaning: "a subtree outlived its owner" },
+  {
+    key: "retained_nodes",
+    label: "live nodes",
+    meaning: "detached subtrees stay referenced after their panel died (attached + detached still alive)",
+  },
+] as const;
+
+type RatioKey = "heap" | "dom_nodes" | "listeners" | "retained_nodes";
+
+/**
  * The judgement, pure: two objects in, one outcome out.
  *
  * Pure so it is falsifiable without a browser: `scripts/check-session-growth.test.ts`
@@ -113,9 +167,18 @@ export function judge(m: GrowthMeasure, b: GrowthBaseline, notBefore?: Date): Gr
   const over: string[] = [];
   const blockers: string[] = [];
 
-  for (const { key, label, meaning } of METRICS) {
+  const webkit = m.engine === "webkit";
+  if (webkit && !b.webkit) {
+    throw new Error("the measurement is from WebKit but the baseline has no `webkit` profile to judge it by");
+  }
+  const metrics: ReadonlyArray<{ key: RatioKey; label: string; meaning: string }> = webkit
+    ? WEBKIT_METRICS
+    : METRICS;
+  const budget: Partial<Record<RatioKey, number>> = webkit ? b.webkit!.budget : b.budget;
+
+  for (const { key, label, meaning } of metrics) {
     const got = m.ratio[key];
-    const max = b.budget[key];
+    const max = budget[key] as number;
     const within = typeof got === "number" && Number.isFinite(got) && got <= max;
     rows.push(
       `${within ? "  " : "! "}${label.padEnd(11)} x${String(got).padStart(7)}   budget x${max}`,
@@ -129,7 +192,7 @@ export function judge(m: GrowthMeasure, b: GrowthBaseline, notBefore?: Date): Gr
     if (!within) over.push(`${key}: x${got} > x${max} (${meaning})`);
   }
 
-  const g = b.guards;
+  const g = webkit ? b.webkit!.guards : b.guards;
   const w = m.witness;
 
   /**
@@ -170,10 +233,11 @@ export function judge(m: GrowthMeasure, b: GrowthBaseline, notBefore?: Date): Gr
         "not bothered to reclaim, which moves by tens of megabytes between two identical states",
     );
   }
-  const firstHeap = numberOrNothing(w?.first?.heap_bytes, "first.heap_bytes");
-  if (firstHeap !== null && firstHeap < g.first_heap_bytes_floor) {
+  const heapFloor = g.first_heap_bytes_floor;
+  const firstHeap = heapFloor === undefined ? null : numberOrNothing(w?.first?.heap_bytes, "first.heap_bytes");
+  if (firstHeap !== null && heapFloor !== undefined && firstHeap < heapFloor) {
     blockers.push(
-      `the first sample holds ${firstHeap} bytes < ${g.first_heap_bytes_floor}: a ratio over ` +
+      `the first sample holds ${firstHeap} bytes < ${heapFloor}: a ratio over ` +
         `a denominator that small turns ordinary noise into a huge number`,
     );
   }
@@ -197,7 +261,8 @@ export function judge(m: GrowthMeasure, b: GrowthBaseline, notBefore?: Date): Gr
     );
   }
 
-  const unrecorded = b.recorded !== true;
+  // The WebKit budgets are declared from reasoning, not recorded: see `GrowthBaseline.webkit`.
+  const unrecorded = !webkit && b.recorded !== true;
   const code: ExitCode = blockers.length > 0 ? 2 : unrecorded ? 2 : over.length > 0 ? 1 : 0;
   return { code, rows, over, blockers, unrecorded };
 }
@@ -216,7 +281,7 @@ export function updatedBudget(
   const one = (key: (typeof METRICS)[number]["key"]): number => {
     const rule = b.update_rule[key];
     if (!rule) return b.budget[key];
-    return Math.max(rule.floor, Math.round((m.ratio[key] + rule.margin) * 100) / 100);
+    return Math.max(rule.floor, Math.round(((m.ratio[key] ?? 1) + rule.margin) * 100) / 100);
   };
   return { heap: one("heap"), dom_nodes: one("dom_nodes"), listeners: one("listeners") };
 }
@@ -243,16 +308,30 @@ if (import.meta.main) {
     console.error("check:growth - --from wants a path.");
     process.exit(2);
   }
+  const engineAt = argv.indexOf("--engine");
+  const engineArg = engineAt >= 0 ? argv[engineAt + 1] : "chromium";
+  if (engineArg !== "chromium" && engineArg !== "webkit") {
+    console.error("check:growth - --engine is `chromium` or `webkit`.");
+    process.exit(2);
+  }
+  const engine: GrowthEngine = engineArg;
+  if (update && engine === "webkit") {
+    console.error(
+      "check:growth - the WebKit budgets are declared by hand in the baseline (`webkit.budget`, with\n" +
+        "its reasoning in `webkit_why`), not recorded by a run: --update-baseline is Chromium's.",
+    );
+    process.exit(2);
+  }
 
   const baseline = JSON.parse(readFileSync(BASELINE_PATH, "utf8")) as GrowthBaseline;
-  const outPath = from ? resolve(REPO_ROOT, from) : DEFAULT_OUT;
+  const outPath = from ? resolve(REPO_ROOT, from) : DEFAULT_OUT[engine];
   let notBefore: Date | undefined;
 
   // Answered BEFORE the bench is spawned: this one takes about ten minutes, and
   // spending them to reach a verdict that is already known would be the fastest
   // way to get the step deleted. `--update-baseline` is the one flag that still
   // has to measure, because measuring is how the number gets recorded.
-  if (!from && !update && baseline.recorded !== true) {
+  if (!from && !update && engine === "chromium" && baseline.recorded !== true) {
     console.error(
       `! BASELINE NEVER RECORDED, so there is nothing to judge and the bench is not run.\n` +
         `  The ratios in ${BASELINE_PATH} are a reading of the goal, not of this app.\n` +
@@ -264,8 +343,11 @@ if (import.meta.main) {
 
   if (!from) {
     notBefore = new Date();
-    console.log(`> measuring ${SPEC_PATH} (e2e bench, fifty cycles: allow ten minutes)\n`);
-    const run = spawnSync("npx", ["playwright", "test", SPEC_PATH, "--reporter=list"], {
+    console.log(`> measuring ${SPEC_PATH} on ${engine} (e2e bench: allow ten minutes)\n`);
+    // `--project` is not optional: the spec is registered in both the chromium and
+    // the webkit project, and without it one run would measure both engines into
+    // the same file.
+    const run = spawnSync("npx", ["playwright", "test", SPEC_PATH, `--project=${engine}`, "--reporter=list"], {
       cwd: REPO_ROOT,
       stdio: "inherit",
       // TOPICS_GROWTH_CYCLES and TOPICS_GROWTH_LEAK_NODES pass through untouched,
@@ -295,14 +377,23 @@ if (import.meta.main) {
   }
 
   const w = measure.witness;
+  if ((measure.engine ?? "chromium") !== engine) {
+    console.error(`! ${outPath} is a ${measure.engine ?? "chromium"} measurement and this run judges ${engine}.`);
+    process.exit(2);
+  }
+  console.log(`engine         ${engine}`);
   console.log("surface        chat panes, tab switching and streamed messages");
   console.log(
     `run            ${w.cycles_completed} cycles, ${w.panes_reopened} panes reopened, ` +
       `${w.messages_streamed} messages streamed`,
   );
   console.log(
-    `cycle ${w.first?.cycle} .. ${w.last?.cycle}   heap ${mb(w.first?.heap_bytes ?? 0)} -> ${mb(w.last?.heap_bytes ?? 0)}, ` +
-      `dom ${w.first?.dom_nodes} -> ${w.last?.dom_nodes}, listeners ${w.first?.listeners} -> ${w.last?.listeners}`,
+    engine === "webkit"
+      ? `cycle ${w.first?.cycle} .. ${w.last?.cycle}   dom ${w.first?.dom_nodes} -> ${w.last?.dom_nodes}, ` +
+          `live nodes ${w.first?.retained_nodes} -> ${w.last?.retained_nodes} ` +
+          `(detached and still alive: ${w.first?.detached_nodes} -> ${w.last?.detached_nodes})`
+      : `cycle ${w.first?.cycle} .. ${w.last?.cycle}   heap ${mb(w.first?.heap_bytes ?? 0)} -> ${mb(w.last?.heap_bytes ?? 0)}, ` +
+          `dom ${w.first?.dom_nodes} -> ${w.last?.dom_nodes}, listeners ${w.first?.listeners} -> ${w.last?.listeners}`,
   );
   if (measure.leak_injected_nodes) {
     console.log(

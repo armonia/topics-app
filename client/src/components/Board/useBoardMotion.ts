@@ -94,7 +94,8 @@ function scivola(el: HTMLElement, m: BoardMove): void {
 }
 
 /** Il viaggio fra due colonne: vola una copia, la card vera aspetta al suo posto. */
-function vola(el: HTMLElement, m: BoardMove): void {
+/** @internal Exported for the tests: the flight is what can leak. */
+export function vola(el: HTMLElement, m: BoardMove): void {
   const rect = el.getBoundingClientRect();
   const ghost = el.cloneNode(true) as HTMLElement;
   ghost.removeAttribute('data-task-card');
@@ -127,6 +128,12 @@ function vola(el: HTMLElement, m: BoardMove): void {
     window.removeEventListener('resize', interrompi);
     ghost.remove();
     el.classList.remove('card-flying');
+    // The flight fills `both`, and in WebKit a finished animation that still
+    // fills stays in the document timeline for good, with the ghost and these
+    // handlers, which close over the REAL card: every card that flew kept its
+    // column, or its whole board once the board was closed, alive and detached.
+    // Cancelled once the ghost is gone, there is no frame left to hold.
+    anim?.cancel();
   };
   // Se qualcosa SCORRE mentre la copia e' in volo (la board porta a schermo la
   // colonna Done, o chi guarda scorre una colonna), il bersaglio si sposta e la
