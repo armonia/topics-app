@@ -94,6 +94,8 @@ export interface NodeFakeOptions {
   projectPathOf?: (projectId: string) => string | null;
   /** Pushes the carried branch to origin; absent = the node has no such hook. */
   ensureBranchOnOrigin?: (input: { projectId: string; branch: string }) => Promise<{ ok: true } | { ok: false; reason: string; guard?: string }>;
+  /** The thin bundle of the carried branch for a node without origin; absent = the node has no such hook. */
+  bundleBranch?: () => Promise<Uint8Array | null>;
   /** The origin lookup; absent = an immediate answer. */
   originUrlOf?: () => Promise<string | null>;
   /** The checkout's git identity; absent = a configured one (the historical, ungated behaviour). `null` = none configured. */
@@ -142,6 +144,7 @@ export function nodeFake(o: NodeFakeOptions = {}) {
     ...(o.skipsGitIdentity ? { skipsGitIdentity: o.skipsGitIdentity } : {}),
     ...(o.hooks ? { hooks: o.hooks } : {}),
     ...(o.ensureBranchOnOrigin ? { ensureBranchOnOrigin: o.ensureBranchOnOrigin } : {}),
+    ...(o.bundleBranch ? { bundleBranch: o.bundleBranch } : {}),
     ...(o.projectPathOf ? { projectPathOf: o.projectPathOf } : {}),
     plantBranch: async ({ branch, baseSha, bundle }) => {
       plantedWith.push({ branch, baseSha, bundleBytes: bundle ? bundle.length : null });
