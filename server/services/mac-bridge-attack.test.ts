@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { linkSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bridgeConfig, checkBridgePath, isDenied, issueCardToken, type AuditLine } from "./mac-bridge";
+import { bridgeConfig, checkBridgePath, isDenied, issueCardToken, REPO_READ_DIRS, type AuditLine } from "./mac-bridge";
 import { connectRelay, createRelayReader } from "./mac-bridge-relay";
 import { createRelayServer } from "../../deploy/mac-bridge-relay/relay";
 
@@ -210,5 +210,24 @@ describe("reader attacks", () => {
     expect(s.reader.answer({ id: "1", key, tool: "read_file", args: { path: "~/bin" } }).status).toBe(403);
     expect(s.reader.answer({ id: "1", key, tool: "read_file", args: { path: "/dev/zero" } }).status).toBe(403);
     s.done();
+  });
+});
+
+describe("repo runtime data and local settings", () => {
+  const roots = () => REPO_READ_DIRS.map((d) => join(repo, d));
+  beforeAll(() => {
+    for (const d of ["data/providers", ".claude", "server"]) mkdirSync(join(repo, d), { recursive: true });
+    for (const f of ["data/topics.db", "data/topics.db-wal", "data/providers/hetzner.token", ".claude/settings.local.json", "server/ok.ts", "server/cache.db", "server/api.token"]) writeFileSync(join(repo, f), "x");
+  });
+  test("repo root is not an allowlist root: data/ and .claude/ are unreachable", () => {
+    for (const f of ["data/topics.db", "data/topics.db-wal", "data/providers/hetzner.token", ".claude/settings.local.json"]) {
+      expect(checkBridgePath(cfg(), join(repo, f), roots()).ok).toBe(false);
+    }
+    expect(checkBridgePath(cfg(), join(repo, "server/ok.ts"), roots()).ok).toBe(true);
+  });
+  test("denylist covers them even if a broad root is handed in", () => {
+    for (const f of ["data/topics.db", "data/topics.db-wal", "data/providers/hetzner.token", ".claude/settings.local.json", "server/cache.db", "server/api.token"]) {
+      expect(checkBridgePath(cfg(), join(repo, f), [repo]).ok).toBe(false);
+    }
   });
 });

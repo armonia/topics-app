@@ -45,6 +45,9 @@ export interface BridgeConfig {
   tokenTtlMs: number;
 }
 
+/** Folders of a card's repo the bridge may read: never the repo root, which holds data/ and local settings. */
+export const REPO_READ_DIRS = ["server", "client", "shared", "docs", "tests", "scripts", "deploy", "openspec"] as const;
+
 /** Default allowlist under the home folder: the card's repo is added per card. */
 export const DEFAULT_ALLOW = ["bin", ".claude/setup"] as const;
 
@@ -76,6 +79,11 @@ const DENY: RegExp[] = [
   /(^|\/)\.config\/(gh|op|gcloud)(\/|$)/,
   /(^|\/)\.git\/config$/,
   /(^|\/)\.?secrets?(\.[^/]*)?$/,
+  /(^|\/)data(\/|$)/, // the repo's runtime data: databases, provider tokens
+  /\.db(-wal|-shm|-journal)?$/,
+  /\.sqlite3?(-wal|-shm)?$/,
+  /\.token$/,
+  /(^|\/)\.claude\/settings[^/]*$/,
 ].map((re) => new RegExp(re.source, "i")); // the volume is case-insensitive on macOS: `.ENV` is `.env`
 
 export function bridgeConfig(opts: {

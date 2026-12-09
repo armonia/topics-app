@@ -17,6 +17,7 @@ import {
   issueCardToken,
   type AuditLine,
   type BridgeConfig,
+  REPO_READ_DIRS,
 } from "../services/mac-bridge";
 import { connectRelay, createRelayReader, relaySwitches } from "../services/mac-bridge-relay";
 
@@ -57,7 +58,7 @@ export function createMacBridgeWiring(opts: {
   });
   const rootsOf = (taskId: string) => {
     const r = opts.repoPathOfTask(taskId);
-    return r ? [r] : [];
+    return r ? REPO_READ_DIRS.map((d) => join(r, d)) : [];
   };
   // OPTION B, live reads through the relay: off unless its own switches are on too.
   const sw = relaySwitches(opts.env ?? process.env);
