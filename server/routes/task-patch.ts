@@ -19,7 +19,7 @@
  * che nessuno ha chiesto.
  */
 import { TASK_STATUSES } from "../../shared/board";
-import { ASK_CLASSES, askClassRefusal, parseAskClass, type AskClass } from "../../shared/ask-class";
+import { ASK_CLASSES, askClassRefusal, parseAskClass, restartAskRefusal, type AskClass } from "../../shared/ask-class";
 import type { UpdateTaskPatch } from "../services/tasks";
 import { parseRequires } from "../services/machine-capabilities";
 
@@ -336,6 +336,8 @@ export function parseTaskPatch(
 
   const noClass = askClassRefusal(patch.humanAsk, patch.humanAskClass, reservedAskClasses);
   if (noClass) errors.push({ field: "human_ask_class", reason: noClass });
+  const restartAsk = restartAskRefusal(patch.humanAsk);
+  if (restartAsk) errors.push({ field: "human_ask", reason: restartAsk });
   if (errors.length) return { ok: false, errors };
   return { ok: true, patch: patch as UpdateTaskPatch };
 }
