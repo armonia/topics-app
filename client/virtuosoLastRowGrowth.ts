@@ -23,7 +23,8 @@ import type { Plugin } from 'vite';
  * A transform of the dependency at bundle time rather than a patched
  * `node_modules`: the lockfile stays as it is, and an upgrade that changes
  * the code fails the build here, loudly, instead of losing the fix in silence.
- * The same plugin serves dev, build and the unit test (`react-virtuoso` is
+ * The version is pinned exactly in package.json for that reason: 4.18.24
+ * already minifies the scan differently. The same plugin serves dev, build and the unit test (`react-virtuoso` is
  * kept out of the dev pre-bundle so the transform sees it).
  */
 
