@@ -32,6 +32,7 @@ import {
 import type { TopicGoal } from '../../types';
 import type { TodoSnapshot } from './selectLatestTodo';
 import { CHAT_STRIP_NEUTRAL } from '../../lib/chatStripStyles';
+import { POPOVER_ITEM } from '../../lib/popoverStyles';
 import { DockedStripPanel } from './DockedStripPanel';
 import { useDisclosureToggle } from './transcriptDisclosure';
 
@@ -219,12 +220,11 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
           aria-expanded={expanded}
           data-testid="goal-bar-toggle"
         >
-          {(rows.length > 0 || truncated) && (
-            <ChevronRight
-              size={13}
-              className={`flex-shrink-0 text-app-text-muted transition-transform ${expanded ? '-rotate-90' : ''}`}
-            />
-          )}
+          {/* On a phone the bar always opens: its commands live in there. */}
+          <ChevronRight
+            size={13}
+            className={`flex-shrink-0 text-app-text-muted transition-transform ${expanded ? '-rotate-90' : ''} ${rows.length > 0 || truncated ? '' : 'md:hidden'}`}
+          />
           <Target size={13} className="flex-shrink-0 text-app-text-secondary" />
           <span
             ref={textRef}
@@ -267,7 +267,7 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
             data-testid="goal-loop-stop"
             onClick={onStopLoop}
             title={tr('goal.loop.stop')}
-            className="flex-shrink-0 p-0.5 text-app-text-muted hover:text-app-text"
+            className="flex-shrink-0 p-0.5 text-app-text-muted hover:text-app-text max-md:hidden"
           >
             <Square size={11} />
           </button>
@@ -278,7 +278,7 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
             data-testid="goal-promote"
             onClick={onPromote}
             title={tr('goal.promote')}
-            className="flex-shrink-0 p-0.5 text-app-text-muted hover:text-app-text"
+            className="flex-shrink-0 p-0.5 text-app-text-muted hover:text-app-text max-md:hidden"
           >
             <UserCheck size={13} />
           </button>
@@ -291,7 +291,7 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
             setEditing(true);
           }}
           title={tr('goal.edit')}
-          className="flex-shrink-0 p-0.5 text-app-text-muted hover:text-app-text"
+          className="flex-shrink-0 p-0.5 text-app-text-muted hover:text-app-text max-md:hidden"
         >
           <Pencil size={12} />
         </button>
@@ -299,7 +299,7 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
           type="button"
           onClick={() => onClose('achieved')}
           title={tr('goal.achieved')}
-          className="flex-shrink-0 p-0.5 text-app-text-muted hover:text-green-500"
+          className="flex-shrink-0 p-0.5 text-app-text-muted hover:text-green-500 max-md:hidden"
         >
           <Check size={13} />
         </button>
@@ -307,11 +307,42 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
           type="button"
           onClick={() => onClose('abandoned')}
           title={tr('goal.abandon')}
-          className="flex-shrink-0 p-0.5 text-app-text-muted hover:text-app-text"
+          className="flex-shrink-0 p-0.5 text-app-text-muted hover:text-app-text max-md:hidden"
         >
           <X size={12} />
         </button>
       </div>
+
+      {/* THE PHONE'S COMMANDS, opened with the bar (08/12: the 16px glyphs on
+          the row were not a finger's target). One finger-sized row each, the
+          menus' own row, under the goal they act on. */}
+      {expanded && (
+        <div className="md:hidden flex flex-col pb-1" data-testid="goal-actions-phone">
+          {chasing && onStopLoop && (
+            <button type="button" onClick={onStopLoop} className={POPOVER_ITEM}>
+              <Square size={16} aria-hidden="true" />{tr('goal.loop.stop')}
+            </button>
+          )}
+          {byAgent && onPromote && (
+            <button type="button" onClick={onPromote} className={POPOVER_ITEM}>
+              <UserCheck size={16} aria-hidden="true" />{tr('goal.promote')}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => { setDraft(goal.content); setEditing(true); }}
+            className={POPOVER_ITEM}
+          >
+            <Pencil size={16} aria-hidden="true" />{tr('goal.edit')}
+          </button>
+          <button type="button" onClick={() => onClose('achieved')} className={POPOVER_ITEM}>
+            <Check size={16} aria-hidden="true" />{tr('goal.achieved')}
+          </button>
+          <button type="button" onClick={() => onClose('abandoned')} className={POPOVER_ITEM}>
+            <X size={16} aria-hidden="true" />{tr('goal.abandon')}
+          </button>
+        </div>
+      )}
 
       {/* Open or closed: dropping it on open would pull the line above down. */}
       {active && (

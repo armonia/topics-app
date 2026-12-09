@@ -28,11 +28,8 @@
  *     width (`tabDensity`), never the height: the same check holds at any
  *     density.
  *
- * Nothing changes under 768px, and it is not caution: with touch the tab is
- * 36 and the row already leaves 2 on each side, symmetric — there is nothing
- * to split, and 36 in 34 would not fit. The test checks it as an INVARIANT
- * (the gap equals the air the row above leaves below its own ink), not as a
- * magic number.
+ * Under 768px there is no child row at all (08/12): the project window is
+ * chromeless on the phone and its commands sit on the title row (SUB-3).
  */
 import { test, expect, type Page } from "@playwright/test";
 import { goToApp } from "./helpers";
@@ -221,25 +218,23 @@ test.describe("La riga di chrome subordinata", () => {
     }
   });
 
-  test("SUB-3: col dito la riga NON si stringe, e il varco resta quello della riga", async ({ page, request }) => {
-    // 36 (tab touch) non sta in 34, e là l'aria è già 2 per lato: non c'è niente
-    // da togliere. Si verifica l'INVARIANTE, non il numero: il varco fra le due
-    // righe vale l'aria che la riga di sopra lascia sotto il proprio inchiostro.
+  test("SUB-3: sul telefono il progetto non ha una riga sua, i comandi stanno nel titolo", async ({ page, request }) => {
+    // Since 08/12 the phone's project window is chromeless like the desktop's
+    // with the tabs at the side: a strip of tabs with a "+" under the title was
+    // the top-tabs grammar on a screen that has none. Its panes are rows of the
+    // column, its three commands sit on the title row at a finger's 44.
     await page.setViewportSize({ width: 1400, height: 900 });
     await apri(page, request, "-c");
     await page.setViewportSize({ width: 390, height: 844 });
     await waitForLayoutSettled(page);
 
-    const m = await misura(page);
-    const [sopra, sotto] = m.barre;
-    expect(sotto.h, "col dito la riga subordinata resta piena").toBe(40);
-    expect(m.barVar).toBe("40px");
-    // Col dito NIENTE è cambiato: la riga figlia porta la sua aria in cima
-    // esattamente come quella dell'app porta la sua. Il varco è la somma delle
-    // due (2+2=4), e resta quello che era prima di questa tornata.
-    expect(
-      sotto.ink!.top - sotto.y,
-      "col dito la riga figlia tiene la sua aria in cima",
-    ).toBe(sopra.ink!.top - sopra.y);
+    const win = page.getByTestId("project-window");
+    await expect(win.locator(".pane-chrome-bar")).toHaveCount(0);
+    const tools = page.getByTestId("title-project-tools").getByTestId("project-rail-button");
+    await expect(tools).toHaveCount(3, { timeout: 15_000 });
+    for (const box of await tools.evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ w: r.width, h: r.height })))) {
+      expect(box.w).toBeGreaterThanOrEqual(44);
+      expect(box.h).toBeGreaterThanOrEqual(44);
+    }
   });
 });

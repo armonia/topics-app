@@ -1,0 +1,9 @@
+[
+  { "component": "client/src/components/Layout/StandaloneChatGroup.tsx", "widths": { "375": "project-375.jpg", "768": "project-768.jpg", "1440": "project-1440.jpg", "3440": "project-3440.jpg" }, "reference": "project-1440.jpg" },
+  { "component": "client/src/components/Layout/GroupLayout.tsx", "widths": { "375": "project-375.jpg", "768": "project-768.jpg", "1440": "project-1440.jpg", "3440": "project-3440.jpg" }, "reference": "project-1440.jpg" },
+  { "component": "client/src/components/Project/ProjectSidebar.tsx", "widths": { "375": "project-375.jpg", "768": "project-768.jpg", "1440": "project-1440.jpg", "3440": "project-3440.jpg" }, "reference": "project-1440.jpg" },
+  { "component": "client/src/components/Project/FileExplorer.tsx", "widths": { "375": "project-375.jpg", "768": "project-768.jpg", "1440": "project-1440.jpg", "3440": "project-3440.jpg" }, "reference": "project-1440.jpg" },
+  { "component": "client/src/components/Project/GitChanges.tsx", "widths": { "375": "project-375.jpg", "768": "project-768.jpg", "1440": "project-1440.jpg", "3440": "project-3440.jpg" }, "reference": "project-1440.jpg" },
+  { "component": "client/src/components/Chat/GoalBar.tsx", "widths": { "375": "project-375.jpg", "768": "project-768.jpg", "1440": "project-1440.jpg", "3440": "project-3440.jpg" }, "reference": "project-1440.jpg" },
+  { "component": "client/src/components/Sidebar/MobileChromeBar.tsx", "widths": { "375": "project-375.jpg", "768": "project-768.jpg", "1440": "project-1440.jpg", "3440": "project-3440.jpg" }, "reference": "project-1440.jpg" }
+]
