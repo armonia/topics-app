@@ -6,6 +6,9 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { registryHealthInput } from "./registry-health";
 import { collectHealth, HEALTH_PROBLEM_TYPES, type HealthInput, type HealthProblemType } from "./health";
+import type { ConsistencyInput } from "./consistency-read";
+
+const consistent: ConsistencyInput = { projectIssues: [], notificationIssues: { ghostTopics: [], staleReviews: [] }, rework: null };
 
 function store(over: Partial<MemoryStore> & { id: string }): MemoryStore {
   return {
@@ -31,6 +34,7 @@ const healthy = (): HealthInput => ({
   contradictions: [],
   tools: [{ name: "github", ok: true }],
   sharedRulesPresent: true,
+  consistency: consistent,
 });
 
 /** One of every kind of problem at once. */
@@ -51,6 +55,15 @@ const broken = (): HealthInput => ({
   contradictions: [{ id: "k1", sources: ["base", "user rules"], about: "reply language" }],
   tools: [{ name: "github", ok: false, reason: "connection refused" }],
   sharedRulesPresent: false,
+  consistency: {
+    projectIssues: [
+      { kind: "duplicate-path", label: "Site", ref: "p2" },
+      { kind: "pin-orphan", label: "/work/gone", ref: "project:/work/gone" },
+      { kind: "pin-archived", label: "Old", ref: "project:/work/old" },
+    ],
+    notificationIssues: { ghostTopics: ["topic:x"], staleReviews: ["t1", "t2"] },
+    rework: { total: 20, threshold: 15, top: { id: "checks-red", label: "red checks", count: 12 } },
+  },
 });
 
 describe("collectHealth", () => {
@@ -98,6 +111,24 @@ describe("collectHealth", () => {
   });
 });
 
+describe("consistency problems", () => {
+  test("each finding becomes its own problem, in words that name the count and the cause", () => {
+    const problems = collectHealth({ ...healthy(), consistency: broken().consistency });
+    expect(problems.map((p) => p.type)).toEqual([
+      "project-duplicate", "project-pin-orphan", "project-pin-archived", "notification-ghost-topic", "notification-stale-review", "rework-high",
+    ]);
+    expect(problems.find((p) => p.type === "project-duplicate")?.sentence).toBe('Two projects have the same path ("Site"), so the sidebar cannot tell them apart.');
+    expect(problems.find((p) => p.type === "notification-stale-review")?.sentence).toStartWith("2 unseen");
+    expect(problems.find((p) => p.type === "rework-high")?.sentence).toBe("The server sent work back 20 times in the last 24 hours, most of all because of red checks.");
+    expect(problems.find((p) => p.type === "rework-high")?.destination).toEqual({ section: "board" });
+  });
+
+  test("a duplicate by path and one by name of the same project are two problems with their own ids", () => {
+    const ids = collectHealth({ ...healthy(), consistency: { ...consistent, projectIssues: [{ kind: "duplicate-path", label: "A", ref: "p" }, { kind: "duplicate-name", label: "A", ref: "p" }] } }).map((p) => p.id);
+    expect(new Set(ids).size).toBe(2);
+  });
+});
+
 describe("registryHealthInput", () => {
   const write = (dir: string, name: string, data: unknown) => writeFileSync(join(dir, name), JSON.stringify(data));
   const setup = (groups: unknown[], jobs: unknown[] = []) => {
@@ -110,7 +141,7 @@ describe("registryHealthInput", () => {
   const types = (dir: string, titles: Record<string, string>) => {
     const input = registryHealthInput(dir, titles);
     const agents = [{ id: "alpha", name: "Alpha", missingPersonaFiles: [], hasOwnRules: false }];
-    return collectHealth({ agents, stores: [], tools: [], sharedRulesPresent: true, ...input }).map((p) => p.type);
+    return collectHealth({ agents, stores: [], tools: [], sharedRulesPresent: true, consistency: consistent, ...input }).map((p) => p.type);
   };
 
   test("a chat written twice with another mention is a source contradiction", () => {
@@ -133,7 +164,7 @@ describe("registryHealthInput", () => {
     write(dir, "engine.json", { agents: { main: { workspace: join(dir, "main") } } });
     const input = registryHealthInput(dir, {});
     const agents = [{ id: "main", name: "Main", missingPersonaFiles: [], hasOwnRules: false }];
-    const problems = collectHealth({ agents, stores: [], tools: [], sharedRulesPresent: true, ...input });
+    const problems = collectHealth({ agents, stores: [], tools: [], sharedRulesPresent: true, consistency: consistent, ...input });
     expect(problems.map((p) => p.type)).toEqual([]);
   });
 
@@ -146,6 +177,7 @@ describe("registryHealthInput", () => {
       contradictions: [{ id: "c", sources: ["config.json", "engine.json"], about: "the model" }],
       tools: [{ name: "docs", ok: false, reason: "exit 1" }],
       sharedRulesPresent: true,
+      consistency: consistent,
     });
     expect(Object.fromEntries(problems.map((p) => [p.type, p.vars]))).toEqual({
       "job-without-agent": { job: "Nightly" },

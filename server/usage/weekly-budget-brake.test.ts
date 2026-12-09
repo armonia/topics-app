@@ -12,11 +12,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { TASKS_DDL, TASKS_FK_STUBS_DDL } from "../db/test-schema";
 import { automation, turnGate } from "../services/turn-gate";
-import { allowOnce, configureHubProjectBudget, parseHubBudgets, raiseUntil, setHubBudgetSnapshotForTests } from "./hub-project-budget";
+import { allowOnce, configureHubProjectBudget, PASS_TTL_MS, parseHubBudgets, raiseUntil, setHubBudgetSnapshotForTests } from "./hub-project-budget";
 import { budgetFolderForSession } from "./budget-attribution";
-import { weeklyBudgetRows } from "../routes/weekly-budgets";
+import { weeklyBudgetRows, weeklyBudgetsRoute } from "../routes/weekly-budgets";
 
-const AGENT_HOME = "/Users/a/.topics/agents/jarvis";
+const AGENT_HOME = "/Users/a/.topics/agents/assistant";
 const BOARD_DIR = "/Users/a/Projects/zenocms";
 const TOPIC_ID = "1d9be642-1111-4222-a333-444455556666";
 const SESSION = `topic:${TOPIC_ID.slice(0, 8)}`;
@@ -30,6 +30,7 @@ function db(): Database {
   d.run("CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT, path TEXT, archived INTEGER NOT NULL DEFAULT 0)");
   d.run("CREATE TABLE subagents (id TEXT PRIMARY KEY, parent_session_key TEXT, cwd TEXT, session_key TEXT)");
   d.run(readFileSync(join(import.meta.dir, "../db/migrations/20261206211712-hub-budget-overrides.sql"), "utf8"));
+  d.exec(readFileSync(join(import.meta.dir, "../db/migrations/20261209040303-budget-pass-expiry.sql"), "utf8"));
   d.run("INSERT INTO projects (id, name, path) VALUES ('p-zeno', 'zenocms', ?), ('p-jarvis', 'jarvis', ?)", [BOARD_DIR, AGENT_HOME]);
   return d;
 }
@@ -55,7 +56,7 @@ describe("(a) attribution: a card's turn spends its board's week", () => {
 
   test("a zenocms card running in Jarvis's folder counts on zenocms", () => {
     expect(budgetFolderForSession(d, SESSION, AGENT_HOME)).toBe(BOARD_DIR);
-    hub({ zenocms: { match: ["zenocms"], budgetPct: 5 }, jarvis: { match: ["-topics-agents-jarvis"], budgetPct: 50 } },
+    hub({ zenocms: { match: ["zenocms"], budgetPct: 5 }, jarvis: { match: ["-topics-agents-assistant"], budgetPct: 50 } },
       [{ name: "zenocms", claude: 7 }, { name: "jarvis", claude: 1 }]);
     const g = turnGate(d, SPAWN, null, Date.now(), { folder: AGENT_HOME, sessionKey: SESSION });
     expect(g.allowed).toBe(false);
@@ -96,6 +97,40 @@ describe("(c) the refusal proposes, continue passes one turn only", () => {
     allowOnce(d, "zenocms");
     expect(turnGate(d, SPAWN, null, Date.now(), { folder: BOARD_DIR }).allowed).toBe(true);
     expect(turnGate(d, SPAWN, null, Date.now(), { folder: BOARD_DIR }).allowed).toBe(false);
+  });
+});
+
+describe("(c) the refusal is for a person, and its pass does not linger", () => {
+  test("the refusal carries no endpoint an agent could call to lift its own brake, and states what stops", () => {
+    const d = db();
+    hub({ zenocms: { match: ["zenocms"], budgetPct: 5 } }, [{ name: "zenocms", claude: 6 }]);
+    const g = turnGate(d, SPAWN, null, Date.now(), { folder: BOARD_DIR });
+    expect(g.message).not.toContain("/api/");
+    expect(g.message).not.toContain("POST");
+    expect(g.message).toContain("Si fermano solo i nuovi sottoagenti");
+  });
+
+  test("an unused pass expires, and repeated clicks never bank more than one turn", () => {
+    const d = db();
+    hub({ zenocms: { match: ["zenocms"], budgetPct: 5 } }, [{ name: "zenocms", claude: 6 }]);
+    const now = Date.now();
+    allowOnce(d, "zenocms", now - PASS_TTL_MS - 1);
+    expect(turnGate(d, SPAWN, null, now, { folder: BOARD_DIR }).allowed).toBe(false);
+    allowOnce(d, "zenocms", now);
+    allowOnce(d, "zenocms", now);
+    expect(turnGate(d, SPAWN, null, now + 1, { folder: BOARD_DIR }).allowed).toBe(true);
+    expect(turnGate(d, SPAWN, null, now + 2, { folder: BOARD_DIR }).allowed).toBe(false);
+  });
+});
+
+describe("the strip follows the card's project, not the folder the chat runs in", () => {
+  test("GET /api/usage/weekly-budgets?session= names the project a card's session spends", async () => {
+    const d = db();
+    hub({ zenocms: { match: ["zenocms"], budgetPct: 5 } }, [{ name: "zenocms", claude: 6 }]);
+    cardInAgentHome(d);
+    const res = await weeklyBudgetsRoute(d, new Request(`http://x/api/usage/weekly-budgets?session=${SESSION}`), "GET", "/api/usage/weekly-budgets");
+    const body = await res!.json() as { sessionPath?: string | null };
+    expect(body.sessionPath).toBe(BOARD_DIR);
   });
 });
 
