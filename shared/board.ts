@@ -46,6 +46,19 @@ export interface CodeToLandEvidence {
 }
 
 /**
+ * May this card close as `done` right now? A branch that is not on main with the merge switch
+ * off closes the card with its work parked, or lost. (On the local main only counts as landed.)
+ * A card whose branch is verified empty (`deliveryFilesChanged === 0`) has no code to lose.
+ * With the merge switch on, closing is what starts the land, so it stays allowed.
+ */
+export function doneBlockedByBranch(task: CodeToLandEvidence, autoMergeOn: boolean): boolean {
+  if (!task.deliveryBranch) return false;
+  if (task.landingState === "landed" || task.landingState === "superseded") return false;
+  if (task.deliveryFilesChanged === 0) return false;
+  return !autoMergeOn;
+}
+
+/**
  * Is there code on this card's branch that a land would still bring to main? One answer for the
  * client (does it draw the land button) and the server (does approve wait for the land), so an
  * approve never leaves a card in review with a button nobody sees.

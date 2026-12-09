@@ -28,7 +28,7 @@ import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { LandingQueue, LandingTicket } from "../services/landing-queue";
 import { checkDispatchMachine } from "../services/board-dispatch-machine";
 import { canonicalProjectIdentity } from "../lib/project-identity";
-import { ciEvidenceNamesAJob, hasCodeToLand } from "../../shared/board";
+import { ciEvidenceNamesAJob, doneBlockedByBranch, hasCodeToLand } from "../../shared/board";
 import { MAX_CHECKS, STATIC_RAILS_CHECK, parseReviewChecks } from "../services/review-checks";
 import { linkNotes, proposeLink, type LinkKind } from "../services/task-intake";
 import { isTaskLabel } from "../../shared/task-labels";
@@ -108,7 +108,7 @@ export interface BoardRouteDeps {
   triggerUrlProbe: (taskId: string, outputUrl: string | null, projectId?: string) => void;
   cutLiveTurn: (t: { id: string; assignedTopicId: string | null; dispatchState: string | null }, reason: string, cause: StopCause) => boolean;
   enqueueLand: (projectId: string, taskId: string, landOpts?: { force?: boolean }) => LandingTicket;
-  enqueueLandOnDone: (projectId: string, taskId: string, branch: string) => LandingTicket | null;
+  enqueueLandOnDone: (projectId: string, taskId: string) => LandingTicket | null;
   /** A silent CI keeps a dragged-to-Done card in review with the decision to land kept: `true` = held. */
   holdDoneForSilentCi: (projectId: string, taskId: string) => boolean;
   /** The CI phase (`integration-queue.ts`): `true` = the card entered it, `false` = this board has none. */
@@ -1655,6 +1655,18 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
               409,
             );
           }
+          // `done` with the branch off main loses the work in silence (cards e22dffa9, d42aeb56: done with
+          // the PR still open). Refuse it; a branch verified empty, landed or superseded still closes.
+          if (parsed.patch.status === "done" && prevStatus !== "done" && prevTask) {
+            let autoMergeOn = false;
+            try { autoMergeOn = svc.getBoardSettings(projectId).dispatchAutoMerge; } catch (err) { console.warn("[done] board settings unreadable for", projectId, err); }
+            if (doneBlockedByBranch(prevTask, autoMergeOn)) {
+              return json({
+                error: `the branch ${prevTask.deliveryBranch} is not on main: land it first (the card closes by itself once main confirms it), or archive the card if the work is to be discarded`,
+                code: "done_branch_not_on_main",
+              }, 409);
+            }
+          }
           // Invalidate probe cache when output_url changes (new URL needs a fresh probe).
           if (parsed.patch.outputUrl !== undefined) {
             const old = svc.get(taskId, { projectId })?.task.outputUrl;
@@ -1698,7 +1710,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // archiving already closed its branch as "will not land".
           const archived = (ctx.db.query("SELECT archived FROM tasks WHERE id = ?").get(taskId) as { archived?: number } | null)?.archived === 1;
           if (prevStatus !== "done" && task.status === "done" && task.deliveryBranch && !archived) {
-            enqueueLandOnDone(projectId, taskId, task.deliveryBranch);
+            enqueueLandOnDone(projectId, taskId);
           }
           return json(task);
         } catch (e) { return fail(e); }
