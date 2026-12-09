@@ -13,6 +13,7 @@
   * @covers RT-07
  */
 import { describe, expect, test } from "bun:test";
+import { gitEnv } from "../../../tests/setup/bun-test-preload";
 import { decide, levelFor, DEFAULT_AUTONOMY, turnTempDir, pathsCreatedBy } from "./permissions";
 
 describe("il livello di autonomia", () => {
@@ -211,7 +212,7 @@ describe("il checkout di produzione non cambia ramo", () => {
   const { mkdtempSync, realpathSync } = require("node:fs") as typeof import("node:fs");
   const { spawnSync } = require("node:child_process") as typeof import("node:child_process");
   const { join } = require("node:path") as typeof import("node:path");
-  const git = (cwd: string, ...args: string[]) => spawnSync("git", ["-C", cwd, ...args], { encoding: "utf-8" });
+  const git = (cwd: string, ...args: string[]) => spawnSync("git", ["-C", cwd, ...args], { encoding: "utf-8", env: gitEnv({}) });
   const root = realpathSync(mkdtempSync(join(require("node:os").tmpdir(), "live-checkout-")));
   git(root, "init", "-q", "-b", "main");
   git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base");
