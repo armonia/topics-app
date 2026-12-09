@@ -207,6 +207,7 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
     const raggio = raggioSchermo(
       safeAreaInsets.bottom,
       parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--screen-corner-radius')),
+      { width: window.screen.width, height: window.screen.height },
     );
     const next = formaFila({
       larghezza: largo,
