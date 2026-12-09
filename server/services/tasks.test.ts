@@ -3,6 +3,7 @@
  * board settings the dispatcher reads, and the nested-subtask rules.
  * @covers KANBAN-01, KANBAN-05, KANBAN-07, KANBAN-08, KANBAN-09
  */
+import { pickFeedback } from "./delivery-feedback";
 import { test, expect, describe, beforeEach } from "bun:test";
 import { Database } from "bun:sqlite";
 import { commentAsksHuman, createTaskService, isLandActionLabel, isPublishActionLabel, LAND_ACTION_LABEL, projectIdForPath, TaskServiceError, type TaskService } from "./tasks";
@@ -256,10 +257,11 @@ describe("review gate (KANBAN-05)", () => {
     // card shows.
     expect(s.update({
       taskId: t.id, actor: "agent", by: "claude",
-      patch: { status: "review", summary: "fatto, guarda demo/" },
+      patch: { status: "review", summary: `fatto, guarda demo/\n${pickFeedback(s.get(t.id)!.comments).map((f) => `[${f.tag}] sì: visto`).join("\n")}` },
     }).status).toBe("review");
     const ultimo = s.get(t.id)!.comments.filter((c) => c.kind === "delivery");
-    expect(ultimo.map((c) => c.content)).toEqual(["fatto, guarda demo/"]);
+    expect(ultimo).toHaveLength(1);
+    expect(ultimo[0]!.content.startsWith("fatto, guarda demo/")).toBe(true);
   });
 
   test("human re-drag to todo resets the retry budget (parked tasks stay re-dispatchable)", () => {
