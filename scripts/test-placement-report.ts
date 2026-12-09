@@ -7,7 +7,8 @@ import { readFileSync } from "node:fs";
 import { parseRunLog, summarizePlacement } from "./test-placement-report-lib";
 
 const args = process.argv.slice(2);
-const file = args.find((a) => !a.startsWith("--") && a !== args[args.indexOf("--hours") + 1]);
+const hoursIndex = args.indexOf("--hours");
+const file = args.find((a, i) => !a.startsWith("--") && (hoursIndex < 0 || i !== hoursIndex + 1));
 if (!file) {
   console.error("usage: test-placement-report.ts <runs.jsonl> [--hours N]");
   process.exit(2);

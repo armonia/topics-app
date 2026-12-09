@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 /** @covers MACHINE-30 */
 import { parseRunLog, summarizePlacement } from "../../scripts/test-placement-report-lib";
 
@@ -13,5 +16,17 @@ describe("test placement report", () => {
       "{torn",
     ].join("\n");
     expect(summarizePlacement(parseRunLog(text), now)).toEqual([{ machine: "a", runs: 2, totalSeconds: 180 }]);
+  });
+});
+
+describe("test-placement-report CLI", () => {
+  test("runs without --hours and reads the file argument", () => {
+    const dir = mkdtempSync(join(tmpdir(), "placement-"));
+    const file = join(dir, "runs.jsonl");
+    writeFileSync(file, "");
+    const out = Bun.spawnSync(["bun", "scripts/test-placement-report.ts", file]);
+    rmSync(dir, { recursive: true, force: true });
+    expect(out.exitCode).toBe(0);
+    expect(out.stdout.toString()).toContain("last 48 h");
   });
 });
