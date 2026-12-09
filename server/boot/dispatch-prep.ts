@@ -8,6 +8,7 @@ import { join } from "path";
 import { branchAheadOfMain } from "../services/own-branch";
 import { resolveStateDir } from "../lib/data-dir";
 import { setCloudCapacityReader } from "../providers/claude-cloud/capacity";
+import { currentCloudPace } from "../usage/cloud-pace";
 import { cloudConfigDirs, cloudQuotaLeft } from "../providers/claude-cloud/creds";
 import { CLAUDE_CLOUD_RUNS, instanceEntryPath } from "../lib/instance-files";
 import { createSwapFreezeLedger, fileLedgerIo, thawLedgerAtBoot } from "../services/swap-freeze-ledger";
@@ -492,6 +493,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     quotaLeft: cloudQuotaLeft(),
     measuredSlots: cloudNode.slots.slots(),
     slotsReason: cloudNode.slots.snapshot().reason,
+    pace: (currentCloudPace()?.accounts ?? []).map(({ account, usedPct, ratePerHour, allowedPerHour, resetsAtMs, over }) => ({ account, usedPct, ratePerHour, allowedPerHour, resetsAtMs, over })),
     offReason: cloudEnabled ? null
       : process.env.TOPICS_CLAUDE_CLOUD === "0" ? "switched off by setting"
       : cloudConfigDirs().length > 0 ? "no dedicated login can open cloud sessions"
