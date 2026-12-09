@@ -100,7 +100,13 @@ def main():
         entry = cache.get(tag)
         if not entry:
             continue
-        rows += [r for r in (in_window(ev, tag, today, tomorrow, now) for ev in entry["events"]) if r]
+        for ev in entry["events"]:
+            try:
+                row = in_window(ev, tag, today, tomorrow, now)
+            except (ValueError, TypeError, KeyError):  # one broken event must not block the whole agenda
+                continue
+            if row:
+                rows.append(row)
         if (now - parse_iso(entry["fetched"])).total_seconds() > STALE_MINUTES * 60:
             stale[tag] = entry["fetched"]
     rows.sort(key=lambda r: (r["day"], not r["allDay"], r["time"], r["title"]))
