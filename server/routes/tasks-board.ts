@@ -5,7 +5,7 @@
  * here, and every closure value the block used arrives through
  * `BoardRouteDeps` under the same name.
  */
-import { askClassRefusal, parseAskClass } from "../../shared/ask-class";
+import { askClassRefusal, parseAskClass, restartAskRefusal } from "../../shared/ask-class";
 import { resolveReservedAskClasses } from "../services/app-settings";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -590,6 +590,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // A card born in review with a question: the same class gate as the PATCH.
         const bornClassRefusal = askClassRefusal(body?.human_ask ?? body?.humanAsk, body?.human_ask_class ?? body?.humanAskClass, resolveReservedAskClasses());
         if (bornClassRefusal) return json({ error: `human_ask_class: ${bornClassRefusal}`, code: "unapplicable_field", fields: ["human_ask_class"] }, 400);
+        const bornRestartRefusal = restartAskRefusal(body?.human_ask ?? body?.humanAsk);
+        if (bornRestartRefusal) return json({ error: `human_ask: ${bornRestartRefusal}`, code: "unapplicable_field", fields: ["human_ask"] }, 400);
         if (!taskModelIsCurrent(body?.model, opts?.taskModelSnapshot?.() ?? null)) return json(staleTaskModelError(body?.model, opts?.taskModelSnapshot?.() ?? null), 400);
         try {
           const effectiveProjectId = resolveBoardId(projectId, body?.text, body?.description);
