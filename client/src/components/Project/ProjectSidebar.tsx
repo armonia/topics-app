@@ -425,7 +425,7 @@ function GitSectionRow({
 /** The new file / new folder / collapse / refresh buttons of the Files header (mobile and desktop share them). */
 function FilesHeaderActions({ explorerRef, reveal }: { explorerRef: RefObject<FileExplorerHandle | null>; reveal: string }) {
   const tr = useT();
-  // A finger's 44 under a coarse pointer (08/12: the 16px glyphs in the phone's
+  // A finger's 44 under a coarse pointer (08/12: the tiny glyphs in the phone's
   // drawer were not targets); the mouse keeps the compact header.
   const btn = 'p-0.5 coarse:w-11 coarse:h-11 inline-flex items-center justify-center rounded hover:bg-black/10 dark:hover:bg-white/10 text-app-text-tertiary';
   return (
@@ -1057,7 +1057,7 @@ export function ProjectSidebar({
           {inlineBare ? (
             <>
               {/* Not on the phone (08/12): there each of the three commands
-                  opens the drawer on its own section, and a fourth 44px box
+                  opens the drawer on its own section, and a fourth finger box
                   on the title row only took room from the name. */}
               {!isMobile && <button
                 type="button"
