@@ -4,6 +4,7 @@
 
 import type { StreamHandler } from "../types";
 import { CloudApi, type CloudSource } from "./api";
+import { decideCloudPermission } from "./permission-policy";
 import { applyEvent, newTurnState, type PermissionAsk, type TurnState } from "./events";
 
 export interface CloudTurnOptions {
@@ -12,7 +13,7 @@ export interface CloudTurnOptions {
   model: string;
   effort?: string;
   title?: string;
-  /** Decides a permission. Without it: deny, because nobody is watching. */
+  /** Decides a permission. Without it: the shared card policy. */
   onPermission?: (ask: PermissionAsk) => Promise<{ allow: boolean; message?: string }>;
   /** Polling interval while the turn is working (default 2 s). */
   pollMs?: number;
@@ -106,7 +107,7 @@ export class CloudSessionRunner {
       }
       while (asks.length) {
         const a = asks.shift()!;
-        const d = o.onPermission ? await o.onPermission(a) : { allow: false, message: "nessuno risponde ai permessi" };
+        const d = o.onPermission ? await o.onPermission(a) : decideCloudPermission(a.toolName);
         await this.api.respondPermission(s.sid, a.requestId, d.allow, d.message, s.pin);
       }
       if (st.done) break;

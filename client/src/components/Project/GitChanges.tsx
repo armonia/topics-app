@@ -886,7 +886,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                 <History size={12} />
               </button>
             )}
-            <button onClick={handleRefresh} className="w-5 h-5 inline-flex items-center justify-center rounded hover:bg-app-hover text-app-text-tertiary flex-shrink-0" title={tr('git.refreshAndFetch')}>
+            <button onClick={handleRefresh} className="w-5 h-5 coarse:w-11 coarse:h-11 inline-flex items-center justify-center rounded hover:bg-app-hover text-app-text-tertiary flex-shrink-0" title={tr('git.refreshAndFetch')}>
               <span className="inline-flex items-center justify-center w-2.5 h-2.5">
                 {loading && !notGit ? <Spinner size="xs" tone="current" /> : <RefreshCw size={10} />}
               </span>

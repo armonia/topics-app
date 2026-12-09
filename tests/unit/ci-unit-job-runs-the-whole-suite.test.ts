@@ -40,18 +40,22 @@ describe("the unit job of ci.yml covers the whole suite", () => {
     expect(SUITE_ROOTS.length).toBeGreaterThan(0);
   });
 
-  test("it is one job, not a matrix of slices", () => {
-    expect(unit).not.toMatch(/^ {4}strategy:/m);
-    expect(unit).not.toContain("matrix.");
+  test("the required unit check aggregates four named shards", () => {
+    expect(unit).toContain("needs: [changes, unit-shard]");
+    expect(CI).toContain("name: unit (${{ matrix.shard }})");
+    expect(CI).toContain("shard: [0, 1, 2, 3]");
   });
 
-  test("it runs the runner with no paths after it, so every suite root is run", () => {
-    expect(unit).toContain('run: bun run scripts/slot.ts test:unit -- "bun run scripts/test-unit-shards.ts"');
+  test("PRs use test-touched and pushes use the full suite on each shard", () => {
+    expect(CI).toContain("run: bun run scripts/test-touched.ts --base");
+    expect(CI).toContain('run: bun run scripts/slot.ts test:unit -- "bun run scripts/test-unit-shards.ts"');
+    expect(CI).toContain("TOPICS_UNIT_SHARD_INDEX: ${{ matrix.shard }}");
+    expect(CI).toContain("TOPICS_UNIT_SHARD_TOTAL: 4");
   });
 
-  test("only a pull request narrows it, through test-touched; main and the nightly run the whole suite", () => {
-    expect(unit).toMatch(/if: \$\{\{ github\.event_name != 'pull_request' \}\}\s+run: bun run scripts\/slot\.ts test:unit/);
-    expect(unit).toContain("run: bun run scripts/test-touched.ts --base");
+  test("push JUnit reports keep the living-doc artifact name", () => {
+    expect(CI).toContain("bun run scripts/merge-unit-junit.ts unit-junit --out test-results/bun-junit.xml");
+    expect(CI).toContain("name: specflow-unit-junit");
   });
 
   test("the `check` job still reads its verdict", () => {

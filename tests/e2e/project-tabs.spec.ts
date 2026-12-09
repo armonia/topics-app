@@ -622,6 +622,7 @@ test.describe("Project Tabs", () => {
     expect(await finestra.locator("[data-group-cell]").count()).toBeGreaterThanOrEqual(1);
 
     // Shrink to a phone — the resize listener flips GroupLayout to mobile.
+    const desktopViewport = page.viewportSize()!;
     await page.setViewportSize({ width: 390, height: 844 });
 
     // SplitTree never renders on mobile → no group cells, and exactly una
@@ -648,18 +649,16 @@ test.describe("Project Tabs", () => {
     // i 768px la riga standalone lascia il posto al nome della superficie
     // (`mobile-pane-title`), quindi l'unica striscia rimasta è quella piatta
     // del progetto. È la misura che il test prometteva.
-    const bars = page.locator('[data-testid="panel-tab-bar"]:visible');
-    await expect(bars).toHaveCount(1);
-    // `[data-pane-id]` e non `[draggable="true"]`: nella vista piatta il
-    // riordino non è cablato, quindi nessuna tab è trascinabile. Contando
-    // quelle si contava la striscia STANDALONE, che è l'unica ad averle —
-    // cioè si misurava la superficie sbagliata, in verde.
-    // Le STESSE pane, non «lo stesso numero di tab»: il contratto è che nessuna
-    // si perda nel passaggio, e un insieme lo dice — un rosso qui nomina QUALE
-    // pane manca, invece di far leggere due numeri e indovinare.
+    // Since 08/12 the phone's project window draws no strip of its own (its
+    // panes are rows of the column and its commands sit on the title row), so
+    // the page has no visible tab strip at all. The panes must still all be
+    // there once the window is back at desktop width: none is lost on the way.
+    await expect(page.locator('[data-testid="panel-tab-bar"]:visible')).toHaveCount(0);
+    await page.setViewportSize(desktopViewport);
+    await expect(finestra.locator("[data-group-cell]").first()).toBeVisible({ timeout: 5000 });
     await expect
-      .poll(async () => visibleIds(bars.first().locator("[data-pane-id]")), { timeout: 10000 })
-      .toEqual(suDesktop);
+      .poll(async () => visibleIds(tabOfProject), { timeout: 10000 })
+      .toEqual(expect.arrayContaining(suDesktop));
   });
   // Regression (CI, 29/09): PROJECT-TABS-MOBILE-01 failed on every first
   // attempt, always with the same pane missing from the phone strip — a Git
@@ -727,12 +726,8 @@ test.describe("Project Tabs", () => {
     const desktopSize = page.viewportSize()!;
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.locator("[data-group-cell]")).toHaveCount(0, { timeout: 5000 });
-    const bars = page.locator('[data-testid="panel-tab-bar"]:visible');
-    await expect(bars).toHaveCount(1);
-    // `arrayContaining`: a pane that arrives late may join, none may leave.
-    await expect
-      .poll(async () => visibleIds(bars.first().locator("[data-pane-id]")), { timeout: 10000 })
-      .toEqual(expect.arrayContaining(onDesktop));
+    // No strip on the phone since 08/12: the remount is proven by the way back.
+    await expect(page.locator('[data-testid="panel-tab-bar"]:visible')).toHaveCount(0);
 
     // And back: the same remount happens the other way.
     await page.setViewportSize(desktopSize);
