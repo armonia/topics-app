@@ -234,7 +234,7 @@ export function spokenText(raw: string): string {
   return collapseRepeats(t);
 }
 
-/** "Scusa, non ho capito bene: Scusa, non ho capito bene: ..." becomes one copy: a piece of three words or more, twice in a row. */
+/** "Scusa, non ho capito bene: Scusa, non ho capito bene: ..." becomes one copy: a piece of three words or more, twice in a row. allow-italian: the Italian sentence is the example being collapsed */
 export function collapseRepeats(text: string): string {
   const tokens = text.split(/(\s+)/);
   const w: number[] = [];
@@ -257,7 +257,7 @@ export function collapseRepeats(text: string): string {
 }
 
 const COMPLAINT = /ripet|aspett|capit|ancora|sempre|già|lento|tropp|dov'è|dove sei|ci sei/i;
-const ACK_BANNED = /scus|non lo so|non ho (?:capito|sentito)|non (?:so|posso|riesco)|ripet|\?/i;
+const ACK_FORBIDDEN = /scus|non lo so|non ho (?:capito|sentito)|non (?:so|posso|riesco)|ripet|\?/i;
 
 /**
  * Whether a quick-voice line may be said at all. It talks before the brain has
@@ -267,7 +267,7 @@ const ACK_BANNED = /scus|non lo so|non ho (?:capito|sentito)|non (?:so|posso|rie
  * complaint.
  */
 export function ackFits(line: string, phrase: string): boolean {
-  if (ACK_BANNED.test(line)) return false;
+  if (ACK_FORBIDDEN.test(line)) return false;
   if (/^\s*hai ragione/i.test(line) && !COMPLAINT.test(phrase)) return false;
   return true;
 }

@@ -392,7 +392,7 @@ export abstract class CallState {
     // different: on its own, without calling the brain, so nothing there heard
     // whisper's transcript yet, and it kept asking to repeat what whisper had
     // understood fine.
-    // the brain has already answered whisper's very phrase ("Scusa, non ho capito bene, mi ripeti?" is ITS answer,
+    // the brain has already answered whisper's very phrase ("Scusa, non ho capito bene, mi ripeti?" is ITS answer, allow-italian: quoted Italian phrase from the call
     // not Gemini's own request): correcting Gemini would make it say the same answer twice (bench 09/12)
     const norm = (x: string): string => x.toLowerCase().replace(/\s+/g, " ").trim();
     const brainAnswered = this.brainOn && this.lastThought !== null && norm(this.lastThought.phrase) === norm(w.text);
