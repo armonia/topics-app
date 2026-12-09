@@ -17,17 +17,23 @@
  *   their own model.
  */
 import type { Task } from "./tasks";
+import type { FallbackMove } from "./task-dispatcher-fallback-wiring";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 import { BOARD_HOLD_KEY, claudeEarlyStop, holdUntilLabel, planUsage, providerHold } from "../lib/provider-hold";
 import { isFreeModelId } from "../../shared/free-models";
 
 export const FALLBACK_MIN_WAIT_MS = 6 * 3_600_000;
 export const RESERVE_REMAINING_PCT = 30;
-/** Urgent on the board's 0-4 scale. */
+/**
+ * Urgent on the board's 0-4 scale (0 lowest, 4 urgent). The brief says
+ * "priority 1" meaning the top priority in everyday talk; on this board's
+ * scale that is 4, and a literal 1 is the second-lowest.
+ */
 export const RESERVE_PRIORITY = 4;
 
 type Engine = "claude" | "codex" | "jcode";
-const FALLBACK_ORDER: readonly Engine[] = ["claude", "codex", "jcode"];
+const DEFAULT_ORDER: readonly Engine[] = ["claude", "codex", "jcode"];
+const isEngine = (e: string): e is Engine => e === "claude" || e === "codex" || e === "jcode";
 const ENGINE_MODEL: Record<Engine, { model: string; label: string }> = {
   claude: { model: "claude-sonnet-5-5", label: "Claude Sonnet" },
   codex: { model: "codex", label: "Codex" },
@@ -41,7 +47,25 @@ export interface FallbackWait { untilMs?: number; provider: "claude" | "codex"; 
 export function createFallback(ctx: DispatcherCtx) {
   const { clock, deps, log } = ctx.core;
   /** Card id -> the model it had before the move, for the way back. */
-  const moved = new Map<string, { from: string | null; engine: "claude" | "codex"; to: string }>();
+  const moved = new Map<string, FallbackMove>();
+  try { for (const [id, m] of deps.fallbackMoves?.list() ?? []) moved.set(id, m); } catch { /* the way back is lost, the card stays where it is */ }
+  const remember = (id: string, m: FallbackMove): void => {
+    moved.set(id, m);
+    try { deps.fallbackMoves?.set(id, m); } catch { /* memory still holds it */ }
+  };
+  const forget = (id: string): void => {
+    moved.delete(id);
+    try { deps.fallbackMoves?.delete(id); } catch { /* a stale row is dropped on the next pass */ }
+  };
+
+  /** The board's order, restricted to known engines; the built-in order when unset or empty. */
+  function orderFor(task: Task): readonly Engine[] {
+    try {
+      const own = (deps.fallbackOrder?.(task) ?? []).filter(isEngine);
+      if (own.length) return own;
+    } catch { /* fall through */ }
+    return DEFAULT_ORDER;
+  }
 
   function heldUntil(engine: Engine): number | null {
     if (engine === "codex") return providerHold(clock(), "codex")?.untilMs ?? null;
@@ -99,7 +123,7 @@ export function createFallback(ctx: DispatcherCtx) {
     const label = ENGINE_LABEL[wait.provider] ?? wait.provider;
     const until = holdUntilLabel({ untilMs: wait.untilMs }, clock());
     let reservedWake: number | null = null;
-    for (const engine of FALLBACK_ORDER) {
+    for (const engine of orderFor(task)) {
       if (engine === wait.provider || !engineRoutable(engine)) continue;
       if (heldUntil(engine) !== null) continue;
       const remaining = weeklyRemainingPct(engine);
@@ -118,7 +142,7 @@ export function createFallback(ctx: DispatcherCtx) {
         task.model = target.model;
         task.assignedTopicId = null;
       } catch (err) { log(`fallback of task ${task.id} to ${engine} failed`, err); return null; }
-      if (!moved.has(task.id)) moved.set(task.id, { from: original, engine: wait.provider, to: target.model });
+      if (!moved.has(task.id)) remember(task.id, { from: original, engine: wait.provider, to: target.model });
       note(task, `${label} esaurito fino al ${until}: passo a ${target.label}.${session ? " Nuova sessione." + previousWork(task) : ""}`);
       return "moved";
     }
@@ -135,12 +159,12 @@ export function createFallback(ctx: DispatcherCtx) {
     for (const task of todos) {
       const entry = moved.get(task.id);
       if (!entry) continue;
-      if (task.model !== entry.to) { moved.delete(task.id); continue; }
+      if (task.model !== entry.to) { forget(task.id); continue; }
       if (heldUntil(entry.engine) !== null) continue;
       try {
         ctx.queue.emit(deps.svc.update({ taskId: task.id, actor: "agent", by: "dispatcher", patch: { model: entry.from ?? "" } }));
         task.model = entry.from;
-        moved.delete(task.id);
+        forget(task.id);
         note(task, `${ENGINE_LABEL[entry.engine]} è di nuovo disponibile: la card torna al suo modello.`);
       } catch { /* retried next tick */ }
     }

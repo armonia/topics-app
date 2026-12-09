@@ -9,6 +9,7 @@ import { createAgentWorktree, worktreeReadyMs } from "../services/worktree-for-a
 import { mainRedStop, realMainCiPort } from "../services/main-ci-watch";
 import { AGENT_COST_FLOOR_MEM_GB } from "../../shared/board";
 import { createTaskDispatcher } from "../services/task-dispatcher";
+import { fallbackHooks } from "../services/task-dispatcher-fallback-wiring";
 import { probeResumeGit } from "../services/task-dispatcher-carryover";
 import { dispatcherLogLine } from "../services/task-dispatcher-support";
 import { budgetSample, computeDispatchCapacity } from "../services/dispatch-capacity";
@@ -83,6 +84,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     }
   };
   const taskDispatcher = createTaskDispatcher({
+    ...fallbackHooks(ctx.db, dispatcherSvc),
     isActive: isThisServerPrimary,
     stopCardProcesses: stopCardCommandProcesses,
     captureDelivery: (taskId) => late.capturaConsegna ? late.capturaConsegna(taskId) : Promise.resolve(false),

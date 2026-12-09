@@ -479,6 +479,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             dispatchOverflow: typeof body?.dispatchOverflow === "boolean" ? body.dispatchOverflow : undefined,
             dispatchStayLocal: typeof body?.dispatchStayLocal === "boolean" ? body.dispatchStayLocal : undefined,
             dispatchPlacement: body?.dispatchPlacement === "mac_first" || body?.dispatchPlacement === "cloud_first" ? body.dispatchPlacement : undefined,
+            dispatchFallbackOrder: Array.isArray(body?.dispatchFallbackOrder) ? body.dispatchFallbackOrder.filter((e: unknown) => e === "claude" || e === "codex" || e === "jcode") : undefined,
+            dispatchClientBoard: typeof body?.dispatchClientBoard === "boolean" ? body.dispatchClientBoard : undefined,
             backlogTriage: typeof body?.backlogTriage === "boolean" ? body.backlogTriage : undefined,
             dispatchFanOut: typeof body?.dispatchFanOut === "number" ? body.dispatchFanOut : undefined,
             // I QUATTRO CHE LA ROTTA NON INOLTRAVA. Esistono nel servizio, nella

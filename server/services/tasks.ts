@@ -887,6 +887,8 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
         dispatchOverflow: r?.dispatch_overflow == null ? true : !!r.dispatch_overflow,
         dispatchStayLocal: !!r?.dispatch_stay_local,
         dispatchPlacement: r?.dispatch_placement === "mac_first" ? "mac_first" : "cloud_first",
+        dispatchFallbackOrder: r?.dispatch_fallback_order ? r.dispatch_fallback_order.split(",").map(s => s.trim()).filter(Boolean) : null,
+        dispatchClientBoard: !!r?.dispatch_client_board,
         backlogTriage: !!r?.backlog_triage,
         language: r?.language ?? inheritedLanguage ?? "inherit",
         // NULL = 1: una board che non ha mai sentito parlare di fan-out dispaccia
@@ -963,6 +965,9 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       if (patch.dispatchOverflow !== undefined) { sets.push("dispatch_overflow = ?"); params.push(patch.dispatchOverflow ? 1 : 0); }
       if (patch.dispatchStayLocal !== undefined) { sets.push("dispatch_stay_local = ?"); params.push(patch.dispatchStayLocal ? 1 : 0); }
       if (patch.dispatchPlacement !== undefined) { sets.push("dispatch_placement = ?"); params.push(patch.dispatchPlacement === "mac_first" ? "mac_first" : null); }
+      // Empty or null clears it: the board goes back to the built-in order.
+      if (patch.dispatchFallbackOrder !== undefined) { sets.push("dispatch_fallback_order = ?"); params.push(patch.dispatchFallbackOrder?.length ? patch.dispatchFallbackOrder.join(",") : null); }
+      if (patch.dispatchClientBoard !== undefined) { sets.push("dispatch_client_board = ?"); params.push(patch.dispatchClientBoard ? 1 : 0); }
       if (patch.backlogTriage !== undefined) { sets.push("backlog_triage = ?"); params.push(patch.backlogTriage ? 1 : 0); }
       if (patch.language !== undefined) { sets.push("language = ?"); params.push(patch.language && patch.language !== "inherit" ? patch.language : null); }
       // Tetto a 5: oltre, il fan-out non è più "confronto fra alternative" ma un

@@ -431,6 +431,10 @@ export interface BoardSettings {
   dispatchStayLocal: boolean;
   /** `cloud_first` (default): a free seat elsewhere wins even with this Mac free; `mac_first`: only while the Mac's floor holds. */
   dispatchPlacement: DispatchPlacement;
+  /** Engines a card of this board may fall back to when its own plan is spent, first has priority. `null` = the built-in order. */
+  dispatchFallbackOrder: string[] | null;
+  /** The cards of this board are for a client: they may take the last quota of a fallback engine. */
+  dispatchClientBoard: boolean;
   /**
    * Twice a day a cheap model sorts the backlog of this board: a card an agent
    * can do goes to todo, one that needs a person gets a question, one already

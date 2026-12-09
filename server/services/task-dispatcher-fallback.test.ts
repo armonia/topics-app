@@ -8,6 +8,7 @@ import { clearPlanUsage, clearProviderHold, recordPlanUsage, resetClaudeEarlySto
 import { taskProviderForModel } from "../../shared/task-coding-models";
 import type { ProvidersSnapshot } from "../../shared/types";
 import type { TurnEndInfo } from "../providers/stop-reason";
+import { fallbackHooks } from "./task-dispatcher-fallback-wiring";
 import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL } from "../db/test-schema";
 
 function freshDb(): Database {
@@ -29,7 +30,12 @@ function freshDb(): Database {
     dispatch_retry_cap INTEGER, dispatch_retry_backoff_s INTEGER,
     max_agents_auto INTEGER, dispatch_fanout INTEGER,
     agent_cost_cap_cents INTEGER NOT NULL DEFAULT 0,
-    agent_cost_cap_cents_24h INTEGER NOT NULL DEFAULT 0
+    agent_cost_cap_cents_24h INTEGER NOT NULL DEFAULT 0,
+    dispatch_fallback_order TEXT, dispatch_client_board INTEGER NOT NULL DEFAULT 0
+  )`);
+  db.run(`CREATE TABLE task_fallback_moves (
+    task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+    from_model TEXT, engine TEXT NOT NULL, to_model TEXT NOT NULL, moved_at TEXT NOT NULL
   )`);
   db.run(`CREATE TABLE task_comments (
     id TEXT PRIMARY KEY, task_id TEXT NOT NULL, author TEXT NOT NULL DEFAULT 'user',
@@ -103,6 +109,8 @@ function harness(defaultProvider = "topics", overrides: Partial<DispatcherDeps> 
     },
     archiveTopic: () => {}, broadcast: () => {}, log: () => {}, graceMs: 0, retryBackoffMs: 5,
     runTurn: (key, content) => new Promise<TurnEndInfo>(resolve => { turns.push({ key, content }); ends.push(resolve); }),
+    // The very hooks boot spreads into the dispatcher: client board, board order, persisted moves.
+    ...fallbackHooks(db, svc),
     ...overrides,
   };
   const dispatcher = createTaskDispatcher(deps);
@@ -153,12 +161,14 @@ describe("fallback when the plan is spent", () => {
     expect(thread(h, "t1")).not.toContain("passo a");
   });
   test("with Claude under 30% weekly, a non-client priority 3 card waits with the date and a client card moves", async () => {
-    const h = harness("topics", { isClientCard: (t) => t.id === "client" });
+    const h = harness();
     h.task("plain", codingModel); h.task("client", codingModel);
     h.db.run("UPDATE tasks SET priority = 3");
+    h.db.run("UPDATE tasks SET project_id = 'client-board' WHERE id = 'client'");
+    h.svc.updateBoardSettings("client-board", { autoDispatch: true, dispatchUseWorktree: false, dispatchClientBoard: true });
     claudeWeek(80);
     codexWall(3 * DAY);
-    await h.dispatcher.tick(PID); await flush();
+    await h.dispatcher.tick(PID); await h.dispatcher.tick("client-board"); await flush();
     expect(h.svc.get("plain")!.task.model).toBe(codingModel);
     expect(thread(h, "plain")).toContain("riparte dopo il");
     expect(h.svc.get("client")!.task.model).toBe("claude-sonnet-5-5");
@@ -190,5 +200,28 @@ describe("fallback when the plan is spent", () => {
     await h.dispatcher.tick(PID); await flush();
     expect(h.svc.get("t1")!.task.model).toBe(codingModel);
     expect(thread(h, "t1")).toContain("torna al suo modello");
+  });
+  test("the board's order decides which engine takes the card", async () => {
+    const h = harness("topics", { resolveTaskProvider: (m) => (m === "jcode" ? "jcode" : m === codingModel ? "codex" : "claude-code") });
+    h.task("t1", codingModel);
+    h.svc.updateBoardSettings(PID, { dispatchFallbackOrder: ["jcode", "claude"] });
+    codexWall(3 * DAY);
+    await h.dispatcher.tick(PID); await flush();
+    expect(h.svc.get("t1")!.task.model).toBe("jcode");
+    expect(thread(h, "t1")).toContain("passo a jcode");
+  });
+  test("the way back survives a restart of the server", async () => {
+    const h = harness();
+    h.task("t1", codingModel);
+    h.task("busy", CLAUDE); h.db.run("UPDATE tasks SET priority = 4 WHERE id = 'busy'");
+    h.svc.setGlobalCap({ auto: false, max: 1 });
+    codexWall(3 * DAY);
+    await h.dispatcher.tick(PID); await flush();
+    expect(h.svc.get("t1")!.task.model).toBe("claude-sonnet-5-5");
+    // A brand new dispatcher over the same database: its memory is empty.
+    const again = harness("topics", {}, { db: h.db, now: () => new Date().toISOString() });
+    clearProviderHold("codex");
+    await again.dispatcher.tick(PID); await flush();
+    expect(again.svc.get("t1")!.task.model).toBe(codingModel);
   });
 });
