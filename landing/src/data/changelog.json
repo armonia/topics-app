@@ -1,5 +1,27 @@
 [
   {
+    "version": "2.5.88",
+    "date": "2026-12-09",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "finestra progetto senza tabbar e con comandi da dito, fila in basso a un passo anche dal fondo",
+          "scope": "mobile"
+        },
+        {
+          "text": "un feedback che dice già come deve apparire va in todo, non si richiede il gusto",
+          "scope": "triage"
+        },
+        {
+          "text": "lo shard della CI non arriva più ai test che collaudano il runner",
+          "scope": "ci"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.87",
     "date": "2026-12-09",
     "sections": {
