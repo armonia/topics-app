@@ -6,7 +6,7 @@ import { SystemRow } from './SystemRow';
 import type { SidebarCommands } from './ProfileMenu';
 import { SEGNALE_ATTESA } from './chromeSignals';
 import type { ConnectionStatus } from '@/types';
-import { ROW_INSET } from '@/lib/selectionStyles';
+import { MOBILE_BAR_STEP, RAISED_CONTROL, ROW_INSET } from '@/lib/selectionStyles';
 import { clearBootDegraded, degradedNotice, watchBootDegraded, type BootDegraded } from '@/lib/shell/bootDegraded';
 import { useMobile } from '@/hooks/useMobile';
 import { useT } from '@/hooks/useT';
@@ -65,9 +65,13 @@ const UnsentBanner = lazy(async () => {
  * with a RESPONSIVE contract on the column widths, and on the phone the same
  * question is already answered by the fourth door of the bottom row.
  */
-export function TransportAlarms({ wsStatus, dataNotice, inset, hidden = false }: {
+export function TransportAlarms({ wsStatus, dataNotice, inset, hidden = false, floating = false }: {
   wsStatus?: ConnectionStatus;
   dataNotice?: string | null;
+  /** The phone band: no slab behind the cards, so each card carries the skin of
+   *  the bottom bar's buttons (raised glass + shadow) and they stand one bar
+   *  step (6px, `pt-1.5`) apart and above the bar. */
+  floating?: boolean;
   /** The side inset of the rows. In the column it is the sidebar row inset; in
    *  the phone band it is dictated by the safe area. */
   inset?: { left: string; right: string };
@@ -77,6 +81,8 @@ export function TransportAlarms({ wsStatus, dataNotice, inset, hidden = false }:
   const { isMobile } = useMobile();
   const padLeft = inset?.left ?? ROW_INSET;
   const padRight = inset?.right ?? ROW_INSET;
+  const row = floating ? 'pt-1.5' : 'py-1';
+  const card = floating ? `${RAISED_CONTROL} raised-control-overlay edge-lit` : 'border border-app-border bg-app-hover/60';
   // The plan's usage window is spent (server/lib/provider-hold.ts): every turn
   // would end on a 429 until the reset, so the server holds the fleet and the
   // resumes. Said here, once, for the whole app: 27 silent retries per chat
@@ -164,14 +170,15 @@ export function TransportAlarms({ wsStatus, dataNotice, inset, hidden = false }:
       {/* The connection alarm, phase by phase (CONNECTION-PROGRESS-01): which
           step is running, since when, and when the next attempt fires. Same
           bordered-pill shape as `ProviderLimitNotice` below it. */}
-      <ConnectionStatusRow padLeft={padLeft} padRight={padRight} />
+      <ConnectionStatusRow padLeft={padLeft} padRight={padRight} row={row} card={card} />
 
       {wsStatus === 'connected' && (providerHold || planNotice) && (
-        <div className="py-1" style={{ paddingLeft: padLeft, paddingRight: padRight }}>
+        <div className={row} style={{ paddingLeft: padLeft, paddingRight: padRight }}>
           <ProviderLimitNotice
             key={providerHold ? `hold-${providerHold.untilMs}-${providerHold.window}` : 'usage'}
             hold={providerHold}
             usage={planNotice}
+            floating={floating}
           />
         </div>
       )}
@@ -180,11 +187,11 @@ export function TransportAlarms({ wsStatus, dataNotice, inset, hidden = false }:
           Shown only when the WS IS connected: otherwise the line above already
           says it, and two amber rows for one outage read as two outages. */}
       {wsStatus === 'connected' && dataNotice && (
-        <div className="py-1" style={{ paddingLeft: padLeft, paddingRight: padRight }}>
+        <div className={row} style={{ paddingLeft: padLeft, paddingRight: padRight }}>
           <span
             data-testid="data-notice"
             title={dataNotice}
-            className="flex w-full min-w-0 items-center gap-2 rounded-lg border border-app-border bg-app-hover/60 px-2.5 py-1.5"
+            className={`flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5 ${card}`}
           >
             <DatabaseZap size={15} aria-hidden="true" className={`shrink-0 ${SEGNALE_ATTESA}`} />
             <span className={`truncate text-compact font-medium ${SEGNALE_ATTESA}`}>{dataNotice}</span>
@@ -265,18 +272,20 @@ export function MobileTransportBand({ wsStatus, dataNotice, keyboardVisible }: {
       // Below the row (`zIndex: 60`) on purpose: the row is how you get out of
       // here, and no notice may be allowed to cover it.
       //
-      // GLASS, NOT A SLAB (01/10): the lists run UNDER this band like under the
-      // button row, so its ground is the chrome tint at 72% plus a blur
-      // (`.transport-band-glass`), enough body to read the notice over whatever
-      // scrolls behind it. A solid `bg-app-chrome` stopped every screen at its edge.
-      className="transport-band-glass fixed left-0 right-0 py-1 border-t border-app-border empty:hidden"
+      // NO GROUND AT ALL (09/12, asked by the person using the app): the
+      // cards float over the lists on their own, each with the bar buttons'
+      // raised glass, instead of sitting on a full-width slab. The band is
+      // click-through so the gaps between cards stay part of the list behind.
+      className="pointer-events-none fixed left-0 right-0 empty:hidden [&>*]:pointer-events-auto"
       style={{ zIndex: 59, bottom: 'var(--mobile-chrome-h, 0px)' }}
     >
       <TransportAlarms
         wsStatus={wsStatus}
         dataNotice={dataNotice}
         hidden={keyboardVisible}
-        inset={{ left: 'max(12px, var(--sal))', right: 'max(12px, var(--sar))' }}
+        floating
+        // The bottom bar's step from the glass edge (`PASSO` in MobileChromeBar).
+        inset={{ left: `max(var(--sal), ${MOBILE_BAR_STEP}px)`, right: `max(var(--sar), ${MOBILE_BAR_STEP}px)` }}
       />
       {/* Unsent messages of chats not on screen. Here and not over the grid:
           the phone's home screen is the drawer, which covers the grid, and
@@ -284,7 +293,7 @@ export function MobileTransportBand({ wsStatus, dataNotice, keyboardVisible }: {
           whatever is open, reserving its own height so it covers nothing. */}
       {hasUnsent && !keyboardVisible && (
         <Suspense fallback={null}>
-          <UnsentBanner className="mx-[max(12px,var(--sal))] my-1" />
+          <UnsentBanner className="mx-[max(--spacing(1.5),var(--sal))] mt-1.5" />
         </Suspense>
       )}
     </div>

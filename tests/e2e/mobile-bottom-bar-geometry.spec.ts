@@ -175,9 +175,10 @@ test("MOBILE-GEOM-04 — con la banda «Utilizzo Claude» la lista scorre sotto 
   await shotBar(page, "banda-riposo");
   // the scroller reaches the glass: the rows pass behind the band
   expect(atRest.scrollerBottom).toBeGreaterThanOrEqual(atRest.vh - 1);
-  // and the band's ground lets what passes behind it show through
-  expect(atRest.bandAlpha).toBeLessThan(1);
-  expect(atRest.bandBlur).not.toBe("none");
+  // and the band paints no ground at all (09/12): the notice card floats on
+  // its own, with the bar buttons' skin, over whatever scrolls behind it
+  expect(atRest.bandAlpha).toBe(0);
+  expect(atRest.bandBlur).toBe("none");
   expect(atRest.overflow).toBeGreaterThan(0);
 
   await page.evaluate((sel) => {

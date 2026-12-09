@@ -44,6 +44,13 @@ The system SHALL support sending messages, receiving streamed responses, loading
 - **THEN** the message list does NOT auto-scroll
 - **AND** the user stays at their current scroll position
 
+#### Scenario: A finger dragging the transcript mid-stream is never fought on the phone
+- **GIVEN** a phone (402x874, iPhone user agent) parked at the bottom of a chat while an answer streams
+- **WHEN** the reader drags the transcript down with a finger while the answer keeps growing
+- **THEN** the row under the finger moves only by what the finger moved, on every painted frame
+- **AND** nothing moves once the finger lifts, while the answer keeps streaming below
+- **AND** a reader who stays parked at the bottom keeps the bottom glued on every painted frame
+
 #### Scenario: Scroll-to-bottom button appears when scrolled up
 - **GIVEN** the message list contains enough messages to scroll
 - **WHEN** the user scrolls up away from the bottom
