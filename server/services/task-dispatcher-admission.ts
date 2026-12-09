@@ -421,7 +421,7 @@ export function createAdmission(ctx: DispatcherCtx) {
   }
   /** limiti-consumo-progetto (USAGE-32, allow-italian: openspec change name): same discipline, for a project over its 24h quota limit. */
   function notePauseHold(task: Task): void {
-    // Said once per card episode, in the log too: the machine-wide "coda ferma" line
+    // Said once per card episode, in the log too: the machine-wide hold line
     // used to be the only one there and it named a different cause.
     if (!projectPauseHeldNoted.has(task.id)) log(`ferma: progetto in pausa per quota (card ${task.id}, progetto ${task.projectId})`); // allow-italian: operator log line
     ctx.queue.noteHold(projectPauseHeldNoted, task, "In pausa: limite del progetto");

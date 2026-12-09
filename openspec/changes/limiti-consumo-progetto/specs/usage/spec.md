@@ -38,7 +38,7 @@ La pausa SHALL essere uno stato del server per progetto, mostrato uguale ovunque
 - **WHEN** arriva a 20,4
 - **THEN** il progetto SHALL tornare in pausa e chiedere di nuovo
 
-### Requirement: USAGE-33 — Una pausa di progetto si vede e arriva
+### Requirement: USAGE-35 — Una pausa di progetto si vede e arriva
 
 Una card ferma per la pausa di un progetto SHALL dirlo con la sua causa, «ferma: progetto in pausa per quota», nel log del dispatcher, sulla card e in `/api/system/dispatch-capacity?board=<progetto>` (`blockedBy: "projectPause"`), senza che una riga di blocco di tutta la macchina la copra. L'avviso di pausa SHALL arrivare comunque su un canale che legge: se la spinta non ha dispositivi e il canale del proprietario non è configurato o fallisce, SHALL comparire una notifica dedicata in campanella, mai nel vuoto. Un posto occupato su una macchina SHALL essere solo una card che sta girando o che può partire: una card in Todo dietro un blocco aperto NON SHALL occupare posti.
 
