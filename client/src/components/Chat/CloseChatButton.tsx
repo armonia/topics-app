@@ -6,10 +6,12 @@
  * the same archive the context menu uses (`topic-archive-requested`, handled
  * in usePanelLifecycle, with an Undo toast).
  */
-import { memo } from 'react';
+import { memo, useEffect } from 'react';
+import { useRefMirror } from '../../hooks/useRefMirror';
 import { Archive } from 'lucide-react';
 import { Button } from '../../ui/primitives/Button';
 import { useT } from '../../hooks/useT';
+import { useToast } from '../Shared/Toast';
 import { useTopicBackgroundTasks, useTopicLoading } from '../../state/signals';
 
 export const CloseChatButton = memo(function CloseChatButton({ topicId, ready, isMobile }: { topicId: string; ready: boolean; isMobile: boolean }) {
@@ -30,3 +32,30 @@ export const CloseChatButton = memo(function CloseChatButton({ topicId, ready, i
     </div>
   );
 });
+
+/**
+ * Handles `topic-archive-requested`. It lives inside `<ToastProvider>` (App
+ * renders the provider, so a hook in App would get the no-op toast): the
+ * context menu's archive, then an Undo toast.
+ */
+export function CloseChatBridge({ archiveTopic, topics }: {
+  archiveTopic: (topicId: string, archive: boolean) => Promise<boolean>;
+  topics: Record<string, { isGlobalOrchestrator?: boolean } | undefined>;
+}) {
+  const tr = useT();
+  const toast = useToast();
+  const topicsRef = useRefMirror(topics);
+  useEffect(() => {
+    const onRequested = (e: Event) => {
+      const id = (e as CustomEvent<{ topicId?: string }>).detail?.topicId;
+      const t = id ? topicsRef.current[id] : undefined;
+      if (!id || !t || t.isGlobalOrchestrator) return;
+      void archiveTopic(id, true).then((ok) => {
+        if (ok) toast.info(tr('chat.closeChatDone'), 8000, { label: tr('sidebar.undoPending'), onClick: () => { void archiveTopic(id, false); } });
+      });
+    };
+    window.addEventListener('topic-archive-requested', onRequested);
+    return () => window.removeEventListener('topic-archive-requested', onRequested);
+  }, [archiveTopic, toast, tr, topicsRef]);
+  return null;
+}

@@ -65,6 +65,7 @@ import { shortcut } from './lib/shortcutLabel';
 import { useSidebarHandleInsets } from './hooks/useSidebarBottomInset';
 import { TopicTree, PairingApproval, InAppBanners, PushEnrollPrompt, PrimaryHoldBanner } from './app/lazyHosts';
 import { BootDeepLinkResolver } from './app/BootDeepLinkResolver';
+import { CloseChatBridge } from './components/Chat/CloseChatButton';
 import { useAppBootstrap, useShellGlobals } from './app/useAppBootstrap';
 import { useAppEventBus } from './app/useAppEventBus';
 import { useDeferredActions } from './app/useDeferredActions';
@@ -693,6 +694,7 @@ function App() {
         reach the user as a toast, and `useToast()` above `<ToastProvider>`
         (i.e. inside App) returns the no-op. It renders nothing. */}
     <BootDeepLinkResolver isDetached={isDetached} />
+    <CloseChatBridge archiveTopic={archiveTopic} topics={topics} />
     {/* Surfaces a toast (and optional sound) when an agent completes or
         errors on any topic. Reads settings live so the master toggle in
         Settings → Notifications takes effect without a reload. Native
