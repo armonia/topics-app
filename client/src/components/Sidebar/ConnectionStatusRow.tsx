@@ -1,24 +1,18 @@
 import { useEffect, useState } from 'react';
 import { WifiOff, ServerCog, RotateCw } from 'lucide-react';
 import { SparkLoader } from '../Layout/StreamingIndicator';
+import { IconButton } from '../../ui/primitives/Button';
 import { SEGNALE_ATTESA, SEGNALE_GUASTO, PALLINO_ATTESA } from './chromeSignals';
 import type { ConnectionStatus } from '@/types';
 import { useT } from '@/hooks/useT';
 import {
   connectionProgress,
   describeConnection,
+  formatElapsed,
   RESYNC_STEPS,
   useConnectionProgress,
   type ConnectionView,
 } from '@/lib/connectionProgress';
-
-/** «42s», «3m 05s»: the time since the loss, readable at a glance. */
-export function formatElapsed(totalS: number): string {
-  if (totalS < 60) return `${totalS}s`;
-  const m = Math.floor(totalS / 60);
-  const s = totalS % 60;
-  return `${m}m ${String(s).padStart(2, '0')}s`;
-}
 
 /**
  * The connection alarm, phase by phase.
@@ -88,17 +82,8 @@ export function ConnectionStatusRow({ wsStatus }: { wsStatus?: ConnectionStatus 
             : <SparkLoader size={15} activity="sync" className={`shrink-0 ${ink} ${working ? '' : 'opacity-60'}`} />}
         <span className={`min-w-0 flex-1 truncate text-compact font-medium ${ink}`}>{title}</span>
         {view.phase !== 'resync' && (
-          <button
-            type="button"
-            data-testid="ws-retry-now"
-            onClick={() => connectionProgress.retryNow()}
-            aria-label={tr('ws.retryNow')}
-            title={tr('ws.retryNow')}
-            // Icon only: in a 240px column the phase name needs the width.
-            className="flex shrink-0 items-center rounded-sm p-1 text-app-text-secondary hover:bg-app-hover hover:text-app-text"
-          >
-            <RotateCw size={13} aria-hidden="true" />
-          </button>
+          // Icon only: in a 240px column the phase name needs the width.
+          <IconButton icon={RotateCw} label={tr('ws.retryNow')} onClick={() => connectionProgress.retryNow()} className="h-6 w-6" />
         )}
       </div>
       {view.phase === 'resync' && (
