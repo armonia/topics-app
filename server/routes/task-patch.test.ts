@@ -106,3 +106,21 @@ describe("requires: what the card needs from a machine", () => {
     expect(out.errors[0]!.field).toBe("requires");
   });
 });
+
+describe("parseTaskPatch: a restart question never reaches a person", () => {
+  const parse = (body: unknown) => parseTaskPatch(body, "agent", noPreview);
+  test("irreversible class does not save a restart ask", () => {
+    const r = parse({ human_ask: "Riavvio il server?", human_ask_class: "irreversible" }); // allow-italian: agent words
+    expect(r.ok).toBe(false);
+    expect(JSON.stringify(r)).toContain("restart-when-idle");
+  });
+  test("same ask without a class is refused", () => {
+    expect(parse({ human_ask: "Ok al riavvio con la variabile?" }).ok).toBe(false); // allow-italian: agent words
+  });
+  test("a router restart passes", () => {
+    expect(parse({ human_ask: "Riavvio il router?", human_ask_class: "irreversible" }).ok).toBe(true); // allow-italian: agent words
+  });
+  test("a real irreversible ask passes", () => {
+    expect(parse({ human_ask: "Cancello i dati del cliente?", human_ask_class: "irreversible" }).ok).toBe(true); // allow-italian: agent words
+  });
+});
