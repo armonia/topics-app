@@ -1631,3 +1631,11 @@ che non va mai a capo SHALL avere un tetto.
 - **GIVEN** il footprint passa da 1,5 a 4,5 GB
 - **WHEN** il censimento legge la memoria
 - **THEN** scrive una riga per le soglie 2 e 4 GB e non le ripete
+
+### Requirement: MEMGROW-03 - Il numero di memoria dell'app intera e' uno solo in README e bench/README
+
+README.md e bench/README.md riportano lo stesso intervallo di memoria per l'app caricata (22 progetti, circa 1000 topic), quello misurato dal metodo in bench. Un test unit confronta i due file.
+
+#### Scenario: i due file divergono
+- **WHEN** uno dei due file cambia intervallo e l'altro no
+- **THEN** il test di concordanza fallisce
