@@ -1,3 +1,4 @@
+/** @covers RGATE-08 */
 import { describe, expect, test } from "bun:test";
 import { probeLiveCheckout, type ProbeGit } from "./live-checkout-probe";
 
