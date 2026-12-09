@@ -6304,3 +6304,17 @@ When a card in a branch worktree moves to review, the server SHALL refuse the mo
 - **GIVEN** a card whose worktree switched to a local branch and committed there
 - **WHEN** the agent sets the card to review
 - **THEN** the server SHALL answer 409 `review_commits_off_branch` listing that branch
+
+### Requirement: KANBAN-142 - The board publishes the card's branch before review
+
+When a card in a branch worktree moves to review, the server SHALL push the card's own branch to origin under the card's own name (never forced) unless it has no commit beyond the default branch or the project has no origin. When the push cannot be done, the server SHALL refuse the move with the reason, so a delivery never reaches review with commits that exist only on this machine, and the recorded delivery branch is always the name origin has.
+
+#### Scenario: the branch exists only locally
+- **GIVEN** a card whose branch has commits and is not on origin
+- **WHEN** the agent sets the card to review
+- **THEN** the server SHALL push it to origin under that name and accept the move
+
+#### Scenario: origin refuses the push
+- **GIVEN** a card whose branch cannot be pushed
+- **WHEN** the agent sets the card to review
+- **THEN** the server SHALL answer 409 `review_branch_unpublished` with the reason
