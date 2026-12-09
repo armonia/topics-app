@@ -1,4 +1,7 @@
-/** The footprint job turns red when a figure leaves its interval, and on a missing figure. */
+/**
+ * The footprint job turns red when a figure leaves its interval, and on a missing figure.
+ * @covers MEM-BENCH-01
+ */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { checkBounds, committedValues } from "./footprint-bounds";
