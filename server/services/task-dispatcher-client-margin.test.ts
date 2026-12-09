@@ -194,16 +194,16 @@ describe("freno quota per le chat dei clienti", () => {
 
   it("cliente e' solo chi il hub marca client: true; la priorita' alta non basta, una chat CLIENT_A viva ferma le card interne", async () => {
     const projects = parseHubBudgets({ projects: {
-      quadra: { priority: "alta", match: ["quadra"] },
+      "project-b": { priority: "alta", match: ["project-b"] },
       clientA: { client: true, match: ["client-a-defense"] },
     } }, null);
-    expect(projects.find((p) => p.name === "quadra")?.client).toBeUndefined();
+    expect(projects.find((p) => p.name === "project-b")?.client).toBeUndefined();
     setHubBudgetSnapshotForTests(projects);
     try {
-      expect(isClientFolder("/work/quadra")).toBe(false);
+      expect(isClientFolder("/work/project-b")).toBe(false);
       expect(isClientFolder("/work/client-a-defense")).toBe(true);
       // The boot wiring: a live turn on the CLIENT_A topic is a client's chat.
-      const h = harness({ liveClientTurn: () => isClientFolder("/work/client-a-defense"), isClientProject: () => isClientFolder("/work/quadra") });
+      const h = harness({ liveClientTurn: () => isClientFolder("/work/client-a-defense"), isClientProject: () => isClientFolder("/work/project-b") });
       board(h);
       seedTask(h.db, "i1", { priority: 2 });
       recordPlanUsage({ fiveHour: { utilization: 72, resetsAtMs: resetAhead() }, sevenDay: null });
