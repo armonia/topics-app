@@ -23,7 +23,7 @@
  *                    painted from y=0, and the content inside the safe area
  *  MOBILE-CHROME-11  "Waiting" is always enabled: with an empty queue it opens
  *                    the Now (the step with the queue stays CHAT-WAIT-04's, tried there)
- *  MOBILE-CHROME-13  the Waiting sheet is never blank: loading while its chunk
+ *  MOBILE-CHROME-14  the Waiting sheet is never blank: loading while its chunk
  *                    travels, an error with Retry when it fails, then the Now
  *  MOBILE-CHROME-12  tap on the pencil = new focused draft; long press
  *                    = the whole "+" menu, with no chat open
@@ -32,7 +32,7 @@
  * `--screen-corner-radius`, `--sat`): that is why they live in CSS variables
  * instead of bare `env()` calls, `env()` cannot be overwritten.
  *
- * @covers MOBILE-CHROME-07, MOBILE-CHROME-08, MOBILE-CHROME-09, MOBILE-CHROME-10, MOBILE-CHROME-11, MOBILE-CHROME-12, MOBILE-CHROME-13
+ * @covers MOBILE-CHROME-07, MOBILE-CHROME-08, MOBILE-CHROME-09, MOBILE-CHROME-10, MOBILE-CHROME-11, MOBILE-CHROME-12, MOBILE-CHROME-14
  */
 import { test, expect, type Page } from "@playwright/test";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
@@ -324,8 +324,8 @@ test("MOBILE-CHROME-11: a coda vuota «In attesa» apre il Now", async ({ page }
   await expect(page.locator('[data-testid="inbox-panel"]')).toHaveCount(0);
 });
 
-test("MOBILE-CHROME-13: «In attesa» non resta mai vuota", async ({ page }) => {
-  test.info().annotations.push({ type: "spec", description: "MOBILE-CHROME-13" });
+test("MOBILE-CHROME-14: «In attesa» non resta mai vuota", async ({ page }) => {
+  test.info().annotations.push({ type: "spec", description: "MOBILE-CHROME-14" });
   // The panel is a chunk of its own: every fetch of it is held, then
   // dropped, until the test lets it through (the loader retries by itself
   // under a fresh URL, so one dropped fetch is not enough to fail).

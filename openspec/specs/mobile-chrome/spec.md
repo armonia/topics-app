@@ -104,7 +104,7 @@ accessibile SHALL portare il numero, zero compreso.
 - **WHEN** la si tocca
 - **THEN** si apre il pannello Inbox sul Now
 
-### Requirement: MOBILE-CHROME-13 — «In attesa» non resta mai vuota
+### Requirement: MOBILE-CHROME-14 — «In attesa» non resta mai vuota
 
 Sotto i 768px il foglio che «In attesa» apre SHALL dire sempre in che fase è:
 mentre il suo pezzo di codice viaggia SHALL mostrare lo stato di caricamento
