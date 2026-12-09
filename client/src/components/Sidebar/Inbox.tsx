@@ -17,6 +17,7 @@
  * under 768px (the `Menu` primitive).
  */
 import { Suspense, lazy, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { LoadingState, RetryBoundary } from '../../ui/primitives/States';
 import { Bell } from 'lucide-react';
 import type { WSMessage } from '../../types';
 import { Menu } from '../Shared/Menu';
@@ -25,16 +26,18 @@ import { useT } from '../../hooks/useT';
 import { useTabNotifications } from '../../hooks/useTabNotifications';
 import { CLOSE_INBOX_EVENT, OPEN_INBOX_EVENT, type OpenInboxDetail } from '../../lib/inboxEvents';
 import { TAB_BUTTON, TAB_BUTTON_SQUARE, tabButton } from '../../lib/selectionStyles';
+import { retryingChunk } from '../../lib/chunkReloadGuard';
 import { NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 
 const PANEL_W = 420;
 
 // Destructured so knip sees which export is read (check:deadcode-blindspots).
-const loadPanel = async () => {
+// `retryingChunk`: a chunk that failed once is fetched again under a fresh URL,
+// since the browser keeps a failed module import failed for the page's life.
+const loadPanel = retryingChunk('InboxPanel', async () => {
   const { default: Panel } = await import('./InboxPanel');
   return { default: Panel };
-};
-const InboxPanel = lazy(loadPanel);
+});
 
 const BADGE_VARIANT = { 'needs-you': 'needsYou', lit: 'default', quiet: 'quiet' } as const;
 
@@ -86,6 +89,8 @@ export function Inbox({
     window.addEventListener(CLOSE_INBOX_EVENT, onClose);
     return () => window.removeEventListener(CLOSE_INBOX_EVENT, onClose);
   }, []);
+  // A rejected `lazy()` stays rejected: a retry needs a fresh one.
+  const [InboxPanel, setInboxPanel] = useState(() => lazy(loadPanel));
 
   // ⇧⌘I: the chord announces, the button answers.
   useEffect(() => {
@@ -122,9 +127,15 @@ export function Inbox({
         testId="inbox-panel"
         className="flex flex-col overflow-hidden"
       >
-        <Suspense fallback={<div className="h-24" aria-busy="true" />}>
-          <InboxPanel model={model} onWSMessage={onWSMessage} onClose={close} tabRequest={tabRequest} />
-        </Suspense>
+        {/* The panel is a chunk of its own. While it travels the sheet said
+            nothing (an empty busy box, seconds on a slow phone line), and a
+            chunk that never arrived left it blank for good: now it says it is
+            loading, and a failure says so with a retry. */}
+        <RetryBoundary title={tr('inbox.loadError')} retryLabel={tr('common.retry')} onRetry={() => setInboxPanel(() => lazy(loadPanel))}>
+          <Suspense fallback={<LoadingState title={tr('inbox.loading')} />}>
+            <InboxPanel model={model} onWSMessage={onWSMessage} onClose={close} tabRequest={tabRequest} />
+          </Suspense>
+        </RetryBoundary>
       </Menu>
     </>
   );

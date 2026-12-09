@@ -1,7 +1,7 @@
 /**
  * THE PHONE'S EDGES: the title wraps, the content fades under the chrome.
  *
- *  MOBILE-CHROME-14  a long chat name takes two lines inside the row (never
+ *  MOBILE-CHROME-15  a long chat name takes two lines inside the row (never
  *                    more, never taller than the row), the transcript carries
  *                    an eased gradient mask that is transparent at its top,
  *                    and the pane's row paints no slab.
@@ -9,7 +9,7 @@
  * Reference: the Claude iOS app, whose header and composer float as pills over
  * a transcript that fades under them.
  *
- * @covers MOBILE-CHROME-14
+ * @covers MOBILE-CHROME-15
  */
 import { test, expect } from "@playwright/test";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
@@ -34,7 +34,7 @@ test.afterAll(async ({ request }) => {
   if (topicId) await deleteTopic(request, topicId);
 });
 
-test("MOBILE-CHROME-14 — titolo su due righe e sfumatura sotto il chrome", async ({ page }) => {
+test("MOBILE-CHROME-15 — titolo su due righe e sfumatura sotto il chrome", async ({ page }) => {
   await page.goto(`${E2E_BASE}topic/${topicId}`);
   const title = page.locator('[data-testid="mobile-pane-title-text"]');
   await expect(title).toHaveText(LONG_NAME);
@@ -73,7 +73,7 @@ test("MOBILE-CHROME-14 — titolo su due righe e sfumatura sotto il chrome", asy
   await page.screenshot({ path: "test-results/mobile-edge-fade.png", clip: { x: 0, y: 0, width: 402, height: 240 } });
 });
 
-test("MOBILE-CHROME-14 — sul desktop la tab-titolo va a capo senza crescere", async ({ browser }) => {
+test("MOBILE-CHROME-15 — sul desktop la tab-titolo va a capo senza crescere", async ({ browser }) => {
   const ctx = await browser.newContext({ baseURL: E2E_BASE, viewport: { width: 1440, height: 900 } });
   try {
     const page = await ctx.newPage();
