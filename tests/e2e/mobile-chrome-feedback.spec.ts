@@ -134,7 +134,7 @@ test("MOBILE-CHROME-07: una misura sola, ferma o scorrendo, prima riga sotto il 
   expect(top.overflow, "the list must overflow, or there is nothing to reveal on scroll").toBeGreaterThan(0);
 
   // On scroll: the rows travel under it and the row keeps its size (asked on
-  // 08/12: «l'header cambia dimensione quando scrollo, e non dovrebbe»).
+  // 08/12: the header must not change size while scrolling).
   await page.evaluate((sel) => { document.querySelector<HTMLElement>(sel)!.scrollTop = 120; }, SCROLLER);
   await expect.poll(async () => (await read()).behind, { message: "rows travel behind the header" }).toBe(true);
   expect((await read()).headerH).toBe(MOBILE_SIDEBAR_HEADER_H_COMPACT);

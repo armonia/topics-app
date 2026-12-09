@@ -2616,7 +2616,7 @@ html.native-frost.dark .edge-lit::before {
    la lista scorre anche sotto la fascia di sicurezza e il velo deve coprirla fino al
    bordo dello schermo, e un `backdrop-filter` sulla riga renderebbe nullo quello
    del figlio (la riga diventa «backdrop root»). */
-/* OPAQUE since 08/12 («la safe area non ha lo stesso colore dell'header»): at
+/* OPAQUE since 08/12 (the safe area did not match the header colour): at
    86% the rows scrolling underneath tinted the row, while the status bar band
    above it is painted by the system from the page colour (`theme-color` =
    `--chrome-bg`, and Safari 26 samples the page). A solid `--chrome-bg` is the
