@@ -673,10 +673,8 @@ export interface DispatchAdmission {
    * queue in EITHER brake mode, before the budget is even asked, so they are
    * the only verdicts a count-mode reading carries. `frozen`: the budget has
    * room but a frozen check has not restarted yet, and it restarts first.
-   * `projectPause`: the asked board's project is paused at its quota limit, a
-   * cause of its own that no machine-wide line may cover.
    */
-  blockedBy: "cpu" | "memory" | "floor" | "drain" | "frozen" | "projectPause" | null;
+  blockedBy: "cpu" | "memory" | "floor" | "drain" | "frozen" | "projectPause" | null; // projectPause: the asked board is over its quota limit
   /** The pass is owed only to nothing running yet. */
   firstAgentExempt: boolean;
   /** What one more agent is priced at, in core-units (median of measured ones). */
