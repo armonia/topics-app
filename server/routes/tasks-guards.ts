@@ -557,6 +557,15 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
       if (!verdict.ok) return json({ error: verdict.reason, code: "review_hook_refused" }, 409);
     }
 
+    if (opts?.taskStrayBranches) {
+      try {
+        const strayOrLate = await withinDeadline(opts.taskStrayBranches(taskId), opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS);
+        if (strayOrLate !== "timeout" && strayOrLate) {
+          return json({ error: strayOrLate, code: "review_commits_off_branch" }, 409);
+        }
+      } catch { /* best-effort: a git hiccup must never block a delivery */ }
+    }
+
     if (opts?.taskWorktreeDirtProbe) {
       try {
         const probeOrLate = await withinDeadline(opts.taskWorktreeDirtProbe(taskId), opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS);
