@@ -261,6 +261,7 @@ function App() {
   const {
     topics,
     workspaceProjects,
+    worktreeRoots,
     loading: topicsLoading,
     error: topicsError,
     loadTopics,
@@ -820,6 +821,7 @@ function App() {
           <TopicTree
             topics={topics}
             workspaceProjects={workspaceProjects}
+            worktreeRoots={worktreeRoots}
             searchQuery=""
             expandedNodes={sidebar.expandedNodes}
             onToggleNode={sidebar.toggleNode}

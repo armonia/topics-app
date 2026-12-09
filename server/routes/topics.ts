@@ -1,4 +1,5 @@
 import { restoreToolCallsFromBlocks } from "../utils";
+import { worktreeRootsFor } from "../lib/worktree-roots";
 import { canonicalProjectPath } from "../lib/canonical-project-path";
 import { clientProjectPathRefused, CLIENT_PROJECT_PATH_ERROR } from "../lib/client-project-path";
 import { readFileSync, existsSync, readdirSync, statSync } from "fs";
@@ -470,7 +471,12 @@ export function createTopicsRouter(
       if (wantArchived === "1" || wantArchived === "true") {
         return json({ topics: listShape(loadTopics({ archived: true }).topics) });
       }
-      return json({ topics: listShape(loadTopics({ archived: false }).topics), workspaceProjects: getWorkspaceProjects() });
+      const liveTopics = loadTopics({ archived: false }).topics;
+      const workspaceProjects = getWorkspaceProjects();
+      const known = new Set<string>(workspaceProjects);
+      const topicPaths: string[] = [];
+      for (const t of Object.values(liveTopics)) if (t.projectPath) { topicPaths.push(t.projectPath); known.add(t.projectPath); }
+      return json({ topics: listShape(liveTopics), workspaceProjects, worktreeRoots: worktreeRootsFor(topicPaths, known) });
     }
 
 
