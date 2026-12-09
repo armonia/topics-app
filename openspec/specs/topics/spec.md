@@ -794,6 +794,32 @@ schermo anche sotto i 768px SENZA aprire il cassetto; l'identita' no.
 - **THEN** la card dell'identita' e' in fondo alla colonna, non in alto
 - **AND** e' lei ad aprire il menu che tiene stato, comandi e persone
 
+### Requirement: CONNECTION-PROGRESS-01 — L'allarme di connessione dice la fase vera, da quanto e il prossimo tentativo
+
+L'allarme di connessione (SIDEBAR-STATUS-01, colonna su desktop e fascia sopra la
+barra in basso sul telefono) SHALL nominare la fase in corso: primo collegamento,
+connessione persa, server irraggiungibile (dopo 10 s), server che si riavvia
+(quando il server lo ha annunciato col frame `server:restarting` prima di
+chiudere), riallineamento dopo la riapertura. Accanto SHALL dire da quanto il
+filo è caduto, il numero del tentativo e fra quanti secondi parte il prossimo, o
+che un tentativo è in corso, e SHALL offrire «Riprova ora».
+
+Un progresso SHALL essere contato solo dove il totale è noto: il riallineamento
+ha tre passi (socket aperta, `welcome`, `ui-state:init`) e si legge «passo N di
+3» con una barra a tre segmenti; i tentativi non hanno un totale e NON SHALL
+avere una barra. Un riallineamento SHALL comparire solo dopo una perdita già
+mostrata, e NON SHALL restare a schermo oltre 10 s dall'apertura. Se il server
+torna su una versione diversa, il riallineamento SHALL nominarla.
+
+#### Scenario: deploy
+- **GIVEN** il server che annuncia il riavvio e chiude
+- **THEN** l'allarme SHALL dire «Il server si sta riavviando» con tempo e prossimo tentativo
+- **AND** alla riapertura SHALL mostrare «passo N di 3» e la nuova versione
+
+#### Scenario: avvio sano
+- **GIVEN** un primo collegamento che riesce in meno di 3 s
+- **THEN** NON SHALL comparire niente
+
 ### Requirement: SIDEBAR-COLOR-01 — Il colore scelto per un topic e' uno swatch quadrato, mai un pallino
 
 Il colore che chi usa l'app sceglie per un topic SHALL essere disegnato come uno
