@@ -154,6 +154,21 @@ test.describe.serial("a streaming answer on the phone", () => {
     // 13 px, while the answer keeps streaming in under it.
     const x = Math.round(box.x + box.width / 2);
     const y0 = Math.round(box.y + box.height / 2 - 100);
+    // The gesture ends when the scroll it started ends, inertia included:
+    // a finger lifting at speed flings the list on, as on an iPhone, and that
+    // glide is the reader's own motion (on a slow CI runner it outlasts the
+    // lift by a few frames). `scrollend` is also the moment Virtuoso's iOS
+    // branch commits its parked correction, so the pull back is still caught.
+    await scroller.evaluate((el) => {
+      const w = window as unknown as { __settled: Promise<number> | null };
+      w.__settled = null;
+      el.addEventListener("touchend", () => {
+        w.__settled = new Promise((r) => {
+          let timer = setTimeout(() => r(performance.now()), 300);
+          el.addEventListener("scrollend", () => { clearTimeout(timer); timer = setTimeout(() => r(performance.now()), 0); }, { once: true });
+        });
+      }, { once: true });
+    });
     const drag = (async () => {
       await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: y0 }] });
       for (let i = 1; i <= 20; i++) {
@@ -164,7 +179,7 @@ test.describe.serial("a streaming answer on the phone", () => {
     })();
     const streaming = stream(page, chunk, 50);
     await drag;
-    const lifted = await page.evaluate(() => performance.now());
+    const lifted = await page.evaluate(() => (window as unknown as { __settled: Promise<number> }).__settled);
     await streaming;
     end();
     await page.evaluate(() => new Promise((r) => setTimeout(r, 800)));
@@ -174,7 +189,9 @@ test.describe.serial("a streaming answer on the phone", () => {
     const anchor = fr[0]!.ref! + fr[0]!.top;
     const slid = fr.filter((f) => Math.abs(f.ref! + f.top - anchor) > 1);
     // Once the finger is up, the view stays put.
-    const after = fr.filter((f) => f.t > lifted + 50);
+    // From the last frame painted before the gesture settled: no grace window
+    // in which a correction committed at scrollend could hide.
+    const after = fr.slice(Math.max(0, fr.findIndex((f) => f.t > lifted) - 1));
     const pulled = after.filter((f, i) => i > 0 && Math.abs(f.top - after[i - 1]!.top) > 1);
     console.log(`[phone-stream] drag: ${fr.length} frames, slid ${slid.length} (max ${Math.max(0, ...slid.map((f) => Math.round(Math.abs(f.ref! + f.top - anchor))))}px), moved after lift ${pulled.length}`, JSON.stringify(pulled.slice(0, 6).map((f) => Math.round(f.top))));
     console.log(`[phone-stream] drag trace (t, top, d, ref):`, JSON.stringify(fr.filter((_, i) => i % 3 === 0).map((f) => [Math.round(f.t - gestureStart), Math.round(f.top), Math.round(f.d), f.ref])));
