@@ -63,6 +63,36 @@
  * stima. Vedi `useSafeAreaArc`.
  */
 
+/**
+ * THE RADIUS OF THE IPHONES WHOSE SCREEN SIZE NAMES IT (09/12). The band alone
+ * gave 54 on every phone, and the 16 Pro's glass turns at 62: the outer corner
+ * of the first and last button came out sharper than the screen's, and the
+ * air between them shrank from 6 on the straight edges to under 3 on the arc.
+ * The portrait size in CSS pixels is the one public trace of the model; values
+ * are the system's own `displayCornerRadius`. A size two models share keeps
+ * the larger radius (the error that does not clip), and a size not listed
+ * falls back to the band estimate below. 375x812 is left out on purpose: it is
+ * the X (39) and the minis (44), but also what a 15 or 16 Pro reports with
+ * Display Zoom on (its glass still turns at ~58 CSS px there), so a table value
+ * would cut the corner on those; the estimate errs on the side that does not.
+ */
+const DISPLAY_RADIUS_BY_SIZE: Record<string, number> = {
+  '414x896': 41.5, // XR, 11 (41.5), XS Max, 11 Pro Max (39)
+  '390x844': 47.33, // 12, 12 Pro, 13, 13 Pro, 14
+  '428x926': 53.33, // 12 Pro Max, 13 Pro Max, 14 Plus
+  '393x852': 55, // 14 Pro, 15, 15 Pro, 16
+  '430x932': 55, // 14 Pro Max, 15 Plus, 15 Pro Max, 16 Plus
+  '402x874': 62, // 16 Pro
+  '440x956': 62, // 16 Pro Max
+};
+
+/** The known corner radius of a screen this size, in either orientation; `undefined` when the size names no model. */
+export function knownDisplayRadius(width: number, height: number): number | undefined {
+  const short = Math.round(Math.min(width, height));
+  const long = Math.round(Math.max(width, height));
+  return DISPLAY_RADIUS_BY_SIZE[`${short}x${long}`];
+}
+
 /** Il rapporto fascia→raggio. Vedi il blocco sopra: sovrastima voluta. */
 const RADIUS_PER_BAND = 1.6;
 
@@ -73,9 +103,11 @@ const RADIUS_PER_BAND = 1.6;
  * `--screen-corner-radius`); `NaN`, negativi e zero non contano come dichiarati
  * — zero lo si ottiene già, e correttamente, da una fascia assente.
  */
-export function raggioSchermo(fascia: number, override?: number): number {
+export function raggioSchermo(fascia: number, override?: number, screen?: { width: number; height: number }): number {
   if (typeof override === 'number' && Number.isFinite(override) && override > 0) return override;
   if (!Number.isFinite(fascia) || fascia <= 0) return 0;
+  const known = screen ? knownDisplayRadius(screen.width, screen.height) : undefined;
+  if (known !== undefined) return known;
   return Math.round(fascia * RADIUS_PER_BAND);
 }
 
