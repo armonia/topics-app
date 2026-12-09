@@ -1,4 +1,10 @@
+/**
+ * @covers MACHINE-32
+ */
 import { describe, expect, it } from "bun:test";
+/**
+ * @covers MACHINE-32
+ */
 import { pickOrphans, sweepOffloadOrphans, type OffloadRound } from "./offload-orphans";
 
 const HOUR = 3_600_000;
