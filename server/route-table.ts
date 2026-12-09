@@ -51,6 +51,7 @@ export const API_ROUTER_ORDER = [
   "dashboardRouter",
   "usageRouter",
   "needsYouRouter",
+  "digestRouter",
   "profileRouter",
   "processesRouter",
   "tasksRouter",
