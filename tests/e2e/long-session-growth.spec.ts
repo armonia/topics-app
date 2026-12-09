@@ -1,5 +1,5 @@
 import { expect, test, type CDPSession, type Page } from "@playwright/test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { hermetic } from "./fixtures/hermetic";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
@@ -60,6 +60,21 @@ hermetic(test);
  * The budget lives in `scripts/session-growth-baseline.json` and is applied by
  * `scripts/check-session-growth.ts`.
  *
+ * WEBKIT. The same spec runs in the `webkit` project, the engine of the desktop
+ * shell, where there is no CDP and no `performance.memory`. Heap and listeners
+ * do not exist there, so the sample is what the page can count by itself: the
+ * attached DOM, and the DOM that LEFT the document but is still referenced. The
+ * second one is a MutationObserver that keeps a WeakRef to every removed subtree
+ * of at least `DETACHED_MIN_NODES` elements (installed before the app loads);
+ * a sample counts those still alive after `settleGc`. JavaScriptCore cannot be
+ * asked to collect from the page, so `settleGc` allocates and drops large
+ * buffers until the count stops falling: it can only fall while no new subtree
+ * is removed, so two equal readings in a row mean the collector has done what
+ * it was going to do. The judged ratio is attached + detached-alive ("live
+ * nodes"), the analogue of Chromium's `Nodes`. The run is longer and its
+ * baseline sample later, both read from the `webkit` profile in the baseline
+ * JSON, so there is one source for the protocol and the budget that judges it.
+ *
  * HOW TO SEE IT GO RED. `TOPICS_GROWTH_LEAK_NODES=120` appends 120 retained
  * nodes, listeners and payloads per cycle: a real leak of exactly the shape this
  * bench claims to catch, growing all three metrics at once.
@@ -67,21 +82,35 @@ hermetic(test);
 
 const BASE = E2E_BASE;
 
-/** Cycles per run. The ratio is cycle SAMPLE_FLOOR against this one. */
-const CYCLES = Number(process.env.TOPICS_GROWTH_CYCLES || 50);
-/** The warm-up boundary: the first sample the ratio is taken from. */
-const SAMPLE_FLOOR = 5;
+/** The WebKit protocol (cycles, baseline cycle) lives next to the budget that judges it. */
+const WEBKIT_PROFILE = (
+  JSON.parse(readFileSync(resolve(__dirname, "../../scripts/session-growth-baseline.json"), "utf8")) as {
+    webkit: { cycles: number; baseline_cycle: number };
+  }
+).webkit;
+
+/** Smallest removed subtree the WebKit census follows: a pane or a list, not a tooltip. */
+const DETACHED_MIN_NODES = 20;
+/** Chromium: cycles per run and the warm-up boundary the ratio is taken from. */
+const CHROMIUM_CYCLES = Number(process.env.TOPICS_GROWTH_CYCLES || 50);
+const CHROMIUM_SAMPLE_FLOOR = 5;
 /** Messages posted into the open chat per cycle. */
 const BURST = 2;
 /** Retained nodes appended per cycle by the falsification lever. Zero = nothing injected. */
 const LEAK_NODES = Number(process.env.TOPICS_GROWTH_LEAK_NODES || 0);
 
-const OUT_PATH = resolve(
-  process.env.TOPICS_GROWTH_OUT?.trim() || "test-results/session-growth-measure.json",
-);
+/** One file per engine: the nightly runs this spec on both in the same checkout. */
+const outPathFor = (engine: "chromium" | "webkit"): string =>
+  resolve(
+    process.env.TOPICS_GROWTH_OUT?.trim() ||
+      (engine === "webkit"
+        ? "test-results/session-growth-measure-webkit.json"
+        : "test-results/session-growth-measure.json"),
+  );
 
 interface Sample {
   cycle: number;
+  /** Zero on WebKit, which has no heap reading. */
   heap_bytes: number;
   dom_nodes: number;
   listeners: number;
@@ -93,17 +122,105 @@ interface Sample {
    */
   retained_nodes: number;
   documents: number;
+  /** WebKit only: elements under removed subtrees that are still alive after `settleGc`. */
+  detached_nodes?: number;
+  detached_roots?: number;
 }
 
 interface CdpMetrics {
   metrics: Array<{ name: string; value: number }>;
 }
 
-type LeakWindow = Window & { __topicsGrowthLeak?: Array<{ node: Element; payload: string }> };
+type LeakWindow = Window & {
+  __topicsGrowthLeak?: Array<{ node: Element; payload: string }>;
+  __topicsDetached?: () => { roots: number; nodes: number };
+};
+
+/**
+ * WebKit census of removed subtrees, run in the page before the app loads.
+ *
+ * Self-contained on purpose: `addInitScript` serialises it, so it cannot reach
+ * anything of this file. `__topicsDetached()` prunes the entries that were
+ * collected or came back into the document, and reports the rest.
+ */
+function installDetachedCensus(minNodes: number): void {
+  const entries: Array<{ ref: WeakRef<Element>; nodes: number }> = [];
+  new MutationObserver((records) => {
+    for (const r of records) {
+      for (const n of r.removedNodes) {
+        if (n.nodeType !== 1) continue;
+        const el = n as Element;
+        // Moved, not removed: it is connected again by the time the batch runs.
+        if (el.isConnected) continue;
+        const nodes = el.getElementsByTagName("*").length + 1;
+        if (nodes >= minNodes) entries.push({ ref: new WeakRef(el), nodes });
+      }
+    }
+  }).observe(document, { childList: true, subtree: true });
+  (window as LeakWindow).__topicsDetached = () => {
+    let roots = 0;
+    let nodes = 0;
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const el = entries[i].ref.deref();
+      if (!el || el.isConnected) {
+        entries.splice(i, 1);
+        continue;
+      }
+      roots++;
+      nodes += entries[i].nodes;
+    }
+    return { roots, nodes };
+  };
+}
+
+/**
+ * Allocation pressure until the detached count stops falling, then that count.
+ *
+ * Each round allocates and drops ~128 MB of ArrayBuffers plus a pile of small
+ * objects, which is what makes JavaScriptCore run a full collection, then
+ * yields a macrotask so the WeakRefs can be cleared. Stops after two readings
+ * in a row that agree (the count cannot rise: nothing is removed meanwhile) or
+ * after `MAX_ROUNDS`, whichever is first.
+ */
+async function settleGc(page: Page): Promise<{ roots: number; nodes: number }> {
+  return page.evaluate(async () => {
+    const read = (): { roots: number; nodes: number } =>
+      (window as LeakWindow).__topicsDetached?.() ?? { roots: -1, nodes: -1 };
+    const MAX_ROUNDS = 8;
+    let prev = read();
+    for (let round = 0; round < MAX_ROUNDS; round++) {
+      let junk: unknown[] = [];
+      for (let k = 0; k < 16; k++) junk.push(new ArrayBuffer(8 * 1024 * 1024));
+      for (let k = 0; k < 200_000; k++) junk.push({ k });
+      junk = [];
+      await new Promise((r) => setTimeout(r, 100));
+      const now = read();
+      if (now.nodes === prev.nodes && round > 0) return now;
+      prev = now;
+    }
+    return prev;
+  });
+}
 
 function round(n: number, digits = 3): number {
   const f = 10 ** digits;
   return Math.round(n * f) / f;
+}
+
+/** WebKit sample: attached DOM plus the removed subtrees still alive after a settled GC. */
+async function takeWebkitSample(page: Page, cycle: number): Promise<Sample> {
+  const detached = await settleGc(page);
+  const dom_nodes = await page.evaluate(() => document.getElementsByTagName("*").length);
+  return {
+    cycle,
+    heap_bytes: 0,
+    dom_nodes,
+    listeners: 0,
+    retained_nodes: dom_nodes + detached.nodes,
+    documents: 1,
+    detached_nodes: detached.nodes,
+    detached_roots: detached.roots,
+  };
 }
 
 /**
@@ -163,8 +280,9 @@ async function injectLeak(page: Page, count: number): Promise<void> {
 }
 
 test.describe("@nightly Long session - heap, DOM and listener growth", () => {
-  // Fifty cycles, each closing a pane through its 3 s soft confirm: this bench
-  // is measured in minutes by design. It is a long-session test.
+  // Fifty cycles on Chromium, a hundred and fifty on WebKit, each closing a pane
+  // through its 3 s soft confirm: this bench is measured in minutes by design.
+  // It is a long-session test.
   test.describe.configure({ timeout: 1_500_000 });
 
   const stamp = Date.now();
@@ -194,15 +312,24 @@ test.describe("@nightly Long session - heap, DOM and listener growth", () => {
   // it with `grepInvert: /@nightly/`, which is where every other tagged test in
   // this suite carries it. Ten minutes of cycles do not belong on the
   // pull-request path; the gate script runs this on demand.
-  test("does not grow across fifty cycles of the same interaction @nightly", async ({ page }, testInfo) => {
+  test("does not grow across cycles of the same interaction @nightly", async ({ page, browserName }, testInfo) => {
     test.info().annotations.push({ type: "spec", description: "LEAK-01" });
+    const engine = browserName === "webkit" ? "webkit" : "chromium";
+    const CYCLES = engine === "webkit" ? Number(process.env.TOPICS_GROWTH_CYCLES || WEBKIT_PROFILE.cycles) : CHROMIUM_CYCLES;
+    const SAMPLE_FLOOR = engine === "webkit" ? WEBKIT_PROFILE.baseline_cycle : CHROMIUM_SAMPLE_FLOOR;
+    const OUT_PATH = outPathFor(engine);
+    if (engine === "webkit") await page.addInitScript(installDetachedCensus, DETACHED_MIN_NODES);
     await resetPaneStore(page.request, [topicA.id, topicB.id]);
     await page.goto("/");
     await page.waitForSelector('[aria-label="Topics sidebar"]', { state: "visible", timeout: 20_000 });
 
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send("Performance.enable");
-    await cdp.send("HeapProfiler.enable");
+    // WebKit has no CDP: its sample comes from the page itself (`takeWebkitSample`).
+    let cdp: CDPSession | null = null;
+    if (engine === "chromium") {
+      cdp = await page.context().newCDPSession(page);
+      await cdp.send("Performance.enable");
+      await cdp.send("HeapProfiler.enable");
+    }
 
     const tabBar = page.locator('[data-testid="panel-tab-bar"]').first();
     const tabOf = (id: string) => tabBar.locator(`[data-pane-id="${id}"]`);
@@ -319,7 +446,12 @@ test.describe("@nightly Long session - heap, DOM and listener growth", () => {
     };
 
     const samples: Sample[] = [];
-    const sampleAt = new Set<number>([SAMPLE_FLOOR, 10, 20, 30, 40, CYCLES]);
+    // Chromium: 5, 10, 20, 30, 40, 50. WebKit: the baseline cycle, then evenly to the end.
+    const sampleAt = new Set<number>(
+      engine === "webkit"
+        ? [SAMPLE_FLOOR, ...[0.4, 0.6, 0.8, 0.9].map((f) => Math.round(CYCLES * f)), CYCLES]
+        : [SAMPLE_FLOOR, 10, 20, 30, 40, CYCLES],
+    );
     let cyclesCompleted = 0;
 
     for (let cycle = 1; cycle <= CYCLES; cycle++) {
@@ -330,7 +462,9 @@ test.describe("@nightly Long session - heap, DOM and listener growth", () => {
       await streamBurst(cycle);
       await injectLeak(page, LEAK_NODES);
       cyclesCompleted++;
-      if (sampleAt.has(cycle)) samples.push(await takeSample(page, cdp, cycle));
+      if (sampleAt.has(cycle)) {
+        samples.push(cdp ? await takeSample(page, cdp, cycle) : await takeWebkitSample(page, cycle));
+      }
     }
 
     const first = samples.find((s) => s.cycle === SAMPLE_FLOOR);
@@ -339,7 +473,12 @@ test.describe("@nightly Long session - heap, DOM and listener growth", () => {
     expect(last, "no final sample was taken").toBeDefined();
     // The three ways this bench can stop measuring while staying green. A zero
     // heap means CDP answered with nothing, and a ratio over zero is infinity.
-    expect(first!.heap_bytes, "the heap reading is zero: CDP measured nothing").toBeGreaterThan(0);
+    if (engine === "chromium") {
+      expect(first!.heap_bytes, "the heap reading is zero: CDP measured nothing").toBeGreaterThan(0);
+    } else {
+      // The census is a WeakRef table filled by an init script: -1 means the script never ran.
+      expect(first!.detached_nodes, "the detached-node census never ran in the page").toBeGreaterThanOrEqual(0);
+    }
     expect(first!.dom_nodes, "the page has no DOM: nothing was loaded").toBeGreaterThan(100);
     expect(cyclesCompleted, "no cycle completed").toBe(CYCLES);
 
@@ -347,6 +486,7 @@ test.describe("@nightly Long session - heap, DOM and listener growth", () => {
 
     const measure = {
       $schema: "session-growth-v1",
+      engine,
       surface: "chat panes, tab switching and streamed messages",
       measured_at: new Date().toISOString(),
       leak_injected_nodes: LEAK_NODES,
@@ -356,14 +496,22 @@ test.describe("@nightly Long session - heap, DOM and listener growth", () => {
         final_cycle: last!.cycle,
         burst_per_cycle: BURST,
         cycle: "switch to B, back to A, close B and reopen it from the palette, stream a burst into A",
-        gc: "HeapProfiler.collectGarbage before every sample",
+        gc:
+          engine === "webkit"
+            ? "allocation pressure until the detached-node count stops falling, before every sample"
+            : "HeapProfiler.collectGarbage before every sample",
       },
-      ratio: {
-        heap: ratio((s) => s.heap_bytes),
-        dom_nodes: ratio((s) => s.dom_nodes),
-        listeners: ratio((s) => s.listeners),
-        retained_nodes: ratio((s) => s.retained_nodes),
-      },
+      // WebKit has no heap and no listener reading: the keys are absent, not zero,
+      // so the gate cannot mistake a missing metric for a flat one.
+      ratio:
+        engine === "webkit"
+          ? { dom_nodes: ratio((s) => s.dom_nodes), retained_nodes: ratio((s) => s.retained_nodes) }
+          : {
+              heap: ratio((s) => s.heap_bytes),
+              dom_nodes: ratio((s) => s.dom_nodes),
+              listeners: ratio((s) => s.listeners),
+              retained_nodes: ratio((s) => s.retained_nodes),
+            },
       witness: {
         cycles_completed: cyclesCompleted,
         panes_reopened: panesReopened,
@@ -377,15 +525,13 @@ test.describe("@nightly Long session - heap, DOM and listener growth", () => {
 
     mkdirSync(dirname(OUT_PATH), { recursive: true });
     writeFileSync(OUT_PATH, `${JSON.stringify(measure, null, 2)}\n`);
+    const ratios = Object.entries(measure.ratio)
+      .map(([k, v]) => `${k} x${v}`)
+      .join(", ");
     testInfo.annotations.push({
       type: "session-growth",
-      description:
-        `heap x${measure.ratio.heap}, dom x${measure.ratio.dom_nodes}, ` +
-        `listeners x${measure.ratio.listeners} over ${CYCLES} cycles`,
+      description: `${engine}: ${ratios} over ${CYCLES} cycles`,
     });
-    console.log(
-      `[growth] cycle ${SAMPLE_FLOOR} -> ${last!.cycle}: heap x${measure.ratio.heap}  ` +
-        `dom x${measure.ratio.dom_nodes}  listeners x${measure.ratio.listeners} -> ${OUT_PATH}`,
-    );
+    console.log(`[growth] ${engine} cycle ${SAMPLE_FLOOR} -> ${last!.cycle}: ${ratios} -> ${OUT_PATH}`);
   });
 });
