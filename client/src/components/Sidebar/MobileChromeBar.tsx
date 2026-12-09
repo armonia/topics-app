@@ -186,7 +186,10 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
   // now covers instead of floating above. It is also what the arc is given as
   // the box height, so the outer corner can be as round as the glass is: half
   // of 78 leaves room for the concentric radius, half of 44 did not.
-  const buttonHeight = Math.max(MIN_HEIGHT, ALTEZZA + Math.max(0, safeAreaInsets.bottom));
+  // The band the row takes: the 44 plus the safe-area strip. The slab inside it
+  // stands one PASSO off the bottom edge (08/12: the same air below as at the
+  // sides and between), so the band never goes below the slab's minimum plus it.
+  const buttonHeight = Math.max(MIN_HEIGHT + PASSO, ALTEZZA + Math.max(0, safeAreaInsets.bottom));
 
   // Le alzate si ricalcolano quando cambia la LARGHEZZA (rotazione, finestra
   // ridimensionata) o la fascia inferiore. Si leggono i rettangoli veri e non
@@ -209,12 +212,12 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
       larghezza: largo,
       scatole,
       raggio,
-      // NO FLOOR. A slab goes down to the bottom edge of the screen and the
-      // only thing that lifts it is the arc, where the arc actually bites: that
-      // is the whole difference between "the buttons drift towards the safe
-      // area" and "the buttons fill the bar".
-      pavimento: 0,
-      altezza: buttonHeight,
+      // ONE STEP OFF THE BOTTOM EDGE (08/12), as off the sides and between two
+      // buttons: with the same inset on both axes the outer corner is truly
+      // concentric with the glass. The floor is a minimum, so the arc still
+      // lifts a slab further only where it bites harder than that.
+      pavimento: PASSO,
+      altezza: buttonHeight - PASSO,
       standard: RADIUS_STANDARD,
     });
     setForme((prec) => (
@@ -261,7 +264,7 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
 
   // Prima della prima misura non si inventa una curva: raggio standard e
   // nessuna alzata, cioè la fila dritta di uno schermo squadrato.
-  const forma = (i: number): FormaScatola => forme[i] ?? { alzata: 0, curvatura: RADIUS_STANDARD, lato: null };
+  const forma = (i: number): FormaScatola => forme[i] ?? { alzata: PASSO, curvatura: RADIUS_STANDARD, lato: null };
 
   return (
     <div
