@@ -447,6 +447,10 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   // The Mac bridge, OFF unless TOPICS_MAC_BRIDGE=1: what a cloud card may take from this Mac.
   const macBridge = createMacBridgeWiring({
     stateDir: ctx.STATE_DIR,
+    cardStatus: (taskId) => dispatcherSvc.get(taskId)?.task.status ?? null,
+    threadNote: (taskId, content) => {
+      try { dispatcherSvc.addComment({ taskId, author: "system", kind: "service", content }); } catch { /* the read stands without its line */ }
+    },
     repoPathOfTask: (taskId) => {
       const projectId = dispatcherSvc.get(taskId)?.task.projectId;
       return projectId ? projectPathForNode(projectId) ?? null : null;
