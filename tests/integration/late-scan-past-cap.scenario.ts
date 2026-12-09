@@ -10,7 +10,8 @@
  *  - `exit`: the CLI wrote the rest of the turn and exited while the backlog drained, and the fetch of its
  *    tail gave up at the cap: the row closed as a normal answer, cut at 1006 numbers out of 10600.
  */
-process.env.TOPICS_AI_BRIDGE_ATTACH_ACK_MS ??= "300";
+// Only the cap is scaled down: silence keeps a window a starved CI runner cannot reach.
+process.env.TOPICS_AI_BRIDGE_ATTACH_ACK_MS ??= "10000";
 process.env.TOPICS_AI_BRIDGE_MAX_ACK_MS ??= "300";
 process.env.TOPICS_AI_BRIDGE_STALL_TICK_MS ??= "25";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";

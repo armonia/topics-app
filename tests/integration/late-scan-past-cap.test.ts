@@ -21,7 +21,9 @@ function runCase(name: string, scenario = "late-scan-past-cap"): void {
   // A fresh child: no data folder inherited from whatever ran before in this process.
   delete env.DATA_DIR;
   delete env.TOPICS_DATA_DIR;
-  env.TOPICS_AI_BRIDGE_ATTACH_ACK_MS = "300";
+  // Silence keeps a real window, only the cap shrinks: equal at 300 ms, a runner that
+  // starved the daemon for 300 ms read as a dead bridge and cut the turn (CI, 09/12).
+  env.TOPICS_AI_BRIDGE_ATTACH_ACK_MS = "10000";
   env.TOPICS_AI_BRIDGE_MAX_ACK_MS = "300";
   env.TOPICS_AI_BRIDGE_STALL_TICK_MS = "25";
   env.LATE_SCAN_CASE = name;
