@@ -100,6 +100,11 @@ export const WAITING_ITEMS: InstanceEntry = {
   kind: "app-data", prefix: "app-data", root: "app-data", base: "", path: "waiting-items.json", type: "file", accept: ["waiting-items\\.json"],
 };
 
+/** The last decision digest sent: the numbers a reply refers to must survive a primary switch. */
+export const DIGEST_STATE: InstanceEntry = {
+  kind: "app-data", prefix: "app-data", root: "app-data", base: "", path: "decision-digest.json", type: "file", accept: ["decision-digest\\.json"],
+};
+
 /** The attachments, uploads, stored views and the keeper's copies of the CLI transcripts: walked whole. */
 export const MEDIA: InstanceEntry = { kind: "media", prefix: "media", root: "app-data", base: "media", path: "", type: "folder", accept: [FILE_TREE] };
 export const UPLOADS: InstanceEntry = { kind: "uploads", prefix: "uploads", root: "state", base: "uploads", path: "", type: "folder", accept: [FILE_TREE] };
@@ -114,7 +119,7 @@ export const KEPT_TRANSCRIPTS: InstanceEntry = {
 
 /** Every entry, in the order the bundle lists them. */
 export const INSTANCE_ENTRIES: readonly InstanceEntry[] = [
-  NODES, LICENSE_TOKEN, INSTALLATION_ID, TOPIC_MEMORY, CLAUDE_CLOUD_RUNS, VAPID_KEYS, AGENT_ENGINE, WAITING_ITEMS, SAVING_HOLDS,
+  NODES, LICENSE_TOKEN, INSTALLATION_ID, TOPIC_MEMORY, CLAUDE_CLOUD_RUNS, VAPID_KEYS, AGENT_ENGINE, WAITING_ITEMS, DIGEST_STATE, SAVING_HOLDS,
   MEDIA, UPLOADS, CONTEXT_FILES, VIEWS, KEPT_TRANSCRIPTS,
 ];
 
