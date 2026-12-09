@@ -476,7 +476,7 @@ export function createTopicsRouter(
       const known = new Set<string>(workspaceProjects);
       const topicPaths: string[] = [];
       for (const t of Object.values(liveTopics)) if (t.projectPath) { topicPaths.push(t.projectPath); known.add(t.projectPath); }
-      return json({ topics: listShape(liveTopics), workspaceProjects, worktreeRoots: worktreeRootsFor(topicPaths, known) });
+      return json({ topics: listShape(liveTopics), workspaceProjects, worktreeRoots: await worktreeRootsFor(topicPaths, known) });
     }
 
 
