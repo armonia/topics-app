@@ -251,6 +251,12 @@ describe("what the cures cannot clear opens one card", () => {
     expect(out).toEqual([{ key: "memory:local", outcome: "investigated" }]);
     expect(h.opened()).toHaveLength(1);
   });
+  test("two cards held by the disk or RAM floor are one problem for the machine: one investigation", () => {
+    const h = setup(); h.card("a"); h.card("b");
+    const out = h.cures.run(sample([stuck("a", "resources"), stuck("b", "resources")]), T, ON_BOARD);
+    expect(out).toEqual([{ key: "resources:local", outcome: "investigated" }]);
+    expect(h.opened()).toHaveLength(1);
+  });
   test("with no board chosen no card opens and nothing throws", () => {
     const h = setup(); h.card("m");
     expect(h.cures.run(sample([stuck("m", "memory")]), T, OFF)).toEqual([{ key: "memory:local", outcome: "off" }]);
@@ -259,7 +265,7 @@ describe("what the cures cannot clear opens one card", () => {
   test("the daily cap: the fourth problem opens no card and leaves no line on the card", () => {
     const h = setup();
     for (const id of ["1", "2", "3", "4"]) h.card(id);
-    const out = h.cures.run(sample(["1", "2", "3", "4"].map((id) => stuck(id, "resources"))), T, ON_BOARD);
+    const out = h.cures.run(sample([stuck("1", "resources"), stuck("2", "memory"), stuck("3", "stay-local"), stuck("4", "attempts")]), T, ON_BOARD);
     expect(out.map((o) => o.outcome)).toEqual(["investigated", "investigated", "investigated", "capped"]);
     expect(h.opened()).toHaveLength(3);
     expect(h.lines("4").join(" ")).not.toContain("Tetto di");
@@ -641,7 +647,7 @@ describe("what the view says", () => {
     await round.tick();
     NOW += 5 * 60_000;
     await round.tick();
-    expect(round.current().cures.capped).toEqual(["resources:2"]);
+    expect(round.current().cures.capped).toEqual(["resources:local"]);
   });
   test("summarizeCures leaves out what did nothing", () => {
     expect(summarizeCures([{ key: "a", outcome: "off" }, { key: "b", outcome: "skipped" }])).toEqual({ cured: [], investigated: [], capped: [], notes: [] });
