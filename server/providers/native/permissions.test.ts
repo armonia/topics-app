@@ -204,3 +204,43 @@ describe("`yolo`: chi lo sceglie sa cosa sta dicendo", () => {
     expect(decide("write_file", {}, "yolo").allow).toBe(true);
   });
 });
+
+describe("il checkout di produzione non cambia ramo", () => {
+  // 09/12: turni nativi hanno fatto `git checkout topics/<card>` nel checkout da cui gira
+  // il server; il rilascio di #2818 è abortito e il server ha girato su codice non unito.
+  const { mkdtempSync, realpathSync } = require("node:fs") as typeof import("node:fs");
+  const { spawnSync } = require("node:child_process") as typeof import("node:child_process");
+  const { join } = require("node:path") as typeof import("node:path");
+  const git = (cwd: string, ...args: string[]) => spawnSync("git", ["-C", cwd, ...args], { encoding: "utf-8" });
+  const root = realpathSync(mkdtempSync(join(require("node:os").tmpdir(), "live-checkout-")));
+  git(root, "init", "-q", "-b", "main");
+  git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base");
+  git(root, "branch", "topics/card");
+  const wt = join(root, "..", `${root.split("/").pop()}-wt`);
+  git(root, "worktree", "add", "-q", wt, "-b", "topics/own");
+
+  for (const level of ["auto-apply", "yolo"] as const) {
+    test(`${level}: checkout di un ramo nel checkout di produzione → rifiutato`, () => {
+      const v = decide("bash", { command: "git checkout topics/card" }, level, { cwd: root, productionRoot: root });
+      expect(v.allow).toBe(false);
+      if (!v.allow) expect(v.reason).toContain(root);
+    });
+  }
+
+  test("`cd` verso la produzione e `git switch -c` da un'altra cartella → rifiutato", () => {
+    const v = decide("bash", { command: `cd ${root} && git switch -c topics/x` }, "yolo", { cwd: wt, productionRoot: root });
+    expect(v.allow).toBe(false);
+  });
+
+  test("nel proprio worktree il ramo si cambia, e in produzione si ripristinano i file", () => {
+    expect(decide("bash", { command: "git checkout topics/card" }, "yolo", { cwd: wt, productionRoot: root }).allow).toBe(true);
+    expect(decide("bash", { command: "git checkout -- README.md" }, "yolo", { cwd: root, productionRoot: root }).allow).toBe(true);
+    expect(decide("bash", { command: "git status" }, "yolo", { cwd: root, productionRoot: root }).allow).toBe(true);
+  });
+
+  test("un altro repo (checkout principale non di produzione) resta libero", () => {
+    const other = realpathSync(mkdtempSync(join(require("node:os").tmpdir(), "other-repo-")));
+    git(other, "init", "-q", "-b", "main");
+    expect(decide("bash", { command: "git checkout -b x" }, "yolo", { cwd: other, productionRoot: root }).allow).toBe(true);
+  });
+});
