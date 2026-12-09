@@ -155,7 +155,7 @@ describe("freno quota per le chat dei clienti", () => {
   it("sopra il 70% senza chat parte solo il lavoro dei clienti e le card urgenti", async () => {
     const other = harness({ liveClientTurn: () => false, isClientProject: () => false });
     board(other);
-    seedTask(other.db, "o1");
+    seedTask(other.db, "o1", { priority: 0 });
     recordPlanUsage({ fiveHour: { utilization: 75, resetsAtMs: resetAhead() }, sevenDay: null });
     await other.dispatcher.tick(PID); await flush();
     expect(other.turns.length).toBe(0);
@@ -163,7 +163,7 @@ describe("freno quota per le chat dei clienti", () => {
 
     const urgent = harness({ isClientProject: () => false });
     board(urgent);
-    seedTask(urgent.db, "u1", { priority: 4 });
+    seedTask(urgent.db, "u1", { priority: 1 });
     await urgent.dispatcher.tick(PID); await flush();
     expect(urgent.turns.length).toBeGreaterThanOrEqual(1);
 
