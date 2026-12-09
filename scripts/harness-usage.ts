@@ -224,11 +224,11 @@ export function buildReport(opts: {
         }
       }
 
-      if (attachment?.type === "hook_success" || attachment?.type === "hook_non_blocking_error") {
+      if (attachment?.type === "hook_success" || attachment?.type === "hook_non_blocking_error") { // allow-italian: transcript event name, not a comment
         const id = String(attachment.command ?? attachment.hookName);
         const event = String(attachment.hookEvent ?? "");
         const ev = { at, session, detail: String(attachment.stderr || attachment.stdout || "").slice(0, 200) };
-        const failed = attachment.type === "hook_non_blocking_error" || Number(attachment.exitCode) !== 0;
+        const failed = attachment.type === "hook_non_blocking_error" || Number(attachment.exitCode) !== 0; // allow-italian: transcript event name, not a comment
         if (failed) mark(id, event, "noise", ev);
         else tally(id, event).fired += 1;
       }
