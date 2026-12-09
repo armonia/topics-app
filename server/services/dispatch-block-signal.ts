@@ -174,3 +174,18 @@ export function publishDispatchBlock(
   );
   return resourceFloor ?? spend ?? planBlock ?? pressureBlock;
 }
+
+/**
+ * A SLEEPING NODE BEING WOKEN FOR A CARD: the card stays queued (or goes elsewhere) and says
+ * why. Keyed by the card, written by the overflow round that probed the node, cleared when
+ * the card finds a seat. After a restart the map is empty until the next round writes it.
+ */
+const nodeWakings = new Map<string, { node: string; nextAt: string }>();
+
+export function setNodeWaking(taskId: string, note: { node: string; nextAt: string } | null): void {
+  if (note) nodeWakings.set(taskId, note); else nodeWakings.delete(taskId);
+}
+
+export function nodeWakingOf(taskId: string): { node: string; nextAt: string } | null {
+  return nodeWakings.get(taskId) ?? null;
+}

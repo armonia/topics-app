@@ -1,5 +1,51 @@
 [
   {
+    "version": "2.5.87",
+    "date": "2026-12-09",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "header di una misura sola e dello stesso colore della safe area, fila in basso a un passo dai bordi",
+          "scope": "mobile"
+        },
+        {
+          "text": "commenti in inglese e niente px grezzi nella fila",
+          "scope": "mobile"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.86",
+    "date": "2026-12-08",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "una chat di progetto si apre anche con la board davanti, badge della campanella intero",
+          "scope": "mobile"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.80",
+    "date": "2026-12-07",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "mount the swap floor through one builder so the boot window cannot be dropped silently (#2646)",
+          "scope": "checks"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.66",
     "date": "2026-12-05",
     "sections": {

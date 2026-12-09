@@ -7,7 +7,7 @@ import type { ServiceOpts } from "../tasks";
 import { DISPATCH_CHIP_QUEUED, isAgentWorking, QUEUE_REASON_UNKNOWN, type QueueReason, WAITING_MEMORY_REASON, deriveQueueReason, readTaskWeight } from "../../../shared/board";
 import { projectIsPaused } from "../project-pause";
 import { readElsewhere } from "../task-elsewhere";
-import { currentDispatchBlock, currentMemoryWait, heldResumeBlock } from "../dispatch-block-signal";
+import { currentDispatchBlock, currentMemoryWait, heldResumeBlock, nodeWakingOf } from "../dispatch-block-signal";
 import { type Task } from "../task-shapes";
 import { waitOnPerson, type WaitOnPerson } from "../../../shared/waits-on-person";
 import { readWorkflowRules } from "../board-workflow";
@@ -257,6 +257,7 @@ function queueReasonOf(r: any, b: TaskBatch): QueueReason | null {
             : heldResume ? heldResumeBlock(r.id, r.dispatch_error) : null,
           // Only a card that waits (the queued chip) pays the one indexed row read.
           projectPaused: (inCoda || heldResume) && r.dispatch_state === DISPATCH_CHIP_QUEUED && projectIsPaused(db, r.project_id),
+          nodeWaking: inCoda ? nodeWakingOf(r.id) : null,
           memoryWait: r.dispatch_error === WAITING_MEMORY_REASON ? currentMemoryWait() : null,
           elsewhere: b.elsewhere.get(r.id) ?? null,
           parentStatus: r.parent_task_id ? (b.parentStatus.get(r.parent_task_id) ?? null) : null,

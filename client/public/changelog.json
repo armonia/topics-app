@@ -1,5 +1,316 @@
 [
   {
+    "version": "2.5.87",
+    "date": "2026-12-09",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "header di una misura sola e dello stesso colore della safe area, fila in basso a un passo dai bordi",
+          "en": "",
+          "scope": "mobile",
+          "breaking": false
+        },
+        {
+          "it": "commenti in inglese e niente px grezzi nella fila",
+          "en": "",
+          "scope": "mobile",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": []
+    }
+  },
+  {
+    "version": "2.5.86",
+    "date": "2026-12-08",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "una chat di progetto si apre anche con la board davanti, badge della campanella intero",
+          "en": "",
+          "scope": "mobile",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "ref del fuoco nelle dipendenze di Effect B",
+          "en": "",
+          "scope": "mobile",
+          "breaking": false
+        },
+        {
+          "it": "Un 402 di fatturazione esclude il provider e la chat ripiega su un altro motore (#2673)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.85",
+    "date": "2026-12-08",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "chat che si aprono dal telefono, campanella che non manda in crash, sheet e toast fuori dalla safe area",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "toast sopra la barra via CSS, cronologia senza righe doppie",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "la riga dell'obiettivo in chat non si sovrappone più",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Test icone campanella: dichiara ATTN-09",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "un solo formattatore dei conteggi; commenti nuovi in inglese",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Baseline dei nomi non inglesi abbassata (via compatto)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Prove visive a quattro larghezze delle superfici toccate; tasto premuto della barra in CSS",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Ignora direct-endpoints.json, stato di runtime come provider-hold e swap-freeze",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.84",
+    "date": "2026-12-08",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "aggiorna durate shard dal nightly del 2026-12-08 [skip ci]",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.83",
+    "date": "2026-12-08",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "anche la riga «chiediglielo in questa chat» del proprietario in privato usa il nome configurato",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.82",
+    "date": "2026-12-08",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "il test del fuso legge l'istante con date -d @ sui runner Linux",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "i processi a colpo singolo usano il nome del proprietario dalla config",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "l'intestazione della memoria centrale usa il nome del proprietario configurato, come il binario di prima",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.80",
+    "date": "2026-12-07",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "mount the swap floor through one builder so the boot window cannot be dropped silently (#2646)",
+          "en": "",
+          "scope": "checks",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "aggiorna durate shard dal nightly del 2026-12-07 [skip ci]",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "Test del lancio vero del delegate dal route di spawn: il preambolo di lavoro diretto arriva al figlio (#2645)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test del cablaggio: le card specchiate nascono con publishedOnly sul lancio singolo e sul fan-out (#2647)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/regal-spruce (card c6d45542) (#2631)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "idempotent installer with dry-run diff and missing hook target check (#2628)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/sparkling-ballad (card d7624d12) (#2632)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "ci: il job gates della CI rigiocato in locale prima del push (#2637)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/weary-mile (card 648a1468) (#2644)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/sepia-chimney (card ff8fc348) (#2641)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/slender-dwelling (card 448b4c40) (#2643)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/loyal-chimney (card 99359f2d) (#2615)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Sonda heap: una finestra aperta prende l'armamento senza ricarico (#2648)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/latent-crayon (card 4b693feb) (#2599)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/helpful-amber (card 71910df1) (#2607)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/lacquered-zircon (card 80296b19) (#2603)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Test istanza: la regola temp-hygiene è per macchina, non viaggia nel cambio primario",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "node-disk-guard: tieni le revisioni Playwright chieste dai pacchetti (#2658)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Governatore CI: sveglia il runner che ha un job in coda su GitHub (#2661)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.79",
+    "date": "2026-12-07",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Spec CHAT-NTOOL-08 e @covers per la guardia kill del bash nativo",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Modelli gratuiti per le card meccaniche (free-router via jcode) con cancello a pagamento (#2621)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.78",
     "date": "2026-12-07",
     "sections": {
@@ -14,7 +325,24 @@
           "breaking": false
         },
         {
+          "it": "Guardia pkill/pgrep/killall nel Bash del motore nativo",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "porta dal vecchio crate lo stop ai termini privati nei gruppi (0dc56c55), il vecchio ora è chiuso",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "topics/witty-lime (card 385917c5) (#2625)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "i test dello script di migrazione passano anche fuori dalla CI (radici sincronizzate di default nel test)",
           "en": "",
           "scope": null,
           "breaking": false
@@ -121,6 +449,11 @@
           "scope": null
         },
         {
+          "it": "Prova visiva di Sistema > Memorie a quattro larghezze e spec MEM-01 anche su WebKit",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Test del land: la PR del caso deadline ha la CI verde",
           "en": "",
           "scope": null
@@ -159,6 +492,11 @@
       "perf": [],
       "internal": [
         {
+          "it": "Tab progetto: niente riga per-pane accanto alla somma del progetto",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Il guard della macchina giudica anche run_command e run_script di ogni agente (#2574)",
           "en": "",
           "scope": null
@@ -184,6 +522,11 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Barretta nodi nella striscia tray: una porzione per nodo col carico misurato (load1/core)",
+          "en": "",
+          "scope": null
         },
         {
           "it": "Il land arma l'unione automatica solo con la CI verde",
@@ -390,6 +733,11 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Prova visiva della tab bar con la RAM per tab e progetto",
+          "en": "",
+          "scope": null
         },
         {
           "it": "aggiorna durate shard dal nightly del 2026-12-06 [skip ci]",
@@ -1488,6 +1836,12 @@
       "perf": [],
       "internal": [
         {
+          "it": "le righe dei tooltip passano il cancello sulla lingua della UI",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "Cambio di tab: la spec misura clic → primo frame con il server a 5 s e tiene la barra dei 100 ms (TABSWITCH-04) (#2270)",
           "en": "",
           "scope": null
@@ -1818,6 +2172,12 @@
           "breaking": false
         },
         {
+          "it": "la RAM dei processi lanciati da una chat e la somma del progetto nei tooltip delle tab",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "il server Hetzner non compare due volte quando il servizio risponde lento (#2266)",
           "en": "",
           "scope": null,
@@ -1907,6 +2267,11 @@
         },
         {
           "it": "Avvio delle sessioni: nomi che il cancello dei nomi riconosce come inglesi (scaleToTotal, SWITCH_RULE, block, baseTools, byWeight)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Memoria in un sistema solo: ruoli per deposito, richiamo da una rotta, passaggio di consegne per id di sessione o card, problema di Salute sull'indice oltre il 60%, ritiro con archivio (T2)",
           "en": "",
           "scope": null
         }

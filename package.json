@@ -1,6 +1,6 @@
 {
   "name": "topics-app",
-  "version": "2.5.78",
+  "version": "2.5.87",
   "description": "Desktop workspace for coding agents: editor, diff viewer, terminal, browser and a task board, one topic at a time. Agents run inside Topics, not one process each: 200 sessions answering at once fit in 162 MB.",
   "author": "Armonia",
   "license": "MIT",
@@ -117,6 +117,7 @@
     "db:compress": "bun run scripts/compress-message-blobs.ts",
     "worktrees:orphans": "bun run scripts/worktree-orphans.ts",
     "check:lockfile": "bun install --frozen-lockfile && cd client && bun install --frozen-lockfile && cd ../landing && bun install --frozen-lockfile",
+    "gates:ci": "bun run scripts/gates-ci.ts",
     "report:disk": "bun run scripts/disk-report.ts",
     "check:disk-budget": "bun run scripts/disk-budget-check.ts",
     "review:open-prs": "bun run scripts/review-open-prs.ts",
