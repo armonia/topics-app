@@ -46,7 +46,7 @@ export type ToolDecision =
  * below: its own scratch folder, and whatever it already created.
  *
  * Both fields are paths the CALLER resolved (`agent-loop.ts`, which knows the
- * tool's cwd); `decide` only compares strings, it never touches the
+ * tool's cwd); the `rm` checks in `decide` only compare strings, they never touch the
  * filesystem, so a target that does not exist yet is judged the same as one
  * that does.
  */
