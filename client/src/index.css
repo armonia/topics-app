@@ -5158,7 +5158,7 @@ details[open] > :not(summary) {
  * an unchanged mask: the compositor reuses it, measured in the PR (fps). */
 @media (max-width: 767px) {
   .edge-fade, .scroll-under-chrome, .chat-under-chrome, .sidebar-column {
-    --edge-fade: calc(var(--spacing) * 6);
+    --edge-fade: calc(var(--spacing) * 10);
     --edge-t1: calc(var(--edge-t0) + var(--edge-fade));
     --edge-b1: calc(var(--edge-b0) - var(--edge-fade));
     --edge-tq1: calc(var(--edge-t0) + var(--edge-fade) * 0.25);

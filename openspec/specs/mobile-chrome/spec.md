@@ -124,7 +124,7 @@ alla pressione lunga, senza aprire nessuna chat.
 Sotto i 768px ogni lista che scorre sotto il chrome (trascritto della chat,
 lista della home, `.scroll-under-chrome`: Profilo, Dashboard, Board) SHALL
 portare una maschera a gradiente (`mask-image`) che nasconde il contenuto sotto
-il chrome e lo sfuma con una curva ammorbidita per `--edge-fade` (6 passi di
+il chrome e lo sfuma con una curva ammorbidita per `--edge-fade` (10 passi di
 `--spacing`), invece di tagliarlo o lasciarlo leggibile a metà. Riferimento:
 l'app iOS di Claude (header e compositore come pillole senza lastra, il
 trascritto che sfuma sotto). La riga delle pane SHALL NOT avere un fondo: il
