@@ -141,6 +141,14 @@ export function useConnectionProgress(): ConnectionProgress {
   return useSyncExternalStore(connectionProgress.subscribe, connectionProgress.get, connectionProgress.get);
 }
 
+/** «42s», «3m 05s»: the time since the loss, readable at a glance. */
+export function formatElapsed(totalS: number): string {
+  if (totalS < 60) return `${totalS}s`;
+  const m = Math.floor(totalS / 60);
+  const s = totalS % 60;
+  return `${m}m ${String(s).padStart(2, '0')}s`;
+}
+
 export type ConnectionPhaseKey =
   | 'connecting'
   | 'reconnecting'

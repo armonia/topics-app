@@ -147,7 +147,7 @@ export function useWebSocket(): UseWebSocketReturn {
       setStatus('offline');
       connectionProgress.offline();
     }, OFFLINE_THRESHOLD_MS);
-  }, [clearOfflineTimer]);
+  }, []);
 
   const connect = useCallback(() => {
     if (wsRef.current?.readyState === WebSocket.OPEN) return;
