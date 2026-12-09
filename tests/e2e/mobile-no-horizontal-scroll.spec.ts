@@ -118,7 +118,8 @@ for (const width of WIDTHS) {
       await page.goto(BASE);
       await expect(page.getByTestId("mobile-chrome-bar")).toBeVisible();
       await page.keyboard.press("Control+,");
-      await expect(page.getByTestId("profile-menu")).toBeVisible();
+      // On the phone the title sheet IS the user menu (useTopicsMenu): ⌘, opens it.
+      await expect(page.getByTestId("sidebar-topics-menu-panel")).toBeVisible();
       await expectNoSideScroll(page, "settings");
     });
 
