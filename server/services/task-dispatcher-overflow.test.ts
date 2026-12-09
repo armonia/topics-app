@@ -37,6 +37,7 @@ import { CloudSetupError } from "../providers/claude-cloud/api";
 import { NODE_DEAD_POLLS, NODE_SETUP_POLLS } from "./task-dispatcher-remote-node";
 import { overflowNoteImmediate } from "./dispatch-overflow";
 import { hangBreaker, wakeBreaker, wakeProbe } from "./wake-breaker";
+import { nodeWakingOf } from "./dispatch-block-signal";
 import type { LifecycleHookRunner } from "./lifecycle-hooks";
 import { BRANCH_NOWHERE_REASON } from "./branch-on-origin";
 import { delegatedPolicyForTask, putAgentStartCapability, queueDelegatedRun } from "../lib/delegated-agent-start";
@@ -540,6 +541,37 @@ describe("overflow: il PC addormentato", () => {
     expect(h.task(CARD).machineId).toBeNull();
     expect(wakes).toBe(1);
     expect(h.created).toEqual([]);
+  });
+
+  it("durante la sveglia la card resta in coda e dice quale nodo e quando riprova", async () => {
+    wakeProbe.forget(PC);
+    const hooks = { declares: () => true, run: async () => ({ ok: true }) } as unknown as LifecycleHookRunner;
+    const h = harness({ cloudCredit: false, pcOnline: false, pcWakeable: true, hooks });
+    h.seed(CARD);
+    await settleTwoRounds(h);
+    const note = nodeWakingOf(CARD);
+    expect(note?.node).toBeTruthy();
+    expect(Date.parse(note!.nextAt)).toBeGreaterThan(Date.now());
+  });
+
+  it("spento, prova fallita, poi battito: il backoff si azzera e la card parte subito", async () => {
+    wakeProbe.forget(PC);
+    let beat: number | null = null;
+    wakeProbe.useLiveness(() => beat);
+    try {
+      const hooks = { declares: () => true, run: async () => ({ ok: true }) } as unknown as LifecycleHookRunner;
+      const off = harness({ cloudCredit: false, pcOnline: false, pcWakeable: true, hooks });
+      off.seed(CARD);
+      await settleTwoRounds(off);
+      expect(wakeProbe.lastAt(PC)).not.toBeNull();
+      beat = Date.now() + 1000;
+      const on = harness({ cloudCredit: false, pcOnline: true });
+      on.seed(CARD);
+      await settleTwoRounds(on);
+      expect(on.task(CARD).machineId).toBe(PC);
+      expect(wakeProbe.lastAt(PC)).toBeNull();
+      expect(nodeWakingOf(CARD)).toBeNull();
+    } finally { wakeProbe.useLiveness(null); }
   });
 
   it("un PC che ha battuto dopo la sveglia (di nuovo online) riceve la card", async () => {

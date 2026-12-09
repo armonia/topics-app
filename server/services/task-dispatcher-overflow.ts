@@ -7,6 +7,7 @@
 import { type Task } from "./tasks";
 import { BRANCH_NOWHERE_REASON, carriedBranch } from "./branch-on-origin";
 import { nodeBlocked, wakeBreaker, wakeProbe } from "./wake-breaker";
+import { setNodeWaking } from "./dispatch-block-signal";
 import { defaultLifecycleHooks } from "./lifecycle-hooks";
 import { homedir } from "node:os";
 import { needsMacBridge, effectiveSlots, machineFitsRequires, machineForbidden, machineLacksModel, macOnlyMatch, pickReassignTarget, reassignNote, OVERFLOW_MAX_PER_ROUND, overflowEligible, overflowNoteImmediate, pickNodeToWake, pickOverflowMachine, textHoldNote, verdictHoldNote, TEXT_HOLD_OPENING, type MacBridgeCheck, type OverflowMachine } from "./dispatch-overflow";
@@ -271,6 +272,12 @@ export function createOverflow(ctx: DispatcherCtx) {
     })).then((r) => { if (!r.ok) wakeBreaker.failure(m.id); })
       .catch((err) => log(`overflow: wake probe for ${m.name} failed to start`, err));
   }
+  /** The queue reason of a card kept waiting while a sleeping node is woken: which node, and when the next probe is. */
+  function noteNodeWaking(t: Task, machines: readonly OverflowMachine[]): void {
+    const m = machines.find((x) => x.kind === "node" && !x.online && x.wakeable && wakeProbe.nextAt(x.id) !== null);
+    const at = m ? wakeProbe.nextAt(m.id) : null;
+    setNodeWaking(t.id, m && at !== null ? { node: m.name, nextAt: new Date(at).toISOString() } : null);
+  }
   function overflowCardToFreeSeat(
     t: Task,
     settings: { dispatchOverflow?: boolean; dispatchStayLocal?: boolean; dispatchModel?: string | null },
@@ -304,6 +311,8 @@ export function createOverflow(ctx: DispatcherCtx) {
     let cloudCredit = true;
     try { cloudCredit = deps.cloudCredit?.() ?? (!providerHold() && !providerHold(Date.now(), CLOUD_HOLD_KEY)); } catch { cloudCredit = false; }
     const wantedModel = t.model ?? (settings.dispatchModel && settings.dispatchModel !== "auto" ? settings.dispatchModel : null);
+    // The first beat after a wake: the probe series restarts, so the node is not held by an old backoff.
+    for (const m of machines) if (m.kind === "node") wakeProbe.settle(m.id);
     const target = pickOverflowMachine(machines.filter((m) => !wakeFailedAsleep(m)), {
       cloudCredit,
       githubOrigin: origin.github && !cloudRefusesProject(t.projectId),
@@ -315,8 +324,10 @@ export function createOverflow(ctx: DispatcherCtx) {
     });
     if (!target) {
       probeSleepingNode(t, machines, wantedModel);
+      noteNodeWaking(t, machines);
       return false;
     }
+    setNodeWaking(t.id, null);
     let moved: Task | null = null;
     try { moved = deps.svc.overflowToMachine({ taskId: t.id, machineId: target.id, localMachineId: localId }); }
     catch (err) { log(`overflow: move of ${t.id} failed`, err); return false; }

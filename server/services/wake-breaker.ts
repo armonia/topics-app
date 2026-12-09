@@ -200,6 +200,17 @@ export function createWakeProbe(clock: () => number = Date.now) {
     },
     /** A node that beat again starts a fresh series. */
     forget(machineId: string): void { if (state.delete(machineId)) save(); },
+    /** A beat newer than the last probe: the node answered, so its series restarts at zero (backoff cleared). */
+    settle(machineId: string): void {
+      const s = state.get(machineId);
+      const beat = liveness?.(machineId) ?? null;
+      if (s && beat !== null && beat > s.lastAt) this.forget(machineId);
+    },
+    /** When the next probe may run (ms), or null when none ran. */
+    nextAt(machineId: string): number | null {
+      const s = state.get(machineId);
+      return s ? s.lastAt + Math.min(WAKE_PROBE_BASE_MS * 2 ** s.fails, WAKE_PROBE_MAX_MS) : null;
+    },
     lastAt(machineId: string): number | null { return state.get(machineId)?.lastAt ?? null; },
     useLiveness(fn: ((machineId: string) => number | null) | null): void { liveness = fn; },
     persistTo(path: string): void {
