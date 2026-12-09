@@ -139,12 +139,32 @@ export class DetachedTracker {
   }
 }
 
-/** `parent-testid>own-testid-or-tag`: where the subtree was, and what it was. */
+/**
+ * `where>what`: the nearest test id above the parent the subtree left, and the
+ * subtree's own test id.
+ *
+ * Without either, the label used to be `?>div`, and in the three hour run that
+ * was the heaviest owner of all (9 roots, 7,139 elements) with nothing saying
+ * whose they were. Each side now carries one more clue. With no test id above
+ * it, the parent names itself (`?body`, `?div#root`): a portal root and a
+ * layout cell are different suspects. With no test id of its own, the subtree
+ * names the first one INSIDE it (`div{chat-message-list}`, what it held) and
+ * its first `data-` attribute (`div[data-card-ghost]`: the copies made for an
+ * exit or a flight carry one, and have their test ids stripped).
+ */
 export function detachedLabel(parent: Node | null, removed: Element): string {
   const parentEl = parent && 'closest' in parent ? (parent as Element) : null;
-  const where = parentEl?.closest('[data-testid]')?.getAttribute('data-testid') ?? '?';
-  const what = removed.getAttribute('data-testid') ?? removed.tagName.toLowerCase();
-  return `${where}>${what}`.slice(0, 120);
+  const owner = parentEl?.closest('[data-testid]')?.getAttribute('data-testid');
+  const where = owner ?? (parentEl ? `?${parentEl.tagName.toLowerCase()}${parentEl.id ? `#${parentEl.id}` : ''}` : '?');
+  return `${where}>${describeRemoved(removed)}`.slice(0, 120);
+}
+
+function describeRemoved(removed: Element): string {
+  const own = removed.getAttribute('data-testid');
+  if (own) return own;
+  const inner = removed.querySelector('[data-testid]')?.getAttribute('data-testid');
+  const data = removed.getAttributeNames().find((name) => name.startsWith('data-'));
+  return `${removed.tagName.toLowerCase()}${inner ? `{${inner}}` : ''}${data ? `[${data}]` : ''}`;
 }
 
 /**
