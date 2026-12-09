@@ -12,6 +12,7 @@ mkdir -p "$S/home/.topics" "$S/state/data"
 
 echo "== 1. throwaway live checkout (a main working tree), refused on purpose"
 git clone -q --shared "$APP" "$S/live" || exit 1
+git -C "$S/live" config topics.production true
 git -C "$S/live" update-ref refs/remotes/origin/main "$(git -C "$APP" rev-parse origin/main)"
 for rel in node_modules client/node_modules certs .env; do ln -s "$APP/$rel" "$S/live/$rel"; done
 git -C "$S/live" -c core.hooksPath=/dev/null switch -q -c topics/refused-on-purpose
