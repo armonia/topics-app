@@ -8,8 +8,8 @@ import { join } from "path";
 import { branchAheadOfMain } from "../services/own-branch";
 import { resolveStateDir } from "../lib/data-dir";
 import { setCloudCapacityReader } from "../providers/claude-cloud/capacity";
-import { cachedQuotaReader, createCloudAccountRotation, listVdmCloudAccounts } from "../providers/claude-cloud/accounts";
-import { cloudConfigDirs, cloudQuotaLeft, vdmAccountQuota } from "../providers/claude-cloud/creds";
+import { cachedQuotaReader, createCloudAccountRotation, listSwitcherCloudAccounts } from "../providers/claude-cloud/accounts";
+import { cloudConfigDirs, cloudQuotaLeft, switcherAccountQuota } from "../providers/claude-cloud/creds";
 import { CLAUDE_CLOUD_RUNS, instanceEntryPath } from "../lib/instance-files";
 import { createSwapFreezeLedger, fileLedgerIo, thawLedgerAtBoot } from "../services/swap-freeze-ledger";
 import { createMemoryPressureSignal } from "../services/memory-pressure";
@@ -449,7 +449,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   // Dedicated login folders, or TOPICS_CLAUDE_CLOUD_ROTATION=0, keep the single-login path
   // (TOPICS_CLAUDE_CLOUD_ACCOUNT then still names it); with no vdm account the order is empty and that path runs too.
   const cloudRotation = process.env.TOPICS_CLAUDE_CLOUD_ROTATION !== "0" && cloudConfigDirs().length === 0 && cloudApiIsReal()
-    ? createCloudAccountRotation({ accounts: () => listVdmCloudAccounts(), quotaOf: cachedQuotaReader(vdmAccountQuota) })
+    ? createCloudAccountRotation({ accounts: () => listSwitcherCloudAccounts(), quotaOf: cachedQuotaReader(switcherAccountQuota) })
     : undefined;
   // The Mac bridge, OFF unless TOPICS_MAC_BRIDGE=1: what a cloud card may take from this Mac.
   const macBridge = createMacBridgeWiring({

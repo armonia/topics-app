@@ -7,19 +7,19 @@ import { readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-export const VDM_ACCOUNTS_DIR = () => join(homedir(), ".claude/account-switcher/accounts");
+export const SWITCHER_ACCOUNTS_DIR = () => join(homedir(), ".claude/account-switcher/accounts");
 
 /** The sessions API needs both scopes (an inference-only token gets 403). */
 const SESSION_SCOPES = ["user:profile", "user:sessions:claude_code"];
 
-export interface VdmAccount { name: string; label: string | null; priority: number }
+export interface SwitcherAccount { name: string; label: string | null; priority: number }
 
 /** vdm accounts whose login can open cloud sessions, priority first (missing priority = 0), then name. */
-export function listVdmCloudAccounts(dir: string = VDM_ACCOUNTS_DIR()): VdmAccount[] {
+export function listSwitcherCloudAccounts(dir: string = SWITCHER_ACCOUNTS_DIR()): SwitcherAccount[] {
   let names: string[] = [];
   try { names = readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)); } catch { return []; }
   const read = (f: string) => { try { return readFileSync(join(dir, f), "utf8").trim(); } catch { return null; } };
-  const out: VdmAccount[] = [];
+  const out: SwitcherAccount[] = [];
   for (const name of names) {
     let scopes: string[] = [];
     try { const j = JSON.parse(read(`${name}.json`) ?? "{}"); scopes = j.claudeAiOauth?.scopes ?? j.scopes ?? []; } catch { continue; }
@@ -64,7 +64,7 @@ export interface CloudAccountRotation {
 }
 
 export function createCloudAccountRotation(deps: {
-  accounts: () => VdmAccount[];
+  accounts: () => SwitcherAccount[];
   /** Last known quota of an account (cached reader); null = unknown. */
   quotaOf?: (account: string) => AccountQuota | null;
   now?: () => number;
