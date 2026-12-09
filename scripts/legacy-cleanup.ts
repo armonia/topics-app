@@ -97,6 +97,19 @@ type Job = { id: string; paused?: boolean; enabled?: boolean } & Record<string, 
 const isOff = (j: Job) => j.paused === true || j.enabled === false;
 const readJson = <T>(p: string, d: T): T => { try { return JSON.parse(readFileSync(p, "utf8")) as T; } catch { return d; } };
 
+function lastRuns(): Map<string, number> {
+  const out = new Map<string, number>();
+  const file = join(channelsDir, "channels.sqlite");
+  if (!existsSync(file)) return out;
+  try {
+    const db = new Database(file, { readonly: true });
+    try {
+      for (const r of db.query("SELECT job, MAX(start) AS t FROM cron_runs GROUP BY job").all() as { job: string; t: number }[]) out.set(r.job, r.t);
+    } finally { db.close(); }
+  } catch { /* service db unreadable: fall back to the other evidence */ }
+  return out;
+}
+
 /** Oldest evidence that a job was already off: first-seen registry, or the oldest sibling backup that shows it off. */
 function pausedSince(jobs: Job[]): Map<string, number> {
   const since = new Map<string, number>();
@@ -109,8 +122,12 @@ function pausedSince(jobs: Job[]): Map<string, number> {
     const m = statSync(join(channelsDir, f)).mtimeMs;
     for (const j of arr as Job[]) if (j?.id && isOff(j)) since.set(j.id, Math.min(since.get(j.id) ?? m, m));
   }
+  // A job that is off and has not run for a long time has been off at least that long, bar a rare slow cron.
+  const lastRun = lastRuns();
   for (const j of jobs) {
     if (!isOff(j)) { delete reg[j.id]; continue; }
+    const lr = lastRun.get(j.id);
+    if (lr !== undefined) since.set(j.id, Math.min(since.get(j.id) ?? lr, lr));
     reg[j.id] = reg[j.id] ?? now;
     since.set(j.id, Math.min(since.get(j.id) ?? reg[j.id], reg[j.id]));
   }
