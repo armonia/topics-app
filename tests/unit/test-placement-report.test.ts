@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 /** @covers MACHINE-30 */
-import { parseRunLog, summarizePlacement } from "./test-placement-report";
+import { parseRunLog, summarizePlacement } from "../../scripts/test-placement-report-lib";
 
 describe("test placement report", () => {
   const now = 1_000_000_000_000;
