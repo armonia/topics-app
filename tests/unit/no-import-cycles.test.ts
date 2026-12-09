@@ -44,15 +44,7 @@ const ROOT = resolve(import.meta.dir, "..", "..");
 const SCOPES = ["server", "client/src", "shared", "relay"];
 
 /** Cicli ammessi, come insieme di file (l'ordine di partenza non conta). */
-const DEROGHE: ReadonlyArray<readonly string[]> = [
-  // Arrived with the quota brake on main: every edge is used only inside function bodies, never at module init.
-  [
-    "server/lib/provider-hold.ts",
-    "server/usage/quota-readings.ts",
-    "server/usage/quota-sampler.ts",
-    "server/providers/native/usage-window.ts",
-  ],
-];
+const DEROGHE: ReadonlyArray<readonly string[]> = [];
 
 function sorgenti(dir: string, out: string[] = []): string[] {
   for (const e of readdirSync(dir)) {
