@@ -184,18 +184,18 @@ describe("freno quota per le chat dei clienti", () => {
     expect(planUsage()?.fiveHour?.utilization).toBe(41);
   });
 
-  it("cliente e' solo chi il hub marca client: true; la priorita' alta non basta, una chat ORL viva ferma le card interne", async () => {
+  it("cliente e' solo chi il hub marca client: true; la priorita' alta non basta, una chat CLIENT_A viva ferma le card interne", async () => {
     const projects = parseHubBudgets({ projects: {
       quadra: { priority: "alta", match: ["quadra"] },
-      orl: { client: true, match: ["orl-defense"] },
+      client-a: { client: true, match: ["client-a-defense"] },
     } }, null);
     expect(projects.find((p) => p.name === "quadra")?.client).toBeUndefined();
     setHubBudgetSnapshotForTests(projects);
     try {
       expect(isClientFolder("/work/quadra")).toBe(false);
-      expect(isClientFolder("/work/orl-defense")).toBe(true);
-      // The boot wiring: a live turn on the ORL topic is a client's chat.
-      const h = harness({ liveClientTurn: () => isClientFolder("/work/orl-defense"), isClientProject: () => isClientFolder("/work/quadra") });
+      expect(isClientFolder("/work/client-a-defense")).toBe(true);
+      // The boot wiring: a live turn on the CLIENT_A topic is a client's chat.
+      const h = harness({ liveClientTurn: () => isClientFolder("/work/client-a-defense"), isClientProject: () => isClientFolder("/work/quadra") });
       board(h);
       seedTask(h.db, "i1", { priority: 2 });
       recordPlanUsage({ fiveHour: { utilization: 72, resetsAtMs: resetAhead() }, sevenDay: null });
