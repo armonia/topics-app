@@ -25,6 +25,8 @@ hermetic(test);
 const BASE = E2E_BASE;
 const WIDTHS = [375, 402];
 const LONG_LINE = `const wide = "${"x".repeat(400)}";`;
+/** A URL with no place to break: the other way a message widens a column. */
+const LONG_URL = `https://example.com/${"segment-".repeat(40)}end`;
 
 let topicId = "";
 
@@ -36,6 +38,7 @@ test.beforeAll(async ({ request }) => {
   const sessionKey = Object.values(topics).find((t) => t.id === topicId)?.sessionKey ?? "";
   expect(sessionKey).toBeTruthy();
   await seedMessage(request, { sessionKey, role: "user", content: "mostrami una riga lunga" });
+  await seedMessage(request, { sessionKey, role: "assistant", content: `Il link: ${LONG_URL}` });
   await seedMessage(request, { sessionKey, role: "assistant", content: `Eccola:\n\n\`\`\`ts\n${LONG_LINE}\n\`\`\`\n` });
 });
 
@@ -44,20 +47,29 @@ test.afterAll(async ({ request }) => {
   if (topicId) await deleteTopic(request, topicId);
 });
 
-/** How far the page reaches past the glass, and which element does it. */
+/** Boxes that are MEANT to scroll sideways on a phone: a code block, the
+ *  board's columns and toolbar, the composer's control row. Anything else that
+ *  can scroll sideways is a culprit. */
+const DECLARED_SCROLLERS = ["kanban-columns-row", "board-toolbar", "composer-controls"];
+
+/** Every box that scrolls sideways and is not declared, with its overflow.
+ *  `html`, `body` and `#root` are `overflow: hidden`, so the document's own
+ *  `scrollWidth` never grows: the overflow shows up on an inner scroller. */
 async function overflow(page: Page) {
-  return page.evaluate(() => {
+  return page.evaluate((declared) => {
     const root = document.documentElement;
     const width = root.clientWidth;
     const culprits = Array.from(document.querySelectorAll("body *"))
       .filter((e) => {
         const s = getComputedStyle(e);
-        // A box that is allowed to scroll sideways on its own is fine, the page is not.
-        return (s.overflowX === "auto" || s.overflowX === "scroll") && e.clientWidth > width;
+        if (s.overflowX !== "auto" && s.overflowX !== "scroll") return false;
+        if (e.scrollWidth <= e.clientWidth + 1) return false;
+        if (e.tagName === "PRE" || e.parentElement?.tagName === "PRE" || e.querySelector(":scope > pre")) return false;
+        return !declared.some((id) => e.closest(`[data-testid="${id}"]`));
       })
-      .map((e) => `${e.tagName.toLowerCase()}[${e.getAttribute("data-testid") ?? ""}] ${e.clientWidth}`);
+      .map((e) => `${e.tagName.toLowerCase()}[${e.getAttribute("data-testid") ?? ""}].${String(e.className).slice(0, 60)} ${e.scrollWidth}/${e.clientWidth}`);
     return { scrollWidth: root.scrollWidth, bodyScrollWidth: document.body.scrollWidth, width, culprits };
-  });
+  }, DECLARED_SCROLLERS);
 }
 
 async function expectNoSideScroll(page: Page, view: string): Promise<void> {
@@ -110,21 +122,72 @@ for (const width of WIDTHS) {
       await expectNoSideScroll(page, "settings");
     });
 
+    test("the notices above the bar float, one bar step from the edges and the bar", async ({ page }) => {
+      const sockets: { send(m: string): void }[] = [];
+      await page.routeWebSocket(/\/ws/, (ws) => { ws.connectToServer(); sockets.push(ws); });
+      await page.goto(BASE);
+      await expect(page.getByTestId("mobile-chrome-bar")).toBeVisible();
+      await expect.poll(() => sockets.length).toBeGreaterThan(0);
+      for (const ws of sockets) {
+        ws.send(JSON.stringify({ type: "provider:hold", untilMs: Date.now() + 3 * 3600e3, window: "five_hour", reason: "e2e", sinceMs: Date.now() }));
+      }
+      const card = page.getByTestId("provider-hold-notice");
+      await expect(card).toBeVisible();
+      const g = await page.evaluate(() => {
+        const band = document.querySelector('[data-testid="mobile-transport-band"]')!;
+        const c = document.querySelector('[data-testid="provider-hold-notice"]')!.getBoundingClientRect();
+        const firstButton = document.querySelector('[data-testid="mobile-chrome-bar"] button')!.getBoundingClientRect();
+        return {
+          bandBg: getComputedStyle(band).backgroundColor,
+          bandBorder: getComputedStyle(band).borderTopWidth,
+          left: c.left, right: window.innerWidth - c.right, gapToBar: firstButton.top - c.bottom,
+          cardBg: getComputedStyle(document.querySelector('[data-testid="provider-hold-notice"]')!).backgroundColor,
+        };
+      });
+      // No slab behind the cards: the band itself paints nothing.
+      expect(g.bandBg).toBe("rgba(0, 0, 0, 0)");
+      expect(g.bandBorder).toBe("0px");
+      // The card carries its own ground instead.
+      expect(g.cardBg).not.toBe("rgba(0, 0, 0, 0)");
+      expect(Math.round(g.left)).toBe(6);
+      expect(Math.round(g.right)).toBe(6);
+      expect(Math.round(g.gapToBar)).toBe(6);
+      const h = await card.evaluate((e) => e.getBoundingClientRect().height);
+      expect(h).toBeGreaterThanOrEqual(44);
+    });
+
+    test("the project pause box answers a finger: 44-tall choices, text that wraps", async ({ page }) => {
+      await page.route(/\/api\/projects\/([^/]+)\/quota\/pause/, (r) => {
+        const id = decodeURIComponent(r.request().url().match(/projects\/([^/]+)\/quota/)![1]);
+        return r.fulfill({ json: { projectId: id, paused: true, reason: "limit", limit: 1000, points24h: 1040, measureUnit: "points" } });
+      });
+      await page.goto(`${BASE}/tab/chat/${topicId}`);
+      const strip = page.getByTestId("project-pause-strip-chat");
+      await expect(strip).toBeVisible();
+      for (const id of ["project-pause-continue", "project-pause-extend", "project-pause-hold"]) {
+        const b = await page.getByTestId(id).boundingBox();
+        expect(b!.height, id).toBeGreaterThanOrEqual(44);
+        expect(b!.x + b!.width, id).toBeLessThanOrEqual(width);
+      }
+      const box = await strip.boundingBox();
+      expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+      await expectNoSideScroll(page, "pause box");
+    });
+
     test("a long code line scrolls inside its block, not the page", async ({ page }) => {
       await page.goto(`${BASE}/tab/chat/${topicId}`);
       const pre = page.locator("pre").filter({ hasText: "xxxxxxxx" }).first();
       await expect(pre).toBeVisible();
       await expectNoSideScroll(page, "code chat");
       const box = await pre.evaluate((e) => {
-        // The block itself, or the nearest ancestor, is the one that scrolls.
-        let el: HTMLElement | null = e as HTMLElement;
-        while (el && el !== document.body) {
+        // The block itself, or the code wrapper right around it: never the
+        // transcript, whose overflow-y: auto also computes overflow-x: auto.
+        for (const el of [e as HTMLElement, e.parentElement]) {
+          if (!el) continue;
           const s = getComputedStyle(el);
           if ((s.overflowX === "auto" || s.overflowX === "scroll") && el.scrollWidth > el.clientWidth) {
-            const r = el.getBoundingClientRect();
-            return { scrolls: true, right: r.right };
+            return { scrolls: true, right: el.getBoundingClientRect().right };
           }
-          el = el.parentElement;
         }
         return { scrolls: false, right: e.getBoundingClientRect().right };
       });
