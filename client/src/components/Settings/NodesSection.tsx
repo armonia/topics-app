@@ -263,7 +263,7 @@ function NodeSlots() {
                 <ul className="min-w-0 text-mini text-app-text-muted" data-testid={`node-cloud-pace-${m.id}`}>
                   {m.cloud!.pace!.map((a) => (
                     <li key={a.account} className={a.over ? 'text-amber-400' : undefined}>
-                      {t('settings.machines.pace.row', {
+                      {a.usedPct >= 100 ? t('settings.machines.pace.spent', { account: a.account }) : t('settings.machines.pace.row', {
                         account: a.account, used: Math.round(a.usedPct), rate: a.ratePerHour, allowed: a.allowedPerHour,
                         reset: a.resetsAtMs ? new Date(a.resetsAtMs).toLocaleDateString() : '?',
                       })}

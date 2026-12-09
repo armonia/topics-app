@@ -108,8 +108,9 @@ export function currentCloudPace(nowMs: number = Date.now()): CloudPace | null {
 }
 
 /** The reason a card of this priority waits on the cloud right now, or null when it may go. */
-export function cloudPaceHoldReason(priority: number | null | undefined, nowMs: number = Date.now()): string | null {
-  if (paceBypass(priority)) return null;
+export function cloudPaceHoldReason(priority: number | null | undefined, nowMs: number = Date.now(), isClient = false): string | null {
+  // A client's card passes like an urgent one: the hub marks the project, the priority says nothing.
+  if (isClient || paceBypass(priority)) return null;
   const p = currentCloudPace(nowMs);
   return p?.over ? paceWaitReason(p) : null;
 }

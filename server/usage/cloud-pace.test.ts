@@ -44,6 +44,8 @@ describe("gate", () => {
     expect(paceBypass(3)).toBe(true);
     expect(paceBypass(null)).toBe(false);
     expect(cloudPaceHoldReason(4, NOW)).toBeNull();
+    // A client's card passes whatever its priority.
+    expect(cloudPaceHoldReason(2, NOW, true)).toBeNull();
   });
 });
 

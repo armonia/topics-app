@@ -1345,6 +1345,7 @@ const EN = {
   'settings.machines.provider.save': "Save",
   'settings.machines.slots.label': 'Cards at once',
   'settings.machines.pace.row': '{account}: {used}% used, {rate} pt/h of {allowed} allowed, renews {reset}',
+  'settings.machines.pace.spent': '{account}: spent',
   'settings.machines.slots.measured': '{used} of {n} seats in use (measured)',
   'settings.machines.slots.paused': 'Paused: no new cards',
   'settings.machines.pair.address': 'Node address',
