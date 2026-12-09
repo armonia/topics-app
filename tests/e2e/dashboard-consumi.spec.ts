@@ -241,7 +241,7 @@ test.describe("consumi in the dashboard", () => {
     await acme.click();
     const detail = pane.getByTestId("hub-usage-project-detail");
     await expect(detail).toContainText(/9\.?231 rich\. · 257M token · ultima/);
-    await expect(detail).toContainText(/di cui sottoagenti 15,3% · 7\.?522 rich\. · Jarvis 0,4% · 12 rich\. · jcode 0,1% · 75 rich\./);
+    await expect(detail).toContainText(/Tuo 0,1% · 75 rich\. · Topics 15,7% · 7\.?534 rich\./);
     await pane.getByTestId("hub-usage-project-rest").click();
     await expect(pane.getByTestId("hub-usage-project-row")).toHaveCount(6);
 
