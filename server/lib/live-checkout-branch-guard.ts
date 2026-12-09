@@ -18,6 +18,23 @@
  * it can reference nothing outside its own body.
  */
 
+import { spawnSync } from "node:child_process";
+
+/** The production checkout: the main working tree this server's own source sits in. */
+export const PRODUCTION_CHECKOUT_ROOT: string | undefined = (() => {
+  const r = spawnSync("git", ["-C", import.meta.dir, "rev-parse", "--show-toplevel"], { encoding: "utf-8" });
+  return r.status === 0 ? r.stdout.trim() : undefined;
+})();
+
+/** Why a native `bash` must not run: it would move HEAD of the production checkout `productionRoot`. */
+export function liveCheckoutRefusal(command: string, cwd: string, productionRoot: string): string | null {
+  return evaluateBranchChange({ command, cwd, onlyRoot: productionRoot }, (dir, args) => {
+    const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf-8", timeout: 5000 });
+    return r.status === 0 ? r.stdout : null;
+  });
+}
+
+
 export interface BranchGuardInput {
   command: string;
   cwd: string;

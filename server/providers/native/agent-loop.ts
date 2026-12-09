@@ -31,7 +31,8 @@ import { CODING_TOOLS, executeTool, type ToolContext, type ToolResult, type Tool
 import { detectUserInputRequest } from "../ask-user-detector";
 import { PARTIAL_ARGS_EMIT_MS, extractPrimaryToolArg } from "../partial-tool-input";
 import type { ProviderUsage } from "../types";
-import { decide, DEFAULT_AUTONOMY, PRODUCTION_CHECKOUT_ROOT, recordTurnCreatedPaths, turnTempDir, type TurnScope } from "./permissions";
+import { decide, DEFAULT_AUTONOMY, recordTurnCreatedPaths, turnTempDir, type TurnScope } from "./permissions";
+import { PRODUCTION_CHECKOUT_ROOT } from "../../lib/live-checkout-branch-guard";
 import { randomUUID } from "crypto";
 import { resolve } from "path";
 import { applyPromptCache } from "../prompt-cache";
