@@ -266,3 +266,16 @@ data, non un'immagine rotta.
 #### Scenario: cartella finta
 - **GIVEN** una cartella con prove vecchie, file di una persona, una consegna e un doppione
 - **THEN** SHALL uscire solo ciò che la regola dichiara inutile, e il file della persona resta
+
+### Requirement: SYSTEM-DISK-03 — Le cartelle temporanee che si rigenerano vengono tolte da sole, con una regola spenta di default
+
+Il server SHALL avere una regola generica per le cartelle temporanee, spenta finché
+la persona non la accende, senza percorsi cablati. Con la regola accesa, un giro
+periodico sul primario SHALL togliere solo le cartelle figlie dirette di una cartella
+elencata il cui nome inizia con un prefisso elencato, il cui file più recente è più
+vecchio della soglia e che nessun processo tiene aperta. NON SHALL toccare symlink né
+nulla fuori dalle cartelle elencate.
+
+#### Scenario: cartella finta
+- **GIVEN** cartelle vecchie, recenti, senza prefisso, tenute aperte e un symlink
+- **THEN** SHALL uscire solo quella vecchia, col prefisso e non aperta

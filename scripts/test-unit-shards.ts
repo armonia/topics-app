@@ -243,6 +243,24 @@ export function orderByDuration(files: string[], durations: Record<string, numbe
     .map((x) => x.file);
 }
 
+/** Assigns each file once to the least-loaded shard, using stable LPT ordering. */
+export function partitionShards(files: readonly string[], count: number, durations: Record<string, number>): string[][] {
+  const shardCount = Math.max(1, Math.trunc(count));
+  const known = files.map((file) => durations[file]).filter((value): value is number => typeof value === "number" && value > 0);
+  const sorted = [...known].sort((a, b) => a - b);
+  const median = sorted.length ? sorted[Math.floor(sorted.length / 2)]! : 1;
+  const shards = Array.from({ length: shardCount }, () => [] as string[]);
+  const totals = Array<number>(shardCount).fill(0);
+  for (const file of orderByDuration([...files], durations)) {
+    const weight = typeof durations[file] === "number" && durations[file]! > 0 ? durations[file]! : median;
+    let target = 0;
+    for (let i = 1; i < shardCount; i++) if (totals[i]! < totals[target]!) target = i;
+    shards[target]!.push(file);
+    totals[target] += weight;
+  }
+  return shards;
+}
+
 /** Deterministic shuffle (mulberry32 + Fisher-Yates): the same seed gives the same order. */
 export function shuffleSeeded<T>(items: readonly T[], seed: number): T[] {
   let a = seed >>> 0;
@@ -534,6 +552,15 @@ if (import.meta.main) {
 
   const { parallel, serial } = partitionTiers(files);
   const durations = loadDurations();
+  const shardIndex = Number(process.env.TOPICS_UNIT_SHARD_INDEX);
+  const shardTotal = Number(process.env.TOPICS_UNIT_SHARD_TOTAL);
+  const externalShard = Number.isInteger(shardIndex) && Number.isInteger(shardTotal) && shardTotal > 0 && shardIndex >= 0 && shardIndex < shardTotal;
+  const shardFiles = externalShard ? partitionShards([...parallel, ...serial], shardTotal, durations)[shardIndex]! : null;
+  // The shard is THIS run's split, not the tests'. Tests that launch this
+  // runner (or test-touched) would inherit it and split their own fixture list,
+  // so it is dropped before any child is spawned.
+  delete process.env.TOPICS_UNIT_SHARD_INDEX;
+  delete process.env.TOPICS_UNIT_SHARD_TOTAL;
   const seed = shuffleSeedOf(argv);
   const order = seed === null ? orderByDuration(parallel, durations) : shuffleSeeded(parallel, seed);
   if (seed !== null) console.error(`test-unit-shards: shuffle seed ${seed} (repeat with --shuffle=${seed})`);
@@ -541,7 +568,7 @@ if (import.meta.main) {
   // files that run alone at the end. One per line, so a test can read it and a
   // person can see what a seed does.
   if (argv.includes("--list")) {
-    console.log([...order, ...serial].join("\n"));
+    console.log((shardFiles ?? [...order, ...serial]).join("\n"));
     process.exit(0);
   }
 
@@ -583,8 +610,15 @@ if (import.meta.main) {
   // The ordinary files first, N at a time; then the OS racers one by one, so
   // they run without the contention of the others.
   const N = Math.min(plan.shards, Math.max(1, order.length));
-  await pool(order, N, runOne);
-  await pool(serial, 1, runOne);
+  if (shardFiles) {
+    // This job's share keeps the same two tiers: its OS racers still run alone.
+    const mine = new Set(shardFiles);
+    await pool(order.filter((f) => mine.has(f)), N, runOne);
+    await pool(serial.filter((f) => mine.has(f)), 1, runOne);
+  } else {
+    await pool(order, N, runOne);
+    await pool(serial, 1, runOne);
+  }
   const totalWallS = (Date.now() - started) / 1000;
   rmSync(runRoot, { recursive: true, force: true });
   if (junitOut) {

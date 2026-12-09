@@ -425,9 +425,11 @@ function GitSectionRow({
 /** The new file / new folder / collapse / refresh buttons of the Files header (mobile and desktop share them). */
 function FilesHeaderActions({ explorerRef, reveal }: { explorerRef: RefObject<FileExplorerHandle | null>; reveal: string }) {
   const tr = useT();
-  const btn = 'p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 text-app-text-tertiary';
+  // A finger's 44 under a coarse pointer (08/12: the tiny glyphs in the phone's
+  // drawer were not targets); the mouse keeps the compact header.
+  const btn = 'p-0.5 coarse:w-11 coarse:h-11 inline-flex items-center justify-center rounded hover:bg-black/10 dark:hover:bg-white/10 text-app-text-tertiary';
   return (
-    <div className={`ml-auto flex items-center gap-0.5 ${reveal}`} onClick={e => e.stopPropagation()}>
+    <div className={`ml-auto flex items-center gap-0.5 coarse:gap-0 ${reveal}`} onClick={e => e.stopPropagation()}>
       <button onClick={() => explorerRef.current?.newFile()} className={btn} title={tr('project.sidebar.newFile')}><FilePlus size={12} /></button>
       <button onClick={() => explorerRef.current?.newFolder()} className={btn} title={tr('project.sidebar.newFolder')}><FolderPlus size={12} /></button>
       <button onClick={() => explorerRef.current?.collapseAll()} className={btn} title={tr('project.sidebar.collapseAll')}><ChevronsDownUp size={12} /></button>
@@ -1054,7 +1056,10 @@ export function ProjectSidebar({
               fila con le tab, che contiene il nome e i comandi. */}
           {inlineBare ? (
             <>
-              <button
+              {/* Not on the phone (08/12): there each of the three commands
+                  opens the drawer on its own section, and a fourth finger box
+                  on the title row only took room from the name. */}
+              {!isMobile && <button
                 type="button"
                 onClick={toggleColumn}
                 title={`${projectName} · ${tr(effectiveCollapsed ? 'project.sidebar.expand' : 'project.sidebar.hide')}`}
@@ -1064,7 +1069,7 @@ export function ProjectSidebar({
                 className={railBoxClass(false, !effectiveCollapsed)}
               >
                 {effectiveCollapsed ? <PanelLeftOpen size={16} aria-hidden /> : <PanelLeftClose size={16} aria-hidden />}
-              </button>
+              </button>}
               {comandi(false)}
             </>
           ) : (
