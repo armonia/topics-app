@@ -36,6 +36,7 @@ import { recordCardLiveTree, recordCardMemPeak, treeFootprintKB } from "../lib/c
 import { lowPriorityArgv } from "../lib/low-priority";
 import { pinnedBunPath } from "../lib/pinned-bun-path";
 import { GATES_STEPS } from "./ci-evidence";
+import { DELIVERY_STOPPED_NOTE } from "./rework-notes";
 
 /**
  * Quanti check al massimo: oltre, la "verifica" diventa una pipeline CI travestita.
@@ -1026,7 +1027,7 @@ export function formatChecksThreadSummary(runs: CheckRun[], opts?: { commit?: st
     return `Checks pre-review non misurati${where}: ${check} è scaduto.`;
   }
   const why = ci ? ciRedWhy(failed) : `exit ${failed.code}`;
-  return `Consegna fermata dai controlli automatici${where}: ${check} ${why}. Apri i dettagli dei check per comando e log.`;
+  return `${DELIVERY_STOPPED_NOTE}${where}: ${check} ${why}. Apri i dettagli dei check per comando e log.`;
 }
 
 /**
