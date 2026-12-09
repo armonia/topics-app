@@ -84,6 +84,8 @@ export interface TasksRouterOpts {
   taskWorktreeDirtProbe?: (taskId: string) => Promise<{ ok: boolean; paths: string[] } | null>;
   /** The refusal text when the card's worktree visited another local branch holding commits outside the delivered one; null = nothing to say. */
   taskStrayBranches?: (taskId: string) => Promise<string | null>;
+  /** Publishes the card's branch to origin under its own name; a string = the refusal text. */
+  taskPublishBranch?: (taskId: string) => Promise<string | null>;
   /** Ceiling (ms) for the delivery steps with no poll leg: the user hook and the worktree probe. */
   stepTimeoutMs?: number;
   /**
