@@ -50,9 +50,10 @@ import { createDelegatedRevocationRetry } from "../services/delegated-revocation
 import { internalRequest, STOP_CAUSE_HEADER } from "../lib/abort-cause";
 import type { AfterTasksRouter } from "./scope";
 import { late } from "./late";
+import { bootDigest } from "./digest-wiring";
 
 export function bootRoutersSecond(scope: AfterTasksRouter) {
-  const { browserService, claudeSessionTracker, ctx, nodeClient, retirementConsequences, scheduleEngine, scheduledJobs, taskDispatcher, tasksRouter, tickScheduledCards, worktreeGc, worktreeOfTask } = scope;
+  const { browserService, claudeSessionTracker, ctx, needsYouList, nodeClient, retirementConsequences, scheduleDelivery, scheduleEngine, scheduledJobs, taskDispatcher, tasksRouter, tickScheduledCards, worktreeGc, worktreeOfTask } = scope;
   const pushRouter = createPushRouter(ctx);
 
   // La CRONOLOGIA delle notifiche: leggerla, scriverci (il banner del client
@@ -111,6 +112,9 @@ export function bootRoutersSecond(scope: AfterTasksRouter) {
     const lists = await Promise.all(listProviders().filter((p) => p.connected).map((p) => (getProvider(p.name).listModels?.() ?? Promise.resolve([] as string[])).catch(() => [] as string[])));
     return [...new Set(lists.flat())];
   });
+
+  // The numbered digest of what waits for the owner, and the replies to it.
+  const { digestRouter } = bootDigest(ctx, { needsYouList, scheduleDelivery, scheduledJobs, tasksRouter });
 
   // The rules on incoming mail and the history of their actions (P9).
   const mailRulesRouter = createMailRulesRouter(ctx, ctx.db);
@@ -269,5 +273,5 @@ export function bootRoutersSecond(scope: AfterTasksRouter) {
 
   void delegatedRevocations.tick({ force: true }).catch((err) => console.error("[delegated-revoke] boot retry failed", err));
 
-  return { agentChannelsRouter, agentConfigRouter, agentPermissionsRouter, agentsRouter, appSettingsRouter, calendarRouter, claudeHooksRouter, clientTraceRouter, delegatedRevocations, e2eRouter, harnessStartupRouter, toolSourcesRouter, mailRulesRouter, heavySlotRouter, machineWorktreesRouter, machinesRouter, memoryStoresRouter, scheduledJobsRouter, systemHealthRouter, nodePrimaryRouter, nodeWorktreesRouter, nodesRouter, notificationsRouter, openRouter, profileRouter, projectsRouter, providersRouter, publicProfileHandler, pushRouter, readableViewRouter, reasoningTranslationRouter, tabsRouter, topicsCheckRouter, uiStateRouter, viewsRouter, worktreesRouter };
+  return { agentChannelsRouter, agentConfigRouter, agentPermissionsRouter, agentsRouter, appSettingsRouter, calendarRouter, claudeHooksRouter, clientTraceRouter, delegatedRevocations, digestRouter, e2eRouter, harnessStartupRouter, toolSourcesRouter, mailRulesRouter, heavySlotRouter, machineWorktreesRouter, machinesRouter, memoryStoresRouter, scheduledJobsRouter, systemHealthRouter, nodePrimaryRouter, nodeWorktreesRouter, nodesRouter, notificationsRouter, openRouter, profileRouter, projectsRouter, providersRouter, publicProfileHandler, pushRouter, readableViewRouter, reasoningTranslationRouter, tabsRouter, topicsCheckRouter, uiStateRouter, viewsRouter, worktreesRouter };
 }
