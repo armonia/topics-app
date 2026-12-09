@@ -603,6 +603,11 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
     void attempt();
   }
 
+  function lastUserText(messages: Array<{ role?: unknown; content?: unknown }>): string {
+    const last = messages[messages.length - 1];
+    return last?.role === "user" && typeof last.content === "string" ? last.content : "";
+  }
+
   async function routeChat(req: Request, _url: URL, pathname: string, method: string): Promise<Response | null> {
     // The goal loop resends through this very route: see `goalLoop`.
     goalLoop.useRoute(chatRouter);
@@ -646,14 +651,10 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       }
       const sessionKey = body.sessionKey;
       turn.sessionKey = sessionKey;
-      // A message from a channel names its place; only a trusted sender may, like `sender`.
-      const recallPlace = body.recall as { platform?: unknown; channel?: unknown; thread?: unknown } | undefined;
-      if (recallPlace && typeof sessionKey === "string" && (senderTrusted || isInternalRequest(req))
-        && typeof recallPlace.platform === "string" && typeof recallPlace.channel === "string") {
-        deps.channelRecall?.register(sessionKey, {
-          platform: recallPlace.platform, channel: recallPlace.channel,
-          thread: typeof recallPlace.thread === "string" ? recallPlace.thread : null,
-        });
+      // A message from a trusted sender names the place it came from (CHAT-RECALL-01).
+      const place = body.recall as { platform?: unknown; channel?: unknown; thread?: unknown } | undefined;
+      if (place && typeof sessionKey === "string" && typeof place.platform === "string" && typeof place.channel === "string" && (senderTrusted || isInternalRequest(req))) {
+        deps.channelRecall?.register(sessionKey, { platform: place.platform, channel: place.channel, thread: typeof place.thread === "string" ? place.thread : null });
       }
       /**
        * IS THIS TURN THE BOOT RESUMING ITSELF, and for the how-manieth time?
@@ -1010,24 +1011,15 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
             });
             if (steered) return steered;
           }
-          // DELIVER WHEN IDLE: the sender (a channel bridge) asked for its message to wait for the
-          // turn's end instead of meeting the 409. It neither interrupts the turn nor is lost: it
-          // goes as a turn of its own the moment the session is free (`replayReturnedSteer`).
-          if (body.deliverWhenIdle === true) {
-            const last = messages[messages.length - 1] as { role?: unknown; content?: unknown } | undefined;
-            const text = last?.role === "user" && typeof last.content === "string" ? last.content : "";
-            if (text.trim() && !text.trim().startsWith("/")) {
-              const item: SteerItem = {
-                id: `idle-${crypto.randomUUID()}`, text,
-                meta: {
-                  key: idempotencyKey, dispatched, dispatchedFor, author: authorFor(req) ?? null, into: null,
-                  replay: replayFieldsOf(body, sentByAgent),
-                },
-              };
-              console.log(`[HTTP] POST /api/chat 202 — message held for the end of the turn on ${sessionKey}`);
-              replayReturnedSteer(sessionKey, item);
-              return json({ queued: true, steerId: item.id, code: "queued_until_idle" }, 202);
-            }
+          // DELIVER WHEN IDLE (CHAT-QUEUE-09): held for the turn's end instead of the 409.
+          const idleText = body.deliverWhenIdle === true ? lastUserText(messages) : "";
+          if (idleText.trim() && !idleText.trim().startsWith("/")) {
+            const item: SteerItem = {
+              id: `idle-${crypto.randomUUID()}`, text: idleText,
+              meta: { key: idempotencyKey, dispatched, dispatchedFor, author: authorFor(req) ?? null, into: null, replay: replayFieldsOf(body, sentByAgent) },
+            };
+            replayReturnedSteer(sessionKey, item);
+            return json({ queued: true, steerId: item.id, code: "queued_until_idle" }, 202);
           }
           console.log(`[HTTP] POST /api/chat 409 — turno già in volo su ${sessionKey} (messageId ${live?.messageId ?? "-"}, ledger ${ctx.turnLedger?.sourcesOf(sessionKey).join("+") || "-"})`);
           return json(
