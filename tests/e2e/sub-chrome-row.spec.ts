@@ -32,8 +32,9 @@
  * chromeless on the phone and its commands sit on the title row (SUB-3).
  */
 import { test, expect, type Page } from "@playwright/test";
+import { mkdirSync } from "node:fs";
 import { goToApp } from "./helpers";
-import { resetPaneStore, seedProjectPane, waitForPaneStoreQuiet } from "./helpers/api-fixtures";
+import { createTopic, deleteTopic, resetPaneStore, seedProjectInnerChats, seedProjectPane, waitForPaneStoreQuiet } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
 import { chooseInTabSheet } from "./helpers/tab-sheet";
 import { waitForLayoutSettled } from "./helpers/layout";
@@ -223,18 +224,33 @@ test.describe("La riga di chrome subordinata", () => {
     // with the tabs at the side: a strip of tabs with a "+" under the title was
     // the top-tabs grammar on a screen that has none. Its panes are rows of the
     // column, its three commands sit on the title row at a finger's 44.
-    await page.setViewportSize({ width: 1400, height: 900 });
-    await apri(page, request, "-c");
-    await page.setViewportSize({ width: 390, height: 844 });
-    await waitForLayoutSettled(page);
+    // With a chat inside: an EMPTY project keeps its bar on the phone too,
+    // because its "+" is then the only way to put something in it.
+    mkdirSync(PROJ + "-c", { recursive: true });
+    const inner = await createTopic(request, "Chat del progetto", { projectPath: PROJ + "-c", provider: "claude-code" });
+    try {
+      await page.setViewportSize({ width: 1400, height: 900 });
+      await resetPaneStore(request, []);
+      await seedProjectPane(request, PROJ + "-c");
+      await seedProjectInnerChats(request, PROJ + "-c", [inner.id]);
+      await waitForPaneStoreQuiet(request);
+      await goToApp(page);
+      await page.waitForSelector('[data-testid="project-window"]', { timeout: 15000 });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await waitForLayoutSettled(page);
 
-    const win = page.getByTestId("project-window");
-    await expect(win.locator(".pane-chrome-bar")).toHaveCount(0);
-    const tools = page.getByTestId("title-project-tools").getByTestId("project-rail-button");
-    await expect(tools).toHaveCount(3, { timeout: 15_000 });
-    for (const box of await tools.evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ w: r.width, h: r.height })))) {
-      expect(box.w).toBeGreaterThanOrEqual(44);
-      expect(box.h).toBeGreaterThanOrEqual(44);
+      const win = page.getByTestId("project-window");
+      await expect(win.locator(".pane-chrome-bar")).toHaveCount(0);
+      const tools = page.getByTestId("title-project-tools").getByTestId("project-rail-button");
+      // Files and processes always, git only in a repository (this one is not).
+      await expect(tools.first()).toBeVisible({ timeout: 15_000 });
+      expect(await tools.count()).toBeGreaterThanOrEqual(2);
+      for (const box of await tools.evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ w: r.width, h: r.height })))) {
+        expect(box.w).toBeGreaterThanOrEqual(44);
+        expect(box.h).toBeGreaterThanOrEqual(44);
+      }
+    } finally {
+      await deleteTopic(request, inner.id).catch(() => {});
     }
   });
 });

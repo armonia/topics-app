@@ -490,10 +490,11 @@ test.describe.serial("La chrome del telefono", () => {
     // AND EVERY BUTTON IS AS TALL AS THE BAR, minus the air above it and minus
     // what the arc eats at its foot: "I would like every button to have the
     // full height of the bottom bar". The middle one, which the arc does not
-    // touch, fills all of it but that air.
+    // touch, fills all of it but that air: one step above and, since 08/12,
+    // one step below it, off the glass.
     const barra = await page.locator(BARRA).boundingBox();
     const aria = Math.round(barra!.height - Math.max(...misure.map((p) => p.altezza)));
-    expect(aria).toBeLessThanOrEqual(6);
+    expect(aria).toBeLessThanOrEqual(12);
 
     // THE PROOF YOU LOOK AT, for the eye that has to approve it: the foot of
     // the screen, no ruler drawn over it (that one is MOBILE-CHROME-07). What
