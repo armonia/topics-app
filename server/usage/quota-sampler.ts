@@ -13,6 +13,7 @@ import { dirname } from "node:path";
 import { getAccessToken } from "../providers/native/auth";
 import { fetchUsage, type Usage } from "../providers/native/usage-window";
 import { readHistory, usageHistoryFile, type QuotaHistorySample } from "./person-usage";
+import { setActiveQuotaAccount } from "./active-quota-account";
 
 export const QUOTA_SAMPLE_EVERY_MS = 5 * 60_000;
 /** A reading of OUR series younger than this means someone (maybe another tool) already covers this round. */
@@ -23,9 +24,6 @@ const FOREIGN_WRITER_ALIVE_MS = 60 * 60_000;
 /** Keys this process appended: a series we wrote for a login we left is not "another writer". */
 const ownKeys = new Set<string>();
 
-/** The label of the login this process reads (the one Topics runs on), set by every round. */
-let activeLabel: string | null = null;
-export const activeQuotaAccount = (): string | null => activeLabel;
 
 /** Account label inside a key: the login's address, lower case, without the key separator. */
 export function accountLabel(raw: string): string | null {
@@ -68,7 +66,7 @@ export async function sampleQuotaOnce(deps: SampleDeps = {}): Promise<boolean> {
     const id = await (deps.account ?? defaultAccount)();
     const label = id ? accountLabel(id) : null;
     if (!label) return false;
-    activeLabel = label;
+    setActiveQuotaAccount(label);
     const key7 = `claude|${label}|7d`;
     if (covered(readHistory(file), key7, nowMs)) return false;
     const usage = await (deps.read ?? defaultRead)();
