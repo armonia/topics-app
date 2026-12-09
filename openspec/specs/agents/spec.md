@@ -994,6 +994,15 @@ The `/agents/spawn` route SHALL sequence `decideRemoteSpawn` (SUBAGENT-25), the 
 - **WHEN** `read_agent` is called with it after a restart
 - **THEN** the rebuilt log is read from its start, not from the raw index the cursor carries
 
+### Requirement: SUBAGENT-31 — Work a command hands back runs on the engine, as a child of its chat
+
+A command an agent runs, through the native `bash` tool or `run_command`, SHALL carry the key of the chat it belongs to as `TOPICS_SESSION_KEY`. A tool the command starts (a delegation script, a batch) hands its work back through that key (`POST /api/sessions/:key/agents/spawn`, runtime `topics`) and SHALL NOT start a CLI of its own (`claude -p` and the like): on the engine the work passes the memory and project-quota gates, shows under the chat, and is stopped and archived with it. A command with no chat carries no key.
+
+#### Scenario: A chat's command starts a delegation
+- **GIVEN** a chat whose agent runs a command through `bash` or `run_command`
+- **WHEN** the command reads `TOPICS_SESSION_KEY`
+- **THEN** it finds the chat's session key, and the work it hands back is a sub-agent of that chat on the engine
+
 ### Requirement: TITLES-CACHE-01 — A failed channel-titles fetch is retried by the next mount
 
 The channel titles are read once per window, but only a successful answer counts as the read. A non-ok response, or a body without `titles`, SHALL leave the cache empty so the next mount asks again; it SHALL NOT latch an empty object for the rest of the window.
@@ -1011,3 +1020,12 @@ The user menu SHALL have an «Agent tools» page listing MCP servers (active, pa
 - **GIVEN** the page lists an MCP server in state needs-auth
 - **WHEN** the person presses Authorize and the sign-in completes
 - **THEN** the page shows that server as active
+
+### Requirement: STALE-THREADS-01 — Idle bot threads are listed, read-only
+
+`GET /api/agent-channels/stale-threads` SHALL list the open Discord threads owned by the bot whose last message is older than `maxAgeHours` (default 24), skipping archived or locked threads and threads whose name starts with a status dot (running job or scheduled wake-up). It SHALL need `DISCORD_BOT_TOKEN` and a `guild` query parameter, answer 400 without them, and never write to Discord.
+
+#### Scenario: Only the abandoned thread is reported
+- **GIVEN** an idle thread, a fresh one, an archived one and one named with a status dot
+- **WHEN** the stale threads are computed
+- **THEN** only the idle open thread is returned
