@@ -112,6 +112,16 @@
           "it": "push-guard: marcatore allow-italian sul commento che cita il testo del guard",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "Refuse human asks that request leave to restart Topics",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test the restart ask refusal words",
+          "en": "",
+          "scope": null
         }
       ]
     }
@@ -392,6 +402,18 @@
           "it": "Test istanza: la regola temp-hygiene è per macchina, non viaggia nel cambio primario",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "il pavimento di disco o di RAM è un problema per macchina, non una card per ogni card ferma",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "il test del tetto giornaliero torna a coprire la causa resources, con quattro cause diverse",
+          "en": "",
+          "scope": null,
+          "breaking": false
         },
         {
           "it": "node-disk-guard: tieni le revisioni Playwright chieste dai pacchetti (#2658)",

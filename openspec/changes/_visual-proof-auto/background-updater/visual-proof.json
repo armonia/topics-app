@@ -1,0 +1,22 @@
+[
+  {
+    "component": "client/src/components/Settings/UpdateRelaunchChoice.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "No earlier version: the relaunch choice in Settings and the updater toast wording are new. Flow diagram in proof.svg (background download, swap, wait for idle, relaunch)."
+  },
+  {
+    "component": "client/src/components/UpdaterToast.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "No earlier version: the relaunch choice in Settings and the updater toast wording are new. Flow diagram in proof.svg (background download, swap, wait for idle, relaunch)."
+  }
+]
