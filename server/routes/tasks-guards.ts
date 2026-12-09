@@ -566,6 +566,15 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
       } catch { /* best-effort: a git hiccup must never block a delivery */ }
     }
 
+    if (opts?.taskPublishBranch) {
+      try {
+        const unpublished = await withinDeadline(opts.taskPublishBranch(taskId), opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS);
+        if (unpublished !== "timeout" && unpublished) {
+          return json({ error: unpublished, code: "review_branch_unpublished" }, 409);
+        }
+      } catch { /* best-effort: a git hiccup must never block a delivery */ }
+    }
+
     if (opts?.taskWorktreeDirtProbe) {
       try {
         const probeOrLate = await withinDeadline(opts.taskWorktreeDirtProbe(taskId), opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS);

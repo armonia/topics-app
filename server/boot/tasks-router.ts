@@ -1,6 +1,7 @@
 /**
  * The tasks router and the process detection and presence that start with it.
  */
+import { publishDeliveryBranch } from "../services/publish-delivery-branch";
 import { strayBranches, strayBranchesReason } from "../services/stray-branches";
 import { basename } from "path";
 import { serverChecksMemoryFloor } from "../services/review-checks-brakes";
@@ -135,6 +136,11 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       if (!wt || wt.mode !== "branch" || !wt.branchName) return null;
       const stray = await strayBranches(wt.absPath, wt.branchName);
       return stray && stray.length > 0 ? strayBranchesReason(wt.branchName, stray) : null;
+    },
+    taskPublishBranch: async (taskId) => {
+      const wt = worktreeOfTask(taskId);
+      if (!wt || wt.mode !== "branch" || !wt.branchName) return null;
+      return publishDeliveryBranch(ctx.projectStore.get(wt.projectId)?.path, wt.branchName);
     },
     // Il task ha (o ha avuto) un tentativo con worktree di ramo registrato?
     // Usato dal cancello `review_needs_commit` per distinguere «non ho trovato
