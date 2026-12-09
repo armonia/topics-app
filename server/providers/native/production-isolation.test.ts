@@ -3,12 +3,13 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gitEnv } from "../../../tests/setup/bun-test-preload";
 import { ensureIsolatedWorkspace, isolatedPathFor, sessionWorkspace } from "./production-isolation";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "prod-isolation-")));
 const prod = join(base, "prod");
 const root = join(base, "worktrees");
-const git = (cwd: string, ...args: string[]) => Bun.spawnSync(["git", "-C", cwd, "-c", "user.email=t@t", "-c", "user.name=t", "-c", "core.hooksPath=/dev/null", ...args]);
+const git = (cwd: string, ...args: string[]) => Bun.spawnSync(["git", "-C", cwd, "-c", "user.email=t@t", "-c", "user.name=t", "-c", "core.hooksPath=/dev/null", ...args], { env: gitEnv({}) });
 Bun.spawnSync(["mkdir", "-p", prod]);
 git(prod, "init", "-q", "-b", "main");
 git(prod, "commit", "-q", "--allow-empty", "-m", "base");
