@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { Select } from '../Shared/Select';
+import { TextArea } from '../../ui/primitives/Field';
 import { WorktreesPreview } from './WorktreesPreview';
 import { WorktreesMachines } from './WorktreesMachines';
 import { ApiError, appSettingsApi, type AppBehaviorSettings } from '../../lib/api';
@@ -181,19 +182,12 @@ export function WorktreesSection() {
         />
       </div>
 
-      <div className="space-y-1 border-t border-app-border pt-3">
-        <label className="block text-compact text-app-text" htmlFor="finished-phrases">{t('worktrees.finished')}</label>
-        <p className="text-mini leading-relaxed text-app-text-muted">{t('worktrees.finished.hint')}</p>
-        <textarea
-          id="finished-phrases"
-          data-testid="finished-session-phrases"
-          rows={3}
-          spellCheck={false}
-          value={phrases}
-          onChange={(e) => setPhrases(e.target.value)}
-          onBlur={() => { if (phrases.trim() !== (settings?.finishedSessionPhrases ?? '').trim()) void patch({ finishedSessionPhrases: phrases.trim() || null }); }}
-          className="w-full rounded-md border border-app-border bg-app-bg px-2.5 py-1.5 text-compact text-app-text focus:border-primary focus:outline-none"
-        />
+      <div
+        className="border-t border-app-border pt-3"
+        data-testid="finished-session-phrases"
+        onBlur={() => { if (phrases.trim() !== (settings?.finishedSessionPhrases ?? '').trim()) void patch({ finishedSessionPhrases: phrases.trim() || null }); }}
+      >
+        <TextArea label={t('worktrees.finished')} hint={t('worktrees.finished.hint')} value={phrases} onChange={setPhrases} rows={3} />
       </div>
 
       <WorktreesMachines />
