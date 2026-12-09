@@ -39,7 +39,7 @@ const SIZE = {
   lg: 'h-9 gap-2 rounded-lg px-4 text-prose font-medium',
 } as const;
 
-export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailing, onClick, title, expanded, className, children }: {
+export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailing, onClick, title, expanded, className, testId, children }: {
   variant?: Variant;
   size?: keyof typeof SIZE;
   icon?: LucideIcon;
@@ -51,6 +51,8 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
   /** For a button that opens and closes a part of the page below it: whether that part is open. */
   expanded?: boolean;
   className?: string;
+  /** The `data-testid` of the native button, for the e2e that drive it. */
+  testId?: string;
   children: ReactNode;
 }) {
   const disabled = onClick === false;
@@ -69,6 +71,7 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
       aria-disabled={explained || undefined}
       aria-expanded={expanded}
       data-tip={title}
+      data-testid={testId}
       className={clsx(
         'inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
         SIZE[size],

@@ -1,7 +1,7 @@
 import { ChevronDown } from 'lucide-react';
 import { useMobile } from '../../hooks/useMobile';
 import { openUserMenu } from '../../lib/openUserMenu';
-import { tabButton } from '../../lib/selectionStyles';
+import { Button } from '../../ui/primitives/Button';
 import { InboxBell, toggleInbox, useInboxOpen } from '../Sidebar/Inbox';
 
 /**
@@ -21,15 +21,15 @@ export function ProfileHomeTools() {
   if (!isMobile) return null;
   return (
     <div data-testid="profile-home-tools" className="mb-3 flex items-center justify-between gap-2">
-      <button
-        type="button"
+      <Button
+        variant="ghost"
         onClick={() => openUserMenu()}
-        data-testid="sidebar-topics-menu"
-        className={`flex min-h-11 items-center gap-1 rounded-lg px-2 -ml-2 ${tabButton(false)}`}
+        testId="sidebar-topics-menu"
+        className="min-h-11 -ml-2"
       >
         <span className="text-title font-semibold tracking-[-0.01em] text-app-text">Topics</span>
         <ChevronDown size={14} aria-hidden="true" className="text-app-text-secondary" />
-      </button>
+      </Button>
       <InboxBell open={inboxOpen} onClick={toggleInbox} isMobile />
     </div>
   );
