@@ -1,5 +1,122 @@
 [
   {
+    "version": "2.5.88",
+    "date": "2026-12-09",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "finestra progetto senza tabbar e con comandi da dito, fila in basso a un passo anche dal fondo",
+          "en": "",
+          "scope": "mobile",
+          "breaking": false
+        },
+        {
+          "it": "un feedback che dice già come deve apparire va in todo, non si richiede il gusto",
+          "en": "",
+          "scope": "triage",
+          "breaking": false
+        },
+        {
+          "it": "lo shard della CI non arriva più ai test che collaudano il runner",
+          "en": "",
+          "scope": "ci",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "niente misure grezze nei commenti",
+          "en": "",
+          "scope": "mobile",
+          "breaking": false
+        },
+        {
+          "it": "il job unit diviso in quattro shard per durata, un solo check «unit»",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "telefono, progetto con una chat dentro e barra in basso staccata di un passo anche sotto",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "i tasti della barra in basso crescono della banda meno il passo d'aria sul vetro",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "un'idratazione che tiene stato locale lo rimanda al server",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "merge-unit-junit è un entry point del workflow, non un punto cieco",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "il progetto rimappato dal server si chiude anche sui client",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "una lista sola di comandi, glifi sul desktop e righe a misura di dito sul telefono",
+          "en": "",
+          "scope": "goal",
+          "breaking": false
+        },
+        {
+          "it": "topics/wavy-crown (card ee28bd6e) (#2675)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/gratis-leopard (card 7bff966b) (#2683)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Push rifiutato dal push-guard: la card torna all'agente con l'elenco, il secondo rifiuto la ferma",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "allinea i test del telefono alla finestra progetto senza tabbar e alla fila a un passo dal fondo (#2679)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "MOBILE-CHROME-08, aria sopra e sotto la fila",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "push-guard: riconosciuto il formato vero dell'output (intestazione e righe sha file:riga)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "push-guard: marcatore allow-italian sul commento che cita il testo del guard",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.87",
     "date": "2026-12-09",
     "sections": {
