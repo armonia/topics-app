@@ -38,6 +38,7 @@ import { invalidateProbeCache } from "../services/url-probe-cache";
 import { staleTaskModelError, isStaleModelChange, taskModelIsCurrent } from "../services/task-model-catalog";
 import { decodeMemoryQueueRef } from "../services/dispatch-memory-reference";
 import { gateAutomationCard, isAutomationCreator } from "../services/card-dedupe";
+import { isReminderSyncSource } from "../../shared/agent-card-contract";
 import { knownTopicId, resolveCreatedBy, resolveCreatedSource } from "../lib/created-by";
 import { readOwnWorkflowRules, readWorkflowRules, writeWorkflowRules } from "../services/board-workflow";
 import { CI_PHASE_MODES, MAX_PERSON_PATHS, STAGE_CI, WORKFLOW_COLUMNS, parseCiPhase, parsePersonPaths, parseReviewerCovers, parseReviewerModels, parseScheduledReviewMinutes, type ReviewerModels } from "../../shared/workflow";
@@ -97,7 +98,7 @@ export interface BoardRouteDeps {
   landings: LandingQueue;
   emitReviewReadyEdge: typeof emitReviewReadyEdge;
   titoloInSottofondo: (task: { id: string; text: string; description: string | null }, projectId: string) => void;
-  resolveBoardId: (projectId: string, text: unknown, description: unknown) => string;
+  resolveBoardId: (projectId: string, text: unknown, description: unknown, byTitle?: boolean) => string;
   sweepRemoteDelivery: (
     projectId: string, taskId: string, reason: string,
     over?: { cwd?: string | null; landed?: string | null; extra?: Array<string | null | undefined> },
@@ -594,7 +595,10 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         if (bornRestartRefusal) return json({ error: `human_ask: ${bornRestartRefusal}`, code: "unapplicable_field", fields: ["human_ask"] }, 400);
         if (!taskModelIsCurrent(body?.model, opts?.taskModelSnapshot?.() ?? null)) return json(staleTaskModelError(body?.model, opts?.taskModelSnapshot?.() ?? null), 400);
         try {
-          const effectiveProjectId = resolveBoardId(projectId, body?.text, body?.description);
+          // A reminder mirrored by the sync lands on the board of the project its
+          // title names, not on the personal board the sync happens to post to.
+          const byTitle = isReminderSyncSource(resolveCreatedSource(req, body)) && !body?.parentTaskId;
+          const effectiveProjectId = resolveBoardId(projectId, body?.text, body?.description, byTitle);
           // Absent = the board's default machine (see `TaskService.create`);
           // null = this machine on purpose; an id must be a known machine, as on PATCH.
           const bornMachine = body?.machineId === undefined ? undefined
