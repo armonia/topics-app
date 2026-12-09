@@ -108,6 +108,12 @@ pub fn open(path: &str) -> rusqlite::Result<Db> {
     // promesse verso il proprietario (19/11): `owner` = l'ha ricevuta lui, `nudges` = battiti già dati (chat_beat.rs)
     let _ = c.execute("ALTER TABLE promises ADD COLUMN owner INTEGER NOT NULL DEFAULT 0", []);
     let _ = c.execute("ALTER TABLE promises ADD COLUMN nudges INTEGER NOT NULL DEFAULT 0", []);
+    // attesa senza modello: comando che dà lo stato aspettato, ultimo stato visto, ultimo controllo e cambio non ancora detto
+    // all'agente (chat_beat.rs)
+    let _ = c.execute("ALTER TABLE promises ADD COLUMN watch_cmd TEXT", []);
+    let _ = c.execute("ALTER TABLE promises ADD COLUMN watch_state TEXT", []);
+    let _ = c.execute("ALTER TABLE promises ADD COLUMN watch_checked INTEGER NOT NULL DEFAULT 0", []);
+    let _ = c.execute("ALTER TABLE promises ADD COLUMN watch_change TEXT", []);
     let _ = c.execute("ALTER TABLE bg_jobs ADD COLUMN last_step_at INTEGER", []);
     // l'ultima volta che si è letto il passo (anche senza riga): la cadenza lo rilegge ogni ora, ma un passo fermo si
     // ridice solo a intervalli che raddoppiano (`tick::due`), invece di 14 righe uguali al giorno
