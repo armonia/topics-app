@@ -159,6 +159,21 @@ exit 0
 EOS
 chmod 755 /usr/local/bin/ci-job-done.sh
 
+# A sparse checkout (changes, placement) leaves core.sparseCheckout=true in the persistent
+# workspace, and the next full checkout finds the repo without package.json (run 48350765246).
+# Before every job: a sparse workspace is wiped, so the checkout starts from scratch.
+cat > /usr/local/bin/ci-job-start.sh <<'EOS'
+#!/bin/bash
+w="${GITHUB_WORKSPACE:-}"
+[ -n "$w" ] && [ -d "$w/.git" ] || exit 0
+if [ "$(git -C "$w" config --get core.sparseCheckout)" = true ] || [ -f "$w/.git/info/sparse-checkout" ]; then
+  echo "ci-job-start: workspace sparse, lo azzero: $w"
+  find "$w" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
+fi
+exit 0
+EOS
+chmod 755 /usr/local/bin/ci-job-start.sh
+
 cat > /etc/systemd/system/ci-runner@.service <<'EOS'
 [Unit]
 Description=GitHub runner %i of armonia/topics-app
@@ -171,6 +186,7 @@ Slice=ci.slice
 WorkingDirectory=/srv/runner-%i
 Environment=HOME=/srv/rh-%i
 Environment=SHELL=/bin/bash
+Environment=ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/bin/ci-job-start.sh
 Environment=ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/bin/ci-job-done.sh
 ExecStart=/srv/runner-%i/run.sh
 KillMode=control-group
