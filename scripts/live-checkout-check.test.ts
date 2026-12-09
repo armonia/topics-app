@@ -137,6 +137,48 @@ describe("live-checkout-check.sh", () => {
     expect(START_PROD).not.toContain("avvio SOSPESO");
   });
 
+  test("the same alarm repeats at most once an hour, and again after", () => {
+    const dir = live();
+    git(dir, "switch", "-q", "topics/card");
+    const home = join(base, `home-${n++}`);
+    mkdirSync(home);
+    const run = (extra: Record<string, string> = {}) => Bun.spawnSync(["bash", CHECK, dir], { env: gitEnv({ HOME: home, TOPICS_PORT: "9", TOPICS_ALARM_BANNER: "0", ...extra }) });
+    const lines = () => readFileSync(join(home, ".topics", "logs", "live-checkout-refused.log"), "utf8").trim().split("\n").length;
+    run(); run();
+    expect(lines()).toBe(1);
+    run({ ALARM_REPEAT_S: "0" });
+    expect(lines()).toBe(2);
+  });
+
+  test("in fallback mode the live checkout stays the production root (native guard, isolation, periodic alarm)", () => {
+    const dir = live();
+    const guard = join(import.meta.dir, "..", "server", "lib", "live-checkout-branch-guard.ts");
+    const r = Bun.spawnSync(["bun", "-e", `import { PRODUCTION_CHECKOUT_ROOT } from ${JSON.stringify(guard)}; console.log(PRODUCTION_CHECKOUT_ROOT)`], { env: gitEnv({ TOPICS_LIVE_CHECKOUT: dir }) });
+    expect(r.stdout.toString().trim()).toBe(dir);
+    // And that root, off main, is refused with the alarm.
+    git(dir, "switch", "-q", "topics/card");
+    const c = check(dir);
+    expect(c.code).toBe(1);
+    expect(c.log).toContain("production refused");
+  });
+
+  test("the fallback tree moves to a new SHA even when it tracks a path linked in the round before", () => {
+    const dir = live();
+    const home = join(base, `home-${n++}`);
+    mkdirSync(join(home, ".topics"), { recursive: true });
+    const tree = join(base, `fallback-${n++}`);
+    const fb = () => Bun.spawnSync(["bash", join(import.meta.dir, "live-checkout-fallback.sh"), dir], { env: gitEnv({ HOME: home, TOPICS_FALLBACK_TREE: tree }) });
+    const sha = () => new TextDecoder().decode(git(dir, "rev-parse", "HEAD").stdout).trim();
+    writeFileSync(join(dir, "extra.txt"), "untracked in round one\n");
+    writeFileSync(join(home, ".topics", "last-good-sha"), sha());
+    expect(fb().exitCode).toBe(0);
+    git(dir, "add", "extra.txt");
+    git(dir, "commit", "-q", "-m", "track extra");
+    writeFileSync(join(home, ".topics", "last-good-sha"), sha());
+    expect(fb().exitCode).toBe(0);
+    expect(new TextDecoder().decode(git(tree, "rev-parse", "HEAD").stdout).trim()).toBe(sha());
+  });
+
   test("a passing check records the last good SHA", () => {
     const dir = live();
     const home = join(base, `home-${n++}`);
