@@ -17,6 +17,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
+import { gitEnv } from "../../../tests/setup/bun-test-preload";
 import { decide, levelFor, DEFAULT_AUTONOMY, turnTempDir, pathsCreatedBy } from "./permissions";
 
 describe("il livello di autonomia", () => {
@@ -213,7 +214,7 @@ describe("a native agent never moves HEAD of a live checkout (card adb4aa70)", (
   test("refuses `git checkout --detach` in a main working tree, even in yolo", () => {
     const repo = mkdtempSync(join(tmpdir(), "live-co-"));
     try {
-      spawnSync("git", ["init", "-q", repo]);
+      spawnSync("git", ["init", "-q", repo], { env: gitEnv() });
       for (const level of ["yolo", "auto-apply"] as const) {
         const v = decide("bash", { command: `cd ${repo} && git checkout -q --detach HEAD` }, level, { cwd: tmpdir() });
         expect(v.allow).toBe(false);
