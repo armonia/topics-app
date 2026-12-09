@@ -1,10 +1,11 @@
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { WifiOff, DatabaseZap } from 'lucide-react';
-import { SparkLoader } from '../Layout/StreamingIndicator';
+import { DatabaseZap } from 'lucide-react';
+import { ConnectionStatusRow } from './ConnectionStatusRow';
+import { describeConnection, useConnectionProgress } from '@/lib/connectionProgress';
 import { IdentityBlock } from './IdentityBlock';
 import { SystemRow } from './SystemRow';
 import type { SidebarCommands } from './ProfileMenu';
-import { SEGNALE_ATTESA, SEGNALE_GUASTO } from './chromeSignals';
+import { SEGNALE_ATTESA } from './chromeSignals';
 import type { ConnectionStatus } from '@/types';
 import { ROW_INSET } from '@/lib/selectionStyles';
 import { clearBootDegraded, degradedNotice, watchBootDegraded, type BootDegraded } from '@/lib/shell/bootDegraded';
@@ -161,27 +162,10 @@ export function TransportAlarms({ wsStatus, dataNotice, inset, hidden = false }:
         </div>
       )}
 
-      {/* WebSocket connection status, in the same bordered-pill shape as
-          `ProviderLimitNotice` below it: icon + compact label, not a bare dot
-          and a line of text. Offline = red, connecting/reconnecting = amber
-          with a spinning icon (there is real activity to show, unlike the old
-          pulsing dot which pulsed the same way whether retrying or stuck). */}
-      {wsStatus && wsStatus !== 'connected' && (
-        <div className="py-1" style={{ paddingLeft: padLeft, paddingRight: padRight }}>
-          <span
-            data-testid="ws-connection-status"
-            title={tr('statusBar.wsTitle')}
-            className="flex w-full min-w-0 items-center gap-2 rounded-lg border border-app-border bg-app-hover/60 px-2.5 py-1.5"
-          >
-            {wsStatus === 'offline'
-              ? <WifiOff size={15} aria-hidden="true" className={`shrink-0 ${SEGNALE_GUASTO}`} />
-              : <SparkLoader size={15} activity="sync" className={`shrink-0 ${SEGNALE_ATTESA}`} />}
-            <span className={`truncate text-compact font-medium ${wsStatus === 'offline' ? SEGNALE_GUASTO : SEGNALE_ATTESA}`}>
-              {wsStatus === 'connecting' ? 'Connecting…' : wsStatus === 'reconnecting' ? 'Reconnecting…' : 'Offline'}
-            </span>
-          </span>
-        </div>
-      )}
+      {/* The connection alarm, phase by phase (CONNECTION-PROGRESS-01): which
+          step is running, since when, and when the next attempt fires. Same
+          bordered-pill shape as `ProviderLimitNotice` below it. */}
+      <ConnectionRowSlot wsStatus={wsStatus} padLeft={padLeft} padRight={padRight} />
 
       {wsStatus === 'connected' && (providerHold || planNotice) && (
         <div className="py-1" style={{ paddingLeft: padLeft, paddingRight: padRight }}>
@@ -210,6 +194,19 @@ export function TransportAlarms({ wsStatus, dataNotice, inset, hidden = false }:
       )}
 
     </>
+  );
+}
+
+/** The row with its inset, mounted only when there is something to say, so an
+ *  empty padded div never reserves height in the phone band. */
+function ConnectionRowSlot({ wsStatus, padLeft, padRight }: { wsStatus?: ConnectionStatus; padLeft: string | number; padRight: string | number }) {
+  const progress = useConnectionProgress();
+  const resyncing = progress.link === 'connected' && progress.announced && describeConnection(progress, progress.openedAt ?? 0) !== null;
+  if ((!wsStatus || wsStatus === 'connected') && !resyncing) return null;
+  return (
+    <div className="py-1" style={{ paddingLeft: padLeft, paddingRight: padRight }}>
+      <ConnectionStatusRow wsStatus={wsStatus} />
+    </div>
   );
 }
 
