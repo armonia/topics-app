@@ -8,7 +8,8 @@ import { join } from "path";
 import { branchAheadOfMain } from "../services/own-branch";
 import { resolveStateDir } from "../lib/data-dir";
 import { setCloudCapacityReader } from "../providers/claude-cloud/capacity";
-import { cloudConfigDirs, cloudQuotaLeft } from "../providers/claude-cloud/creds";
+import { cachedQuotaReader, createCloudAccountRotation, listSwitcherCloudAccounts } from "../providers/claude-cloud/accounts";
+import { cloudConfigDirs, cloudQuotaLeft, switcherAccountQuota } from "../providers/claude-cloud/creds";
 import { CLAUDE_CLOUD_RUNS, instanceEntryPath } from "../lib/instance-files";
 import { createSwapFreezeLedger, fileLedgerIo, thawLedgerAtBoot } from "../services/swap-freeze-ledger";
 import { createMemoryPressureSignal } from "../services/memory-pressure";
@@ -63,7 +64,7 @@ import { hostname as osHostname } from "node:os";
 import { createNodeClient, readNodeToken } from "../services/node-client";
 import { createNodeBranchPlanter } from "../services/node-branch-plant";
 import { projectPathOfAnyId } from "../lib/project-identity";
-import { CloudApi } from "../providers/claude-cloud/api";
+import { CloudApi, cloudApiIsReal } from "../providers/claude-cloud/api";
 import { credentialsFor } from "../providers/claude-cloud/creds";
 import { recordSystemNotice } from "../attention/system-notices";
 import { createMacBridgeWiring } from "./mac-bridge-wiring";
@@ -444,6 +445,12 @@ export function bootDispatchPrep(scope: AfterRouters1) {
    * Claude Code cloud session, and this server only polls it. The machine row exists only where
    * Claude Code's credentials do, so the picker never offers a cloud nobody can reach.
    */
+  // Every vdm account that can open cloud sessions, in priority order, each with its quota.
+  // Dedicated login folders, or TOPICS_CLAUDE_CLOUD_ROTATION=0, keep the single-login path
+  // (TOPICS_CLAUDE_CLOUD_ACCOUNT then still names it); with no vdm account the order is empty and that path runs too.
+  const cloudRotation = process.env.TOPICS_CLAUDE_CLOUD_ROTATION !== "0" && cloudConfigDirs().length === 0 && cloudApiIsReal()
+    ? createCloudAccountRotation({ accounts: () => listSwitcherCloudAccounts(), quotaOf: cachedQuotaReader(switcherAccountQuota) })
+    : undefined;
   // The Mac bridge, OFF unless TOPICS_MAC_BRIDGE=1: what a cloud card may take from this Mac.
   const macBridge = createMacBridgeWiring({
     stateDir: ctx.STATE_DIR,
@@ -458,6 +465,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   });
   const cloudNode = createCloudNodeClient({
     bridge: macBridge?.cloud,
+    rotation: cloudRotation,
     api: new CloudApi(credentialsFor(process.env.TOPICS_CLAUDE_CLOUD_ACCOUNT || undefined)),
     repoPathOfTask: (taskId) => {
       const projectId = dispatcherSvc.get(taskId)?.task.projectId;
@@ -493,6 +501,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   // What the tray reads on the cloud row: live sessions and, when it is off, why.
   setCloudCapacityReader(() => ({
     liveSessions: cloudNode.liveCount(),
+    accounts: cloudRotation?.rows((a) => cloudNode.liveCountOf(a)) ?? null,
     quotaLeft: cloudQuotaLeft(),
     measuredSlots: cloudNode.slots.slots(),
     slotsReason: cloudNode.slots.snapshot().reason,
