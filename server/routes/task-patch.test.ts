@@ -124,3 +124,12 @@ describe("parseTaskPatch: a restart question never reaches a person", () => {
     expect(parse({ human_ask: "Cancello i dati del cliente?", human_ask_class: "irreversible" }).ok).toBe(true); // allow-italian: agent words
   });
 });
+
+describe("restartAskRefusal: the words decide, the target is outside Topics", () => {
+  test("options on a comment go through the same words", async () => {
+    const { restartAskRefusal } = await import("../../shared/ask-class");
+    expect(restartAskRefusal("Can I restart the daemon?")).toContain("restart-when-idle");
+    expect(restartAskRefusal("Restart the router?")).toBeNull();
+    expect(restartAskRefusal("Delete the customer data?")).toBeNull();
+  });
+});
