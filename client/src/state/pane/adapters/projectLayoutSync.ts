@@ -77,7 +77,7 @@ function isSyncedProjectKey(key: string): boolean {
 /** The device-local-stripped value we actually sync. MUST normalise
  *  identically on the PUT side and the receive side so the last-synced-JSON
  *  echo guard holds. */
-function toSyncValue(state: unknown): Record<string, unknown> | null {
+function toSyncValue(state: unknown): { nonChatPanes: unknown[]; openChatTopicIds: string[] } | null {
   if (!state || typeof state !== 'object') return null;
   const s = state as Record<string, unknown>;
   const rawPanes = Array.isArray(s.nonChatPanes) ? (s.nonChatPanes as unknown[]) : [];
@@ -111,11 +111,51 @@ function applyServerValue(
   ) {
     return;
   }
+  const onUpdate = onUpdateByKey.get(key);
+  if (!onUpdate) {
+    mirrorUnmountedProject(key, value, serverSeq);
+    return;
+  }
   lastAppliedSeqByKey.set(key, serverSeq);
   // Mark as last-synced so the reconcile-triggered local save doesn't bounce an
   // identical value straight back to the server (loop-breaker).
   lastSyncedJsonByKey.set(key, JSON.stringify(toSyncValue(value)));
-  onUpdateByKey.get(key)?.(value);
+  onUpdate(value);
+}
+
+/**
+ * Copy the server's tab identity of a project whose window is NOT mounted into
+ * this device's localStorage record.
+ *
+ * Why: the sidebar decides whether a project row shows by reading every
+ * project's record straight from localStorage (`readProjectPaneEntries`), but
+ * that record used to be refreshed only while the project window was mounted
+ * (only then is an `onUpdate` registered). A project never reopened on one
+ * device kept whatever that device last wrote: the phone held a browser tab
+ * inside `Pictures/Japan` (the server held it too) while the desktop record
+ * was empty, so the phone listed «Japan» and the desktop did not.
+ *
+ * Only the synced fields are replaced; device-local ones (focus) are kept.
+ * A local write still waiting for its PUT wins: it is newer than the frame.
+ */
+function mirrorUnmountedProject(key: string, value: unknown, serverSeq: number): void {
+  if (pendingValues.has(key) || unackedJsonByKey.has(key)) return;
+  const synced = toSyncValue(value);
+  if (!synced) return;
+  lastAppliedSeqByKey.set(key, serverSeq);
+  lastSyncedJsonByKey.set(key, JSON.stringify(synced));
+  let local: Record<string, unknown> = {};
+  try {
+    const raw = localStorage.getItem(key);
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) local = parsed as Record<string, unknown>;
+  } catch { /* unreadable cache: the server value replaces it */ }
+  const next: Record<string, unknown> = { ...local, ...synced };
+  // Focus pointing at a chat that is no longer open would reopen a ghost.
+  if (typeof next.activeChatTopicId === 'string' && !synced.openChatTopicIds.includes(next.activeChatTopicId)) {
+    delete next.activeChatTopicId;
+  }
+  writeLocalRecord(key, next);
 }
 
 function ensureWsWired(): void {
@@ -128,7 +168,6 @@ function ensureWsWired(): void {
         if (
           typeof f.key === 'string' &&
           isSyncedProjectKey(f.key) &&
-          onUpdateByKey.has(f.key) &&
           typeof f.server_seq === 'number'
         ) {
           applyServerValue(f.key, f.value, f.server_seq, f.sourceClientId);
@@ -139,18 +178,19 @@ function ensureWsWired(): void {
         const data = f.data as Record<string, unknown> | undefined;
         const meta = f.meta as Record<string, { server_seq?: number }> | undefined;
         if (!data || !meta) return;
-        for (const key of onUpdateByKey.keys()) {
+        // Every project key, mounted or not: see mirrorUnmountedProject.
+        for (const key of Object.keys(data)) {
+          if (!isSyncedProjectKey(key)) continue;
           const seq = meta[key]?.server_seq;
-          if (key in data && typeof seq === 'number') {
-            applyServerValue(key, data[key], seq, undefined);
-          }
+          if (typeof seq === 'number') applyServerValue(key, data[key], seq, undefined);
         }
         return;
       }
       if (f.type === 'ui-state:patch') {
         const entries = f.entries as Record<string, { data?: unknown; server_seq?: number }> | undefined;
         if (!entries) return;
-        for (const key of onUpdateByKey.keys()) {
+        for (const key of Object.keys(entries)) {
+          if (!isSyncedProjectKey(key)) continue;
           const e = entries[key];
           if (e && typeof e.server_seq === 'number') {
             applyServerValue(key, e.data, e.server_seq, f.sourceClientId);
@@ -535,3 +575,8 @@ export function loadProjectLayout(
 export function unsubscribeProjectLayout(localKey: string): void {
   onUpdateByKey.delete(localKey);
 }
+
+// Wired at load, not at the first project window mount: the sidebar reads every
+// project's record, so the mirror must already listen when the socket's first
+// `ui-state:init` arrives (the socket opens later, from a React effect).
+ensureWsWired();
