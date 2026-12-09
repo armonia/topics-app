@@ -252,10 +252,10 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
   });
 
   test("@covers CHAT-WAIT-01 a 390 il conto del turno in attesa non copre la barra dell'obiettivo", async ({ page, request, chatPage }) => {
-    // Attilio, 09/12 dal telefono: «156k da cache · 159k nuovi · $1.33» era
-    // disegnato SOPRA la barra dell'obiettivo. La striscia di chiusura va a
-    // capo a questa larghezza, e la riga che la ospita era alta 14px fissi:
-    // le righe in più uscivano dal box e finivano sull'obiettivo sotto.
+    // Reported from the phone on 09/12: the token breakdown of the closing
+    // strip was drawn OVER the goal bar. The strip wraps at this width, and
+    // the row holding it had a fixed height: the extra lines left the box and
+    // landed on the goal below.
     test.info().annotations.push({ type: "spec", description: "CHAT-WAIT-01" });
     await page.setViewportSize({ width: 390, height: 844 });
     await request.put(`/api/topics/${topicId}/goal`, {
@@ -293,8 +293,8 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     const bar = page.getByTestId("goal-bar");
     await expect(bar).toBeVisible({ timeout: 10_000 });
     await split.scrollIntoViewIfNeeded();
-    // Il riquadro di OGNI pezzo della striscia, non solo dello scorporo: è la
-    // striscia intera che non deve toccare l'obiettivo.
+    // The box of EVERY piece of the strip, not only the breakdown: the whole
+    // strip must stay clear of the goal.
     const footer = page.getByTestId("message-meta-footer").last();
     const f = (await footer.boundingBox())!;
     const s = (await split.boundingBox())!;
