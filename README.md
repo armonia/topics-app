@@ -100,7 +100,7 @@ much as the first. Same three repositories, same machine:
 | **Topics** | **+0.07 MB** |
 
 Empty, Topics is 164 MB on disk against 1.3 GB for Cursor. Loaded with 22
-projects and ~1000 topics it sits at 440–745 MB.
+projects and ~1000 topics it sits at 619–745 MB.
 
 Method, the runs that contradicted my earlier claims, and what none of this
 proves: **[`bench/README.md`](bench/README.md)**.
