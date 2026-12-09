@@ -15,6 +15,7 @@
  * helper + the open-pane route. Behaviour is a verbatim move — only the route
  * dispatch wrapper changed.
  */
+import type { ChannelRecall } from "../lib/channel-recall";
 import type { ChatTurnScope } from "./chat-turn-scope";
 import { prepareTurnMessages, takeTurnCheckpoint } from "./chat-prepare";
 import { assembleTurnContext } from "./chat-context";
@@ -136,6 +137,8 @@ export interface ChatDeps {
    * them back if it never gets there.
    */
   answerRelay?: Pick<AnswerRelay, "claim" | "takeOwed" | "heard" | "notCarried">;
+  /** Where a channel message came from, so the turn's answer goes back there. */
+  channelRecall?: Pick<ChannelRecall, "register">;
 }
 
 /**
@@ -643,6 +646,15 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       }
       const sessionKey = body.sessionKey;
       turn.sessionKey = sessionKey;
+      // A message from a channel names its place; only a trusted sender may, like `sender`.
+      const recallPlace = body.recall as { platform?: unknown; channel?: unknown; thread?: unknown } | undefined;
+      if (recallPlace && typeof sessionKey === "string" && (senderTrusted || isInternalRequest(req))
+        && typeof recallPlace.platform === "string" && typeof recallPlace.channel === "string") {
+        deps.channelRecall?.register(sessionKey, {
+          platform: recallPlace.platform, channel: recallPlace.channel,
+          thread: typeof recallPlace.thread === "string" ? recallPlace.thread : null,
+        });
+      }
       /**
        * IS THIS TURN THE BOOT RESUMING ITSELF, and for the how-manieth time?
        *
@@ -997,6 +1009,25 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
               idempotencyKey, idempotencySlot, dispatched, dispatchedFor, liveMessageId: live?.messageId, sentByAgent,
             });
             if (steered) return steered;
+          }
+          // DELIVER WHEN IDLE: the sender (a channel bridge) asked for its message to wait for the
+          // turn's end instead of meeting the 409. It neither interrupts the turn nor is lost: it
+          // goes as a turn of its own the moment the session is free (`replayReturnedSteer`).
+          if (body.deliverWhenIdle === true) {
+            const last = messages[messages.length - 1] as { role?: unknown; content?: unknown } | undefined;
+            const text = last?.role === "user" && typeof last.content === "string" ? last.content : "";
+            if (text.trim() && !text.trim().startsWith("/")) {
+              const item: SteerItem = {
+                id: `idle-${crypto.randomUUID()}`, text,
+                meta: {
+                  key: idempotencyKey, dispatched, dispatchedFor, author: authorFor(req) ?? null, into: null,
+                  replay: replayFieldsOf(body, sentByAgent),
+                },
+              };
+              console.log(`[HTTP] POST /api/chat 202 — message held for the end of the turn on ${sessionKey}`);
+              replayReturnedSteer(sessionKey, item);
+              return json({ queued: true, steerId: item.id, code: "queued_until_idle" }, 202);
+            }
           }
           console.log(`[HTTP] POST /api/chat 409 — turno già in volo su ${sessionKey} (messageId ${live?.messageId ?? "-"}, ledger ${ctx.turnLedger?.sourcesOf(sessionKey).join("+") || "-"})`);
           return json(
