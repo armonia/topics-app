@@ -4,7 +4,7 @@
  *
  * Three cases pin the signal: a final answer that says it can be closed shows
  * the button, and the click archives the chat with an Undo toast that restores
- * it; "non chiuderla: ..." shows nothing; and an answer that says it can be
+ * it; "non chiuderla: ..." shows nothing; and an answer that says it can be // allow-italian: quoted agent phrase
  * closed but ends by asking the person something shows nothing either.
  *
  * @covers CHAT-CLOSE-01

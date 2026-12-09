@@ -3,7 +3,7 @@
  *
  * One reading, shared by the client (the "Archive the chat" button under the
  * last answer) and anything else that needs the same verdict. The agent's
- * closing report says either "puoi chiuderla" or "non chiuderla: <what waits>";
+ * closing report says either "puoi chiuderla" or "non chiuderla: <what waits>"; // allow-italian: quoted agent phrase
  * a report that says it can be closed but ends by asking the person something
  * contradicts itself, so it does not count (card 36b16d40).
  */
