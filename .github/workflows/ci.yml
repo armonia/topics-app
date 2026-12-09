@@ -80,6 +80,9 @@ jobs:
           sparse-checkout: scripts/light-placement.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
+          # Own directory: on node-0 (release PRs) the workspace is persistent, and a sparse
+          # checkout in the main one stayed sparse for the next job (09/12: unit found no package.json).
+          path: .placement
 
       - name: Is the permanent-light pool online?
         id: place
@@ -87,7 +90,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RUNNER_ADMIN_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: echo "label=$(bash scripts/light-placement.sh)" >> "$GITHUB_OUTPUT"
+        run: echo "label=$(bash .placement/scripts/light-placement.sh)" >> "$GITHUB_OUTPUT"
 
   # WHICH HEAVY JOBS THIS CHANGE CAN REACH. The rule and the measurements are in
   # scripts/ci-changes.ts; this job only runs it and hands the answer on.
