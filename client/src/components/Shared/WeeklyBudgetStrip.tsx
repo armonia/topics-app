@@ -6,14 +6,16 @@
 import { useState } from 'react';
 import { Gauge } from 'lucide-react';
 import { useT } from '../../hooks/useT';
-import { answerWeeklyBudget, formatPct, useWeeklyBudget } from '../../hooks/useWeeklyBudgets';
+import { answerWeeklyBudget, formatPct, useSessionBudgetPath, useWeeklyBudget } from '../../hooks/useWeeklyBudgets';
 import { CHAT_STRIP } from '../../lib/chatStripStyles';
 
 const BTN = 'rounded px-2 py-1 text-mini font-medium coarse:min-h-11 hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-40';
 
-export function WeeklyBudgetStrip({ projectPath, surface }: { projectPath?: string | null; surface: 'chat' | 'board' }) {
+/** `sessionKey`: the chat's session; a card's chat shows its board's project, wherever it runs. */
+export function WeeklyBudgetStrip({ projectPath, sessionKey, surface }: { projectPath?: string | null; sessionKey?: string | null; surface: 'chat' | 'board' }) {
   const tr = useT();
-  const row = useWeeklyBudget(projectPath);
+  const sessionPath = useSessionBudgetPath(sessionKey);
+  const row = useWeeklyBudget(sessionPath ?? projectPath);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<'failed' | 'passed' | 'left' | null>(null);
   if (!row || !row.over || note === 'left') return null;

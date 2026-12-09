@@ -477,3 +477,26 @@ async fn a_done_line_behind_the_discord_mention_closes_the_promises_before_it() 
     assert!(!promises::is_closure("<@921> Non l'ho ancora fatto"), "la menzione non scavalca il no");
     h.done();
 }
+
+/// Bar of the card: a watched wait with no state change for 60 minutes costs 0 model turns, and the change costs exactly 1.
+#[tokio::test]
+async fn a_watched_wait_costs_no_model_turn_until_its_state_changes() {
+    let h = H::new("attesa");
+    h.turn_at("1", "done", &owner(), day() - 5 * MIN);
+    let id = h.promise("1", PROMISE, day());
+    let state = h.dir.join("state");
+    std::fs::write(&state, "open").unwrap();
+    assert!(promises::set_watch(&h.db, id, &format!("cat '{}'", state.display())));
+    for m in (1..=60).step_by(3) {
+        h.tick(day() + m * MIN).await;
+    }
+    assert!(h.calls().is_empty(), "no change in 60 minutes, no turn: {:?}", h.calls());
+    std::fs::write(&state, "merged").unwrap();
+    for m in [61, 67, 68, 75, 90] {
+        h.tick(day() + m * MIN).await;
+    }
+    let calls = h.calls();
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert!(calls[0].contains("merged") && calls[0].contains("è cambiato"), "{}", calls[0]);
+    h.done();
+}
