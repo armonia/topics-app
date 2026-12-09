@@ -42,7 +42,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, extname, join, normalize, resolve } from "node:path";
-import { SUITE_ROOTS, enumerateTestFiles } from "./test-unit-shards.ts";
+import { SUITE_ROOTS, enumerateTestFiles, partitionShards, loadDurations } from "./test-unit-shards.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
 
@@ -291,7 +291,25 @@ async function runShards(tests: string[], listOnly: boolean): Promise<number> {
     return 0;
   }
   const budget = process.argv.slice(2).filter((a) => a.startsWith("--budget="));
-  const proc = Bun.spawn(shardsArgv([...budget, ...tests], process.env), { cwd: REPO_ROOT, stdout: "inherit", stderr: "inherit", stdin: "inherit" });
+  // CI SPLITS THE RUN OVER N JOBS (`TOPICS_UNIT_SHARD_INDEX/TOTAL`). An empty
+  // list means the whole suite: the runner below splits it itself, so the env
+  // goes through. A list is split HERE, and the env is dropped for the child,
+  // or it would split this shard's share again and run a quarter of it.
+  const index = Number(process.env.TOPICS_UNIT_SHARD_INDEX);
+  const total = Number(process.env.TOPICS_UNIT_SHARD_TOTAL);
+  const isShard = Number.isInteger(index) && Number.isInteger(total) && total > 0 && index >= 0 && index < total;
+  let env: Record<string, string | undefined> = process.env;
+  let shardTests = tests;
+  if (isShard && tests.length > 0) {
+    shardTests = partitionShards(tests, total, loadDurations())[index]!;
+    // Nothing of the diff landed here: green at once, never the whole suite.
+    if (shardTests.length === 0) {
+      console.log(`test-touched: shard ${index + 1}/${total} has no file of this diff`);
+      return 0;
+    }
+    env = { ...process.env, TOPICS_UNIT_SHARD_INDEX: undefined, TOPICS_UNIT_SHARD_TOTAL: undefined };
+  }
+  const proc = Bun.spawn(shardsArgv([...budget, ...shardTests], env), { cwd: REPO_ROOT, stdout: "inherit", stderr: "inherit", stdin: "inherit", env });
   return await proc.exited;
 }
 

@@ -41,6 +41,8 @@ interface FakeCall {
   timeSlack: string | null;
   runId: string | null;
   gateMaxRunMs: string | null;
+  shardIndex: string | null;
+  shardTotal: string | null;
   tmpdirOwned: string | null;
   stdoutIsFile: boolean;
   stdoutIsPipe: boolean;
@@ -56,6 +58,7 @@ interface RunResult {
 }
 
 function runRunner(options: {
+  shard?: { index: number; total: number };
   files?: string[];
   extraArgs?: string[];
   ci?: string;
@@ -101,6 +104,7 @@ const record = {
   ci: process.env.CI ?? null, gateHeld: process.env.TOPICS_GATE_HELD ?? null, gateSlotDir: process.env.TOPICS_GATE_SLOT_DIR ?? null,
   timeSlack: process.env.TOPICS_TEST_TIME_SLACK ?? null, runId: process.env.TOPICS_TEST_RUN_ID ?? null,
   gateMaxRunMs: process.env.TOPICS_GATE_MAX_RUN_MS ?? null,
+  shardIndex: process.env.TOPICS_UNIT_SHARD_INDEX ?? null, shardTotal: process.env.TOPICS_UNIT_SHARD_TOTAL ?? null,
   stdoutIsFile: stat1.isFile(), stdoutIsPipe: stat1.isFIFO() || stat1.isSocket(),
   start, end: Date.now(),
 };
@@ -113,6 +117,13 @@ if (isRed) process.exit(7);
   const env = { ...process.env } as Record<string, string | undefined>;
   delete env.CI;
   delete env.TOPICS_UNIT_SHARDS;
+  // CI runs this very file inside a shard job: its split must not reach the runner under test.
+  delete env.TOPICS_UNIT_SHARD_INDEX;
+  delete env.TOPICS_UNIT_SHARD_TOTAL;
+  if (options.shard !== undefined) {
+    env.TOPICS_UNIT_SHARD_INDEX = String(options.shard.index);
+    env.TOPICS_UNIT_SHARD_TOTAL = String(options.shard.total);
+  }
   delete env.TOPICS_TEST_TIMEOUT_MS;
   // Live state the parent holds on purpose: none of it may reach the child.
   env.DATA_DIR = "/tmp/should-not-reach-child";
@@ -288,6 +299,18 @@ describe("unit shards CLI", () => {
     for (const call of result.calls) {
       expect(existsSync(call.tmpdir!), `scratch directory ${call.tmpdir} still exists`).toBe(false);
     }
+  });
+
+  test("a CI shard runs its share, and its split never reaches the files it runs", () => {
+    const shares = [0, 1].map((index) => runRunner({ files: ALL_FILES, shard: { index, total: 2 } }));
+    for (const share of shares) {
+      expect(share.code).toBe(0);
+      for (const call of share.calls) {
+        expect(call.shardIndex).toBeNull();
+        expect(call.shardTotal).toBeNull();
+      }
+    }
+    expect(shares.flatMap((s) => s.calls.map((c) => c.file)).sort()).toEqual([...ALL_FILES].sort());
   });
 
   test("--list prints the plan without launching any worker", () => {
