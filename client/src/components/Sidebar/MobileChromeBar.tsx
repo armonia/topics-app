@@ -265,7 +265,10 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
     return () => radice.style.setProperty(MOBILE_CHROME_H_VAR, '0px');
   }, [attivo, forme]);
 
-  if (!attivo) return null;
+  // Keyboard open: the row steps aside, the load dot does not. It is the one
+  // reader of the load sample and the `connection-status` handle, so it stays
+  // mounted (hidden) until the row comes back.
+  if (!attivo) return isMobile ? <span className="hidden"><TopicsLoadDot alarm={loadAlarm} /></span> : null;
 
   // Prima della prima misura non si inventa una curva: raggio standard e
   // nessuna alzata, cioè la fila dritta di uno schermo squadrato.
