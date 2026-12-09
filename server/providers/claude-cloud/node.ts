@@ -4,6 +4,7 @@
 // plants the delivered branch, moves the card to review, requeues it after a restart.
 // This file translates the four NodeDeps calls into those of the sessions API.
 
+import type { CloudAccountRotation } from "./accounts";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -174,6 +175,8 @@ export interface CloudNodeDeps {
   slotsHoldMs?: number;
   /** The Mac bridge, absent while it is off (the default). */
   bridge?: CloudBridge;
+  /** All the vdm accounts, in priority order: a launch tries them in turn (`accounts.ts`). Absent = the one login. */
+  rotation?: CloudAccountRotation;
 }
 
 interface CloudRun {
@@ -438,6 +441,32 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
     } finally { envAskedAt = now(); }
   }
 
+  /**
+   * With several accounts the node is ready when ANY of them has an active environment: the
+   * Keychain login alone answering 401/403 took the whole node offline (07/12/2026). Returns
+   * false when there is no rotation, so the single-login path asks instead.
+   */
+  async function rotationEnvironment(): Promise<boolean> {
+    const candidates = deps.rotation?.order() ?? [];
+    if (candidates.length === 0) return false;
+    let reason = "nessun account cloud ha un ambiente attivo";
+    try {
+      for (const account of candidates) {
+        try {
+          await deps.api.defaultEnvironmentId(account);
+          envReady = { ok: true, reason: "", account };
+          return true;
+        } catch (err) {
+          if (!(err instanceof CloudSetupError)) return true; // the network, not an answer: keep the last one
+          reason = err.message;
+          deps.rotation!.block(account, "refused", err.message);
+        }
+      }
+      envReady = { ok: false, reason, account: null };
+      return true;
+    } finally { envAskedAt = now(); }
+  }
+
   /** Words for a person: the repository the account cannot reach, and what to do. */
   function repoRefusedMessage(slug: string, account: string | null): string {
     return `L'app GitHub di Claude non ha accesso al repository ${slug}${account ? ` per l'account ${account}` : ""}: ` +
@@ -469,6 +498,8 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
   return {
     /** Sessions this server started that are not finished: what the tray counts as live. */
     liveCount(): number { return [...runs.values()].filter((r) => !r.done && !r.finished && !r.refused).length; },
+    /** Live sessions per launching account (the cloud row's per-account line). */
+    liveCountOf(account: string): number { return [...runs.values()].filter((r) => !r.done && !r.finished && !r.refused && r.account === account).length; },
     /** The last definite answer on the account's cloud environment: `null` = none yet. */
     environmentReady(): { ok: boolean; reason: string } | null {
       return envReady ? { ok: envReady.ok, reason: envReady.reason } : null;
@@ -486,8 +517,10 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
     probeEnvironment(everyMs = 5 * 60_000): Promise<void> {
       if (envAsking) return envAsking;
       envAsking = (async () => {
-        await refreshAccount().catch(() => {});
+        // With a rotation the answer belongs to the account that gave it, not to the Keychain login.
+        if (!deps.rotation?.order().length) await refreshAccount().catch(() => {});
         if (now() - envAskedAt < everyMs) return;
+        if (await rotationEnvironment()) return;
         await environmentId().catch(() => {});
       })().finally(() => { envAsking = null; });
       return envAsking;
@@ -509,16 +542,12 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
         runs.set(sid, { ...newRun({ taskId: body.originTaskId, originUrl: body.originUrl, branch: "" }), refused: `il cloud di Claude clona solo da GitHub, e l'origin di questo progetto è ${body.originUrl}` });
         return { runId: sid };
       }
-      // The account first: without an active environment nothing can start, and the error is a
-      // `CloudSetupError` the lane parks the card with, not a silent node it retries for half an hour.
-      const { id: environment, account: launchAccount } = await environmentId();
       // A card that already has a branch starts from it, not from main: started from main, the
       // delivery lacked that branch's commits and conflicted with them at the land (df5fd8c5).
       const revision = body.baseBranch?.trim() || await defaultBranch(body.originUrl);
       const branch = `claude/card-${body.originTaskId.slice(0, 8)}-${crypto.randomUUID().slice(0, 4)}`;
       const bridged = deps.bridge?.launch(body) ?? { section: "", notes: [] };
-      let sid: string;
-      try { sid = await deps.api.createSession({
+      const session = (environment: string) => ({
         title: body.text.slice(0, 60),
         prompt: prompt(body, branch, revision, bridged.section),
         source: { repo: slug ?? body.originUrl, revision },
@@ -527,7 +556,43 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
         model: cloudModelFor(body.model),
         effort: body.effort ?? undefined,
         environmentId: environment,
-      }, launchAccount ?? undefined); } catch (err) {
+      });
+      // Several accounts: the best one with quota, linked to GitHub and not just refused; each refusal
+      // moves to the next. Only when every account refused does the card see an error.
+      const candidates = deps.rotation?.order() ?? [];
+      if (candidates.length > 0) {
+        let last: unknown = null;
+        for (const account of candidates) {
+          try {
+            const env = await deps.api.defaultEnvironmentId(account);
+            const id = await deps.api.createSession(session(env.id), account);
+            const p: PersistedRun = { taskId: body.originTaskId, originUrl: body.originUrl, branch, account };
+            const fresh = newRun(p);
+            fresh.bridgeNotes = bridged.notes.map((content, i) => note(`bridge-pack-${id}-${i}`, content));
+            runs.set(id, fresh);
+            persist(id, p);
+            return { runId: id };
+          } catch (err) {
+            last = err;
+            const why = err instanceof Error ? err.message : String(err);
+            if (err instanceof CloudRepoAccessError) deps.rotation!.block(account, "github", why);
+            else if (isQuotaRefusal(err)) deps.rotation!.block(account, "quota", why);
+            else if (err instanceof CloudSetupError) deps.rotation!.block(account, "refused", why);
+            else throw err; // a network error is not the account's answer
+          }
+        }
+        if (isQuotaRefusal(last) || last instanceof CloudRepoAccessError || last instanceof CloudSetupError) {
+          const why = last instanceof Error ? last.message : String(last);
+          if (isQuotaRefusal(last)) cloudSlots.quotaRefused(why);
+          throw new CloudQuotaError(`nessun account cloud accetta l'avvio adesso (${why.slice(0, 120)})`); // allow-italian: the text a person reads
+        }
+        throw last;
+      }
+      // The account first: without an active environment nothing can start, and the error is a
+      // `CloudSetupError` the lane parks the card with, not a silent node it retries for half an hour.
+      const { id: environment, account: launchAccount } = await environmentId();
+      let sid: string;
+      try { sid = await deps.api.createSession(session(environment), launchAccount ?? undefined); } catch (err) {
         if (err instanceof CloudRepoAccessError && slug) {
           const account = err.account ?? currentAccount;
           syncAccount(account);
