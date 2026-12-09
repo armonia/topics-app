@@ -191,8 +191,20 @@ export function pickOverflowMachine(
     if (cloud) return cloud;
   }
   return online.find((m) => m.kind === "node")
-    ?? machines.find((m) => m.kind === "node" && !m.online && m.wakeable && !opts.wakeBlocked?.(m.id) && room(m) && !machineLacksModel(m, opts.model))
     ?? null;
+}
+
+/**
+ * The sleeping node worth a wake probe, or `null`. Waking and assigning are separate: a sleeping
+ * node is never a target (`pickOverflowMachine`), the card waits and the node is only woken,
+ * at the pace of `wakeProbe`; the card goes there once the node beats.
+ */
+export function pickNodeToWake(
+  machines: readonly OverflowMachine[],
+  opts: Pick<OverflowChoice, "model" | "load"> & { due: (machineId: string) => boolean },
+): OverflowMachine | null {
+  return machines.find((m) => m.kind === "node" && !m.online && m.wakeable && opts.due(m.id)
+    && opts.load(m.id) < effectiveSlots(m, opts.load(m.id)) && !machineLacksModel(m, opts.model)) ?? null;
 }
 
 /**
@@ -384,6 +396,8 @@ export interface OverflowMachineRow {
   capabilities?: MachineCapabilities | null;
   /** The OS column of the row (`darwin`, `linux`, `win32`), the fallback when nothing was reported. */
   platform?: string | null;
+  /** ISO time of the node's last heartbeat; absent or unreadable = never seen. */
+  lastHeartbeatAt?: string | null;
 }
 
 /** The note on a node's line when it reported no free RAM. */

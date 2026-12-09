@@ -6153,6 +6153,23 @@ dire come andare oltre: un `timeout` più alto fino al massimo, oppure
 - **WHEN** viene ucciso
 - **THEN** il risultato contiene `[comando ucciso dopo`, `timeout` e `run_command`
 
+### Requirement: CHAT-NTOOL-08 — Il `bash` nativo rifiuta pkill/pgrep/killall con opzioni dopo il pattern
+
+Il `bash` nativo SHALL rifiutare, a ogni livello di permessi, un `pkill`,
+`pgrep` o `killall` con opzioni dopo il pattern (`pkill -f foo -P 1`), perché
+quelle forme colpiscono processi altrui. La forma con le opzioni prima
+(`pkill -P 1 -f foo`) SHALL restare ammessa.
+
+#### Scenario: opzioni dopo il pattern
+- **GIVEN** il comando `pkill -f foo -P 1`
+- **WHEN** `decide("bash", …)` lo valuta
+- **THEN** è rifiutato
+
+#### Scenario: opzioni prima del pattern
+- **GIVEN** il comando `pkill -P 1 -f foo`
+- **WHEN** `decide("bash", …)` lo valuta
+- **THEN** è ammesso
+
 ### Requirement: CHAT-TOOL-08 — La riga di un comando in corso mostra le sue ultime 8 righe
 
 Una riga `shell` con stato `pending` o `running`, il cui `detail` tipizzato non

@@ -3,7 +3,7 @@
  *
  * Found 27/11 while re-shooting the phone for round 3 of tabs and sidebar:
  * with the page just loaded and nothing scrolled, «Automazioni» already sat
- * under «Topics», behind the veil (`.mobile-top-veil`, 86% tint + blur). On
+ * under «Topics», behind the veil (`.mobile-top-veil`, the chrome colour in full). On
  * WebKit the name read through it next to the title, on Chromium it was a
  * blurred smudge in the same place. The veil is for rows that scroll UNDER
  * the title; the first row at rest belongs below it, the way a native list
@@ -56,7 +56,6 @@ async function measure(page: Page) {
     const rows = Array.from(scroller.querySelectorAll<HTMLElement>('[role="treeitem"]')).filter(shown);
     const first = rows.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0];
     return {
-      compact: header.getAttribute("data-compact"),
       headerTop: hr.top,
       headerBottom: hr.bottom,
       inkBottom: Math.max(...Array.from(header.querySelectorAll("button")).filter(shown).map((b) => b.getBoundingClientRect().bottom)),
@@ -117,7 +116,6 @@ test.describe("the phone column at rest", () => {
       }
 
       expect(m.scrollTop, "the list is at rest").toBe(0);
-      expect(m.compact, "at rest the title row is the compact one").toBe("true");
       expect(Math.round(m.headerBottom - m.headerTop), "compact title row").toBe(MOBILE_SIDEBAR_HEADER_H_COMPACT);
       expect(Math.round(m.headerTop), "the title row sits right past the safe area").toBe(notch);
       expect(m.firstTop, "a first row in the list").not.toBeNull();
