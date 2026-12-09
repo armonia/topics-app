@@ -236,7 +236,28 @@ export function dropVanishedProjectPanes(payload: unknown, key?: string): unknow
     }
     return o;
   };
-  return rewrite(payload);
+  // Close markers are NOT remapped: a tombstone on the old id renamed onto the
+  // real id would close the real project on every client.
+  const src = payload as Record<string, unknown>;
+  const out = rewrite(payload) as Record<string, unknown>;
+  for (const k of ["tombstones", "tombstoneSeqs"]) {
+    const v = src[k];
+    if (v && typeof v === "object" && !Array.isArray(v)) out[k] = { ...(v as Record<string, unknown>) };
+  }
+  // The old id must also be CLOSED, not just renamed. Clients merge by union:
+  // a client still holding the old pane sees the server snapshot without it,
+  // keeps it as local-only and pushes it back, the server remaps it again, and
+  // the two never converge (the desktop sidebar showed `Projects/trading-lab`
+  // next to `Projects/Personale/trading-lab`, which the phone never had). A
+  // legacy tombstone (bare timestamp, no seq) always wins the client merge.
+  const tombstones = out.tombstones;
+  if (tombstones && typeof tombstones === "object" && !Array.isArray(tombstones)) {
+    const now = Date.now();
+    for (const oldId of idMap.keys()) {
+      if (oldId.startsWith(PREFIX)) (tombstones as Record<string, unknown>)[oldId] = now;
+    }
+  }
+  return out;
 }
 
 export function stripDeviceLocalFields(payload: unknown, key?: string): unknown {
