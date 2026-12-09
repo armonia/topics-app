@@ -491,6 +491,10 @@ export function paneReducer(state: PaneState, action: PaneAction): void {
       // — retracted after the marker merges below, so the dead marker neither
       // survives locally nor rides our next PUT back to the peers.
       const staleMarkerIds: string[] = [];
+      // Set when the merged result holds shared state the incoming snapshot
+      // lacks (a local-only pane kept by the union, or an incoming pane our
+      // tombstone stripped). See the localSeq bump at the end of this case.
+      let reconcileOwed = false;
       {
         const incomingIds = new Set(Object.keys(clean.panes ?? {}));
         for (const [id, pane] of Object.entries(state.panes)) {
@@ -675,6 +679,9 @@ export function paneReducer(state: PaneState, action: PaneAction): void {
               continue;
             }
             delete state.panes[id];
+            // The incoming snapshot still lists a pane this client closed:
+            // the server is behind us, so we owe it our close.
+            reconcileOwed = true;
           }
           for (const [gid, group] of Object.entries(state.groups)) {
             const kept = group.paneIds.filter((id) => !tombstonedIds.has(id));
@@ -766,6 +773,14 @@ export function paneReducer(state: PaneState, action: PaneAction): void {
       // future hydrates; lastSeq keeps the local dispatch counter ahead of
       // everything the store has seen so outbound PUTs stay fresh (store.ts
       // clamps `_seq` to this after the reducer returns).
+      // Push the union back. A hydrate never moves `localSeq` (store.ts), so
+      // without this the merged state stayed on this device only: a peer's
+      // stale PUT dropped our just-opened project, we kept it locally, and the
+      // server (and every other device) never saw it again until some
+      // unrelated local edit happened. That is how the desktop app and the PWA
+      // ended up with different sidebars. Converges: the peer that receives
+      // our push already holds everything in it, so it owes nothing back.
+      if (reconcileOwed || Object.keys(localKeptPanes).length > 0) state.localSeq += 1;
       state.lastServerSeq = Math.max(state.lastServerSeq, clean.server_seq);
       if (typeof clean.lastSeq === 'number') {
         state.lastSeq = Math.max(state.lastSeq, clean.lastSeq);

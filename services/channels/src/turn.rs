@@ -728,6 +728,12 @@ pub fn send_reminder() -> &'static str {
     crate::texts::rule("send-reminder", SEND_REMINDER_DEFAULT)
 }
 
+/// The extra round when a final text was stopped for naming private-life terms (never says which).
+const PRIVATE_TERMS_REMINDER: &str = "Il tuo messaggio nominava dettagli della vita privata del proprietario e non è partito. Riscrivilo senza quei riferimenti e mandalo con `jc s`; se non serve rispondere, rispondi esattamente NO_REPLY.";
+fn private_terms_reminder() -> &'static str {
+    crate::texts::rule("private-terms-reminder", PRIVATE_TERMS_REMINDER)
+}
+
 /// Il turno ha già scritto in questa chat con `invia`.
 fn sent_by_turn(db: &Db, id: i64, channel: &str, chat: &str) -> bool {
     db.lock().unwrap()
@@ -1734,7 +1740,9 @@ impl TurnQueue {
         if a.stage <= 1 {
             // il giro del proprietario l'ha deciso la fine del turno, che l'ha scritto nel registro: qui non si ricalcola
             // (il lavoro fatto non si sa più dopo un riavvio)
-            if a.ask_again && noted(&self.db, "proprietario_senza_risposta", r.id) {
+            if a.ask_again && noted(&self.db, "termine_privato_finale", r.id) {
+                let _ = self.follow_up(r, private_terms_reminder()).await;
+            } else if a.ask_again && noted(&self.db, "proprietario_senza_risposta", r.id) {
                 self.ask_owner_again(r).await;
             } else if a.ask_again {
                 self.ask_guest_again(r, &a.text).await;
@@ -2391,6 +2399,13 @@ impl TurnQueue {
         }
         let mut streamed = false;
         let mut ask_again = false;
+        // a final text that names a private term never reaches a group: the turn gets one more round to rephrase
+        let private_hit = deliver && crate::outbox::private_term_hit(&self.db, &r.channel, &r.chat, &text).is_some();
+        if private_hit {
+            deliver = false;
+            note(&self.db, "termine_privato_finale", &format!("turno:{} testo fermato", r.id));
+            ask_again = r.meta.retry == 0 && !failed;
+        }
         // il messaggio cresciuto in streaming diventa la risposta finale, se ci sta e la modifica riesce (WhatsApp la
         // permette solo nei primi 15 minuti); altrimenti si toglie e la risposta parte come messaggio nuovo
         if let Some(h) = &progress {

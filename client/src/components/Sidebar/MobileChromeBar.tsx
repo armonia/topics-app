@@ -3,7 +3,7 @@ import { Kanban, LayoutGrid, List, Search, User, type LucideIcon } from 'lucide-
 import { getPaneConfig } from '@/state/pane/adapters/paneConfig';
 import { useMobile } from '@/hooks/useMobile';
 import { formaFila, raggioSchermo, type FormaScatola } from '@/lib/safeAreaArc';
-import { BAR_LABEL_TOP, RAISED_CONTROL, SIDEBAR_ACTIVE } from '@/lib/selectionStyles';
+import { BAR_LABEL_TOP, RAISED_CONTROL } from '@/lib/selectionStyles';
 import { STATUS_ICON } from '@/lib/statusVisual';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
 import { useT } from '@/hooks/useT';
@@ -76,11 +76,10 @@ import { SEGNALE_ATTESA } from './chromeSignals';
  * in flow would lift it by half a word. To leave it room without a band too
  * (square screen) the slab never goes below `MIN_HEIGHT`.
  *
- * ── LA FILA ARRIVA AL BORDO DEL TELEFONO, E NE SEGUE LA CURVA ──────────────
- * Il primo e l'ultimo tasto hanno il bordo esterno SUL bordo dello schermo:
- * niente rientro, solo la fascia di sicurezza quando c'è (in orizzontale, il
- * notch). Ci arrivano perché il loro angolo basso esterno è tondo e concentrico
- * a quello del vetro.
+ * ── LA FILA SEGUE LA CURVA DEL TELEFONO ───────────────────────────────────
+ * Il primo e l'ultimo tasto stanno a un PASSO dal bordo, come fra loro (dal
+ * 08/12; prima stavano a filo), e il loro angolo basso esterno è tondo e
+ * concentrico a quello del vetro.
  * On a portrait iPhone (slab 78×73, radius 55) the concentric radius fits
  * whole and no button has to rise: all five have the SAME height and the same
  * bottom edge, and the curve lives in the corner radius, not in a step (asked
@@ -92,7 +91,7 @@ import { SEGNALE_ATTESA } from './chromeSignals';
  * nessun ramo dedicato.
  *
  * ── E RIEMPIONO TUTTA LA LARGHEZZA ─────────────────────────────────────────
- * Cinque tasti `flex-1`, sei pixel fra l'uno e l'altro e nient'altro. Prima
+ * Cinque tasti `flex-1`, sei pixel fra l'uno e l'altro e ai due lati. Prima
  * erano quattro scatole da 64 minimi spinte agli angoli da uno `justify-
  * between`: fra una e l'altra restavano trenta pixel di barra che sembravano
  * premibili e non lo erano, ed è il modo più comune di sbagliare il bersaglio
@@ -113,8 +112,8 @@ import { SEGNALE_ATTESA } from './chromeSignals';
 /** L'altezza pubblicata: la leggono la radice dell'app e il cassetto. */
 export const MOBILE_CHROME_H_VAR = '--mobile-chrome-h';
 
-/** Il passo fra un tasto e il suo vicino. È l'unico spazio orizzontale della
- *  fila: ai lati non ce n'è, perché il primo e l'ultimo stanno A FILO. */
+/** Il passo fra un tasto e il suo vicino, e fra i due estremi e il bordo
+ *  dello schermo: un numero solo per tutta l'aria orizzontale della fila. */
 const PASSO = 6;
 /** Aria sopra le scatole, dentro la barra. */
 const SOPRA = 6;
@@ -187,7 +186,10 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
   // now covers instead of floating above. It is also what the arc is given as
   // the box height, so the outer corner can be as round as the glass is: half
   // of 78 leaves room for the concentric radius, half of 44 did not.
-  const buttonHeight = Math.max(MIN_HEIGHT, ALTEZZA + Math.max(0, safeAreaInsets.bottom));
+  // The band the row takes: the 44 plus the safe-area strip. The slab inside it
+  // stands one PASSO off the bottom edge (08/12: the same air below as at the
+  // sides and between), so the band never goes below the slab's minimum plus it.
+  const buttonHeight = Math.max(MIN_HEIGHT + PASSO, ALTEZZA + Math.max(0, safeAreaInsets.bottom));
 
   // Le alzate si ricalcolano quando cambia la LARGHEZZA (rotazione, finestra
   // ridimensionata) o la fascia inferiore. Si leggono i rettangoli veri e non
@@ -210,12 +212,12 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
       larghezza: largo,
       scatole,
       raggio,
-      // NO FLOOR. A slab goes down to the bottom edge of the screen and the
-      // only thing that lifts it is the arc, where the arc actually bites: that
-      // is the whole difference between "the buttons drift towards the safe
-      // area" and "the buttons fill the bar".
-      pavimento: 0,
-      altezza: buttonHeight,
+      // ONE STEP OFF THE BOTTOM EDGE (08/12), as off the sides and between two
+      // buttons: with the same inset on both axes the outer corner is truly
+      // concentric with the glass. The floor is a minimum, so the arc still
+      // lifts a slab further only where it bites harder than that.
+      pavimento: PASSO,
+      altezza: buttonHeight - PASSO,
       standard: RADIUS_STANDARD,
     });
     setForme((prec) => (
@@ -262,7 +264,7 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
 
   // Prima della prima misura non si inventa una curva: raggio standard e
   // nessuna alzata, cioè la fila dritta di uno schermo squadrato.
-  const forma = (i: number): FormaScatola => forme[i] ?? { alzata: 0, curvatura: RADIUS_STANDARD, lato: null };
+  const forma = (i: number): FormaScatola => forme[i] ?? { alzata: PASSO, curvatura: RADIUS_STANDARD, lato: null };
 
   return (
     <div
@@ -283,11 +285,13 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
       className="fixed bottom-0 left-0 right-0 flex"
       style={{
         zIndex: 60,
-        // A FILO. Nessun rientro scelto a mano: resta solo la fascia di
-        // sicurezza dichiarata dal sistema, che in verticale è zero e in
-        // orizzontale è il notch — l'unico posto dove il vetro davvero manca.
-        paddingLeft: 'var(--sal)',
-        paddingRight: 'var(--sar)',
+        // ONE STEP FROM THE EDGE, the same as between the buttons (asked on
+        // 08/12: the edge gap must equal the gap between buttons). In
+        // landscape the notch band wins when wider.
+        // The arc reads the real boxes (`misura`), so the outer corner stays
+        // concentric with the glass at this inset too.
+        paddingLeft: `max(var(--sal), ${PASSO}px)`,
+        paddingRight: `max(var(--sar), ${PASSO}px)`,
         paddingTop: SOPRA,
         gap: `${PASSO}px`,
         height: `${Math.round(SOPRA + buttonHeight)}px`,
@@ -459,8 +463,12 @@ function BottoneFila({ etichetta, onClick, children, attivo, testId, titolo, for
   // No `disabled`: every door of the row answers (A5 took the last dead one —
   // «In attesa» at zero opens the Inbox's Now). MOBILE-CHROME-06 still
   // measures the ground of every door at rest.
+  // The pressed door keeps the OPAQUE ground of the others and darkens it with
+  // a tint layered on top (`.raised-control-pressed`, index.css).
+  // The sidebar's active tint alone is 5% black over nothing: the Board's cards
+  // scrolling under the bar read straight through the «Tab» door.
   const tone = attivo
-    ? `${SIDEBAR_ACTIVE} text-primary`
+    ? `${RAISED_CONTROL} raised-control-pressed text-primary`
     : `${RAISED_CONTROL} text-app-text`;
   return (
     <button

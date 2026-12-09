@@ -64,10 +64,29 @@ preview_copies() {  # giorni
   done
 }
 runner_dirs() { ls -d /srv/*runner* /srv/runner-* 2>/dev/null | sort -u; }
-playwright_old() {  # tiene l'ultima versione di ogni browser per cartella
+# 07/12: tenere solo l'ultima revisione toglieva i browser di Playwright 1.64.1 (chromium-1248, webkit-2370) mentre le copie
+# offload di Zeno li usavano: 1.65 ne ha di piu' nuovi, e i test di zeno-api fallivano con «Executable doesn't exist» 15 minuti
+# dopo l'install. Qui la stessa regola del GC di Playwright: una revisione resta finche' un pacchetto installato (link vivo in
+# .links, cartella col suo browsers.json) la chiede; le copie ferme le toglie offload_copies, e i loro browser escono al giro dopo.
+playwright_used() {  # cartelle dei browser chieste dai pacchetti Playwright ancora presenti
+  python3 - "$1" <<'PY' 2>/dev/null
+import json, os, sys
+pw = sys.argv[1]; links = os.path.join(pw, ".links")
+for f in (os.listdir(links) if os.path.isdir(links) else []):
+    try:
+        t = open(os.path.join(links, f)).read().strip()
+        for b in json.load(open(os.path.join(t, "browsers.json")))["browsers"]:
+            for r in {b["revision"], *(b.get("revisionOverrides") or {}).values()}:
+                print(os.path.join(pw, b["name"].replace("-", "_") + "-" + r))
+    except Exception:
+        pass
+PY
+}
+playwright_old() {  # tiene l'ultima versione di ogni browser per cartella, e ogni revisione ancora chiesta da un pacchetto
   for pw in /srv/*/.cache/ms-playwright /home/*/.cache/ms-playwright /root/.cache/ms-playwright; do [ -d "$pw" ] || continue
+    local used; used=$(playwright_used "$pw")
     for fam in $(ls "$pw" | sed -n 's/-[0-9]*$//p' | sort -u); do
-      while read -r d; do drop playwright "$d"; done < <(ls -d "$pw/$fam"-[0-9]* 2>/dev/null | sort -V | head -n -1)
+      while read -r d; do printf '%s\n' "$used" | grep -qxF -- "$d" || drop playwright "$d"; done < <(ls -d "$pw/$fam"-[0-9]* 2>/dev/null | sort -V | head -n -1)
     done
   done
 }

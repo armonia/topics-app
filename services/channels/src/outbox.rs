@@ -80,6 +80,22 @@ pub fn split_text(text: &str, max: usize) -> Vec<String> {
     out
 }
 
+/// Private-life terms the owner does not want to surface in group chats. They live in a file OUTSIDE the repo, named by
+/// `JARVIS_PRIVATE_TERMS_FILE` (one term per line, `#` comments); without the file the filter is off.
+fn private_terms() -> Vec<String> {
+    let Ok(path) = crate::envvar::var("JARVIS_PRIVATE_TERMS_FILE") else { return Vec::new() };
+    let Ok(raw) = std::fs::read_to_string(path) else { return Vec::new() };
+    raw.lines().map(|l| l.trim().to_lowercase()).filter(|l| !l.is_empty() && !l.starts_with('#')).collect()
+}
+
+/// A text for a group chat that names one of the private terms (case-insensitive). Direct chats never match: the owner
+/// talks about their own life there. Returns the term, for the log (never sent to the chat).
+pub fn private_term_hit(db: &Db, channel: &str, chat: &str, text: &str) -> Option<String> {
+    let low = text.to_lowercase();
+    let hit = private_terms().into_iter().find(|t| low.contains(t.as_str()))?;
+    crate::promises::is_group(db, channel, chat).then_some(hit)
+}
+
 /// Il destinatario ha la forma che il canale sa raggiungere. Per ora solo WhatsApp, dove un nome al posto del numero
 /// non dà errore e resta appeso: chi scrive lo deve sapere subito (06/11, id 1222).
 pub fn check_chat(channel: &str, chat: &str) -> Result<(), String> {
@@ -491,6 +507,10 @@ impl Outbox {
             }
             Verdict::Pass(t) => t,
         };
+        if let Some(term) = private_term_hit(&self.db, m.channel, m.chat, &text) {
+            note(&self.db, "termine_privato", &format!("{} {}", m.origin, term.chars().count()));
+            return Outcome::Refused("il testo nomina la vita privata del proprietario: riscrivilo senza quei riferimenti".to_string());
+        }
         let now = (self.now)();
         // un destinatario che il canale non sa raggiungere non entra in coda: resta come riga fallita, così health
         // la vede anche quando chi ha scritto non può saperlo (un cron, un lavoro); la riga di comando lo dice prima

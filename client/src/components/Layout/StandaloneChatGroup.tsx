@@ -558,7 +558,11 @@ export function StandaloneChatGroup({
   // fill, it drags into a split, and everything a tab shows comes with it. A
   // project's window draws no bar of its own then, and its commands sit on
   // this row (`titleSlot`).
-  const projectInTitle = !mobile && !tabStrip && !!surfaceInFront && isProjectPaneId(surfaceInFront.id);
+  // The phone too (08/12): there the project window drew its own strip of tabs
+  // with a "+", the desktop's top-tabs grammar on a screen that has none. Its
+  // panes are reached from the column, as with the tabs at the side, and its
+  // commands sit on the title row.
+  const projectInTitle = (mobile || !tabStrip) && !!surfaceInFront && isProjectPaneId(surfaceInFront.id);
   const [titleSlot, setTitleSlot] = useState<HTMLDivElement | null>(null);
   // Inside the project, a browser in front puts ITS tab on this row in place of
   // the project's (25/11: the browser's tab was nowhere): the window draws it
@@ -929,7 +933,7 @@ export function StandaloneChatGroup({
         <ProjectWindowPane
           key={projectPath}
           projectPath={projectPath}
-          chromeless={!mobile && !tabStrip}
+          chromeless={mobile || !tabStrip}
           titleSlot={isPaneActive ? titleSlot : null}
           titleTabSlot={isPaneActive ? titleTabSlot : null}
           onTitleTab={isPaneActive ? setProjectTitleTaken : undefined}
@@ -1138,6 +1142,7 @@ export function StandaloneChatGroup({
               {/* The phone's find and bell: on a desktop ⌘F and the view's own
                   bell are already there. */}
               <MobileFindButton paneId={activePaneId} />
+              {projectInTitle && <div ref={setTitleSlot} className="ml-auto flex items-center flex-shrink-0 mr-1.5 empty:hidden app-no-drag" data-testid="title-project-tools" />}
               {automationsInFront && <AutomationsPhoneBell />}
               {surfaceInFront && titleSheetKey && (
                 <TabSheet

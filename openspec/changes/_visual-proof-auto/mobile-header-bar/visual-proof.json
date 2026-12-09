@@ -1,0 +1,17 @@
+[
+  {
+    "component": "client/src/App.tsx",
+    "widths": { "375": "home-375.jpg", "768": "home-768.jpg", "1440": "home-1440.jpg", "3440": "home-3440.jpg" },
+    "reference": "home-1440.jpg"
+  },
+  {
+    "component": "client/src/app/SidebarHeader.tsx",
+    "widths": { "375": "home-375.jpg", "768": "home-768.jpg", "1440": "home-1440.jpg", "3440": "home-3440.jpg" },
+    "reference": "home-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/MobileChromeBar.tsx",
+    "widths": { "375": "home-375.jpg", "768": "home-768.jpg", "1440": "home-1440.jpg", "3440": "home-3440.jpg" },
+    "reference": "home-1440.jpg"
+  }
+]

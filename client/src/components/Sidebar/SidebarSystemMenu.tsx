@@ -397,7 +397,7 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
           maxWidth={420}
           // On the phone the level covers the sheets it came from, as tall as a
           // sheet can be: one sheet in sight, with its own way back and close.
-          className={isMobile ? 'min-h-[calc(100dvh-3rem)]' : 'max-h-[min(80vh,640px)] overflow-y-auto'}
+          className={isMobile ? 'min-h-[calc(100dvh_-_max(3rem,_env(safe-area-inset-top,_0px)_+_12px))]' : 'max-h-[min(80vh,640px)] overflow-y-auto'}
           tail={waitingOnYou > 0 ? (
             <span data-testid="menu-system-agents-tail" className="flex flex-shrink-0 items-center gap-1.5 text-app-text-secondary tabular-nums">
               <span className={`h-1.5 w-1.5 rounded-full ${PALLINO_ATTESA}`} />

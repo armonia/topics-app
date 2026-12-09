@@ -17,6 +17,7 @@ import { BlockerRef, DispatchMemoryQueueReason } from './board-contract';
  * faccia sicura. L'ordine di `deriveQueueReason` è quello del dispatcher.
  */
 export type QueueReasonKind =
+  | 'node_waking'   // un nodo spento viene svegliato con una prova; la card aspetta un altro posto
   | 'slot'           // idoneo: aspetta solo il suo turno nella coda
   | 'blocked'        // `blocked_by_task_id` ancora aperto
   | 'deferred'       // `dispatch_deferred_until` nel futuro
@@ -123,6 +124,7 @@ export const QUEUE_REASON_MESSAGE_KEYS: Record<QueueReasonKind, string[]> = {
     'board.queue.noAgent', 'board.queue.noAgent.minutes', 'board.queue.noAgent.hours',
     'board.queue.noAgent.node', 'board.queue.noAgent.cloud', 'board.queue.noAgent.pr',
   ],
+  node_waking: ['board.queue.nodeWaking'],
   unknown: ['board.queue.unknown'],
 };
 
@@ -198,6 +200,8 @@ export interface QueueContext {
    * not the published one (`heldResumeBlock` in `dispatch-block-signal.ts`).
    */
   dispatchBlock?: { kind: 'resources' | 'pressure' | 'spend' | 'plan' | 'paused'; reason: string } | null;
+  /** A sleeping node is being woken for this card (a probe, never a card move): its name and the next probe instant (ISO). */
+  nodeWaking?: { node: string; nextAt: string } | null;
   /** The card's project is paused by its quota limit (read from the project row, never the machine). */
   projectPaused?: boolean;
   /**
@@ -612,6 +616,13 @@ export function deriveQueueReason(
   // (`admissionBlock() ?? dayBlock()`), and a machine out of RAM does not start
   // anything even with the ledger at zero.
   if (ctx.dispatchBlock) return machineBlockReason(ctx.dispatchBlock, ctx.memoryWait);
+
+  if (ctx.nodeWaking) {
+    return {
+      kind: 'node_waking', tone: 'waiting', key: 'board.queue.nodeWaking',
+      params: { node: ctx.nodeWaking.node, clock: (ctx.formatTime ?? formatClock)(ctx.nodeWaking.nextAt) },
+    };
+  }
 
   return {
     kind: 'slot', tone: 'queued',

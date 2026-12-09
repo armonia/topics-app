@@ -6,6 +6,7 @@ import { bannerMarkdown } from '../../lib/bannerShare';
 import { publicProfileUrl, type RelayEndpoint } from '../../lib/publicProfileUrl';
 import { serverHttpBase, apiFetch } from '../../lib/shell/net';
 import { openLink, isExternalLinkGesture } from '../../lib/openLink';
+import { compactCount } from '../../lib/compactCount';
 
 /**
  * LE TUE STATISTICHE: quanto lavoro è passato davvero di qui.
@@ -23,15 +24,6 @@ import { openLink, isExternalLinkGesture } from '../../lib/openLink';
  * ricostruibile: non si sommano, e non si nascondono — la riga sotto dice
  * quante ne sono state escluse. Un dato mancante dichiarato è informazione.
  */
-
-function compatto(n: number): string {
-  const a = Math.abs(n);
-  if (a >= 1e9) return `${(n / 1e9).toFixed(1).replace(/\.0$/, '')}B`;
-  if (a >= 1e6) return `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M`;
-  if (a >= 1e4) return `${Math.round(n / 1e3)}K`;
-  if (a >= 1e3) return `${(n / 1e3).toFixed(1).replace(/\.0$/, '')}K`;
-  return String(Math.round(n));
-}
 
 function Cifra({ valore, etichetta, nota }: { valore: string; etichetta: string; nota?: string }) {
   return (
@@ -211,27 +203,27 @@ export function ProfileStatsSection() {
           <>
             <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
               <Cifra
-                valore={compatto(s.sessions.total)}
+                valore={compactCount(s.sessions.total)}
                 etichetta={t('profile.stats.sessions')}
-                nota={t('profile.stats.open', { n: compatto(s.sessions.open) })}
+                nota={t('profile.stats.open', { n: compactCount(s.sessions.open) })}
               />
               <Cifra
-                valore={compatto(s.tasks.done)}
+                valore={compactCount(s.tasks.done)}
                 etichetta={t('profile.stats.tasksDone')}
-                nota={t('profile.stats.ofTotal', { n: compatto(s.tasks.total) })}
+                nota={t('profile.stats.ofTotal', { n: compactCount(s.tasks.total) })}
               />
               <Cifra
-                valore={compatto(s.tokens.total)}
+                valore={compactCount(s.tokens.total)}
                 etichetta={t('profile.stats.tokens')}
                 nota={t('profile.stats.cacheIncluded')}
               />
               <Cifra
-                valore={compatto(Math.round(s.agentHours))}
+                valore={compactCount(Math.round(s.agentHours))}
                 etichetta={t('profile.stats.agentHours')}
                 nota={t('profile.stats.activeDays', { n: s.activity.activeDays })}
               />
               <Cifra
-                valore={compatto(s.projects)}
+                valore={compactCount(s.projects)}
                 etichetta={t('profile.stats.projects')}
                 nota={s.activity.streakDays > 0 ? t('profile.stats.streak', { n: s.activity.streakDays }) : '-'}
               />

@@ -507,7 +507,7 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
   // request run already judged): no path answer reaches them, see the next test.
   it("only unit, gates, gates-2, check and changes never wait for a path", () => {
     const needsOf = (j: Job) => [j.needs ?? []].flat();
-    for (const name of ["unit", "gates", "gates-2"]) {
+    for (const name of ["unit-shard", "gates", "gates-2"]) {
       // `light-placement` only feeds `runs-on` (which runner to use), not the `if`
       // that decides whether the job runs at all.
       expect(needsOf(jobs[name]!), name).toEqual(["changes", "light-placement"]);
@@ -522,7 +522,7 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
 
   it("a documents-only pull request: no heavy step runs, and the two jobs the board reads still end success", () => {
     const run = plan(answerOf(["docs/board-protocol.md"]), "pull_request");
-    expect(Object.keys(run).sort()).toEqual(["changes", "check", "e2e", "gates", "gates-2", "light-placement", "prepare-e2e", "unit"]);
+    expect(Object.keys(run).sort()).toEqual(["changes", "check", "e2e", "gates", "gates-2", "light-placement", "prepare-e2e", "unit", "unit-shard"]);
     expect(run["prepare-e2e"]).toEqual([{ leg: "", steps: [EXEMPT] }]);
     // ONE leg named `e2e (0)`: the board matches /^e2e( \(\d+\))?$/ and wants every one of them success
     expect(run.e2e).toEqual([{ leg: "0", steps: [EXEMPT] }]);
