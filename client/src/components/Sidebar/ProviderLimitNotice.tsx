@@ -8,11 +8,14 @@ import { openHome } from '../../lib/openHome';
 import { NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 import { Menu } from '../Shared/Menu';
 import { SEGNALE_ATTESA } from './chromeSignals';
+import { RAISED_CONTROL } from '../../lib/selectionStyles';
 
 /** One compact explanation of the Claude account limit, with details on demand. */
-export function ProviderLimitNotice({ hold, usage }: {
+export function ProviderLimitNotice({ hold, usage, floating = false }: {
   hold: ProviderHold | null;
   usage: PlanUsageWindow | null;
+  /** Over the phone's lists with no band behind: the bar buttons' raised glass. */
+  floating?: boolean;
 }) {
   const tr = useT();
   const locale = useLocale();
@@ -38,7 +41,7 @@ export function ProviderLimitNotice({ hold, usage }: {
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="group flex w-full min-w-0 min-h-11 items-center gap-2 rounded-lg border border-app-border bg-app-hover/60 px-2.5 py-1.5 text-left hover:bg-app-hover focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
+        className={`group flex w-full min-w-0 min-h-11 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left ${floating ? `${RAISED_CONTROL} raised-control-overlay edge-lit` : 'border border-app-border bg-app-hover/60 hover:bg-app-hover'} focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2`}
       >
         <Clock3 size={15} aria-hidden="true" className={`shrink-0 ${waiting ? SEGNALE_ATTESA : 'text-app-text-secondary'}`} />
         <span className="min-w-0 flex-1 leading-snug">
