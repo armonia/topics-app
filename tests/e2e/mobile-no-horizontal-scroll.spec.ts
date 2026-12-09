@@ -164,6 +164,9 @@ for (const width of WIDTHS) {
       await page.goto(`${BASE}/tab/chat/${topicId}`);
       const strip = page.getByTestId("project-pause-strip-chat");
       await expect(strip).toBeVisible();
+      // What happened, then when it starts again on its own: the line the old
+      // box did not have.
+      await expect(strip.getByTestId("project-pause-when")).toContainText(/reset|Riparte|again/i);
       for (const id of ["project-pause-continue", "project-pause-extend", "project-pause-hold"]) {
         const b = await page.getByTestId(id).boundingBox();
         expect(b!.height, id).toBeGreaterThanOrEqual(44);
