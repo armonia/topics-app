@@ -82,7 +82,7 @@ export function TransportAlarms({ wsStatus, dataNotice, inset, hidden = false, f
   const padLeft = inset?.left ?? ROW_INSET;
   const padRight = inset?.right ?? ROW_INSET;
   const row = floating ? 'pt-1.5' : 'py-1';
-  const card = floating ? `${RAISED_CONTROL} edge-lit` : 'border border-app-border bg-app-hover/60';
+  const card = floating ? `${RAISED_CONTROL} raised-control-overlay edge-lit` : 'border border-app-border bg-app-hover/60';
   // The plan's usage window is spent (server/lib/provider-hold.ts): every turn
   // would end on a 429 until the reset, so the server holds the fleet and the
   // resumes. Said here, once, for the whole app: 27 silent retries per chat
