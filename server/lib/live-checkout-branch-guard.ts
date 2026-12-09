@@ -21,6 +21,8 @@
 export interface BranchGuardInput {
   command: string;
   cwd: string;
+  /** When set, only the main working tree at this path counts as live (the native engine passes the production checkout). */
+  onlyRoot?: string;
 }
 
 /** Runs `git <args>` in `dir`; null when git fails (not a repo, missing dir). */
@@ -31,10 +33,11 @@ export function evaluateBranchChange(input: BranchGuardInput, git: BranchGuardGi
   const join = (base: string, rel: string): string => (isAbsolute(rel) ? rel : `${base.replace(/[\\/]+$/, "")}/${rel}`);
   const unquote = (t: string): string => t.replace(/^(['"])(.*)\1$/, "$2");
   const isLive = (dir: string): boolean => {
-    const out = git(dir, ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"]);
+    const out = git(dir, ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel"]);
     if (!out) return false;
-    const [gitDir, common] = out.split(/\r?\n/).map((l) => l.trim());
-    return !!gitDir && !!common && gitDir === common;
+    const [gitDir, common, top] = out.split(/\r?\n/).map((l) => l.trim());
+    if (!gitDir || !common || gitDir !== common) return false;
+    return !input.onlyRoot || top === input.onlyRoot.replace(/[\\/]+$/, "");
   };
   const movesHead = (args: string[]): boolean => {
     const sub = args[0];
