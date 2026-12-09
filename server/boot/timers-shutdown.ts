@@ -145,7 +145,12 @@ export function bootTimersShutdown(scope: AfterRelay) {
     shutdownInProgress = true;
     // Before anything closes: every client learns the coming outage is a
     // restart, not a network failure (CONNECTION-PROGRESS-01).
-    try { ctx.broadcastToAll({ type: "server:restarting" }); } catch { /* no socket to tell */ }
+    try {
+      ctx.broadcastToAll({ type: "server:restarting" });
+    } catch (err) {
+      // The shutdown goes on regardless: clients then read a plain outage.
+      console.warn("[Shutdown] restart notice not sent:", err);
+    }
     console.log(`\n[Shutdown] Received ${signal}, closing browser service...`);
     // First of all: no scheduled job starts once the shutdown has begun (R3).
     scheduleEngine.stop();
