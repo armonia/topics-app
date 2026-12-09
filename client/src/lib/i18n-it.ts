@@ -4266,7 +4266,7 @@ const IT: Dict = {
   'weeklyBudget.meter.title.raised': 'Usato {used}% della settimana Claude, tetto alzato a {cap}% fino a fine settimana (di solito {base}%)',
   'weeklyBudget.strip.title': 'Tetto settimanale raggiunto: {used}% su {cap}%',
   'weeklyBudget.strip.detail': 'I nuovi sottoagenti di questo progetto restano fermi finché non scegli.',
-  'weeklyBudget.strip.passed': 'Il prossimo turno passa, quelli dopo si fermano di nuovo.',
+  'weeklyBudget.strip.passed': "Il prossimo turno entro un'ora passa, quelli dopo si fermano di nuovo.",
   'weeklyBudget.strip.failed': 'Server non raggiungibile. Riprova.',
   'weeklyBudget.continue': 'Prosegui questa volta',
   'weeklyBudget.raise': 'Alza a {pct}% fino a fine settimana',

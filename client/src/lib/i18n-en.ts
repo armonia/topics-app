@@ -3921,7 +3921,7 @@ const EN = {
   'weeklyBudget.meter.title.raised': '{used}% of the Claude week used, cap raised to {cap}% until the end of the week (usually {base}%)',
   'weeklyBudget.strip.title': 'Weekly cap reached: {used}% of {cap}%',
   'weeklyBudget.strip.detail': "This project's new sub-agents stay stopped until you choose.",
-  'weeklyBudget.strip.passed': 'The next turn goes through, the ones after it stop again.',
+  'weeklyBudget.strip.passed': 'The next turn within the hour goes through, the ones after it stop again.',
   'weeklyBudget.strip.failed': 'Server unreachable. Try again.',
   'weeklyBudget.continue': 'Continue this time',
   'weeklyBudget.raise': 'Raise to {pct}% until the end of the week',
