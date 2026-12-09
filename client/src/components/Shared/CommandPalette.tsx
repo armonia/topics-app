@@ -736,7 +736,7 @@ export function CommandPalette({
             <Search size={16} className="text-app-text-secondary flex-shrink-0" />
           )}
           {/* The design system's search field, the same as every other
-              search of the app; on a phone the finger size (44 tall, 16px
+              search of the app; on a phone the finger size (44 tall, body-size
               text so iOS does not zoom on focus). On the desktop the header is
               the box, so the field is bare, and plain text: WebKit's native
               clear cross would sit next to the ESC hint. */}
