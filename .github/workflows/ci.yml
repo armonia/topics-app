@@ -64,7 +64,11 @@ jobs:
   # reaches a machine of ours, because this `if` is false and the label stays empty.
   light-placement:
     name: light job placement
-    runs-on: ubuntu-latest
+    # A release PR (label `rilascio`, read from the event payload) decides on node-0's
+    # permanent-release runner: on 09/12 this job waited 9.8 min median, 21.8 p90, in the
+    # hosted queue before any other job of the run could start. Everything else stays hosted,
+    # so a fork or an offline node never strands the run.
+    runs-on: ${{ contains(github.event.pull_request.labels.*.name, 'rilascio') && 'permanent-release' || 'ubuntu-latest' }}
     timeout-minutes: 3
     if: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && (vars.PERMANENT_NODE_CI || '1') != '0' }}
     continue-on-error: true
