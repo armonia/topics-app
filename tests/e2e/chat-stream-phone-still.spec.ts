@@ -113,10 +113,10 @@ test.describe.serial("a streaming answer on the phone", () => {
   }
 
   /** Streams `n` chunks, one every ~40 ms, with a fenced block and a list on the way. */
-  async function stream(page: Page, chunk: (c: string) => void, n: number) {
+  async function stream(page: Page, chunk: (c: string) => void, n: number, sentence = false) {
     const words = PARAGRAPH.split(" ");
     for (let i = 0; i < n; i++) {
-      chunk(`${words[i % words.length]} `);
+      chunk(sentence ? PARAGRAPH : `${words[i % words.length]} `);
       if (i === 12) chunk("\n\n```ts\nconst a = 1;\nconst b = 2;\n```\n\n- one\n- two\n\n");
       await page.evaluate(() => new Promise((r) => setTimeout(r, 40)));
     }
@@ -177,7 +177,10 @@ test.describe.serial("a streaming answer on the phone", () => {
       }
       await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     })();
-    const streaming = stream(page, chunk, 50);
+    // A sentence per chunk, so the answer grows by lines WHILE the finger is
+    // down: a word per chunk wraps a new line every ~0.5 s, and on a CI runner
+    // the drag then saw one growth or none, green with or without the fix.
+    const streaming = stream(page, chunk, 50, true);
     await drag;
     const lifted = await page.evaluate(() => (window as unknown as { __settled: Promise<number> }).__settled);
     await streaming;
