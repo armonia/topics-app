@@ -71,8 +71,11 @@ ok "release frees all four" "$(booked pn-100-1)" 0
 ok "freed runners serve the next run" "$(run reserve permanent 3 pn-102-1)" 3
 
 seed "1:online:true:permanent 2:offline:false:permanent 3:online:false:permanent-prep 4:online:false:permanent"
-ok "busy, offline and other pools are skipped" "$(run reserve permanent 4 pn-103-1)" 1
+ok "busy and other pools are skipped, a paused (offline) one on a live node is booked" "$(run reserve permanent 4 pn-103-1)" 2
 ok "the prep pool books its own runner" "$(run reserve permanent-prep 1 pn-103-1-prep)" 1
+
+seed "1:offline:false:permanent 2:offline:false:permanent 3:offline:false:permanent-prep"
+ok "whole node offline: nothing booked, shards go to GitHub" "$(run reserve permanent 4 pn-104-1)" 0
 
 seed "$FOUR" '{"200": "completed"}'
 run 'gh_api POST /actions/runners/1/labels "{\"labels\":[\"pn-200-1\"]}"' >/dev/null
