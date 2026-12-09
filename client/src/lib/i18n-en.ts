@@ -3683,6 +3683,8 @@ const EN = {
   'worktrees.abandon.hint': 'Days without activity on a branch that was never merged.',
   'worktrees.quarantine': 'Leftover folders are deleted after',
   'worktrees.quarantine.hint': 'Cleanup never deletes a leftover folder at once: it moves it to .quarantine in the worktree folder, where it can be moved back.',
+  'worktrees.finished': 'Archive finished chats',
+  'worktrees.finished.hint': 'One phrase per line. A chat whose last assistant message contains one of them (and does not negate it) is archived after 30 quiet minutes. Empty = off.',
   'worktrees.cargo': 'Rust build folder',
   'worktrees.cargo.hint': 'Shared: one target folder per project, so a build is made once. Per worktree: each checkout builds on its own, for build scripts that pin absolute paths.',
   'worktrees.cargo.shared': 'Shared per project',
