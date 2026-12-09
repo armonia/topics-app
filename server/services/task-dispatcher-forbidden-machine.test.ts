@@ -10,7 +10,6 @@ import { harness, dispatch, flush } from "./task-dispatcher-remote-node-test-sup
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { LifecycleHookRunner } from "./lifecycle-hooks";
 import { machineForbidden, overflowMachinesFrom, pickNodeToWake, pickOverflowMachine, pickReassignTarget, type OverflowMachine } from "./dispatch-overflow";
 import { createWakeBreaker, createWakeProbe, wakeBreaker } from "./wake-breaker";
 
