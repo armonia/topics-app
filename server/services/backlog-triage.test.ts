@@ -175,6 +175,11 @@ describe("prompt language", () => {
   test("says a technical choice is todo, not ask", async () => {
     expect(await promptFor(null)).toContain("is NOT ask");
   });
+  test("says feedback that already gives the visual direction is todo, not a question of taste", async () => {
+    const prompt = await promptFor(null);
+    expect(prompt).toContain("visual taste the card leaves open");
+    expect(prompt).toContain("is todo, never ask");
+  });
 });
 
 describe("the lines it writes are in the board's language", () => {

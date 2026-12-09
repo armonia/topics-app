@@ -22,7 +22,7 @@ import { basename } from "node:path";
 import { isModelUnavailable, MODEL_SKIP_MS } from "./dispatch-overflow";
 import { wakeBreaker, hangBreaker } from "./wake-breaker";
 import { awaitsHuman } from "../../shared/workflow";
-import { NODE_UNREACHABLE_ERROR } from "../../shared/board";
+import { NODE_UNREACHABLE_ERROR, isThreadSpeech } from "../../shared/board";
 import type { Task, TaskService } from "./tasks";
 import { MAX_AUTO_BOUNCES, NODE_PRE_REVIEW_RED_NOTE } from "./red-bounce";
 import { returnEmptyNodeRunToTodo } from "./task-dispatcher-remote-node-empty";
@@ -107,7 +107,7 @@ export interface NodeDeps {
    * cannot get, and a run started elsewhere would start without it. Absent = no
    * card carries its branch to a node, the historical behaviour.
    */
-  ensureBranchOnOrigin?: (input: { projectId: string; branch: string }) => Promise<{ ok: true } | { ok: false; reason: string }>;
+  ensureBranchOnOrigin?: (input: { projectId: string; branch: string }) => Promise<{ ok: true } | { ok: false; reason: string; guard?: string }>;
   /**
    * The card's branch as a git bundle, for a node that cannot reach origin
    * (it answered `branch_unreachable`). `null` = no local branch to send.
@@ -181,6 +181,9 @@ export function isNodeSessionKey(sessionKey: string): boolean {
  * lid opens, which is the self-inflicted death `sweepDeadTurns` already keeps
  * its hysteresis against.
  */
+/** Opens the thread note of a branch the push-guard refused; the next refusal looks for it. */
+const GUARD_REFUSAL_HEAD = "Push rifiutato dal push-guard, ramo";
+
 export const NODE_DEAD_POLLS = 30;
 
 /**
@@ -528,6 +531,37 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
   }
 
   /**
+   * The push-guard refused the branch (real names or ids in its commits): the card goes back to
+   * `todo` to the agent that wrote it, on this machine, with the guard's list and the way out.
+   * The SECOND refusal with nobody having spoken in between parks it with the reason
+   * (`false` = not handled here, the caller parks as before).
+   */
+  function returnGuardRefusalToAgent(task: Task, branch: string, findings: string): boolean {
+    const comments = svc.get(task.id)?.comments ?? [];
+    const last = comments.filter((c) => isThreadSpeech(c) || c.content.startsWith(GUARD_REFUSAL_HEAD));
+    const refusedBefore = last.at(-1)?.content.startsWith(GUARD_REFUSAL_HEAD) ?? false;
+    if (refusedBefore) {
+      parkNodeCard(
+        task,
+        `Il push-guard ha rifiutato di nuovo il ramo «${branch}»: i commit hanno ancora dati veri. Riscrivi i commit con dati finti, poi rimetti la card in coda.\n${findings}`,
+      );
+      return true;
+    }
+    try { releaseAndEmit({ taskId: task.id, requeue: true, rollbackAttempt: true }); }
+    catch (err) { log(`nodo: la card ${task.id} non è tornata in coda`, err); return false; }
+    try { emit(svc.update({ taskId: task.id, actor: "agent", by: "dispatcher", patch: { machineId: null, stayLocal: true } })); }
+    catch (err) { log(`nodo: la card ${task.id} non è rimasta su questa macchina`, err); }
+    try {
+      svc.addComment({
+        taskId: task.id, author: "system", kind: "service",
+        content: `${GUARD_REFUSAL_HEAD} «${branch}»: il repo è pubblico e i commit contengono dati veri. ` +
+          `Riscrivi i commit del ramo con dati finti (ID, nomi di clienti), poi consegna di nuovo.\n${findings}`,
+      });
+    } catch { /* the requeue stands without its line */ }
+    return true;
+  }
+
+  /**
    * A card that can never start where it is pointed: parked, with the fix in
    * words. The pin to that node survives the park (`release` never touches
    * `machineId`): a card the SYSTEM overflowed there (`task.overflowedAt`)
@@ -634,16 +668,17 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     if (carried && !policy && node.ensureBranchOnOrigin) {
       let branch = carried;
       let ready = await Promise.resolve(node.ensureBranchOnOrigin({ projectId: task.projectId, branch }))
-        .catch((err): { ok: false; reason: string } => ({ ok: false, reason: err instanceof Error ? err.message : String(err) }));
+        .catch((err): { ok: false; reason: string; guard?: string } => ({ ok: false, reason: err instanceof Error ? err.message : String(err) }));
       while (!ready.ok && ready.reason === BRANCH_NOWHERE_REASON) {
         phantoms.add(branch);
         const next = carriedBranch(task, phantoms);
         if (!next) break;
         branch = next;
         ready = await Promise.resolve(node.ensureBranchOnOrigin({ projectId: task.projectId, branch }))
-          .catch((err): { ok: false; reason: string } => ({ ok: false, reason: err instanceof Error ? err.message : String(err) }));
+          .catch((err): { ok: false; reason: string; guard?: string } => ({ ok: false, reason: err instanceof Error ? err.message : String(err) }));
       }
       // Nothing left that exists: the card starts from main, as a card with no branch does.
+      if (!ready.ok && ready.guard && returnGuardRefusalToAgent(task, branch, ready.guard)) return;
       if (!ready.ok && ready.reason !== BRANCH_NOWHERE_REASON) {
         parkNodeCard(
           task,
