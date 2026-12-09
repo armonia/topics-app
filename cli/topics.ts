@@ -173,6 +173,7 @@ Commands:
   daemon status          Show daemon pid + uptime
   daemon start           Spawn the server detached (foreground stays free)
   daemon stop            Graceful shutdown via /__daemon/shutdown
+  vision <image> [q]     Describe or ask about an image (Moondream; --long, --point <obj>)
   kill                   Alias for "daemon stop" (SIGTERM fallback)
 
 Env:
@@ -364,6 +365,12 @@ async function main() {
       return cmdDaemon("stop");
     case "tools":
       return cmdTools(rest);
+    case "vision": {
+      const { runVision } = await import("./vision");
+      const r = await runVision(rest);
+      (r.code === 0 ? console.log : console.error)(r.out);
+      process.exit(r.code);
+    }
     default:
       console.error(`unknown command: ${cmd}`);
       console.error(usage());
