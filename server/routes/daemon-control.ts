@@ -13,9 +13,14 @@ import type { Server } from "bun";
 import type { WSData } from "../types";
 import type { AfterHttp } from "../boot/scope";
 import { late } from "../boot/late";
+import { probeLiveCheckout } from "../lib/live-checkout-probe";
 
-export function createDaemonControl(scope: Pick<AfterHttp, "BOOT_COMMIT" | "abortHeadlessTurn" | "attesaQuiescenza" | "bundleProbe" | "ctx" | "dispatcherSvc" | "scheduleEngine" | "taskDispatcher" | "timingSafeEqualStr" | "waitForDispatcherQuiescent" | "whatIsStillWorking" | "worktreeGc">) {
-  const { BOOT_COMMIT, abortHeadlessTurn, attesaQuiescenza, bundleProbe, ctx, dispatcherSvc, scheduleEngine, taskDispatcher, timingSafeEqualStr, waitForDispatcherQuiescent, whatIsStillWorking, worktreeGc } = scope;
+export function createDaemonControl(scope: Pick<AfterHttp, "BOOT_COMMIT" | "rootDir" | "abortHeadlessTurn" | "attesaQuiescenza" | "bundleProbe" | "ctx" | "dispatcherSvc" | "scheduleEngine" | "taskDispatcher" | "timingSafeEqualStr" | "waitForDispatcherQuiescent" | "whatIsStillWorking" | "worktreeGc">) {
+  const { rootDir, BOOT_COMMIT, abortHeadlessTurn, attesaQuiescenza, bundleProbe, ctx, dispatcherSvc, scheduleEngine, taskDispatcher, timingSafeEqualStr, waitForDispatcherQuiescent, whatIsStillWorking, worktreeGc } = scope;
+  // Boot-time alarm: the live checkout must sit on main (see live-checkout-probe).
+  void probeLiveCheckout(rootDir).then((s) => {
+    if (!s.ok) console.warn(`[live-checkout] the server runs from a checkout on "${s.branch}", not ${s.expected}: its code may be unreviewed`);
+  });
   return async function daemonControl(req: Request, server: Server<WSData>, url: URL, pathname: string, method: string): Promise<Response | undefined> {
     // Phase B · DAEMON-02: token-authed LOOPBACK control endpoints.
     // We read the state file fresh on every call so a state-file rewrite
@@ -72,6 +77,8 @@ export function createDaemonControl(scope: Pick<AfterHttp, "BOOT_COMMIT" | "abor
           losslessRestart: aiBridgeEnabled() && nativeDetachedEnabled(),
           // The commit this process booted on: what a client publish waits for.
           commit: BOOT_COMMIT,
+          // Is the checkout we run from still on main? `ok:false` = a restart now would boot unreviewed code.
+          liveCheckout: await probeLiveCheckout(rootDir),
         }), { status: 200, headers: { "content-type": "application/json" } });
       }
       if (method === "POST" && pathname === "/__daemon/shutdown") {
