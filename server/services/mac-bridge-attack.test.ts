@@ -106,6 +106,14 @@ describe("key attacks, through the real relay", () => {
     expect((await s.read(otherCard, "~/bin/x")).http).toBe(401);
     s.done();
   });
+  test("a 12 hour launch token signed with the main secret is no relay key", async () => {
+    const s = rig(); await s.ready();
+    const launch = issueCardToken(s.c, "a", s.t.now);
+    expect((await s.read(launch, "~/bin/x")).http).toBe(401);
+    s.t.now += 5 * 3_600_000;
+    expect((await s.read(launch, "~/bin/x")).http).toBe(401);
+    s.done();
+  });
   test("a key never outlives 2 hours even if the session claims a longer one", async () => {
     const s = rig(); await s.ready();
     const key = s.reader.issueKey("a", s.t.now + 30 * 86_400_000);
