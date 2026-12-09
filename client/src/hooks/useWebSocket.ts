@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { ConnectionStatus, WSMessage } from '../types';
 import { dispatchFrame, dispatchLifecycle } from '../lib/wsFrameBus';
-import { connectionProgress } from '../lib/connectionProgress';
+import { connectionProgress, OFFLINE_AFTER_MS, useConnectionProgress } from '../lib/connectionProgress';
 import { CLIENT_PROTOCOL_VERSION, CLIENT_CAPABILITIES, CLIENT_VERSION } from '../schemas/ws-handshake';
 import { validateInbound } from '../schemas/ws-inbound';
 import { serverWsBase } from '../lib/shell/net';
@@ -53,7 +53,6 @@ interface UseWebSocketReturn {
   lastConnectedAt: number | null;
 }
 
-const OFFLINE_THRESHOLD_MS = 10_000;
 
 /**
  * Quanto silenzio dall'altra parte basta a dichiarare morto il filo.
@@ -77,12 +76,16 @@ const PONG_TIMEOUT_MS = 75_000;
  */
 const WAKE_PROBE_MS = 8_000;
 
+/** The server's close code for a revoked device (`server/utils.ts`). */
+const WS_CLOSE_DEVICE_REVOKED = 4003;
+
 export function useWebSocket(): UseWebSocketReturn {
   // Start as 'connected' initially — only show connecting states after a grace period
   // This prevents UI flicker on page load when the WS hasn't connected yet
-  const [status, setStatus] = useState<ConnectionStatus>('connecting');
-  const [displayStatus, setDisplayStatus] = useState<ConnectionStatus>('connected');
-  const connectingGraceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // ONE state machine: the link state lives in `connectionProgress`, which the
+  // alarm reads too. Not debounced: the alarm must appear as soon as the link
+  // drops (CONNECTION-PROGRESS-01), so a blip shows for as long as it lasts.
+  const status: ConnectionStatus = useConnectionProgress().link;
   const [lastConnectedAt, setLastConnectedAt] = useState<number | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectAttemptRef = useRef(0);
@@ -144,9 +147,8 @@ export function useWebSocket(): UseWebSocketReturn {
     // a backoff under 10 s the «offline» state could never be reached.
     if (offlineTimerRef.current) return;
     offlineTimerRef.current = setTimeout(() => {
-      setStatus('offline');
       connectionProgress.offline();
-    }, OFFLINE_THRESHOLD_MS);
+    }, OFFLINE_AFTER_MS);
   }, []);
 
   const connect = useCallback(() => {
@@ -195,7 +197,6 @@ export function useWebSocket(): UseWebSocketReturn {
         clearTimeout(probeTimerRef.current);
         probeTimerRef.current = null;
       }
-      setStatus('reconnecting');
       dispatchLifecycle('close');
       if (pingIntervalRef.current) {
         clearInterval(pingIntervalRef.current);
@@ -216,7 +217,6 @@ export function useWebSocket(): UseWebSocketReturn {
     };
 
     ws.onopen = () => {
-      setStatus('connected');
       connectionProgress.opened(Date.now());
       setLastConnectedAt(Date.now());
       reconnectAttemptRef.current = 0;
@@ -399,7 +399,19 @@ export function useWebSocket(): UseWebSocketReturn {
       }
     };
 
-    ws.onclose = perdiIlFilo;
+    ws.onclose = (ev?: { code?: number }) => {
+      // A revoked device is a final answer, not an outage: retrying would knock
+      // on a door that will not open, forever. Say it and stop.
+      if (ev?.code === WS_CLOSE_DEVICE_REVOKED) {
+        persa = true;
+        if (pingIntervalRef.current) { clearInterval(pingIntervalRef.current); pingIntervalRef.current = null; }
+        clearOfflineTimer();
+        connectionProgress.refused(Date.now());
+        dispatchLifecycle('close');
+        return;
+      }
+      perdiIlFilo();
+    };
 
     ws.onerror = () => {
       // onclose will handle reconnection
@@ -525,7 +537,7 @@ export function useWebSocket(): UseWebSocketReturn {
       wsRef.current = null;
     }
     reconnectAttemptRef.current = 0;
-    setStatus('connecting');
+    connectionProgress.connecting();
     connect();
   }, [connect, clearOfflineTimer]);
 
@@ -542,23 +554,6 @@ export function useWebSocket(): UseWebSocketReturn {
   // it and opened another. Measured against the live server: two handshakes
   // and a "closed before the connection is established" warning per wake.
 
-  // Only surface non-connected status after a grace period (avoids flash on load)
-  useEffect(() => {
-    if (status === 'connected') {
-      if (connectingGraceRef.current) { clearTimeout(connectingGraceRef.current); connectingGraceRef.current = null; }
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- debounce sync: mirrors the WS `status` into the flicker-suppressed `displayStatus`; the 'connected' branch surfaces immediately, the else branch defers via timer. setDisplayStatus never feeds back into `status`, so this converges and cannot loop
-      setDisplayStatus('connected');
-    } else {
-      if (!connectingGraceRef.current) {
-        connectingGraceRef.current = setTimeout(() => {
-          setDisplayStatus(status);
-          connectionProgress.announce();
-          connectingGraceRef.current = null;
-        }, 3000);
-      }
-    }
-    return () => { if (connectingGraceRef.current) { clearTimeout(connectingGraceRef.current); connectingGraceRef.current = null; } };
-  }, [status]);
 
-  return { status: displayStatus, sendWS, onMessage, reconnect, lastConnectedAt };
+  return { status, sendWS, onMessage, reconnect, lastConnectedAt };
 }
