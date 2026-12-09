@@ -2,6 +2,30 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.88 — 2026-12-09
+
+### Correzioni
+- **mobile** · finestra progetto senza tabbar e con comandi da dito, fila in basso a un passo anche dal fondo
+- **triage** · un feedback che dice già come deve apparire va in todo, non si richiede il gusto
+- **ci** · lo shard della CI non arriva più ai test che collaudano il runner
+
+### Sotto il cofano
+- **mobile** · niente misure grezze nei commenti
+- il job unit diviso in quattro shard per durata, un solo check «unit»
+- **e2e** · telefono, progetto con una chat dentro e barra in basso staccata di un passo anche sotto
+- **e2e** · i tasti della barra in basso crescono della banda meno il passo d'aria sul vetro
+- un'idratazione che tiene stato locale lo rimanda al server
+- merge-unit-junit è un entry point del workflow, non un punto cieco
+- il progetto rimappato dal server si chiude anche sui client
+- **goal** · una lista sola di comandi, glifi sul desktop e righe a misura di dito sul telefono
+- topics/wavy-crown (card ee28bd6e) (#2675)
+- topics/gratis-leopard (card 7bff966b) (#2683)
+- Push rifiutato dal push-guard: la card torna all'agente con l'elenco, il secondo rifiuto la ferma
+- allinea i test del telefono alla finestra progetto senza tabbar e alla fila a un passo dal fondo (#2679)
+- MOBILE-CHROME-08, aria sopra e sotto la fila
+- push-guard: riconosciuto il formato vero dell'output (intestazione e righe sha file:riga)
+- push-guard: marcatore allow-italian sul commento che cita il testo del guard
+
 ## 2.5.87 — 2026-12-09
 
 ### Correzioni
