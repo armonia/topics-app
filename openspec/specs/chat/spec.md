@@ -406,6 +406,16 @@ chat». Il tasto SHALL essere assente con un turno aperto o lavoro in background
 attivo. Il click SHALL archiviare la chat come il menu contestuale e SHALL mostrare un toast
 con «Annulla» che la ripristina.
 
+#### Scenario: Messaggio finale «Puoi chiuderla»
+- **GIVEN** l'ultimo messaggio dell'assistente dice «Puoi chiuderla.»
+- **WHEN** il turno è finito e non c'è lavoro in background
+- **THEN** compare il tasto «Archivia la chat» e il click archivia la chat con un toast «Annulla»
+
+#### Scenario: «Non chiuderla» o domanda in fondo
+- **GIVEN** l'ultimo messaggio dice «Non chiuderla: aspetta X», oppure chiude con una domanda
+- **WHEN** il turno è finito
+- **THEN** il tasto «Archivia la chat» non compare
+
 ### Requirement: CHAT-CHANGES-01 - Cosa ha toccato questa conversazione
 
 Il sistema SHALL ricavare dalle tool call di scrittura di un topic (`detail.type` `write`
