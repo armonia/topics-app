@@ -397,6 +397,15 @@ A rollback SHALL touch only the files THIS chat changed since the checkpoint, de
 - **THEN** the detailed checkpoint list collapses
 - **AND** only the compact bar with count and dots remains visible
 
+### Requirement: CHAT-CLOSE-01 - Archivia la chat dal messaggio finale
+
+Quando l'ultimo messaggio dell'assistente con testo dice «puoi chiuderla», senza «non
+chiuderla», senza una domanda in fondo e senza un blocco «Da decidere» (`isCloseReady`,
+`shared/close-ready.ts`), il sistema SHALL mostrare sotto il transcript il tasto «Archivia la
+chat». Il tasto SHALL essere assente con un turno aperto o lavoro in background ancora
+attivo. Il click SHALL archiviare la chat come il menu contestuale e SHALL mostrare un toast
+con «Annulla» che la ripristina.
+
 ### Requirement: CHAT-CHANGES-01 - Cosa ha toccato questa conversazione
 
 Il sistema SHALL ricavare dalle tool call di scrittura di un topic (`detail.type` `write`
