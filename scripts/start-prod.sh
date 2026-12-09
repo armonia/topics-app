@@ -18,6 +18,15 @@
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$APP_DIR"
 
+# The production checkout stays on main: its post-checkout puts HEAD back and
+# fails any branch move (scripts/git-hooks/live-checkout-post-checkout). Copied
+# at every start so a lost hook comes back; only into the main working tree.
+if [ "$(git rev-parse --path-format=absolute --git-dir 2>/dev/null)" = "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ] \
+   && ! cmp -s scripts/git-hooks/live-checkout-post-checkout .git/hooks/post-checkout; then
+  cp scripts/git-hooks/live-checkout-post-checkout .git/hooks/post-checkout && chmod +x .git/hooks/post-checkout \
+    && echo "[start-prod] installed the live checkout guard (.git/hooks/post-checkout)"
+fi
+
 # ─── PATH hardening (2026-06-07) ───────────────────────────────────────────
 # launchd hands this job a minimal PATH that does NOT include ~/.bun/bin, so the
 # `bun --watch` invocation below failed with "bun: command not found" the moment
