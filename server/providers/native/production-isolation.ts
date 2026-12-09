@@ -21,7 +21,7 @@ export type IsolationGit = (cwd: string, args: string[]) => Promise<{ code: numb
 const defaultGit: IsolationGit = async (cwd, args) => {
   const p = spawnBounded(["git", "-C", cwd, ...args], { cwd, stdout: "ignore", stderr: "pipe", timeoutMs: 120_000 });
   const stderr = await new Response(p.stderr).text();
-  return { code: await p.exited, stderr };
+  return { code: (await p.exited) ?? 1, stderr };
 };
 
 function same(a: string, b: string): boolean {

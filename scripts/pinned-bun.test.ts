@@ -123,7 +123,7 @@ describe("start-prod.sh", () => {
     const loop = lineOf('while [ "$SHUTTING_DOWN" != 1 ]');
     const sourced = lineOf('source "$HOME/.topics-server-env"', loop);
     const asked = lineOf('BUN="$(pinned_bun)"', sourced);
-    const spawn = lineOf('"$BUN" run "$APP_DIR/server.ts"', loop);
+    const spawn = lineOf('"$BUN" run "$RUN_DIR/server.ts"', loop);
     expect(asked).toBeLessThan(spawn);
   });
 
