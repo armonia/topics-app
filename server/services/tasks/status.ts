@@ -1,3 +1,5 @@
+import { readThreadMedia, runZoneCheck } from "../visual-zone-check";
+import { collectFeedback, formatFeedbackList, unansweredFeedback } from "../delivery-feedback";
 import type { Database } from "bun:sqlite";
 import { isAbsolute } from "node:path";
 import type { ServiceOpts, TaskService } from "../tasks";
@@ -454,6 +456,34 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
               "review_needs_summary",
               "una consegna si dichiara: richiama update_task con `summary` = 1-2 frasi su COSA hai fatto in questo turno e DOVE si guarda (anche \"niente di nuovo\" col perché). È quella la riga che la card mostra al reviewer: la cronaca dei commit non la sostituisce.",
             );
+          }
+          // FEEDBACK GATE: every human feedback of the last delivered versions
+          // is answered with a ticked line, or the delivery is refused with the
+          // list of the missing ones. Root cards only, like the review card.
+          if (!row.parent_task_id) {
+            const missingFeedback = unansweredFeedback(collectFeedback(db, taskId), summary);
+            if (missingFeedback.length) {
+              throw new TaskServiceError(
+                "review_unanswered_feedback",
+                `Mancano le risposte a ${missingFeedback.length} feedback della persona. Nel \`summary\` una riga per tag, \`[f:xxxxxx] sì|no: prova\`:\n${formatFeedbackList(missingFeedback)}`, // allow-italian: reviewer-facing refusal
+              );
+            }
+          }
+          // ZONE CHECK: a visual card that named a zone and attached before and
+          // after must not have changed anything outside it. Red = the three
+          // files go on the card side by side and the delivery is refused.
+          if (!row.parent_task_id) {
+            const zone = runZoneCheck(readThreadMedia(db, taskId));
+            if (zone.status === "red") {
+              const files = [zone.before, zone.after, ...(zone.mapPath ? [zone.mapPath] : [])];
+              try {
+                this.addComment({
+                  taskId, author: "system", kind: "service", projectId: projectId ?? row.project_id, media: files,
+                  content: `Check zona ROSSO: ${zone.reason}. Prima, dopo e mappa (zona in blu, cambi fuori zona in rosso).`, // allow-italian: reviewer-facing
+                });
+              } catch { /* best-effort: the refusal below still carries the reason */ }
+              throw new TaskServiceError("review_zone_changed", `Il dopo cambia cose fuori dalla zona indicata: ${zone.reason}. Ripristina il fuori zona e riconsegna.`); // allow-italian: reviewer-facing refusal
+            }
           }
           // The summary enters the thread BEFORE the status moves: a card must
           // never be able to sit in review without the line that explains it.
