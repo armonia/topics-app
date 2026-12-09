@@ -3,6 +3,7 @@
  * 
  * Output language, task framing, the kickoff prompt and the fan-out kickoff.
  */
+import { FEEDBACK_ANSWER_RULE, formatFeedbackList, pickFeedback } from "./delivery-feedback";
 import { LAND_ACTION_LABEL, type Task } from "./tasks";
 import { CODE_GATES_RULE, ACCEPTANCE_BAR_RULE, acceptanceBarLine, E2E_CI_CHECK, UNIT_CI_CHECK, isCiEvidenceCheck, MAIN_CLAIM_RULE, MAIN_SYNC_RULE, PLAN_APPROVE_LABEL, PLAN_REVISE_LABEL, OUTBOUND_TOOLS_RULE, PREVIEW_RULE, RECOMMENDED_OPTION_RULE, REVIEW_CARD_RULE, VERSION_BUMP_RULE } from "../../shared/board";
 import { languageDirective } from "../lib/topics-agent-prompt";
@@ -120,6 +121,12 @@ export function createKickoff(ctx: DispatcherCtx) {
         );
       }
     } catch { /* thread unreadable: the task text still stands on its own */ }
+    // THE FEEDBACK CHECKLIST: what the person already said on this card and on
+    // its last two versions. The delivery must answer each one.
+    try {
+      const feedback = pickFeedback(deps.svc.get(task.id)?.comments ?? []);
+      if (feedback.length) parts.push("", FEEDBACK_ANSWER_RULE, formatFeedbackList(feedback));
+    } catch { /* thread unreadable: the gate at delivery still holds */ }
     return parts;
   }
 
