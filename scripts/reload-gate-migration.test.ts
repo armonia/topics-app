@@ -20,6 +20,7 @@
  */
 import { describe, it, expect, afterEach } from "bun:test";
 import { readFileSync, readdirSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync } from "fs";
+import { gitEnv } from "../tests/setup/bun-test-preload";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 import { Database } from "bun:sqlite";
@@ -316,7 +317,7 @@ describe("server-reload-gate.sh — il checkout di produzione e' su main", () =>
   // 09/12 22:15: il watcher ha riavviato la produzione su topics/mercurial-orbit,
   // un ramo di card checkoutato dentro il checkout live.
   const git = (cwd: string, ...args: string[]) =>
-    Bun.spawnSync(["git", "-C", cwd, "-c", "user.email=t@t", "-c", "user.name=t", "-c", "core.hooksPath=/dev/null", ...args]);
+    Bun.spawnSync(["git", "-C", cwd, "-c", "user.email=t@t", "-c", "user.name=t", "-c", "core.hooksPath=/dev/null", ...args], { env: gitEnv({}) });
   const home = () => { const h = mkdtempSync(join(tmpdir(), "gate-home-")); daPulire.push(h); return h; };
   function repoOn(branch: string | null): string {
     const dir = fakeAppDir({ withDb: false });

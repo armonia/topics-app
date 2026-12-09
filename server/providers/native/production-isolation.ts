@@ -14,11 +14,12 @@
 import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { ensureScratchDir, scratchId } from "../../services/worktree-scratch";
+import { spawnBounded } from "../../lib/bounded-spawn";
 
 export type IsolationGit = (cwd: string, args: string[]) => Promise<{ code: number; stderr: string }>;
 
 const defaultGit: IsolationGit = async (cwd, args) => {
-  const p = Bun.spawn(["git", "-C", cwd, ...args], { stdout: "ignore", stderr: "pipe" });
+  const p = spawnBounded(["git", "-C", cwd, ...args], { cwd, stdout: "ignore", stderr: "pipe", timeoutMs: 120_000 });
   const stderr = await new Response(p.stderr).text();
   return { code: await p.exited, stderr };
 };

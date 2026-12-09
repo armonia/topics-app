@@ -22,7 +22,7 @@ import { spawnSync } from "node:child_process";
 
 /** The production checkout: the main working tree this server's own source sits in. */
 export const PRODUCTION_CHECKOUT_ROOT: string | undefined = (() => {
-  const r = spawnSync("git", ["-C", import.meta.dir, "rev-parse", "--show-toplevel"], { encoding: "utf-8" });
+  const r = spawnSync("git", ["-C", import.meta.dir, "rev-parse", "--show-toplevel"], { encoding: "utf-8", timeout: 5000 });
   return r.status === 0 ? r.stdout.trim() : undefined;
 })();
 

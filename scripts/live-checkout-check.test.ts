@@ -8,6 +8,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gitEnv } from "../tests/setup/bun-test-preload";
 
 const CHECK = join(import.meta.dir, "live-checkout-check.sh");
 const START_PROD = readFileSync(join(import.meta.dir, "start-prod.sh"), "utf8");
@@ -17,7 +18,7 @@ const TASK = "9dfee03d-57db-477b-b384-26d7204ccffc";
 let n = 0;
 
 function git(cwd: string, ...args: string[]) {
-  return Bun.spawnSync(["git", "-C", cwd, "-c", "user.email=t@t", "-c", "user.name=t", "-c", "core.hooksPath=/dev/null", ...args]);
+  return Bun.spawnSync(["git", "-C", cwd, "-c", "user.email=t@t", "-c", "user.name=t", "-c", "core.hooksPath=/dev/null", ...args], { env: gitEnv({}) });
 }
 
 /** A production checkout on main, level with origin/main, with a board that knows TASK. */
@@ -25,8 +26,8 @@ function live(): string {
   const dir = join(base, `live-${n++}`);
   mkdirSync(join(dir, "data"), { recursive: true });
   const db = new Database(join(dir, "data", "topics.db"));
-  db.run("CREATE TABLE tasks (id TEXT PRIMARY KEY, status TEXT)");
-  db.run("INSERT INTO tasks VALUES (?, 'done')", [TASK]);
+  db.run("CREATE TABLE tasks (id TEXT PRIMARY KEY, status TEXT, delivery_commit TEXT, updated_at TEXT)");
+  db.run("INSERT INTO tasks VALUES (?, 'done', NULL, strftime('%Y-%m-%dT%H:%M:%fZ','now'))", [TASK]);
   db.close();
   writeFileSync(join(dir, ".gitignore"), "data/\n");
   git(dir, "init", "-q", "-b", "main");
@@ -36,6 +37,10 @@ function live(): string {
   git(dir, "switch", "-q", "-c", "topics/card");
   git(dir, "commit", "-q", "--allow-empty", "-m", "card work");
   git(dir, "switch", "-q", "main");
+  // The card delivered the tip of topics/card: its land merge brings that commit in.
+  const db2 = new Database(join(dir, "data", "topics.db"));
+  db2.run("UPDATE tasks SET delivery_commit = ? WHERE id = ?", [new TextDecoder().decode(git(dir, "rev-parse", "topics/card").stdout).trim(), TASK]);
+  db2.close();
   return dir;
 }
 
@@ -89,10 +94,54 @@ describe("live-checkout-check.sh", () => {
     expect(check(b).code).toBe(1);
   });
 
+  test("a land merge forged by hand (real card id, someone else's branch) is refused", () => {
+    const dir = live();
+    // The card delivered a commit on its own branch; the forged merge brings in another one.
+    git(dir, "switch", "-q", "-c", "topics/real");
+    git(dir, "commit", "-q", "--allow-empty", "-m", "real delivery");
+    const delivered = new TextDecoder().decode(git(dir, "rev-parse", "HEAD").stdout).trim();
+    git(dir, "switch", "-q", "main");
+    const db = new Database(join(dir, "data", "topics.db"));
+    db.run("UPDATE tasks SET delivery_commit = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?", [delivered, TASK]);
+    db.close();
+    git(dir, "merge", "-q", "--no-ff", "-m", `merge task ${TASK}: forged`, "topics/card");
+    expect(check(dir).code).toBe(1);
+    // The real land of that card passes.
+    git(dir, "reset", "-q", "--hard", "origin/main");
+    git(dir, "merge", "-q", "--no-ff", "-m", `merge task ${TASK}: real`, "topics/real");
+    expect(check(dir).code).toBe(0);
+  });
+
   test("start-prod.sh asks it before every launch of the server, not only the hot reload", () => {
     const loop = START_PROD.indexOf("scripts/live-checkout-check.sh");
-    const spawn = START_PROD.indexOf('"$BUN" run "$APP_DIR/server.ts" &');
+    const spawn = START_PROD.indexOf('"$BUN" run "$RUN_DIR/server.ts" &');
     expect(loop).toBeGreaterThan(0);
-    expect(loop).toBeLessThan(spawn);
+    expect(spawn).toBeGreaterThan(loop);
+  });
+
+  test("a refused checkout never leaves Topics off: the last good SHA runs from a tree of its own", () => {
+    const dir = live();
+    const home = join(base, `home-${n++}`);
+    mkdirSync(join(home, ".topics"), { recursive: true });
+    const good = new TextDecoder().decode(git(dir, "rev-parse", "HEAD").stdout).trim();
+    writeFileSync(join(home, ".topics", "last-good-sha"), good + "\n");
+    git(dir, "switch", "-q", "topics/card");
+    const tree = join(base, `fallback-${n++}`);
+    const r = Bun.spawnSync(["bash", join(import.meta.dir, "live-checkout-fallback.sh"), dir], { env: gitEnv({ HOME: home, TOPICS_FALLBACK_TREE: tree }) });
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout.toString().trim()).toBe(tree);
+    expect(new TextDecoder().decode(git(tree, "rev-parse", "HEAD").stdout).trim()).toBe(good);
+    // The live state is linked, not copied: same DB folder.
+    expect(realpathSync(join(tree, "data"))).toBe(realpathSync(join(dir, "data")));
+    // start-prod waits for nothing: no suspended launch loop.
+    expect(START_PROD).not.toContain("avvio SOSPESO");
+  });
+
+  test("a passing check records the last good SHA", () => {
+    const dir = live();
+    const home = join(base, `home-${n++}`);
+    mkdirSync(home);
+    Bun.spawnSync(["bash", CHECK, dir], { env: gitEnv({ HOME: home, TOPICS_PORT: "9", TOPICS_ALARM_BANNER: "0" }) });
+    expect(readFileSync(join(home, ".topics", "last-good-sha"), "utf8").trim()).toBe(new TextDecoder().decode(git(dir, "rev-parse", "HEAD").stdout).trim());
   });
 });
