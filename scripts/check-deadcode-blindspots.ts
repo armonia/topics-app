@@ -206,6 +206,10 @@ export const KNOWN_BLIND: Array<{ file: string; reason: string }> = [
   // Same shape again: CI's `changes` job runs `bun run scripts/ci-changes.ts`
   // to plan the jobs, and `scripts/ci-changes.test.ts` imports what it tests.
   { file: "scripts/ci-changes.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
+  // Same shape: the `unit` aggregator job runs `bun run
+  // scripts/merge-unit-junit.ts` to fold the shards' reports into one, and
+  // `scripts/merge-unit-junit.test.ts` imports what it tests.
+  { file: "scripts/merge-unit-junit.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
 ];
 
 // ─── i candidati ─────────────────────────────────────────────────────────────
