@@ -251,6 +251,70 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     await expect(footer).toContainText("$0.42");
   });
 
+  test("@covers CHAT-WAIT-01 a 390 il conto del turno in attesa non copre la barra dell'obiettivo", async ({ page, request, chatPage }) => {
+    // Reported from the phone on 09/12: the token breakdown of the closing
+    // strip was drawn OVER the goal bar. The strip wraps at this width, and
+    // the row holding it had a fixed height: the extra lines left the box and
+    // landed on the goal below.
+    test.info().annotations.push({ type: "spec", description: "CHAT-WAIT-01" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await request.put(`/api/topics/${topicId}/goal`, {
+      data: { content: "Una foto profilo generata da zero, con la sola LUT di colore" },
+    });
+    const ws = await interceptWebSocket(page);
+    await goToApp(page);
+    await page.keyboard.press("Escape");
+    const history = page
+      .waitForResponse((r) => r.url().includes("/history/"), { timeout: 20_000 })
+      .catch(() => null);
+    await openTopic(page, new RegExp(topicName));
+    await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
+    await history;
+
+    ws.send({ type: "stream:start", sessionKey, topicId, messageId: "msg_awaiting_narrow_e2e" });
+    await expect(page.getByTestId("chat-streaming-indicator").first()).toBeVisible({ timeout: 15_000 });
+    ws.send({
+      type: "stream:usage", sessionKey, topicId, calls: 9,
+      promptTokens: 315_000, completionTokens: 4_000, costCents: 133,
+      cacheReadTokens: 156_000, cacheCreationTokens: 20_000, cacheCreation1hTokens: 0,
+    });
+    const toolCallId = "toolu_ask_narrow_e2e";
+    ws.send({
+      type: "stream:tool_call", sessionKey, topicId,
+      toolCall: { id: toolCallId, name: "mcp__topics__ask_user_question", args: {}, status: "running" },
+    });
+    ws.send({
+      type: "stream:tool_user_input_required", sessionKey, topicId, toolCallId,
+      schema: { kind: "questions", questions: [{ question: "Quale strada?", header: "Strada", options: [{ label: "A" }, { label: "B" }], multiSelect: false }] },
+    });
+
+    const split = page.getByTestId("message-token-split").last();
+    await expect(split).toBeVisible({ timeout: 10_000 });
+    const bar = page.getByTestId("goal-bar");
+    await expect(bar).toBeVisible({ timeout: 10_000 });
+    await split.scrollIntoViewIfNeeded();
+    // The box of EVERY piece of the strip, not only the breakdown: the whole
+    // strip must stay clear of the goal.
+    const footer = page.getByTestId("message-meta-footer").last();
+    const f = (await footer.boundingBox())!;
+    const s = (await split.boundingBox())!;
+    const b = (await bar.boundingBox())!;
+    expect(f.y + f.height).toBeLessThanOrEqual(b.y);
+    expect(s.y + s.height).toBeLessThanOrEqual(b.y);
+    await page.screenshot({ path: "test-results/turno-in-attesa-390-obiettivo.png" });
+
+    // And between 640 and 767, where a viewport breakpoint at `sm` left the
+    // fixed box back on: the rule follows the content, not the viewport.
+    await page.setViewportSize({ width: 700, height: 844 });
+    await split.scrollIntoViewIfNeeded();
+    const f2 = (await footer.boundingBox())!;
+    const b2 = (await bar.boundingBox())!;
+    expect(f2.y + f2.height).toBeLessThanOrEqual(b2.y);
+
+    ws.send({ type: "stream:end", sessionKey, topicId, messageId: "msg_awaiting_narrow_e2e" });
+    await request.delete(`/api/topics/${topicId}/goal`).catch(() => {});
+  });
+
   test("fuori dalla chat il segnale dice «ferma», non «sta lavorando»", async ({ page, chatPage }) => {
     // Il seguito del guasto sopra, un livello più in là: dentro la chat la
     // striscia diceva la verità, ma la riga in sidebar e la tab continuavano a
