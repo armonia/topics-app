@@ -13,6 +13,7 @@ import { dirname } from "node:path";
 import { getAccessToken } from "../providers/native/auth";
 import { fetchUsage, type Usage } from "../providers/native/usage-window";
 import { readHistory, usageHistoryFile, type QuotaHistorySample } from "./person-usage";
+import { setActiveQuotaAccount } from "./active-quota-account";
 
 export const QUOTA_SAMPLE_EVERY_MS = 5 * 60_000;
 /** A reading of OUR series younger than this means someone (maybe another tool) already covers this round. */
@@ -22,6 +23,7 @@ const FOREIGN_WRITER_ALIVE_MS = 60 * 60_000;
 
 /** Keys this process appended: a series we wrote for a login we left is not "another writer". */
 const ownKeys = new Set<string>();
+
 
 /** Account label inside a key: the login's address, lower case, without the key separator. */
 export function accountLabel(raw: string): string | null {
@@ -64,6 +66,7 @@ export async function sampleQuotaOnce(deps: SampleDeps = {}): Promise<boolean> {
     const id = await (deps.account ?? defaultAccount)();
     const label = id ? accountLabel(id) : null;
     if (!label) return false;
+    setActiveQuotaAccount(label);
     const key7 = `claude|${label}|7d`;
     if (covered(readHistory(file), key7, nowMs)) return false;
     const usage = await (deps.read ?? defaultRead)();
@@ -72,6 +75,7 @@ export async function sampleQuotaOnce(deps: SampleDeps = {}): Promise<boolean> {
     if (usage.fiveHour) s[`claude|${label}|5h`] = usage.fiveHour.utilization;
     // The week's reset instant lets the day's quota divide what is left by the days that remain.
     const r: Record<string, number> = {};
+    if (usage.fiveHour?.resetsAtMs) r[`claude|${label}|5h`] = Math.floor(usage.fiveHour.resetsAtMs / 1000);
     if (usage.sevenDay.resetsAtMs) r[key7] = Math.floor(usage.sevenDay.resetsAtMs / 1000);
     mkdirSync(dirname(file), { recursive: true });
     appendFileSync(file, `${JSON.stringify({ t: Math.floor(nowMs / 1000), s, ...(Object.keys(r).length ? { r } : {}) })}\n`);

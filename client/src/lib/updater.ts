@@ -69,15 +69,10 @@ export function shouldShowUpdaterToast(
     !!status.version &&
     status.version === opts.dismissedVersion
   ) return false;
-  // AN `autoUpdate` SUPPRESSION USED TO LIVE HERE, and its own last test said
-  // why it had to go: "la regola vale solo dove l'aggiornamento arriva davvero
-  // da se'". allow-italian: the removed rule's words are the argument for
-  // removing it. It no longer arrives by itself. The shell installs and
-  // relaunches on its own only while the main window is hidden
-  // (may_relaunch_unattended in desktop-tauri), which is exactly when this toast
-  // is not on screen to be suppressed. So the branch could only ever fire in the
-  // case it was not written for: a visible window, an update that now waits for a
-  // click, and an app with no way left to mention it.
+  // AN `autoUpdate` SUPPRESSION USED TO LIVE HERE and was removed on purpose.
+  // The shell now downloads and swaps a release in the background and relaunches
+  // only after the configured idle time (updater_background.rs in desktop-tauri);
+  // until then the toast keeps saying a version is waiting.
   return true;
 }
 
@@ -283,7 +278,9 @@ const tauriUpdater: ElectronUpdater = {
     // Un controllo silenzioso non annuncia nemmeno di essere in corso.
     if (!silent) setTauriStatus({ state: 'checking' });
     try {
-      const info = await tauriInvoke<{ version: string } | null>('updater_check');
+      const info = await tauriInvoke<{ version: string; staged?: boolean } | null>('updater_check');
+      // Already swapped on disk by the background pass: only the relaunch is left.
+      if (info?.staged) { setTauriStatus({ state: 'ready', version: info.version, silent: false }); return { ok: true }; }
       // C'è davvero un aggiornamento: questo si vede SEMPRE, silenzioso o no.
       if (info) { setTauriStatus({ state: 'update-available', version: info.version, silent: false }); return { ok: true }; }
       setTauriStatus({ state: 'up-to-date', silent });
