@@ -1,0 +1,22 @@
+[
+  {
+    "component": "client/src/components/Sidebar/MobileChromeBar.tsx",
+    "widths": {
+      "375": "bar-402.png",
+      "768": "bar-402.png",
+      "1440": "bar-402.png",
+      "3440": "bar-402.png"
+    },
+    "reference": "Before/after side by side at 402 (iPhone 16 Pro), bar zoomed 3x: bar-before-after-3x.png. The row exists only under 768 (single column), so wider widths draw no bar."
+  },
+  {
+    "component": "client/src/components/Shared/PaneAddMenu.tsx",
+    "widths": {
+      "375": "bar-402.png",
+      "768": "bar-402.png",
+      "1440": "bar-402.png",
+      "3440": "bar-402.png"
+    },
+    "reference": "Before/after side by side at 402 (iPhone 16 Pro), bar zoomed 3x: bar-before-after-3x.png. The row exists only under 768 (single column), so wider widths draw no bar."
+  }
+]
