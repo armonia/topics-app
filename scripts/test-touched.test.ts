@@ -220,6 +220,7 @@ describe("shardsArgv: where the selected tests run", () => {
     const argv = shardsArgv(["a.test.ts"], {}, has);
     expect(argv[0]).toBe("offload");
     expect(argv).toContain("--posix");
+    expect(argv.slice(argv.indexOf("--cosa"), argv.indexOf("--cosa") + 2)).toEqual(["--cosa", "i test toccati di Topics"]); // allow-italian: default label
     expect(argv).not.toContain("--hetzner");
     expect(argv.at(-1)).toContain("'scripts/test-unit-shards.ts' 'a.test.ts'");
   });
@@ -227,6 +228,7 @@ describe("shardsArgv: where the selected tests run", () => {
     const argv = shardsArgv(["a.test.ts"], { OFFLOAD_BIN: "send-to-node", OFFLOAD_ARGS: "--pool linux" }, has);
     expect(argv.slice(0, 3)).toEqual(["send-to-node", "--pool", "linux"]);
     expect(argv).not.toContain("--posix");
+    expect(argv).not.toContain("--cosa");
   });
   test("CI, an explicit opt-out and a machine without offload run here", () => {
     expect(shardsArgv(["a.test.ts"], { CI: "true" }, has)[0]).toBe("bun");
