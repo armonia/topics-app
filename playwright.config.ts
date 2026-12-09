@@ -451,6 +451,7 @@ export default defineConfig({
         "**/browser-dom-tap-once.spec.ts",
         "**/mobile-chrome-bar.spec.ts",
         "**/mobile-no-tab-strip.spec.ts",
+        "**/chat-stream-phone-still.spec.ts",
         "**/mobile-list-under-chrome.spec.ts",
         "**/mobile-sidebar-first-row.spec.ts",
         "**/mobile-screens-under-chrome.spec.ts",
@@ -559,7 +560,7 @@ export default defineConfig({
       // Due spec, stesso telefono: la prima misura la CHROME (cosa c'è in alto e
       // in basso), la seconda il BORDO (chi si prende il trascinamento che parte
       // dal margine dello schermo, il cassetto o la cronologia).
-      testMatch: ["**/mobile-chrome-bar.spec.ts", "**/mobile-edge-swipe-no-history.spec.ts", "**/mobile-no-tab-strip.spec.ts", "**/shown-in-message.spec.ts"],
+      testMatch: ["**/mobile-chrome-bar.spec.ts", "**/mobile-edge-swipe-no-history.spec.ts", "**/mobile-no-tab-strip.spec.ts", "**/shown-in-message.spec.ts", "**/chat-stream-phone-still.spec.ts"],
       use: {
         browserName: "chromium",
         // GPU on the PC under pw-remote, nothing elsewhere: tests/e2e/helpers/remote-gpu.ts
@@ -712,6 +713,7 @@ export default defineConfig({
         // The chat at rest: the pin loop documented in MessageList depends on
         // how the engine measures Virtuoso's rows, and WebKit is what ships.
         "**/chat-scroll-at-rest.spec.ts",
+        "**/chat-stream-phone-still.spec.ts",
         // Scrolling down to the bottom with a trackpad: every frame whose motion
         // the wheel does not explain is a jerk (reported 24/09).
         "**/chat-scroll-down-jitter.spec.ts",
