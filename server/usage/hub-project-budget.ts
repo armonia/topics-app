@@ -157,6 +157,12 @@ export function isClientFolder(folder: string | null | undefined, now: number = 
   return hubProjectOfFolder(folder, now)?.client === true;
 }
 
+/** True when a client's hub `match` appears in `text` as written (a session key, a Discord channel or thread id). */
+export function isClientToken(text: string | null | undefined, now: number = Date.now()): boolean {
+  if (!text || !snapshot || now - snapshot.at > SNAPSHOT_MAX_AGE_MS) return false;
+  return snapshot.projects.some((x) => x.client === true && x.match.some((m) => text.includes(m)));
+}
+
 /** @internal The snapshot's projects, for the list the UI reads. */
 export function hubBudgetProjects(now: number = Date.now()): HubBudgetedProject[] | null {
   return snapshot && now - snapshot.at <= SNAPSHOT_MAX_AGE_MS ? snapshot.projects : null;

@@ -97,3 +97,41 @@ export function readChannelPlacesById(path: string): Record<string, ChannelPlace
     db.close();
   }
 }
+
+let idsCache: { at: number; path: string; byTitle: Map<string, string[]> } | null = null;
+
+/** Every titled chat and thread of the bridge with its raw ids (`chat`, and `thread` for a thread), by normalized title. */
+function readChannelIdsByTitle(path: string): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  if (!existsSync(path)) return out;
+  const db = new Database(path, { readonly: true });
+  try {
+    const rows = db.query(
+      `SELECT chat, thread, json_extract(meta, '$.chat_title') AS title
+       FROM turns WHERE id IN (SELECT max(id) FROM turns WHERE json_extract(meta, '$.chat_title') <> '' GROUP BY chat, coalesce(thread, ''))`,
+    ).all() as { chat: string; thread: string | null; title: string | null }[];
+    const hasThreads = db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'threads'").get();
+    const opened = hasThreads ? (db.query("SELECT chat, thread, title FROM threads").all() as { chat: string; thread: string | null; title: string | null }[]) : [];
+    for (const r of [...rows, ...opened]) {
+      if (!r.title) continue;
+      const ids = out.get(norm(r.title)) ?? [];
+      for (const id of [r.chat, r.thread]) if (id && !ids.includes(id)) ids.push(id);
+      out.set(norm(r.title), ids);
+    }
+    return out;
+  } catch {
+    return out;
+  } finally {
+    db.close();
+  }
+}
+
+/** The raw channel and thread ids of the chat called `name`; empty when the bridge does not know it. */
+export function channelIdsOf(name: string, path: string = channelsDbPath()): string[] {
+  if (!name.trim()) return [];
+  if (!idsCache || idsCache.path !== path || Date.now() - idsCache.at > CACHE_MS) idsCache = { at: Date.now(), path, byTitle: readChannelIdsByTitle(path) };
+  return idsCache.byTitle.get(norm(name)) ?? [];
+}
+
+/** @internal Test seam: forgets the cached id map. */
+export function resetChannelIdsCacheForTests(): void { idsCache = null; }

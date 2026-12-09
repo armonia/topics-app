@@ -2,6 +2,7 @@
  * The task dispatcher itself.
  */
 import { isClientFolder } from "../usage/hub-project-budget";
+import { isClientChat } from "../lib/client-chat";
 import { wakeBeat } from "../services/tasks-wake";
 import { basename, join } from "path";
 import { existsSync, mkdirSync, writeFileSync } from "fs";
@@ -399,7 +400,8 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     isSessionBusy: (sessionKey) => activeStreams.has(sessionKey),
     liveClientTurn: () => {
       for (const key of activeStreams.keys()) {
-        if (isClientFolder(ctx.getTopicBySessionKey(key)?.projectPath)) return true;
+        const topic = ctx.getTopicBySessionKey(key);
+        if (isClientChat({ sessionKey: key, projectPath: topic?.projectPath, name: topic?.name })) return true;
       }
       return false;
     },
