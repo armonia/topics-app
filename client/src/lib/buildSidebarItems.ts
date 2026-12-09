@@ -246,13 +246,24 @@ interface BuildSidebarItemsOpts {
   /** Chats closed inside a project window, kept under their project as
    *  closed rows (`closedProjectChatIds` in lib/closedRows.ts). */
   closedProjectChatIds?: ReadonlySet<string>;
+  /** Linked git worktree path -> the registered project it belongs to (the
+   *  repo's main checkout, from `git rev-parse --git-common-dir`). A topic whose
+   *  `projectPath` is a key here is grouped under the value instead of seeding
+   *  a duplicate project row. Default empty: paths are taken as they are. */
+  worktreeRoots?: Readonly<Record<string, string>>;
 }
 
 export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   // The agents' sessions (Jarvis, Visione…) live under the «Agenti» row only,
   // open tab or not: the normal list never shows them.
   const agentIds = agentTopicIds(opts.topics);
-  const topics = agentIds.size === 0 ? opts.topics : Object.fromEntries(Object.entries(opts.topics).filter(([id]) => !agentIds.has(id)));
+  const visibleTopics = agentIds.size === 0 ? opts.topics : Object.fromEntries(Object.entries(opts.topics).filter(([id]) => !agentIds.has(id)));
+  const worktreeRoots = opts.worktreeRoots ?? {};
+  // A topic living in a linked worktree is grouped under its registered project.
+  const topics = Object.keys(worktreeRoots).length === 0 ? visibleTopics : Object.fromEntries(Object.entries(visibleTopics).map(([id, t]) => {
+    const root = t.projectPath ? worktreeRoots[t.projectPath] : undefined;
+    return [id, root ? { ...t, projectPath: root } : t];
+  }));
   const { workspaceProjects = [], terminalSessions: allTerminals = [], browserContexts = [], showArchived, openPanels = [], projectOpenPanes = {}, attention = new Map(), pinnedIds = new Set<string>(), detachedTopicIds = new Map<string, { windowId: string; windowLabel?: string }>(), paneTitleById = new Map<string, string>(), browserOriginById = new Map<string, BrowserOrigin>(), sessionLastActivityById = new Map<string, number>() } = opts;
   // Their terminal sub-agents go with them: here they would have no parent row.
   const agentTerms = agentIds.size === 0 ? null : agentTerminalIds(opts.topics, allTerminals);
