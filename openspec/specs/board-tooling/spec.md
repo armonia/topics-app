@@ -233,3 +233,18 @@ scrivere una foto generica: dichiara che non c'è una foto pertinente.
 #### Scenario: il diff è solo server o documenti
 - **WHEN** nessun file indica una vista
 - **THEN** non c'è vista e l'anteprima non viene scattata
+
+### Requirement: DESK-TOOLS-01 — Gli strumenti portati in `tools/` girano da soli e non portano dati di nessuno
+
+Lo stimatore dei tempi, l'esportazione dello storico chiamate e i job del desk
+(promemoria, agenda) SHALL stare in `tools/`, con ogni percorso e ogni account
+preso dall'ambiente o da un file di configurazione, mai dal codice. Senza
+configurazione l'agenda SHALL restare vuota invece di fallire.
+
+#### Scenario: l'agenda senza fonti
+- **WHEN** `desk_agenda.py` gira senza `agenda-sources.json`
+- **THEN** scrive un `agenda.json` con zero eventi ed esce 0
+
+#### Scenario: l'esportazione rifiuta un limite non numerico
+- **WHEN** `export.sh` riceve un limite che non è un numero
+- **THEN** esce 2 senza toccare il database
