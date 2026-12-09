@@ -33,6 +33,8 @@
 import { killGuardReason } from "./kill-guard";
 import { isAbsolute, relative, resolve } from "path";
 import { tmpdir } from "os";
+import { spawnSync } from "node:child_process";
+import { evaluateBranchChange } from "../../lib/live-checkout-branch-guard";
 import type { AutonomyLevel } from "../../../shared/types";
 
 export type ToolDecision =
@@ -44,7 +46,7 @@ export type ToolDecision =
  * below: its own scratch folder, and whatever it already created.
  *
  * Both fields are paths the CALLER resolved (`agent-loop.ts`, which knows the
- * tool's cwd); `decide` only compares strings, it never touches the
+ * tool's cwd); the `rm` checks in `decide` only compare strings, they never touch the
  * filesystem, so a target that does not exist yet is judged the same as one
  * that does.
  */
@@ -235,6 +237,15 @@ export function decide(
   if (tool === "bash") {
     const killReason = killGuardReason(String(input.command ?? ""));
     if (killReason) return { allow: false, reason: killReason };
+    // Same refusal the dispatched CLI sessions get: no agent moves HEAD of the live checkout (card adb4aa70).
+    const branchReason = evaluateBranchChange(
+      { command: String(input.command ?? ""), cwd: scope?.cwd ?? String(input.cwd ?? process.cwd()) },
+      (dir, args) => {
+        const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf-8" });
+        return r.status === 0 ? r.stdout.trim() : null;
+      },
+    );
+    if (branchReason) return { allow: false, reason: branchReason };
   }
 
   if (level === "yolo") return { allow: true };

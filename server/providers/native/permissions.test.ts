@@ -13,6 +13,11 @@
   * @covers RT-07
  */
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { gitEnv } from "../../../tests/setup/bun-test-preload";
 import { decide, levelFor, DEFAULT_AUTONOMY, turnTempDir, pathsCreatedBy } from "./permissions";
 
 describe("il livello di autonomia", () => {
@@ -202,5 +207,37 @@ describe("`yolo`: chi lo sceglie sa cosa sta dicendo", () => {
     expect(decide("bash", { command: "rm -rf build" }, "yolo").allow).toBe(true);
     expect(decide("bash", { command: "git reset --hard" }, "yolo").allow).toBe(true);
     expect(decide("write_file", {}, "yolo").allow).toBe(true);
+  });
+});
+
+describe("a native agent never moves HEAD of a live checkout (card adb4aa70)", () => {
+  test("refuses `git checkout --detach` in a main working tree, even in yolo", () => {
+    const repo = mkdtempSync(join(tmpdir(), "live-co-"));
+    try {
+      spawnSync("git", ["init", "-q", repo], { env: gitEnv() });
+      for (const level of ["yolo", "auto-apply"] as const) {
+        const v = decide("bash", { command: `cd ${repo} && git checkout -q --detach HEAD` }, level, { cwd: tmpdir() });
+        expect(v.allow).toBe(false);
+      }
+      expect(decide("bash", { command: `cd ${repo} && git status` }, "yolo", { cwd: tmpdir() }).allow).toBe(true);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  test("lets the same command through in a linked worktree", () => {
+    const repo = mkdtempSync(join(tmpdir(), "live-co-"));
+    const linked = join(repo, "..", `linked-${Date.now()}`);
+    try {
+      const run = (args: string[]) => spawnSync("git", ["-C", repo, ...args], { env: gitEnv() });
+      run(["init", "-q"]);
+      run(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"]);
+      run(["worktree", "add", "-q", "--detach", linked]);
+      const v = decide("bash", { command: `cd ${linked} && git checkout -q --detach HEAD` }, "yolo", { cwd: tmpdir() });
+      expect(v.allow).toBe(true);
+    } finally {
+      rmSync(linked, { recursive: true, force: true });
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 });
