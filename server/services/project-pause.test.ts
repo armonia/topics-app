@@ -1,6 +1,6 @@
 /**
  * The project quota brake: default limit, the two confirmations, fail-open.
- * @covers USAGE-32, USAGE-30, USAGE-33
+ * @covers USAGE-32, USAGE-30, USAGE-35
  */
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";

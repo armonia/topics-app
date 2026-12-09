@@ -3,7 +3,7 @@
  * channel and the push with the Continua / Pausa fino a domani buttons, each
  * naming the points, the limit and the two heaviest chats or cards with their
  * model.
- * @covers USAGE-30, USAGE-33
+ * @covers USAGE-30, USAGE-35
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -23,8 +23,8 @@ function fixture(over: Partial<PauseAnnounceDeps> = {}) {
       { title: "third", surface: "chat", points24h: 1, model: "sonnet" },
     ],
     recordNotice: (n) => out.notices.push(n),
-    sendAlert: (t) => out.alerts.push(t),
-    sendPush: (p) => out.pushes.push(p),
+    sendAlert: (t) => { out.alerts.push(t); },
+    sendPush: (p) => { out.pushes.push(p); },
     ...over,
   };
   return { out, deps };
