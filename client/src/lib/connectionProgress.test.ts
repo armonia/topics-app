@@ -2,7 +2,7 @@
  * @covers CONNECTION-PROGRESS-01
  */
 import { beforeEach, describe, expect, it } from 'bun:test';
-import { connectionProgress, describeConnection, RESYNC_STEPS, RESYNC_SHOW_MAX_MS } from './connectionProgress';
+import { connectionProgress, describeConnection, formatElapsed, RESYNC_STEPS, RESYNC_SHOW_MAX_MS } from './connectionProgress';
 
 const view = (now: number) => describeConnection(connectionProgress.get(), now);
 
@@ -84,5 +84,12 @@ describe('connectionProgress: the phases a reconnection goes through', () => {
     connectionProgress.setRetryNow(() => { calls++; });
     connectionProgress.retryNow();
     expect(calls).toBe(1);
+  });
+});
+
+describe('formatElapsed', () => {
+  it('reads seconds, then minutes and padded seconds', () => {
+    expect(formatElapsed(42)).toBe('42s');
+    expect(formatElapsed(185)).toBe('3m 05s');
   });
 });
