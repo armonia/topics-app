@@ -118,7 +118,7 @@ for (const width of WIDTHS) {
       await page.goto(BASE);
       await expect(page.getByTestId("mobile-chrome-bar")).toBeVisible();
       await page.keyboard.press("Control+,");
-      await expect(page.getByTestId("settings-panel")).toBeVisible();
+      await expect(page.getByTestId("profile-menu")).toBeVisible();
       await expectNoSideScroll(page, "settings");
     });
 
