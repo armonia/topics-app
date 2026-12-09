@@ -13,6 +13,7 @@ import { createDispatchMemoryStartController } from "./dispatch-memory-start";
 import { providerHoldKey, type DispatchWork } from "../../shared/provider-hold";
 import { WAITING_MEMORY, HEAVY_MAX_LOAD_PER_CORE, HEAVY_MAX_OWN_LOAD_PER_CORE, rotateFrom, CHIP_QUEUED, parkedEdgeEvent } from "./task-dispatcher-support";
 import type { DispatcherCtx } from "./task-dispatcher-context";
+import { HEAVY_FOUND_LATE_NOTE } from "./rework-notes";
 
 export function createQueueSignals(ctx: DispatcherCtx) {
   const { capHeldNoted, clock, deps, evaluateNight, graceTimers, heavyHeldNoted, inFlight, log, pendingResume, shared } = ctx.core;
@@ -266,7 +267,7 @@ export function createQueueSignals(ctx: DispatcherCtx) {
       requeue: true,
       rollbackAttempt: true,
       reason:
-        "Questo task è PESANTE (compila / gira la suite / macina): lo si è scoperto leggendolo, cioè dopo che era già partito. " +
+        `${HEAVY_FOUND_LATE_NOTE} (compila / gira la suite / macina): lo si è scoperto leggendolo, cioè dopo che era già partito. ` +
         "Torna in coda senza consumare un tentativo e riparte da solo appena la macchina è libera. Un task così prende il turno da solo.",
     });
     return true;
