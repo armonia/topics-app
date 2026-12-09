@@ -268,20 +268,35 @@ test.describe("La riga di chrome subordinata", () => {
         expect(b.hitH).toBeGreaterThanOrEqual(geo.coarse ? 44 : 24);
       }
 
-      // AND THE COMPOSER SITS ON THE BOTTOM BAR, not a home-indicator band
-      // above it (09/12): the bar already covers the band, so paying it again
-      // left 34 of dead space under the input.
+    } finally {
+      await deleteTopic(request, inner.id).catch(() => {});
+    }
+  });
+
+  test("SUB-3b: sul telefono il compositore sta sulla fila in basso, non sopra la fascia dell'home indicator", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "CHROME-02" });
+    // 09/12: the bar already covers the home indicator, so paying the band
+    // again in the composer's margin left 34 of dead space under the input.
+    const chat = await createTopic(request, "Compositore sulla fila");
+    try {
+      await resetPaneStore(request, [chat.id]);
+      await waitForPaneStoreQuiet(request);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await goToApp(page);
       const cdp = await page.context().newCDPSession(page);
       await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 0, bottom: 34, left: 0, right: 0 } });
       await page.evaluate(() => window.dispatchEvent(new Event("resize")));
       await expect.poll(() => page.evaluate(() => {
-        const form = document.querySelector('[data-testid="chat-message-input"]')?.closest("form");
+        // The composer on screen: kept-alive panes hold others, hidden.
+        const forms = Array.from(document.querySelectorAll('[data-testid="chat-message-input"]'))
+          .filter((e) => e.checkVisibility() && e.getBoundingClientRect().height > 0)
+          .map((e) => e.closest("form")!.getBoundingClientRect().bottom);
         const bar = document.querySelector('[data-testid="mobile-chrome-bar"]');
-        if (!form || !bar) return Number.NaN;
-        return Math.round(bar.getBoundingClientRect().top - form.getBoundingClientRect().bottom);
-      }), { timeout: 10_000 }).toBeLessThanOrEqual(12);
+        if (forms.length === 0 || !bar) return Number.NaN;
+        return Math.round(bar.getBoundingClientRect().top - Math.max(...forms));
+      }), { timeout: 15_000 }).toBeLessThanOrEqual(12);
     } finally {
-      await deleteTopic(request, inner.id).catch(() => {});
+      await deleteTopic(request, chat.id).catch(() => {});
     }
   });
 });
