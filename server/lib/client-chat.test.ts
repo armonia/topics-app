@@ -14,8 +14,8 @@ import { join } from "node:path";
 
 const HOME = "/home/x/.topics/agents/home-agent";
 const CLIENT_A = "c0ffee01";
-const STUDIO = "4643635c";
-const INTERNAL = "36262159";
+const STUDIO = "11111111";
+const INTERNAL = "22222222";
 
 // Shape of the bridge's real topics.json: key -> topic id and session key.
 const MAP = JSON.stringify({
