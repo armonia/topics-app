@@ -44,6 +44,7 @@
  *
  * @covers STATUSLINE-04, STATUSLINE-01
  */
+import { openPhoneHomeTools } from "./helpers/phone-home-tools";
 import { test, expect, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -618,9 +619,9 @@ test.describe("delivery shots", () => {
       const open = async () => Math.round((await column.boundingBox())?.x ?? -999) === 0;
       if (!(await open())) await page.keyboard.press("ControlOrMeta+b");
       await expect.poll(open, { timeout: 5_000 }).toBe(true);
-      // No identity band on the phone: the door is the title.
+      // No identity band on the phone: the door is the Topics menu in the Profile pane.
       await expect(page.getByTestId("identity-me-profile")).toHaveCount(0);
-      await expect(page.getByTestId("sidebar-topics-menu")).toBeVisible({ timeout: 10_000 });
+      await expect((await openPhoneHomeTools(page)).getByTestId("sidebar-topics-menu")).toBeVisible({ timeout: 10_000 });
       mkdirSync(REDESIGN_SHOTS, { recursive: true });
       await page.screenshot({ path: join(REDESIGN_SHOTS, "mobile-390.png") });
     });
