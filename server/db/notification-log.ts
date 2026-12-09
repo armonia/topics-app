@@ -17,6 +17,7 @@
  *    row travels in the attention store's frame (`attention:updated.history`).
  */
 
+import type { Database } from "bun:sqlite";
 import { getDatabase } from "../db";
 import {
   NOTIFICATION_DEDUPE_MS,
@@ -272,9 +273,9 @@ export interface UnseenSnapshot {
   unseenKeys: string[];
 }
 
-export function unseenSnapshot(): UnseenSnapshot {
+export function unseenSnapshot(db: Pick<Database, "query"> = getDatabase()): UnseenSnapshot {
   try {
-    const rows = getDatabase()
+    const rows = db
       .query("SELECT DISTINCT COALESCE(group_key, id) AS k FROM notification_log WHERE seen_at IS NULL")
       .all() as Array<{ k: string }>;
     const unseenKeys = rows.map((r) => r.k);
