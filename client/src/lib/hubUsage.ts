@@ -264,11 +264,27 @@ export interface ProjectDetail {
   requests: number;
   tokens: number;
   lastAt: number | null;
-  /** Of the project's Claude week: the part started by subagents, by Jarvis, by jcode (outside the proxy). */
-  sub: { pct: number; requests: number } | null;
-  jarvis: { pct: number; requests: number } | null;
-  jcode: { pct: number; requests: number } | null;
+  /** Of the project's Claude week: the part driven by hand (personal harness) and the part Topics runs on its own. */
+  personal: { pct: number; requests: number } | null;
+  topics: { pct: number; requests: number } | null;
 }
+
+export type UsageFamily = 'personal' | 'topics';
+
+/**
+ * One rule for every usage view: a call is personal when a human opened the
+ * session and nothing automatic started it (no card, cron, agent or channel
+ * run); everything else is Topics work.
+ */
+export function classifyUsage(s: { openedByHuman: boolean; runInitiator?: string | null }): UsageFamily {
+  return s.openedByHuman && !s.runInitiator ? 'personal' : 'topics';
+}
+
+/** Hub buckets mapped to the two families: jcode is hand-driven; subagents and Jarvis are automatic Topics work. */
+const sum = (...parts: Array<{ pct: number; requests: number } | null>) => {
+  const live = parts.filter((x): x is { pct: number; requests: number } => x !== null);
+  return live.length ? { pct: live.reduce((a, x) => a + x.pct, 0), requests: live.reduce((a, x) => a + x.requests, 0) } : null;
+};
 
 const part = (pct: unknown, requests: unknown) => {
   const r = num(requests);
@@ -286,9 +302,8 @@ export function projectDetails(projects: unknown): Map<string, ProjectDetail> {
       requests: num(p.requests) ?? 0,
       tokens: num(p.tokens) ?? 0,
       lastAt: num(p.lastAt),
-      sub: part(p.subWeekPct, p.subRequests),
-      jarvis: part(p.jarvisWeekPct, p.jarvisRequests),
-      jcode: part(p.jcodeWeekPct, p.jcodeRequests),
+      personal: part(p.jcodeWeekPct, p.jcodeRequests),
+      topics: sum(part(p.subWeekPct, p.subRequests), part(p.jarvisWeekPct, p.jarvisRequests)),
     });
   }
   return out;

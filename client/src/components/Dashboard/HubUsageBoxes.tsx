@@ -139,7 +139,7 @@ function ProjectRow({ row: r, detail, tr }: { row: ProjectShare; detail: Project
             <>
               <span>{tr('hubUsage.detail.line', { n: num(detail.requests), tokens: tokensShort(detail.tokens, locale), when: detail.lastAt ? whenText(detail.lastAt, locale) : '-' })}</span>
               <span>
-                {tr('hubUsage.detail.sub')} {partText(detail.sub, locale, tr)} · {tr('hubUsage.detail.jarvis')} {partText(detail.jarvis, locale, tr)} · {tr('hubUsage.detail.jcode')} {partText(detail.jcode, locale, tr)}
+                {tr('hubUsage.detail.personal')} {partText(detail.personal, locale, tr)} · {tr('hubUsage.detail.topics')} {partText(detail.topics, locale, tr)}
               </span>
             </>
           ) : <span>{tr('hubUsage.detail.none')}</span>}
