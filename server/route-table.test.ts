@@ -53,6 +53,7 @@ const GOLDEN_ORDER = [
   "dashboardRouter",
   "usageRouter",
   "needsYouRouter",
+  "digestRouter",
   "profileRouter",
   "processesRouter",
   "tasksRouter",

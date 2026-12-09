@@ -1096,6 +1096,8 @@ pub(crate) struct UpdateInfo {
     pub(crate) version: String,
     pub(crate) current_version: String,
     pub(crate) notes: Option<String>,
+    /// Already downloaded and swapped on disk: only the relaunch is missing.
+    pub(crate) staged: bool,
 }
 
 /// Check the configured endpoint for a newer signed release. Returns the update
@@ -1109,6 +1111,7 @@ pub(crate) async fn updater_check(app: tauri::AppHandle) -> Result<Option<Update
     let updater = app.updater().map_err(|e| e.to_string())?;
     let found = updater.check().await.map_err(|e| e.to_string())?;
     Ok(found.map(|u| UpdateInfo {
+        staged: crate::updater_background::staged_version().as_deref() == Some(u.version.as_str()),
         version: u.version.clone(),
         current_version: u.current_version.clone(),
         notes: u.body.clone(),
@@ -1123,16 +1126,17 @@ pub(crate) async fn updater_check(app: tauri::AppHandle) -> Result<Option<Update
 #[tauri::command]
 pub(crate) async fn updater_install(app: tauri::AppHandle) -> Result<(), String> {
     use tauri_plugin_updater::UpdaterExt;
+    // Already staged by the background pass: nothing left but the relaunch.
+    if crate::updater_background::staged_version().is_some() {
+        app.restart()
+    }
     let updater = app.updater().map_err(|e| e.to_string())?;
     let update = updater
         .check()
         .await
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "no update available".to_string())?;
-    update
-        .download_and_install(|_chunk, _total| {}, || {})
-        .await
-        .map_err(|e| e.to_string())?;
+    crate::updater_background::stage(&update).await?;
     app.restart()
 }
 
@@ -1251,44 +1255,6 @@ pub(crate) fn resolve_dev_serve() -> Option<DevServe> {
     eprintln!("[hot-reload] disk-serving /public from {public_dir:?}");
     log_hot_reload_decision(&format!("disk-serving {public_dir:?}"));
     Some(DevServe { public_dir })
-}
-
-/// Local-dev auto-update opt-in, resolved once and AppHandle-free (same per-machine
-/// dev marker as `resolve_dev_serve`, so "in locale in sviluppo" is a single source of
-/// truth). ON when env `TOPICS_AUTO_UPDATE` is truthy, or `<config>/<identifier>/
-/// topics-dev.json` carries `"autoUpdate": true`. A released install with no marker ⇒
-/// OFF, so the client's opt-in toast flow (`autoDownload:false`, "no surprise
-/// downloads") is byte-for-byte unchanged and this NEVER fires for prod users. It
-/// exists so a dev's local shell silently pulls each signed release "da sotto" and
-/// relaunches, instead of nagging with a manual toast. An explicit falsy env value
-/// force-disables it even when the marker opts in.
-pub(crate) fn dev_auto_update_enabled() -> bool {
-    if let Ok(v) = std::env::var("TOPICS_AUTO_UPDATE") {
-        match v.trim().to_ascii_lowercase().as_str() {
-            "1" | "true" | "yes" | "on" => return true,
-            "0" | "false" | "no" | "off" => return false,
-            _ => {} // unrecognized ⇒ fall through to the marker
-        }
-    }
-    // A debug build is the dev's OWN source compile (`cargo run`) — never silently swap
-    // it for a signed release binary: that would nuke an in-progress native-dev session
-    // and replace your local build with CI's. The passive marker opt-in only ever arms
-    // an INSTALLED release shell; an explicit `TOPICS_AUTO_UPDATE=1` above still wins.
-    if cfg!(debug_assertions) {
-        return false;
-    }
-    let Some(marker) =
-        user_config_dir().map(|d| d.join(BUNDLE_IDENTIFIER).join("topics-dev.json"))
-    else {
-        return false;
-    };
-    let Ok(text) = std::fs::read_to_string(&marker) else {
-        return false;
-    };
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else {
-        return false;
-    };
-    v.get("autoUpdate").and_then(|x| x.as_bool()).unwrap_or(false)
 }
 
 /// Minimal, dep-free percent-encode for a query-value component: keep the
@@ -1560,33 +1526,6 @@ pub(crate) fn notify_app_shell_bundle_stale(app: &tauri::AppHandle) {
     }
 }
 
-/// Whether the dev auto-updater may swap the binary and restart on its own.
-///
-/// The claim this replaces was that the check "lands right after a fresh start
-/// rather than mid-session", and the timing said otherwise: on 2026-08-21 the
-/// shell started at 14:14:11, the updater finished installing at 14:14:16 and
-/// restarted the app five seconds into a session the owner of the machine was
-/// already looking at. He reported it as the app having disappeared. Eight of
-/// those restarts are in one week of hot-reload.log.
-///
-/// Elapsed time cannot answer this and I tried it first: the decision is taken
-/// when the check returns, the disruption happens after a download that takes
-/// seconds, so any grace generous enough to be useful is already spent by the
-/// time the window comes down. The question is not how young the process is. It
-/// is whether there is anything on screen to interrupt, and the window itself
-/// knows: hidden means parked in the tray or not shown yet, and nobody loses
-/// anything. Unknown counts as visible, because the failure this exists to
-/// prevent is restarting an app somebody is using.
-///
-/// The rest of this file already settled the principle: the public watcher tells
-/// the webviews the bundle went stale and pointedly does not reload them itself.
-/// An update is the same shape of event and gets the same manners, so a visible
-/// window means handing off to the toast the "Check for Updates" menu item
-/// drives, and the moment is the user's.
-pub(crate) fn may_relaunch_unattended(main_window_visible: Option<bool>) -> bool {
-    !main_window_visible.unwrap_or(true)
-}
-
 /// Dep-free polling watcher (the `notify` crate was dropped when assets went
 /// embed-only; a 1s recursive mtime scan is plenty for a manual dogfood loop and
 /// adds no dependency). Blocks off-thread; on a signature change it waits for the
@@ -1725,79 +1664,10 @@ pub(crate) fn app_setup(
     // was not running? Off-thread: it reads every bundled binary.
     sidecar_integrity::warm_in_background();
 
-    // Local-dev auto-update (opt-in, per-machine): when this shell runs on a
-    // dev machine that opted in (see `dev_auto_update_enabled`), pull the newest
-    // signed release. Gated on the dev marker so it NEVER fires for prod
-    // installs. Runs once per launch, off-thread. Whether it may install and
-    // relaunch on its own, or has to hand the update to the opt-in toast, is
-    // may_relaunch_unattended: with a window on screen, a restart is somebody's
-    // app vanishing, so the update gets offered instead of taken.
-    if dev_auto_update_enabled() {
-        let handle = app.handle().clone();
-        tauri::async_runtime::spawn(async move {
-            use tauri::Manager;
-            use tauri_plugin_updater::UpdaterExt;
-            let updater = match handle.updater() {
-                Ok(u) => u,
-                Err(e) => {
-                    log_hot_reload_decision(&format!("auto-update: no updater ({e})"));
-                    return;
-                }
-            };
-            match updater.check().await {
-                Ok(Some(update)) => {
-                    let v = update.version.clone();
-                    // get_window, not get_webview_window: the latter filters out
-                    // any window hosting a browser pane and would answer None
-                    // exactly when the user has one open.
-                    let visible = handle
-                        .get_window("main")
-                        .and_then(|w| w.is_visible().ok());
-                    if !may_relaunch_unattended(visible) {
-                        // Somebody is looking at this window. Offer, do not take.
-                        //
-                        // THE OFFER IS NOT PUSHED FROM HERE, and for a
-                        // while it was: this branch used to eval a
-                        // `topics:check-for-updates` event into every
-                        // app-shell webview. This check runs once, in
-                        // `setup`, about a second after the process
-                        // starts - the page is still loading and the
-                        // client has not attached that listener yet, so
-                        // the event was dispatched into nobody. Read in
-                        // hot-reload.log on 2026-09-07: launch 11:42:24,
-                        // "2.2.277 offered to the toast" 11:42:25, and
-                        // the person in front of the app saw nothing.
-                        //
-                        // The client runs the same check by itself a few
-                        // seconds after it mounts, with the listener in
-                        // place and the toast to draw the answer
-                        // (`lib/shell/updateCheckSchedule.ts`), so what
-                        // is left here is the honest log line.
-                        log_hot_reload_decision(&format!(
-                            "auto-update: {v} available, left to the app shell (window already up)"
-                        ));
-                        return;
-                    }
-                    log_hot_reload_decision(&format!("auto-update: installing {v}"));
-                    if let Err(e) =
-                        update.download_and_install(|_, _| {}, || {}).await
-                    {
-                        log_hot_reload_decision(&format!(
-                            "auto-update: install {v} failed ({e})"
-                        ));
-                        return;
-                    }
-                    log_hot_reload_decision(&format!(
-                        "auto-update: installed {v}, relaunching"
-                    ));
-                    handle.restart();
-                }
-                Ok(None) => log_hot_reload_decision("auto-update: up to date"),
-                Err(e) => {
-                    log_hot_reload_decision(&format!("auto-update: check failed ({e})"))
-                }
-            }
-        });
+    // Background update: stage the signed release on disk while the app keeps
+    // running, relaunch only once the person has been idle (updater_background.rs).
+    if crate::updater_background::background_update_enabled() {
+        crate::updater_background::spawn(app.handle().clone());
     }
 
     // Global hotkey (Electron parity): Cmd/Ctrl+Alt+T toggles always-on-top.
@@ -3306,33 +3176,5 @@ Content-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{}",
             assert!(status.success(), "the window did not come back by itself");
             eprintln!("[demo] clip in {out_dir}");
         });
-    }
-}
-
-#[cfg(test)]
-mod unattended_relaunch_tests {
-    use super::may_relaunch_unattended;
-
-    /// Nothing on screen: parked in the tray, or the update landed before the
-    /// window was ever shown. Restarting costs the user nothing.
-    #[test]
-    fn a_hidden_window_may_be_restarted() {
-        assert!(may_relaunch_unattended(Some(false)));
-    }
-
-    /// The measured case. hot-reload.log, 2026-08-21: the shell started at
-    /// 14:14:11, the install finished at 14:14:16 and the app restarted itself
-    /// with the window up. The report came three minutes later.
-    /// allow-italian: "topics non lo vedo", verbatim, is the evidence.
-    #[test]
-    fn a_visible_window_is_never_restarted_from_under_the_user() {
-        assert!(!may_relaunch_unattended(Some(true)));
-    }
-
-    /// is_visible() failed, or the window is gone from the map. The safe answer is
-    /// the one that does not make an app disappear, so unknown behaves as visible.
-    #[test]
-    fn unknown_counts_as_visible() {
-        assert!(!may_relaunch_unattended(None));
     }
 }
