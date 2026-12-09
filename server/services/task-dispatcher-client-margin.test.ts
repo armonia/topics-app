@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { clearPlanUsage, recordPlanUsage, planUsage, dispatchBrakes, claudeEarlyStop } from "../lib/provider-hold";
 
+import { anyLiveClientChat } from "../lib/client-chat";
 import { sampleQuotaOnce } from "../usage/quota-sampler";
 import { parseHubBudgets, setHubBudgetSnapshotForTests, isClientFolder } from "../usage/hub-project-budget";
 import { Database } from "bun:sqlite";
@@ -161,9 +162,16 @@ describe("freno quota per le chat dei clienti", () => {
     expect(other.turns.length).toBe(0);
     expect(other.task("o1")!.dispatchError).toContain("clienti");
 
+    const normal = harness({ isClientProject: () => false });
+    board(normal);
+    seedTask(normal.db, "n1", { priority: 2 });
+    await normal.dispatcher.tick(PID); await flush();
+    expect(normal.turns.length).toBe(0);
+    expect(normal.task("n1")!.dispatchError).toContain("clienti");
+
     const urgent = harness({ isClientProject: () => false });
     board(urgent);
-    seedTask(urgent.db, "u1", { priority: 1 });
+    seedTask(urgent.db, "u1", { priority: 3 });
     await urgent.dispatcher.tick(PID); await flush();
     expect(urgent.turns.length).toBeGreaterThanOrEqual(1);
 
@@ -202,6 +210,18 @@ describe("freno quota per le chat dei clienti", () => {
       await h.dispatcher.tick(PID); await flush();
       expect(h.turns.length).toBe(0);
       expect(h.task("i1")!.dispatchError).toContain("chat cliente");
+    } finally {
+      setHubBudgetSnapshotForTests(null);
+    }
+  });
+
+  it("il turno di una card, anche di un progetto cliente, non e' una chat cliente viva", () => {
+    const facts = () => ({ projectPath: "/work/client-a-defense" });
+    const projects = parseHubBudgets({ projects: { clientA: { client: true, match: ["client-a-defense"] } } }, null);
+    setHubBudgetSnapshotForTests(projects);
+    try {
+      expect(anyLiveClientChat(["card-session"], facts, () => true, () => [])).toBe(false);
+      expect(anyLiveClientChat(["chat-session"], facts, () => false, () => [])).toBe(true);
     } finally {
       setHubBudgetSnapshotForTests(null);
     }
