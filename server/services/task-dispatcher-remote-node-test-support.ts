@@ -92,6 +92,8 @@ export interface NodeFakeOptions {
   /** The `node-run` hook runner; absent = the lane's own default. */
   hooks?: LifecycleHookRunner;
   projectPathOf?: (projectId: string) => string | null;
+  /** Pushes the carried branch to origin; absent = the node has no such hook. */
+  ensureBranchOnOrigin?: (input: { projectId: string; branch: string }) => Promise<{ ok: true } | { ok: false; reason: string; guard?: string }>;
   /** The origin lookup; absent = an immediate answer. */
   originUrlOf?: () => Promise<string | null>;
   /** The checkout's git identity; absent = a configured one (the historical, ungated behaviour). `null` = none configured. */
@@ -139,6 +141,7 @@ export function nodeFake(o: NodeFakeOptions = {}) {
     gitIdentityOf: o.gitIdentityOf ?? (async () => ({ name: "Ada Lovelace", email: "ada@example.test" })),
     ...(o.skipsGitIdentity ? { skipsGitIdentity: o.skipsGitIdentity } : {}),
     ...(o.hooks ? { hooks: o.hooks } : {}),
+    ...(o.ensureBranchOnOrigin ? { ensureBranchOnOrigin: o.ensureBranchOnOrigin } : {}),
     ...(o.projectPathOf ? { projectPathOf: o.projectPathOf } : {}),
     plantBranch: async ({ branch, baseSha, bundle }) => {
       plantedWith.push({ branch, baseSha, bundleBytes: bundle ? bundle.length : null });
