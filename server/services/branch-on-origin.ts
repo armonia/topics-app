@@ -85,19 +85,24 @@ export async function ensureBranchOnOrigin(
 }
 
 /**
- * What the push-guard said, when it is the one that refused: its `✗` header and
- * the indented lines under it (the commits, the file:line hits), without the
- * boilerplate on how to bypass it. `null` = the refusal came from somewhere else.
+ * What the push-guard said, when it is the one that refused. Two shapes:
+ * the real one (a `[push-guard] <remote> ... push fermato, N dati` header, then
+ * one `<sha>  <file>:<line>  <kind>` row per finding, then a how-to-fix tail)
+ * and the older `✗ ... pubblicherebbe` one. The header and the rows are kept,
+ * the tail (rewrite hint, bypass switch) is dropped. `null` = the refusal came
+ * from somewhere else.
  */
 export function pushGuardFindings(output: string): string | null {
-  if (!/pubblicherebbe|il controllo non ha potuto misurare|push-guard/i.test(output)) return null;
   const lines = output.split("\n").map((l) => l.trimEnd());
-  const start = lines.findIndex((l) => /^\s*✗/.test(l));
+  const start = lines.findIndex((l) => /^\s*(?:\[push-guard\].*push fermato|✗.*pubblicherebbe|✗.*non ha potuto misurare)/i.test(l));
   if (start < 0) return null;
-  const kept: string[] = [];
-  for (const l of lines.slice(start)) {
-    if (/^Il push e' fermo/.test(l)) break;
-    if (l.trim()) kept.push(l.trim());
+  const kept: string[] = [lines[start]!.trim()];
+  for (const l of lines.slice(start + 1)) {
+    if (!l.trim()) continue;
+    // Findings are indented rows; the first flush-left line after the header is the how-to-fix tail.
+    if (!/^\s/.test(l)) break;
+    if (/^\s*(?:Il push e' fermo|Se il nome|Se il ramo|\d\. )/.test(l)) break;
+    kept.push(l.trim());
   }
   return kept.join("\n").slice(0, 1500);
 }
