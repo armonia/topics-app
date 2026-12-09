@@ -251,6 +251,7 @@
     "scripts/disk-report.ts",        // `bun run report:disk`
     "scripts/test-placement-report.ts", // `bun scripts/test-placement-report.ts <runs.jsonl>`
     "scripts/maintainer.ts", // `bun run maintainer <state.json> [findings.json]`: one round of the supervision loop (imports maintainer-core)
+    "scripts/offload-broker.ts", // `bun run offload:broker plan|tunnel|dms`: JIT runners, ssh tunnel and dead man switch, config from the machines table
     "scripts/offload-strip.ts", // `echo "cmd" | bun scripts/offload-strip.ts`
     "scripts/cloud-probe.ts",        // `bun scripts/cloud-probe.ts [dir...]`, exit 0 when every cloud login can open sessions
     "scripts/cloud-slots.ts",        // `bun scripts/cloud-slots.ts <dir> <owner/repo>`: how many cloud sessions one account accepts at once
