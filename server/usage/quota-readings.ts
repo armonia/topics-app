@@ -5,7 +5,7 @@
  * here is the percentage `usage-hub pace` prints (card 7526e05d).
  */
 import { statSync } from "node:fs";
-import { activeQuotaAccount } from "./quota-sampler";
+import { activeQuotaAccount } from "./active-quota-account";
 import { readHistory, usageHistoryFile, type QuotaHistorySample } from "./person-usage";
 
 export interface QuotaReading {
