@@ -15,19 +15,19 @@ annotazioni `spec` dei test, non nei titoli.
 
 ## Requirements
 
-### Requirement: MOBILE-CHROME-07 — In alto la riga ha una misura sola, a riposo la prima riga le sta sotto, Topics sta nel foglio
+### Requirement: MOBILE-CHROME-07 — La home non ha la riga in alto, i suoi comandi stanno nel Profilo
 
-Sotto i 768px la riga in alto SHALL stare a `--sat`, alta 44px (i suoi comandi)
-sia ferma sia mentre la lista scorre, fuori dal flusso. Dal 08/12: prima cresceva
-a 56 scorrendo, e Attilio ha chiesto che non cambiasse misura. Il suo velo e
-quello della barra delle pane SHALL essere opachi (`--chrome-bg`), così la fascia
-della safe area e la riga hanno lo stesso colore qualunque cosa scorra sotto.
-A riposo la prima riga della colonna SHALL stare sotto la riga, a un passo della
-colonna (`COLUMN_GAP`) dal fondo dei suoi comandi come sotto l'intestazione del
-desktop (`--sidebar-scroll-top` SHALL essere safe area + 44 + un passo, non la
-sola safe area); scorrendo, le righe SHALL passare sotto la riga e sotto la safe
-area. Dal 27/11: con la sola safe area «Automazioni» nasceva sotto «Topics»,
-dietro il velo.
+Sotto i 768px la home SHALL NOT avere una riga in alto (dal 09/12, Attilio: come
+l'app di Claude). La lista SHALL partire a `--sat` più un passo della colonna
+(`COLUMN_GAP`) e, scorrendo, le righe SHALL passare sotto la safe area sfumando
+(`MOBILE-CHROME-13`). Nessun comando di quella riga SHALL sparire:
+- il menu «Topics» (`sidebar-topics-menu`) e la campanella (`inbox-button`)
+  SHALL stare in testa alla pane Profilo (`profile-home-tools`);
+- il pallino del carico (`connection-status`) SHALL stare sulla porta Profilo
+  della fila in basso, sempre montato;
+- il foglio dell'Inbox SHALL restare montato, così «In attesa» e ogni
+  `OPEN_INBOX_EVENT` lo aprono ancora.
+Il desktop non cambia.
 
 Il foglio del titolo (che sul telefono È il menu utente) SHALL avere due
 piani: la radice con l'identità, la voce «Topics» (`user-menu-topics-entry`) e
@@ -35,12 +35,11 @@ lo stato, e il piano Topics con le righe e la riga «Indietro»
 (`user-menu-topics-back`). Una richiesta per Aspetto, Notifiche o Vista SHALL
 aprire il foglio già sceso al piano Topics.
 
-#### Scenario: una misura sola, ferma o scorrendo, prima riga sotto il titolo
-- **GIVEN** un viewport da telefono (375 e 390) e una lista che scorre
-- **WHEN** la lista è in cima
-- **THEN** la riga è alta 44px, sta a `--sat`, e la prima riga parte un passo sotto il fondo dei suoi comandi
-- **WHEN** la lista scorre
-- **THEN** la riga resta alta 44px e le righe le passano sotto
+#### Scenario: niente riga in alto, i comandi nel Profilo
+- **GIVEN** un viewport da telefono sulla home
+- **THEN** non c'è `sidebar-topics-menu`, la prima riga parte a `--sat` + un passo e la porta Profilo porta `connection-status`
+- **WHEN** si tocca la porta Profilo
+- **THEN** in testa alla pane ci sono «Topics» e la campanella, e «Topics» apre il foglio del menu utente
 
 #### Scenario: il menu Topics si raggiunge dal menu utente
 - **GIVEN** il foglio aperto alla radice
@@ -119,3 +118,23 @@ alla pressione lunga, senza aprire nessuna chat.
 - **THEN** il cassetto si chiude e davanti va una chat senza righe, senza menu
 - **WHEN** invece la si tiene premuta
 - **THEN** si apre il menu «+» con le sue righe e nessuna chat si apre
+
+### Requirement: MOBILE-CHROME-13 — Il contenuto sfuma sotto il chrome, il titolo va a capo
+
+Sotto i 768px ogni lista che scorre sotto il chrome (trascritto della chat,
+lista della home, `.scroll-under-chrome`: Profilo, Dashboard, Board) SHALL
+portare una maschera a gradiente (`mask-image`) che nasconde il contenuto sotto
+il chrome e lo sfuma con una curva ammorbidita per `--edge-fade` (6 passi di
+`--spacing`), invece di tagliarlo o lasciarlo leggibile a metà. Riferimento:
+l'app iOS di Claude (header e compositore come pillole senza lastra, il
+trascritto che sfuma sotto). La riga delle pane SHALL NOT avere un fondo: il
+trascritto sotto il titolo è già a trasparenza zero.
+
+Il nome della superficie usato come titolo (la riga sul telefono, la tab-titolo
+della cella sul desktop) SHALL andare a capo invece di troncarsi, al massimo
+due righe e poi i puntini, senza far crescere la riga.
+
+#### Scenario: titolo lungo su due righe e sfumatura presente
+- **GIVEN** un viewport 402x874 e una chat con un nome lungo
+- **THEN** il titolo occupa due righe, non supera l'altezza della riga e finisce coi puntini oltre la seconda
+- **AND** il trascritto ha una `mask-image` a gradiente che è trasparente in cima, e la riga delle pane ha fondo trasparente

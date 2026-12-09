@@ -11,6 +11,7 @@ import { iniziali, useProfileIdentity } from './useProfileIdentity';
 import { useHubLive } from '@/state/hubLive';
 import { profileDoor } from './hotQuota';
 import { SEGNALE_ATTESA } from './chromeSignals';
+import { TopicsLoadDot } from './TopicsLoadDot';
 
 /**
  * LE CINQUE PORTE, IN FONDO ALLO SCHERMO — cerca · aggiungi · board · in attesa · profilo.
@@ -169,9 +170,12 @@ export interface MobileChromeBarProps {
   waitingCount: number;
   /** The ⌘J step, taken by the sidebar. */
   onNextWaiting: () => void;
+  /** The machine-load dot's alarm (WS down, data notice). The dot rides on the
+   *  Profile door since the home lost its top row. */
+  loadAlarm: boolean;
 }
 
-export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard, onOpenProfile, mobile, waitingCount, onNextWaiting }: MobileChromeBarProps) {
+export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard, onOpenProfile, mobile, waitingCount, onNextWaiting, loadAlarm }: MobileChromeBarProps) {
   const tr = useT();
   // `keyboardVisible` and the safe-area insets stay DEVICE questions, not width
   // ones: `useMobile` still answers those. The width does not: it comes in.
@@ -358,7 +362,7 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
           guardando da che bordo dista meno — e per questo aggiungere una porta
           non ha richiesto di toccare l'arco. */}
       <div ref={(n) => { slotRefs.current[4] = n; }} className="flex flex-1 min-w-0" style={{ marginBottom: forma(4).alzata }}>
-        <PortaProfilo onClick={onOpenProfile} forma={forma(4)} />
+        <PortaProfilo onClick={onOpenProfile} forma={forma(4)} loadAlarm={loadAlarm} />
       </div>
     </div>
   );
@@ -373,7 +377,7 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
  * affatto (`return null` arriva DOPO gli hook). Montato solo qui, la domanda si
  * fa solo dove la risposta si vede.
  */
-function PortaProfilo({ onClick, forma }: { onClick: () => void; forma: FormaScatola }) {
+function PortaProfilo({ onClick, forma, loadAlarm }: { onClick: () => void; forma: FormaScatola; loadAlarm: boolean }) {
   const tr = useT();
   const { nome, avatarUrl } = useProfileIdentity();
   const sigla = nome ? iniziali(nome) : '';
@@ -403,6 +407,11 @@ function PortaProfilo({ onClick, forma }: { onClick: () => void; forma: FormaSca
         ) : (
           <User size={22} aria-hidden="true" />
         )}
+        {/* THE MACHINE'S COLOUR, moved here with the Topics menu when the
+            home lost its top row: the door that leads to them carries it.
+            Always mounted on the phone, so it stays the one reader of the
+            load sample and the `connection-status` handle. */}
+        <TopicsLoadDot alarm={loadAlarm} />
         {door.chip && (
           <span data-testid="mobile-chrome-hot-quota" className={`flex h-5 flex-shrink-0 items-center rounded-xs bg-amber-500/15 px-1 text-mini font-semibold tabular-nums ${SEGNALE_ATTESA}`}>
             {door.chip}

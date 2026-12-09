@@ -8,7 +8,7 @@ import type { useMenuPreferences } from '../hooks/useUserMenuHost';
 import type { useSidebarState } from '../hooks/useSidebarState';
 import type { useWebSocket } from '../hooks/useWebSocket';
 import { OPEN_INBOX_EVENT } from '../lib/inboxEvents';
-import { COLUMN_GAP, MOBILE_SIDEBAR_HEADER_H_COMPACT, ROW_INSET, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, TAB_BUTTON_PX, chromeRowPx } from '../lib/selectionStyles';
+import { COLUMN_GAP, ROW_INSET, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, TAB_BUTTON_PX, chromeRowPx } from '../lib/selectionStyles';
 import { NEXT_WAITING_EVENT } from '../state/waitingQueue';
 import { SidebarHeader } from './SidebarHeader';
 import type { TopicsMenuState } from './useTopicsMenu';
@@ -155,7 +155,7 @@ export function AppSidebar({
           // step, as between two cards (HDRGAP-01).
           paddingTop: isMobile ? 0 : 'env(safe-area-inset-top, 0px)',
           [SIDEBAR_SCROLL_TOP_PROPERTY as string]: isMobile
-            ? `calc(var(--sat, 0px) + ${MOBILE_SIDEBAR_HEADER_H_COMPACT + COLUMN_GAP}px)`
+            ? `calc(var(--sat, 0px) + ${COLUMN_GAP}px)`
             : `${(COLUMN_GAP - (chromeRowPx(tabStrip) - TAB_BUTTON_PX) / 2)}px`,
           // The column is `fixed inset-y-0`: it escapes the root's padding, so
           // it reserves the bottom band itself. And it reserves it INSIDE the
@@ -308,6 +308,7 @@ export function AppSidebar({
         // an empty queue it opens the Waiting page (the Inbox's Now) instead
         // of staying mute. One prop, so detaching it silences both branches.
         onNextWaiting={() => window.dispatchEvent(new CustomEvent(waitingCount === 0 ? OPEN_INBOX_EVENT : NEXT_WAITING_EVENT))}
+        loadAlarm={wsStatus !== 'connected' || !!topicsError}
       />
     </>
   );
