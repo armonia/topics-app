@@ -26,7 +26,7 @@ import { NODE_UNREACHABLE_ERROR, isThreadSpeech } from "../../shared/board";
 import type { Task, TaskService } from "./tasks";
 import { MAX_AUTO_BOUNCES, NODE_PRE_REVIEW_RED_NOTE } from "./red-bounce";
 import { returnEmptyNodeRunToTodo } from "./task-dispatcher-remote-node-empty";
-import { isNodeError, type BundleResult, type CreateRunBody, type NodeRunBinding, type NodeRunComment, type NodeRunReport } from "./node-client";
+import { assertRunBodyFits, isNodeError, type BundleResult, type CreateRunBody, type NodeRunBinding, type NodeRunComment, type NodeRunReport } from "./node-client";
 import type { DelegatedRunPolicy } from "../lib/delegated-agent-start";
 import type { PlantBranchInput, PlantBranchResult } from "./node-branch-plant";
 import type { OutboundMessage } from "../../shared/ws-outbound";
@@ -816,13 +816,20 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       };
       let created: { runId: string };
       try {
+        // Weigh the payload before sending: a body the node cannot take is refused with a 413
+        // every time, so it goes straight to the requeue below without a request.
+        assertRunBodyFits(runInput.body);
         created = await node.createRun(runInput);
         wakeBreaker.success(machineId);
       } catch (err) {
         // The node cannot reach origin (it does not talk to GitHub by choice): the
         // carried branch rides with the run as a bundle, as the delivery rides back.
         if (!baseBranch || !(isNodeError(err) && err.reason === "branch_unreachable") || !node.bundleBranch) throw err;
-        const bundled = await createRunWithBundle((reach) => node.bundleBranch!({ projectId: task.projectId, branch: baseBranch, reach }), (b64) => node.createRun({ ...runInput, body: { ...runInput.body, branchBundle: b64 } }));
+        const bundled = await createRunWithBundle((reach) => node.bundleBranch!({ projectId: task.projectId, branch: baseBranch, reach }), (b64) => {
+          const body = { ...runInput.body, branchBundle: b64 };
+          assertRunBodyFits(body);
+          return node.createRun({ ...runInput, body });
+        });
         if (!bundled) throw err;
         created = bundled;
       }
