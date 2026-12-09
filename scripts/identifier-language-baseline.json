@@ -6287,10 +6287,8 @@
       "apri",
       "atteso",
       "buco",
-      "campanella",
       "centrali",
       "centro",
-      "colonna",
       "curva",
       "dritta",
       "foglio",
@@ -6305,10 +6303,8 @@
       "riga",
       "righe",
       "riserva",
-      "sceso",
       "sel",
-      "tasto",
-      "titolo"
+      "tasto"
     ],
     "tests/e2e/mobile-edge-swipe-no-history.spec.ts": [
       "Spia",
@@ -6784,7 +6780,6 @@
       "seconda",
       "suo",
       "tessere",
-      "titolo",
       "tocco",
       "voce"
     ],
