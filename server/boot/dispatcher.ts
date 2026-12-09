@@ -1,6 +1,8 @@
 /**
  * The task dispatcher itself.
  */
+import { isClientFolder } from "../usage/hub-project-budget";
+import { isClientChat } from "../lib/client-chat";
 import { wakeBeat } from "../services/tasks-wake";
 import { basename, join } from "path";
 import { existsSync, mkdirSync, writeFileSync } from "fs";
@@ -396,6 +398,14 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // The same for a `spawn_agent` child: the kickoff tells the card agent its result wakes the session.
     awaitsSubagentWake: (sessionKey) => subagentWakeOwed(sessionKey),
     isSessionBusy: (sessionKey) => activeStreams.has(sessionKey),
+    liveClientTurn: () => {
+      for (const key of activeStreams.keys()) {
+        const topic = ctx.getTopicBySessionKey(key);
+        if (isClientChat({ sessionKey: key, projectPath: topic?.projectPath, topicId: topic?.id })) return true;
+      }
+      return false;
+    },
+    isClientProject: (projectId) => isClientFolder(projectPathForNode(projectId)),
     // After a restart that wait starts again from the session's last row, not
     // from the boot: this machine reloads the server at every save in server/.
     lastSessionRowAt: (sessionKey) => {
