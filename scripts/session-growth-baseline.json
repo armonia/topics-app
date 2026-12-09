@@ -72,5 +72,27 @@
     "listeners": 1.11,
     "first_dom_nodes": 564,
     "first_listeners": 546
-  }
+  },
+  "webkit": {
+    "_": "The WebKit profile of the same bench (`--engine webkit`). WebKit has no CDP and no `performance.memory`, so there is no heap and no listener ratio: the two judged ratios are the attached DOM and the live nodes (attached + detached subtrees still referenced after a pressure-driven GC), both of the last sample over the baseline sample. Budgets are DECLARED, not recorded: `webkit_why` has the reasoning, and the first CI runs are the first real WebKit numbers.",
+    "cycles": 150,
+    "baseline_cycle": 30,
+    "budget": {
+      "dom_nodes": 1.2,
+      "retained_nodes": 1.2
+    },
+    "guards": {
+      "cycles_completed_floor": 120,
+      "panes_reopened_floor": 120,
+      "messages_streamed_floor": 240,
+      "first_dom_nodes_floor": 300
+    }
+  },
+  "webkit_why": [
+    "Why 150 cycles and baseline at 30, not 50 and 5. The Chromium ratio over 5 -> 50 folds in the warm-up of a growing transcript (react-virtuoso keeps more items mounted as the list grows: 8 items with 7 messages, 23 with 51, see `known_growth`), which is why its budget has to sit at x1.40 for the DOM. At cycle 30 the transcript holds 61 messages, past the 51 where the resident window was measured at 23 items, so 30 -> 150 is 120 cycles of pure open/close/switch churn on a window that is no longer supposed to grow. 150 and not 200 because a Chromium run of 50 cycles takes 125 s (scripts/e2e-durations.json): 150 WebKit cycles are about 6 to 10 minutes, inside the 35 minute job.",
+    "Why x1.20, chosen from the Chromium numbers. The bench noise band on the attached DOM was x1.206 to x1.324 over 5 -> 50 (591 to 649 nodes at cycle 50 on the same code): about 60 nodes of virtualiser residency on ~600, i.e. +-10%, and that band INCLUDES the transcript growth that the later baseline cycle removes. So the noise left is about 10% and x1.20 sits above it. The sensitivity is the point: Chromium's x1.40 over 45 cycles tolerates ~5 leaked nodes per cycle (240 nodes on ~600); x1.20 over 120 cycles tolerates ~1 per cycle (120 nodes). A pane that stops unmounting (dozens of nodes per cycle) lands at x3 or more.",
+    "Why live nodes is judged too. A subtree that leaves the document but stays referenced (a closure, a store, a ref) is invisible to the attached count and is the usual shape of a React leak; Chromium reports it as `Nodes` (x1.128 measured). On WebKit a MutationObserver keeps a WeakRef to every removed subtree of at least 20 elements, and the sample counts those still alive after an allocation-pressure settle loop (a JSC collection cannot be forced from the page, but the count can only fall while the loop runs, so it stops when two rounds in a row change nothing). GC lag therefore adds noise, bounded by what was removed in the last cycles; x1.20 absorbs it for the same reason as above.",
+    "What it does NOT see: a leak in JS data that holds no DOM (a store that appends, a subscription list). That is the heap ratio Chromium has and WebKit cannot give; `devHeapProbe` and `check:renderer-growth` (footprint of the real WebContent) cover it on the shell.",
+    "Expectation on today's code, said before the first run: the bench is a measurement of churn, and the app is known to grow in the renderer (WebContent 158 -> 234 MB in 7h41m). If that growth sits in attached or detached DOM the gate goes red on the first run, which is the purpose; if it sits in JS data the gate stays green and says nothing about it. Raise a budget only in the same commit that explains the cost."
+  ]
 }
