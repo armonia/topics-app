@@ -1,6 +1,5 @@
 import { Suspense, type ComponentProps, type Dispatch, type SetStateAction } from 'react';
 import { Search } from 'lucide-react';
-import { isTauri } from '../lib/shell';
 import {
   TITLE_INSET_WITH_CONTROLS_MAC,
   TITLE_INSET_WITH_CONTROLS_WINDOWS,
