@@ -2,6 +2,8 @@
  * The production checkout's `post-checkout`: a branch move in the main working
  * tree is undone and the command fails; a linked worktree is left alone, and
  * no commit ever lands on main. Real git, a test hooksPath.
+ *
+ * @covers RGATE-14
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -16,7 +18,7 @@ let wt = "";
 let hooks = "";
 
 function git(cwd: string, ...args: string[]) {
-  const r = Bun.spawnSync(["git", "-C", cwd, "-c", `core.hooksPath=${hooks}`, ...args], { env: gitEnv({}), stdout: "pipe", stderr: "pipe" });
+  const r = Bun.spawnSync(["git", "-C", cwd, "-c", "user.email=t@t", "-c", "user.name=t", "-c", `core.hooksPath=${hooks}`, ...args], { env: gitEnv({}), stdout: "pipe", stderr: "pipe" });
   return { code: r.exitCode, out: r.stdout.toString().trim(), err: r.stderr.toString() };
 }
 

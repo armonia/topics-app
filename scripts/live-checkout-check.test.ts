@@ -2,6 +2,8 @@
  * live-checkout-check.sh: the one check every door that starts the production
  * server goes through (hot reload gate, every launch of start-prod.sh).
  * Real git and a real sqlite board in a temp folder.
+ *
+ * @covers RGATE-14
  */
 import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, test } from "bun:test";
@@ -31,6 +33,7 @@ function live(): string {
   db.close();
   writeFileSync(join(dir, ".gitignore"), "data/\n");
   git(dir, "init", "-q", "-b", "main");
+  git(dir, "config", "topics.production", "true");
   git(dir, "add", ".gitignore");
   git(dir, "commit", "-q", "-m", "base");
   git(dir, "update-ref", "refs/remotes/origin/main", "HEAD");
@@ -109,6 +112,13 @@ describe("live-checkout-check.sh", () => {
     // The real land of that card passes.
     git(dir, "reset", "-q", "--hard", "origin/main");
     git(dir, "merge", "-q", "--no-ff", "-m", `merge task ${TASK}: real`, "topics/real");
+    expect(check(dir).code).toBe(0);
+  });
+
+  test("a checkout not marked as production (a dev clone, CI on a detached PR head) is not judged", () => {
+    const dir = live();
+    git(dir, "config", "--unset", "topics.production");
+    git(dir, "switch", "-q", "--detach");
     expect(check(dir).code).toBe(0);
   });
 
