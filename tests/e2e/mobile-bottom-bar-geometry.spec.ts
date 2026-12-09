@@ -6,7 +6,7 @@
  * centred. Every sentence is a number read off the DOM, on all five buttons:
  *
  * MOBILE-GEOM-01  the five buttons have the same height and the same bottom
- *                 edge (on the glass): none is lifted by the arc
+ *                 edge (one step off the glass): none is lifted by the arc
  * MOBILE-GEOM-02  the centre of the icon is the centre of the button, both
  *                 horizontally and vertically, first and last included (±1px)
  * MOBILE-GEOM-03  the OUTER bottom corner of the first and the last carries the
@@ -116,7 +116,8 @@ test("MOBILE-GEOM-01/02/03 — cinque tasti alla stessa altezza, icone centrate,
   // 01 — same height, same top edge, same bottom edge, all on the glass.
   expect(new Set(t.map((x) => Math.round(x.height))).size, "altezze diverse").toBe(1);
   expect(new Set(t.map((x) => Math.round(x.top))).size, "bordi alti diversi").toBe(1);
-  for (const x of t) expect(Math.round(x.fromBottom), `${x.id} non e' sul vetro`).toBe(0);
+  // One step (6px) off the glass since 08/12, as at the sides and between.
+  for (const x of t) expect(Math.round(x.fromBottom), `${x.id} a un passo dal vetro`).toBe(6);
 
   // 02 — the centre of the glyph is the centre of the button, on both axes.
   for (const x of t) {
