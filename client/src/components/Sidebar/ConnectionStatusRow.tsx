@@ -22,7 +22,13 @@ import {
  * When there is nothing to say it renders nothing at all, padding included, so
  * the phone band reserves no height.
  */
-export function ConnectionStatusRow({ padLeft, padRight }: { padLeft: string | number; padRight: string | number }) {
+export function ConnectionStatusRow({ padLeft, padRight, row = 'py-1', card = 'border border-app-border bg-app-hover/60' }: {
+  padLeft: string | number;
+  padRight: string | number;
+  /** Row spacing and pill surface from `TransportAlarms`, so on the phone band it floats like its siblings (no slab). */
+  row?: string;
+  card?: string;
+}) {
   const tr = useT();
   const progress = useConnectionProgress();
   const [now, setNow] = useState(() => Date.now());
@@ -69,14 +75,14 @@ export function ConnectionStatusRow({ padLeft, padRight }: { padLeft: string | n
   const Icon = view.phase === 'refused' ? ShieldOff : danger ? WifiOff : view.phase === 'serverRestarting' ? ServerCog : null;
 
   return (
-    <div className="py-1" style={{ paddingLeft: padLeft, paddingRight: padRight }}>
+    <div className={row} style={{ paddingLeft: padLeft, paddingRight: padRight }}>
       <div
         data-testid="ws-connection-status"
         data-phase={view.phase}
         title={tr('statusBar.wsTitle')}
         role="status"
         aria-live="polite"
-        className="flex w-full min-w-0 flex-col gap-1 rounded-lg border border-app-border bg-app-hover/60 px-2.5 py-1.5"
+        className={`flex w-full min-w-0 flex-col gap-1 rounded-lg px-2.5 py-1.5 ${card}`}
       >
         <div className="flex min-w-0 items-center gap-2">
           {Icon
