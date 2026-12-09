@@ -6,6 +6,7 @@
  * maintaining long-lived processes per session with inactivity/lifetime timeouts.
  */
 
+import { cardIdForSession } from "../memory/session-card";
 import { permissionModeForAutonomy, PERMISSION_PROMPT_TOOL } from "../lib/autonomy-mode";
 import { spawn } from "child_process";
 import { hasClaudeSessionSignal } from "./claude-session-signal";
@@ -1739,6 +1740,11 @@ export class ClaudeCodeProvider implements AIProvider {
     // sul disco un file col numero e due shim di cargo/make in testa al PATH
     // che lo rileggono a ogni invocazione, perché una sessione vive ore e la
     // macchina che aveva intorno alla nascita non è quella di due ore dopo.
+    // The card this session runs, for the handoff hook (a handoff goes to a card id, never to a repository).
+    try {
+      const cardId = cardIdForSession(getDatabase(), sessionKey);
+      if (cardId) env.TOPICS_CARD_ID = cardId;
+    } catch { /* no card id: the hook asks by session only */ }
     try {
       const quota = applyJobQuota(getDatabase(), sessionKey, env);
       if (quota != null) {
