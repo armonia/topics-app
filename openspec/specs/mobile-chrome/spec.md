@@ -20,7 +20,7 @@ annotazioni `spec` dei test, non nei titoli.
 Sotto i 768px la home SHALL NOT avere una riga in alto (dal 09/12, Attilio: come
 l'app di Claude). La lista SHALL partire a `--sat` più un passo della colonna
 (`COLUMN_GAP`) e, scorrendo, le righe SHALL passare sotto la safe area sfumando
-(`MOBILE-CHROME-14`). Nessun comando di quella riga SHALL sparire:
+(`MOBILE-CHROME-15`). Nessun comando di quella riga SHALL sparire:
 - il menu «Topics» (`sidebar-topics-menu`) e la campanella (`inbox-button`)
   SHALL stare in testa alla pane Profilo (`profile-home-tools`);
 - il pallino del carico (`connection-status`) SHALL stare sulla porta Profilo
@@ -103,6 +103,25 @@ accessibile SHALL portare il numero, zero compreso.
 - **WHEN** la si tocca
 - **THEN** si apre il pannello Inbox sul Now
 
+### Requirement: MOBILE-CHROME-14 — «In attesa» non resta mai vuota
+
+Sotto i 768px il foglio che «In attesa» apre SHALL dire sempre in che fase è:
+mentre il suo pezzo di codice viaggia SHALL mostrare lo stato di caricamento
+del design system (`LoadingState`, `data-loading`), se il pezzo non arriva
+SHALL mostrare l'errore (`ErrorState`, `data-error`) con un tasto Riprova che
+ricarica, e a pezzo arrivato il Now; senza nulla in attesa lo stato vuoto del
+design system (`EmptyState`, `data-empty`). Un foglio aperto senza nessuna di
+queste fasi è il difetto.
+
+#### Scenario: rete lenta, poi un errore, poi Riprova
+- **GIVEN** un viewport da telefono e il pezzo del pannello rallentato
+- **WHEN** si tocca «In attesa»
+- **THEN** entro un secondo il foglio mostra lo stato di caricamento
+- **WHEN** il pezzo fallisce
+- **THEN** il foglio mostra l'errore con Riprova
+- **WHEN** si tocca Riprova e il pezzo arriva
+- **THEN** il foglio mostra il Now
+
 ### Requirement: MOBILE-CHROME-12 — La matita apre subito una chat, tenuta premuta apre il menu
 
 Sotto i 768px la porta di creazione (`pane-add-menu-trigger`, glifo `Pencil`)
@@ -119,7 +138,7 @@ alla pressione lunga, senza aprire nessuna chat.
 - **WHEN** invece la si tiene premuta
 - **THEN** si apre il menu «+» con le sue righe e nessuna chat si apre
 
-### Requirement: MOBILE-CHROME-14 — Il contenuto sfuma sotto il chrome, il titolo va a capo
+### Requirement: MOBILE-CHROME-15 — Il contenuto sfuma sotto il chrome, il titolo va a capo
 
 Sotto i 768px ogni lista che scorre sotto il chrome (trascritto della chat,
 lista della home, `.scroll-under-chrome`: Profilo, Dashboard, Board) SHALL
