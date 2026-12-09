@@ -6,6 +6,8 @@
  * what the call did. Ported from the scenario test of jarvis-channels
  * `tests/voce.rs`, with the same checks, named as the keys of scenari.json:
  * affida, chiude, riferisce, breve, racconta, passi_non_dicono, non_ripete, rilancia.  allow-italian: the keys of scenari.json
+ * Added later: non_aspetta, interrompe_dopo_ms, non_dice, non_ricomincia, affida_contiene, non_annulla.  allow-italian: the keys of scenari.json
+ * And: interrompe_dopo_voce_ms, non_ripete_detto, parole_nuove.  allow-italian: the keys of scenari.json
  *
  *   TOPICS_VOICE_SCENARIOS=<dir with scenari.json and the clips> \
  *   bun run tests/voice/scenari.ts --giri 2 [--solo <id>] [--insieme 1] [--url ws://127.0.0.1:13334/ws/voice/bridge]
@@ -62,6 +64,22 @@ function voiced(f: Int16Array): boolean {
   return level > 1e-5 && 20 * Math.log10(level) > -40;
 }
 
+// words that carry no meaning of their own ("also", "of the", "is"...): allow-italian: the list is Italian words
+const FILLER_WORDS = new Set(
+  // allow-italian: the Italian filler words themselves
+  "anche della delle dello degli dalla dalle dallo dagli nella nelle nello negli sulla sulle sullo sugli alla alle allo agli essere sono viene vengono questo questa questi queste quello quella quelli quelle perché quindi allora molto tutto tutta tutti tutte come dove quando sempre ancora prima dopo però oppure oltre fatto deve devono possono può".split(" "),
+);
+
+/** The words of a phrase that carry its meaning, cut to five letters so "fattura" and "fatture" meet; numbers count whole. */
+function meaningStems(x: string): Set<string> {
+  const out = new Set<string>();
+  for (const w of x.toLowerCase().split(/[^\p{L}\p{N}]+/u)) {
+    if (/^\d{3,}$/.test(w)) out.add(w);
+    else if (w.length >= 5 && !FILLER_WORDS.has(w)) out.add(w.slice(0, 5));
+  }
+  return out;
+}
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
 const now = () => performance.now();
 
@@ -71,6 +89,7 @@ class Rig {
   events: Ev[] = [];
   handed: string[] = [];
   lastVoice: number | null = null;
+  voicedFrames: { t: number; ms: number }[] = [];
   speakingSince: number | null = null;
   finished = false;
   outcome: Json | null = null;
@@ -85,6 +104,7 @@ class Rig {
         const f = new Int16Array(ev.data as ArrayBuffer);
         const t = now();
         if (voiced(f)) {
+          this.voicedFrames.push({ t, ms: f.length / 16 });
           this.lastVoice = t;
           this.speakingSince ??= t;
         } else if (this.lastVoice === null || t - this.lastVoice > 300) this.speakingSince = null;
@@ -158,6 +178,49 @@ class Rig {
     return rest[answered]!.event === "pensato" && !rest.slice(answered).some((e) => e.event === "turno" && String(e.data.detto ?? "").trim() !== "");
   }
 
+  /**
+   * Waits until the assistant has been saying its answer to a phrase said after
+   * `since` for `ms` without a pause: with a brain, from its thought on, since the
+   * filler before it is not the answer.
+   */
+  async waitAnswering(since: number, ms: number, max: number): Promise<boolean> {
+    const end = now() + max;
+    while (now() < end) {
+      await sleep(20);
+      const after = this.events.filter((e) => e.t > since);
+      const thought = [...after].reverse().find((e) => e.event === "pensato");
+      if (!thought && after.some((e) => e.event === "chiesto" || e.event === "richiesto")) continue;
+      const from = this.speakingSince;
+      if (from === null || this.lastVoice === null || now() - this.lastVoice > 200) continue;
+      if (now() - Math.max(from, thought?.t ?? since) >= ms) return true;
+    }
+    return false;
+  }
+
+  /** Milliseconds of the assistant's voice that arrived between `from` and `to`, pauses left out. */
+  voiceBetween(from: number, to: number): number {
+    return this.voicedFrames.reduce((sum, f) => (f.t > from && f.t <= to ? sum + f.ms : sum), 0);
+  }
+
+  /**
+   * Like waitAnswering, but the answer's voice is added up across its pauses:
+   * between two sentences it is quiet for more than 300 ms, so a long stretch is
+   * never one run. Returns when the answer started counting, or null.
+   */
+  async waitAnswerVoice(since: number, ms: number, max: number): Promise<number | null> {
+    const end = now() + max;
+    while (now() < end) {
+      await sleep(20);
+      const after = this.events.filter((e) => e.t > since);
+      const thought = [...after].reverse().find((e) => e.event === "pensato");
+      if (!thought && after.some((e) => e.event === "chiesto" || e.event === "richiesto")) continue;
+      const from = thought?.t ?? since;
+      if (this.lastVoice === null || now() - this.lastVoice > 200) continue;
+      if (this.voiceBetween(from, now()) >= ms) return from;
+    }
+    return null;
+  }
+
   /** Waits until the assistant has talked after `since` and then been quiet for `quiet`. */
   async waitAnswer(since: number, quiet: number, max: number): Promise<boolean> {
     const end = now() + max;
@@ -196,6 +259,8 @@ async function playScenario(sc: Json, round: number): Promise<Json> {
     return { id, giro: round, passi: [{ falliti: ["non saluta"], eventi: r.events.map((e) => ({ s: Math.round(e.t - s0) / 1000, evento: e.event, dati: e.data })) }] };
   }
   let closed = false;
+  // where the previous step began: the step that barges in reads the answer from there
+  let prevStart = s0;
   for (const p of sc.passi as Json[]) {
     if (closed) {
       played.push({ passo: p, falliti: ["chiamata già chiusa"] });
@@ -203,6 +268,19 @@ async function playScenario(sc: Json, round: number): Promise<Json> {
     }
     const handedBefore = r.handed.length;
     const s = now();
+    const bargeFailed: string[] = [];
+    const barges = typeof p.interrompe_dopo_ms === "number" || typeof p.interrompe_dopo_voce_ms === "number";
+    let answerFrom: number | null = null;
+    if (typeof p.interrompe_dopo_voce_ms === "number" && typeof p.di === "string") {
+      answerFrom = await r.waitAnswerVoice(prevStart, p.interrompe_dopo_voce_ms, 60_000);
+      if (answerFrom === null) bargeFailed.push(`non ha detto ${p.interrompe_dopo_voce_ms} ms di risposta da poterlo interrompere`);
+    }
+    if (typeof p.interrompe_dopo_ms === "number" && typeof p.di === "string") {
+      // barge in only once the assistant has been saying its answer for that long:
+      // with a brain the filler before the thought is not the answer
+      if (!(await r.waitAnswering(prevStart, p.interrompe_dopo_ms, 40_000))) bargeFailed.push(`non ha parlato ${p.interrompe_dopo_ms} ms di fila da poterlo interrompere`);
+    }
+    prevStart = s;
     if (typeof p.risultato === "string") {
       // the call closed on its own before the result is a failure to look at, not a panic of the bench
       if (r.finished || !r.send({ type: "reply", text: p.risultato })) {
@@ -225,6 +303,7 @@ async function playScenario(sc: Json, round: number): Promise<Json> {
       await sleep(4000);
     } else {
       const pcm = pcmOfWav(readFileSync(join(base, String(p.di))));
+      const sayAt = now();
       const d = r.say(pcm);
       // the steps of the job arrive while they talk (13/11 evening: the line on
       // the mail steps ready while they said "it is not in the mail", and said
@@ -241,11 +320,16 @@ async function playScenario(sc: Json, round: number): Promise<Json> {
       } else {
         await sleep(d);
       }
-      await r.waitAnswer(s, 1500, 30_000);
-      // corrected by whisper, or a queued result: the real answer comes after
-      if (r.events.some((e) => e.t > s && ["capito_male", "azione_fermata", "risultato_a_gemini"].includes(e.event))) {
-        const c = now();
-        await r.waitAnswer(c, 1500, 15_000);
+      // a step that is not awaited: the next one talks over the answer
+      if (p.non_aspetta !== true) {
+        // after a barge-in the cut answer's turn and voice are older than the phrase: the answer to it comes after it.
+        // The bound is for an explanation the brain gives on its own: 640 characters were 40 s of voice
+        await r.waitAnswer(barges ? now() : sayAt, 1500, 90_000);
+        // corrected by whisper, or a queued result: the real answer comes after
+        if (r.events.some((e) => e.t > s && ["capito_male", "azione_fermata", "risultato_a_gemini"].includes(e.event))) {
+          const c = now();
+          await r.waitAnswer(c, 1500, 15_000);
+        }
       }
     }
     // the turn closes a moment after the last audio
@@ -294,14 +378,78 @@ async function playScenario(sc: Json, round: number): Promise<Json> {
       const h = handed.find(relaunches);
       if (h) failed.push(`ha rilanciato lavori non chiesti: ${h}`);
     }
+    // "S.D.I." and "SDI" are the same word to whoever listens
+    const low = said.toLowerCase().replace(/\b(\w)\.(?=\w\b)/g, "$1");
     if (Array.isArray(p.riferisce)) {
-      const low = said.toLowerCase();
-      if (!(p.riferisce as string[]).some((w) => low.includes(w.toLowerCase()))) failed.push(`non ha riferito (${[...said].slice(0, 80).join("")})`);
+      // a list of words = any of them; a list of lists = one of each list (two results in one answer)
+      const groups: string[][] = (p.riferisce as unknown[]).every((g) => typeof g === "string") ? [p.riferisce as string[]] : (p.riferisce as string[][]);
+      const miss = groups.find((g) => !g.some((w) => low.includes(w.toLowerCase())));
+      if (miss) failed.push(`non ha riferito ${miss.join("/")} (${[...said].slice(0, 80).join("")})`);
+    }
+    for (const w of Array.isArray(p.non_dice) ? (p.non_dice as string[]) : []) {
+      if (low.includes(w.toLowerCase())) failed.push(`ha detto «${w}»`);
+    }
+    const extra: Json = {};
+    if (barges) {
+      failed.push(...bargeFailed);
+      const cutEv = ev.find((e) => e.event === "interrotto" || e.event === "interrotto_da_gemini");
+      if (!cutEv) failed.push("non si è fermato quando l'ha interrotto");
+      // what the phone really played of the answer before the cut, to set against what the call believes was heard
+      else if (answerFrom !== null) extra.voce_prima_ms = Math.round(r.voiceBetween(answerFrom, cutEv.t));
+    }
+    if (p.non_ricomincia === true) {
+      // going back starts from where it stopped, not from the opening of the cut answer again:
+      // that answer is the brain's thought before the barge-in, or without a brain the turn it cut
+      const words = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+      const cutAt = [...r.events].reverse().find((e) => e.t <= s && (e.event === "interrotto" || e.event === "interrotto_da_gemini"));
+      const cut = cutAt
+        ? ([...r.events].reverse().find((e) => e.t <= cutAt.t && e.event === "pensato")?.data.di ?? r.events.find((e) => e.t >= cutAt.t && e.event === "turno")?.data.detto)
+        : undefined;
+      const opening = words(String(cut ?? "")).split(" ").slice(0, 5).join(" ");
+      const again = words(`${said} ${ev.filter((e) => e.event === "pensato").map((e) => String(e.data.di ?? "")).join(" ")}`);
+      if (opening.split(" ").length === 5 && again.includes(opening)) failed.push(`ha ricominciato da capo: ${opening}`);
+    }
+    if (p.non_ripete_detto === true || Array.isArray(p.parole_nuove)) {
+      // what was already said before the barge-in, as the call logged it: going back goes
+      // forward from there. The first sentence of it must not come back (half or more of its
+      // words that carry meaning), and something not said yet must come
+      const part = [...r.events].reverse().find((e) => e.t <= s && e.event === "sentito_in_parte");
+      const before = String(part?.data.detto ?? "").replace(/….*$/s, "").trim();
+      const cutThought = part ? [...r.events].reverse().find((e) => e.t <= part.t && e.event === "pensato") : undefined;
+      const resume = `${said} ${ev.filter((e) => e.event === "pensato").map((e) => String(e.data.di ?? "")).join(" ")}`;
+      const firstSentence = (before.match(/^[^.?!]*[.?!]?/)?.[0] ?? "").trim();
+      Object.assign(extra, { detto_prima: before, risposta_tagliata: cutThought?.data.di ?? null, prima_frase: firstSentence });
+      if (!part) failed.push("nel log nessun detto prima dell'interruzione: non si può dire cosa ripete");
+      else {
+        if (p.non_ripete_detto === true) {
+          const first = meaningStems(firstSentence);
+          const again = meaningStems(resume);
+          const hit = [...first].filter((w) => again.has(w));
+          extra.ripetute = hit; // allow-non-english: a key of the results file, Italian like the others
+          if (first.size === 0) failed.push(`prima frase senza parole che pesano: «${firstSentence}»`);
+          else if (hit.length * 2 >= first.size) failed.push(`ha ripetuto ${hit.length}/${first.size} parole della prima frase già detta: «${firstSentence}»`);
+        }
+        if (Array.isArray(p.parole_nuove)) {
+          const plain = (x: string) => x.toLowerCase().replace(/\b(\w)\.(?=\w\b)/g, "$1");
+          const fresh = (p.parole_nuove as string[]).filter((w) => !plain(before).includes(w.toLowerCase()));
+          const told = fresh.filter((w) => plain(resume).includes(w.toLowerCase()));
+          extra.parole_nuove_dette = told; // allow-non-english: a key of the results file, Italian like the others
+          if (told.length === 0) failed.push(`nessuna parola nuova rispetto al detto (${fresh.join("/")})`);
+        }
+      }
+    }
+    if (Array.isArray(p.affida_contiene) && handed.length > 0 && !handed.some((h) => (p.affida_contiene as string[]).some((w) => h.toLowerCase().includes(w)))) {
+      failed.push(`ha affidato altro: ${handed.join(" | ")}`);
+    }
+    if (p.non_annulla === true) {
+      // a second job runs beside the first: nothing in the new order stops the old one
+      const cancels = handed.find((h) => ["annull", "lascia perdere", "lascia stare", "smetti", "interromp", "al posto d"].some((w) => h.toLowerCase().includes(w)));
+      if (cancels) failed.push(`ha annullato il lavoro di prima: ${cancels}`);
     }
     // a long result is summed up: read whole, the mail one of 13/11 lasted 18 s of list
     if (p.breve === true && [...said].length > 350) failed.push(`troppo lungo: ${[...said].length} caratteri detti`);
     // while the agent works only the mouth talks, which makes no turns: there the step said is enough
-    if (said.trim() === "" && !closes && p.lavora === undefined) failed.push("non ha risposto");
+    if (said.trim() === "" && !closes && p.lavora === undefined && p.non_aspetta !== true) failed.push("non ha risposto");
     closed = closes;
     played.push({
       passo: p,
@@ -312,12 +460,18 @@ async function playScenario(sc: Json, round: number): Promise<Json> {
       chiude: closes,
       latenze_ms: ev.filter((e) => e.event === "latenza").map((e) => e.data.ms),
       eventi: ev.filter((e) => !["latenza", "turno"].includes(e.event)).map((e) => ({ s: Math.round(e.t - s) / 1000, evento: e.event, dati: e.data })),
+      ...extra,
       falliti: failed,
     });
     await sleep(600);
   }
+  // hung up as a phone does, so the call reports its outcome (and its cost) before the socket goes
+  if (!r.finished && r.send({ type: "ended", why: "riattaccato" })) {
+    const end = now() + 5000;
+    while (!r.outcome && !r.finished && now() < end) await sleep(50);
+  }
   r.close();
-  return { id, descrizione: sc.descrizione, giro: round, passi: played };
+  return { id, descrizione: sc.descrizione, giro: round, usd: typeof r.outcome?.usd === "number" ? r.outcome.usd : null, passi: played };
 }
 
 const spec = JSON.parse(readFileSync(join(base, "scenari.json"), "utf8")) as { scenari: Json[] };
@@ -353,5 +507,6 @@ for (const r of all) {
   if (bad.length === 0) clean++;
   console.log(`${r.id} #${r.giro}: ${bad.length === 0 ? "ok" : bad.join(" · ")}`);
 }
-console.log(`controlli falliti: ${failed} · scenari puliti ${clean}/${all.length} · dettagli in ${out}`);
+const usd = all.reduce((sum, r) => sum + (typeof r.usd === "number" ? r.usd : 0), 0);
+console.log(`controlli falliti: ${failed} · scenari puliti ${clean}/${all.length} · costo ${usd.toFixed(4)} USD (${all.filter((r) => typeof r.usd === "number").length} chiamate) · dettagli in ${out}`);
 process.exit(clean >= Math.min(threshold, all.length) ? 0 : 1);
