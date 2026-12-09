@@ -6295,3 +6295,15 @@ After a land is confirmed on main, and only when the `productionCheckout` settin
 - **GIVEN** a production checkout in settings and a landed commit that touches `server/`
 - **WHEN** the window without turns opens
 - **THEN** the server SHALL restart and report the landed commit as its boot commit
+
+### Requirement: KANBAN-BOARD-BY-TITLE-01 - A card born from the reminder sync or from a chat goes to the board of the project its title names
+
+A root card opened by the reminder sync (`source` `task-sync`) or from a chat SHALL be created on the board of the one project whose directory name starts with the title's lead (the text before the first colon, at least 4 characters), not on the board of the sync's target or of the chat that opened it. A title that names no project, or more than one, SHALL leave the card on the board it was opened on. A step of a checklist SHALL stay on the board of its parent. A card in review or closed SHALL be movable to another board, and its linked chat SHALL follow it with the same topic id, so Discord threads and callbacks stay attached.
+
+#### Scenario: a Zeno reminder opened from the personal board
+- **GIVEN** a personal board, a project board whose directory is `zenocms`, and the sync posting «Zeno: standard page» to the personal board
+- **WHEN** the card is created
+- **THEN** it SHALL be on the `zenocms` board, and the same title with no known project SHALL stay on the personal board
+
+> Born from the reviewer's feedback that Zeno cards showed up on the personal board (card 74545db0).
+> Tests: `server/routes/tasks-board-by-title.test.ts`. No video: the surface is a server rule with no screen of its own.

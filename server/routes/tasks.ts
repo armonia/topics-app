@@ -1269,10 +1269,10 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         const sessionRequires = parseRequires(body?.requires); // MACHINE-20: what the card needs from a machine.
         if (!sessionRequires.ok) return json({ error: sessionRequires.error, code: "invalid_requires" }, 400);
         try {
+          const bornBoard = wantsParent ? sess.projectId : resolveBoardId(sess.projectId, body?.text, null, true);
           const task = svc.create({
-            projectId: sess.projectId,
-            // Narrated here rather than cast: the service is the one that
-            // says "task text is required", and an empty string is how a
+            projectId: bornBoard,
+            // The service says "task text is required": an empty string is how a
             // missing (or non-string) field asks it that question.
             text: typeof body?.text === "string" ? body.text : "",
             description: typeof body?.description === "string" ? body.description : null,
@@ -1310,12 +1310,12 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
           });
           const wait = scheduledWait(body);
           if (wait) svc.deferForWait({ taskId: task.id, reason: wait.reason, minutes: wait.minutes, by: "agent:session" });
-          broadcastToAll({ type: "task:created", projectId: sess.projectId, task: wait ? svc.get(task.id)!.task : task });
+          broadcastToAll({ type: "task:created", projectId: bornBoard, task: wait ? svc.get(task.id)!.task : task });
           // The chat's request became a card: the chat is told, the coordinator
           // reads it in the log (`services/card-origin-notice.ts`).
           if (sess.topicId) {
             confirmCardOrigin({ db, broadcast: broadcastToAll, recordActivity: logActivity }, {
-              taskId: task.id, projectId: sess.projectId, title: task.text, createdBy: "agent:session",
+              taskId: task.id, projectId: bornBoard, title: task.text, createdBy: "agent:session",
               sessionKey: sk, topicId: sess.topicId,
             });
           }
@@ -1324,7 +1324,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
           // «Task title / one-line description» e di solito viene rispettato,
           // ma sul database vivo 267 titoli creati da agenti superavano gli 80
           // caratteri. Lo stesso difetto, meno visibile.
-          titoloInSottofondo(task, sess.projectId);
+          titoloInSottofondo(task, bornBoard);
           return json(task, 201);
         } catch (e) { return fail(e); }
       }
