@@ -41,6 +41,18 @@ afterAll(async () => {
   rmSync(instanceB, { recursive: true, force: true });
 });
 
+// A killed member that was reparented to launchd/init stays a zombie until its
+// new parent reaps it, and that reaping is asynchronous: on a loaded macOS
+// runner it can lag the leader's exit. kill(-pgid, 0) on a group holding only
+// zombies answers EPERM on macOS (not ESRCH), so processGroupAlive still says
+// true. A group is gone once kill reports ESRCH, so wait for that state
+// instead of sampling it at one instant.
+async function groupGone(pgid: number): Promise<boolean> {
+  const deadline = Date.now() + 2_000;
+  while (processGroupAlive(pgid) && Date.now() < deadline) await Bun.sleep(10);
+  return !processGroupAlive(pgid);
+}
+
 function startGroup(command = "exec sleep 90"): { proc: ReturnType<typeof Bun.spawn>; pgid: number; record: ReturnType<typeof makeRecord> } {
   const shell = process.platform === "darwin" ? "/bin/zsh" : "/bin/sh";
   const proc = Bun.spawn([shell, "-c", command], {
@@ -101,7 +113,7 @@ test("closing card A leaves the server, daemon and card B groups alive", async (
   expect(commandA.pgid).not.toBe(cliB.pgid);
   stopCardCommandProcesses("card-a");
   await Promise.race([commandA.proc.exited, Bun.sleep(3000)]);
-  expect(processGroupAlive(commandA.pgid)).toBe(false);
+  expect(await groupGone(commandA.pgid)).toBe(true);
   expect(processGroupAlive(daemon.pgid)).toBe(true);
   expect(processGroupAlive(cliB.pgid)).toBe(true);
   expect(processGroupAlive(server!.pgid)).toBe(true);
@@ -154,7 +166,7 @@ test("the group leader stays verifiable after its command leaves a child behind"
     expect(readProcessGroupIdentity(identity.pid)).toEqual(identity);
     expect(await closeCommandProcessGroup(record)).toBe(true);
     await proc.exited;
-    expect(processGroupAlive(identity.pgid)).toBe(false);
+    expect(await groupGone(identity.pgid)).toBe(true);
     expect(readExitCode(exitPath)).toBe(0);
   } finally {
     if (childIdentity && processGroupIdentityMatches(childIdentity)) {
@@ -193,7 +205,7 @@ async function termDuringDrain(spawnArgv: (childPath: string) => string[]): Prom
     try { process.kill(childPid, "SIGKILL"); } catch { /* best-effort: the child may already have exited */ }
   }
   await Promise.race([proc.exited, Bun.sleep(5_000)]);
-  expect(processGroupAlive(identity.pgid)).toBe(false);
+  expect(await groupGone(identity.pgid)).toBe(true);
   return proc;
 }
 
@@ -257,7 +269,7 @@ test("a TERM to the whole group during the drain never wedges the leader", async
     try { process.kill(childPid, "SIGKILL"); } catch { /* best-effort: the child may already have exited */ }
   }
   await Promise.race([proc.exited, Bun.sleep(3_000)]);
-  expect(processGroupAlive(identity.pgid)).toBe(false);
+  expect(await groupGone(identity.pgid)).toBe(true);
   expect(readExitCode(exitPath)).toBe(0);
   expect(existsSync(join(tmpdir(), `topics-command-group-${identity.pid}`))).toBe(false);
 });
@@ -285,7 +297,7 @@ test("a group closed as it starts ends on TERM, not on the delayed SIGKILL", asy
     const started = Date.now();
     expect(await closeCommandProcessGroup(record)).toBe(true);
     expect(Date.now() - started).toBeLessThan(COMMAND_GROUP_TERM_GRACE_MS);
-    expect(processGroupAlive(identity.pgid)).toBe(false);
+    expect(await groupGone(identity.pgid)).toBe(true);
     expect(existsSync(stopPath)).toBe(false);
   }
 });
@@ -306,7 +318,7 @@ test("a reused owner key cannot redirect the delayed SIGKILL to a new process", 
 
   expect(await stop).toBe(true);
   expect(Date.now() - closeStarted).toBeGreaterThanOrEqual(10_000);
-  expect(processGroupAlive(old.pgid)).toBe(false);
+  expect(await groupGone(old.pgid)).toBe(true);
   expect(processGroupAlive(fresh.pgid)).toBe(true);
 }, 30_000); // the close waits 10 s by construction
 
@@ -345,7 +357,7 @@ test("a second instance reconciles only its own data-directory registry", async 
   } as never);
 
   await Promise.race([second.proc.exited, Bun.sleep(1000)]);
-  expect(processGroupAlive(second.pgid)).toBe(false);
+  expect(await groupGone(second.pgid)).toBe(true);
   expect(processGroupAlive(first.pgid)).toBe(true);
 });
 
