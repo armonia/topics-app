@@ -3,7 +3,7 @@
  * channel and the push with the Continua / Pausa fino a domani buttons, each
  * naming the points, the limit and the two heaviest chats or cards with their
  * model.
- * @covers USAGE-30
+ * @covers USAGE-30, USAGE-33
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -74,6 +74,27 @@ describe("announcePauseOpened", () => {
     announcePauseOpened(deps, "acme-1", null);
     expect(out.notices).toHaveLength(1);
     expect(out.pushes).toHaveLength(1);
+  });
+
+  test("a push with no device and no owner channel still lands somewhere that reads", async () => {
+    const unreached: string[] = [];
+    const { deps } = fixture({
+      sendAlert: () => false,
+      sendPush: () => ({ delivered: 0 }),
+      onUnreached: (t) => unreached.push(t),
+    });
+    await announcePauseOpened(deps, "acme-1", 10.4);
+    expect(unreached).toHaveLength(1);
+    expect(unreached[0]).toContain("acme");
+  });
+
+  test("the fallback stays quiet when either channel reached someone", async () => {
+    const unreached: string[] = [];
+    const viaAlert = fixture({ sendAlert: () => true, sendPush: () => ({ delivered: 0 }), onUnreached: (t) => unreached.push(t) });
+    await announcePauseOpened(viaAlert.deps, "acme-1", 10.4);
+    const viaPush = fixture({ sendAlert: () => false, sendPush: () => ({ delivered: 2 }), onUnreached: (t) => unreached.push(t) });
+    await announcePauseOpened(viaPush.deps, "acme-1", 10.4);
+    expect(unreached).toEqual([]);
   });
 
   test("the service worker accepts the same three paths", () => {

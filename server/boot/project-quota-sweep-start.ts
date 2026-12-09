@@ -38,7 +38,7 @@ export function startProjectQuotaSweep(ctx: AppContext, baseUrl: string): void {
       runProjectQuotaPauseSweep(ctx.db, {
         onPauseOpened: (projectId, points24h) => {
           broadcast(projectId, points24h);
-          announcePauseOpened({
+          void announcePauseOpened({
             baseUrl,
             nameOf,
             limitOf: (id, points) => projectPauseInfo(ctx.db, id, points).limit,
@@ -46,8 +46,12 @@ export function startProjectQuotaSweep(ctx: AppContext, baseUrl: string): void {
             unitOf: (id) => projectPauseInfo(ctx.db, id, null).measureUnit,
             topChats: topChatsOf,
             recordNotice: recordSystemNotice,
-            sendAlert: (text) => { void sendOwnerAlert(parseOwnerAlertCommand(), text); },
-            sendPush: (p) => { sendPushToAll(p as never).catch((err) => console.warn("[project-pause] push failed:", err?.message || err)); },
+            sendAlert: (text) => sendOwnerAlert(parseOwnerAlertCommand(), text),
+            sendPush: (p) => sendPushToAll(p as never),
+            onUnreached: (text) => {
+              console.warn("[project-pause] neither the push nor the owner channel reached anyone: the pause stays on the bell and in the thread");
+              recordSystemNotice({ key: `project-pause-unreached:${projectId}`, cycle: String(Date.now()), title: "A project is paused and nobody was notified", body: text });
+            },
           }, projectId, points24h);
         },
         onPauseClosed: (projectId, points24h) => {
