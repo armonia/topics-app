@@ -56,7 +56,7 @@ test.describe("Archivia la chat dal messaggio finale", () => {
       await page.screenshot({ path: test.info().outputPath(`close-button-${width}.png`) });
     }
     await button.click();
-    await expect(page.getByText("Chat archiviata")).toBeVisible();
+    await expect(page.getByTestId("toast-action")).toBeVisible();
     await expect.poll(async () => (await topicState(request, id)).archived).toBe(true);
     await page.getByTestId("toast-action").click();
     await expect.poll(async () => !!(await topicState(request, id)).archived).toBe(false);
