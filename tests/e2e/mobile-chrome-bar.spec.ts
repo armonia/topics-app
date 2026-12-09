@@ -54,10 +54,10 @@ const WAITING = '[data-testid="mobile-chrome-waiting"]';
 
 /** La fascia dell'home indicator di un iPhone in verticale. */
 const FASCIA_IPHONE = 34;
-/** IL FONDO E' IL FONDO. From card 1e015ad6 the slabs of the row go all the
- *  way down to the edge of the glass, safe-area band included: the only thing
- *  that lifts one is the arc of the screen corner, where the arc bites. */
-const FLOOR = 0;
+/** ONE STEP OFF THE GLASS. From card 1e015ad6 the slabs went all the way down
+ *  to the edge; since 08/12 they stand one step (6px) above it, the same air
+ *  as at the sides and between two buttons. Only the arc lifts one further. */
+const FLOOR = 6;
 
 let topicId: string | null = null;
 /** A LIST LONG ENOUGH TO SCROLL. MOBILE-CHROME-09 measures what happens to a
@@ -296,15 +296,11 @@ test.describe.serial("La chrome del telefono", () => {
       expect(p.larghezza).toBeGreaterThanOrEqual(44);
     }
 
-    // A FILO: il primo e l'ultimo toccano il bordo dello schermo, e ci arrivano
-    // con l'angolo esterno tondo. Senza quell'angolo la stessa posizione
-    // costerebbe tutto il raggio dell'arco di alzata, cioè più dell'altezza del
-    // tasto: è il conto di `alzataCurva`.
-    // Within half a pixel, not `Math.round(...) === 0`: five doors on 390 are
-    // 73.2 px each, the last right edge lands a hair past the viewport, and
-    // `Math.round(-0.00001)` is -0, which `toBe(0)` rejects (Object.is).
-    expect(Math.abs(sx.daBordo)).toBeLessThan(0.5);
-    expect(Math.abs(dx.daBordo)).toBeLessThan(0.5);
+    // ONE STEP FROM THE EDGE (08/12): the first and the last sit 6px from the
+    // glass, the same air as between two buttons, with the outer corner round
+    // and concentric to the screen's.
+    expect(Math.abs(sx.daBordo - 6)).toBeLessThan(0.5);
+    expect(Math.abs(dx.daBordo - 6)).toBeLessThan(0.5);
     expect(sx.raggi.bassoSx).toBeGreaterThan(sx.raggi.altoSx);
     expect(dx.raggi.bassoDx).toBeGreaterThan(dx.raggi.altoDx);
   });
@@ -322,12 +318,12 @@ test.describe.serial("La chrome del telefono", () => {
     expect(new Set(larghezze).size).toBe(1);
 
     // E fra loro, e ai lati, non resta barra premibile per finta: la somma dei
-    // tasti più i tre passi è la larghezza intera dello schermo.
+    // tasti più i passi (fra loro e ai due lati) è la larghezza dello schermo.
     const widthScreen = await page.evaluate(() => window.innerWidth);
     const primo = misure[0];
     const ultimo = misure[misure.length - 1];
-    expect(Math.round(primo.x)).toBe(0);
-    expect(Math.round(ultimo.x + ultimo.larghezza)).toBe(Math.round(widthScreen));
+    expect(Math.round(primo.x)).toBe(6);
+    expect(Math.round(ultimo.x + ultimo.larghezza)).toBe(Math.round(widthScreen) - 6);
     for (let i = 1; i < misure.length; i++) {
       const buco = misure[i].x - (misure[i - 1].x + misure[i - 1].larghezza);
       expect(Math.round(buco)).toBeLessThanOrEqual(8);
@@ -494,10 +490,11 @@ test.describe.serial("La chrome del telefono", () => {
     // AND EVERY BUTTON IS AS TALL AS THE BAR, minus the air above it and minus
     // what the arc eats at its foot: "I would like every button to have the
     // full height of the bottom bar". The middle one, which the arc does not
-    // touch, fills all of it but that air.
+    // touch, fills all of it but that air: one step above and, since 08/12,
+    // one step below it, off the glass.
     const barra = await page.locator(BARRA).boundingBox();
     const aria = Math.round(barra!.height - Math.max(...misure.map((p) => p.altezza)));
-    expect(aria).toBeLessThanOrEqual(6);
+    expect(aria).toBeLessThanOrEqual(12);
 
     // THE PROOF YOU LOOK AT, for the eye that has to approve it: the foot of
     // the screen, no ruler drawn over it (that one is MOBILE-CHROME-07). What
@@ -660,7 +657,7 @@ test.describe.serial("La chrome del telefono", () => {
     await expect(page.locator('[data-testid="sidebar-system-menu"]')).toHaveCount(0);
   });
 
-  test("MOBILE-CHROME-09 — le tab scorrono SOTTO la riga in alto, che ha un velo sfocato", async ({ page, request }) => {
+  test("MOBILE-CHROME-09 — le tab scorrono SOTTO la riga in alto, che ha un velo pieno", async ({ page, request }) => {
     // THE COLUMN LISTS THE OPEN TABS, so a list long enough to scroll is a
     // handful of open tabs, not a handful of topics. Last case of the file on
     // purpose: it leaves the column crowded, and the ones before it want it
@@ -687,7 +684,7 @@ test.describe.serial("La chrome del telefono", () => {
         fondo: s.backgroundColor,
         // The veil is the `::before` (it climbs over the safe-area band), not the row.
         velo: getComputedStyle(header, "::before").backgroundColor,
-        sfocatura: getComputedStyle(header, "::before").backdropFilter,
+        chrome: (() => { const p = document.createElement("div"); p.style.color = "var(--chrome-bg)"; document.body.appendChild(p); const c = getComputedStyle(p).color; p.remove(); return c; })(),
         headerBottom: header.getBoundingClientRect().bottom,
         scrollerTop: scroller.getBoundingClientRect().top,
         padding: parseFloat(getComputedStyle(scroller).paddingTop),
@@ -697,15 +694,12 @@ test.describe.serial("La chrome del telefono", () => {
     });
     // 1. out of the flow, or whatever is under it would never reach it;
     expect(riga.posizione).toBe("absolute");
-    // 2. no ground on the row itself, but a translucent veil + blur behind it
-    //    (02/10: the title used to overlap the text scrolling under the bar);
+    // 2. no ground on the row itself, but a veil behind it (02/10: the title
+    //    used to overlap the text scrolling under the bar). Since 08/12 the
+    //    veil is the chrome colour IN FULL: at 86% the rows passing under it
+    //    tinted the row, and the safe-area band above no longer matched it.
     expect(haCampitura(riga.fondo)).toBe(false);
-    // `color-mix` is computed as `color(srgb r g b / a)` on Chromium, which
-    // `haCampitura` (rgb/rgba only) cannot read: take the alpha out by hand.
-    const alfaVelo = Number(riga.velo.match(/\/\s*([\d.]+)\)/)?.[1] ?? (haCampitura(riga.velo) ? 1 : 0));
-    expect(alfaVelo, `il velo c'e' (${riga.velo})`).toBeGreaterThan(0.5);
-    expect(alfaVelo, `ed e' semitrasparente (${riga.velo})`).toBeLessThan(1);
-    expect(riga.sfocatura, "e sfoca cio' che passa sotto").toContain("blur");
+    expect(riga.velo, "il velo e' il chrome pieno, lo stesso colore della safe area").toBe(riga.chrome);
     // 3. the room it needs is INSIDE the scroll, as padding, so the list
     //    travels behind the row as soon as it moves. The padding is the safe
     //    area, the COMPACT row and one step: at rest the first row sits under

@@ -5,7 +5,7 @@ import { join } from "path";
 import { instanceEntryPath, WAITING_ITEMS } from "../lib/instance-files";
 import { announceTurnEnded } from "../lib/turn-ended";
 import { cutTurnResumable, riprendiTurniInterrotti } from "../lib/ripresa-boot";
-import { createResumeSweepClock } from "../lib/resume-sweep-clock";
+import { createResumeSweepClock, registerResumeNudge } from "../lib/resume-sweep-clock";
 import type { WSData } from "../types";
 import { createTopicsRouter, purgeTopicFromUiState, reopenDepsFor } from "../routes/topics";
 import { createOrchestratorSessionsRouter } from "../routes/orchestrator-sessions";
@@ -496,6 +496,7 @@ export function bootRoutersFirst(scope: AfterTracker) {
   function nudgeResumeSweep(): void {
     resumeSweepClock.nudge();
   }
+  registerResumeNudge(nudgeResumeSweep);
 
   return { DISPATCH_WORKSPACE_DIR, accountRouter, authRouter, billingRouter, branchesRouter, browserRouter, checkpointsRouter, contextPreviewRouter, contextRouter, cronRouter, dashboardRouter, dispatchExtraPaths, filesRouter, goalsRouter, hubRouter, identityByRequest, licenseRouter, licenzaSvc, listSelectableProjectDirs, mcpRouter, mediaRouter, memoryRouter, nudgeResumeSweep, orchestratorSessionsRouter, peopleRouter, planRouter, processesRouter, resumeSweepClock, retirementConsequences, sessionEnvironmentRouter, statusRouter, streamCatchupFrames, terminalRouter, topicsRouter, usageRouter, needsYouRouter, voiceBrainDoor, voiceRouter, webrtcBridge };
 }

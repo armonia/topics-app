@@ -22,6 +22,7 @@ import { answerPendingMailFromThread } from "../lib/outbound-mail-ledger";
 import { isLandActionLabel, isPublishActionLabel, projectIdForPath, TaskServiceError, UNASSIGNED_PROJECT_ID, type Task, type TaskService } from "../services/tasks";
 import { interceptBoardAction } from "../services/board-actions";
 import { gateThenLoadBeforeLand } from "../services/land-gate";
+import { sightOkHoldOf } from "../services/visual-ok-gate";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { LandingQueue, LandingTicket } from "../services/landing-queue";
@@ -933,6 +934,12 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // "Done for me" means it goes to main. On a board with the CI phase an approval of a card whose
         // branch is not on main yet is a land: it enters the phase and closes when main confirms it.
         let cur = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task;
+        // A UI card (or one whose brief asks for a sight-ok) is not approved through the API until a person
+        // wrote their ok in the thread: no header counts, any API client can send it.
+        {
+          const hold = await sightOkHoldOf(svc.get(bReview.taskId, { projectId: bReview.projectId }), bReview.taskId, opts?.deliveryFiles);
+          if (hold) return json({ error: hold, code: "visual_ok_missing" }, 409);
+        }
         // A card in review with no delivery but a `prior_branch` (sent back to the queue, then returned to
         // review by hand) still holds that work: without the branch the approve skipped the CI phase and
         // closed `done` with the code off main (card af67140e). Put the branch back; the capture below
@@ -1216,6 +1223,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // `checksRedGate`.
         const gate = await checksRedGate(bLand.projectId, bLand.taskId, landBody?.force);
         if (gate) return gate;
+        // The land button is not a weaker approve: the same sight-ok gate holds here.
+        const sightHold = await sightOkHoldOf(svc.get(bLand.taskId, { projectId: bLand.projectId }), bLand.taskId, opts?.deliveryFiles);
+        if (sightHold) return json({ error: sightHold, code: "visual_ok_missing" }, 409);
         // ── L'ORDINE È IL DIFETTO ──────────────────────────────────────────
         //
         // Qui una card in `review` veniva APPROVATA — cioè portata a `done`,

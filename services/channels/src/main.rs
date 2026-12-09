@@ -120,6 +120,7 @@ async fn main() {
     if !matches!(args.first().map(String::as_str), Some("run" | "detach-run")) {
         unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
     }
+    apply_owner_identity(&default_home());
     // col vecchio nome `openclaw` (script non ancora aggiornati) parla la sua lingua
     let argv0 = std::env::args().next().unwrap_or_default();
     let name = Path::new(&argv0).file_name().and_then(|n| n.to_str()).unwrap_or("");
@@ -318,6 +319,19 @@ fn load_all_jobs(home: &Path) -> Vec<Job> {
             eprintln!("jobs.json non valido ({e}): uso l'ultima copia buona");
             std::fs::read_to_string(&good).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
         }
+    }
+}
+
+/// One-shot processes (agent, test-turn, cron-run, job-fire) build prompts too: like `run`, they must
+/// know the owner's name. Tolerant on purpose: a missing or invalid config.json sets nothing and never panics.
+fn apply_owner_identity(home: &Path) {
+    let Some(rules) = std::fs::read_to_string(home.join("config.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).and_then(|v| v.get("rules").cloned()) else { return };
+    if let Some(name) = rules.get("owner_name").and_then(|n| n.as_str()) {
+        jarvis_channels::texts::set_owner_name(name);
+    }
+    let discord = rules.get("owners").and_then(|o| o.as_array()).and_then(|o| o.iter().filter_map(|x| x.as_str()).find_map(|o| o.strip_prefix("discord:")));
+    if let Some(id) = discord {
+        jarvis_channels::engine::set_owner_discord(id);
     }
 }
 

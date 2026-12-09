@@ -19,6 +19,8 @@ export interface MachineMetrics {
   /** OS patches wait for a restart (`/var/run/reboot-required` on Debian-family Linux). Null where the OS has no such signal. */
   rebootRequired: boolean | null;
   cores: number | null;
+  /** 1-minute load average right now (not a daily mean). Null where the OS has none or an older node did not report it. */
+  load1?: number | null;
 }
 
 export interface MachineSample {

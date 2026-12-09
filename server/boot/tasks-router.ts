@@ -2,6 +2,7 @@
  * The tasks router and the process detection and presence that start with it.
  */
 import { basename } from "path";
+import { serverChecksMemoryFloor } from "../services/review-checks-brakes";
 import { cpus, loadavg } from "node:os";
 import { teardownArchivedTaskBrowserState } from "../services/task-tab-teardown";
 import { getClaudeSessionsForDetection, countBusyAgentTerminals } from "../routes/terminal";
@@ -17,6 +18,8 @@ import { realMainCiPort } from "../services/main-ci-watch";
 import { buildProjectCandidates, resolveProjectPath } from "../services/project-path-resolver";
 import { classifyWorktreeSource } from "../services/worktree-manager";
 import { tryGetProvider } from "../providers";
+import { createBilledFreeGateVerifier } from "../services/free-gate";
+import { isProviderHeld } from "../lib/provider-hold";
 import { startProcessDetection, stopCardCommandProcesses } from "../routes/processes";
 import { stopTopicProcessesAndPreview } from "./chat-preview";
 import { createTasksRouter, ownBranchFiles, runGitCap } from "../routes/tasks";
@@ -248,6 +251,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       return sha && (await commitIsAncestor(repoPath, commit, sha)) === true ? sha : null;
     },
     pushMainAfterLand: (repoPath) => pushMainToOrigin(repoPath),
+    releaseAfterLand: (repoPath, commit) => { void late.releaseToProduction?.(repoPath, commit); },
     markLandPending: (taskId) => {
       try {
         dispatcherSvc.recordLandingState({
@@ -312,6 +316,16 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       const ref = await resolveDeliveryBranch(deliveryBranchDeps(), input.taskId).catch(() => null);
       return awaitCiEvidence({ ...input, branch: ref?.branch ?? null }, { onCiWait });
     },
+    // A delivery written by a free model is read by a paid one before review.
+    freeGateVerifier: createBilledFreeGateVerifier({
+      getProvider: (name) => tryGetProvider(name) as never,
+      isHeld: (provider) => isProviderHeld(provider),
+      diff: async (cwd) => {
+        const r = await spawnCapped(["git", "diff", `origin/${CI_BASE_BRANCH}...HEAD`], cwd);
+        return r.code === 0 ? r.out : "";
+      },
+      log: (message) => console.warn(`[free-gate] ${message}`),
+    }),
     // A round on a new branch ends the pull requests of the card's earlier rounds.
     supersedeEarlierRounds: ({ cwd, taskId }) => supersedeEarlierRounds(githubPort(), { cwd, taskId, baseBranch: CI_BASE_BRANCH }),
     // The review sweep asks whether a green card's pull request still merges into main.
@@ -329,7 +343,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     // row, so moving it in the panel takes effect on the next round. It used to be
     // `DISPATCH_MEM_FLOOR_NATIVE_GB` — the floor for admitting an AGENT, three
     // times the heaviest check command ever measured on this machine.
-    checksMemoryFloor: { held: () => memSignal.held(), swap: () => memSignal.swap(), floorGB: () => dispatcherSvc.getChecksMemFloorGB(), loadPerCore: () => loadavg()[0]! / Math.max(1, cpus().length), bootedAt: () => Date.now() - process.uptime() * 1000 },
+    checksMemoryFloor: serverChecksMemoryFloor({ held: () => memSignal.held(), swap: () => memSignal.swap(), floorGB: () => dispatcherSvc.getChecksMemFloorGB(), loadPerCore: () => loadavg()[0]! / Math.max(1, cpus().length) }),
     // Same union the dispatcher resolves against — but trimmed to the dirs that
     // are actually SELECTABLE boards. Internal catch-all plumbing (the shared
     // `generale` dir, the per-task `tasks/<id8>` cwds), the home dir, config

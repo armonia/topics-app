@@ -7,7 +7,7 @@ import { SheetGrabber } from '../components/Shared/SheetGrabber';
 import { SidebarSystemMenu } from '../components/Sidebar/SidebarSystemMenu';
 import { MobileIdentityMenuItems, TopicsMenuItems } from '../components/Sidebar/topicsMenuItemsLazy';
 import { TopicsBackRow, TopicsEntryRow } from '../components/Sidebar/UserMenuTopicsNav';
-import { POPOVER_SURFACE, POPOVER_MARGIN, POPOVER_SHEET, Z_POPOVER, Z_POPOVER_SCRIM } from '../lib/popoverStyles';
+import { MOBILE_SHEET_MAX_H, POPOVER_SURFACE, POPOVER_MARGIN, POPOVER_SHEET, Z_POPOVER, Z_POPOVER_SCRIM } from '../lib/popoverStyles';
 import type { TopicsMenuState } from './useTopicsMenu';
 
 interface TopicsMenuPortalProps {
@@ -69,7 +69,7 @@ export function TopicsMenuPortal({
               ? {
                   zIndex: Z_POPOVER,
                   paddingBottom: 'max(calc(var(--sab) - 12px), 8px)',
-                  maxHeight: 'calc(100dvh - 3rem)',
+                  maxHeight: MOBILE_SHEET_MAX_H,
                 }
               : {
                   position: 'fixed',

@@ -2608,21 +2608,25 @@ html.native-frost.dark .edge-lit::before {
 }
 
 /* IL VELO DELLA BARRA IN ALTO SUL TELEFONO. Le liste e la chat le scorrono SOTTO
-   (PR #181) e senza fondo il titolo si sovrapponeva al testo delle righe. Stessa
-   ricetta della banda in basso: tinta del chrome all'86% + blur. `.mobile-top-veil`
+   (PR #181) e senza fondo il titolo si sovrapponeva al testo delle righe. Tinta
+   piena del chrome (vedi sotto perche' non piu' l'86% + blur). `.mobile-top-veil`
    e' per la riga «Topics» della colonna, che non e' una `.pane-chrome-bar`; la riga
    delle pane la prende dalla media query piu' sotto, dopo la sua regola base.
    Il velo e' il `::before` e non la riga: sale di `--sat` (la safe area) perche'
    la lista scorre anche sotto la fascia di sicurezza e il velo deve coprirla fino al
    bordo dello schermo, e un `backdrop-filter` sulla riga renderebbe nullo quello
    del figlio (la riga diventa «backdrop root»). */
+/* OPAQUE since 08/12 (the safe area did not match the header colour): at
+   86% the rows scrolling underneath tinted the row, while the status bar band
+   above it is painted by the system from the page colour (`theme-color` =
+   `--chrome-bg`, and Safari 26 samples the page). A solid `--chrome-bg` is the
+   one colour both ends agree on, whatever passes underneath. */
 .mobile-top-veil::before {
   content: '';
   position: absolute;
   inset: calc(-1 * var(--sat, 0px)) 0 0 0;
   z-index: -1;
-  background-color: color-mix(in srgb, var(--chrome-bg) 86%, transparent);
-  @apply backdrop-blur-md;
+  background-color: var(--chrome-bg);
 }
 
 /* IL POSTO DEI TASTI, DENTRO LO SCROLLER. Una pane che si spende da sola la
@@ -2694,6 +2698,11 @@ html.native-frost.dark .edge-lit::before {
  * come una selezione. */
 .raised-control { background-color: var(--bg-elevated); }
 .raised-control:hover { background-color: var(--bg-hover); }
+/* A pressed door of the phone's bottom bar: the opaque ground of its
+ * neighbours, darkened by a layer on top rather than replaced by a translucent
+ * tint (the Board's cards read straight through that one). */
+.raised-control-pressed { background-image: linear-gradient(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.06)); }
+.dark .raised-control-pressed { background-image: linear-gradient(rgb(255 255 255 / 0.08), rgb(255 255 255 / 0.08)); }
 html.native-frost .raised-control { background-color: rgb(0 0 0 / 0.06); }
 html.native-frost .raised-control:hover { background-color: rgb(0 0 0 / 0.10); }
 html.native-frost.dark .raised-control { background-color: rgb(255 255 255 / 0.10); }
@@ -3866,9 +3875,9 @@ html.native-frost:not(.dark) .chrome-glass {
    superficie) e il titolo cadeva sulle parole che scorrono. Stessa tinta e stesso
    blur della banda «Utilizzo Claude». `max-width: 767px` e' il complemento di `md:`. */
 @media (max-width: 767px) {
+  /* Opaque, like `.mobile-top-veil`: the same colour as the status bar band. */
   .pane-chrome-bar {
-    background-color: color-mix(in srgb, var(--chrome-bg) 86%, transparent);
-    @apply backdrop-blur-md;
+    background-color: var(--chrome-bg);
   }
 }
 
@@ -5120,4 +5129,17 @@ details[open] > :not(summary) {
 @media (prefers-reduced-motion: reduce) {
   .first-run-rise { animation: none; }
   .first-run-glow { animation: none; }
+}
+
+/* Global toasts on a phone: above the bottom bar (its height is published as
+ * `--mobile-chrome-h`), or above the home indicator's band when the bar is not
+ * mounted, edge to edge within the side insets. On the desktop corner rule the
+ * toast sat under the bar (z 60) with its corners on the screen's curve. */
+@media (max-width: 767px) {
+  .toast-outlet-fixed {
+    bottom: calc(max(var(--mobile-chrome-h, 0px), env(safe-area-inset-bottom, 0px)) + 8px);
+    left: calc(env(safe-area-inset-left, 0px) + 12px);
+    right: calc(env(safe-area-inset-right, 0px) + 12px);
+    max-width: none;
+  }
 }

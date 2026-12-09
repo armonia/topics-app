@@ -18,8 +18,11 @@ import { syncDirectEndpointProviders } from "./direct-endpoint-registry";
 import { meterCompletions } from "../usage/side-calls";
 import type { AIProvider, ProviderConfig, ClaudeProviderConfig, ClaudeCodeProviderConfig, CodexProviderConfig, MuseProviderConfig, OpenAIProviderConfig, AcpProviderConfig } from "./types";
 import { providerNameForConfig } from "./types";
+import { isProviderHeld } from "../lib/provider-hold";
 import { readApiProviderKey } from "../services/api-provider-credentials";
 import { KNOWN_ACP_AGENTS, mergeAcpAgents, parseAcpAgentsEnv } from "./acp/agents";
+import { listDirectEndpoints } from "../services/direct-endpoint-store";
+import { FREE_ENDPOINT_ID } from "../../shared/free-models";
 import { existsSync } from "fs";
 import { resolveClaudeBin } from "../lib/claude-bin";
 import { resolveCodexBin } from "../lib/codex-bin";
@@ -138,7 +141,7 @@ function instantiateProvider(config: ProviderConfig): AIProvider {
 
 /** Get a specific provider by name */
 export function getProvider(name?: string): AIProvider {
-  const key = name ?? _defaultName;
+  const key = name ?? getDefaultProviderName();
   if (!key) {
     throw new Error("No provider specified and no default set. Call initProviders() first.");
   }
@@ -171,19 +174,33 @@ export function getProvider(name?: string): AIProvider {
  * honest, because the object really can be absent.
  */
 export function tryGetProvider(name?: string): AIProvider | undefined {
-  const key = name ?? _defaultName;
+  const key = name ?? getDefaultProviderName();
   if (!key) return undefined;
   return _providers.get(key);
 }
 
 /** Get the default provider */
 export function getDefaultProvider(): AIProvider {
-  return getProvider(_defaultName);
+  return getProvider(getDefaultProviderName());
 }
 
-/** Get default provider name */
+/**
+ * Get default provider name. A default under a hold (a spent plan, a failed
+ * billing) is not handed to a new chat or worker: the first usable provider
+ * in preference order stands in until the hold ends, without moving the
+ * stored default. An explicit default (Settings, `AI_PROVIDER`) is an
+ * instruction and wins.
+ */
 export function getDefaultProviderName(): string | undefined {
-  return _defaultName;
+  if (!_defaultName || !isProviderHeld(_defaultName)) return _defaultName;
+  if (resolveAiProvider()?.toLowerCase() === _defaultName) return _defaultName;
+  const ranked = [..._providers.keys()].sort((a, b) => providerPreferenceRank(a) - providerPreferenceRank(b));
+  return ranked.find(isUsableProvider) ?? _defaultName;
+}
+
+/** Connected and not held: a provider a new turn can be sent to now. */
+function isUsableProvider(name: string): boolean {
+  return _providers.get(name)?.connected === true && !isProviderHeld(name);
 }
 
 /** Set default provider */
@@ -231,9 +248,7 @@ export function recomputeDefault(): boolean {
   // first connected one in REGISTRATION order, i.e. by accident. Now anything
   // off the table ranks AFTER the known ones and BEFORE the last fallback: out
   // of the explicit preference, but inside the ranking.
-  const preferred = PROVIDER_PREFERENCE_ORDER.find(
-    (name) => _providers.get(name)?.connected === true,
-  );
+  const preferred = PROVIDER_PREFERENCE_ORDER.find(isUsableProvider);
   // Il runtime `jcode` (oggi il default: vedi DEFAULT_AGENT_RUNTIME) è già una
   // risposta alla domanda «con quale meccanica»: se quel provider è registrato
   // ed è connesso, viene PRIMA dell'ordine dei noti. Senza questa riga
@@ -255,9 +270,9 @@ export function recomputeDefault(): boolean {
   const RUNTIME_PROVIDER: Record<string, string> = { jcode: "jcode", topics: "topics" };
   const wanted = RUNTIME_PROVIDER[resolveAgentRuntime()];
   const runtimePreferred =
-    wanted && _providers.get(wanted)?.connected === true ? wanted : undefined;
+    wanted && isUsableProvider(wanted) ? wanted : undefined;
   const unknownConnected = [..._providers.entries()].find(
-    ([name, p]) => p.connected === true && !PROVIDER_PREFERENCE_ORDER.includes(name),
+    ([name]) => isUsableProvider(name) && !PROVIDER_PREFERENCE_ORDER.includes(name),
   )?.[0];
   const chosen = runtimePreferred ?? preferred ?? unknownConnected;
   if (chosen) {
@@ -615,6 +630,14 @@ export async function initProviders(): Promise<AIProvider[]> {
  * l'alternativa per provarlo sarebbe far partire `initProviders` intero — cioè
  * spawnare CLI vere per misurare una decisione che è una riga di filtro.
  */
+function freeModelsConfigured(): boolean {
+  try {
+    return listDirectEndpoints().some((endpoint) => endpoint.id === FREE_ENDPOINT_ID);
+  } catch {
+    return false;
+  }
+}
+
 export function resolveAcpAgents(): ReturnType<typeof mergeAcpAgents> {
   const { agents, skipped } = parseAcpAgentsEnv(process.env.ACP_AGENTS);
   if (skipped > 0) {
@@ -634,7 +657,11 @@ export function resolveAcpAgents(): ReturnType<typeof mergeAcpAgents> {
   // meccanica non deve sovrascrivere una richiesta nominale.
   if (resolveAgentRuntime() === "jcode") return merged;
   const declaredByHand = new Set(agents.map((a) => a.name));
-  return merged.filter((spec) => spec.name !== "jcode" || declaredByHand.has("jcode"));
+  // Free models (shared/free-models.ts) run through jcode: once the free-router
+  // endpoint is configured, jcode is asked for by name, as with ACP_AGENTS.
+  // It joins as a task runtime, not as the runtime of whoever did not choose.
+  const freeModels = freeModelsConfigured();
+  return merged.filter((spec) => spec.name !== "jcode" || declaredByHand.has("jcode") || freeModels);
 }
 
 /**

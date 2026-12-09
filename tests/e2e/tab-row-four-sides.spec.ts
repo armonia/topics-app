@@ -140,7 +140,7 @@ test.describe("the top row with the tabs at the side", () => {
         await page.screenshot({ path: join(SHOTS, `riga-${w}.png`), clip: { x: 0, y: 0, width: w, height: Math.min(h, 120) } });
         await page.screenshot({ path: join(SHOTS, `finestra-${w}.png`) });
       }
-      // The phone has its own top row (56/44 with 44 commands): shot only.
+      // The phone has its own top row (44, with 44 commands): shot only.
       if (w < 768) return;
 
       const m = await measure(page);

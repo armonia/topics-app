@@ -52,6 +52,7 @@ import { POPOVER_ITEM } from '@/lib/popoverStyles';
 import { loadSettings, saveSettings } from '@/lib/settings';
 import { ContextMenuPortal } from '@/components/Shared/ContextMenuPortal';
 import { tauriInvoke } from '@/lib/shell/tauri';
+import { isTauri } from '@/lib/shell';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
 import { sidebarRowCard, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CHEVRON, ROW_CHEVRON_SLOT, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_INDENT_STEP, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
 import { startDragPreview } from '@/lib/dragPreview';
@@ -1049,7 +1050,11 @@ export function TopicTree({
   // usePanelLifecycle.
   const handleChatRowClick = useCallback(
     (topicId: string, detachedWindowLabel: string | undefined, e?: React.MouseEvent) => {
-      if (detachedWindowLabel) {
+      // Only the desktop shell can bring another OS window forward. A web
+      // client (a phone over Tailscale, a browser tab) has no window to focus:
+      // gating it sent every chat open on the Mac to the "not reachable" toast,
+      // so the row never opened anything there. Off the shell, open it here.
+      if (detachedWindowLabel && isTauri) {
         // A chat held by another window never mounts a pane in this one, so
         // this window's seen event (its focused pane) can never reach it: the
         // click that brings that window forward is the look, here. Any other

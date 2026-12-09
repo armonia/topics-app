@@ -7,9 +7,9 @@ import { describe, expect, it } from "bun:test";
 import { harness, CARD, PC, settleTwoRounds } from "./task-dispatcher-overflow.harness";
 import { wakeBreaker } from "./wake-breaker";
 
-describe("overflow: nodo addormentato con sveglia fallita", () => {
+describe("overflow: nodo con sveglia fallita", () => {
   it("non viene scelto finché non risponde, poi si può riscegliere", async () => {
-    const h = harness({ cloudCredit: false, pcOnline: false, pcWakeable: true });
+    const h = harness({ cloudCredit: false, pcOnline: true });
     try {
       wakeBreaker.failure(PC);
       h.seed(CARD);

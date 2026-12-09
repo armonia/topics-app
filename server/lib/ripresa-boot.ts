@@ -1106,7 +1106,9 @@ export async function riprendiTurniInterrotti(
       // on 04/12, then «Ripresa automatica sospesa»). A free probe says when the
       // wall is down; until then the chat waits untouched and the sweep is not
       // counted. Placed before the notice the "unanswered" path writes.
-      if (verdict !== "capped" && ctx.rateLimitFree && cutByRateLimit(blocks, r.ruolo, row.lastTurnEnd, row.timestampMs)) {
+      // The probe reads the Claude accounts only: a chat the usage fallback
+      // moved to another provider is not walled by a spent Claude plan.
+      if (verdict !== "capped" && holdKey === "claude" && ctx.rateLimitFree && cutByRateLimit(blocks, r.ruolo, row.lastTurnEnd, row.timestampMs)) {
         let free: boolean | null = null;
         try { free = await ctx.rateLimitFree(); } catch { /* an unreadable probe decides nothing */ }
         if (free === false) {

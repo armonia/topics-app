@@ -1020,3 +1020,12 @@ The user menu SHALL have an «Agent tools» page listing MCP servers (active, pa
 - **GIVEN** the page lists an MCP server in state needs-auth
 - **WHEN** the person presses Authorize and the sign-in completes
 - **THEN** the page shows that server as active
+
+### Requirement: STALE-THREADS-01 — Idle bot threads are listed, read-only
+
+`GET /api/agent-channels/stale-threads` SHALL list the open Discord threads owned by the bot whose last message is older than `maxAgeHours` (default 24), skipping archived or locked threads and threads whose name starts with a status dot (running job or scheduled wake-up). It SHALL need `DISCORD_BOT_TOKEN` and a `guild` query parameter, answer 400 without them, and never write to Discord.
+
+#### Scenario: Only the abandoned thread is reported
+- **GIVEN** an idle thread, a fresh one, an archived one and one named with a status dot
+- **WHEN** the stale threads are computed
+- **THEN** only the idle open thread is returned

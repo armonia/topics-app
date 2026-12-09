@@ -438,3 +438,53 @@ test("spawn_agent in a paused project is refused before any worktree or process 
     try { closeDatabase(); } catch { /* best effort */ }
   }
 });
+
+test("a delegate child launched through the spawn route starts with the direct-work preamble (no second hop)", async () => {
+  const tempRoot = mkdtempSync(join(tmpdir(), "agent-spawn-delegate-"));
+  topicsHome = join(tempRoot, "topics-home");
+  mkdirSync(topicsHome, { recursive: true });
+  writeFileSync(join(topicsHome, "daemon-state.json"), JSON.stringify({ pid: 1, port: 1, token: AGENT_TOKEN, startedAt: "x" }));
+  process.env.TOPICS_HOME = topicsHome;
+  mkdirSync(join(tempRoot, "state", "nodes"), { recursive: true });
+  const machineId = "node-fake-delegate";
+  writeFileSync(join(tempRoot, "state", "nodes", `${machineId}.token`), "t".repeat(32));
+  initDatabase(resolve(import.meta.dir, "../.."), tempRoot);
+
+  const origin = join(tempRoot, "origin.git");
+  mkdirSync(origin, { recursive: true });
+  git(origin, "init", "-q", "--bare");
+  const childRepo = join(tempRoot, "repo");
+  git(tempRoot, "clone", "-q", origin, "repo");
+  mkdirSync(join(childRepo, ".claude", "agents"), { recursive: true });
+  writeFileSync(join(childRepo, ".claude", "agents", "delegate.md"), "---\nname: delegate\ndescription: mechanical work\n---\nWork.\n");
+  git(childRepo, "add", ".");
+  git(childRepo, "commit", "-q", "-m", "base");
+  git(childRepo, "push", "-q", "origin", "HEAD");
+
+  const calls: Array<{ body: { text?: string } }> = [];
+  const ctx = baseCtx(tempRoot, machineId, "http://fake-node.test", {
+    nodeClient: { createRun: async (input: { body: { text?: string } }) => { calls.push(input); return { runId: "run-d" }; } },
+  } as unknown as Partial<AppContext>);
+
+  try {
+    const router = createTerminalRouter(ctx);
+    const spawn = async (agentType: string) => {
+      const url = new URL("http://topics.test/api/sessions/pty%3Aparent/agents/spawn");
+      return router(
+        new Request(url, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-daemon-token": AGENT_TOKEN },
+          body: JSON.stringify({ prompt: "sweep the logs", cwd: childRepo, agent_type: agentType }),
+        }),
+        url, url.pathname, "POST",
+      );
+    };
+    const response = await spawn("delegate");
+    expect(response?.status).toBe(200);
+    expect(calls).toHaveLength(1);
+expect(calls[0]!.body.text).toContain("You ARE the delegate");
+    expect(calls[0]!.body.text).toContain("sweep the logs");
+  } finally {
+    try { closeDatabase(); } catch { /* best effort */ }
+  }
+});

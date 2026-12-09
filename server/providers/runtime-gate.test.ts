@@ -126,3 +126,21 @@ describe("il cancello del runtime sugli agenti ACP", () => {
     }
   });
 });
+
+describe("free models open the gate for jcode as a task runtime", () => {
+  test("with the free-router endpoint configured, jcode enters even under `cli`", async () => {
+    const { saveDirectEndpoint } = await import("../services/direct-endpoint-store");
+    const dir = mkdtempSync(join(tmpdir(), "free-gate-"));
+    const before = process.env.TOPICS_DATA_DIR;
+    process.env.TOPICS_DATA_DIR = dir;
+    try {
+      process.env.TOPICS_AGENT_RUNTIME = "cli";
+      expect(names()).not.toContain("jcode");
+      saveDirectEndpoint({ id: "free-router", label: "Gratuiti", baseUrl: "http://127.0.0.1:18791/v1", auth: "none" }, dir);
+      expect(names()).toContain("jcode");
+    } finally {
+      if (before === undefined) delete process.env.TOPICS_DATA_DIR; else process.env.TOPICS_DATA_DIR = before;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
