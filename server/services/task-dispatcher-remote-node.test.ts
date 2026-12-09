@@ -149,6 +149,31 @@ describe("la card parte sul nodo, non qui", () => {
     expect(notes).toContain("troppo grande");
   });
 
+  it("ramo con bundle sopra il limite: nessun invio col bundle, la card torna in coda senza macchina fissa", async () => {
+    const bodies: unknown[] = [];
+    const h = harness({
+      ensureBranchOnOrigin: async () => ({ ok: true }),
+      // 155 MB of bytes are about 207 MB once base64 is applied: over the node's limit.
+      bundleBranch: async () => new Uint8Array(155 * 1024 * 1024),
+      createRun: () => {
+        bodies.push(1);
+        return Promise.reject(new NodeError("branch_unreachable", "branch not on origin"));
+      },
+    });
+    h.seed();
+    h.db.run("UPDATE tasks SET delivery_branch = 'topics/x' WHERE id = ?", [TASK]);
+
+    await dispatch(h);
+
+    // Only the first, bundle-less attempt went out: the heavy one was dropped before sending.
+    expect(bodies.length).toBe(1);
+    const t = h.task();
+    expect(t.status).toBe("todo");
+    expect(t.machineId ?? null).toBeNull();
+    const notes = h.svc.get(TASK)?.comments.map((c) => c.content).join("\n") ?? "";
+    expect(notes).toContain("troppo grande");
+  });
+
   it("400 dal nodo (modello fuori catalogo): la card si parcheggia col motivo del nodo, non resta in coda come node_unreachable", async () => {
     const h = harness({ createRun: () => Promise.reject(Object.assign(new Error("create run answered 400: Il modello scelto non è nel catalogo attuale"), { reason: "rejected" })) });
     h.seed();
