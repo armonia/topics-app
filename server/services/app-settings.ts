@@ -180,8 +180,7 @@ export interface AppSettings {
    *  Non-empty: a `human_ask` without a valid class is refused with a 400. */
   reservedAskClasses: string | null;
   dockCount: string | null; // 'lit' (default, NULL) or 'needs-you'
-  finishedSeenAfterHours: number | null; // NULL or 0 = never
-  finishedSessionPhrases: string | null;
+  finishedSeenAfterHours: number | null; finishedSessionPhrases: string | null; // hours (NULL or 0 = never) / auto-archive phrases
 }
 
 const EMPTY: AppSettings = {
@@ -349,8 +348,7 @@ function rowToSettings(r: Row): AppSettings {
     ownerNames: r.owner_names_json ?? null,
     reservedAskClasses: r.reserved_ask_classes_json ?? null,
     dockCount: r.dock_count ?? null,
-    finishedSeenAfterHours: r.finished_seen_after_hours ?? null,
-    finishedSessionPhrases: r.finished_session_phrases ?? null,
+    finishedSeenAfterHours: r.finished_seen_after_hours ?? null, finishedSessionPhrases: r.finished_session_phrases ?? null,
   };
 }
 
