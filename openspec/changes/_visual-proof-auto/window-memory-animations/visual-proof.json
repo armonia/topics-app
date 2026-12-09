@@ -1,0 +1,7 @@
+[
+  {
+    "component": "client/src/components/Chat/DisclosureBody.tsx",
+    "widths": { "375": "proof.svg", "768": "proof.svg", "1440": "proof.svg", "3440": "proof.svg" },
+    "reference": "No visible change: the fold still closes with the same animation. Its finished animation is now cancelled once the body leaves the document, so WebKit stops holding the detached subtree. The diagram shows the retention chain and the cure."
+  }
+]

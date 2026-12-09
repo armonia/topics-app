@@ -418,6 +418,11 @@ riga svuotata NON SHALL spostarsi.
 - **GIVEN** una finestra da telefono
 - **THEN** SHALL restare un comando solo, con la misura da dito
 
+#### Scenario: i comandi del progetto nel titolo del telefono
+- **GIVEN** la finestra di un progetto con una chat dentro, larga 390
+- **THEN** i comandi del progetto stanno nella riga del titolo, alti come il tasto della barra laterale e interi dentro la riga (09/12: da 44 venivano tagliati sopra e sotto), con l'area di tocco da 44 sotto un dito
+- **AND** con la fascia dell'home indicator il compositore sta a non più di 12px dalla fila in basso, che la fascia la copre già
+
 ### Requirement: CHROME-04 — Il cerchio di chiusura cade dove cadeva il segno che sostituisce
 
 Il comando che chiude una scheda SHALL atterrare ESATTAMENTE dove stava il segno
