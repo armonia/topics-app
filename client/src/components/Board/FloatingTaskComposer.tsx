@@ -700,7 +700,7 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
               proprio dove serve di più (pane stretta, telefono). I figli restano
               `shrink-0` perché lo scroll funzioni davvero: senza, si
               schiaccerebbero sotto il minimo tattile invece di traboccare. */}
-          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto scrollbar-hide">
+          <div data-testid="board-composer-chips" className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto scrollbar-hide">
             {global && (
               <>
                 <button
