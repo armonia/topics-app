@@ -6327,3 +6327,12 @@ When a card in a branch worktree moves to review, the server SHALL push the card
 - **GIVEN** a card whose branch cannot be pushed
 - **WHEN** the agent sets the card to review
 - **THEN** the server SHALL answer 409 `review_branch_unpublished` with the reason
+
+### Requirement: KANBAN-REVIEW-THREAD-01 - A review Discord thread opens only for a person's question, mentions the owner and reuses the live thread of the same work
+
+When a card enters review with a question, the review Discord thread SHALL open only for the person classes (visual, money, public, people, irreversible, decision), never for technical or system questions. The message SHALL mention the owner configured for the bridge and carry the question in plain words, the recommended answer and the card link, not the agent's raw text. Before opening a thread the server SHALL look for one of the card itself, then for a live one (last 72 hours) of another card of the same project, and write there. The card SHALL be linked to the topic of that thread, not to the channel's topic.
+
+#### Scenario: who gets a thread and where it writes
+- **GIVEN** a technical question, a people question, a card that already has a thread and a card whose project has a live thread
+- **WHEN** each card enters review
+- **THEN** the technical one posts nothing, the people one posts a message with the owner mention and no log or commit lines, the other two post into the existing thread and open none, and the card's channel topic is the thread's topic
