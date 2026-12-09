@@ -4,7 +4,7 @@
  * Usage: bun scripts/test-placement-report.ts <runs.jsonl> [--hours N]
  */
 import { readFileSync } from "node:fs";
-import { parseRunLog, summarizePlacement } from "../server/services/test-placement-report";
+import { parseRunLog, summarizePlacement } from "./test-placement-report-lib";
 
 const args = process.argv.slice(2);
 const file = args.find((a) => !a.startsWith("--") && a !== args[args.indexOf("--hours") + 1]);
