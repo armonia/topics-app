@@ -126,6 +126,18 @@ describe("harness usage report", () => {
     expect(hookGroupId("Stop")).toBeNull();
   });
 
+  test("hookGroupId extracts the real script, hashes prompt hooks, folds compound commands", () => {
+    expect(hookGroupId('[ -x "$HOME/.x/notify.sh" ] && "$HOME/.x/notify.sh" Stop')).toBe("notify.sh");
+    expect(hookGroupId("bun /a/b/guard.ts --fast")).toBe("guard.ts");
+    expect(hookGroupId("python3 /a/check.py")).toBe("check.py");
+    expect(hookGroupId("bash -c '/a/run.sh x'")).toBe("run.sh");
+    expect(hookGroupId('curl -s -X POST http://localhost:3333/api/x -d "{}"')).toBe("http://<host>/api/x");
+    const prompt = hookGroupId("Decidi se la risposta è completa");
+    expect(prompt).toMatch(/^prompt-[0-9a-f]{8}$/);
+    expect(hookGroupId("Decidi se la risposta è completa")).toBe(prompt);
+    expect(hookGroupId("Assicurati che i test passino")).not.toBe(prompt);
+  });
+
   test("an instruction file gets a verdict with proof", () => {
     const dir = mkdtempSync(join(tmpdir(), "harness-usage-instr-"));
     try {

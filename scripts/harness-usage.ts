@@ -23,6 +23,7 @@
  * Cuts are a proposal. `apply` only touches what has a recorded `cut` decision
  * and refuses everything else.
  */
+import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -88,9 +89,15 @@ export function hookGroupId(raw: string): string | null {
   if (/^https?:\/\//.test(text)) return text.replace(/^(https?:\/\/)[^/]+/, "$1<host>");
   const inline = /^bun -e\s+['"]?(.{0,50})/.exec(text);
   if (inline) return `bun -e ${inline[1].replace(/\s+/g, " ")}...`;
-  const quoted = /^"([^"]+)"/.exec(text);
-  const script = quoted ? quoted[1] : text.split(/\s+/)[0];
-  return script.split(/[\\/]/).pop() || script;
+  // the first script path wins, wherever it sits in a compound command (`[ -x s.sh ] && s.sh`, `bun s.ts`, `bash s.sh`)
+  const script = /(?:^|[\s"'=])((?:[^\s"'|;&<>]*[\\/])?[^\s"'|;&<>\\/]+\.(?:sh|py|ts))(?=$|[\s"';&|<>)])/.exec(text);
+  if (script) return script[1].split(/[\\/]/).pop() ?? script[1];
+  if (/^curl\b/.test(text)) {
+    const url = /https?:\/\/[^\s"']+/.exec(text);
+    return url ? url[0].replace(/^(https?:\/\/)[^/]+/, "$1<host>") : "curl";
+  }
+  // a prompt hook has no script: a short hash of its text is a stable id
+  return `prompt-${createHash("sha1").update(text).digest("hex").slice(0, 8)}`;
 }
 
 const BLOCK_RE = /^(\w+(?::[\w.*-]+)?) hook error: \[([\s\S]*?)\]: ([\s\S]*)$/;
@@ -210,7 +217,7 @@ export function buildReport(opts: {
       if (attachment?.type === "instructions" && Array.isArray(attachment.files)) {
         for (const f of attachment.files as Array<{ path: string; content?: string }>) {
           // every worktree of a project carries its own copy of the same file: count them as one
-          const key = f.path.replace(/\/\.topics\/worktrees\/([^/]+)\/[^/]+\//, "/.topics/worktrees/$1/*/");
+          const key = f.path.replace(/\\/g, "/").replace(/\/worktrees\/([^/]+)\/[^/]+\//, "/worktrees/$1/*/");
           instructionChars.set(key, f.content?.length ?? 0);
           if (!instructionSessions.has(key)) instructionSessions.set(key, new Set());
           instructionSessions.get(key)?.add(session);
