@@ -17,6 +17,7 @@
 import { getTabId } from '../middleware/syncCrossTab';
 import { subscribeFrames, subscribeLifecycle, subscribeReconnect } from '../../../lib/wsFrameBus';
 import { backoff } from './syncBackoff';
+import { routeUiStateFrame } from './uiStateFrames';
 import {
   PROJECT_PANES_PREFIX,
   projectPanesKey,
@@ -162,42 +163,8 @@ function ensureWsWired(): void {
   if (wsWired || typeof window === 'undefined') return;
   wsWired = true;
   subscribeFrames(
-    (frame) => {
-      const f = frame as Record<string, unknown>;
-      if (f.type === 'ui-state:updated') {
-        if (
-          typeof f.key === 'string' &&
-          isSyncedProjectKey(f.key) &&
-          typeof f.server_seq === 'number'
-        ) {
-          applyServerValue(f.key, f.value, f.server_seq, f.sourceClientId);
-        }
-        return;
-      }
-      if (f.type === 'ui-state:init') {
-        const data = f.data as Record<string, unknown> | undefined;
-        const meta = f.meta as Record<string, { server_seq?: number }> | undefined;
-        if (!data || !meta) return;
-        // Every project key, mounted or not: see mirrorUnmountedProject.
-        for (const key of Object.keys(data)) {
-          if (!isSyncedProjectKey(key)) continue;
-          const seq = meta[key]?.server_seq;
-          if (typeof seq === 'number') applyServerValue(key, data[key], seq, undefined);
-        }
-        return;
-      }
-      if (f.type === 'ui-state:patch') {
-        const entries = f.entries as Record<string, { data?: unknown; server_seq?: number }> | undefined;
-        if (!entries) return;
-        for (const key of Object.keys(entries)) {
-          if (!isSyncedProjectKey(key)) continue;
-          const e = entries[key];
-          if (e && typeof e.server_seq === 'number') {
-            applyServerValue(key, e.data, e.server_seq, f.sourceClientId);
-          }
-        }
-      }
-    },
+    // Every project key, mounted or not: see mirrorUnmountedProject.
+    (frame) => routeUiStateFrame(frame, isSyncedProjectKey, applyServerValue),
     { types: ['ui-state:init', 'ui-state:updated', 'ui-state:patch'] },
   );
   // On RE-connect the server replays ui-state:init at current seqs.
