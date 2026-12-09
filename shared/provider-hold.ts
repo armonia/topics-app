@@ -42,6 +42,16 @@ export const PLAN_USAGE_WARN_AT = 50;
  */
 export const PLAN_DISPATCH_HOLD_AT = 90;
 
+/**
+ * The tighter margin, in percent of the five-hour window. Past it the dispatcher
+ * starts only cards of client projects and urgent ones, and with a client's chat
+ * turn live it starts none: the room left is the chat's.
+ */
+export const PLAN_CLIENT_MARGIN_AT = 70;
+
+/** The priority (0 to 4, 4 = urgent) from which a card starts past `PLAN_CLIENT_MARGIN_AT`. */
+export const PLAN_PRIORITY_CARD_MIN = 4;
+
 export interface ProviderHold {
   /** When the provider is expected to accept requests again (ms epoch). */
   untilMs: number;
