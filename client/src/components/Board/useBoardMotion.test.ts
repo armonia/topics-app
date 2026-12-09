@@ -29,11 +29,11 @@ function flight(): FakeFlight {
   };
 }
 
-let anim: FakeFlight;
+let currentFlight: FakeFlight;
 let ghostRemoved = false;
 
 beforeEach(() => {
-  anim = flight();
+  currentFlight = flight();
   ghostRemoved = false;
   resetReducedMotionCache();
   const probe = { setAttribute() {}, style: {}, isConnected: true, getBoundingClientRect: () => ({ left: 0, top: 0, bottom: 800 }) };
@@ -53,7 +53,7 @@ function card() {
     querySelectorAll: () => [],
     classList: { add() {} },
     style: {} as Record<string, string>,
-    animate: () => anim,
+    animate: () => currentFlight,
     remove() { ghostRemoved = true; },
   };
   return {
@@ -66,8 +66,8 @@ function card() {
 describe('vola', () => {
   test('releases the flight once the ghost has landed', () => {
     vola(card() as unknown as HTMLElement, { id: 'c1', kind: 'flight', dx: 40, dy: 12, scale: 1 });
-    anim.finish();
+    currentFlight.finish();
     expect(ghostRemoved).toBe(true);
-    expect(anim.cancels).toBe(1);
+    expect(currentFlight.cancels).toBe(1);
   });
 });
