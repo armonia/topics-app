@@ -5,6 +5,7 @@ import type { createTasksShared } from "./shared";
 import { INTERRUPT_CLAIM_MS, TaskServiceError, REOPEN_COMMENT_SLACK_MS } from "./shared";
 import { NUDGE_CLAIM_MS, gateNudge } from "../nudge-gate";
 import { type TaskComment, hasPlanApproveOption, HUMAN_AUTHOR } from "../../../shared/board";
+import { restartAskRefusal } from "../../../shared/ask-class";
 import { isAgentAuthor } from "../../../shared/comment-author";
 
 export function createCommentsMethods(db: Database, opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "recheckRecentDeliveries" | "addComment" | "claimInterruption" | "pendingHumanReopen" | "claimNudge" | "markInterrupted" | "noteStranded"> {
@@ -105,6 +106,8 @@ addComment({ taskId, author, content, mentions, media, projectId, questionOption
       if (questionOptions && questionOptions.length > 0) {
         const options = questionOptions.map((o) => String(o ?? "").trim()).filter(Boolean);
         if (options.length === 0) throw new TaskServiceError("invalid_input", "question options are empty");
+        const restartRefusal = restartAskRefusal(body);
+        if (restartRefusal) throw new TaskServiceError("invalid_input", restartRefusal);
         if (body.includes("```")) throw new TaskServiceError("invalid_input", "question content must not contain code fences");
         // IL LAYOUT DI QUESTO BLOCCO NON SI TOCCA. Non è formattazione: è il
         // contratto fra l'unico scrittore (qui) e il parser delle risposte
