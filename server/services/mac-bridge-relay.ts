@@ -20,6 +20,7 @@
  * The relay checks nothing of this: the Mac decides, so a compromised relay can
  * ask only what a valid key could.
  */
+import { createHmac } from "node:crypto";
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import {
   cardOfToken,
@@ -32,6 +33,12 @@ import {
 
 /** A key lives at most this long, whatever the session does. */
 export const RELAY_KEY_TTL_MS = 2 * 3_600_000;
+
+/** Relay keys are signed with a derived secret and the 2 hour cap, so a launch token (12 hours, main secret) is no key. */
+function relayCfg(cfg: BridgeConfig): BridgeConfig {
+  const secret = createHmac("sha256", cfg.secret).update("mac-bridge-relay-key").digest();
+  return { ...cfg, secret, tokenTtlMs: RELAY_KEY_TTL_MS };
+}
 /** Bytes a card may read through the relay, all reads together. */
 export const RELAY_MAX_BYTES_PER_CARD = 8 * 1024 * 1024;
 /** Reads a card may make through the relay. */
@@ -74,7 +81,7 @@ export function createRelayReader(deps: {
     /** A key for one card's session: expires at the session's end or after 2 hours, whichever first. */
     issueKey(cardId: string, sessionEndsAt?: number): string {
       const cap = now() + RELAY_KEY_TTL_MS;
-      return issueCardToken({ ...deps.cfg, tokenTtlMs: RELAY_KEY_TTL_MS }, cardId, now(), Math.min(cap, sessionEndsAt ?? cap));
+      return issueCardToken(relayCfg(deps.cfg), cardId, now(), Math.min(cap, sessionEndsAt ?? cap));
     },
     /** The general switch: from now on every ask is refused. */
     kill(): void { killed = true; },
@@ -83,7 +90,7 @@ export function createRelayReader(deps: {
       if (killed || !deps.cfg.enabled) return reply(503, "bridge off");
       const cardId = cardOfToken(ask.key);
       if (!cardId) return reply(401, "malformed key");
-      const auth = verifyCardToken(deps.cfg, ask.key, cardId, now(), deps.cardInProgress);
+      const auth = verifyCardToken(relayCfg(deps.cfg), ask.key, cardId, now(), deps.cardInProgress);
       if (auth.status === 401) {
         deps.audit({ cardId, action: "refused", target: ask.tool, bytes: 0, reason: auth.reason });
         return reply(401, auth.reason);
