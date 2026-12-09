@@ -54,10 +54,10 @@ const WAITING = '[data-testid="mobile-chrome-waiting"]';
 
 /** La fascia dell'home indicator di un iPhone in verticale. */
 const FASCIA_IPHONE = 34;
-/** IL FONDO E' IL FONDO. From card 1e015ad6 the slabs of the row go all the
- *  way down to the edge of the glass, safe-area band included: the only thing
- *  that lifts one is the arc of the screen corner, where the arc bites. */
-const FLOOR = 0;
+/** ONE STEP OFF THE GLASS. From card 1e015ad6 the slabs went all the way down
+ *  to the edge; since 08/12 they stand one step (6px) above it, the same air
+ *  as at the sides and between two buttons. Only the arc lifts one further. */
+const FLOOR = 6;
 
 let topicId: string | null = null;
 /** A LIST LONG ENOUGH TO SCROLL. MOBILE-CHROME-09 measures what happens to a

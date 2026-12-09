@@ -55,15 +55,15 @@ Sotto i 768px, su 390x844 con la fascia dell'home indicator, la fila
 (`MobileChromeBar`) SHALL tenere la geometria misurata: il primo e l'ultimo
 tasto SHALL avere il raggio basso esterno sopra 12px (concentrico, da
 `safeAreaArc`), fra i tasti e fra i due estremi e il bordo dello schermo
-SHALL esserci lo stesso PASSO (6px, dal 08/12; prima gli estremi stavano a
-filo) e sopra i tasti l'aria SOPRA (6px), il glifo di ogni tasto SHALL stare al centro del tasto
+e fra i tasti e il fondo dello schermo SHALL esserci lo stesso PASSO (6px, dal
+08/12; prima stavano a filo) e sopra i tasti l'aria SOPRA (6px), il glifo di ogni tasto SHALL stare al centro del tasto
 (±1px su entrambi gli assi) e la parola SHALL stare sotto il glifo, fuori dal
 flusso, con aria misurabile fra il glifo e il fondo del tasto.
 
 #### Scenario: raggi, aria e glifi al centro
 - **GIVEN** un viewport da telefono con la fascia forzata a 34px e il raggio a 55px
 - **THEN** il basso esterno del primo e dell'ultimo tasto è sopra 12px
-- **AND** fra un tasto e l'altro, e ai due lati, ci sono 6px (±1) e sopra i tasti 6px (±1)
+- **AND** fra un tasto e l'altro, ai due lati e sotto ci sono 6px (±1) e sopra i tasti 6px (±1)
 - **AND** ogni glifo è al centro del suo tasto (±1px) con la parola sotto
 
 ### Requirement: MOBILE-CHROME-09 — Il toggle Cerca sta al passo degli altri tasti
