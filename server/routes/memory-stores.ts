@@ -8,6 +8,7 @@
  * `GET  /api/memory-stores/search?q=<word>`         → { results } (SYSTEM-05: one deposit search, no external service)
  * `GET  /api/memory-stores/turn?agent=<id>`          → [{ store, path, content }]: the indexes that agent receives, scope applied
  * `GET  /api/memory-stores/docs-search?q=&limit=`    → { results, stats }: BM25 ranked chunks, incremental index (replaces the external docs-index sidecar)
+ * `GET  /api/memory-stores/docs-stats`                → { documents, chunks, rebuilt }; `POST docs-reindex` rebuilds from scratch. Extra folders/files: env `TOPICS_DOCS_EXTRA_PATHS` (colon-separated)
  * `GET  /api/memory-stores/:id/cards/:file`         → { content }
  * `POST /api/memory-stores/:id/cards/:file`         { content } → write with backup
  * `POST /api/memory-stores/:id/cards/:file/archive` → move the card into the store's ARCHIVE.md, with backup
@@ -27,6 +28,13 @@ import { createHandoff, listHandoffs, takeNextHandoff } from "../memory/handoff"
 import { readRolesConfig, roleOf } from "../memory/roles";
 import { recall } from "../memory/recall";
 import { docsIndex } from "../memory/docs-index";
+
+function extraDocsPaths(): string[] {
+  return (process.env.TOPICS_DOCS_EXTRA_PATHS ?? "")
+    .split(":")
+    .map((p) => p.trim().replace(/^~(?=\/|$)/, homedir()))
+    .filter(Boolean);
+}
 import {
   archiveCard,
   claudeProjectsHome,
@@ -121,9 +129,18 @@ export function createMemoryStoresRouter(ctx: Pick<AppContext, "json" | "db">, d
     }
 
     if (method === "GET" && pathname === "/api/memory-stores/docs-search") {
-      const stats = docsIndex.refresh(loadStores(deps));
+      const stats = docsIndex.refresh(loadStores(deps), extraDocsPaths());
       const limit = Number(url.searchParams.get("limit")) || 10;
       return ctx.json({ results: docsIndex.search(url.searchParams.get("q") ?? "", limit), stats });
+    }
+
+    if (method === "GET" && pathname === "/api/memory-stores/docs-stats") {
+      return ctx.json(docsIndex.refresh(loadStores(deps), extraDocsPaths()));
+    }
+
+    if (method === "POST" && pathname === "/api/memory-stores/docs-reindex") {
+      docsIndex.reset();
+      return ctx.json({ ok: true, ...docsIndex.refresh(loadStores(deps), extraDocsPaths()) });
     }
 
     if (method === "GET" && pathname === "/api/memory-stores/turn") {

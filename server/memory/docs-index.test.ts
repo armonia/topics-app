@@ -42,3 +42,22 @@ describe("DocsIndex", () => {
     expect(chunkText("x".repeat(2000)).length).toBe(3);
   });
 });
+
+describe("DocsIndex corpus", () => {
+  test("indexes the store MEMORY.md and extra paths, reset forces a rebuild", () => {
+    const dir = mkdtempSync(join(tmpdir(), "docs-index-"));
+    try {
+      writeFileSync(join(dir, "MEMORY.md"), "headline about zebra crossing");
+      writeFileSync(join(dir, "x.md"), "extra file about walrus");
+      const st = { ...store(dir, []), index: { path: join(dir, "MEMORY.md"), lines: 1, chars: 1, overLimit: false } };
+      const idx = new DocsIndex();
+      idx.refresh([st], [join(dir, "x.md")]);
+      expect(idx.search("zebra")[0]?.file).toBe("MEMORY.md");
+      expect(idx.search("walrus")[0]?.storeId).toBe("extra");
+      idx.reset();
+      expect(idx.refresh([st], [join(dir, "x.md")]).rebuilt).toBe(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

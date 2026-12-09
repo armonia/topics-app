@@ -6,8 +6,8 @@
  * BM25, and re-read only when a file's mtime or size changed. No model file,
  * no extra port, nothing to keep alive: the index lives and dies with Topics.
  */
-import { readFileSync, statSync } from "fs";
-import { join } from "path";
+import { readdirSync, readFileSync, statSync } from "fs";
+import { basename, join } from "path";
 import type { MemoryStore } from "./stores";
 
 export interface DocsChunk {
@@ -67,42 +67,62 @@ interface CachedFile {
 export class DocsIndex {
   private cache = new Map<string, CachedFile>();
 
-  /** Sync the cache with the stores on disk: only files whose mtime/size changed are re-read. */
-  refresh(stores: MemoryStore[]): DocsIndexStats {
+  /**
+   * Sync the cache with the stores on disk: only files whose mtime/size changed are re-read.
+   * Corpus = every card, each store's own `MEMORY.md`, plus `extraPaths` (folders or single
+   * .md files; the `TOPICS_DOCS_EXTRA_PATHS` env, colon-separated, feeds it from the route).
+   */
+  refresh(stores: MemoryStore[], extraPaths: string[] = []): DocsIndexStats {
     const seen = new Set<string>();
     let rebuilt = 0;
-    for (const store of stores) {
-      for (const card of store.cards) {
-        const path = join(store.path, card.file);
-        const key = `${store.id}\0${card.file}`;
-        let sig: string;
-        try {
-          const st = statSync(path);
-          sig = `${st.mtimeMs}:${st.size}`;
-        } catch {
-          continue;
-        }
-        seen.add(key);
-        if (this.cache.get(key)?.sig === sig) continue;
-        let text = "";
-        try {
-          text = readFileSync(path, "utf8");
-        } catch {
-          continue;
-        }
-        const chunks = chunkText(text).map((t) => ({
-          storeId: store.id,
-          file: card.file,
-          name: card.name,
-          text: t,
-          tokens: tokenize(`${card.name} ${t}`),
-        }));
-        this.cache.set(key, { sig, chunks });
-        rebuilt++;
+    const visit = (storeId: string, path: string, file: string, name: string) => {
+      const key = `${storeId}\0${file}`;
+      let sig: string;
+      try {
+        const st = statSync(path);
+        sig = `${st.mtimeMs}:${st.size}`;
+      } catch {
+        return;
       }
+      seen.add(key);
+      if (this.cache.get(key)?.sig === sig) return;
+      let text = "";
+      try {
+        text = readFileSync(path, "utf8");
+      } catch {
+        return;
+      }
+      const chunks = chunkText(text).map((t) => ({ storeId, file, name, text: t, tokens: tokenize(`${name} ${t}`) }));
+      this.cache.set(key, { sig, chunks });
+      rebuilt++;
+    };
+    for (const store of stores) {
+      for (const card of store.cards) visit(store.id, join(store.path, card.file), card.file, card.name);
+      if (store.index) visit(store.id, store.index.path, basename(store.index.path), basename(store.index.path));
+    }
+    for (const extra of extraPaths) {
+      let isDir = false;
+      try {
+        isDir = statSync(extra).isDirectory();
+      } catch {
+        continue;
+      }
+      const files = isDir
+        ? readdirSync(extra).filter((f) => f.endsWith(".md")).map((f) => join(extra, f))
+        : [extra];
+      for (const f of files) visit("extra", f, f, basename(f));
     }
     for (const key of [...this.cache.keys()]) if (!seen.has(key)) this.cache.delete(key);
+    return this.stats(rebuilt);
+  }
+
+  stats(rebuilt = 0): DocsIndexStats {
     return { documents: this.cache.size, chunks: this.allChunks().length, rebuilt };
+  }
+
+  /** Drop everything; the next refresh re-reads every file. */
+  reset(): void {
+    this.cache.clear();
   }
 
   private allChunks(): DocsChunk[] {
