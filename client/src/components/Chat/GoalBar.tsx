@@ -28,6 +28,7 @@ import {
   Target,
   UserCheck,
   X,
+  type LucideIcon,
 } from 'lucide-react';
 import type { TopicGoal } from '../../types';
 import type { TodoSnapshot } from './selectLatestTodo';
@@ -105,6 +106,16 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
   // something, `waiting` is a loop stopped because it is the reader's turn.
   const chasing = goal.loopState === 'running' && goal.continuations > 0;
   const waiting = goal.loopState === 'blocked';
+
+  // ONE LIST OF COMMANDS, drawn twice: small glyphs on the row where a pointer
+  // aims, finger-sized rows under the open bar on a phone.
+  const actions: { id: string; testId?: string; label: string; icon: LucideIcon; glyph: number; run: () => void }[] = [
+    ...(chasing && onStopLoop ? [{ id: 'stop', testId: 'goal-loop-stop', label: tr('goal.loop.stop'), icon: Square, glyph: 11, run: onStopLoop }] : []),
+    ...(byAgent && onPromote ? [{ id: 'promote', testId: 'goal-promote', label: tr('goal.promote'), icon: UserCheck, glyph: 13, run: onPromote }] : []),
+    { id: 'edit', testId: 'goal-edit', label: tr('goal.edit'), icon: Pencil, glyph: 12, run: () => { setDraft(goal.content); setEditing(true); } },
+    { id: 'achieved', label: tr('goal.achieved'), icon: Check, glyph: 13, run: () => onClose('achieved') },
+    { id: 'abandoned', label: tr('goal.abandon'), icon: X, glyph: 12, run: () => onClose('abandoned') },
+  ];
 
   // THE FIELD CLOSES AFTER THE SERVER, NOT BEFORE.
   //
@@ -261,56 +272,18 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
             {waiting ? tr('goal.loop.waitingYou') : tr('goal.loop.continuing', { n: String(goal.continuations) })}
           </span>
         )}
-        {chasing && onStopLoop && (
+        {actions.map((a) => (
           <button
+            key={a.id}
             type="button"
-            data-testid="goal-loop-stop"
-            onClick={onStopLoop}
-            title={tr('goal.loop.stop')}
-            className="flex-shrink-0 p-0.5 text-app-text-muted hover:text-app-text max-md:hidden"
+            data-testid={a.testId}
+            onClick={a.run}
+            title={a.label}
+            className={`flex-shrink-0 p-0.5 text-app-text-muted max-md:hidden ${a.id === 'achieved' ? 'hover:text-green-500' : 'hover:text-app-text'}`}
           >
-            <Square size={11} />
+            <a.icon size={a.glyph} />
           </button>
-        )}
-        {byAgent && onPromote && (
-          <button
-            type="button"
-            data-testid="goal-promote"
-            onClick={onPromote}
-            title={tr('goal.promote')}
-            className="flex-shrink-0 p-0.5 text-app-text-muted hover:text-app-text max-md:hidden"
-          >
-            <UserCheck size={13} />
-          </button>
-        )}
-        <button
-          type="button"
-          data-testid="goal-edit"
-          onClick={() => {
-            setDraft(goal.content);
-            setEditing(true);
-          }}
-          title={tr('goal.edit')}
-          className="flex-shrink-0 p-0.5 text-app-text-muted hover:text-app-text max-md:hidden"
-        >
-          <Pencil size={12} />
-        </button>
-        <button
-          type="button"
-          onClick={() => onClose('achieved')}
-          title={tr('goal.achieved')}
-          className="flex-shrink-0 p-0.5 text-app-text-muted hover:text-green-500 max-md:hidden"
-        >
-          <Check size={13} />
-        </button>
-        <button
-          type="button"
-          onClick={() => onClose('abandoned')}
-          title={tr('goal.abandon')}
-          className="flex-shrink-0 p-0.5 text-app-text-muted hover:text-app-text max-md:hidden"
-        >
-          <X size={12} />
-        </button>
+        ))}
       </div>
 
       {/* THE PHONE'S COMMANDS, opened with the bar (08/12: the tiny glyphs on
@@ -318,29 +291,11 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
           menus' own row, under the goal they act on. */}
       {expanded && (
         <div className="md:hidden flex flex-col pb-1" data-testid="goal-actions-phone">
-          {chasing && onStopLoop && (
-            <button type="button" onClick={onStopLoop} className={POPOVER_ITEM}>
-              <Square size={16} aria-hidden="true" />{tr('goal.loop.stop')}
+          {actions.map((a) => (
+            <button key={a.id} type="button" onClick={a.run} className={POPOVER_ITEM}>
+              <a.icon size={16} aria-hidden="true" />{a.label}
             </button>
-          )}
-          {byAgent && onPromote && (
-            <button type="button" onClick={onPromote} className={POPOVER_ITEM}>
-              <UserCheck size={16} aria-hidden="true" />{tr('goal.promote')}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => { setDraft(goal.content); setEditing(true); }}
-            className={POPOVER_ITEM}
-          >
-            <Pencil size={16} aria-hidden="true" />{tr('goal.edit')}
-          </button>
-          <button type="button" onClick={() => onClose('achieved')} className={POPOVER_ITEM}>
-            <Check size={16} aria-hidden="true" />{tr('goal.achieved')}
-          </button>
-          <button type="button" onClick={() => onClose('abandoned')} className={POPOVER_ITEM}>
-            <X size={16} aria-hidden="true" />{tr('goal.abandon')}
-          </button>
+          ))}
         </div>
       )}
 
