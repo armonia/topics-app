@@ -41,8 +41,11 @@ export function readReviewThreadConfig(env: NodeJS.ProcessEnv = process.env): Re
   return { channels, command };
 }
 
+/** A hung bridge must not keep the card in flight forever. */
+const BRIDGE_TIMEOUT_MS = 60_000;
+
 const defaultRunner: ThreadRunner = async (argv) => {
-  const proc = Bun.spawn(argv, { stdout: "ignore", stderr: "ignore" });
+  const proc = Bun.spawn(argv, { stdout: "ignore", stderr: "ignore", timeout: BRIDGE_TIMEOUT_MS });
   return { code: await proc.exited };
 };
 
