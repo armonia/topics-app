@@ -19,6 +19,9 @@ afterAll(uninstallFakeWindow);
 const mod = await import("./projectLayoutSync");
 const { projectPanesLocalKey, subscribeProjectPanes, __resetProjectSyncForTests } = mod;
 const { dispatchFrame } = await import("../../../lib/wsFrameBus");
+// In a shared bun process another file may have loaded the module with no
+// window, so the load-time wiring was skipped: mounting any project wires it.
+mod.loadProjectLayout(projectPanesLocalKey("/other/project"), "/other/project", () => {});
 
 const JAPAN = "/Users/someone/Pictures/Japan";
 const KEY = projectPanesLocalKey(JAPAN);
