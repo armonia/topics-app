@@ -15,7 +15,9 @@
 # C'e' anche la ragione banale, che vale lo stesso: finche' non lo riavvii, la
 # modifica non ha effetto. Il 20/08 questo processo era vivo da un giorno
 # intero, quindi girava ancora la versione precedente di ogni riga qui sotto.
-APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# pwd -P: topics-host starts this through the ~/Projects/topics-app symlink, and
+# every path compared with what git reports (always resolved) must be resolved too.
+APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 cd "$APP_DIR"
 
 # The production checkout stays on main: its post-checkout puts HEAD back and
@@ -24,8 +26,15 @@ cd "$APP_DIR"
 # It is also marked as production (topics.production), which is what
 # scripts/live-checkout-check.sh asks before judging a checkout.
 if [ "$(git rev-parse --path-format=absolute --git-dir 2>/dev/null)" = "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ]; then
-  [ "$(git config --bool topics.production 2>/dev/null)" = true ] || git config topics.production true
+  if [ "$(git config --bool topics.production 2>/dev/null)" != true ] && ! git config topics.production true; then
+    # A contended config.lock: the launches below judge the checkout anyway
+    # (TOPICS_PRODUCTION_CHECK=1) and the check raises the missing-marker alarm.
+    echo "[start-prod] ATTENZIONE: non riesco a scrivere topics.production, il controllo giudica comunque"
+  fi
 fi
+# This process and the watcher it starts are the production callers: the check
+# judges the checkout even if the marker is gone (live-checkout-check.sh).
+export TOPICS_PRODUCTION_CHECK=1
 if [ "$(git rev-parse --path-format=absolute --git-dir 2>/dev/null)" = "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ] \
    && ! cmp -s scripts/git-hooks/live-checkout-post-checkout .git/hooks/post-checkout; then
   cp scripts/git-hooks/live-checkout-post-checkout .git/hooks/post-checkout && chmod +x .git/hooks/post-checkout \
