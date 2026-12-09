@@ -159,8 +159,10 @@ pub(crate) mod prova {
 
     /// L'ora a muro secondo il sistema operativo: `date`, non la libreria che usa il codice.
     pub(crate) fn date_wall(zone: &str, sec: i64, fmt: &str) -> String {
-        let out = Command::new("date").env("TZ", zone).args(["-r", &sec.to_string(), &format!("+{fmt}")]).output().expect("date");
-        assert!(out.status.success(), "date -r {sec} con TZ={zone}");
+        // BSD date (macOS) legge l'istante con `-r`, GNU date (Linux, i runner della CI) con `-d @`: lo stesso istante in tutti e due.
+        let at = if cfg!(target_os = "macos") { vec!["-r".to_string(), sec.to_string()] } else { vec!["-d".to_string(), format!("@{sec}")] };
+        let out = Command::new("date").env("TZ", zone).args(&at).arg(format!("+{fmt}")).output().expect("date");
+        assert!(out.status.success(), "date {at:?} con TZ={zone}");
         String::from_utf8(out.stdout).unwrap().trim().to_string()
     }
 

@@ -1,5 +1,10 @@
 /**
  * `GET  /api/memory-stores`                         → { stores, problems } (T6, see `../memory/stores.ts`)
+ * `GET  /api/memory-stores/recall?q=&session=`      → { results } over the `source` stores only, capped in characters (CTX-MEM-01)
+ * `POST /api/handoffs`                             { fromSession?, toSession?, toCard?, body } → the stored handoff (CTX-MEM-02)
+ * `GET  /api/handoffs/next?session=&card=`          → { handoff } delivered once, only on an exact id match; null otherwise
+ * `GET  /api/handoffs`                              → { handoffs } waiting first, for System › Memories
+ * `POST /api/memory-stores/retire`                  { system } → archive an outside system declared `retired` in `memory-stores.json` (data folder moved to a dated archive, its hooks removed after a copy; nothing deleted)
  * `GET  /api/memory-stores/search?q=<word>`         → { results } (SYSTEM-05: one deposit search, no external service)
  * `GET  /api/memory-stores/turn?agent=<id>`          → [{ store, path, content }]: the indexes that agent receives, scope applied
  * `GET  /api/memory-stores/:id/cards/:file`         → { content }
@@ -14,7 +19,12 @@
 import { readFileSync } from "fs";
 import { readAgents, registryHome } from "../agents/registry";
 import { homedir } from "os";
+import { join } from "path";
+import { retireSystem } from "../memory/retire";
 import type { AppContext, RouteHandler } from "../types";
+import { createHandoff, listHandoffs, takeNextHandoff } from "../memory/handoff";
+import { readRolesConfig, roleOf } from "../memory/roles";
+import { recall } from "../memory/recall";
 import {
   archiveCard,
   claudeProjectsHome,
@@ -45,13 +55,62 @@ function loadStores(deps: MemoryStoresDeps): MemoryStore[] {
   return discoverStores(agents, { claudeProjectsHome: claudeProjectsHome(), config });
 }
 
-export function createMemoryStoresRouter(ctx: Pick<AppContext, "json">, deps: MemoryStoresDeps = defaultMemoryStoresDeps()): RouteHandler {
+export function createMemoryStoresRouter(ctx: Pick<AppContext, "json" | "db">, deps: MemoryStoresDeps = defaultMemoryStoresDeps()): RouteHandler {
   return async function memoryStoresRouter(req, url, pathname, method) {
+    if (pathname === "/api/handoffs" || pathname === "/api/handoffs/next") {
+      if (method === "POST" && pathname === "/api/handoffs") {
+        let body: Record<string, unknown>;
+        try {
+          body = await req.json();
+        } catch {
+          return ctx.json({ error: "invalid JSON body" }, 400);
+        }
+        if (typeof body.body !== "string" || !body.body.trim()) return ctx.json({ error: "body required" }, 400);
+        const str = (v: unknown) => (typeof v === "string" && v ? v : null);
+        return ctx.json(createHandoff(ctx.db, { fromSession: str(body.fromSession), toSession: str(body.toSession), toCard: str(body.toCard), body: body.body }));
+      }
+      if (method === "GET" && pathname === "/api/handoffs/next") {
+        const handoff = takeNextHandoff(ctx.db, { session: url.searchParams.get("session"), card: url.searchParams.get("card") });
+        return ctx.json({ handoff });
+      }
+      if (method === "GET" && pathname === "/api/handoffs") return ctx.json({ handoffs: listHandoffs(ctx.db) });
+      return null;
+    }
     if (!pathname.startsWith("/api/memory-stores")) return null;
 
     if (method === "GET" && pathname === "/api/memory-stores") {
       const stores = loadStores(deps);
-      return ctx.json({ stores, problems: stores.flatMap(storeProblems) });
+      const config = readRolesConfig(deps.engineHome());
+      return ctx.json({ stores: stores.map((st) => ({ ...st, role: roleOf(st, config) })), problems: stores.flatMap(storeProblems), outside: config.outside });
+    }
+
+    if (method === "POST" && pathname === "/api/memory-stores/retire") {
+      let body: { system?: unknown };
+      try {
+        body = await req.json();
+      } catch {
+        return ctx.json({ error: "invalid JSON body" }, 400);
+      }
+      const home = deps.engineHome();
+      const outsideSystem = readRolesConfig(home).outside.find((o) => o.id === body.system);
+      if (!outsideSystem) return ctx.json({ error: "unknown system" }, 404);
+      if (outsideSystem.role !== "retired") return ctx.json({ error: "system is not marked retired in memory-stores.json" }, 409);
+      try {
+        const res = retireSystem({
+          dataDir: outsideSystem.dataDir ? deps.expand(outsideSystem.dataDir) : undefined,
+          archiveRoot: join(home, "memory-archive"),
+          settingsFile: outsideSystem.settingsFile ? deps.expand(outsideSystem.settingsFile) : undefined,
+          hookMarker: outsideSystem.hookMarker ?? outsideSystem.id,
+        });
+        return ctx.json({ ok: true, ...res });
+      } catch (err) {
+        return ctx.json({ error: (err as Error).message }, 400);
+      }
+    }
+
+    if (method === "GET" && pathname === "/api/memory-stores/recall") {
+      const results = recall(loadStores(deps), readRolesConfig(deps.engineHome()), url.searchParams.get("q") ?? "");
+      return ctx.json({ results });
     }
 
     if (method === "GET" && pathname === "/api/memory-stores/search") {
