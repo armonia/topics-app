@@ -204,12 +204,15 @@ test.describe("TOPIC-BROWSER-01 ritorno nella finestra da un altro dispositivo",
     });
     const paneOnDesktop = dev.pageA.locator(`[data-testid="project-window"] [data-pane-id="browser:${ctx}"]`);
     const sheetOnDesktop = dev.pageA.locator(`[data-testid="topic-browser-sheet"][data-context-id="${ctx}"]`);
+    // The phone's project window draws no strip of tabs since 08/12 (it is
+    // chromeless, its panes are not tabs there), so what the phone holds is
+    // read off the window itself: `data-project-panes` lists every pane of its
+    // live layout, the same set its next save writes to the project's record.
+    const tabOnPhone = dev.pageB.locator(`[data-testid="project-window"] [data-project-panes~="browser:${ctx}"]`);
     try {
-      // Device B is a phone, and it holds the lent page as a tab of the project.
+      // Device B is a phone, and it holds the lent page as a pane of the project.
       await dev.pageB.setViewportSize({ width: 390, height: 844 });
-      // The phone's project window shows no tab (08/12), so the lent page is
-      // observed in the server's record of the project instead.
-      await expect.poll(() => serverProjectHoldsPage(request, projectPath, ctx), { timeout: 20000 }).toBe(true);
+      await expect(tabOnPhone).toHaveCount(1, { timeout: 20000 });
 
       // Device A, the desktop, takes the page back through the window's «+».
       await showChat(dev.pageA, topic.id);
@@ -222,6 +225,7 @@ test.describe("TOPIC-BROWSER-01 ritorno nella finestra da un altro dispositivo",
       await expect(sheetOnDesktop).toHaveCount(1, { timeout: 15000 });
 
       // The phone lets go of the tab: the page lives in the window now.
+      await expect(tabOnPhone, "the phone no longer holds the page the desktop took back").toHaveCount(0, { timeout: 15000 });
 
       // And nothing hands it back to the desktop afterwards: same reasoning as
       // 01v, the phone has let go, so the server's record free of the page
