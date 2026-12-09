@@ -4,7 +4,7 @@
  * The human comments on a card (and on its last two delivered versions) are a
  * checklist the delivering agent must answer one by one. Each comment gets a
  * short tag (`f:` + the first 6 chars of its id); the delivery summary has to
- * carry one line per tag, `[f:abc123] sì|no: proof` (commit, file:line, shot).
+ * carry one line per tag, `[f:abc123] yes|no: proof` (commit, file:line, shot).
  * A tag left without a line refuses the delivery with the missing list.
  *
  * It never judges whether a feedback was respected WELL: that stays with the
@@ -60,7 +60,7 @@ export function collectFeedback(db: Database, taskId: string): FeedbackItem[] {
   return pickFeedback(rows);
 }
 
-/** Does the summary carry a ticked line for this tag: `[f:abc123] sì|si|no|yes ...`? */
+/** Does the summary carry a ticked line for this tag: `[f:abc123] yes|no (or the Italian si) ...`? */
 function isAnswered(summary: string, tag: string): boolean {
   const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`\\[${escaped}\\]\\s*(s[iì]|no|yes)(?![\\p{L}])`, "iu").test(summary);
@@ -78,4 +78,4 @@ export function formatFeedbackList(items: FeedbackItem[]): string {
 
 /** The instruction that goes with the list. */
 export const FEEDBACK_ANSWER_RULE =
-  "Answer EACH feedback below in your delivery `summary`, one line per tag: `[f:abc123] sì|no: proof` (commit, file:line or screenshot). A delivery with a tag left unanswered is refused.";
+  "Answer EACH feedback below in your delivery `summary`, one line per tag: `[f:abc123] yes|no: proof` (commit, file:line or screenshot). A delivery with a tag left unanswered is refused.";

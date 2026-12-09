@@ -1,6 +1,8 @@
 /**
  * Two gates before review: the feedback checklist and the before/after zone.
  * Real database and real service; the images are generated PNGs.
+ *
+ * @covers KANBAN-11
  */
 import { describe, expect, test, beforeEach } from "bun:test";
 import { type Database } from "bun:sqlite";
@@ -49,7 +51,7 @@ describe("feedback checklist", () => {
   test("a feedback of the previous version is in the list of the new one", () => {
     const { id, tags } = withFeedback(1);
     deliver(id, `v1\n[${tags[0]}] sì: p`);
-    svc.update({ taskId: id, actor: "user", patch: { status: "in_progress" } });
+    svc.update({ taskId: id, actor: "human", by: "user", patch: { status: "in_progress" } });
     expect(() => deliver(id, "v2 with no answers")).toThrow(tags[0] as string);
   });
 
