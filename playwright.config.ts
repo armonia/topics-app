@@ -888,6 +888,12 @@ export default defineConfig({
         // Reads the OS RSS of the real `WebKitWebProcess` this project launches:
         // only exists on this engine, so it can only run here.
         "**/renderer-rss-growth.spec.ts",
+        // The long-session growth bench on the engine of the desktop shell, where the
+        // renderer was seen to grow (WebContent 158 -> 234 MB in 7h41m). No CDP there:
+        // the spec counts attached and detached-but-alive DOM from inside the page, over
+        // a longer run. It runs in `chromium` too (its heap and listener ratios): the
+        // gate picks one with `--project`, see scripts/check-session-growth.ts.
+        "**/long-session-growth.spec.ts",
       ],
       use: {
         browserName: "webkit",
