@@ -64,8 +64,12 @@ jobs:
   # reaches a machine of ours, because this `if` is false and the label stays empty.
   light-placement:
     name: light job placement
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
+    # A release PR (label `rilascio`, read from the event payload) decides on node-0's
+    # permanent-release runner: on 09/12 this job waited 9.8 min median, 21.8 p90, in the
+    # hosted queue before any other job of the run could start. Everything else stays hosted,
+    # so a fork or an offline node never strands the run.
+    runs-on: ${{ contains(github.event.pull_request.labels.*.name, 'rilascio') && 'permanent-release' || 'ubuntu-latest' }}
+    timeout-minutes: 3
     if: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && (vars.PERMANENT_NODE_CI || '1') != '0' }}
     continue-on-error: true
     outputs:
@@ -76,13 +80,17 @@ jobs:
           sparse-checkout: scripts/light-placement.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
+          # Own directory: on node-0 (release PRs) the workspace is persistent, and a sparse
+          # checkout in the main one stayed sparse for the next job (09/12: unit found no package.json).
+          path: .placement
 
       - name: Is the permanent-light pool online?
         id: place
-        timeout-minutes: 1
+        timeout-minutes: 2
         env:
           GH_TOKEN: ${{ secrets.RUNNER_ADMIN_TOKEN }}
-        run: echo "label=$(bash scripts/light-placement.sh)" >> "$GITHUB_OUTPUT"
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: echo "label=$(bash .placement/scripts/light-placement.sh)" >> "$GITHUB_OUTPUT"
 
   # WHICH HEAVY JOBS THIS CHANGE CAN REACH. The rule and the measurements are in
   # scripts/ci-changes.ts; this job only runs it and hands the answer on.
@@ -1187,7 +1195,8 @@ jobs:
   # the tree was already judged (`changes` skips gates and gates-2 then), because
   # nothing else applies this budget (the nightly only records the measure).
   growth:
-    timeout-minutes: 25
+    # 35 and not 25: the WebKit bench (150 cycles) runs after the Chromium one in the same job.
+    timeout-minutes: 35
     needs: light-placement
     if: ${{ !cancelled() && github.event_name == 'push' }}
     runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
@@ -1239,6 +1248,23 @@ jobs:
           set -e
           if [ "$rc" -eq 2 ]; then
             echo "::warning title=Crescita di sessione non misurata::Il banco non ha prodotto una misura utilizzabile su questo runner (o la baseline non c'e'). Questo verde NON dice niente su heap, nodi DOM e listener."
+            exit 0
+          fi
+          exit "$rc"
+
+      # The same bench on WebKit, the engine of the desktop shell: no heap or listener
+      # there, so it judges attached DOM and live (attached + detached-alive) nodes over
+      # 150 cycles against its own, tighter budget (`webkit` in session-growth-baseline.json).
+      # `!cancelled()`: a red Chromium step must not hide this verdict.
+      - name: Long-session growth budget (WebKit)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && (github.event_name == 'push') }}
+        run: |
+          set +e
+          bun run check:growth -- --engine webkit
+          rc=$?
+          set -e
+          if [ "$rc" -eq 2 ]; then
+            echo "::warning title=Crescita di sessione su WebKit non misurata::Il banco WebKit non ha prodotto una misura utilizzabile su questo runner. Questo verde NON dice niente su nodi DOM vivi o staccati."
             exit 0
           fi
           exit "$rc"
