@@ -48,7 +48,7 @@ test.describe("Archivia la chat dal messaggio finale", () => {
 
   test("«Puoi chiuderla.» mostra il tasto, il click archivia e l'annulla ripristina", async ({ page, request }) => {
     const id = await seeded(page, request, "Fatto. Puoi chiuderla.");
-    const button = page.getByTestId("close-chat-button");
+    const button = page.getByTestId("close-chat-button").getByRole("button");
     await expect(button).toBeVisible();
     for (const width of [375, 1440]) {
       await page.setViewportSize({ width, height: 900 });

@@ -8,6 +8,7 @@
  */
 import { memo } from 'react';
 import { Archive } from 'lucide-react';
+import { Button } from '../../ui/primitives/Button';
 import { useT } from '../../hooks/useT';
 import { useTopicBackgroundTasks, useTopicLoading } from '../../state/signals';
 
@@ -17,16 +18,15 @@ export const CloseChatButton = memo(function CloseChatButton({ topicId, ready, i
   const turnOpen = useTopicLoading(topicId);
   if (!ready || turnOpen || tasks.length > 0) return null;
   return (
-    <div className={`chat-measure pb-2 ${isMobile ? 'px-2' : 'px-4'}`}>
-      <button
-        type="button"
-        data-testid="close-chat-button"
+    <div data-testid="close-chat-button" className={`chat-measure pb-2 ${isMobile ? 'px-2' : 'px-4'}`}>
+      <Button
+        variant="outline"
+        size="compact"
+        icon={Archive}
         onClick={() => window.dispatchEvent(new CustomEvent('topic-archive-requested', { detail: { topicId } }))}
-        className="inline-flex items-center gap-1.5 rounded-md border border-app-border px-2.5 py-1 text-mini text-app-text-secondary hover:bg-app-hover"
       >
-        <Archive size={13} aria-hidden="true" />
         {tr('chat.closeChat')}
-      </button>
+      </Button>
     </div>
   );
 });
