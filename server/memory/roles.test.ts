@@ -58,7 +58,7 @@ describe("roles", () => {
       { id: "ok", label: "Own", role: "source" as const, injects: true },
     ];
     expect(injectingNonSources({ roles: {}, outside }).map((o) => o.id)).toEqual(["svc"]);
-    const health = collectHealth({ agents: [], stores: [], outsideSystems: outside, jobs: [], chats: [], contradictions: [], tools: [], sharedRulesPresent: true });
+    const health = collectHealth({ agents: [], stores: [], outsideSystems: outside, jobs: [], chats: [], contradictions: [], tools: [], sharedRulesPresent: true, consistency: { projectIssues: [], notificationIssues: { ghostTopics: [], staleReviews: [] }, rework: null } });
     expect(health.map((h) => h.type)).toEqual(["memory-injects-without-source"]);
     expect(health[0]!.destination).toBeTruthy();
   });
