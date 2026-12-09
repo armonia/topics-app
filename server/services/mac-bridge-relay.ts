@@ -20,7 +20,7 @@
  * The relay checks nothing of this: the Mac decides, so a compromised relay can
  * ask only what a valid key could.
  */
-import { readFileSync, statSync } from "node:fs";
+import { closeSync, openSync, readSync, statSync } from "node:fs";
 import {
   cardOfToken,
   checkBridgePath,
@@ -110,7 +110,15 @@ export function createRelayReader(deps: {
         deps.audit({ cardId, action: "refused", target: path, bytes: 0, reason: "byte limit reached" });
         return reply(413, "byte limit reached");
       }
-      const bytes = readFileSync(v.real).subarray(0, room);
+      // Read only `room` bytes: a huge file must not be loaded whole into memory.
+      let bytes: Buffer;
+      try {
+        const fd = openSync(v.real, "r");
+        try {
+          const buf = Buffer.alloc(Math.min(room, size));
+          bytes = buf.subarray(0, readSync(fd, buf, 0, buf.length, 0));
+        } finally { closeSync(fd); }
+      } catch { return reply(404, "not readable"); }
       u.bytes += bytes.length;
       deps.audit({ cardId, action: "read", target: path, bytes: bytes.length });
       const cut = bytes.length < size ? `\n[cut: first ${bytes.length} of ${size} bytes]` : "";
@@ -143,7 +151,10 @@ export function connectRelay(deps: {
       let ask: RelayAsk;
       try { ask = JSON.parse(String(ev.data)) as RelayAsk; } catch { return; }
       if (!ask || typeof ask.id !== "string" || typeof ask.key !== "string" || typeof ask.tool !== "string") return;
-      ws?.send(JSON.stringify(deps.reader.answer({ ...ask, args: ask.args ?? {} })));
+      const args = ask.args && typeof ask.args === "object" ? ask.args : {};
+      let answer: RelayAnswer;
+      try { answer = deps.reader.answer({ ...ask, args }); } catch { answer = { id: ask.id, status: 503, body: "bridge error" }; }
+      ws?.send(JSON.stringify(answer));
     };
     ws.onclose = () => {
       ws = null;

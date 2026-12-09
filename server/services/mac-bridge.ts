@@ -71,7 +71,12 @@ const DENY: RegExp[] = [
   /(^|\/)Library\/Application Support\/(Google\/Chrome|Firefox|BraveSoftware|Arc|Microsoft Edge)(\/|$)/,
   /\.(pem|key|p12|pfx)$/,
   /id_(rsa|ed25519|ecdsa|dsa)/,
-];
+  /(^|\/)\.(npmrc|pypirc|pgpass|git-credentials)$/,
+  /(^|\/)\.(kube|docker|gcloud|azure)(\/|$)/,
+  /(^|\/)\.config\/(gh|op|gcloud)(\/|$)/,
+  /(^|\/)\.git\/config$/,
+  /(^|\/)\.?secrets?(\.[^/]*)?$/,
+].map((re) => new RegExp(re.source, "i")); // the volume is case-insensitive on macOS: `.ENV` is `.env`
 
 export function bridgeConfig(opts: {
   env?: Record<string, string | undefined>;
