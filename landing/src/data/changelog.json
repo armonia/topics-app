@@ -1,5 +1,27 @@
 [
   {
+    "version": "2.5.90",
+    "date": "2026-12-09",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "angoli della fila concentrici al vero raggio dell'iPhone, tasti del titolo interi, compositore appoggiato alla fila",
+          "scope": "mobile"
+        },
+        {
+          "text": "375x812 torna alla stima, è anche un Pro con lo zoom dello schermo",
+          "scope": "mobile"
+        },
+        {
+          "text": "la riga in attesa cresce col contenuto a ogni larghezza, non sotto un breakpoint",
+          "scope": "chat"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.88",
     "date": "2026-12-09",
     "sections": {
