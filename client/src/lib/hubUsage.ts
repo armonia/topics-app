@@ -260,6 +260,11 @@ export function accountShares(profiles: unknown, usage: HubUsage | null, reading
   return [...known, ...gone];
 }
 
+const familyParts = (rows: Array<{ family: UsageFamily; part: { pct: number; requests: number } | null }>) => ({
+  personal: sum(...rows.filter((r) => r.family === 'personal').map((r) => r.part)),
+  topics: sum(...rows.filter((r) => r.family === 'topics').map((r) => r.part)),
+});
+
 export interface ProjectDetail {
   requests: number;
   tokens: number;
@@ -269,7 +274,7 @@ export interface ProjectDetail {
   topics: { pct: number; requests: number } | null;
 }
 
-export type UsageFamily = 'personal' | 'topics';
+type UsageFamily = 'personal' | 'topics';
 
 /**
  * One rule for every usage view: a call is personal when a human opened the
@@ -302,8 +307,11 @@ export function projectDetails(projects: unknown): Map<string, ProjectDetail> {
       requests: num(p.requests) ?? 0,
       tokens: num(p.tokens) ?? 0,
       lastAt: num(p.lastAt),
-      personal: part(p.jcodeWeekPct, p.jcodeRequests),
-      topics: sum(part(p.subWeekPct, p.subRequests), part(p.jarvisWeekPct, p.jarvisRequests)),
+      ...familyParts([
+        { family: classifyUsage({ openedByHuman: true }), part: part(p.jcodeWeekPct, p.jcodeRequests) },
+        { family: classifyUsage({ openedByHuman: false, runInitiator: 'agent' }), part: part(p.subWeekPct, p.subRequests) },
+        { family: classifyUsage({ openedByHuman: false }), part: part(p.jarvisWeekPct, p.jarvisRequests) },
+      ]),
     });
   }
   return out;
