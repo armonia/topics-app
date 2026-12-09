@@ -311,3 +311,35 @@ describe("server-reload-gate.sh — albero vero", () => {
     expect({ code, out: buildOut }).toEqual({ code: 0, out: "" });
   }, 30_000);
 });
+
+describe("server-reload-gate.sh — il checkout di produzione e' su main", () => {
+  // 09/12 22:15: il watcher ha riavviato la produzione su topics/mercurial-orbit,
+  // un ramo di card checkoutato dentro il checkout live.
+  const git = (cwd: string, ...args: string[]) =>
+    Bun.spawnSync(["git", "-C", cwd, "-c", "user.email=t@t", "-c", "user.name=t", "-c", "core.hooksPath=/dev/null", ...args]);
+  function repoOn(branch: string | null): string {
+    const dir = fakeAppDir({ withDb: false });
+    daPulire.push(dir);
+    git(dir, "init", "-q", "-b", "main");
+    git(dir, "commit", "-q", "--allow-empty", "-m", "base");
+    if (branch && branch !== "main") git(dir, "switch", "-q", "-c", branch);
+    else if (!branch)
+      git(dir, "switch", "-q", "--detach");
+    return dir;
+  }
+
+  it("su un ramo di card → exit 1, niente riavvio", () => {
+    const { code, out } = eseguiCancello(repoOn("topics/mercurial-orbit"));
+    expect(code).toBe(1);
+    expect(out).toContain("topics/mercurial-orbit");
+  });
+
+  it("HEAD staccato → exit 1", () => {
+    expect(eseguiCancello(repoOn(null)).code).toBe(1);
+  });
+
+  it("su main → il cancello prosegue", () => {
+    const out = eseguiCancello(repoOn("main")).out;
+    expect(out).not.toContain("non su main");
+  });
+});
