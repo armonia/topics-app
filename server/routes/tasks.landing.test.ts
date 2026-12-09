@@ -95,29 +95,23 @@ describe("approve decoupled from landing", () => {
   // field was never read. Measured on 13/08 against the live board db: of the
   // 137 "Mergiato su main" notes, 8 sit on boards whose switch is off today.
 
-  test("auto-merge OFF: Done does not merge, and the card says why", async () => {
+  test("auto-merge OFF: Done is refused while the branch is not on main", async () => {
     const id = await reviewTask();   // board pX has no settings row: off by default
     db.prepare("UPDATE tasks SET delivery_branch = 'topics/x' WHERE id = ?").run(id);
-    await call(router, "PATCH", `/api/boards/pX/tasks/${id}`, { status: "done" });
+    const r = await call(router, "PATCH", `/api/boards/pX/tasks/${id}`, { status: "done" });
     await flushLand();
 
+    expect(r?.status).toBe(409);
+    expect((await r!.json()).code).toBe("done_branch_not_on_main");
+    expect(createTaskService(db).get(id)!.task.status).toBe("review");
     expect(merges).toEqual([]);
-    // A MUTE closure with the code still on the branch is the 10/08 fault in
-    // its silent form: the note has to name the branch and the way out.
-    const note = systemNote(id);
-    expect(note).toContain("SENZA fondere");
-    expect(note).toContain("topics/x");
-    // Both quoted controls are pinned against the words actually printed next
-    // to them: a note naming a control the reader cannot find gets ignored, and
-    // that is the whole reason this note exists. Rename either label in i18n.ts
-    // and this test falls.
-    expect(note).toContain(label("board.settings.autoMerge", "it"));
-    // `board.action.land` and NOT the retired `board.task.landOnMain`: the
-    // branch that gave every action one word moved the button's text into the
-    // single action table. Reading the dead key made this assertion pass on
-    // nothing, which is how a note could start quoting a control that no longer
-    // says that.
-    expect(note).toContain(label("board.action.land", "it"));
+  });
+
+  test("a branch verified empty still closes with the merge switch off", async () => {
+    const id = await reviewTask();
+    db.prepare("UPDATE tasks SET delivery_branch = 'topics/x', delivery_files_changed = 0 WHERE id = ?").run(id);
+    const r = await call(router, "PATCH", `/api/boards/pX/tasks/${id}`, { status: "done" });
+    expect(r?.status).toBe(200);
   });
 
   test("auto-merge OFF: approving does not reach done, the land still has to happen", async () => {
@@ -219,7 +213,7 @@ describe("approve decoupled from landing", () => {
     // after the await and this goes red.
     const r = withStamp(() => new Promise<void>(() => { /* git, still thinking */ }));
     const id = await reviewTask();
-    db.prepare("UPDATE tasks SET delivery_branch = 'topics/x' WHERE id = ?").run(id);
+    db.prepare("UPDATE tasks SET delivery_branch = 'topics/x', delivery_files_changed = 0 WHERE id = ?").run(id);
     const before = broadcasts.length;
     await call(r, "PATCH", `/api/boards/pX/tasks/${id}`, { status: "done" });
     await flushLand();
@@ -246,7 +240,7 @@ describe("approve decoupled from landing", () => {
     // `unlanded` outright would be a guess, since the branch may already be in
     // main by somebody else's hand.
     const id = await reviewTask();
-    db.prepare("UPDATE tasks SET delivery_branch = 'topics/x' WHERE id = ?").run(id);
+    db.prepare("UPDATE tasks SET delivery_branch = 'topics/x', delivery_files_changed = 0 WHERE id = ?").run(id);
     await call(router, "PATCH", `/api/boards/pX/tasks/${id}`, { status: "done" });
     await flushLand();
     expect(stamped).toEqual([[id, "ask"]]);
