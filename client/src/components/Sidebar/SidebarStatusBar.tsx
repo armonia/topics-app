@@ -1,7 +1,6 @@
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { DatabaseZap } from 'lucide-react';
 import { ConnectionStatusRow } from './ConnectionStatusRow';
-import { describeConnection, useConnectionProgress } from '@/lib/connectionProgress';
 import { IdentityBlock } from './IdentityBlock';
 import { SystemRow } from './SystemRow';
 import type { SidebarCommands } from './ProfileMenu';
@@ -165,7 +164,7 @@ export function TransportAlarms({ wsStatus, dataNotice, inset, hidden = false }:
       {/* The connection alarm, phase by phase (CONNECTION-PROGRESS-01): which
           step is running, since when, and when the next attempt fires. Same
           bordered-pill shape as `ProviderLimitNotice` below it. */}
-      <ConnectionRowSlot wsStatus={wsStatus} padLeft={padLeft} padRight={padRight} />
+      <ConnectionStatusRow padLeft={padLeft} padRight={padRight} />
 
       {wsStatus === 'connected' && (providerHold || planNotice) && (
         <div className="py-1" style={{ paddingLeft: padLeft, paddingRight: padRight }}>
@@ -194,19 +193,6 @@ export function TransportAlarms({ wsStatus, dataNotice, inset, hidden = false }:
       )}
 
     </>
-  );
-}
-
-/** The row with its inset, mounted only when there is something to say, so an
- *  empty padded div never reserves height in the phone band. */
-function ConnectionRowSlot({ wsStatus, padLeft, padRight }: { wsStatus?: ConnectionStatus; padLeft: string | number; padRight: string | number }) {
-  const progress = useConnectionProgress();
-  const resyncing = progress.link === 'connected' && progress.announced && describeConnection(progress, progress.openedAt ?? 0) !== null;
-  if ((!wsStatus || wsStatus === 'connected') && !resyncing) return null;
-  return (
-    <div className="py-1" style={{ paddingLeft: padLeft, paddingRight: padRight }}>
-      <ConnectionStatusRow wsStatus={wsStatus} />
-    </div>
   );
 }
 

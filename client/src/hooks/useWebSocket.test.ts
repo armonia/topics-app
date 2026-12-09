@@ -27,6 +27,7 @@ import { useWebSocket } from './useWebSocket';
 import { useReconnectCatchUp } from './useReconnectCatchUp';
 import { subscribeLifecycle } from '../lib/wsFrameBus';
 import { useRefMirror } from './useRefMirror';
+import { connectionProgress, describeConnection } from '../lib/connectionProgress';
 
 const g = globalThis as unknown as Record<string, unknown>;
 
@@ -57,13 +58,14 @@ let socket: SocketFinta[] = [];
 /** Le richiamate di `setInterval` ancora armate: le fa scattare il test. */
 let intervalli = new Map<number, () => void>();
 /** Idem per i `setTimeout`: catturati, e fatti scattare solo su richiesta. */
-let timeout = new Map<number, { fn: () => void; ms: number }>();
+let timeout = new Map<number, { fn: () => void; ms: number; at?: number }>();
 let orologio = 0;
 
 const salvati: Record<string, unknown> = {};
 const realDateNow = Date.now;
 
 beforeEach(() => {
+  connectionProgress.reset();
   socket = [];
   intervalli = new Map();
   timeout = new Map();
@@ -99,7 +101,7 @@ beforeEach(() => {
   // di guardare cosa succede DOPO la grazia. Chi non lo chiama vede il
   // comportamento di prima, cioe' nessun timer che scatta.
   let seqT = 0;
-  g.setTimeout = (fn: () => void, ms?: number) => { timeout.set(++seqT, { fn, ms: ms ?? 0 }); return seqT; };
+  g.setTimeout = (fn: () => void, ms?: number) => { timeout.set(++seqT, { fn, ms: ms ?? 0, at: orologio }); return seqT; };
   g.clearTimeout = (id: number) => { timeout.delete(id); };
   Date.now = () => orologio;
 });
@@ -303,7 +305,7 @@ describe('il polso della connessione WS', () => {
  * @covers RUNTIME-20
  */
 describe('the catch-up after a reconnect nobody sees', () => {
-  test('a one-second drop: the status never moves, the new socket catches up', () => {
+  test('a one-second drop: the new socket catches up once', () => {
     const done: string[] = [];
     const openPanelsRef = { current: ['t1', 't2'] };
     const topicsRef = { current: { t1: { sessionKey: 's1' }, t2: { sessionKey: 's2' } } };
@@ -351,8 +353,10 @@ describe('the catch-up after a reconnect nobody sees', () => {
     expect(nuova, 'the backoff opened a second socket').toBeDefined();
     nuova.apri();
 
-    expect(seenStatus, 'the grace hid the whole drop').toBe('connected');
-    expect(statusEdges, 'no status edge to hang the catch-up on').toBe(0);
+    // The status is no longer debounced (CONNECTION-PROGRESS-01): the drop is
+    // seen, and the catch-up still runs once, from the re-open.
+    expect(seenStatus).toBe('connected');
+    expect(statusEdges, 'the drop is visible as one edge').toBe(1);
     // `previews`: the sidebar line of a chat that got messages while the socket
     // was down is fed by the very `message:new` the drop lost.
     expect(done).toEqual(['drain', 'topics', 'previews', 'history:s1', 'history:s2']);
@@ -390,6 +394,88 @@ describe('the catch-up after a reconnect nobody sees', () => {
     socket[1]!.apri();
 
     expect(done).toEqual(['s9']);
+    h.unmount();
+  });
+});
+
+/**
+ * The hook drives the store the alarm reads: these fail if a single
+ * `connectionProgress.*` call is removed from the hook.
+ * @covers CONNECTION-PROGRESS-01
+ */
+describe('the connection phases, driven through the real hook', () => {
+  function Probe(): null { useWebSocket(); return null; }
+  const phase = () => describeConnection(connectionProgress.get(), Date.now())?.phase ?? null;
+
+  test('boot, drop, offline after 10 s of failed retries, resync, back', () => {
+    const h = mount(React.createElement(Probe));
+    expect(phase()).toBe('connecting');
+    socket[0]!.apri();
+    expect(phase(), 'a healthy boot shows nothing').toBeNull();
+    socket[0]!.consegna({ type: 'welcome', clientId: 'c1', serverVersion: '2.4.0' });
+    socket[0]!.consegna({ type: 'ui-state:init', data: {}, meta: {} });
+
+    // The drop is visible at once: no grace period.
+    const droppedAt = orologio;
+    socket[0]!.readyState = SocketFinta.CLOSED;
+    socket[0]!.onclose?.();
+    expect(phase()).toBe('reconnecting');
+
+    // Retries under 10 s each must not keep pushing «offline» away.
+    for (let i = 1; i <= 4; i++) {
+      orologio += 3_000;
+      fireTimersUpTo(2_000 * i);
+      const s = socket[i];
+      if (s) { s.readyState = SocketFinta.CLOSED; s.onclose?.(); }
+    }
+    const offlineTimer = [...timeout.values()].find((t) => t.ms === 10_000);
+    expect(offlineTimer?.at, 'the offline timer is armed at the drop, not re-armed by each retry').toBe(droppedAt);
+    offlineTimer!.fn();
+    expect(phase()).toBe('offline');
+    expect(connectionProgress.get().attempt).toBeGreaterThan(0);
+
+    // Back: three steps, then nothing.
+    scattaITimeout();
+    const back = socket[socket.length - 1]!;
+    back.apri();
+    expect(describeConnection(connectionProgress.get(), Date.now())).toMatchObject({ phase: 'resync', step: 2 });
+    back.consegna({ type: 'welcome', clientId: 'c2', serverVersion: '2.5.0' });
+    expect(describeConnection(connectionProgress.get(), Date.now())).toMatchObject({ step: 3, serverUpdatedTo: '2.5.0' });
+    back.consegna({ type: 'ui-state:init', data: {}, meta: {} });
+    expect(phase()).toBeNull();
+    h.unmount();
+  });
+
+  test('a restart notice names the outage', () => {
+    const h = mount(React.createElement(Probe));
+    socket[0]!.apri();
+    socket[0]!.consegna({ type: 'server:restarting' });
+    socket[0]!.readyState = SocketFinta.CLOSED;
+    socket[0]!.onclose?.();
+    expect(phase()).toBe('serverRestarting');
+    h.unmount();
+  });
+
+  test('a revoked device stops retrying and says so', () => {
+    const h = mount(React.createElement(Probe));
+    socket[0]!.apri();
+    socket[0]!.readyState = SocketFinta.CLOSED;
+    (socket[0]!.onclose as unknown as (e: { code: number }) => void)({ code: 4003 });
+    expect(phase()).toBe('refused');
+    scattaITimeout();
+    expect(socket.length, 'no new socket after a revocation').toBe(1);
+    h.unmount();
+  });
+
+  test('retry now dials at once and leaves «offline»', () => {
+    const h = mount(React.createElement(Probe));
+    socket[0]!.apri();
+    socket[0]!.readyState = SocketFinta.CLOSED;
+    socket[0]!.onclose?.();
+    connectionProgress.offline();
+    connectionProgress.retryNow();
+    expect(socket.length).toBe(2);
+    expect(phase()).toBe('reconnecting');
     h.unmount();
   });
 });
