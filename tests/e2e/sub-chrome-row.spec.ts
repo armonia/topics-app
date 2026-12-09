@@ -223,7 +223,7 @@ test.describe("La riga di chrome subordinata", () => {
     // Since 08/12 the phone's project window is chromeless like the desktop's
     // with the tabs at the side: a strip of tabs with a "+" under the title was
     // the top-tabs grammar on a screen that has none. Its panes are rows of the
-    // column, its three commands sit on the title row at a finger's 44.
+    // column, its three commands sit on the title row, the toggle's size.
     // With a chat inside: an EMPTY project keeps its bar on the phone too,
     // because its "+" is then the only way to put something in it.
     mkdirSync(PROJ + "-c", { recursive: true });
@@ -245,10 +245,41 @@ test.describe("La riga di chrome subordinata", () => {
       // Files and processes always, git only in a repository (this one is not).
       await expect(tools.first()).toBeVisible({ timeout: 15_000 });
       expect(await tools.count()).toBeGreaterThanOrEqual(2);
-      for (const box of await tools.evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ w: r.width, h: r.height })))) {
-        expect(box.w).toBeGreaterThanOrEqual(44);
-        expect(box.h).toBeGreaterThanOrEqual(44);
+      // 09/12: the 44 boxes were cut at the top and bottom by the 40 row. They
+      // are the sidebar toggle's 36 now, whole inside the row, and the finger
+      // keeps its 44 through `tap-expand`.
+      const geo = await page.evaluate(() => {
+        const title = document.querySelector('[data-testid="mobile-pane-title"]')!;
+        const row = title.closest(".pane-chrome-bar")!.getBoundingClientRect();
+        const toggle = title.closest(".pane-chrome-bar")!.querySelector('[data-testid="sidebar-reopen"]')!.getBoundingClientRect();
+        const boxes = Array.from(document.querySelectorAll('[data-testid="title-project-tools"] [data-testid="project-rail-button"]')).map((b) => {
+          const r = b.getBoundingClientRect();
+          const hit = getComputedStyle(b, "::after");
+          return { top: r.top, bottom: r.bottom, h: r.height, hitW: parseFloat(hit.width), hitH: parseFloat(hit.height) };
+        });
+        return { rowTop: row.top, rowBottom: row.bottom, toggleH: toggle.height, boxes, coarse: matchMedia("(pointer: coarse)").matches };
+      });
+      for (const b of geo.boxes) {
+        expect(b.top).toBeGreaterThanOrEqual(geo.rowTop);
+        expect(b.bottom).toBeLessThanOrEqual(geo.rowBottom);
+        expect(Math.round(b.h)).toBe(Math.round(geo.toggleH));
+        // The 44 is a coarse pointer's (index.css `.tap-expand`); a mouse gets 24.
+        expect(b.hitW).toBeGreaterThanOrEqual(geo.coarse ? 44 : 24);
+        expect(b.hitH).toBeGreaterThanOrEqual(geo.coarse ? 44 : 24);
       }
+
+      // AND THE COMPOSER SITS ON THE BOTTOM BAR, not a home-indicator band
+      // above it (09/12): the bar already covers the band, so paying it again
+      // left 34 of dead space under the input.
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 0, bottom: 34, left: 0, right: 0 } });
+      await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+      await expect.poll(() => page.evaluate(() => {
+        const form = document.querySelector('[data-testid="chat-message-input"]')?.closest("form");
+        const bar = document.querySelector('[data-testid="mobile-chrome-bar"]');
+        if (!form || !bar) return Number.NaN;
+        return Math.round(bar.getBoundingClientRect().top - form.getBoundingClientRect().bottom);
+      }), { timeout: 10_000 }).toBeLessThanOrEqual(12);
     } finally {
       await deleteTopic(request, inner.id).catch(() => {});
     }
