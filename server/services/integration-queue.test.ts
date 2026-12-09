@@ -4,7 +4,7 @@ import { createIntegrationQueue, type IntegrationMeasure } from "./integration-q
 
 /** A fake world: `bad` breaks the CI of any batch it is in, `conflicting` cannot be merged. */
 function world(opts: {
-  bad?: string[]; conflicting?: string[]; unmeasured?: boolean; maxBatch?: number; solo?: string[]; landed?: boolean; fault?: string;
+  bad?: string[]; badTogether?: string[]; conflicting?: string[]; unmeasured?: boolean; maxBatch?: number; solo?: string[]; landed?: boolean; fault?: string;
   bisect?: (taskIds: string[]) => { guilty: string[]; why?: Record<string, string> } | null;
 } = {}) {
   const batches: string[][] = [];
@@ -31,7 +31,7 @@ function world(opts: {
       batches.push(measured);
       if (opts.unmeasured) return { measured, conflicts, verdict: "unmeasured", why: "GitHub non risponde", fault: opts.fault };
       if (!measured.length) return { measured, conflicts, verdict: "empty" };
-      const red = measured.some((id) => opts.bad?.includes(id));
+      const red = measured.some((id) => opts.bad?.includes(id)) || (!!opts.badTogether && opts.badTogether.every((id) => measured.includes(id) || landed.includes(id)));
       return { measured, conflicts, verdict: red ? "fail" : "pass", commit: "c0ffee12", why: red ? "unit-ci rosso" : undefined };
     },
     land: async (_p, id) => { landed.push(id); },
@@ -113,6 +113,19 @@ describe("integration queue", () => {
     await w.q.idle("p");
     expect(w.batches).toEqual([["a"], ["b", "c"]]);
     expect(w.landed).toEqual(["a", "b", "c"]);
+  });
+
+  test("two cards green alone but red together (an import cycle) never reach main: the combined measure stops them before the land", async () => {
+    // Each card passes alone (it is not in `bad`); only the pair breaks, as the 09/12 provider-hold cycle did.
+    const w = world({ badTogether: ["a", "b"] });
+    w.hold();
+    for (const id of ["a", "b"]) w.q.request("p", id);
+    w.release();
+    await w.q.idle("p");
+    // The pair is measured first and is red; the first half lands, the second is measured on top of it and is red too.
+    expect(w.batches).toEqual([["a", "b"], ["a"], ["b"]]);
+    expect(w.landed).toEqual(["a"]);
+    expect(w.bounced.map((x) => x.id)).toEqual(["b"]);
   });
 
   test("a red batch is halved until the breaking card is alone; it goes back, the others land", async () => {
