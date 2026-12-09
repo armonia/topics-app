@@ -36,7 +36,7 @@ import { OVERFLOW_MAX_PER_ROUND, OVERFLOW_SLOTS, cloudRunsModel, overflowEligibl
 import { CloudSetupError } from "../providers/claude-cloud/api";
 import { NODE_DEAD_POLLS, NODE_SETUP_POLLS } from "./task-dispatcher-remote-node";
 import { overflowNoteImmediate } from "./dispatch-overflow";
-import { hangBreaker, wakeBreaker } from "./wake-breaker";
+import { hangBreaker, wakeBreaker, wakeProbe } from "./wake-breaker";
 import type { LifecycleHookRunner } from "./lifecycle-hooks";
 import { BRANCH_NOWHERE_REASON } from "./branch-on-origin";
 import { delegatedPolicyForTask, putAgentStartCapability, queueDelegatedRun } from "../lib/delegated-agent-start";
@@ -528,12 +528,25 @@ describe("overflow: il modello predefinito della board", () => {
 });
 
 describe("overflow: il PC addormentato", () => {
-  it("senza Cloud e con il PC addormentato ma svegliabile: la card va sul PC", async () => {
-    const h = harness({ cloudCredit: false, pcOnline: false, pcWakeable: true });
+  // 09/12: waking and assigning are separate. A sleeping node is woken by a probe, once per
+  // interval, and the card goes there only after the node beats (it is online again).
+  it("senza Cloud e con il PC addormentato ma svegliabile: la card resta, la sveglia parte una volta sola", async () => {
+    wakeProbe.forget(PC);
+    let wakes = 0;
+    const hooks = { declares: () => true, run: async () => { wakes += 1; return { ok: true }; } } as unknown as LifecycleHookRunner;
+    const h = harness({ cloudCredit: false, pcOnline: false, pcWakeable: true, hooks });
+    h.seed(CARD);
+    await settleTwoRounds(h);
+    expect(h.task(CARD).machineId).toBeNull();
+    expect(wakes).toBe(1);
+    expect(h.created).toEqual([]);
+  });
+
+  it("un PC che ha battuto dopo la sveglia (di nuovo online) riceve la card", async () => {
+    const h = harness({ cloudCredit: false, pcOnline: true });
     h.seed(CARD);
     await settleTwoRounds(h);
     expect(h.task(CARD).machineId).toBe(PC);
-    expect(h.created).toEqual([{ baseUrl: "https://pc.local", originTaskId: CARD }]);
   });
 
   it("un PC offline senza nulla che lo svegli resta escluso", async () => {
@@ -912,7 +925,7 @@ describe("verifica del 31/10: i posti di una macchina contano le card che le son
   });
 
   it("PC addormentato e svegliabile: la sveglia non allarga il danno", async () => {
-    const h = harness({ cloudCredit: false, pcOnline: false, pcWakeable: true, createRunError: () => new Error("fetch failed") });
+    const h = harness({ cloudCredit: false, pcOnline: true, createRunError: () => new Error("fetch failed") });
     const ids = ["c-1", "c-2", "c-3", "c-4", "c-5", "c-6"];
     for (const id of ids) h.seed(id);
     await settleTwoRounds(h);

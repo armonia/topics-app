@@ -38,7 +38,7 @@ describe("overflowMachinesFrom: the machine list the server hands the dispatcher
     expect(overflowMachinesFrom({ rows, isCloud, cloudEnabled: true, environmentOk: true, wakeable: true })).toEqual([
       { id: "cloud", name: "Cloud Claude", kind: "cloud", online: true, capabilities: { os: "linux", tools: [], secrets: [] } },
       // MACHINE-20: a node that never reported has only the OS of its row (none here).
-      { id: "pc", name: "PC Windows", kind: "node", online: false, staleOffline: true, wakeable: true, ramNote: "RAM non riportata", capabilities: { os: null, tools: [], secrets: [] } }, // allow-italian: the text a person reads
+      { id: "pc", name: "PC Windows", kind: "node", online: false, wakeable: true, ramNote: "RAM non riportata", capabilities: { os: null, tools: [], secrets: [] } }, // allow-italian: the text a person reads
     ]);
   });
 

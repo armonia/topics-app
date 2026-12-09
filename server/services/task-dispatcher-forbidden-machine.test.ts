@@ -7,8 +7,12 @@
  */
 import { describe, it, expect } from "bun:test";
 import { harness, dispatch, flush } from "./task-dispatcher-remote-node-test-support";
-import { machineForbidden, overflowMachinesFrom, pickOverflowMachine, pickReassignTarget, type OverflowMachine } from "./dispatch-overflow";
-import { wakeBreaker } from "./wake-breaker";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { LifecycleHookRunner } from "./lifecycle-hooks";
+import { machineForbidden, overflowMachinesFrom, pickNodeToWake, pickOverflowMachine, pickReassignTarget, type OverflowMachine } from "./dispatch-overflow";
+import { createWakeBreaker, createWakeProbe, wakeBreaker } from "./wake-breaker";
 
 const FORBIDDEN = "node-1";
 const ALLOWED = "node-2";
@@ -126,39 +130,79 @@ describe("nodeStatus carries the RAM note", () => {
   });
 });
 
-describe("ee28 never choose a dead or failing node", () => {
-  const PC = "node-3";
-  async function run(pc: Partial<OverflowMachine>) {
-    const list: OverflowMachine[] = [
-      { id: FORBIDDEN, name: "first", kind: "node", online: false, wakeable: false, slots: 0 },
-      { id: PC, name: "PC Windows", kind: "node", online: false, wakeable: true, slots: 2, ...pc },
-    ];
-    const h = harness({}, { overflowMachines: () => list });
-    h.db.run("INSERT INTO machines (id) VALUES (?)", [PC]);
-    h.seed();
-    await dispatch(h);
-    await flush();
-    return h;
-  }
-  it("an offline node silent for days (stale heartbeat) gets no card, with no wake failure on record", async () => {
-    wakeBreaker.success(PC);
-    const h = await run({ staleOffline: true });
-    expect(h.task().machineId).not.toBe(PC);
+describe("ee28 waking a node is separate from giving it a card", () => {
+  const PC = "node-wake-probe";
+  it("pickOverflowMachine never returns a sleeping node; pickNodeToWake does, only when due", () => {
+    const sleeping: OverflowMachine = { id: PC, name: "pc", kind: "node", online: false, wakeable: true, slots: 2 };
+    const opts = { cloudCredit: false, githubOrigin: false, model: null, load: () => 0 };
+    expect(pickOverflowMachine([sleeping], opts)).toBeNull();
+    expect(pickNodeToWake([sleeping], { model: null, load: () => 0, due: () => true })?.id).toBe(PC);
+    expect(pickNodeToWake([sleeping], { model: null, load: () => 0, due: () => false })).toBeNull();
   });
   it("an ONLINE node whose node-prep failed once gets no card until it beats again", async () => {
     wakeBreaker.success(PC);
     wakeBreaker.failure(PC);
     try {
-      const h = await run({ online: true, wakeable: false });
+      const list: OverflowMachine[] = [
+        { id: FORBIDDEN, name: "first", kind: "node", online: false, wakeable: false, slots: 0 },
+        { id: PC, name: "PC Windows", kind: "node", online: true, slots: 2 },
+      ];
+      const h = harness({}, { overflowMachines: () => list });
+      h.db.run("INSERT INTO machines (id) VALUES (?)", [PC]);
+      h.seed();
+      await dispatch(h);
+      await flush();
       expect(h.task().machineId).not.toBe(PC);
     } finally { wakeBreaker.success(PC); }
   });
-  it("overflowMachinesFrom marks an offline node stale from its last heartbeat", () => {
-    const now = Date.parse("2026-12-09T00:00:00Z");
-    const row = (lastHeartbeatAt: string | null) => ({ id: "n", name: "n", baseUrl: "http://x", status: "offline", lastHeartbeatAt });
-    const mk = (r: ReturnType<typeof row>) => overflowMachinesFrom({ rows: [r], isCloud: () => false, cloudEnabled: false, environmentOk: null, wakeable: true, now })[0]!;
-    expect(mk(row("2026-12-02T02:33:00Z")).staleOffline).toBe(true);
-    expect(mk(row(null)).staleOffline).toBe(true);
-    expect(mk(row("2026-12-08T20:00:00Z")).staleOffline).toBeUndefined();
+});
+
+describe("ee28 the last wake and its outcome survive a restart", () => {
+  it("a single failed wake (window never opened) still counts after a restart", () => {
+    const dir = mkdtempSync(join(tmpdir(), "breakers-"));
+    const file = join(dir, "node-breakers.json");
+    try {
+      const before = createWakeBreaker("wake");
+      before.persistTo(file);
+      before.failure("n1");
+      const after = createWakeBreaker("wake");
+      after.persistTo(file);
+      expect(after.hasFailed("n1")).toBe(true);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+  it("an expired window still counts as a failed wake after a restart", () => {
+    const dir = mkdtempSync(join(tmpdir(), "breakers-"));
+    const file = join(dir, "node-breakers.json");
+    try {
+      let now = 1_000_000;
+      const before = createWakeBreaker("wake", () => now);
+      before.persistTo(file);
+      before.failure("n1");
+      before.failure("n1");
+      now += 5 * 3_600_000;
+      const after = createWakeBreaker("wake", () => now);
+      after.persistTo(file);
+      expect(after.isOpen("n1")).toBe(false);
+      expect(after.hasFailed("n1")).toBe(true);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+  it("the wake probe keeps its last attempt and its backoff across a restart", () => {
+    const dir = mkdtempSync(join(tmpdir(), "breakers-"));
+    const file = join(dir, "node-breakers.json");
+    try {
+      let now = 1_000_000;
+      const before = createWakeProbe(() => now);
+      before.persistTo(file);
+      before.begin("n1");
+      now += 3_600_000 + 1;
+      expect(before.due("n1")).toBe(true);
+      before.begin("n1");
+      const after = createWakeProbe(() => now);
+      after.persistTo(file);
+      now += 3_600_000 + 1;
+      expect(after.due("n1")).toBe(false);
+      now += 3_600_000;
+      expect(after.due("n1")).toBe(true);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
