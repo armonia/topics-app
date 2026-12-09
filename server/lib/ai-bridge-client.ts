@@ -423,11 +423,11 @@ export class AiBridgeClient {
    * davvero per `timeoutMs` il waiter rigetta — e rigetta con un errore
    * RITENTABILE, non più con una `Error` nuda che uccideva il turno.
    */
-  private arm(rid: number, pred: (m: any) => boolean, timeoutMs: number, what: string): { promise: Promise<any>; cancel: (e: Error) => void } {
+  private arm(rid: number, pred: (m: any) => boolean, timeoutMs: number, what: string, capMs = Math.max(MAX_ACK_WAIT_MS, timeoutMs)): { promise: Promise<any>; cancel: (e: Error) => void } {
     let entry!: Waiter;
     const promise = new Promise<any>((res, rej) => {
       const armedAt = Date.now();
-      const hardDeadline = armedAt + Math.max(MAX_ACK_WAIT_MS, timeoutMs);
+      const hardDeadline = armedAt + capMs;
       let dueAt = armedAt + STALL_TICK_MS;
       const tick = (): void => {
         const now = Date.now();
@@ -497,7 +497,12 @@ export class AiBridgeClient {
       // arrives, must not answer this one.
       const rid = ++this.ridSeq;
       onAttempt?.(rid);
-      const w = this.arm(rid, pred, timeoutMs, what);
+      // An attach's cap does not grow to its silence window: the tests of the late ack scale the cap
+      // down and keep a silence window a loaded runner cannot reach. With both at 300 ms, a daemon
+      // starved for 300 ms read as dead, its socket was dropped with every late ack on it, and the
+      // re-adopted turn closed cut (CI job 148671788808). In production the cap (90 s) is above every
+      // silence window, so nothing changes there.
+      const w = this.arm(rid, pred, timeoutMs, what, (frame as { type?: string }).type === "attach" ? MAX_ACK_WAIT_MS : undefined);
       if (!this.send({ ...frame, rid })) {
         w.cancel(new BridgeConnectionLost(`ai-bridge: ${what} non è partito (socket caduto)`));
       }
