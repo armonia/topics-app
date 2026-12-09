@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+/** @covers MACHINE-09 */
 import { parseRunLog, summarizePlacement } from "./test-placement-report";
 
 describe("test placement report", () => {

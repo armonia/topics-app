@@ -238,3 +238,13 @@ MISURA: `bun test server/lib/replica-health.test.ts` green.
 #### Scenario: encrypted generation, service without identity
 - **GIVEN** a generation whose segments start with the age header and a log repeating `cannot determine replica position: lz4: bad magic number`
 - **THEN** the verdict SHALL be broken, and the cause SHALL name the missing age identity
+
+### Requirement: MACHINE-09 - Where long runs executed is reported per machine, from a log
+
+`bun scripts/test-placement-report.ts <runs.jsonl>` SHALL group the runs of the last N hours that lasted longer than the threshold by the machine name written in the log, busiest first, skipping malformed lines. It SHALL only read, and SHALL NOT know any machine name in advance.
+
+MISURA: `bun test server/services/test-placement-report.test.ts` green.
+
+#### Scenario: short, old and torn records
+- **GIVEN** a log with runs on two machines, one too short, one too old and a torn last line
+- **THEN** only the runs inside the window and above the threshold SHALL be counted
