@@ -2,7 +2,13 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
-## 2.5.86 — 2026-12-09
+## 2.5.87 — 2026-12-09
+
+### Correzioni
+- **mobile** · header di una misura sola e dello stesso colore della safe area, fila in basso a un passo dai bordi
+- **mobile** · commenti in inglese e niente px grezzi nella fila
+
+## 2.5.86 — 2026-12-08
 
 ### Correzioni
 - **mobile** · una chat di progetto si apre anche con la board davanti, badge della campanella intero
