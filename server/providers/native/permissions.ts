@@ -31,6 +31,8 @@
  */
 
 import { killGuardReason } from "./kill-guard";
+import { evaluateBranchChange } from "../../lib/live-checkout-branch-guard";
+import { spawnSync } from "node:child_process";
 import { isAbsolute, relative, resolve } from "path";
 import { tmpdir } from "os";
 import type { AutonomyLevel } from "../../../shared/types";
@@ -53,7 +55,26 @@ export type TurnScope = {
   createdPaths?: ReadonlySet<string>;
   /** The `bash` call's own cwd, to resolve a relative `rm` target against. */
   cwd?: string;
+  /**
+   * The checkout the production server runs from. A `bash` that would move its
+   * HEAD is refused at every level: on 09/12 native turns ran `git checkout
+   * topics/<card>` there and the server restarted on unmerged code.
+   */
+  productionRoot?: string;
 };
+
+/** The production checkout: the main working tree this server's own source sits in. */
+export const PRODUCTION_CHECKOUT_ROOT: string | undefined = (() => {
+  const r = spawnSync("git", ["-C", import.meta.dir, "rev-parse", "--show-toplevel"], { encoding: "utf-8" });
+  return r.status === 0 ? r.stdout.trim() : undefined;
+})();
+
+function liveCheckoutRefusal(command: string, cwd: string, productionRoot: string): string | null {
+  return evaluateBranchChange({ command, cwd, onlyRoot: productionRoot }, (dir, args) => {
+    const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf-8", timeout: 5000 });
+    return r.status === 0 ? r.stdout : null;
+  });
+}
 
 /** `/tmp/topics-turn-<id>`, one per call to `runAgentTurn`. */
 export function turnTempDir(turnId: string): string {
@@ -235,6 +256,10 @@ export function decide(
   if (tool === "bash") {
     const killReason = killGuardReason(String(input.command ?? ""));
     if (killReason) return { allow: false, reason: killReason };
+    if (scope?.productionRoot && scope.cwd) {
+      const liveReason = liveCheckoutRefusal(String(input.command ?? ""), scope.cwd, scope.productionRoot);
+      if (liveReason) return { allow: false, reason: `${liveReason} (${scope.productionRoot} is the checkout the Topics server runs from.)` };
+    }
   }
 
   if (level === "yolo") return { allow: true };
