@@ -25,6 +25,8 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - MOBILE-CHROME-08, aria sopra e sotto la fila
 - push-guard: riconosciuto il formato vero dell'output (intestazione e righe sha file:riga)
 - push-guard: marcatore allow-italian sul commento che cita il testo del guard
+- Refuse human asks that request leave to restart Topics
+- Test the restart ask refusal words
 
 ## 2.5.87 — 2026-12-09
 
@@ -92,6 +94,8 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - topics/helpful-amber (card 71910df1) (#2607)
 - topics/lacquered-zircon (card 80296b19) (#2603)
 - Test istanza: la regola temp-hygiene è per macchina, non viaggia nel cambio primario
+- il pavimento di disco o di RAM è un problema per macchina, non una card per ogni card ferma
+- il test del tetto giornaliero torna a coprire la causa resources, con quattro cause diverse
 - node-disk-guard: tieni le revisioni Playwright chieste dai pacchetti (#2658)
 - Governatore CI: sveglia il runner che ha un job in coda su GitHub (#2661)
 
