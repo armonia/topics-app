@@ -497,11 +497,7 @@ export class AiBridgeClient {
       // arrives, must not answer this one.
       const rid = ++this.ridSeq;
       onAttempt?.(rid);
-      // An attach's cap does not grow to its silence window: the tests of the late ack scale the cap
-      // down and keep a silence window a loaded runner cannot reach. With both at 300 ms, a daemon
-      // starved for 300 ms read as dead, its socket was dropped with every late ack on it, and the
-      // re-adopted turn closed cut (CI job 148671788808). In production the cap (90 s) is above every
-      // silence window, so nothing changes there.
+      // An attach's cap never grows to its silence window (CI 148671788808, see the commit).
       const w = this.arm(rid, pred, timeoutMs, what, (frame as { type?: string }).type === "attach" ? MAX_ACK_WAIT_MS : undefined);
       if (!this.send({ ...frame, rid })) {
         w.cancel(new BridgeConnectionLost(`ai-bridge: ${what} non è partito (socket caduto)`));
