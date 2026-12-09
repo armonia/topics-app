@@ -30,6 +30,13 @@ const CONTROL = clsx(
 const BORDER_OK = 'border-app-border-input hover:border-black/20 dark:hover:border-white/20';
 const BORDER_ERROR = 'border-rose-500/70 dark:border-rose-400/70';
 
+/**
+ * A text control with no box: no hairline, no fill, no ring. For a field that
+ * is already the whole surface it sits in (the command palette's header), where
+ * a box inside the box would be drawn twice.
+ */
+const BARE = 'w-full min-w-0 border-0 bg-transparent p-0 text-body-lg text-app-text placeholder:text-app-placeholder outline-none';
+
 /** Label above, hint or error below: the frame every text control shares. */
 function FieldFrame({ id, label, hint, error, hintId, className, children }: {
   id: string;
@@ -59,7 +66,7 @@ function FieldFrame({ id, label, hint, error, hintId, className, children }: {
 /** A one-line text field, optionally with a glyph inside on the left. */
 export function TextField({
   label, value, onChange, placeholder, type = 'text', icon: Icon, hint, error, disabled, title, autoFocus, onEnter,
-  size = 'md', className, name, lang, onBlur, ariaLabel, testId, inputRef, onKeyDown: onKeyDownProp,
+  size = 'md', className, name, lang, onBlur, ariaLabel, testId, inputRef, onKeyDown: onKeyDownProp, bare,
 }: {
   label?: string;
   value: string;
@@ -89,6 +96,8 @@ export function TextField({
   /** Accessible name when there is no visible `label`. */
   ariaLabel?: string;
   testId?: string;
+  /** No box at all (see `BARE`): the surface around the field is its frame. */
+  bare?: boolean;
 }) {
   const id = useId();
   const hintId = `${id}-hint`;
@@ -150,7 +159,7 @@ export function TextField({
           aria-invalid={error ? true : undefined}
           aria-describedby={error || hint ? hintId : undefined}
           aria-label={label ? undefined : ariaLabel ?? placeholder ?? title}
-          className={clsx(CONTROL, CONTROL_SIZE[size], error ? BORDER_ERROR : BORDER_OK, Icon && (size === 'sm' ? 'pl-6' : size === 'lg' ? 'pl-10' : 'pl-8'), type === 'number' && 'tabular-nums')}
+          className={bare ? BARE : clsx(CONTROL, CONTROL_SIZE[size], error ? BORDER_ERROR : BORDER_OK, Icon && (size === 'sm' ? 'pl-6' : size === 'lg' ? 'pl-10' : 'pl-8'), type === 'number' && 'tabular-nums')}
         />
       </span>
     </FieldFrame>

@@ -737,10 +737,13 @@ export function CommandPalette({
           )}
           {/* The design system's search field, the same as every other
               search of the app; on a phone the finger size (44 tall, 16px
-              text so iOS does not zoom on focus). */}
+              text so iOS does not zoom on focus). On the desktop the header is
+              the box, so the field is bare, and plain text: WebKit's native
+              clear cross would sit next to the ESC hint. */}
           <TextField
             inputRef={inputRef}
-            type="search"
+            type={isMobile ? 'search' : 'text'}
+            bare={!isMobile}
             icon={isMobile ? Search : undefined}
             size={isMobile ? 'lg' : 'md'}
             value={query}
@@ -749,7 +752,7 @@ export function CommandPalette({
             ariaLabel={t('palette.search')}
             testId="command-palette-input"
             placeholder={scope === 'projects' ? t('palette.searchProjects') : scope === 'history' ? t('palette.searchHistory') : projectPath ? t('palette.searchWithFiles') : t('palette.search')}
-            className={isMobile ? 'flex-1' : 'flex-1 [&_input]:border-transparent [&_input]:bg-transparent [&_input]:px-0 [&_input]:text-body-lg'}
+            className="flex-1"
           />
           {/* Il suggerimento del tasto vale per chi ha un tasto. Su un telefono
               e' inchiostro che dice come uscire da una porta che non c'e'. */}
