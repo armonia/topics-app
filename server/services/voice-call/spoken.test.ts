@@ -1,3 +1,7 @@
+/**
+ * What the caller hears: thought never spoken, no doubles.
+ * @covers CALL-04
+ */
 import { describe, expect, test } from "bun:test";
 import { ackFits, spokenText } from "./call-rules";
 

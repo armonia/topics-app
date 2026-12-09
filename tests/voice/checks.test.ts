@@ -1,3 +1,7 @@
+/**
+ * The bench checks on the spoken words.
+ * @covers CALL-04
+ */
 import { describe, expect, test } from "bun:test";
 import { addedWords, contradiction, repeatedChunk, thoughtLeak } from "./checks";
 
