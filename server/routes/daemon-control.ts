@@ -14,10 +14,17 @@ import type { WSData } from "../types";
 import type { AfterHttp } from "../boot/scope";
 import { late } from "../boot/late";
 import { probeLiveCheckout } from "../lib/live-checkout-probe";
+import { installLiveCheckoutHook, runGit } from "../lib/live-checkout-hook";
 
 export function createDaemonControl(scope: Pick<AfterHttp, "BOOT_COMMIT" | "rootDir" | "abortHeadlessTurn" | "attesaQuiescenza" | "bundleProbe" | "ctx" | "dispatcherSvc" | "scheduleEngine" | "taskDispatcher" | "timingSafeEqualStr" | "waitForDispatcherQuiescent" | "whatIsStillWorking" | "worktreeGc">) {
   const { rootDir, BOOT_COMMIT, abortHeadlessTurn, attesaQuiescenza, bundleProbe, ctx, dispatcherSvc, scheduleEngine, taskDispatcher, timingSafeEqualStr, waitForDispatcherQuiescent, whatIsStillWorking, worktreeGc } = scope;
   // Boot-time alarm: the live checkout must sit on main (see live-checkout-probe).
+  // And git itself refuses to leave it: the hook is (re)installed at every boot.
+  try {
+    installLiveCheckoutHook(rootDir, runGit);
+  } catch (err) {
+    console.warn("[live-checkout] could not install the main-only hook:", err);
+  }
   void probeLiveCheckout(rootDir).then((s) => {
     if (!s.ok) console.warn(`[live-checkout] the server runs from a checkout on "${s.branch}", not ${s.expected}: its code may be unreviewed`);
   });
