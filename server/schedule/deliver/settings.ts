@@ -7,12 +7,19 @@
  *     "adapter": { "argv": ["/abs/send", "--to", "{chat}"], "env": { "TOKEN_FILE": "/abs/x" } },
  *     "owner":   { "channel": "...", "chat": "...", "thread": "" },
  *     "quietHours": { "from": "22:00", "to": "08:00", "tz": "Europe/Rome" },
- *     "agentJobs": "ask"
+ *     "agentJobs": "ask",
+ *     "digest":  { "hours": [9, 14, 19], "maxDecisions": 5, "maxLines": 28, "tz": "" }
  *   }
  *
  * With no `adapter`, the environment variable `TOPICS_OWNER_ALERT_COMMAND` (a
  * JSON argv, shared with the project-quota alert) is used. With neither, nothing
  * leaves the app and the outcome stays in Topics.
+ *
+ * `digest` turns on the decision digest (`server/digest/`): a numbered summary of
+ * what waits for the owner, sent to the owner destination at the local `hours`
+ * (0 to 23, in `digest.tz`, else the quiet-hours zone, else the device's). No hours = no digest.
+ * `maxDecisions` (default 5) is how many questions are shown with their options,
+ * `maxLines` (default 28) caps the whole text.
  */
 import { deviceTimeZone } from "../../lib/device-time-zone";
 
@@ -20,12 +27,15 @@ export interface AdapterConfig { argv: string[]; env: Record<string, string> }
 export interface Destination { channel: string; chat: string; thread: string }
 export interface QuietHours { from: string; to: string; tz: string | null }
 export type AgentJobMode = "ask" | "auto";
+export interface DigestSettings { hours: number[]; maxDecisions: number; maxLines: number; tz: string | null }
 
 export interface DeliverySettings {
   adapter: AdapterConfig | null;
   owner: Destination | null;
   quietHours: QuietHours | null;
   agentJobs: AgentJobMode;
+  /** The decision digest; null = off. */
+  digest: DigestSettings | null;
 }
 
 export const OWNER_ALERT_ENV = "TOPICS_OWNER_ALERT_COMMAND";
@@ -53,6 +63,19 @@ function adapterOf(value: unknown): AdapterConfig | null {
   return { argv: argv as string[], env: clean };
 }
 
+const boundedInt = (value: unknown, min: number, max: number, fallback: number) =>
+  typeof value === "number" && Number.isInteger(value) && value >= min && value <= max ? value : fallback;
+
+/** Hours that are not whole numbers between 0 and 23 are dropped; none left = the digest is off. */
+function digestOf(value: unknown): DigestSettings | null {
+  if (!value || typeof value !== "object") return null;
+  const { hours, maxDecisions, maxLines, tz } = value as { hours?: unknown; maxDecisions?: unknown; maxLines?: unknown; tz?: unknown };
+  const clean = Array.isArray(hours) ? [...new Set(hours.filter((h): h is number => Number.isInteger(h) && h >= 0 && h <= 23))].sort((a, b) => a - b) : [];
+  if (!clean.length) return null;
+  const zone = text(tz);
+  return { hours: clean, maxDecisions: boundedInt(maxDecisions, 1, 20, 5), maxLines: boundedInt(maxLines, 8, 200, 28), tz: zone && zoneIsValid(zone) ? zone : null };
+}
+
 /** The fallback variable holds a JSON argv. Anything else is read as no adapter, never as a shell line. */
 function adapterFromEnv(env: Record<string, string | undefined>): AdapterConfig | null {
   const raw = env[OWNER_ALERT_ENV]?.trim();
@@ -74,6 +97,7 @@ export function parseDeliverySettings(raw: string | null | undefined, env: Recor
     owner: owner && typeof owner === "object" ? { channel: text(owner.channel), chat: text(owner.chat), thread: text(owner.thread) } : fromEnv ? NO_DESTINATION : null,
     quietHours: quiet && CLOCK.test(text(quiet.from)) && CLOCK.test(text(quiet.to)) && (!zone || zoneIsValid(zone)) ? { from: text(quiet.from), to: text(quiet.to), tz: zone || null } : null,
     agentJobs: value.agentJobs === "auto" ? "auto" : "ask",
+    digest: digestOf(value.digest),
   };
 }
 
