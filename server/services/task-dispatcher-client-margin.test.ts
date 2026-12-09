@@ -187,7 +187,7 @@ describe("freno quota per le chat dei clienti", () => {
   it("cliente e' solo chi il hub marca client: true; la priorita' alta non basta, una chat CLIENT_A viva ferma le card interne", async () => {
     const projects = parseHubBudgets({ projects: {
       quadra: { priority: "alta", match: ["quadra"] },
-      client-a: { client: true, match: ["client-a-defense"] },
+      clientA: { client: true, match: ["client-a-defense"] },
     } }, null);
     expect(projects.find((p) => p.name === "quadra")?.client).toBeUndefined();
     setHubBudgetSnapshotForTests(projects);
