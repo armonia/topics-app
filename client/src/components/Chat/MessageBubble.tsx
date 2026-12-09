@@ -667,7 +667,14 @@ export const MessageBubble = memo(function MessageBubble({
               // The loader inside has 8px padding above and below (27px tall); this
               // box keeps the finished row's 14px footprint and lets it overflow,
               // so the end of the turn moves nothing (chat-scroll-at-rest).
-              className="text-mini mt-0.5 h-3.5 flex items-start whitespace-nowrap justify-start"
+              // Parked on a question, the closing strip (tokens, cache, cost)
+              // joins this row and on a phone it wraps onto more lines: inside
+              // a 14px box those lines spilled over the goal bar below. On
+              // narrow screens the waiting row grows with its content instead;
+              // desktop keeps the fixed box, where the strip fits on one line.
+              className={`text-mini mt-0.5 h-3.5 flex items-start whitespace-nowrap justify-start${
+                awaitingInput ? ' max-sm:h-auto max-sm:min-h-3.5 max-sm:flex-wrap max-sm:whitespace-normal' : ''
+              }`}
             >
               <TurnActivityIndicator
                 since={Date.parse(msg.timestamp)}
