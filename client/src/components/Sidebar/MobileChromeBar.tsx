@@ -283,12 +283,12 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
       style={{
         zIndex: 60,
         // ONE STEP FROM THE EDGE, the same as between the buttons (asked on
-        // 08/12: «i tasti non si distanziano dal bordo della stessa distanza
-        // che c'è fra di loro»). In landscape the notch band wins when wider.
+        // 08/12: the edge gap must equal the gap between buttons). In
+        // landscape the notch band wins when wider.
         // The arc reads the real boxes (`misura`), so the outer corner stays
         // concentric with the glass at this inset too.
-        paddingLeft: `max(var(--sal, 0px), ${PASSO}px)`,
-        paddingRight: `max(var(--sar, 0px), ${PASSO}px)`,
+        paddingLeft: `max(var(--sal), ${PASSO}px)`,
+        paddingRight: `max(var(--sar), ${PASSO}px)`,
         paddingTop: SOPRA,
         gap: `${PASSO}px`,
         height: `${Math.round(SOPRA + buttonHeight)}px`,

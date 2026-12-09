@@ -167,8 +167,8 @@ export function SidebarHeader({
             isMobile ? 'mobile-top-veil pointer-events-none absolute inset-x-0 z-10' : ''
           }`} data-window-chrome={windowChrome} {...DRAG_REGION}
           // ONE SIZE: 44, exactly its buttons, at rest and while scrolling.
-          // It used to grow to 56 once the list moved (A1); asked on 08/12
-          // «l'header cambia dimensione quando scrollo, e non dovrebbe». The
+          // It used to grow to 56 once the list moved (A1); on 08/12 Attilio
+          // asked that the header keep its size while scrolling. The
           // list starts one step under it (`--sidebar-scroll-top`, AppSidebar).
           style={{
             paddingRight: ROW_INSET,
