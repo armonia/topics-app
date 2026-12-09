@@ -6,7 +6,7 @@
  * @covers LEAK-01
  */
 import { describe, test, expect } from 'bun:test';
-import { DetachedTracker } from './detachedCensus';
+import { DetachedTracker, detachedLabel } from './detachedCensus';
 import { samplingPlan } from './devHeapProbe';
 
 function fakeNode(elements: number, connected = false): { isConnected: boolean; getElementsByTagName: () => { length: number } } {
@@ -69,5 +69,65 @@ describe('samplingPlan', () => {
 
   test('a run longer than a day is capped at a day', () => {
     expect(samplingPlan(100_000).samples).toBe(289);
+  });
+});
+
+/** An element with the slice `detachedLabel` reads; `closest` and `querySelector` only know `[data-testid]`. */
+interface FakeElement {
+  tagName: string;
+  id: string;
+  parent: FakeElement | null;
+  children: FakeElement[];
+  getAttribute(name: string): string | null;
+  getAttributeNames(): string[];
+  closest(selector: string): FakeElement | null;
+  querySelector(selector: string): FakeElement | null;
+}
+
+function fakeElement(tag: string, attrs: Record<string, string> = {}, children: FakeElement[] = [], id = ''): FakeElement {
+  const self: FakeElement = {
+    tagName: tag.toUpperCase(),
+    id,
+    parent: null,
+    children,
+    getAttribute: (name) => attrs[name] ?? null,
+    getAttributeNames: () => Object.keys(attrs),
+    closest: () => {
+      for (let at: FakeElement | null = self; at; at = at.parent) if (at.getAttribute('data-testid')) return at;
+      return null;
+    },
+    querySelector: () => {
+      for (const child of self.children) {
+        if (child.getAttribute('data-testid')) return child;
+        const nested = child.querySelector('[data-testid]');
+        if (nested) return nested;
+      }
+      return null;
+    },
+  };
+  for (const child of children) child.parent = self;
+  return self;
+}
+
+const asNode = (el: FakeElement) => el as unknown as Element;
+
+describe('detachedLabel', () => {
+  test('a subtree with no test id names the first one inside it, and the parent names itself', () => {
+    const body = fakeElement('body');
+    const removed = fakeElement('div', {}, [fakeElement('section', {}, [fakeElement('div', { 'data-testid': 'chat-message-list' })])]);
+    expect(detachedLabel(asNode(body), asNode(removed))).toBe('?body>div{chat-message-list}');
+    expect(detachedLabel(asNode(fakeElement('div', {}, [], 'root')), asNode(removed))).toBe('?div#root>div{chat-message-list}');
+  });
+
+  test('a copy made for a flight or an exit is named by its marker', () => {
+    const ghost = fakeElement('div', { 'data-card-ghost': '' });
+    expect(detachedLabel(asNode(fakeElement('body')), asNode(ghost))).toBe('?body>div[data-card-ghost]');
+  });
+
+  test('the owner above and the own test id still win', () => {
+    const list = fakeElement('div', { 'data-testid': 'virtuoso-item-list' }, [fakeElement('div')]);
+    const row = fakeElement('div', { 'data-index': '3' }, [fakeElement('div', { 'data-testid': 'chat-message' })]);
+    expect(detachedLabel(asNode(list.children[0]), asNode(row))).toBe('virtuoso-item-list>div{chat-message}[data-index]');
+    expect(detachedLabel(asNode(list), asNode(fakeElement('div', { 'data-testid': 'tool-group-row' })))).toBe('virtuoso-item-list>tool-group-row');
   });
 });
