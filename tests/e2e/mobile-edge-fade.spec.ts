@@ -1,7 +1,7 @@
 /**
  * THE PHONE'S EDGES: the title wraps, the content fades under the chrome.
  *
- *  MOBILE-CHROME-13  a long chat name takes two lines inside the row (never
+ *  MOBILE-CHROME-14  a long chat name takes two lines inside the row (never
  *                    more, never taller than the row), the transcript carries
  *                    an eased gradient mask that is transparent at its top,
  *                    and the pane's row paints no slab.
@@ -9,12 +9,13 @@
  * Reference: the Claude iOS app, whose header and composer float as pills over
  * a transcript that fades under them.
  *
- * @covers MOBILE-CHROME-13
+ * @covers MOBILE-CHROME-14
  */
 import { test, expect } from "@playwright/test";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
+import { CHROME_BAR_H } from "../../client/src/lib/selectionStyles";
 
 hermetic(test);
 
@@ -33,7 +34,7 @@ test.afterAll(async ({ request }) => {
   if (topicId) await deleteTopic(request, topicId);
 });
 
-test("MOBILE-CHROME-13 — titolo su due righe e sfumatura sotto il chrome", async ({ page }) => {
+test("MOBILE-CHROME-14 — titolo su due righe e sfumatura sotto il chrome", async ({ page }) => {
   await page.goto(`${E2E_BASE}topic/${topicId}`);
   const title = page.locator('[data-testid="mobile-pane-title-text"]');
   await expect(title).toHaveText(LONG_NAME);
@@ -53,6 +54,8 @@ test("MOBILE-CHROME-13 — titolo su due righe e sfumatura sotto il chrome", asy
   // Two lines, not one truncated and not three.
   expect(Math.round(m.h / m.lh)).toBe(2);
   expect(String(m.clamp)).toBe("2");
+  // The row keeps its height: two lines fit inside it, they never push it.
+  expect(m.barH).toBe(CHROME_BAR_H);
   expect(m.h).toBeLessThanOrEqual(m.barH);
   // No slab behind the row: the mask below keeps the title legible.
   expect(m.barBg).toMatch(/transparent|rgba\(0, 0, 0, 0\)/);
@@ -68,4 +71,29 @@ test("MOBILE-CHROME-13 — titolo su due righe e sfumatura sotto il chrome", asy
   expect(mask.startsWith("linear-gradient(rgba(0, 0, 0, 0)") || mask.includes("transparent")).toBe(true);
 
   await page.screenshot({ path: "test-results/mobile-edge-fade.png", clip: { x: 0, y: 0, width: 402, height: 240 } });
+});
+
+test("MOBILE-CHROME-14 — sul desktop la tab-titolo va a capo senza crescere", async ({ browser }) => {
+  const ctx = await browser.newContext({ baseURL: E2E_BASE, viewport: { width: 1440, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    await page.goto(`${E2E_BASE}topic/${topicId}`);
+    await expect(page.getByTestId("cell-title-tab")).toBeVisible({ timeout: 15_000 });
+    const m = await page.getByTestId("cell-title-tab").evaluate((root) => {
+      const label = [...root.querySelectorAll<HTMLElement>("*")].find((e) => getComputedStyle(e).webkitLineClamp === "2");
+      const card = label?.closest<HTMLElement>(".edge-lit");
+      return {
+        found: !!label,
+        lines: label ? Math.round(label.getBoundingClientRect().height / parseFloat(getComputedStyle(label).lineHeight)) : 0,
+        cardH: card ? Math.round(card.getBoundingClientRect().height) : 0,
+      };
+    });
+    expect(m.found, "the title tab's label wraps (line-clamp 2)").toBe(true);
+    expect(m.lines).toBeGreaterThanOrEqual(1);
+    expect(m.lines).toBeLessThanOrEqual(2);
+    // TAB_BUTTON_H on the desktop: the tab does not grow with its label.
+    expect(m.cardH).toBe(34);
+  } finally {
+    await ctx.close();
+  }
 });
