@@ -61,12 +61,15 @@ async function overflow(page: Page) {
 }
 
 async function expectNoSideScroll(page: Page, view: string): Promise<void> {
-  // Let lazy panes and measurements settle before reading the width.
-  await page.waitForTimeout(400);
-  const o = await overflow(page);
-  expect(o.scrollWidth, `${view}: the page is wider than the glass`).toBeLessThanOrEqual(o.width);
-  expect(o.bodyScrollWidth, `${view}: the body is wider than the glass`).toBeLessThanOrEqual(o.width);
-  expect(o.culprits, `${view}: a scroller is wider than the glass`).toEqual([]);
+  // Polled, not slept: lazy panes settle at their own pace, and the reading
+  // that counts is the one after they have.
+  await expect
+    .poll(async () => {
+      const o = await overflow(page);
+      const fits = o.scrollWidth <= o.width && o.bodyScrollWidth <= o.width && o.culprits.length === 0;
+      return fits ? "fits" : JSON.stringify(o);
+    }, { message: `${view}: the page must not be wider than the glass` })
+    .toBe("fits");
 }
 
 for (const width of WIDTHS) {

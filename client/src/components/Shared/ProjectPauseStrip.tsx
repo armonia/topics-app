@@ -5,13 +5,14 @@
  * the strip in every window at once, this one included.
  */
 import { useState } from 'react';
-import { PauseCircle } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { answerProjectPause, useProjectPause } from '../../hooks/useProjectPause';
 import { boardIdForPath } from '../../lib/board';
 import { CHAT_STRIP } from '../../lib/chatStripStyles';
 import { Button } from '../../ui/primitives/Button';
-import { NOTICE_TEXT } from '../../ui/primitives/notice';
+import { NOTICE_ICON, NOTICE_TEXT } from '../../ui/primitives/notice';
+
+const WarnIcon = NOTICE_ICON.warn;
 
 /** The shares of the day's quota "Allunga" offers as the project's new part. */
 const EXTEND_CHOICES = [20, 30, 40, 60, 100];
@@ -45,7 +46,7 @@ export function ProjectPauseStrip({ projectPath, surface }: { projectPath?: stri
       className={`${CHAT_STRIP} flex shrink-0 flex-col gap-2 border border-amber-300 bg-amber-50 px-3 py-2.5 dark:border-amber-800/40 dark:bg-amber-900/20`}
     >
       <div className="flex min-w-0 items-start gap-2">
-        <PauseCircle size={16} className={`mt-0.5 shrink-0 ${NOTICE_TEXT.warn}`} aria-hidden />
+        <WarnIcon size={16} className={`mt-0.5 shrink-0 ${NOTICE_TEXT.warn}`} aria-hidden />
         <div className="min-w-0 flex-1 space-y-0.5 break-words">
           <div className="text-compact font-medium text-app-text">
             {tr(held ? 'projectPause.title.hold' : 'projectPause.title.limit')}
