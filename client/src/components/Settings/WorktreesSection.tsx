@@ -47,6 +47,7 @@ export function WorktreesSection() {
   const t = useT();
   const [settings, setSettings] = useState<AppBehaviorSettings | null>(null);
   const [root, setRoot] = useState('');
+  const [phrases, setPhrases] = useState('');
   const [error, setError] = useState<string | null>(null);
   const alive = useRef(true);
 
@@ -56,6 +57,7 @@ export function WorktreesSection() {
       if (!alive.current) return;
       setSettings(s);
       setRoot(s.worktreeRoot ?? '');
+      setPhrases(s.finishedSessionPhrases ?? '');
     }).catch(() => {});
     return () => { alive.current = false; };
   }, []);
@@ -64,7 +66,7 @@ export function WorktreesSection() {
     setError(null);
     try {
       const next = await appSettingsApi.update(body);
-      if (alive.current) { setSettings(next); setRoot(next.worktreeRoot ?? ''); }
+      if (alive.current) { setSettings(next); setRoot(next.worktreeRoot ?? ''); setPhrases(next.finishedSessionPhrases ?? ''); }
       return true;
     } catch (err) {
       const code = 'worktreeRoot' in body ? rootRefusalCode(err) : null;
@@ -176,6 +178,21 @@ export function WorktreesSection() {
             ...TASK_MODEL_CHOICES.map((m) => ({ value: m, label: m[0].toUpperCase() + m.slice(1) })),
           ]}
           onChange={(v) => { void patch({ taskSubagentModel: v === PROFILE_DECIDES ? null : v }); }}
+        />
+      </div>
+
+      <div className="space-y-1 border-t border-app-border pt-3">
+        <label className="block text-compact text-app-text" htmlFor="finished-phrases">{t('worktrees.finished')}</label>
+        <p className="text-mini leading-relaxed text-app-text-muted">{t('worktrees.finished.hint')}</p>
+        <textarea
+          id="finished-phrases"
+          data-testid="finished-session-phrases"
+          rows={3}
+          spellCheck={false}
+          value={phrases}
+          onChange={(e) => setPhrases(e.target.value)}
+          onBlur={() => { if (phrases.trim() !== (settings?.finishedSessionPhrases ?? '').trim()) void patch({ finishedSessionPhrases: phrases.trim() || null }); }}
+          className="w-full rounded-md border border-app-border bg-app-bg px-2.5 py-1.5 text-compact text-app-text focus:border-primary focus:outline-none"
         />
       </div>
 
