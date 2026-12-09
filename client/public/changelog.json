@@ -1,5 +1,213 @@
 [
   {
+    "version": "2.5.90",
+    "date": "2026-12-09",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "angoli della fila concentrici al vero raggio dell'iPhone, tasti del titolo interi, compositore appoggiato alla fila",
+          "en": "",
+          "scope": "mobile",
+          "breaking": false
+        },
+        {
+          "it": "375x812 torna alla stima, è anche un Pro con lo zoom dello schermo",
+          "en": "",
+          "scope": "mobile",
+          "breaking": false
+        },
+        {
+          "it": "la riga in attesa cresce col contenuto a ogni larghezza, non sotto un breakpoint",
+          "en": "",
+          "scope": "chat",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "i test di handoff tolgono le cartelle lasciate da giri uccisi",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Scioglie il ciclo di import provider-hold -> quota-readings -> quota-sampler -> usage-window: l'account attivo della quota passa in un modulo foglia",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/weathered-leopard (card 97539916) (#2737)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/needful-village (card 5ac3de11) (#2731)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "i progetti non aperti seguono il server anche su questo device",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/stormy-vessel (card 5f0656b0) (#2707)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/plush-strand (card e22dffa9) (#2708)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Chat sul telefono: il conto del turno in attesa non copre più l'obiettivo",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Chat sul telefono: prova visiva del conto in attesa a 375/768/1440/3440",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "la finestra finta dei test del canale di progetto vive in un helper solo",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Le attese osservate da un comando non tengono un modello acceso: il giro parte solo al cambio di stato (#2704)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "il compositore sulla fila si misura su una chat in primo piano",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "Un solo instradatore per i frame ui-state di schede di progetto e tombstone",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test del mirror indipendente dall'ordine dei file nel processo bun",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "touched: i flag del comando offload vengono dalla configurazione (OFFLOAD_ARGS), non dal codice",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Test del mirror senza nomi di macchina",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "commenti in inglese",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "la chat del compositore ha un messaggio, vuota lo centra",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "Battito proprietario: salta il messaggio del canale principale già risposto in un thread (card 38a463d0) (#2756)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "le run usano il nodo permanente anche quando i suoi runner sono occupati o in pausa",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "touched: il default del comando offload riporta l'etichetta --cosa; OFFLOAD_ARGS documentato nel README",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Card su una macchina muta da più di 15 minuti: passa da sola a una macchina libera che la regge (#2758)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/supple-pillar (card 2a344f13) (#2702)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "aggiorna durate shard dal nightly del 2026-12-09 [skip ci]",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "i job leggeri vanno dove la coda è più corta, e le PR in rilascio hanno una corsia loro (#2807)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "aspetta che il gruppo sparisca invece di campionarlo una volta",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.89",
+    "date": "2026-12-09",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Test del check giornaliero: istanti costruiti nel fuso che il servizio legge, non in quello del processo",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test freno quota: id e nomi finti al posto di quelli reali",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Job footprint app con soglie di intervallo: rosso se una cifra esce dal README",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test footprint: dichiara @covers",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.88",
     "date": "2026-12-09",
     "sections": {
@@ -75,6 +283,11 @@
           "breaking": false
         },
         {
+          "it": "Freno quota: margine per le chat dei clienti, riconosciute dalla mappa stabile del bridge e dal client del hub",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "topics/wavy-crown (card ee28bd6e) (#2675)",
           "en": "",
           "scope": null,
@@ -85,6 +298,11 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Freno quota: sopra il 70% passano le card con priorita' 1 o piu'",
+          "en": "",
+          "scope": null
         },
         {
           "it": "Push rifiutato dal push-guard: la card torna all'agente con l'elenco, il secondo rifiuto la ferma",
@@ -109,9 +327,25 @@
           "scope": null
         },
         {
+          "it": "Test freno quota: nomi neutri",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "push-guard: marcatore allow-italian sul commento che cita il testo del guard",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "Test freno quota: chiavi valide",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "phone project window is chromeless since #2679, read its panes off data-project-panes",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
         },
         {
           "it": "Refuse human asks that request leave to restart Topics",
@@ -120,6 +354,21 @@
         },
         {
           "it": "Test the restart ask refusal words",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Pre-review gates: zone check on before/after and feedback checklist",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Feedback gate: tags only in kickoff, update tests that deliver with human comments",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Freno quota: soglia priorita' 3, il turno di una card non e' una chat cliente viva",
           "en": "",
           "scope": null
         }

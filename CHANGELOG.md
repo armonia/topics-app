@@ -2,6 +2,49 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.90 — 2026-12-09
+
+### Correzioni
+- **mobile** · angoli della fila concentrici al vero raggio dell'iPhone, tasti del titolo interi, compositore appoggiato alla fila
+- **mobile** · 375x812 torna alla stima, è anche un Pro con lo zoom dello schermo
+- **chat** · la riga in attesa cresce col contenuto a ogni larghezza, non sotto un breakpoint
+
+### Sotto il cofano
+- i test di handoff tolgono le cartelle lasciate da giri uccisi
+- Scioglie il ciclo di import provider-hold -> quota-readings -> quota-sampler -> usage-window: l'account attivo della quota passa in un modulo foglia
+- topics/weathered-leopard (card 97539916) (#2737)
+- topics/needful-village (card 5ac3de11) (#2731)
+- i progetti non aperti seguono il server anche su questo device
+- topics/stormy-vessel (card 5f0656b0) (#2707)
+- topics/plush-strand (card e22dffa9) (#2708)
+- Chat sul telefono: il conto del turno in attesa non copre più l'obiettivo
+- Chat sul telefono: prova visiva del conto in attesa a 375/768/1440/3440
+- la finestra finta dei test del canale di progetto vive in un helper solo
+- Le attese osservate da un comando non tengono un modello acceso: il giro parte solo al cambio di stato (#2704)
+- **e2e** · il compositore sulla fila si misura su una chat in primo piano
+- Un solo instradatore per i frame ui-state di schede di progetto e tombstone
+- Test del mirror indipendente dall'ordine dei file nel processo bun
+- touched: i flag del comando offload vengono dalla configurazione (OFFLOAD_ARGS), non dal codice
+- Test del mirror senza nomi di macchina
+- **e2e** · commenti in inglese
+- **e2e** · la chat del compositore ha un messaggio, vuota lo centra
+- Battito proprietario: salta il messaggio del canale principale già risposto in un thread (card 38a463d0) (#2756)
+- le run usano il nodo permanente anche quando i suoi runner sono occupati o in pausa
+- touched: il default del comando offload riporta l'etichetta --cosa; OFFLOAD_ARGS documentato nel README
+- Card su una macchina muta da più di 15 minuti: passa da sola a una macchina libera che la regge (#2758)
+- topics/supple-pillar (card 2a344f13) (#2702)
+- **e2e** · aggiorna durate shard dal nightly del 2026-12-09 [skip ci]
+- i job leggeri vanno dove la coda è più corta, e le PR in rilascio hanno una corsia loro (#2807)
+- aspetta che il gruppo sparisca invece di campionarlo una volta
+
+## 2.5.89 — 2026-12-09
+
+### Sotto il cofano
+- Test del check giornaliero: istanti costruiti nel fuso che il servizio legge, non in quello del processo
+- Test freno quota: id e nomi finti al posto di quelli reali
+- Job footprint app con soglie di intervallo: rosso se una cifra esce dal README
+- Test footprint: dichiara @covers
+
 ## 2.5.88 — 2026-12-09
 
 ### Correzioni
@@ -18,15 +61,23 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - merge-unit-junit è un entry point del workflow, non un punto cieco
 - il progetto rimappato dal server si chiude anche sui client
 - **goal** · una lista sola di comandi, glifi sul desktop e righe a misura di dito sul telefono
+- Freno quota: margine per le chat dei clienti, riconosciute dalla mappa stabile del bridge e dal client del hub
 - topics/wavy-crown (card ee28bd6e) (#2675)
 - topics/gratis-leopard (card 7bff966b) (#2683)
+- Freno quota: sopra il 70% passano le card con priorita' 1 o piu'
 - Push rifiutato dal push-guard: la card torna all'agente con l'elenco, il secondo rifiuto la ferma
 - allinea i test del telefono alla finestra progetto senza tabbar e alla fila a un passo dal fondo (#2679)
 - MOBILE-CHROME-08, aria sopra e sotto la fila
 - push-guard: riconosciuto il formato vero dell'output (intestazione e righe sha file:riga)
+- Test freno quota: nomi neutri
 - push-guard: marcatore allow-italian sul commento che cita il testo del guard
+- Test freno quota: chiavi valide
+- **e2e** · phone project window is chromeless since #2679, read its panes off data-project-panes
 - Refuse human asks that request leave to restart Topics
 - Test the restart ask refusal words
+- Pre-review gates: zone check on before/after and feedback checklist
+- Feedback gate: tags only in kickoff, update tests that deliver with human comments
+- Freno quota: soglia priorita' 3, il turno di una card non e' una chat cliente viva
 
 ## 2.5.87 — 2026-12-09
 
