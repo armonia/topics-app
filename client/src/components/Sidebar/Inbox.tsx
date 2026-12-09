@@ -60,10 +60,15 @@ export function Inbox({
   onWSMessage,
   isMobile = false,
   className = '',
+  trigger = true,
 }: {
   onWSMessage: (handler: (msg: WSMessage) => void) => () => void;
   isMobile?: boolean;
   className?: string;
+  /** False on the phone's home: the bell lives in the Profile pane there
+   *  (`ProfileHomeTools`), and this stays mounted only to answer
+   *  `OPEN_INBOX_EVENT` with its sheet, which needs no anchor. */
+  trigger?: boolean;
 }) {
   const tr = useT();
   const [open, setOpen] = useState(false);
@@ -90,7 +95,7 @@ export function Inbox({
 
   return (
     <>
-      <button
+      {trigger && <button
         ref={triggerRef}
         type="button"
         onClick={() => (open ? close() : setOpen(true))}
@@ -124,7 +129,7 @@ export function Inbox({
           ariaLabel={label}
           testId="inbox-count"
         />
-      </button>
+      </button>}
       <Menu
         open={open}
         anchorRef={triggerRef}

@@ -113,7 +113,10 @@ test("MOBILE-POLISH-03: a tap never opens a hover tooltip", async ({ page, reque
   // A control with a `title` that stays on screen after the tap (it opens a
   // sheet, it does not navigate): the delegate moves the `title` to `data-tip`
   // the moment it decides to show a tooltip, synchronously on `mouseover`.
-  const target = page.getByTestId("sidebar-topics-menu");
+  await page.getByTestId("mobile-chrome-profile").tap();
+  const tools = page.getByTestId("profile-home-tools");
+  await expect(tools).toBeVisible();
+  const target = tools.getByTestId("sidebar-topics-menu");
   await expect(target).toBeVisible();
   const title = await target.getAttribute("title");
   expect(title).toBeTruthy();
