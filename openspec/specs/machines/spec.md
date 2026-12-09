@@ -239,7 +239,7 @@ MISURA: `bun test server/lib/replica-health.test.ts` green.
 - **GIVEN** a generation whose segments start with the age header and a log repeating `cannot determine replica position: lz4: bad magic number`
 - **THEN** the verdict SHALL be broken, and the cause SHALL name the missing age identity
 
-### Requirement: MACHINE-09 - Where long runs executed is reported per machine, from a log
+### Requirement: MACHINE-30 - Where long runs executed is reported per machine, from a log
 
 `bun scripts/test-placement-report.ts <runs.jsonl>` SHALL group the runs of the last N hours that lasted longer than the threshold by the machine name written in the log, busiest first, skipping malformed lines. It SHALL only read, and SHALL NOT know any machine name in advance.
 
