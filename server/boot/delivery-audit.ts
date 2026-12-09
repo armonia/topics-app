@@ -220,9 +220,12 @@ export function bootDeliveryAudit(scope: AfterReattach) {
   // a land left unpushed past its grace, or main moved by hand, raises the alarm
   // even when nothing restarts the server.
   const checkProductionCheckout = async () => {
-    const root = PRODUCTION_CHECKOUT_ROOT;
-    if (!root) return;
-    const p = spawnBounded(["bash", join(root, "scripts", "live-checkout-check.sh"), root], { cwd: root, stdout: "pipe", stderr: "pipe", timeoutMs: 60_000 });
+    // PRODUCTION_CHECKOUT_ROOT is the live checkout even when this server runs
+    // from the fallback tree: the alarm repeats (hourly) while that lasts. The
+    // script is this server's own copy, the folder judged is the live one.
+    const live = PRODUCTION_CHECKOUT_ROOT;
+    if (!live) return;
+    const p = spawnBounded(["bash", join(import.meta.dir, "..", "..", "scripts", "live-checkout-check.sh"), live], { cwd: live, stdout: "pipe", stderr: "pipe", timeoutMs: 60_000 });
     const out = (await new Response(p.stdout).text()).trim();
     await p.exited;
     if (out) console.warn(`[live-checkout] ${out}`);
