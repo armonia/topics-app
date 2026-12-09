@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { Check, ChevronDown, CircleAlert, Search, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { FOCUS_RING } from '../shell/pressable';
@@ -16,6 +16,8 @@ import { isCoarse, placeFloat, type FloatBox } from './placement';
 const CONTROL_SIZE = {
   sm: 'h-6 px-2 text-mini',
   md: 'h-7 px-2.5 text-compact',
+  // A finger's field: 44 tall, and 16px text so iOS does not zoom the page on focus.
+  lg: 'h-11 px-3 text-title',
 } as const;
 
 /** The box of a text control: a hairline on the surface, a ring on focus. */
@@ -57,7 +59,7 @@ function FieldFrame({ id, label, hint, error, hintId, className, children }: {
 /** A one-line text field, optionally with a glyph inside on the left. */
 export function TextField({
   label, value, onChange, placeholder, type = 'text', icon: Icon, hint, error, disabled, title, autoFocus, onEnter,
-  size = 'md', className, name, lang, onBlur, ariaLabel, testId,
+  size = 'md', className, name, lang, onBlur, ariaLabel, testId, inputRef, onKeyDown: onKeyDownProp,
 }: {
   label?: string;
   value: string;
@@ -73,9 +75,13 @@ export function TextField({
   autoFocus?: boolean;
   /** Called on Enter (not while an input method is composing). */
   onEnter?: () => void;
-  size?: 'sm' | 'md';
+  size?: 'sm' | 'md' | 'lg';
   className?: string;
   name?: string;
+  /** The input itself, for a caller that moves the focus (a search page). */
+  inputRef?: Ref<HTMLInputElement>;
+  /** Every key, for a list driven from the field (arrows, Enter, Esc). */
+  onKeyDown?: (e: KeyboardEvent<HTMLInputElement>) => void;
   /** Language of the calendar when `type` is `date` (default `it`). */
   lang?: ControlLanguage;
   /** Called when the field loses focus. */
@@ -98,7 +104,7 @@ export function TextField({
           placeholder={placeholder}
           disabled={disabled}
           title={title}
-          size={size}
+          size={size === 'lg' ? 'md' : size}
           invalid={!!error}
           describedBy={error || hint ? hintId : undefined}
           ariaLabel={label ? undefined : placeholder ?? title}
@@ -108,9 +114,10 @@ export function TextField({
       </FieldFrame>
     );
   }
-  const onKeyDown = onEnter
+  const onKeyDown = onEnter || onKeyDownProp
     ? (e: KeyboardEvent<HTMLInputElement>) => {
-      if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+      onKeyDownProp?.(e);
+      if (onEnter && !e.defaultPrevented && e.key === 'Enter' && !e.nativeEvent.isComposing) {
         e.preventDefault();
         onEnter();
       }
@@ -121,12 +128,13 @@ export function TextField({
       <span className="relative flex min-w-0">
         {Icon && (
           <Icon
-            size={size === 'sm' ? 12 : 14}
-            className={clsx('pointer-events-none absolute top-1/2 -translate-y-1/2 text-app-text-tertiary', size === 'sm' ? 'left-2' : 'left-2.5')}
+            size={size === 'sm' ? 12 : size === 'lg' ? 18 : 14}
+            className={clsx('pointer-events-none absolute top-1/2 -translate-y-1/2 text-app-text-tertiary', size === 'sm' ? 'left-2' : size === 'lg' ? 'left-3' : 'left-2.5')}
             aria-hidden="true"
           />
         )}
         <input
+          ref={inputRef}
           id={id}
           name={name}
           type={type}
@@ -142,7 +150,7 @@ export function TextField({
           aria-invalid={error ? true : undefined}
           aria-describedby={error || hint ? hintId : undefined}
           aria-label={label ? undefined : ariaLabel ?? placeholder ?? title}
-          className={clsx(CONTROL, CONTROL_SIZE[size], error ? BORDER_ERROR : BORDER_OK, Icon && (size === 'sm' ? 'pl-6' : 'pl-8'), type === 'number' && 'tabular-nums')}
+          className={clsx(CONTROL, CONTROL_SIZE[size], error ? BORDER_ERROR : BORDER_OK, Icon && (size === 'sm' ? 'pl-6' : size === 'lg' ? 'pl-10' : 'pl-8'), type === 'number' && 'tabular-nums')}
         />
       </span>
     </FieldFrame>
