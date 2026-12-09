@@ -13,6 +13,7 @@
 import type { MemoryStore, MemoryStoreProblem } from "../memory/stores";
 import { storeLabel, storeProblems } from "../memory/stores";
 import { injectingNonSources, type OutsideSystem } from "../memory/roles";
+import type { ConsistencyInput } from "./consistency-read";
 
 import type { HealthDestination, HealthProblem, HealthSection, HealthSeverity } from "../../shared/agents-health";
 
@@ -93,6 +94,36 @@ export const HEALTH_PROBLEM_TYPES = {
     sentence: (s) => `Your rules live only in the soul of ${s.label}: the other agents never read them. Run the soul migration to move them to the shared rules.`,
     destination: agentOrRef("rules"),
   },
+  "project-duplicate": {
+    severity: "warning",
+    sentence: (s) => `Two projects have the same ${s.detail ?? "path"} ("${s.label}"), so the sidebar cannot tell them apart.`,
+    destination: agentOrRef("projects"),
+  },
+  "project-pin-orphan": {
+    severity: "warning",
+    sentence: (s) => `The sidebar pins a folder that is not a project (${s.label}).`,
+    destination: agentOrRef("projects"),
+  },
+  "project-pin-archived": {
+    severity: "warning",
+    sentence: (s) => `The sidebar pins the archived project "${s.label}".`,
+    destination: agentOrRef("projects"),
+  },
+  "notification-ghost-topic": {
+    severity: "warning",
+    sentence: (s) => `${s.label} unseen notification(s) point at a chat that no longer exists, so nobody can clear them.`,
+    destination: agentOrRef("notifications"),
+  },
+  "notification-stale-review": {
+    severity: "warning",
+    sentence: (s) => `${s.label} unseen "ready for review" notification(s) point at a card that is no longer in review.`,
+    destination: agentOrRef("notifications"),
+  },
+  "rework-high": {
+    severity: "warning",
+    sentence: (s) => `The server sent work back ${s.label} times in the last 24 hours, most of all because of ${s.detail}.`,
+    destination: agentOrRef("board"),
+  },
 } as const satisfies Record<string, ProblemType>;
 
 export type HealthProblemType = keyof typeof HEALTH_PROBLEM_TYPES;
@@ -121,6 +152,8 @@ export interface HealthInput {
   tools: Array<{ name: string; ok: boolean; reason?: string }>;
   /** The shared rules file the whole system reads exists. */
   sharedRulesPresent: boolean;
+  /** What the projects, notifications and rework checks found (`consistency.ts`). */
+  consistency: ConsistencyInput;
 }
 
 function problem(type: HealthProblemType, key: string, subject: HealthSubject, vars: Record<string, string>): HealthProblem<HealthProblemType> {
@@ -194,6 +227,28 @@ export function collectHealth(input: HealthInput): HealthProblem<HealthProblemTy
   if (!input.sharedRulesPresent && withRules.length === 1 && input.agents.length > 1) {
     const only = withRules[0];
     out.push(problem("rules-single-agent", only.id, { label: only.name, agentId: only.id }, { agent: only.name }));
+  }
+
+  const { projectIssues, notificationIssues, rework } = input.consistency;
+  for (const issue of projectIssues) {
+    if (issue.kind === "pin-orphan") out.push(problem("project-pin-orphan", issue.ref, { label: issue.label, ref: issue.ref }, { path: issue.label }));
+    else if (issue.kind === "pin-archived") out.push(problem("project-pin-archived", issue.ref, { label: issue.label, ref: issue.ref }, { project: issue.label }));
+    else {
+      const field = issue.kind === "duplicate-path" ? "path" : "name";
+      out.push(problem("project-duplicate", `${field}:${issue.ref}`, { label: issue.label, ref: issue.ref, detail: field }, { project: issue.label, field }));
+    }
+  }
+
+  const { ghostTopics, staleReviews } = notificationIssues;
+  if (ghostTopics.length > 0) {
+    out.push(problem("notification-ghost-topic", "all", { label: String(ghostTopics.length), ref: ghostTopics[0] }, { count: String(ghostTopics.length) }));
+  }
+  if (staleReviews.length > 0) {
+    out.push(problem("notification-stale-review", "all", { label: String(staleReviews.length), ref: staleReviews[0] }, { count: String(staleReviews.length) }));
+  }
+
+  if (rework) {
+    out.push(problem("rework-high", "day", { label: String(rework.total), detail: rework.top.label }, { count: String(rework.total), threshold: String(rework.threshold), cause: rework.top.id }));
   }
 
   return out;
