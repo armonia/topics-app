@@ -588,7 +588,7 @@ avere regole piu' vecchie.
         **fase CI** (sotto) e atterra quando la CI del commit di integrazione è verde.
      **Quando la CI incontra il lavoro** è una regola della board a tre valori
      (`ciPhase` nelle regole del workflow, pannello impostazioni → Workflow → «Fase CI»;
-     default `after`; i vecchi `true`/`false` valgono `before`/`off`):
+     default `before` dal 09/12, dopo la combinazione di 5 card verdi da sole e rossa insieme che atterrò prima di essere misurata; i vecchi `true`/`false` valgono `before`/`off`):
      `before` = la fase CI qui sotto (misura, poi atterra); `after` = atterra subito e la
      CI legge main dopo (sotto, «CI dopo il land»); `off` = nessuna fase, il land è l'unico passo.
      **Fase CI** (`ciPhase: before`)
@@ -615,7 +615,7 @@ avere regole piu' vecchie.
      entra nella fase. La riconsegna dopo un ok di una persona si confronta con il commit
      approvato sui SOLI cambiamenti propri della card (`ownChangesBetween`, ciascuno
      contro la sua base): ciò che main ha ricevuto nel frattempo non la rimanda alla persona.
-     **CI dopo il land** (`ciPhase: after`, il default). In locale si unisce subito: il land
+     **CI dopo il land** (`ciPhase: after`, da scegliere: non è più il default). In locale si unisce subito: il land
      è quello di sempre, senza coda e senza aspettare i turni aperti, e la modifica è su main
      (e nell'app) appena è approvata — **solo se la CI non manca**. Un approve atterra subito
      quando la barra ha un esito; se i check sono `unknown` e almeno una riga `github-ci:*` non
