@@ -44,6 +44,8 @@ const BAND = 34;
 const RADIUS = 55;
 const STANDARD = 12;
 const CROWD = 14;
+/** The air between the slabs and the glass, the same as between two slabs. */
+const STEP = 6;
 
 let ids: string[] = [];
 
@@ -68,10 +70,11 @@ async function open(page: Page) {
     s.setProperty("--screen-corner-radius", `${radius}px`);
     window.dispatchEvent(new Event("resize"));
   }, [BAND, RADIUS] as const);
-  // The slabs grow by the band: wait for that, then for the row to stop moving.
+  // The slabs grow by the band, less the step of air they keep off the glass:
+  // wait for that, then for the row to stop moving.
   await expect
     .poll(() => page.evaluate((sel) => document.querySelector(`${sel} button`)?.getBoundingClientRect().height ?? 0, BAR))
-    .toBeGreaterThanOrEqual(44 + BAND - 1);
+    .toBeGreaterThanOrEqual(44 + BAND - STEP - 1);
   await waitForLayoutSettled(page, BAR);
 }
 
