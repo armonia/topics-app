@@ -174,8 +174,6 @@ export function AppSidebar({
           isMobile={isMobile}
           tabStrip={tabStrip}
           topicsMenu={topicsMenu}
-          wsStatus={wsStatus}
-          topicsError={topicsError}
           onWSMessage={onWSMessage}
           setSearchScope={setSearchScope}
           setShowSearch={setShowSearch}

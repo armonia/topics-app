@@ -1,5 +1,5 @@
 import { Suspense, type ComponentProps, type Dispatch, type SetStateAction } from 'react';
-import { ChevronDown, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
 import { isTauri } from '../lib/shell';
 import {
   TITLE_INSET_WITH_CONTROLS_MAC,
@@ -13,9 +13,8 @@ import { DRAG_REGION, NO_DRAG_REGION } from '../lib/shell/dragRegion';
 import { WindowControls } from '../components/Shared/WindowControls';
 import { PaneAddMenu } from '../components/Shared/PaneAddMenu';
 import { SidebarToggleButton } from '../components/Shared/SidebarToggleButton';
-import { TopicsLoadDot } from '../components/Sidebar/TopicsLoadDot';
 import { shortcut, usesCtrl } from '../lib/shortcutLabel';
-import { GLYPH_KBD_PADDING, ROW_INSET, ROW_PX, SIDEBAR_ACTIVE, SIDEBAR_HOVER, TAB_BUTTON, TAB_BUTTON_SQUARE, chromeRowPx, tabButton } from '../lib/selectionStyles';
+import { GLYPH_KBD_PADDING, ROW_INSET, ROW_PX, TAB_BUTTON, TAB_BUTTON_SQUARE, chromeRowPx, tabButton } from '../lib/selectionStyles';
 import type { useWebSocket } from '../hooks/useWebSocket';
 import type { TopicsMenuState } from './useTopicsMenu';
 import { Inbox } from './lazyHosts';
@@ -30,15 +29,12 @@ const WORD_STEP = windowChrome === 'mac' || windowChrome === 'windows' ? 'ml-1.5
 // their frames (`apply_traffic_lights`, lib.rs). The room the rows keep for
 // them is read from `windowChrome`, one value for every surface; this flag
 // only still drives the wider gap of the mobile title button below.
-const isTauriMac = isTauri && typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || '');
 
 interface SidebarHeaderProps {
   isMobile: boolean;
   /** The tabs have a strip on top: the row is the strip's 40, otherwise 46. */
   tabStrip: boolean;
   topicsMenu: TopicsMenuState;
-  wsStatus: ReturnType<typeof useWebSocket>['status'];
-  topicsError: string | null;
   onWSMessage: ReturnType<typeof useWebSocket>['onMessage'];
   setSearchScope: Dispatch<SetStateAction<'all' | 'projects' | 'history'>>;
   setShowSearch: Dispatch<SetStateAction<boolean>>;
@@ -51,7 +47,7 @@ interface SidebarHeaderProps {
 /** The head of the sidebar column: the title, the column's toggle, the bell,
  *  search and the add menu. */
 export function SidebarHeader({
-  isMobile, tabStrip, topicsMenu, wsStatus, topicsError, onWSMessage,
+  isMobile, tabStrip, topicsMenu, onWSMessage,
   setSearchScope, setShowSearch, handleQuickCreateTopic, handleStandaloneAddPane,
   onToggleSidebar,
 }: SidebarHeaderProps) {
