@@ -3,7 +3,7 @@ import { CircleUser, LayoutGrid, Rows3, Search, SquareKanban, type LucideIcon } 
 import { getPaneConfig } from '@/state/pane/adapters/paneConfig';
 import { useMobile } from '@/hooks/useMobile';
 import { formaFila, raggioSchermo, type FormaScatola } from '@/lib/safeAreaArc';
-import { BAR_FACE_CLASS, BAR_GLYPH, BAR_LABEL_TOP, RAISED_CONTROL } from '@/lib/selectionStyles';
+import { BAR_FACE_CLASS, BAR_GLYPH, BAR_LABEL_TOP, MOBILE_BAR_STEP, RAISED_CONTROL } from '@/lib/selectionStyles';
 import { STATUS_ICON } from '@/lib/statusVisual';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
 import { useT } from '@/hooks/useT';
@@ -114,7 +114,7 @@ export const MOBILE_CHROME_H_VAR = '--mobile-chrome-h';
 
 /** Il passo fra un tasto e il suo vicino, e fra i due estremi e il bordo
  *  dello schermo: un numero solo per tutta l'aria orizzontale della fila. */
-const PASSO = 6;
+const PASSO = MOBILE_BAR_STEP;
 /** Aria sopra le scatole, dentro la barra. */
 const SOPRA = 6;
 /** The finger target: 44 tall. The slab is this plus the safe-area band. */
