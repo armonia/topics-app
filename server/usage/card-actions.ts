@@ -24,7 +24,7 @@ import type { Database } from "bun:sqlite";
 
 export type CardActionKind = "write" | "read_one";
 
-export interface CardAction {
+export interface RecordedCardAction {
   at: number;
   taskId: string | null;
   projectId: string;
@@ -84,10 +84,10 @@ export function recordCardRequest(db: Database, method: string, pathname: string
 }
 
 /** The register from `sinceMs` on, with each board's folder. */
-export function readCardActions(db: Database, sinceMs: number): CardAction[] {
+export function readCardActions(db: Database, sinceMs: number): RecordedCardAction[] {
   try {
     return db.query(`SELECT a.at, a.task_id AS taskId, a.project_id AS projectId, p.path AS projectPath, a.kind
-      FROM card_actions a LEFT JOIN projects p ON p.id = a.project_id WHERE a.at >= ? ORDER BY a.at`).all(sinceMs) as CardAction[];
+      FROM card_actions a LEFT JOIN projects p ON p.id = a.project_id WHERE a.at >= ? ORDER BY a.at`).all(sinceMs) as RecordedCardAction[];
   } catch {
     return [];
   }
