@@ -47,3 +47,16 @@ describe("a small node does not promise seats it does not have", () => {
     expect(effectiveSlots(from({ freeMemoryMb: 64 * 1024 }), 5)).toBe(50);
   });
 });
+
+describe("a node with a nearly full disk takes no new card", () => {
+  it("under the disk floor the seats are 0, whatever RAM and slots say", () => {
+    const node = from({ freeDiskGb: 5, freeMemoryMb: 64 * 1024 });
+    expect(node.freeDiskGb).toBe(5);
+    expect(effectiveSlots(node)).toBe(0);
+  });
+
+  it("enough free disk, or no figure, leaves the seats alone", () => {
+    expect(effectiveSlots(from({ freeDiskGb: 200 }))).toBe(6);
+    expect(effectiveSlots(from({}))).toBe(6);
+  });
+});
