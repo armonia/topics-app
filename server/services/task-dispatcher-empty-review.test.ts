@@ -65,7 +65,7 @@ function harness(overrides: Partial<DispatcherDeps> = {}) {
     createWorktree: async () => "wt-store-1",
     deleteWorktree: async () => {},
     runTurn: () => new Promise<TurnEndInfo | void>((res) => { resolveTurn = res; }),
-    captureDelivery: async () => {},
+    captureDelivery: async () => true,
     uncommittedInWorktree: async () => [],
     broadcast: (m) => events.push(m as { type?: string; state?: string }),
     graceMs: 10,
