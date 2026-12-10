@@ -86,3 +86,10 @@ export function currentFiveHour(
   const best = pool.reduce((a, b) => (b.pct > a.pct || (b.pct === a.pct && b.t > a.t) ? b : a));
   return { utilization: best.pct, resetsAtMs: best.resetsAtMs, observedAtMs: best.t * 1000 };
 }
+
+/** The sampler's last 7-day reading of one Claude account, as the cloud rotation's fallback quota; null = no reading. */
+export function claudeReadingOf(account: string, file = usageHistoryFile()): { fiveHour: number | null; sevenDay: number | null; resetsAtMs: number | null } | null {
+  const row = readQuotaReadings(file)?.find((r) => r.provider === "claude" && r.account === account);
+  if (!row?.week) return null;
+  return { fiveHour: null, sevenDay: row.week.pct, resetsAtMs: row.week.resetsAtMs ?? null };
+}
