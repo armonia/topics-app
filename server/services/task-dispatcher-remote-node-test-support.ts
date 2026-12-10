@@ -94,6 +94,8 @@ export interface NodeFakeOptions {
   projectPathOf?: (projectId: string) => string | null;
   /** Pushes the carried branch to origin; absent = the node has no such hook. */
   ensureBranchOnOrigin?: (input: { projectId: string; branch: string }) => Promise<{ ok: true } | { ok: false; reason: string; guard?: string }>;
+  /** The thin bundle of the carried branch for a node without origin; absent = the node has no such hook. */
+  bundleBranch?: () => Promise<Uint8Array | null>;
   /** The origin lookup; absent = an immediate answer. */
   originUrlOf?: () => Promise<string | null>;
   /** The checkout's git identity; absent = a configured one (the historical, ungated behaviour). `null` = none configured. */
@@ -142,6 +144,7 @@ export function nodeFake(o: NodeFakeOptions = {}) {
     ...(o.skipsGitIdentity ? { skipsGitIdentity: o.skipsGitIdentity } : {}),
     ...(o.hooks ? { hooks: o.hooks } : {}),
     ...(o.ensureBranchOnOrigin ? { ensureBranchOnOrigin: o.ensureBranchOnOrigin } : {}),
+    ...(o.bundleBranch ? { bundleBranch: o.bundleBranch } : {}),
     ...(o.projectPathOf ? { projectPathOf: o.projectPathOf } : {}),
     plantBranch: async ({ branch, baseSha, bundle }) => {
       plantedWith.push({ branch, baseSha, bundleBytes: bundle ? bundle.length : null });
@@ -238,12 +241,12 @@ export function harness(nodeOverrides: NodeFakeOptions = {}, depOverrides: Parti
      */
     restart: () => { dispatcher.shutdown(); return createTaskDispatcher(deps); },
     /** A todo that names the node: the only difference from any other card. */
-    seed: (id: string = TASK) => {
+    seed: (id: string = TASK, description = 'con il ramo') => {
       const ts = new Date(now).toISOString();
       db.run(
         `INSERT INTO tasks (id, project_id, text, description, status, created_at, updated_at, dispatch_attempts, machine_id)
-         VALUES (?, ?, 'porta a casa la corsia remota', 'con il ramo', 'todo', ?, ?, 0, ?)`,
-        [id, PID, ts, ts, MACHINE],
+         VALUES (?, ?, 'porta a casa la corsia remota', ?, 'todo', ?, ?, 0, ?)`,
+        [id, PID, description, ts, ts, MACHINE],
       );
     },
   };
