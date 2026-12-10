@@ -1,4 +1,4 @@
-/** The board publishes the card's branch under its own name.  @covers KANBAN-141 */
+/** The board publishes the card's branch under its own name.  @covers KANBAN-141 @covers KANBAN-142 */
 import { test, expect, describe, beforeAll, afterAll } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -29,29 +29,61 @@ describe("publishDeliveryBranch against a real origin", () => {
     sh(repo, "checkout", "-b", "topics/card-a");
     writeFileSync(join(repo, "b"), "2"); sh(repo, "add", "."); sh(repo, "commit", "-m", "work");
     expect(sh(origin, "branch", "--list", "topics/card-a")).toBe("");
-    expect(await publishDeliveryBranch(repo, "topics/card-a")).toBeNull();
+    expect((await publishDeliveryBranch(repo, "topics/card-a", "github", undefined, undefined, async () => ({ ok: true, url: "" }))).refusal).toBeNull();
     expect(sh(origin, "rev-parse", "topics/card-a")).toBe(sh(repo, "rev-parse", "topics/card-a"));
   });
 
   test("a branch with nothing beyond main is not pushed", async () => {
     sh(repo, "checkout", "main");
     sh(repo, "branch", "topics/empty");
-    expect(await publishDeliveryBranch(repo, "topics/empty")).toBeNull();
+    expect((await publishDeliveryBranch(repo, "topics/empty")).refusal).toBeNull();
     expect(sh(origin, "branch", "--list", "topics/empty")).toBe("");
   });
 
   test("a push origin refuses comes back as a reason", async () => {
     sh(repo, "checkout", "-b", "topics/card-b", "main");
     writeFileSync(join(repo, "c"), "3"); sh(repo, "add", "."); sh(repo, "commit", "-m", "more");
-    writeFileSync(join(origin, "hooks", "pre-receive"), "#!/bin/sh\necho nope >&2\nexit 1\n", { mode: 0o755 });
-    const reason = await publishDeliveryBranch(repo, "topics/card-b");
+    sh(origin, "config", "receive.hideRefs", "refs/heads/topics/card-b");
+    const { refusal: reason } = await publishDeliveryBranch(repo, "topics/card-b");
     expect(reason).toContain("could not publish");
     expect(reason).toContain("topics/card-b");
+    sh(origin, "config", "--unset", "receive.hideRefs");
   });
 
   test("no origin remote: nothing to refuse", async () => {
     const solo = join(dir, "solo");
     sh(dir, "init", "-b", "main", solo);
-    expect(await publishDeliveryBranch(solo, "main")).toBeNull();
+    expect((await publishDeliveryBranch(solo, "main")).refusal).toBeNull();
+  });
+
+  test("the pull request of the pushed branch is returned for the card", async () => {
+    sh(repo, "checkout", "-b", "topics/card-c", "main");
+    writeFileSync(join(repo, "d"), "4"); sh(repo, "add", "."); sh(repo, "commit", "-m", "pr");
+    const out = await publishDeliveryBranch(repo, "topics/card-c", "github", undefined, undefined, async () => ({ ok: true, url: "https://example.test/pull/7" }));
+    expect(out).toEqual({ refusal: null, prUrl: "https://example.test/pull/7" });
+  });
+
+  test("a pull request that cannot be opened refuses the review", async () => {
+    sh(repo, "checkout", "-b", "topics/card-d", "main");
+    writeFileSync(join(repo, "e"), "5"); sh(repo, "add", "."); sh(repo, "commit", "-m", "pr2");
+    const out = await publishDeliveryBranch(repo, "topics/card-d", "github", undefined, undefined, async () => ({ ok: false, error: "gh: not logged in" }));
+    expect(out.refusal).toContain("pull request could not be opened");
+  });
+
+  test("publish-script: the commit must be on the local main, and the branch is never pushed", async () => {
+    sh(repo, "checkout", "-b", "topics/card-e", "main");
+    writeFileSync(join(repo, "f"), "6"); sh(repo, "add", "."); sh(repo, "commit", "-m", "off main");
+    const out = await publishDeliveryBranch(repo, "topics/card-e", "publish-script");
+    expect(out.refusal).toContain("not on the local main");
+    expect(sh(origin, "branch", "--list", "topics/card-e")).toBe("");
+    sh(repo, "checkout", "main"); sh(repo, "merge", "--ff-only", "topics/card-e");
+    expect((await publishDeliveryBranch(repo, "topics/card-e", "publish-script")).refusal).toBeNull();
+  });
+
+  test("none: nothing is checked", async () => {
+    sh(repo, "checkout", "-b", "topics/card-f", "main");
+    writeFileSync(join(repo, "g"), "7"); sh(repo, "add", "."); sh(repo, "commit", "-m", "free");
+    expect((await publishDeliveryBranch(repo, "topics/card-f", "none")).refusal).toBeNull();
+    expect(sh(origin, "branch", "--list", "topics/card-f")).toBe("");
   });
 });
