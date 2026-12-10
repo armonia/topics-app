@@ -18,7 +18,7 @@ source "$HERE/light-placement.sh"
 gh_api() {
   local m=$1 p=$2
   case "$m $p" in
-    "GET /actions/runners?"*) jq '{runners}' "$STATE" ;;
+    "GET /actions/runners?"*) echo x >> "$STATE.reads"; jq '{runners}' "$STATE" ;;
     "GET /issues/"*"/labels") jq '.prlabels // []' "$STATE" ;;
     "GET /actions/runs?status=queued"*) jq '{workflow_runs: [{id: 1}]}' "$STATE" ;;
     "GET /actions/runs?"*) echo '{"workflow_runs":[]}' ;;
@@ -103,5 +103,10 @@ ok "node runners busy or paused -> GitHub" "$(place "$tmp/ovf2.json")" ""
 # Hosted not full (nothing queued there): GitHub starts it at once, the node stays free.
 seed "online:true:permanent-light online:true:permanent-light online:false:permanent-release" "$tmp/ovf3.json"; queue "$tmp/ovf3.json" 30 0
 ok "hosted has room -> GitHub" "$(place "$tmp/ovf3.json")" ""
+
+# The runner list is read ONCE per decision, whatever the path (REST quota of RUNNER_ADMIN_TOKEN).
+reads() { rm -f "$1.reads"; place "$1" >/dev/null 2>&1; wc -l < "$1.reads" | tr -d ' '; }
+ok "one runner read: overflow path" "$(reads "$tmp/ovf.json")" "1"
+ok "one runner read: release PR" "$(PR=2768 reads "$tmp/rel2.json")" "1"
 
 exit "$fail"

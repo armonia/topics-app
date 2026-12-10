@@ -60,11 +60,8 @@ gh_api() {  # <method> <path>: the GitHub REST API, overridden by the test
     "https://api.github.com/repos/$GITHUB_REPOSITORY$p"
 }
 
-RUNNERS=
-runners_json() {  # the runner list, read once per decision
-  [ -n "$RUNNERS" ] || RUNNERS=$(gh_api GET "/actions/runners?per_page=100" 2>/dev/null)
-  printf '%s' "$RUNNERS"
-}
+RUNNERS=  # the runner list, read ONCE by main in the main shell: a cache filled inside $(...) would die with the subshell
+runners_json() { printf '%s' "$RUNNERS"; }
 
 online_with() {  # <label> [idle]: online runners carrying it (only the free ones with "idle")
   runners_json | jq --arg l "$1" --arg idle "${2:-}" '
@@ -93,6 +90,7 @@ queued_counts() {  # prints "<queued on POOL> <queued hosted> <queued on RELEASE
 
 main() {  # the real entrypoint: scripts/light-placement.test.sh sources this file and calls it, gh_api overridden
   local n ql qh qr
+  RUNNERS=$(gh_api GET "/actions/runners?per_page=100" 2>/dev/null)
   if is_release && [ "$(online_with "$RELEASE_POOL")" -gt 0 ] 2>/dev/null; then echo "$RELEASE_POOL"; return; fi
   n=$(online_with "$POOL")
   [[ $n =~ ^[0-9]+$ ]] || n=0
