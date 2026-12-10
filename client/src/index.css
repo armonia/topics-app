@@ -2602,11 +2602,6 @@ html.native-frost.dark .edge-lit::before {
    blur sfoca i contorni ma non abbassa il contrasto. Sale all'86%, lo stesso velo
    della barra in alto (`.mobile-top-veil`, e `.pane-chrome-bar` sotto i 768px): una
    tinta sola per le due fasce che chiudono lo schermo. */
-.transport-band-glass {
-  background-color: color-mix(in srgb, var(--chrome-bg) 86%, transparent);
-  @apply backdrop-blur-md;
-}
-
 /* IL VELO DELLA BARRA IN ALTO SUL TELEFONO. Le liste e la chat le scorrono SOTTO
    (PR #181) e senza fondo il titolo si sovrapponeva al testo delle righe. Tinta
    piena del chrome (vedi sotto perche' non piu' l'86% + blur). `.mobile-top-veil`

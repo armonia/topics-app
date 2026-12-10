@@ -115,6 +115,23 @@ fn turn_of(db: &crate::store::Db, l: &Last) -> Option<(i64, String, String, Stri
     Some((id, key, channel, chat_type, status, serde_json::from_str(&meta).ok()?))
 }
 
+/// A main-channel message already answered in a thread: our reply opens a thread under the message, so a later line of ours
+/// in any thread of that chat means the message is not unanswered (the thread's own last line is judged on its own).
+fn answered_in_thread(db: &crate::store::Db, l: &Last) -> bool {
+    if l.thread.is_some() {
+        return false;
+    }
+    db.lock()
+        .unwrap()
+        .query_row(
+            "SELECT 1 FROM chat_log WHERE (channel = ?1 OR channel LIKE ?1 || ':%') AND chat = ?2 AND COALESCE(thread, '') <> ''
+             AND t >= ?3 AND who <> 'Sistema' AND who NOT LIKE '%proprietario' LIMIT 1",
+            rusqlite::params![l.base, l.chat, l.t],
+            |_| Ok(()),
+        )
+        .is_ok()
+}
+
 /// Something is still moving in the chat group: a turn pending or a registered job running.
 fn busy(db: &crate::store::Db, l: &Last) -> bool {
     let thread = l.thread.clone().unwrap_or_default();
@@ -134,6 +151,9 @@ impl TurnQueue {
             }
             let ours = self.our_bot_ids(&l.base);
             if is_acknowledgement(&l.text) || tags_only_others(&ours, &l.text) {
+                continue;
+            }
+            if answered_in_thread(&self.db, &l) {
                 continue;
             }
             let Some((turn_id, key, channel, chat_type, status, meta)) = turn_of(&self.db, &l) else { continue };
@@ -231,5 +251,21 @@ mod tests {
         }
         let l = Last { base: "discord".into(), chat: "111".into(), thread: None, t: 100, who: "proprietario".into(), text: "ciao".into() };
         assert!(turn_of(&db, &l).is_some());
+    }
+
+    #[test]
+    fn a_main_channel_message_answered_in_a_later_thread_is_not_unanswered() {
+        let db = crate::store::open(":memory:").unwrap();
+        let ins = |thread: Option<&str>, t: i64, who: &str| {
+            db.lock()
+                .unwrap()
+                .execute("INSERT INTO chat_log (channel, chat, thread, t, who, text) VALUES ('discord', '111', ?1, ?2, ?3, 'x')", rusqlite::params![thread, t, who])
+                .unwrap();
+        };
+        ins(None, 100, "proprietario");
+        let l = Last { base: "discord".into(), chat: "111".into(), thread: None, t: 100, who: "proprietario".into(), text: "ciao".into() };
+        assert!(!answered_in_thread(&db, &l));
+        ins(Some("t9"), 150, "Jarvis");
+        assert!(answered_in_thread(&db, &l));
     }
 }

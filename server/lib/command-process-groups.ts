@@ -178,11 +178,25 @@ export function processGroupAlive(pgid: number): boolean {
   }
 }
 
+/**
+ * A leader that already ended and is waiting to be reaped by us. macOS has no
+ * identity for a zombie (`proc_pidinfo` fails) yet `kill(-pgid, 0)` still
+ * finds it, so a command that finished before its spawner read the group
+ * (a fast one on a starved machine) was refused as unverifiable and the run
+ * answered 500 although the command had run and written its exit code.
+ * Its drain already waited for the group's peers: nothing is left to stop.
+ * Only asked on that rare path, so the `ps` costs nothing in the common one.
+ */
+function leaderIsZombie(pid: number): boolean {
+  const out = Bun.spawnSync(["ps", "-o", "stat=", "-p", String(pid)], { stdout: "pipe", stderr: "ignore", timeout: 2_000 });
+  return out.stdout.toString().trim().startsWith("Z");
+}
+
 export function captureProcessGroup(pid: number): ProcessGroupIdentity | null {
   if (process.platform === "win32") return null;
   const identity = readProcessGroupIdentity(pid);
   if (!identity) {
-    if (processGroupAlive(pid)) throw new Error(`could not verify process group for pid ${pid}`);
+    if (processGroupAlive(pid) && !leaderIsZombie(pid)) throw new Error(`could not verify process group for pid ${pid}`);
     return null;
   }
   if (identity.pgid !== pid) throw new Error(`pid ${pid} did not start its own process group`);

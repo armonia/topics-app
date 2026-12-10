@@ -163,10 +163,19 @@ reserve() {
   drop_stale "$all"
   rejoin_quarantined "$all"
   all=$(runners) || { echo 0; return 0; }
-  # Free = online, idle, one of ours by name (a runner registered by anybody else with
-# the same label is never booked), in the pool, booked by nobody.
+  # Free = idle, one of ours by name (a runner registered by anybody else with
+  # the same label is never booked), in the pool, booked by nobody, and online OR
+  # offline while the node itself is up (some runner of ours online).
+  # Why offline counts (09/12/2026): the node's ci-governor caps concurrent jobs by
+  # pausing idle Listeners with SIGSTOP, and a paused Listener reads as OFFLINE here.
+  # Booking only online runners meant 3 of 4 idle e2e runners were never booked and
+  # every shard went to GitHub, behind the 20-hosted-job cap (69 jobs queued, the
+  # node at load 4). The governor reads GitHub's queue and wakes the runner a queued
+  # job's label points at, within its cap. With the whole node down nothing is online
+  # and nothing is booked, so shards still go to GitHub.
   ids=$(jq -r --arg pool "$pool" --arg p "$PREFIX" --argjson n "$want" '
-    [.runners[] | select(.status == "online" and (.busy | not) and (.name | startswith("topics-permanent-node-"))
+    (any(.runners[]; .status == "online" and (.name | startswith("topics-permanent-node-")))) as $up
+    | [.runners[] | select((.status == "online" or $up) and (.busy | not) and (.name | startswith("topics-permanent-node-"))
       and any(.labels[]; .name == $pool)
       and all(.labels[]; .name | startswith($p) | not)) | .id] | sort | .[:$n][]' <<<"$all")
   [ -n "$ids" ] || { echo 0; return 0; }
