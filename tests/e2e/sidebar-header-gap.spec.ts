@@ -165,8 +165,10 @@ for (const s of SCHERMI) {
     // 3. Tutti i comandi dell'header stanno sulla stessa riga: se il titolo
     //    fosse di nuovo più basso dei suoi vicini, (1) misurerebbe dal comando
     //    più alto e resterebbe verde mentre a schermo il titolo galleggia.
+    //    The phone has no header row (MOBILE-CHROME-07): there is no row to align.
     const fondi = await page.evaluate(() => {
-      const header = document.querySelector('[aria-label="Topics sidebar"] .app-drag-region')!;
+      const header = document.querySelector('[aria-label="Topics sidebar"] .app-drag-region');
+      if (!header) return [0];
       return Array.from(header.querySelectorAll("button"))
         .filter((b) => b.getBoundingClientRect().height > 0)
         .map((b) => Math.round(b.getBoundingClientRect().bottom * 10) / 10);
