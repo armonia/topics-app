@@ -37,7 +37,12 @@ export async function openProfileMenu(page: Page): Promise<void> {
   // the app had its time to mount: pressing on a column still loading closes it.
   if (!phone) {
     const up = await trigger.waitFor({ state: "visible", timeout: 20_000 }).then(() => true, () => false);
-    if (!up) await page.keyboard.press("ControlOrMeta+b");
+    if (!up) {
+      // The visible reopen door (strip toggle or the standalone cell's), else the shortcut.
+      const reopen = page.locator('[data-testid="sidebar-reopen"]:visible, [title^="Expand sidebar"]:visible').first();
+      if (await reopen.count()) await reopen.click();
+      else await page.keyboard.press("ControlOrMeta+b");
+    }
   }
   await expect(trigger).toBeVisible({ timeout: 15_000 });
   await trigger.click();
