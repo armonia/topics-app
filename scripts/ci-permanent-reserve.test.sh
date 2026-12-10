@@ -16,6 +16,7 @@ source "$HERE/ci-permanent-reserve.sh"
 gh_api() {
   local m=$1 p=$2 body=${3:-}
   until mkdir "$STATE.lock" 2>/dev/null; do sleep 0.05; done
+  echo "$m $p" >> "$STATE.calls"
   (
     case "$m $p" in
       "GET /actions/runners?"*) jq '{runners}' "$STATE" ;;
@@ -37,9 +38,11 @@ gh_api() {
         if [ -n "${INJECT:-}" ]; then
           jq --argjson id "$id" --arg l "$INJECT" '(.runners[] | select(.id == $id) | .labels) += [{name: $l}]' "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE"
         fi ;;
-      "DELETE /actions/runners/"*)
+      "DELETE /actions/runners/"*/labels/*)
         id=${p#/actions/runners/}; id=${id%%/*}; l=${p##*/}
         jq --argjson id "$id" --arg l "$l" '(.runners[] | select(.id == $id) | .labels) |= map(select(.name != $l))' "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE" ;;
+      "DELETE /actions/runners/"*)
+        jq --argjson id "${p##*/}" '.runners |= map(select(.id != $id))' "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE" ;;
     esac
   )
   rmdir "$STATE.lock"
@@ -149,6 +152,14 @@ ok "garbage count books nothing" "$(run reserve permanent abc pn-300-1)" 0
 seed "$FOUR"
 jq '.runners[0].name = "intruso-1"' "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE"
 ok "a runner not named topics-permanent-node-* is never booked" "$(run reserve permanent 4 pn-500-1)" 3
+
+# release-run: the run's bookings, its prep booking and the PC's idle runners, from one GET of the runners.
+seed "1:online:false:pn-200-1 2:online:false:pn-200-1-prep 3:online:false:pn-201-1"
+jq '.runners += [{id: 8, name: "pc-200-a", status: "online", busy: false, labels: []}, {id: 9, name: "pc-200-b", status: "online", busy: true, labels: []}]' "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE"
+rm -f "$STATE.calls"; run release_run 200 1 >/dev/null
+ok "release-run frees the run's bookings and its prep, not another run's" "$(booked pn-200-1)/$(booked pn-200-1-prep)/$(booked pn-201-1)" 0/0/1
+ok "release-run removes the PC's idle runner of the run, not the busy one" "$(jq -c '[.runners[].id | select(. >= 8)]' "$STATE")" "[9]"
+ok "release-run reads the runners once" "$(grep -c '^GET /actions/runners' "$STATE.calls")" 1
 
 # Both runs added their label before either read: this one gives every runner up.
 seed "1:online:false:permanent 2:online:false:permanent"

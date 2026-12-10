@@ -3,6 +3,7 @@
 #
 #   ci-permanent-reserve.sh reserve <pool label> <how many> <run label>   prints how many it got
 #   ci-permanent-reserve.sh release <run label>
+#   ci-permanent-reserve.sh release-run <run id> <attempt>   pn-<run>-<attempt>, its -prep and the PC's idle pc-<run>-*
 #
 # The runners there are persistent and shared by every run. A run takes a runner by
 # adding its own label to it (`pn-<run>-<attempt>`), and its shards target that label
@@ -201,10 +202,24 @@ release() {
     while read -r id; do unbook "$id" "$mine"; done
 }
 
+# Everything a finished run held, from ONE read of the runners (10/12: it was three GETs per run,
+# ~80-160 calls/h on the shared quota): its permanent-node bookings, its prep booking, and the
+# PC's runners named pc-<run>-* that took no shard (removed). An API hiccup is left to the sweeper.
+release_run() {  # <run id> <attempt>
+  local lab="$PREFIX$1-$2" all id l
+  all=$(runners) || { echo "::warning::runners not read: the sweeper releases run $1" >&2; return 0; }
+  jq -r --arg a "$lab" --arg b "$lab-prep" '.runners[] | .id as $id | .labels[].name | select(. == $a or . == $b) | "\($id) \(.)"' <<<"$all" |
+    while read -r id l; do unbook "$id" "$l"; done
+  jq -r --arg q "pc-$1-" '.runners[] | select((.name | startswith($q)) and (.busy | not)) | .id' <<<"$all" |
+    while read -r id; do gh_api DELETE "/actions/runners/$id" >/dev/null 2>&1 && echo "removed runner $id"; done
+  return 0
+}
+
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   case "${1:-}" in
     reserve) reserve "${2:?pool}" "${3:?how many}" "${4:?run label}" ;;
     release) release "${2:?run label}" ;;
+    release-run) release_run "${2:?run id}" "${3:?attempt}" ;;
     *) echo "uso: $0 reserve <pool> <n> <run label> | release <run label>" >&2; exit 2 ;;
   esac
 fi

@@ -30,17 +30,6 @@ jobs:
           GH_TOKEN: ${{ secrets.RUNNER_ADMIN_TOKEN }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
-        run: |
-          set -uo pipefail
-          lab="pn-${RUN_ID}-${RUN_ATTEMPT}"
-          bash scripts/ci-permanent-reserve.sh release "$lab"
-          bash scripts/ci-permanent-reserve.sh release "$lab-prep"
-          echo "permanent node runners released ($lab)"
-          # The PC's runners of this run that took no shard go too. An API hiccup is a
-          # warning, not a red job: the sweeper retries.
-          api="https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runners"
-          { curl -fsS -H "Authorization: Bearer $GH_TOKEN" "$api?per_page=100" \
-            | jq -r --arg q "pc-${RUN_ID}-" '.runners[] | select((.name | startswith($q)) and (.busy | not)) | .id' \
-            | while read -r id; do
-                curl -fsS -X DELETE -H "Authorization: Bearer $GH_TOKEN" "$api/$id" && echo "removed runner $id"
-              done; } || echo "::warning::PC runners of this run not removed: the sweeper does it"
+        # One read of the runners for the whole release (10/12: it was three, on the shared quota).
+        # An API hiccup is a warning inside the script: the hourly sweeper retries.
+        run: bash scripts/ci-permanent-reserve.sh release-run "$RUN_ID" "$RUN_ATTEMPT"

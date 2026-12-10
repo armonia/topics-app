@@ -92,7 +92,8 @@ QUEUE_IGNORE_S = int(os.environ.get("CI_QUEUE_IGNORE_S", "1800"))
 # already going, whose jobs change at every step. Restarts at 04:05, 04:11, 04:12 plus warm rounds every 30 s emptied
 # the quota several times in the night. Now the ETag cache survives restarts (CI_QUEUE_CACHE) and the jobs of a run
 # of a run already seen are re-read at most every QUEUE_RUNNING_S (a new run is read at once): a queued run's jobs do
-# not change until it starts, and a matrix half still queued waits that long at worst. A warm round then measured 31-36.
+# not change until it starts. A run whose updated_at moved (a needs: job or a matrix half entering the queue) is
+# re-read at once, so QUEUE_RUNNING_S is only the cap while the run looks unchanged. A warm round then measured 31-36.
 QUEUE_RUNNING_S = int(os.environ.get("CI_QUEUE_RUNNING_S", "120"))
 QUEUE_CACHE = os.environ.get("CI_QUEUE_CACHE", "/var/lib/ci-governor/etag-cache.json")
 EXEMPT = {x.strip().replace(":", chr(64)) + ".service" for x in os.environ.get("CI_EXEMPT", "ci-runner:0").split(",")}
@@ -276,6 +277,7 @@ class QueueWatch(threading.Thread):
         self.err_at = 0.0
         self.seen_at = {}                                # cache path -> time last asked
         self.jobs_at = {}                                # jobs path of an in-progress run -> time last read
+        self.jobs_upd = {}                               # jobs path -> the run's updated_at when its jobs were read
         self.cache_file = cache_file
         if cache_file:
             try:
@@ -354,12 +356,15 @@ class QueueWatch(threading.Thread):
                 for run in (page or {}).get("workflow_runs", []):
                     jpath = f"/repos/{name}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100"
                     now = self.clock()
-                    if jpath in self.cache and now - self.jobs_at.get(jpath, 0) < QUEUE_RUNNING_S:
+                    upd = run.get("updated_at")
+                    if (jpath in self.cache and now - self.jobs_at.get(jpath, 0) < QUEUE_RUNNING_S
+                            and upd == self.jobs_upd.get(jpath)):
                         self.seen_at[jpath] = now
                         pages = [self.cache[jpath][1]]   # last view, a page is enough: the cap is per run, not per page
                     else:
                         pages = self.get(jpath)
                         self.jobs_at[jpath] = now
+                        self.jobs_upd[jpath] = upd
                     for jp in pages:
                         for j in (jp or {}).get("jobs", []):
                             if j.get("status") == "queued":
@@ -702,6 +707,13 @@ def selftest():
     calls.clear(); pages.setdefault(rp, (304, None, None, None))
     w2.poll_repo("armonia/zenocms-sdk", {"private": True})
     assert rp in [c[0] for c in calls], calls
+    # a run whose updated_at changed (a needs: job just queued) has its jobs re-read at once, not after QUEUE_RUNNING_S
+    w2.jobs_at[rp] = clock[0]
+    calls.clear(); w2.poll_repo("armonia/zenocms-sdk", {"private": True})
+    assert rp not in [c[0] for c in calls], "same updated_at: jobs not asked again"
+    w2.cache[ip] = (w2.cache[ip][0], {"workflow_runs": [{"id": 9, "updated_at": "2026-12-07T20:32:00Z"}]}, None)
+    calls.clear(); w2.poll_repo("armonia/zenocms-sdk", {"private": True})
+    assert rp in [c[0] for c in calls], "new updated_at: jobs re-read at once"
     # a round where GitHub fails is not a view: the snapshot keeps its old time, and goes stale
     pages["/repos/armonia/zenocms-sdk/actions/runs?status=queued&per_page=100"] = (500, None, None, None)
     t_ok = w.view()[0][0]; clock[0] += QUEUE_HOT_S; w.cache.clear()
