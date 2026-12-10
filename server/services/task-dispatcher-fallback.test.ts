@@ -35,7 +35,7 @@ function freshDb(): Database {
   )`);
   db.run(`CREATE TABLE task_fallback_moves (
     task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
-    from_model TEXT, engine TEXT NOT NULL, to_model TEXT NOT NULL, moved_at TEXT NOT NULL
+    from_model TEXT, engine TEXT NOT NULL, to_model TEXT NOT NULL, effort TEXT, moved_at TEXT NOT NULL
   )`);
   db.run(`CREATE TABLE task_comments (
     id TEXT PRIMARY KEY, task_id TEXT NOT NULL, author TEXT NOT NULL DEFAULT 'user',
@@ -227,6 +227,38 @@ describe("fallback when the plan is spent", () => {
     codexWall(3 * DAY);
     await free.dispatcher.tick(PID); await flush();
     expect(free.svc.get("t1")!.task.model).toBe("claude-sonnet-5-5");
+  });
+  test("the card keeps its own effort through the move and the way back", async () => {
+    const h = harness();
+    h.task("t1", codingModel);
+    h.svc.setModel({ taskId: "t1", model: codingModel, effort: "high" });
+    h.task("busy", CLAUDE); h.db.run("UPDATE tasks SET priority = 4 WHERE id = 'busy'");
+    h.svc.setGlobalCap({ auto: false, max: 1 });
+    codexWall(3 * DAY);
+    await h.dispatcher.tick(PID); await flush();
+    expect(h.svc.get("t1")!.task.model).toBe("claude-sonnet-5-5");
+    expect(h.svc.get("t1")!.task.modelEffort).toBe("high");
+    clearProviderHold("codex");
+    await h.dispatcher.tick(PID); await flush();
+    expect(h.svc.get("t1")!.task.model).toBe(codingModel);
+    expect(h.svc.get("t1")!.task.modelEffort).toBe("high");
+  });
+  test("a lifted hold alone does not send the card back while the account is still near its limit", async () => {
+    const h = harness();
+    h.task("t1", CLAUDE);
+    h.task("busy", codingModel); h.db.run("UPDATE tasks SET priority = 4 WHERE id = 'busy'");
+    h.svc.setGlobalCap({ auto: false, max: 1 });
+    setProviderHold({ untilMs: Date.now() + 3 * DAY, window: "usage_limit", reason: "Claude plan usage limit reached", provider: "claude" });
+    await h.dispatcher.tick(PID); await flush();
+    expect(h.svc.get("t1")!.task.model).toBe("codex");
+    clearProviderHold("claude");
+    // Past the client margin (70%) and under the hold threshold (90%): a plain card cannot start on Claude.
+    recordPlanUsage({ fiveHour: { utilization: 80, resetsAtMs: Date.now() + 3_600_000 }, sevenDay: null });
+    await h.dispatcher.tick(PID); await flush();
+    expect(h.svc.get("t1")!.task.model).toBe("codex");
+    clearPlanUsage();
+    await h.dispatcher.tick(PID); await flush();
+    expect(h.svc.get("t1")!.task.model).toBe(CLAUDE);
   });
   test("the way back survives a restart of the server", async () => {
     const h = harness();

@@ -143,15 +143,17 @@ export function createFallback(ctx: DispatcherCtx) {
       }
       const target = ENGINE_MODEL[engine];
       const original = task.model ?? null;
+      const effort = task.modelEffort;
       const session = !!task.assignedTopicId;
       try {
         if (session) ctx.queue.releaseAndEmit({ taskId: task.id, requeue: true, rollbackAttempt: true, reason: `${label} esaurito fino al ${until}: nuova sessione su ${target.label}` });
-        const updated = deps.svc.update({ taskId: task.id, actor: "agent", by: "dispatcher", patch: { model: target.model } });
+        // setModel keeps the card's own effort; a plain model patch would clear it.
+        const updated = deps.svc.setModel({ taskId: task.id, model: target.model, effort: effort ?? null });
         ctx.queue.emit(updated);
         task.model = target.model;
         task.assignedTopicId = null;
       } catch (err) { log(`fallback of task ${task.id} to ${engine} failed`, err); return null; }
-      if (!moved.has(task.id)) remember(task.id, { from: original, engine: wait.provider, to: target.model });
+      if (!moved.has(task.id)) remember(task.id, { from: original, engine: wait.provider, to: target.model, effort: effort ?? null });
       note(task, `${label} esaurito fino al ${until}: passo a ${target.label}.${session ? " Nuova sessione." + previousWork(task) : ""}`);
       return "moved";
     }
@@ -170,8 +172,12 @@ export function createFallback(ctx: DispatcherCtx) {
       if (!entry) continue;
       if (task.model !== entry.to) { forget(task.id); continue; }
       if (heldUntil(entry.engine) !== null) continue;
+      // The same check a launch runs, against the ORIGINAL model: a lifted hold is not proof that the
+      // account has quota (early stop, client margin), and a card sent back into a wall would just wait.
+      try { if (ctx.hold.taskPlanWait({ ...task, model: entry.from, assignedTopicId: null }, entry.from ?? undefined, true, true)) continue; }
+      catch { continue; }
       try {
-        ctx.queue.emit(deps.svc.update({ taskId: task.id, actor: "agent", by: "dispatcher", patch: { model: entry.from ?? "" } }));
+        ctx.queue.emit(deps.svc.setModel({ taskId: task.id, model: entry.from, effort: entry.effort ?? null }));
         task.model = entry.from;
         forget(task.id);
         note(task, `${ENGINE_LABEL[entry.engine]} è di nuovo disponibile: la card torna al suo modello.`);

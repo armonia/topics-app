@@ -16,5 +16,6 @@ CREATE TABLE IF NOT EXISTS task_fallback_moves (
   from_model TEXT,
   engine TEXT NOT NULL,
   to_model TEXT NOT NULL,
+  effort TEXT,
   moved_at TEXT NOT NULL
 );
