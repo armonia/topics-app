@@ -53,6 +53,9 @@ jobs:
           # The verdict is the state's, not this step's: a red here resets the greens.
           TOPICS_QUARANTINE_FILE="$RUNNER_TEMP/quarantine.json" bun run scripts/test-unit-shards.ts $(cat "$RUNNER_TEMP/files.txt") || true
       - name: Apply the events to the ci-state branch
+        env:
+          QUARANTINE_GIT_NAME: ${{ github.actor }}
+          QUARANTINE_GIT_EMAIL: ${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com
         run: scripts/ci-quarantine-commit.sh quarantine-events "$(git rev-parse HEAD)" "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
       - name: The quarantine is within its cap
         run: |
