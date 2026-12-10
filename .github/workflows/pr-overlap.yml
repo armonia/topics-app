@@ -4,7 +4,8 @@ name: PR overlap
 # added requirement id) and fixes labels, sticky comments and the commit status
 # `pr-overlap/req-id` on every PR where they drifted. Area overlap is label +
 # comment only; the same added requirement id is red on BOTH PRs. Config:
-# .github/pr-overlap.json. `closed` drops stale labels after a merge.
+# .github/pr-overlap.json (registry files like ci.yml overlap only where the
+# edits touch: same job, same row). `closed` drops stale labels after a merge.
 # Runs on the permanent-light pool, not ubuntu-latest: on 10/12 the hosted cap
 # (20 jobs, 43 queued) kept this job waiting over 4 minutes, and the point is to
 # speak within a minute. Required-check rollout: see the PR (status context, after merge).

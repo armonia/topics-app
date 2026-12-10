@@ -7,7 +7,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { addedReqIds, findAllOverlaps, parseConfig, plan, prAreas, renderComment, reqIdCollisions, type PrInfo, type PrState } from "./pr-overlap-lib";
+import { addedReqIds, findAllOverlaps, parseConfig, plan, prAreas, registryEdit, registryTouch, renderComment, reqIdCollisions, type PrInfo, type PrState } from "./pr-overlap-lib";
 import { run } from "./pr-overlap";
 
 const cfg = parseConfig(readFileSync(join(import.meta.dir, "../.github/pr-overlap.json"), "utf8"));
@@ -81,29 +81,137 @@ describe("plan", () => {
   });
 });
 
+describe("registry files", () => {
+  const CI = ["jobs:", "  unit:", "    steps:", "      - run: bun test", "  gates:", "    steps:", "      - run: bun run check:a", "      - run: bun run check:b", ""].join("\n");
+  const ciEdit = (patch: string) => registryEdit(patch, CI, cfg.registries[0].block);
+  const LIST = ["export const KNOWN = [", '  { file: "a.ts", reason: "entry" },', '  { file: "b.ts", reason: "entry" },', "];"].join("\n");
+  const append = (row: string) => `@@ -2,3 +2,4 @@ export const KNOWN = [\n   { file: "a.ts", reason: "entry" },\n   { file: "b.ts", reason: "entry" },\n+  ${row}\n ];`;
+  const rewriteB = `@@ -2,3 +2,3 @@ export const KNOWN = [\n   { file: "a.ts", reason: "entry" },\n-  { file: "b.ts", reason: "entry" },\n+  { file: "b.ts", reason: "gone" },\n ];`;
+  test("two PRs each appending a row to the same list do not overlap", () => {
+    expect(registryTouch(registryEdit(append('{ file: "x.ts" },'), LIST, null), registryEdit(append('{ file: "y.ts" },'), LIST, null))).toBe(false);
+  });
+  test("an append next to a row the other PR rewrites overlaps, and so do two rewrites of one row", () => {
+    const re = registryEdit(rewriteB, LIST, null);
+    expect(registryTouch(registryEdit(append('{ file: "x.ts" },'), LIST, null), re)).toBe(true);
+    expect(registryTouch(re, registryEdit(rewriteB, LIST, null))).toBe(true);
+  });
+  test("ci.yml: two PRs adding steps to the same job overlap, different jobs do not", () => {
+    const gatesA = ciEdit("@@ -7,2 +7,3 @@ jobs:\n       - run: bun run check:a\n+      - run: bun run check:x\n       - run: bun run check:b");
+    const gatesB = ciEdit("@@ -8,1 +8,2 @@ jobs:\n       - run: bun run check:b\n+      - run: bun run check:y");
+    const unit = ciEdit("@@ -4,1 +4,2 @@ jobs:\n       - run: bun test\n+      - run: bun test --x");
+    expect(gatesA.blocks).toEqual(["gates"]);
+    expect(registryTouch(gatesA, gatesB)).toBe(true);
+    expect(registryTouch(gatesA, unit)).toBe(false);
+  });
+  test("in findAllOverlaps a registry file overlaps only when the edits touch; a missing patch counts as touching", () => {
+    const f = ".github/workflows/ci.yml";
+    const e = (n: number, patch: string | null) => pr(n, [f], { edits: { [f]: patch ? ciEdit(patch) : null } });
+    const unit = "@@ -4,1 +4,2 @@ jobs:\n       - run: bun test\n+      - run: bun test --x";
+    const gates = "@@ -8,1 +8,2 @@ jobs:\n       - run: bun run check:b\n+      - run: bun run check:y";
+    expect(ov(e(1, unit), e(2, gates)).get(1)).toEqual([]);
+    expect(ov(e(1, gates), e(2, gates)).get(1)![0].areas).toEqual([f]);
+    expect(ov(e(1, unit), e(2, null)).get(1)).toHaveLength(1);
+  });
+});
+
+type Node = { number: number; isDraft?: boolean; files: { path: string; changeType?: string }[]; labels?: string[] };
+/**
+ * Fake GitHub: GraphQL pages of 25, blob reads from `blobs` (by `oid:path`), REST
+ * files from `rest`. Records every call as `METHOD path`.
+ */
+function fakeGithub(list: Node[], rest: Record<number, unknown[]> = {}, blobs: Record<string, string> = {}) {
+  const calls: string[] = [];
+  const nodes = list.map((n) => ({
+    number: n.number, title: `t${n.number}`, isDraft: n.isDraft ?? false, headRefOid: `h${n.number}`, baseRefOid: "base",
+    labels: { nodes: (n.labels ?? []).map((name) => ({ name })) }, comments: { nodes: [] }, commits: { nodes: [] },
+    files: { nodes: n.files.map((f) => ({ changeType: "MODIFIED", ...f })), pageInfo: { hasNextPage: false } },
+  }));
+  const fetch = async (url: string, init?: RequestInit) => {
+    const path = url.replace("https://api.github.com", "");
+    calls.push(`${init?.method ?? "GET"} ${path}`);
+    if (path !== "/graphql") {
+      const m = /\/pulls\/(\d+)\/files/.exec(path);
+      return m ? new Response(JSON.stringify(rest[Number(m[1])] ?? [])) : new Response(null, { status: 204 });
+    }
+    const { query, variables } = JSON.parse(String(init!.body));
+    let data: unknown;
+    if (query.includes("pullRequests")) {
+      const start = variables.after ? Number(variables.after) : 0;
+      const more = start + 25 < nodes.length;
+      data = { repository: { pullRequests: { nodes: nodes.slice(start, start + 25), pageInfo: { hasNextPage: more, endCursor: String(start + 25) } } } };
+    } else {
+      const repository: Record<string, unknown> = {};
+      for (const [, alias, expr] of query.matchAll(/(\w+):object\(expression:("[^"]*")\)/g)) {
+        const t = blobs[JSON.parse(expr)];
+        repository[alias] = t == null ? null : { text: t };
+      }
+      data = { repository };
+    }
+    return new Response(JSON.stringify({ data }));
+  };
+  const go = (me: number, dry = true) => run({ repo: "o/r", token: "x", me, dry, cfg, fetch: fetch as never, log: () => {} });
+  return { calls, go };
+}
+
 describe("run", () => {
   test("44 open PRs cost two paginated reads plus one batched spec read", async () => {
-    const nodes = Array.from({ length: 44 }, (_, i) => ({
-      number: 100 + i, title: "t", isDraft: false, headRefOid: `h${i}`, baseRefOid: "b",
-      labels: { nodes: [] }, comments: { nodes: [] }, commits: { nodes: [] },
-      files: { nodes: [{ path: i < 2 ? spec("m") : `f${i}.ts`, changeType: "MODIFIED" }], pageInfo: { hasNextPage: false } },
-    }));
-    const calls: string[] = [];
-    const fake = async (url: string, init?: RequestInit) => {
-      calls.push(`${init?.method ?? "GET"} ${url}`);
-      const q = JSON.parse(String(init?.body ?? "{}")).query ?? "";
-      let data: unknown;
-      if (q.includes("pullRequests")) {
-        const after = JSON.parse(String(init!.body)).variables.after;
-        const page = after ? nodes.slice(25) : nodes.slice(0, 25);
-        data = { repository: { pullRequests: { nodes: page, pageInfo: { hasNextPage: !after, endCursor: "c" } } } };
-      } else data = { repository: { h0: { text: req("M-14") }, b0: null, h1: { text: req("M-14") }, b1: null } };
-      return new Response(JSON.stringify({ data }), { status: 200 });
-    };
-    const r = await run({ repo: "o/r", token: "x", me: 100, dry: true, cfg, fetch: fake as never, log: () => {} });
-    expect(calls).toHaveLength(3);
+    const list = Array.from({ length: 44 }, (_, i) => ({ number: 100 + i, files: [{ path: i < 2 ? spec("m") : `f${i}.ts` }] }));
+    const gh = fakeGithub(list, {}, { [`h100:${spec("m")}`]: req("M-14"), [`h101:${spec("m")}`]: req("M-14") });
+    const r = await gh.go(100);
+    expect(gh.calls).toHaveLength(3);
     expect(r.exitCode).toBe(1);
     expect(r.actions.filter((a) => a.kind === "setStatus").map((a) => a.pr)).toEqual([100, 101]);
+  });
+
+  test("call bound: ceil(N/25) pages + 1 batched text read + 1 REST read per non-draft PR with a rename or a registry edit", async () => {
+    // 60 PRs, 3 with a rename (one of them a draft, which pays nothing): 3 pages + 1 spec read + 2 REST.
+    const list: Node[] = Array.from({ length: 60 }, (_, i) => ({ number: 200 + i, files: [{ path: i === 0 ? spec("m") : `g${i}.ts` }] }));
+    for (const i of [5, 6, 7]) list[i].files = [{ path: `moved${i}.ts`, changeType: "RENAMED" }];
+    list[7].isDraft = true;
+    const gh = fakeGithub(list);
+    await gh.go(200);
+    expect(gh.calls.filter((c) => c === "POST /graphql")).toHaveLength(3 + 1);
+    expect(gh.calls.filter((c) => c.startsWith("GET "))).toEqual(["GET /repos/o/r/pulls/205/files?per_page=100", "GET /repos/o/r/pulls/206/files?per_page=100"]);
+    expect(gh.calls).toHaveLength(Math.ceil(60 / 25) + 1 + 2);
+  });
+
+  test("rename end to end: the old path, read from REST, overlaps the PR still editing it", async () => {
+    const gh = fakeGithub(
+      [{ number: 1, files: [{ path: "client/src/lib/new.ts", changeType: "RENAMED" }] }, { number: 2, files: [{ path: "client/src/lib/old.ts" }] }],
+      { 1: [{ filename: "client/src/lib/new.ts", previous_filename: "client/src/lib/old.ts" }] },
+    );
+    const r = await gh.go(2);
+    expect(r.overlaps.get(2)!.map((o) => [o.number, o.areas])).toEqual([[1, ["client/src/lib/old.ts"]]]);
+    expect(r.actions.filter((a) => a.kind === "addLabel").map((a) => a.pr)).toEqual([1, 2]);
+  });
+
+  test("registry end to end: ci.yml patches from REST, base text from GraphQL, same job overlaps", async () => {
+    const f = ".github/workflows/ci.yml";
+    const base = ["jobs:", "  unit:", "    steps:", "      - run: bun test", "  gates:", "    steps:", "      - run: bun run check:a", ""].join("\n");
+    const inGates = { filename: f, patch: "@@ -7,1 +7,2 @@ jobs:\n       - run: bun run check:a\n+      - run: bun run check:x" };
+    const inUnit = { filename: f, patch: "@@ -4,1 +4,2 @@ jobs:\n       - run: bun test\n+      - run: bun test --y" };
+    const nodes = [1, 2, 3].map((number) => ({ number, files: [{ path: f }] }));
+    const gh = fakeGithub(nodes, { 1: [inGates], 2: [inGates], 3: [inUnit] }, { [`base:${f}`]: base });
+    const r = await gh.go(3);
+    expect(r.overlaps.get(1)!.map((o) => o.number)).toEqual([2]);
+    expect(r.overlaps.get(3)).toEqual([]);
+  });
+
+  test("closed PR: its own label is deleted even though it is no longer in the open list", async () => {
+    const gh = fakeGithub([{ number: 2, files: [{ path: "x.ts" }] }]);
+    await gh.go(9, false);
+    expect(gh.calls).toContain(`DELETE /repos/o/r/issues/9/labels/${encodeURIComponent(cfg.label)}`);
+  });
+
+  test("drafts: their spec texts are not read and their ids clash with nobody", async () => {
+    const gh = fakeGithub(
+      [{ number: 1, files: [{ path: spec("m") }] }, { number: 2, isDraft: true, files: [{ path: "openspec/changes/y/specs/m/spec.md" }] }],
+      {},
+      { [`h1:${spec("m")}`]: req("M-14"), "h2:openspec/changes/y/specs/m/spec.md": `## ADDED Requirements\n${req("M-14")}` },
+    );
+    const r = await gh.go(1);
+    expect(r.exitCode).toBe(0);
+    expect(r.infos.find((p) => p.number === 2)!.reqIds).toEqual([]);
   });
 });
 

@@ -10,6 +10,8 @@ export type OverlapConfig = {
   texts: Record<"none" | "header" | "blocking" | "areas" | "statusOk" | "statusClash", string>;
   noise: RegExp[];
   areas: { match: RegExp; area: string }[];
+  /** Files where every PR adds its own row (lists, workflow jobs): they overlap only where the edits touch. */
+  registries: { match: RegExp; block: RegExp | null }[];
 };
 
 /** Repo config (.github/pr-overlap.json): every repo-specific word lives there, not here. */
@@ -22,6 +24,10 @@ export function parseConfig(raw: string): OverlapConfig {
     texts: j.texts,
     noise: j.noise.map((r: string) => new RegExp(r)),
     areas: j.areas.map((a: { match: string; area: string }) => ({ match: new RegExp(a.match), area: a.area })),
+    registries: (j.registries ?? []).map((r: { match: string; block?: string }) => ({
+      match: new RegExp(r.match),
+      block: r.block ? new RegExp(r.block) : null,
+    })),
   };
 }
 
@@ -66,7 +72,98 @@ export function addedReqIds(specs: { path: string; head: string | null; base: st
   return [...ids].sort();
 }
 
-export type PrInfo = { number: number; title: string; isDraft: boolean; areas: string[]; reqIds: string[] };
+/**
+ * Where a PR edits a registry file, by line CONTENT, not line number: every PR has
+ * its own base commit, so numbers drift between PRs while the text of a row does not.
+ * `changed`: rows removed or rewritten. `near`: rows right above/below a changed row.
+ * `anchors`: rows around a pure insertion. `blocks`: enclosing blocks (a ci.yml job)
+ * of every edit, when the config names them.
+ */
+export type RegistryEdit = { changed: string[]; near: string[]; anchors: string[]; blocks: string[] };
+
+/** Registry entry for a path, or null when the path is an ordinary file. */
+export const registryOf = (path: string, cfg: OverlapConfig) => cfg.registries.find((r) => r.match.test(path)) ?? null;
+
+// Rows like `},` or `]` are in every file: matching on them would make everything touch.
+const rowKey = (t: string) => (/\w{3}/.test(t) ? t.trim() : null);
+
+/** Parse a unified diff `patch` (REST pulls/files) into the rows it touches. */
+export function registryEdit(patch: string, baseText: string | null, block: RegExp | null): RegistryEdit {
+  const changed = new Set<string>();
+  const near = new Set<string>();
+  const anchors = new Set<string>();
+  const lines: number[] = [];
+  for (const hunk of patch.split(/^(?=@@ )/m)) {
+    const h = /^@@ -(\d+)(?:,(\d+))? /.exec(hunk);
+    if (!h) continue;
+    // Base-side rows of the hunk (context and removals), with where the additions fall.
+    const rows: { text: string; removed: boolean; n: number }[] = [];
+    const insertsBefore = new Set<number>(); // index in rows a pure insertion precedes
+    let n = Number(h[1]) + (h[2] === "0" ? 1 : 0);
+    let lastRemoved = false;
+    for (const line of hunk.split("\n").slice(1)) {
+      if (line.startsWith("+")) {
+        // A `+` right after a `-` rewrites that row, already in `changed`.
+        if (!lastRemoved) insertsBefore.add(rows.length);
+      } else if (line.startsWith(" ") || line.startsWith("-")) {
+        lastRemoved = line.startsWith("-");
+        rows.push({ text: line.slice(1), removed: lastRemoved, n: n++ });
+      }
+    }
+    const add = (set: Set<string>, i: number) => {
+      const k = rows[i] ? rowKey(rows[i].text) : null;
+      if (k) set.add(k);
+    };
+    rows.forEach((r, i) => {
+      if (!r.removed) return;
+      add(changed, i);
+      add(near, i - 1);
+      add(near, i + 1);
+      lines.push(r.n);
+    });
+    for (const i of insertsBefore) {
+      add(anchors, i - 1);
+      add(anchors, i);
+      lines.push(rows[i - 1]?.n ?? rows[i]?.n ?? n);
+    }
+  }
+  const blocks = new Set<string>();
+  if (block && baseText) {
+    const text = baseText.split("\n");
+    for (const at of lines) {
+      for (let i = Math.min(at, text.length) - 1; i >= 0; i--) {
+        const m = block.exec(text[i]);
+        if (m) {
+          blocks.add(m[1] ?? m[0]);
+          break;
+        }
+      }
+    }
+  }
+  const sorted = (x: Set<string>) => [...x].sort();
+  return { changed: sorted(changed), near: sorted(near), anchors: sorted(anchors), blocks: sorted(blocks) };
+}
+
+/**
+ * Two edits of one registry file collide when they share a block, rewrite the same
+ * row, or one edits right next to a row the other rewrites. Two pure insertions
+ * never collide: appending a row each is what a registry is for.
+ */
+export function registryTouch(a: RegistryEdit, b: RegistryEdit): boolean {
+  const meet = (xs: string[], ys: string[]) => xs.some((x) => ys.includes(x));
+  if (meet(a.blocks, b.blocks)) return true;
+  return meet(a.changed, [...b.changed, ...b.near, ...b.anchors]) || meet(b.changed, [...a.near, ...a.anchors]);
+}
+
+/** `edits`: registry path -> edit; null when the patch was not available (counts as touching). */
+export type PrInfo = {
+  number: number;
+  title: string;
+  isDraft: boolean;
+  areas: string[];
+  reqIds: string[];
+  edits?: Record<string, RegistryEdit | null>;
+};
 export type Overlap = { number: number; title: string; areas: string[]; reqIds: string[] };
 
 /** Overlaps of every open PR with every other. Drafts take no part: they are not asking to land. */
@@ -78,7 +175,12 @@ export function findAllOverlaps(prs: PrInfo[]): Map<number, Overlap[]> {
     const myIds = new Set(me.reqIds);
     for (const o of live) {
       if (o.number === me.number) continue;
-      const areas = o.areas.filter((a) => mine.has(a));
+      const areas = o.areas.filter((a) => {
+        if (!mine.has(a)) return false;
+        const x = me.edits?.[a];
+        const y = o.edits?.[a];
+        return !(x && y) || registryTouch(x, y);
+      });
       const reqIds = o.reqIds.filter((id) => myIds.has(id));
       if (areas.length || reqIds.length) out.get(me.number)!.push({ number: o.number, title: o.title, areas, reqIds });
     }
