@@ -34,7 +34,10 @@ jobs:
             openspec
       - uses: oven-sh/setup-bun@v2
       - name: Guard unit tests
-        run: bun test ./scripts/pr-overlap-lib.test.ts
+        # From scripts/: bun reads bunfig.toml from the cwd only, and the repo
+        # preload needs files the sparse checkout does not bring.
+        working-directory: scripts
+        run: bun test ./pr-overlap-lib.test.ts
       - name: Requirement ids are unique in this tree
         run: bun run scripts/check-req-ids.ts
       - name: Overlap with other open PRs
