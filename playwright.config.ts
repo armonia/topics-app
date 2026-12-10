@@ -450,7 +450,9 @@ export default defineConfig({
         "**/browser-mobile-keyboard.spec.ts",
         "**/browser-dom-tap-once.spec.ts",
         "**/mobile-chrome-bar.spec.ts",
+        "**/mobile-no-horizontal-scroll.spec.ts",
         "**/mobile-no-tab-strip.spec.ts",
+        "**/chat-stream-phone-still.spec.ts",
         "**/mobile-list-under-chrome.spec.ts",
         "**/mobile-sidebar-first-row.spec.ts",
         "**/mobile-screens-under-chrome.spec.ts",
@@ -559,7 +561,7 @@ export default defineConfig({
       // Due spec, stesso telefono: la prima misura la CHROME (cosa c'è in alto e
       // in basso), la seconda il BORDO (chi si prende il trascinamento che parte
       // dal margine dello schermo, il cassetto o la cronologia).
-      testMatch: ["**/mobile-chrome-bar.spec.ts", "**/mobile-edge-swipe-no-history.spec.ts", "**/mobile-no-tab-strip.spec.ts", "**/shown-in-message.spec.ts"],
+      testMatch: ["**/mobile-chrome-bar.spec.ts", "**/mobile-no-horizontal-scroll.spec.ts", "**/mobile-edge-swipe-no-history.spec.ts", "**/mobile-no-tab-strip.spec.ts", "**/shown-in-message.spec.ts", "**/chat-stream-phone-still.spec.ts"],
       use: {
         browserName: "chromium",
         // GPU on the PC under pw-remote, nothing elsewhere: tests/e2e/helpers/remote-gpu.ts
@@ -888,6 +890,12 @@ export default defineConfig({
         // Reads the OS RSS of the real `WebKitWebProcess` this project launches:
         // only exists on this engine, so it can only run here.
         "**/renderer-rss-growth.spec.ts",
+        // The long-session growth bench on the engine of the desktop shell, where the
+        // renderer was seen to grow (WebContent 158 -> 234 MB in 7h41m). No CDP there:
+        // the spec counts attached and detached-but-alive DOM from inside the page, over
+        // a longer run. It runs in `chromium` too (its heap and listener ratios): the
+        // gate picks one with `--project`, see scripts/check-session-growth.ts.
+        "**/long-session-growth.spec.ts",
       ],
       use: {
         browserName: "webkit",
