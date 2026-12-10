@@ -16,7 +16,7 @@ import { agentBaseEnv } from "../../lib/agent-env";
 import { ASK_TRANSPORT_CEILING_MS } from "../../lib/ask-user-bridge";
 import { warnThrottled } from "../../lib/warn-throttled";
 import { buildClaudeOneshotArgs } from "./args";
-import { MCP_CONFIG_DIR, cleanupMcpConfigForSession, mcpConfigPathForSession } from "../claude-code-session";
+import { mcpConfigDir, cleanupMcpConfigForSession, mcpConfigPathForSession } from "../claude-code-session";
 
 /** Longest a one-shot may run, and the chat turn watchdog's window. */
 export const MESSAGE_TIMEOUT_MS = 30 * 60 * 1000;        // 30 min
@@ -153,7 +153,7 @@ export function runOneshotCompletion(
   const oneshotKey = `oneshot-${crypto.randomUUID()}`;
   let emptyMcpConfigPath: string | null = null;
   try {
-    mkdirSync(MCP_CONFIG_DIR, { recursive: true });
+    mkdirSync(mcpConfigDir(), { recursive: true });
     const p = mcpConfigPathForSession(oneshotKey);
     writeFileSync(p, JSON.stringify({ mcpServers: {} }, null, 2), { encoding: "utf-8", mode: 0o600 });
     emptyMcpConfigPath = p;
