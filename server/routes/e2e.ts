@@ -135,6 +135,7 @@ import { setInjectedSwapFreezeViews } from "../lib/swap-freeze-hold";
 import { setBenchStaleTimeout, setBenchStaleTick } from "../lib/stale-stream-sweep";
 import { setBenchEndedTtl } from "../lib/live-work";
 import { setChildPhase, type SubAgentPhase } from "../lib/subagent-runtime";
+import { archiveEndedChildChats } from "../lib/native-subagents";
 import { broadcastTerminalSessions } from "./terminal-shared";
 import { __resetPendingForTests } from "./auth";
 import { reloadAttentionTable } from "../attention/store";
@@ -529,6 +530,12 @@ export function createE2eRouter(ctx: AppContext, hooks: E2eRouterHooks = {}): Ro
       setChildPhase(body.id, body.phase);
       broadcastTerminalSessions();
       return json({ ok: true });
+    }
+
+    // POST /api/test/sweep-ended-children - the hourly sweep of ended
+    // children's chats (SUBAGENT-32), run now instead of waiting an hour.
+    if (method === "POST" && pathname === "/api/test/sweep-ended-children") {
+      return json({ ok: true, archived: archiveEndedChildChats() });
     }
 
     // POST /api/test/dispatch-hold {ms} — holds the periodic reconcile.
