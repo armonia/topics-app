@@ -1494,7 +1494,11 @@ export function ChatInput({
         // una somma: dove la safe-area è più stretta del margine (o è zero, cioè
         // ovunque tranne un iPhone) resta il margine di sempre, e la riga non
         // cambia niente per nessun altro.
-        style={{ maxWidth: '100%', marginBottom: 'max(var(--composer-gap), env(safe-area-inset-bottom, 0px))' }}
+        // UNDER THE PHONE'S BOTTOM BAR THE BAND IS ALREADY PAID (09/12): the bar
+        // covers the home indicator and the pane reserves its height, so adding
+        // the 34 again left that much dead space between the composer and the
+        // bar. Only the part of the band the bar does not cover still counts.
+        style={{ maxWidth: '100%', marginBottom: 'max(var(--composer-gap), calc(env(safe-area-inset-bottom, 0px) - var(--mobile-chrome-h, 0px)))' }}
       >
         {isRecording ? (
           <div className={`${COMPOSER_CARD} flex gap-2 items-center p-3`}>
