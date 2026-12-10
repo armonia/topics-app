@@ -124,18 +124,19 @@ test.describe("Layout & Navigation", () => {
     await layoutPage.toggleSidebar();
     await expect(layoutPage.sidebar).toBeVisible({ timeout: 5000 });
 
-    // Also test via the SidebarToggleButton click
-    // The one on screen: other SidebarToggleButtons (a cell's reopen door) sit hidden while the column is open.
-    const toggleBtn = layoutPage.sidebarToggleButton.locator("visible=true");
-    if ((await toggleBtn.count()) > 0) {
-      await toggleBtn.first().click();
-      await expect.poll(async () => {
-        const b = await page.locator('[aria-label="Topics sidebar"]').boundingBox();
-        return b ? b.x + b.width : 0;
-      }, { timeout: 4000 }).toBeLessThan(2);
-      await toggleBtn.first().click();
-      await expect(layoutPage.sidebar).toBeVisible({ timeout: 5000 });
-    }
+    // Also test via the SidebarToggleButton click: the column's own, in its
+    // header (`sidebar-collapse`). Not by its `title`: the default «Toggle
+    // sidebar» belongs to doors that exist only with the column closed or a
+    // cell zoomed, and one of them answered here mid-transition.
+    const collapse = page.getByTestId("sidebar-collapse");
+    await expect(collapse).toBeVisible({ timeout: 5000 });
+    await collapse.click();
+    await expect.poll(async () => {
+      const b = await page.locator('[aria-label="Topics sidebar"]').boundingBox();
+      return b ? b.x + b.width : 0;
+    }, { timeout: 4000 }).toBeLessThan(2);
+    await layoutPage.toggleSidebar();
+    await expect(layoutPage.sidebar).toBeVisible({ timeout: 5000 });
   });
 
   test("LAYOUT-04: ProjectWindow opens with sub-panels and add-pane menu", async ({

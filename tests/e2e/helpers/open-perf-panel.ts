@@ -36,13 +36,17 @@ export async function openProfileMenu(page: Page): Promise<void> {
   // the column comes back collapsed: open it the way a person does. Only after
   // the app had its time to mount: pressing on a column still loading closes it.
   if (!phone) {
-    const up = await trigger.waitFor({ state: "visible", timeout: 20_000 }).then(() => true, () => false);
-    if (!up) {
-      // The phone's collapse is session state, never saved: the desktop's own
-      // (open) column comes back with the page, as on a real window resized
-      // and reloaded.
-      await page.reload();
-      await expect(trigger).toBeVisible({ timeout: 20_000 });
+    // ON SCREEN, not «visible»: a collapsed column is slid off with a
+    // translateX and Playwright still calls its rows visible. Widened from a
+    // phone that opened a pane, the column stays collapsed: reopen it from the
+    // door on screen, the way a person does.
+    const onScreen = async () => ((await trigger.boundingBox())?.x ?? -1) >= 0;
+    await trigger.waitFor({ state: "attached", timeout: 20_000 });
+    if (!(await onScreen())) {
+      const reopen = page.locator('[data-testid="sidebar-reopen"], [title^="Expand sidebar"]').filter({ visible: true }).first();
+      if (await reopen.count()) await reopen.click();
+      else await page.keyboard.press("ControlOrMeta+b");
+      await expect.poll(onScreen, { timeout: 10_000 }).toBe(true);
     }
   }
   await expect(trigger).toBeVisible({ timeout: 15_000 });
