@@ -1,0 +1,140 @@
+#!/usr/bin/env bun
+/**
+ * scripts/ci-queue-report.ts - how long CI work waits for a machine, against how long it runs.
+ *
+ * WHY. On 10/12/2026 a pull request waited p50 68 min for its verdict while its jobs ran p50 2.2 min:
+ * every job of the chain (placement, changes, prepare-e2e, e2e, check) queued 4-14 min first, and the
+ * queue never emptied in 14 hours (p50 94 jobs waiting, 21.8 runners busy on average). Any cure to CI
+ * speed is judged by these numbers, so they come from one script, measured the same way every time.
+ *
+ * WHAT IT COUNTS. Every job of the `CI` workflow created in the window. A job that never got a runner
+ * (cancelled while queued) is queue, never execution: its "duration" is the wait GitHub reports.
+ *
+ * USAGE (needs `gh` logged in)
+ *   bun run scripts/ci-queue-report.ts [--hours 24] [--json]
+ *   --bar  exit 1 when job wait p50 > 1 min, job wait p90 > 3 min or PR verdict p50 > 15 min
+ */
+
+const REPO = "armonia/topics-app";
+
+export type Job = { run: number; name: string; conclusion: string | null; created: number; started: number | null; done: number | null; runner: string };
+export type Run = { id: number; event: string; branch: string; conclusion: string | null; status: string; created: number };
+
+export type Report = {
+  hours: number;
+  runs: number;
+  jobsRun: number;
+  waitP50: number;
+  waitP90: number;
+  execP50: number;
+  busyAvg: number;
+  queuedNeverStarted: number;
+  prVerdictP50: number | null;
+  prVerdictP90: number | null;
+  prRunsRed: number;
+  prRunsDone: number;
+};
+
+const MIN = 60_000;
+
+export function quantile(xs: number[], q: number): number {
+  if (xs.length === 0) return Number.NaN;
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.floor(q * s.length))]!;
+}
+
+const round = (n: number) => Math.round(n * 10) / 10;
+
+/** Pure: the numbers of a window, from runs and jobs already fetched. */
+export function report(runs: Run[], jobs: Job[], hours: number): Report {
+  // A job with no runner never ran: the time between start and done is queue, not work.
+  const ran = jobs.filter((j) => j.runner !== "" && j.started !== null && j.done !== null && j.done > j.started);
+  const waits = ran.map((j) => (j.started! - j.created) / MIN);
+  const execs = ran.map((j) => (j.done! - j.started!) / MIN);
+  const busyMinutes = execs.reduce((a, b) => a + b, 0);
+
+  const verdicts: number[] = [];
+  let red = 0;
+  for (const r of runs) {
+    if (r.event !== "pull_request" || r.status !== "completed" || r.conclusion === "cancelled") continue;
+    const own = ran.filter((j) => j.run === r.id);
+    if (own.length === 0) continue;
+    verdicts.push((Math.max(...own.map((j) => j.done!)) - r.created) / MIN);
+    if (r.conclusion === "failure") red++;
+  }
+  return {
+    hours,
+    runs: runs.length,
+    jobsRun: ran.length,
+    waitP50: round(quantile(waits, 0.5)),
+    waitP90: round(quantile(waits, 0.9)),
+    execP50: round(quantile(execs, 0.5)),
+    busyAvg: round(busyMinutes / (hours * 60)),
+    queuedNeverStarted: jobs.filter((j) => j.runner === "" && j.conclusion === "cancelled").length,
+    prVerdictP50: verdicts.length ? round(quantile(verdicts, 0.5)) : null,
+    prVerdictP90: verdicts.length ? round(quantile(verdicts, 0.9)) : null,
+    prRunsRed: red,
+    prRunsDone: verdicts.length,
+  };
+}
+
+/** The bar every CI speed change is measured against (openspec/changes/ci-elastic-capacity). */
+export function barFailures(r: Report): string[] {
+  const out: string[] = [];
+  if (!(r.waitP50 <= 1)) out.push(`job wait p50 ${r.waitP50} min > 1`);
+  if (!(r.waitP90 <= 3)) out.push(`job wait p90 ${r.waitP90} min > 3`);
+  if (r.prVerdictP50 === null || !(r.prVerdictP50 <= 15)) out.push(`PR verdict p50 ${r.prVerdictP50} min > 15`);
+  return out;
+}
+
+const ts = (s: string | null | undefined) => (s ? Date.parse(s) : null);
+
+function gh(args: string[]): string {
+  const p = Bun.spawnSync(["gh", ...args], { stdout: "pipe", stderr: "pipe" });
+  if (p.exitCode !== 0) throw new Error(`gh ${args.join(" ")}: ${p.stderr.toString().trim()}`);
+  return p.stdout.toString();
+}
+
+async function fetchWindow(hours: number): Promise<{ runs: Run[]; jobs: Job[] }> {
+  const since = new Date(Date.now() - hours * 3600_000).toISOString().replace(/\.\d+Z$/, "Z");
+  const raw = gh(["api", "--paginate", `repos/${REPO}/actions/runs?per_page=100&created=>=${since}`, "-q", '.workflow_runs[] | select(.name == "CI") | [.id, .event, .head_branch, .status, (.conclusion // ""), .created_at] | @tsv']);
+  const runs: Run[] = raw.split("\n").filter(Boolean).map((l) => {
+    const [id, event, branch, status, conclusion, created] = l.split("\t");
+    return { id: Number(id), event: event!, branch: branch!, status: status!, conclusion: conclusion || null, created: Date.parse(created!) };
+  });
+  const jobs: Job[] = [];
+  // Eight at a time: the jobs API is one call per run, and 300 runs one by one take minutes.
+  for (let i = 0; i < runs.length; i += 8) {
+    const batch = runs.slice(i, i + 8).map(async (r) => {
+      const p = Bun.spawn(["gh", "api", `repos/${REPO}/actions/runs/${r.id}/jobs?per_page=100&filter=all`, "-q", ".jobs[] | [.name, (.conclusion // \"\"), .created_at, (.started_at // \"\"), (.completed_at // \"\"), (.runner_name // \"\")] | @tsv"], { stdout: "pipe", stderr: "ignore" });
+      const text = await new Response(p.stdout).text();
+      await p.exited;
+      for (const l of text.split("\n").filter(Boolean)) {
+        const [name, conclusion, created, started, done, runner] = l.split("\t");
+        if (conclusion === "skipped") continue;
+        jobs.push({ run: r.id, name: name!, conclusion: conclusion || null, created: ts(created)!, started: ts(started), done: ts(done), runner: runner ?? "" });
+      }
+    });
+    await Promise.all(batch);
+  }
+  return { runs, jobs };
+}
+
+if (import.meta.main) {
+  const argv = process.argv.slice(2);
+  const hi = argv.indexOf("--hours");
+  const hours = hi >= 0 ? Number(argv[hi + 1]) : 24;
+  const { runs, jobs } = await fetchWindow(hours);
+  const r = report(runs, jobs, hours);
+  if (argv.includes("--json")) console.log(JSON.stringify(r));
+  else {
+    console.log(`CI, last ${hours} h: ${r.runs} runs, ${r.jobsRun} jobs run, ${r.queuedNeverStarted} cancelled before getting a runner`);
+    console.log(`job wait p50 ${r.waitP50} min, p90 ${r.waitP90} min; job run p50 ${r.execP50} min; runners busy on average ${r.busyAvg}`);
+    console.log(`PR verdict p50 ${r.prVerdictP50} min, p90 ${r.prVerdictP90} min; red ${r.prRunsRed} of ${r.prRunsDone}`);
+  }
+  if (argv.includes("--bar")) {
+    const fails = barFailures(r);
+    for (const f of fails) console.error(`BAR: ${f}`);
+    process.exit(fails.length ? 1 : 0);
+  }
+}
