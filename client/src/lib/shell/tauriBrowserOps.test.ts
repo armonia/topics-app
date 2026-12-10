@@ -287,6 +287,18 @@ test('browser_console parses the drained buffer JSON', async () => {
   expect(out).toEqual({ result: [{ level: 'error', text: 'boom' }] });
 });
 
+test('browser_network filters the in-page log and keeps the error body', async () => {
+  const log = [
+    { startedAt: 1, method: 'GET', url: 'https://x.test/a', resourceType: 'fetch', status: 200, durationMs: 5 },
+    { startedAt: 2, method: 'POST', url: 'https://x.test/api/verify', resourceType: 'fetch', status: 429, durationMs: 9, body: 'rate limited' },
+  ];
+  const { invoke } = recordingInvoke({ browser_eval_js: JSON.stringify(log) });
+  const out = await executeNativeBrowserOp('ctx', 'browser_network', { url_contains: 'VERIFY' }, invoke);
+  expect(out).toEqual({ result: { entries: [log[1]], shown: 1, recorded: 2, failures: 1 } });
+  const fails = await executeNativeBrowserOp('ctx', 'browser_network', { only_failures: true }, invoke);
+  expect((fails as { result: { shown: number } }).result.shown).toBe(1);
+});
+
 test('browser_verify marks the old document before navigating to a requested URL', async () => {
   const calls: Array<[string, unknown]> = [];
   const invoke: Invoke = async (cmd, args) => {

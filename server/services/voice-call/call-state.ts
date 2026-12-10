@@ -45,6 +45,8 @@ export abstract class CallState {
   protected ackedRound = 0;
   protected stillRound = 0;
   protected ackLine: { round: number; line: string } | null = null;
+  /** the quick line really said for a round: the brain's own acknowledgement must not follow it with the same words */
+  protected ackSaid: { round: number; line: string } | null = null;
   protected stepLine: { line: string; at: number } | null = null;
   protected stepsSeen = 0;
   protected progressSaid: number;
@@ -195,6 +197,8 @@ export abstract class CallState {
   protected waitingJobs = 0;
   protected heard = "";
   protected said = "";
+  /** the turn's transcript as it arrived, before `spokenText` cleans it */
+  protected rawSaid = "";
   // how much of the current answer was pushed to the phone (ms), and the part
   // of its text they really heard when they interrupted it: the brain must not
   // believe they heard the rest (it would build on things never said)
@@ -390,7 +394,11 @@ export abstract class CallState {
     // different: on its own, without calling the brain, so nothing there heard
     // whisper's transcript yet, and it kept asking to repeat what whisper had
     // understood fine.
-    if ((asksRepeat || (answering && !this.brainOn)) && heardWrong(g, w.text)) {
+    // the brain has already answered whisper's very phrase ("Scusa, non ho capito bene, mi ripeti?" is ITS answer, allow-italian: quoted Italian phrase from the call
+    // not Gemini's own request): correcting Gemini would make it say the same answer twice (bench 09/12)
+    const norm = (x: string): string => x.toLowerCase().replace(/\s+/g, " ").trim();
+    const brainAnswered = this.brainOn && this.lastThought !== null && norm(this.lastThought.phrase) === norm(w.text);
+    if (!brainAnswered && (asksRepeat || (answering && !this.brainOn)) && heardWrong(g, w.text)) {
       this.hinted = w.seq;
       if (this.earWait !== null) {
         this.earWait = null;
