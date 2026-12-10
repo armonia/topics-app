@@ -239,26 +239,6 @@ MISURA: `bun test server/lib/replica-health.test.ts` green.
 - **GIVEN** a generation whose segments start with the age header and a log repeating `cannot determine replica position: lz4: bad magic number`
 - **THEN** the verdict SHALL be broken, and the cause SHALL name the missing age identity
 
-### Requirement: MACHINE-30 - Where long runs executed is reported per machine, from a log
-
-`bun scripts/test-placement-report.ts <runs.jsonl>` SHALL group the runs of the last N hours that lasted longer than the threshold by the machine name written in the log, busiest first, skipping malformed lines. It SHALL only read, and SHALL NOT know any machine name in advance.
-
-MISURA: `bun test tests/unit/test-placement-report.test.ts` green.
-
-#### Scenario: short, old and torn records
-- **GIVEN** a log with runs on two machines, one too short, one too old and a torn last line
-- **THEN** only the runs inside the window and above the threshold SHALL be counted
-
-### Requirement: MACHINE-31 - One supervision loop opens one fault card per key, and the offload guard reads only executed text
-
-`scripts/maintainer-core.ts` SHALL turn findings into actions: apply a safe cure, or open one fault card per key once the fault lasted the configured rounds and minutes, refresh it every 6 hours, and close it when the signal is green; a heartbeat older than the limit SHALL raise a card. `scripts/offload-strip.ts` SHALL keep only the text a shell executes (no quoted strings, comments or plain heredoc bodies; `bash -c`, `eval`, `$( )` and shell-fed heredocs stay). Neither SHALL know a machine, host or account in advance: signals and effects are supplied by the caller.
-
-MISURA: `bun test tests/unit/maintainer-offload.test.ts` green.
-
-#### Scenario: a fault lasts then recovers
-- **GIVEN** a finding that persists two rounds
-- **THEN** one card SHALL open on the second round, be refreshed after 6 hours and be resolved when the finding disappears
-
 ### Requirement: MACHINE-32 - A node removes orphaned offload rounds, as its machines row declares
 
 Each node SHALL, every 30 minutes, remove the job folders (`<repo>_<hash>`) directly under the `offload_root` of its own machines row that no live process names in its command line and that nothing changed in for `offload_orphan_after_min` minutes. With no root or no minutes declared the cleanup SHALL be off; folders that are not rounds are never touched. `PATCH /api/machines/:id` with `offloadRoot` and `offloadOrphanAfterMin` (at least 10) declares it, `offloadRoot: null` turns it off.
