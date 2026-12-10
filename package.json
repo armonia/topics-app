@@ -143,7 +143,7 @@
     "test:agents": "TOPICS_REAL_AGENT_TESTS=1 bun test ./server/providers/acp-jcode-model.integration.test.ts",
     "test:e2e:shards": "./scripts/e2e-shards.sh",
     "test:visual": "E2E_VISUAL=1 playwright test --project=visual-phone --project=visual-desktop",
-    "test:visual:update": "gh workflow run visual.yml --ref \"$(git branch --show-current)\" -f update=true",
+    "test:visual:update": "bash scripts/visual-update.sh",
     "test:e2e:plan": "bun run scripts/e2e-plan-shards.ts",
     "test:e2e:durations": "bun run scripts/e2e-record-durations.ts",
     "test:e2e:duration-regressions": "bun run scripts/e2e-duration-regressions.ts",

@@ -38,9 +38,9 @@ let chatId = "";
 test.beforeAll(async ({ request }) => {
   for (const name of TOPICS) {
     ids.push((await createTopic(request, name)).id);
-    // The list sorts by creation time: two topics born in the same millisecond
-    // swapped places between runs (measured 10/12, home and chat red on order alone).
-    await new Promise((r) => setTimeout(r, 20));
+    // The list sorts by a time kept in whole seconds: topics born in the same
+    // second swapped places between runs (measured 10/12, 20 ms apart was not enough).
+    await new Promise((r) => setTimeout(r, 1_100));
   }
   chatId = ids[0];
   const res = await request.get(`${E2E_BASE}/api/topics`);
@@ -148,6 +148,8 @@ for (const [view, door] of PHONE_DOORS) {
     await page.goto(E2E_BASE);
     await settle(page);
     await page.getByTestId(door).tap();
+    // A screen that loads its list shows a placeholder first: photograph the list.
+    await expect(page.getByText(/^Carico\b/)).toHaveCount(0);
     await settle(page);
     await shoot(page, view);
   });
