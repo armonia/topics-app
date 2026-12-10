@@ -78,7 +78,11 @@ async function settle(page: Page) {
 async function shoot(page: Page, view: string) {
   await expectSoundLayout(page, view, { touch: isPhone(), shape: isPhone() ? IPHONE : undefined });
   // The live memory reading of the machine is the one number no fixture fixes.
-  await expect(page).toHaveScreenshot(`${view}.png`, { mask: [page.getByText(/\d+ MB/)] });
+  // What no fixture fixes: the machine's live memory, the connection dot that
+  // follows the socket, this install's random id.
+  await expect(page).toHaveScreenshot(`${view}.png`, {
+    mask: [page.getByText(/\d+ MB/), page.getByTestId("connection-status"), page.getByText(/^[0-9a-f]{16,}$/)],
+  });
 }
 
 /** The phone opens its screens from the bottom bar; the desktop from the address. */
@@ -115,6 +119,7 @@ test("settings", async ({ page }) => {
 
 /** Every settings form; on the phone each one is a sheet (SETMOB-01). */
 const FORMS = ["plan", "nodes", "providers", "tools", "calendar"] as const;
+const FORM_ID = { plan: "topics-menu-plan", nodes: "devices-machines", providers: "", tools: "home-panel-tools", calendar: "home-panel-calendar" };
 
 for (const form of FORMS) {
   test(`phone settings ${form}`, async ({ page }) => {
@@ -122,8 +127,9 @@ for (const form of FORMS) {
     test.skip(!isPhone(), "the sheets are the phone's form");
     await page.goto(E2E_BASE);
     await settle(page);
-    if (form === "plan" || form === "nodes") await openUserMenuLevel(page, form);
-    else await openHomePanel(page, form);
+    const sheet = form === "plan" || form === "nodes" ? await openUserMenuLevel(page, form) : await openHomePanel(page, form);
+    // Each form is a chunk of its own: photograph the form, not its placeholder.
+    await expect(form === "providers" ? page.getByTestId("providers-level") : sheet.getByTestId(`${FORM_ID[form]}-form`)).toBeVisible();
     await settle(page);
     await shoot(page, `settings-${form}`);
   });

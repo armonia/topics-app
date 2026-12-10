@@ -228,11 +228,12 @@ export function traceKeepsAttachments(nodeVersion: string): boolean {
 }
 
 /**
- * Pixels, fixed: no animations, no caret, CSS-pixel scale, and 1% of the
- * pixels may differ (anti-aliasing) before a screen is called changed. 8px of
- * margin moves a whole row of a 402px phone, far beyond that.
+ * Pixels, fixed: no animations, no caret, CSS-pixel scale. One image, one
+ * Chromium, so the drawing is deterministic and the tolerance is tiny: 0.1%
+ * (~350 px on the phone). 1% let 8px of margin under four rows pass (measured
+ * 10/12: the sparse home changes fewer pixels than that).
  */
-const VISUAL_SCREENSHOT = { maxDiffPixelRatio: 0.01, animations: "disabled", caret: "hide", scale: "css" } as const;
+const VISUAL_SCREENSHOT = { maxDiffPixelRatio: 0.001, animations: "disabled", caret: "hide", scale: "css" } as const;
 const VISUAL_PROJECTS = [
   {
     name: "visual-phone",
