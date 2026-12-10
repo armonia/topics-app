@@ -147,5 +147,35 @@ for (const width of WIDTHS) {
       await expectNoSideScroll(page, "pause box");
     });
 
+
+    // Behaviour, not picture: the block must really SCROLL under the finger,
+    // which no screenshot can tell from a block that clips its line.
+    test("a long code line scrolls inside its block, not the page", async ({ page }) => {
+      await page.goto(`${BASE}/tab/chat/${topicId}`);
+      const pre = page.locator("pre").filter({ hasText: "xxxxxxxx" }).first();
+      await expect(pre).toBeVisible();
+      await expectNoSideScroll(page, "code chat");
+      const scroller = await pre.evaluateHandle((e) => {
+        // The block itself, or the code wrapper right around it: never the
+        // transcript, whose overflow-y: auto also computes overflow-x: auto.
+        for (const el of [e as HTMLElement, e.parentElement]) {
+          if (!el) continue;
+          const s = getComputedStyle(el);
+          if ((s.overflowX === "auto" || s.overflowX === "scroll") && el.scrollWidth > el.clientWidth) return el;
+        }
+        return null;
+      });
+      const el = scroller.asElement();
+      expect(el, "the code block must scroll on its own").not.toBeNull();
+      const right = await el!.evaluate((e) => e.getBoundingClientRect().right);
+      expect(right).toBeLessThanOrEqual(width);
+      // It moves: scrolled sideways, the block shows the rest of the line and the page stays put.
+      const moved = await el!.evaluate((e) => {
+        e.scrollLeft = 200;
+        return { block: e.scrollLeft, page: document.scrollingElement?.scrollLeft ?? 0 };
+      });
+      expect(moved.block).toBeGreaterThan(0);
+      expect(moved.page).toBe(0);
+    });
   });
 }

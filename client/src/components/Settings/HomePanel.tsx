@@ -141,7 +141,7 @@ function ProvidersSheet({ request, onClose }: { request: HomeRequest; onClose: (
         owner={isMobile ? undefined : 'centred'}
         className="overflow-hidden"
       >
-        <div className="flex flex-col" style={{ height: isMobile ? 'calc(100dvh - 5.5rem)' : PROVIDERS_HEIGHT }}>
+        <div className="flex flex-col" style={{ height: isMobile ? 'calc(100dvh - 5.5rem - var(--sab, 0px))' : PROVIDERS_HEIGHT }}>
           <LevelCloseContext.Provider value={onClose}>
             <Suspense fallback={null}>
               <ProvidersLevels target={request.providers} onClose={onClose} closeTestId={`${testId}-close`} />
