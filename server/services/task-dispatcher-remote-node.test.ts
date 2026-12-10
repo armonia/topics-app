@@ -1881,7 +1881,21 @@ describe("la consegna del nodo è una consegna come le altre", () => {
       await h.dispatcher.reconcile({ reason: "poll" });
       await flush();
       expect(h.task().status).not.toBe("review");
+      expect(h.task().status).toBe("todo");
+      expect(h.task().dispatchState).not.toBe("delivered");
       expect(h.svc.get(TASK)!.comments.some((c) => c.author === "system" && c.content.includes("rossi"))).toBe(true);
+    });
+
+    it("with checks still running it waits, then reaches review after the longer window", async () => {
+      const h = stranded("running");
+      h.db.run("UPDATE tasks SET updated_at = datetime('now', '-10 minutes') WHERE id = ?", [TASK]);
+      await h.dispatcher.reconcile({ reason: "poll" });
+      await flush();
+      expect(h.task().status).toBe("in_progress");
+      h.db.run("UPDATE tasks SET updated_at = datetime('now', '-40 minutes') WHERE id = ?", [TASK]);
+      await h.dispatcher.reconcile({ reason: "poll" });
+      await flush();
+      expect(h.task().status).toBe("review");
     });
   });
 
