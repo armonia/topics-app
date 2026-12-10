@@ -49,6 +49,13 @@ set -uo pipefail
 APP_DIR="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 BUN="${BUN:-$(command -v bun || echo "$HOME/.bun/bin/bun")}"
 
+# Production runs main and nothing else: the same check as every launch in
+# start-prod.sh (live-checkout-check.sh, which also raises the alarm).
+if ! why=$("$(dirname "${BASH_SOURCE[0]}")/live-checkout-check.sh" "$APP_DIR"); then
+  echo "[reload-gate] $why"
+  exit 1
+fi
+
 if [ ! -x "$BUN" ] && ! command -v "$BUN" >/dev/null 2>&1; then
   # Senza bun non possiamo giudicare: non è un motivo per bloccare il reload,
   # che senza bun non partirebbe comunque. Lascia passare e non mentire.

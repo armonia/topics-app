@@ -7,6 +7,9 @@ import { getAccessToken } from "../providers/native/auth";
 import { releaseHoldIfEngineFree, releaseHoldIfFreed } from "../providers/native/usage-window";
 import { engineHasFreeAccount } from "../providers/native/base-url";
 import { existsSync } from "fs";
+import { join } from "path";
+import { spawnBounded } from "../lib/bounded-spawn";
+import { PRODUCTION_CHECKOUT_ROOT } from "../lib/live-checkout-branch-guard";
 import { projectIdForPath } from "../services/tasks";
 import { settleUnpushedCards } from "../services/unpushed-lands-settle";
 import { mainPushGit, sweepUnpushedMains } from "../services/main-on-origin";
@@ -212,6 +215,22 @@ export function bootDeliveryAudit(scope: AfterReattach) {
       }
     });
   };
+
+  // The production checkout is judged on the same beat (scripts/live-checkout-check.sh):
+  // a land left unpushed past its grace, or main moved by hand, raises the alarm
+  // even when nothing restarts the server.
+  const checkProductionCheckout = async () => {
+    // PRODUCTION_CHECKOUT_ROOT is the live checkout even when this server runs
+    // from the fallback tree: the alarm repeats (hourly) while that lasts. The
+    // script is this server's own copy, the folder judged is the live one.
+    const live = PRODUCTION_CHECKOUT_ROOT;
+    if (!live) return;
+    const p = spawnBounded(["bash", join(import.meta.dir, "..", "..", "scripts", "live-checkout-check.sh"), live], { cwd: live, stdout: "pipe", stderr: "pipe", timeoutMs: 60_000 });
+    const out = (await new Response(p.stdout).text()).trim();
+    await p.exited;
+    if (out) console.warn(`[live-checkout] ${out}`);
+  };
+  setInterval(() => { void checkProductionCheckout().catch((e) => console.warn("[live-checkout] controllo fallito", e)); }, 10 * 60_000).unref?.();
 
   setTimeout(() => { void sweepUnpushedLands().catch((e) => console.warn("[land-push] spazzata fallita", e)); }, 240_000).unref?.();
 
