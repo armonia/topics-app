@@ -532,10 +532,13 @@ export function createE2eRouter(ctx: AppContext, hooks: E2eRouterHooks = {}): Ro
       return json({ ok: true });
     }
 
-    // POST /api/test/sweep-ended-children - the hourly sweep of ended
-    // children's chats (SUBAGENT-32), run now instead of waiting an hour.
+    // POST /api/test/sweep-ended-children {aheadMs?} - the hourly sweep of
+    // ended children's chats (SUBAGENT-32), run now instead of waiting an
+    // hour; `aheadMs` runs it as if that much time had passed (the 24 hours).
     if (method === "POST" && pathname === "/api/test/sweep-ended-children") {
-      return json({ ok: true, archived: archiveEndedChildChats() });
+      const body = (await req.json().catch(() => null)) as { aheadMs?: number } | null;
+      const ahead = typeof body?.aheadMs === "number" && body.aheadMs > 0 ? body.aheadMs : 0;
+      return json({ ok: true, archived: archiveEndedChildChats(Date.now() + ahead) });
     }
 
     // POST /api/test/dispatch-hold {ms} — holds the periodic reconcile.
