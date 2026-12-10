@@ -1,9 +1,9 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Kanban, LayoutGrid, List, Search, User, type LucideIcon } from 'lucide-react';
+import { CircleUser, LayoutGrid, Rows3, Search, SquareKanban, type LucideIcon } from 'lucide-react';
 import { getPaneConfig } from '@/state/pane/adapters/paneConfig';
 import { useMobile } from '@/hooks/useMobile';
 import { formaFila, raggioSchermo, type FormaScatola } from '@/lib/safeAreaArc';
-import { BAR_LABEL_TOP, RAISED_CONTROL } from '@/lib/selectionStyles';
+import { BAR_FACE_CLASS, BAR_GLYPH, BAR_LABEL_TOP, MOBILE_BAR_STEP, RAISED_CONTROL } from '@/lib/selectionStyles';
 import { STATUS_ICON } from '@/lib/statusVisual';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
 import { useT } from '@/hooks/useT';
@@ -114,7 +114,7 @@ export const MOBILE_CHROME_H_VAR = '--mobile-chrome-h';
 
 /** Il passo fra un tasto e il suo vicino, e fra i due estremi e il bordo
  *  dello schermo: un numero solo per tutta l'aria orizzontale della fila. */
-const PASSO = 6;
+const PASSO = MOBILE_BAR_STEP;
 /** Aria sopra le scatole, dentro la barra. */
 const SOPRA = 6;
 /** The finger target: 44 tall. The slab is this plus the safe-area band. */
@@ -125,11 +125,11 @@ const MIN_HEIGHT = 58;
 /** Il raggio che ha un tasto quando l'arco non lo tocca — `rounded-xl`. */
 const RADIUS_STANDARD = 12;
 
-const GLIFI: Record<string, LucideIcon> = { Kanban, LayoutGrid, List };
-/** Il glifo della board arriva da `PANE_CONFIG`, come per la riga della
- *  sidebar e per la barra delle tab: una copia scritta a mano qui sarebbe il
- *  terzo glifo per la stessa stanza. */
-const BoardGlyph = GLIFI[getPaneConfig('board').icon] ?? Kanban;
+/** The board's glyph comes from `PANE_CONFIG`, as for the sidebar row and the
+ *  tab bar, but in its BOXED form: the row draws every door with the same ink
+ *  square (`BAR_GLYPH`), and the bare three bars read smaller than the rest. */
+const BOXED: Record<string, LucideIcon> = { Kanban: SquareKanban, LayoutGrid, List: Rows3 };
+const BoardGlyph = BOXED[getPaneConfig('board').icon] ?? SquareKanban;
 
 export interface MobileChromeBarProps {
   /** Apre la palette di ricerca (⌘K). */
@@ -207,6 +207,7 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
     const raggio = raggioSchermo(
       safeAreaInsets.bottom,
       parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--screen-corner-radius')),
+      { width: window.screen.width, height: window.screen.height },
     );
     const next = formaFila({
       larghezza: largo,
@@ -304,7 +305,7 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
           cosa che un altro componente può rompere da fuori. */}
       <div ref={(n) => { slotRefs.current[0] = n; }} className="flex flex-1 min-w-0" style={{ marginBottom: forma(0).alzata }}>
         <BottoneFila etichetta="Cerca" onClick={onSearch} testId="mobile-chrome-search" forma={forma(0)}>
-          <Search size={22} aria-hidden="true" />
+          <Search {...BAR_GLYPH} aria-hidden="true" />
         </BottoneFila>
       </div>
 
@@ -326,7 +327,7 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
           // Ed è per questo che NON dichiara `aria-pressed`: vedi `BottoneFila`.
           titolo={boardInFront ? 'Torna alla lista delle tab' : 'Apri la lista dei task'}
         >
-          {boardInFront ? <List size={22} aria-hidden="true" /> : <BoardGlyph size={22} aria-hidden="true" />}
+          {boardInFront ? <Rows3 {...BAR_GLYPH} aria-hidden="true" /> : <BoardGlyph {...BAR_GLYPH} aria-hidden="true" />}
         </BottoneFila>
       </div>
 
@@ -345,7 +346,7 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
           accessibleName={tr('sidebar.waitingDoorName', { n: waitingCount })}
         >
           <span className="relative flex">
-            <STATUS_ICON.wait size={22} aria-hidden="true" />
+            <STATUS_ICON.wait {...BAR_GLYPH} aria-hidden="true" />
             <NotificationBadge count={waitingCount} className="absolute -top-1.5 left-full -ml-2" />
           </span>
         </BottoneFila>
@@ -390,17 +391,17 @@ function PortaProfilo({ onClick, forma }: { onClick: () => void; forma: FormaSca
     >
       <span className="flex min-w-0 items-center gap-1">
         {avatarUrl ? (
-          <img src={avatarUrl} alt="" className="h-5.5 w-5.5 flex-shrink-0 rounded-full object-cover" />
+          <img src={avatarUrl} alt="" className={`${BAR_FACE_CLASS} flex-shrink-0 rounded-full object-cover`} />
         ) : sigla ? (
-          // Le iniziali stanno nella STESSA scatola da 22 del glifo: se il cerchio
+          // Le iniziali stanno nello STESSO quadrato d'inchiostro dei glifi: se il cerchio
           // cambiasse misura con la lunghezza del nome, la fila si muoverebbe da
           // sola al primo login — e le alzate dell'arco si rimisurano su quella
           // larghezza.
-          <span className="flex h-5.5 w-5.5 flex-shrink-0 items-center justify-center rounded-full bg-primary text-mini font-semibold text-white">
+          <span className={`flex ${BAR_FACE_CLASS} flex-shrink-0 items-center justify-center rounded-full bg-primary text-mini font-semibold text-white`}>
             {sigla}
           </span>
         ) : (
-          <User size={22} aria-hidden="true" />
+          <CircleUser {...BAR_GLYPH} aria-hidden="true" />
         )}
         {door.chip && (
           <span data-testid="mobile-chrome-hot-quota" className={`flex h-5 flex-shrink-0 items-center rounded-xs bg-amber-500/15 px-1 text-mini font-semibold tabular-nums ${SEGNALE_ATTESA}`}>
