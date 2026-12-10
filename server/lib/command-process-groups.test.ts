@@ -442,3 +442,16 @@ test("a real failure clearing the stop marker is logged, not swallowed", () => {
     rmSync(stopPath, { recursive: true, force: true });
   }
 });
+
+// A command that ends before its launch reads the group (a fast one on a starved
+// machine): the leader is an unreaped zombie, which macOS gives no identity yet
+// still counts in the group. Refused as unverifiable, the launch answered 500 for
+// a command that had run (process-run-command, CI 148618421874).
+test("a leader that already ended before the capture is not an unverifiable group", () => {
+  const proc = Bun.spawn(["/bin/sh", "-c", "exit 4"], { stdin: "ignore", stdout: "ignore", stderr: "ignore", detached: true });
+  // Synchronous on purpose: the event loop cannot reap the child, so it stays a zombie.
+  const until = Date.now() + 2_000;
+  while (Date.now() < until && !Bun.spawnSync(["ps", "-o", "stat=", "-p", String(proc.pid)]).stdout.toString().trim().startsWith("Z")) { /* wait for the exit */ }
+  const identity = captureProcessGroup(proc.pid);
+  if (identity) expect(identity.pgid).toBe(proc.pid);
+});
