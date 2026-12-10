@@ -41,7 +41,17 @@ export async function sweepOffloadOrphans(
 ): Promise<{ removed: string[]; failed: string[] }> {
   const out = { removed: [] as string[], failed: [] as string[] };
   if (!cfg.root || !cfg.afterMin) return out;
-  const orphans = pickOrphans(await deps.listRounds(cfg.root), await deps.commandLines(), deps.now(), cfg.afterMin);
+  // Without a trustworthy process list every round looks unused: skip the whole pass instead of
+  // deleting folders a live job may be working in. A running machine always has processes, so an
+  // empty list is a failed read too.
+  let lines: string[];
+  try {
+    lines = await deps.commandLines();
+  } catch {
+    return out;
+  }
+  if (lines.length === 0) return out;
+  const orphans = pickOrphans(await deps.listRounds(cfg.root), lines, deps.now(), cfg.afterMin);
   for (const o of orphans) {
     try {
       await deps.remove(o.path);
@@ -63,17 +73,23 @@ async function newestChange(dir: string): Promise<number> {
   return newest;
 }
 
-const runText = async (argv: string[]) => (await runBounded(argv, { timeoutMs: SPAWN_TIMEOUT.query })).stdout;
+/** Throws unless the command exited 0 in time: a deadline leaves partial output that must not be trusted. */
+const runText = (run: typeof runBounded) => async (argv: string[]) => {
+  const r = await run(argv, { timeoutMs: SPAWN_TIMEOUT.query });
+  if (r.spawnFailed || r.timedOut || r.exitCode !== 0) throw new Error(`process list unavailable: ${argv[0]}`);
+  return r.stdout;
+};
 
-export function realOffloadDeps(): OffloadSweepDeps {
+export function realOffloadDeps(run: typeof runBounded = runBounded): OffloadSweepDeps {
+  const runList = runText(run);
   const windows = process.platform === "win32";
   return {
     now: () => Date.now(),
     remove: (path) => rm(path, { recursive: true, force: true, maxRetries: 2 }),
     commandLines: async () => {
       const text = windows
-        ? await runText(["powershell.exe", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { $_.CommandLine }"])
-        : await runText(["ps", "-axww", "-o", "args="]);
+        ? await runList(["powershell.exe", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { $_.CommandLine }"])
+        : await runList(["ps", "-axww", "-o", "args="]);
       return text.split(/\r?\n/).filter(Boolean);
     },
     listRounds: async (root) => {
