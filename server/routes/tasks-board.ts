@@ -28,7 +28,7 @@ import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { LandingQueue, LandingTicket } from "../services/landing-queue";
 import { checkDispatchMachine } from "../services/board-dispatch-machine";
 import { canonicalProjectIdentity } from "../lib/project-identity";
-import { ciEvidenceNamesAJob, doneBlockedByBranch, hasCodeToLand } from "../../shared/board";
+import { ciEvidenceNamesAJob, hasCodeToLand } from "../../shared/board";
 import { MAX_CHECKS, STATIC_RAILS_CHECK, parseReviewChecks } from "../services/review-checks";
 import { linkNotes, proposeLink, type LinkKind } from "../services/task-intake";
 import { isTaskLabel } from "../../shared/task-labels";
@@ -1655,17 +1655,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
               409,
             );
           }
-          // `done` with the branch off main loses the work in silence (cards e22dffa9, d42aeb56: done with
-          // the PR still open). Refuse it; a branch verified empty, landed or superseded still closes.
           let autoMergeOn = false;
-          if (parsed.patch.status === "done" && prevStatus !== "done" && prevTask) {
+          if (parsed.patch.status === "done" && prevStatus !== "done") {
             try { autoMergeOn = svc.getBoardSettings(projectId).dispatchAutoMerge; } catch (err) { console.warn("[done] board settings unreadable for", projectId, err); }
-            if (doneBlockedByBranch(prevTask, autoMergeOn)) {
-              return json({
-                error: `the branch ${prevTask.deliveryBranch} is not on main: land it first (the card closes by itself once main confirms it), or archive the card if the work is to be discarded`,
-                code: "done_branch_not_on_main",
-              }, 409);
-            }
           }
           // Invalidate probe cache when output_url changes (new URL needs a fresh probe).
           if (parsed.patch.outputUrl !== undefined) {

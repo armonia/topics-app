@@ -599,7 +599,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
    * worktree GC.
    *
    * Off ⇒ no merge: the PATCH refuses a card with code to lose before getting here
-   * (`doneBlockedByBranch`), so only a card with nothing to land closes. The explicit
+   * (`done_branch_not_on_main`), so only a card with nothing to land closes. The explicit
    * "Landa su main" button still goes through `enqueueLand` directly: that one
    * is a person's choice, not a side effect.
    */
@@ -610,7 +610,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     try { autoMergeOn = svc.getBoardSettings(projectId).dispatchAutoMerge; }
     catch (err) { console.warn("[land] board settings unreadable for", projectId, err); autoMergeOn = false; }
     if (autoMergeOn) return enqueueLand(projectId, taskId);
-    // Off: the PATCH already refused a card with code to lose (`doneBlockedByBranch`), so what closes here
+    // Off: the service already refused a card with code to lose (`done_branch_not_on_main`), so what closes here
     // has nothing to land.
     // So ASK, don't assert: "ask" makes the audit compute the verdict from the
     // repo now. Claiming `unlanded` outright would be a guess (the branch may

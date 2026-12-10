@@ -71,7 +71,7 @@ describe("approve decoupled from landing", () => {
     // Misurato il 10/08: 17 card chiuse in otto ore col contenuto NON su main.
     const id = await reviewTask();
     await autoMergeOn();
-    db.prepare("UPDATE tasks SET delivery_branch = 'topics/x' WHERE id = ?").run(id);
+    db.prepare("UPDATE tasks SET delivery_branch = 'topics/x', delivery_commit = 'abc123' WHERE id = ?").run(id);
     await call(router, "PATCH", `/api/boards/pX/tasks/${id}`, { status: "done" });
     await new Promise((r) => setTimeout(r, 0)); // il land e' fire-and-forget
     expect(merges).toContain(id);
@@ -97,7 +97,7 @@ describe("approve decoupled from landing", () => {
 
   test("auto-merge OFF: Done is refused while the branch is not on main", async () => {
     const id = await reviewTask();   // board pX has no settings row: off by default
-    db.prepare("UPDATE tasks SET delivery_branch = 'topics/x' WHERE id = ?").run(id);
+    db.prepare("UPDATE tasks SET delivery_branch = 'topics/x', delivery_commit = 'abc123' WHERE id = ?").run(id);
     const r = await call(router, "PATCH", `/api/boards/pX/tasks/${id}`, { status: "done" });
     await flushLand();
 
@@ -118,6 +118,14 @@ describe("approve decoupled from landing", () => {
     expect(merges).toContain(id);
     // The land answered "nothing": main never confirmed, so the card did not close.
     expect(createTaskService(db).get(id)!.task.status).toBe("review");
+  });
+
+  test("any caller of the service is refused Done while the branch is not on main", async () => {
+    const id = await reviewTask();
+    db.prepare("UPDATE tasks SET delivery_branch = 'topics/x', delivery_files_changed = 3, landing_state = 'unlanded' WHERE id = ?").run(id);
+    const svc = createTaskService(db);
+    expect(() => svc.update({ taskId: id, actor: "human", by: "system", patch: { status: "done" } })).toThrow(/not on main/);
+    expect(svc.get(id)!.task.status).toBe("review");
   });
 
   test("a branch verified empty still closes with the merge switch off", async () => {
@@ -232,7 +240,7 @@ describe("approve decoupled from landing", () => {
     // SKIPPED path only. On the merging path `landTask` writes its own outcome.
     const id = await reviewTask();
     await autoMergeOn();
-    db.prepare("UPDATE tasks SET delivery_branch = 'topics/x' WHERE id = ?").run(id);
+    db.prepare("UPDATE tasks SET delivery_branch = 'topics/x', delivery_commit = 'abc123' WHERE id = ?").run(id);
     await call(router, "PATCH", `/api/boards/pX/tasks/${id}`, { status: "done" });
     await flushLand();
     expect(merges).toContain(id);
@@ -240,7 +248,7 @@ describe("approve decoupled from landing", () => {
 
   test("the «Landa su main» button merges with the switch off: it is a human's choice", async () => {
     const id = await reviewTask();
-    db.prepare("UPDATE tasks SET delivery_branch = 'topics/x' WHERE id = ?").run(id);
+    db.prepare("UPDATE tasks SET delivery_branch = 'topics/x', delivery_commit = 'abc123' WHERE id = ?").run(id);
     await call(router, "POST", `/api/boards/pX/tasks/${id}/land`, {});
     await flushLand();
     expect(merges).toEqual([id]);
@@ -248,7 +256,7 @@ describe("approve decoupled from landing", () => {
 
   test("…and so does the «Landa su main» quick reply, switch on or off", async () => {
     const id = await reviewTask();
-    db.prepare("UPDATE tasks SET delivery_branch = 'topics/x' WHERE id = ?").run(id);
+    db.prepare("UPDATE tasks SET delivery_branch = 'topics/x', delivery_commit = 'abc123' WHERE id = ?").run(id);
     await call(router, "POST", `/api/boards/pX/tasks/${id}/review`, { decision: "reject", comment: LAND_ACTION_LABEL });
     await flushLand();
     expect(merges).toEqual([id]);
