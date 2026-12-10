@@ -92,6 +92,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     measureDelivery: (taskId) => late.misuraConsegnaNodo ? late.misuraConsegnaNodo(taskId) : Promise.resolve(),
     proveDelivery: (taskId, branch) => late.proveNodeDelivery ? late.proveNodeDelivery(taskId, branch) : Promise.resolve(null),
     measureBeforeReview: (taskId) => late.misuraConsegnaNodoPrima ? late.misuraConsegnaNodoPrima(taskId) : Promise.resolve(null),
+    publishBeforeReview: (taskId) => late.publicaConsegnaNodo ? late.publicaConsegnaNodo(taskId) : Promise.resolve(null),
     saveNodeMedia,
     uncommittedInWorktree: (taskId) =>
       late.sondaLavoroNonCommittato ? late.sondaLavoroNonCommittato(taskId) : Promise.resolve(null),

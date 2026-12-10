@@ -1646,7 +1646,7 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     // itself would measure on the branch, independent of this run's own commits.
     commitCount = own.commit ? 1 : 0,
     measureBeforeReview?: (taskId: string) => Promise<string | null | undefined>,
-    hostExtra: { measureBeforeReviewCeilingMs?: number } = {},
+    hostExtra: { measureBeforeReviewCeilingMs?: number; publishBeforeReview?: (taskId: string) => Promise<string | null> } = {},
     // While `hold.on` is set the cancel of the previous run never answers: a launch stays open with the old run id still on the card.
     hold: { on: boolean } = { on: false },
     prove?: (taskId: string, branch: string) => Promise<string | null>,
@@ -1846,6 +1846,35 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     await poll(h);
     await new Promise((r) => setTimeout(r, 30));
     await flush();
+    expect(h.task().status).toBe("review");
+  });
+
+  it("a node delivery whose branch cannot be published never enters review: it is parked with the reason", async () => {
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, undefined,
+      { publishBeforeReview: async () => "the branch is not on origin and the board could not publish it: push rifiutato" });
+    h.seed();
+    await dispatch(h);
+    await poll(h);
+    expect(h.task().status).not.toBe("review");
+    expect(h.task().dispatchError ?? "").toContain("could not publish");
+  });
+
+  it("a node delivery whose publish check throws never enters review either", async () => {
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, undefined,
+      { publishBeforeReview: async () => { throw new Error("spawn failed"); } });
+    h.seed();
+    await dispatch(h);
+    await poll(h);
+    expect(h.task().status).not.toBe("review");
+    expect(h.task().dispatchError ?? "").toContain("spawn failed");
+  });
+
+  it("a node delivery whose branch is published goes on to review", async () => {
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, undefined,
+      { publishBeforeReview: async () => null });
+    h.seed();
+    await dispatch(h);
+    await poll(h);
     expect(h.task().status).toBe("review");
   });
 
