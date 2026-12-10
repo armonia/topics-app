@@ -52,6 +52,8 @@
         "scripts/replay-automation-gate.ts!", // run by hand: bun run scripts/replay-automation-gate.ts <db-copy>
         "scripts/replay-scheduled-review.ts!", // run by hand: bun run scripts/replay-scheduled-review.ts <db-copy> --days 14 --sample 40
         "scripts/mail-adapters/gmail-gws.ts!", // the reference mailbox adapter: a command the person writes in the mailbox setting
+        "scripts/hooks/session-neighbours.ts!", // reference session-start hook, enabled from hooks.json: bun run scripts/hooks/session-neighbours.ts
+        "scripts/hooks/delegate-guard.ts!", // reference post-tool hook, enabled from hooks.json: bun run scripts/hooks/delegate-guard.ts
         "server/pty-bridge.mjs!", // idem
         "server/lib/serial-queue-survivor.ts", // spawned as a child process by serial-queue.test.ts
         "cli/topics.ts!", // the `topics` CLI binary
