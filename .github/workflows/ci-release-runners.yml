@@ -16,7 +16,12 @@ permissions: {}
 
 jobs:
   release:
-    runs-on: ubuntu-latest
+    # On node-0's permanent-release runner, never a hosted one. Measured 10/12 08:25-08:28:
+    # a bulk cancel of 20 CI runs fired 20 releases in 40 s, each a hosted job, and the
+    # Free plan's 20-concurrent-hosted-job cap left main's `light job placement` queued
+    # behind them. If the node is down there is no node runner to release anyway; the
+    # PC runners are removed by the hourly sweeper (hcloud-sweeper.yml).
+    runs-on: permanent-release
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v5
@@ -24,6 +29,8 @@ jobs:
           sparse-checkout: scripts/ci-permanent-reserve.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
+          # Own directory: node-0's workspace is persistent and shared with other jobs.
+          path: .release
 
       - name: Give the runners of the finished run back
         env:
@@ -33,8 +40,8 @@ jobs:
         run: |
           set -uo pipefail
           lab="pn-${RUN_ID}-${RUN_ATTEMPT}"
-          bash scripts/ci-permanent-reserve.sh release "$lab"
-          bash scripts/ci-permanent-reserve.sh release "$lab-prep"
+          bash .release/scripts/ci-permanent-reserve.sh release "$lab"
+          bash .release/scripts/ci-permanent-reserve.sh release "$lab-prep"
           echo "permanent node runners released ($lab)"
           # The PC's runners of this run that took no shard go too. An API hiccup is a
           # warning, not a red job: the sweeper retries.
