@@ -818,6 +818,10 @@ all'avvio, e NON SHALL restare oltre 10 s dall'apertura. Se il server torna su
 una versione diversa, il riallineamento SHALL nominarla. Ogni perdita nuova SHALL
 contare il tempo da sé, non da una perdita precedente. Senza niente da dire
 l'allarme NON SHALL occupare altezza.
+Il primo collegamento all'avvio, finché il primo tentativo è in corso e non è
+fallito, SHALL restare muto per 1 s: un avvio sano non SHALL far comparire e
+sparire la riga (spostava il compositore a ogni ricarica); un primo tentativo
+fallito SHALL essere nominato subito. Non è una grazia sul distacco.
 
 #### Scenario: deploy
 - **GIVEN** il server che annuncia il riavvio e chiude
