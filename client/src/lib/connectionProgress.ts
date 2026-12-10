@@ -50,6 +50,15 @@ export const RESYNC_STEPS = 3;
  * work that is not happening.
  */
 export const RESYNC_SHOW_MAX_MS = 10_000;
+/**
+ * The boot's first dial, still in flight and not yet failed, stays silent this
+ * long. A healthy boot opens its socket well inside it, and a row shown only to
+ * vanish a moment later resizes the phone band (`--mobile-transport-h`) and
+ * shifts the composer on every reload (refresh-cls). A slow or failed first
+ * dial is still named: on its first failure at once, otherwise past this window.
+ * This is not a grace on a loss: a drop after a connection shows at once.
+ */
+export const BOOT_QUIET_MS = 1_000;
 
 const INITIAL: ConnectionProgress = {
   link: 'connecting',
@@ -185,6 +194,9 @@ export function describeConnection(p: ConnectionProgress, now: number): Connecti
       ? p.serverVersion : null;
     return { phase: 'resync', sinceS: null, attempt: 0, retryInS: null, step: p.synced + 1, serverUpdatedTo: updated };
   }
+  if (p.firstBoot && p.link === 'connecting' && !p.refused && !p.serverRestarting
+    && p.attempt === 0 && p.nextRetryAt === null
+    && (p.lostAt === null || now - p.lostAt < BOOT_QUIET_MS)) return null;
   const sinceS = p.lostAt === null ? null : Math.max(0, Math.floor((now - p.lostAt) / 1000));
   const retryInS = p.nextRetryAt === null ? null : Math.max(0, Math.ceil((p.nextRetryAt - now) / 1000));
   const phase: ConnectionPhaseKey = p.refused
