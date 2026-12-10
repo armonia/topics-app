@@ -1,0 +1,12 @@
+[
+  {
+    "component": "client/src/components/Chat/CloseChatButton.tsx",
+    "widths": { "375": "proof.svg", "768": "proof.svg", "1440": "proof.svg", "3440": "proof.svg" },
+    "reference": "No earlier version: the button is new. Flow diagram in proof.svg; real shots come from tests/e2e/chat-close-button.spec.ts on CI."
+  },
+  {
+    "component": "client/src/components/Chat/MessageList.tsx",
+    "widths": { "375": "proof.svg", "768": "proof.svg", "1440": "proof.svg", "3440": "proof.svg" },
+    "reference": "No earlier version: the list only mounts the new button under the last answer. Flow diagram in proof.svg."
+  }
+]
