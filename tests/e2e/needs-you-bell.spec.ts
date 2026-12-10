@@ -12,6 +12,7 @@
  */
 import { expect, test } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
+import { inboxBell } from "./helpers/phone-home-tools";
 import { deleteTask } from "./helpers/api-fixtures";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
 import { projectIdForPath } from "../../shared/board";
@@ -36,8 +37,11 @@ test("the bell lists what /api/needs-you lists, and the pill counts it", async (
       await page.goto("/");
       const rows = (await (await request.get(`${E2E_BASE}/api/needs-you`)).json()) as Array<{ taskId?: string }>;
       expect(rows.some((r) => r.taskId === cardId)).toBe(true);
+      // The bell and its pill: the column's header, or on the phone the head
+      // of the Profile pane (MOBILE-CHROME-07).
+      const bell = await inboxBell(page);
       await expect(page.getByTestId("inbox-count")).toHaveAttribute("data-notification-count", String(rows.length), { timeout: 20_000 });
-      await page.getByTestId("inbox-button").click();
+      await bell.click();
       const panel = page.getByTestId("inbox-panel");
       await expect(panel).toBeVisible();
       await expect(panel.getByTestId("bell-open").first()).toBeVisible();
