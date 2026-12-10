@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { openPhoneHomeTools } from "./helpers/phone-home-tools";
 import { createTopic, deleteTopic } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
 import { clipDiConsegna } from "./helpers/clip";
@@ -58,7 +59,10 @@ async function apriApp(page: Page): Promise<void> {
 /** Apre il foglio e aspetta che sia FERMO: l'animazione d'ingresso dura 300ms,
  *  e un campione preso dentro quella finestra parla di lei, non del gesto. */
 async function openSheet(page: Page): Promise<number> {
-  await page.tap(TRIGGER);
+  // The trigger sits at the head of the Profile pane on the phone (MOBILE-CHROME-07).
+  const isPhone = (page.viewportSize()?.width ?? 1440) < 768;
+  if (isPhone) await (await openPhoneHomeTools(page)).getByTestId("sidebar-topics-menu").tap();
+  else await page.tap(TRIGGER);
   const foglio = page.locator(FOGLIO);
   await expect(foglio).toBeVisible({ timeout: 5_000 });
   let fermo = -1;
@@ -268,14 +272,17 @@ test.describe("Chiudere un overlay è tutto ciò che quel tocco fa", () => {
     });
     await expect(page.getByText("Rinomina", { exact: true })).toBeVisible({ timeout: 5_000 });
 
-    // Il tocco FUORI, su un bersaglio vero: il bottone «Topics ▾».
-    await page.tap(TRIGGER);
+    // The tap OUTSIDE, on a real target: the Search door (the home has no
+    // top row any more, MOBILE-CHROME-07).
+    const search = '[data-testid="mobile-chrome-search"]';
+    const palette = '[data-testid="command-palette"]';
+    await page.tap(search);
     await expect(page.getByText("Rinomina", { exact: true })).toHaveCount(0, { timeout: 5_000 });
-    // …e il bottone NON si è azionato: nessun foglio.
-    await expect(page.locator(FOGLIO)).toHaveCount(0);
+    // …and the door did NOT fire: no palette.
+    await expect(page.locator(palette)).toHaveCount(0);
 
-    // Il tocco dopo è di nuovo dell'utente: il bersaglio funziona.
-    await page.tap(TRIGGER);
-    await expect(page.locator(FOGLIO)).toBeVisible({ timeout: 5_000 });
+    // The next tap belongs to the person again: the target works.
+    await page.tap(search);
+    await expect(page.locator(palette)).toBeVisible({ timeout: 5_000 });
   });
 });
