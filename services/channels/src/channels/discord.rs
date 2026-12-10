@@ -337,21 +337,9 @@ pub fn note_thread_created(db: &crate::store::Db, key: &str, parent: &str, threa
     crate::store::chat_said(db, key, parent, Some(thread), "Sistema", line);
 }
 
-/// Spezza sui ritorni a capo per restare sotto il limite di Discord senza tagliare le parole.
+/// Splits on line breaks to stay under Discord's limit; code fences are closed and reopened across pieces.
 pub fn chunks(text: &str, max: usize) -> Vec<String> {
-    let mut out = vec![];
-    let mut rest = text;
-    while rest.chars().count() > max {
-        let limit = rest.char_indices().nth(max).map_or(rest.len(), |(i, _)| i);
-        let window = &rest[..limit];
-        let cut = [window.rfind('\n'), window.rfind(' ')].into_iter().flatten().find(|&c| c >= limit / 2).unwrap_or(limit);
-        out.push(rest[..cut].to_string());
-        rest = rest[cut..].trim_start();
-    }
-    if !rest.is_empty() {
-        out.push(rest.to_string());
-    }
-    out
+    crate::outbox::split_text(text, max)
 }
 
 /// Un invio che non passerà mai: i codici JSON di `PERMANENT` e l'HTTP 413 (file oltre il limite del server), che non ha
