@@ -2,11 +2,14 @@
  * @covers LIVETERM-03
  */
 import { describe, it, expect } from "bun:test";
+import type { LiveTerminal } from "../../shared/live-terminals";
 import {
   createLiveTerminals,
   defaultRunner,
   parseForeground,
   parseLsofCwd,
+  parsePs,
+  parseSessionOpeners,
   parseTerminalTabs,
   parseTmuxPanes,
   SendRefusedError,
@@ -38,21 +41,42 @@ describe("parseTerminalTabs", () => {
 
 describe("parseForeground", () => {
   it("il capo del gruppo in primo piano, non un figlio a caso", () => {
-    const fg = parseForeground(
+    const fg = parseForeground(parsePs(
       [
-        "  101 s004   101 login",
-        "  102 s004   300 -zsh",
-        "  300 s004   300 claude",
-        "  301 s004   300 /opt/homebrew/bin/node",
-        "  400 ??     400 launchd",
+        "  101  2180 s004   101 login",
+        "  102   101 s004   300 -zsh",
+        "  300   102 s004   300 claude",
+        "  301   300 s004   300 /opt/homebrew/bin/node",
+        "  400     1 ??     400 launchd",
       ].join("\n"),
-    );
+    ));
     expect(fg.get("/dev/ttys004")).toEqual({ pid: 300, command: "claude" });
     expect(fg.size).toBe(1);
   });
 
   it("una shell senza niente sopra è la shell", () => {
-    expect(parseForeground(" 102 s007  102 -zsh").get("/dev/ttys007")?.command).toBe("zsh");
+    expect(parseForeground(parsePs(" 102  101 s007  102 -zsh")).get("/dev/ttys007")?.command).toBe("zsh");
+  });
+});
+
+describe("parseSessionOpeners", () => {
+  it("chi ha aperto la sessione sul tty: il login di Terminal.app anche con un orfano dal pid più basso; senza login la radice, mai un figlio", () => {
+    // Sorted by pid, the order ps prints: a "first root wins" rule would pick the orphan.
+    const openers = parseSessionOpeners(parsePs([
+      // An orphan left on the tty, adopted by launchd: a root too, but not the tab's opener.
+      "   90     1 s004    90 caffeinate",
+      "  101  2180 s004   300 login",
+      "  102   101 s004   300 -zsh",
+      "  300   102 s004   300 claude",
+      "  400     1 ??     400 launchd",
+      // A child whose pid wrapped below its root's: its parent is on the same tty, so it is no opener.
+      "  650   701 s012   701 node",
+      // A Topics PTY: no login, the root is the shell the server spawned.
+      "  700  5000 s012   701 -zsh",
+      "  701   700 s012   701 claude",
+      "spazzatura",
+    ].join("\n")));
+    expect([...openers]).toEqual([["/dev/ttys004", 101], ["/dev/ttys012", 700]]);
   });
 });
 
@@ -88,7 +112,7 @@ describe("createLiveTerminals", () => {
     const { run } = fakeRunner({
       "tmux list-panes": "%1\ts\t0\t0\t/dev/ttys001\tzsh\t/r\ts\n",
       osascript: new Error("not authorized"),
-      ps: "  50 s001  50 zsh",
+      ps: "  50  49 s001  50 zsh",
     });
     const svc = createLiveTerminals({
       topics: () => [topicsRow], topicsScreen: async () => null, topicsSend: () => true,
@@ -130,6 +154,210 @@ describe("createLiveTerminals", () => {
     expect(asked()).toBe(2);
   });
 
+  // Terminal.app (pid 2180) opens each tab with a login, and the shell runs under it.
+  const tab004 = "  40  2180 s004  41 login\n  41  40 s004  41 -zsh";
+  const tab006 = "  60  2180 s006  62 login\n  61  60 s006  62 -zsh\n  62  61 s006  62 claude";
+  const kill = () => Object.assign(new Error("Command failed: osascript"), { killed: true, signal: "SIGTERM", code: null });
+  /** Lets the background Terminal.app read finish. */
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+
+  /**
+   * A service after one good read of `tabs` (with `ps` as given), plus `fail()`:
+   * the next read is killed, and once it lands the list is stale. The first list
+   * after the kill still serves the old rows as fresh: the read is in flight,
+   * nothing is known to be failing yet.
+   */
+  async function afterGoodRead(tabs: string, ps: string | Error, topics: LiveTerminal[] = []) {
+    const answers: Record<string, string | Error> = { osascript: tabs, ps };
+    const { run, calls } = fakeRunner(answers);
+    const clock = { t: 1_000 };
+    const svc = createLiveTerminals({
+      topics: () => topics, topicsScreen: async () => null, topicsSend: () => true,
+      run, now: () => clock.t, ttlMs: 0, sources: { tmux: false, terminal: true }, log: () => {},
+    });
+    const ids = async () => (await svc.list({ force: true })).map((r) => r.id);
+    await svc.list({ force: true });
+    const fail = async (psDuringOutage: string | Error) => {
+      answers.osascript = kill();
+      answers.ps = psDuringOutage;
+      clock.t += 5_000;
+      await svc.list({ force: true });
+      await settle();
+      // The flag follows the rows a list served: the next one reads stale.
+      await svc.list({ force: true });
+      expect(svc.terminalAppRead().state).toBe("stale");
+    };
+    return { svc, ids, fail, answers, calls, clock };
+  }
+
+  it("Terminal.app in timeout dopo una lettura buona: resta l'elenco di prima, non uno vuoto, per 5 minuti al massimo", async () => {
+    // 12/10, 20:18: one osascript killed on a loaded Mac emptied the list for a
+    // minute, and readers took four live tabs for closed.
+    const { svc, ids, answers, calls, clock } = await afterGoodRead(
+      "/dev/ttys004\tjcode 1\n/dev/ttys006\tjcode 2\n",
+      // Both tabs keep their session for the whole outage.
+      `${tab004}\n${tab006}`,
+    );
+    const asked = () => calls.filter(([f]) => f === "osascript").length;
+    const good = ["terminal:ttys004", "terminal:ttys006"];
+    expect(await ids()).toEqual(good);
+    expect(svc.terminalAppRead()).toEqual({ state: "fresh", readAt: new Date(1_000).toISOString() });
+
+    // The read is killed: while it runs the old rows are served at once, then
+    // the same rows are flagged stale with the time of the good read.
+    answers.osascript = kill();
+    clock.t += 10_000;
+    const before = asked();
+    expect(await ids()).toEqual(good);
+    expect(asked()).toBe(before + 1);
+    await settle();
+    expect(await ids()).toEqual(good);
+    expect(svc.terminalAppRead()).toEqual({ state: "stale", readAt: new Date(1_000).toISOString() });
+
+    // During the pause osascript is not asked, and the list is still the previous one.
+    clock.t += 30_000;
+    expect(await ids()).toEqual(good);
+    expect(asked()).toBe(before + 1);
+
+    // Still failing past five minutes from the good read: the old list no longer counts.
+    clock.t = 1_000 + 5 * 60_000 + 1;
+    expect(await ids()).toEqual([]);
+    expect(svc.terminalAppRead().state).toBe("unread");
+
+    // Back to reachable: the list does not wait, the read lands for the next one.
+    answers.osascript = "/dev/ttys004\tjcode 1\n";
+    clock.t += 61_000;
+    expect(await ids()).toEqual([]);
+    await settle();
+    expect(await ids()).toEqual(["terminal:ttys004"]);
+    expect(svc.terminalAppRead().state).toBe("fresh");
+  });
+
+  it("Terminal.app: guasto oltre 5 minuti, pausa finita, osascript lento: la lista non lo aspetta, risponde subito «unread»", async () => {
+    // A runner of its own: a pending osascript is what a slow one looks like.
+    let listing: () => Promise<string> = async () => "/dev/ttys004\tviva\n";
+    const run: Runner = (file) => (file === "osascript" ? listing() : Promise.resolve(file === "ps" ? tab004 : ""));
+    let t = 1_000;
+    const svc = createLiveTerminals({
+      topics: () => [topicsRow], topicsScreen: async () => null, topicsSend: () => true,
+      run, now: () => t, ttlMs: 0, sources: { tmux: false, terminal: true }, log: () => {},
+    });
+    const ids = async () => (await svc.list({ force: true })).map((r) => r.id);
+    expect(await ids()).toEqual(["topics:abc", "terminal:ttys004"]);
+
+    // The read fails and stays failed past the pause and past the five minutes.
+    listing = () => Promise.reject(kill());
+    t += 5_000;
+    await ids();
+    await settle();
+    t = 1_000 + 5 * 60_000 + 61_000;
+
+    // osascript now hangs: the list answers at once, Topics' rows included.
+    let finish!: (out: string) => void;
+    listing = () => new Promise((resolve) => { finish = resolve; });
+    const started = performance.now();
+    expect(await ids()).toEqual(["topics:abc"]);
+    expect(performance.now() - started).toBeLessThan(100);
+    expect(svc.terminalAppRead()).toEqual({ state: "unread", readAt: new Date(1_000).toISOString() });
+
+    // The read behind it lands for the next list.
+    finish("/dev/ttys004\tviva\n");
+    await settle();
+    expect(await ids()).toEqual(["topics:abc", "terminal:ttys004"]);
+    expect(svc.terminalAppRead().state).toBe("fresh");
+  });
+
+  it("Terminal.app: un log che lancia durante la lettura in background non lascia rejection non gestite", async () => {
+    // server.ts exits the process on an unhandled rejection: the background read must swallow it.
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      let listing: () => Promise<string> = async () => "/dev/ttys004\tviva\n";
+      const run: Runner = (file) => (file === "osascript" ? listing() : Promise.resolve(file === "ps" ? tab004 : ""));
+      let t = 1_000;
+      const svc = createLiveTerminals({
+        topics: () => [], topicsScreen: async () => null, topicsSend: () => true,
+        run, now: () => t, ttlMs: 0, sources: { tmux: false, terminal: true },
+        log: () => { throw new Error("log rotto"); },
+      });
+      expect((await svc.list({ force: true })).map((r) => r.id)).toEqual(["terminal:ttys004"]);
+      // The background read fails, and so does every log line about it.
+      listing = () => Promise.reject(kill());
+      t += 5_000;
+      expect((await svc.list({ force: true })).map((r) => r.id)).toEqual(["terminal:ttys004"]);
+      await settle();
+      await settle();
+      expect(unhandled).toEqual([]);
+      // The failure still counted: the rows are stale, the pause is on.
+      await svc.list({ force: true });
+      expect(svc.terminalAppRead().state).toBe("stale");
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  it("Terminal.app vecchio: una tab chiusa durante il guasto sparisce subito, una ancora viva resta", async () => {
+    const { ids, fail, answers } = await afterGoodRead("/dev/ttys004\tviva\n/dev/ttys006\tchiusa\n", `${tab004}\n${tab006}`);
+    // Meanwhile the ttys006 tab is closed: its session is gone from ps.
+    await fail(`${tab004}\n  900  1 ??  900 launchd`);
+    expect(await ids()).toEqual(["terminal:ttys004"]);
+
+    // Without a ps reading nothing can be checked: the stale rows stay as they are.
+    answers.ps = new Error("ps failed");
+    expect(await ids()).toEqual(["terminal:ttys004", "terminal:ttys006"]);
+  });
+
+  it("Terminal.app vecchio: una tab chiusa il cui tty è già di un altro processo sparisce, non resta come fantasma", async () => {
+    // macOS hands the freed ttys006 straight to the next process that opens a tty:
+    // here a Topics PTY (spawned by the server, pid 5000) running claude.
+    const { svc, ids, fail } = await afterGoodRead(
+      "/dev/ttys004\tviva\n/dev/ttys006\tchiusa\n", `${tab004}\n${tab006}`, [{ ...topicsRow, tty: "/dev/ttys006" }],
+    );
+    await fail(`${tab004}\n  700  5000 s006  701 -zsh\n  701  700 s006  701 claude`);
+    expect(await ids()).toEqual(["topics:abc", "terminal:ttys004"]);
+    // The surviving tab still reads as itself: its login 40 is alive on ttys004.
+    const rows = await svc.list({ force: true });
+    expect(rows.find((r) => r.id === "terminal:ttys004")?.command).toBe("zsh");
+  });
+
+  it("Terminal.app vecchio: lo stesso pid su un altro tty non è più quella tab", async () => {
+    const { ids, fail } = await afterGoodRead("/dev/ttys004\tviva\n/dev/ttys006\tspostata\n", `${tab004}\n${tab006}`);
+    // Login 60 is alive, but on ttys008: ttys006 is not the tab it opened any more.
+    await fail(`${tab004}\n  60  2180 s008  61 login\n  61  60 s008  61 -zsh`);
+    expect(await ids()).toEqual(["terminal:ttys004"]);
+  });
+
+  it("Terminal.app vecchio: il ripiego «il tty ha un processo» vale solo se ps era fallito alla lettura buona", async () => {
+    // ps read fine, but ttys006 had no process then: no identity, so a process
+    // that turns up on it later is not the tab.
+    const noProcess = await afterGoodRead("/dev/ttys004\tviva\n/dev/ttys006\tvuota\n", tab004);
+    await noProcess.fail(`${tab004}\n  700  5000 s006  700 -zsh`);
+    expect(await noProcess.ids()).toEqual(["terminal:ttys004"]);
+
+    // ps failed on the good read: no openers at all, the tty check is all there is.
+    const psFailed = await afterGoodRead("/dev/ttys004\tviva\n/dev/ttys006\tviva anche lei\n", new Error("ps failed"));
+    await psFailed.fail(`${tab004}\n  61  60 s006  61 -zsh`);
+    expect(await psFailed.ids()).toEqual(["terminal:ttys004", "terminal:ttys006"]);
+    psFailed.answers.ps = tab004;
+    expect(await psFailed.ids()).toEqual(["terminal:ttys004"]);
+  });
+
+  it("Terminal.app che non si è mai letto: zero righe e stato «unread», non un elenco vuoto spacciato per vero", async () => {
+    const svc = createLiveTerminals({
+      topics: () => [], topicsScreen: async () => null, topicsSend: () => true,
+      run: fakeRunner({ osascript: new Error("boom") }).run, ttlMs: 0,
+      sources: { tmux: false, terminal: true }, log: () => {},
+    });
+    expect(await svc.list({ force: true })).toEqual([]);
+    expect(svc.terminalAppRead()).toEqual({ state: "unread", readAt: null });
+    const off = createLiveTerminals({
+      topics: () => [], topicsScreen: async () => null, topicsSend: () => true,
+      run: fakeRunner({}).run, sources: { tmux: false, terminal: false },
+    });
+    expect(off.terminalAppRead().state).toBe("off");
+  });
+
   it("Terminal.app in timeout: una riga sola per stato, senza l'oggetto errore; il rientro si annuncia una volta", async () => {
     // The shape osascript really rejects with when the kill arrives: a multi-line message, no stderr.
     const killed = Object.assign(
@@ -155,7 +383,7 @@ describe("createLiveTerminals", () => {
     expect(logs.length).toBe(1);
     expect(logs[0].msg).not.toContain("\n");
     expect(logs[0].err).toBeUndefined();
-    expect(logs[0].msg).toMatch(/ucciso dopo 1500 ms/);
+    expect(logs[0].msg).toMatch(/ucciso dopo 4000 ms/);
     expect(logs[0].msg).toMatch(/Automazione/);
     // Terminal.app answers again: one line saying so, nothing more.
     answers.osascript = "";
@@ -169,7 +397,7 @@ describe("createLiveTerminals", () => {
     answers.osascript = killed;
     await svc.list({ force: true });
     expect(logs.length).toBe(3);
-    expect(logs[2].msg).toMatch(/ucciso dopo 1500 ms/);
+    expect(logs[2].msg).toMatch(/ucciso dopo 4000 ms/);
   });
 
   it("Terminal.app: se la causa cambia senza un successo in mezzo, la riga si riscrive; la stessa causa resta muta", async () => {
