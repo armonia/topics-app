@@ -26,7 +26,7 @@ import { NODE_UNREACHABLE_ERROR, isThreadSpeech } from "../../shared/board";
 import type { Task, TaskService } from "./tasks";
 import { MAX_AUTO_BOUNCES, NODE_PRE_REVIEW_RED_NOTE } from "./red-bounce";
 import { returnEmptyNodeRunToTodo } from "./task-dispatcher-remote-node-empty";
-import { isNodeError, type BundleResult, type CreateRunBody, type NodeRunBinding, type NodeRunComment, type NodeRunReport } from "./node-client";
+import { assertRunBodyFits, isNodeError, type BundleResult, type CreateRunBody, type NodeRunBinding, type NodeRunComment, type NodeRunReport } from "./node-client";
 import type { DelegatedRunPolicy } from "../lib/delegated-agent-start";
 import type { PlantBranchInput, PlantBranchResult } from "./node-branch-plant";
 import type { OutboundMessage } from "../../shared/ws-outbound";
@@ -820,13 +820,20 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       };
       let created: { runId: string };
       try {
+        // Weigh the payload before sending: a body the node cannot take is refused with a 413
+        // every time, so it goes straight to the requeue below without a request.
+        assertRunBodyFits(runInput.body);
         created = await node.createRun(runInput);
         wakeBreaker.success(machineId);
       } catch (err) {
         // The node cannot reach origin (it does not talk to GitHub by choice): the
         // carried branch rides with the run as a bundle, as the delivery rides back.
         if (!baseBranch || !(isNodeError(err) && err.reason === "branch_unreachable") || !node.bundleBranch) throw err;
-        const bundled = await createRunWithBundle((reach) => node.bundleBranch!({ projectId: task.projectId, branch: baseBranch, reach }), (b64) => node.createRun({ ...runInput, body: { ...runInput.body, branchBundle: b64 } }));
+        const bundled = await createRunWithBundle((reach) => node.bundleBranch!({ projectId: task.projectId, branch: baseBranch, reach }), (b64) => {
+          const body = { ...runInput.body, branchBundle: b64 };
+          assertRunBodyFits(body);
+          return node.createRun({ ...runInput, body });
+        });
         if (!bundled) throw err;
         created = bundled;
       }
@@ -942,15 +949,14 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         );
         return;
       }
-      // A 413 is a verdict on the request, not a silence: the same body is refused
-      // every time, so retrying every 5 minutes forever helps nobody. Park with the size.
+      // A 413 is a verdict on the request, not a silence: the same body is refused every time. The
+      // card goes back to the queue with no fixed machine and this node skipped, so it runs on the
+      // local machine instead of sitting in backlog (a customer card stopped that way on 08/12).
       if (nodeFailureReason(err) === "payload_too_large") {
         const why = err instanceof Error ? err.message : String(err);
-        parkNodeCard(
-          task,
-          `Il nodo «${name}» ha rifiutato la card perché troppo grande: ${why}. ` +
-            "Accorcia la descrizione o il thread della card, oppure togli la macchina dalla card.",
-        );
+        if (!requeueOffMachine(task.id, `Il nodo «${name}» ha rifiutato la card perché troppo grande: ${why}. La rimetto in coda senza macchina fissa: riparte dove il carico entra.`, undefined, machineId)) {
+          parkNodeCard(task, `Il nodo «${name}» ha rifiutato la card perché troppo grande: ${why}.`);
+        }
         return;
       }
       // The project is paused (here, or on the node): nothing started there. Back to the

@@ -1849,7 +1849,8 @@ fn finish_or_follow(cfg: &EngineCfg, c: &Chat, m: &Value, start: Instant) -> Res
 /// di chi scrive passa da un'altra strada e chiude il turno senza guasto. Non lo sono il tempo scaduto, i rifiuti
 /// dell'API (400, 401, 429: l'account o la richiesta, non il momento) e quelli di Topics, salvo la chat cancellata (404).
 pub fn passing_failure(why: &str) -> bool {
-    let refused = (why.contains("HTTP 4") && !why.contains("HTTP 404")) || why.contains("API 4") || why.contains("OAUTH");
+    // Topics' own 4xx (the chat deleted, 404, passes), then the provider's: one classifier with the outgoing translation
+    let refused = (why.contains("HTTP 4") && !why.contains("HTTP 404")) || crate::policy::refused_by_provider(why);
     // la quota finita non passa con un riavvio: i messaggi del proprietario li riprende il blocco (quota.rs) all'ora del
     // ritorno, quelli degli ospiti non si riprendono mai da soli (06/11: il turno 990692 sarebbe ripartito al riavvio)
     !(why.starts_with("scaduto") || refused || why == "motore non configurato" || crate::quota::is_quota_error(why))
@@ -2605,6 +2606,8 @@ pub(crate) mod tests {
         assert!(!passing_failure("Topics: ⚠️ API 401: token has been revoked"));
         assert!(!passing_failure("Topics: ⚠️ API 429: usage window exhausted"));
         assert!(!passing_failure("Topics: HTTP 400 {}"));
+        // 08/12, a client thread: retried three times on the same broken engine, each with «Riprendo da solo»
+        assert!(!passing_failure("Topics: turno chiuso come error: Muse run failed: API error 402 [request_id=x]: Billing verification failed. (billing_error)"));
         // 06/11, turno 990692: un ospite fermo sulla settimana non riparte da solo al riavvio
         assert!(!passing_failure("errore di Claude: You've hit your weekly limit · resets Nov 11 at 5am (Europe/Rome)")); // tz-fixed: test
     }
