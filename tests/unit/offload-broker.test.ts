@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 /** @covers MACHINE-30 */
-import { parseOffloadConfig, parseRunnerList, runnersToDrop, runnersToLaunch, sshArgs, tunnelArgs } from "../../scripts/offload-broker-core";
+import { parseOffloadConfig, parseQueueCount, parseRunnerList, runnersToDrop, runnersToLaunch, sshArgs, tunnelArgs, tunnelBackoff } from "../../scripts/offload-broker-core";
 import { countLogLines } from "../../scripts/test-placement-report-lib";
 
 const cfg = parseOffloadConfig(
@@ -62,5 +62,13 @@ describe("offload broker", () => {
       srv.stop(true);
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+  test("queue count is strict and the tunnel backoff grows then resets", () => {
+    expect(parseQueueCount("3\n")).toBe(3);
+    expect(() => parseQueueCount("many")).toThrow();
+    expect(parseOffloadConfig(JSON.stringify({ ssh: { host: "h" }, runnerSlots: 1, queueCommand: "echo 2" }))?.queueCommand).toBe("echo 2");
+    expect(tunnelBackoff(1, 2)).toBe(2);
+    expect(tunnelBackoff(40, 2)).toBe(60);
+    expect(tunnelBackoff(60, 300)).toBe(1);
   });
 });

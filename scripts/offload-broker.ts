@@ -2,11 +2,12 @@
 /**
  * Offload broker for one machine of the machines table (settings in its offload_config column).
  *   bun run offload:broker plan <machine-id> --waiting N --online N   -> JSON {launch, ssh}
- *   bun run offload:broker run <machine-id> --waiting N --active 0|1  -> starts / drops runners over ssh
+ *   bun run offload:broker run <machine-id> [--waiting N] [--watch MIN] -> starts / drops runners over ssh;
+ *     without --waiting the queueCommand of the config counts the queued jobs; --watch repeats it
  *   bun run offload:broker tunnel <machine-id> [--run]                -> ssh argv, or keep it up
  *   bun run offload:broker dms <beat-file> --max-minutes N [--webhook URL]
  * `dms` is the dead man's switch: when the beat file (written by scripts/maintainer.ts on every
- * round) is older than the limit, or missing, it records a system notification in Topics
+ * round) is older than the limit, or missing, it records a system notification in Topics and pushes it to the paired devices
  * (POST <url>/api/notifications; url from --topics-url, env TOPICS_URL, default http://127.0.0.1:3333).
  * `--watch N` repeats the check every N minutes in the foreground (run it under launchd/systemd),
  * `--webhook URL` posts the raw actions elsewhere instead, `--print` only prints them.
@@ -17,7 +18,7 @@ import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { deadManSwitch } from "./maintainer-core";
-import { parseOffloadConfig, parseRunnerList, runnersToDrop, runnersToLaunch, sshArgs, tunnelArgs } from "./offload-broker-core";
+import { parseOffloadConfig, parseQueueCount, parseRunnerList, runnersToDrop, runnersToLaunch, sshArgs, tunnelArgs, tunnelBackoff } from "./offload-broker-core";
 
 const [cmd, subject, ...rest] = process.argv.slice(2);
 const flag = (name: string) => (rest.includes(name) ? rest[rest.indexOf(name) + 1] : undefined);
@@ -46,7 +47,17 @@ if (cmd === "plan" && subject) {
     process.exit(2);
   }
   if (!rest.includes("--run")) console.log(JSON.stringify(args));
-  else process.exit((await Bun.spawn(args, { stdio: ["ignore", "inherit", "inherit"] }).exited) ?? 1);
+  else {
+    // Supervisor: ssh -N exits when the link drops; restart it with a growing pause until stopped.
+    let delay = 1;
+    for (;;) {
+      const startedAt = Date.now();
+      const code = await Bun.spawn(args, { stdio: ["ignore", "inherit", "inherit"] }).exited;
+      delay = tunnelBackoff(delay, (Date.now() - startedAt) / 1000);
+      console.error(`tunnel exited (${code}), restarting in ${delay}s`);
+      await Bun.sleep(delay * 1000);
+    }
+  }
 } else if (cmd === "run" && subject) {
   const cfg = loadConfig(subject);
   if (!cfg.commands) {
@@ -59,12 +70,37 @@ if (cmd === "plan" && subject) {
     if ((await p.exited) !== 0) throw new Error(`ssh failed: ${command}`);
     return out;
   };
-  const online = parseRunnerList(await ssh(cfg.commands.list));
-  const launch = runnersToLaunch(Number(flag("--waiting") ?? 0), online.length, cfg);
-  const drop = runnersToDrop(online, flag("--active") !== "0");
-  for (let i = 0; i < launch; i++) await ssh(cfg.commands.start);
-  for (const id of drop) await ssh(`${cfg.commands.drop} ${id}`);
-  console.log(JSON.stringify({ launched: launch, dropped: drop }));
+  // Waiting jobs: --waiting wins, else the machine's own queueCommand counts them.
+  const waitingJobs = async (): Promise<number> => {
+    if (flag("--waiting") !== undefined) return Number(flag("--waiting"));
+    if (!cfg.queueCommand) throw new Error("no --waiting and no queueCommand in offload_config");
+    const p = Bun.spawn(["sh", "-c", cfg.queueCommand], { stdout: "pipe", stderr: "inherit" });
+    const out = await new Response(p.stdout).text();
+    if ((await p.exited) !== 0) throw new Error("queueCommand failed");
+    return parseQueueCount(out);
+  };
+  const round = async () => {
+    const waiting = await waitingJobs();
+    const online = parseRunnerList(await ssh(cfg.commands!.list));
+    const launch = runnersToLaunch(waiting, online.length, cfg);
+    const active = flag("--active") !== undefined ? flag("--active") !== "0" : waiting > 0;
+    const drop = runnersToDrop(online, active);
+    for (let i = 0; i < launch; i++) await ssh(cfg.commands!.start);
+    for (const id of drop) await ssh(`${cfg.commands!.drop} ${id}`);
+    console.log(JSON.stringify({ waiting, launched: launch, dropped: drop }));
+  };
+  const every = Number(flag("--watch") ?? 0);
+  if (!every) await round();
+  else {
+    for (;;) {
+      try {
+        await round();
+      } catch (e) {
+        console.error(`round failed: ${(e as Error).message}`);
+      }
+      await Bun.sleep(every * 60_000);
+    }
+  }
 } else if (cmd === "dms" && subject) {
   const maxMin = Number(flag("--max-minutes") ?? 30);
   const check = async (): Promise<number> => {
@@ -79,7 +115,7 @@ if (cmd === "plan" && subject) {
         continue;
       }
       const target = hook ?? `${base}/api/notifications`;
-      const body = hook ? a : a.kind === "ask" ? { kind: "system", title: a.title, body: a.why, dedupeKey: a.key } : null;
+      const body = hook ? a : a.kind === "ask" ? { kind: "system", title: a.title, body: a.why, dedupeKey: a.key, push: true } : null;
       if (!body) continue; // the card action only matters to a webhook that opens cards
       try {
         const res = await fetch(target, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });

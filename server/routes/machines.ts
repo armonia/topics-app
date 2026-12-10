@@ -7,6 +7,7 @@
  * token and the token itself live only in this process: the client gets the
  * code to read out loud and, at the end, the `machines` row.
  */
+import { parseOffloadConfig } from "../../scripts/offload-broker-core";
 import { hostname as osHostname } from "node:os";
 import type { AppContext, RouteHandler } from "../types";
 import type { OutboundType } from "../../shared/ws-outbound";
@@ -524,6 +525,15 @@ export function createMachinesRouter(ctx: AppContext, opts: { revocations?: Dele
               return errorResponse(400, "slots must be an integer from 0 to 8 (0 = draining, no new cards)");
             }
             const declared = machineStore.setSlots(params.id, slots);
+            if (!declared) return errorResponse(404, "Machine not found");
+            emit("machine:updated", declared);
+            return json(declared);
+          }
+          if (body.offloadConfig !== undefined && body.name === undefined) {
+            // The broker settings (ssh target, slots, tunnel, remote commands); null switches the broker off.
+            const cfg = body.offloadConfig;
+            if (cfg !== null && !parseOffloadConfig(JSON.stringify(cfg))) return errorResponse(400, "offloadConfig is not a valid broker config");
+            const declared = machineStore.setOffloadConfig(params.id, cfg === null ? null : JSON.stringify(cfg));
             if (!declared) return errorResponse(404, "Machine not found");
             emit("machine:updated", declared);
             return json(declared);

@@ -14,6 +14,8 @@ export interface OffloadConfig {
    * appended as the last argument. Without them the broker only plans.
    */
   commands?: { list: string; start: string; drop: string };
+  /** Local shell command that prints the number of CI jobs waiting for a runner (e.g. a forge API query piped to a counter). */
+  queueCommand?: string;
 }
 
 const isPort = (n: unknown): n is number => Number.isInteger(n) && (n as number) > 0 && (n as number) < 65536;
@@ -37,6 +39,7 @@ export function parseOffloadConfig(raw: string | null | undefined): OffloadConfi
   }
   const c = v.commands;
   if (c !== undefined && !(["list", "start", "drop"] as const).every((k) => typeof c?.[k] === "string" && c[k])) return null;
+  if (v.queueCommand !== undefined && (typeof v.queueCommand !== "string" || !v.queueCommand)) return null;
   return v as OffloadConfig;
 }
 
@@ -77,4 +80,17 @@ export function tunnelArgs(cfg: OffloadConfig): string[] | null {
     "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
     "-o", "BatchMode=yes", ...target(cfg),
   ];
+}
+
+/** Parse the output of `queueCommand`: a non-negative integer, anything else is an error, never "0 waiting". */
+export function parseQueueCount(out: string): number {
+  const n = Number(out.trim());
+  if (!Number.isInteger(n) || n < 0) throw new Error("queue command did not print a count");
+  return n;
+}
+
+/** Seconds to wait before restarting a tunnel that exited: doubles per quick failure, capped; a long-lived run resets it. */
+export function tunnelBackoff(previousDelaySec: number, ranForSec: number): number {
+  if (ranForSec >= 60) return 1;
+  return Math.min(60, Math.max(1, previousDelaySec * 2));
 }

@@ -2,6 +2,7 @@ import type { AppContext, RouteHandler } from "../types";
 import { listNotifications, unseenSnapshot } from "../db/notification-log";
 import { recordHistoryRow } from "../attention/store";
 import { parseNotificationInput } from "../../shared/notification-log";
+import { sendPushToAll } from "../push-service";
 import { createAttentionRouter } from "./attention";
 
 /**
@@ -38,6 +39,10 @@ export function createNotificationsRouter(ctx: AppContext): RouteHandler {
       const input = parseNotificationInput(body);
       if (!input) return json({ error: "Invalid notification" }, 400);
       const row = recordHistoryRow(input);
+      // `push: true` also reaches the devices: the door for alarms that must find a person (dead man's switch).
+      if (row && (body as any).push === true) {
+        sendPushToAll({ title: input.title, body: input.body, tag: input.dedupeKey, url: "/" }).catch((err) => console.warn("[notifications] push failed:", err?.message || err));
+      }
       return json({ ok: true, recorded: !!row, row, ...unseenSnapshot() });
     }
 
