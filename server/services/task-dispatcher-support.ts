@@ -113,6 +113,9 @@ export const DEFAULT_AUTO_EFFORT = "medium";
 
 export const FREE_PROVIDER_ERRORS = 3;
 
+/** A card that reaches review empty after provider errors goes back to the queue this many times, then to backlog. */
+export const MAX_EMPTY_REVIEW_ROUNDS = 3;
+
 /** How long the post-turn git stat may take before the slot is released without it. */
 export const ATTEMPT_STATS_DEADLINE_MS = 15_000;
 export async function withDeadline<T>(p: Promise<T>, ms: number): Promise<T | null> {
