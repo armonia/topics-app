@@ -8,8 +8,8 @@
  *
  * Ognuna di quelle frasi qui è un numero letto dal DOM, non un'impressione:
  *
- *  MOBILE-CHROME-01  in alto non sono risaliti cerca e «+», e la campanella
- *                    sta a destra mentre «Topics» sta a sinistra
+ *  MOBILE-CHROME-01  in alto non c'è più una riga: «Topics» e la campanella
+ *                    stanno in testa al Profilo, il pallino sulla sua porta
  *  MOBILE-CHROME-02  le cinque porte esistono, e il dito ci arriva (≥44px)
  *  MOBILE-CHROME-03  la fila è DRITTA su uno schermo squadrato e CURVA su uno
  *                    con gli angoli tondi — stesso codice, due misure
@@ -25,8 +25,8 @@
  *                    dichiarato, non un numero scelto a mano
  *  MOBILE-CHROME-08  la porta del profilo apre la PANE Profilo — una tab, non
  *                    la modale delle Impostazioni — senza passare da nessun menu
- *  MOBILE-CHROME-09  la riga in alto non ha fondo e sta FUORI dal flusso: le
- *                    tab le passano dietro invece di fermarsi al suo bordo
+ *  MOBILE-CHROME-09  la lista parte sotto la safe area e, scorrendo, ci passa
+ *                    sotto sfumando
  *
  * La fascia inferiore si FORZA (`--sab`), non si aspetta un iPhone vero: è
  * esattamente il motivo per cui quell'inset vive in una variabile CSS invece
@@ -40,7 +40,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
-import { COLUMN_GAP, MOBILE_SIDEBAR_HEADER_H_COMPACT } from "../../client/src/lib/selectionStyles";
+import { COLUMN_GAP } from "../../client/src/lib/selectionStyles";
 
 hermetic(test);
 
@@ -135,6 +135,31 @@ function haCampitura(colore: string): boolean {
 }
 
 test.describe.serial("La chrome del telefono", () => {
+  test("MOBILE-CHROME-01 — in alto niente riga: «Topics» e la campanella stanno nel Profilo", async ({ page }) => {
+    await apri(page);
+
+    // THE HOME HAS NO TOP ROW (09/12): nothing of it is left above the list.
+    await expect(page.locator('[data-testid="sidebar-topics-menu"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="inbox-button"]')).toHaveCount(0);
+    // The load dot rides on the Profile door, always mounted.
+    await expect(page.locator(`${PROFILO} [data-testid="connection-status"]`)).toHaveCount(1);
+
+    // And nothing is lost: the Profile pane's head holds the menu and the bell.
+    await page.locator(PROFILO).click();
+    const tools = page.locator('[data-testid="profile-home-tools"]');
+    await expect(tools).toBeVisible();
+    await expect(tools.locator('[data-testid="inbox-button"]')).toBeVisible();
+    await tools.locator('[data-testid="sidebar-topics-menu"]').click();
+    // The targets stay a finger's: the Profile door, the menu and the bell.
+    for (const sel of [PROFILO, '[data-testid="profile-home-tools"] [data-testid="sidebar-topics-menu"]', '[data-testid="profile-home-tools"] [data-testid="inbox-button"]']) {
+      const r = (await page.locator(sel).boundingBox())!;
+      expect(r.height, `${sel} height`).toBeGreaterThanOrEqual(44);
+      expect(r.width, `${sel} width`).toBeGreaterThanOrEqual(44);
+    }
+    await expect(page.locator('[data-testid="sidebar-topics-menu-panel"]')).toBeVisible();
+    await page.keyboard.press("Escape");
+  });
+
 
   test("MOBILE-CHROME-04 — «task» è un interruttore: lista dei task ⇄ tab", async ({ page }) => {
     await apri(page);
@@ -182,7 +207,10 @@ test.describe.serial("La chrome del telefono", () => {
     await expect(page.locator('[data-testid="identity-me-profile"]')).toHaveCount(0);
 
     // Quel che resta vive nel menu, che sul telefono è un foglio dal basso.
-    await page.locator('[data-testid="sidebar-topics-menu"]').tap();
+    await page.locator(PROFILO).tap();
+    const tools = page.locator('[data-testid="profile-home-tools"]');
+    await expect(tools).toBeVisible();
+    await tools.locator('[data-testid="sidebar-topics-menu"]').tap();
     const menu = page.locator('[data-testid="sidebar-system-menu"]');
     await expect(menu).toBeVisible();
     await expect(menu.locator('[data-testid="menu-system-status"]')).toBeVisible();
@@ -291,90 +319,57 @@ test.describe.serial("La chrome del telefono", () => {
     await expect(page.locator('[data-testid="sidebar-system-menu"]')).toHaveCount(0);
   });
 
-  test("MOBILE-CHROME-09 — le tab scorrono SOTTO la riga in alto, che ha un velo pieno", async ({ page, request }) => {
+  test("MOBILE-CHROME-09 — le tab scorrono sotto la safe area e sfumano", async ({ page, request }) => {
     // THE COLUMN LISTS THE OPEN TABS, so a list long enough to scroll is a
-    // handful of open tabs, not a handful of topics. Last case of the file on
-    // purpose: it leaves the column crowded, and the ones before it want it
-    // with a single tab.
+    // handful of open tabs. Last case of the file on purpose: it leaves the
+    // column crowded.
     await resetPaneStore(request, [topicId!, ...crowdIds]);
     await apri(page);
-    // The bar shows before the column has its scroller and its rows (the red
-    // run read a null `.sidebar-column` below): wait for the rows inside it.
     await expect
       .poll(() => page.locator('[aria-label="Topics sidebar"] .sidebar-column [role="treeitem"]').count(), { timeout: 15_000 })
       .toBeGreaterThanOrEqual(CROWD);
 
-    // THE TOP ROW IS A LAYER, NOT A STEP. From card 1e015ad6: "the top bar
-    // should have no background, so that scrolling the sidebar the tabs go
-    // under it, and under the safe area too". Three things make that true, and
-    // a screenshot cannot tell them apart, so all three are read here.
     const riga = await page.evaluate(() => {
-      const colonna = document.querySelector('[aria-label="Topics sidebar"]')!;
-      const header = colonna.firstElementChild as HTMLElement;
-      const scroller = colonna.querySelector<HTMLElement>(".sidebar-column")!;
-      const s = getComputedStyle(header);
+      const scroller = document.querySelector<HTMLElement>('[aria-label="Topics sidebar"] .sidebar-column')!;
+      const s = getComputedStyle(scroller);
       return {
-        posizione: s.position,
-        fondo: s.backgroundColor,
-        // The veil is the `::before` (it climbs over the safe-area band), not the row.
-        velo: getComputedStyle(header, "::before").backgroundColor,
-        chrome: (() => { const p = document.createElement("div"); p.style.color = "var(--chrome-bg)"; document.body.appendChild(p); const c = getComputedStyle(p).color; p.remove(); return c; })(),
-        headerBottom: header.getBoundingClientRect().bottom,
         scrollerTop: scroller.getBoundingClientRect().top,
-        padding: parseFloat(getComputedStyle(scroller).paddingTop),
+        padding: parseFloat(s.paddingTop),
+        mask: s.maskImage || s.getPropertyValue("-webkit-mask-image"),
         sat: parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--sat")) || 0,
-        canScroll: scroller.scrollHeight - scroller.clientHeight,
       };
     });
-    // 1. out of the flow, or whatever is under it would never reach it;
-    expect(riga.posizione).toBe("absolute");
-    // 2. no ground on the row itself, but a veil behind it (02/10: the title
-    //    used to overlap the text scrolling under the bar). Since 08/12 the
-    //    veil is the chrome colour IN FULL: at 86% the rows passing under it
-    //    tinted the row, and the safe-area band above no longer matched it.
-    expect(haCampitura(riga.fondo)).toBe(false);
-    expect(riga.velo, "il velo e' il chrome pieno, lo stesso colore della safe area").toBe(riga.chrome);
-    // 3. the room it needs is INSIDE the scroll, as padding, so the list
-    //    travels behind the row as soon as it moves. The padding is the safe
-    //    area, the COMPACT row and one step: at rest the first row sits under
-    //    the title instead of behind its veil (mobile-sidebar-first-row, 27/11),
-    //    and not under the whole 56, which left a dead band under the notch.
+    // The list starts at the top edge and keeps the safe area plus one step
+    // inside its scroll: at rest the first row sits one step under the notch.
     expect(riga.scrollerTop).toBeLessThanOrEqual(1);
-    expect(Math.abs(riga.padding - (riga.sat + MOBILE_SIDEBAR_HEADER_H_COMPACT + COLUMN_GAP))).toBeLessThanOrEqual(1);
+    expect(Math.abs(riga.padding - (riga.sat + COLUMN_GAP))).toBeLessThanOrEqual(1);
+    // What climbs under the status bar fades out (MOBILE-CHROME-15).
+    expect(riga.mask).toContain("linear-gradient");
 
-    // And it does scroll under, measured on a row: a shorter screen so the
-    // list overflows for real (nothing is faked: if it does not overflow the
-    // case says so instead of passing).
     await page.setViewportSize({ width: 390, height: 420 });
-    // The condition, not a nap: the column has to become scrollable before
-    // there is anything to scroll under.
     await expect
       .poll(async () => page.evaluate(() => {
-        const el = document.querySelector('[aria-label="Topics sidebar"]')!.querySelector<HTMLElement>(".sidebar-column")!;
+        const el = document.querySelector<HTMLElement>('[aria-label="Topics sidebar"] .sidebar-column')!;
         return el.scrollHeight - el.clientHeight;
       }))
       .toBeGreaterThan(0);
     const travel = await page.evaluate(() => {
-      const colonna = document.querySelector('[aria-label="Topics sidebar"]')!;
-      const scroller = colonna.querySelector<HTMLElement>(".sidebar-column")!;
+      const scroller = document.querySelector<HTMLElement>('[aria-label="Topics sidebar"] .sidebar-column')!;
       const primo = scroller.querySelector<HTMLElement>('[role="treeitem"]');
       const room = scroller.scrollHeight - scroller.clientHeight;
-      if (!primo || room <= 0) return { room, found: !!primo, before: 0, after: 0 };
+      if (!primo || room <= 0) return { room, found: !!primo, before: 0, after: 0, chromeTop: 0 };
       const before = primo.getBoundingClientRect().top;
       scroller.scrollTop = Math.min(40, room);
-      return { room, found: true, before, after: primo.getBoundingClientRect().top };
+      // The top chrome is the safe-area band plus the column step above the
+      // first row at rest: what sits above it is under the chrome.
+      return { room, found: true, before, after: primo.getBoundingClientRect().top, chromeTop: parseFloat(getComputedStyle(scroller).paddingTop) };
     });
     expect(travel.room, "the list must overflow, or there is nothing to scroll under").toBeGreaterThan(0);
     expect(travel.found, "no tab row in the column: nothing to follow").toBe(true);
     expect(travel.after).toBeLessThan(travel.before);
-    // The row is now BEHIND the top band: its top has climbed above where the
-    // header ends, which on a column that stopped at the header could not
-    // happen at all.
-    expect(travel.after).toBeLessThan(riga.headerBottom);
+    // The row passes UNDER the top chrome: its top climbs above the band.
+    expect(travel.after).toBeLessThan(travel.chromeTop);
 
-    // THE PROOF YOU LOOK AT: the head of the column with the list scrolled, so
-    // a row is caught halfway behind the word that names the app instead of
-    // stopping under it.
     await page.screenshot({
       path: "test-results/mobile-top-bar.png",
       clip: { x: 0, y: 0, width: 390, height: 260 },

@@ -137,7 +137,7 @@ for (const width of WIDTHS) {
       // What happened, then when it starts again on its own: the line the old
       // box did not have.
       await expect(strip.getByTestId("project-pause-when")).toContainText(/reset|Riparte|again/i);
-      for (const id of ["project-pause-continue", "project-pause-extend", "project-pause-hold"]) {
+      for (const id of ["project-pause-continue", "project-pause-extend-20", "project-pause-hold"]) {
         const b = await page.getByTestId(id).boundingBox();
         expect(b!.height, id).toBeGreaterThanOrEqual(44);
         expect(b!.x + b!.width, id).toBeLessThanOrEqual(width);
