@@ -26,7 +26,7 @@ export function thoughtLeak(said: string): string[] {
   return out;
 }
 
-/** The same piece of a sentence twice in a row ("Scusa, non ho capito bene: Scusa, non ho capito bene"). */
+/** The same piece of a sentence twice in a row ("Scusa, non ho capito bene: Scusa, non ho capito bene"). allow-italian: the quoted sentence is the example */
 export function repeatedChunk(said: string, minWords = 3): string[] {
   const w = words(said);
   for (let n = Math.floor(w.length / 2); n >= minWords; n--) {
