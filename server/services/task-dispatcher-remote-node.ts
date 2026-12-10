@@ -25,7 +25,7 @@ import { awaitsHuman } from "../../shared/workflow";
 import { NODE_UNREACHABLE_ERROR, isThreadSpeech } from "../../shared/board";
 import type { Task, TaskService } from "./tasks";
 import { MAX_AUTO_BOUNCES, NODE_PRE_REVIEW_RED_NOTE } from "./red-bounce";
-import { returnEmptyNodeRunToTodo } from "./task-dispatcher-remote-node-empty";
+import { emptyRunBlocks, returnEmptyNodeRunToTodo } from "./task-dispatcher-remote-node-empty";
 import { assertRunBodyFits, isNodeError, type BundleResult, type CreateRunBody, type NodeRunBinding, type NodeRunComment, type NodeRunReport } from "./node-client";
 import type { DelegatedRunPolicy } from "../lib/delegated-agent-start";
 import type { PlantBranchInput, PlantBranchResult } from "./node-branch-plant";
@@ -478,7 +478,6 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
   }
 
   /** The block of the last empty run per card (`returnEmptyNodeRunToTodo`). */
-  const emptyRunBlocks = new Map<string, string>();
 
   /**
    * The node did not answer: the card waits HERE, in the queue, and says why.

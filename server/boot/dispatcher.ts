@@ -53,6 +53,7 @@ const fseventsdSeatBrake = createFseventsdSeatBrake({
 });
 import { isThisServerPrimary } from "../lib/primary-role";
 import { sessionHasOpenQuestion } from "../lib/question-outlives-asker";
+import { emptyRunBlocks } from "../services/task-dispatcher-remote-node-empty";
 import { cloudPaceHoldReason } from "../usage/cloud-pace";
 import { decodeCol } from "../../shared/message-blob";
 
@@ -63,6 +64,8 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
   const { DISPATCH_AUTONOMY, DISPATCH_WORKSPACE_DIR, abortHeadlessTurn, activeStreams, agentWorktreeDeps, claudeSessionTracker, cloudEnabled, cloudNode, macBridge, ctx, deliveryIsOnMain, dispatchExtraPaths, dispatchMemoryInputs, dispatchUsageReader, dispatcherSvc, externalSessions, liveTurnOwner, memSignal, memoryOwners, nodeBranchPlanter, nodeClient, projectPathForNode, remoteNodeRoad, retirementConsequences, runHeadlessReattach, runHeadlessTurn, scheduleEngine, tickScheduledCards, announceTick, releaseWakingCards, taskAttemptStore, turniInVolo, worktreeGc } = scope;
   // Before the first tick: a node whose breaker was open stays out after the restart every land of server/ causes.
   persistNodeBreakers(join(ctx.STATE_DIR, NODE_BREAKERS_FILE));
+  // An empty run's block survives the restart, so the second identical one still becomes a question.
+  emptyRunBlocks.persistTo(join(ctx.STATE_DIR, "empty-run-blocks.json"));
   // The wake breaker yields to a proof of life: the node's own beat (the 30 s probe in heartbeat.ts),
   // never the cloud row, whose beat this server writes itself and proves no run starts there.
   const nodeBeat = (machineId: string) => {

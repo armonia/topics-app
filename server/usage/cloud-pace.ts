@@ -17,6 +17,8 @@ const HOUR_MS = 3_600_000;
 export const PACE_WINDOW_HOURS = 3;
 /** A rate over the allowed one by less than this many points an hour is noise (a 1% step in a short window). */
 const PACE_SLACK = 0.25;
+/** A weekly reading older than this does not make its account a candidate. */
+export const STALE_READING_HOURS = 2;
 /** A card at or above this priority passes the pace gate (0 lowest .. 4 urgent). */
 export const PACE_BYPASS_PRIORITY = 3;
 
@@ -61,8 +63,9 @@ function seriesRate(samples: QuotaHistorySample[], key: string, nowMs: number): 
  * account a new session really lands on, not the one with the most quota left. Unset or empty: most quota left.
  */
 let accountOrder: () => string[] = () => [];
-export function setCloudPaceAccountOrder(order: () => string[]): void {
-  accountOrder = order;
+export function setCloudPaceAccountOrder(order: () => string[], nameOf: (rotationName: string) => string = (n) => n): void {
+  // The rotation speaks in switcher names (`auto-N`), the readings are keyed by the account's label.
+  accountOrder = () => order().map(nameOf);
   cached = null;
 }
 
@@ -71,7 +74,7 @@ export function cloudPace(samples: QuotaHistorySample[], nowMs: number, order: s
   const readings = latestReadings(samples).filter((r) => r.provider === "claude" && r.week);
   const rows: AccountPace[] = readings.map((r, i) => {
     const week = weeks[i]!;
-    const others = weeks.filter((_, j) => j !== i && weeks[j]!.resetsAtMs !== null && weeks[j]!.resetsAtMs! > nowMs && weeks[j]!.usedPct < 100);
+    const others = weeks.filter((_, j) => j !== i && weeks[j]!.resetsAtMs !== null && weeks[j]!.resetsAtMs! > nowMs);
     const nextOther = others.length ? Math.min(...others.map((o) => o.resetsAtMs!)) : null;
     const horizon = week.resetsAtMs === null ? nextOther : nextOther === null ? week.resetsAtMs : Math.min(week.resetsAtMs, nextOther);
     const left = Math.max(0, 100 - week.usedPct);
@@ -85,7 +88,9 @@ export function cloudPace(samples: QuotaHistorySample[], nowMs: number, order: s
       over: hours !== null && rate > allowed + PACE_SLACK,
     };
   });
-  const open = rows.filter((r) => r.usedPct < 100);
+  // A reading nobody refreshed lately is an account the sampler no longer follows: it must not lead.
+  const fresh = new Set(readings.filter((r) => r.week!.t >= nowMs / 1000 - STALE_READING_HOURS * 3600).map((r) => r.account));
+  const open = rows.filter((r) => r.usedPct < 100 && fresh.has(r.account));
   const lead = order.map((name) => open.find((r) => r.account === name)).find(Boolean)
     ?? [...open].sort((a, b) => a.usedPct - b.usedPct)[0] ?? null;
   return { accounts: rows, lead, over: lead?.over ?? false };

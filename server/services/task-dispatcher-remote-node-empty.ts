@@ -48,6 +48,7 @@
  * is set, the card goes to review instead, quoting the person's own words so
  * nobody has to go dig the thread for what was actually asked.
  */
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { HUMAN_AUTHOR, isThreadSpeech, pendingQuestionComment } from "../../shared/board";
 import { reopenedByMainRed } from "./red-bounce";
 import { namesMacOnlyPaths } from "./dispatch-overflow";
@@ -92,6 +93,29 @@ export function emptyRunBlock(comments: readonly { author: string; content: stri
   }
   return null;
 }
+
+/**
+ * The block of the last empty run per card, kept across a server restart: a restart between two empty runs
+ * used to forget the first one and the card was relaunched once more. Without a file it stays in memory.
+ */
+export class EmptyRunBlocks extends Map<string, string> {
+  private file: string | null = null;
+  persistTo(file: string): void {
+    this.file = file;
+    try {
+      if (existsSync(file)) {
+        for (const [k, v] of Object.entries(JSON.parse(readFileSync(file, "utf8")) as Record<string, string>)) super.set(k, v);
+      }
+    } catch { /* unreadable file: start empty */ }
+  }
+  private save(): void {
+    if (!this.file) return;
+    try { writeFileSync(this.file, JSON.stringify(Object.fromEntries(this))); } catch { /* best effort */ }
+  }
+  override set(k: string, v: string): this { super.set(k, v); this.save(); return this; }
+  override delete(k: string): boolean { const r = super.delete(k); this.save(); return r; }
+}
+export const emptyRunBlocks = new EmptyRunBlocks();
 
 interface EmptyRunDeps {
   /** The block of the last empty run per card: a second empty run with the same block is not relaunched. */

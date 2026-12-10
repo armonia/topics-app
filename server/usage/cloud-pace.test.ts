@@ -42,6 +42,18 @@ describe("cloudPace", () => {
     expect(p.over).toBe(true);
   });
 
+  test("a stale reading never leads, and an account at 100% still sets the horizon", () => {
+    const merge = (...parts: QuotaHistorySample[][]) => parts[0]!.map((x, i) => ({ t: x.t, s: Object.assign({}, ...parts.map((q) => q[i]!.s)), r: Object.assign({}, ...parts.map((q) => q[i]!.r)) }));
+    const hi = series("hi@example.test", 0, 27, NOW + 72 * HOUR);
+    const full = series("full@example.test", 100, 100, NOW + 24 * HOUR);
+    const p = cloudPace(merge(hi, full), NOW, ["hi@example.test"]);
+    expect(p.lead?.account).toBe("hi@example.test");
+    // 73 points left, spread to the full account's renewal in 24 h (not hi's own, 72 h).
+    expect(p.lead?.allowedPerHour).toBe(3);
+    const old = series("old@example.test", 0, 0, NOW + 24 * HOUR).map((x) => ({ ...x, t: x.t - 10 * 3600 }));
+    expect(cloudPace([...old, ...hi], NOW).lead?.account).toBe("hi@example.test");
+  });
+
   test("no history: nothing is over", () => {
     const p = cloudPace([], NOW);
     expect(p.lead).toBeNull();
@@ -83,5 +95,20 @@ describe("empty run with the same block", () => {
     expect(patches.some((p) => (p as { status?: string }).status === "review")).toBe(false);
     expect(await returnEmptyNodeRunToTodo(deps, task, "Cloud")).toBe(true);
     expect(patches.at(-1)).toEqual({ status: "review" });
+  });
+});
+
+describe("empty run blocks survive a restart", () => {
+  test("a block written by one process is read by the next", async () => {
+    const { EmptyRunBlocks } = await import("../services/task-dispatcher-remote-node-empty");
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { tmpdir } = await import("node:os");
+    const dir = mkdtempSync(join(tmpdir(), "empty-blocks-"));
+    try {
+      const a = new EmptyRunBlocks(); a.persistTo(join(dir, "b.json")); a.set("t1", "blk");
+      const b = new EmptyRunBlocks(); b.persistTo(join(dir, "b.json"));
+      expect(b.get("t1")).toBe("blk");
+    } finally { rmSync(dir, { recursive: true }); }
   });
 });

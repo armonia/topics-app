@@ -496,7 +496,10 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   };
 
   ctx.remoteNode = remoteNodeRoad;
-  setCloudPaceAccountOrder(() => cloudRotation?.order() ?? []);
+  setCloudPaceAccountOrder(
+    () => cloudRotation?.order() ?? [],
+    (name) => cloudRotation?.rows(() => 0).find((r) => r.account === name)?.label ?? name,
+  );
 
   const cloudEnabled = cloudCredentialsPresent();
 
