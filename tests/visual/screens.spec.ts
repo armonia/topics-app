@@ -130,6 +130,8 @@ for (const form of FORMS) {
     const sheet = form === "plan" || form === "nodes" ? await openUserMenuLevel(page, form) : await openHomePanel(page, form);
     // Each form is a chunk of its own: photograph the form, not its placeholder.
     await expect(form === "providers" ? page.getByTestId("providers-level") : sheet.getByTestId(`${FORM_ID[form]}-form`)).toBeVisible();
+    // The two menu levels fill their form after a fetch: wait for its field.
+    if (form === "plan" || form === "nodes") await expect(sheet.getByRole("textbox").first()).toBeVisible();
     await settle(page);
     await shoot(page, `settings-${form}`);
   });

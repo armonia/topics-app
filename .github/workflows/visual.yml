@@ -129,6 +129,8 @@ jobs:
       - name: Put the diff in the PR
         if: ${{ needs.screens.result == 'failure' }}
         run: |
+          # The first push creates the branch, so `pull` has nothing to pull yet: under `bash -e` that killed the step.
+          set -x
           pr=$(gh pr list -R "$GITHUB_REPOSITORY" --head "$BRANCH" --json number -q '.[0].number')
           [ -n "$pr" ] || { echo "no PR for $BRANCH"; exit 0; }
           gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n visual-diff -D diff || { echo "no diff png (red before any comparison)"; exit 0; }
@@ -149,7 +151,7 @@ jobs:
           cd store
           git add -A
           git -c user.name="visual-bot" -c user.email="visual-bot@users.noreply.github.com" commit -qm "diff $dir"
-          for i in 1 2 3; do git pull -q --rebase origin visual-diffs 2>/dev/null; git push -q origin HEAD:visual-diffs && break; sleep $((i * 5)); done
+          for i in 1 2 3; do git pull -q --rebase origin visual-diffs 2>/dev/null || true; git push -q origin HEAD:visual-diffs && break; sleep $((i * 5)); done
           cd ..
           id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$pr/comments" --paginate -q '.[] | select(.body | startswith("<!-- visual-diff -->")) | .id' | tail -1)
           if [ -n "$id" ]; then gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" > /dev/null
