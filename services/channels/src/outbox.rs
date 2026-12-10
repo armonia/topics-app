@@ -53,6 +53,37 @@ fn is_system_error(text: &str) -> bool {
     t.starts_with("❌ Non riesco a rispondere") || t.to_lowercase().contains("riprova tra qualche") || t.to_lowercase().contains("riprova fra qualche")
 }
 
+/// Origins of the lines the service writes on its own: the resume promises (`ripresa:`), the saturated-limit follow
+/// (`segue:`), the quota notices (`quota:`) and «Topics non risponde» (`topics_muto:`).
+const NOTICE_ORIGINS: [&str; 4] = ["ripresa:", "segue:", "quota:", "topics_muto:"];
+/// The closing lines of a failed turn the service writes in place of the answer (turn.rs): origin `turno:` like an answer.
+const FAILURE_LINES: [&str; 3] = ["❌ Il lavoro ci sta mettendo troppo", "❌ Il filtro del modello ha rifiutato", "❌ Non sono riuscito a rispondere"];
+
+/// A line the service wrote on its own (a resume promise, a quota or outage notice, the closing «❌ Non riesco a rispondere»),
+/// not an answer of the agent: it goes to `chat_log` as «Sistema», so the owner beat and the stalled-conversation measure
+/// do not take it for an answer. 08/12, a client thread: the owner's message was followed only by «⏳ Riprendo da solo»
+/// lines, the last line of the chat was ours and the beat never started (12 such silences in 7 days, 2346 minutes).
+pub fn is_service_notice(origin: &str, text: &str) -> bool {
+    if NOTICE_ORIGINS.iter().any(|p| origin.starts_with(p)) {
+        return true;
+    }
+    // a late line in a group goes out tagging the owner («<@id> ❌ Non riesco…»): the tags in front are not the text
+    let mut t = text.trim_start();
+    while let Some(rest) = t.strip_prefix("<@").and_then(|r| r.split_once('>')).map(|(_, r)| r.trim_start()) {
+        t = rest;
+    }
+    origin.starts_with("turno:")
+        && ((t.starts_with('❌') && is_system_error(t))
+            || FAILURE_LINES.iter().any(|l| t.starts_with(l))
+            || t == crate::turn::stopped_text()
+            || crate::engine::service_failure(t))
+}
+
+/// Who said a line we sent, for `chat_log`: «Sistema» for a notice of the service, «Jarvis» for the rest.
+fn said_by(origin: &str, text: &str) -> &'static str {
+    if is_service_notice(origin, text) { "Sistema" } else { "Jarvis" }
+}
+
 /// Il limite di un messaggio per canale: oltre, Telegram rifiuta (4096) e Discord spezza (2000).
 fn limit_for(channel: &str) -> usize {
     match channel.split(':').next().unwrap_or(channel) {
@@ -416,7 +447,7 @@ impl Outbox {
         if !m.text.trim().is_empty() {
             let now = (self.now)();
             crate::promises::record_sent(&self.db, m.channel, m.chat, m.thread, m.text, m.origin, now, now);
-            crate::store::chat_said(&self.db, m.channel, m.chat, m.thread, "Jarvis", m.text);
+            crate::store::chat_said(&self.db, m.channel, m.chat, m.thread, said_by(m.origin, m.text), m.text);
         }
         let c = self.db.lock().unwrap();
         let done = c.execute("UPDATE outbox SET status = 'sent' WHERE origin = ?1 AND channel = ?2 AND chat = ?3 AND status = 'streaming'", (m.origin, m.channel, m.chat)).unwrap();
@@ -981,7 +1012,7 @@ impl Outbox {
             crate::promises::record_sent(&self.db, &r.channel, &r.chat, r.thread.as_deref(), &r.text, &r.origin, r.created, (self.now)());
             // e cosa ha visto la chat: il turno dopo, in un'altra sessione, sa cosa abbiamo già detto (store::chat_said)
             let said = if r.text.trim().is_empty() && r.media.is_some() { "[file]" } else { r.text.as_str() };
-            crate::store::chat_said(&self.db, &r.channel, &r.chat, r.thread.as_deref(), "Jarvis", said);
+            crate::store::chat_said(&self.db, &r.channel, &r.chat, r.thread.as_deref(), said_by(&r.origin, &r.text), said);
             self.exec("UPDATE outbox SET status = 'sent', text = '', sent_at = ?1, remote_id = ?2 WHERE id = ?3", ((self.now)(), &res.remote_id, r.id));
             return true;
         }

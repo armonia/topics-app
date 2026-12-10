@@ -22,6 +22,13 @@ describe("start-test-server max age", () => {
         TOPICS_PTY_SOCKET: join(dataDir, "pty.sock"),
         TOPICS_AI_BRIDGE_SOCKET: join(dataDir, "ai.sock"),
         TOPICS_TEST_SERVER_MAX_AGE_SEC: "4",
+        // No ai-bridge: the server spawns it DETACHED at boot, so it survives
+        // the max-age SIGTERM by design and lives on for its orphan grace
+        // (15s under bun test). This file's process is not its parent, so
+        // stopOwnAiBridges cannot see it, and when this file ran last in a
+        // shard the run's stray check flagged it (#2862, unit 3). The test is
+        // about the server's lifetime, not the broker.
+        TOPICS_AI_BRIDGE: "0",
       },
     });
     const exited = new Promise<boolean>((done) => proc.on("exit", () => done(true)));
