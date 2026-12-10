@@ -79,7 +79,7 @@ export function createWsClose(scope: Pick<AfterHttp, "broadcastPresence" | "brow
       wsClients.delete(ws);
       ws.data.focusedTopicId = null;
       forgetSocket(ws.data.id);
-      console.log(`[WS] Client disconnected: ${ws.data.id} (total: ${wsClients.size})`);
+      console.log(`[WS] Client disconnected: ${ws.data.id} (total: ${wsClients.size}) code=${code} lived=${ws.data.openedAt ? Math.round((Date.now() - ws.data.openedAt) / 1000) : '?'}s remote=${ws.data.remote === true} webkit=${ws.data.webkitDeflate === true}`);
       // Presence self-heal: if this socket had declared a window, re-broadcast
       // so peers drop its "open elsewhere" markers the instant it dies. Removed
       // from wsClients first, so the fresh snapshot no longer includes it.

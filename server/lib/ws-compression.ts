@@ -124,3 +124,25 @@ export function shouldCompressFrame(args: {
   if (args.bytes < (args.threshold ?? MIN_COMPRESS_BYTES)) return false;
   return true;
 }
+
+/**
+ * Does this peer's WebKit fail compressed fragmented messages?
+ *
+ * WebKit (every iOS browser, Safari, WKWebView) fails the whole connection with
+ * 1006 when a compressed message arrives in fragments with a control frame (the
+ * server's PING) between them (bugs.webkit.org 327086). Measured on 10/12/2026:
+ * the owner's iPhone PWA over the tailnet, the only remote socket and so the
+ * only compressed one, opened and died 0-2 s later, about 415 times in 4 storms, while
+ * the loopback sockets of the same server lived for minutes. Chromium and Gecko
+ * inflate those messages fine, so only WebKit loses compression.
+ */
+export function inflatesFragmentsBadly(userAgent: string | null): boolean {
+  if (!userAgent) return false;
+  if (/\b(iPhone|iPad|iPod)\b/.test(userAgent)) return true;
+  return /AppleWebKit\//.test(userAgent) && !/\b(Chrome|Chromium|HeadlessChrome)\//.test(userAgent);
+}
+
+/** The socket-side half of `shouldCompressFrame`: a network in between, and a peer that inflates every message. */
+export function socketMayCompress(data: { remote?: boolean; webkitDeflate?: boolean }): boolean {
+  return data.remote === true && data.webkitDeflate !== true;
+}
