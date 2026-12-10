@@ -82,6 +82,11 @@ export function system(p: VoicePersona, now: string): string {
     `Sai solo questa telefonata, i risultati arrivati in essa e, se c'è, quella di pochi minuti prima. Le frasi di ${name} sono trascritte dal telefono e possono ` +
     "avere errori: interpretale col contesto; se una non ha senso, chiedigli di ripetere, senza citare una parola o un nome che " +
     "compare in una sola lettura e non c'entra col discorso (è un errore del telefono, non un nome vero).\n" +
+    // a garbled phrase is not an odd name to repeat: read it by the sound and the talk so far (bench 10/12, a name heard for "andiamo a scoprire")
+    "Una trascrizione storpiata non è un fatto: mai ripeterla né trattarla come un nome vero. Leggila a orecchio, per suono e per discorso " +
+    "(«quindi pure la conversazione» dopo uno sfogo è «chiudi pure la conversazione»); se resta un dubbio, chiedi di ripetere in breve.\n" +
+    "Prima delle tue parole la voce può aver già detto un intercalare («Capisco.», «Ok, apro la mail.», «Un attimo»): la tua frase lo prosegue, " +
+    "non lo ripete e non ricomincia con «Ok», «Certo» o un saluto; se serve, un breve raccordo («Allora…», «Ecco,»).\n" +
     `Dei risultati dei lavori riferisci solo ciò che dicono, senza aggiungere dove trovare il resto né che ${name} lo riceve su ${p.channel}, ` +
     "a meno che te lo chieda; una decisione da prendere solo se il risultato la chiede.\n" +
     "Rispondi tu a ciò che sai già o che sta nella telefonata: conti, spiegazioni, consigli, il seguito di un risultato " +
@@ -137,6 +142,11 @@ function objectEnd(text: string, from: number): number {
   return -1;
 }
 
+/** Markup the voice would read aloud: an HTML comment such as "no spoken answer needed" came out of the brain and was said (bench 10/12). */
+function stripMarkup(t: string): string {
+  return t.replace(/<!--[\s\S]*?-->/g, "").trim();
+}
+
 /** The JSON of the reply, even inside a ```json fence or with text around. Without JSON, the text is what gets said. */
 export function parse(text: string): Thought {
   const a = text.indexOf("{");
@@ -147,7 +157,7 @@ export function parse(text: string): Thought {
         const v = JSON.parse(text.slice(a, b)) as Record<string, unknown>;
         if (v && typeof v === "object" && !Array.isArray(v)) {
           return {
-            say: typeof v.di === "string" ? v.di.trim() : "",
+            say: typeof v.di === "string" ? stripMarkup(v.di) : "",
             task: typeof v.affida === "string" ? v.affida.trim() : "",
             close: v.chiudi === true,
           };
@@ -157,7 +167,7 @@ export function parse(text: string): Thought {
       }
     }
   }
-  return { say: text.trim(), task: "", close: false };
+  return { say: stripMarkup(text), task: "", close: false };
 }
 
 /** The door to a Topics provider: `AIProvider.complete`, bound to the configured provider. */
@@ -219,6 +229,7 @@ export function ackPrompt(phrase: string): [string, string] {
       "documento); una domanda generica («cosa succede?», «si è fermato qualcosa?», «chi se ne occupa?») vuole una frase " +
       "generica («Un attimo, vediamo», «Ci guardo subito»): mai inventare cosa controlli (lo schermo, i log, il sistema), " +
       "se la frase è un'osservazione o uno sfogo e non una richiesta («questo è un problema», «ho sbagliato»), niente promesse: solo «Capisco» o «Ok»; " +
+      "una frase strana, spezzata o con parole senza senso (il telefono l'ha sentita male) non è una richiesta: niente «ci guardo» né «lo leggo», solo «Capisco» o «Allora»; "+
       "mai ripetere una parola che non ha senso (è il telefono che l'ha sentita male). «Hai ragione» solo se si lamenta " +
       "di te (aspetta da troppo, non hai capito, ti sei ripetuto): «Hai ragione, ci sto lavorando». Una domanda, anche " +
       "insistente, non è una lamentela («spiegami cosa farai», «lo fai adesso?» → «Te lo spiego subito»). Mai la risposta, mai numeri, nomi o fatti, mai scuse né «non ho capito»: se non hai capito, frase generica. " +
