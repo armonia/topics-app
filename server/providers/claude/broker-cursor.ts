@@ -154,7 +154,8 @@ export function closeAfterTail(
   // tail's included, and its replay may still be arriving: closing when the
   // tail's ack came cut the row in the middle of the rewind (4497 numbers out
   // of 10600, CI 09/12, when the exit beat the scan's late ack). The rewind
-  // folds first, then the gap is measured from where it left the cursor.
+  // folds first, then the gap is measured from where it left the cursor; one
+  // that starts while the tail is on its way is waited for below.
   if (c.rewinding) {
     c.exitTail = c.rewinding.then(() => { c.exitTail = undefined; closeAfterTail(c, endOffset, fetch, close); });
     return;
@@ -179,6 +180,9 @@ export function closeAfterTail(
       (res) => { if (res.missing) console.warn(`[claude-code] ${c.sessionKey}: its tail is lost, the daemon dropped its store (the child was killed)`); },
       (err) => console.warn(`[claude-code] ${c.sessionKey}: could not fetch its tail (${err instanceof Error ? err.message : String(err)}), closing without it`),
     )
+    // A rewind sent while the tail was on its way dropped the tail's frames and folds them itself:
+    // the close waits for it too, or it lands in the middle of its replay (`exit-first` in CI).
+    .then(() => c.rewinding)
     .then(() => { c.exitTail = undefined; close(wasAlive); })
     .catch((err) => console.error(`[claude-code] closing ${c.sessionKey} after its tail threw:`, err));
 }
