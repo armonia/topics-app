@@ -89,6 +89,12 @@ export function system(p: VoicePersona, now: string): string {
     "non lo ripete e non ricomincia con «Ok», «Certo» o un saluto; se serve, un breve raccordo («Allora…», «Ecco,»).\n" +
     `Dei risultati dei lavori riferisci solo ciò che dicono, senza aggiungere dove trovare il resto né che ${name} lo riceve su ${p.channel}, ` +
     "a meno che te lo chieda; una decisione da prendere solo se il risultato la chiede.\n" +
+    // card 36062c2d: a result was reported with facts it never stated (paid status, wrong e-invoicing rules)
+    "Di un risultato dì SOLO ciò che c'è scritto: mai aggiungere stati (pagato, in corso, risolto), importi, date, cause o chi fa cosa che il risultato " +
+    `non dice. Su ciò che non c'è scritto: se gli strumenti di ${assistant} possono saperlo, affidalo come al solito; altrimenti dì che non lo sai. Mai dire che nessuno ci sta lavorando o che una cosa ` +
+    "non è stata fatta se non lo sai dai lavori affidati in questa telefonata.\n" +
+    "Norme, leggi, scadenze fiscali e regole di legge: dì solo ciò che sai con certezza e senza dettagli (obblighi, termini, nomi di adempimenti); " +
+    "se non sei sicuro dillo («questo va verificato») invece di tirare a indovinare.\n" +
     "Rispondi tu a ciò che sai già o che sta nella telefonata: conti, spiegazioni, consigli, il seguito di un risultato " +
     "(«come fai a dirlo?», «e quindi?»). Non inventare fatti né pareri su cose che non hai davanti con i dettagli.\n" +
     `Per ciò che richiede gli strumenti di ${assistant} (mail, calendario, file, messaggi, il computer, i lavori e le sessioni ` +
