@@ -12,6 +12,7 @@ import { useHubLive } from '@/state/hubLive';
 import { profileDoor } from './hotQuota';
 import { SEGNALE_ATTESA } from './chromeSignals';
 import { TopicsLoadDot } from './TopicsLoadDot';
+import { useInboxBadge } from './Inbox';
 
 /**
  * LE CINQUE PORTE, IN FONDO ALLO SCHERMO — cerca · aggiungi · board · in attesa · profilo.
@@ -387,6 +388,10 @@ function PortaProfilo({ onClick, forma, loadAlarm }: { onClick: () => void; form
   // THE HOTTEST QUOTA, as on the desktop card: only from 80%, and only the
   // figure, since the slot is a fifth of the phone (hub-smistamento).
   const door = profileDoor(nome, useHubLive().pace?.data, tr);
+  // The bell moved into the Profile pane with the home's top row, so its count
+  // rides on this door, like an iOS tab bar badge: the same reading and the
+  // same NotificationBadge as InboxBell, never a second count.
+  const inbox = useInboxBadge();
 
   return (
     <BottoneFila
@@ -395,6 +400,7 @@ function PortaProfilo({ onClick, forma, loadAlarm }: { onClick: () => void; form
       testId="mobile-chrome-profile"
       forma={forma}
       titolo={door.title}
+      accessibleName={inbox.badge.count > 0 ? `${door.title} · ${inbox.label}` : undefined}
     >
       <span className="flex min-w-0 items-center gap-1">
         {/* The face and the load dot share one box: the dot is a badge on its
@@ -418,9 +424,17 @@ function PortaProfilo({ onClick, forma, loadAlarm }: { onClick: () => void; form
             home lost its top row: the door that leads to them carries it.
             Always mounted on the phone, so it stays the one reader of the
             load sample and the `connection-status` handle. */}
-        <span className="absolute -right-1 -top-1 flex">
+        {/* Bottom corner: the top one belongs to the notification count. */}
+        <span className="absolute -bottom-1 -right-1 flex">
           <TopicsLoadDot alarm={loadAlarm} />
         </span>
+        <NotificationBadge
+          count={inbox.badge.count}
+          variant={inbox.variant}
+          className="absolute -top-1.5 left-3"
+          ariaLabel={inbox.label}
+          testId="mobile-chrome-profile-count"
+        />
         </span>
         {door.chip && (
           <span data-testid="mobile-chrome-hot-quota" className={`flex h-5 flex-shrink-0 items-center rounded-xs bg-amber-500/15 px-1 text-mini font-semibold tabular-nums ${SEGNALE_ATTESA}`}>
