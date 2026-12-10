@@ -23,13 +23,8 @@ export interface UseTerminalLifecycleArgs {
   wsStatus: 'connecting' | 'connected' | 'reconnecting' | 'offline';
   /**
    * Istante dell'ultimo `ws.onopen`, da `useWebSocket`. È il trigger di re-fetch
-   * del roster, e sostituisce `wsStatus` in quel ruolo per una ragione precisa:
-   * `wsStatus` è `displayStatus`, che sopprime lo sfarfallio tenendo 'connected'
-   * per 3 s prima di ammettere una disconnessione (`useWebSocket.ts:341-356`).
-   * Un ciclo cade-e-torna più breve di 3 s non lo cambia MAI — e un hot-reload del
-   * server è esattamente quello. Risultato: dopo la riconnessione il roster non
-   * veniva mai richiesto di nuovo, e restava quello di prima della caduta.
-   * `lastConnectedAt` cambia a ogni handshake, quindi non può mancarne uno.
+   * del roster: cambia a ogni handshake, quindi non può mancarne uno, anche
+   * quando la caduta è così breve che `wsStatus` non si vede cambiare.
    */
   lastConnectedAt: number | null;
   onWSMessage: (handler: (msg: WSMessage) => void) => () => void;
@@ -214,11 +209,8 @@ export function useTerminalLifecycle(args: UseTerminalLifecycleArgs): UseTermina
   // Fetch on mount
   useEffect(() => { fetchTerminalSessions(); }, [fetchTerminalSessions]);
 
-  // Re-fetch a OGNI handshake della WebSocket principale, non al cambio di
-  // `wsStatus`: quello è `displayStatus`, che tiene 'connected' per 3 s per
-  // sopprimere lo sfarfallio, quindi un hot-reload del server (cade e torna in
-  // meno di 3 s) non lo cambiava mai e il roster non veniva mai richiesto di
-  // nuovo. `lastConnectedAt` cambia a ogni `ws.onopen`, quindi non se ne perde uno.
+  // Re-fetch a OGNI handshake della WebSocket principale (`lastConnectedAt`
+  // cambia a ogni `ws.onopen`), non al cambio di `wsStatus`.
   useEffect(() => {
     if (lastConnectedAt === null) return;
     fetchTerminalSessions();

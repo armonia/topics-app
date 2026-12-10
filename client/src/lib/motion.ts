@@ -71,12 +71,23 @@ export const EASE = {
  * Torna `null` anche dove `Element.animate` non esiste (i test in node, un
  * browser vecchio): stessa conseguenza, nessun ramo in piu'.
  */
+/**
+ * True while nobody can see the page (minimised, occluded, other space).
+ * WebKit stops ticking the animation timeline there, so an animation started
+ * now never finishes and its playback events are never dispatched: measured on
+ * a live WebContent at 2.8 GB with 34k pending WebAnimation objects. The final
+ * state is already in the DOM, so skipping the animation loses nothing.
+ */
+export function pageIsHidden(): boolean {
+  return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
+
 export function animateEl(
   el: Element,
   keyframes: Keyframe[],
   opts: { duration: number; easing?: string; delay?: number; fill?: FillMode },
 ): Animation | null {
-  if (prefersReducedMotion()) return null;
+  if (prefersReducedMotion() || pageIsHidden()) return null;
   if (typeof (el as HTMLElement).animate !== 'function') return null;
   return (el as HTMLElement).animate(keyframes, {
     duration: opts.duration,
