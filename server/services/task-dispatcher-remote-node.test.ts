@@ -1849,29 +1849,20 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     expect(h.task().status).toBe("review");
   });
 
-  it("a node delivery whose branch cannot be published never enters review: it is parked with the reason", async () => {
-    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, undefined,
-      { publishBeforeReview: async () => "the branch is not on origin and the board could not publish it: push rifiutato" });
+  it.each([
+    ["refused", async () => "the branch is not on origin and the board could not publish it", "could not publish"],
+    ["throwing", async (): Promise<string | null> => { throw new Error("spawn failed"); }, "spawn failed"],
+  ])("a node delivery whose publish check is %s never enters review: parked with the reason", async (_name, publishBeforeReview, reason) => {
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, undefined, { publishBeforeReview });
     h.seed();
     await dispatch(h);
     await poll(h);
     expect(h.task().status).not.toBe("review");
-    expect(h.task().dispatchError ?? "").toContain("could not publish");
-  });
-
-  it("a node delivery whose publish check throws never enters review either", async () => {
-    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, undefined,
-      { publishBeforeReview: async () => { throw new Error("spawn failed"); } });
-    h.seed();
-    await dispatch(h);
-    await poll(h);
-    expect(h.task().status).not.toBe("review");
-    expect(h.task().dispatchError ?? "").toContain("spawn failed");
+    expect(h.task().dispatchError ?? "").toContain(reason);
   });
 
   it("a node delivery whose branch is published goes on to review", async () => {
-    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, undefined,
-      { publishBeforeReview: async () => null });
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, undefined, { publishBeforeReview: async () => null });
     h.seed();
     await dispatch(h);
     await poll(h);
