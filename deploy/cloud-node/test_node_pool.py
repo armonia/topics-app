@@ -332,6 +332,28 @@ class LosslessRealign(unittest.TestCase):
         self.assertTrue(any("Read-only file system" in m for m in self.logs), self.logs)
         self.assertNotIn("capped", sl)
 
+    def test_overflow_label_only_on_governed_runners(self):
+        """node-0 (exempt from the governor, prepares main) and the light runners never get it."""
+        lab = lambda *n: [{"name": x} for x in n]
+        runners = [
+            {"id": 10, "name": "topics-permanent-node-0", "labels": lab("permanent-prep", "permanent-release")},
+            {"id": 11, "name": "topics-permanent-node-1", "labels": lab("permanent", "permanent-release")},
+            {"id": 12, "name": "topics-permanent-node-2", "labels": lab("permanent", "permanent-overflow")},
+            {"id": 13, "name": "topics-permanent-node-3", "labels": lab("permanent", "permanent-overflow-held", "pn-9-1")},
+            {"id": 14, "name": "topics-permanent-node-4", "labels": lab("permanent")},
+            {"id": 15, "name": "topics-permanent-node-light-1", "labels": lab("permanent-light")},
+            {"id": 16, "name": "topics-permanent-node-5", "labels": lab("permanent")},
+            {"id": 17, "name": "topics-permanent-node-1", "labels": lab("permanent", "pn-801-1")},
+        ]
+        # 17: booked before the deploy (pn-*, no -held marker): the release gives it back.
+        self.assertEqual(np.overflow_targets(runners, 4), [11, 14])
+        with open(os.path.join(HERE, "node-pool")) as f:
+            self.assertIn('"permanent-overflow-label": add_overflow_label', f.read(), "label-only command, no ci-runners.sh restart")
+        with open(os.path.join(HERE, "..", "permanent-node", "ci-runners.sh")) as f:
+            body = f.read()
+        self.assertIn("0) l=permanent-prep,permanent-release ;;", body, "node-0 registers without the overflow label")
+        self.assertIn("*) l=permanent,permanent-release,permanent-overflow ;;", body)
+
     def test_one_text_for_new_nodes_the_runners_script_and_the_lap(self):
         text = np.lossless_dropin()
         self.assertIn(text.rstrip("\n"), np.recipe(), "new nodes get the same drop-in at birth")
