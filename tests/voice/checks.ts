@@ -69,8 +69,8 @@ export function contradiction(spoken: string[]): string[] {
 const UNITS: Record<string, number> = { zero: 0, uno: 1, un: 1, una: 1, due: 2, tre: 3, quattro: 4, cinque: 5, sei: 6, sette: 7, otto: 8, nove: 9, dieci: 10, undici: 11, dodici: 12, tredici: 13, quattordici: 14, quindici: 15, sedici: 16, diciassette: 17, diciotto: 18, diciannove: 19 };
 const TENS: Record<string, number> = { venti: 20, trenta: 30, quaranta: 40, cinquanta: 50, sessanta: 60, settanta: 70, ottanta: 80, novanta: 90 };
 // longest first so "quattordici" is not read as "quattro" + rest
-const ELIDING = /^(?:vent|trent|quarant|cinquant|sessant|settant|ottant|novant)(?=uno|otto)/;
-const NUMBER_TOKENS: [string, number][] = [...Object.entries(UNITS), ...Object.entries(TENS), ["cento", 100], ["mille", 1000], ["mila", 1000]].sort((a, b) => b[0].length - a[0].length) as [string, number][];
+const VOWEL_DROP = /^(?:vent|trent|quarant|cinquant|sessant|settant|ottant|novant)(?=uno|otto)/;
+const NUMBER_TOKENS: [string, number][] = ([...Object.entries(UNITS), ...Object.entries(TENS), ["cento", 100], ["mille", 1000], ["mila", 1000]] as [string, number][]).sort((a, b) => b[0].length - a[0].length);
 
 /** The value of an Italian number written in words, fused or not ("milleduecentoquaranta", "mille duecento quaranta"), or null. */
 export function wordsToNumber(text: string): number | null {
@@ -91,7 +91,7 @@ export function wordsToNumber(text: string): number | null {
       continue;
     }
     // a tens word loses its last vowel before uno/otto: "ventuno", "trentotto"
-    const stem = rest.match(ELIDING)?.[0];
+    const stem = rest.match(VOWEL_DROP)?.[0];
     if (!stem) return null;
     current += TENS[`${stem}a`] ?? TENS[`${stem}i`] ?? 0;
     rest = rest.slice(stem.length);
