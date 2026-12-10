@@ -1886,6 +1886,17 @@ describe("la consegna del nodo è una consegna come le altre", () => {
       expect(h.svc.get(TASK)!.comments.some((c) => c.author === "system" && c.content.includes("rossi"))).toBe(true);
     });
 
+    it("at boot, with no interruption mark and no tip, a stranded delivery is concluded (review, or back to the agent on red)", async () => {
+      for (const [checks, expected] of [[null, "review"], ["fail", "todo"]] as const) {
+        const h = stranded(checks);
+        h.db.run("UPDATE tasks SET interrupted_at = NULL, delivery_commit = NULL, prior_commit = NULL WHERE id = ?", [TASK]);
+        await h.restart().reconcile({ reason: "boot" });
+        await flush();
+        expect(h.task().status).toBe(expected);
+        expect(h.task().dispatchState).not.toBe("delivered");
+      }
+    });
+
     it("with checks still running it waits, then reaches review after the longer window", async () => {
       const h = stranded("running");
       h.db.run("UPDATE tasks SET updated_at = datetime('now', '-10 minutes') WHERE id = ?", [TASK]);
