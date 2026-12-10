@@ -361,6 +361,8 @@ export interface DispatcherDeps {
   isClientCard?: (task: Task) => boolean;
   /** The engines this card may fall back to, first has priority (the board's setting). Unset or null = the built-in order. */
   fallbackOrder?: (task: Task) => readonly string[] | null;
+  /** Does this fallback model run on a free channel? Unset = the jcode runtime counts as free, so it is never an automatic fallback. */
+  engineModelIsFree?: (model: string) => boolean;
   /** Where the moved cards and their original model are kept, so the way back survives a restart. Unset = memory only. */
   fallbackMoves?: import("./task-dispatcher-fallback-wiring").FallbackMoveStore;
     topicModelSelection?: (topicId: string) => { model?: string | null; provider?: string | null; topicsRouting?: boolean | null } | null;

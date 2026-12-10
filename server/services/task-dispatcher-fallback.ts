@@ -5,7 +5,7 @@
  * The rules, in one place:
  * - only a wait longer than `FALLBACK_MIN_WAIT_MS` moves a card: a window that
  *   resets within hours is cheaper to wait for;
- * - the order is `FALLBACK_ORDER`, and a free model is never a fallback: they
+ * - the order is the board's, and a free model is never a fallback: they
  *   closed 2 cards out of 10 well, so they stay a manual choice;
  * - when the fallback engine has less than `RESERVE_REMAINING_PCT` of its
  *   weekly quota left, only client cards and urgent cards may take it, so the
@@ -78,7 +78,8 @@ export function createFallback(ctx: DispatcherCtx) {
       if (hold) return hold.untilMs;
       return claudeEarlyStop(clock())?.resetsAtMs ?? null;
     }
-    return null;
+    // jcode shares the Claude hold key: a billing failure (HTTP 402) on it holds it for an hour.
+    return providerHold(clock())?.untilMs ?? null;
   }
 
   function weeklyRemainingPct(engine: Engine): number | null {
@@ -89,6 +90,8 @@ export function createFallback(ctx: DispatcherCtx) {
 
   function engineRoutable(engine: Engine): boolean {
     if (engine !== "jcode") return true;
+    // jcode is the runtime of the free models: unless the wiring says its model is paid, it is a free one, never an automatic fallback.
+    if (deps.engineModelIsFree?.(ENGINE_MODEL.jcode.model) ?? true) return false;
     try { deps.resolveTaskProvider?.(ENGINE_MODEL.jcode.model, false); return !!deps.resolveTaskProvider; }
     catch { return false; }
   }
