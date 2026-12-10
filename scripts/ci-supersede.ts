@@ -93,9 +93,9 @@ export async function mainChain(repo: string, token: string, fetcher: Fetcher): 
   const list = (await res.json()) as { sha: string; commit: { message: string }; parents: { sha: string }[] }[];
   const bySha = new Map(list.map((c) => [c.sha, c]));
   const chain: Commit[] = [];
-  let cur = list[0];
+  let cur: (typeof list)[number] | undefined = list[0];
   while (cur) {
-    const parent = cur.parents[0]?.sha ?? null;
+    const parent: string | null = cur.parents[0]?.sha ?? null;
     chain.push({ sha: cur.sha, message: cur.commit.message, parent });
     cur = parent ? bySha.get(parent) : undefined;
   }
