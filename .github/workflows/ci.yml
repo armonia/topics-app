@@ -316,6 +316,8 @@ jobs:
           echo "TOPICS_QUARANTINE_FILE=$RUNNER_TEMP/quarantine.json" >> "$GITHUB_ENV"
           echo "TOPICS_QUARANTINE_EVENTS_OUT=$GITHUB_WORKSPACE/quarantine-events/unit-${{ matrix.shard }}.json" >> "$GITHUB_ENV"
           echo "TOPICS_QUARANTINE_BASE=HEAD^1" >> "$GITHUB_ENV"
+          # Only a run of main can prove instability: on a PR a red stays red.
+          echo "TOPICS_QUARANTINE_MAIN=${{ github.event_name == 'push' && '1' || '' }}" >> "$GITHUB_ENV"
 
       # `bun test:unit` is this same command: the slot wrapper (disabled under
       # CI, but it still caps the run at 60 min) around the runner.
@@ -367,12 +369,12 @@ jobs:
           retention-days: 1
           overwrite: true
 
-  # THE QUARANTINE STATE, written once per run from what the shards and the gates saw. Its own
-  # job with the only write permission of this workflow, and never a red one: a lost update is a
-  # flake that enters on its next red, not a reason to stop a PR.
+  # THE QUARANTINE STATE, written only by runs of main (a PR's red never enters it). Its own job
+  # with the only write permission of this workflow, and never a red one: a lost update is
+  # evidence seen again on the next run of main.
   quarantine-update:
     needs: [unit-shard, gates]
-    if: ${{ always() && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    if: ${{ always() && github.event_name == 'push' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     continue-on-error: true
@@ -380,6 +382,10 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v5
+        with:
+          # The history, without blobs: the owner of a new entry is the last author of its file.
+          fetch-depth: 0
+          filter: blob:none
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
@@ -393,28 +399,26 @@ jobs:
           # Read so the job waits for a reason: what the shards and the gates ended with goes in the log.
           UNIT_RESULT: ${{ needs.unit-shard.result }}
           GATES_RESULT: ${{ needs.gates.result }}
-          MAIN: ${{ github.event_name == 'push' && '--main' || '' }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           echo "unit-shard: $UNIT_RESULT, gates: $GATES_RESULT"
-          [ -n "$(ls quarantine-events 2>/dev/null)" ] || { echo "nothing seen"; exit 0; }
-          git config user.name "topics-ci"; git config user.email "ci@topics.invalid"
-          for attempt in 1 2 3 4 5; do
-            rm -rf "$RUNNER_TEMP/state"
-            if git fetch --no-tags --depth=1 origin ci-state; then
-              git worktree add -f "$RUNNER_TEMP/state" FETCH_HEAD
-            else
-              git worktree add -f --orphan -b ci-state "$RUNNER_TEMP/state"
-            fi
-            bun run scripts/ci-quarantine.ts update --state "$RUNNER_TEMP/state/quarantine.json" --events quarantine-events --sha "${{ github.sha }}" --run "$RUN_URL" $MAIN
-            git -C "$RUNNER_TEMP/state" add quarantine.json
-            git -C "$RUNNER_TEMP/state" diff --cached --quiet && exit 0
-            git -C "$RUNNER_TEMP/state" commit -qm "quarantine: run ${{ github.run_id }}"
-            git -C "$RUNNER_TEMP/state" push origin HEAD:refs/heads/ci-state && exit 0
-            git worktree remove -f "$RUNNER_TEMP/state"; git branch -D ci-state 2>/dev/null || true
-            sleep $((attempt * 3))
-          done
-          exit 1
+          scripts/ci-quarantine-commit.sh quarantine-events "${{ github.sha }}" "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+  # THE CAP HURTS: more than 10 entries, or one older than 14 days, and main is red. A card alone
+  # gets ignored; a red main is what makes somebody repair the hidden reds.
+  quarantine-cap:
+    needs: [quarantine-update]
+    if: ${{ always() && github.event_name == 'push' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - name: The quarantine is within its cap
+        run: |
+          git fetch --no-tags --depth=1 origin ci-state && git show FETCH_HEAD:quarantine.json > q.json || echo '{"entries":[]}' > q.json
+          bun run scripts/ci-quarantine.ts alarms --state q.json
 
   # The one `unit` check: green only if every shard is. `check`, `living-doc`
   # and the merge gate read this name, so splitting the work changed none of them.
@@ -904,7 +908,7 @@ jobs:
         run: |
           git fetch --no-tags --depth=2 origin "${{ github.sha }}" || true
           bun run check:security --only=secrets
-          bun run scripts/ci-quarantine.ts gate security-dependencies --base 'HEAD^1' --reached '(^|/)(package\.json|bun\.lockb?|scripts/security-baseline\.json)$' -- bun run check:security --only=dependencies
+          bun run scripts/ci-quarantine.ts gate security-dependencies ${{ github.event_name == 'push' && '--main' || '' }} --base 'HEAD^1' --reached '(^|/)(package\.json|bun\.lockb?|scripts/security-baseline\.json)$' -- bun run check:security --only=dependencies
         env:
           TOPICS_QUARANTINE_EVENTS_OUT: ${{ github.workspace }}/quarantine-events/gate-security.json
 

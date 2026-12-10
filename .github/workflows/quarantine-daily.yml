@@ -1,0 +1,60 @@
+name: Quarantine daily
+
+# THE SAFE EXIT OF THE CI QUARANTINE (scripts/ci-quarantine.ts). The push runs of main only run the
+# tests a commit reaches, and a quiet day lands no commit at all: a quarantined file would never
+# collect the greens that release it. Once a day this runs every quarantined file on the tip of
+# main (each red one up to 3 times), applies what it saw to the `ci-state` branch, and goes red when
+# the quarantine is past its cap (more than 10 entries, or one older than 14 days).
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: quarantine-daily
+  cancel-in-progress: false
+
+jobs:
+  run-quarantined:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+          filter: blob:none
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+      - name: Read the CI quarantine
+        run: |
+          git fetch --no-tags --depth=1 origin ci-state && git show FETCH_HEAD:quarantine.json > "$RUNNER_TEMP/quarantine.json" || echo '{"entries":[]}' > "$RUNNER_TEMP/quarantine.json"
+          bun run scripts/ci-quarantine.ts files --state "$RUNNER_TEMP/quarantine.json" > "$RUNNER_TEMP/files.txt"
+          echo "quarantined files: $(wc -l < "$RUNNER_TEMP/files.txt")"
+      - name: Install deps
+        run: |
+          [ -s "$RUNNER_TEMP/files.txt" ] || exit 0
+          bun install --frozen-lockfile --ignore-scripts
+          npm rebuild node-pty
+          bun run scripts/fix-node-pty-exec-bit.ts
+          (cd client && bun install --frozen-lockfile)
+      - name: Run the quarantined files on the tip of main
+        env:
+          TOPICS_QUARANTINE_MAIN: "1"
+          TOPICS_QUARANTINE_EVENTS_OUT: ${{ github.workspace }}/quarantine-events/daily.json
+        run: |
+          [ -s "$RUNNER_TEMP/files.txt" ] || exit 0
+          # The verdict is the state's, not this step's: a red here resets the greens.
+          TOPICS_QUARANTINE_FILE="$RUNNER_TEMP/quarantine.json" bun run scripts/test-unit-shards.ts $(cat "$RUNNER_TEMP/files.txt") || true
+      - name: Apply the events to the ci-state branch
+        run: scripts/ci-quarantine-commit.sh quarantine-events "$(git rev-parse HEAD)" "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+      - name: The quarantine is within its cap
+        run: |
+          git fetch --no-tags --depth=1 origin ci-state && git show FETCH_HEAD:quarantine.json > q.json || echo '{"entries":[]}' > q.json
+          bun run scripts/ci-quarantine.ts alarms --state q.json
