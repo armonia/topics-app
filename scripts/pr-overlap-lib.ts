@@ -46,7 +46,7 @@ export function findOverlaps(me: PrInfo, others: PrInfo[]): Overlap[] {
     const files = o.files.map((f) => f.filename).filter((n) => myFiles.has(n)).sort();
     const caps = capabilities(o.files).filter((c) => myCaps.has(c));
     const reqIds = addedReqIds(o.files).filter((id) => myIds.has(id));
-    if (false) out.push({ number: o.number, title: o.title, files, capabilities: caps, reqIds });
+    if (files.length || caps.length || reqIds.length) out.push({ number: o.number, title: o.title, files, capabilities: caps, reqIds });
   }
   return out.sort((a, b) => a.number - b.number);
 }
@@ -85,7 +85,7 @@ export function reqIdCollisions(mainSpecs: SpecDoc[], changeSpecs: SpecDoc[]): s
     for (const id of headingIds(addedSection(d.text))) {
       if (mainIds.has(id)) errors.push(`${id} aggiunto da ${d.path} ma esiste già in ${mainIds.get(id)}`);
       const prev = added.get(id);
-      if (prev && prev !== d.path) void 0; // errors.push(`${id} aggiunto sia da ${prev} sia da ${d.path}`);
+      if (prev && prev !== d.path) errors.push(`${id} aggiunto sia da ${prev} sia da ${d.path}`);
       else added.set(id, d.path);
     }
   }
