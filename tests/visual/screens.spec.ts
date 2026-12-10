@@ -23,6 +23,7 @@ import { createTopic, deleteTopic, resetPaneStore } from "../e2e/helpers/api-fix
 import { seedMessage } from "../e2e/helpers/seed-messages";
 import { E2E_BASE } from "../e2e/helpers/test-server";
 import { hermetic } from "../e2e/fixtures/hermetic";
+import { waitForLayoutSettled } from "../e2e/helpers/layout";
 import { openHomePanel, openUserMenuLevel } from "../e2e/helpers/user-menu";
 import { IPHONE, expectSoundLayout, forceScreenShape } from "./invariants";
 
@@ -38,14 +39,18 @@ let chatId = "";
 test.beforeAll(async ({ request }) => {
   for (const name of TOPICS) {
     ids.push((await createTopic(request, name)).id);
-    // The list sorts by a time kept in whole seconds: topics born in the same
-    // second swapped places between runs (measured 10/12, 20 ms apart was not enough).
-    await new Promise((r) => setTimeout(r, 1_100));
   }
   chatId = ids[0];
   const res = await request.get(`${E2E_BASE}/api/topics`);
   const { topics } = (await res.json()) as { topics: Record<string, { id: string; sessionKey: string }> };
-  const sessionKey = Object.values(topics).find((t) => t.id === chatId)!.sessionKey;
+  const keyOf = (id: string) => Object.values(topics).find((t) => t.id === id)!.sessionKey;
+  // The list sorts by last activity, and ties (same second) came out in a
+  // different order every run: give each topic its own second of activity.
+  for (const id of ids.slice(1).reverse()) {
+    await seedMessage(request, { sessionKey: keyOf(id), role: "user", content: "ciao" });
+    await new Promise((r) => setTimeout(r, 1_100));
+  }
+  const sessionKey = keyOf(chatId);
   await seedMessage(request, { sessionKey, role: "user", content: "Prepara il preventivo per il cliente di Milano" });
   await seedMessage(request, {
     sessionKey,
@@ -137,6 +142,8 @@ for (const form of FORMS) {
     await expect(form === "providers" ? page.getByTestId("providers-level") : sheet.getByTestId(`${FORM_ID[form]}-form`)).toBeVisible();
     // The two menu levels fill their form after a fetch: wait for its field.
     if (form === "plan" || form === "nodes") await expect(sheet.getByRole("textbox").first()).toBeVisible();
+    // The sheet sizes itself to its content as it lands: wait for it to stop.
+    await waitForLayoutSettled(page);
     await settle(page);
     await shoot(page, `settings-${form}`);
   });
