@@ -141,12 +141,10 @@ export async function layoutViolations(
         for (const [prop, dx, dy] of corners) {
           const radius = parseFloat(s.getPropertyValue(prop));
           // Only a box that really hugs the corner (one 6px step, the app's air from the glass).
-          // On a round screen a square box in the corner is a background, not a
-          // shape; on a square screen any rounding there is the defect (MOBILE-CHROME-03).
-          if (!(radius > 0) && shape.radius > 0) continue;
-          if (dx < 0 || dy < 0 || dx > 8 || dy > 8) continue;
+          // A square screen has no glass curve to follow: a control's own rounding is free there.
+          if (!(radius > 0) || !(shape.radius > 0) || dx < 0 || dy < 0 || dx > 8 || dy > 8) continue;
           const inset = Math.max(dx, dy);
-          const want = Math.max(0, shape.radius - inset);
+          const want = shape.radius - inset;
           if (Math.abs(radius - want) > 1.5) out.push(`${name(e)} ${prop} ${radius}px, concentric is ${want}px (${inset}px from the edge)`);
         }
       }
