@@ -136,7 +136,8 @@ test("settings", async ({ page }) => {
   test.skip(!isPhone(), "the Topics menu is the phone's door to the settings");
   await page.goto(E2E_BASE);
   await expect(page.getByText(TOPICS[0]).first()).toBeVisible();
-  await page.getByTestId("sidebar-topics-menu").click();
+  await page.getByTestId("mobile-chrome-profile").click();
+  await page.getByTestId("profile-home-tools").getByTestId("sidebar-topics-menu").click();
   await expect(page.getByTestId("sidebar-topics-menu-panel")).toBeVisible();
   await settle(page);
   await shoot(page, "settings");

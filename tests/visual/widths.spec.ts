@@ -74,7 +74,8 @@ for (const width of WIDTHS) {
       test(`settings forms, ${width} ${shapeName}`, async ({ page }) => {
         test.info().annotations.push({ type: "spec", description: "SETMOB-01" });
         await page.goto(E2E_BASE);
-        await page.getByTestId("sidebar-topics-menu").click();
+        await page.getByTestId("mobile-chrome-profile").click();
+  await page.getByTestId("profile-home-tools").getByTestId("sidebar-topics-menu").click();
         await expect(page.getByTestId("sidebar-topics-menu-panel")).toBeVisible();
         await check(page, `settings ${width} ${shapeName}`, shape);
         for (const form of FORMS) {
