@@ -8,6 +8,12 @@ export interface OffloadConfig {
   /** Upper bound of runners alive at once on this machine. */
   runnerSlots: number;
   tunnel?: { localPort: number; remoteHost: string; remotePort: number };
+  /**
+   * Remote commands, run through ssh on the machine. `list` prints a JSON array of
+   * `{id, busy}`; `start` launches one runner; `drop` removes the runner whose id is
+   * appended as the last argument. Without them the broker only plans.
+   */
+  commands?: { list: string; start: string; drop: string };
 }
 
 const isPort = (n: unknown): n is number => Number.isInteger(n) && (n as number) > 0 && (n as number) < 65536;
@@ -29,7 +35,16 @@ export function parseOffloadConfig(raw: string | null | undefined): OffloadConfi
   if (t !== undefined && !(isPort(t?.localPort) && isPort(t?.remotePort) && typeof t?.remoteHost === "string" && t.remoteHost && !t.remoteHost.startsWith("-"))) {
     return null;
   }
+  const c = v.commands;
+  if (c !== undefined && !(["list", "start", "drop"] as const).every((k) => typeof c?.[k] === "string" && c[k])) return null;
   return v as OffloadConfig;
+}
+
+/** Parse the output of the `list` command; anything malformed is an error, never "no runners". */
+export function parseRunnerList(out: string): { id: number; busy: boolean }[] {
+  const v = JSON.parse(out);
+  if (!Array.isArray(v) || !v.every((r) => Number.isInteger(r?.id) && typeof r?.busy === "boolean")) throw new Error("runner list is not [{id, busy}]");
+  return v;
 }
 
 /** Runners to start now: one per waiting job, never above the free slots of the machine. */

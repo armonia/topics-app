@@ -2,10 +2,14 @@
 /**
  * Offload broker for one machine of the machines table (settings in its offload_config column).
  *   bun run offload:broker plan <machine-id> --waiting N --online N   -> JSON {launch, ssh}
+ *   bun run offload:broker run <machine-id> --waiting N --active 0|1  -> starts / drops runners over ssh
  *   bun run offload:broker tunnel <machine-id> [--run]                -> ssh argv, or keep it up
  *   bun run offload:broker dms <beat-file> --max-minutes N [--webhook URL]
- * `dms` is the dead man's switch: when the beat file is older than the limit it POSTs the
- * actions as JSON to the webhook (env TOPICS_DMS_WEBHOOK), or prints them with no webhook.
+ * `dms` is the dead man's switch: when the beat file (written by scripts/maintainer.ts on every
+ * round) is older than the limit, or missing, it records a system notification in Topics
+ * (POST <url>/api/notifications; url from --topics-url, env TOPICS_URL, default http://127.0.0.1:3333).
+ * `--watch N` repeats the check every N minutes in the foreground (run it under launchd/systemd),
+ * `--webhook URL` posts the raw actions elsewhere instead, `--print` only prints them.
  * The data folder is APP_DATA_DIR (default ~/.topics).
  */
 import { Database } from "bun:sqlite";
@@ -13,10 +17,10 @@ import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { deadManSwitch } from "./maintainer-core";
-import { parseOffloadConfig, runnersToLaunch, sshArgs, tunnelArgs } from "./offload-broker-core";
+import { parseOffloadConfig, parseRunnerList, runnersToDrop, runnersToLaunch, sshArgs, tunnelArgs } from "./offload-broker-core";
 
 const [cmd, subject, ...rest] = process.argv.slice(2);
-const flag = (name: string) => rest[rest.indexOf(name) + 1];
+const flag = (name: string) => (rest.includes(name) ? rest[rest.indexOf(name) + 1] : undefined);
 
 function loadConfig(machineId: string) {
   const dataDir = process.env.APP_DATA_DIR ?? join(homedir(), ".topics");
@@ -43,25 +47,57 @@ if (cmd === "plan" && subject) {
   }
   if (!rest.includes("--run")) console.log(JSON.stringify(args));
   else process.exit((await Bun.spawn(args, { stdio: ["ignore", "inherit", "inherit"] }).exited) ?? 1);
-} else if (cmd === "dms" && subject) {
-  if (!existsSync(subject)) {
-    console.error(`no beat file: ${subject}`);
+} else if (cmd === "run" && subject) {
+  const cfg = loadConfig(subject);
+  if (!cfg.commands) {
+    console.error(`machine ${subject}: offload_config has no commands`);
     process.exit(2);
   }
-  const ageMin = (Date.now() - statSync(subject).mtimeMs) / 60_000;
-  const actions = deadManSwitch(ageMin, Number(flag("--max-minutes") ?? 30));
-  const hook = flag("--webhook") ?? process.env.TOPICS_DMS_WEBHOOK;
-  for (const a of actions) {
-    if (!hook) console.log(JSON.stringify(a));
-    else {
-      const res = await fetch(hook, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(a) });
-      if (!res.ok) {
-        console.error(`webhook answered ${res.status}`);
-        process.exit(1);
+  const ssh = async (command: string) => {
+    const p = Bun.spawn(sshArgs(cfg, command), { stdout: "pipe", stderr: "inherit" });
+    const out = await new Response(p.stdout).text();
+    if ((await p.exited) !== 0) throw new Error(`ssh failed: ${command}`);
+    return out;
+  };
+  const online = parseRunnerList(await ssh(cfg.commands.list));
+  const launch = runnersToLaunch(Number(flag("--waiting") ?? 0), online.length, cfg);
+  const drop = runnersToDrop(online, flag("--active") !== "0");
+  for (let i = 0; i < launch; i++) await ssh(cfg.commands.start);
+  for (const id of drop) await ssh(`${cfg.commands.drop} ${id}`);
+  console.log(JSON.stringify({ launched: launch, dropped: drop }));
+} else if (cmd === "dms" && subject) {
+  const maxMin = Number(flag("--max-minutes") ?? 30);
+  const check = async (): Promise<number> => {
+    // A missing beat file is the loudest alarm: the loop never ran, or its folder is gone.
+    const ageMin = existsSync(subject) ? (Date.now() - statSync(subject).mtimeMs) / 60_000 : Number.POSITIVE_INFINITY;
+    const actions = deadManSwitch(ageMin, maxMin);
+    const hook = flag("--webhook") ?? process.env.TOPICS_DMS_WEBHOOK;
+    const base = (flag("--topics-url") ?? process.env.TOPICS_URL ?? "http://127.0.0.1:3333").replace(/\/$/, "");
+    for (const a of actions) {
+      if (rest.includes("--print")) {
+        console.log(JSON.stringify(a));
+        continue;
+      }
+      const target = hook ?? `${base}/api/notifications`;
+      const body = hook ? a : a.kind === "ask" ? { kind: "system", title: a.title, body: a.why, dedupeKey: a.key } : null;
+      if (!body) continue; // the card action only matters to a webhook that opens cards
+      try {
+        const res = await fetch(target, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+        if (!res.ok) throw new Error(`answered ${res.status}`);
+      } catch (e) {
+        console.error(`alarm not delivered to ${target}: ${(e as Error).message}`);
+        return 1;
       }
     }
+    return 0;
+  };
+  const every = Number(flag("--watch") ?? 0);
+  if (!every) process.exit(await check());
+  for (;;) {
+    await check();
+    await Bun.sleep(every * 60_000);
   }
 } else {
-  console.error("usage: offload-broker.ts plan|tunnel <machine-id> ... | dms <beat-file> --max-minutes N");
+  console.error("usage: offload-broker.ts plan|run|tunnel <machine-id> ... | dms <beat-file> --max-minutes N");
   process.exit(2);
 }

@@ -1,6 +1,9 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 /** @covers MACHINE-30 */
-import { parseOffloadConfig, runnersToDrop, runnersToLaunch, sshArgs, tunnelArgs } from "../../scripts/offload-broker-core";
+import { parseOffloadConfig, parseRunnerList, runnersToDrop, runnersToLaunch, sshArgs, tunnelArgs } from "../../scripts/offload-broker-core";
 import { countLogLines } from "../../scripts/test-placement-report-lib";
 
 const cfg = parseOffloadConfig(
@@ -33,5 +36,31 @@ describe("offload broker", () => {
     const now = new Date(2026, 0, 2, 12, 0, 0).getTime();
     const text = ["2026-01-02 11:00:00 PASS(solo-mac:x)", "2026-01-02 11:30:00 PASS(solo-mac:y)", "2025-12-01 10:00:00 PASS(old:z)"].join("\n");
     expect([...countLogLines(text, now, 48, /PASS\((\S+?)[):]/)]).toEqual([["solo-mac", 2]]);
+  });
+  test("parses the runner list strictly and requires all three commands", () => {
+    expect(parseRunnerList('[{"id":3,"busy":false}]')).toEqual([{ id: 3, busy: false }]);
+    expect(() => parseRunnerList('{"id":3}')).toThrow();
+    const base = { ssh: { host: "h" }, runnerSlots: 1 };
+    expect(parseOffloadConfig(JSON.stringify({ ...base, commands: { list: "l", start: "s" } }))).toBeNull();
+    expect(parseOffloadConfig(JSON.stringify({ ...base, commands: { list: "l", start: "s", drop: "d" } }))).not.toBeNull();
+  });
+  test("dms posts a notification to Topics for a missing beat file and stays quiet for a fresh one", async () => {
+    const got: any[] = [];
+    const srv = Bun.serve({ port: 0, async fetch(req) { got.push({ path: new URL(req.url).pathname, body: await req.json() }); return Response.json({ ok: true }); } });
+    const dir = mkdtempSync(join(tmpdir(), "dms-"));
+    const run = (file: string) =>
+      Bun.spawn(["bun", "scripts/offload-broker.ts", "dms", file, "--max-minutes", "5", "--topics-url", `http://127.0.0.1:${srv.port}`]).exited;
+    try {
+      expect(await run(join(dir, "missing.beat"))).toBe(0);
+      expect(got.length).toBe(1);
+      expect(got[0].path).toBe("/api/notifications");
+      expect(got[0].body).toMatchObject({ kind: "system", dedupeKey: "maint-stopped" });
+      writeFileSync(join(dir, "fresh.beat"), "1");
+      expect(await run(join(dir, "fresh.beat"))).toBe(0);
+      expect(got.length).toBe(1);
+    } finally {
+      srv.stop(true);
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
