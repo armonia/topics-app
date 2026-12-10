@@ -35,6 +35,12 @@ describe("card board follows the project named in the title", () => {
     expect(res.body.projectId).toBe(projectIdForPath(ZENO));
   });
 
+  test("a title with no prefix that names one project by its whole name goes to that board", async () => {
+    const { post } = setup();
+    const res = await post(`/api/boards/${projectIdForPath(PERSONAL)}/tasks`, { text: "Connect Instagram @zenocms to the site", source: "task-sync", kind: "product" });
+    expect(res.body.projectId).toBe(projectIdForPath(ZENO));
+  });
+
   test("a sync reminder that names no project stays on the board it was posted to", async () => {
     const { post } = setup();
     const personal = projectIdForPath(PERSONAL);
