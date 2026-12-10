@@ -260,10 +260,10 @@ export interface LiveTerminalsService {
 export class SendRefusedError extends Error {}
 
 // 4 s, not 1.5: on a loaded Mac a healthy osascript took longer than 1.5 s and
-// was killed, flapping "killed / reachable again" in the log. The wait is paid
-// only by a list that actually runs osascript (one call per scan, list cached
-// 2 s, then the 60 s pause after a failure), runs off the event loop, and the
-// stale rows below cover the miss, so a longer wait costs little.
+// was killed, flapping "killed / reachable again" in the log. Nobody waits for
+// it once a good list exists (the read runs in the background, see
+// scanTerminal), and there is one call per scan at most (list cached 2 s, 60 s
+// pause after a failure), so a longer wait costs little.
 const TERMINAL_LIST_TIMEOUT_MS = 4000;
 const TERMINAL_PAUSE_MS = 60_000;
 // A failed or paused read reuses the last good tab list up to this age: one
@@ -336,12 +336,13 @@ export function createLiveTerminals(deps: LiveTerminalsDeps): LiveTerminalsServi
   let terminalFailing = false;
   // Last successful Terminal.app read, kept raw: rows are rebuilt on every
   // scan because enrich() mutates them in place. `openers` is tty → pid of the
-  // tab's session opener, from the `ps` of that same scan (`null`: ps failed).
+  // tab's session opener, from the `ps` right after that read (`null`: ps failed).
   let lastTabs: {
     tabs: Array<{ tty: string; title: string }>;
     at: number;
     openers: Map<string, number> | null;
   } | null = null;
+  let terminalReading: Promise<void> | null = null;
   let terminalRead: TerminalAppRead = { state: terminalOn ? "unread" : "off", readAt: null };
 
   async function scanTmux(): Promise<LiveTerminal[]> {
@@ -367,50 +368,79 @@ export function createLiveTerminals(deps: LiveTerminalsDeps): LiveTerminalsServi
     }));
   }
 
-  /** The last good tab list when young enough, else nothing; records which one it was. */
+  /**
+   * The last good tab list when young enough, else nothing; records how it was
+   * obtained. `stale` means the last attempt failed (or the source is paused):
+   * the rows are memory from before it. A read still in flight does not make
+   * them stale, the source is not known to be failing; `readAt` says their age.
+   */
   function lastGoodTerminalRows(): LiveTerminal[] {
     const readAt = lastTabs ? new Date(lastTabs.at).toISOString() : null;
     if (lastTabs && now() - lastTabs.at <= TERMINAL_STALE_MAX_MS) {
-      terminalRead = { state: "stale", readAt };
+      terminalRead = { state: terminalFailing ? "stale" : "fresh", readAt };
       return terminalRows(lastTabs.tabs);
     }
     terminalRead = { state: "unread", readAt };
     return [];
   }
 
+  /**
+   * One Terminal.app read: osascript, then `ps` for who opened each tab's
+   * session, taken right after the read so it describes the same tabs. Shared
+   * by every caller while in flight, and it never rejects: the outcome lands
+   * in `lastTabs` or in the pause.
+   */
+  function readTerminal(): Promise<void> {
+    terminalReading ??= (async () => {
+      try {
+        const tabs = parseTerminalTabs(await run("osascript", ["-e", TERMINAL_LIST_SCRIPT], { timeoutMs: TERMINAL_LIST_TIMEOUT_MS }));
+        const at = now();
+        let openers: Map<string, number> | null = null;
+        try { openers = parseSessionOpeners(parsePs(await run("ps", PS_ARGS))); } catch { /* no identity: the weaker check stands in */ }
+        lastTabs = { tabs, at, openers };
+        // Back to reachable: announce the recovery once.
+        if (terminalFailing) {
+          terminalFailing = false;
+          logTerminalFailure("terminal", null);
+          log("Terminal.app di nuovo raggiungibile");
+        }
+      } catch (err) {
+        terminalPausedUntil = now() + TERMINAL_PAUSE_MS;
+        terminalFailing = true;
+        // One compact line per distinct failure: reason plus exit/kill facts.
+        // Never pass the full error object to the log.
+        const reason = terminalFailureReason(err);
+        // A kill is the timeout and gets the two hypotheses (slow Mac, or the
+        // Automation permission pending/denied). An immediate failure says its
+        // own reason; -1743 is the one whose cause is certain, so it is named.
+
+        const what = (err as { killed?: unknown })?.killed === true
+          ? `osascript ucciso dopo ${TERMINAL_LIST_TIMEOUT_MS} ms (Mac lento, o permesso di Automazione in attesa/negato)`
+          : NOT_AUTHORIZED_CODE.test(terminalFailureText(err))
+            ? "osascript fallito (permesso di Automazione negato)"
+            : "osascript fallito";
+        const facts = terminalFailureFacts(err);
+        logTerminalFailure("terminal", `Terminal.app: ${what}${reason ? ": " + reason : ""}${facts ? " " + facts : ""}`);
+      }
+    })().finally(() => { terminalReading = null; });
+    return terminalReading;
+  }
+
+  /**
+   * Stale-while-revalidate: with a good list younger than 5 minutes the rows
+   * come from it at once and the read runs in the background, for the next
+   * list. Only a list with nothing usable yet waits for osascript: a GET used
+   * to wait up to the 4 s timeout, and a reader with a 3 s timeout (usage-hub)
+   * lost every row, Topics' own included.
+   */
   async function scanTerminal(): Promise<LiveTerminal[]> {
     if (!terminalOn) return [];
-    if (now() < terminalPausedUntil) return lastGoodTerminalRows();
-    let tabs: Array<{ tty: string; title: string }>;
-    try {
-      tabs = parseTerminalTabs(await run("osascript", ["-e", TERMINAL_LIST_SCRIPT], { timeoutMs: TERMINAL_LIST_TIMEOUT_MS }));
-      lastTabs = { tabs, at: now(), openers: null };
-      terminalRead = { state: "fresh", readAt: new Date(lastTabs.at).toISOString() };
-      // Back to reachable: announce the recovery once.
-      if (terminalFailing) {
-        terminalFailing = false;
-        logTerminalFailure("terminal", null);
-        log("Terminal.app di nuovo raggiungibile");
-      }
-    } catch (err) {
-      terminalPausedUntil = now() + TERMINAL_PAUSE_MS;
-      terminalFailing = true;
-      // One compact line per distinct failure: reason plus exit/kill facts.
-      // Never pass the full error object to the log.
-      const reason = terminalFailureReason(err);
-      // A kill is the timeout and gets the two hypotheses (slow Mac, or the
-      // Automation permission pending/denied). An immediate failure says its
-      // own reason; -1743 is the one whose cause is certain, so it is named.
-      const what = (err as { killed?: unknown })?.killed === true
-        ? `osascript ucciso dopo ${TERMINAL_LIST_TIMEOUT_MS} ms (Mac lento, o permesso di Automazione in attesa/negato)`
-        : NOT_AUTHORIZED_CODE.test(terminalFailureText(err))
-          ? "osascript fallito (permesso di Automazione negato)"
-          : "osascript fallito";
-      const facts = terminalFailureFacts(err);
-      logTerminalFailure("terminal", `Terminal.app: ${what}${reason ? ": " + reason : ""}${facts ? " " + facts : ""}`);
-      return lastGoodTerminalRows();
+    if (now() >= terminalPausedUntil) {
+      const reading = readTerminal();
+      const usable = lastTabs !== null && now() - lastTabs.at <= TERMINAL_STALE_MAX_MS;
+      if (!usable) await reading;
     }
-    return terminalRows(tabs);
+    return lastGoodTerminalRows();
   }
 
   /**
@@ -451,13 +481,15 @@ export function createLiveTerminals(deps: LiveTerminalsDeps): LiveTerminalsServi
    * Whether a stale Terminal.app row is still the tab it was. Its session
    * opener must be alive and still on that tty: a tab closed during the outage
    * loses it, even when another process has already reopened the same tty.
-   * With no opener recorded (ps failed on the good read) the only check left
-   * is "the tty has some process".
+   * Only when ps failed on the good read (no openers at all) the check falls
+   * back to "the tty has some process"; a tab that had no process then has no
+   * identity to check, and goes.
    */
   function staleTabAlive(tty: string, procs: TtyProc[]): boolean {
-    const opener = lastTabs?.openers?.get(tty);
-    if (opener === undefined) return procs.some((p) => p.tty === tty);
-    return procs.some((p) => p.pid === opener && p.tty === tty);
+    const openers = lastTabs?.openers;
+    if (!openers) return procs.some((p) => p.tty === tty);
+    const opener = openers.get(tty);
+    return opener !== undefined && procs.some((p) => p.pid === opener && p.tty === tty);
   }
 
   async function scan(): Promise<LiveTerminal[]> {
@@ -467,8 +499,6 @@ export function createLiveTerminals(deps: LiveTerminalsDeps): LiveTerminalsServi
     // and the Topics session are two doors onto the same thing, and both
     // should show. Terminal tabs can never be Topics ones.
     const procs = await enrich(external);
-    // A good read records who opened each tab, from this same ps.
-    if (terminalRead.state === "fresh" && lastTabs) lastTabs.openers = procs && parseSessionOpeners(procs);
     // Stale Terminal.app rows are a memory, not a reading: a tab closed during
     // the outage goes now, not after 5 minutes. Without a `ps` reading nothing
     // can be checked, and the rows stay.

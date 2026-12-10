@@ -81,3 +81,49 @@ test("GET: la risposta dice come è stato letto Terminal.app, così zero righe n
   expect(body.terminals).toEqual([]);
   expect(body.terminalApp).toEqual({ state: "unread", readAt: null });
 });
+
+test("GET con osascript lento: risponde subito con l'elenco di prima e rilegge in background; la lettura dopo è quella fresca", async () => {
+  // usage-hub reads this route with a 3 s timeout: waiting for a 4 s osascript
+  // cost it every row, Topics' own included.
+  let terminalListing: () => Promise<string> = async () => "/dev/ttys004\tvecchia\n";
+  const calls: string[] = [];
+  const run: Runner = (file) => {
+    calls.push(file);
+    if (file === "osascript") return terminalListing();
+    return Promise.resolve(file === "ps" ? "  40  2180 s004  41 login\n  41  40 s004  41 -zsh\n  42  2180 s005  42 -zsh" : "");
+  };
+  const svc = createLiveTerminals({
+    topics: () => [{ id: "topics:abc", source: "topics", title: "Claude", command: "claude", cwd: "/r", tty: null, busy: true }],
+    topicsScreen: async () => null, topicsSend: () => true,
+    run, ttlMs: 0, sources: { tmux: false, terminal: true }, log: () => {},
+  });
+  const route = createLiveTerminalsRouter(ctx, svc);
+  const get = async () => {
+    const url = new URL("https://127.0.0.1/api/live-terminals");
+    const res = await route(new Request(url), url, url.pathname, "GET");
+    if (!res) throw new Error("la rotta non ha risposto");
+    return res.json();
+  };
+  const titles = (b: { terminals: Array<{ title: string }> }) => b.terminals.map((r) => r.title);
+  // The first read has nothing to fall back on: it waits.
+  expect(titles(await get())).toEqual(["Claude", "vecchia"]);
+
+  let finish!: (out: string) => void;
+  terminalListing = () => new Promise((resolve) => { finish = resolve; });
+  const started = performance.now();
+  const served = await get();
+  const again = await get();
+  expect(performance.now() - started).toBeLessThan(100);
+  expect(titles(served)).toEqual(["Claude", "vecchia"]);
+  expect(served.terminalApp.readAt).not.toBeNull();
+  expect(titles(again)).toEqual(["Claude", "vecchia"]);
+  // Two GETs while the read hangs: one osascript, shared.
+  expect(calls.filter((f) => f === "osascript")).toHaveLength(2);
+
+  finish("/dev/ttys004\tnuova\n/dev/ttys005\taltra\n");
+  await new Promise((r) => setTimeout(r, 0));
+  terminalListing = async () => "/dev/ttys004\tnuova\n/dev/ttys005\taltra\n";
+  const fresh = await get();
+  expect(titles(fresh)).toEqual(["Claude", "nuova", "altra"]);
+  expect(fresh.terminalApp.state).toBe("fresh");
+});
