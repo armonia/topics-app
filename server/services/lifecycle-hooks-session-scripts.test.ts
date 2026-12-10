@@ -26,12 +26,27 @@ function payload(over: Partial<LifecycleHookPayload>): LifecycleHookPayload {
 }
 
 describe("delegate-guard as a post-tool hook", () => {
-  const entry: HookEntry = { event: "post-tool", tool: "Agent|Task|Workflow", cmd: `bun run ${SCRIPTS}/delegate-guard.ts`, timeoutMs: 15000 };
+  const entry: HookEntry = { event: "post-tool", tool: "Agent|Task|spawn_agent|Workflow", cmd: `bun run ${SCRIPTS}/delegate-guard.ts`, timeoutMs: 15000 };
 
   test("a generic sub-agent earns the reminder", async () => {
     declare([entry]);
     const out = await runner().run("post-tool", payload({ tool_name: "Agent", tool_input: { subagent_type: "general-purpose", prompt: "list files" } }));
     expect(out.ok && out.additionalContext).toContain('"delegate"');
+  });
+
+  test("the native harness name spawn_agent earns the reminder, a delegate agent_type does not", async () => {
+    declare([entry]);
+    const r = runner();
+    const out = await r.run("post-tool", payload({ tool_name: "spawn_agent", tool_input: { prompt: "list files" } }));
+    expect(out.ok && out.additionalContext).toContain('"delegate"');
+    expect(await r.run("post-tool", payload({ tool_name: "spawn_agent", tool_input: { agent_type: "delegate", prompt: "x" } }))).toEqual({ ok: true });
+  });
+
+  test("every executed hook leaves one log line", async () => {
+    declare([entry]);
+    const lines: string[] = [];
+    await createLifecycleHooks({ file, log: () => {}, trace: (m) => lines.push(m) }).run("post-tool", payload({ tool_name: "spawn_agent", tool_input: {} }));
+    expect(lines.some((l) => l.includes("ran post-tool") && l.includes("tool=spawn_agent") && l.includes("ok=true"))).toBe(true);
   });
 
   test("a judgement type, the opt-out and another tool stay silent", async () => {
