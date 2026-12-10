@@ -45,6 +45,9 @@ export interface BridgeConfig {
   tokenTtlMs: number;
 }
 
+/** Folders of a card's repo the bridge may read: never the repo root, which holds data/ and local settings. */
+export const REPO_READ_DIRS = ["server", "client", "shared", "docs", "tests", "scripts", "deploy", "openspec"] as const;
+
 /** Default allowlist under the home folder: the card's repo is added per card. */
 export const DEFAULT_ALLOW = ["bin", ".claude/setup"] as const;
 
@@ -71,7 +74,19 @@ const DENY: RegExp[] = [
   /(^|\/)Library\/Application Support\/(Google\/Chrome|Firefox|BraveSoftware|Arc|Microsoft Edge)(\/|$)/,
   /\.(pem|key|p12|pfx)$/,
   /id_(rsa|ed25519|ecdsa|dsa)/,
-];
+  /(^|\/)\.(npmrc|pypirc|pgpass|git-credentials)$/,
+  /(^|\/)\.(kube|docker|gcloud|azure)(\/|$)/,
+  /(^|\/)\.config\/(gh|op|gcloud)(\/|$)/,
+  /(^|\/)\.git\/config$/,
+  /secret/, // any name that says so, archives of them included
+  /\.(tar|tgz|taz|gz|bz2|xz|zst|zip|7z|rar|dmg)$/, // an archive hides what the other rules look for in names
+  /\.tar\.[a-z0-9]+$/,
+  /(^|\/)data(\/|$)/, // the repo's runtime data: databases, provider tokens
+  /\.db(-wal|-shm|-journal)?$/,
+  /\.sqlite3?(-wal|-shm)?$/,
+  /\.token$/,
+  /(^|\/)\.claude\/settings[^/]*$/,
+].map((re) => new RegExp(re.source, "i")); // the volume is case-insensitive on macOS: `.ENV` is `.env`
 
 export function bridgeConfig(opts: {
   env?: Record<string, string | undefined>;
@@ -145,6 +160,15 @@ export function issueCardToken(cfg: BridgeConfig, cardId: string, now: number, r
 }
 
 export type TokenVerdict = { status: 200 } | { status: 401; reason: string };
+
+/** The card a token claims to be for (unverified: `verifyCardToken` decides). */
+export function cardOfToken(token: string | null | undefined): string | null {
+  const b64 = (token ?? "").split(".")[0];
+  if (!b64) return null;
+  const payload = Buffer.from(b64, "base64url").toString();
+  const dot = payload.lastIndexOf(".");
+  return dot > 0 ? payload.slice(0, dot) : null;
+}
 
 /**
  * 401 for: a malformed or forged token, a token of another card, an expired
