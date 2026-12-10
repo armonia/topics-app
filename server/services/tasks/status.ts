@@ -961,7 +961,7 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
         const latest = getTaskRow(taskId);
         if (latest) {
           void openReviewThread(db, {
-            id: taskId, text: latest.text, projectId: latest.project_id ?? null, humanAsk,
+            id: taskId, text: latest.text, projectId: latest.project_id ?? null, humanAsk, humanAskClass: latest.human_ask_class ?? null,
             channelTopicId: latest.channel_topic_id ?? null, previewImage: latest.preview_image ?? null,
           });
         }
