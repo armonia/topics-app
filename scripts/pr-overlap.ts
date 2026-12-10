@@ -129,7 +129,7 @@ export async function run(d: Deps): Promise<{ exitCode: number; actions: Action[
       else if (a.kind === "removeLabel") await api(`${R}/issues/${a.pr}/labels/${encodeURIComponent(d.cfg.label)}`, { method: "DELETE" });
       else if (a.kind === "postComment") await api(`${R}/issues/${a.pr}/comments`, { method: "POST", body: JSON.stringify({ body: a.body }) });
       else if (a.kind === "editComment") await api(`${R}/issues/comments/${a.id}`, { method: "PATCH", body: JSON.stringify({ body: a.body }) });
-      else
+      else if (a.kind === "setStatus")
         await api(`${R}/statuses/${a.sha}`, {
           method: "POST",
           body: JSON.stringify({ state: a.state, context: d.cfg.statusContext, description: a.description.slice(0, 140) }),
