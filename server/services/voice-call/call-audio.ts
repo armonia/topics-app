@@ -272,6 +272,7 @@ export abstract class CallAudio extends CallState {
       this.replySince = this.replies.length === 0 ? null : now;
       // the result itself ends the silence: after a long job the same tick asked "are you still there?" on top of it (bench 10/12)
       this.lastSound = now;
+      this.resultInFlight = t;
       this.send({ type: "text", text: replyText(t, this.persona) });
     }
     // with whisper, sound is presence only once whisper finds words in it: room
