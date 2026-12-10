@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400" font-family="Helvetica" font-size="22">
+<rect width="800" height="400" fill="#fff"/>
+<rect x="20" y="40" width="220" height="90" rx="10" fill="#fde2e2"/><text x="40" y="80">Animazione finita</text><text x="40" y="110">fill: forwards</text>
+<rect x="290" y="40" width="220" height="90" rx="10" fill="#fde2e2"/><text x="310" y="80">Timeline WebKit</text><text x="310" y="110">la tiene per sempre</text>
+<rect x="560" y="40" width="220" height="90" rx="10" fill="#fde2e2"/><text x="580" y="80">Nodo staccato</text><text x="580" y="110">+ listener vivi</text>
+<path d="M240 85h50M510 85h50" stroke="#900" stroke-width="3"/>
+<rect x="20" y="230" width="760" height="120" rx="10" fill="#e0f5e0"/>
+<text x="40" y="270">Cura: cancel() appena il nodo esce dall'albero</text>
+<text x="40" y="305">fold chat · card che vola · riga archiviata · composer</text>
+<text x="40" y="338">+ test WebKit x1,20 · misura oraria memoria</text>
+</svg>
