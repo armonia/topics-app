@@ -107,6 +107,8 @@ export function harness(opts: {
   readRunError?: { current: (() => Error) | null };
   /** The run report `readRun` answers instead of an idle run, given the card the run belongs to. */
   runReport?: (originTaskId: string) => Partial<NodeRunReport>;
+  /** The cloud's per-login block on a weekly limit (the real one is the account rotation). */
+  blockCloudAccount?: (account: string, why: string, untilMs: number) => boolean;
   /** Leave `cloudCredit` to the real provider hold. */
   realCredit?: boolean;
   /** The Mac under its memory floor (default) or free. */
@@ -211,6 +213,7 @@ export function harness(opts: {
       },
       ensureBranchOnOrigin: async ({ branch }) => { pushed.push(branch); return opts.ensure?.(branch) ?? { ok: true }; },
       ...(opts.hooks ? { hooks: opts.hooks } : {}),
+      ...(opts.blockCloudAccount ? { blockCloudAccount: opts.blockCloudAccount } : {}),
     },
     overflowMachines: machines,
     ...(opts.macBridge ? { macBridge: opts.macBridge } : {}),

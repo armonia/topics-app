@@ -87,6 +87,15 @@ QUEUE_STALE_S = int(os.environ.get("CI_QUEUE_STALE_S", "180"))   # an older view
 QUEUE_META_S = int(os.environ.get("CI_QUEUE_META_S", "600"))     # repo list and runner labels
 QUEUE_GIVEUP_S = int(os.environ.get("CI_QUEUE_GIVEUP_S", "120"))  # an awake runner not given its job by then: the job is not for it
 QUEUE_IGNORE_S = int(os.environ.get("CI_QUEUE_IGNORE_S", "1800"))
+# 10/12: the queue watcher spends Attilio's REST quota (5000/h, shared with merges and verifiers). Measured: a cold round
+# (empty ETag cache, after every restart) cost 328 real requests, a warm round 18, of which 16 were the jobs of runs
+# already going, whose jobs change at every step. Restarts at 04:05, 04:11, 04:12 plus warm rounds every 30 s emptied
+# the quota several times in the night. Now the ETag cache survives restarts (CI_QUEUE_CACHE) and the jobs of a run
+# of a run already seen are re-read at most every QUEUE_RUNNING_S (a new run is read at once): a queued run's jobs do
+# not change until it starts. A run whose updated_at moved (a needs: job or a matrix half entering the queue) is
+# re-read at once, so QUEUE_RUNNING_S is only the cap while the run looks unchanged. A warm round then measured 31-36.
+QUEUE_RUNNING_S = int(os.environ.get("CI_QUEUE_RUNNING_S", "120"))
+QUEUE_CACHE = os.environ.get("CI_QUEUE_CACHE", "/var/lib/ci-governor/etag-cache.json")
 EXEMPT = {x.strip().replace(":", chr(64)) + ".service" for x in os.environ.get("CI_EXEMPT", "ci-runner:0").split(",")}
 LOG = os.environ.get("CI_GOV_LOG", "/var/log/ci-governor.log")
 LOADLOG = os.environ.get("CI_LOAD_LOG", "/var/log/ci-load.log")
@@ -106,6 +115,8 @@ JOB_MAX_DEFAULT = float(os.environ.get("CI_JOB_MAX_DEFAULT", "370"))
 PRIORITY = {k.strip(): int(v) for k, v in (x.split(":") for x in os.environ.get(
     "CI_PRIORITY", "ci-runner:2").split(",") if ":" in x)}
 PRIORITY_DEFAULT = int(os.environ.get("CI_PRIORITY_DEFAULT", "1"))
+# The runner label of a release's jobs (scripts/light-placement.sh RELEASE_POOL): such a queued job goes first.
+RELEASE_LABEL = os.environ.get("CI_RELEASE_LABEL", "permanent-release").lower()
 
 
 def tier_of(unit, table=None, default=None):
@@ -121,7 +132,7 @@ def job_limit_s(unit, table=None, default=None):
 
 
 def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP, rotate_s=ROTATE_S, extra=0, served=None,
-           starve_s=STARVE_S, granted=None, wanted=None, covered=None, tier=None):
+           starve_s=STARVE_S, granted=None, wanted=None, covered=None, tier=None, urgent=None):
     """runners: {unit: {"worker": bool, "stopped": bool, "pending": bool, "hold": bool}} (solo i non esenti con un Listener;
     pending e hold facoltativi).
     extra: suite Playwright lanciate a mano sul server con systemd-run (agenti): non sono job di un runner e
@@ -142,9 +153,15 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
     TIER (10/12): `tier(unit)` -> int, lower first. Wanted runners are served by tier, then job age; a covered awake idle
     runner (its own repo has the next job queued) gives its place up to a wanted runner of a better tier, never the
     other way round. A Worker is never touched: a better tier only gets the next place that frees. None = one tier.
+    RELEASE (10/12): `urgent` = units a queued job labelled RELEASE_LABEL waits for (a PR being shipped, see
+    scripts/light-placement.sh). They rank before every tier, so they beat the rotation, starvation and other repos for
+    the next free place, and an awake idle runner of another repo gives its place up to them. The caps still hold.
     Ritorna (da_fermare, da_riprendere). Pura a parte `granted`: niente I/O, provata da --selftest."""
     granted = granted if granted is not None else set()
     tier = tier or (lambda u: 0)
+    if urgent:
+        base, urgent = tier, set(urgent)
+        tier = lambda u: -1 if u in urgent else base(u)
     # JOB IN MANO: un Listener fermo che ha un Worker, o che ha dati non letti (r["pending"]: il job gli e' arrivato mentre lo si
     # fermava), va ripreso subito e senza guardare i posti: il job e' gia' assegnato da GitHub e fermo il Listener lo perde.
     # Un Listener sveglio con dati in arrivo o riletto da poco (pending) o appena ripreso (hold) non si ferma in questo giro.
@@ -272,7 +289,7 @@ class QueueWatch(threading.Thread):
     cost a few hundred real requests an hour. `fetch(path, etag) -> (status, etag, body, next_path)` is injectable for the
     selftest. view() = (time of the last full round, [(repo, labels, private)] oldest first) or None."""
 
-    def __init__(self, token=None, fetch=None, clock=time.time, org=GH_ORG, extra_repos=()):
+    def __init__(self, token=None, fetch=None, clock=time.time, org=GH_ORG, extra_repos=(), cache_file=None):
         super().__init__(daemon=True)
         self.token, self.org, self.clock = token, org, clock
         self.fetch = fetch or self._http
@@ -285,6 +302,27 @@ class QueueWatch(threading.Thread):
         self.snapshot = None
         self.lock = threading.Lock()
         self.err_at = 0.0
+        self.seen_at = {}                                # cache path -> time last asked
+        self.jobs_at = {}                                # jobs path of an in-progress run -> time last read
+        self.jobs_upd = {}                               # jobs path -> the run's updated_at when its jobs were read
+        self.cache_file = cache_file
+        if cache_file:
+            try:
+                self.cache = {k: tuple(v) for k, v in json.load(open(cache_file)).items()}
+            except (OSError, ValueError):
+                pass
+
+    def save_cache(self):
+        if not self.cache_file:
+            return
+        try:
+            os.makedirs(os.path.dirname(self.cache_file), exist_ok=True)
+            tmp = self.cache_file + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(self.cache, f)
+            os.replace(tmp, self.cache_file)
+        except OSError:
+            pass
 
     def _http(self, path, etag):
         req = urllib.request.Request(GH_API + path, headers={
@@ -301,6 +339,7 @@ class QueueWatch(threading.Thread):
         """Parsed body of every page, from the cache on 304. Raises on anything else, so a round never trusts a hole."""
         out, nxt = [], path
         while nxt:
+            self.seen_at[nxt] = self.clock()
             etag, body, after = self.cache.get(nxt, (None, None, None))
             st, new_etag, data, new_after = self.fetch(nxt, etag)
             if st == 200:
@@ -342,7 +381,18 @@ class QueueWatch(threading.Thread):
         for status in ("queued", "in_progress"):
             for page in self.get(f"/repos/{name}/actions/runs?status={status}&per_page=100"):
                 for run in (page or {}).get("workflow_runs", []):
-                    for jp in self.get(f"/repos/{name}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100"):
+                    jpath = f"/repos/{name}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100"
+                    now = self.clock()
+                    upd = run.get("updated_at")
+                    if (jpath in self.cache and now - self.jobs_at.get(jpath, 0) < QUEUE_RUNNING_S
+                            and upd == self.jobs_upd.get(jpath)):
+                        self.seen_at[jpath] = now
+                        pages = [self.cache[jpath][1]]   # last view, a page is enough: the cap is per run, not per page
+                    else:
+                        pages = self.get(jpath)
+                        self.jobs_at[jpath] = now
+                        self.jobs_upd[jpath] = upd
+                    for jp in pages:
                         for j in (jp or {}).get("jobs", []):
                             if j.get("status") == "queued":
                                 jobs.append((j.get("created_at") or "", j.get("id"), frozenset(x.lower() for x in j.get("labels", [])), info["private"]))
@@ -374,6 +424,9 @@ class QueueWatch(threading.Thread):
                 info["next"] = now + (QUEUE_HOT_S if info["hot_until"] > now else QUEUE_COLD_S)
             allj = sorted(((c, n, jid, lab, pv) for n, js in self.found.items() for c, jid, lab, pv in js), key=lambda x: (x[0], x[1], x[2] or 0))
             self.snapshot = (now, [(n, lab, pv, jid) for c, n, jid, lab, pv in allj])
+            # jobs of finished runs are never asked again: dropped after an hour unseen, so the file does not grow
+            self.cache = {k: v for k, v in self.cache.items() if "/jobs?" not in k or now - self.seen_at.get(k, now) < 3600}
+        self.save_cache()
 
     def view(self):
         with self.lock:
@@ -415,12 +468,13 @@ def runner_repos(rs, org=GH_ORG):
 
 
 def queue_wants(watch, rs, gov, now, worker_since, seen=None, ignored=None, stale_s=QUEUE_STALE_S,
-                giveup_s=QUEUE_GIVEUP_S, ignore_s=QUEUE_IGNORE_S, ident=None):
+                giveup_s=QUEUE_GIVEUP_S, ignore_s=QUEUE_IGNORE_S, ident=None, urgent=None):
     """(wanted, covered, n_jobs) from the watcher's last view, or (None, None, None) when there is no fresh one.
     GIVE UP (07/12 21:09): a job queued 3 h that GitHub never handed to the awake runner it seemed to fit (its labels were
     not really all there) made the governor wake that runner and pause another every few seconds. A job an awake runner
     has been waiting for since more than giveup_s is ignored for ignore_s: GitHub would have given it over in ~20 s.
-    `seen` {job id: since when an awake runner waits for it} and `ignored` {job id: until when} live in the caller."""
+    `seen` {job id: since when an awake runner waits for it} and `ignored` {job id: until when} live in the caller.
+    `urgent` (set, filled here when given): the units matched to a job carrying RELEASE_LABEL, for decide()."""
     if watch is None:
         return None, None, None
     snap, labels = watch.view()
@@ -437,6 +491,10 @@ def queue_wants(watch, rs, gov, now, worker_since, seen=None, ignored=None, stal
     absorbed = [u for u, t in worker_since.items() if t >= snap[0]]
     by_unit = {}
     wanted, covered = match_queue(jobs, live, ident, absorbed, by_unit)
+    if urgent is not None:
+        urgent.clear()
+        rel = {j[3] for j in jobs if len(j) > 3 and RELEASE_LABEL in j[1]}
+        urgent.update(u for u, jid in by_unit.items() if jid in rel and u in gov)
     waited = {by_unit[u] for u in covered if by_unit.get(u) is not None}
     for jid in list(seen):
         if jid not in waited:
@@ -659,11 +717,35 @@ def selftest():
     assert w.repos["armonia/zenocms-sdk"]["next"] == clock[0] + QUEUE_HOT_S and w.repos["armonia/old"]["next"] == clock[0] + QUEUE_COLD_S
     calls.clear(); clock[0] += QUEUE_HOT_S
     w.round()
+    # the jobs of run 7, read a round ago, are not asked again before QUEUE_RUNNING_S
     assert sorted(c[0] for c in calls) == sorted(["/repos/armonia/zenocms-sdk/actions/runs?status=queued&per_page=100",
-                                     "/repos/armonia/zenocms-sdk/actions/runs/7/jobs?filter=latest&per_page=100",
                                      "/repos/armonia/zenocms-sdk/actions/runs?status=in_progress&per_page=100"]), calls
     assert all(c[1] for c in calls), "second round: every request is conditional"
     assert w.view()[0][1] == snap[1], "a 304 keeps the jobs it had"
+    # 10/12: the ETag cache survives a restart, so the first round after it is conditional too (a cold one cost 328)
+    import tempfile
+    cf = tempfile.mkdtemp() + "/c.json"
+    w.cache_file = cf; w.save_cache()
+    w2 = QueueWatch("t", fetch=fake, clock=lambda: clock[0], cache_file=cf)
+    assert w2.cache.keys() == w.cache.keys() and all(v[0] for v in w2.cache.values()), "etags reloaded"
+    # jobs of a run in progress are re-read at most every QUEUE_RUNNING_S
+    rp = "/repos/armonia/zenocms-sdk/actions/runs/9/jobs?filter=latest&per_page=100"
+    ip = "/repos/armonia/zenocms-sdk/actions/runs?status=in_progress&per_page=100"
+    w2.cache[ip] = (w2.cache[ip][0], {"workflow_runs": [{"id": 9}]}, None)
+    w2.cache[rp] = ("e", {"jobs": []}, None); w2.jobs_at[rp] = clock[0]
+    calls.clear(); w2.poll_repo("armonia/zenocms-sdk", {"private": True})
+    assert rp not in [c[0] for c in calls], calls
+    w2.jobs_at[rp] = clock[0] - QUEUE_RUNNING_S
+    calls.clear(); pages.setdefault(rp, (304, None, None, None))
+    w2.poll_repo("armonia/zenocms-sdk", {"private": True})
+    assert rp in [c[0] for c in calls], calls
+    # a run whose updated_at changed (a needs: job just queued) has its jobs re-read at once, not after QUEUE_RUNNING_S
+    w2.jobs_at[rp] = clock[0]
+    calls.clear(); w2.poll_repo("armonia/zenocms-sdk", {"private": True})
+    assert rp not in [c[0] for c in calls], "same updated_at: jobs not asked again"
+    w2.cache[ip] = (w2.cache[ip][0], {"workflow_runs": [{"id": 9, "updated_at": "2026-12-07T20:32:00Z"}]}, None)
+    calls.clear(); w2.poll_repo("armonia/zenocms-sdk", {"private": True})
+    assert rp in [c[0] for c in calls], "new updated_at: jobs re-read at once"
     # a round where GitHub fails is not a view: the snapshot keeps its old time, and goes stale
     pages["/repos/armonia/zenocms-sdk/actions/runs?status=queued&per_page=100"] = (500, None, None, None)
     t_ok = w.view()[0][0]; clock[0] += QUEUE_HOT_S; w.cache.clear()
@@ -762,6 +844,19 @@ def selftest():
     st, co = decide({"a": P(1, 0), "zen": P(0, 0), "t5": P(0, 1)}, 5, N, {"zen": N - 30}, served={}, wanted=["t5"],
                     covered={"zen"}, max_jobs=2, load_cap=16, tier={"zen": 0, "t5": 2}.get)
     assert st == [] and co == [], (st, co)
+    # RELEASE (10/12 15:45, PR #2819): cap 5 full of other repos' awake runners, a zenocms runner starving, the release
+    # runner paused with a release job queued: the release takes the next place, before rotation, starvation and tiers.
+    rs = {"z1": P(1, 0), "z2": P(1, 0), "q1": P(1, 0), "q2": P(1, 0), "zi": P(0, 0), "rel": P(0, 1), "zs": P(0, 1)}
+    Tr = {"rel": 2, "zs": 0, "zi": 0}.get
+    st, co = decide(rs, 8, N, {"zi": N - 30}, served={"zs": N - 5000}, wanted=["zs", "rel"], covered={"zi"},
+                    max_jobs=5, load_cap=16, tier=lambda u: Tr(u, 1))
+    assert "rel" not in co, (st, co)                   # without the priority the release waits behind the client tier
+    st, co = decide(rs, 8, N, {"zi": N - 30}, served={"zs": N - 5000}, wanted=["zs", "rel"], covered={"zi"},
+                    max_jobs=5, load_cap=16, tier=lambda u: Tr(u, 1), urgent={"rel"})
+    assert st == ["zi"] and co == ["rel"], (st, co)    # first in, cap still 5
+    # the load cap still holds: over it, no new place even for a release
+    st, co = decide(rs, 30, N, {"zi": N - 30}, served={}, wanted=["rel"], covered=set(), max_jobs=5, load_cap=16, urgent={"rel"})
+    assert co == [], (st, co)
     print("selftest ok")
 
 
@@ -963,7 +1058,7 @@ def main():
             print(f"{u:34} worker={int(r['worker'])} listener_fermo={int(r['stopped'])} priorita={tier_of(u)}{' (esente)' if u in EXEMPT else ''}")
         print(f"load1={os.getloadavg()[0]:.1f} job in corso={sum(r['worker'] for u, r in rs.items() if u not in EXEMPT)}/{MAX_JOBS}")
         if token:                                   # one synchronous round: what the governor would see right now
-            w = QueueWatch(token, extra_repos=runner_repos(rs))
+            w = QueueWatch(token, extra_repos=runner_repos(rs), cache_file=QUEUE_CACHE)
             w.round()
             snap, _ = w.view()
             for repo, labels, private, jid in snap[1]:
@@ -987,7 +1082,7 @@ def main():
     log(f"avvio: tetto {MAX_JOBS} job, load1 massimo per ammetterne di nuovi {LOAD_CAP}, sveglio almeno {ROTATE_S} s, fame dopo {STARVE_S} s, esenti {sorted(EXEMPT)}")
     watch, worker_since, q_seen, q_ignored = None, {}, {}, {}
     if token:
-        watch = QueueWatch(token, extra_repos=runner_repos(rs))
+        watch = QueueWatch(token, extra_repos=runner_repos(rs), cache_file=QUEUE_CACHE)
         watch.start()
         log(f"coda di GitHub: letta ogni {QUEUE_HOT_S} s (repo attivi) / {QUEUE_COLD_S} s (gli altri), sveglio chi ha un job in coda")
     else:
@@ -1031,9 +1126,10 @@ def main():
                 worker_since.setdefault(u, now)
             else:
                 worker_since.pop(u, None)
-        wanted, covered, queued = queue_wants(watch, rs, gov, now, worker_since, q_seen, q_ignored)
+        urgent = set()
+        wanted, covered, queued = queue_wants(watch, rs, gov, now, worker_since, q_seen, q_ignored, urgent=urgent)
         stop, cont = decide(gov, load1, now, last_awake, extra=extra, served=served, granted=granted, wanted=wanted, covered=covered,
-                             tier=tier_of)
+                             tier=tier_of, urgent=urgent)
         for u in stop:
             fresh = scan().get(u)                   # ultimo sguardo prima di congelare: il job puo' essere arrivato adesso
             if fresh and (fresh["worker"] or pending_data(fresh["listener"]) or recent_log(fresh["listener"])):

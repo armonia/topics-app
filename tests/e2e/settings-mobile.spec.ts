@@ -24,6 +24,7 @@
  * la spec misurerebbe la UI da mouse e passerebbe dicendo il falso.
   * @covers SETMOB-01
  */
+import { openPhoneHomeTools } from "./helpers/phone-home-tools";
 import { test, expect, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { openProfileMenu } from "./helpers/open-perf-panel";
@@ -85,7 +86,7 @@ async function theFingerIsReal(page: Page) {
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
   await theFingerIsReal(page);
-  await expect(page.getByTestId("sidebar-topics-menu")).toBeVisible({ timeout: 15_000 });
+  await expect((await openPhoneHomeTools(page)).getByTestId("sidebar-topics-menu")).toBeVisible({ timeout: 15_000 });
 });
 
 test("nessun <select> di sistema in pagina, e la lingua si cambia col menu dell'app", async ({ page }) => {
@@ -126,7 +127,7 @@ test("nessun <select> di sistema in pagina, e la lingua si cambia col menu dell'
   // cambia l'etichetta e dimentica non ha cambiato niente.
   await page.reload();
   await theFingerIsReal(page);
-  await expect(page.getByTestId("sidebar-topics-menu")).toBeVisible({ timeout: 15_000 });
+  await expect((await openPhoneHomeTools(page)).getByTestId("sidebar-topics-menu")).toBeVisible({ timeout: 15_000 });
   await openUserMenuLevel(page, "appearance");
   await expect(page.getByTestId("settings-language")).toHaveText(/English/);
   await didascalia(page, "Dopo il reload: ancora English");
@@ -164,7 +165,7 @@ test("il fuso orario si sceglie nel menu dell'app, si salva sul server e torna d
   // THE CHOICE SURVIVES A RELOAD: it comes from the server, not from localStorage.
   await page.reload();
   await theFingerIsReal(page);
-  await expect(page.getByTestId("sidebar-topics-menu")).toBeVisible({ timeout: 15_000 });
+  await expect((await openPhoneHomeTools(page)).getByTestId("sidebar-topics-menu")).toBeVisible({ timeout: 15_000 });
   await openUserMenuLevel(page, "appearance");
   await expect(page.getByTestId("settings-time-zone")).toHaveText("Asia/Tokyo");
 
