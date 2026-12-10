@@ -15,6 +15,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
+import { gitEnv } from "../setup/bun-test-preload";
 
 const SCRIPTS = resolve(import.meta.dir, "../../scripts");
 const tmps: string[] = [];
@@ -31,7 +32,7 @@ function sandbox() {
   const repo = join(root, "repo");
   const releases = join(root, "releases");
   mkdirSync(repo);
-  const git = (...a: string[]) => spawnSync("git", ["-C", repo, ...a], { encoding: "utf-8" });
+  const git = (...a: string[]) => spawnSync("git", ["-C", repo, ...a], { encoding: "utf-8", env: gitEnv() });
   git("init", "-q", "-b", "main");
   git("config", "user.email", "t@t");
   git("config", "user.name", "t");
