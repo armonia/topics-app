@@ -58,8 +58,8 @@ const sentencesOf = (s: string): string[] =>
 /** The quick voice and the brain's answer, in the order they were heard, must not contradict each other. */
 export function contradiction(spoken: string[]): string[] {
   const all = spoken.flatMap(sentencesOf);
-  const neg = all.findIndex((s) => NEGATIVE.some((n) => s.includes(n)));
-  const pos = all.findIndex((s) => POSITIVE.some((p) => s.includes(p)));
-  if (neg >= 0 && pos >= 0 && neg !== pos) return [`voce rapida e risposta in contraddizione: «${all[Math.min(neg, pos)]}» poi «${all[Math.max(neg, pos)]}»`];
+  const negativeAt = all.findIndex((s) => NEGATIVE.some((n) => s.includes(n)));
+  const positiveAt = all.findIndex((s) => POSITIVE.some((p) => s.includes(p)));
+  if (negativeAt >= 0 && positiveAt >= 0 && negativeAt !== positiveAt) return [`voce rapida e risposta in contraddizione: «${all[Math.min(negativeAt, positiveAt)]}» poi «${all[Math.max(negativeAt, positiveAt)]}»`];
   return [];
 }
