@@ -1,14 +1,16 @@
 name: PR overlap
 
-# Finds the other open PRs touching the same files, OpenSpec capability or
-# requirement id and says it on the PR right away (sticky comment + label
-# `sovrapposizione`). Red only when two open PRs add the same requirement id.
+# Recomputes the overlaps between all open non-draft PRs (same area or same
+# added requirement id) and fixes labels, sticky comments and the commit status
+# `pr-overlap/req-id` on every PR where they drifted. Area overlap is label +
+# comment only; the same added requirement id is red on BOTH PRs. Config:
+# .github/pr-overlap.json. `closed` drops stale labels after a merge.
 # Runs on the permanent-light pool, not ubuntu-latest: on 10/12 the hosted cap
 # (20 jobs, 43 queued) kept this job waiting over 4 minutes, and the point is to
-# speak within a minute. Not a required check: if the pool is down it only waits.
+# speak within a minute. Required-check rollout: see the PR (status context, after merge).
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, closed]
 
 concurrency:
   group: pr-overlap-${{ github.event.pull_request.number }}
@@ -27,6 +29,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: |
+            .github/pr-overlap.json
             scripts/pr-overlap.ts
             scripts/pr-overlap-lib.ts
             scripts/check-req-ids.ts
