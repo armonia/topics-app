@@ -138,3 +138,25 @@ alla pressione lunga, senza aprire nessuna chat.
 - **THEN** il cassetto si chiude e davanti va una chat senza righe, senza menu
 - **WHEN** invece la si tiene premuta
 - **THEN** si apre il menu «+» con le sue righe e nessuna chat si apre
+
+### Requirement: MOBILE-CHROME-13 — Il telefono non scorre mai di lato, e gli avvisi sopra la barra galleggiano
+
+Sotto i 768px, a 375 e a 402 di larghezza, nessuna vista principale (home,
+chat, progetto, task, in attesa, cerca, profilo, impostazioni) SHALL avere la
+pagina più larga del vetro: `scrollWidth` del documento e del body SHALL
+restare entro `clientWidth`, e nessun contenitore che scorre di lato SHALL
+essere più largo del vetro. Una riga di codice più lunga dello schermo SHALL
+scorrere dentro il suo blocco, non la pagina. Gli avvisi sopra la barra in basso
+(limite dell'account, riconnessione, dati in cache) SHALL galleggiare da soli,
+senza una lastra a tutta larghezza dietro, a un passo della barra (6px) dai
+lati e dalla barra.
+
+#### Scenario: nessuna vista scorre di lato
+- **GIVEN** un viewport da telefono largo 375 o 402
+- **WHEN** si apre ciascuna vista principale
+- **THEN** la pagina non è più larga del vetro
+
+#### Scenario: il codice lungo scorre nel suo blocco
+- **GIVEN** una chat con una riga di codice di 400 caratteri
+- **WHEN** la si apre sul telefono
+- **THEN** il blocco di codice scorre di lato e la pagina no
