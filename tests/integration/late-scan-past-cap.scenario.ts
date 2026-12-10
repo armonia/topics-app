@@ -134,16 +134,20 @@ describe(`a re-adoption past the ack cap (${CASE})`, () => {
       // The CLI finishes and exits while the scan's backlog still drains: its last lines and its exit sit on
       // the socket behind the scan's ack, ahead of the rewind's replay (as a 90 s drain would in production).
       // `exit-first`: the exit also reaches us before the rewind goes out (CI 09/12, the exit beat the scan's
-      // late ack on a loaded runner): the rewind is held until the CLI has exited and its exit frame is in.
+      // late ack on a loaded runner), and the tail settles only once the rewind is on its way, as when its ack
+      // waits behind the backlog: the rewind is held until the exit frame is in, the tail until the rewind left.
       const whole = client.attachWhole.bind(client);
       let calls = 0;
+      let rewindSent = () => {};
+      const rewinding = new Promise<void>((r) => { rewindSent = r; });
       const exited = new Promise<void>((resolve) => {
         const handle = client.handleFrame.bind(client);
         client.handleFrame = (m: { type?: string; id?: string }) => { handle(m); if (m.type === "exit" && m.id === sk) resolve(); };
       });
       client.attachWhole = async (id: string, from: number, attempts?: number) => {
         if (++calls === 1) setTimeout(() => writeFileSync(join(tempDir, "exit"), ""), 50);
-        else if (CASE === "exit-first" && attempts !== 1) await exited;
+        else if (CASE === "exit-first" && attempts === 1) { const r = await whole(id, from, attempts); await rewinding; return r; }
+        else if (CASE === "exit-first") { await exited; const r = whole(id, from, attempts); rewindSent(); return r; }
         return whole(id, from, attempts);
       };
     }
