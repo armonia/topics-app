@@ -104,6 +104,7 @@ test("chat", async ({ page }) => {
 });
 
 test("settings", async ({ page }) => {
+  test.skip(!isPhone(), "the Topics menu is the phone's door to the settings");
   await page.goto(E2E_BASE);
   await expect(page.getByText(TOPICS[1]).first()).toBeVisible();
   await page.getByTestId("sidebar-topics-menu").click();
