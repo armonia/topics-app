@@ -340,6 +340,21 @@ describe("call loop", () => {
     expect(w.has("riconosciuto")).toBe(true);
   });
 
+  test("the brain's own «I take a look» is not said on top of the quick voice's acknowledgement", async () => {
+    const w = new World({ brain: true, quick: true });
+    await w.greet();
+    w.main.emit({ type: "toolCall", id: "c1", name: "chiedi_a_jarvis", args: { frase: "vedi le mail" } });
+    await w.flush();
+    w.quicks[0]!.resolve("Ok, apro le mail.");
+    await w.advance(120);
+    expect(w.mouth!.texts()).toEqual(["Ok, apro le mail."]);
+    w.thinks[0]!.resolve({ ok: true, thought: { say: "Ci guardo subito.", task: "leggi la posta di oggi", close: false } });
+    await w.flush();
+    expect(w.has("risposta_doppia_evitata")).toBe(true);
+    expect(w.main.toolResponses().at(-1)?.result).toContain("non ha niente da aggiungere");
+    expect(w.handed).toEqual(["leggi la posta di oggi"]);
+  });
+
   test("the brain that does not answer hands the phrase to the agent's chat", async () => {
     const w = new World({ brain: true });
     await w.greet();
