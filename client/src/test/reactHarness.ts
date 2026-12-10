@@ -176,6 +176,7 @@ export function mount(element: React.ReactNode): Harness {
     }
   };
 
+  let idCounter = 0;
   const dispatcher = {
     useState<S>(initial: S | (() => S)): [S, (next: S | ((prev: S) => S)) => void] {
       const slot = nextSlot();
@@ -196,6 +197,12 @@ export function mount(element: React.ReactNode): Harness {
       const slot = nextSlot();
       if (slot.value === undefined) slot.value = { current: initial };
       return slot.value as { current: T };
+    },
+    // A stable id per slot, the shape React gives (`:r0:`), enough for label wiring.
+    useId(): string {
+      const slot = nextSlot();
+      if (slot.value === undefined) slot.value = `:r${idCounter++}:`;
+      return slot.value as string;
     },
     useMemo<T>(factory: () => T, deps?: readonly unknown[]): T {
       const slot = nextSlot();
