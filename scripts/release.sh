@@ -38,7 +38,7 @@ STATE="${TOPICS_STATE_ROOT:-$REPO}"
 URL="${TOPICS_RELEASE_URL:-https://127.0.0.1:3333}"
 DAEMON_STATE="${TOPICS_RELEASE_DAEMON_STATE:-$HOME/.topics/daemon-state.json}"
 BOOT_S="${RELEASE_BOOT_S:-180}"
-LOG="${RELEASE_LOG:-$HOME/.claude/jarvis/logs/topics-aggiornamento.log}"
+LOG="${RELEASE_LOG:-$HOME/.topics/logs/release.log}"
 BUNDLE_CACHE="${TOPICS_BUNDLE_CACHE:-$HOME/.topics/bundle-cache}"
 # Built here, never linked from the state root.
 SKIP_LINK=" .git node_modules public client .bundle .release-ok "
