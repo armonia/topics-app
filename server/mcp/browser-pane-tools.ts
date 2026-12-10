@@ -118,7 +118,11 @@ async function tryImportSession(
       args, "POST", `/api/sessions/${encodeURIComponent(args.sessionKey)}/browser/import-chrome`,
       { domains, profile: best.profile, browser: best.browser }, fetchImpl,
     );
-    if (!(typeof result?.imported === "number" && result.imported > 0)) return { loggedIn: false, label: best.label, contextId: pane.contextId, url: pane.url };
+    if (!(typeof result?.imported === "number" && result.imported > 0)) {
+      // Nothing injected: the pane sits on the bare origin, so move it to the real login page.
+      const login = await callOpenBrowserPane(args, { url, name }, fetchImpl);
+      return { loggedIn: false, label: best.label, contextId: login.contextId ?? pane.contextId, url: login.url };
+    }
     const landed = await callOpenBrowserPane(args, { url, name }, fetchImpl);
     return { loggedIn: hasLeftLogin(url, landed.url), label: best.label, contextId: landed.contextId ?? pane.contextId, url: landed.url };
   } catch {
