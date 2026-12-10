@@ -5,6 +5,8 @@
  *          [--lines label=file[::regex]]...
  * `--lines` adds a timestamped text log with no durations (a decision log, a remote-run log):
  * its matching lines are counted, grouped by the regex's first capture group.
+ * `TEST_PLACEMENT_LOGS` (newline-separated `label=file[::regex]` specs) supplies the same logs
+ * by configuration, so a machine's hook and remote-run logs are read without repeating flags.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { countLogLines, parseRunLog, summarizePlacement } from "./test-placement-report-lib";
@@ -14,6 +16,7 @@ const hoursAt = args.indexOf("--hours");
 const hours = hoursAt >= 0 ? Number(args[hoursAt + 1]) : 48;
 const linesSpecs: string[] = [];
 const positional: string[] = [];
+for (const spec of (process.env.TEST_PLACEMENT_LOGS ?? "").split("\n")) if (spec.trim()) linesSpecs.push(spec.trim());
 for (let i = 0; i < args.length; i++) {
   if (args[i] === "--hours") i++;
   else if (args[i] === "--lines") linesSpecs.push(args[++i] ?? "");
