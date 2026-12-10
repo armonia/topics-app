@@ -781,7 +781,16 @@ export function archiveEndedChildChats(now = Date.now()): number {
   if (!d) return 0;
   let archived = 0;
   for (const row of endedNativeChildren(getDatabase())) {
-    const topic = d.getTopicBySessionKey(row.sessionKey!);
+    const sessionKey = row.sessionKey!;
+    // Someone is writing in it (a person on an ended child does not set it
+    // `running`), a turn of ours is open or queued, or a turn started and never
+    // reported: after a restart that last one is the only trace of a turn the
+    // boot's resume may still send, within the 24-hour window (past it a
+    // stopped child's never-reported turn would pin the chat for good).
+    // Any of them, and the chat stays.
+    if (driving.has(row.id) || adopting.has(row.id) || openTurn.has(row.id) || reportChains.has(row.id)) continue;
+    if (d.isBusy(sessionKey) || unreportedTurnWithin(row.id, now)) continue;
+    const topic = d.getTopicBySessionKey(sessionKey);
     if (!topic || topic.archived) continue;
     const endedAt = row.endedAt ? Date.parse(row.endedAt) : NaN;
     const pastWindow = Number.isFinite(endedAt) && now - endedAt > SUBAGENT_RESUME_WINDOW_MS;
@@ -798,6 +807,20 @@ export function archiveEndedChildChats(now = Date.now()): number {
   }
   if (archived) d.log?.(`archived ${archived} chat(s) of ended sub-agents`);
   return archived;
+}
+
+/** A turn the child's chat opened, never reported, started within the resume window. */
+function unreportedTurnWithin(id: string, now: number): boolean {
+  const db = getDatabase();
+  const turn = lastUnreportedTurn(db, id);
+  if (!turn) return false;
+  try {
+    const r = db.query("SELECT started_at FROM subagent_started_turns WHERE subagent_id = ? AND turn_id = ?").get(id, turn) as { started_at: string } | null;
+    const at = r ? Date.parse(r.started_at) : NaN;
+    return !Number.isFinite(at) || now - at <= SUBAGENT_RESUME_WINDOW_MS;
+  } catch {
+    return true; // unknown is not a reason to archive
+  }
 }
 
 /** How often the ended children's chats are swept (`archiveEndedChildChats`). */

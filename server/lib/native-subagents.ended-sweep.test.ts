@@ -13,7 +13,7 @@ import { join, resolve } from "node:path";
 import { closeDatabase, getDatabase, initDatabase } from "../db";
 import type { Topic } from "../types";
 import { archiveEndedChildChats, configureNativeSubagents, _resetNativeSubagents } from "./native-subagents";
-import { insertSubagent, setSubagentState } from "./subagent-store";
+import { insertSubagent, recordTurnStarted, setSubagentState } from "./subagent-store";
 
 let tempRoot = "";
 
@@ -51,12 +51,12 @@ function endedChild(id: string, parent: string, state: "retired" | "stopped" | "
   if (state !== "running") setSubagentState(db, id, state, new Date(NOW - hoursAgo * HOUR).toISOString());
 }
 
-function wire(topics: Topic[]) {
+function wire(topics: Topic[], busy: (sk: string) => boolean = () => false) {
   const byKey = new Map(topics.map((t) => [t.sessionKey, t]));
   const archived: string[] = [];
   configureNativeSubagents({
     route: async () => new Response(null, { status: 200 }),
-    isBusy: () => false,
+    isBusy: busy,
     getTopicBySessionKey: (sk: string) => byKey.get(sk) ?? null,
     saveTopic: () => {},
     loadMessages: () => [],
@@ -98,5 +98,32 @@ describe("ended sub-agents leave the sidebar (SUBAGENT-32)", () => {
     wire([topic("topic:parent"), topic("topic:old")]);
     expect(archiveEndedChildChats(NOW)).toBe(1);
     expect(archiveEndedChildChats(NOW)).toBe(0);
+  });
+
+  test("a chat someone is writing in is left alone, past the window or under an archived parent", () => {
+    endedChild("old-busy", "topic:parent", "retired", 30);
+    endedChild("orphan-busy", "topic:gone", "retired", 1);
+    const archived = wire(
+      [topic("topic:parent"), topic("topic:gone", true), topic("topic:old-busy"), topic("topic:orphan-busy")],
+      () => true,
+    );
+    expect(archiveEndedChildChats(NOW)).toBe(0);
+    expect(archived).toEqual([]);
+  });
+
+  test("after a restart, a turn started and never reported keeps the chat: the resume may still send it", () => {
+    endedChild("cut", "topic:gone", "retired", 30);
+    recordTurnStarted(getDatabase(), "cut", "turn-cut", new Date(NOW - HOUR).toISOString());
+    const archived = wire([topic("topic:gone", true), topic("topic:cut")]);
+    expect(archiveEndedChildChats(NOW)).toBe(0);
+    expect(archived).toEqual([]);
+  });
+
+  test("a turn never reported that started more than a day ago does not pin the chat for good", () => {
+    endedChild("stale-cut", "topic:parent", "stopped", 30);
+    recordTurnStarted(getDatabase(), "stale-cut", "turn-old", new Date(NOW - 31 * HOUR).toISOString());
+    const archived = wire([topic("topic:parent"), topic("topic:stale-cut")]);
+    expect(archiveEndedChildChats(NOW)).toBe(1);
+    expect(archived).toEqual(["topic:stale-cut"]);
   });
 });

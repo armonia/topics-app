@@ -1005,7 +1005,7 @@ A command an agent runs, through the native `bash` tool or `run_command`, SHALL 
 
 ### Requirement: SUBAGENT-32 — The chat of an ended sub-agent leaves the sidebar on its own
 
-A native child whose row is no longer `running` (`retired`, `stopped`, `lost`) SHALL have its chat archived, through the same door as every archive, as soon as its parent's chat is archived, or once it ended more than 24 hours ago (the resume window of SUBAGENT-14), whatever way its last turn ended and whether or not a person engaged with it. The sweep SHALL run once after the boot's adoption of the surviving children and then every hour, so a restart loses none. A `running` child SHALL never be archived by it. Archiving is reversible: `send_to_agent` within the window and the unarchive bring the chat back.
+A native child whose row is no longer `running` (`retired`, `stopped`, `lost`) SHALL have its chat archived, through the same door as every archive, as soon as its parent's chat is archived, or once it ended more than 24 hours ago (the resume window of SUBAGENT-14), whatever way its last turn ended and whether or not a person engaged with it. The sweep SHALL run once after the boot's adoption of the surviving children and then every hour, so a restart loses none. A `running` child SHALL never be archived by it, nor a chat with a turn open, being driven or reported, or someone writing in it, nor one whose last turn started within the 24 hours and was never reported (after a restart, the boot's resume may still send it). Archiving is reversible: `send_to_agent` within the window and the unarchive bring the chat back.
 
 #### Scenario: A failed child stays a day, then leaves
 - **GIVEN** a native child whose last turn failed, its parent's chat still open
@@ -1016,6 +1016,11 @@ A native child whose row is no longer `running` (`retired`, `stopped`, `lost`) S
 - **GIVEN** an ended native child whose parent's chat is archived
 - **WHEN** the sweep runs
 - **THEN** the child's chat is archived, instead of showing as a loose top-level row
+
+#### Scenario: Someone is writing in an ended child
+- **GIVEN** a native child retired 30 hours ago whose chat has a turn running
+- **WHEN** the sweep runs
+- **THEN** its chat is left as it is
 
 #### Scenario: A running child under an archived parent
 - **GIVEN** a `running` native child whose parent's chat is archived
