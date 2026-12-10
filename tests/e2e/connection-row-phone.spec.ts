@@ -5,7 +5,9 @@
  * different layouts («connessione persa», «server irraggiungibile», the step
  * bar) and the band jumped at each one. This walks every phase a real outage
  * passes through, with the socket routed by hand, and measures the pill at
- * each: the height must be the same number every time.
+ * each: the height must be the same number every time, and the pill never
+ * covers the bottom bar (mobile-chrome-bar). The last phase is cachedData:
+ * the socket is up but the topics read fails.
  *
  * @covers CONNECTION-PROGRESS-01
  */
@@ -20,7 +22,7 @@ const PHONE = { width: 402, height: 874 };
 test.use({ viewport: PHONE, hasTouch: true, isMobile: true, video: videoAt("on", PHONE) });
 
 test("una caduta e il ritorno restano una riga sola, alta uguale in ogni fase", async ({ page }, testInfo) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   let blocked = false;
   let holdResync = false;
   let live: WebSocketRoute | null = null;
@@ -46,7 +48,15 @@ test("una caduta e il ritorno restano una riga sola, alta uguale in ogni fase", 
   const capture = async (phase: string, label = phase) => {
     await expect(row).toHaveAttribute("data-phase", phase, { timeout: 20_000 });
     await page.waitForTimeout(250); // let the cross-fade settle before the shot
-    heights[label] = (await row.boundingBox())!.height;
+    const box = (await row.boundingBox())!;
+    heights[label] = box.height;
+    // The pill and the bottom bar share the foot of the phone: they must stack, never overlap.
+    const bar = await page.getByTestId("mobile-chrome-bar").boundingBox();
+    if (bar) {
+      const overlapX = Math.min(box.x + box.width, bar.x + bar.width) - Math.max(box.x, bar.x);
+      const overlapY = Math.min(box.y + box.height, bar.y + bar.height) - Math.max(box.y, bar.y);
+      expect(overlapX > 0.5 && overlapY > 0.5, `${label}: row ${JSON.stringify(box)} overlaps the bottom bar ${JSON.stringify(bar)}`).toBe(false);
+    }
     await page.screenshot({ path: testInfo.outputPath(`phase-${label}.png`) });
   };
 
@@ -86,6 +96,14 @@ test("una caduta e il ritorno restano una riga sola, alta uguale in ogni fase", 
   blocked = false;
   await row.getByRole("button").click();
   await expect(row).toHaveCount(0, { timeout: 20_000 });
+
+  // 5) Socket up, data down: the reconnect's topics read is refused, the pill says cached data.
+  const topicsRead = /\/api\/topics(\?|$)/;
+  await page.route(topicsRead, (r) => r.fulfill({ status: 500, body: "{}" }));
+  live!.close();
+  await capture("cachedData");
+  await page.unroute(topicsRead);
+  await expect(row).toHaveCount(0, { timeout: 60_000 });
 
   const values = Object.values(heights);
   testInfo.annotations.push({ type: "heights", description: JSON.stringify(heights) });
