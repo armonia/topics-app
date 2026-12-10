@@ -9,7 +9,7 @@
  *       { "event": "task-deliver", "cmd": "bun run typecheck" }
  *     ] }
  *
- * The vocabulary is CLOSED (HOOKS-01): five events, and an entry on any other
+ * The vocabulary is CLOSED (HOOKS-01): seven events, and an entry on any other
  * name is dropped with a warning that names it, the way the control-tool
  * vocabulary drops what it does not know. The command gets the payload as
  * JSON on stdin with the field names of the incoming Claude Code hooks
@@ -56,6 +56,15 @@
  * of spawning Chrome on the Mac; the preload path lives in the guard alone.
  * The verdict of `decide` is taken on the original input.
  *
+ * `post-tool` AND `session-start` CAN ADD CONTEXT, like Claude Code's PostToolUse
+ * and SessionStart. A command that exits 0 and prints exactly one JSON object
+ * with `hookSpecificOutput.additionalContext` (a non-empty string) hands that
+ * text to the model: appended to the tool result for `post-tool`, to the first
+ * message of a new session for `session-start`. Neither event can veto: a
+ * non-zero exit only leaves a warning. `tool` filters `post-tool` too, and may
+ * list several names joined by `|`. Both are off until a hook is declared
+ * (HOOKS-06); the reference scripts live in `scripts/hooks/`.
+ *
  * THE CEILING ANSWERS BY ITSELF. After `timeoutMs` the whole process tree is
  * killed, and the answer goes out after a short grace EVEN IF no exit event
  * ever arrives. Killing is a request: a command that ignores SIGTERM, or a
@@ -70,14 +79,14 @@ import { join } from "node:path";
 import { killProcessTree } from "../lib/process-tree";
 import { topicsHome } from "./daemon-state";
 
-export const HOOK_EVENTS = ["pre-tool", "turn-end", "task-deliver", "worktree-create", "node-run"] as const;
+export const HOOK_EVENTS = ["pre-tool", "post-tool", "session-start", "turn-end", "task-deliver", "worktree-create", "node-run"] as const;
 export type HookEvent = (typeof HOOK_EVENTS)[number];
 
 export interface HookEntry {
   event: HookEvent;
   cmd: string;
   timeoutMs?: number;
-  /** `pre-tool` only: run for this tool name alone. */
+  /** `pre-tool` and `post-tool` only: run for these tool names alone (joined by `|`). */
   tool?: string;
 }
 
@@ -101,7 +110,7 @@ export interface LifecycleHookPayload {
  * next turn (see the header). Absent everywhere else.
  */
 export type HookOutcome =
-  | { ok: true; continueWith?: string; updatedInput?: Record<string, unknown> }
+  | { ok: true; continueWith?: string; updatedInput?: Record<string, unknown>; additionalContext?: string }
   | { ok: false; reason: string };
 
 /** Stdout as exactly one JSON object, or undefined. */
@@ -119,6 +128,18 @@ export function updatedInputFromStdout(stdout: string): Record<string, unknown> 
   const input = (parsed as { hookSpecificOutput?: { updatedInput?: unknown } } | null)?.hookSpecificOutput?.updatedInput;
   if (!input || typeof input !== "object" || Array.isArray(input)) return undefined;
   return input as Record<string, unknown>;
+}
+
+/** The context a `post-tool` or `session-start` hook printed (Claude Code's shape), or undefined. */
+export function additionalContextFromStdout(stdout: string): string | undefined {
+  const parsed = stdoutObject(stdout);
+  const text = (parsed as { hookSpecificOutput?: { additionalContext?: unknown } } | undefined)?.hookSpecificOutput?.additionalContext;
+  return typeof text === "string" && text.trim() !== "" ? text.trim() : undefined;
+}
+
+/** Does this hook's `tool` filter (names joined by `|`) cover `toolName`? */
+function toolMatches(filter: string | undefined, toolName: string | undefined): boolean {
+  return !filter || filter.split("|").includes(toolName ?? "");
 }
 
 /**
@@ -215,11 +236,11 @@ export function parseHooksConfig(raw: string | null | undefined): { hooks: HookE
     if (e.timeoutMs !== undefined && (typeof e.timeoutMs !== "number" || !Number.isFinite(e.timeoutMs) || e.timeoutMs <= 0)) {
       warnings.push(`hooks[${i}] (${e.event}) has a "timeoutMs" that is not a positive number; the default applies`);
     }
-    if (e.tool !== undefined && (e.event !== "pre-tool" || typeof e.tool !== "string")) {
-      warnings.push(`hooks[${i}] (${e.event}) declares "tool", which only a pre-tool hook may use as a string; ignored`);
+    if (e.tool !== undefined && ((e.event !== "pre-tool" && e.event !== "post-tool") || typeof e.tool !== "string")) {
+      warnings.push(`hooks[${i}] (${e.event}) declares "tool", which only a pre-tool or post-tool hook may use as a string; ignored`);
     }
     const entry: HookEntry = { event: e.event, cmd: e.cmd, timeoutMs: clampTimeout(e.timeoutMs as number | undefined, e.event) };
-    if (e.event === "pre-tool" && typeof e.tool === "string" && e.tool) entry.tool = e.tool;
+    if ((e.event === "pre-tool" || e.event === "post-tool") && typeof e.tool === "string" && e.tool) entry.tool = e.tool;
     hooks.push(entry);
   });
   return { hooks, warnings };
@@ -232,6 +253,8 @@ export interface LifecycleHooksOptions {
   file: string | (() => string);
   spawn?: HookSpawn;
   log?: (message: string) => void;
+  /** One line per executed hook (proof that it fired). Default: console.info. */
+  trace?: (message: string) => void;
 }
 
 /**
@@ -304,7 +327,13 @@ export function runHookCommand(
         // stdout stays what it always was, noise.
         const continueWith = entry.event === "turn-end" ? continuationFromStdout(outText) : undefined;
         const updatedInput = entry.event === "pre-tool" ? updatedInputFromStdout(outText) : undefined;
-        finish(continueWith ? { ok: true, continueWith } : updatedInput ? { ok: true, updatedInput } : { ok: true });
+        const additionalContext = entry.event === "post-tool" || entry.event === "session-start" ? additionalContextFromStdout(outText) : undefined;
+        finish(continueWith ? { ok: true, continueWith } : updatedInput ? { ok: true, updatedInput } : additionalContext ? { ok: true, additionalContext } : { ok: true });
+        return;
+      }
+      // These two only inform: a failing one is a warning, never a veto.
+      if (entry.event === "post-tool" || entry.event === "session-start") {
+        proceedWithWarning(`exited ${exitCode === null ? "by signal" : exitCode}: ${(errText.trim() || outText.trim()).slice(0, 200)}`);
         return;
       }
       const reason = errText.trim() || outText.trim() || `${label} exited ${exitCode === null ? "by signal" : exitCode} with no message`;
@@ -332,6 +361,7 @@ export function runHookCommand(
 export function createLifecycleHooks(opts: LifecycleHooksOptions): LifecycleHookRunner {
   const log = opts.log ?? ((m: string) => console.warn(m));
   const spawn = opts.spawn ?? nodeSpawn;
+  const trace = opts.trace ?? ((m: string) => console.info(m));
   // "One warning", not one per event: the same broken file would otherwise
   // write the same line on every tool call. The set empties when the file
   // reads clean again, so a fixed-then-broken file warns again.
@@ -362,11 +392,15 @@ export function createLifecycleHooks(opts: LifecycleHooksOptions): LifecycleHook
 
   return {
     async run(event, payload) {
-      const hooks = load().filter((h) => h.event === event && (!h.tool || h.tool === payload.tool_name));
+      const hooks = load().filter((h) => h.event === event && toolMatches(h.tool, payload.tool_name));
       let current = payload;
       let updatedInput: Record<string, unknown> | undefined;
+      const contexts: string[] = [];
       for (const h of hooks) {
+        const startedAt = Date.now();
         const outcome = await runHookCommand(h, current, { spawn, log });
+        // One line per executed hook: without it nothing proves a hook fired.
+        trace(`[lifecycle-hooks] ran ${h.event} \`${h.cmd}\`${payload.tool_name ? ` tool=${payload.tool_name}` : ""} ok=${outcome.ok} context=${outcome.ok && outcome.additionalContext ? "yes" : "no"} ${Date.now() - startedAt}ms`);
         // A refusal stops the chain, and so does the first `turn-end` that
         // asks to continue: two continuations for one turn would be two turns.
         if (!outcome.ok || outcome.continueWith) return outcome;
@@ -374,8 +408,10 @@ export function createLifecycleHooks(opts: LifecycleHooksOptions): LifecycleHook
           updatedInput = outcome.updatedInput;
           current = { ...current, tool_input: updatedInput };
         }
+        if (outcome.additionalContext) contexts.push(outcome.additionalContext);
       }
-      return updatedInput ? { ok: true, updatedInput } : { ok: true };
+      const additionalContext = contexts.length > 0 ? contexts.join("\n") : undefined;
+      return updatedInput ? { ok: true, updatedInput } : additionalContext ? { ok: true, additionalContext } : { ok: true };
     },
     declares(event) {
       return load().some((h) => h.event === event);

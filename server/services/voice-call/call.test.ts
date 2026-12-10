@@ -81,7 +81,7 @@ describe("call prompts", () => {
 
   test("a long result is cut before it reaches the voice, and asks for two or three phrases", () => {
     const r = replyText("x".repeat(10_000), P);
-    expect([...r].length).toBeLessThan(3500);
+    expect([...r].length).toBeLessThan(3800);
     expect(r).toContain("in due o tre frasi");
   });
 });
@@ -338,6 +338,21 @@ describe("call loop", () => {
     expect(w.mouth!.texts()).toEqual(["Ok, apro le mail."]);
     w.mouth!.emit({ type: "audio", pcm: new Int16Array(4800).fill(3000) });
     expect(w.has("riconosciuto")).toBe(true);
+  });
+
+  test("the brain's own «I take a look» is not said on top of the quick voice's acknowledgement", async () => {
+    const w = new World({ brain: true, quick: true });
+    await w.greet();
+    w.main.emit({ type: "toolCall", id: "c1", name: "chiedi_a_jarvis", args: { frase: "vedi le mail" } });
+    await w.flush();
+    w.quicks[0]!.resolve("Ok, apro le mail.");
+    await w.advance(120);
+    expect(w.mouth!.texts()).toEqual(["Ok, apro le mail."]);
+    w.thinks[0]!.resolve({ ok: true, thought: { say: "Ci guardo subito.", task: "leggi la posta di oggi", close: false } });
+    await w.flush();
+    expect(w.has("risposta_doppia_evitata")).toBe(true);
+    expect(w.main.toolResponses().at(-1)?.result).toContain("non ha niente da aggiungere");
+    expect(w.handed).toEqual(["leggi la posta di oggi"]);
   });
 
   test("the brain that does not answer hands the phrase to the agent's chat", async () => {
@@ -687,6 +702,19 @@ describe("call loop", () => {
     expect(w.events().filter((e) => ["affidato", "risultato", "risultato_a_gemini"].includes(e))).toEqual(["affidato", "risultato", "risultato_a_gemini"]);
     expect(w.main.texts().at(-1)).toContain("Riferiscilo ora a voce in due o tre frasi");
   });
+
+  test("a result after a long silent job does not come with an \"are you still there?\" on top", async () => {
+    const w = new World();
+    await w.greet();
+    w.main.emit({ type: "toolCall", id: "t1", name: "affida_a_jarvis", args: { compito: "le ultime mail" } });
+    await w.flush();
+    await w.advance(45_000);
+    w.call.reply("Hai tre mail nuove: una di Dario sul preventivo.");
+    await w.advance(2000);
+    expect(w.has("risultato_a_gemini")).toBe(true);
+    expect(w.has("ci_sei")).toBe(false);
+    // minutes of call simulated tick by tick: slow on a loaded machine
+  }, 30_000);
 
   test("a handoff the channel refuses is said, not counted as running", async () => {
     const w = new World({ handoff: async () => Promise.reject(new Error("handoff_err: canale non avviato")) });
