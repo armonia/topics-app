@@ -16,6 +16,7 @@
 import { unlinkSync } from "node:fs";
 import { progressPrompt, type Thought } from "./brain";
 import { ASK_TOOL, addUsage, usageUsd, type GeminiEvent } from "./gemini";
+import { amountsInWords } from "./grounding";
 import { joinSamples } from "./audio/pcm";
 import { clampSpeed, echoOf, heardWrong } from "./audio/natural";
 import { asksToLeave, namesAssistant, repeatedQuestion } from "./prompts";
@@ -434,13 +435,23 @@ export class Call extends CallAudio {
         this.ackSaid?.round === round && t.say !== "" && (echoOf(this.ackSaid.line, t.say) || (t.task !== "" && t.say.split(/\s+/).filter(Boolean).length <= 6));
       if (doubled) this.deps.log("risposta_doppia_evitata", { voce_veloce: this.ackSaid?.line, di: t.say });
       const say = doubled ? "" : t.say;
-      const answer = (): void => {
-        if (say) this.answerDue = this.deps.now();
+      const speak = (line: string): void => {
+        if (line) this.answerDue = this.deps.now();
         this.toolResponse(
           id,
           name,
-          say ? `${this.persona.assistant} risponde: «${say}». Dillo adesso così, con naturalezza, senza aggiungere altro.` : `${this.persona.assistant} non ha niente da aggiungere: non dire niente.`,
+          line ? `${this.persona.assistant} risponde: «${line}». Dillo adesso così, con naturalezza, senza aggiungere altro.` : `${this.persona.assistant} non ha niente da aggiungere: non dire niente.`,
         );
+      };
+      const answer = (): void => {
+        const ground = this.deps.ground;
+        // a phrase about a result goes past the grounding check before the voice has it
+        if (!ground || !say || this.resultTexts.length === 0) return speak(say);
+        void ground(say, this.resultTexts.join("\n---\n"), this.waitingJobs > 0).then((g) => {
+          if (this.ended) return;
+          this.deps.log("fondatezza", { ms: g.ms, controllato: g.checked, cambiata: g.changed, prima: g.changed ? say : undefined, dopo: g.changed ? g.say : undefined });
+          speak(g.say);
+        });
       };
       // the close is decided now; the tool answer waits for the handoff, as the Rust one did synchronously
       if (t.close) {
@@ -560,7 +571,9 @@ export class Call extends CallAudio {
     if (this.ended) return;
     this.waitingJobs = Math.max(0, this.waitingJobs - 1);
     this.deps.log("risultato", { testo: [...t].slice(0, 300).join("") });
-    this.dialog.push(`[Risultato di un lavoro affidato a ${this.persona.assistant}]`, [...t].slice(0, 1500).join(""));
+    // the amounts reach the brain already in words: it copies them, it cannot garble digits
+    this.dialog.push(`[Risultato di un lavoro affidato a ${this.persona.assistant}]`, amountsInWords([...t].slice(0, 1500).join("")));
+    this.resultTexts.push(amountsInWords(t));
     this.replies.push(t);
     this.replyAt.push(this.deps.now());
     this.replySince ??= this.deps.now();

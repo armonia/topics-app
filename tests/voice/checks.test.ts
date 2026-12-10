@@ -3,7 +3,7 @@
  * @covers CALL-04
  */
 import { describe, expect, test } from "bun:test";
-import { addedWords, contradiction, repeatedChunk, thoughtLeak } from "./checks";
+import { addedWords, contradiction, repeatedChunk, thoughtLeak, ungroundedFacts } from "./checks";
 
 describe("bench checks on the spoken words", () => {
   test("a thought tag or English is a leak", () => {
@@ -24,5 +24,12 @@ describe("bench checks on the spoken words", () => {
     expect(contradiction(["Mi scuso, non lo so.", "Me l'ha riportato il controllo che ho appena fatto."])).not.toEqual([]);
     expect(contradiction(["Bene, lo leggo subito.", "Scusa, non ho capito bene. Me lo ripeti?"])).not.toEqual([]);
     expect(contradiction(["Un attimo.", "Ho controllato: tutto a posto."])).toEqual([]);
+  });
+  test("amounts, payment states and who does what absent from the result", () => {
+    const result = "Fattura da 1.240 euro. Ho già risposto al fornitore.";
+    expect(ungroundedFacts("La fattura è di mille euro.", result)).not.toEqual([]);
+    expect(ungroundedFacts("La fattura è già pagata.", result)).not.toEqual([]);
+    expect(ungroundedFacts("Ci sto già lavorando io.", result)).not.toEqual([]);
+    expect(ungroundedFacts("La fattura è di milleduecentoquaranta euro e hai già risposto.", result)).toEqual([]);
   });
 });

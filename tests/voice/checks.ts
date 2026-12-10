@@ -63,3 +63,5 @@ export function contradiction(spoken: string[]): string[] {
   if (negativeAt >= 0 && positiveAt >= 0 && negativeAt !== positiveAt) return [`voce rapida e risposta in contraddizione: «${all[Math.min(negativeAt, positiveAt)]}» poi «${all[Math.max(negativeAt, positiveAt)]}»`];
   return [];
 }
+
+export { ungroundedFacts } from "../../server/services/voice-call/grounding";

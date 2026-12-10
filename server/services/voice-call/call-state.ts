@@ -171,6 +171,8 @@ export abstract class CallState {
   protected answerDoneAt: number;
   // the results of handed-off jobs wait for a moment of silence: a text sent to Gemini while the assistant talks cuts it mid-phrase
   protected replies: string[] = [];
+  /** every result of this call, amounts in words: what the grounding check holds the brain's phrase against */
+  protected resultTexts: string[] = [];
   // when each queued result arrived, and when the brain's question was built: a
   // result already in its dialog is told by the brain, not a second time by Gemini (14/11)
   protected replyAt: number[] = [];

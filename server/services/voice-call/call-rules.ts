@@ -110,6 +110,8 @@ export interface CallDeps {
   /** one line of the quick voice; null = no quick voice (no Groq key) */
   quick: ((prompt: [string, string]) => Promise<string | null>) | null;
   /** the brain; null = Gemini thinks alone */
+  /** The grounding check of a phrase about a result: the phrase the voice may say (the same one when all is supported). Absent = no check. */
+  ground?: ((said: string, sources: string, working: boolean) => Promise<{ say: string; changed: boolean; ms: number; checked: boolean }>) | null;
   think: ((system: string, user: string) => Promise<{ ok: true; thought: Thought } | { ok: false; error: string }>) | null;
   /** passes a task to the agent (a message of the owner in their chat); rejects = it did not leave */
   handoff(task: string): Promise<void>;
