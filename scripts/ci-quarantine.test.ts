@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { alarms, emptyState, parseState, MAX_AGE_DAYS, MAX_ENTRIES, RELEASE_AFTER_GREENS, type State } from "../shared/ci-quarantine.ts";
 import { applyEvents, judgeReds } from "./ci-quarantine-rules.ts";
+import { gitEnv } from "../tests/setup/bun-test-preload";
 
 const REPO = resolve(import.meta.dir, "..");
 const ctx = (onMain = true, now = new Date("2026-12-10T10:00:00Z")) => ({ sha: "abc", run: "https://x/runs/1", now, onMain });
@@ -152,11 +153,11 @@ describe("the board's cards (server/services/main-ci-watch.ts)", () => {
 /** A non-test gate (a new advisory last night): red only when the diff reaches what it measures. */
 describe("gate: a red the diff does not reach", () => {
   const repo = mkdtempSync(join(tmpdir(), "quarantine-gate-"));
-  const git = (...a: string[]) => Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: repo });
+  const git = (...a: string[]) => Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: repo, env: gitEnv() });
   git("init", "-q");
   writeFileSync(join(repo, "package.json"), "{}");
   git("add", "."); git("commit", "-qm", "a");
-  const gate = (events: string) => Bun.spawnSync(["bun", "run", join(REPO, "scripts/ci-quarantine.ts"), "gate", "deps", "--base", "HEAD^1", "--reached", "(^|/)package\\.json$", "--", "sh", "-c", "echo new advisory; exit 1"], { cwd: repo, env: { ...process.env, TOPICS_QUARANTINE_EVENTS_OUT: events } });
+  const gate = (events: string) => Bun.spawnSync(["bun", "run", join(REPO, "scripts/ci-quarantine.ts"), "gate", "deps", "--base", "HEAD^1", "--reached", "(^|/)package\\.json$", "--", "sh", "-c", "echo new advisory; exit 1"], { cwd: repo, env: gitEnv({ TOPICS_QUARANTINE_EVENTS_OUT: events }) });
 
   test("diff elsewhere: green, recorded for quarantine; diff on the lockfile: red", () => {
     writeFileSync(join(repo, "ui.css"), "a{}");

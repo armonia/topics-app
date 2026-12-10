@@ -3,7 +3,13 @@
  * (scripts/ci-quarantine.ts) need and the server never calls. Kept out of shared/ so production
  * ships only the rules the board reads.
  */
-import { RELEASE_AFTER_GREENS, type Cause, type Event, type State } from "../shared/ci-quarantine.ts";
+import { RELEASE_AFTER_GREENS, type Cause, type State } from "../shared/ci-quarantine.ts";
+
+/** What one run saw about one id. `pass`/`fail` are about ids already quarantined. */
+export type Event =
+  | { id: string; kind: "quarantine"; cause: Cause; log: string }
+  | { id: string; kind: "pass" }
+  | { id: string; kind: "fail"; log: string };
 
 /** Where the runner finds the state and where it writes what it saw (set by ci.yml). */
 export const QUARANTINE_FILE_ENV = "TOPICS_QUARANTINE_FILE";
