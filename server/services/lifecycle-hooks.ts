@@ -400,7 +400,7 @@ export function createLifecycleHooks(opts: LifecycleHooksOptions): LifecycleHook
         const startedAt = Date.now();
         const outcome = await runHookCommand(h, current, { spawn, log });
         // One line per executed hook: without it nothing proves a hook fired.
-        trace(`[lifecycle-hooks] ran ${h.event} \`${h.cmd}\`${payload.tool_name ? ` tool=${payload.tool_name}` : ""} ok=${outcome.ok} context=${outcome.additionalContext ? "yes" : "no"} ${Date.now() - startedAt}ms`);
+        trace(`[lifecycle-hooks] ran ${h.event} \`${h.cmd}\`${payload.tool_name ? ` tool=${payload.tool_name}` : ""} ok=${outcome.ok} context=${outcome.ok && outcome.additionalContext ? "yes" : "no"} ${Date.now() - startedAt}ms`);
         // A refusal stops the chain, and so does the first `turn-end` that
         // asks to continue: two continuations for one turn would be two turns.
         if (!outcome.ok || outcome.continueWith) return outcome;
