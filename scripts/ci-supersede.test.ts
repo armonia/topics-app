@@ -6,7 +6,10 @@
  * @covers GATE-22
  */
 import { describe, expect, it } from "bun:test";
-import { inheritTargets, isSkipCi, measuredTip, supersededBy, type Commit } from "./ci-supersede.ts";
+import { readFileSync } from "node:fs";
+import { decide } from "./release-gate.ts";
+import { previousPushIsGreen } from "./ci-changes.ts";
+import { inheritTargets, isSkipCi, main, measuredTip, runVerdict, supersededBy, type Commit, type Fetcher } from "./ci-supersede.ts";
 
 const sha = (n: number) => String(n).padStart(40, "0");
 /** First-parent chain, tip first: commit n has parent n-1. */
@@ -61,4 +64,147 @@ describe("who inherits the verdict of a full run", () => {
     const marks: Record<string, string> = { [sha(3)]: sha(7) };
     expect(inheritTargets(sha(6), chain(7), (s) => marks[s] ?? null)).toEqual([]);
   });
+});
+
+/** A GitHub API in memory: main's commits, commit statuses (newest first), push runs and their jobs. */
+function fakeGithub(commits: Commit[]) {
+  const statuses = new Map<string, { context: string; state: string; description: string }[]>();
+  const runs = new Map<string, { id: number; status: string; conclusion: string | null; event: string; head_branch: string }>();
+  const jobs = new Map<number, { name: string; status: string }[]>();
+  const fetcher: Fetcher = async (url, init) => {
+    const json = (body: unknown) => ({ ok: true, json: async () => body });
+    let m: RegExpExecArray | null;
+    if (init.method === "POST" && (m = /\/statuses\/([0-9a-f]{40})$/.exec(url))) {
+      const b = JSON.parse(init.body ?? "{}") as { context: string; state: string; description: string };
+      statuses.set(m[1]!, [b, ...(statuses.get(m[1]!) ?? [])]);
+      return json({});
+    }
+    if (url.includes("/commits?sha=main")) return json(commits.map((c) => ({ sha: c.sha, commit: { message: c.message }, parents: c.parent ? [{ sha: c.parent }] : [] })));
+    if ((m = /\/commits\/([0-9a-f]{40})\/statuses/.exec(url))) return json(statuses.get(m[1]!) ?? []);
+    if ((m = /head_sha=([0-9a-f]{40})/.exec(url))) {
+      const r = runs.get(m[1]!);
+      return json({ workflow_runs: r ? [r] : [] });
+    }
+    if ((m = /\/runs\/(\d+)\/jobs/.exec(url))) return json({ jobs: jobs.get(Number(m[1])) ?? [] });
+    return { ok: false, json: async () => ({}) };
+  };
+  const status = (s: string) => statuses.get(s)?.[0];
+  return { fetcher, statuses, runs, jobs, status };
+}
+
+const quiet = async () => {};
+const env = (fn: () => Promise<unknown>) => async () => {
+  const keep = { repo: process.env.GITHUB_REPOSITORY, token: process.env.GITHUB_TOKEN, out: process.env.GITHUB_OUTPUT };
+  process.env.GITHUB_REPOSITORY = "o/r";
+  process.env.GITHUB_TOKEN = "t";
+  delete process.env.GITHUB_OUTPUT;
+  try {
+    await fn();
+  } finally {
+    process.env.GITHUB_REPOSITORY = keep.repo;
+    process.env.GITHUB_TOKEN = keep.token;
+    if (keep.out !== undefined) process.env.GITHUB_OUTPUT = keep.out;
+  }
+};
+const fullGreen = { changes: { result: "success", outputs: { tauri: "true", process_groups: "true" } }, check: { result: "success" }, "prepare-e2e": { result: "success" }, e2e: { result: "success" }, "process-groups": { result: "success" }, tauri: { result: "success" } };
+
+describe("an inherited green is not a tested green", () => {
+  it(
+    "C2 broken and fixed by C3: C2 inherits a non-blocking green that no reader takes as tested",
+    env(async () => {
+      const gh = fakeGithub(chain(3));
+      // C2's run started after C3 landed: superseded, marked, then cancelled by its own job.
+      await main(["check", "--sha", sha(2), "--url", "u"], gh.fetcher, quiet);
+      expect(gh.status(sha(2))?.state).toBe("pending");
+      gh.runs.set(sha(2), { id: 2, status: "completed", conclusion: "cancelled", event: "push", head_branch: "main" });
+      // C3 runs in full, green, and writes its verdict on C2.
+      await main(["inherit", "--sha", sha(3), "--needs", JSON.stringify(fullGreen), "--url", "u"], gh.fetcher, quiet);
+      expect(gh.status(sha(2))?.state).toBe("success");
+      expect(gh.status(sha(2))?.description).toStartWith("untested, non-blocking");
+
+      // Every reader of "is C2 green": none says yes.
+      expect(await previousPushIsGreen("o/r", sha(2), "t", gh.fetcher)).toBe(false);
+      const gate = decide({ tipSha: sha(2), tipMessage: "feat: 2", measuredSha: sha(2), changedSinceMeasured: [], branch: "main", run: { status: "completed", conclusion: "cancelled", head_sha: sha(2), head_branch: "main" } });
+      expect(gate.publish).toBe(false);
+    }),
+  );
+
+  it("the superseded run cancels itself, so its conclusion is never success", () => {
+    const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+    const step = yml.slice(yml.indexOf("- name: Cancel this superseded run"), yml.indexOf("- name: Decide which heavy jobs"));
+    expect(step).toContain("steps.supersede.outputs.superseded == 'true'");
+    expect(step).toContain('gh run cancel "$GITHUB_RUN_ID"');
+    expect(step).toContain("exit 1"); // a cancel that did not land is red, never green
+  });
+
+  it("a red tip hands its failure down, the bisect starts there", async () => {
+    expect(runVerdict({ ...fullGreen, e2e: { result: "failure" } })).toBe("failure");
+  });
+});
+
+describe("a skip is green only when changes turned the job off", () => {
+  it("tauri and process-groups skipped on purpose: green", () => {
+    const off = { ...fullGreen, changes: { result: "success", outputs: { tauri: "false", process_groups: "false" } }, tauri: { result: "skipped" }, "process-groups": { result: "skipped" } };
+    expect(runVerdict(off)).toBe("success");
+  });
+
+  it("a job skipped because a need upstream failed or was cancelled: red", () => {
+    expect(runVerdict({ ...fullGreen, tauri: { result: "skipped" } })).toBe("failure");
+    expect(runVerdict({ ...fullGreen, e2e: { result: "skipped" } })).toBe("failure");
+    expect(runVerdict({ ...fullGreen, check: { result: "skipped" } })).toBe("failure");
+    expect(runVerdict({ ...fullGreen, "prepare-e2e": { result: "cancelled" } })).toBe("failure");
+    expect(runVerdict({})).toBe("failure");
+  });
+});
+
+describe("a commit marked after its tip already judged does not stay pending", () => {
+  it(
+    "the tip's run is over: the commit inherits at once",
+    env(async () => {
+      const gh = fakeGithub(chain(3));
+      gh.runs.set(sha(3), { id: 3, status: "completed", conclusion: "failure", event: "push", head_branch: "main" });
+      await main(["check", "--sha", sha(2), "--url", "u"], gh.fetcher, quiet);
+      expect(gh.status(sha(2))?.state).toBe("failure");
+    }),
+  );
+
+  it(
+    "the tip's inherit job already started: waits for the run, then inherits",
+    env(async () => {
+      const gh = fakeGithub(chain(3));
+      gh.runs.set(sha(3), { id: 3, status: "in_progress", conclusion: null, event: "push", head_branch: "main" });
+      gh.jobs.set(3, [{ name: "inherited verdict", status: "in_progress" }]);
+      const sleep = async () => {
+        gh.runs.set(sha(3), { id: 3, status: "completed", conclusion: "success", event: "push", head_branch: "main" });
+      };
+      await main(["check", "--sha", sha(2), "--url", "u"], gh.fetcher, sleep);
+      expect(gh.status(sha(2))?.state).toBe("success");
+      expect(gh.status(sha(2))?.description).toStartWith("untested");
+    }),
+  );
+
+  it(
+    "the tip's inherit job is still queued: the mark stays, the tip will carry it",
+    env(async () => {
+      const gh = fakeGithub(chain(3));
+      gh.runs.set(sha(3), { id: 3, status: "in_progress", conclusion: null, event: "push", head_branch: "main" });
+      gh.jobs.set(3, [{ name: "inherited verdict", status: "queued" }]);
+      await main(["check", "--sha", sha(2), "--url", "u"], gh.fetcher, quiet);
+      expect(gh.status(sha(2))?.state).toBe("pending");
+    }),
+  );
+
+  it(
+    "the tip was itself superseded and already judged: the verdict follows the chain",
+    env(async () => {
+      // 2 sees 4 as the tip; 4 was superseded by 5, whose run is over and green.
+      const commits = chain(5);
+      const gh = fakeGithub(commits.slice(1)); // main as 2 saw it: tip 4
+      gh.statuses.set(sha(4), [{ context: "ci/superseded", state: "pending", description: `superseded by ${sha(5)}: its run carries this verdict` }]);
+      gh.runs.set(sha(5), { id: 5, status: "completed", conclusion: "success", event: "push", head_branch: "main" });
+      await main(["check", "--sha", sha(2), "--url", "u"], gh.fetcher, quiet);
+      expect(gh.status(sha(2))?.state).toBe("success");
+      expect(gh.status(sha(2))?.description).toContain(sha(5).slice(0, 9));
+    }),
+  );
 });

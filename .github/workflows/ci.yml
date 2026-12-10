@@ -128,9 +128,9 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-      actions: read
       checks: read # the annotation a pull request run leaves (tree-verdict)
       statuses: write # ci/superseded on a commit a newer tip of main judges (ci-supersede.ts)
+      actions: write # a superseded run cancels itself (ci-supersede.ts)
     outputs:
       # A tree already judged reaches no heavy job: every surface answers false.
       e2e: ${{ (steps.proof.outputs.proven == 'true' || steps.supersede.outputs.superseded == 'true') && 'false' || steps.scope.outputs.e2e }}
@@ -225,6 +225,22 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bun run scripts/ci-supersede.ts check --sha "$GITHUB_SHA" --url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+      # A superseded run judged nothing, so it must not conclude `success`: every
+      # reader of a run's conclusion (release-gate, main-ci-watch, previousPushIsGreen,
+      # topics-pr-in-produzione's check runs) would take the empty run as a tested
+      # green. Cancelled is the standard "superseded" and none of them reads it as
+      # green. If the cancel fails the step fails: red is visible, a false green is not.
+      - name: Cancel this superseded run
+        if: ${{ steps.supersede.outputs.superseded == 'true' }}
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
+          # The cancel lands asynchronously: hold the job so nothing after it reports green.
+          sleep 120
+          exit 1
 
       - name: Decide which heavy jobs this change can reach
         id: scope
@@ -2399,5 +2415,7 @@ jobs:
       - name: Write this run's verdict on the commits it superseded
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          STATE: ${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && 'failure' || 'success' }}
-        run: bun run scripts/ci-supersede.ts inherit --sha "$GITHUB_SHA" --state "$STATE" --url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          # Every need with its result and the `changes` outputs: a skip counts as green only
+          # for a job `changes` turned off on purpose (runVerdict in ci-supersede.ts).
+          NEEDS: ${{ toJSON(needs) }}
+        run: bun run scripts/ci-supersede.ts inherit --sha "$GITHUB_SHA" --needs "$NEEDS" --url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
