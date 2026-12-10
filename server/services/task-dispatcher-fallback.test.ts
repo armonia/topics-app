@@ -221,13 +221,13 @@ describe("fallback when the plan is spent", () => {
     expect(free.svc.get("t1")!.task.model).toBe("claude-sonnet-5-5");
     // Paid but refused for billing: same.
     clearProviderHold("codex");
-    const paid = harness("topics", { resolveTaskProvider: resolve, engineModelIsFree: () => false });
-    paid.task("t2", codingModel);
-    paid.svc.updateBoardSettings(PID, { dispatchFallbackOrder: ["jcode"] });
+    const billed = harness("topics", { resolveTaskProvider: resolve, engineModelIsFree: () => false });
+    billed.task("t2", codingModel);
+    billed.svc.updateBoardSettings(PID, { dispatchFallbackOrder: ["jcode"] });
     holdForBillingFailure("jcode");
     codexWall(3 * DAY);
-    await paid.dispatcher.tick(PID); await flush();
-    expect(paid.svc.get("t2")!.task.model).toBe(codingModel);
+    await billed.dispatcher.tick(PID); await flush();
+    expect(billed.svc.get("t2")!.task.model).toBe(codingModel);
     clearProviderHold();
   });
   test("the way back survives a restart of the server", async () => {
