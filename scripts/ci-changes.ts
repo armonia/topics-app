@@ -282,8 +282,8 @@ export async function previousPushIsGreen(repo: string, sha: string, token: stri
   const body = (await res.json()) as { workflow_runs?: RunEntry[] };
   const green = (body.workflow_runs ?? []).some((r) => r.event === "push" && r.head_branch === "main" && r.conclusion === "success");
   if (!green) return false;
-  // A SUPERSEDED run is green and empty (scripts/ci-supersede.ts): it judged nothing, so it
-  // cannot be the base of the induction. Its commit carries the `ci/superseded` status.
+  // A SUPERSEDED run cancels itself (scripts/ci-supersede.ts), so it is not green here; the
+  // status check stays for a cancel that failed after the mark: such a run judged nothing.
   const marks = await fetcher(`https://api.github.com/repos/${repo}/commits/${sha}/statuses?per_page=100`, { headers: headers(token) });
   if (!marks.ok) return false;
   const statuses = (await marks.json()) as { context?: string }[];
