@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { LAYOUT_MOBILE_WIDTH } from "../../../client/src/hooks/useMobile";
+import { openPhoneHomeTools } from "./phone-home-tools";
 
 /**
  * THE ONE DOOR OF THE CHROME, opened through the gesture a person makes.
@@ -22,13 +23,32 @@ import { LAYOUT_MOBILE_WIDTH } from "../../../client/src/hooks/useMobile";
  * it shut on the way in.
  */
 export async function openProfileMenu(page: Page): Promise<void> {
-  await expect(page.locator('[aria-label="Topics sidebar"]').first()).toBeVisible({ timeout: 20_000 });
   const rows = page.getByTestId("sidebar-system-menu");
-  if ((await rows.count()) > 0) return;
   const width = page.viewportSize()?.width ?? Number.POSITIVE_INFINITY;
-  const trigger = width < LAYOUT_MOBILE_WIDTH
-    ? page.getByTestId("sidebar-topics-menu")
+  const phone = width < LAYOUT_MOBILE_WIDTH;
+  // On the phone the trigger left the column with its top row (MOBILE-CHROME-07):
+  // it sits at the head of the Profile pane, which covers the drawer.
+  if ((await rows.count()) > 0) return;
+  const trigger = phone
+    ? (await openPhoneHomeTools(page)).getByTestId("sidebar-topics-menu")
     : page.getByTestId("identity-me-profile");
+  // Widened from a phone that opened a pane (the Profile one, for the menu),
+  // the column comes back collapsed: open it the way a person does. Only after
+  // the app had its time to mount: pressing on a column still loading closes it.
+  if (!phone) {
+    // ON SCREEN, not «visible»: a collapsed column is slid off with a
+    // translateX and Playwright still calls its rows visible. Widened from a
+    // phone that opened a pane, the column stays collapsed: reopen it from the
+    // door on screen, the way a person does.
+    const onScreen = async () => ((await trigger.boundingBox())?.x ?? -1) >= 0;
+    await trigger.waitFor({ state: "attached", timeout: 20_000 });
+    if (!(await onScreen())) {
+      const reopen = page.locator('[data-testid="sidebar-reopen"], [title^="Expand sidebar"]').filter({ visible: true }).first();
+      if (await reopen.count()) await reopen.click();
+      else await page.keyboard.press("ControlOrMeta+b");
+      await expect.poll(onScreen, { timeout: 10_000 }).toBe(true);
+    }
+  }
   await expect(trigger).toBeVisible({ timeout: 15_000 });
   await trigger.click();
   await expect(rows).toBeVisible({ timeout: 15_000 });
