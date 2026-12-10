@@ -409,7 +409,8 @@ describe('the connection phases, driven through the real hook', () => {
 
   test('boot, drop, offline after 10 s of failed retries, resync, back', () => {
     const h = mount(React.createElement(Probe));
-    expect(phase()).toBe('connecting');
+    // The first dial stays quiet for BOOT_QUIET_MS, then is named.
+    expect(describeConnection(connectionProgress.get(), Date.now() + 60_000)?.phase).toBe('connecting');
     socket[0]!.apri();
     expect(phase(), 'a healthy boot shows nothing').toBeNull();
     socket[0]!.consegna({ type: 'welcome', clientId: 'c1', serverVersion: '2.4.0' });
