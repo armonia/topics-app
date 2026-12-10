@@ -429,7 +429,7 @@ pub fn clean_label(raw: &str) -> String {
     let trimmed = raw.trim();
     let base = if trimmed.contains(char::is_whitespace) { trimmed } else { trimmed.rsplit('/').next().unwrap_or("") };
     let base = ["sh", "py", "js", "mjs", "ts", "rb"].iter().find_map(|e| base.strip_suffix(&format!(".{e}"))).unwrap_or(base);
-    let id_like = |t: &str| t.chars().all(|c| c.is_ascii_digit()) || (t.len() >= 4 && t.chars().all(|c| c.is_ascii_hexdigit()) && t.chars().any(|c| c.is_ascii_digit()));
+    let id_like = |t: &str| !t.chars().any(char::is_alphabetic) || t.chars().all(|c| c.is_ascii_digit()) || (t.len() >= 4 && t.chars().all(|c| c.is_ascii_hexdigit()) && t.chars().any(|c| c.is_ascii_digit()));
     let words: Vec<&str> = base.split(|c: char| c == '-' || c == '_' || c.is_whitespace()).filter(|t| !t.is_empty() && !id_like(t)).collect();
     let label = words.join(" ");
     // «proc-9f3a21» resta «proc»: una parola sola di quelle che Topics usa per i suoi id non dice cosa si sta facendo
