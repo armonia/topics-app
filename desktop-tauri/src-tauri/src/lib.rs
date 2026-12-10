@@ -25,6 +25,7 @@ mod shortcuts_generated;
 /// outside the tests.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 mod chords;
+mod browser_network_js;
 mod tray_agents;
 mod tray_loader_frames;
 mod tray_loader_player;
