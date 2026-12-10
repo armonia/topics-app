@@ -28,13 +28,6 @@ import { createHandoff, listHandoffs, takeNextHandoff } from "../memory/handoff"
 import { readRolesConfig, roleOf } from "../memory/roles";
 import { recall } from "../memory/recall";
 import { docsIndex } from "../memory/docs-index";
-
-function extraDocsPaths(): string[] {
-  return (process.env.TOPICS_DOCS_EXTRA_PATHS ?? "")
-    .split(":")
-    .map((p) => p.trim().replace(/^~(?=\/|$)/, homedir()))
-    .filter(Boolean);
-}
 import {
   archiveCard,
   claudeProjectsHome,
@@ -47,6 +40,13 @@ import {
   writeCard,
   type MemoryStore,
 } from "../memory/stores";
+
+function extraDocsPaths(): string[] {
+  return (process.env.TOPICS_DOCS_EXTRA_PATHS ?? "")
+    .split(":")
+    .map((p) => p.trim().replace(/^~(?=\/|$)/, homedir()))
+    .filter(Boolean);
+}
 
 export interface MemoryStoresDeps {
   /** The channel engine's home, where `engine.json` (agents + grants) lives. Same resolver as `/api/agent-config`. */
