@@ -87,8 +87,9 @@ const flush = async (n = 8) => {
   await new Promise((r) => setTimeout(r, 0));
 };
 
-/** Start a card, let its first turn die on a provider error, then the agent delivers by itself. */
-async function emptyReviewAfterProviderError(h: ReturnType<typeof harness>): Promise<void> {
+type Harness = ReturnType<typeof harness>;
+
+async function startCard(h: Harness): Promise<void> {
   h.svc.updateBoardSettings(PID, { autoDispatch: true, dispatchUseWorktree: false });
   h.svc.setGlobalCap({ auto: false, max: 5 });
   const ts = new Date().toISOString();
@@ -98,22 +99,69 @@ async function emptyReviewAfterProviderError(h: ReturnType<typeof harness>): Pro
   );
   await h.dispatcher.tick(PID);
   await flush();
+}
+
+/** One more dispatched turn: the card is in todo (requeued) and the tick picks it up again. */
+async function nextTurn(h: Harness): Promise<void> {
+  await h.dispatcher.tick(PID);
+  await flush();
+}
+
+/** Turn 1 dies on a provider error, turn 2 ends with the card in review and the given turn end. */
+async function deliverAfterError(h: Harness, last: TurnEndInfo): Promise<void> {
+  await startCard(h);
   h.finishTurnWith({ end: "error", cause: "provider-error" });
   await flush();
-  // The retry turn: the agent gives up and moves the card to review itself.
   h.svc.addComment({ taskId: "t1", author: "agent", content: "non procedo" });
   h.db.run("UPDATE tasks SET status = 'review' WHERE id = 't1'");
-  h.finishTurnWith({ end: "end_turn" });
+  h.finishTurnWith(last);
   await flush();
 }
 
 describe("task-dispatcher: empty review after provider errors", () => {
-  it("goes back to todo with the reason, not to review", async () => {
+  it("last turn errored, nothing delivered: back to todo with the reason", async () => {
     const h = harness();
-    await emptyReviewAfterProviderError(h);
+    await deliverAfterError(h, { end: "error", cause: "provider-error" });
+    expect(h.task("t1")?.status).toBe("todo");
+    expect(h.task("t1")?.dispatchError ?? "").toContain("Consegna vuota");
+  });
 
-    const t = h.task("t1");
-    expect(t?.status).toBe("todo");
-    expect(t?.dispatchError ?? "").toContain("Consegna vuota");
+  it("an earlier error followed by a successful turn stays in review", async () => {
+    const h = harness();
+    await deliverAfterError(h, { end: "end_turn" });
+    expect(h.task("t1")?.status).toBe("review");
+  });
+
+  it("uncommitted files count as work: stays in review", async () => {
+    const h = harness({ uncommittedInWorktree: async () => ["a.ts"] });
+    await deliverAfterError(h, { end: "error", cause: "provider-error" });
+    expect(h.task("t1")?.status).toBe("review");
+  });
+
+  it("a review that asks the human something is left alone", async () => {
+    const h = harness();
+    await startCard(h);
+    h.svc.addComment({ taskId: "t1", author: "agent", content: "```question\nQuale scelgo?\n- a\n- b\n```" });
+    h.db.run("UPDATE tasks SET status = 'review' WHERE id = 't1'");
+    h.finishTurnWith({ end: "error", cause: "provider-error" });
+    await flush();
+    expect(h.task("t1")?.status).toBe("review");
+  });
+
+  it("three empty rounds park the card in backlog with the reason", async () => {
+    const h = harness();
+    await startCard(h);
+    for (let round = 1; round <= 3; round++) {
+      h.svc.addComment({ taskId: "t1", author: "agent", content: `non procedo ${round}` });
+      h.db.run("UPDATE tasks SET status = 'review' WHERE id = 't1'");
+      h.finishTurnWith({ end: "error", cause: "provider-error" });
+      await flush();
+      if (round < 3) {
+        expect(h.task("t1")?.status).toBe("todo");
+        await nextTurn(h);
+      }
+    }
+    expect(h.task("t1")?.status).toBe("backlog");
+    expect(h.task("t1")?.dispatchError ?? "").toContain("backlog");
   });
 });

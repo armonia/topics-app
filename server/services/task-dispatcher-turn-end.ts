@@ -210,8 +210,10 @@ export function createTurnEnd(ctx: DispatcherCtx) {
     // leave the chip/deferral intact — the else-branch below would wipe it, and
     // the tick will re-dispatch once the window passes. NOT a delivery, NOT a fail.
     if (cur.status === "todo" && cur.dispatchState === CHIP_WAITING) return;
-    if (cur.status === "review" && (providerErrors.get(taskId) ?? 0) > 0 && reviewChipFor(taskId) !== CHIP_NEEDS_INPUT) {
-      // The card reached review after provider errors: if it carries nothing, it goes back to the queue instead.
+    // Only the LAST turn counts: a later successful turn means the agent chose to deliver, even with nothing to commit.
+    if (cur.status === "review" && end.end !== "error") { providerErrors.delete(taskId); emptyReviewRounds.delete(taskId); }
+    if (cur.status === "review" && end.end === "error" && end.cause !== "process-died" && reviewChipFor(taskId) !== CHIP_NEEDS_INPUT) {
+      // The last turn died on a provider error and the card sits in review: if it carries nothing, it goes back to the queue instead.
       void (async () => {
         if (deps.captureDelivery) {
           try { await deps.captureDelivery(taskId); } catch { /* never block on git */ }
@@ -229,8 +231,10 @@ export function createTurnEnd(ctx: DispatcherCtx) {
         const base = `Consegna vuota dopo errori del provider: nessun commit e nessun file toccato (giro ${rounds}/${MAX_EMPTY_REVIEW_ROUNDS}).`;
         if (rounds >= MAX_EMPTY_REVIEW_ROUNDS) {
           emptyReviewRounds.delete(taskId);
+          // A card in review cannot be parked directly: take it out of review first, then park it.
+          ctx.queue.releaseAndEmit({ taskId, requeue: true, rollbackAttempt: true });
           ctx.queue.releaseAndEmit({
-            taskId, requeue: false, parkState: CHIP_FAILED, keepStatus: false,
+            taskId, requeue: false, parkState: CHIP_FAILED,
             reason: `${base} Parcheggiata in backlog: il provider continua a fallire.`,
           });
           return;
