@@ -80,7 +80,7 @@ import {
 import type { LifecycleHookRunner } from "../services/lifecycle-hooks";
 import { subagentWakeState } from "../lib/subagent-runtime";
 import {
-  noteSteerFailed, noteSteerMessage, offerSteer, setSteerSink, steerState, type SteerItem, type SteerMeta,
+  lastUserText, noteSteerFailed, noteSteerMessage, offerSteer, setSteerSink, steerState, type SteerItem, type SteerMeta,
 } from "../lib/turn-steer";
 import { onTurnEnded } from "../lib/turn-ended";
 import { authorForSender, parseSender, senderAllowed } from "../lib/person-identities";
@@ -137,7 +137,6 @@ export interface ChatDeps {
    * them back if it never gets there.
    */
   answerRelay?: Pick<AnswerRelay, "claim" | "takeOwed" | "heard" | "notCarried">;
-  /** Where a channel message came from, so the turn's answer goes back there. */
   channelRecall?: Pick<ChannelRecall, "register">;
 }
 
@@ -373,7 +372,6 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
    * carried here instead.
    */
   const replayAuthors = new WeakMap<Request, SteerMeta["author"]>();
-  /** Held-message replays whose first request came from a trusted sender: their `recall` counts. */
   const trustedRecallReplays = new WeakSet<Request>();
   /** The author a trusted caller declared with `sender` (a channel message), resolved once per request. */
   const senderAuthors = new WeakMap<Request, SteerMeta["author"]>();
@@ -607,11 +605,6 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
     void attempt();
   }
 
-  function lastUserText(messages: Array<{ role?: unknown; content?: unknown }>): string {
-    const last = messages[messages.length - 1];
-    return last?.role === "user" && typeof last.content === "string" ? last.content : "";
-  }
-
   async function routeChat(req: Request, _url: URL, pathname: string, method: string): Promise<Response | null> {
     // The goal loop resends through this very route: see `goalLoop`.
     goalLoop.useRoute(chatRouter);
@@ -655,14 +648,12 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       }
       const sessionKey = body.sessionKey;
       turn.sessionKey = sessionKey;
-      // A message from a trusted sender names the place it came from (CHAT-RECALL-01).
-      // It is registered when the message actually reaches a turn (`registerRecall`), never while it only waits:
-      // the running turn's end would post the answer to the PREVIOUS question there.
+      // A trusted sender names where the message came from (CHAT-RECALL-01); registered only once it reaches a turn, never while held.
       const place = body.recall as { platform?: unknown; channel?: unknown; thread?: unknown } | undefined;
       const registerRecall = (): void => {
-        if (place && typeof sessionKey === "string" && typeof place.platform === "string" && typeof place.channel === "string" && (senderTrusted || isInternalRequest(req) || trustedRecallReplays.has(req))) {
-          deps.channelRecall?.register(sessionKey, { platform: place.platform, channel: place.channel, thread: typeof place.thread === "string" ? place.thread : null });
-        }
+        if (!place || typeof sessionKey !== "string" || typeof place.platform !== "string" || typeof place.channel !== "string") return;
+        if (!(senderTrusted || isInternalRequest(req) || trustedRecallReplays.has(req))) return;
+        deps.channelRecall?.register(sessionKey, { platform: place.platform, channel: place.channel, thread: typeof place.thread === "string" ? place.thread : null });
       };
       /**
        * IS THIS TURN THE BOOT RESUMING ITSELF, and for the how-manieth time?

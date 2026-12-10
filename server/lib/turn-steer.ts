@@ -213,3 +213,9 @@ export function resetTurnSteer(): void {
   queues.clear();
   states.clear();
 }
+
+/** The text of the request's last message when it is the person's, else empty. */
+export function lastUserText(messages: Array<{ role?: unknown; content?: unknown }>): string {
+  const last = messages[messages.length - 1];
+  return last?.role === "user" && typeof last.content === "string" ? last.content : "";
+}
