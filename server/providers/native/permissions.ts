@@ -31,6 +31,7 @@
  */
 
 import { killGuardReason } from "./kill-guard";
+import { liveCheckoutRefusal } from "../../lib/live-checkout-branch-guard";
 import { isAbsolute, relative, resolve } from "path";
 import { tmpdir } from "os";
 import type { AutonomyLevel } from "../../../shared/types";
@@ -53,7 +54,14 @@ export type TurnScope = {
   createdPaths?: ReadonlySet<string>;
   /** The `bash` call's own cwd, to resolve a relative `rm` target against. */
   cwd?: string;
+  /**
+   * The checkout the production server runs from. A `bash` that would move its
+   * HEAD is refused at every level: on 09/12 native turns ran `git checkout
+   * topics/<card>` there and the server restarted on unmerged code.
+   */
+  productionRoot?: string;
 };
+
 
 /** `/tmp/topics-turn-<id>`, one per call to `runAgentTurn`. */
 export function turnTempDir(turnId: string): string {
@@ -235,6 +243,10 @@ export function decide(
   if (tool === "bash") {
     const killReason = killGuardReason(String(input.command ?? ""));
     if (killReason) return { allow: false, reason: killReason };
+    if (scope?.productionRoot && scope.cwd) {
+      const liveReason = liveCheckoutRefusal(String(input.command ?? ""), scope.cwd, scope.productionRoot);
+      if (liveReason) return { allow: false, reason: `${liveReason} (${scope.productionRoot} is the checkout the Topics server runs from.)` };
+    }
   }
 
   if (level === "yolo") return { allow: true };

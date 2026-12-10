@@ -253,6 +253,7 @@ describe('outbound registry contract', () => {
       'providers:snapshot',
       'scripts:output',
       'scripts:updated',
+      'server:restarting',
       'session:state',
       'stream:action',
       'stream:alive',
@@ -457,8 +458,10 @@ describe('outbound registry contract', () => {
   // 113 -> 112: `stream:reasoning_translation` was removed: the reasoning sentence
   // is translated only on request when a person opens the row (REST
   // `/api/reasoning/translate`), not pushed by the server any more (card 6c40f660).
-  test('all 112 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(112);
+  // 112 -> 113: `server:restarting`, the restart notice the connection alarm
+  // names (CONNECTION-PROGRESS-01).
+  test('all 113 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(113);
   });
 });
 

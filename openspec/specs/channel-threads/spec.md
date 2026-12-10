@@ -1,0 +1,51 @@
+## Purpose
+
+How the channels service chooses the Discord thread a message goes to: a
+follow-up continues the thread already open for that discourse, and a new
+thread is opened only for a genuinely new discourse.
+
+## Requirements
+
+### Requirement: CHTHREAD-01 — A follow-up in the main channel reuses the existing thread
+
+Born from the 09/12 report that short follow-ups written in the main channel
+each opened a new thread (five threads for one discourse). The reply is not
+lost: the main channel keeps one pointer line, which is what the earlier
+"every question gets its own thread" rule wanted.
+
+#### Scenario: Five follow-ups on one discourse open no new thread
+<!-- @covers CHTHREAD-01 -->
+- **GIVEN** a chat with an open thread for a running job, and five short messages written in the main channel about the same discourse
+- **WHEN** each is answered
+- **THEN** every answer SHALL go to the existing thread with a mention of the author
+- **AND** the main channel SHALL get one pointer line per message
+- **AND** no new thread SHALL be created
+
+#### Scenario: A genuinely new question still gets its own thread
+<!-- @covers CHTHREAD-01 -->
+- **GIVEN** a question in the main channel unrelated to any open thread
+- **WHEN** it is answered
+- **THEN** a thread SHALL be opened on that message
+
+### Requirement: CHTHREAD-02 — Progress lines and child cards follow the thread of their work
+
+#### Scenario: A progress line goes to the thread of the job
+<!-- @covers CHTHREAD-02 -->
+- **GIVEN** a background job started from a thread
+- **WHEN** it posts a progress line
+- **THEN** the line SHALL go to that thread, never to the main channel, and the title SHALL NOT be cut inside a parenthesis
+
+#### Scenario: A card born from another card's chat writes in the mother's thread
+<!-- @covers CHTHREAD-02 -->
+- **GIVEN** a card whose creator topic is the topic of another card
+- **WHEN** it sends a message
+- **THEN** the message SHALL go to the mother card's thread and no thread SHALL be created
+
+### Requirement: CHTHREAD-03 — Closing a thread as a duplicate moves its jobs
+
+#### Scenario: Jobs of a closed duplicate continue in the kept thread
+<!-- @covers CHTHREAD-03 -->
+- **GIVEN** a thread closed with `--doppione-di <kept>` that has linked running jobs and queued notices
+- **WHEN** it is closed
+- **THEN** the jobs and notices SHALL move to the kept thread
+- **AND** a job with the same label as one already running or finished there SHALL be cancelled without notice
