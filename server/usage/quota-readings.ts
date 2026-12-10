@@ -86,3 +86,36 @@ export function currentFiveHour(
   const best = pool.reduce((a, b) => (b.pct > a.pct || (b.pct === a.pct && b.t > a.t) ? b : a));
   return { utilization: best.pct, resetsAtMs: best.resetsAtMs, observedAtMs: best.t * 1000 };
 }
+
+/** A 7-day reading older than this is not the week in force (same rule as the day quota). */
+export const CLAUDE_READING_MAX_AGE_MS = 24 * 3_600_000;
+const READINGS_TTL_MS = 60_000;
+let ttlCache: { file: string; at: number; readings: QuotaReading[] | null } | null = null;
+
+/** The history parsed at most once a minute: the rotation asks on every order() and rows(). */
+function readingsWithin(ttlMs: number, nowMs: number, file: string): QuotaReading[] | null {
+  if (ttlCache && ttlCache.file === file && nowMs - ttlCache.at < ttlMs) return ttlCache.readings;
+  const readings = cachedReadings(file);
+  ttlCache = { file, at: nowMs, readings };
+  return readings;
+}
+
+/**
+ * The sampler's last 7-day reading of one Claude account, as the cloud rotation's fallback quota.
+ * The history is keyed by the profile email (the switcher label), so the label is tried first and the
+ * switcher name only after it; a reading older than 24 h is ignored. Null = no usable reading.
+ */
+export function claudeReadingOf(
+  keys: { label: string | null; name: string },
+  nowMs: number = Date.now(),
+  file: string = usageHistoryFile(),
+): { fiveHour: number | null; sevenDay: number | null; resetsAtMs: number | null } | null {
+  const readings = readingsWithin(READINGS_TTL_MS, nowMs, file)?.filter((r) => r.provider === "claude") ?? [];
+  for (const key of [keys.label, keys.name]) {
+    if (!key) continue;
+    const row = readings.find((r) => r.account === key);
+    if (!row?.week || nowMs - row.week.t * 1000 > CLAUDE_READING_MAX_AGE_MS) continue;
+    return { fiveHour: null, sevenDay: row.week.pct, resetsAtMs: row.week.resetsAtMs ?? null };
+  }
+  return null;
+}
