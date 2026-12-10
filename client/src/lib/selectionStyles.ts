@@ -510,6 +510,22 @@ export const MOBILE_SIDEBAR_HEADER_H_COMPACT = 44;
  * it never moves the glyph off the centre of the button (MOBILE-GEOM-02).
  */
 export const BAR_LABEL_TOP = 'calc(50% + 13px)';
+/**
+ * THE GLYPH OF A BOTTOM-ROW BUTTON, one measure for all five doors.
+ *
+ * Every door draws a 22 box with the same stroke, and every glyph is chosen so
+ * its INK fills about the same square (20 of 22): the boxed or circled form of
+ * each icon (search lens, square pen, square board, circle alert, circle face).
+ * Before, two doors drew a bare frame (the board's three bars, the person) whose
+ * ink was 15 wide against 20 for the others, so they read lighter and smaller.
+ * The stroke is a step under lucide's default: at 22 the default 2 reads bolder
+ * than the 13 word under it (iOS tab bars and Claude's app both pair a thin,
+ * monochrome glyph with a small word). `mobile-bar-glyphs.spec.ts` measures it.
+ */
+export const BAR_GLYPH = { size: 22, strokeWidth: 1.75 } as const;
+/** The face (avatar or initials) is a filled disc: it matches the INK square of
+ *  the stroked glyphs (`h-5 w-5`, 20), not their 22 box, or it reads bigger. */
+export const BAR_FACE_CLASS = 'h-5 w-5';
 
 /**
  * THE GLYPH BOX OF THE IDENTITY BAND, one measure for all three subjects.
@@ -1247,3 +1263,7 @@ export function sidebarRowCard(
   if (open) return `${base} text-app-text ${SIDEBAR_HOVER}`;
   return `${base} text-app-text-secondary ${SIDEBAR_HOVER} hover:text-app-text`;
 }
+
+/** The phone bottom bar's one step: between its buttons, from the glass edge,
+ *  and around the notice cards that float right above it. */
+export const MOBILE_BAR_STEP = 6;
