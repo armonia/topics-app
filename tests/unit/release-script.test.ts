@@ -11,15 +11,17 @@
  * @covers RELEASE-09
  */
 import { afterEach, describe, expect, it } from "bun:test";
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { gitEnv } from "../setup/bun-test-preload";
 
 const SCRIPTS = resolve(import.meta.dir, "../../scripts");
 const tmps: string[] = [];
+const kids: ChildProcess[] = [];
 afterEach(() => {
+  for (const k of kids.splice(0)) k.kill("SIGKILL");
   for (const t of tmps.splice(0)) {
     spawnSync("chmod", ["-R", "u+w", t]);
     rmSync(t, { recursive: true, force: true });
@@ -49,7 +51,10 @@ function sandbox() {
     TOPICS_STATE_ROOT: repo,
     RELEASE_LOG: join(root, "release.log"),
     RELEASE_NO_RESTART: "1",
-  };
+    TOPICS_RELEASE_DAEMON_STATE: join(root, "daemon-state.json"),
+    // Nothing listens here unless a test starts the fake server below.
+    TOPICS_RELEASE_URL: "http://127.0.0.1:9",
+  } as Record<string, string>;
   const run = (...a: string[]) => spawnSync("bash", [join(SCRIPTS, "release.sh"), ...a], { env, encoding: "utf-8" });
   const head = git("rev-parse", "HEAD").stdout.trim();
   // A ready release made by hand: what a successful build leaves behind.
@@ -58,7 +63,32 @@ function sandbox() {
     writeFileSync(join(releases, sha, ".release-ok"), "{}");
   };
   const target = (name: string) => basename(readlinkSync(join(releases, name)));
-  return { repo, releases, run, head, fakeReady, target, env, git };
+  const second = () => {
+    writeFileSync(join(repo, "b.txt"), "b");
+    git("add", "-A");
+    git("commit", "-qm", "b");
+    return git("rev-parse", "HEAD").stdout.trim();
+  };
+  const link = (name: string, sha: string) => spawnSync("ln", ["-sfn", join(releases, sha), join(releases, name)]);
+  return { root, repo, releases, run, head, fakeReady, target, env, git, second, link };
+}
+
+/**
+ * A stand-in for the production server's daemon API: healthz answers what `state` says, and
+ * restart-when-idle accepts (202) and does nothing, like a server whose agents are at work.
+ */
+async function fakeServer(root: string, state: { pid: number; commit: string }) {
+  const file = join(root, "server-state.json");
+  writeFileSync(file, JSON.stringify(state));
+  writeFileSync(join(root, "daemon-state.json"), JSON.stringify({ token: "t" }));
+  const code = `const f=process.argv[1];const s=Bun.serve({port:0,fetch(r){const u=new URL(r.url);
+    if(u.pathname==="/__daemon/healthz")return Response.json(JSON.parse(require("fs").readFileSync(f,"utf8")));
+    if(u.pathname==="/__daemon/restart-when-idle")return new Response("",{status:202});
+    return new Response("",{status:404});}});console.log(s.port);`;
+  const p = spawn(process.execPath, ["-e", code, file], { stdio: ["ignore", "pipe", "inherit"] });
+  kids.push(p);
+  const port = await new Promise<string>((res) => p.stdout!.once("data", (d) => res(String(d).trim())));
+  return `http://127.0.0.1:${port}`;
 }
 
 describe("release.sh", () => {
@@ -120,6 +150,154 @@ describe("release.sh", () => {
     expect(s.run("prune", "1").status).toBe(0);
     const left = shas.filter((sha) => existsSync(join(s.releases, sha)));
     expect(left).toEqual([shas[0], shas[1], shas[4]]);
+  });
+});
+
+describe("release.sh: the restart waits for the agents", () => {
+  it("a restart deferred past the boot window keeps `current` on the new release, exit 0, `pending`", async () => {
+    const s = sandbox();
+    const b = s.second();
+    s.fakeReady(s.head);
+    s.fakeReady(b);
+    s.link("current", s.head);
+    // The old server keeps serving the old commit: restart-when-idle is waiting for the agents.
+    s.env.TOPICS_RELEASE_URL = await fakeServer(s.root, { pid: 111, commit: s.head });
+    s.env.RELEASE_NO_RESTART = "0";
+    s.env.RELEASE_BOOT_S = "2";
+    const r = s.run("switch", b);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain(`pending ${b}`);
+    expect(r.stderr).toContain("IN ATTESA DI RIAVVIO");
+    expect(s.target("current")).toBe(b);
+    expect(s.target("previous")).toBe(s.head);
+  });
+
+  it("exit 9 only when the server came back on another release (the boot check rolled back)", async () => {
+    const s = sandbox();
+    const b = s.second();
+    s.fakeReady(s.head);
+    s.fakeReady(b);
+    s.link("current", s.head);
+    // The pid changed, the commit is still the old one: a new process, on the previous release.
+    const url = await fakeServer(s.root, { pid: 111, commit: s.head });
+    s.env.TOPICS_RELEASE_URL = url;
+    s.env.RELEASE_NO_RESTART = "0";
+    s.env.RELEASE_BOOT_S = "2";
+    const run = spawn("bash", [join(SCRIPTS, "release.sh"), "switch", b], { env: s.env });
+    await Bun.sleep(800);
+    writeFileSync(join(s.root, "server-state.json"), JSON.stringify({ pid: 222, commit: s.head }));
+    const code = await new Promise<number | null>((res) => run.on("exit", res));
+    expect(code).toBe(9);
+  });
+});
+
+describe("release-boot-check.sh: the health check on the real restart", () => {
+  const check = (s: ReturnType<typeof sandbox>, sha: string, extra: Record<string, string> = {}) =>
+    spawnSync("bash", [join(SCRIPTS, "release-boot-check.sh"), sha], {
+      env: { ...s.env, RELEASE_BOOT_S: "2", ...extra },
+      encoding: "utf-8",
+    });
+
+  it("a release that does not answer healthz goes back to the previous one, logs it, stops the server", async () => {
+    const s = sandbox();
+    const b = s.second();
+    s.fakeReady(s.head);
+    s.fakeReady(b);
+    s.link("previous", s.head);
+    s.link("current", b);
+    const server = spawn("sleep", ["60"]);
+    kids.push(server);
+    const pidfile = join(s.root, "server.pid");
+    writeFileSync(pidfile, String(server.pid));
+    const r = check(s, b, { SERVER_PIDFILE: pidfile });
+    expect(r.status).toBe(2);
+    expect(s.target("current")).toBe(s.head);
+    expect(readFileSync(join(s.root, "release.log"), "utf-8")).toContain("ROLLBACK AL RIAVVIO");
+    const stopped = await Promise.race([
+      new Promise<string | null>((res) => (server.exitCode !== null || server.signalCode ? res(server.signalCode) : server.on("exit", (_c, sig) => res(sig)))),
+      Bun.sleep(3000).then(() => "still running"),
+    ]);
+    expect(stopped).toBe("SIGTERM");
+  });
+
+  it("a release that answers is marked healthy and keeps `current`", async () => {
+    const s = sandbox();
+    const b = s.second();
+    s.fakeReady(s.head);
+    s.fakeReady(b);
+    s.link("previous", s.head);
+    s.link("current", b);
+    s.env.TOPICS_RELEASE_URL = await fakeServer(s.root, { pid: 5, commit: b });
+    const r = check(s, b);
+    expect(r.status).toBe(0);
+    expect(s.target("current")).toBe(b);
+    expect(readFileSync(join(s.releases, ".healthy"), "utf-8").trim()).toBe(b);
+  });
+});
+
+describe("release.sh prune after a deploy", () => {
+  it("default keeps current, previous, 2 more, and never a release a live process runs from", () => {
+    const s = sandbox();
+    const shas = ["1", "2", "3", "4", "5", "6"].map((c) => c.repeat(40));
+    for (const sha of shas) s.fakeReady(sha);
+    s.link("current", shas[0]);
+    s.link("previous", shas[1]);
+    // mtimes: 6 newest; 3 is the oldest of the rest but a supervisor still runs from it.
+    shas.forEach((sha, i) => spawnSync("touch", ["-t", `2026010100${String(10 + i)}`, join(s.releases, sha)]));
+    const live = spawn("bash", ["-c", "sleep 30; true", join(s.releases, shas[2], "scripts/start-prod.sh")]);
+    kids.push(live);
+    spawnSync("sleep", ["0.3"]);
+    expect(s.run("prune").status).toBe(0);
+    const left = shas.filter((sha) => existsSync(join(s.releases, sha)));
+    expect(left).toEqual([shas[0], shas[1], shas[2], shas[4], shas[5]]);
+  });
+
+  it("switch prunes after it succeeds", () => {
+    const s = sandbox();
+    const old = ["7", "8", "9"].map((c) => c.repeat(40));
+    for (const sha of old) s.fakeReady(sha);
+    old.forEach((sha) => spawnSync("touch", ["-t", "202601010000", join(s.releases, sha)]));
+    s.fakeReady(s.head);
+    const b = s.second();
+    s.fakeReady(b);
+    expect(s.run("switch", s.head).status).toBe(0);
+    expect(s.run("switch", b).status).toBe(0);
+    expect(old.filter((sha) => existsSync(join(s.releases, sha)))).toHaveLength(1);
+  });
+});
+
+describe("release.sh leave", () => {
+  it("refreshes the checkout's public/ from the running release before going back to it", () => {
+    const s = sandbox();
+    s.fakeReady(s.head);
+    const rel = join(s.releases, s.head, "public");
+    mkdirSync(join(rel, "assets"), { recursive: true });
+    writeFileSync(join(rel, "index.html"), "NEW");
+    writeFileSync(join(rel, "assets", "new.js"), "n");
+    mkdirSync(join(s.repo, "public", "assets"), { recursive: true });
+    writeFileSync(join(s.repo, "public", "index.html"), "OLD");
+    writeFileSync(join(s.repo, "public", "assets", "old.js"), "o");
+    s.link("current", s.head);
+    const r = spawnSync("bash", [join(SCRIPTS, "release.sh"), "leave"], {
+      env: { ...s.env, RELEASE_BOOT_S: "1" },
+      encoding: "utf-8",
+    });
+    expect(r.status).toBe(0);
+    expect(readFileSync(join(s.repo, "public", "index.html"), "utf-8")).toBe("NEW");
+    expect(existsSync(join(s.repo, "public", "assets", "new.js"))).toBe(true);
+    expect(existsSync(join(s.repo, "public", "assets", "old.js"))).toBe(true);
+    expect(existsSync(join(s.releases, "current"))).toBe(false);
+  });
+});
+
+describe("start-prod.sh in release mode", () => {
+  const src = readFileSync(join(SCRIPTS, "start-prod.sh"), "utf-8");
+  it("re-runs itself from the release, and the watcher and the boot check come from there", () => {
+    expect(src).toContain('exec /bin/bash "$_rel/scripts/start-prod.sh"');
+    expect(src).toContain('"$CODE_DIR/scripts/server-watch-supervisor.sh"');
+    expect(src).toContain('TOPICS_SERVER_WATCH_SCRIPT="$CODE_DIR/scripts/server-watch.sh"');
+    expect(src).toContain('"$CODE_DIR/scripts/release-boot-check.sh"');
+    expect(src).not.toMatch(/"\$APP_DIR\/scripts\//);
   });
 });
 
