@@ -293,6 +293,7 @@ async fn a_daily_cron_keeps_its_thread_day_after_day() {
 /// 05/12, #danceroom-development (card 5e7af567): the owner asked the same question three times in the main channel
 /// within 21 minutes. Every answer went to the thread opened for the first one, nothing showed under the next
 /// questions and no tag reached him. Each message written in the channel gets its thread on that message, tagged.
+/// @covers CHTHREAD-01
 #[tokio::test]
 async fn each_question_in_the_main_channel_gets_its_own_thread_on_it_and_tags_the_owner() {
     let (db, d, ob, now) = setup_at(1_000_000);
@@ -318,6 +319,7 @@ async fn each_question_in_the_main_channel_gets_its_own_thread_on_it_and_tags_th
 /// 09/12, a busy channel: five short messages in the main channel on one discourse opened four extra threads. The work of the
 /// discourse has a thread (and a job still running in it): every follow-up is answered there, tagged, with one pointer line
 /// in the channel, and no thread is opened.
+/// @covers CHTHREAD-01
 #[tokio::test]
 async fn follow_ups_in_the_main_channel_continue_the_existing_thread_with_a_pointer() {
     let (db, d, ob, now) = setup_at(1_000_000);
@@ -380,6 +382,7 @@ async fn a_short_follow_up_continues_but_a_new_question_opens_its_own_thread() {
 }
 
 /// A progress line of a job registered without a thread follows the thread its turn answers in, not the main channel.
+/// @covers CHTHREAD-02
 #[tokio::test]
 async fn a_job_progress_line_follows_the_thread_of_its_turn() {
     let (db, d, ob) = setup();
@@ -394,6 +397,7 @@ async fn a_job_progress_line_follows_the_thread_of_its_turn() {
 }
 
 /// 09/12: a card born from the chat of another card (its mother) has no thread of its own: it writes in the mother's thread.
+/// @covers CHTHREAD-02
 #[tokio::test]
 async fn a_daughter_card_writes_in_the_thread_of_its_mother() {
     let (db, d, ob) = setup();
@@ -410,6 +414,7 @@ async fn a_daughter_card_writes_in_the_thread_of_its_mother() {
 
 /// 09/12, #manutenzioni: a job launched from a thread closed as a duplicate kept writing there. Closing as a duplicate
 /// moves the job to the kept thread, and stops one that does what a job of the kept thread already does.
+/// @covers CHTHREAD-03
 #[test]
 fn closing_a_duplicate_moves_its_jobs_and_stops_the_twin_ones() {
     let db = store::open(":memory:").unwrap();
