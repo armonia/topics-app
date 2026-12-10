@@ -31,7 +31,7 @@ describe("test placement report CLI", () => {
       const stamp = new Date().toISOString().slice(0, 19).replace("T", " ");
       writeFileSync(hook, `${stamp} decided local\n`);
       writeFileSync(remote, `${stamp} run on box\n`);
-      const out = spawnSync("bun", ["scripts/test-placement-report.ts", runs], {
+      const out = spawnSync("bun", [join(import.meta.dir, "..", "..", "scripts", "test-placement-report.ts"), runs], {
         encoding: "utf8",
         env: { ...process.env, TEST_PLACEMENT_LOGS: `hook=${hook}\nremote=${remote}` },
       });
