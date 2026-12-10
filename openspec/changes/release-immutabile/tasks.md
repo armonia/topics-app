@@ -11,7 +11,7 @@
 - [x] land sul checkout in modalità release → `release.sh deploy main` (`server/lib/release-deploy.ts`)
 - Barra: `bun test tests/unit/release-mode.test.ts tests/unit/state-dir-single-door.test.ts` esce 0
 
-## T3 Script fuori dal repo (`~/.claude/jarvis/scripts`, commit separato lì)
+## T3 Script fuori dal repo (script di rilascio del Mac, commit separato nel loro repo)
 - [x] `topics-riavvio-a-zero-turni`: in modalità release build prima della finestra, `release.sh switch` nella finestra, niente controlli sul checkout; URL e token configurabili
 - [x] `topics-pr-in-produzione`: build della testa della PR durante la CI, niente pubblicazione del client a parte
 - [x] `topics-pubblica-client`: rifiuta in modalità release (exit 9)
