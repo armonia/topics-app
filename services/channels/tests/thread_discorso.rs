@@ -412,6 +412,22 @@ async fn a_daughter_card_writes_in_the_thread_of_its_mother() {
     assert_eq!(s.iter().map(|(_, th, _)| th.as_deref()).collect::<Vec<_>>(), vec![Some("t1"), Some("t1")], "{s:?}");
 }
 
+/// 10/12, live test in pm-jarvis: note_mother stores full ids while `--card` arrives abbreviated, and the lookup
+/// only matched a short stored id against a long one, so the daughter opened a thread of its own. @covers CHTHREAD-02
+#[tokio::test]
+async fn a_daughter_named_by_short_id_finds_a_mother_stored_by_full_id() {
+    let (db, d, ob) = setup();
+    ob.enqueue(msg("100", Some(&jarvis_channels::threads::marker("Pagina standard", Some("5025b82c"))), "Pagina standard: parto", "manda:"));
+    ob.tick().await;
+    assert_eq!(d.opened.lock().unwrap().len(), 1);
+    db.lock().unwrap().execute("INSERT INTO card_parents (card, parent) VALUES ('b9326243-b96d-4d10-ba26-1bc75f7de22d', '5025b82c-19fa-4682-93d2-7852298b4d41')", []).unwrap();
+    ob.enqueue(msg("100", Some(&jarvis_channels::threads::marker("Forme Schede", Some("b9326243"))), "Forme Schede: parto", "manda:"));
+    ob.tick().await;
+    assert_eq!(d.opened.lock().unwrap().len(), 1, "no new thread: {:?}", d.opened.lock().unwrap());
+    let s = d.sent.lock().unwrap();
+    assert_eq!(s.iter().map(|(_, th, _)| th.as_deref()).collect::<Vec<_>>(), vec![Some("t1"), Some("t1")], "{s:?}");
+}
+
 /// The board API names the creating chat `openerTopicId` (there is no `createdByTopicId`): the mother is read from
 /// that real shape. @covers CHTHREAD-02
 #[test]
