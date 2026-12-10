@@ -11,14 +11,14 @@ import { freshDb, makeCtx, rawCall, withOwnSessionToken } from "./tasks-test-sup
 process.env.JARVIS_CHANNELS_DB = "/nonexistent/channels.sqlite";
 
 const PERSONAL = "/proj/personal";
-const ZENO = "/proj/zenocms";
+const OTHER_PATH = "/proj/zenocms";
 
 function setup() {
   const db = freshDb();
   db.run("INSERT INTO topics (id, name, session_key, provider) VALUES ('t1', 'chat', 'sk-t1', 'codex')");
   const router = createTasksRouter(makeCtx(db, [], {
     sv: { projectPath: PERSONAL, name: "sv", topicId: "t1" },
-  }), undefined, { listProjectDirs: () => [PERSONAL, ZENO] });
+  }), undefined, { listProjectDirs: () => [PERSONAL, OTHER_PATH] });
   const post = async (path: string, body: unknown) => {
     const res = (await rawCall(router, "POST", path, body, withOwnSessionToken(path)))!;
     return { status: res.status, body: await res.json() };
@@ -32,13 +32,13 @@ describe("card board follows the project named in the title", () => {
     const personal = projectIdForPath(PERSONAL);
     const res = await post(`/api/boards/${personal}/tasks`, { text: "Zeno: standard page", source: "task-sync", kind: "product" });
     expect(res.status).toBe(201);
-    expect(res.body.projectId).toBe(projectIdForPath(ZENO));
+    expect(res.body.projectId).toBe(projectIdForPath(OTHER_PATH));
   });
 
   test("a title with no prefix that names one project by its whole name goes to that board", async () => {
     const { post } = setup();
     const res = await post(`/api/boards/${projectIdForPath(PERSONAL)}/tasks`, { text: "Connect Instagram @zenocms to the site", source: "task-sync", kind: "product" });
-    expect(res.body.projectId).toBe(projectIdForPath(ZENO));
+    expect(res.body.projectId).toBe(projectIdForPath(OTHER_PATH));
   });
 
   test("a sync reminder that names no project stays on the board it was posted to", async () => {
@@ -52,7 +52,7 @@ describe("card board follows the project named in the title", () => {
     const { post } = setup();
     const res = await post("/api/sessions/sv/tasks", { text: "Zeno: forms for the Cards section" });
     expect(res.status).toBe(201);
-    expect(res.body.projectId).toBe(projectIdForPath(ZENO));
+    expect(res.body.projectId).toBe(projectIdForPath(OTHER_PATH));
   });
 
   test("a step of a checklist stays on the board of its parent", async () => {
