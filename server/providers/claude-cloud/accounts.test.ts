@@ -17,6 +17,20 @@ afterAll(() => setCloudApiBase(null));
 
 const body = () => ({ originTaskId: `${crypto.randomUUID().replace(/-/g, "")}`, text: "t", description: "", model: "claude-code:sonnet", effort: "low", originUrl: "https://github.com/o/r", baseBranch: "main" });
 
+describe("cloud account rotation: unknown quota", () => {
+  const accounts = [{ name: "unknown", label: null, priority: 2 }, { name: "known", label: null, priority: 1 }];
+
+  test("an account with no quota answer yet is tried after one with a known quota under the threshold", () => {
+    const rotation = createCloudAccountRotation({ accounts: () => accounts, quotaOf: (a) => (a === "known" ? { fiveHour: 10, sevenDay: 40 } : null) });
+    expect(rotation.order()).toEqual(["known", "unknown"]);
+  });
+
+  test("the sampler's reading stands in while the reader has not answered, and a spent one is skipped", () => {
+    const rotation = createCloudAccountRotation({ accounts: () => accounts, quotaOf: () => null, readingOf: (a) => (a.name === "unknown" ? { fiveHour: null, sevenDay: 100 } : { fiveHour: null, sevenDay: 20 }) });
+    expect(rotation.order()).toEqual(["known"]);
+  });
+});
+
 describe("cloud account rotation", () => {
   test("three accounts: the first exhausted, sessions go to the second, and to the third once the second refuses", async () => {
     const accounts = [{ name: "high", label: null, priority: 3 }, { name: "mid", label: null, priority: 2 }, { name: "low", label: null, priority: 1 }];
