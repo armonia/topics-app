@@ -95,7 +95,10 @@ queued_counts() {  # prints "<queued on POOL> <queued hosted> <queued on OVERFLO
 main() {  # the real entrypoint: scripts/light-placement.test.sh sources this file and calls it, gh_api overridden
   local n ql qh qr
   RUNNERS=$(gh_api GET "/actions/runners?per_page=100" 2>/dev/null)
-  if is_release && [ "$(online_with "$RELEASE_POOL")" -gt 0 ] 2>/dev/null; then echo "$RELEASE_POOL"; return; fi
+  # A release goes to RELEASE_POOL only with a FREE runner there: a busy or governor-paused one is a queue of unknown
+  # length (10/12 15:45: #2819 gates/unit queued 60+ min on the full node while hosted had room), so it takes the
+  # normal rule below like any PR.
+  if is_release && [ "$(online_with "$RELEASE_POOL" idle)" -gt 0 ] 2>/dev/null; then echo "$RELEASE_POOL"; return; fi
   n=$(online_with "$POOL")
   [[ $n =~ ^[0-9]+$ ]] || n=0
   [ "$n" -gt 0 ] || { echo ""; return; }

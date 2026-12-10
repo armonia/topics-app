@@ -6,14 +6,14 @@
 import { describe, expect, test } from "bun:test";
 import { createTasksRouter } from "./tasks";
 import { createTaskService } from "../services/tasks";
-import { needsSightOk, hasSightOk } from "../services/visual-ok-gate";
+import { needsSightOk, hasSightOk, isSightOkYes } from "../services/visual-ok-gate";
 import { freshDb, makeCtx, call, setCiPhaseMode } from "./tasks-test-support";
 import type { IntegrationMeasure } from "../services/integration-queue";
 
-const setup = async (files: string[], text = "card") => {
+const setup = async (files: string[], text = "card", dispatcher?: unknown) => {
   const db = setCiPhaseMode(freshDb(), "before");
   const svc = createTaskService(db);
-  const router = createTasksRouter(makeCtx(db, []), undefined, {
+  const router = createTasksRouter(makeCtx(db, []), dispatcher as Parameters<typeof createTasksRouter>[1], {
     integrationCollectMs: 0,
     integrationFilesBetween: async () => [],
     integrationMeasure: async (_p: string, ids: string[]): Promise<IntegrationMeasure> => ({ measured: ids, conflicts: [], verdict: "pass", commit: "f00dcafe" }),
@@ -96,3 +96,52 @@ describe("approve of a UI card through the API", () => {
     expect(hasSightOk("2026-12-06T03:00:00.000Z", thread, ["user"])).toBe(true);
   });
 });
+
+describe("the sight-ok given on the card's thread, through the real comments route (card afc2db15)", () => {
+  // A live agent bound to the card: on the old path a person's comment rejected the card and resumed it.
+  const liveCard = async (files: string[]) => {
+    const resumed: string[] = [];
+    const dispatcher = { onEnterTodo() {}, onLeaveTodo() {}, onBlockerDone() {}, resume: async (id: string) => { resumed.push(id); } };
+    const s = await setup(files, "card", dispatcher);
+    s.db.run("INSERT INTO topics (id) VALUES ('topic-1')");
+    s.db.prepare("UPDATE tasks SET assigned_topic_id = 'topic-1' WHERE id = ?").run(s.t.id);
+    return { ...s, resumed };
+  };
+  test("a person's ok on a UI card in review keeps it in review, queues the land, and the land gate lets it through", async () => {
+    const { svc, router, t, resumed } = await liveCard(["client/src/x.tsx"]);
+    const r = await call(router, "POST", `/api/boards/pX/tasks/${t.id}/comments`, { content: "ok" }, { "X-Topics-Action-Origin": "interface" });
+    expect(r?.status).toBe(201);
+    expect((await r!.json()).landing).toBeTruthy();
+    expect(svc.get(t.id)!.task.status).toBe("review");
+    expect(resumed).toEqual([]);
+    const land = await call(router, "POST", `/api/boards/pX/tasks/${t.id}/land`, {});
+    expect(land?.status).not.toBe(409);
+  });
+  test("an agent writing ok with the gateway token is not a person's ok: the land stays held", async () => {
+    const { db, router, t } = await liveCard(["client/src/x.tsx"]);
+    const r = await call(router, "POST", `/api/boards/pX/tasks/${t.id}/comments`, { content: "ok" }, { "X-Topics-Action-Origin": "interface", Authorization: "Bearer gateway-token" });
+    expect(r?.status).toBe(201);
+    expect((await r!.json()).landing).toBeUndefined();
+    // Whatever the comment did to the card, put it back in review with the delivery's time: the land gate is what answers.
+    db.prepare("UPDATE tasks SET status = 'review', delivery_branch = 'topics/x', delivery_commit = 'abc123456789', land_intent = NULL, review_at = '2026-12-06T03:00:00.000Z' WHERE id = ?").run(t.id);
+    const land = await call(router, "POST", `/api/boards/pX/tasks/${t.id}/land`, {});
+    expect(land?.status).toBe(409);
+    expect((await land!.json()).code).toBe("visual_ok_missing");
+  });
+  test("feedback that is more than a yes still goes back to the agent", async () => {
+    const { svc, router, t, resumed } = await liveCard(["client/src/x.tsx"]);
+    await call(router, "POST", `/api/boards/pX/tasks/${t.id}/comments`, { content: "ok ma sposta il bottone a destra" });
+    expect(svc.get(t.id)!.task.status).not.toBe("review");
+    expect(resumed).toEqual([t.id]);
+  });
+  test("a yes on a card with no UI keeps the old reject and resume", async () => {
+    const { router, t, resumed } = await liveCard(["server/a.ts"]);
+    await call(router, "POST", `/api/boards/pX/tasks/${t.id}/comments`, { content: "ok" });
+    expect(resumed).toEqual([t.id]);
+  });
+  test("what counts as a plain yes", () => {
+    for (const yes of ["ok", "K", "va bene", "Approva", "ok, va bene!", "ok a vista"]) expect(isSightOkYes(yes)).toBe(true);
+    for (const no of ["", "no", "ok ma sposta il bottone", "grazie"]) expect(isSightOkYes(no)).toBe(false);
+  });
+});
+

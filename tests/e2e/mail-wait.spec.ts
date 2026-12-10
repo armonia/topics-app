@@ -10,6 +10,7 @@
  * out of the fake list). Cards and chats are real. The video is the proof of the behaviour (`video: "on"`),
  * axe the proof of the accessibility, the photos at 375, 768 and 1440 px the proof the eye judges.
  */
+import { inboxBell } from "./helpers/phone-home-tools";
 import { test } from "./fixtures/layout.fixture";
 import { projectRow } from "./helpers/project-row";
 import { expect, type Locator, type Page } from "@playwright/test";
@@ -147,7 +148,7 @@ async function openCardDrawer(page: Page): Promise<Locator> {
 }
 
 async function openBellPanel(page: Page): Promise<Locator> {
-  await page.getByTestId("inbox-button").click();
+  await (await inboxBell(page)).click();
   await expect(page.getByTestId("inbox-tab-now")).toHaveAttribute("aria-selected", "true");
   const list = page.getByTestId("inbox-panel").getByTestId("mail-waits-list");
   await expect(list).toBeVisible({ timeout: 10000 });
@@ -290,7 +291,7 @@ test.describe("Attesa di una mail: si vede (P6)", () => {
         const fake = await fakeMailWaits(page, state);
         await resetPaneStore(page.request, [chatId]);
         await goToApp(page);
-        await expect(page.getByTestId("inbox-button")).toBeVisible({ timeout: 15000 });
+        await expect(await inboxBell(page)).toBeVisible({ timeout: 15000 });
 
         const list = await openBellPanel(page);
         await expect(list).toContainText("Attese di una mail");
