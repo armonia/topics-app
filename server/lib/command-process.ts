@@ -175,7 +175,8 @@ export function commandArgv(command: string, exitPath: string, stopPath: string,
       "_topics_watchdog=$!",
     ].join("\n")
     : "_topics_watchdog=";
-  const script = `${waitForGroupMembersScript(platform)}\ntrap ':' TERM\n${watchdog}\ntrap 'rc=$?; trap - EXIT; [ -z "$_topics_watchdog" ] || kill "$_topics_watchdog" 2>/dev/null; ${DRAIN_IGNORES_TERM}; wait; _topics_wait_for_group_members; printf "%s\\n" "$rc" > "$3"; exit "$rc"' EXIT; ${START_UNLESS_STOPPING} "$4" "$1" -c "$2"; exit "$?"`;
+  // The watchdog is forked BEFORE the leader traps TERM (WATCHDOG BEFORE THE TERM TRAP, below).
+  const script = `${waitForGroupMembersScript(platform)}\n${watchdog}\ntrap ':' TERM\ntrap 'rc=$?; trap - EXIT; [ -z "$_topics_watchdog" ] || kill "$_topics_watchdog" 2>/dev/null; ${DRAIN_IGNORES_TERM}; wait; _topics_wait_for_group_members; printf "%s\\n" "$rc" > "$3"; exit "$rc"' EXIT; ${START_UNLESS_STOPPING} "$4" "$1" -c "$2"; exit "$?"`;
   return [shell, "-c", script, "_", shell, command, exitPath, stopPath, ...(seconds && cap ? [cap.markPath, String(seconds)] : [])];
 }
 
@@ -193,6 +194,19 @@ export function commandArgv(command: string, exitPath: string, stopPath: string,
 /** Seconds between two reads of the wall clock by the watchdog: the most a sleeping machine can overshoot the deadline once it wakes. */
 export const WATCHDOG_TICK_SEC = 5;
 
+/*
+ * WATCHDOG BEFORE THE TERM TRAP. Why both wrappers fork the watchdog before `trap ':' TERM`: a subshell forked
+ * after it inherits the leader's handler until it installs its own, and dash
+ * (Linux's /bin/sh) drops a TERM caught in that window instead of acting on
+ * it. A command that ends at once makes the leader send that TERM while the
+ * watchdog may not have run yet on a loaded machine: the watchdog lived on
+ * for the whole limit, the leader's `wait` with it, and the exit code was
+ * never written (CI 148618421874; 15 of 15 TERMs lost in dash in a probe
+ * that kills right after the fork, 0 of 15 with this order, zsh 0 either way).
+ * Forked first, the watchdog starts with TERM at its default: one that lands
+ * before its own trap simply ends it.
+ */
+
 export const WATCHDOG_TERM_HANDLER = 'kill "$!" 2>/dev/null; exit 0';
 
 /**
@@ -209,10 +223,11 @@ export function jobArgv(argv: string[], exitPath: string, stopPath: string, time
   const script = [
     waitForGroupMembersScript(platform),
     "_topics_exit=$1; _topics_stop=$2; _topics_mark=$3; _topics_limit=$4; shift 4",
-    "trap ':' TERM",
     // The deadline is an instant read from the wall clock, checked every few seconds: a single long `sleep N` stops counting while the machine sleeps.
     `( trap '${WATCHDOG_TERM_HANDLER}' TERM; _topics_deadline=$(( $(date +%s) + _topics_limit )); while :; do _topics_left=$(( _topics_deadline - $(date +%s) )); [ "$_topics_left" -le 0 ] && break; [ "$_topics_left" -gt ${WATCHDOG_TICK_SEC} ] && _topics_left=${WATCHDOG_TICK_SEC}; sleep "$_topics_left" & wait "$!"; done; printf 1 > "$_topics_mark"; kill -TERM "-$$" ) &`,
     "_topics_watchdog=$!",
+    // After the watchdog, never before it (WATCHDOG BEFORE THE TERM TRAP, above).
+    "trap ':' TERM",
     `trap 'rc=$?; trap - EXIT; kill "$_topics_watchdog" 2>/dev/null; ${DRAIN_IGNORES_TERM}; wait; _topics_wait_for_group_members; printf "%s\\n" "$rc" > "$_topics_exit"; exit "$rc"' EXIT`,
     `${START_UNLESS_STOPPING} "$_topics_stop" "$@"; exit "$?"`,
   ].join("\n");
