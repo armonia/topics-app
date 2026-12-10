@@ -142,6 +142,35 @@ ok "a quarantine of 5 minutes holds" "$(jq -r '.runners[1].labels | map(.name) |
 ok "...the next prep booking takes the rejoined runner" "$(run reserve permanent-prep 1 pn-761-1-prep 2>/dev/null)" 1
 ok "...it is runner 1" "$(booked pn-761-1-prep)" 1
 
+# Runners 1-2 also serve the release lane. Booked, they must lose `permanent-release`
+# (a release job would take the runner before the shard arrives) and get it back on release.
+seed "1:online:false:permanent 2:online:false:permanent 3:online:false:permanent"
+run 'for i in 1 2; do gh_api POST /actions/runners/$i/labels "{\"labels\":[\"permanent-release\"]}"; done' >/dev/null
+rel() { jq -r '[.runners[] | select(any(.labels[]; .name == "permanent-release")) | .id] | join(",")' "$STATE"; }
+ok "a booked runner leaves the release lane" "$(run reserve permanent 2 pn-800-1)/$(rel)" "2/"
+run release pn-800-1
+ok "...and rejoins it on release, only the runners that had it" "$(rel)" "1,2"
+ok "...no marker left" "$(jq '[.runners[].labels[].name | select(. == "permanent-release-held")] | length' "$STATE")" 0
+run 'gh_api POST /actions/runners/1/labels "{\"labels\":[\"pn-810-1\"]}"' >/dev/null
+seed_runs=$(jq '.runs["810"] = "completed"' "$STATE"); echo "$seed_runs" > "$STATE"
+run 'hold_release "$(runners)" 1' >/dev/null
+ok "...(runner 1 booked by run 810, out of the lane)" "$(rel)" "2"
+run reserve nopool 1 pn-811-1 >/dev/null
+ok "a stale booking swept by the next reserve also gives the label back" "$(rel)" "1,2"
+# Run 820: its prep, the runner's only booking, sits queued and gets pushed. Rewriting the
+# label must not hand the still-booked runner back to the release lane.
+JOBS="{\"820\":[{\"status\":\"queued\",\"created_at\":\"$old\",\"labels\":[\"pn-820-1-prep\"]}]}" seed "1:online:false:permanent-prep 2:online:false:permanent"
+run 'gh_api POST /actions/runners/1/labels "{\"labels\":[\"permanent-release-held\"]}"; gh_api POST /actions/runners/1/labels "{\"labels\":[\"pn-820-1-prep\"]}"' >/dev/null
+PUSH_WORKS=1 run reserve permanent 1 pn-821-1 >/dev/null 2>&1
+ok "a pushed prep keeps its runner out of the release lane" "$(booked pn-820-1-prep)/$(rel)" "1/"
+ok "...marker kept" "$(booked permanent-release-held)" 1
+# A restore_release from an old snapshot put the label back on a booked runner: the
+# booking path's fresh read lifts it again.
+seed "1:online:false:permanent"
+run 'gh_api POST /actions/runners/1/labels "{\"labels\":[\"pn-830-1\"]}"; gh_api POST /actions/runners/1/labels "{\"labels\":[\"permanent-release\"]}"' >/dev/null
+run 'hold_release "$(runners)" 1' >/dev/null
+ok "a booked runner holding the release label is lifted on a fresh read" "$(rel)" ""
+
 seed "$FOUR"
 ok "zero wanted books nothing" "$(run reserve permanent 0 pn-300-1)" 0
 ok "garbage count books nothing" "$(run reserve permanent abc pn-300-1)" 0
