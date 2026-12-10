@@ -31,6 +31,10 @@ export interface ScreenShape {
 /** iPhone 16 Pro: Dynamic Island band, home indicator, 55px corner. */
 export const IPHONE: ScreenShape = { top: 62, bottom: 34, radius: 55 };
 
+/** A square screen with no notch (an old iPhone, a desktop browser narrowed):
+ *  same code, radius 0, so whatever hugs a corner must be square too. */
+export const SQUARE: ScreenShape = { top: 0, bottom: 0, radius: 0 };
+
 /** Headless browsers have no notch: force the CSS variables the app reads. */
 export async function forceScreenShape(page: Page, shape: ScreenShape): Promise<void> {
   await page.evaluate((s) => {
@@ -137,9 +141,12 @@ export async function layoutViolations(
         for (const [prop, dx, dy] of corners) {
           const radius = parseFloat(s.getPropertyValue(prop));
           // Only a box that really hugs the corner (one 6px step, the app's air from the glass).
-          if (!(radius > 0) || dx < 0 || dy < 0 || dx > 8 || dy > 8) continue;
+          // On a round screen a square box in the corner is a background, not a
+          // shape; on a square screen any rounding there is the defect (MOBILE-CHROME-03).
+          if (!(radius > 0) && shape.radius > 0) continue;
+          if (dx < 0 || dy < 0 || dx > 8 || dy > 8) continue;
           const inset = Math.max(dx, dy);
-          const want = shape.radius - inset;
+          const want = Math.max(0, shape.radius - inset);
           if (Math.abs(radius - want) > 1.5) out.push(`${name(e)} ${prop} ${radius}px, concentric is ${want}px (${inset}px from the edge)`);
         }
       }
@@ -149,25 +156,19 @@ export async function layoutViolations(
 }
 
 /**
- * Defects these rules found on the first run (10/12), already on main and not
- * of this change. Listed by their exact line so they stay visible and so a NEW
- * defect of the same kind is still red. Fixing one means deleting its line.
+ * Defects these rules find that belong to another open change: listed by their
+ * exact line, each with the PR that closes it, so a NEW defect of the same
+ * kind is still red. Fixing one means deleting its line. Empty is the goal.
  */
-export const KNOWN: readonly string[] = [
-  // The board pane's header ignores --sat: under a Dynamic Island it sits behind the clock.
-  "button[Toggle sidebar] sits in the safe area (2..38)",
-  "button[Toggle sidebar] is 36x36, under 44x44",
-  // The row's close/status circle on the phone list.
-  ...["Preventivo cliente"].map((t) => `button[Chiudi ${t}] is 36x36, under 44x44`),
-  // «In attesa», empty state: the «Cronologia» pill is 28 tall.
-  "button[Cronologia] is 80x28, under 44x44",
-  // The providers sheet's last row of choices runs into the home indicator.
-  ...["Programma", "Endpoint", "Chiave API"].map((t) => `button[${t}] sits in the safe area (820..864)`),
-];
+export const KNOWN: readonly string[] = [];
 
 export async function expectSoundLayout(page: Page, view: string, opts: { touch: boolean; shape?: ScreenShape }): Promise<void> {
   // Polled: a screen that is still settling may break a rule for a frame.
-  await expect(async () => expect((await layoutViolations(page, opts)).filter((v) => !KNOWN.includes(v))).toEqual([])).toPass({ timeout: 3_000 }).catch(() => {});
   // Soft: the picture is still taken, so one red run shows both what broke and how it looks.
-  expect.soft((await layoutViolations(page, opts)).filter((v) => !KNOWN.includes(v)), `${view}: layout invariants`).toEqual([]);
+  const read = async () => (await layoutViolations(page, opts)).filter((v) => !KNOWN.includes(v));
+  let found = await read();
+  for (const end = Date.now() + 3_000; found.length > 0 && Date.now() < end; found = await read()) {
+    await page.waitForTimeout(250);
+  }
+  expect.soft(found, `${view}: layout invariants`).toEqual([]);
 }
