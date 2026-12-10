@@ -57,8 +57,11 @@ link_target() { [ -L "$RELEASES/$1" ] && basename "$(readlink "$RELEASES/$1")"; 
 
 # Atomic: a new link under a temp name, then rename(2) over the old one. A reader sees the old
 # release or the new one, never a missing link.
+# `mv -h` (BSD/macOS) and `mv -T` (GNU/Linux CI) both rename the link itself instead of moving
+# into the directory it points to; each one rejects the other's flag.
 point() { # point <name> <sha>
-  ln -sfn "$RELEASES/$2" "$RELEASES/.$1.tmp" && mv -fh "$RELEASES/.$1.tmp" "$RELEASES/$1"
+  ln -sfn "$RELEASES/$2" "$RELEASES/.$1.tmp" || return 1
+  mv -fh "$RELEASES/.$1.tmp" "$RELEASES/$1" 2>/dev/null || mv -fT "$RELEASES/.$1.tmp" "$RELEASES/$1"
 }
 
 remove_release() {
@@ -271,7 +274,7 @@ cmd_adopt() {
 # The way back to the checkout: the link goes away (kept as current.off) and the server
 # restarts; start-prod.sh then runs the checkout as before.
 cmd_leave() {
-  [ -L "$RELEASES/current" ] && mv -fh "$RELEASES/current" "$RELEASES/current.off"
+  [ -L "$RELEASES/current" ] && { mv -fh "$RELEASES/current" "$RELEASES/current.off" 2>/dev/null || mv -fT "$RELEASES/current" "$RELEASES/current.off"; }
   say "modalita' release spenta (current.off): il server riparte dal checkout"
   local old; old=$(hz pid)
   curl -sk -m45 -X POST -H "Authorization: Bearer $(tok)" -o /dev/null "$URL/__daemon/restart-when-idle" 2>/dev/null
