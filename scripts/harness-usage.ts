@@ -10,15 +10,16 @@
  * fired in the last N days and whether a firing stopped real harm:
  *
  *   - stopped: a blocking hook rejected a tool call and the agent then did
- *     something different (the action was blocked or corrected), or a context
- *     hook was followed by the action it asked for;
+ *     something different (the action was blocked or corrected), a Stop hook
+ *     explicitly prevented the stop, or a context hook was followed by the
+ *     action it asked for;
  *   - noise: it fired and changed nothing (failed to run, a non-blocking
- *     error, a nudge nobody followed, a block the agent repeated unchanged);
+ *     error, output nobody acted on, a block the agent repeated unchanged);
  *   - never fired: declared in a settings file, zero events in the window.
  *
- * Instruction files cannot be blocked: they get the same verdicts, with the proof
- * being the lines a hook block quoted (stopped) or the load count (noise). A
- * file with no quoted line is a measurement gap, not proof of uselessness.
+ * Instruction files cannot be blocked: every line gets its own verdict, with the
+ * proof being the hook blocks that quoted it (stopped) or the sessions that loaded
+ * it (noise). A line no block quotes is a measurement gap, not proof of uselessness.
  *
  * Cuts are a proposal. `apply` only touches what has a recorded `cut` decision
  * and refuses everything else.
@@ -46,15 +47,22 @@ export interface HookReport {
   examples: Evidence[];
 }
 
+export interface RuleReport {
+  /** the instruction line itself */
+  line: string;
+  /** stopped: a hook block quoted it; noise: loaded but no block quoted it; never_fired: the file never loaded. */
+  verdict: Verdict;
+  /** how many hook blocks quoted it (stopped) or how many sessions loaded it (otherwise) */
+  count: number;
+  /** two examples: the quoting blocks for stopped, the loading sessions otherwise */
+  examples: string[];
+}
+
 export interface InstructionReport {
   path: string;
   chars: number;
   sessionsLoaded: number;
-  quotedLines: string[];
-  /** stopped: a blocking hook quoted it; noise: loaded but no block quoted it; never_fired: declared, never loaded. */
-  verdict: Verdict;
-  /** the proof for the verdict: quoted lines for stopped, load count otherwise */
-  proof: string;
+  rules: RuleReport[];
 }
 
 export interface UsageReport {
@@ -174,10 +182,12 @@ export function buildReport(opts: {
   const days = opts.days ?? 30;
   const since = (opts.now ?? Date.now()) - days * 86_400_000;
   const counters = new Map<string, Tally>();
+  const declared = new Set<string>();
   const tally = (rawId: string, event: string): Tally => {
     const id = hookGroupId(rawId);
-    // a placeholder id has no script to judge: count into a scratch tally nobody reports
-    if (!id) return { event, fired: 0, stopped: 0, noise: 0, stoppedEx: [], noiseEx: [] };
+    // a placeholder id, or a hashed prompt text that no settings file declares, has no hook to judge:
+    // count into a scratch tally nobody reports
+    if (!id || (id.startsWith("prompt-") && !declared.has(id))) return { event, fired: 0, stopped: 0, noise: 0, stoppedEx: [], noiseEx: [] };
     let t = counters.get(id);
     if (!t) {
       t = { event, fired: 0, stopped: 0, noise: 0, stoppedEx: [], noiseEx: [] };
@@ -185,7 +195,12 @@ export function buildReport(opts: {
     }
     return t;
   };
-  for (const hook of (opts.settingsFiles ?? []).flatMap(declaredHooks)) tally(hook.command, hook.event);
+  const declaredList = (opts.settingsFiles ?? []).flatMap(declaredHooks);
+  for (const hook of declaredList) {
+    const id = hookGroupId(hook.command);
+    if (id) declared.add(id);
+  }
+  for (const hook of declaredList) tally(hook.command, hook.event);
 
   const instructionChars = new Map<string, number>();
   const instructionSessions = new Map<string, Set<string>>();
@@ -259,15 +274,14 @@ export function buildReport(opts: {
         const infos = (l.hookInfos as Array<{ command: string }> | undefined) ?? [];
         const errors = (l.hookErrors as string[] | undefined) ?? [];
         const context = (l.hookAdditionalContext as string[] | undefined) ?? [];
-        // A Stop hook that produced output the agent saw (it blocked the stop, or fed context back) acted;
-        // output made only of errors is a hook that failed to run, which is noise.
-        const acted = l.preventedContinuation === true || (l.hasOutput === true && errors.length === 0);
+        // Only an explicit block of the stop counts as stopping: output the agent merely saw
+        // (a notification, fed-back context) changed nothing, and errors mean the hook failed to run.
+        const acted = l.preventedContinuation === true;
         const detail = String(l.stopReason || context.join(" ") || errors.join(" ")).slice(0, 200);
         for (const info of infos) {
           const ev = { at, session, detail };
           if (acted) mark(info.command, "Stop", "stopped", ev);
-          else if (errors.length > 0) mark(info.command, "Stop", "noise", ev);
-          else tally(info.command, "Stop").fired += 1;
+          else mark(info.command, "Stop", "noise", ev);
         }
       }
 
@@ -304,19 +318,21 @@ export function buildReport(opts: {
 
   const instructions: InstructionReport[] = [...instructionSessions.entries()].map(([path, sessions]) => {
     const body = existsSync(path) ? readFileSync(path, "utf8") : "";
-    const quotedLines = body
+    const loaded = [...sessions];
+    const rules: RuleReport[] = body
       .split("\n")
-      .filter((line) => {
+      .map((line) => line.trim())
+      .filter((line) => line && !line.startsWith("#") && !line.startsWith("<!--"))
+      .map((line) => {
         const tokens = [...line.matchAll(/`([^`]{4,})`/g)].map((m) => m[1]);
-        return tokens.some((tok) => blockTexts.some((b) => b.includes(tok)));
-      })
-      .map((line) => line.slice(0, 160));
-    const verdict: Verdict = sessions.size === 0 ? "never_fired" : quotedLines.length > 0 ? "stopped" : "noise";
-    const proof =
-      verdict === "stopped"
-        ? `${quotedLines.length} line(s) quoted by a block: ${quotedLines[0]}`
-        : `loaded in ${sessions.size} session(s), no hook block quotes it`;
-    return { path, chars: instructionChars.get(path) ?? 0, sessionsLoaded: sessions.size, quotedLines, verdict, proof };
+        const quoting = blockTexts.filter((b) => tokens.some((tok) => b.includes(tok)));
+        if (quoting.length > 0) {
+          return { line: line.slice(0, 160), verdict: "stopped" as Verdict, count: quoting.length, examples: quoting.slice(0, 2).map((b) => b.slice(0, 160)) };
+        }
+        const verdict: Verdict = loaded.length === 0 ? "never_fired" : "noise";
+        return { line: line.slice(0, 160), verdict, count: loaded.length, examples: loaded.slice(0, 2).map((id) => `loaded in session ${id}, no hook block quotes it`) };
+      });
+    return { path, chars: instructionChars.get(path) ?? 0, sessionsLoaded: sessions.size, rules };
   });
 
   return { windowDays: days, hooks, instructions };
@@ -381,8 +397,9 @@ export function renderMarkdown(report: UsageReport): string {
   const proposals = report.hooks
     .filter((h) => h.verdict !== "stopped")
     .map((h) => `- \`${h.id.slice(0, 100)}\`: ${h.fired} firings\n${h.examples.map((e) => `  - ${e.at} ${e.session}: ${e.detail}`).join("\n") || "  - (no events)"}`);
-  const instruction = report.instructions.map(
-    (r) => `| ${r.path.replace(/\|/g, "/")} | ${r.chars} | ${r.sessionsLoaded} | ${r.quotedLines.length} | ${label[r.verdict]} | ${r.proof.replace(/\|/g, "/")} |`,
+  const cell = (t: string) => t.replace(/\|/g, "/");
+  const instruction = report.instructions.flatMap((r) =>
+    r.rules.map((x) => `| ${cell(r.path)} | ${cell(x.line)} | ${x.count} | ${label[x.verdict]} | ${cell(x.examples.join(" ; "))} |`),
   );
   return [
     `# Harness usage, last ${report.windowDays} days`,
@@ -392,9 +409,9 @@ export function renderMarkdown(report: UsageReport): string {
     "|---|---|---|---|---|---|",
     ...rows,
     "",
-    "## Instruction files",
-    "| file | chars | sessions | quoted lines | verdict | proof |",
-    "|---|---|---|---|---|---|",
+    "## Instruction lines",
+    "| file | line | count | verdict | two examples |",
+    "|---|---|---|---|---|",
     ...instruction,
     "",
     "## Proposed cuts (hooks that never stopped harm)",

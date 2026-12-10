@@ -83,7 +83,7 @@ describe("harness usage report", () => {
     }
   });
 
-  test("a Stop hook with output counts as stopping, an empty or failing one as noise, per script", () => {
+  test("a Stop hook counts as stopping only when it blocks the stop; notification-only output is noise", () => {
     const dir = mkdtempSync(join(tmpdir(), "harness-usage-stop-"));
     try {
       mkdirSync(join(dir, "p"));
@@ -100,7 +100,8 @@ describe("harness usage report", () => {
         ...extra,
       });
       const lines = [
-        summary('"/c/a/guard.sh" Stop', { hasOutput: true, hookAdditionalContext: ["tests not run"] }),
+        summary('"/c/a/guard.sh" Stop', { preventedContinuation: true, hasOutput: true, hookAdditionalContext: ["tests not run"] }),
+        summary('"/c/a/notify.sh" Stop', { hasOutput: true, hookAdditionalContext: ["sent a notification"] }),
         summary('"/d/b/guard.sh" Stop', {}),
         summary('"/c/a/quiet.sh" Stop', {}),
         summary("http://host:1/api/stop", { hasOutput: true, hookErrors: ["HTTP undefined"] }),
@@ -112,6 +113,8 @@ describe("harness usage report", () => {
       expect(by["guard.sh"].fired).toBe(2);
       expect(by["guard.sh"].stopped).toBe(1);
       expect(by["guard.sh"].verdict).toBe("stopped");
+      expect(by["notify.sh"].verdict).toBe("noise");
+      expect(by["notify.sh"].stopped).toBe(0);
       expect(by["quiet.sh"].verdict).toBe("noise");
       expect(by["http://<host>/api/stop"].verdict).toBe("noise");
       expect(r.hooks.map((h) => h.id).some((id) => /command hook|callback/.test(id))).toBe(false);
@@ -138,7 +141,19 @@ describe("harness usage report", () => {
     expect(hookGroupId("Assicurati che i test passino")).not.toBe(prompt);
   });
 
-  test("an instruction file gets a verdict with proof", () => {
+  test("a prompt hash id that no settings file declares is dropped", () => {
+    const dir = mkdtempSync(join(tmpdir(), "harness-usage-prompt-"));
+    try {
+      mkdirSync(join(dir, "p"));
+      const line = { type: "system", subtype: "stop_hook_summary", timestamp: "2026-12-01T10:00:00Z", hookInfos: [{ command: "Decide whether the answer is complete" }], hookErrors: [], hasOutput: true, preventedContinuation: false };
+      writeFileSync(join(dir, "p", "s.jsonl"), JSON.stringify(line));
+      expect(buildReport({ projectsDir: dir, now: NOW }).hooks.some((h) => h.id.startsWith("prompt-"))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("an instruction file gets a verdict with proof per line", () => {
     const dir = mkdtempSync(join(tmpdir(), "harness-usage-instr-"));
     try {
       mkdirSync(join(dir, "p"));
@@ -151,8 +166,11 @@ describe("harness usage report", () => {
       ];
       writeFileSync(join(dir, "p", "s.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n"));
       const [instr] = buildReport({ projectsDir: dir, now: NOW }).instructions;
-      expect(instr.verdict).toBe("stopped");
-      expect(instr.proof).toContain("pkill -f");
+      const [quoted, kind] = instr.rules;
+      expect(quoted.verdict).toBe("stopped");
+      expect(quoted.examples[0]).toContain("pkill -f");
+      expect(kind.verdict).toBe("noise");
+      expect(kind.examples).toHaveLength(1);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
