@@ -120,9 +120,9 @@ export function ConnectionStatusRow({ padLeft, padRight, row = 'py-1', card = 'b
           </span>
           <span key={`title-${title}`} className={`connection-row-fade min-w-0 flex-1 truncate text-compact font-medium transition-colors ${ink}`}>{title}</span>
           <span className={canRetry ? '' : 'invisible'} aria-hidden={canRetry ? undefined : true}>
-            {/* Icon only: in a 240px column the phase name needs the width. The
-                pseudo-element grows the 24px button to a 44px target without
-                growing the row. */}
+            {/* Icon only: in the narrow sidebar column the phase name needs the width.
+                The pseudo-element grows the size-6 button to a 44-point touch target
+                without growing the row. */}
             <IconButton
               icon={RotateCw}
               label={tr('ws.retryNow')}
