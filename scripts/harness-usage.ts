@@ -219,7 +219,9 @@ export function buildReport(opts: {
 
   const instructionChars = new Map<string, number>();
   const instructionSessions = new Map<string, Set<string>>();
-  const blockTexts: string[] = [];
+  // a block is evidence for an instruction line only when the agent action changed after it
+  const blocks: Array<{ message: string; changed: boolean }> = [];
+  const instructionBodies = new Map<string, string>();
 
   const mark = (id: string, event: string, kind: "stopped" | "noise", ev: Evidence) => {
     const t = tally(id, event);
@@ -249,6 +251,8 @@ export function buildReport(opts: {
           // every worktree of a project carries its own copy of the same file: count them as one
           const key = f.path.replace(/\\/g, "/").replace(/\/worktrees\/([^/]+)\/[^/]+\//, "/worktrees/$1/*/");
           instructionChars.set(key, f.content?.length ?? 0);
+          // the transcript carries the text the agent saw: a file gone from this checkout is still covered
+          if (f.content) instructionBodies.set(key, f.content);
           if (!instructionSessions.has(key)) instructionSessions.set(key, new Set());
           instructionSessions.get(key)?.add(session);
         }
@@ -266,13 +270,13 @@ export function buildReport(opts: {
       if (attachment?.type === "hook_blocking_error") {
         const be = (attachment.blockingError ?? {}) as { blockingError?: string; command?: string };
         const id = String(be.command ?? attachment.command ?? attachment.hookName ?? "");
-        const event = String(attachment.hookEvent ?? "").split(":")[0];
         const message = String(be.blockingError ?? attachment.stderr ?? "");
-        blockTexts.push(message);
+        const event = String(attachment.hookEvent ?? "").split(":")[0];
         // a Stop block is explicit by construction; a tool block counts unless the agent retried the identical call
         const blockedUse = lines.slice(Math.max(0, i - 6), i).flatMap(toolUses).pop();
         const next = lines.slice(i + 1, i + 15).flatMap(toolUses)[0];
         const repeated = event !== "Stop" && Boolean(blockedUse && next && next.name === blockedUse.name && next.input === blockedUse.input);
+        blocks.push({ message, changed: !repeated });
         mark(id, event, repeated ? "noise" : "stopped", { at, session, detail: message.slice(0, 200) });
       }
 
@@ -315,7 +319,7 @@ export function buildReport(opts: {
 
       const feedback = stopFeedback(l);
       if (feedback) {
-        blockTexts.push(feedback.message);
+        blocks.push({ message: feedback.message, changed: true });
         mark(feedback.command, "Stop", "stopped", { at, session, detail: feedback.message.slice(0, 200) });
       }
 
@@ -331,7 +335,7 @@ export function buildReport(opts: {
         const next = lines.slice(i + 1, i + 15).flatMap(toolUses)[0];
         const repeated = Boolean(blockedUse && next && next.name === blockedUse.name && next.input === blockedUse.input);
         const ev = { at, session, detail: message.slice(0, 200) };
-        blockTexts.push(message);
+        blocks.push({ message, changed: !repeated });
         mark(command, label.split(":")[0], repeated ? "noise" : "stopped", ev);
       }
     }
@@ -351,7 +355,7 @@ export function buildReport(opts: {
   });
 
   const instructions: InstructionReport[] = [...instructionSessions.entries()].map(([path, sessions]) => {
-    const body = existsSync(path) ? readFileSync(path, "utf8") : "";
+    const body = instructionBodies.get(path) ?? (existsSync(path) ? readFileSync(path, "utf8") : "");
     const loaded = [...sessions];
     const rules: RuleReport[] = body
       .split("\n")
@@ -360,7 +364,7 @@ export function buildReport(opts: {
       .map((line) => {
         // a quoted token must be specific: a short word like `date` would match any block text
         const tokens = [...line.matchAll(/`([^`]{6,})`/g)].map((m) => m[1]);
-        const quoting = blockTexts.filter((b) => tokens.some((tok) => b.includes(tok)));
+        const quoting = blocks.filter((b) => b.changed && tokens.some((tok) => b.message.includes(tok))).map((b) => b.message);
         if (quoting.length > 0) {
           return { line: line.slice(0, 160), verdict: "stopped" as RuleVerdict, count: quoting.length, examples: quoting.slice(0, 2).map((b) => b.slice(0, 160)) };
         }

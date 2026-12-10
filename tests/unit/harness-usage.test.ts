@@ -158,10 +158,11 @@ describe("harness usage report", () => {
     try {
       mkdirSync(join(dir, "p"));
       const file = join(dir, "CLAUDE.md");
-      writeFileSync(file, "- never run `pkill -f` blindly\n- be kind\n- Name: Bot, timezone from `date`\n");
+      const body = "- never run `pkill -f` blindly\n- be kind\n- Name: Bot, timezone from `date`\n";
+      writeFileSync(file, body);
       const ts = "2026-12-01T10:00:00Z";
       const lines = [
-        { type: "attachment", timestamp: ts, attachment: { type: "instructions", files: [{ path: file, content: "x" }] } },
+        { type: "attachment", timestamp: ts, attachment: { type: "instructions", files: [{ path: file, content: body }] } },
         { type: "user", timestamp: ts, message: { content: [{ type: "tool_result", tool_use_id: "a", content: "PreToolUse:Bash hook error: [/h/g.sh]: Refused: pkill -f is banned, update the date" }] } },
       ];
       writeFileSync(join(dir, "p", "s.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n"));
@@ -196,6 +197,32 @@ describe("harness usage report", () => {
       expect(by["review.sh"].stopped).toBe(2);
       expect(by["review.sh"].verdict).toBe("stopped");
       expect(by["notify.sh"].verdict).toBe("noise");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("instruction rows come from the transcript when the file is gone, and a retried block is no proof", () => {
+    const dir = mkdtempSync(join(tmpdir(), "harness-usage-instr2-"));
+    try {
+      mkdirSync(join(dir, "p"));
+      const ts = "2026-12-01T10:00:00Z";
+      const missing = join(dir, "gone", "CLAUDE.md");
+      const lines = [
+        { type: "attachment", timestamp: ts, attachment: { type: "instructions", files: [{ path: missing, content: "- never run `pkill -f` blindly\n- never use `rm -rf` here\n" }] } },
+        use("a", "Bash", { command: "pkill -f x" }, ts),
+        blocked("a", GUARD, ts),
+        use("b", "Bash", { command: "pkill -f x" }, ts),
+        use("c", "Bash", { command: "rm -rf y" }, ts),
+        { type: "user", timestamp: ts, message: { content: [{ type: "tool_result", tool_use_id: "c", content: `PreToolUse:Bash hook error: [${GUARD}]: Refused: rm -rf is banned` }] } },
+        use("d", "Bash", { command: "ls y" }, ts),
+      ];
+      writeFileSync(join(dir, "p", "s.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n"));
+      const [instr] = buildReport({ projectsDir: dir, now: NOW }).instructions;
+      expect(instr.rules).toHaveLength(2);
+      // the block on pkill was retried unchanged: not proof; the rm block was followed by another action: proof
+      expect(instr.rules[0].verdict).toBe("unmeasurable");
+      expect(instr.rules[1].verdict).toBe("stopped");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
