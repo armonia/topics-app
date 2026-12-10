@@ -286,7 +286,13 @@ export function repeatedQuestion(last: LastThought | null, phrase: string, now: 
 
 export function replyText(t: string, p: VoicePersona): string {
   const cut = [...t].slice(0, 3000).join("");
-  return `[Risultato del lavoro affidato a ${p.assistant}, che glielo ha anche scritto su ${p.channel}]\n${cut}\n\nRiferiscilo ora a voce in due o tre frasi: prima ciò che aspetta una sua decisione, poi l'essenziale (esito, numeri, nomi, scadenze); il resto in mezza frase («il resto è minore, lo trovi su ${p.channel}»). Niente link, codici o elenchi letti per intero.`;
+  // Only what the result says may be said: the old "the rest is minor, find it on <channel>" line was added 20 times out of 20 even with nothing left over, and "a decision is waiting" where the result said "interrupted" (bench 09/12)  allow-italian: quoted phrases
+  return (
+    `[Risultato del lavoro affidato a ${p.assistant}]\n${cut}\n\n` +
+    "Riferiscilo ora a voce in due o tre frasi, usando solo ciò che il risultato dice: esito, numeri, nomi, scadenze. " +
+    "Una decisione solo se il risultato ne chiede una esplicitamente. Non aggiungere frasi tue: niente «il resto è minore», " +
+    "niente rimandi a dove trovare altro, niente consigli. Se hai detto tutto, fermati. Niente link, codici o elenchi letti per intero."
+  );
 }
 
 /** What a call on behalf tells the callee when it is recorded: they hear it at once, they do not find out later. */
