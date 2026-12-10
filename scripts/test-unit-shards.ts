@@ -401,7 +401,7 @@ async function runFile(file: string, scratch: string, outBase: string, env: Reco
  * file the diff does not reach (`TOPICS_QUARANTINE_BASE`) = not this change's. Both enter the
  * quarantine and stop blocking; a file already in it never blocks. The reds stay in the JUnit and
  * in the log, and what was seen goes to `TOPICS_QUARANTINE_EVENTS_OUT` for the state update.
- * Returns the files whose red is forgiven.
+ * Returns the files whose red is spared.
  */
 async function applyQuarantine(results: FileResult[], rerun: (file: string, n: number) => Promise<FileResult>): Promise<Set<string>> {
   let stateText: string | null = null;
@@ -421,9 +421,9 @@ async function applyQuarantine(results: FileResult[], rerun: (file: string, n: n
     try {
       // Dynamic: test-touched.ts imports this file.
       const { selectForBase } = await import("./test-touched.ts");
-      const sel = selectForBase(base);
-      touched = new Set(sel.changed);
-      if (sel.kind === "tests") { const set = new Set(sel.tests); reached = (f) => set.has(f); }
+      const selection = selectForBase(base);
+      touched = new Set(selection.changed);
+      if (selection.kind === "tests") { const set = new Set(selection.tests); reached = (f) => set.has(f); }
     } catch (err) {
       console.error(`quarantena: non so cosa raggiunge il diff da ${base} (${String(err)}): conta solo il rerun`);
     }
@@ -436,13 +436,13 @@ async function applyQuarantine(results: FileResult[], rerun: (file: string, n: n
     writeFileSync(out, JSON.stringify([...events, ...passEvents]));
   }
   const block = new Set(blocking);
-  const forgiven = new Set(redResults.map((r) => r.file).filter((f) => !block.has(f)));
-  for (const f of forgiven) {
+  const spared = new Set(redResults.map((r) => r.file).filter((f) => !block.has(f)));
+  for (const f of spared) {
     const ev = events.find((e) => e.id === f);
     const why = ev?.kind === "quarantine" ? (ev.cause === "flaky" ? "rosso e poi verde sullo stesso albero" : "il diff non lo raggiunge") : "già in quarantena";
     console.error(`::warning title=In quarantena, non blocca::${f}: ${why}. Gira ancora e resta nel referto; la card è sul board.`);
   }
-  return forgiven;
+  return spared;
 }
 
 /**
@@ -674,7 +674,7 @@ if (import.meta.main) {
   }
   const totalWallS = (Date.now() - started) / 1000;
   // Before the run root goes: the quarantine reruns the red files in it.
-  const forgiven = process.env[QUARANTINE_FILE_ENV]
+  const spared = process.env[QUARANTINE_FILE_ENV]
     ? await applyQuarantine(results, (file, n) => runFile(file, join(runRoot, `rerun-${n}`), join(runRoot, "out", `rerun-${n}`), env, timeoutMs, null))
     : new Set<string>();
   rmSync(runRoot, { recursive: true, force: true });
@@ -703,7 +703,7 @@ if (import.meta.main) {
   // Reprint the output of the red files: the bar must see WHICH tests failed.
   // The first MAX_REPRINT in full; the names of all of them below.
   const MAX_REPRINT = 20;
-  const reds = results.filter((r) => r.code !== 0 && !forgiven.has(r.file)).sort((a, b) => a.file.localeCompare(b.file));
+  const reds = results.filter((r) => r.code !== 0 && !spared.has(r.file)).sort((a, b) => a.file.localeCompare(b.file));
   for (const r of reds.slice(0, MAX_REPRINT)) {
     console.error(`\n───── ${r.file} FALLITO (exit ${r.code}, ${r.wallS.toFixed(1)}s) ─────`);
     console.error(r.output.trimEnd());
@@ -737,7 +737,7 @@ if (import.meta.main) {
   await reportAndEndStrays(strays);
   const overrun = budgetOverrun(totalWallS, scaledBudget(wallBudgetOf(argv), slack), results);
   if (overrun) console.error(`TIME BUDGET EXCEEDED: ${overrun}`);
-  const verdict = aggregateVerdict([...results.map((r) => (forgiven.has(r.file) ? 0 : r.code)), escaped.length > 0 ? 1 : 0, strays.length > 0 ? 1 : 0, overrun ? 1 : 0]);
+  const verdict = aggregateVerdict([...results.map((r) => (spared.has(r.file) ? 0 : r.code)), escaped.length > 0 ? 1 : 0, strays.length > 0 ? 1 : 0, overrun ? 1 : 0]);
   console.log(`  ${verdict === 0 ? "PASS" : "FAIL"}  ${files.length} file (${parallel.length} par / ${serial.length} ser) in ${N} shard  wall ${totalWallS.toFixed(1)}s` + (verdict === 0 ? "" : `  (exit ${verdict})`));
 
   // Rewrite the measured durations only on request (merged over the old ones: a
