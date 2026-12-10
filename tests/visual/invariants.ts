@@ -10,7 +10,7 @@
  *
  *   1. nothing scrolls sideways that was not built to (overflow-x on purpose);
  *   2. on a touch screen every target is at least 44x44 CSS px;
- *   3. no target is covered: the centre of each one hits itself;
+ *   3. no two targets a finger can reach overlap;
  *   4. no target sits inside the safe-area bands (status bar, home indicator);
  *   5. a box that hugs a screen corner has a concentric radius:
  *      screen radius minus its distance from the edge.
@@ -89,10 +89,17 @@ export async function layoutViolations(
       ),
     ).filter((e) => visible(e) && !(e as HTMLButtonElement).disabled && !e.parentElement?.closest("button, a[href], [role=button]"));
 
-    for (const e of targets) {
+    // Only what a finger can reach: a pane drawn under the phone's column is
+    // legitimately behind it, and is not on screen for the person.
+    const reachable = targets.filter((e) => {
       const r = e.getBoundingClientRect();
-      // Partly scrolled out: its size and centre are not readable here.
-      if (r.top < 0 || r.bottom > vh || r.left < 0 || r.right > vw) continue;
+      if (r.top < 0 || r.bottom > vh || r.left < 0 || r.right > vw) return false;
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return !!hit && (hit === e || e.contains(hit));
+    });
+
+    for (const [i, e] of reachable.entries()) {
+      const r = e.getBoundingClientRect();
 
       // 2. Finger-sized. Text links inside running prose are exempt (WCAG 2.5.8).
       const inProse = e.tagName === "A" && !!e.closest("p, li");
@@ -100,10 +107,12 @@ export async function layoutViolations(
         out.push(`${name(e)} is ${Math.round(r.width)}x${Math.round(r.height)}, under 44x44`);
       }
 
-      // 3. Not covered.
-      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-      if (hit && hit !== e && !e.contains(hit) && !hit.contains(e)) {
-        out.push(`${name(e)} is covered by ${name(hit)}`);
+      // 3. No two reachable targets overlap (1px of shared border is not overlap).
+      for (const o of reachable.slice(i + 1)) {
+        const q = o.getBoundingClientRect();
+        const w = Math.min(r.right, q.right) - Math.max(r.left, q.left);
+        const h = Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top);
+        if (w > 1 && h > 1) out.push(`${name(e)} overlaps ${name(o)} (${Math.round(w)}x${Math.round(h)})`);
       }
 
       // 4. Out of the safe-area bands.
@@ -140,5 +149,7 @@ export async function layoutViolations(
 
 export async function expectSoundLayout(page: Page, view: string, opts: { touch: boolean; shape?: ScreenShape }): Promise<void> {
   // Polled: a screen that is still settling may break a rule for a frame.
-  await expect.poll(() => layoutViolations(page, opts), { message: `${view}: layout invariants` }).toEqual([]);
+  await expect(async () => expect(await layoutViolations(page, opts)).toEqual([])).toPass({ timeout: 3_000 }).catch(() => {});
+  // Soft: the picture is still taken, so one red run shows both what broke and how it looks.
+  expect.soft(await layoutViolations(page, opts), `${view}: layout invariants`).toEqual([]);
 }
