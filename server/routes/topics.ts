@@ -55,6 +55,7 @@ import { resolveAdoptedCheckout } from "../lib/adopted-checkout";
 import { EFFORT_TIERS } from "../../shared/effort";
 import { sessionHasOpenQuestion } from "../lib/question-outlives-asker";
 import { createAnswerRelay, type AnswerRelay } from "../lib/answer-relay";
+import { createChannelRecall } from "../lib/channel-recall";
 import { markAnswerNotOwed } from "../lib/owed-answers";
 // "Waiting on you" is also read off the ROW: the panel's questions travel over
 // the MCP bridge, not the provider's native channel, and after a restart no
@@ -333,11 +334,14 @@ export function createTopicsRouter(
     log: (m) => console.warn(`[answer-relay] ${m}`),
   });
   extra.exposeAnswerRelay?.(answerRelay);
+  // A question born in a channel comes back there when the chat's turn ends (`lib/channel-recall.ts`).
+  const channelRecall = createChannelRecall({ db: ctx.db as never });
+  channelRecall.start();
   const chatRouter = createChatRouter(ctx, {
     resolveProvider, detectLocalhostAutoNav, bindTopicToProject, resolveProjectRef, knownProjectPaths,
     getProjectIdForTopic, getWorkspaceProjects, autoBindProject,
     watchSessionForSubagents, updateUnreadCount, browserNavigatedTopics, WORKSPACE_DIR,
-    hooks: extra.hooks, goalLoop, answerRelay,
+    hooks: extra.hooks, goalLoop, answerRelay, channelRecall,
   }, browserService);
   goalLoop.useRoute(async (...a) => chatRouter(...a)); // now: a boot check-in may come before any request
 
