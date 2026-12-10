@@ -326,6 +326,9 @@ export function redTestNames(output: string): string[] {
 export function fileEnv(base: NodeJS.ProcessEnv): Record<string, string | undefined> {
   const env: Record<string, string | undefined> = gitIsolationEnv({ ...base });
   for (const key of ["DATA_DIR", "TOPICS_DATA_DIR", "TOPICS_HOME"]) delete env[key];
+  // The quarantine belongs to this run, not to a runner a test starts: without this a probe that
+  // spawns the runner would retry its own reds and write this shard's events.
+  for (const key of [QUARANTINE_FILE_ENV, QUARANTINE_EVENTS_ENV, QUARANTINE_BASE_ENV, QUARANTINE_MAIN_ENV]) delete env[key];
   return env;
 }
 
