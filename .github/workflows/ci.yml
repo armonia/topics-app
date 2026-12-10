@@ -68,7 +68,12 @@ jobs:
     # permanent-release runner: on 09/12 this job waited 9.8 min median, 21.8 p90, in the
     # hosted queue before any other job of the run could start. Everything else stays hosted,
     # so a fork or an offline node never strands the run.
-    runs-on: ${{ contains(github.event.pull_request.labels.*.name, 'rilascio') && 'permanent-release' || 'ubuntu-latest' }}
+    # QUICK SLOT (vars.QUICK_RUNNER == '1'): the seconds-long head of the run on a runner of
+    # its own, `permanent-quick`, exempt from the ci-governor cap (CI_EXEMPT). Measured on
+    # 30 PR runs of 10/12: this job and `changes` run under a minute but queued 2.6 min
+    # median, 29 max, and every other job waits for them. Off until the runner exists
+    # (rollout in openspec/changes/main-judges-its-tip): an absent label strands the run.
+    runs-on: ${{ (vars.QUICK_RUNNER == '1' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)) && 'permanent-quick' || contains(github.event.pull_request.labels.*.name, 'rilascio') && 'permanent-release' || 'ubuntu-latest' }}
     timeout-minutes: 3
     if: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && (vars.PERMANENT_NODE_CI || '1') != '0' }}
     continue-on-error: true
@@ -118,7 +123,8 @@ jobs:
     timeout-minutes: 10
     needs: light-placement
     if: ${{ !cancelled() }}
-    runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
+    # The quick slot first (see light-placement), same fork rule.
+    runs-on: ${{ (vars.QUICK_RUNNER == '1' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)) && 'permanent-quick' || needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
     permissions:
       contents: read
       pull-requests: read
