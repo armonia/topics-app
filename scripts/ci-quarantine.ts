@@ -28,8 +28,8 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { alarms, parseState, type Event } from "../shared/ci-quarantine.ts";
-import { applyEvents, QUARANTINE_EVENTS_ENV, trimLog } from "./ci-quarantine-rules.ts";
+import { alarms, parseState } from "../shared/ci-quarantine.ts";
+import { applyEvents, QUARANTINE_EVENTS_ENV, trimLog, type Event } from "./ci-quarantine-rules.ts";
 
 function readEvents(dir: string): Event[] {
   if (!existsSync(dir)) return [];
@@ -44,7 +44,7 @@ function flag(argv: string[], name: string): string | null {
 }
 
 /** Files changed between `base` and HEAD; null when git cannot say (then nothing counts as unreached). */
-export function changedSince(base: string): string[] | null {
+function changedSince(base: string): string[] | null {
   const r = spawnSync("git", ["diff", "--name-only", `${base}...HEAD`], { encoding: "utf8" });
   return r.status === 0 ? r.stdout.split("\n").filter(Boolean) : null;
 }

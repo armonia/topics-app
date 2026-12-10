@@ -28,12 +28,6 @@ export interface State {
   released: Array<{ id: string; at: string; greens: number }>;
 }
 
-/** What one run saw about one id. `pass`/`fail` are about ids already quarantined. */
-export type Event =
-  | { id: string; kind: "quarantine"; cause: Cause; log: string }
-  | { id: string; kind: "pass" }
-  | { id: string; kind: "fail"; log: string };
-
 export const emptyState = (): State => ({ entries: [], released: [] });
 
 /** Parse, don't trust: an unreadable state is an empty one (nothing quarantined = the strict gate). */
