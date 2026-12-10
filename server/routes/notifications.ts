@@ -41,7 +41,7 @@ export function createNotificationsRouter(ctx: AppContext): RouteHandler {
       const row = recordHistoryRow(input);
       // `push: true` also reaches the devices: the door for alarms that must find a person (dead man's switch).
       if (row && (body as any).push === true) {
-        sendPushToAll({ title: input.title, body: input.body, tag: input.dedupeKey, url: "/" }).catch((err) => console.warn("[notifications] push failed:", err?.message || err));
+        sendPushToAll({ title: input.title ?? "", body: input.body ?? "", tag: input.dedupeKey ?? undefined, url: "/" }).catch((err) => console.warn("[notifications] push failed:", err?.message || err));
       }
       return json({ ok: true, recorded: !!row, row, ...unseenSnapshot() });
     }
