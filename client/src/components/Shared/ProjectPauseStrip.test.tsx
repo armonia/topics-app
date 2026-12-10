@@ -6,7 +6,11 @@
  * @covers USAGE-35
  */
 import { expect, test } from 'bun:test';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { t } from '../../lib/i18n';
+import { applyProjectPause, resetProjectPauses } from '../../hooks/useProjectPause';
+import { boardIdForPath } from '../../lib/board';
+import { ProjectPauseStrip } from './ProjectPauseStrip';
 import it from '../../lib/i18n-it';
 import en from '../../lib/i18n-en';
 
@@ -28,4 +32,16 @@ test('no visible projectPause or projectQuota string says points', () => {
       expect(`${lang} ${key}: ${value}`.replace(key, "").replace(/\{\w+\}/g, "")).not.toMatch(word);
     }
   }
+});
+
+test('the rendered strip shows the usage, the cap and the day quota, with no points wording', () => {
+  const path = '/tmp/some-project';
+  resetProjectPauses();
+  applyProjectPause({ projectId: boardIdForPath(path), paused: true, reason: 'limit', limit: 1.2, points24h: 1.4, dayQuotaPoints: 12, dayQuotaAccounts: 6, measureUnit: 'points' });
+  const html = renderToStaticMarkup(<ProjectPauseStrip projectPath={path} surface="chat" />);
+  expect(html).toContain('1,4% usato su un tetto di 1,2%');
+  expect(html).toContain('600% (6 account)');
+  expect(html).toContain('12%');
+  expect(html).not.toMatch(/punti|points/i);
+  resetProjectPauses();
 });

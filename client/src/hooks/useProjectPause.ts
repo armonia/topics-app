@@ -100,7 +100,8 @@ function subscribe(cb: () => void): () => void {
 
 /** The pause of one project (`''` = no project: never paused). */
 export function useProjectPause(projectId: string): ProjectPause {
-  const pause = useSyncExternalStore(subscribe, () => (projectId ? getProjectPause(projectId) : IDLE));
+  const read = () => (projectId ? getProjectPause(projectId) : IDLE);
+  const pause = useSyncExternalStore(subscribe, read, read);
   useEffect(() => {
     if (!projectId) return;
     arm();
