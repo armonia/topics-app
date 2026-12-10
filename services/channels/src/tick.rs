@@ -322,7 +322,7 @@ pub fn observe(probe: &dyn Probe, jobs: &[Job]) -> Observed {
                     None => Seen::Gone,
                     Some(l) => {
                         // il 13/11 un agente nato senza nome è uscito come «il lavoro lanciato» in tutti i ⏳ di due ore
-                        if j.label == GENERIC_LABEL && l.label != GENERIC_LABEL {
+                        if is_weak_label(&j.label) && !is_weak_label(&l.label) {
                             o.labels.insert(j.id, l.label.clone());
                         }
                         l.end.clone().map_or(Seen::Running, Seen::Done)
@@ -333,6 +333,11 @@ pub fn observe(probe: &dyn Probe, jobs: &[Job]) -> Observed {
         }
     }
     o
+}
+
+/// A label that says nothing about the work: the generic one, or one with no letter in it (a list marker like «12)»).
+pub(crate) fn is_weak_label(label: &str) -> bool {
+    label == GENERIC_LABEL || !label.chars().any(char::is_alphabetic)
 }
 
 /// A che punto è l'assenza di un comando o di un agente dall'elenco di Topics.
@@ -1845,5 +1850,17 @@ impl TurnQueue {
             format!("❌ Un lavoro che avevi chiesto è {what}.")
         };
         self.outbox.enqueue(Message { channel: &channel, chat: &chat, thread: thread.as_deref(), text: &text, origin: &format!("bg:{}:guasto", j.id), media: None });
+    }
+}
+
+#[cfg(test)]
+mod weak_label_tests {
+    use super::is_weak_label;
+
+    #[test]
+    fn generic_and_letterless_labels_are_replaced_by_a_real_name() {
+        assert!(is_weak_label("il lavoro lanciato"));
+        assert!(is_weak_label("12)"));
+        assert!(!is_weak_label("Editorial changes for the forum"));
     }
 }
