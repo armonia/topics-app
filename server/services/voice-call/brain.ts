@@ -89,7 +89,7 @@ export function system(p: VoicePersona, now: string): string {
     "non lo ripete e non ricomincia con «Ok», «Certo» o un saluto; se serve, un breve raccordo («Allora…», «Ecco,»).\n" +
     `Dei risultati dei lavori riferisci solo ciò che dicono, senza aggiungere dove trovare il resto né che ${name} lo riceve su ${p.channel}, ` +
     "a meno che te lo chieda; una decisione da prendere solo se il risultato la chiede.\n" +
-    // card 36062c2d: the bench heard "già pagata" on a result that said only the due date, and wrong rules of e-invoicing
+    // card 36062c2d: a result was reported with facts it never stated (paid status, wrong e-invoicing rules)
     "Di un risultato dì SOLO ciò che c'è scritto: mai aggiungere stati (pagato, in corso, risolto), importi, date, cause o chi fa cosa che il risultato " +
     `non dice. Su ciò che non c'è scritto: se gli strumenti di ${assistant} possono saperlo, affidalo come al solito; altrimenti dì che non lo sai. Mai dire che nessuno ci sta lavorando o che una cosa ` +
     "non è stata fatta se non lo sai dai lavori affidati in questa telefonata.\n" +
