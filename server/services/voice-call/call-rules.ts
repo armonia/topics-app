@@ -33,6 +33,13 @@ export const BARGE_FRAMES = 4;
 export const FILLER_AFTER = 1300;
 /** With the brain the answer surely arrives after 2-4 s: "Ok, give me a moment" starts before, as a person would. */
 export const ACK_AFTER = 1600;
+/**
+ * The quick voice stays silent until the brain has been thinking this long: a brain
+ * that answers sooner speaks alone, so the two voices never stack (card 4b7a641b;
+ * the filler + continuation pattern of Pipecat and LiveKit, the chat-supervisor
+ * split of OpenAI's Realtime agents: the fast voice only buys time).
+ */
+export const QUICK_HOLD_MS = 1200;
 /** The brain still thinks: "one more second", once per question. */
 export const STILL_THINKING = 6000;
 /** A step of the job said aloud no more often than this, and not before the job has been running a while. */
@@ -257,17 +264,18 @@ export function collapseRepeats(text: string): string {
 }
 
 const COMPLAINT = /ripet|aspett|capit|ancora|sempre|già|lento|tropp|dov'è|dove sei|ci sei/i;
+// a neutral filler only buys time: it names no job and takes nothing in charge, that is the brain's to say
+const ACK_PROMISE = /\b(?:apro|aprire|controll\w*|legg\w*|guard\w*|cerc\w*|ti (?:dico|spiego|aggiorno)|ci penso|verific\w*|prendo)\b|ok,? (?:ti|ci|lo|la|le)\b/i;
 const ACK_FORBIDDEN = /scus|non lo so|non ho (?:capito|sentito)|non (?:so|posso|riesco)|ripet|\?/i;
 
 /**
  * Whether a quick-voice line may be said at all. It talks before the brain has
  * answered, so it must not promise a result, apologise or confess it did not
- * understand (the brain may say the opposite a second later: "Mi scuso, non lo so"
- * then "Me l'ha riportato il controllo", 09/12), and «Hai ragione» only answers a
- * complaint.
+ * understand (the brain may say the opposite a second later: an apology, then a
+ * result it brought back, bench 09/12), and "Hai ragione" only answers a complaint.
  */
 export function ackFits(line: string, phrase: string): boolean {
-  if (ACK_FORBIDDEN.test(line)) return false;
+  if (ACK_FORBIDDEN.test(line) || ACK_PROMISE.test(line)) return false;
   if (/^\s*hai ragione/i.test(line) && !COMPLAINT.test(phrase)) return false;
   return true;
 }
