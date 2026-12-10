@@ -33,6 +33,9 @@ export async function openProfileMenu(page: Page): Promise<void> {
   const trigger = phone
     ? (await openPhoneHomeTools(page)).getByTestId("sidebar-topics-menu")
     : page.getByTestId("identity-me-profile");
+  // Widened from a phone that opened a pane (the Profile one, for the menu),
+  // the column comes back collapsed: open it the way a person does.
+  if (!phone && !(await trigger.isVisible())) await page.keyboard.press("ControlOrMeta+b");
   await expect(trigger).toBeVisible({ timeout: 15_000 });
   await trigger.click();
   await expect(rows).toBeVisible({ timeout: 15_000 });
