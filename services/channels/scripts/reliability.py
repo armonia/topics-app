@@ -273,7 +273,7 @@ def analyse(args):
         return res
 
     # `manda:` senza id: al turno aperto in quella chat quando la riga è nata; a pari merito quello dello stesso thread,
-    # poi il più recente (un thread aperto dal messaggio stesso ha un id nuovo: 992109 risponde nel thread 1000000000000000007)
+    # poi il più recente (un thread aperto dal messaggio stesso ha un id nuovo: il turno risponde nel thread nuovo)
     by_chat = defaultdict(list)
     for t in turns.values():
         if t["kind"] in ("messaggio", "per_jarvis", "interno") and t["status"] != "unito":
