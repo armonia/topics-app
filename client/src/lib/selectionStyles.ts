@@ -520,7 +520,7 @@ export const BAR_LABEL_TOP = 'calc(50% + 13px)';
  * ink was 15 wide against 20 for the others, so they read lighter and smaller.
  * The stroke is a step under lucide's default: at 22 the default 2 reads bolder
  * than the 13 word under it (iOS tab bars and Claude's app both pair a thin,
- * monochrome glyph with a small word). `mobile-bar-glyphs.spec.ts` measures it.
+ * monochrome glyph with a small word). the phone baselines in `tests/visual` show it.
  */
 export const BAR_GLYPH = { size: 22, strokeWidth: 1.75 } as const;
 /** The face (avatar or initials) is a filled disc: it matches the INK square of

@@ -14,6 +14,9 @@
  * a Mac would be red everywhere else.
  *
  * @covers LAYOUT-02
+ * @covers MOBILE-CHROME-07
+ * @covers MOBILE-CHROME-13
+ * @covers SETMOB-01
  */
 import { test, expect, type Page } from "@playwright/test";
 import { createTopic, deleteTopic, resetPaneStore } from "../e2e/helpers/api-fixtures";
@@ -21,6 +24,7 @@ import { seedMessage } from "../e2e/helpers/seed-messages";
 import { E2E_BASE } from "../e2e/helpers/test-server";
 import { waitForLayoutSettled } from "../e2e/helpers/layout";
 import { hermetic } from "../e2e/fixtures/hermetic";
+import { openHomePanel, openUserMenuLevel } from "../e2e/helpers/user-menu";
 import { IPHONE, expectSoundLayout, forceScreenShape } from "./invariants";
 
 hermetic(test);
@@ -42,7 +46,9 @@ test.beforeAll(async ({ request }) => {
   await seedMessage(request, {
     sessionKey,
     role: "assistant",
-    content: "Fatto. Tre voci:\n\n- analisi, 2 giorni\n- sviluppo, 8 giorni\n- rilascio, 1 giorno\n\n```ts\nconst totale = 11;\n```",
+    // A URL with no place to break and a code line wider than the phone: the
+    // two ways a message used to widen the page (MOBILE-CHROME-13).
+    content: `Fatto, il link: https://example.com/${"segment-".repeat(40)}end\n\n- analisi, 2 giorni\n- sviluppo, 8 giorni\n\n\`\`\`ts\nconst wide = "${"x".repeat(400)}";\n\`\`\``,
   });
 });
 
@@ -60,7 +66,12 @@ test.beforeEach(async ({ page, request }) => {
 const isPhone = () => test.info().project.name === "visual-phone";
 
 async function settle(page: Page) {
-  if (isPhone()) await forceScreenShape(page, IPHONE);
+  if (isPhone()) {
+    // `coarse:` gates the finger-sized rules on (any-pointer: coarse): without
+    // it this would photograph a desktop squeezed into a phone.
+    expect(await page.evaluate(() => matchMedia("(any-pointer: coarse)").matches), "a finger").toBe(true);
+    await forceScreenShape(page, IPHONE);
+  }
   await page.evaluate(() => document.fonts.ready);
   await waitForLayoutSettled(page);
 }
@@ -100,6 +111,22 @@ test("settings", async ({ page }) => {
   await settle(page);
   await shoot(page, "settings");
 });
+
+/** Every settings form; on the phone each one is a sheet (SETMOB-01). */
+const FORMS = ["plan", "nodes", "providers", "tools", "calendar"] as const;
+
+for (const form of FORMS) {
+  test(`phone settings ${form}`, async ({ page }) => {
+    test.info().annotations.push({ type: "spec", description: "SETMOB-01" });
+    test.skip(!isPhone(), "the sheets are the phone's form");
+    await page.goto(E2E_BASE);
+    await settle(page);
+    if (form === "plan" || form === "nodes") await openUserMenuLevel(page, form);
+    else await openHomePanel(page, form);
+    await settle(page);
+    await shoot(page, `settings-${form}`);
+  });
+}
 
 for (const [view, door] of PHONE_DOORS) {
   test(`phone ${view}`, async ({ page }) => {
