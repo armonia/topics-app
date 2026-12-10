@@ -61,7 +61,7 @@ export const COOKIE_BROWSERS = {
   dia: { label: "Dia", root: "Library/Application Support/Dia/User Data", keychain: "Dia Safe Storage" },
   arc: { label: "Arc", root: "Library/Application Support/Arc/User Data", keychain: "Arc Safe Storage" },
   chromium: { label: "Chromium", root: "Library/Application Support/Chromium", keychain: "Chromium Safe Storage" },
-  helium: { label: "Helium", root: "Library/Application Support/net.imput.helium", keychain: "Helium Safe Storage" },
+  helium: { label: "Helium", root: "Library/Application Support/net.imput.helium", keychain: "Helium Storage Key" },
   brave: { label: "Brave", root: "Library/Application Support/BraveSoftware/Brave-Browser", keychain: "Brave Safe Storage" },
   edge: { label: "Microsoft Edge", root: "Library/Application Support/Microsoft Edge", keychain: "Microsoft Edge Safe Storage" },
   vivaldi: { label: "Vivaldi", root: "Library/Application Support/Vivaldi", keychain: "Vivaldi Safe Storage" },
