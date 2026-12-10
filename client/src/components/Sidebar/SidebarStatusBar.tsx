@@ -1,5 +1,4 @@
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { DatabaseZap } from 'lucide-react';
 import { ConnectionStatusRow } from './ConnectionStatusRow';
 import { IdentityBlock } from './IdentityBlock';
 import { SystemRow } from './SystemRow';
@@ -169,8 +168,10 @@ export function TransportAlarms({ wsStatus, dataNotice, inset, hidden = false, f
 
       {/* The connection alarm, phase by phase (CONNECTION-PROGRESS-01): which
           step is running, since when, and when the next attempt fires. Same
-          bordered-pill shape as `ProviderLimitNotice` below it. */}
-      <ConnectionStatusRow padLeft={padLeft} padRight={padRight} row={row} card={card} />
+          bordered-pill shape as `ProviderLimitNotice` below it. The «cached
+          data» notice is one of its phases, not a second pill: a drop used to
+          end on a different layout right under it, two rows for one outage. */}
+      <ConnectionStatusRow padLeft={padLeft} padRight={padRight} row={row} card={card} dataNotice={wsStatus === 'connected' ? dataNotice : null} />
 
       {wsStatus === 'connected' && (providerHold || planNotice) && (
         <div className={row} style={{ paddingLeft: padLeft, paddingRight: padRight }}>
@@ -183,21 +184,6 @@ export function TransportAlarms({ wsStatus, dataNotice, inset, hidden = false, f
         </div>
       )}
 
-      {/* Data-fetch notice (e.g. "Using cached data — server unreachable").
-          Shown only when the WS IS connected: otherwise the line above already
-          says it, and two amber rows for one outage read as two outages. */}
-      {wsStatus === 'connected' && dataNotice && (
-        <div className={row} style={{ paddingLeft: padLeft, paddingRight: padRight }}>
-          <span
-            data-testid="data-notice"
-            title={dataNotice}
-            className={`flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5 ${card}`}
-          >
-            <DatabaseZap size={15} aria-hidden="true" className={`shrink-0 ${SEGNALE_ATTESA}`} />
-            <span className={`truncate text-compact font-medium ${SEGNALE_ATTESA}`}>{dataNotice}</span>
-          </span>
-        </div>
-      )}
 
     </>
   );
