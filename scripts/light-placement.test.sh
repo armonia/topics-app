@@ -17,6 +17,7 @@ cat > "$tmp/fake.sh" <<'EOS'
 source "$HERE/light-placement.sh"
 gh_api() {
   local m=$1 p=$2
+  [ -n "${CALLS:-}" ] && echo "$m $p" >> "$CALLS"
   case "$m $p" in
     "GET /actions/runners?"*) echo x >> "$STATE.reads"; jq '{runners}' "$STATE" ;;
     "GET /issues/"*"/labels") jq '.prlabels // []' "$STATE" ;;
@@ -69,6 +70,11 @@ ok "wrong label -> GitHub" "$(place "$tmp/wrong-label.json")" ""
 # Light queue far longer than the hosted one (09/12 16:10: 89 on 2 runners vs 34 on 20): GitHub.
 seed "online:true:permanent-light online:true:permanent-light" "$tmp/long.json"; queue "$tmp/long.json" 89 34
 ok "light queue longer -> GitHub" "$(place "$tmp/long.json")" ""
+
+# A free light runner: the pool, without reading the queues (they cost up to 2 + MAX_RUNS calls per CI run).
+seed "online:false:permanent-light online:true:permanent-light" "$tmp/idle.json"; queue "$tmp/idle.json" 89 34
+ok "free runner -> label" "$(CALLS=$tmp/calls place "$tmp/idle.json")" "permanent-light"
+ok "free runner -> no queue read" "$(grep -c 'actions/runs' "$tmp/calls")" 0
 
 # Hosted queue longer per slot: our label.
 seed "online:true:permanent-light online:true:permanent-light" "$tmp/hlong.json"; queue "$tmp/hlong.json" 3 60
