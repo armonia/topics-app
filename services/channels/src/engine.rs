@@ -1260,6 +1260,7 @@ async fn topics(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, carry: Option<String
     };
     let (icon, color) = if conv == OWNER_CONV { ("MessageSquare", "#5865f2") } else { chat_look(t.key, t.channel) };
     let sender = sender_json(t);
+    let recall = recall_json(t);
     let follow_since = t.meta.follow_topics;
     tokio::task::spawn_blocking(move || {
         let agent = http(30);
@@ -1332,7 +1333,7 @@ async fn topics(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, carry: Option<String
             // A turn that follows the Topics own resume never posts: it polls the chat.
             let r = match follow_since {
                 Some(since) => follow_resume(&cfg, &c, since, id),
-                None => chat_turn(&cfg, &c, &text, id, &seed, sender.clone()),
+                None => chat_turn(&cfg, &c, &text, id, &seed, sender.clone(), recall.clone()),
             };
             live_end(&c.id);
             return r.map_err(|e| {
@@ -1400,7 +1401,7 @@ fn steer_into(cfg: &EngineCfg, c: &Chat, t: &Turn) -> Option<String> {
     // la stessa chiave che userebbe il turno vero (`topics`: un turno fresco ha per seme il testo arrivato)
     let key = chat_key(t.id, t.text);
     let text = turn_message(vec![turn_context(t)], t);
-    let body = chat_body(&c.session_key, &text, &key, true, sender_json(t));
+    let body = chat_body(&c.session_key, &text, &key, true, sender_json(t), recall_json(t));
     let mut r = http(15).post(&format!("{}/api/chat", cfg.topics)).header("x-idempotency-key", &key).send_json(&body).ok()?;
     if r.status().as_u16() != 202 {
         return None;
@@ -1415,11 +1416,29 @@ fn sender_json(t: &Turn) -> Option<Value> {
     (!m.sender_id.is_empty()).then(|| json!({"channel": t.channel, "id": m.sender_id, "name": m.sender_name, "owner": m.owner}))
 }
 
-/// Il corpo di POST /api/chat, uguale per turno e steer; `sender` solo se c'è.
-fn chat_body(session_key: &str, text: &str, key: &str, steer: bool, sender: Option<Value>) -> Value {
+/// Il posto da cui è arrivato il messaggio, perché Topics ci riporti la risposta (`recall` di POST /api/chat); niente per
+/// cron e sistema (mittente vuoto), che non hanno nessuno che aspetta.
+fn recall_json(t: &Turn) -> Option<Value> {
+    if t.meta.sender_id.is_empty() {
+        return None;
+    }
+    let mut r = json!({"platform": t.channel, "channel": t.chat});
+    if let Some(th) = t.thread {
+        r["thread"] = json!(th);
+    }
+    Some(r)
+}
+
+/// Il corpo di POST /api/chat, uguale per turno e steer; `sender` e `recall` solo se ci sono. Uno steer chiede anche
+/// `deliverWhenIdle`: se il turno in volo non lo prende, Topics lo tiene fino a fine turno invece del 409.
+fn chat_body(session_key: &str, text: &str, key: &str, steer: bool, sender: Option<Value>, recall: Option<Value>) -> Value {
     let mut b = json!({"sessionKey": session_key, "messages": [{"role": "user", "content": text}], "dispatched": true, "clientMessageId": key});
     if steer {
         b["steer"] = json!(true);
+        b["deliverWhenIdle"] = json!(true);
+    }
+    if let Some(r) = recall {
+        b["recall"] = r;
     }
     if let Some(s) = sender {
         b["sender"] = s;
@@ -1480,11 +1499,11 @@ fn steer_state_of(cfg: &EngineCfg, c: &Chat, steer_id: &str) -> Option<String> {
 
 /// Un turno su Topics: lo stream SSE fino a `[DONE]`. Se la connessione cade (Topics che riparte),
 /// lo stesso messaggio si rimanda con la stessa chiave: Topics lo riconosce e non lo duplica.
-fn chat_turn(cfg: &EngineCfg, c: &Chat, text: &str, id: i64, seed: &str, sender: Option<Value>) -> Result<String, String> {
+fn chat_turn(cfg: &EngineCfg, c: &Chat, text: &str, id: i64, seed: &str, sender: Option<Value>, recall: Option<Value>) -> Result<String, String> {
     let agent = http(max_turn().as_secs());
     // l'id da solo si ripeterebbe con un database rifatto: la chiave porta anche l'impronta del testo
     let chat_key = chat_key(id, seed);
-    let body = chat_body(&c.session_key, text, &chat_key, false, sender);
+    let body = chat_body(&c.session_key, text, &chat_key, false, sender, recall);
     let start = Instant::now();
     let mut msg_id: Option<String> = None;
     let mut failures = 0;
@@ -3010,7 +3029,7 @@ pub(crate) mod tests {
         let cfg = EngineCfg { agents: HashMap::new(), policy: None, model: "m".into(), topics: format!("http://127.0.0.1:{port}"), effort: "low".into(), whisper: None, guest_budget_usd: 1.0, guest_domains: vec![], guest_context_max: 100_000, default_agent: "main".into() };
         let c = Chat { id: "T2".into(), session_key: "topic:T2".into(), prompt: String::new(), name: String::new() };
         set_max_secs(2);
-        let r = chat_turn(&cfg, &c, "ciao", 2, "ciao", None);
+        let r = chat_turn(&cfg, &c, "ciao", 2, "ciao", None, None);
         set_max_secs(7200);
         assert_eq!(r, Err("scaduto".into()));
         let abort = rx.recv_timeout(Duration::from_secs(5)).expect("Topics non è stato fermato");
@@ -3051,7 +3070,7 @@ pub(crate) mod tests {
         let c = Chat { id: "T".into(), session_key: "topic:T".into(), prompt: String::new(), name: String::new() };
         let t0 = Instant::now();
         // ripreso dopo un riavvio il messaggio composto cambia (porta l'ora), la chiave no: Topics lo riconosce
-        assert_eq!(chat_turn(&cfg, &c, "(14:19) ciao", 1, "ciao", None).unwrap(), "Risposta");
+        assert_eq!(chat_turn(&cfg, &c, "(14:19) ciao", 1, "ciao", None, None).unwrap(), "Risposta");
         assert!(t0.elapsed() < Duration::from_secs(30));
     }
 
@@ -3254,14 +3273,18 @@ mod sender_usage_tests {
     #[test]
     fn chat_body_with_and_without_sender() {
         let m = Meta { sender_id: "39@s.whatsapp.net".into(), sender_name: "Chiara".into(), ..Default::default() };
-        let b = chat_body("topic:S", "ciao", "k", false, sender_json(&turn(&m)));
+        let b = chat_body("topic:S", "ciao", "k", false, sender_json(&turn(&m)), recall_json(&turn(&m)));
+        assert_eq!(b["recall"], json!({"platform": "whatsapp", "channel": "g"}));
+        assert!(b.get("deliverWhenIdle").is_none());
         assert_eq!(b["sender"], json!({"channel": "whatsapp", "id": "39@s.whatsapp.net", "name": "Chiara", "owner": false}));
         assert!(b.get("steer").is_none());
         // cron e sistema: niente mittente, niente `sender`
         let cron = Meta::default();
-        let b = chat_body("topic:S", "ciao", "k", true, sender_json(&turn(&cron)));
+        let b = chat_body("topic:S", "ciao", "k", true, sender_json(&turn(&cron)), recall_json(&turn(&cron)));
         assert!(b.get("sender").is_none());
+        assert!(b.get("recall").is_none());
         assert_eq!(b["steer"], true);
+        assert_eq!(b["deliverWhenIdle"], true);
     }
 
     #[test]
