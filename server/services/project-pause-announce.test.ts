@@ -66,7 +66,7 @@ describe("announcePauseOpened", () => {
     expect(out.notices[0]!.body).toContain("extend");
     const second = fixture();
     announcePauseOpened(second.deps, "acme-1", 10.4);
-    expect(second.out.alerts[0]).toContain("10.4 punti");
+    expect(second.out.alerts[0]).toContain("10.4%");
   });
 
   test("a failing ranking or a failing channel does not stop the rest", () => {
