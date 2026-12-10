@@ -71,6 +71,15 @@ test("MOBILE-CHROME-15 — titolo su due righe e sfumatura sotto il chrome", asy
   expect(mask.startsWith("linear-gradient(rgba(0, 0, 0, 0)") || mask.includes("transparent")).toBe(true);
 
   await page.screenshot({ path: "test-results/mobile-edge-fade.png", clip: { x: 0, y: 0, width: 402, height: 240 } });
+  await page.screenshot({ path: "test-results/mobile-edge-fade-chat-402.png" });
+});
+
+test("MOBILE-CHROME-07 — la home del telefono non ha riga in alto", async ({ page }) => {
+  await page.goto(E2E_BASE);
+  await expect(page.getByTestId("mobile-chrome-bar")).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('[aria-label="Topics sidebar"] .sidebar-column [role="treeitem"]').first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".sidebar-header")).toHaveCount(0);
+  await page.screenshot({ path: "test-results/mobile-home-402.png" });
 });
 
 test("MOBILE-CHROME-15 — sul desktop la tab-titolo va a capo senza crescere", async ({ browser }) => {
