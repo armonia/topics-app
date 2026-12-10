@@ -425,7 +425,9 @@ pub const GENERIC_LABEL: &str = "il lavoro lanciato";
 /// Il nome di un comando o di un agente com'è leggibile da chi ha scritto: niente percorsi, estensioni, hash o id.
 /// Vuoto, o fatto solo di id, diventa «il lavoro lanciato».
 pub fn clean_label(raw: &str) -> String {
-    let base = raw.trim().rsplit('/').next().unwrap_or("");
+    // only a path loses its folders: in a title with spaces a slash is part of the words («slide 12/12)»)
+    let trimmed = raw.trim();
+    let base = if trimmed.contains(char::is_whitespace) { trimmed } else { trimmed.rsplit('/').next().unwrap_or("") };
     let base = ["sh", "py", "js", "mjs", "ts", "rb"].iter().find_map(|e| base.strip_suffix(&format!(".{e}"))).unwrap_or(base);
     let id_like = |t: &str| t.chars().all(|c| c.is_ascii_digit()) || (t.len() >= 4 && t.chars().all(|c| c.is_ascii_hexdigit()) && t.chars().any(|c| c.is_ascii_digit()));
     let words: Vec<&str> = base.split(|c: char| c == '-' || c == '_' || c.is_whitespace()).filter(|t| !t.is_empty() && !id_like(t)).collect();
@@ -434,7 +436,13 @@ pub fn clean_label(raw: &str) -> String {
     if label.is_empty() || matches!(label.to_lowercase().as_str(), "proc" | "process" | "script" | "agent" | "task" | "job" | "cmd" | "command") {
         return GENERIC_LABEL.into();
     }
-    label.chars().take(60).collect::<String>().trim_end().to_string()
+    let cut: String = label.chars().take(60).collect();
+    // never end inside an open parenthesis (a job shown as «⏳ Slide (12»)
+    let cut = match (cut.rfind('('), cut.rfind(')')) {
+        (Some(o), c) if c.is_none_or(|c| c < o) && label.chars().count() > 60 => cut[..o].to_string(),
+        _ => cut,
+    };
+    cut.trim_end().to_string()
 }
 
 /// Dove riferisce un lavoro e con quali regole: la destinazione e il Meta di un turno, o quelli di un lavoro già registrato.
