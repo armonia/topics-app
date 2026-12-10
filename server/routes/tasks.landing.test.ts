@@ -18,6 +18,8 @@
  * `tasks.delivery-sweep.test.ts`. Il banco di prova sta in
  * `tasks-test-support.ts`, condiviso coi test delle altre rotte.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test, expect, describe, beforeEach } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { createTasksRouter } from "./tasks";
@@ -133,6 +135,26 @@ describe("approve decoupled from landing", () => {
     db.prepare("UPDATE tasks SET delivery_branch = 'topics/x', delivery_files_changed = 0 WHERE id = ?").run(id);
     const r = await call(router, "PATCH", `/api/boards/pX/tasks/${id}`, { status: "done" });
     expect(r?.status).toBe(200);
+  });
+
+  test("the reopen migration leaves no done card with an unlanded branch and code to lose", async () => {
+    const mk = async (files: number | null, state: string) => {
+      const t = await (await call(router, "POST", "/api/boards/pX/tasks", { text: "feature" }))!.json();
+      const id: string = t.id;
+      db.prepare("UPDATE tasks SET status = 'done', done_actor = 'human', delivery_branch = 'topics/x', landing_state = ?, delivery_files_changed = ? WHERE id = ?").run(state, files, id);
+      return id;
+    };
+    const lost = [await mk(3, "unlanded"), await mk(3, "unpushed"), await mk(null, "unpushed")];
+    const kept = [await mk(0, "unpushed"), await mk(3, "landed"), await mk(3, "superseded")];
+    const sql = readFileSync(join(import.meta.dir, "../db/migrations/20261210121924-reopen-done-cards-off-main.sql"), "utf8");
+    const stranded = () => (db.prepare(`SELECT COUNT(*) AS n FROM tasks WHERE status = 'done' AND archived = 0
+      AND delivery_branch <> '' AND landing_state IN ('unlanded', 'unpushed') AND COALESCE(delivery_files_changed, 1) <> 0`).get() as { n: number }).n;
+    expect(stranded()).toBe(3);
+    db.exec(sql);
+    expect(stranded()).toBe(0);
+    const svc = createTaskService(db);
+    for (const id of lost) expect(svc.get(id)!.task.status).toBe("review");
+    for (const id of kept) expect(svc.get(id)!.task.status).toBe("done");
   });
 
   test("auto-merge OFF: approving does not reach done, the land still has to happen", async () => {
