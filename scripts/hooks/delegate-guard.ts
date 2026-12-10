@@ -6,10 +6,10 @@
  *
  * Off by default: Topics runs nothing until `hooks.json` declares it:
  *
- *   { "hooks": [{ "event": "post-tool", "tool": "Agent|Task|Workflow",
+ *   { "hooks": [{ "event": "post-tool", "tool": "Agent|Task|spawn_agent|Workflow",
  *       "cmd": "bun run /path/to/scripts/hooks/delegate-guard.ts", "timeoutMs": 5000 }] }
  *
- * Agent/Task: flags generic sub-agent types (none, Explore, scout, general-purpose,
+ * Agent/Task/spawn_agent (the native harness name): flags generic sub-agent types (none, Explore, scout, general-purpose,
  * worker, claude); judgement types (verifier, oracle, Plan...) and the delegate
  * type pass. Workflow: flags a script that spawns agents and never uses the
  * delegate type. Way out when the main model is really needed: `[claude]` in the
@@ -20,7 +20,7 @@ import { existsSync, readFileSync } from "node:fs";
 
 export interface GuardInput {
   tool_name?: string;
-  tool_input?: { subagent_type?: string; description?: string; prompt?: string; script?: string; scriptPath?: string };
+  tool_input?: { subagent_type?: string; agent_type?: string; description?: string; prompt?: string; script?: string; scriptPath?: string };
 }
 
 const OPT_OUT = "[claude]";
@@ -30,8 +30,8 @@ export function delegateGuardNote(input: GuardInput, env: NodeJS.ProcessEnv = pr
   const generic = (env.DELEGATE_GUARD_GENERIC || "Explore,scout,general-purpose,worker,claude").split(",").map((s) => s.trim());
   const ti = input.tool_input ?? {};
   let why: string;
-  if (input.tool_name === "Agent" || input.tool_name === "Task") {
-    const type = ti.subagent_type ?? "";
+  if (input.tool_name === "Agent" || input.tool_name === "Task" || input.tool_name === "spawn_agent") {
+    const type = ti.subagent_type ?? ti.agent_type ?? "";
     if (type !== "" && !generic.includes(type)) return undefined;
     if (`${ti.description ?? ""} ${ti.prompt ?? ""}`.includes(OPT_OUT)) return undefined;
     why = `subagent_type ${type || "general-purpose"} is a main-model agent`;
