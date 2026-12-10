@@ -9,10 +9,10 @@
 #   compare      on every PR that touches the client: invariants + screenshots.
 #                Red uploads expected/actual/diff and `publish` puts them in a
 #                PR comment, inline, for the eye.
-#   update       label `aggiorna-screenshot` on the PR, or
-#                `bun run test:visual:update` (workflow_dispatch update=true):
-#                the same run rewrites the baselines and `publish` commits them
-#                on the branch, then re-runs the comparison on the new commit.
+#   update       `bun run test:visual:update` (scripts/visual-update.sh):
+#                dispatches update=true here, downloads the new baselines and
+#                pushes them from the developer's machine, so the PR CI runs.
+#                The `aggiorna-screenshot` label regenerates only (see publish).
 #
 # The PR code runs only in `screens`, with a read-only token. `publish` runs no
 # code of the change: it moves png files and talks to the API.
@@ -104,28 +104,22 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-      actions: write
+      actions: read
     env:
       GH_TOKEN: ${{ github.token }}
       BRANCH: ${{ github.head_ref || github.ref_name }}
     steps:
-      - name: Commit the new baselines
+      # The bot does NOT commit: GitHub holds every pull_request run started by a
+      # github-actions push in «action_required», so a bot commit would leave the PR
+      # without CI. The label only regenerates; `bun run test:visual:update` (or
+      # scripts/visual-update.sh) downloads these and pushes them as a person.
+      - name: Say where the new baselines are
         if: ${{ needs.screens.result == 'success' && env.UPDATE == 'true' }}
         run: |
-          git clone -q --depth 1 --branch "$BRANCH" "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" repo
-          rm -rf repo/tests/visual/__screenshots__
-          mkdir -p repo/tests/visual/__screenshots__
-          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n visual-baselines -D repo/tests/visual/__screenshots__
-          cd repo
-          git add -A tests/visual/__screenshots__
-          if git diff --cached --quiet; then echo "baselines already current"; else
-            git -c user.name="visual-bot" -c user.email="visual-bot@users.noreply.github.com" commit -qm "Baseline degli schermi rigenerate (aggiorna-screenshot)"
-            for i in 1 2 3; do git push -q origin "HEAD:$BRANCH" && break; sleep $((i * 5)); done
-          fi
           pr=$(gh pr list -R "$GITHUB_REPOSITORY" --head "$BRANCH" --json number -q '.[0].number')
-          if [ -n "$pr" ]; then gh pr edit "$pr" -R "$GITHUB_REPOSITORY" --remove-label aggiorna-screenshot || true; fi
-          # A push made with this token starts no workflow: compare again on the new commit.
-          gh workflow run visual.yml -R "$GITHUB_REPOSITORY" --ref "$BRANCH"
+          [ -n "$pr" ] || exit 0
+          gh pr edit "$pr" -R "$GITHUB_REPOSITORY" --remove-label aggiorna-screenshot || true
+          gh pr comment "$pr" -R "$GITHUB_REPOSITORY" --body "Baseline rigenerate nella run $GITHUB_RUN_ID (artifact \`visual-baselines\`). Per committarle: \`bun run test:visual:update\` dal ramo."
       - name: Put the diff in the PR
         if: ${{ needs.screens.result == 'failure' }}
         run: |
