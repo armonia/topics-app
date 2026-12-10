@@ -71,13 +71,12 @@ export async function bootHeartbeat(scope: AfterRouters2) {
         void cloudNode.slots.measureIfDue();
         const env = cloudNode.environmentReady();
         if (env && !env.ok) {
+          // Once per cause, even when the row was already offline (left so by the previous boot):
+          // tying the line to the status flip kept a dead login silent for days (10/12/2026).
+          if (lastCloudOffline !== env.reason) console.warn(`[claude-cloud] offline: ${env.reason}`);
+          lastCloudOffline = env.reason;
           const off = ctx.machineStore.markNodeOffline(cloud.id);
-          if (off) {
-            // Once per cause: the same refusal is not written again on every beat.
-            if (lastCloudOffline !== env.reason) console.warn(`[claude-cloud] offline: ${env.reason}`);
-            lastCloudOffline = env.reason;
-            ctx.broadcastToAll({ type: "machine:updated", machine: off, payload_version: 1 });
-          }
+          if (off) ctx.broadcastToAll({ type: "machine:updated", machine: off, payload_version: 1 });
         } else {
           lastCloudOffline = null;
           ctx.machineStore.upsertNode({ hostname: CLOUD_NODE_HOST, name: cloud.name, baseUrl: CLOUD_NODE_BASE_URL });
