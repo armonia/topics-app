@@ -14,7 +14,7 @@
     "06/11: minimatch GHSA-g3hv-75wg-m249 era gia' accettato; npm ha solo cambiato l'id dell'avviso (1244012 -> 1244623). Arriva da typescript-eslint (solo lint): nemmeno typescript-eslint 8.72.1 esce dal range vulnerabile (chiede ^10.2.2, la patch e' 11.0.1).",
     "17/11: accettato picomatch GHSA-fc5q-39xc-vjpf (radice, client, landing). Nessuna versione corretta esiste (<= 4.0.7, first_patched_version null). Arriva solo da tooling di build e lint (knip, tinyglobby, vite, astro, anymatch): nessun pattern glob viene da input di un utente, condizione dell'avviso. Si toglie appena esce la 4.0.8."
   ],
-  "updated": "2026-12-02",
+  "updated": "2026-12-10",
   "advisories": {
     ".": [
       {
@@ -42,6 +42,27 @@
       }
     ],
     "landing": [
+      {
+        "package": "css-what",
+        "id": 1252497,
+        "severity": "moderate",
+        "title": "css-what accepts and re-emits raw CSS structural delimiters in selectors (scope-escape / CSS injection in consumers)",
+        "url": "https://github.com/advisories/GHSA-4x64-245j-54h4"
+      },
+      {
+        "package": "css-what",
+        "id": 1252498,
+        "severity": "moderate",
+        "title": "css-what: Deeply nested selectors overflow the parser call stack",
+        "url": "https://github.com/advisories/GHSA-2xp8-p559-r942"
+      },
+      {
+        "package": "css-what",
+        "id": 1252499,
+        "severity": "moderate",
+        "title": "css-what: Serializing deeply nested selector ASTs exhausts the call stack",
+        "url": "https://github.com/advisories/GHSA-9j36-46c5-8qff"
+      },
       {
         "package": "sharp",
         "id": 1241331,

@@ -313,6 +313,14 @@ export function runningSubagents(db: Db, parentSessionKey?: string): SubagentRow
   });
 }
 
+/** Native children that are over (`retired`, `stopped`, `lost`): their chat may still be in view. */
+export function endedNativeChildren(db: Db): SubagentRow[] {
+  return attempt([], () => {
+    const rows = db.query(`SELECT ${COLUMNS} FROM subagents WHERE runtime = 'topics' AND state != 'running' AND session_key IS NOT NULL`).all();
+    return (rows as RawRow[]).map(fromRaw);
+  });
+}
+
 /** A parent's children that ended within the resume window, newest first. */
 export function endedSubagents(db: Db, parentSessionKey: string, now = Date.now()): SubagentRow[] {
   return attempt([], () => {

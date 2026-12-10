@@ -25,8 +25,8 @@ function payload(over: Partial<LifecycleHookPayload> = {}): LifecycleHookPayload
 }
 
 describe("parseHooksConfig is tolerant and its vocabulary is closed", () => {
-  test("the five events are exactly these", () => {
-    expect([...HOOK_EVENTS]).toEqual(["pre-tool", "turn-end", "task-deliver", "worktree-create", "node-run"]);
+  test("the seven events are exactly these", () => {
+    expect([...HOOK_EVENTS]).toEqual(["pre-tool", "post-tool", "session-start", "turn-end", "task-deliver", "worktree-create", "node-run"]);
   });
 
   test("broken JSON: zero hooks and exactly one warning", () => {
@@ -45,7 +45,7 @@ describe("parseHooksConfig is tolerant and its vocabulary is closed", () => {
   test("an unknown event is dropped AND named; the known ones next to it still load", () => {
     const { hooks, warnings } = parseHooksConfig(JSON.stringify({
       hooks: [
-        { event: "post-tool", cmd: "echo x" },
+        { event: "bogus-event", cmd: "echo x" },
         { event: "pre-tool", cmd: "echo a", tool: "bash", timeoutMs: 500 },
         { event: "task-deliver", cmd: "echo b" },
       ],
@@ -53,7 +53,7 @@ describe("parseHooksConfig is tolerant and its vocabulary is closed", () => {
     expect(hooks.map((h) => h.event)).toEqual(["pre-tool", "task-deliver"]);
     expect(hooks[0]).toEqual({ event: "pre-tool", cmd: "echo a", tool: "bash", timeoutMs: 500 });
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain("post-tool");
+    expect(warnings[0]).toContain("bogus-event");
   });
 
   test("the ceiling defaults to 10 s and never exceeds 60 s", () => {
@@ -134,7 +134,7 @@ describe("the runner: exit code is the verdict, stderr is the reason", () => {
   test("a pre-tool hook with plain stdout, or another event, leaves the input alone", async () => {
     writeHooks([
       { event: "pre-tool", cmd: "echo hello" },
-      { event: "post-tool", cmd: `echo '{"hookSpecificOutput":{"updatedInput":{"command":"x"}}}'` },
+      { event: "node-run", cmd: `echo '{"hookSpecificOutput":{"updatedInput":{"command":"x"}}}'` },
     ]);
     expect(await runner().run("pre-tool", payload({ tool_name: "bash" }))).toEqual({ ok: true });
   });

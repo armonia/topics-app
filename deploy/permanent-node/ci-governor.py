@@ -99,6 +99,18 @@ KEEP_COMM = ("Runner.", "run.sh", "run-helper.sh", "runsvc.sh")
 JOB_MAX = {k.strip(): float(v) for k, v in (x.split(":") for x in os.environ.get(
     "CI_JOB_MAX", "ci-runner:75,ci-probe-runner:1").split(",") if ":" in x)}
 JOB_MAX_DEFAULT = float(os.environ.get("CI_JOB_MAX_DEFAULT", "370"))
+# Priority tiers by unit prefix, lower = first (10/12: topics-app kept 6-7 places for hours because a runner of it that
+# finished a job was "covered" by the next of its queued jobs and never gave its place up, while client runners waited
+# paused). Clients first, then the rest of the org, then topics-app, which also has GitHub's free hosted runners
+# (public repo). The node's map lives in the drop-in priorita.conf (CI_PRIORITY). Unknown prefix: CI_PRIORITY_DEFAULT.
+PRIORITY = {k.strip(): int(v) for k, v in (x.split(":") for x in os.environ.get(
+    "CI_PRIORITY", "ci-runner:2").split(",") if ":" in x)}
+PRIORITY_DEFAULT = int(os.environ.get("CI_PRIORITY_DEFAULT", "1"))
+
+
+def tier_of(unit, table=None, default=None):
+    table = PRIORITY if table is None else table
+    return table.get(unit.split("@", 1)[0], PRIORITY_DEFAULT if default is None else default)
 
 
 def job_limit_s(unit, table=None, default=None):
@@ -109,7 +121,7 @@ def job_limit_s(unit, table=None, default=None):
 
 
 def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP, rotate_s=ROTATE_S, extra=0, served=None,
-           starve_s=STARVE_S, granted=None, wanted=None, covered=None):
+           starve_s=STARVE_S, granted=None, wanted=None, covered=None, tier=None):
     """runners: {unit: {"worker": bool, "stopped": bool, "pending": bool, "hold": bool}} (solo i non esenti con un Listener;
     pending e hold facoltativi).
     extra: suite Playwright lanciate a mano sul server con systemd-run (agenti): non sono job di un runner e
@@ -127,8 +139,12 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
     fresh view of the queue; None = unknown, and then everything works as before. A wanted runner takes the first free
     place; if there is none, an awake idle runner nobody is waiting for gives its place up (it was woken blind). A covered
     runner is never paused by the rotation. The cap does not move: places are still max_jobs, and the load cap still holds.
+    TIER (10/12): `tier(unit)` -> int, lower first. Wanted runners are served by tier, then job age; a covered awake idle
+    runner (its own repo has the next job queued) gives its place up to a wanted runner of a better tier, never the
+    other way round. A Worker is never touched: a better tier only gets the next place that frees. None = one tier.
     Ritorna (da_fermare, da_riprendere). Pura a parte `granted`: niente I/O, provata da --selftest."""
     granted = granted if granted is not None else set()
+    tier = tier or (lambda u: 0)
     # JOB IN MANO: un Listener fermo che ha un Worker, o che ha dati non letti (r["pending"]: il job gli e' arrivato mentre lo si
     # fermava), va ripreso subito e senza guardare i posti: il job e' gia' assegnato da GitHub e fermo il Listener lo perde.
     # Un Listener sveglio con dati in arrivo o riletto da poco (pending) o appena ripreso (hold) non si ferma in questo giro.
@@ -149,7 +165,7 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
     free = max(free - len([u for u in awake if u in granted]), 0)
     queue_known = wanted is not None
     covered = set(covered or ())
-    wanted = [u for u in (wanted or ()) if u in stopped]
+    wanted = sorted([u for u in (wanted or ()) if u in stopped], key=tier)   # stable: job age within a tier
     # chi è sveglio da troppo e ha altri in attesa cede il posto (not one a queued job is waiting for)
     stale = [u for u in awake if now - last_awake.get(u, now) >= rotate_s and stopped and u not in covered]
     keep_awake = [u for u in awake if u not in stale and u not in granted]
@@ -162,7 +178,10 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
     # the one awake longest first (it had its chance). One woken for starvation counts too: it was woken blind.
     short = len(wanted) - max(free - len(keep_awake), 0)
     if short > 0:
-        spare = sorted([u for u in awake if u not in covered and u not in stop], key=lambda u: (last_awake.get(u, now), u))
+        best = tier(wanted[0])
+        # nobody waits for it, or only a job of a worse tier than the best wanted one: the worst tier gives up first
+        spare = sorted([u for u in awake if u not in stop and (u not in covered or tier(u) > best)],
+                       key=lambda u: (-tier(u), u in covered, last_awake.get(u, now), u))
         for u in spare[:short]:
             stop.append(u)
             if u in keep_awake:
@@ -175,7 +194,7 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
     if room > 0:                                    # chi ha un job in coda, poi i fermi da più tempo (mai svegliati = 0)
         served = served or {}
         rest = sorted([u for u in stopped + [s for s in stale if s not in stopped] if u not in wanted],
-                      key=lambda u: (served.get(u, 0), u))
+                      key=lambda u: (tier(u), served.get(u, 0), u))
         for u in wanted + rest:
             if u in stale:
                 continue                            # appena ceduto: il turno è degli altri
@@ -728,6 +747,21 @@ def selftest():
     assert job_limit_s("ci-runner@l1.service", t, 370) == 4500
     assert job_limit_s("ci-probe-runner@stuck.service", t, 370) == 60
     assert job_limit_s("quadra-runner@2.service", t, 370) == 370 * 60, "unlisted repos keep GitHub's 360 plus margin"
+    # TIER (10/12): 5 places, 4 topics-app jobs running, one topics-app runner idle and covered by its own queue,
+    # zenocms wanted: the topics-app runner gives its place up, zenocms goes in. Without tiers it kept it (the bug).
+    T = {"t1": 2, "t2": 2, "t3": 2, "t4": 2, "t5": 2, "zen": 0, "q": 1}.get
+    rs = {"t1": P(1, 0), "t2": P(1, 0), "t3": P(1, 0), "t4": P(1, 0), "t5": P(0, 0), "zen": P(0, 1), "q": P(0, 1)}
+    st, co = decide(rs, 8, N, {"t5": N - 30}, served={}, wanted=["q", "zen"], covered={"t5"}, max_jobs=5, load_cap=16)
+    assert st == [] and co == [], (st, co)
+    st, co = decide(rs, 8, N, {"t5": N - 30}, served={}, wanted=["q", "zen"], covered={"t5"}, max_jobs=5, load_cap=16, tier=T)
+    assert st == ["t5"] and co == ["zen"], (st, co)   # place handed over in the same tick, cap still 5
+    rs["t5"] = P(0, 1)
+    st, co = decide(rs, 8, N, {}, served={}, wanted=["t5", "q", "zen"], covered=set(), max_jobs=5, load_cap=16, tier=T)
+    assert st == [] and co == ["zen"], (st, co)        # client before Armonia before topics-app, cap still 5
+    # a covered runner of a better tier never gives up its place to a worse wanted one
+    st, co = decide({"a": P(1, 0), "zen": P(0, 0), "t5": P(0, 1)}, 5, N, {"zen": N - 30}, served={}, wanted=["t5"],
+                    covered={"zen"}, max_jobs=2, load_cap=16, tier={"zen": 0, "t5": 2}.get)
+    assert st == [] and co == [], (st, co)
     print("selftest ok")
 
 
@@ -894,10 +928,29 @@ def cgroup_procs(unit):
     return out
 
 
+def _service_env():
+    """Load ci-governor.service's Environment= (drop-ins included) into this process and recompute the knobs."""
+    global MAX_JOBS, LOAD_CAP, EXEMPT, PRIORITY
+    try:
+        out = subprocess.run(["systemctl", "show", "-p", "Environment", "--value", "ci-governor"],
+                             capture_output=True, text=True, timeout=5).stdout.split()
+    except (OSError, subprocess.SubprocessError):
+        return
+    env = dict(x.split("=", 1) for x in out if "=" in x)
+    MAX_JOBS = int(env.get("CI_MAX_JOBS", MAX_JOBS))
+    LOAD_CAP = float(env.get("CI_LOAD_CAP", LOAD_CAP))
+    if "CI_EXEMPT" in env:
+        EXEMPT = {x.strip().replace(":", chr(64)) + ".service" for x in env["CI_EXEMPT"].split(",")}
+    if "CI_PRIORITY" in env:
+        PRIORITY = {k.strip(): int(v) for k, v in (x.split(":") for x in env["CI_PRIORITY"].split(",") if ":" in x)}
+
+
 def main():
     if "--selftest" in sys.argv:
         return selftest()
     dry = "--dry-run" in sys.argv
+    if ("--status" in sys.argv or dry) and "INVOCATION_ID" not in os.environ:
+        _service_env()                              # a shell has no drop-ins: it printed "6/2" with the real cap at 5
     rs = scan()
     if "--resume" in sys.argv:                      # ExecStopPost: mai Listener lasciati in pausa
         for r in rs.values():
@@ -907,7 +960,7 @@ def main():
     token = read_token()
     if "--status" in sys.argv:
         for u, r in sorted(rs.items()):
-            print(f"{u:34} worker={int(r['worker'])} listener_fermo={int(r['stopped'])}{' (esente)' if u in EXEMPT else ''}")
+            print(f"{u:34} worker={int(r['worker'])} listener_fermo={int(r['stopped'])} priorita={tier_of(u)}{' (esente)' if u in EXEMPT else ''}")
         print(f"load1={os.getloadavg()[0]:.1f} job in corso={sum(r['worker'] for u, r in rs.items() if u not in EXEMPT)}/{MAX_JOBS}")
         if token:                                   # one synchronous round: what the governor would see right now
             w = QueueWatch(token, extra_repos=runner_repos(rs))
@@ -917,7 +970,9 @@ def main():
                 print(f"in coda: {repo} {sorted(labels)} job {jid}")
             gov = {u: r for u, r in rs.items() if u not in EXEMPT and r["listener"]}
             wanted, covered, n = queue_wants(w, rs, gov, time.time(), {})
-            print(f"job in coda {n}, da svegliare {wanted}, svegli con un job in arrivo {sorted(covered)}")
+            if wanted is not None:
+                wanted = sorted(wanted, key=tier_of)
+            print(f"job in coda {n}, da svegliare {wanted}, svegli con un job in arrivo {sorted(covered or ())}")
         else:
             print(f"coda di GitHub: nessun token in {GH_TOKEN_FILE}")
         return
@@ -977,7 +1032,8 @@ def main():
             else:
                 worker_since.pop(u, None)
         wanted, covered, queued = queue_wants(watch, rs, gov, now, worker_since, q_seen, q_ignored)
-        stop, cont = decide(gov, load1, now, last_awake, extra=extra, served=served, granted=granted, wanted=wanted, covered=covered)
+        stop, cont = decide(gov, load1, now, last_awake, extra=extra, served=served, granted=granted, wanted=wanted, covered=covered,
+                             tier=tier_of)
         for u in stop:
             fresh = scan().get(u)                   # ultimo sguardo prima di congelare: il job puo' essere arrivato adesso
             if fresh and (fresh["worker"] or pending_data(fresh["listener"]) or recent_log(fresh["listener"])):
