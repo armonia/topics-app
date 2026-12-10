@@ -240,7 +240,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       isAncestor: commitIsAncestor,
     }),
     onAutoLand: (api) => {
-      late.publicaConsegnaNodo = publishCardBranch;
+      late.publishNodeDelivery = publishCardBranch;
       late.misuraConsegnaNodo = api.measureNodeDelivery;
       late.misuraConsegnaNodoPrima = api.measureNodeDeliveryBeforeReview;
       // A wait for zero turns lives in memory and a reload loses it: the verdict
