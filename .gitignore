@@ -522,3 +522,8 @@ relay-identity.json
 .stryker-tmp/
 reports/mutation/
 design-conformity.json
+
+# Python bytecode: tools/ scripts run straight from the live checkout, and an untracked
+# __pycache__ made the release refuse a "dirty checkout" (10/12).
+__pycache__/
+*.pyc

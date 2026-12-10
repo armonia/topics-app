@@ -2350,6 +2350,8 @@ impl TurnQueue {
             // una causa che si conosce si dice: «riprova tra qualche minuto» a un cron fermo da un riavvio o da un proxy giù
             // non spiega niente (11-12/11, tre cron della migrazione dei siti)
             Ok((_, why)) if known_cause(why).is_some() => known_failure_text(&r, known_cause(why).unwrap_or_default()),
+            // a refusal of the provider (billing, sign-in) does not pass in a few minutes: say which one
+            Ok((_, why)) if crate::policy::refusal_line(why).is_some() => crate::policy::refusal_line(why).unwrap_or_default().into(),
             _ => "❌ Non riesco a rispondere ora: riprova tra qualche minuto.".into(),
         };
         // nei gruppi il testo finale resta nel registro: parte solo ciò che l'agente ha mandato con `invia`.
