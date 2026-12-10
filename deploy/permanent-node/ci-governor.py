@@ -680,8 +680,8 @@ def selftest():
     assert w.repos["armonia/zenocms-sdk"]["next"] == clock[0] + QUEUE_HOT_S and w.repos["armonia/old"]["next"] == clock[0] + QUEUE_COLD_S
     calls.clear(); clock[0] += QUEUE_HOT_S
     w.round()
+    # the jobs of run 7, read a round ago, are not asked again before QUEUE_RUNNING_S
     assert sorted(c[0] for c in calls) == sorted(["/repos/armonia/zenocms-sdk/actions/runs?status=queued&per_page=100",
-                                     "/repos/armonia/zenocms-sdk/actions/runs/7/jobs?filter=latest&per_page=100",
                                      "/repos/armonia/zenocms-sdk/actions/runs?status=in_progress&per_page=100"]), calls
     assert all(c[1] for c in calls), "second round: every request is conditional"
     assert w.view()[0][1] == snap[1], "a 304 keeps the jobs it had"
