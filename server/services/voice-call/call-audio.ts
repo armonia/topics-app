@@ -115,6 +115,7 @@ export abstract class CallAudio extends CallState {
         this.fillerArmed = false;
         this.fillerAt = now;
         this.endAt = null;
+        this.ackSaid = { round: r, line: l };
         this.deps.log("voce_veloce_detta", { dopo_ms: ms(now - this.askedAt), frase: l });
         this.mouth.send({ type: "text", text: l });
       }

@@ -35,7 +35,11 @@ import type { PersistentProcess } from "./claude-code";
 // for the same sessionKey will simply overwrite the path — files in
 // `os.tmpdir()/topics-mcp/` are bounded by sessionKey, not by run.
 
-export const MCP_CONFIG_DIR = join(tmpdir(), "topics-mcp");
+// Resolved on every call, never at module load: a const captured tmpdir() before a test (or the
+// runner's per-job TMPDIR) could set it, so writes landed in the real /tmp (CI run 48372069750, unit 3).
+export function mcpConfigDir(): string {
+  return join(tmpdir(), "topics-mcp");
+}
 
 export function topicsAppBaseUrl(): string {
   const port = process.env.PORT || "3333";
@@ -62,7 +66,7 @@ export function mcpConfigPathForSession(sessionKey: string): string {
   // Slugify sessionKey for filesystem safety; keep it deterministic so
   // re-spawns overwrite the same path instead of leaking files.
   const safe = sessionKey.replace(/[^A-Za-z0-9._-]/g, "_");
-  return join(MCP_CONFIG_DIR, `${safe}.json`);
+  return join(mcpConfigDir(), `${safe}.json`);
 }
 
 // ---- Global MCP inheritance policy --------------------------------------
@@ -135,7 +139,7 @@ export function writeMcpConfigForSession(
   opts?: { mcpPolicy?: string | null; profile?: "global-orchestrator" },
 ): { path: string; strict: boolean } {
   try {
-    mkdirSync(MCP_CONFIG_DIR, { recursive: true });
+    mkdirSync(mcpConfigDir(), { recursive: true });
   } catch { /* race-tolerant */ }
   // The registry-owned global coordinator is never inferred from mcp_policy.
   // It receives just its five registry-gated board tools, and no inherited MCP
