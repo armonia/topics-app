@@ -683,8 +683,9 @@
     },
 
     "server/services/task-dispatcher-remote-node.ts": {
-      "lines": 2152,
+      "lines": 2286,
       "why": [
+        "2026-12-10, a delivery that is not on origin never reaches review (card 175d67c2): 2270 on main -> 2286, +16 the publish check in conclude() that parks the card with the reason.",
         "2026-12-06, lossless restart (PR 2438): 1986 -> 2152, +166 a silent node keeps its run instead of a cancel and a rerun, a delivery cut in its measure resumes the measure, and the boot tells reattached runs apart from untouched cards.",
         "2026-11-29, project pause (card 79ab687d): 1799 -> 1927, the pause gate and the held-for-pause hand-off on the node lane.",
         "2026-11-29, stale verdict and shutdown mark for the pre-review measure (card c6069b16): 1935 -> 1974, +39 the card is re-read before the verdict applies, a wall-clock ceiling, the unmeasured answer kept apart from a green, and the measuring cards marked interrupted at shutdown.",
