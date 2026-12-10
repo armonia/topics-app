@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { alarms, applyEvents, emptyState, judgeReds, parseState, MAX_AGE_DAYS, MAX_ENTRIES, RELEASE_AFTER_GREENS, type State } from "../shared/ci-quarantine.ts";
+import { alarms, emptyState, parseState, MAX_AGE_DAYS, MAX_ENTRIES, RELEASE_AFTER_GREENS, type State } from "../shared/ci-quarantine.ts";
+import { applyEvents, judgeReds } from "./ci-quarantine-rules.ts";
 
 const REPO = resolve(import.meta.dir, "..");
 const ctx = (onMain = true, now = new Date("2026-12-10T10:00:00Z")) => ({ sha: "abc", run: "https://x/runs/1", now, onMain });
