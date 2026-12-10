@@ -9,8 +9,7 @@
  *    and exits while it drains. B was no longer alive while its tail waited behind A's replay, and the route's
  *    grace (1 s + 1 s here) closed B's row as a timeout with 0 numbers out of 400.
  */
-// Only the cap is scaled down: silence keeps a window a starved CI runner cannot reach.
-process.env.TOPICS_AI_BRIDGE_ATTACH_ACK_MS ??= "10000";
+process.env.TOPICS_AI_BRIDGE_ATTACH_ACK_MS ??= "300";
 process.env.TOPICS_AI_BRIDGE_MAX_ACK_MS ??= "300";
 process.env.TOPICS_AI_BRIDGE_STALL_TICK_MS ??= "25";
 import { afterAll, beforeAll, expect, test } from "bun:test";

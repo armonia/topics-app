@@ -10,8 +10,7 @@
  *  - `exit`: the CLI wrote the rest of the turn and exited while the backlog drained, and the fetch of its
  *    tail gave up at the cap: the row closed as a normal answer, cut at 1006 numbers out of 10600.
  */
-// Only the cap is scaled down: silence keeps a window a starved CI runner cannot reach.
-process.env.TOPICS_AI_BRIDGE_ATTACH_ACK_MS ??= "10000";
+process.env.TOPICS_AI_BRIDGE_ATTACH_ACK_MS ??= "300";
 process.env.TOPICS_AI_BRIDGE_MAX_ACK_MS ??= "300";
 process.env.TOPICS_AI_BRIDGE_STALL_TICK_MS ??= "25";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
@@ -56,7 +55,7 @@ beforeAll(async () => {
   while [ $i -le ${N} ]; do printf '{"type":"assistant","pad":"%s","message":{"content":[{"type":"text","text":"%d,"}]}}\\n' "$PAD2" $i; i=$((i+1)); done
   printf '%s\\n' '${RESULT}'
   exit 0`,
-  }[CASE];
+  }[CASE === "exit-first" ? "exit" : CASE];
   if (!rest) throw new Error(`unknown LATE_SCAN_CASE ${CASE}`);
   writeFileSync(cli, `#!/bin/sh
 trap 'exit 0' INT
@@ -131,13 +130,20 @@ describe(`a re-adoption past the ack cap (${CASE})`, () => {
     registerProvider({ type: "claude-code", defaultWorkspace: tempDir } as never);
     const client: any = getAiBridgeClient();
     await client.ensureConnected();
-    if (CASE === "exit") {
+    if (CASE === "exit" || CASE === "exit-first") {
       // The CLI finishes and exits while the scan's backlog still drains: its last lines and its exit sit on
       // the socket behind the scan's ack, ahead of the rewind's replay (as a 90 s drain would in production).
+      // `exit-first`: the exit also reaches us before the rewind goes out (CI 09/12, the exit beat the scan's
+      // late ack on a loaded runner): the rewind is held until the CLI has exited and its exit frame is in.
       const whole = client.attachWhole.bind(client);
       let calls = 0;
-      client.attachWhole = (id: string, from: number, attempts?: number) => {
+      const exited = new Promise<void>((resolve) => {
+        const handle = client.handleFrame.bind(client);
+        client.handleFrame = (m: { type?: string; id?: string }) => { handle(m); if (m.type === "exit" && m.id === sk) resolve(); };
+      });
+      client.attachWhole = async (id: string, from: number, attempts?: number) => {
         if (++calls === 1) setTimeout(() => writeFileSync(join(tempDir, "exit"), ""), 50);
+        else if (CASE === "exit-first" && attempts !== 1) await exited;
         return whole(id, from, attempts);
       };
     }

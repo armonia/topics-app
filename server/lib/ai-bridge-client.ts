@@ -423,11 +423,11 @@ export class AiBridgeClient {
    * davvero per `timeoutMs` il waiter rigetta — e rigetta con un errore
    * RITENTABILE, non più con una `Error` nuda che uccideva il turno.
    */
-  private arm(rid: number, pred: (m: any) => boolean, timeoutMs: number, what: string, capMs = Math.max(MAX_ACK_WAIT_MS, timeoutMs)): { promise: Promise<any>; cancel: (e: Error) => void } {
+  private arm(rid: number, pred: (m: any) => boolean, timeoutMs: number, what: string): { promise: Promise<any>; cancel: (e: Error) => void } {
     let entry!: Waiter;
     const promise = new Promise<any>((res, rej) => {
       const armedAt = Date.now();
-      const hardDeadline = armedAt + capMs;
+      const hardDeadline = armedAt + Math.max(MAX_ACK_WAIT_MS, timeoutMs);
       let dueAt = armedAt + STALL_TICK_MS;
       const tick = (): void => {
         const now = Date.now();
@@ -497,8 +497,7 @@ export class AiBridgeClient {
       // arrives, must not answer this one.
       const rid = ++this.ridSeq;
       onAttempt?.(rid);
-      // An attach's cap never grows to its silence window (CI 148671788808, see the commit).
-      const w = this.arm(rid, pred, timeoutMs, what, (frame as { type?: string }).type === "attach" ? MAX_ACK_WAIT_MS : undefined);
+      const w = this.arm(rid, pred, timeoutMs, what);
       if (!this.send({ ...frame, rid })) {
         w.cancel(new BridgeConnectionLost(`ai-bridge: ${what} non è partito (socket caduto)`));
       }
