@@ -88,6 +88,8 @@ const ROOTS = ["client/src", "server", "shared", "scripts", "tests"];
 export const PROJECT_WORDS = new Set([
   // offload: moving heavy work to another machine, the name of the machines.offload_config column (`scripts/offload-broker-core.ts`); the dictionary lacks it.
   "offload",
+  // resync: the standard networking short form of "resynchronize", the catch-up phase after a reconnect (`client/src/lib/connectionProgress.ts`, CONNECTION-PROGRESS-01).
+  "resync",
   // fseventsd: the macOS file-events daemon whose recorder alarm trims the agent seats (card c20661ce).
   "fseventsd",
   // nfd: Unicode Normalization Form D, the decomposed form a file name takes on macOS (`server/lib/primary-switch-files-citations.test.ts`).
