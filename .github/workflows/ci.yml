@@ -124,13 +124,17 @@ jobs:
       pull-requests: read
       actions: read
       checks: read # the annotation a pull request run leaves (tree-verdict)
+      statuses: write # ci/superseded on a commit a newer tip of main judges (ci-supersede.ts)
     outputs:
       # A tree already judged reaches no heavy job: every surface answers false.
-      e2e: ${{ steps.proof.outputs.proven == 'true' && 'false' || steps.scope.outputs.e2e }}
-      tauri: ${{ steps.proof.outputs.proven == 'true' && 'false' || steps.scope.outputs.tauri }}
+      e2e: ${{ (steps.proof.outputs.proven == 'true' || steps.supersede.outputs.superseded == 'true') && 'false' || steps.scope.outputs.e2e }}
+      tauri: ${{ (steps.proof.outputs.proven == 'true' || steps.supersede.outputs.superseded == 'true') && 'false' || steps.scope.outputs.tauri }}
       tauri_systems: ${{ steps.scope.outputs.tauri_systems }}
-      process_groups: ${{ steps.proof.outputs.proven == 'true' && 'false' || steps.scope.outputs.process_groups }}
-      proven: ${{ steps.proof.outputs.proven }}
+      process_groups: ${{ (steps.proof.outputs.proven == 'true' || steps.supersede.outputs.superseded == 'true') && 'false' || steps.scope.outputs.process_groups }}
+      # A superseded push (scripts/ci-supersede.ts) skips what a proven one skips: the
+      # newer tip's full run judges this tree and writes the verdict on this commit.
+      proven: ${{ (steps.proof.outputs.proven == 'true' || steps.supersede.outputs.superseded == 'true') && 'true' || steps.proof.outputs.proven }}
+      superseded: ${{ steps.supersede.outputs.superseded }}
       # On a pull request: true when e2e or unit run a SUBSET of what main runs.
       reduced: ${{ steps.impact.outputs.reduced }}
     steps:
@@ -202,9 +206,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: npx --yes "@armonia-io/spec-flow@$(jq -r '.dependencies["@armonia-io/spec-flow"] // .devDependencies["@armonia-io/spec-flow"]' package.json)" tree-verdict --sha "$GITHUB_SHA" --github-output || true
 
+      # MAIN JUDGES ITS TIP (scripts/ci-supersede.ts). A push whose commit is no longer
+      # the tip when this job starts skips every heavy job and marks `ci/superseded`
+      # pending; the full run of the newer tip writes its verdict there. Under a burst
+      # of merges main runs one full suite per burst instead of one per commit, and no
+      # commit is evicted or left without a verdict. Fails open: any doubt, full run.
+      - name: Is this commit still the tip of main?
+        id: supersede
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.proof.outputs.proven != 'true' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bun run scripts/ci-supersede.ts check --sha "$GITHUB_SHA" --url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
       - name: Decide which heavy jobs this change can reach
         id: scope
-        if: ${{ !cancelled() && steps.proof.outputs.proven != 'true' }}
+        if: ${{ !cancelled() && steps.proof.outputs.proven != 'true' && steps.supersede.outputs.superseded != 'true' }}
         run: bun run scripts/ci-changes.ts
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -2343,3 +2361,37 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: TOPICS_PTY_BRIDGE_TEST_BIN="$PWD/desktop-tauri/pty-bridge/target/release/pty-bridge" bun test tests/integration/pty-bridge-mjs.test.ts
+
+  # THE VERDICT OF A FULL RUN ON MAIN, WRITTEN ON THE COMMITS IT SUPERSEDED.
+  # scripts/ci-supersede.ts has the rule. Only a run that judged its own tree
+  # (not superseded) writes, and only on commits whose pending mark names this
+  # SHA or one it carries. continue-on-error: a status that could not be written
+  # leaves those commits pending (visible), never turns this run red.
+  inherit-verdict:
+    name: inherited verdict
+    needs: [changes, check, prepare-e2e, e2e, process-groups, tauri]
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.result == 'success' && needs.changes.outputs.superseded != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            scripts/ci-supersede.ts
+            .bun-version
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Write this run's verdict on the commits it superseded
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          STATE: ${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && 'failure' || 'success' }}
+        run: bun run scripts/ci-supersede.ts inherit --sha "$GITHUB_SHA" --state "$STATE" --url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
