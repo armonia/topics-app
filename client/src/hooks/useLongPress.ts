@@ -136,6 +136,14 @@ function fromThisElement(e: React.TouchEvent): boolean {
   return (e.currentTarget as Node).contains(e.target as Node);
 }
 
+/**
+ * True when the scrolled node contains the pressed element, i.e. the scroll
+ * moves the row under the finger. `document` counts (page scroll).
+ */
+export function isScrollOfAncestor(target: EventTarget | null, element: Node | null): boolean {
+  return !!element && typeof Node !== 'undefined' && target instanceof Node && target.contains(element);
+}
+
 export function useLongPress(
   onLongPress: (target: LongPressTarget) => void,
   { enabled = true, ms = LONG_PRESS_MS, slopPx = LONG_PRESS_SLOP_PX }: LongPressOptions = {},
@@ -145,9 +153,12 @@ export function useLongPress(
   const firedRef = useRef(false);
   const feedbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [pressed, setPressed] = useState(false);
-  // Any scroll while armed is a pan, not a press: iOS may stop sending
-  // touchmove to the row once native scrolling takes the gesture.
-  const onScrollRef = useRef<() => void>(() => {});
+  // A scroll of a container holding the row while armed is a pan, not a press:
+  // iOS may stop sending touchmove to the row once native scrolling takes the
+  // gesture. Scrolls elsewhere (chat autoscroll while streaming, a board
+  // refreshing) must not cancel it.
+  const onScrollRef = useRef<(e: Event) => void>(() => {});
+  const elementRef = useRef<HTMLElement | null>(null);
 
   // Il callback vive in un ref: così i quattro handler restano stabili anche
   // quando il chiamante ricrea la closure a ogni render (il caso normale, visto
@@ -166,10 +177,15 @@ export function useLongPress(
     }
     window.removeEventListener('scroll', onScrollRef.current, true);
     originRef.current = null;
+    elementRef.current = null;
     setPressed(false);
   }, []);
 
-  useEffect(() => { onScrollRef.current = clear; }, [clear]);
+  useEffect(() => {
+    onScrollRef.current = (e: Event) => {
+      if (isScrollOfAncestor(e.target, elementRef.current)) clear();
+    };
+  }, [clear]);
 
   // Un timer armato non deve sopravvivere alla riga che lo ha armato: una tab
   // che si chiude mentre la tieni premuta aprirebbe il menu di un pane morto.
@@ -177,6 +193,8 @@ export function useLongPress(
 
   const onTouchStart = useCallback((e: React.TouchEvent) => {
     if (!enabled || !fromThisElement(e)) return;
+    // A re-armed press must not leave the previous timers or listener behind.
+    clear();
     // Due dita = pinch/scroll, non una pressione.
     if (e.touches.length !== 1) { clear(); return; }
     const touch = e.touches[0];
@@ -186,6 +204,7 @@ export function useLongPress(
     const y = touch.clientY;
     firedRef.current = false;
     originRef.current = { x, y };
+    elementRef.current = element;
     window.addEventListener('scroll', onScrollRef.current, { capture: true, passive: true });
     feedbackRef.current = setTimeout(() => {
       feedbackRef.current = null;
