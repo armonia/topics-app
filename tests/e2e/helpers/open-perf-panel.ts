@@ -38,10 +38,11 @@ export async function openProfileMenu(page: Page): Promise<void> {
   if (!phone) {
     const up = await trigger.waitFor({ state: "visible", timeout: 20_000 }).then(() => true, () => false);
     if (!up) {
-      // The visible reopen door (strip toggle or the standalone cell's), else the shortcut.
-      const reopen = page.locator('[data-testid="sidebar-reopen"]:visible, [title^="Expand sidebar"]:visible').first();
-      if (await reopen.count()) await reopen.click();
-      else await page.keyboard.press("ControlOrMeta+b");
+      // The phone's collapse is session state, never saved: the desktop's own
+      // (open) column comes back with the page, as on a real window resized
+      // and reloaded.
+      await page.reload();
+      await expect(trigger).toBeVisible({ timeout: 20_000 });
     }
   }
   await expect(trigger).toBeVisible({ timeout: 15_000 });

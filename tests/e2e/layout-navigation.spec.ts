@@ -125,7 +125,8 @@ test.describe("Layout & Navigation", () => {
     await expect(layoutPage.sidebar).toBeVisible({ timeout: 5000 });
 
     // Also test via the SidebarToggleButton click
-    const toggleBtn = layoutPage.sidebarToggleButton;
+    // The one on screen: other SidebarToggleButtons (a cell's reopen door) sit hidden while the column is open.
+    const toggleBtn = layoutPage.sidebarToggleButton.locator("visible=true");
     if ((await toggleBtn.count()) > 0) {
       await toggleBtn.first().click();
       await expect.poll(async () => {
