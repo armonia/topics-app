@@ -1,3 +1,8 @@
+/**
+ * The bar of CI placement (where a job waits, how long it runs): every change to where jobs go is judged by it.
+ *
+ * @covers GATE-25
+ */
 import { describe, expect, test } from "bun:test";
 import { barFailures, quantile, report, type Job, type Run } from "./ci-queue-report.ts";
 
