@@ -13,6 +13,7 @@ import { createChatRouter } from "./chat";
 import type { AIProvider, StreamHandler } from "../providers/types";
 import type { AppContext, Topic } from "../types";
 import { resetTurnSteer } from "../lib/turn-steer";
+import { createChannelRecall } from "../lib/channel-recall";
 
 const ROOT = testTmpDir("chat-idle");
 let ctx: AppContext;
@@ -25,6 +26,11 @@ const identityOf: (req: Request) => unknown = () => null;
 const sends: unknown[][] = [];
 /** Set: reading the chat throws, as a busy database would inside the route. */
 let topicReadThrows = false;
+/** What the fake bridge was asked to post, in order. */
+const posted: string[][] = [];
+/** A person writing from a channel: only such a sender may name a recall place. */
+const SENDER = { channel: "discord", id: "u-1", name: "Someone" };
+let stopRecall: () => void = () => {};
 
 beforeAll(async () => {
   setupTestDataDir(`${ROOT}/data`);
@@ -50,7 +56,10 @@ beforeAll(async () => {
     start: () => {}, stop: () => {},
     complete: async () => ({ content: "" }),
   } as unknown as AIProvider;
+  const recall = createChannelRecall({ db: ctx.db as never, command: ["bridge"], run: async (argv) => { posted.push(argv); return { code: 0 }; } });
+  stopRecall = recall.start();
   chat = createChatRouter(ctx, {
+    channelRecall: recall,
     resolveProvider: () => provider,
     detectLocalhostAutoNav: () => {}, bindTopicToProject: () => {}, resolveProjectRef: () => null,
     getProjectIdForTopic: () => null, getWorkspaceProjects: () => [], autoBindProject: () => {},
@@ -58,8 +67,8 @@ beforeAll(async () => {
     browserNavigatedTopics: new Set<string>(), WORKSPACE_DIR: `${ROOT}/ws`,
   } as never);
 }, 30_000);
-beforeEach(() => { resetTurnSteer(); sent = 0; topicReadThrows = false; });
-afterAll(() => { resetTurnSteer(); cleanupTestDataDir(ROOT); });
+beforeEach(() => { posted.length = 0; resetTurnSteer(); sent = 0; topicReadThrows = false; });
+afterAll(() => { stopRecall(); resetTurnSteer(); cleanupTestDataDir(ROOT); });
 
 function topic(name: string): string {
   const now = new Date().toISOString();
@@ -121,4 +130,38 @@ describe("deliver when idle", () => {
     expect((await resp.json()).code).toBe("stream_in_flight");
     await endTurns();
   });
+
+  test("a held message with a recall place registers when it is sent: the running turn's answer is not posted for it", async () => {
+    const sk = topic("idle-recall");
+    expect((await post(sk, "prima domanda")).status).toBe(200);
+    const place = { platform: "discord", channel: "C9", thread: "T9" };
+    const resp = await post(sk, "seconda domanda", { deliverWhenIdle: true, clientMessageId: "k-idle-r", recall: place, sender: SENDER });
+    expect(resp.status).toBe(202);
+    // Held, not yet sent: no place is owed an answer yet.
+    const owed = () => (ctx.db as never as { query: (q: string) => { all: () => unknown[] } }).query("SELECT 1 FROM channel_recalls WHERE session_key = '" + sk + "'").all();
+    expect(owed()).toHaveLength(0);
+
+    // First turn ends: the held message starts its own turn, and nothing is posted for the earlier answer.
+    await endTurns();
+    for (let i = 0; i < 400 && sent < 2; i++) await Bun.sleep(25);
+    expect(sent).toBe(2);
+    expect(posted).toEqual([]);
+
+    // Its own turn ends: the answer goes to the place, once.
+    await endTurns();
+    for (let i = 0; i < 100 && posted.length < 1; i++) await Bun.sleep(25);
+    expect(posted).toEqual([["bridge", "send-to", "discord", "C9", "--thread", "T9", "Done."]]);
+    await Bun.sleep(80);
+    expect(posted).toHaveLength(1);
+    const left = (ctx.db as never as { query: (q: string) => { all: () => unknown[] } }).query("SELECT 1 FROM channel_recalls WHERE session_key = '" + sk + "'").all();
+    expect(left).toHaveLength(0);
+  }, 20_000);
+
+  test("a message that reaches a turn at once registers its recall place on the route", async () => {
+    const sk = topic("idle-recall-now");
+    expect((await post(sk, "domanda", { recall: { platform: "whatsapp", channel: "W1" }, sender: SENDER })).status).toBe(200);
+    await endTurns();
+    for (let i = 0; i < 100 && posted.length < 1; i++) await Bun.sleep(25);
+    expect(posted).toEqual([["bridge", "send-to", "whatsapp", "W1", "Done."]]);
+  }, 20_000);
 });
