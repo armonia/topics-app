@@ -224,11 +224,77 @@ describe("createLiveTerminals", () => {
     expect(await ids()).toEqual([]);
     expect(svc.terminalAppRead().state).toBe("unread");
 
-    // Back to reachable: with nothing usable the list waits for the read, and it is fresh.
+    // Back to reachable: the list does not wait, the read lands for the next one.
     answers.osascript = "/dev/ttys004\tjcode 1\n";
     clock.t += 61_000;
+    expect(await ids()).toEqual([]);
+    await settle();
     expect(await ids()).toEqual(["terminal:ttys004"]);
     expect(svc.terminalAppRead().state).toBe("fresh");
+  });
+
+  it("Terminal.app: guasto oltre 5 minuti, pausa finita, osascript lento: la lista non lo aspetta, risponde subito «unread»", async () => {
+    // A runner of its own: a pending osascript is what a slow one looks like.
+    let listing: () => Promise<string> = async () => "/dev/ttys004\tviva\n";
+    const run: Runner = (file) => (file === "osascript" ? listing() : Promise.resolve(file === "ps" ? tab004 : ""));
+    let t = 1_000;
+    const svc = createLiveTerminals({
+      topics: () => [topicsRow], topicsScreen: async () => null, topicsSend: () => true,
+      run, now: () => t, ttlMs: 0, sources: { tmux: false, terminal: true }, log: () => {},
+    });
+    const ids = async () => (await svc.list({ force: true })).map((r) => r.id);
+    expect(await ids()).toEqual(["topics:abc", "terminal:ttys004"]);
+
+    // The read fails and stays failed past the pause and past the five minutes.
+    listing = () => Promise.reject(kill());
+    t += 5_000;
+    await ids();
+    await settle();
+    t = 1_000 + 5 * 60_000 + 61_000;
+
+    // osascript now hangs: the list answers at once, Topics' rows included.
+    let finish!: (out: string) => void;
+    listing = () => new Promise((resolve) => { finish = resolve; });
+    const started = performance.now();
+    expect(await ids()).toEqual(["topics:abc"]);
+    expect(performance.now() - started).toBeLessThan(100);
+    expect(svc.terminalAppRead()).toEqual({ state: "unread", readAt: new Date(1_000).toISOString() });
+
+    // The read behind it lands for the next list.
+    finish("/dev/ttys004\tviva\n");
+    await settle();
+    expect(await ids()).toEqual(["topics:abc", "terminal:ttys004"]);
+    expect(svc.terminalAppRead().state).toBe("fresh");
+  });
+
+  it("Terminal.app: un log che lancia durante la lettura in background non lascia rejection non gestite", async () => {
+    // server.ts exits the process on an unhandled rejection: the background read must swallow it.
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      let listing: () => Promise<string> = async () => "/dev/ttys004\tviva\n";
+      const run: Runner = (file) => (file === "osascript" ? listing() : Promise.resolve(file === "ps" ? tab004 : ""));
+      let t = 1_000;
+      const svc = createLiveTerminals({
+        topics: () => [], topicsScreen: async () => null, topicsSend: () => true,
+        run, now: () => t, ttlMs: 0, sources: { tmux: false, terminal: true },
+        log: () => { throw new Error("log rotto"); },
+      });
+      expect((await svc.list({ force: true })).map((r) => r.id)).toEqual(["terminal:ttys004"]);
+      // The background read fails, and so does every log line about it.
+      listing = () => Promise.reject(kill());
+      t += 5_000;
+      expect((await svc.list({ force: true })).map((r) => r.id)).toEqual(["terminal:ttys004"]);
+      await settle();
+      await settle();
+      expect(unhandled).toEqual([]);
+      // The failure still counted: the rows are stale, the pause is on.
+      await svc.list({ force: true });
+      expect(svc.terminalAppRead().state).toBe("stale");
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 
   it("Terminal.app vecchio: una tab chiusa durante il guasto sparisce subito, una ancora viva resta", async () => {

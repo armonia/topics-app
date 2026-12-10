@@ -343,6 +343,8 @@ export function createLiveTerminals(deps: LiveTerminalsDeps): LiveTerminalsServi
     openers: Map<string, number> | null;
   } | null = null;
   let terminalReading: Promise<void> | null = null;
+  // Set when the first read since boot has ended, whatever its outcome.
+  let terminalReadOnce = false;
   let terminalRead: TerminalAppRead = { state: terminalOn ? "unread" : "off", readAt: null };
 
   async function scanTmux(): Promise<LiveTerminal[]> {
@@ -388,7 +390,9 @@ export function createLiveTerminals(deps: LiveTerminalsDeps): LiveTerminalsServi
    * One Terminal.app read: osascript, then `ps` for who opened each tab's
    * session, taken right after the read so it describes the same tabs. Shared
    * by every caller while in flight, and it never rejects: the outcome lands
-   * in `lastTabs` or in the pause.
+   * in `lastTabs` or in the pause. Nobody awaits it once the first read is
+   * done, so a throw left loose (a log that fails, say) would be an unhandled
+   * rejection, and server.ts exits the process on those.
    */
   function readTerminal(): Promise<void> {
     terminalReading ??= (async () => {
@@ -413,7 +417,6 @@ export function createLiveTerminals(deps: LiveTerminalsDeps): LiveTerminalsServi
         // A kill is the timeout and gets the two hypotheses (slow Mac, or the
         // Automation permission pending/denied). An immediate failure says its
         // own reason; -1743 is the one whose cause is certain, so it is named.
-
         const what = (err as { killed?: unknown })?.killed === true
           ? `osascript ucciso dopo ${TERMINAL_LIST_TIMEOUT_MS} ms (Mac lento, o permesso di Automazione in attesa/negato)`
           : NOT_AUTHORIZED_CODE.test(terminalFailureText(err))
@@ -422,23 +425,30 @@ export function createLiveTerminals(deps: LiveTerminalsDeps): LiveTerminalsServi
         const facts = terminalFailureFacts(err);
         logTerminalFailure("terminal", `Terminal.app: ${what}${reason ? ": " + reason : ""}${facts ? " " + facts : ""}`);
       }
-    })().finally(() => { terminalReading = null; });
+    })()
+      .catch((err) => {
+        try { log("lettura di Terminal.app interrotta", err); } catch { /* the log itself throws: nothing left to tell */ }
+      })
+      .finally(() => { terminalReading = null; terminalReadOnce = true; });
     return terminalReading;
   }
 
   /**
    * Stale-while-revalidate: with a good list younger than 5 minutes the rows
    * come from it at once and the read runs in the background, for the next
-   * list. Only a list with nothing usable yet waits for osascript: a GET used
-   * to wait up to the 4 s timeout, and a reader with a 3 s timeout (usage-hub)
-   * lost every row, Topics' own included.
+   * list. A GET used to wait up to the 4 s timeout, and a reader with a 3 s
+   * timeout (usage-hub) lost every row, Topics' own included.
+   *
+   * Only the very first read after boot is waited for, when there is nothing
+   * to answer with yet. After a failure (pause over, Automation denied, an
+   * outage past 5 minutes) the list answers at once with no Terminal.app rows
+   * and says so (`unread`), while the read starts again behind it.
    */
   async function scanTerminal(): Promise<LiveTerminal[]> {
     if (!terminalOn) return [];
     if (now() >= terminalPausedUntil) {
       const reading = readTerminal();
-      const usable = lastTabs !== null && now() - lastTabs.at <= TERMINAL_STALE_MAX_MS;
-      if (!usable) await reading;
+      if (!terminalReadOnce) await reading;
     }
     return lastGoodTerminalRows();
   }
