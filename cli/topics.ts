@@ -174,6 +174,10 @@ Commands:
   daemon start           Spawn the server detached (foreground stays free)
   daemon stop            Graceful shutdown via /__daemon/shutdown
   vision <image> [q]     Describe or ask about an image (Moondream; --long, --point <obj>)
+  vis <command> ...      Visual toolbox: ocr, diff, frames, side-by-side, crop, qr (see vis --help)
+  video-check <video>    Check a video for off-beat cuts, repeated clips, changing faces
+  ui-audit [--opts json] Print the DOM layout-audit snippet to run in a page
+  psj [-a] [-n] [-x]     Process list with readable names and LAN-exposed ports
   kill                   Alias for "daemon stop" (SIGTERM fallback)
 
 Env:
@@ -368,6 +372,18 @@ async function main() {
     case "vision": {
       const { runVision } = await import("./vision");
       const r = await runVision(rest);
+      (r.code === 0 ? console.log : console.error)(r.out);
+      process.exit(r.code);
+    }
+    case "vis":
+    case "video-check":
+    case "ui-audit":
+    case "psj": {
+      let r: { code: number; out: string };
+      if (cmd === "vis") r = await (await import("./vis")).runVis(rest);
+      else if (cmd === "video-check") r = (await import("./video-check")).runVideoCheck(rest);
+      else if (cmd === "ui-audit") r = (await import("./ui-audit")).runUiAudit(rest);
+      else r = await (await import("./psj")).runPsj(rest);
       (r.code === 0 ? console.log : console.error)(r.out);
       process.exit(r.code);
     }

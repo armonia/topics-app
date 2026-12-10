@@ -3,6 +3,9 @@ import { describeImage, pointObject } from "../server/integrations/moondream-cli
 
 /** `topics vision <image> [question] [--long] [--point <object>]`: cloud vision as text. */
 export async function runVision(args: string[]): Promise<{ code: number; out: string }> {
+  if (args.includes("--help") || args.includes("-h")) {
+    return { code: 0, out: "usage: topics vision <image> [question] [--long] [--point <object>]" };
+  }
   const flags = new Set(args.filter((a) => a === "--long" || a === "-l"));
   const pi = args.indexOf("--point");
   const pointTarget = pi >= 0 ? args[pi + 1] : undefined;
