@@ -91,6 +91,8 @@ function fakeAppDir(opts: {
 function eseguiCancello(appDir: string, env?: Record<string, string>): { code: number; out: string } {
   // Rimuoviamo DATA_DIR dall'ambiente ereditato: non deve influenzare il default.
   const baseEnv = { ...process.env };
+  // Inherited by agents started from the production server: the gate tests set it themselves.
+  delete baseEnv["TOPICS_PRODUCTION_CHECK"];
   delete baseEnv["DATA_DIR"];
   delete baseEnv["TOPICS_DATA_DIR"];
 
