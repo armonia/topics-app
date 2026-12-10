@@ -11,6 +11,7 @@
  *
  * @covers MOTION-04
  */
+import { openPhoneHomeTools } from "./helpers/phone-home-tools";
 import { expect, test, type Page } from "@playwright/test";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore, resetProjectPanes, seedProjectPane } from "./helpers/api-fixtures";
@@ -382,7 +383,7 @@ test.describe("The phone's sheets rise and go back down", () => {
     await installRecorder(page);
     await page.addInitScript(() => localStorage.setItem("topics-mobile-drawer-collapsed", "0"));
     await goToApp(page);
-    const trigger = page.getByTestId("sidebar-topics-menu");
+    const trigger = (await openPhoneHomeTools(page)).getByTestId("sidebar-topics-menu");
     await expect(trigger).toBeVisible({ timeout: 15_000 });
     await watch(page, `[data-testid="sidebar-topics-menu-panel"], ${SCRIM}`);
     await trigger.click();
