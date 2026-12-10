@@ -1047,6 +1047,15 @@ export async function runAgentTurn(
   const calibration = opts.calibration ?? { charsPerToken: DEFAULT_CHARS_PER_TOKEN, calibrated: false };
   const recovery: { attempts: number; imagesStripped?: boolean } = { attempts: 0 };
   if (opts.reminder) appendReminder(opts.history, opts.reminder);
+  // A `session-start` hook speaks once, on the first turn of a session (HOOKS-06).
+  if (opts.hooks?.declares?.("session-start") && !opts.history.some((m) => m.role === "assistant")) {
+    const start = await opts.hooks.run("session-start", {
+      hook_event_name: "session-start",
+      session_id: opts.sessionId ?? "",
+      cwd: opts.toolContext.workspace,
+    });
+    if (start.ok && start.additionalContext) appendReminder(opts.history, start.additionalContext);
+  }
 
   // What THIS turn may `rm` beyond the generic `/tmp` exception (RT-07): its
   // scratch folder plus what it creates, grown below and read by the NEXT `decide`.
@@ -1309,6 +1318,17 @@ export async function runAgentTurn(
               ...opts.toolContext,
               onOutput: (tail) => handler.onToolUpdate?.(t.id!, tail),
             });
+      // A `post-tool` hook can add a note to the result the model reads (HOOKS-06).
+      if (opts.hooks && verdict.allow && !(hookVeto && !hookVeto.ok) && !ROUTE_HOOKED_TOOLS.has(t.name!)) {
+        const after = await opts.hooks.run("post-tool", {
+          hook_event_name: "post-tool",
+          session_id: opts.sessionId ?? "",
+          cwd: opts.toolContext.workspace,
+          tool_name: t.name!,
+          tool_input: t.input ?? {},
+        });
+        if (after.ok && after.additionalContext) out.content = `${out.content}\n\n${after.additionalContext}`;
+      }
       if (!out.isError) recordTurnCreatedPaths(turnCreatedPaths, t.name!, (t.input ?? {}) as Record<string, unknown>, opts.toolContext.workspace);
       handler.onToolResult(t.id!, out.content, out.isError);
       // EVERY RESULT IS CAPPED HERE, whichever family produced it (machine,
