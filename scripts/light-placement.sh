@@ -99,6 +99,11 @@ main() {  # the real entrypoint: scripts/light-placement.test.sh sources this fi
   n=$(online_with "$POOL")
   [[ $n =~ ^[0-9]+$ ]] || n=0
   [ "$n" -gt 0 ] || { echo ""; return; }
+  # 10/12: queued_counts costs up to 2 + MAX_RUNS REST calls per CI run on the shared quota of
+  # RUNNER_ADMIN_TOKEN. An idle online light runner means the light queue is empty in practice
+  # (it takes the next job at once), so the comparison would pick the pool anyway: skip it.
+  # Read from the runner list already in RUNNERS, so the list is still read once per decision.
+  [ "$(online_with "$POOL" idle)" -gt 0 ] 2>/dev/null && { echo "$POOL"; return; }
   read -r ql qh qr <<<"$(queued_counts)"
   [[ $ql =~ ^[0-9]+$ && $qh =~ ^[0-9]+$ ]] || { echo "$POOL"; return; }  # API trouble: the old rule
   # ql/n <= qh/HOSTED_SLOTS, in integers
