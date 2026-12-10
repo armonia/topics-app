@@ -64,8 +64,18 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
   const publishCardBranch = async (taskId: string): Promise<string | null> => {
     const ref = await resolveDeliveryBranch(deliveryBranchDeps(), taskId);
     const card = dispatcherSvc.get(taskId)?.task;
-    if (!ref || !card) return null;
-    const outcome = await publishDeliveryBranch(ref.repoPath, ref.branch, ctx.projectStore.get(card.projectId)?.publishMode ?? "github");
+    if (!card) return null;
+    // The mode is a project setting (`projects.publish_mode`); the board project id is not the store's, so it is read by the repo path.
+    if (!ref) {
+      // A delivery recorded on the card whose branch cannot be found anywhere is not "nothing to publish".
+      return card.deliveryCommit || card.deliveryBranch
+        ? "the branch of this delivery cannot be found in any checkout: publish the work under the card's own branch name, THEN set status='review'"
+        : null;
+    }
+    const outcome = await publishDeliveryBranch(
+      ref.repoPath, ref.branch, ctx.projectStore.getByPath(ref.repoPath)?.publishMode ?? "github",
+      undefined, undefined, undefined, card.deliveryCommit ?? null,
+    );
     if (outcome.prUrl) {
       try {
         dispatcherSvc.addComment({

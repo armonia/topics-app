@@ -86,4 +86,23 @@ describe("publishDeliveryBranch against a real origin", () => {
     expect((await publishDeliveryBranch(repo, "topics/card-f", "none")).refusal).toBeNull();
     expect(sh(origin, "branch", "--list", "topics/card-f")).toBe("");
   });
+
+  test("a branch that exists neither locally nor on origin refuses the review", async () => {
+    const out = await publishDeliveryBranch(repo, "topics/ghost");
+    expect(out.refusal).toContain("neither in this checkout nor on origin");
+  });
+
+  test("a recorded delivery commit that origin does not have refuses, one it has passes", async () => {
+    sh(repo, "checkout", "-b", "topics/card-g", "main");
+    writeFileSync(join(repo, "h"), "8"); sh(repo, "add", "."); sh(repo, "commit", "-m", "first");
+    const first = sh(repo, "rev-parse", "HEAD");
+    const ok = async () => ({ ok: true as const, url: "" });
+    expect((await publishDeliveryBranch(repo, "topics/card-g", "github", undefined, undefined, ok, first)).refusal).toBeNull();
+    // A commit made after the push, never published: the card recorded it, origin lacks it.
+    writeFileSync(join(repo, "i"), "9"); sh(repo, "add", "."); sh(repo, "commit", "-m", "late");
+    const late = sh(repo, "rev-parse", "HEAD");
+    const noPush = async () => ({ ok: true as const });
+    const out = await publishDeliveryBranch(repo, "topics/card-g", "github", undefined, noPush, ok, late);
+    expect(out.refusal).toContain("is not on origin");
+  });
 });

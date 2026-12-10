@@ -44,10 +44,17 @@ export async function publishDeliveryBranch(
   run: GitRunner = branchGit,
   push: typeof ensureBranchOnOrigin = ensureBranchOnOrigin,
   openPr: OpenPullRequest = openDraftPullRequest,
+  commit: string | null = null,
 ): Promise<PublishOutcome> {
   if (mode === "none" || !repoPath || !isPlainBranchName(branch)) return { refusal: null };
   const tip = await run(repoPath, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]);
-  if (tip.code !== 0) return { refusal: null };
+  if (tip.code !== 0) {
+    // No local ref: a delivery is fine only if origin still has the branch (and the commit the card recorded).
+    if (mode !== "github" || (await run(repoPath, ["remote", "get-url", "origin"])).code !== 0) return { refusal: null };
+    const remote = await run(repoPath, ["ls-remote", "--exit-code", "--heads", "origin", `refs/heads/${branch}`]);
+    if (remote.code !== 0) return { refusal: `the branch \`${branch}\` exists neither in this checkout nor on origin: the delivery cannot be found. publish the work under that name, THEN set status='review'` };
+    return commitRefusal(repoPath, branch, commit, run);
+  }
   if (mode === "publish-script") {
     // The project is published by its own script from the local main: the board never pushes the branch.
     const onMain = await run(repoPath, ["merge-base", "--is-ancestor", `refs/heads/${branch}`, "refs/heads/main"]);
@@ -73,7 +80,20 @@ ${result.guard}` : ""}. ` +
         "fix that (or say in your delivery comment why it cannot be published), THEN set status='review'",
     };
   }
+  const unreachable = await commitRefusal(repoPath, branch, commit, run);
+  if (unreachable.refusal) return unreachable;
   const pr = await openPr(repoPath, branch);
   if (!pr.ok) return { refusal: `the branch \`${branch}\` is on origin but its pull request could not be opened: ${pr.error}. fix that, THEN set status='review'` };
   return pr.url ? { refusal: null, prUrl: pr.url } : { refusal: null };
+}
+
+/** Refuses when the card's recorded delivery commit is not on the origin branch (nor on origin/main). */
+async function commitRefusal(repoPath: string, branch: string, commit: string | null, run: GitRunner): Promise<PublishOutcome> {
+  if (!commit || !/^[0-9a-f]{7,64}$/i.test(commit)) return { refusal: null };
+  const listed = await run(repoPath, ["ls-remote", "--heads", "origin", `refs/heads/${branch}`]);
+  const originTip = listed.stdout.trim().split(/\s+/)[0] ?? "";
+  const reaches = async (ref: string) => (await run(repoPath, ["merge-base", "--is-ancestor", commit, ref])).code === 0;
+  if (originTip && (originTip.startsWith(commit) || await reaches(originTip))) return { refusal: null };
+  if (await reaches("refs/remotes/origin/main")) return { refusal: null };
+  return { refusal: `the delivery commit ${commit.slice(0, 8)} is not on origin (branch \`${branch}\`): publish it, THEN set status='review'` };
 }
