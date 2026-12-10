@@ -1,0 +1,180 @@
+#!/usr/bin/env bun
+/**
+ * MAIN JUDGES ITS TIP, AND THE COMMITS A BURST LEFT BEHIND INHERIT THAT VERDICT.
+ *
+ * WHY. Every push to main started a full CI run (one concurrency group per SHA,
+ * see the comment on `concurrency:` in ci.yml: a shared group evicted 37 commits
+ * on 27/08 and nobody judged them). On 10/12 main had up to 7 pushes an hour and
+ * each full run is ~20 jobs: 20 runs stood in the queue at 09:25 in front of the
+ * pull requests, and a PR job waited 8-12 minutes (median) before it started.
+ *
+ * WHAT. A push run whose commit is no longer the tip of main when its `changes`
+ * job starts is SUPERSEDED: it skips every heavy job (same switch as a tree a
+ * pull request already judged) and leaves the commit status `ci/superseded`
+ * = pending. The run of the newer tip is a full one (its previous commit is
+ * not green-in-full, see `previousPushIsGreen` in ci-changes.ts), and when it
+ * ends it writes its verdict into `ci/superseded` of every commit below it that
+ * was waiting. Nothing is evicted, nothing is cancelled, every SHA gets a
+ * verdict: its own run's, or the one of the full run whose tree contains it.
+ *
+ * WHY THIS IS SAFE FOR THE RELEASE. auto-bump ships only the tip of main (below
+ * its [skip ci] commits) and only when the CI run of that very SHA is green. A
+ * tip is never superseded by definition, and the "tip" here is computed with the
+ * same [skip ci] rule, so a commit with only [skip ci] commits on top of it runs
+ * in full, as auto-bump needs. A superseded run is green but empty, so
+ * ci-changes.ts refuses it as the base of its induction (it would otherwise skip
+ * jobs on top of a tree nobody tested).
+ *
+ * ANY DOUBT RUNS EVERYTHING. An API that fails, a SHA not on the first-parent
+ * chain of main (force push), a missing token: not superseded, full run.
+ *
+ * HOW IT IS CALLED (ci.yml):
+ *   bun run scripts/ci-supersede.ts check   --sha S   prints superseded=true|false (and the tip)
+ *   bun run scripts/ci-supersede.ts inherit --sha S --state success|failure --url U
+ */
+import { appendFileSync } from "node:fs";
+
+export const CONTEXT = "ci/superseded";
+const API = "https://api.github.com";
+
+export type Commit = { sha: string; message: string; parent: string | null };
+export type Reply = { ok: boolean; json(): Promise<unknown> };
+export type Fetcher = (url: string, init: { method?: string; headers: Record<string, string>; body?: string }) => Promise<Reply>;
+
+/** The same markers GitHub honours, and the same rule auto-bump.yml applies. */
+export function isSkipCi(message: string): boolean {
+  return /\[(skip ci|ci skip|no ci|skip actions|actions skip)\]/i.test(message);
+}
+
+/** The commit CI must judge for `chain` (first parent order, tip first): the first one without [skip ci]. */
+export function measuredTip(chain: readonly Commit[]): string | null {
+  for (const c of chain.slice(0, 20)) if (!isSkipCi(c.message)) return c.sha;
+  return null;
+}
+
+/** The tip that supersedes `sha`, or null when `sha` IS the measured tip or is not on the chain. */
+export function supersededBy(sha: string, chain: readonly Commit[]): string | null {
+  const tip = measuredTip(chain);
+  if (!tip || tip === sha) return null;
+  return chain.some((c) => c.sha === sha) ? tip : null;
+}
+
+/**
+ * The commits below `sha` whose verdict this run carries. A pending mark names the
+ * tip that superseded it; that tip may itself have been superseded before its run
+ * started, so the verdict flows down the chain: `sha` carries every commit marked
+ * by `sha` or by a commit `sha` already carries. Walking newest to oldest is enough,
+ * because a commit is always superseded by a newer one. A full run in between
+ * (no mark) does not stop the walk: an older commit may still name a newer tip.
+ */
+export function inheritTargets(sha: string, chain: readonly Commit[], supersededByOf: (sha: string) => string | null, depth = 50): string[] {
+  const at = chain.findIndex((c) => c.sha === sha);
+  if (at < 0) return [];
+  const carried = new Set([sha]);
+  const out: string[] = [];
+  for (const c of chain.slice(at + 1, at + 1 + depth)) {
+    const by = supersededByOf(c.sha);
+    if (by && carried.has(by)) {
+      carried.add(c.sha);
+      out.push(c.sha);
+    }
+  }
+  return out;
+}
+
+const MARK = /^superseded by ([0-9a-f]{40})/;
+
+const headers = (token: string) => ({ Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" });
+
+/** The first-parent chain of main, tip first, at most 100 commits. Null on any API failure. */
+export async function mainChain(repo: string, token: string, fetcher: Fetcher): Promise<Commit[] | null> {
+  const res = await fetcher(`${API}/repos/${repo}/commits?sha=main&per_page=100`, { headers: headers(token) });
+  if (!res.ok) return null;
+  const list = (await res.json()) as { sha: string; commit: { message: string }; parents: { sha: string }[] }[];
+  const bySha = new Map(list.map((c) => [c.sha, c]));
+  const chain: Commit[] = [];
+  let cur = list[0];
+  while (cur) {
+    const parent = cur.parents[0]?.sha ?? null;
+    chain.push({ sha: cur.sha, message: cur.commit.message, parent });
+    cur = parent ? bySha.get(parent) : undefined;
+  }
+  return chain;
+}
+
+/** The tip a still-pending `ci/superseded` on `sha` names, or null (no mark, already judged, API failure). */
+export async function pendingSuperseder(repo: string, sha: string, token: string, fetcher: Fetcher): Promise<string | null> {
+  const res = await fetcher(`${API}/repos/${repo}/commits/${sha}/statuses?per_page=100`, { headers: headers(token) });
+  if (!res.ok) return null;
+  const list = (await res.json()) as { context: string; state: string; description?: string | null }[];
+  const latest = list.find((s) => s.context === CONTEXT); // newest first
+  if (latest?.state !== "pending") return null;
+  return MARK.exec(latest.description ?? "")?.[1] ?? null;
+}
+
+async function setStatus(repo: string, sha: string, token: string, fetcher: Fetcher, state: string, description: string, url: string): Promise<boolean> {
+  const res = await fetcher(`${API}/repos/${repo}/statuses/${sha}`, {
+    method: "POST",
+    headers: headers(token),
+    body: JSON.stringify({ state, context: CONTEXT, description: description.slice(0, 140), target_url: url || undefined }),
+  });
+  return res.ok;
+}
+
+function arg(argv: string[], name: string): string {
+  const i = argv.indexOf(name);
+  return i >= 0 ? (argv[i + 1] ?? "") : "";
+}
+
+async function main(argv: string[], fetcher: Fetcher = fetch as unknown as Fetcher): Promise<number> {
+  const repo = process.env.GITHUB_REPOSITORY ?? "";
+  const token = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN ?? "";
+  const sha = arg(argv, "--sha");
+  const url = arg(argv, "--url");
+  const out = (line: string) => {
+    console.log(line);
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${line}\n`);
+  };
+  const chain = repo && token && sha ? await mainChain(repo, token, fetcher).catch(() => null) : null;
+
+  if (argv[0] === "check") {
+    const tip = chain ? supersededBy(sha, chain) : null;
+    if (!tip) {
+      out("superseded=false");
+      return 0;
+    }
+    // The mark must land before the run skips anything: without it the newer run would not know to inherit.
+    const marked = await setStatus(repo, sha, token, fetcher, "pending", `superseded by ${tip}: its run carries this verdict`, url).catch(() => false);
+    out(`superseded=${marked}`);
+    out(`tip=${tip}`);
+    return 0;
+  }
+
+  if (argv[0] === "inherit") {
+    const state = arg(argv, "--state") === "success" ? "success" : "failure";
+    if (!chain) {
+      console.log("::warning title=Inherited verdict::main is unreadable: the superseded commits below keep a pending ci/superseded");
+      return 0;
+    }
+    const at = chain.findIndex((x) => x.sha === sha);
+    const marks = new Map<string, string | null>();
+    // At most 50 commits, and stop after 5 unmarked in a row: a burst is contiguous, and
+    // GITHUB_TOKEN has 1000 requests an hour for the whole repository.
+    let unmarked = 0;
+    if (at >= 0)
+      for (const c of chain.slice(at + 1, at + 51)) {
+        const by = await pendingSuperseder(repo, c.sha, token, fetcher).catch(() => null);
+        marks.set(c.sha, by);
+        unmarked = by ? 0 : unmarked + 1;
+        if (unmarked >= 5) break;
+      }
+    const targets = inheritTargets(sha, chain, (s) => marks.get(s) ?? null);
+    for (const t of targets) await setStatus(repo, t, token, fetcher, state, `judged by the full run of ${sha.slice(0, 9)}`, url);
+    console.log(`inherited ${state} on ${targets.length} superseded commit(s): ${targets.join(" ")}`);
+    return 0;
+  }
+  console.error("usage: ci-supersede.ts check|inherit --sha S [--state success|failure] [--url U]");
+  return 2;
+}
+
+if (import.meta.main) process.exit(await main(process.argv.slice(2)));
