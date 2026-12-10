@@ -234,11 +234,11 @@ test.describe("project pause strip", () => {
       }).toMatchObject({ paused: true, reason: "limit", measureUnit: "currency", limit: 500 });
 
       await shootStrip(browser, scene!, testInfo, { chat: chatStrip, board: boardStrip }, "limit-strip", [
-        "project-pause-continue", "project-pause-extend", "project-pause-hold",
+        "project-pause-continue", "project-pause-extend-20", "project-pause-hold",
       ]);
 
-      // «Allunga» opens the shares; one of them writes the new limit for every window.
-      await chatStrip.getByTestId("project-pause-extend").click();
+      // «Allunga» shows its shares at once, no tap to open them; one of them
+      // writes the new limit for every window.
       await expect(chatStrip.getByTestId("project-pause-extend-choices")).toBeVisible();
       await chatStrip.getByTestId("project-pause-extend-40").click();
       await expect(boardStrip).toHaveCount(0, { timeout: 15_000 });
