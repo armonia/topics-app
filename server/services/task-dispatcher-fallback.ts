@@ -23,7 +23,7 @@
 import type { Task } from "./tasks";
 import type { FallbackMove } from "./task-dispatcher-fallback-wiring";
 import type { DispatcherCtx } from "./task-dispatcher-context";
-import { BOARD_HOLD_KEY, claudeEarlyStop, holdUntilLabel, planUsage, providerHold } from "../lib/provider-hold";
+import { BOARD_HOLD_KEY, claudeEarlyStop, isProviderHeld, holdUntilLabel, planUsage, providerHold } from "../lib/provider-hold";
 import { isFreeModelId } from "../../shared/free-models";
 
 export const FALLBACK_MIN_WAIT_MS = 6 * 3_600_000;
@@ -89,8 +89,13 @@ export function createFallback(ctx: DispatcherCtx) {
 
   function engineRoutable(engine: Engine): boolean {
     if (engine !== "jcode") return true;
-    try { deps.resolveTaskProvider?.(ENGINE_MODEL.jcode.model, false); return !!deps.resolveTaskProvider; }
-    catch { return false; }
+    // A jcode that answers 402, or whose model is free, is never an automatic fallback.
+    if (isProviderHeld("jcode", clock())) return false;
+    try {
+      if (!deps.engineModelIsFree || deps.engineModelIsFree("jcode")) return false;
+      deps.resolveTaskProvider?.(ENGINE_MODEL.jcode.model, false);
+      return !!deps.resolveTaskProvider;
+    } catch { return false; }
   }
 
   const isClientCard = (task: Task): boolean => {

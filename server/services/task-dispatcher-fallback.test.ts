@@ -4,7 +4,7 @@ import { Database } from "bun:sqlite";
 import { createTaskAttemptStore } from "./task-attempts";
 import { createTaskService } from "./tasks";
 import { createTaskDispatcher, type DispatcherDeps } from "./task-dispatcher";
-import { clearPlanUsage, clearProviderHold, recordPlanUsage, resetClaudeEarlyStopLift, setProviderHold, resetProviderHoldStore } from "../lib/provider-hold";
+import { holdForBillingFailure, clearPlanUsage, clearProviderHold, recordPlanUsage, resetClaudeEarlyStopLift, setProviderHold, resetProviderHoldStore } from "../lib/provider-hold";
 import { taskProviderForModel } from "../../shared/task-coding-models";
 import type { ProvidersSnapshot } from "../../shared/types";
 import type { TurnEndInfo } from "../providers/stop-reason";
@@ -202,13 +202,31 @@ describe("fallback when the plan is spent", () => {
     expect(thread(h, "t1")).toContain("torna al suo modello");
   });
   test("the board's order decides which engine takes the card", async () => {
-    const h = harness("topics", { resolveTaskProvider: (m) => (m === "jcode" ? "jcode" : m === codingModel ? "codex" : "claude-code") });
+    const h = harness("topics", { engineModelIsFree: () => false, resolveTaskProvider: (m) => (m === "jcode" ? "jcode" : m === codingModel ? "codex" : "claude-code") });
     h.task("t1", codingModel);
     h.svc.updateBoardSettings(PID, { dispatchFallbackOrder: ["jcode", "claude"] });
     codexWall(3 * DAY);
     await h.dispatcher.tick(PID); await flush();
     expect(h.svc.get("t1")!.task.model).toBe("jcode");
     expect(thread(h, "t1")).toContain("passo a jcode");
+  });
+  test("jcode answering 402 or running a free model is skipped as a fallback", async () => {
+    const resolve = (m?: string | null) => (m === "jcode" ? "jcode" : m === codingModel ? "codex" : "claude-code");
+    const billing = harness("topics", { engineModelIsFree: () => false, resolveTaskProvider: resolve });
+    billing.task("t1", codingModel);
+    billing.svc.updateBoardSettings(PID, { dispatchFallbackOrder: ["jcode", "claude"] });
+    holdForBillingFailure("jcode");
+    codexWall(3 * DAY);
+    await billing.dispatcher.tick(PID); await flush();
+    // jcode rides the Claude plan, so the 402 hold also closes claude: the card stays, never on jcode.
+    expect(billing.svc.get("t1")!.task.model).not.toBe("jcode");
+    clearProviderHold("claude");
+    const free = harness("topics", { engineModelIsFree: () => true, resolveTaskProvider: resolve });
+    free.task("t1", codingModel);
+    free.svc.updateBoardSettings(PID, { dispatchFallbackOrder: ["jcode", "claude"] });
+    codexWall(3 * DAY);
+    await free.dispatcher.tick(PID); await flush();
+    expect(free.svc.get("t1")!.task.model).toBe("claude-sonnet-5-5");
   });
   test("the way back survives a restart of the server", async () => {
     const h = harness();
