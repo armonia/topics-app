@@ -5,6 +5,8 @@
  * count must still be readable from the home: it rides on the Profile door as
  * a corner badge (iOS tab bar), the same NotificationBadge as InboxBell, next
  * to the load dot without covering it, and the door's name carries the number.
+ *
+ * @covers LAYOUT-02
  */
 import { expect, test } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
