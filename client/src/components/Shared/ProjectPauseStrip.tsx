@@ -22,7 +22,6 @@ export function ProjectPauseStrip({ projectPath, surface }: { projectPath?: stri
   const projectId = projectPath ? boardIdForPath(projectPath) : '';
   const pause = useProjectPause(projectId);
   const [busy, setBusy] = useState<'continue' | 'extend' | 'hold' | null>(null);
-  const [choosing, setChoosing] = useState(false);
   const [failed, setFailed] = useState(false);
   if (!projectId || !pause.paused) return null;
   const answer = async (action: 'continue' | 'extend' | 'hold', pct?: number) => {
@@ -30,7 +29,7 @@ export function ProjectPauseStrip({ projectPath, surface }: { projectPath?: stri
     setFailed(false);
     const ok = await answerProjectPause(projectId, action, pct);
     setBusy(null);
-    if (!ok) setFailed(true); else setChoosing(false);
+    if (!ok) setFailed(true);
   };
   const usedShare = pause.limit ? Math.round(((pause.points24h ?? 0) / pause.limit) * 100) : 0;
   const fmt = (n: number | null) => (n === null ? '?' : (Math.round(n * 10) / 10).toLocaleString());
@@ -70,22 +69,17 @@ export function ProjectPauseStrip({ projectPath, surface }: { projectPath?: stri
           {tr('projectPause.continue')}
         </Button>
         {!held && (
-          <Button variant="outline" className={tap} testId="project-pause-extend" expanded={choosing} onClick={busy === null && (() => setChoosing((c) => !c))}>
-            {tr('projectPause.extend')}
-          </Button>
-        )}
-        {!held && (
           <Button variant="ghost" className={tap} testId="project-pause-hold" onClick={busy === null && (() => { void answer('hold'); })}>
             {tr('projectPause.hold')}
           </Button>
         )}
       </div>
-      {choosing && !held && (
+      {!held && (
         <div data-testid="project-pause-extend-choices" className="flex flex-wrap items-center gap-2">
           <span className="basis-full text-mini text-app-text-secondary">{tr('projectPause.extend.pick')}</span>
           {EXTEND_CHOICES.map((pct) => (
             <Button key={pct} variant="outline" className={`${tap} tabular-nums`} testId={`project-pause-extend-${pct}`} onClick={busy === null && (() => { void answer('extend', pct); })}>
-              {pct}%
+              {pause.dayQuotaPoints ? tr('projectPause.extend.choice', { pct, points: fmt((pause.dayQuotaPoints * pct) / 100) }) : `${pct}%`}
             </Button>
           ))}
         </div>

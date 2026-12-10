@@ -12,3 +12,7 @@ test('the detail line carries points spent, the limit and the day quota', () => 
   expect(text).toContain('1.4 punti su 1.2');
   expect(text).toContain('10% dei 12 punti');
 });
+
+test('each extend choice names the points it makes the cap', () => {
+  expect(t('projectPause.extend.choice', 'it', { pct: 20, points: '2.4' })).toBe('20% = 2.4 punti');
+});
