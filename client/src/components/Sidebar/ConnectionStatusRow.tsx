@@ -115,8 +115,8 @@ export function ConnectionStatusRow({ padLeft, padRight, row = 'py-1', card = 'b
           {/* The key re-mounts the glyph on a phase change, so it fades in instead of swapping. */}
           <span key={`icon-${phase}`} className="connection-row-fade inline-flex size-4 shrink-0 items-center justify-center">
             {Icon
-              ? <Icon size={16} aria-hidden="true" className={ink} />
-              : <SparkLoader size={16} activity="sync" className={`${ink} ${waiting ? 'opacity-60' : ''}`} />}
+              ? <Icon aria-hidden="true" className={`size-4 ${ink}`} />
+              : <SparkLoader activity="sync" className={`${ink} ${waiting ? 'opacity-60' : ''}`} />}
           </span>
           <span key={`title-${title}`} className={`connection-row-fade min-w-0 flex-1 truncate text-compact font-medium transition-colors ${ink}`}>{title}</span>
           <span className={canRetry ? '' : 'invisible'} aria-hidden={canRetry ? undefined : true}>
