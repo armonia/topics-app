@@ -12,7 +12,7 @@ import en from '../../lib/i18n-en';
 
 test('the detail line carries the usage, the cap, the group week and today\'s spendable share', () => {
   const text = t('projectPause.detail.limitPoints', 'it', { spent: '1,4', limit: '1,2', quota: '12', week: 600, accounts: 6 });
-  expect(text).toContain("Ha usato il 1,4% in 24 ore, il tetto è 1,2%.");
+  expect(text).toContain("In 24 ore: 1,4% usato su un tetto di 1,2%.");
   expect(text).toContain('La settimana vale 600% (6 account): oggi se ne possono spendere 12%.');
 });
 

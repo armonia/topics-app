@@ -1033,7 +1033,7 @@ While the usage hub's budgets file carries a `risparmio` switch not yet expired,
 
 ### Requirement: USAGE-35 — The day's quota counts only accounts read in the last 24 hours
 
-The day's quota SHALL sum only the accounts whose latest 7-day reading is at most 24 hours old; an account read earlier SHALL contribute nothing, and when every account is older the quota SHALL be unknown (percentage limits fail open). The pause strip and the pause push SHALL state the points spent, the limit in points and the day's quota, besides the percentage.
+The day's quota SHALL sum only the accounts whose latest 7-day reading is at most 24 hours old; an account read earlier SHALL contribute nothing, and when every account is older the quota SHALL be unknown (percentage limits fail open). The pause strip and the pause push SHALL state the usage, the limit and the day's quota as a percentage of one account's week (one unit everywhere).
 
 #### Scenario: A ghost account does not inflate the limit
 - **GIVEN** one account read 23 days ago and one read a second ago
