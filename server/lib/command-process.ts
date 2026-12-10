@@ -101,7 +101,8 @@ function waitForGroupMembersScript(platform: NodeJS.Platform): string {
     '    if [ "$_topics_pgid" = "$$" ] && [ "$_topics_pid" != "$$" ] && [ "$_topics_ppid" != "$$" ]; then _topics_found=1; fi',
     '  done 2>/dev/null < "$_topics_snap"',
     '  [ "$_topics_found" -eq 1 ]',
-    "}",
+    // The scan never writes into the command's output: a missing snapshot or a failing helper is a return code, not a message.
+    "} 2>/dev/null",
     // When the last waiting wrapper leaves, the shared snapshot goes with it, so nothing is left behind in a temp directory the caller does not own.
     "_topics_drain_cleanup() {",
     '  rm -f "$_topics_marker"',
@@ -114,7 +115,7 @@ function waitForGroupMembersScript(platform: NodeJS.Platform): string {
     '  _topics_marker="${TMPDIR:-/tmp}"; [ -d "$_topics_marker" ] || _topics_marker="/tmp"',
     '  _topics_marker_dir="$_topics_marker"',
     '  _topics_marker="$_topics_marker/topics-ps-marker-$$"',
-    '  : > "$_topics_marker" 2>/dev/null || _topics_marker=""',
+    '  { : > "$_topics_marker"; } 2>/dev/null || _topics_marker=""',
     "  while :; do",
     // A peer that ends is seen within one second: the snapshot every waiting wrapper shares is renewed at that pace.
     "    _topics_window=1",

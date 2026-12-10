@@ -106,3 +106,37 @@ test("a lock with no owner written is taken over after a few ticks", async () =>
   expect(Date.now() - started).toBeLessThan(8000);
   expect(readFileSync(exitPath, "utf8").trim()).toBe("5");
 }, 15_000);
+
+// The drain's scan runs inside the command's own shell: whatever a missing snapshot or a failing `ps` says must not reach the command's output.
+test("a failing ps and a missing snapshot leave the command output untouched", async () => {
+  const bin = join(dir, "failbin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "ps"), "#!/bin/sh\necho 'ps: scan exploded' >&2\nexit 2\n");
+  chmodSync(join(bin, "ps"), 0o755);
+  const tmp = join(dir, "tmp5");
+  mkdirSync(tmp);
+  const argv = commandArgv("echo hi; sleep 5 >/dev/null 2>&1 & exit 0", join(dir, "quiet.exit"), join(dir, "quiet.stop"));
+  if (!argv) throw new Error("POSIX command shell is unavailable");
+  const proc = Bun.spawn(argv, { stdin: "ignore", stdout: "pipe", stderr: "pipe", detached: true, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: tmp } });
+  live.push(proc);
+  await Bun.sleep(2500);
+  try { process.kill(-proc.pid, "SIGKILL"); } catch { /* best-effort: already gone */ }
+  const out = `${await new Response(proc.stdout).text()}${await new Response(proc.stderr).text()}`;
+  expect(out.trim()).toBe("hi");
+}, 15_000);
+
+// The marker is created before the scan: when the temp directory refuses it, the shell's own "cannot create" message must not reach the output either.
+test("a temp directory that refuses writes leaves the command output untouched", async () => {
+  const tmp = join(dir, "tmp6");
+  mkdirSync(tmp);
+  chmodSync(tmp, 0o500);
+  const argv = commandArgv("echo hi; sleep 3 >/dev/null 2>&1 & exit 0", join(dir, "ro.exit"), join(dir, "ro.stop"));
+  if (!argv) throw new Error("POSIX command shell is unavailable");
+  const proc = Bun.spawn(argv, { stdin: "ignore", stdout: "pipe", stderr: "pipe", detached: true, env: { ...process.env, TMPDIR: tmp } });
+  live.push(proc);
+  await Bun.sleep(2000);
+  try { process.kill(-proc.pid, "SIGKILL"); } catch { /* best-effort: already gone */ }
+  chmodSync(tmp, 0o700);
+  const out = `${await new Response(proc.stdout).text()}${await new Response(proc.stderr).text()}`;
+  expect(out.trim()).toBe("hi");
+}, 15_000);
