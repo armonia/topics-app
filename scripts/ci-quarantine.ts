@@ -49,7 +49,7 @@ function flag(argv: string[], name: string): string | null {
 }
 
 /** CODEOWNERS owner of `file`: the last matching pattern wins (GitHub's rule), simple globs only. */
-export function codeownerOf(file: string, codeowners: string): string | null {
+export function ownerByPattern(file: string, codeowners: string): string | null {
   let owner: string | null = null;
   for (const line of codeowners.split("\n")) {
     const [pattern, ...owners] = line.replace(/#.*/, "").trim().split(/\s+/);
@@ -68,7 +68,7 @@ function ownerOf(id: string): string | null {
     if (r.status === 0 && r.stdout.trim()) return r.stdout.trim();
   }
   const file = [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"].find((f) => existsSync(f));
-  return file ? codeownerOf(id, readFileSync(file, "utf8")) : null;
+  return file ? ownerByPattern(id, readFileSync(file, "utf8")) : null;
 }
 
 /** Files changed between `base` and HEAD; null when git cannot say (then nothing counts as unreached). */
