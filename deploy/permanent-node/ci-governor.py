@@ -91,7 +91,8 @@ QUEUE_IGNORE_S = int(os.environ.get("CI_QUEUE_IGNORE_S", "1800"))
 # (empty ETag cache, after every restart) cost 328 real requests, a warm round 18, of which 16 were the jobs of runs
 # already going, whose jobs change at every step. Restarts at 04:05, 04:11, 04:12 plus warm rounds every 30 s emptied
 # the quota several times in the night. Now the ETag cache survives restarts (CI_QUEUE_CACHE) and the jobs of a run
-# already in progress are re-read at most every QUEUE_RUNNING_S: a matrix half still queued waits that long at worst.
+# of a run already seen are re-read at most every QUEUE_RUNNING_S (a new run is read at once): a queued run's jobs do
+# not change until it starts, and a matrix half still queued waits that long at worst. A warm round then measured 31-36.
 QUEUE_RUNNING_S = int(os.environ.get("CI_QUEUE_RUNNING_S", "120"))
 QUEUE_CACHE = os.environ.get("CI_QUEUE_CACHE", "/var/lib/ci-governor/etag-cache.json")
 EXEMPT = {x.strip().replace(":", chr(64)) + ".service" for x in os.environ.get("CI_EXEMPT", "ci-runner:0").split(",")}
@@ -353,13 +354,12 @@ class QueueWatch(threading.Thread):
                 for run in (page or {}).get("workflow_runs", []):
                     jpath = f"/repos/{name}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100"
                     now = self.clock()
-                    if status == "in_progress" and jpath in self.cache and now - self.jobs_at.get(jpath, 0) < QUEUE_RUNNING_S:
+                    if jpath in self.cache and now - self.jobs_at.get(jpath, 0) < QUEUE_RUNNING_S:
                         self.seen_at[jpath] = now
                         pages = [self.cache[jpath][1]]   # last view, a page is enough: the cap is per run, not per page
                     else:
                         pages = self.get(jpath)
-                        if status == "in_progress":
-                            self.jobs_at[jpath] = now
+                        self.jobs_at[jpath] = now
                     for jp in pages:
                         for j in (jp or {}).get("jobs", []):
                             if j.get("status") == "queued":
