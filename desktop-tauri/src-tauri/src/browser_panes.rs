@@ -1745,6 +1745,7 @@ pub(crate) fn browser_open_inner(
     remember_pane_url(&label, &url);
     let mut builder = tauri::webview::WebviewBuilder::new(&label, tauri::WebviewUrl::External(parsed))
         .initialization_script(CONSOLE_PROXY_JS)
+        .initialization_script(crate::browser_network_js::NETWORK_PROXY_JS)
         .initialization_script(PANE_WINDOW_METRICS_JS)
         // Il pid del WebContent si registra QUI, a pagina caricata, non solo al
         // campionamento di `perf_metrics`.
