@@ -79,8 +79,12 @@ hold_release() {  # <runners json> <runner id>: marker first, so a crash never l
   # label back in between is caught by the next read (see reserve and push_prep).
   local l
   for l in $HELD_LABELS; do
-    jq -e --argjson id "$2" --arg l "$l" --arg p "$PREFIX" '.runners[] | select(.id == $id)
-      | any(.labels[]; .name == $l) and any(.labels[]; .name | startswith($p))' <<<"$1" >/dev/null 2>&1 || continue
+    # The prep runner (node-0) keeps the release label: the release lane's own placement job
+    # runs on `permanent-release`, so with every runner held that job had nowhere to start and
+    # every release PR waited (10/12: 1 h 30 queued). Before 09/12 node-0 served both anyway.
+    jq -e --argjson id "$2" --arg l "$l" --arg p "$PREFIX" --arg r "$RELEASE_LABEL" --arg prep "$PREP_POOL" '.runners[] | select(.id == $id)
+      | any(.labels[]; .name == $l) and any(.labels[]; .name | startswith($p))
+      and (($l == $r and any(.labels[]; .name == $prep)) | not)' <<<"$1" >/dev/null 2>&1 || continue
     gh_api POST "/actions/runners/$2/labels" "{\"labels\":[\"$l-held\"]}" >/dev/null 2>&1 || true
     gh_api DELETE "/actions/runners/$2/labels/$l" >/dev/null 2>&1 || true
   done
@@ -97,6 +101,17 @@ restore_release() {  # <runner id>: give the held labels back once no booking is
     gh_api DELETE "/actions/runners/$1/labels/$l-held" >/dev/null 2>&1 || true
   done
   return 0
+}
+
+heal_held() {  # <runners json>: a marker with no booking left gets its label back
+  # restore_release reads the labels right after the DELETE of the booking and GitHub can
+  # still show it, so the restore was skipped and the runner stayed out of the lane for good
+  # (10/12, node-0: permanent-release-held with no pn- label). Every call heals what it sees.
+  local id
+  for id in $(jq -r --arg p "$PREFIX" '.runners[] | select(any(.labels[]; .name | endswith("-held"))
+      and all(.labels[]; .name | startswith($p) | not)) | .id' <<<"$1"); do
+    restore_release "$id"
+  done
 }
 
 unbook() {  # every path that drops a pn- label (release, stale sweep, quarantine) comes here
@@ -205,6 +220,7 @@ reserve() {
   [[ $want =~ ^[0-9]+$ ]] && [ "$want" -gt 0 ] || { echo 0; return 0; }
   all=$(runners) || { echo 0; return 0; }
   drop_stale "$all"
+  heal_held "$all"
   rejoin_quarantined "$all"
   all=$(runners) || { echo 0; return 0; }
   # Free = idle, one of ours by name (a runner registered by anybody else with
@@ -249,6 +265,8 @@ release() {
   all=$(runners) || return 0
   jq -r --arg l "$mine" '.runners[] | select(any(.labels[]; .name == $l)) | .id' <<<"$all" |
     while read -r id; do unbook "$id" "$mine"; done
+  all=$(runners) && heal_held "$all"
+  return 0
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then

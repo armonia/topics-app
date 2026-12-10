@@ -178,6 +178,21 @@ seed "1:online:false:permanent"
 run 'gh_api POST /actions/runners/1/labels "{\"labels\":[\"pn-830-1\"]}"; gh_api POST /actions/runners/1/labels "{\"labels\":[\"permanent-release\"]}"' >/dev/null
 run 'hold_release "$(runners)" 1' >/dev/null
 ok "a booked runner holding the release label is lifted on a fresh read" "$(rel)" ""
+# The prep runner keeps the release lane while booked: the lane's own placement job needs a
+# runner, and with every runner held it queued 1 h 30 (10/12).
+seed "1:online:false:permanent-prep 2:online:false:permanent"
+run 'for i in 1 2; do gh_api POST /actions/runners/$i/labels "{\"labels\":[\"permanent-release\"]}"; done' >/dev/null
+run 'gh_api POST /actions/runners/1/labels "{\"labels\":[\"pn-840-1-prep\"]}"; gh_api POST /actions/runners/2/labels "{\"labels\":[\"pn-840-1\"]}"' >/dev/null
+run 'all=$(runners); hold_release "$all" 1; hold_release "$all" 2' >/dev/null
+ok "the booked prep runner stays in the release lane, a booked shard runner leaves it" "$(rel)" "1"
+# A marker left with no booking (the restore read a stale label list) heals on the next call.
+seed "1:online:false:permanent-prep 2:online:false:permanent"
+run 'gh_api POST /actions/runners/2/labels "{\"labels\":[\"permanent-release-held\"]}"' >/dev/null
+run reserve nopool 1 pn-841-1 >/dev/null
+ok "an orphan marker gets its label back on the next reserve" "$(rel)/$(booked permanent-release-held)" "2/0"
+run 'gh_api POST /actions/runners/2/labels "{\"labels\":[\"permanent-release-held\"]}"; gh_api DELETE /actions/runners/2/labels/permanent-release' >/dev/null
+run release pn-nothing-1
+ok "...and on the next release" "$(rel)/$(booked permanent-release-held)" "2/0"
 
 seed "$FOUR"
 ok "zero wanted books nothing" "$(run reserve permanent 0 pn-300-1)" 0
