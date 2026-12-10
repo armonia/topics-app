@@ -346,7 +346,9 @@ async fn follow_ups_in_the_main_channel_continue_the_existing_thread_with_a_poin
         ob.enqueue(msg("100", None, &format!("Risposta {i}: sì, è partita"), &format!("turno:{t}")));
         ob.tick().await;
     }
-    assert_eq!(d.opened.lock().unwrap().len(), 1, "no new thread: {:?}", d.opened.lock().unwrap());
+    // clone first: re-locking the same mutex inside the assert message deadlocks the test when it fails
+    let opened = d.opened.lock().unwrap().clone();
+    assert_eq!(opened.len(), 1, "no new thread: {opened:?}");
     let s = d.sent.lock().unwrap();
     let in_thread: Vec<_> = s.iter().filter(|(_, th, _)| th.as_deref() == Some("t1")).collect();
     assert_eq!(in_thread.len(), 6, "{s:?}");
@@ -407,7 +409,27 @@ async fn a_daughter_card_writes_in_the_thread_of_its_mother() {
     db.lock().unwrap().execute("INSERT INTO card_parents (card, parent) VALUES ('b9326243', '5025b82c')", []).unwrap();
     ob.enqueue(msg("100", Some(&jarvis_channels::threads::marker("Forme Schede", Some("b9326243"))), "Forme Schede: parto", "manda:"));
     ob.tick().await;
-    assert_eq!(d.opened.lock().unwrap().len(), 1, "no new thread: {:?}", d.opened.lock().unwrap());
+    // clone first: re-locking the same mutex inside the assert message deadlocks the test when it fails
+    let opened = d.opened.lock().unwrap().clone();
+    assert_eq!(opened.len(), 1, "no new thread: {opened:?}");
+    let s = d.sent.lock().unwrap();
+    assert_eq!(s.iter().map(|(_, th, _)| th.as_deref()).collect::<Vec<_>>(), vec![Some("t1"), Some("t1")], "{s:?}");
+}
+
+/// 10/12, live test in pm-jarvis: note_mother stores full ids while `--card` arrives abbreviated, and the lookup
+/// only matched a short stored id against a long one, so the daughter opened a thread of its own. @covers CHTHREAD-02
+#[tokio::test]
+async fn a_daughter_named_by_short_id_finds_a_mother_stored_by_full_id() {
+    let (db, d, ob) = setup();
+    ob.enqueue(msg("100", Some(&jarvis_channels::threads::marker("Pagina standard", Some("5025b82c"))), "Pagina standard: parto", "manda:"));
+    ob.tick().await;
+    assert_eq!(d.opened.lock().unwrap().len(), 1);
+    db.lock().unwrap().execute("INSERT INTO card_parents (card, parent) VALUES ('b9326243-b96d-4d10-ba26-1bc75f7de22d', '5025b82c-19fa-4682-93d2-7852298b4d41')", []).unwrap();
+    ob.enqueue(msg("100", Some(&jarvis_channels::threads::marker("Forme Schede", Some("b9326243"))), "Forme Schede: parto", "manda:"));
+    ob.tick().await;
+    // clone first: re-locking the same mutex inside the assert message deadlocks the test when it fails
+    let opened = d.opened.lock().unwrap().clone();
+    assert_eq!(opened.len(), 1, "no new thread: {opened:?}");
     let s = d.sent.lock().unwrap();
     assert_eq!(s.iter().map(|(_, th, _)| th.as_deref()).collect::<Vec<_>>(), vec![Some("t1"), Some("t1")], "{s:?}");
 }

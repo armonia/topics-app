@@ -14,6 +14,12 @@ describe("kickoff names the delivery checks", () => {
     expect(CODE_GATES_RULE).toContain("RED on the base");
   });
 
+  test("the rule turns instructions into tested specs when the project has spec-flow", () => {
+    expect(CODE_GATES_RULE).toContain("WHAT YOU ARE TOLD BECOMES A TESTED SPEC");
+    expect(CODE_GATES_RULE).toContain("spec-flow.config.json");
+    expect(CODE_GATES_RULE).toContain("@covers");
+  });
+
   test("buildKickoff injects that rule", () => {
     expect(readDispatcherSource()).toContain("`- ${CODE_GATES_RULE}`");
   });
