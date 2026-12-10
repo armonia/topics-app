@@ -728,3 +728,22 @@ describe("round state", () => {
     expect(roundState([sample(NOW - 17 * 60_000)], NOW)).toEqual({ state: "stale", ageMin: 17 });
   });
 });
+
+describe("dead man's switch", () => {
+  test("every finished round pings the configured URL; a failing ping does not stop the round", async () => {
+    const urls: string[] = [];
+    const settings = parseSettings(JSON.stringify({ deadManUrl: " https://example.test/beat " }));
+    const round = createTopicsCheck({ db: db(), now: () => NOW, settings: () => settings, run: async () => OK, ping: async (u) => { urls.push(u); throw new Error("down"); } });
+    await round.tick();
+    expect(urls).toEqual(["https://example.test/beat"]);
+    expect(round.current().state).toBe("live");
+  });
+  test("off by default and for anything that is not an http(s) URL", async () => {
+    expect(parseSettings(null).deadManUrl).toBe("");
+    expect(parseSettings(JSON.stringify({ deadManUrl: "file:///etc/passwd" })).deadManUrl).toBe("");
+    let calls = 0;
+    const round = createTopicsCheck({ db: db(), now: () => NOW, run: async () => OK, settings: () => parseSettings(null), ping: async () => { calls++; } });
+    await round.tick();
+    expect(calls).toBe(0);
+  });
+});
