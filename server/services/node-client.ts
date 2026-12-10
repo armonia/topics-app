@@ -47,6 +47,25 @@ export type NodeFailureReason =
   | "not_found"
   | "server_error";
 
+/**
+ * What a node's front door accepts for one request (256 MB), less a margin for the base64 and
+ * JSON framing. A body above this is refused with a 413 every time, so it is never sent.
+ */
+export const NODE_RUN_BODY_LIMIT_BYTES = 200 * 1024 * 1024;
+
+/**
+ * Throws `payload_too_large` BEFORE any byte leaves when the run body cannot fit the node. The
+ * carried bundle is counted by its length, not re-serialised: it is the part that weighs.
+ */
+export function assertRunBodyFits(body: object, limit: number = NODE_RUN_BODY_LIMIT_BYTES): void {
+  const { branchBundle, ...rest } = body as { branchBundle?: unknown };
+  const bundleBytes = typeof branchBundle === "string" ? branchBundle.length : 0;
+  const bytes = new TextEncoder().encode(JSON.stringify(rest)).length + bundleBytes;
+  if (bytes > limit) {
+    throw new NodeError("payload_too_large", `request body about ${bytes} bytes, over the ${limit} the node takes (not sent)`);
+  }
+}
+
 export class NodeError extends Error {
   readonly reason: NodeFailureReason;
   /** The HTTP status the node answered with, when it answered at all. */
@@ -590,6 +609,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
       const wireBody = delegation
         ? { originTaskId: body.originTaskId, originUrl: body.originUrl, text: body.text, description: body.description }
         : body;
+      assertRunBodyFits(wireBody);
       const payload = JSON.stringify(wireBody);
       const out = await callJson<{ runId?: unknown }>(
         `${baseUrl}/api/nodes/${delegation ? "delegated-runs" : "runs"}`,
