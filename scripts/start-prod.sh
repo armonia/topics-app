@@ -308,6 +308,9 @@ fi
 # HTTP non e' aperta, quindi non puo' rispondere a `restart-when-idle`.
 BIRTH_GRACE_S=25
 
+# RELEASE MODE (scripts/release.sh): the watcher stays, and skips every event while
+# release-run-dir.sh says the server runs a release (server-watch.sh asks per event), so the
+# switch and the way back need no restart of this supervisor.
 if [ "${TOPICS_SERVER_WATCH:-0}" = "1" ]; then
   # The watcher has a separate supervisor because the server can stay healthy
   # after either server-watch.sh or fswatch exits. The wrapper reports every
@@ -378,7 +381,19 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
   # and the check has raised the alarm. Only if that tree cannot be made does
   # the live checkout run as is, which is the old behaviour.
   RUN_DIR="$APP_DIR"
-  if ! _why=$("$APP_DIR/scripts/live-checkout-check.sh" "$APP_DIR"); then
+  RUN_ENV=()
+  # Release mode first (scripts/release-run-dir.sh): an immutable folder, built and checked
+  # before `current` moved to it, with the state kept here in APP_DIR. The checkout is then
+  # only the git source, and what is dirty or on another branch in it does not matter.
+  # TOPICS_STATE_ROOT is not a data instance (server/lib/data-dir.ts): sockets and secrets
+  # stay those of the server that ran from the checkout, so the live bridges are re-adopted.
+  if _rel=$("$APP_DIR/scripts/release-run-dir.sh"); then
+    RUN_DIR="$_rel"
+    RUN_ENV=(TOPICS_STATE_ROOT="$APP_DIR" TOPICS_PUBLIC_DIR="$RUN_DIR/public" TOPICS_LIVE_CHECKOUT="$APP_DIR"
+      TOPICS_ALLOW_WORKTREE_PROD=1 TOPICS_RELEASE_CMD="$RUN_DIR/scripts/release.sh")
+    echo "[start-prod] release $(basename "$RUN_DIR" | cut -c1-10) (state in $APP_DIR)"
+    BUN="$("$RUN_DIR/scripts/pinned-bun.sh" 2>/dev/null || echo "$BUN")"
+  elif ! _why=$("$APP_DIR/scripts/live-checkout-check.sh" "$APP_DIR"); then
     if _fb=$("$APP_DIR/scripts/live-checkout-fallback.sh" "$APP_DIR"); then
       RUN_DIR="$_fb"
       echo "[start-prod] $_why: parto da $RUN_DIR ($(git -C "$RUN_DIR" rev-parse --short HEAD))"
@@ -387,8 +402,7 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
     fi
   fi
   # The fallback tree runs with the live state, never a copy of its own.
-  RUN_ENV=()
-  [ "$RUN_DIR" != "$APP_DIR" ] && RUN_ENV=(TOPICS_DATA_DIR="$APP_DIR" TOPICS_PUBLIC_DIR="$APP_DIR/public" TOPICS_LIVE_CHECKOUT="$APP_DIR")
+  [ "$RUN_DIR" != "$APP_DIR" ] && [ ${#RUN_ENV[@]} = 0 ] && RUN_ENV=(TOPICS_DATA_DIR="$APP_DIR" TOPICS_PUBLIC_DIR="$APP_DIR/public" TOPICS_LIVE_CHECKOUT="$APP_DIR")
   _boot_t="$(date +%s)"
   if [ -n "${TOPICS_SERVER_BUN_OPTIONS:-}" ]; then
     echo "[start-prod] server with BUN_OPTIONS='${TOPICS_SERVER_BUN_OPTIONS}' (from ~/.topics-server-env)"
