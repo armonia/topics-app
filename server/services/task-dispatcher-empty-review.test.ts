@@ -148,6 +148,33 @@ describe("task-dispatcher: empty review after provider errors", () => {
     expect(h.task("t1")?.status).toBe("review");
   });
 
+  it("the retry asks Automatic to skip the provider that just failed", async () => {
+    const avoided: Array<string | undefined> = [];
+    const h = harness({
+      topicModelSelection: () => ({ provider: "claude-code", model: null }),
+      pickAutoModel: async (_t, _s, opts) => { avoided.push(opts?.avoidProvider); return { model: null }; },
+    });
+    await startCard(h);
+    h.svc.addComment({ taskId: "t1", author: "agent", content: "non procedo" });
+    h.db.run("UPDATE tasks SET status = 'review' WHERE id = 't1'");
+    h.finishTurnWith({ end: "error", cause: "provider-error" });
+    await flush();
+    expect(h.task("t1")?.status).toBe("todo");
+    await nextTurn(h);
+    expect(avoided).toEqual([undefined, "claude-code"]);
+  });
+
+  it("the round count lives in the thread: two earlier notes (a restart in between) make the next empty round the last", async () => {
+    const h = harness();
+    await startCard(h);
+    h.svc.addComment({ taskId: "t1", author: "agent", content: "non procedo" });
+    for (let i = 0; i < 2; i++) h.svc.addComment({ taskId: "t1", author: "system", content: `Consegna vuota dopo errori del provider: giro ${i + 1}` });
+    h.db.run("UPDATE tasks SET status = 'review' WHERE id = 't1'");
+    h.finishTurnWith({ end: "error", cause: "provider-error" });
+    await flush();
+    expect(h.task("t1")?.status).toBe("backlog");
+  });
+
   it("three empty rounds park the card in backlog with the reason", async () => {
     const h = harness();
     await startCard(h);

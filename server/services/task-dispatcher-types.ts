@@ -219,7 +219,7 @@ export interface DispatcherDeps {
    * provider/catalog errors stay actionable and never cross to another provider.
    */
   /** The classifier selects model/provider, reasoning effort and independent machine weight. */
-  pickAutoModel?: (task: Task, selection?: string, options?: { effort?: string; topicsRouting?: boolean }) => Promise<{ model: string | null; provider?: string; effort?: string | null; weight?: string | null }>;
+  pickAutoModel?: (task: Task, selection?: string, options?: { effort?: string; topicsRouting?: boolean; avoidProvider?: string }) => Promise<{ model: string | null; provider?: string; effort?: string | null; weight?: string | null }>;
   /** An unconstrained Auto task may choose a ready coding runtime that is not itself held right now. */
   automaticModelAvailable?: () => boolean;
   /** Live machine capacity (CPU/load) for the ONE machine-wide cap, used when

@@ -12,15 +12,24 @@ import { PARKED_STOPPED, PARKED_WAITED_OUT, statusEventEnters } from "../../shar
 import { consumesAttempt, describeTurnEnd, needsHuman, shouldResume, type TurnEndInfo } from "../providers/stop-reason";
 import { BACKGROUND_WORK_CAP_MS } from "../providers/claude/background-work";
 import { isDeliverySheetPath } from "../../shared/media-kind";
-import { FREE_PROVIDER_ERRORS, MAX_EMPTY_REVIEW_ROUNDS, CHIP_NEEDS_INPUT, CHIP_DELIVERED, CHIP_FAILED, CHIP_WAITING, RECOVERABLE_DISPATCH_STATES, parkedEdgeEvent } from "./task-dispatcher-support";
+import { FREE_PROVIDER_ERRORS, MAX_EMPTY_REVIEW_ROUNDS, EMPTY_REVIEW_NOTE, CHIP_NEEDS_INPUT, CHIP_DELIVERED, CHIP_FAILED, CHIP_WAITING, RECOVERABLE_DISPATCH_STATES, parkedEdgeEvent } from "./task-dispatcher-support";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 import { clockHM } from "../lib/device-time-zone";
 
 export function createTurnEnd(ctx: DispatcherCtx) {
-  const { attemptCap, backoffMs, deps, inFlight, log, pendingResume, providerErrors, recentlyEnded, retryWaits } = ctx.core;
+  const { attemptCap, avoidProviders, backoffMs, deps, inFlight, log, pendingResume, providerErrors, recentlyEnded, retryWaits } = ctx.core;
 
-  /** Empty reviews sent back per card: a provider that keeps failing ends in backlog. */
-  const emptyReviewRounds = new Map<string, number>();
+  /** Empty reviews already sent back for a card, read from its thread (survives a restart): the notes since the last human comment. */
+  function emptyReviewRoundsOf(taskId: string): number {
+    const comments = deps.svc.get(taskId)?.comments ?? [];
+    let n = 0;
+    for (let i = comments.length - 1; i >= 0; i--) {
+      const c = comments[i]!;
+      if (c.author === "user") break;
+      if (c.content.startsWith(EMPTY_REVIEW_NOTE)) n++;
+    }
+    return n;
+  }
 
   /**
    * Did the agent leave a summary comment for THIS turn — one made after the
@@ -211,7 +220,7 @@ export function createTurnEnd(ctx: DispatcherCtx) {
     // the tick will re-dispatch once the window passes. NOT a delivery, NOT a fail.
     if (cur.status === "todo" && cur.dispatchState === CHIP_WAITING) return;
     // Only the LAST turn counts: a later successful turn means the agent chose to deliver, even with nothing to commit.
-    if (cur.status === "review" && end.end !== "error") { providerErrors.delete(taskId); emptyReviewRounds.delete(taskId); }
+    if (cur.status === "review" && end.end !== "error") { providerErrors.delete(taskId); avoidProviders.delete(taskId); }
     if (cur.status === "review" && end.end === "error" && end.cause !== "process-died" && reviewChipFor(taskId) !== CHIP_NEEDS_INPUT) {
       // The last turn died on a provider error and the card sits in review: if it carries nothing, it goes back to the queue instead.
       void (async () => {
@@ -224,13 +233,16 @@ export function createTurnEnd(ctx: DispatcherCtx) {
           ? await deps.uncommittedInWorktree(taskId).catch(() => null)
           : null;
         const empty = !t.deliveryFilesChanged && !(dirty && dirty.length > 0);
-        if (!empty) { providerErrors.delete(taskId); emptyReviewRounds.delete(taskId); settleReview(taskId); return; }
-        const rounds = (emptyReviewRounds.get(taskId) ?? 0) + 1;
-        emptyReviewRounds.set(taskId, rounds);
+        if (!empty) { providerErrors.delete(taskId); avoidProviders.delete(taskId); settleReview(taskId); return; }
+        const rounds = emptyReviewRoundsOf(taskId) + 1;
         providerErrors.delete(taskId);
-        const base = `Consegna vuota dopo errori del provider: nessun commit e nessun file toccato (giro ${rounds}/${MAX_EMPTY_REVIEW_ROUNDS}).`;
+        // Read BEFORE the release unbinds the topic: the provider that just failed is skipped by the next Automatic pick.
+        let failed: string | null = null;
+        try { failed = (t.assignedTopicId && deps.topicModelSelection?.(t.assignedTopicId)?.provider) || null; } catch { /* hint only */ }
+        if (failed) avoidProviders.set(taskId, failed);
+        const base = `${EMPTY_REVIEW_NOTE}: nessun commit e nessun file toccato (giro ${rounds}/${MAX_EMPTY_REVIEW_ROUNDS}).`;
         if (rounds >= MAX_EMPTY_REVIEW_ROUNDS) {
-          emptyReviewRounds.delete(taskId);
+          avoidProviders.delete(taskId);
           // A card in review cannot be parked directly: take it out of review first, then park it.
           ctx.queue.releaseAndEmit({ taskId, requeue: true, rollbackAttempt: true });
           ctx.queue.releaseAndEmit({
@@ -241,7 +253,7 @@ export function createTurnEnd(ctx: DispatcherCtx) {
         }
         ctx.queue.releaseAndEmit({
           taskId, requeue: true, rollbackAttempt: true,
-          reason: `${base} Non va in review: torna in coda e riparte.`,
+          reason: `${base} Non va in review: torna in coda${failed ? ` e riparte su un altro provider, se ce n'è uno libero (evitato: ${failed})` : " e riparte"}.`,
         });
       })();
       return;
