@@ -4,7 +4,7 @@
  * @covers GATE-25
  */
 import { describe, expect, test } from "bun:test";
-import { barFailures, quantile, report, type Job, type Run } from "./ci-queue-report.ts";
+import { barFailures, rankValue, report, type Job, type Run } from "./ci-queue-report.ts";
 
 const M = 60_000;
 const run = (id: number, conclusion: string | null, event = "pull_request"): Run => ({ id, event, branch: `b${id}`, conclusion, status: "completed", created: 0 });
@@ -19,9 +19,9 @@ const job = (r: number, created: number, started: number | null, done: number | 
 });
 
 describe("ci-queue-report", () => {
-  test("quantile reads the sorted value at the rank", () => {
-    expect(quantile([5, 1, 3], 0.5)).toBe(3);
-    expect(Number.isNaN(quantile([], 0.5))).toBe(true);
+  test("rankValue reads the sorted value at the rank", () => {
+    expect(rankValue([5, 1, 3], 0.5)).toBe(3);
+    expect(Number.isNaN(rankValue([], 0.5))).toBe(true);
   });
 
   test("wait is created to started, run is started to done, the verdict is the last job of the run", () => {

@@ -37,7 +37,7 @@ export type Report = {
 
 const MIN = 60_000;
 
-export function quantile(xs: number[], q: number): number {
+export function rankValue(xs: number[], q: number): number {
   if (xs.length === 0) return Number.NaN;
   const s = [...xs].sort((a, b) => a - b);
   return s[Math.min(s.length - 1, Math.floor(q * s.length))]!;
@@ -66,13 +66,13 @@ export function report(runs: Run[], jobs: Job[], hours: number): Report {
     hours,
     runs: runs.length,
     jobsRun: ran.length,
-    waitP50: round(quantile(waits, 0.5)),
-    waitP90: round(quantile(waits, 0.9)),
-    execP50: round(quantile(execs, 0.5)),
+    waitP50: round(rankValue(waits, 0.5)),
+    waitP90: round(rankValue(waits, 0.9)),
+    execP50: round(rankValue(execs, 0.5)),
     busyAvg: round(busyMinutes / (hours * 60)),
     queuedNeverStarted: jobs.filter((j) => j.runner === "" && j.conclusion === "cancelled").length,
-    prVerdictP50: verdicts.length ? round(quantile(verdicts, 0.5)) : null,
-    prVerdictP90: verdicts.length ? round(quantile(verdicts, 0.9)) : null,
+    prVerdictP50: verdicts.length ? round(rankValue(verdicts, 0.5)) : null,
+    prVerdictP90: verdicts.length ? round(rankValue(verdicts, 0.9)) : null,
     prRunsRed: red,
     prRunsDone: verdicts.length,
   };
