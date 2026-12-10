@@ -213,3 +213,61 @@ export function readingsDiffer(whisper: string, gemini: string): boolean {
 export function asksToWait(text: string): boolean {
   return /\b(un attimo|un attimino|un secondo|un momento|aspetta|aspettami|attendi|resta in linea)\b/i.test(text);
 }
+
+/**
+ * The words of the assistant's own turn as the transcript gives them: without the
+ * model's reasoning (Gemini sometimes transcribes `<speaker:thought>...` or a
+ * thought tag split over several chunks, and the bench heard it said, 09/12) and
+ * without a piece of sentence said twice in a row (an answer restarted after an
+ * interruption). Always computed on the raw text of the turn, so a tag cut across
+ * chunks is still found.
+ */
+export function spokenText(raw: string): string {
+  // a closed block, then one still open at the end of the text, then a stray tag
+  let t = raw.replace(/<\s*\\?\s*(?:speaker\s*:\s*)?thought\s*>[\s\S]*?<\s*\/\s*(?:speaker\s*:\s*)?thought\s*>/gi, "");
+  t = t.replace(/<\s*\\?\s*(?:speaker\s*:\s*)?thought\s*>[\s\S]*$/i, "");
+  t = t.replace(/<\s*\/?\s*\\?\s*(?:speaker\s*:\s*)?(?:thought|speaker)\s*>?/gi, "");
+  // the markers Gemini's transcript puts for silence and pauses are not words
+  t = t.replace(/<\s*no[ _-]?speech\s*>/gi, "").replace(/\{\s*pause\s*\}/gi, "");
+  // a trailing "<" or "<spea" may be the start of a tag still arriving
+  t = t.replace(/<[a-z\\/:\s]{0,16}$/i, "");
+  return collapseRepeats(t);
+}
+
+/** "Scusa, non ho capito bene: Scusa, non ho capito bene: ..." becomes one copy: a piece of three words or more, twice in a row. allow-italian: the Italian sentence is the example being collapsed */
+export function collapseRepeats(text: string): string {
+  const tokens = text.split(/(\s+)/);
+  const w: number[] = [];
+  tokens.forEach((x, i) => {
+    if (i % 2 === 0 && x !== "") w.push(i);
+  });
+  const key = (i: number): string => tokens[w[i]!]!.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  for (let n = Math.floor(w.length / 2); n >= 3; n--) {
+    for (let i = 0; i + 2 * n <= w.length; i++) {
+      let same = true;
+      for (let k = 0; k < n && same; k++) same = key(i + k) !== "" && key(i + k) === key(i + n + k);
+      if (!same) continue;
+      // drop the second copy, the separator before it included
+      const from = w[i + n]! - 1;
+      const to = w[i + 2 * n - 1]! + 1;
+      return collapseRepeats(tokens.slice(0, Math.max(0, from)).join("") + tokens.slice(to).join(""));
+    }
+  }
+  return text;
+}
+
+const COMPLAINT = /ripet|aspett|capit|ancora|sempre|già|lento|tropp|dov'è|dove sei|ci sei/i;
+const ACK_FORBIDDEN = /scus|non lo so|non ho (?:capito|sentito)|non (?:so|posso|riesco)|ripet|\?/i;
+
+/**
+ * Whether a quick-voice line may be said at all. It talks before the brain has
+ * answered, so it must not promise a result, apologise or confess it did not
+ * understand (the brain may say the opposite a second later: "Mi scuso, non lo so"
+ * then "Me l'ha riportato il controllo", 09/12), and «Hai ragione» only answers a
+ * complaint.
+ */
+export function ackFits(line: string, phrase: string): boolean {
+  if (ACK_FORBIDDEN.test(line)) return false;
+  if (/^\s*hai ragione/i.test(line) && !COMPLAINT.test(phrase)) return false;
+  return true;
+}

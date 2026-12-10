@@ -15,8 +15,31 @@
 # C'e' anche la ragione banale, che vale lo stesso: finche' non lo riavvii, la
 # modifica non ha effetto. Il 20/08 questo processo era vivo da un giorno
 # intero, quindi girava ancora la versione precedente di ogni riga qui sotto.
-APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# pwd -P: topics-host starts this through the ~/Projects/topics-app symlink, and
+# every path compared with what git reports (always resolved) must be resolved too.
+APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 cd "$APP_DIR"
+
+# The production checkout stays on main: its post-checkout puts HEAD back and
+# fails any branch move (scripts/git-hooks/live-checkout-post-checkout). Copied
+# at every start so a lost hook comes back; only into the main working tree.
+# It is also marked as production (topics.production), which is what
+# scripts/live-checkout-check.sh asks before judging a checkout.
+if [ "$(git rev-parse --path-format=absolute --git-dir 2>/dev/null)" = "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ]; then
+  if [ "$(git config --bool topics.production 2>/dev/null)" != true ] && ! git config topics.production true; then
+    # A contended config.lock: the launches below judge the checkout anyway
+    # (TOPICS_PRODUCTION_CHECK=1) and the check raises the missing-marker alarm.
+    echo "[start-prod] ATTENZIONE: non riesco a scrivere topics.production, il controllo giudica comunque"
+  fi
+fi
+# This process and the watcher it starts are the production callers: the check
+# judges the checkout even if the marker is gone (live-checkout-check.sh).
+export TOPICS_PRODUCTION_CHECK=1
+if [ "$(git rev-parse --path-format=absolute --git-dir 2>/dev/null)" = "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ] \
+   && ! cmp -s scripts/git-hooks/live-checkout-post-checkout .git/hooks/post-checkout; then
+  cp scripts/git-hooks/live-checkout-post-checkout .git/hooks/post-checkout && chmod +x .git/hooks/post-checkout \
+    && echo "[start-prod] installed the live checkout guard (.git/hooks/post-checkout)"
+fi
 
 # ─── PATH hardening (2026-06-07) ───────────────────────────────────────────
 # launchd hands this job a minimal PATH that does NOT include ~/.bun/bin, so the
@@ -354,12 +377,30 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
   # The Bun is asked again too, after the file: the checkout this launch runs
   # may pin another version, and a BUN written in the file does not win over it.
   BUN="$(pinned_bun)"
+  # Every launch (boot, crash relaunch, restart-when-idle) runs only code fit
+  # for production (live-checkout-check.sh: main, nothing foreign on it). When
+  # the live checkout fails it, Topics does NOT stay off: it runs the last good
+  # SHA from a detached tree with the live state (live-checkout-fallback.sh),
+  # and the check has raised the alarm. Only if that tree cannot be made does
+  # the live checkout run as is, which is the old behaviour.
+  RUN_DIR="$APP_DIR"
+  if ! _why=$("$APP_DIR/scripts/live-checkout-check.sh" "$APP_DIR"); then
+    if _fb=$("$APP_DIR/scripts/live-checkout-fallback.sh" "$APP_DIR"); then
+      RUN_DIR="$_fb"
+      echo "[start-prod] $_why: parto da $RUN_DIR ($(git -C "$RUN_DIR" rev-parse --short HEAD))"
+    else
+      echo "[start-prod] $_why, e il ripiego non si costruisce: parto dal checkout com'e'"
+    fi
+  fi
+  # The fallback tree runs with the live state, never a copy of its own.
+  RUN_ENV=()
+  [ "$RUN_DIR" != "$APP_DIR" ] && RUN_ENV=(TOPICS_DATA_DIR="$APP_DIR" TOPICS_PUBLIC_DIR="$APP_DIR/public" TOPICS_LIVE_CHECKOUT="$APP_DIR")
   _boot_t="$(date +%s)"
   if [ -n "${TOPICS_SERVER_BUN_OPTIONS:-}" ]; then
     echo "[start-prod] server with BUN_OPTIONS='${TOPICS_SERVER_BUN_OPTIONS}' (from ~/.topics-server-env)"
-    env BUN_OPTIONS="$TOPICS_SERVER_BUN_OPTIONS" "$BUN" run "$APP_DIR/server.ts" &
+    env "${RUN_ENV[@]}" BUN_OPTIONS="$TOPICS_SERVER_BUN_OPTIONS" "$BUN" run "$RUN_DIR/server.ts" &
   else
-    env -u BUN_OPTIONS "$BUN" run "$APP_DIR/server.ts" &
+    env -u BUN_OPTIONS "${RUN_ENV[@]}" "$BUN" run "$RUN_DIR/server.ts" &
   fi
   SERVER_PID=$!
   echo "$SERVER_PID" > "$SERVER_PIDFILE"
