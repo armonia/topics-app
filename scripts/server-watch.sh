@@ -324,6 +324,12 @@ while read -r _; do
           continue
         fi
         HOLD_SAID=0
+        # 0. RELEASE MODE (scripts/release.sh): the server does not run these sources, so a
+        #    change here is nobody's reload. Asked at every event, so switching to release
+        #    mode needs no restart of this watcher.
+        if (exec 9>&-; "$APP_DIR/scripts/release-run-dir.sh" >/dev/null 2>&1); then
+          continue
+        fi
         # 1-bis. A server that booted AFTER the last reload request runs the
         #    tree as it was at ITS boot, not as it was when the request was
         #    made. Edits saved in between were already loaded, yet the stale
