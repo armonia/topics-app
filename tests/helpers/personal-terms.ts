@@ -16,8 +16,12 @@ const ACCOUNT_OF_SERVICE = new Set([
   "offload", "devsrv",
 ]);
 
+// The permanent node's runners run with HOME=/srv/rh-<i> (rh-0..N, rh-l1..): machines, not people.
+// ci.yml names /srv/rh-1 on purpose, so without this unit failed on runner 1 only (10/12).
+const RUNNER_HOME = /^rh-l?\d+$/;
+
 /** Lowercase, dedup, length threshold and service accounts: the rule in one place. */
 export function filterTerms(raw: string[]): string[] {
   return [...new Set(raw.map((t) => t.trim().toLowerCase()))]
-    .filter((t) => t.length >= 4 && !ACCOUNT_OF_SERVICE.has(t));
+    .filter((t) => t.length >= 4 && !ACCOUNT_OF_SERVICE.has(t) && !RUNNER_HOME.test(t));
 }
