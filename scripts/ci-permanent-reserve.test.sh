@@ -157,6 +157,14 @@ run 'hold_release "$(runners)" 1' >/dev/null
 ok "...(runner 1 booked by run 810, out of the lane)" "$(rel)" "2"
 run reserve nopool 1 pn-811-1 >/dev/null
 ok "a stale booking swept by the next reserve also gives the label back" "$(rel)" "1,2"
+# Same for `permanent-overflow` (light jobs sent to the node when the hosted cap is full).
+seed "1:online:false:permanent 2:online:false:permanent"
+run 'for i in 1 2; do gh_api POST /actions/runners/$i/labels "{\"labels\":[\"permanent-overflow\"]}"; done' >/dev/null
+ovf() { jq -r '[.runners[] | select(any(.labels[]; .name == "permanent-overflow")) | .id] | join(",")' "$STATE"; }
+ok "a booked runner leaves the overflow pool" "$(run reserve permanent 2 pn-801-1)/$(ovf)" "2/"
+run release pn-801-1
+ok "...and rejoins it on release" "$(ovf)" "1,2"
+ok "...no overflow marker left" "$(jq '[.runners[].labels[].name | select(. == "permanent-overflow-held")] | length' "$STATE")" 0
 # Run 820: its prep, the runner's only booking, sits queued and gets pushed. Rewriting the
 # label must not hand the still-booked runner back to the release lane.
 JOBS="{\"820\":[{\"status\":\"queued\",\"created_at\":\"$old\",\"labels\":[\"pn-820-1-prep\"]}]}" seed "1:online:false:permanent-prep 2:online:false:permanent"

@@ -48,6 +48,10 @@ export interface MachineStore {
   rename(id: string, name: string): Machine | null;
   /** Declare how many cards the node runs at once (`null` = default). */
   setSlots(id: string, slots: number | null): Machine | null;
+  /** The orphaned-offload-round cleanup declared for a machine (`root` null = off). */
+  getOffloadCleanup(id: string): { root: string | null; afterMin: number | null };
+  /** Declare it: where the job folders live and the idle minutes after which one is an orphan. Both null = off. */
+  setOffloadCleanup(id: string, root: string | null, afterMin: number | null): Machine | null;
   /**
    * Insert-or-refresh a PAIRED node row, keyed by hostname like the local one.
    * `baseUrl` is where it answers; the device token never comes through here.
@@ -133,6 +137,8 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
     rename: db.prepare(`UPDATE machines SET name = ?, updated_at = ? WHERE id = ?`),
     setHostname: db.prepare(`UPDATE machines SET hostname = ?, updated_at = ? WHERE id = ? AND hostname = ?`),
     setSlots: db.prepare(`UPDATE machines SET slots = ?, updated_at = ? WHERE id = ?`),
+    getOffload: db.prepare(`SELECT offload_root, offload_orphan_after_min FROM machines WHERE id = ?`),
+    setOffload: db.prepare(`UPDATE machines SET offload_root = ?, offload_orphan_after_min = ?, updated_at = ? WHERE id = ?`),
     insertNode: db.prepare(`
       INSERT INTO machines
         (id, name, hostname, arch, platform, daemon_version, status,
@@ -359,6 +365,15 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
     },
     setSlots(id, slots) {
       stmts.setSlots.run(slots, new Date().toISOString(), id);
+      const row = stmts.getById.get(id);
+      return row ? rowToMachine(row) : null;
+    },
+    getOffloadCleanup(id) {
+      const row = stmts.getOffload.get(id) as { offload_root: string | null; offload_orphan_after_min: number | null } | null;
+      return { root: row?.offload_root ?? null, afterMin: row?.offload_orphan_after_min ?? null };
+    },
+    setOffloadCleanup(id, root, afterMin) {
+      stmts.setOffload.run(root, afterMin, new Date().toISOString(), id);
       const row = stmts.getById.get(id);
       return row ? rowToMachine(row) : null;
     },
