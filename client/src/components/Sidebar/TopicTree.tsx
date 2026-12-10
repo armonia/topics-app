@@ -2658,6 +2658,16 @@ export function TopicTree({
 
 // ── Terminal sidebar item ──────────────────────────────────────────────────────
 
+/** One entry of a row's right-click menu: glyph + label on POPOVER_ITEM. */
+function RowMenuItem({ icon: Icon, label, onClick }: { icon: LucideIcon; label: string; onClick: () => void }) {
+  return (
+    <button type="button" role="menuitem" onClick={onClick} className={POPOVER_ITEM}>
+      <Icon size={14} className="text-app-text-tertiary" />
+      {label}
+    </button>
+  );
+}
+
 interface TerminalSidebarItemProps {
   session: TerminalSessionInfo;
   /** Currently-viewed terminal → blue accent (mirrors chat rows). */
@@ -2702,7 +2712,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
   // `onTogglePin`, quindi senza quello il tasto destro non apriva NIENTE mentre
   // il «...» su touch mostrava lo stesso il «Close»: due porte con due
   // disponibilità diverse per lo stesso menu.
-  const hasMenu = !!onTogglePin || !!onCloseTerminal || (!!onOpenAsProject && !projectName);
+  const hasMenu = !!onTogglePin || !!onCloseTerminal || !!onArchiveClosed || (!!onOpenAsProject && !projectName);
   // v3 sidebar↔topbar sync: also check `close-tab:terminal:<id>` so that
   // closing the terminal pane via the topbar X shows the countdown in
   // the sidebar terminal row too.
@@ -2869,34 +2879,22 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
             minWidth={200}
           >
             {onTogglePin && (
-              <button
-                role="menuitem"
+              <RowMenuItem
+                icon={pinned ? PinOff : Pin}
+                label={pinned ? 'Rimuovi dai Fissati' : 'Fissa'}
                 onClick={() => { onTogglePin(); setCtxMenu(null); }}
-                className={POPOVER_ITEM}
-              >
-                {pinned ? <PinOff size={14} className="text-app-text-tertiary" /> : <Pin size={14} className="text-app-text-tertiary" />}
-                {pinned ? 'Rimuovi dai Fissati' : 'Fissa'}
-              </button>
+              />
             )}
             {onOpenAsProject && !projectName && (
-              <button
-                role="menuitem"
-                onClick={() => { onOpenAsProject(s.cwd); setCtxMenu(null); }}
-                className={POPOVER_ITEM}
-              >
-                <FolderOpen size={14} className="text-app-text-tertiary" />
-                {tr('sidebar.terminal.openAsProject')}
-              </button>
+              <RowMenuItem icon={FolderOpen} label={tr('sidebar.terminal.openAsProject')} onClick={() => { onOpenAsProject(s.cwd); setCtxMenu(null); }} />
             )}
             {onCloseTerminal && (
-              <button
-                role="menuitem"
-                onClick={() => { onCloseTerminal(s.id); setCtxMenu(null); }}
-                className={POPOVER_ITEM}
-              >
-                <X size={14} className="text-app-text-tertiary" />
-                {tr('common.close')}
-              </button>
+              <RowMenuItem icon={X} label={tr('common.close')} onClick={() => { onCloseTerminal(s.id); setCtxMenu(null); }} />
+            )}
+            {/* A closed row is archived by its circle, but under the right
+                click it only had «Fissa»: it looked impossible to close. */}
+            {onArchiveClosed && (
+              <RowMenuItem icon={Archive} label={tr('sidebar.archiveRow')} onClick={() => { onArchiveClosed(); setCtxMenu(null); }} />
             )}
           </ContextMenuPortal>
       )}
@@ -3177,7 +3175,7 @@ function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, on
   // Desktop right-click menu — parity with the chat/terminal rows (which had one
   // while browser rows did not). Cursor-positioned, portaled via ContextMenuPortal.
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
-  const hasMenu = !!onTogglePin || !!onCloseBrowser;
+  const hasMenu = !!onTogglePin || !!onCloseBrowser || !!onArchiveClosed;
   // La riga più scoperta di tutte: qui dentro `isTouch` non esisteva proprio,
   // quindi da iPhone un browser aperto non si chiudeva più dalla sidebar (lo
   // slot della X è rivelato dall'hover, e su touch l'hover non c'è) e le sue due
@@ -3281,24 +3279,17 @@ function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, on
           minWidth={200}
         >
           {onTogglePin && (
-            <button
-              role="menuitem"
+            <RowMenuItem
+              icon={pinned ? PinOff : Pin}
+              label={pinned ? 'Rimuovi dai Fissati' : 'Fissa'}
               onClick={() => { onTogglePin(); setCtxMenu(null); }}
-              className={POPOVER_ITEM}
-            >
-              {pinned ? <PinOff size={14} className="text-app-text-tertiary" /> : <Pin size={14} className="text-app-text-tertiary" />}
-              {pinned ? 'Rimuovi dai Fissati' : 'Fissa'}
-            </button>
+            />
           )}
           {onCloseBrowser && (
-            <button
-              role="menuitem"
-              onClick={() => { onCloseBrowser(bc.id); setCtxMenu(null); }}
-              className={POPOVER_ITEM}
-            >
-              <X size={14} className="text-app-text-tertiary" />
-              {tr('sidebar.closeBrowser')}
-            </button>
+            <RowMenuItem icon={X} label={tr('sidebar.closeBrowser')} onClick={() => { onCloseBrowser(bc.id); setCtxMenu(null); }} />
+          )}
+          {onArchiveClosed && (
+            <RowMenuItem icon={Archive} label={tr('sidebar.archiveRow')} onClick={() => { onArchiveClosed(); setCtxMenu(null); }} />
           )}
         </ContextMenuPortal>
       )}
