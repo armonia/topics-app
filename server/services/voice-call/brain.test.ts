@@ -91,9 +91,9 @@ describe("brain", () => {
     const fetchImpl = (async (_url: string, init: RequestInit) => {
       auth = (init.headers as Record<string, string>).Authorization!;
       body = String(init.body);
-      return new Response(JSON.stringify({ choices: [{ message: { content: "«Ok, apro le mail.»" } }] }));
+      return new Response(JSON.stringify({ choices: [{ message: { content: "«Un attimo.»" } }] }));
     }) as unknown as typeof fetch;
-    expect(await quick({ key: "K", model: "q", fetchImpl }, ackPrompt("vedi le mail"))).toBe("Ok, apro le mail.");
+    expect(await quick({ key: "K", model: "q", fetchImpl }, ackPrompt("vedi le mail"))).toBe("Un attimo.");
     expect(auth).toBe("Bearer K");
     expect(body).not.toContain("K\"");
     expect(JSON.parse(body)).toMatchObject({ model: "q", max_tokens: 60, reasoning_effort: "none" });
