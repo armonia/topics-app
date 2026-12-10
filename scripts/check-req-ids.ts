@@ -27,3 +27,4 @@ const errors = reqIdCollisions(main, changes);
 for (const e of errors) console.error(`req-id: ${e}`);
 if (errors.length) process.exit(1);
 console.log(`req-id: ${main.length} spec e ${changes.length} delta, nessun id doppio`);
+// fake 2
