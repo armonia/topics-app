@@ -567,12 +567,14 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
     }
 
     if (opts?.taskPublishBranch) {
-      try {
-        const unpublished = await withinDeadline(opts.taskPublishBranch(taskId), opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS);
-        if (unpublished !== "timeout" && unpublished) {
-          return json({ error: unpublished, code: "review_branch_unpublished" }, 409);
-        }
-      } catch { /* best-effort: a git hiccup must never block a delivery */ }
+      // Fail closed: a push that times out or throws is a card that is NOT in review, with the reason on it.
+      const publishStep = opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS;
+      const unpublished = await withinDeadline(
+        opts.taskPublishBranch(taskId).catch((err: unknown) => `publishing the branch failed: ${err instanceof Error ? err.message : String(err)}`),
+        publishStep,
+      );
+      const refusal = unpublished === "timeout" ? `publishing the branch took more than ${publishStep / 1000} s: try again, THEN set status='review'` : unpublished;
+      if (refusal) return json({ error: refusal, code: "review_branch_unpublished" }, 409);
     }
 
     if (opts?.taskWorktreeDirtProbe) {
