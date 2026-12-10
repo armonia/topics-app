@@ -2,10 +2,10 @@
  * @covers HARNESSUSE-01
  */
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { applyCuts, buildReport, hookGroupId, recordDecision } from "../../scripts/harness-usage";
+import { applyCuts, buildReport, hookGroupId, listTranscripts, recordDecision, unappliedCuts } from "../../scripts/harness-usage";
 
 const NOW = Date.parse("2026-12-09T00:00:00Z");
 const GUARD = "/h/guard.sh";
@@ -78,6 +78,23 @@ describe("harness usage report", () => {
       const after = readFileSync(settings, "utf8");
       expect(after).not.toContain("never.sh");
       expect(after).toContain(GUARD);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a transcript untouched since the window start is skipped by mtime, and a cut with no hook is reported as not applied", () => {
+    const { dir, settings } = fixture();
+    try {
+      expect(listTranscripts(dir, NOW - 30 * 86_400_000)).toHaveLength(1);
+      const old = new Date("2026-01-01T00:00:00Z");
+      utimesSync(join(dir, "p", "s.jsonl"), old, old);
+      expect(listTranscripts(dir, NOW - 30 * 86_400_000)).toEqual([]);
+      const decisions = join(dir, "decisions.json");
+      recordDecision(decisions, "never.sh", "cut");
+      recordDecision(decisions, "Never say X to the user", "cut");
+      const removed = applyCuts([settings], decisions);
+      expect(unappliedCuts(removed, decisions)).toEqual(["Never say X to the user"]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

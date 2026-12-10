@@ -30,7 +30,8 @@
  * and refuses everything else.
  */
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
+import { StringDecoder } from "node:string_decoder";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -116,13 +117,17 @@ export function hookGroupId(raw: string): string | null {
 
 const BLOCK_RE = /^(\w+(?::[\w.*-]+)?) hook error: \[([\s\S]*?)\]: ([\s\S]*)$/;
 
-export function listTranscripts(projectsDir: string): string[] {
+/** Transcripts untouched since `sinceMs` cannot hold an event of the window: skip them by mtime. */
+export function listTranscripts(projectsDir: string, sinceMs = 0): string[] {
   if (!existsSync(projectsDir)) return [];
   const out: string[] = [];
   for (const folder of readdirSync(projectsDir, { withFileTypes: true })) {
     if (!folder.isDirectory()) continue;
     for (const file of readdirSync(join(projectsDir, folder.name))) {
-      if (file.endsWith(".jsonl")) out.push(join(projectsDir, folder.name, file));
+      if (!file.endsWith(".jsonl")) continue;
+      const full = join(projectsDir, folder.name, file);
+      if (sinceMs > 0 && statSync(full).mtimeMs < sinceMs) continue;
+      out.push(full);
     }
   }
   return out;
@@ -146,15 +151,33 @@ export function declaredHooks(settingsPath: string): Array<{ event: string; comm
   return out;
 }
 
-function parseLines(file: string): Line[] {
+/** Read a transcript in 1 MB chunks, one JSON line at a time; lines dated before `sinceMs` are dropped as they are read. */
+function parseLines(file: string, sinceMs = 0): Line[] {
   const out: Line[] = [];
-  for (const raw of readFileSync(file, "utf8").split("\n")) {
-    if (!raw) continue;
+  const take = (raw: string) => {
+    if (!raw) return;
     try {
-      out.push(JSON.parse(raw) as Line);
+      const line = JSON.parse(raw) as Line;
+      const ts = Date.parse(String(line.timestamp ?? ""));
+      if (!Number.isNaN(ts) && ts < sinceMs) return;
+      out.push(line);
     } catch {
       // a half-written last line is expected while a session runs
     }
+  };
+  const fd = openSync(file, "r");
+  try {
+    const buf = Buffer.alloc(1 << 20);
+    const decoder = new StringDecoder("utf8");
+    let rest = "";
+    for (let n = readSync(fd, buf, 0, buf.length, null); n > 0; n = readSync(fd, buf, 0, buf.length, null)) {
+      const parts = (rest + decoder.write(buf.subarray(0, n))).split("\n");
+      rest = parts.pop() ?? "";
+      for (const raw of parts) take(raw);
+    }
+    take(rest + decoder.end());
+  } finally {
+    closeSync(fd);
   }
   return out;
 }
@@ -231,8 +254,8 @@ export function buildReport(opts: {
     if (list.length < 2) list.push(ev);
   };
 
-  for (const file of listTranscripts(opts.projectsDir)) {
-    const lines = parseLines(file);
+  for (const file of listTranscripts(opts.projectsDir, since)) {
+    const lines = parseLines(file, since);
     const session = file.split(/[\\/]/).pop()?.replace(".jsonl", "") ?? file;
     const known = new Set<string>();
     for (const l of lines) {
@@ -394,6 +417,13 @@ export function recordDecision(file: string, id: string, choice: "keep" | "cut",
   writeFileSync(file, `${JSON.stringify(all, null, 2)}\n`);
 }
 
+/** Cut decisions that `apply` cannot execute: an instruction line lives in a markdown file the user owns, so it is never edited automatically. */
+export function unappliedCuts(removed: string[], decisionsFile: string): string[] {
+  return readDecisions(decisionsFile)
+    .filter((d) => d.choice === "cut" && !removed.some((c) => c === d.id || hookGroupId(c) === d.id))
+    .map((d) => d.id);
+}
+
 /** Remove from the settings files only the hooks with a recorded `cut` decision (by script id as the report shows it, or by full command). Returns the removed ids. */
 export function applyCuts(settingsFiles: string[], decisionsFile: string): string[] {
   const cuts = new Set(
@@ -497,6 +527,8 @@ if (import.meta.main) {
   } else if (cmd === "apply") {
     const removed = applyCuts(settingsFiles, decisions);
     console.log(removed.length ? `removed ${removed.length}: ${removed.join(", ")}` : "nothing to apply: no cut decision recorded");
+    const skipped = unappliedCuts(removed, decisions);
+    if (skipped.length) console.log(`not applied (no matching hook in the settings files; instruction lines are never edited automatically, remove them by hand): ${skipped.join(", ")}`);
   } else {
     console.error("usage: report | decide | apply");
     process.exit(2);
