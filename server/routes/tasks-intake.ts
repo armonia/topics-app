@@ -104,12 +104,27 @@ export function createTasksIntake(core: TasksCore) {
    * Used for cards born from a reminder sync and from a chat, which would
    * otherwise inherit the board of whoever created them.
    */
+  /** Boards whose project name appears as a whole word in the text. */
+  function boardsMentionedIn(haystack: string): Set<string> {
+    const hits = new Set<string>();
+    for (const { boardId, name } of namedBoards()) {
+      const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      if (new RegExp(`(^|[^a-z0-9])${esc}($|[^a-z0-9])`).test(haystack)) hits.add(boardId);
+    }
+    return hits;
+  }
+
   function boardNamedInTitle(text: unknown): string | null {
     const title = typeof text === "string" ? text.toLowerCase() : "";
     const lead = title.split(":")[0]!.trim();
-    if (!title.includes(":") || lead.length < 4 || lead.length > 30) return null;
-    const hits = new Set(namedBoards().filter((b) => b.name === lead || b.name.startsWith(lead)).map((b) => b.boardId));
-    return hits.size === 1 ? [...hits][0]! : null;
+    if (title.includes(":") && lead.length >= 4 && lead.length <= 30) {
+      const hits = new Set(namedBoards().filter((b) => b.name === lead || b.name.startsWith(lead)).map((b) => b.boardId));
+      if (hits.size === 1) return [...hits][0]!;
+    }
+    // No usable prefix: a title that mentions exactly one project by its whole
+    // name ("Connect Instagram @zenocms") belongs to that project too.
+    const words = boardsMentionedIn(title);
+    return words.size === 1 ? [...words][0]! : null;
   }
 
   function resolveBoardId(projectId: string, text: unknown, description: unknown, byTitle = false): string {
@@ -117,11 +132,7 @@ export function createTasksIntake(core: TasksCore) {
     if (titled) return titled;
     if (projectId !== AUTO_PROJECT_ID) return boardIdFromProjectRowId(projectId);
     const haystack = `${typeof text === "string" ? text : ""}\n${typeof description === "string" ? description : ""}`.toLowerCase();
-    const hits = new Set<string>();
-    for (const { boardId, name } of namedBoards()) {
-      const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      if (new RegExp(`(^|[^a-z0-9])${esc}($|[^a-z0-9])`).test(haystack)) hits.add(boardId);
-    }
+    const hits = boardsMentionedIn(haystack);
     if (hits.size === 1) return [...hits][0];
     if (!opts?.workspaceDir) return UNASSIGNED_PROJECT_ID; // degraded host (no workspace)
     const dir = join(opts.workspaceDir, "generale");
