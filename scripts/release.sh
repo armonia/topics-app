@@ -11,6 +11,8 @@
 #   release.sh rollback        switch to `previous`
 #   release.sh prune [N]       keep current, previous and the newest N ready releases (default 5)
 #   release.sh status          current, previous and the ready releases
+#   release.sh adopt [rev]     first switch of production to release mode (default origin/main)
+#   release.sh leave           back to running the checkout
 #
 # Why (10/12): production ran from the live git checkout that agents and scripts also touch.
 # A branch moved by a native turn, an unignored cache, a stray file: four refused releases in
@@ -86,9 +88,16 @@ cmd_build() {
   ( cd "$d" && "$bun" install --frozen-lockfile ) >>"$LOG" 2>&1 || fail "bun install (root)"
   ( cd "$d/client" && "$bun" install --frozen-lockfile ) >>"$LOG" 2>&1 || fail "bun install (client)"
 
-  # Client bundle, one build per commit, shared with topics-pubblica-client.
-  if [ -f "$BUNDLE_CACHE/$sha/index.html" ]; then
-    out="$BUNDLE_CACHE/$sha"; say "bundle di ${sha:0:10} dalla cache"
+  # The reload gate first (seconds), so a broken server fails before the client build: the
+  # module graph resolves and pending migrations apply on a copy of the DB.
+  local g
+  g=$(DATA_DIR="$STATE/data" BUN="$bun" bash "$d/scripts/server-reload-gate.sh" "$d" 2>&1) || fail "cancello: $g"
+
+  # Client bundle, one build per TREE: a merge commit whose tree is the PR head's (the common
+  # case, see topics-pr-in-produzione) reuses the bundle built for the head during its CI.
+  local key; key="tree-$(git -C "$REPO" rev-parse "$sha^{tree}")"
+  if [ -f "$BUNDLE_CACHE/$key/index.html" ]; then
+    out="$BUNDLE_CACHE/$key"; say "bundle di ${sha:0:10} dalla cache ($key)"
   else
     ( cd "$d/client" && "$bun" x tsc -b && "$bun" x vite build --outDir ../.bundle --emptyOutDir ) >>"$LOG" 2>&1 \
       || fail "build del client"
@@ -107,8 +116,10 @@ cmd_build() {
   ( cd "$d" && "$bun" -e 'import {publishBundle} from "./scripts/build-client-publish.ts"; const r=publishBundle(process.argv[1],process.argv[2]); console.log(JSON.stringify(r)); process.exit(r.broken?1:0)' "$out" "$d/public" ) >>"$LOG" 2>&1 \
     || fail "bundle incompleto (publishBundle)"
   if [ "$out" = "$d/.bundle" ]; then
-    mkdir -p "$BUNDLE_CACHE" && rm -rf "$BUNDLE_CACHE/$sha.tmp" && cp -cR "$out" "$BUNDLE_CACHE/$sha.tmp" 2>/dev/null \
-      && rm -rf "$BUNDLE_CACHE/$sha" && mv "$BUNDLE_CACHE/$sha.tmp" "$BUNDLE_CACHE/$sha"
+    mkdir -p "$BUNDLE_CACHE" && rm -rf "$BUNDLE_CACHE/$key.tmp" && cp -cR "$out" "$BUNDLE_CACHE/$key.tmp" 2>/dev/null \
+      && rm -rf "$BUNDLE_CACHE/$key" && mv "$BUNDLE_CACHE/$key.tmp" "$BUNDLE_CACHE/$key"
+    # Bounded like the release folders: the newest 6 trees.
+    ls -1td "$BUNDLE_CACHE"/tree-* 2>/dev/null | tail -n +7 | while read -r old; do rm -rf "$old"; done
     rm -rf "$d/.bundle"
   fi
 
@@ -118,9 +129,6 @@ cmd_build() {
     [ -e "$STATE/$rel" ] && [ ! -e "$d/$rel" ] && mkdir -p "$(dirname "$d/$rel")" && cp -cR "$STATE/$rel" "$d/$rel"
   done
 
-  # The reload gate: the module graph resolves and pending migrations apply on a copy of the DB.
-  local g
-  g=$(DATA_DIR="$STATE/data" BUN="$bun" bash "$d/scripts/server-reload-gate.sh" "$d" 2>&1) || fail "cancello: $g"
   # Boot smoke: the release's own isolated test server must come up and serve its bundle.
   if [ "${RELEASE_SMOKE:-1}" = 1 ]; then
     smoke "$d" "$bun" || fail "smoke: il server della release non parte o non serve il bundle"
@@ -235,6 +243,46 @@ cmd_prune() {
   done
 }
 
+# The first switch of a machine to release mode. The supervisor that is running parsed its
+# loop before release mode existed, so it is restarted once (SIGTERM: its cleanup stops the
+# server gracefully, the detached broker keeps the turns, launchd relaunches start-prod.sh
+# from the checkout, which now asks release-run-dir.sh). After that every switch is a plain
+# server restart.
+SUPERVISOR="${TOPICS_RELEASE_SUPERVISOR:-launchctl kill TERM gui/$(id -u)/com.armonia.topics-server}"
+cmd_adopt() {
+  local sha
+  /usr/bin/grep -q release-run-dir "$STATE/scripts/start-prod.sh" 2>/dev/null \
+    || die 2 "$STATE/scripts/start-prod.sh non conosce le release: prima porta il checkout su un main che le contiene"
+  sha=$(cmd_build "${1:-origin/main}") || exit $?
+  RELEASE_NO_RESTART=1 cmd_switch "$sha"
+  say "riavvio il supervisore: $SUPERVISOR"
+  local old; old=$(hz pid)
+  $SUPERVISOR || die 9 "supervisore non riavviato: rimetti com'era con release.sh leave"
+  local t0=$SECONDS
+  while [ $((SECONDS - t0)) -lt "$BOOT_S" ]; do
+    [ "$(hz commit)" = "$sha" ] && [ "$(hz pid)" != "$old" ] && { say "produzione in modalita' release su ${sha:0:10} in $((SECONDS - t0))s"; return 0; }
+    sleep 1
+  done
+  say "ATTENZIONE: dopo ${BOOT_S}s il server non dice ${sha:0:10}: release.sh leave per tornare al checkout"
+  exit 9
+}
+
+# The way back to the checkout: the link goes away (kept as current.off) and the server
+# restarts; start-prod.sh then runs the checkout as before.
+cmd_leave() {
+  [ -L "$RELEASES/current" ] && mv -fh "$RELEASES/current" "$RELEASES/current.off"
+  say "modalita' release spenta (current.off): il server riparte dal checkout"
+  local old; old=$(hz pid)
+  curl -sk -m45 -X POST -H "Authorization: Bearer $(tok)" -o /dev/null "$URL/__daemon/restart-when-idle" 2>/dev/null
+  local t0=$SECONDS
+  while [ $((SECONDS - t0)) -lt "$BOOT_S" ]; do
+    local np; np=$(hz pid)
+    [ -n "$np" ] && [ "$np" != "$old" ] && { say "server $old -> $np dal checkout in $((SECONDS - t0))s"; return 0; }
+    sleep 1
+  done
+  die 9 "il server non e' ripartito in ${BOOT_S}s: guarda topics-server.log"
+}
+
 cmd_status() {
   echo "current:  $(link_target current)"
   echo "previous: $(link_target previous)"
@@ -259,7 +307,7 @@ lock() {
 }
 
 case "${1:-}" in
-  build|switch|deploy|rollback|prune) lock;;
+  build|switch|deploy|rollback|prune|adopt|leave) lock;;
 esac
 case "${1:-}" in
   build) cmd_build "${2:-}";;
@@ -268,6 +316,8 @@ case "${1:-}" in
   rollback) cmd_rollback;;
   prune) cmd_prune "${2:-}";;
   status) cmd_status;;
-  *) sed -n '2,15p' "$0"; exit 2;;
+  adopt) cmd_adopt "${2:-}";;
+  leave) cmd_leave;;
+  *) sed -n '2,17p' "$0"; exit 2;;
 esac
 }; exit
