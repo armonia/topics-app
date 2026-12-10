@@ -1006,7 +1006,7 @@ From the registry a chat row SHALL open in place on its own instructions and on 
 
 ### Requirement: TOPIC-DONE-01 - A chat that says it is done is archived
 
-When the install lists phrases in `finishedSessionPhrases`, a topic whose last message is an assistant reply containing one of them (not negated) and untouched for 30 minutes SHALL be archived like any other archive. With the setting empty nothing SHALL be archived by phrase.
+When a chat ends with one of the phrases in `finishedSessionPhrases` (defaults built in), a topic whose last message is an assistant reply containing one of them (not negated) and untouched for 30 minutes SHALL be archived like any other archive. With the setting unset the built-in defaults SHALL apply, and with `off` nothing SHALL be archived by phrase.
 
 #### Scenario: Only the quiet finished chat is archived
 - **GIVEN** three open chats: one ended with the phrase 90 minutes ago, one where the user wrote after the phrase, one ended with it a minute ago

@@ -3,7 +3,8 @@
  */
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { parsePhrases, pickFinished, saysFinished, sweepFinishedSessions } from "./finished-session-archive";
+import { DEFAULT_FINISHED_PHRASES, parsePhrases, pickFinished, saysFinished, sweepFinishedSessions } from "./finished-session-archive";
+import { resolveFinishedSessionPhrases } from "./attention-settings";
 
 const P = parsePhrases("you can close it, all done here");
 const NOW = Date.parse("2026-12-06T12:00:00Z");
@@ -47,5 +48,17 @@ describe("sweepFinishedSessions on a real db", () => {
   });
   test("setting off archives nothing", () => {
     expect(sweepFinishedSessions({ db: setup(), phrases: () => [], archive: () => { throw new Error("no"); }, now: () => NOW })).toEqual([]);
+  });
+});
+
+describe("resolveFinishedSessionPhrases", () => {
+  const phrasesFor = (v: string | null) => resolveFinishedSessionPhrases({ finishedSessionPhrases: v } as never);
+  test("unset = the built-in defaults, so the sweep runs on a fresh install", () => {
+    expect(phrasesFor(null)).toEqual([...DEFAULT_FINISHED_PHRASES]);
+    expect(saysFinished("All done, you can close this.", phrasesFor(null))).toBe(true);
+  });
+  test("`off` turns it off, a custom list replaces the defaults", () => {
+    expect(phrasesFor("off")).toEqual([]);
+    expect(phrasesFor("Ship it\nwrapped up")).toEqual(["ship it", "wrapped up"]);
   });
 });

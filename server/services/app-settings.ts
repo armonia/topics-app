@@ -180,7 +180,8 @@ export interface AppSettings {
    *  Non-empty: a `human_ask` without a valid class is refused with a 400. */
   reservedAskClasses: string | null;
   dockCount: string | null; // 'lit' (default, NULL) or 'needs-you'
-  finishedSeenAfterHours: number | null; finishedSessionPhrases: string | null; // hours (NULL or 0 = never) / auto-archive phrases
+  finishedSeenAfterHours: number | null; // NULL or 0 = never
+  finishedSessionPhrases: string | null; // NULL = defaults, `off` = never
 }
 
 const EMPTY: AppSettings = {
@@ -233,7 +234,8 @@ const EMPTY: AppSettings = {
   ownerNames: null,
   reservedAskClasses: null,
   dockCount: null,
-  finishedSeenAfterHours: null, finishedSessionPhrases: null,
+  finishedSeenAfterHours: null,
+  finishedSessionPhrases: null,
 };
 
 interface Row {
@@ -286,7 +288,8 @@ interface Row {
   owner_names_json: string | null;
   reserved_ask_classes_json: string | null;
   dock_count: string | null;
-  finished_seen_after_hours: number | null; finished_session_phrases: string | null;
+  finished_seen_after_hours: number | null;
+  finished_session_phrases: string | null;
 }
 
 function rowToSettings(r: Row): AppSettings {
@@ -348,7 +351,8 @@ function rowToSettings(r: Row): AppSettings {
     ownerNames: r.owner_names_json ?? null,
     reservedAskClasses: r.reserved_ask_classes_json ?? null,
     dockCount: r.dock_count ?? null,
-    finishedSeenAfterHours: r.finished_seen_after_hours ?? null, finishedSessionPhrases: r.finished_session_phrases ?? null,
+    finishedSeenAfterHours: r.finished_seen_after_hours ?? null,
+    finishedSessionPhrases: r.finished_session_phrases ?? null,
   };
 }
 
@@ -453,7 +457,8 @@ const COLUMNS: Record<keyof AppSettings, string> = {
   ownerNames: "owner_names_json",
   reservedAskClasses: "reserved_ask_classes_json",
   dockCount: "dock_count",
-  finishedSeenAfterHours: "finished_seen_after_hours", finishedSessionPhrases: "finished_session_phrases",
+  finishedSeenAfterHours: "finished_seen_after_hours",
+  finishedSessionPhrases: "finished_session_phrases",
 };
 
 const BOOLEAN_KEYS = new Set<keyof AppSettings>([
