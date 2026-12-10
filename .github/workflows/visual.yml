@@ -89,7 +89,7 @@ jobs:
           path: test-results/artifacts/**/*.png
           retention-days: 14
       - name: Keep the new baselines
-        if: ${{ success() && env.UPDATE == 'true' }}
+        if: ${{ !cancelled() && env.UPDATE == 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: visual-baselines
