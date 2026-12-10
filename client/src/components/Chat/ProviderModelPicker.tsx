@@ -198,7 +198,9 @@ export function ProviderModelPicker({ override, defaultProviderLabel, pinnedMode
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-busy={loadState === 'loading' || undefined}
-        className={`inline-flex h-8 coarse:h-11 flex-shrink-0 items-center gap-1 rounded-lg px-2 text-mini font-medium transition-colors hover:bg-app-hover hover:text-app-text ${
+        // The only elastic chip of the composer row: it shrinks (label truncates)
+        // so the row fits the phone without scrolling or clipping its siblings.
+        className={`inline-flex h-8 coarse:h-11 coarse:min-w-11 min-w-0 shrink items-center gap-1 rounded-lg px-2 text-mini font-medium transition-colors hover:bg-app-hover hover:text-app-text ${
           failed ? 'text-amber-600 dark:text-amber-400' : 'text-app-text-muted'
         }`}
         title={chipTitle}
@@ -216,7 +218,7 @@ export function ProviderModelPicker({ override, defaultProviderLabel, pinnedMode
             </span>
           </span>
         )}
-        <span data-testid="provider-model-picker-label" className="max-w-55 truncate @max-[380px]:max-w-27.5">
+        <span data-testid="provider-model-picker-label" className="min-w-0 max-w-55 truncate">
           {chipText}
         </span>
         {loadState === 'loading' ? (
