@@ -237,6 +237,8 @@ const VISUAL_PROJECTS = [
   {
     name: "visual-phone",
     testDir: "./tests/visual",
+    // A picture is either the baseline or not: a retry only doubles the wait.
+    retries: 0,
     snapshotPathTemplate: "{testDir}/__screenshots__/{projectName}/{arg}{ext}",
     expect: { toHaveScreenshot: VISUAL_SCREENSHOT },
     use: { browserName: "chromium" as const, hasTouch: true, isMobile: true, viewport: { width: 402, height: 874 }, deviceScaleFactor: 1 },
@@ -244,6 +246,8 @@ const VISUAL_PROJECTS = [
   {
     name: "visual-desktop",
     testDir: "./tests/visual",
+    // A picture is either the baseline or not: a retry only doubles the wait.
+    retries: 0,
     snapshotPathTemplate: "{testDir}/__screenshots__/{projectName}/{arg}{ext}",
     expect: { toHaveScreenshot: VISUAL_SCREENSHOT },
     use: { browserName: "chromium" as const, viewport: { width: 1280, height: 800 } },

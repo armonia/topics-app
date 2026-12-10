@@ -22,7 +22,6 @@ import { test, expect, type Page } from "@playwright/test";
 import { createTopic, deleteTopic, resetPaneStore } from "../e2e/helpers/api-fixtures";
 import { seedMessage } from "../e2e/helpers/seed-messages";
 import { E2E_BASE } from "../e2e/helpers/test-server";
-import { waitForLayoutSettled } from "../e2e/helpers/layout";
 import { hermetic } from "../e2e/fixtures/hermetic";
 import { openHomePanel, openUserMenuLevel } from "../e2e/helpers/user-menu";
 import { IPHONE, expectSoundLayout, forceScreenShape } from "./invariants";
@@ -37,7 +36,7 @@ let ids: string[] = [];
 let chatId = "";
 
 test.beforeAll(async ({ request }) => {
-  for (const name of TOPICS) ids.push((await createTopic(request, name, { projectPath: process.cwd() })).id);
+  for (const name of TOPICS) ids.push((await createTopic(request, name)).id);
   chatId = ids[0];
   const res = await request.get(`${E2E_BASE}/api/topics`);
   const { topics } = (await res.json()) as { topics: Record<string, { id: string; sessionKey: string }> };
@@ -72,13 +71,14 @@ async function settle(page: Page) {
     expect(await page.evaluate(() => matchMedia("(any-pointer: coarse)").matches), "a finger").toBe(true);
     await forceScreenShape(page, IPHONE);
   }
+  // No settle wait of our own: toHaveScreenshot waits for two identical frames.
   await page.evaluate(() => document.fonts.ready);
-  await waitForLayoutSettled(page);
 }
 
 async function shoot(page: Page, view: string) {
   await expectSoundLayout(page, view, { touch: isPhone(), shape: isPhone() ? IPHONE : undefined });
-  await expect(page).toHaveScreenshot(`${view}.png`);
+  // The live memory reading of the machine is the one number no fixture fixes.
+  await expect(page).toHaveScreenshot(`${view}.png`, { mask: [page.getByText(/\d+ MB/)] });
 }
 
 /** The phone opens its screens from the bottom bar; the desktop from the address. */
