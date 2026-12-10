@@ -368,8 +368,11 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
   # ~150-500 MB a minute, 28 GB after 2.5 h, swap full. So the server never
   # inherits BUN_OPTIONS: it gets TOPICS_SERVER_BUN_OPTIONS, cleared here before
   # each source, which therefore lives exactly as long as its line in the file.
-  unset TOPICS_SERVER_BUN_OPTIONS
+  # Restore first, then unset: the snapshot may itself carry
+  # TOPICS_SERVER_BUN_OPTIONS (inherited from launchd), and restoring after
+  # the unset would bring it back.
   server_env_restore
+  unset TOPICS_SERVER_BUN_OPTIONS
   if [ -f "$HOME/.topics-server-env" ]; then
     # shellcheck source=/dev/null
     source "$HOME/.topics-server-env" || echo "[start-prod] ~/.topics-server-env non si legge: tengo l'ambiente di prima"
