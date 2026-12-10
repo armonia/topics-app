@@ -5122,6 +5122,7 @@ details[open] > :not(summary) {
 }
 @media (prefers-reduced-motion: reduce) {
   .connection-row-fade { animation: none; }
+}
 
 /* THE EDGE FADE (phone): what scrolls dissolves into the top and bottom chrome
  * instead of being cut flat or showing half-legible under it.
