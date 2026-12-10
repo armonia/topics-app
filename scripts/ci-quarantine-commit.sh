@@ -4,7 +4,8 @@
 set -euo pipefail
 events=$1 sha=$2 run=$3
 [ -n "$(ls "$events" 2>/dev/null)" ] || { echo "nothing seen"; exit 0; }
-git config user.name "topics-ci"; git config user.email "ci@topics.invalid"
+# The identity of the actor that started the run (GitHub noreply), passed by the workflow.
+git config user.name "${QUARANTINE_GIT_NAME:?}"; git config user.email "${QUARANTINE_GIT_EMAIL:?}"
 state="${RUNNER_TEMP:-/tmp}/ci-state"
 for attempt in 1 2 3 4 5; do
   rm -rf "$state"
