@@ -1,10 +1,8 @@
-import { execFile } from "child_process";
-import { promisify } from "util";
 import { basename, dirname } from "path";
+import { runBounded } from "./bounded-spawn";
 
 // path -> main checkout of its repo, or null when it is not a linked worktree.
 // A path's git layout rarely changes, so one lookup per process is enough.
-const execFileAsync = promisify(execFile);
 const rootCache = new Map<string, string | null>();
 
 async function mainCheckoutOf(path: string): Promise<string | null> {
@@ -12,10 +10,9 @@ async function mainCheckoutOf(path: string): Promise<string | null> {
   if (cached !== undefined) return cached;
   let root: string | null = null;
   try {
-    const { stdout } = await execFileAsync("git", ["-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
-      encoding: "utf8",
-      timeout: 2000,
-    });
+    const res = await runBounded(["git", "-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"], { timeoutMs: 2000 });
+    if (res.exitCode !== 0) throw new Error("not a git folder");
+    const stdout = res.stdout;
     const common = stdout.trim();
     if (basename(common) === ".git") {
       const main = dirname(common);
