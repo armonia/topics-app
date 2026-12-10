@@ -23,8 +23,9 @@
  * closes; the tty does not.
  *
  * EVERYTHING IS ASYNC and has a timeout: the server has a single loop, and a hung
- * osascript must not stall chats. A failing source drops out of the
- * list without taking the others with it.
+ * osascript must not stall chats. A failing source never takes the others
+ * with it: tmux drops out of the list, Terminal.app keeps its last good list
+ * (up to 5 minutes, flagged `stale`, minus the tabs whose session is gone).
  */
 import { execFile } from "node:child_process";
 import { basename } from "node:path";
@@ -158,6 +159,25 @@ export function parseTerminalTabs(stdout: string): Array<{ tty: string; title: s
 
 export interface ForegroundProc { pid: number; command: string }
 
+/** The `ps` columns every scan reads, in this order. */
+export const PS_ARGS = ["-A", "-o", "pid=,ppid=,tt=,tpgid=,comm="];
+
+/** One process of `ps PS_ARGS` that sits on a tty (`??` rows are skipped). */
+export interface TtyProc { pid: number; ppid: number; tty: string; tpgid: number; command: string }
+
+export function parsePs(psOut: string): TtyProc[] {
+  const out: TtyProc[] = [];
+  for (const line of psOut.split("\n")) {
+    const m = line.trim().match(/^(\d+)\s+(\d+)\s+(\S+)\s+(-?\d+)\s+(.+)$/);
+    if (!m || m[3] === "??") continue;
+    out.push({
+      pid: Number(m[1]), ppid: Number(m[2]), tty: `/dev/tty${m[3]}`, tpgid: Number(m[4]),
+      command: basename(m[5].trim()).replace(/^-/, ""),
+    });
+  }
+  return out;
+}
+
 /**
  * The foreground process of each tty, from ONE `ps` call.
  *
@@ -166,30 +186,31 @@ export interface ForegroundProc { pid: number; command: string }
  * ten `node` children in the same group underneath. Taking "a process with `+`"
  * returned a random child.
  */
-export function parseForeground(psOut: string): Map<string, ForegroundProc> {
+export function parseForeground(procs: TtyProc[]): Map<string, ForegroundProc> {
   const byTty = new Map<string, ForegroundProc>();
-  for (const line of psOut.split("\n")) {
-    const m = line.trim().match(/^(\d+)\s+(\S+)\s+(-?\d+)\s+(.+)$/);
-    if (!m) continue;
-    const [, pid, tt, tpgid, comm] = m;
-    if (tt === "??" || pid !== tpgid) continue;
-    byTty.set(`/dev/tty${tt}`, { pid: Number(pid), command: basename(comm.trim()).replace(/^-/, "") });
-  }
+  for (const p of procs) if (p.pid === p.tpgid) byTty.set(p.tty, { pid: p.pid, command: p.command });
   return byTty;
 }
 
 /**
- * Every tty that still has at least one process, from the same `ps` output.
- * A closed Terminal.app tab takes its login and shell with it, so its tty
- * drops out of here even when no foreground leader was ever listed.
+ * Who opened the session on each tty: the process on it whose parent is NOT on
+ * it, i.e. the `login` Terminal.app spawned for the tab (else the lowest such
+ * pid). It identifies the tab better than the tty does: macOS hands a freed tty
+ * straight to the next process that asks, so "the tty has a process" can be a
+ * different terminal on the same number.
  */
-export function parseTtysInUse(psOut: string): Set<string> {
-  const ttys = new Set<string>();
-  for (const line of psOut.split("\n")) {
-    const m = line.trim().match(/^\d+\s+(\S+)\s/);
-    if (m && m[1] !== "??") ttys.add(`/dev/tty${m[1]}`);
+export function parseSessionOpeners(procs: TtyProc[]): Map<string, number> {
+  const ttyOf = new Map(procs.map((p) => [p.pid, p.tty] as const));
+  const best = new Map<string, TtyProc>();
+  for (const p of procs) {
+    if (ttyOf.get(p.ppid) === p.tty) continue;
+    const cur = best.get(p.tty);
+    const better = !cur
+      || (p.command === "login" && cur.command !== "login")
+      || ((p.command === "login") === (cur.command === "login") && p.pid < cur.pid);
+    if (better) best.set(p.tty, p);
   }
-  return ttys;
+  return new Map([...best].map(([tty, p]) => [tty, p.pid]));
 }
 
 /** `lsof -Fpn` → pid → cwd. */
@@ -314,8 +335,13 @@ export function createLiveTerminals(deps: LiveTerminalsDeps): LiveTerminalsServi
   const logTerminalFailure = createChangeLogger((line) => log(line), now);
   let terminalFailing = false;
   // Last successful Terminal.app read, kept raw: rows are rebuilt on every
-  // scan because enrich() mutates them in place.
-  let lastTabs: { tabs: Array<{ tty: string; title: string }>; at: number } | null = null;
+  // scan because enrich() mutates them in place. `openers` is tty → pid of the
+  // tab's session opener, from the `ps` of that same scan (`null`: ps failed).
+  let lastTabs: {
+    tabs: Array<{ tty: string; title: string }>;
+    at: number;
+    openers: Map<string, number> | null;
+  } | null = null;
   let terminalRead: TerminalAppRead = { state: terminalOn ? "unread" : "off", readAt: null };
 
   async function scanTmux(): Promise<LiveTerminal[]> {
@@ -358,7 +384,7 @@ export function createLiveTerminals(deps: LiveTerminalsDeps): LiveTerminalsServi
     let tabs: Array<{ tty: string; title: string }>;
     try {
       tabs = parseTerminalTabs(await run("osascript", ["-e", TERMINAL_LIST_SCRIPT], { timeoutMs: TERMINAL_LIST_TIMEOUT_MS }));
-      lastTabs = { tabs, at: now() };
+      lastTabs = { tabs, at: now(), openers: null };
       terminalRead = { state: "fresh", readAt: new Date(lastTabs.at).toISOString() };
       // Back to reachable: announce the recovery once.
       if (terminalFailing) {
@@ -389,18 +415,17 @@ export function createLiveTerminals(deps: LiveTerminalsDeps): LiveTerminalsServi
 
   /**
    * Foreground program and folder, for sources that do not report them.
-   * Returns the ttys that still have a process (`null` when `ps` was not read),
-   * so stale rows can be checked against the same reading.
+   * Returns the tty processes it read (`null` when `ps` was not read), so the
+   * Terminal.app tabs can be identified against the same reading.
    */
-  async function enrich(rows: LiveTerminal[]): Promise<Set<string> | null> {
+  async function enrich(rows: LiveTerminal[]): Promise<TtyProc[] | null> {
     const ttys = rows.filter((r) => r.tty);
     if (!ttys.length) return null;
     let fg: Map<string, ForegroundProc>;
-    let inUse: Set<string>;
+    let procs: TtyProc[];
     try {
-      const psOut = await run("ps", ["-A", "-o", "pid=,tt=,tpgid=,comm="]);
-      fg = parseForeground(psOut);
-      inUse = parseTtysInUse(psOut);
+      procs = parsePs(await run("ps", PS_ARGS));
+      fg = parseForeground(procs);
     } catch { return null; }
     const pids: number[] = [];
     for (const r of ttys) {
@@ -411,7 +436,7 @@ export function createLiveTerminals(deps: LiveTerminalsDeps): LiveTerminalsServi
       r.command = p.command;
       if (!r.cwd) pids.push(p.pid);
     }
-    if (!pids.length) return inUse;
+    if (!pids.length) return procs;
     try {
       const cwds = parseLsofCwd(await run(LSOF, ["-a", "-d", "cwd", "-Fpn", "-p", pids.join(",")]));
       for (const r of ttys) {
@@ -419,7 +444,20 @@ export function createLiveTerminals(deps: LiveTerminalsDeps): LiveTerminalsServi
         if (p && !r.cwd) r.cwd = cwds.get(p.pid) ?? null;
       }
     } catch { /* without a folder the row is still useful */ }
-    return inUse;
+    return procs;
+  }
+
+  /**
+   * Whether a stale Terminal.app row is still the tab it was. Its session
+   * opener must be alive and still on that tty: a tab closed during the outage
+   * loses it, even when another process has already reopened the same tty.
+   * With no opener recorded (ps failed on the good read) the only check left
+   * is "the tty has some process".
+   */
+  function staleTabAlive(tty: string, procs: TtyProc[]): boolean {
+    const opener = lastTabs?.openers?.get(tty);
+    if (opener === undefined) return procs.some((p) => p.tty === tty);
+    return procs.some((p) => p.pid === opener && p.tty === tty);
   }
 
   async function scan(): Promise<LiveTerminal[]> {
@@ -428,12 +466,14 @@ export function createLiveTerminals(deps: LiveTerminalsDeps): LiveTerminalsServi
     // A Topics PTY has a tty too: when tmux runs inside, the tmux pane
     // and the Topics session are two doors onto the same thing, and both
     // should show. Terminal tabs can never be Topics ones.
-    const ttysInUse = await enrich(external);
+    const procs = await enrich(external);
+    // A good read records who opened each tab, from this same ps.
+    if (terminalRead.state === "fresh" && lastTabs) lastTabs.openers = procs && parseSessionOpeners(procs);
     // Stale Terminal.app rows are a memory, not a reading: a tab closed during
-    // the outage has no process left on its tty and goes now, not after 5 minutes.
-    // Without a `ps` reading nothing can be checked, and the rows stay.
-    if (terminalRead.state === "stale" && ttysInUse) {
-      external = external.filter((r) => r.source !== "terminal" || (r.tty !== null && ttysInUse.has(r.tty)));
+    // the outage goes now, not after 5 minutes. Without a `ps` reading nothing
+    // can be checked, and the rows stay.
+    if (terminalRead.state === "stale" && procs) {
+      external = external.filter((r) => r.source !== "terminal" || (r.tty !== null && staleTabAlive(r.tty, procs)));
     }
     let topics: LiveTerminal[] = [];
     try { topics = deps.topics(); } catch (err) { log("roster Topics illeggibile", err); }
