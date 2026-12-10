@@ -8,7 +8,7 @@ import { writeMcpConfigForSession, topicsMcpBridgeSpec } from "./claude-code";
 import { toolsForProfile } from "../mcp/topics-mcp-server";
 import { topicsHome } from "../services/daemon-state";
 
-// writeMcpConfigForSession writes to a real /tmp path (MCP_CONFIG_DIR); we clean
+// writeMcpConfigForSession writes to tmpdir()/topics-mcp (mcpConfigDir(), resolved per call); we clean
 // up the session configs we create. The 'bridge-only' branch is pure — it never
 // reads ~/.claude.json — so it's deterministic regardless of the host fleet.
 const SESSIONS: string[] = [];

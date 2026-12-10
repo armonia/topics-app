@@ -22,7 +22,7 @@ import { startProcessExitWakes } from "../lib/process-exit-wake";
 import { chatWake } from "../mail/waits/chat-wake";
 import { startSubagentWakes } from "../services/subagent-wake";
 import { automation, projectIdOfTopic, turnGate, type AutomationSource } from "../services/turn-gate";
-import { abandonCutTurn, adoptNativeChildrenAtBoot } from "../lib/native-subagents";
+import { abandonCutTurn, adoptNativeChildrenAtBoot, archiveEndedChildChats, ENDED_CHILD_SWEEP_MS } from "../lib/native-subagents";
 import { recomposeAttentionOnBoot } from "../attention/store";
 import { attentionBootReader } from "../attention/boot-reader";
 import { chatSubjectOfSession, configureAttentionWire, wireHumanHolds } from "../attention/wire";
@@ -629,7 +629,14 @@ export function bootReattach(scope: AfterGovernor) {
   void survivingTurnsAdopted
     .catch(() => { /* logged by the chain below */ })
     .then(() => adoptNativeChildrenAtBoot())
-    .catch((err) => console.warn("[subagent-native] boot adoption failed:", err));
+    .catch((err) => console.warn("[subagent-native] boot adoption failed:", err))
+    // Ended children nobody will come back to leave the sidebar (SUBAGENT-32):
+    // once now, for what piled up while the server was down, then every hour.
+    .then(() => {
+      const sweep = () => { try { archiveEndedChildChats(); } catch (err) { console.warn("[subagent-native] ended children sweep failed:", err); } };
+      sweep();
+      setInterval(sweep, ENDED_CHILD_SWEEP_MS).unref?.();
+    });
 
   // THE ATTENTION STATE AT EVERY START (notifications-redesign, section 7):
   // once the surviving turns and their children are adopted, the store reads

@@ -19,7 +19,8 @@
   * @covers GATE-04
  */
 import { describe, it, expect, afterEach } from "bun:test";
-import { readdirSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync } from "fs";
+import { readFileSync, readdirSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync } from "fs";
+import { gitEnv } from "../tests/setup/bun-test-preload";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 import { Database } from "bun:sqlite";
@@ -90,6 +91,8 @@ function fakeAppDir(opts: {
 function eseguiCancello(appDir: string, env?: Record<string, string>): { code: number; out: string } {
   // Rimuoviamo DATA_DIR dall'ambiente ereditato: non deve influenzare il default.
   const baseEnv = { ...process.env };
+  // Inherited by agents started from the production server: the gate tests set it themselves.
+  delete baseEnv["TOPICS_PRODUCTION_CHECK"];
   delete baseEnv["DATA_DIR"];
   delete baseEnv["TOPICS_DATA_DIR"];
 
@@ -290,7 +293,8 @@ describe("server-reload-gate.sh — cancello migration SQL", () => {
 
     expect(out).not.toContain("001-first.sql");
     expect(code).toBe(0);
-  });
+    // 1500 migrations through the bash gate: ~10 s on a free Mac, past 30 s on a busy CI runner.
+  }, 90_000);
 });
 
 // The fake-server tests above never build the REAL server graph, so a bundle that
@@ -310,4 +314,78 @@ describe("server-reload-gate.sh — albero vero", () => {
     const buildOut = out.replace(/^\[reload-gate\] sqlite3 non trovato.*\n/m, "");
     expect({ code, out: buildOut }).toEqual({ code: 0, out: "" });
   }, 30_000);
+});
+
+describe("server-reload-gate.sh — il checkout di produzione e' su main", () => {
+  // 09/12 22:15: the watcher restarted production on topics/mercurial-orbit,
+  // a card branch checked out inside the live checkout.
+  const git = (cwd: string, ...args: string[]) =>
+    Bun.spawnSync(["git", "-C", cwd, "-c", "user.email=t@t", "-c", "user.name=t", "-c", "core.hooksPath=/dev/null", ...args], { env: gitEnv({}) });
+  const home = () => { const h = mkdtempSync(join(tmpdir(), "gate-home-")); daPulire.push(h); return h; };
+  function repoOn(branch: string | null): string {
+    const dir = fakeAppDir({ withDb: false });
+    daPulire.push(dir);
+    git(dir, "init", "-q", "-b", "main");
+    git(dir, "config", "topics.production", "true");
+    git(dir, "commit", "-q", "--allow-empty", "-m", "base");
+    if (branch && branch !== "main") git(dir, "switch", "-q", "-c", branch);
+    else if (!branch)
+      git(dir, "switch", "-q", "--detach");
+    return dir;
+  }
+
+  it("su un ramo di card → exit 1, niente riavvio", () => {
+    const { code, out } = eseguiCancello(repoOn("topics/mercurial-orbit"), { HOME: home(), TOPICS_PORT: "9", TOPICS_ALARM_BANNER: "0" });
+    expect(code).toBe(1);
+    expect(out).toContain("topics/mercurial-orbit");
+  });
+
+  it("HEAD staccato → exit 1", () => {
+    expect(eseguiCancello(repoOn(null), { HOME: home(), TOPICS_PORT: "9", TOPICS_ALARM_BANNER: "0" }).code).toBe(1);
+  });
+
+  it("su main → il cancello prosegue", () => {
+    const out = eseguiCancello(repoOn("main"), { TOPICS_ALARM_BANNER: "0" }).out;
+    expect(out).not.toContain("niente riavvio");
+  });
+
+  // Paths post-checkout cannot see: main moved by hand, foreign staging,
+  // and a wrong branch left there with uncommitted changes.
+  function liveWithOrigin(): string {
+    const dir = repoOn("main");
+    git(dir, "update-ref", "refs/remotes/origin/main", "HEAD");
+    git(dir, "switch", "-q", "-c", "topics/card");
+    git(dir, "commit", "-q", "--allow-empty", "-m", "card work");
+    git(dir, "switch", "-q", "main");
+    return dir;
+  }
+
+  it("main portato con reset --hard su un commit non pubblicato → exit 1 e allarme scritto", () => {
+    const dir = liveWithOrigin();
+    git(dir, "reset", "-q", "--hard", "topics/card");
+    const h = home();
+    const { code, out } = eseguiCancello(dir, { HOME: h, TOPICS_PORT: "9", TOPICS_ALARM_BANNER: "0" });
+    expect(code).toBe(1);
+    expect(out).toContain("non sono su origin/main");
+    expect(readFileSync(join(h, ".topics", "logs", "live-checkout-refused.log"), "utf8")).toContain("production refused");
+  });
+
+  it("modifiche in staging su main → exit 1", () => {
+    const dir = liveWithOrigin();
+    writeFileSync(join(dir, "estraneo.ts"), "x");
+    git(dir, "add", "estraneo.ts");
+    const { code, out } = eseguiCancello(dir, { HOME: home(), TOPICS_PORT: "9", TOPICS_ALARM_BANNER: "0" });
+    expect(code).toBe(1);
+    expect(out).toContain("estraneo.ts");
+  });
+
+  it("ramo sbagliato con modifiche non committate → exit 1, mai in silenzio", () => {
+    const dir = liveWithOrigin();
+    git(dir, "switch", "-q", "topics/card");
+    writeFileSync(join(dir, "server.ts"), "export const x = 2;\n");
+    const h = home();
+    const { code } = eseguiCancello(dir, { HOME: h, TOPICS_PORT: "9", TOPICS_ALARM_BANNER: "0" });
+    expect(code).toBe(1);
+    expect(readFileSync(join(h, ".topics", "logs", "live-checkout-refused.log"), "utf8")).toContain("topics/card");
+  });
 });

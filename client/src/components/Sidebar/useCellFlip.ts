@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 
+import { pageIsHidden } from '../../lib/motion';
 import { prefersReducedMotion } from '../../lib/reducedMotion';
 
 /**
@@ -101,7 +102,7 @@ export function useCellFlip(root: RefObject<HTMLElement | null>): void {
     // questo effetto gira a OGNI render (non ha array di dipendenze, vedi sotto)
     // e ogni `matchMedia` costruisce un `MediaQueryList` che il documento poi si
     // tiene. Erano +741 in 104 minuti a schermo fermo.
-    const ridotto = prefersReducedMotion();
+    const ridotto = prefersReducedMotion() || pageIsHidden();
 
     // L'origine del sistema di riferimento: la griglia stessa. Vedi il blocco
     // in cima — misurare dal viewport fa passare uno scorrimento per un
