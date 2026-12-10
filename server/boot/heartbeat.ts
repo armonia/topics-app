@@ -18,6 +18,7 @@ import {
   createPrReviewDeps,
   startPrReviewTick,
 } from "../services/revisione-pr";
+import { realOffloadDeps, sweepOffloadOrphans } from "../lib/offload-orphans";
 import { startDevBundleReload } from "../lib/dev-bundle-reload";
 import { startBundleProbe } from "../lib/bundle-probe";
 import type { AfterRouters2 } from "./scope";
@@ -96,6 +97,22 @@ export async function bootHeartbeat(scope: AfterRouters2) {
   tickHeartbeat();
 
   const heartbeatTimer = setInterval(tickHeartbeat, HEARTBEAT_INTERVAL_MS);
+
+  // Orphaned offload rounds (card 97876446): every node cleans its own, as its machines row says.
+  // Off until the row declares a root and an idle time.
+  const offloadDeps = realOffloadDeps();
+  const sweepOffload = async () => {
+    try {
+      const local = ctx.machineStore.getLocal();
+      if (!local) return;
+      const res = await sweepOffloadOrphans(ctx.machineStore.getOffloadCleanup(local.id), offloadDeps);
+      if (res.removed.length || res.failed.length) console.warn(`[offload] orphan rounds removed: ${res.removed.length}, failed: ${res.failed.length}`);
+    } catch (err) {
+      console.warn("[offload] orphan sweep failed:", err);
+    }
+  };
+  const offloadTimer = setInterval(() => void sweepOffload(), 30 * 60_000);
+  offloadTimer.unref?.();
 
   // Automatic review of PRs opened after boot; off until REVIEW_PR_REPO and REVIEW_PR_WORKFLOW are set.
   // Confirmed defects become a card in review on the board of the project whose `origin` is that repo.
