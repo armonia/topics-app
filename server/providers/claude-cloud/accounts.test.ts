@@ -26,7 +26,7 @@ describe("cloud account rotation: unknown quota", () => {
   });
 
   test("the sampler's reading stands in while the reader has not answered, and a spent one is skipped", () => {
-    const rotation = createCloudAccountRotation({ accounts: () => accounts, quotaOf: () => null, readingOf: (a) => (a === "unknown" ? { fiveHour: null, sevenDay: 100 } : { fiveHour: null, sevenDay: 20 }) });
+    const rotation = createCloudAccountRotation({ accounts: () => accounts, quotaOf: () => null, readingOf: (a) => (a.name === "unknown" ? { fiveHour: null, sevenDay: 100 } : { fiveHour: null, sevenDay: 20 }) });
     expect(rotation.order()).toEqual(["known"]);
   });
 });

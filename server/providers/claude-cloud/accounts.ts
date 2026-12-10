@@ -68,7 +68,7 @@ export function createCloudAccountRotation(deps: {
   /** Last known quota of an account (cached reader); null = unknown. */
   quotaOf?: (account: string) => AccountQuota | null;
   /** Fallback while `quotaOf` has no answer yet (the first round): the sampler's last reading. */
-  readingOf?: (account: string) => AccountQuota | null;
+  readingOf?: (account: SwitcherAccount) => AccountQuota | null;
   now?: () => number;
 }): CloudAccountRotation {
   const now = deps.now ?? Date.now;
@@ -80,9 +80,9 @@ export function createCloudAccountRotation(deps: {
   };
   const spent = (q: AccountQuota | null | undefined) =>
     !!q && ((q.fiveHour ?? 0) >= ACCOUNT_QUOTA_THRESHOLD || (q.sevenDay ?? 0) >= ACCOUNT_QUOTA_THRESHOLD);
-  const quotaFor = (a: string): AccountQuota | null => deps.quotaOf?.(a) ?? deps.readingOf?.(a) ?? null;
-  const stateOf = (a: string): { state: CloudAccountRow["state"]; reason: string | null; until: number | null } => {
-    const b = activeBlock(a);
+  const quotaFor = (a: SwitcherAccount): AccountQuota | null => deps.quotaOf?.(a.name) ?? deps.readingOf?.(a) ?? null;
+  const stateOf = (a: SwitcherAccount): { state: CloudAccountRow["state"]; reason: string | null; until: number | null } => {
+    const b = activeBlock(a.name);
     if (b) return { state: b.kind, reason: b.why, until: b.until };
     const q = quotaFor(a);
     if (spent(q)) return { state: "quota", reason: `quota at ${Math.max(q!.fiveHour ?? 0, q!.sevenDay ?? 0)}%`, until: q!.resetsAtMs ?? null };
@@ -91,16 +91,16 @@ export function createCloudAccountRotation(deps: {
   return {
     // An account with a known quota under the threshold goes before one nobody has measured yet.
     order: () => {
-      const ok = deps.accounts().filter((a) => stateOf(a.name).state === "ok").map((a) => a.name);
-      const known = (a: string) => { const q = quotaFor(a); return !!q && (q.fiveHour != null || q.sevenDay != null); };
-      return [...ok.filter(known), ...ok.filter((a) => !known(a))];
+      const ok = deps.accounts().filter((a) => stateOf(a).state === "ok");
+      const known = (a: SwitcherAccount) => { const q = quotaFor(a); return !!q && (q.fiveHour != null || q.sevenDay != null); };
+      return [...ok.filter(known), ...ok.filter((a) => !known(a))].map((a) => a.name);
     },
     block(account, kind, why, untilMs) {
       blocks.set(account, { kind, why: why.slice(0, 160), until: untilMs && untilMs > now() ? untilMs : now() + ACCOUNT_BLOCK_MS[kind] });
     },
     rows: (liveOf) => deps.accounts().map((a) => {
-      const q = quotaFor(a.name);
-      return { account: a.name, label: a.label, priority: a.priority, liveSessions: liveOf(a.name), fiveHour: q?.fiveHour ?? null, sevenDay: q?.sevenDay ?? null, ...stateOf(a.name) };
+      const q = quotaFor(a);
+      return { account: a.name, label: a.label, priority: a.priority, liveSessions: liveOf(a.name), fiveHour: q?.fiveHour ?? null, sevenDay: q?.sevenDay ?? null, ...stateOf(a) };
     }),
   };
 }
