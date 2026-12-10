@@ -4274,6 +4274,7 @@ const IT: Dict = {
   'projectQuota.chatRow': '{title}: {day} in 24 ore, {week} in 7 giorni',
   'projectPause.title.limit': 'Progetto in pausa: limite raggiunto',
   'projectPause.title.hold': 'Progetto in pausa fino a domani',
+  'projectPause.detail.limitPoints': "Hai usato {spent} punti su {limit} ({share}% dei {quota} punti spendibili oggi, il {used}% della parte del progetto). Nessun nuovo turno parte finché non scegli.",
   'projectPause.detail.limit': "Hai usato il {used}% della parte di oggi per questo progetto. Nessun nuovo turno parte finché non scegli.",
   'projectPause.detail.hold': 'Fermo fino a mezzanotte, a prescindere dai punti.',
   'projectPause.when.hold': 'Riparte da solo a mezzanotte, o subito con Continua.',

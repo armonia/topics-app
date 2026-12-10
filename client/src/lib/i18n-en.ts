@@ -3929,6 +3929,7 @@ const EN = {
   'projectQuota.chatRow': '{title}: {day} in 24 hours, {week} in 7 days',
   'projectPause.title.limit': 'Project paused: limit reached',
   'projectPause.title.hold': 'Project paused until tomorrow',
+  'projectPause.detail.limitPoints': "You used {spent} points of {limit} ({share}% of the {quota} points spendable today, {used}% of this project's share). No new turns start until you choose.",
   'projectPause.detail.limit': "You used {used}% of the share of today's quota for this project. No new turns start until you choose.",
   'projectPause.extend': 'Extend',
   'projectPause.extend.pick': "New share of today's quota:",

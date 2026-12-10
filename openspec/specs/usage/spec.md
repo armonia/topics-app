@@ -1031,3 +1031,11 @@ While the usage hub's budgets file carries a `risparmio` switch not yet expired,
 - **WHEN** a wake, a scheduled job, a channel message or an agent writes to it, or the phase has ended, or the project is a work one, or the budgets file is broken
 - **THEN** the message SHALL start its turn as usual
 
+### Requirement: USAGE-35 — The day's quota counts only accounts read in the last 24 hours
+
+The day's quota SHALL sum only the accounts whose latest 7-day reading is at most 24 hours old; an account read earlier SHALL contribute nothing, and when every account is older the quota SHALL be unknown (percentage limits fail open). The pause strip and the pause push SHALL state the points spent, the limit in points and the day's quota, besides the percentage.
+
+#### Scenario: A ghost account does not inflate the limit
+- **GIVEN** one account read 23 days ago and one read a second ago
+- **WHEN** the day's quota is computed
+- **THEN** only the account read a second ago SHALL contribute

@@ -33,6 +33,12 @@ export function ProjectPauseStrip({ projectPath, surface }: { projectPath?: stri
     if (!ok) setFailed(true); else setChoosing(false);
   };
   const usedShare = pause.limit ? Math.round(((pause.points24h ?? 0) / pause.limit) * 100) : 0;
+  const fmt = (n: number | null) => (n === null ? '?' : (Math.round(n * 10) / 10).toLocaleString());
+  const inPoints = pause.measureUnit === 'points';
+  const quotaShare = pause.dayQuotaPoints && pause.limit ? Math.round((pause.limit / pause.dayQuotaPoints) * 100) : null;
+  const detailKey = inPoints && pause.points24h !== null && pause.limit !== null && pause.dayQuotaPoints !== null && quotaShare !== null
+    ? 'projectPause.detail.limitPoints'
+    : 'projectPause.detail.limit';
   const held = pause.reason === 'hold-until-tomorrow';
   // Three tiers, read top to bottom: what happened (title), why and what it
   // means (detail), when it starts again on its own; then the choices, each a
@@ -52,7 +58,7 @@ export function ProjectPauseStrip({ projectPath, surface }: { projectPath?: stri
             {tr(held ? 'projectPause.title.hold' : 'projectPause.title.limit')}
           </div>
           <div className="text-mini text-app-text-secondary">
-            {failed ? tr('projectPause.failed') : tr(held ? 'projectPause.detail.hold' : 'projectPause.detail.limit', { used: usedShare })}
+            {failed ? tr('projectPause.failed') : tr(held ? 'projectPause.detail.hold' : detailKey, { used: usedShare, spent: fmt(pause.points24h), limit: fmt(pause.limit), quota: fmt(pause.dayQuotaPoints), share: quotaShare ?? 0 })}
           </div>
           <div data-testid="project-pause-when" className="text-mini text-app-text-secondary">
             {tr(held ? 'projectPause.when.hold' : 'projectPause.when.limit')}

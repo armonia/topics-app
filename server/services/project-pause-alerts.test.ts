@@ -83,6 +83,12 @@ describe("pauseAlertText", () => {
     expect(text).toContain("10");
     expect(text).toContain("http://x/p");
   });
+  test("shows the day's quota the limit is a share of", () => {
+    const text = pauseAlertText({ projectName: "p", points24h: 1.4, limit: 1.2, dayQuotaPoints: 12, link: "http://x/p" });
+    expect(text).toContain("1.4 punti");
+    expect(text).toContain("1.2 punti");
+    expect(text).toContain("quota di oggi: 12.0 punti");
+  });
 });
 
 describe("the two confirmations (named by the acceptance bar; see project-pause.test.ts for the full unit coverage)", () => {

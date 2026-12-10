@@ -88,6 +88,8 @@ export interface AlertTextInput {
   /** What `points24h` and `limit` are measured in: points, or cents for a currency unit. */
   unit?: "points" | "currency";
   link: string;
+  /** The day's quota in points the limit is a share of; shown next to the limit when known. */
+  dayQuotaPoints?: number | null;
   /** The two heaviest chats or cards, with their model. */
   topChats?: TopChatEntry[];
 }
@@ -109,6 +111,7 @@ export function measureText(n: number | null, unit: "points" | "currency" = "poi
 /** The one line the owner's channel gets, once per pause. */
 export function pauseAlertText(i: AlertTextInput): string {
   const heavy = topChatsSummary(i.topChats);
+  const quota = i.dayQuotaPoints != null && (i.unit ?? "points") === "points" ? ` (quota di oggi: ${measureText(i.dayQuotaPoints)})` : ""; // allow-italian: outbound message text, product default language
   const weigh = heavy ? ` Pesano di più: ${heavy}.` : ""; // allow-italian: outbound message text, product default language
-  return `${i.projectName}: in pausa, ${measureText(i.points24h, i.unit)} sul limite di ${measureText(i.limit, i.unit)} nelle 24 ore.${weigh} Continua, Allunga o Pausa fino a domani: ${i.link}`; // allow-italian: outbound message text, product default language
+  return `${i.projectName}: in pausa, ${measureText(i.points24h, i.unit)} sul limite di ${measureText(i.limit, i.unit)}${quota} nelle 24 ore.${weigh} Continua, Allunga o Pausa fino a domani: ${i.link}`; // allow-italian: outbound message text, product default language
 }
