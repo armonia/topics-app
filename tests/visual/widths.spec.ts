@@ -28,6 +28,7 @@ const WIDTHS = [375, 390, 402] as const;
 const SHAPES: [string, ScreenShape][] = [["round", IPHONE], ["square", SQUARE]];
 const DOORS = ["mobile-chrome-board", "mobile-chrome-waiting", "mobile-chrome-search", "mobile-chrome-profile"] as const;
 const FORMS = ["plan", "nodes", "providers", "tools", "calendar"] as const;
+const FORM_ID = { plan: "topics-menu-plan", nodes: "devices-machines", providers: "", tools: "home-panel-tools", calendar: "home-panel-calendar" };
 
 let ids: string[] = [];
 
@@ -82,8 +83,16 @@ for (const width of WIDTHS) {
           const opened = form === "plan" || form === "nodes" ? await openUserMenuLevel(page, form) : await openHomePanel(page, form);
           // «Provider e chiavi» hands back its levels: the sheet is the panel around them.
           const sheet = form === "providers" ? page.getByTestId("home-panel-providers") : opened;
-          // The sheet slides up: measure it where it stops, not on the way.
-          await expect.poll(() => sheet.evaluate((e) => getComputedStyle(e).transform), { timeout: 5_000 }).toMatch(/^(none|matrix\(1, 0, 0, 1, 0, 0\))$/);
+          await expect(form === "providers" ? page.getByTestId("providers-level") : sheet.getByTestId(`${FORM_ID[form]}-form`)).toBeVisible();
+          // The sheet slides up and sizes itself to its content: measure it
+          // once its top edge reads the same twice, 250 ms apart.
+          let last = NaN;
+          await expect.poll(async () => {
+            const top = await sheet.evaluate((e) => Math.round(e.getBoundingClientRect().top));
+            const same = top === last;
+            last = top;
+            return same;
+          }, { intervals: [250] }).toBe(true);
           if (form === "plan" || form === "nodes") await expect(sheet.getByRole("textbox").first()).toBeVisible();
           // As wide as the screen, inside it.
           const box = await sheet.evaluate((e) => {
