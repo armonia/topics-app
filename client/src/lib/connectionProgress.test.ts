@@ -11,10 +11,17 @@ describe('connectionProgress: the phases a connection goes through', () => {
 
   it('first boot reads as connecting with its own clock, a healthy boot shows nothing', () => {
     connectionProgress.attempting(0);
+    expect(view(500), 'a first dial still in flight says nothing yet').toBeNull();
     expect(view(4_000)).toMatchObject({ phase: 'connecting', attempt: 0, sinceS: 4 });
     connectionProgress.opened(10);
     connectionProgress.welcomed('2.4.0');
     expect(view(20), 'no resync flashed on a boot').toBeNull();
+  });
+
+  it('a first dial that fails is named at once, inside the quiet window', () => {
+    connectionProgress.attempting(0);
+    connectionProgress.lost(200, 1_000);
+    expect(view(300)).toMatchObject({ phase: 'connecting', retryInS: 1 });
   });
 
   it('a loss: reconnecting, retries counted from the first loss, offline, resync, back', () => {
