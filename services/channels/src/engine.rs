@@ -1260,7 +1260,6 @@ async fn topics(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, carry: Option<String
     };
     let (icon, color) = if conv == OWNER_CONV { ("MessageSquare", "#5865f2") } else { chat_look(t.key, t.channel) };
     let sender = sender_json(t);
-    let recall = recall_json(t);
     let follow_since = t.meta.follow_topics;
     tokio::task::spawn_blocking(move || {
         let agent = http(30);
@@ -1333,7 +1332,7 @@ async fn topics(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, carry: Option<String
             // A turn that follows the Topics own resume never posts: it polls the chat.
             let r = match follow_since {
                 Some(since) => follow_resume(&cfg, &c, since, id),
-                None => chat_turn(&cfg, &c, &text, id, &seed, sender.clone(), recall.clone()),
+                None => chat_turn(&cfg, &c, &text, id, &seed, sender.clone(), None),
             };
             live_end(&c.id);
             return r.map_err(|e| {
@@ -1416,7 +1415,8 @@ fn sender_json(t: &Turn) -> Option<Value> {
     (!m.sender_id.is_empty()).then(|| json!({"channel": t.channel, "id": m.sender_id, "name": m.sender_name, "owner": m.owner}))
 }
 
-/// Il posto da cui è arrivato il messaggio, perché Topics ci riporti la risposta (`recall` di POST /api/chat); niente per
+/// Il posto da cui è arrivato il messaggio, perché Topics ci riporti la risposta (`recall` di POST /api/chat). Solo per gli
+/// steer: un turno normale la risposta la consegna già il motore stesso, un recall lo farebbe arrivare due volte. Niente per
 /// cron e sistema (mittente vuoto), che non hanno nessuno che aspetta.
 fn recall_json(t: &Turn) -> Option<Value> {
     if t.meta.sender_id.is_empty() {
@@ -3273,9 +3273,12 @@ mod sender_usage_tests {
     #[test]
     fn chat_body_with_and_without_sender() {
         let m = Meta { sender_id: "39@s.whatsapp.net".into(), sender_name: "Chiara".into(), ..Default::default() };
-        let b = chat_body("topic:S", "ciao", "k", false, sender_json(&turn(&m)), recall_json(&turn(&m)));
-        assert_eq!(b["recall"], json!({"platform": "whatsapp", "channel": "g"}));
+        // un turno normale non chiede il richiamo: la risposta la consegna già il motore (niente doppio invio)
+        let b = chat_body("topic:S", "ciao", "k", false, sender_json(&turn(&m)), None);
+        assert!(b.get("recall").is_none());
         assert!(b.get("deliverWhenIdle").is_none());
+        let s = chat_body("topic:S", "ciao", "k", true, None, recall_json(&turn(&m)));
+        assert_eq!(s["recall"], json!({"platform": "whatsapp", "channel": "g"}));
         assert_eq!(b["sender"], json!({"channel": "whatsapp", "id": "39@s.whatsapp.net", "name": "Chiara", "owner": false}));
         assert!(b.get("steer").is_none());
         // cron e sistema: niente mittente, niente `sender`
