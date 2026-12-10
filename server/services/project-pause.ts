@@ -199,6 +199,10 @@ export interface ProjectPauseInfo extends ProjectPauseState {
   measureUnit: "points" | "currency";
   limit: number | null;
   points24h: number | null;
+  /** The day's quota in points the percentage limit is a share of; `null` = unknown. */
+  dayQuotaPoints: number | null;
+  /** How many Claude accounts that quota is made of; `null` = unknown. */
+  dayQuotaAccounts: number | null;
 }
 
 /** The one read every gate (dispatcher, `spawn_agent`, goal nudge) and every UI surface shares. Fail open on any error. */
@@ -208,8 +212,8 @@ export function projectPauseInfo(db: Database, projectId: string, points24h: num
     const ctx = limitContext(db, nowMs);
     const stored = row ? storedLimit(row.limit24hPct, row.limitNone ? 1 : 0) : undefined;
     const unit = stored === undefined ? ctx.defaults.unit : unitOfRow(row?.limitUnit, ctx);
-    return { projectId, measureUnit: unit === "currency" ? "currency" : "points", limit: effectiveLimit(row, ctx), points24h, ...pauseState(row, points24h, nowMs, ctx) };
+    return { projectId, measureUnit: unit === "currency" ? "currency" : "points", limit: effectiveLimit(row, ctx), points24h, dayQuotaPoints: ctx.dayQuotaPoints, dayQuotaAccounts: ctx.dayQuotaAccounts ?? null, ...pauseState(row, points24h, nowMs, ctx) };
   } catch {
-    return { projectId, measureUnit: "points", limit: null, points24h: null, paused: false, reason: null };
+    return { projectId, measureUnit: "points", limit: null, points24h: null, dayQuotaPoints: null, dayQuotaAccounts: null, paused: false, reason: null };
   }
 }
