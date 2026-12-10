@@ -43,18 +43,23 @@ test("10 commands waiting on a lingering peer for 10 s launch at most 10 ps", as
     live.push(proc);
     return proc;
   });
-  // One refresh per second: a 10 s window holds 10, plus a refresh or two of slack for second-granularity clocks and a loaded runner. The per-command polling it replaced launched 100.
+  // One refresh per second. The first `ps` is the startup scan; the bar counts what follows over a 10 s window: at most one per second, not one per command per second (100).
+  const countCalls = () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean).length : 0);
+  while (countCalls() === 0) await Bun.sleep(20);
   const started = Date.now();
   await Bun.sleep(10_000);
   const elapsedSec = (Date.now() - started) / 1000;
-  const calls = existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean).length : 0;
-  expect(calls).toBeLessThanOrEqual(Math.ceil(elapsedSec) + 2);
+  const calls = countCalls() - 1;
+  expect(calls).toBeLessThanOrEqual(Math.max(10, Math.ceil(elapsedSec)));
   expect(calls).toBeLessThan(procs.length * 5);
   expect(procs.every((p) => p.exitCode === null)).toBe(true);
 }, 20_000);
 
 test("a command that ends with no peers is seen to end within 1 second", async () => {
   const { bin } = shimPs();
+  // An existing private TMPDIR: a missing one makes the wrapper fall back to the real /tmp and leave its snapshot there.
+  const tmp2 = join(dir, "tmp2");
+  mkdirSync(tmp2);
   const exitPath = join(dir, "quick.exit");
   const argv = commandArgv("exit 3", exitPath, join(dir, "quick.stop"));
   if (!argv) throw new Error("POSIX command shell is unavailable");
@@ -63,7 +68,7 @@ test("a command that ends with no peers is seen to end within 1 second", async (
   await Bun.spawn(["sh", "-c", "exit 3"], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exited;
   const baseline = Date.now() - baseStart;
   const started = Date.now();
-  const proc = Bun.spawn(argv, { stdin: "ignore", stdout: "ignore", stderr: "ignore", detached: true, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: join(dir, "tmp2") } });
+  const proc = Bun.spawn(argv, { stdin: "ignore", stdout: "ignore", stderr: "ignore", detached: true, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: tmp2 } });
   live.push(proc);
   await proc.exited;
   expect(Date.now() - started).toBeLessThan(1000 + baseline * 3);
