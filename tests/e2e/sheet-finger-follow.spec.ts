@@ -59,8 +59,10 @@ async function apriApp(page: Page): Promise<void> {
 /** Apre il foglio e aspetta che sia FERMO: l'animazione d'ingresso dura 300ms,
  *  e un campione preso dentro quella finestra parla di lei, non del gesto. */
 async function openSheet(page: Page): Promise<number> {
-  if (!(await page.locator(TRIGGER).isVisible())) await openPhoneHomeTools(page);
-  await page.tap(TRIGGER);
+  // The trigger sits at the head of the Profile pane on the phone (MOBILE-CHROME-07).
+  const isPhone = (page.viewportSize()?.width ?? 1440) < 768;
+  if (isPhone) await (await openPhoneHomeTools(page)).getByTestId("sidebar-topics-menu").tap();
+  else await page.tap(TRIGGER);
   const foglio = page.locator(FOGLIO);
   await expect(foglio).toBeVisible({ timeout: 5_000 });
   let fermo = -1;
