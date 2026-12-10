@@ -53,7 +53,7 @@ export async function run(d: Deps): Promise<{ exitCode: number; actions: Action[
     if (!res.ok && res.status !== 404 && res.status !== 422) throw new Error(`${init.method ?? "GET"} ${path}: ${res.status} ${await res.text()}`);
     return res.status === 204 || res.status === 404 ? null : res.json();
   };
-  const graphql = async (query: string, variables: Record<string, unknown>) => {
+  const queryGithub = async (query: string, variables: Record<string, unknown>) => {
     const j = await api("/graphql", { method: "POST", body: JSON.stringify({ query, variables }) });
     if (j?.errors?.length) throw new Error(`graphql: ${JSON.stringify(j.errors)}`);
     return j.data;
@@ -61,7 +61,7 @@ export async function run(d: Deps): Promise<{ exitCode: number; actions: Action[
 
   const raw: RawPr[] = [];
   for (let after: string | null = null; ; ) {
-    const data = await gql(PR_PAGE, { owner, name, after, ctx: d.cfg.statusContext });
+    const data = await queryGithub(PR_PAGE, { owner, name, after, ctx: d.cfg.statusContext });
     const page = data.repository.pullRequests;
     raw.push(...page.nodes);
     if (!page.pageInfo.hasNextPage) break;
@@ -88,7 +88,7 @@ export async function run(d: Deps): Promise<{ exitCode: number; actions: Action[
     const q = `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${wanted
       .map((w, i) => `${blob(`h${i}`, `${w.head}:${w.path}`)} ${blob(`b${i}`, `${w.base}:${w.path}`)}`)
       .join(" ")}}}`;
-    const repo = (await gql(q, { owner, name })).repository;
+    const repo = (await queryGithub(q, { owner, name })).repository;
     wanted.forEach((w, i) => {
       texts.set(`h${i}`, repo[`h${i}`]?.text ?? null);
       texts.set(`b${i}`, repo[`b${i}`]?.text ?? null);
