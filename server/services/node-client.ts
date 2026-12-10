@@ -220,6 +220,8 @@ export interface NodeRunReport {
    * would read «the node delivered no branch» over a session that failed.
    */
   reason?: string | null;
+  /** The Claude cloud only: the login that launched this session (a weekly limit belongs to it). */
+  account?: string | null;
   /**
    * The run's card was ARCHIVED on the node (its board DELETE archives the subtree and
    * leaves the status alone, so an archived run still reports `in_progress`). Without this

@@ -12,6 +12,8 @@ export interface PauseAnnounceDeps {
   baseUrl: string;
   nameOf: (projectId: string) => string;
   limitOf: (projectId: string, points24h: number | null) => number | null;
+  /** The day's quota in points, when known. */
+  dayQuotaOf?: () => number | null;
   /** The unit the limit is in (omitted = points). */
   unitOf?: (projectId: string) => "points" | "currency";
   /** The chats or cards weighing most on the project, heaviest first. */
@@ -29,14 +31,15 @@ export function announcePauseOpened(d: PauseAnnounceDeps, projectId: string, poi
   try { ranked = d.topChats(projectId).slice(0, 2); } catch { /* the words come out without the ranking */ }
   const unit = d.unitOf?.(projectId) ?? "points";
   const heavy = topChatsSummary(ranked);
+  const dayQuota = d.dayQuotaOf?.() ?? null;
   const attempt = (f: () => void): void => { try { f(); } catch (err) { console.warn("[project-pause] announce part failed:", (err as Error).message); } };
   attempt(() => d.recordNotice({
     key: `project-pause:${projectId}`,
     cycle: String(Date.now()),
     title: `${name}: paused at its daily limit`,
-    body: `${measureText(points24h, unit)} in 24 hours, limit ${measureText(limit, unit)}.${heavy ? ` Heaviest: ${heavy}.` : ""} Continue, extend or pause until tomorrow from the project.`,
+    body: `${measureText(points24h, unit)} in 24 hours, limit ${measureText(limit, unit)}${dayQuota === null || unit !== "points" ? "" : ` (today's quota ${measureText(dayQuota)})`}.${heavy ? ` Heaviest: ${heavy}.` : ""} Continue, extend or pause until tomorrow from the project.`,
   }));
-  const text = pauseAlertText({ projectName: name, points24h, limit, unit, link, topChats: ranked });
+  const text = pauseAlertText({ projectName: name, points24h, limit, unit, link, dayQuotaPoints: dayQuota, topChats: ranked });
   attempt(() => d.sendAlert(text));
   attempt(() => {
     const { actions, requests } = projectPauseActionBundle(projectId);
