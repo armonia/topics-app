@@ -1,3 +1,9 @@
+/**
+ * The overlap guard between open PRs and the requirement-id collision check.
+ *
+ * @covers QG-PR-OVERLAP-01
+ * @covers QG-REQ-IDS-01
+ */
 import { describe, expect, test } from "bun:test";
 import { addedReqIds, findOverlaps, renderComment, reqIdCollisions } from "./pr-overlap-lib";
 
