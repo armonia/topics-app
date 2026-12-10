@@ -4,15 +4,20 @@
 #
 #   release.sh build <rev>     materialise <rev> in $RELEASES/<sha>, install, build the client,
 #                              pass the reload gate and a boot smoke, mark it ready
-#   release.sh switch <sha>    point `current` at a ready release (atomic rename), restart the
-#                              server and wait until healthz says <sha>; on failure the link goes
-#                              back and the server restarts on the previous release
-#   release.sh deploy <rev>    build + switch
+#   release.sh switch <sha>    point `current` at a ready release (atomic rename) and ask the
+#                              server to restart when idle. Prints `live <sha>` when the server is
+#                              on it within RELEASE_BOOT_S, `pending <sha>` when the restart is
+#                              still waiting for the agents: both exit 0, `current` stays on <sha>.
+#                              The health check runs on the real restart (release-boot-check.sh,
+#                              started by start-prod.sh): a release that does not answer healthz
+#                              there goes back to the previous one.
+#   release.sh deploy <rev>    build + switch + prune
 #   release.sh rollback        switch to `previous`
-#   release.sh prune [N]       keep current, previous and the newest N ready releases (default 5)
+#   release.sh prune [N]       keep current, previous, every release a live process runs from,
+#                              and the newest N other ready releases (default 2)
 #   release.sh status          current, previous and the ready releases
 #   release.sh adopt [rev]     first switch of production to release mode (default origin/main)
-#   release.sh leave           back to running the checkout
+#   release.sh leave           back to running the checkout (its public/ is refreshed first)
 #
 # Why (10/12): production ran from the live git checkout that agents and scripts also touch.
 # A branch moved by a native turn, an unignored cache, a stray file: four refused releases in
@@ -26,7 +31,8 @@
 # the root explicitly (start-prod.sh). Deleting a release deletes code only.
 #
 # Exit: 0 ok · 2 usage/unknown rev · 3 build failed (`current` untouched) · 4 not ready
-#       · 9 switch failed and rolled back · 10 rollback failed too (server state unknown)
+#       · 9 the server came back on another release (the boot check rolled the new one back)
+# A restart that is still waiting for the agents is NOT a failure: exit 0, `pending`.
 # The whole body is one { ... } block: bash parses it before running, so replacing this file
 # while a deploy runs cannot shift the bytes it still has to read (see topics-pr-in-produzione).
 {
@@ -182,9 +188,10 @@ hz() { curl -sk -m10 -H "Authorization: Bearer $(tok)" "$URL/__daemon/healthz" 2
 
 # Ask the running server to restart (it waits for what it cannot re-adopt), then wait for a
 # new process that booted on <sha>.
+RESTART_OLD=""
 restart_on() { # restart_on <sha>
   local sha=$1 old resp t0 np nc
-  old=$(hz pid)
+  old=$(hz pid); RESTART_OLD=$old
   t0=$SECONDS
   if [ -n "$old" ]; then
     for _ in 1 2 3 4 5 6; do
@@ -215,13 +222,21 @@ cmd_switch() {
   fi
   say "current -> ${sha:0:10} (era ${cur:0:10})"
   [ "${RELEASE_NO_RESTART:-0}" = 1 ] && return 0
-  restart_on "$sha" && return 0
-  say "ATTENZIONE: il server non e' tornato su ${sha:0:10} in ${BOOT_S}s"
-  [ -n "$cur" ] && [ "$cur" != "$sha" ] || exit 9
-  point current "$cur"; point previous "$sha"
-  say "rimesso current -> ${cur:0:10}"
-  restart_on "$cur" && exit 9
-  die 10 "ATTENZIONE: nemmeno ${cur:0:10} risponde: guarda topics-server.log"
+  if restart_on "$sha"; then
+    echo "$sha" >"$RELEASES/.healthy.tmp" && mv -f "$RELEASES/.healthy.tmp" "$RELEASES/.healthy"
+    echo "live $sha"; return 0
+  fi
+  # No server on <sha> yet. A new process on another commit means the boot check already put
+  # the previous release back (it logged why): that is the only failure. Anything else (the
+  # old server still serving because agents are at work, or no server answering yet) is a
+  # restart still to come, and `current` stays on <sha>: rolling back here would throw away a
+  # good release only because the agents were busy (restart-when-idle waits up to 25 min).
+  local np nc; np=$(hz pid); nc=$(hz commit)
+  if [ -n "$np" ] && [ "$np" != "$RESTART_OLD" ] && [ -n "$nc" ] && [ "$nc" != "$sha" ]; then
+    die 9 "il server $np e' ripartito su ${nc:0:10}, non su ${sha:0:10}: il controllo al riavvio l'ha rimesso sulla release di prima (guarda $LOG)"
+  fi
+  say "IN ATTESA DI RIAVVIO: current su ${sha:0:10}, il server ${np:-?} gira ancora ${nc:0:10} e riparte su ${sha:0:10} appena gli agenti sono fermi (controllo di salute al riavvio)"
+  echo "pending $sha"
 }
 
 cmd_rollback() {
@@ -231,13 +246,20 @@ cmd_rollback() {
   cmd_switch "$prev"
 }
 
+# A release a live process runs from (a server, or the supervisor started from it): its path
+# is on the command line (start-prod.sh runs `bun run <release>/server.ts` and re-executes
+# itself from <release>/scripts/start-prod.sh).
+# (Captured first: with pipefail, grep -q closing the pipe early would fail the whole test.)
+in_use() { local p; p=$(ps -axww -o command= 2>/dev/null); /usr/bin/grep -qF "$RELEASES/$1/" <<<"$p"; }
+
 cmd_prune() {
-  local keep=${1:-${RELEASE_KEEP:-5}} cur prev n=0 s
+  local keep=${1:-${RELEASE_KEEP:-2}} cur prev n=0 s
   cur=$(link_target current); prev=$(link_target previous)
   # Newest ready first; unfinished folders older than an hour are leftovers of a killed build.
   for s in $(ls -1t "$RELEASES" 2>/dev/null); do
     [ -d "$RELEASES/$s" ] && [ ! -L "$RELEASES/$s" ] || continue
     [ "$s" = "$cur" ] || [ "$s" = "$prev" ] && continue
+    in_use "$s" && { say "tengo ${s:0:10}: un processo vivo gira da li'"; continue; }
     if ready "$s"; then
       n=$((n + 1)); [ "$n" -le "$keep" ] && continue
     elif [ -z "$(find "$RELEASES/$s" -maxdepth 0 -mmin +60 2>/dev/null)" ]; then
@@ -245,6 +267,7 @@ cmd_prune() {
     fi
     remove_release "$s" && say "tolta ${s:0:10}"
   done
+  return 0
 }
 
 # The first switch of a machine to release mode. The supervisor that is running parsed its
@@ -273,7 +296,32 @@ cmd_adopt() {
 
 # The way back to the checkout: the link goes away (kept as current.off) and the server
 # restarts; start-prod.sh then runs the checkout as before.
+# The checkout's public/ is what the server serves again after leave, and in release mode
+# nobody refreshed it (a land skips that rebuild, tasks-land.ts). So it gets the bundle of
+# the release that was running when the checkout is on that commit (new chunks added, the old
+# ones kept for open windows, index.html last), else a build from the checkout.
+refresh_checkout_public() {
+  local cur head f bun
+  cur=$(link_target current); head=$(git -C "$REPO" rev-parse HEAD 2>/dev/null)
+  if [ -n "$cur" ] && [ "$cur" = "$head" ] && [ -f "$RELEASES/$cur/public/index.html" ]; then
+    mkdir -p "$STATE/public"
+    cp -Rn "$RELEASES/$cur/public/." "$STATE/public/" 2>/dev/null
+    for f in "$RELEASES/$cur/public"/*; do
+      [ -f "$f" ] && [ "$(basename "$f")" != index.html ] && cp -f "$f" "$STATE/public/"
+    done
+    cp -f "$RELEASES/$cur/public/index.html" "$STATE/public/index.html.tmp" && mv -f "$STATE/public/index.html.tmp" "$STATE/public/index.html" \
+      || return 1
+    chmod -R u+w "$STATE/public" 2>/dev/null
+    say "public/ del checkout dal bundle di ${cur:0:10}"
+    return 0
+  fi
+  bun=$("$REPO/scripts/pinned-bun.sh" 2>/dev/null || command -v bun)
+  say "public/ del checkout ricostruito da ${head:0:10} (la release ${cur:0:10} e' un altro commit)"
+  ( cd "$REPO/client" && "$bun" install --frozen-lockfile && "$bun" run build ) >>"$LOG" 2>&1
+}
+
 cmd_leave() {
+  refresh_checkout_public || die 3 "public/ del checkout non aggiornato: resto in modalita' release (guarda $LOG)"
   [ -L "$RELEASES/current" ] && { mv -fh "$RELEASES/current" "$RELEASES/current.off" 2>/dev/null || mv -fT "$RELEASES/current" "$RELEASES/current.off"; }
   say "modalita' release spenta (current.off): il server riparte dal checkout"
   local old; old=$(hz pid)
@@ -284,7 +332,7 @@ cmd_leave() {
     [ -n "$np" ] && [ "$np" != "$old" ] && { say "server $old -> $np dal checkout in $((SECONDS - t0))s"; return 0; }
     sleep 1
   done
-  die 9 "il server non e' ripartito in ${BOOT_S}s: guarda topics-server.log"
+  say "IN ATTESA DI RIAVVIO: il server riparte dal checkout appena gli agenti sono fermi"
 }
 
 cmd_status() {
@@ -315,13 +363,13 @@ case "${1:-}" in
 esac
 case "${1:-}" in
   build) cmd_build "${2:-}";;
-  switch) cmd_switch "${2:-}";;
-  deploy) sha=$(cmd_build "${2:-}") || exit $?; cmd_switch "$sha";;
+  switch) cmd_switch "${2:-}" && cmd_prune;;
+  deploy) sha=$(cmd_build "${2:-}") || exit $?; cmd_switch "$sha" && cmd_prune;;
   rollback) cmd_rollback;;
   prune) cmd_prune "${2:-}";;
   status) cmd_status;;
   adopt) cmd_adopt "${2:-}";;
   leave) cmd_leave;;
-  *) sed -n '2,17p' "$0"; exit 2;;
+  *) sed -n '2,20p' "$0"; exit 2;;
 esac
 }; exit
