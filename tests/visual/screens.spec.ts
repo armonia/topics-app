@@ -23,7 +23,6 @@ import { createTopic, deleteTopic, resetPaneStore } from "../e2e/helpers/api-fix
 import { seedMessage } from "../e2e/helpers/seed-messages";
 import { E2E_BASE } from "../e2e/helpers/test-server";
 import { hermetic } from "../e2e/fixtures/hermetic";
-import { waitForLayoutSettled } from "../e2e/helpers/layout";
 import { openHomePanel, openUserMenuLevel } from "../e2e/helpers/user-menu";
 import { IPHONE, expectSoundLayout, forceScreenShape } from "./invariants";
 
@@ -142,8 +141,16 @@ for (const form of FORMS) {
     await expect(form === "providers" ? page.getByTestId("providers-level") : sheet.getByTestId(`${FORM_ID[form]}-form`)).toBeVisible();
     // The two menu levels fill their form after a fetch: wait for its field.
     if (form === "plan" || form === "nodes") await expect(sheet.getByRole("textbox").first()).toBeVisible();
-    // The sheet sizes itself to its content as it lands: wait for it to stop.
-    await waitForLayoutSettled(page);
+    // The sheet sizes itself to its content as it lands: wait until its top
+    // edge reads the same twice, 250 ms apart (the body never settles: the
+    // sidebar keeps ticking, so the generic settle helper times out here).
+    let last = NaN;
+    await expect.poll(async () => {
+      const top = await sheet.evaluate((e) => Math.round(e.getBoundingClientRect().top));
+      const same = top === last;
+      last = top;
+      return same;
+    }, { intervals: [250] }).toBe(true);
     await settle(page);
     await shoot(page, `settings-${form}`);
   });
