@@ -115,6 +115,8 @@ JOB_MAX_DEFAULT = float(os.environ.get("CI_JOB_MAX_DEFAULT", "370"))
 PRIORITY = {k.strip(): int(v) for k, v in (x.split(":") for x in os.environ.get(
     "CI_PRIORITY", "ci-runner:2").split(",") if ":" in x)}
 PRIORITY_DEFAULT = int(os.environ.get("CI_PRIORITY_DEFAULT", "1"))
+# The runner label of a release's jobs (scripts/light-placement.sh RELEASE_POOL): such a queued job goes first.
+RELEASE_LABEL = os.environ.get("CI_RELEASE_LABEL", "permanent-release").lower()
 
 
 def tier_of(unit, table=None, default=None):
@@ -130,7 +132,7 @@ def job_limit_s(unit, table=None, default=None):
 
 
 def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP, rotate_s=ROTATE_S, extra=0, served=None,
-           starve_s=STARVE_S, granted=None, wanted=None, covered=None, tier=None):
+           starve_s=STARVE_S, granted=None, wanted=None, covered=None, tier=None, urgent=None):
     """runners: {unit: {"worker": bool, "stopped": bool, "pending": bool, "hold": bool}} (solo i non esenti con un Listener;
     pending e hold facoltativi).
     extra: suite Playwright lanciate a mano sul server con systemd-run (agenti): non sono job di un runner e
@@ -151,9 +153,15 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
     TIER (10/12): `tier(unit)` -> int, lower first. Wanted runners are served by tier, then job age; a covered awake idle
     runner (its own repo has the next job queued) gives its place up to a wanted runner of a better tier, never the
     other way round. A Worker is never touched: a better tier only gets the next place that frees. None = one tier.
+    RELEASE (10/12): `urgent` = units a queued job labelled RELEASE_LABEL waits for (a PR being shipped, see
+    scripts/light-placement.sh). They rank before every tier, so they beat the rotation, starvation and other repos for
+    the next free place, and an awake idle runner of another repo gives its place up to them. The caps still hold.
     Ritorna (da_fermare, da_riprendere). Pura a parte `granted`: niente I/O, provata da --selftest."""
     granted = granted if granted is not None else set()
     tier = tier or (lambda u: 0)
+    if urgent:
+        base, urgent = tier, set(urgent)
+        tier = lambda u: -1 if u in urgent else base(u)
     # JOB IN MANO: un Listener fermo che ha un Worker, o che ha dati non letti (r["pending"]: il job gli e' arrivato mentre lo si
     # fermava), va ripreso subito e senza guardare i posti: il job e' gia' assegnato da GitHub e fermo il Listener lo perde.
     # Un Listener sveglio con dati in arrivo o riletto da poco (pending) o appena ripreso (hold) non si ferma in questo giro.
@@ -460,12 +468,13 @@ def runner_repos(rs, org=GH_ORG):
 
 
 def queue_wants(watch, rs, gov, now, worker_since, seen=None, ignored=None, stale_s=QUEUE_STALE_S,
-                giveup_s=QUEUE_GIVEUP_S, ignore_s=QUEUE_IGNORE_S, ident=None):
+                giveup_s=QUEUE_GIVEUP_S, ignore_s=QUEUE_IGNORE_S, ident=None, urgent=None):
     """(wanted, covered, n_jobs) from the watcher's last view, or (None, None, None) when there is no fresh one.
     GIVE UP (07/12 21:09): a job queued 3 h that GitHub never handed to the awake runner it seemed to fit (its labels were
     not really all there) made the governor wake that runner and pause another every few seconds. A job an awake runner
     has been waiting for since more than giveup_s is ignored for ignore_s: GitHub would have given it over in ~20 s.
-    `seen` {job id: since when an awake runner waits for it} and `ignored` {job id: until when} live in the caller."""
+    `seen` {job id: since when an awake runner waits for it} and `ignored` {job id: until when} live in the caller.
+    `urgent` (set, filled here when given): the units matched to a job carrying RELEASE_LABEL, for decide()."""
     if watch is None:
         return None, None, None
     snap, labels = watch.view()
@@ -482,6 +491,10 @@ def queue_wants(watch, rs, gov, now, worker_since, seen=None, ignored=None, stal
     absorbed = [u for u, t in worker_since.items() if t >= snap[0]]
     by_unit = {}
     wanted, covered = match_queue(jobs, live, ident, absorbed, by_unit)
+    if urgent is not None:
+        urgent.clear()
+        rel = {j[3] for j in jobs if len(j) > 3 and RELEASE_LABEL in j[1]}
+        urgent.update(u for u, jid in by_unit.items() if jid in rel and u in gov)
     waited = {by_unit[u] for u in covered if by_unit.get(u) is not None}
     for jid in list(seen):
         if jid not in waited:
@@ -831,6 +844,19 @@ def selftest():
     st, co = decide({"a": P(1, 0), "zen": P(0, 0), "t5": P(0, 1)}, 5, N, {"zen": N - 30}, served={}, wanted=["t5"],
                     covered={"zen"}, max_jobs=2, load_cap=16, tier={"zen": 0, "t5": 2}.get)
     assert st == [] and co == [], (st, co)
+    # RELEASE (10/12 15:45, PR #2819): cap 5 full of other repos' awake runners, a zenocms runner starving, the release
+    # runner paused with a release job queued: the release takes the next place, before rotation, starvation and tiers.
+    rs = {"z1": P(1, 0), "z2": P(1, 0), "q1": P(1, 0), "q2": P(1, 0), "zi": P(0, 0), "rel": P(0, 1), "zs": P(0, 1)}
+    Tr = {"rel": 2, "zs": 0, "zi": 0}.get
+    st, co = decide(rs, 8, N, {"zi": N - 30}, served={"zs": N - 5000}, wanted=["zs", "rel"], covered={"zi"},
+                    max_jobs=5, load_cap=16, tier=lambda u: Tr(u, 1))
+    assert "rel" not in co, (st, co)                   # without the priority the release waits behind the client tier
+    st, co = decide(rs, 8, N, {"zi": N - 30}, served={"zs": N - 5000}, wanted=["zs", "rel"], covered={"zi"},
+                    max_jobs=5, load_cap=16, tier=lambda u: Tr(u, 1), urgent={"rel"})
+    assert st == ["zi"] and co == ["rel"], (st, co)    # first in, cap still 5
+    # the load cap still holds: over it, no new place even for a release
+    st, co = decide(rs, 30, N, {"zi": N - 30}, served={}, wanted=["rel"], covered=set(), max_jobs=5, load_cap=16, urgent={"rel"})
+    assert co == [], (st, co)
     print("selftest ok")
 
 
@@ -1100,9 +1126,10 @@ def main():
                 worker_since.setdefault(u, now)
             else:
                 worker_since.pop(u, None)
-        wanted, covered, queued = queue_wants(watch, rs, gov, now, worker_since, q_seen, q_ignored)
+        urgent = set()
+        wanted, covered, queued = queue_wants(watch, rs, gov, now, worker_since, q_seen, q_ignored, urgent=urgent)
         stop, cont = decide(gov, load1, now, last_awake, extra=extra, served=served, granted=granted, wanted=wanted, covered=covered,
-                             tier=tier_of)
+                             tier=tier_of, urgent=urgent)
         for u in stop:
             fresh = scan().get(u)                   # ultimo sguardo prima di congelare: il job puo' essere arrivato adesso
             if fresh and (fresh["worker"] or pending_data(fresh["listener"]) or recent_log(fresh["listener"])):
