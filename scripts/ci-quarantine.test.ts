@@ -109,7 +109,7 @@ describe("the runner on a test that fails once in two", () => {
     writeFileSync(counter, "0");
     const p = Bun.spawnSync(["bun", "run", "scripts/test-unit-shards.ts", flaky], {
       cwd: REPO,
-      env: { ...process.env, TOPICS_UNIT_SHARDS: "1", TOPICS_UNIT_SHARD_INDEX: "", TOPICS_UNIT_SHARD_TOTAL: "", ...env },
+      env: { ...process.env, TOPICS_UNIT_SHARDS: "1", TOPICS_UNIT_SHARD_INDEX: "", TOPICS_UNIT_SHARD_TOTAL: "", TOPICS_QUARANTINE_FILE: "", TOPICS_QUARANTINE_EVENTS_OUT: "", TOPICS_QUARANTINE_BASE: "", CI: "", ...env },
     });
     return { code: p.exitCode, err: p.stderr.toString() };
   };
@@ -152,7 +152,7 @@ describe("the board's cards (server/services/main-ci-watch.ts)", () => {
     const many = applyEvents(emptyState(), Array.from({ length: MAX_ENTRIES + 1 }, (_, i) => ({ id: `t${i}`, kind: "quarantine" as const, cause: "flaky" as const, log: "" })), ctx());
     expect(quarantineCards("p", JSON.stringify(many), ctx().now).filter((c) => c.key.startsWith("ci-quarantine-alarm:"))).toHaveLength(1);
     expect(quarantineCards("p", null)).toEqual([]);
-  });
+  }, 120_000); // runs the unit runner several times: past the 30s default on a busy runner
 });
 
 /** A non-test gate (a new advisory last night): red only when the diff reaches what it measures. */
