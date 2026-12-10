@@ -37,13 +37,16 @@
 # 20-job cap, the light pool had 6 queued on 2 runners, and node-0/node-1 sat online and IDLE
 # for 30+ minutes. The comparison above only knows two queues, so it sent everything to the
 # hosted one. Now, when the answer would be GitHub and its queue is not empty (the cap is
-# full: hosted jobs queue only then), a job goes to RELEASE_POOL if it has more idle online
-# runners than jobs already queued on it. Every node runner carries that label; the
-# governor (deploy/permanent-node/ci-governor.py) pauses the ones it does not want working,
-# and a paused Listener is offline here, so only places it left free are taken and the
-# clients' priority (#2896) holds. A booked e2e runner drops the label (hold_release in
-# scripts/ci-permanent-reserve.sh), so it never takes these jobs. No extra REST call: the
-# runner list is read once and the third count comes from the jobs already read.
+# full: hosted jobs queue only then), a job goes to OVERFLOW_POOL if it has more idle online
+# runners than jobs already queued on it. OVERFLOW_POOL (`permanent-overflow`) is carried only
+# by the governed shard runners 1..N (deploy/permanent-node/ci-runners.sh), never by node-0:
+# node-0 is exempt from the governor (CI_EXEMPT), outside its MAX_JOBS cap, and prepares every
+# run of main, so a light job there would sit in front of a prep job and escape #2896's client
+# priority. On 1..N the governor pauses the ones it does not want working, and a paused
+# Listener is offline here, so only places it left free are taken. A booked e2e runner drops
+# the label (hold_release in scripts/ci-permanent-reserve.sh), so it never takes these jobs.
+# No extra REST call: the runner list is read once and the third count comes from the jobs
+# already read.
 #
 # Needs GH_TOKEN and GITHUB_REPOSITORY. LIGHT_POOL overrides the pool label (tests only).
 set -uo pipefail
@@ -51,6 +54,7 @@ set -uo pipefail
 POOL=${LIGHT_POOL:-permanent-light}
 RELEASE_POOL=${RELEASE_POOL:-permanent-release}
 RELEASE_LABEL=${RELEASE_LABEL:-rilascio}
+OVERFLOW_POOL=${OVERFLOW_POOL:-permanent-overflow}
 HOSTED_SLOTS=${HOSTED_SLOTS:-20}
 MAX_RUNS=${MAX_RUNS:-40}
 
@@ -73,7 +77,7 @@ is_release() {  # true when PR_NUMBER carries RELEASE_LABEL
   gh_api GET "/issues/$PR_NUMBER/labels" 2>/dev/null | jq -e --arg l "$RELEASE_LABEL" 'any(.[]?; .name == $l)' >/dev/null 2>&1
 }
 
-queued_counts() {  # prints "<queued on POOL> <queued hosted> <queued on RELEASE_POOL>" over the active runs of the repo
+queued_counts() {  # prints "<queued on POOL> <queued hosted> <queued on OVERFLOW_POOL>" over the active runs of the repo
   local ids id
   ids=$( { gh_api GET "/actions/runs?status=queued&per_page=$MAX_RUNS"; gh_api GET "/actions/runs?status=in_progress&per_page=$MAX_RUNS"; } 2>/dev/null |
     jq -r '.workflow_runs[]?.id' 2>/dev/null | sort -u | head -n "$MAX_RUNS")
@@ -83,7 +87,7 @@ queued_counts() {  # prints "<queued on POOL> <queued hosted> <queued on RELEASE
   export -f gh_api; export GH_TOKEN GITHUB_REPOSITORY d
   printf '%s\n' $ids | xargs -P 10 -I{} bash -c 'gh_api GET "/actions/runs/{}/jobs?per_page=100" > "$d/{}.json" 2>/dev/null || rm -f "$d/{}.json"'
   cat "$d"/*.json 2>/dev/null |
-    jq -s --arg l "$POOL" --arg r "$RELEASE_POOL" '[.[].jobs[]? | select(.status == "queued")] |
+    jq -s --arg l "$POOL" --arg r "$OVERFLOW_POOL" '[.[].jobs[]? | select(.status == "queued")] |
       "\([.[] | select(any(.labels[]; . == $l))] | length) \([.[] | select(any(.labels[]; test("^(ubuntu|windows|macos)-")))] | length) \([.[] | select(any(.labels[]; . == $r))] | length)"' -r 2>/dev/null
   rm -rf "$d"
 }
@@ -99,9 +103,9 @@ main() {  # the real entrypoint: scripts/light-placement.test.sh sources this fi
   [[ $ql =~ ^[0-9]+$ && $qh =~ ^[0-9]+$ ]] || { echo "$POOL"; return; }  # API trouble: the old rule
   # ql/n <= qh/HOSTED_SLOTS, in integers
   if [ $((ql * HOSTED_SLOTS)) -le $((qh * n)) ]; then echo "$POOL"; return; fi
-  echo "light=$ql/$n hosted=$qh release-queued=${qr:-?}" >&2
-  if [ "$qh" -gt 0 ] && [[ ${qr:-} =~ ^[0-9]+$ ]] && [ "$(online_with "$RELEASE_POOL" idle)" -gt "$qr" ] 2>/dev/null; then
-    echo "$RELEASE_POOL"
+  echo "light=$ql/$n hosted=$qh overflow-queued=${qr:-?}" >&2
+  if [ "$qh" -gt 0 ] && [[ ${qr:-} =~ ^[0-9]+$ ]] && [ "$(online_with "$OVERFLOW_POOL" idle)" -gt "$qr" ] 2>/dev/null; then
+    echo "$OVERFLOW_POOL"
   else
     echo ""
   fi

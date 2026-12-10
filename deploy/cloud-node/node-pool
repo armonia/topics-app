@@ -1051,6 +1051,42 @@ def push_permanent_files(ip, known):
                         "-o", f"UserKnownHostsFile={known}", os.path.join(pdir, f), f"root@{ip}:/root/{f}"], check=True, timeout=120)
 
 
+OVERFLOW_LABEL = "permanent-overflow"
+
+
+def overflow_targets(runners, n):
+    """Ids dei runner governati 1..n del nodo permanente senza OVERFLOW_LABEL (scripts/light-placement.sh).
+    Mai node-0 (esente dal governatore, prepara main) né i light; salta chi ha il marker -held: è
+    prenotato da un run e ci-permanent-reserve.sh gli ridà l'etichetta al rilascio."""
+    want = {f"topics-permanent-node-{i}" for i in range(1, n + 1)}
+    out = []
+    for r in runners:
+        names = {l.get("name") for l in r.get("labels", [])}
+        if r.get("name") in want and not names & {OVERFLOW_LABEL, OVERFLOW_LABEL + "-held"}:
+            out.append(r["id"])
+    return sorted(out)
+
+
+def add_overflow_label():
+    """I runner registrati prima del 10/12 non hanno OVERFLOW_LABEL: config.sh la mette solo alla
+    registrazione. L'API delle etichette la aggiunge al runner vivo senza riavviarlo né toccarne il job
+    (GitHub gli manda il refresh delle etichette); un runner in pausa la vede al risveglio."""
+    r = subprocess.run(["gh", "api", f"repos/{CI_REPO}/actions/runners?per_page=100"],
+                       capture_output=True, text=True, timeout=60)
+    try:
+        runners = json.loads(r.stdout).get("runners", [])
+    except ValueError:
+        print("node-pool: lista runner illeggibile, etichetta overflow non aggiunta", file=sys.stderr)
+        return 1
+    bad = 0
+    for rid in overflow_targets(runners, CI_RUNNERS):
+        a = subprocess.run(["gh", "api", "-X", "POST", f"repos/{CI_REPO}/actions/runners/{rid}/labels",
+                            "-f", f"labels[]={OVERFLOW_LABEL}"], capture_output=True, text=True, timeout=60)
+        print(f"runner {rid}: +{OVERFLOW_LABEL}" if a.returncode == 0 else f"runner {rid}: {a.stderr.strip()}")
+        bad |= a.returncode != 0
+    return int(bad)
+
+
 def permanent_ci():
     """Runner della CI sul nodo permanente: token di registrazione e di rimozione da gh (valgono
     un'ora, mai su disco); quello di rimozione serve a un runner registrato con un altro nome."""
@@ -1072,7 +1108,7 @@ def permanent_ci():
     r = ssh(ip, f"read -r REG_TOKEN; read -r REMOVE_TOKEN; export REG_TOKEN REMOVE_TOKEN; N={CI_RUNNERS} bash /root/ci-runners.sh",
             timeout=1800, inp=f"{tok}\n{rm_tok}\n")
     print(r.stdout.strip()[-500:], r.stderr.strip()[-1500:], sep="\n")
-    return r.returncode
+    return r.returncode or add_overflow_label()
 
 
 # ── memorie e regole degli agenti ─────────────────────────────────────────────────
