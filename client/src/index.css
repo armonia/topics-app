@@ -1002,7 +1002,11 @@
  * Solo la proprietà `color`: `bg-primary` resta #0066ff, perché lì il problema
  * è il bianco SOPRA e su un blu più scuro migliora, non peggiora. */
 html:not(.dark) [role="navigation"][aria-label="Topics sidebar"] .text-primary,
-html:not(.dark) [data-testid="project-sidebar"] .text-primary {
+html:not(.dark) [data-testid="project-sidebar"] .text-primary,
+/* The version banners float on the phone over whatever pane is open (the
+   Profile one, since it holds the bell): their grey veil darkens that ground
+   to #e0e1e2, where #0066ff is 3,69:1. Same ink as the column, wherever they sit. */
+html:not(.dark) [data-update-kind] .text-primary {
   color: var(--primary-ink-chrome);
 }
 
