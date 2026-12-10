@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { LAYOUT_MOBILE_WIDTH } from "../../../client/src/hooks/useMobile";
+import { openPhoneHomeTools } from "./phone-home-tools";
 
 /**
  * THE ONE DOOR OF THE CHROME, opened through the gesture a person makes.
@@ -22,12 +23,15 @@ import { LAYOUT_MOBILE_WIDTH } from "../../../client/src/hooks/useMobile";
  * it shut on the way in.
  */
 export async function openProfileMenu(page: Page): Promise<void> {
-  await expect(page.locator('[aria-label="Topics sidebar"]').first()).toBeVisible({ timeout: 20_000 });
   const rows = page.getByTestId("sidebar-system-menu");
-  if ((await rows.count()) > 0) return;
   const width = page.viewportSize()?.width ?? Number.POSITIVE_INFINITY;
-  const trigger = width < LAYOUT_MOBILE_WIDTH
-    ? page.getByTestId("sidebar-topics-menu")
+  const phone = width < LAYOUT_MOBILE_WIDTH;
+  // On the phone the trigger left the column with its top row (MOBILE-CHROME-07):
+  // it sits at the head of the Profile pane, which covers the drawer.
+  if (!phone) await expect(page.locator('[aria-label="Topics sidebar"]').first()).toBeVisible({ timeout: 20_000 });
+  if ((await rows.count()) > 0) return;
+  const trigger = phone
+    ? (await openPhoneHomeTools(page)).getByTestId("sidebar-topics-menu")
     : page.getByTestId("identity-me-profile");
   await expect(trigger).toBeVisible({ timeout: 15_000 });
   await trigger.click();
