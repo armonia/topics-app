@@ -1,0 +1,37 @@
+#!/bin/sh
+# The production checkout of Topics (the main working tree, the one the launchd
+# server runs from) stays on main. Installed as .git/hooks/post-checkout of that
+# checkout (cp this file .git/hooks/post-checkout), as a COPY on purpose: a
+# forwarder to the tracked file would vanish with the branch that lacks it.
+#
+# git has already moved HEAD when this runs, so the hook puts it back with
+# `git switch main`, which carries uncommitted changes over and refuses when it
+# would lose any. Then it exits 1: the checkout command fails loudly, so the
+# agent does not go on committing believing it is on its branch. It never
+# commits, never resets, never moves a branch: someone else's commits cannot
+# end up on main from here.
+#
+# Linked worktrees share this hooks dir and are skipped: they have their own HEAD.
+# TOPICS_LIVE_CHECKOUT_OK=1 lets a person move it on purpose.
+[ "$3" = 1 ] || exit 0
+[ "${TOPICS_LIVE_CHECKOUT_OK:-}" = 1 ] && exit 0
+gd=$(git rev-parse --path-format=absolute --git-dir 2>/dev/null) || exit 0
+cd_=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || exit 0
+[ "$gd" = "$cd_" ] || exit 0
+[ "$(git symbolic-ref -q --short HEAD)" = main ] && exit 0
+
+moved_to=$(git symbolic-ref -q --short HEAD || git rev-parse --short HEAD)
+top=$(git rev-parse --show-toplevel)
+{
+  echo "REFUSED: $top is the production checkout of Topics and stays on main."
+  echo "Work in a worktree instead: git worktree add ~/.topics/worktrees/<name> $moved_to"
+} >&2
+if TOPICS_LIVE_CHECKOUT_OK=1 git switch -q main >&2; then
+  echo "HEAD is back on main (it had moved to $moved_to)." >&2
+else
+  echo "Could NOT put HEAD back on main (uncommitted changes in the way): it is on $moved_to." >&2
+fi
+{ echo "== $(date '+%F %T') refused checkout to $moved_to in $top"
+  p=$$; while [ "${p:-0}" -gt 1 ]; do ps -o pid=,ppid=,command= -p "$p" | cut -c1-300; p=$(ps -o ppid= -p "$p" | tr -d ' '); done
+} >> "$HOME/.topics/logs/live-checkout-refused.log" 2>/dev/null
+exit 1

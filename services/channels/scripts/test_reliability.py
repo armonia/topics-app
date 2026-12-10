@@ -1,0 +1,151 @@
+"""reliability.py: un messaggio del proprietario entrato nel turno in corso (steer «preso») ha la risposta di quel turno.
+Prima contava come «senza risposta» (17/11-01/12: 69 degli 89) e la barra era rossa per un artefatto della misura.
+Uso: python3 -I scripts/test_reliability.py"""
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCHEMA = """
+CREATE TABLE turns (id INTEGER PRIMARY KEY, key TEXT, channel TEXT, chat TEXT, thread TEXT, chat_type TEXT, text TEXT,
+  status TEXT, created INTEGER, meta TEXT, error TEXT, runner INTEGER);
+CREATE TABLE seen (channel TEXT, msg_id TEXT, t INTEGER);
+CREATE TABLE outbox (id INTEGER PRIMARY KEY, channel TEXT, chat TEXT, thread TEXT, text TEXT, origin TEXT, status TEXT,
+  attempts INTEGER DEFAULT 0, next_at INTEGER, created INTEGER, error TEXT, media TEXT, remote_id TEXT, sent_at INTEGER,
+  delivered_at INTEGER, read_at INTEGER);
+CREATE TABLE log (t INTEGER, what TEXT, detail TEXT);
+CREATE TABLE chat_log (channel TEXT, chat TEXT, thread TEXT, t INTEGER, who TEXT, text TEXT);
+CREATE TABLE promises (id INTEGER PRIMARY KEY, channel TEXT, chat TEXT, thread TEXT, text TEXT, created INTEGER, closed INTEGER,
+  closed_text TEXT, owner INTEGER DEFAULT 0, nudges INTEGER DEFAULT 0);
+CREATE TABLE bg_jobs (id INTEGER PRIMARY KEY, turn_id INTEGER, key TEXT, channel TEXT, chat TEXT, thread TEXT, chat_type TEXT,
+  kind TEXT, ref TEXT, label TEXT, meta TEXT, started INTEGER, ended INTEGER, state TEXT DEFAULT 'running');
+"""
+# senza le tabelle nuove: un DB di prima del 02/12
+OLD_SCHEMA = SCHEMA.split("CREATE TABLE chat_log")[0]
+sys.path.insert(0, HERE)
+import reliability  # noqa: E402
+
+
+def run(rows_turns, rows_outbox):
+    d = tempfile.mkdtemp()
+    db = os.path.join(d, "channels.sqlite")
+    c = sqlite3.connect(db)
+    c.executescript(SCHEMA)
+    c.executemany("INSERT INTO turns (id, key, channel, chat, thread, chat_type, text, status, created, meta, error) VALUES (?,?,?,?,?,?,?,?,?,?,?)", rows_turns)
+    c.executemany("INSERT INTO outbox (id, channel, chat, text, origin, status, next_at, created, sent_at) VALUES (?,?,?,?,?,?,?,?,?)", rows_outbox)
+    c.commit()
+    c.close()
+    p = subprocess.run([sys.executable, "-I", os.path.join(HERE, "reliability.py"), "--days", "1", "--thresholds", "--db", db, "--config", os.path.join(d, "nessuna.json")], capture_output=True, text=True)
+    return p.returncode, p.stdout + p.stderr
+
+
+def main():
+    now = int(time.time() * 1000)
+    owner = json.dumps({"owner": True, "msg_id": None})
+    key = "discord:g:th"
+    turns = [
+        (1, key, "discord", "g", "th", "group", "rifai la slide 4", "done", now - 600_000, owner, None),
+        # arrivato mentre il turno 1 lavorava, letto da lui
+        (2, key, "discord", "g", "th", "group", "e la 6?", "unito", now - 500_000, owner, "steer:s1:preso"),
+    ]
+    outbox = [(1, "discord", "g", "", "turno:1", "sent", now - 400_000, now - 400_000, now - 400_000)]
+    code, out = run(turns, outbox)
+    assert code == 0, f"il messaggio unito ha la risposta del turno 1, la barra è verde:\n{out}"
+    # senza nessuna risposta del turno 1 il messaggio unito resta senza risposta: la barra si accende
+    code, out = run(turns, [])
+    assert code == 1 and "risposta mancante al proprietario" in out, out
+    test_delivery_checks(now)
+    print("ok")
+
+
+def build(schema, sql):
+    d = tempfile.mkdtemp()
+    db = os.path.join(d, "channels.sqlite")
+    c = sqlite3.connect(db)
+    c.executescript(schema)
+    for q, rows in sql:
+        c.executemany(q, rows)
+    c.commit()
+    c.close()
+    return db
+
+
+def checks(db, now):
+    return dict(reliability.delivery_last_day(db, now))
+
+
+def test_delivery_checks(now):
+    """02/12: conversazione ferma sull'ultimo messaggio del proprietario, promessa senza seguito, lavoro annunciato perso."""
+    H = 3_600_000
+    owner = json.dumps({"owner": True})
+    T = "INSERT INTO turns (id, key, channel, chat, thread, chat_type, text, status, created, meta) VALUES (?,?,?,?,?,?,?,?,?,?)"
+    O = "INSERT INTO outbox (id, channel, chat, thread, text, origin, status, next_at, created, sent_at) VALUES (?,?,?,?,?,?,?,?,?,?)"
+    turns = [
+        # 10: richiesta vera, nessuna risposta: accende
+        (10, "k", "discord", "c10", "t", "group", "rifai la tabella", "done", now - 2 * H, owner),
+        # 11: presa d'atto con punteggiatura ed emoji: non accende
+        (11, "k", "discord", "c11", "t", "group", "Ok, grazie! \U0001F44D", "done", now - 2 * H, owner),
+        # 12: «ok manda» non è una presa d'atto: accende
+        (12, "k", "discord", "c12", "t", "group", "Ok manda", "done", now - 2 * H, owner),
+        # 13: risposta partita dall'altro account dello stesso canale: non accende
+        (13, "k", "discord", "c13", "t", "group", "rifai la tabella", "done", now - 2 * H, owner),
+        # 14: testo vuoto, la riga di chat_log è una presa d'atto: non accende
+        (14, "k", "discord", "c14", None, "group", "", "done", now - 2 * H, owner),
+        # 15: testo vuoto e nessuna riga di chat_log: conta come non presa d'atto, accende
+        (15, "k", "discord", "c15", None, "group", "", "done", now - 2 * H, owner),
+        # 16: domanda corta: il «?» basta a non essere presa d'atto, ma è nata da meno di un'ora: non accende
+        (16, "k", "discord", "c16", None, "group", "ok?", "done", now - 30 * 60_000, owner),
+    ]
+    outbox = [
+        (1, "discord:visione", "c13", "t", "fatto", "turno:13", "sent", now - H, now - H, now - H),
+        # un avviso `bg:` non è un seguito
+        (2, "discord", "c10", "t", "lavoro avviato", "bg:job:1", "sent", now - H, now - H, now - H),
+        # 3: segue la promessa 21 dopo più di un minuto
+        (3, "discord", "p21", "", "ecco", "turno:99", "sent", now - 2 * H, now - 2 * H, now - 2 * H),
+        # 4: per la promessa 22 c'è solo un avviso `bg:`
+        (4, "whatsapp", "p22", None, "lavoro avviato", "bg:job:2", "sent", now - 2 * H, now - 2 * H, now - 2 * H),
+    ]
+    chat_log = [("discord", "c14", None, now - 2 * H + 3000, "Utente proprietario", "perfetto")]
+    P = "INSERT INTO promises (id, channel, chat, thread, text, created, closed) VALUES (?,?,?,?,?,?,?)"
+    promises = [
+        (20, "discord", "p20", None, "te lo mando fra poco", now - 3 * H, None),
+        (21, "discord", "p21", None, "te lo mando fra poco", now - 3 * H, None),
+        (22, "whatsapp", "p22", None, "te lo mando fra poco", now - 3 * H, None),
+        # chiusa: non conta
+        (23, "discord", "p23", None, "te lo mando fra poco", now - 3 * H, now - H),
+        # troppo giovane: non conta
+        (24, "discord", "p24", None, "te lo mando fra poco", now - H, None),
+    ]
+    logs = [(now - H, "lavoro_annunciato_non_seguito", "turno:5 discord:c ripetuto"),
+            (now - 30 * H, "lavoro_annunciato_non_seguito", "turno:4 discord:c vecchio")]
+    db = build(SCHEMA, [(T, turns), (O, outbox), ("INSERT INTO chat_log VALUES (?,?,?,?,?,?)", chat_log), (P, promises),
+                        ("INSERT INTO log VALUES (?,?,?)", logs)])
+    got = checks(db, now)
+    assert got["senza_risposta"] == [10, 12, 15], got
+    assert got["promessa_senza_seguito"] == [20, 22], got
+    assert got["lavoro_non_seguito"] == [1], got
+    assert reliability.is_ack("Va bene, grazie") and reliability.is_ack("d’accordo!") and not reliability.is_ack("ok ok ok ok ok")
+    # ogni voce accende il rosso dello script
+    code, out = run_db(db)
+    assert code == 1 and "3 senza_risposta" in out and "2 promessa_senza_seguito" in out and "1 lavoro_non_seguito" in out, out
+    # un DB vecchio senza chat_log, promises e bg_jobs non fa cadere lo script
+    old = build(OLD_SCHEMA, [(T, turns)])
+    got = checks(old, now)
+    assert got["senza_risposta"] == [10, 12, 13, 14, 15], got  # senza outbox e chat_log: 13 e 14 restano senza risposta
+    assert got["promessa_senza_seguito"] == [] and got["lavoro_non_seguito"] == [], got
+    code, out = run_db(old)
+    assert "Traceback" not in out, out
+
+
+def run_db(db):
+    p = subprocess.run([sys.executable, "-I", os.path.join(HERE, "reliability.py"), "--days", "1", "--thresholds", "--db", db,
+                        "--config", os.path.join(os.path.dirname(db), "nessuna.json")], capture_output=True, text=True)
+    return p.returncode, p.stdout + p.stderr
+
+
+if __name__ == "__main__":
+    main()

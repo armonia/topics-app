@@ -426,3 +426,11 @@ async fn a_job_launched_in_a_beat_round_is_registered() {
     assert_eq!(h.query::<i64>("SELECT COUNT(*) FROM bg_jobs WHERE turn_id = (SELECT id FROM turns)"), 1, "il lavoro del giro entra nel registro");
     h.done();
 }
+
+#[test]
+fn a_label_with_a_slash_in_its_words_is_not_cut_like_a_path_and_never_ends_in_an_open_parenthesis() {
+    use jarvis_channels::launch::clean_label;
+    assert_eq!(clean_label("Slide finale (pagine 11/12): invio"), "Slide finale (pagine 11/12): invio");
+    let long = format!("{} (dettaglio che non entra nel titolo lungo)", "parole ".repeat(8));
+    assert!(!clean_label(&long).contains('('), "{}", clean_label(&long));
+}
