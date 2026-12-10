@@ -32,6 +32,7 @@ import { detectUserInputRequest } from "../ask-user-detector";
 import { PARTIAL_ARGS_EMIT_MS, extractPrimaryToolArg } from "../partial-tool-input";
 import type { ProviderUsage } from "../types";
 import { decide, DEFAULT_AUTONOMY, recordTurnCreatedPaths, turnTempDir, type TurnScope } from "./permissions";
+import { PRODUCTION_CHECKOUT_ROOT } from "../../lib/live-checkout-branch-guard";
 import { randomUUID } from "crypto";
 import { resolve } from "path";
 import { applyPromptCache } from "../prompt-cache";
@@ -1060,7 +1061,7 @@ export async function runAgentTurn(
   // What THIS turn may `rm` beyond the generic `/tmp` exception (RT-07): its
   // scratch folder plus what it creates, grown below and read by the NEXT `decide`.
   const turnCreatedPaths = new Set<string>();
-  const turnScope: TurnScope = { tempDir: turnTempDir(randomUUID()), createdPaths: turnCreatedPaths };
+  const turnScope: TurnScope = { tempDir: turnTempDir(randomUUID()), createdPaths: turnCreatedPaths, productionRoot: PRODUCTION_CHECKOUT_ROOT };
   let compactedForNextRequest = false;
 
   for (let i = 0; i < MAX_ITERATIONS; i++) {
