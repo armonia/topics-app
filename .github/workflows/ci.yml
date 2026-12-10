@@ -1156,6 +1156,13 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/ci-permanent-reserve.test.sh
 
+      # The re-run of a run whose only red is a job GitHub never gave a runner to
+      # (ci-rerun-starved.yml). The failure it guards: a real red re-run until luck
+      # turns it green, or a human cancel undone. No network, under 1 s.
+      - name: Rilancio delle run rimaste senza runner (ci-rerun-starved)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/ci-rerun-starved.test.sh
+
       # Where the light Linux jobs run. The failure it guards: a job sent to our
       # label while the permanent-light pool is off, which would queue on GitHub
       # forever (no self-hosted runner there ever claims it).
