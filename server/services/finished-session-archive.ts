@@ -3,7 +3,7 @@
  *
  * Whoever opens a session closes it, but a chat that ended with "you can close
  * this" and then sat open for days is a leak nobody sees. The words are the
- * install's own (`finishedSessionPhrases`, empty = off): what a chat says to
+ * install's own (`finishedSessionPhrases`: unset = the defaults below, `off` = never): what a chat says to
  * announce the end is a convention of whoever writes the prompts, not of the
  * product. A negated form ("do not close") never counts, so the
  * phrase is matched only when it is not preceded by a negation word.
@@ -16,6 +16,9 @@ import type { Database } from "bun:sqlite";
 
 /** How long a finished chat must sit untouched before it is archived. */
 export const FINISHED_IDLE_MS = 30 * 60_000;
+
+/** Used while the install has not written its own list. */
+export const DEFAULT_FINISHED_PHRASES: readonly string[] = ["you can close this", "puoi chiuderla"]; // allow-italian: a phrase chats really end with
 
 /** Words that turn a phrase into its opposite when they stand right before it. */
 const NEGATIONS = ["non", "not", "don't", "do not", "dont", "never", "mai"];

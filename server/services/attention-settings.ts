@@ -1,4 +1,4 @@
-import { parsePhrases } from "./finished-session-archive";
+import { DEFAULT_FINISHED_PHRASES, parsePhrases } from "./finished-session-archive";
 import { getAppSettings } from "./app-settings";
 
 /** What the badges count: 'needs-you' only when set so, else the lit subjects of today. */
@@ -12,7 +12,10 @@ export function resolveFinishedSeenAfterHours(s = getAppSettings()): number {
   return typeof n === "number" && Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-/** The phrases that mark a chat as done, lowercase; empty = never archive by phrase. */
+/** The phrases that mark a chat as done, lowercase: the defaults when unset, none when set to `off`. */
 export function resolveFinishedSessionPhrases(s = getAppSettings()): string[] {
-  return parsePhrases(s.finishedSessionPhrases);
+  const raw = s.finishedSessionPhrases;
+  if (raw == null) return [...DEFAULT_FINISHED_PHRASES];
+  if (raw.trim().toLowerCase() === "off") return [];
+  return parsePhrases(raw);
 }
