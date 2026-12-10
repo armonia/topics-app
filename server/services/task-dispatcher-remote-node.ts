@@ -1803,10 +1803,13 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
 
   /** Minutes a closed delivery may sit in progress before the sweep concludes it (a landing in memory never takes this long). */
   const STRANDED_DELIVERY_GRACE_MS = 5 * 60_000;
+  /** Checks still running get a longer wait: they usually finish, and a hung one must not hold the card forever. */
+  const STRANDED_RUNNING_CHECKS_GRACE_MS = 30 * 60_000;
   function strandedLongEnough(task: Task): boolean {
+    const grace = task.checksState === "running" ? STRANDED_RUNNING_CHECKS_GRACE_MS : STRANDED_DELIVERY_GRACE_MS;
     const raw = task.updatedAt ?? "";
     const at = Date.parse(raw.includes("T") ? raw : `${raw.replace(" ", "T")}Z`);
-    return Number.isNaN(at) || Date.now() - at >= STRANDED_DELIVERY_GRACE_MS;
+    return Number.isNaN(at) || Date.now() - at >= grace;
   }
 
   /** Ends a node delivery that was recorded but never concluded: red checks back to the agent, otherwise review. */
