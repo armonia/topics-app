@@ -523,32 +523,75 @@ test.describe("Sidebar col dito — audit misurato", () => {
    */
   test("SIDEBAR-TOUCH-08: scrolling from a row does not shrink it, holding still does", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "SIDETOUCH-01" });
+    await page.setViewportSize({ width: 402, height: 874 });
     await openSidebarOnPhone(page);
-    const selector = `[role="treeitem"][aria-label="${topicName}"]`;
-    await expect(page.locator(selector).first()).toBeVisible({ timeout: 10_000 });
+    const row = page.locator(`[role="treeitem"][aria-label="${topicName}"]`).first();
+    await expect(row).toBeVisible({ timeout: 10_000 });
+    const box = (await row.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", py = y) =>
+      cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: py }] });
 
-    const probe = (scroll: boolean) => page.locator(selector).first().evaluate(async (el, scroll) => {
-      const pressed = () => !!el.closest("[data-pressing]") || !!el.querySelector("[data-pressing]");
-      const r = el.getBoundingClientRect();
-      const touch = new Touch({ identifier: 1, target: el, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 });
-      const fire = (type: string, touches: Touch[]) =>
-        el.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches, targetTouches: touches, changedTouches: [touch] }));
-      const widths: number[] = [];
-      fire("touchstart", [touch]);
+    // Samples the row for 300 ms: was the press feedback ever up, and did the width move?
+    const watch = () => row.evaluate(async (el) => {
       const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
-      if (scroll) { await sleep(30); el.parentElement?.dispatchEvent(new Event("scroll")); }
+      const widths = new Set<number>();
       let seen = false;
-      for (let i = 0; i < 15; i++) { await sleep(20); widths.push(Math.round(el.getBoundingClientRect().width * 10) / 10); seen ||= pressed(); }
-      fire("touchend", []);
-      return { seen, widths: [...new Set(widths)] };
-    }, scroll);
+      for (let i = 0; i < 15; i++) {
+        await sleep(20);
+        widths.add(Math.round(el.getBoundingClientRect().width * 10) / 10);
+        seen ||= !!el.closest("[data-pressing]") || !!el.querySelector("[data-pressing]");
+      }
+      return { seen, widths: [...widths] };
+    });
 
-    const swiped = await probe(true);
-    expect(swiped.seen, "a scroll from a row must not raise the press feedback").toBe(false);
-    expect(swiped.widths, "the row width stays constant while scrolling").toHaveLength(1);
+    // Real pan driven by the browser's touch pipeline, not a synthetic scroll event.
+    await touch("touchStart");
+    const panning = watch();
+    for (let i = 1; i <= 10; i++) { await touch("touchMove", y - i * 12); await page.waitForTimeout(16); }
+    const swiped = await panning;
+    await touch("touchEnd");
+    expect(swiped.seen, "a pan from a row must not raise the press feedback").toBe(false);
+    expect(swiped.widths, "the row width stays constant while panning").toHaveLength(1);
 
-    const held = await probe(false);
-    expect(held.seen, "a still finger still gets the press feedback").toBe(true);
+    // A still finger gets the feedback, even while an unrelated container scrolls
+    // (chat autoscroll while streaming, a board refreshing).
+    await row.evaluate((el) => {
+      const other = document.createElement("div");
+      other.id = "lp-other-scroller";
+      other.style.cssText = "position:fixed;left:0;top:0;width:10px;height:10px;overflow:auto";
+      other.innerHTML = '<div style="height:1000px"></div>';
+      document.body.appendChild(other);
+      void el;
+    });
+    await touch("touchStart");
+    const holding = watch();
+    await page.evaluate(async () => {
+      const other = document.getElementById("lp-other-scroller")!;
+      for (let i = 1; i <= 5; i++) { other.scrollTop = i * 20; await new Promise((r) => setTimeout(r, 30)); }
+    });
+    const held = await holding;
+    await touch("touchEnd");
+    expect(held.seen, "a scroll elsewhere must not cancel a still press").toBe(true);
+
+    // The scroll of the row's own container does cancel it.
+    await touch("touchStart");
+    const own = await row.evaluate(async (el) => {
+      const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
+      let scroller: HTMLElement | null = el.parentElement;
+      while (scroller && scroller.scrollHeight <= scroller.clientHeight) scroller = scroller.parentElement;
+      await sleep(30);
+      // Fired on the real ancestor so the hook sees the row's container as target,
+      // even when the list is too short to actually move.
+      (scroller ?? document.documentElement).dispatchEvent(new Event("scroll"));
+      let seen = false;
+      for (let i = 0; i < 15; i++) { await sleep(20); seen ||= !!el.closest("[data-pressing]") || !!el.querySelector("[data-pressing]"); }
+      return seen;
+    });
+    await touch("touchEnd");
+    expect(own, "a scroll of the row's container cancels the press").toBe(false);
   });
 
   /**
