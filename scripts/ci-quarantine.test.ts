@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { alarms, emptyState, parseState, MAX_AGE_DAYS, MAX_ENTRIES, RELEASE_AFTER_GREENS, type State } from "../shared/ci-quarantine.ts";
 import { applyEvents, judgeReds } from "./ci-quarantine-rules.ts";
-import { codeownerOf } from "./ci-quarantine.ts";
+import { ownerByPattern } from "./ci-quarantine.ts";
 import { gitEnv } from "../tests/setup/bun-test-preload";
 
 const REPO = resolve(import.meta.dir, "..");
@@ -95,13 +95,13 @@ describe("applyEvents", () => {
   });
 });
 
-describe("codeownerOf", () => {
+describe("ownerByPattern", () => {
   test("the last matching pattern wins", () => {
     const co = "* @team\n/scripts/ @ci\n*.test.ts @qa\n";
-    expect(codeownerOf("server/a.ts", co)).toBe("@team");
-    expect(codeownerOf("scripts/x.ts", co)).toBe("@ci");
-    expect(codeownerOf("scripts/x.test.ts", co)).toBe("@qa");
-    expect(codeownerOf("a.ts", "")).toBeNull();
+    expect(ownerByPattern("server/a.ts", co)).toBe("@team");
+    expect(ownerByPattern("scripts/x.ts", co)).toBe("@ci");
+    expect(ownerByPattern("scripts/x.test.ts", co)).toBe("@qa");
+    expect(ownerByPattern("a.ts", "")).toBeNull();
   });
 });
 
