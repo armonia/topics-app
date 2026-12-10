@@ -1087,11 +1087,11 @@ function App() {
             floating card over the composer's send and voice buttons (measured
             2026-09-29, 1280x800: the corner card covered both). The bottom pad
             keeps it off the home indicator on a phone, and above the bottom row
-            of buttons (`--mobile-chrome-h`, 0px off the phone): with a pane in
+            of buttons (`--mobile-chrome-h`, zero off the phone): with a pane in
             front on the phone the banner sat behind that row, its reload
             button answering as the «+» door. */}
         <div data-update-slot-main className="flex flex-shrink-0 justify-end empty:hidden"
-          style={{ paddingInline: ROW_INSET, paddingTop: ROW_INSET, paddingBottom: `max(calc(${ROW_INSET}px + var(--mobile-chrome-h, 0px)), env(safe-area-inset-bottom, 0px))` }} />
+          style={{ paddingInline: ROW_INSET, paddingTop: ROW_INSET, paddingBottom: `max(calc(var(--spacing) * 1.5 + var(--mobile-chrome-h, 0px)), env(safe-area-inset-bottom, 0px))` }} />
       </div>
 
       <TopicsMenuPortal
