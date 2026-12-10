@@ -35,9 +35,14 @@ test.afterAll(async ({ request }) => {
 });
 
 test("MOBILE-CHROME-15 — titolo su due righe e sfumatura sotto il chrome", async ({ page }) => {
+  // The drawer closed, as after a tap on a chat: the phone remembers the last
+  // drawer state, and with it open the chat (and its title) sit behind the list.
+  await page.addInitScript(() => localStorage.setItem("topics-mobile-drawer-collapsed", "1"));
   await page.goto(`${E2E_BASE}/topic/${topicId}`);
   const title = page.locator('[data-testid="mobile-pane-title-text"]');
   await expect(title).toHaveText(LONG_NAME);
+  // On screen, not just in the DOM: the proof shot below must show the chat.
+  await expect(title).toBeInViewport();
 
   const m = await title.evaluate((el) => {
     const s = getComputedStyle(el);
