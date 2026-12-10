@@ -1,24 +1,16 @@
 /**
- * ON THE PHONE, AT REST, THE FIRST ROW OF THE COLUMN SITS UNDER THE TITLE ROW.
+ * ON THE PHONE, AT REST, THE FIRST ROW STARTS AFTER THE SAFE AREA AND COLUMN GAP.
  *
  * Found 27/11 while re-shooting the phone for round 3 of tabs and sidebar:
  * with the page just loaded and nothing scrolled, «Automazioni» already sat
- * under «Topics», behind the veil (`.mobile-top-veil`, the chrome colour in full). On
- * WebKit the name read through it next to the title, on Chromium it was a
- * blurred smudge in the same place. The veil is for rows that scroll UNDER
- * the title; the first row at rest belongs below it, the way a native list
- * shows its first row under the bar and lets the bar's material matter only
- * once content travels behind it.
+ * under the old title row. The phone home has since lost that row, so the
+ * first row must now follow only the safe area and one column gap.
  *
  * Read from the DOM at 375x812 with a finger, on WebKit (the engine of
  * Safari and of the desktop shell), with no notch and with a notch forced
  * through `--sat` (headless WebKit has none, and with the inset at zero a
  * padding that forgets it cannot be told from one that adds it):
- *  - the title row is compact at rest and sits right past the safe area;
- *  - the first row starts below the bottom of the title row;
- *  - the painted gap between the lowest title-row command and the first row
- *    is one step of the column, the same as between two cards and as under
- *    the desktop header (HDRGAP-01).
+ *  - the first row starts after the safe area and one column gap.
  *
  * `MOBILE_FIRST_ROW_SHOTS` names a folder for the shot at rest, so the same
  * file captures the before and the after.
@@ -35,7 +27,7 @@ import { projectRow } from "./helpers/project-row";
 import { waitForLayoutSettled } from "./helpers/layout";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
-import { COLUMN_GAP, MOBILE_SIDEBAR_HEADER_H_COMPACT } from "../../client/src/lib/selectionStyles";
+import { COLUMN_GAP } from "../../client/src/lib/selectionStyles";
 
 hermetic(test);
 const SIDE_TABS = { cookies: [], origins: [{ origin: E2E_BASE, localStorage: [{ name: "app-settings", value: JSON.stringify({ tabsPosition: "side" }) }] }] };
@@ -45,20 +37,17 @@ test.use({ storageState: SIDE_TABS, viewport: { width: 375, height: 812 }, hasTo
 const NOTCHES = [0, 47];
 const SHOTS = process.env.MOBILE_FIRST_ROW_SHOTS;
 
-/** The title row, its lowest command and the first row of the list, in viewport pixels. */
+/** The column, whether a top row is mounted, and the first row of the list, in viewport pixels. */
 async function measure(page: Page) {
   return page.evaluate(() => {
     const column = document.querySelector('[aria-label="Topics sidebar"]')!;
-    const header = column.querySelector<HTMLElement>(".sidebar-header")!;
     const scroller = column.querySelector<HTMLElement>(".sidebar-column")!;
     const shown = (el: Element) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-    const hr = header.getBoundingClientRect();
     const rows = Array.from(scroller.querySelectorAll<HTMLElement>('[role="treeitem"]')).filter(shown);
     const first = rows.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0];
     return {
-      headerTop: hr.top,
-      headerBottom: hr.bottom,
-      inkBottom: Math.max(...Array.from(header.querySelectorAll("button")).filter(shown).map((b) => b.getBoundingClientRect().bottom)),
+      columnTop: column.getBoundingClientRect().top,
+      topRows: column.querySelectorAll(".sidebar-header").length,
       firstTop: first ? first.getBoundingClientRect().top : null,
       firstName: first?.textContent?.trim().slice(0, 40) ?? null,
       scrollTop: scroller.scrollTop,
@@ -91,7 +80,7 @@ test.describe("the phone column at rest", () => {
   });
 
   for (const notch of NOTCHES) {
-    test(`notch ${notch}px: the first row starts one step under the title row`, async ({ page, request }) => {
+    test(`notch ${notch}px: the first row starts one step under the safe area`, async ({ page, request }) => {
       test.info().annotations.push({ type: "spec", description: "MOBILE-CHROME-07" });
       await resetPaneStore(request, []);
       await seedProjectPane(request, projectPath);
@@ -116,17 +105,13 @@ test.describe("the phone column at rest", () => {
       }
 
       expect(m.scrollTop, "the list is at rest").toBe(0);
-      expect(Math.round(m.headerBottom - m.headerTop), "compact title row").toBe(MOBILE_SIDEBAR_HEADER_H_COMPACT);
-      expect(Math.round(m.headerTop), "the title row sits right past the safe area").toBe(notch);
+      expect(m.topRows, "the phone home has no top row").toBe(0);
+      expect(Math.round(m.columnTop), "the column starts at the top of the glass").toBe(0);
       expect(m.firstTop, "a first row in the list").not.toBeNull();
       expect(
-        m.firstTop!,
-        `«${m.firstName}» starts at ${m.firstTop}, under the title row that ends at ${m.headerBottom}`,
-      ).toBeGreaterThanOrEqual(m.headerBottom);
-      expect(
-        Math.round(m.firstTop! - m.inkBottom),
-        `painted gap between the title row's commands (${m.inkBottom}) and «${m.firstName}» (${m.firstTop})`,
-      ).toBe(COLUMN_GAP);
+        Math.round(m.firstTop! - m.columnTop),
+        `«${m.firstName}» starts at ${m.firstTop}: the safe area (${notch}) and one column gap`,
+      ).toBe(notch + COLUMN_GAP);
     });
   }
 });

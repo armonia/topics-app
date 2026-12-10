@@ -18,7 +18,7 @@ import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { PAGE_LAYER_SELECTOR, SIDEBAR_SELECTOR, surfaceBg } from "./helpers/surfaces";
-import { COLUMN_GAP, MOBILE_SIDEBAR_HEADER_H_COMPACT } from "../../client/src/lib/selectionStyles";
+import { COLUMN_GAP } from "../../client/src/lib/selectionStyles";
 
 hermetic(test);
 
@@ -858,34 +858,16 @@ test.describe("Sidebar col dito — audit misurato", () => {
     await openSidebarOnPhone(page);
 
     const albero = (await page.locator(`${SIDEBAR} [data-testid="sidebar-topic-list"]`).boundingBox())!;
-    const titolo = (await page.getByTestId("sidebar-topics-menu").boundingBox())!;
     const colonna = (await page.locator(SIDEBAR).boundingBox())!;
-
-    // In cima ci sono DUE comandi, e si nominano invece di contarli: il menu
-    // «Topics» a sinistra e la campanella a destra. Erano uno solo fino al
-    // 12/08 («da un lato topics, cliccabile; dall'altro nient'altro»); il 14/08
-    // la forma si è allargata e la campanella è salita lì — è la stessa cosa
-    // che misura MOBILE-CHROME-01. Cerca e «+» restano giù, nella fila in fondo:
-    // quello è il pezzo che questo test difende, e non è cambiato.
-    const testata = page.locator(`${SIDEBAR} .app-drag-region`).first();
-    await expect(testata.getByTestId("sidebar-topics-menu")).toHaveCount(1);
-    await expect(testata.locator("button")).toHaveCount(2);
-    // THE TITLE IS ABOVE THE TREE ON THE Z AXIS, no longer in the flow. Since
-    // the top row became transparent and left the flow (card 1e015ad6) the
-    // scroller starts at zero and the tabs pass UNDER the row, which is what
-    // was asked for: no ground of its own, the list scrolling behind it. So the
-    // tree begins where the column begins, and at rest its rows are born one
-    // step under the compact row, the way a native list is born under its bar.
-    expect(Math.round(albero.y - colonna.y), "l'albero parte da sotto la fila, non da dentro il flusso").toBeLessThanOrEqual(1);
+    // The phone home has no top row; the tree starts at the column origin.
+    expect(Math.round(albero.y - colonna.y), "the list starts at the column origin").toBeLessThanOrEqual(1);
     // The inset is read on the scrolling column, which is where
-    // `--sidebar-scroll-top` lands (see AppSidebar and TopicTree): the safe
-    // area, the compact row floating above it and one step of the column.
+    // `--sidebar-scroll-top` lands: the safe area and one column step.
     const scrollerInset = await page.locator(`${SIDEBAR} .sidebar-column`).first()
       .evaluate((el) => parseFloat(getComputedStyle(el).paddingTop));
     const sat = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--sat")) || 0);
-    expect(Math.abs(scrollerInset - (sat + MOBILE_SIDEBAR_HEADER_H_COMPACT + COLUMN_GAP)), "at rest the first row sits one step under the compact row").toBeLessThanOrEqual(1);
-    expect(Math.round(titolo.x - colonna.x), "il titolo non parte dal rientro della colonna").toBe(6);
-    expect(Math.round(titolo.height), `il titolo è alto ${titolo.height}px: sotto la soglia del dito`).toBeGreaterThanOrEqual(44);
+    expect(Math.abs(scrollerInset - (sat + COLUMN_GAP)), "the first row follows the safe area and one column step").toBeLessThanOrEqual(1);
+
 
     // No numbers, no version, no user card: they are in the menu. (The
     // container `sidebar-status-bar` no longer exists: what gets named is the
@@ -921,6 +903,16 @@ test.describe("Sidebar col dito — audit misurato", () => {
     expect(piu.x).toBeLessThan(board.x);
     expect(board.x).toBeLessThan(attesa.x);
     expect(attesa.x).toBeLessThan(profilo.x);
+
+    // The title and the bell moved to the Profile head: still finger targets.
+    await page.getByTestId("mobile-chrome-profile").tap();
+    const tools = page.getByTestId("profile-home-tools");
+    await expect(tools).toBeVisible();
+    for (const id of ["sidebar-topics-menu", "inbox-button"]) {
+      const r = (await tools.getByTestId(id).boundingBox())!;
+      expect(Math.round(r.height), `${id} is ${r.height}px tall: under the finger threshold`).toBeGreaterThanOrEqual(44);
+      expect(Math.round(r.width), `${id} is ${r.width}px wide: under the finger threshold`).toBeGreaterThanOrEqual(44);
+    }
   });
 
   /**
