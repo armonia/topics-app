@@ -1,0 +1,28 @@
+/**
+ * The bench checks on the spoken words.
+ * @covers CALL-04
+ */
+import { describe, expect, test } from "bun:test";
+import { addedWords, contradiction, repeatedChunk, thoughtLeak } from "./checks";
+
+describe("bench checks on the spoken words", () => {
+  test("a thought tag or English is a leak", () => {
+    expect(thoughtLeak("<\\speaker:thought>The user says I repeated myself.")).not.toEqual([]);
+    expect(thoughtLeak("The user says I need to forward this to the tool")).not.toEqual([]);
+    expect(thoughtLeak("Ho controllato, non c'è niente di nuovo.")).toEqual([]);
+  });
+  test("a piece repeated in a row", () => {
+    expect(repeatedChunk("Scusa, non ho capito bene: Scusa, non ho capito bene. Me lo ripeti?")).not.toEqual([]);
+    expect(repeatedChunk("Scusa, non ho capito bene. Me lo ripeti?")).toEqual([]);
+  });
+  test("words not in the result", () => {
+    expect(addedWords("Il resto lo trovi su WhatsApp", "Mail letta, nulla di urgente")).not.toEqual([]);
+    expect(addedWords("Il resto lo trovi su WhatsApp", "Trovato su whatsapp")).toEqual([]);
+    expect(addedWords("Ti serve una decisione", "Lavori interrotti")).not.toEqual([]);
+  });
+  test("quick voice against the answer", () => {
+    expect(contradiction(["Mi scuso, non lo so.", "Me l'ha riportato il controllo che ho appena fatto."])).not.toEqual([]);
+    expect(contradiction(["Bene, lo leggo subito.", "Scusa, non ho capito bene. Me lo ripeti?"])).not.toEqual([]);
+    expect(contradiction(["Un attimo.", "Ho controllato: tutto a posto."])).toEqual([]);
+  });
+});
