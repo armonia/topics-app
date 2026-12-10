@@ -1,8 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 
-import { pageIsHidden } from '../../lib/motion';
 import { prefersReducedMotion } from '../../lib/reducedMotion';
-import { releaseWhenDone } from '../../lib/motion';
+import { pageIsHidden, releaseWhenDone } from '../../lib/motion';
 
 /**
  * Le celle si SPOSTANO invece di teletrasportarsi.
