@@ -170,6 +170,12 @@ test.describe.serial("La chrome del telefono", () => {
     await expect(tools).toBeVisible();
     await expect(tools.locator('[data-testid="inbox-button"]')).toBeVisible();
     await tools.locator('[data-testid="sidebar-topics-menu"]').click();
+    // The targets stay a finger's: the Profile door, the menu and the bell.
+    for (const sel of [PROFILO, '[data-testid="profile-home-tools"] [data-testid="sidebar-topics-menu"]', '[data-testid="profile-home-tools"] [data-testid="inbox-button"]']) {
+      const r = (await page.locator(sel).boundingBox())!;
+      expect(r.height, `${sel} height`).toBeGreaterThanOrEqual(44);
+      expect(r.width, `${sel} width`).toBeGreaterThanOrEqual(44);
+    }
     await expect(page.locator('[data-testid="sidebar-topics-menu-panel"]')).toBeVisible();
     await page.keyboard.press("Escape");
   });
@@ -650,12 +656,20 @@ test.describe.serial("La chrome del telefono", () => {
       .toBeGreaterThan(0);
     const travel = await page.evaluate(() => {
       const scroller = document.querySelector<HTMLElement>('[aria-label="Topics sidebar"] .sidebar-column')!;
-      const primo = scroller.querySelector<HTMLElement>('[role="treeitem"]')!;
+      const primo = scroller.querySelector<HTMLElement>('[role="treeitem"]');
+      const room = scroller.scrollHeight - scroller.clientHeight;
+      if (!primo || room <= 0) return { room, found: !!primo, before: 0, after: 0, chromeTop: 0 };
       const before = primo.getBoundingClientRect().top;
-      scroller.scrollTop = Math.min(40, scroller.scrollHeight - scroller.clientHeight);
-      return { before, after: primo.getBoundingClientRect().top };
+      scroller.scrollTop = Math.min(40, room);
+      // The top chrome is the safe-area band plus the column step above the
+      // first row at rest: what sits above it is under the chrome.
+      return { room, found: true, before, after: primo.getBoundingClientRect().top, chromeTop: parseFloat(getComputedStyle(scroller).paddingTop) };
     });
+    expect(travel.room, "the list must overflow, or there is nothing to scroll under").toBeGreaterThan(0);
+    expect(travel.found, "no tab row in the column: nothing to follow").toBe(true);
     expect(travel.after).toBeLessThan(travel.before);
+    // The row passes UNDER the top chrome: its top climbs above the band.
+    expect(travel.after).toBeLessThan(travel.chromeTop);
 
     await page.screenshot({
       path: "test-results/mobile-top-bar.png",
