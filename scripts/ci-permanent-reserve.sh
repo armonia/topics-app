@@ -71,7 +71,11 @@ bookings_of() {  # <runners json> <runner id>: the pn- labels on that runner
 # on runners that had it.
 RELEASE_LABEL=permanent-release
 RELEASE_HELD=permanent-release-held
-HELD_LABELS=${HELD_LABELS:-"$RELEASE_LABEL permanent-overflow"}  # each one gets the marker <label>-held
+# Only the overflow pool is lifted. The release lane is never lifted: its own placement job runs on
+# `permanent-release` (ci.yml) with no fallback, so a lane with every runner held strands every
+# release PR (10/12: 2 h 37). A release job that slips onto a booked runner costs the shard the
+# few minutes of a light job; an empty lane costs everything.
+HELD_LABELS=${HELD_LABELS:-"permanent-overflow"}  # each one gets the marker <label>-held
 
 hold_release() {  # <runners json> <runner id>: marker first, so a crash never loses the label
   # Only a runner that carries both the label and a booking: callers pass a
@@ -79,12 +83,8 @@ hold_release() {  # <runners json> <runner id>: marker first, so a crash never l
   # label back in between is caught by the next read (see reserve and push_prep).
   local l
   for l in $HELD_LABELS; do
-    # The prep runner (node-0) keeps the release label: the release lane's own placement job
-    # runs on `permanent-release`, so with every runner held that job had nowhere to start and
-    # every release PR waited (10/12: 1 h 30 queued). Before 09/12 node-0 served both anyway.
-    jq -e --argjson id "$2" --arg l "$l" --arg p "$PREFIX" --arg r "$RELEASE_LABEL" --arg prep "$PREP_POOL" '.runners[] | select(.id == $id)
-      | any(.labels[]; .name == $l) and any(.labels[]; .name | startswith($p))
-      and (($l == $r and any(.labels[]; .name == $prep)) | not)' <<<"$1" >/dev/null 2>&1 || continue
+    jq -e --argjson id "$2" --arg l "$l" --arg p "$PREFIX" '.runners[] | select(.id == $id)
+      | any(.labels[]; .name == $l) and any(.labels[]; .name | startswith($p))' <<<"$1" >/dev/null 2>&1 || continue
     gh_api POST "/actions/runners/$2/labels" "{\"labels\":[\"$l-held\"]}" >/dev/null 2>&1 || true
     gh_api DELETE "/actions/runners/$2/labels/$l" >/dev/null 2>&1 || true
   done
@@ -94,7 +94,9 @@ hold_release() {  # <runners json> <runner id>: marker first, so a crash never l
 restore_release() {  # <runner id>: give the held labels back once no booking is left
   local all l
   all=$(runners) || return 0
-  for l in $HELD_LABELS; do
+  # Every marker on the runner, not only today's HELD_LABELS: a label no longer lifted
+  # (permanent-release, 10/12) still gets back what an older version took.
+  for l in $(jq -r --argjson id "$1" '.runners[] | select(.id == $id) | .labels[].name | select(endswith("-held")) | sub("-held$"; "")' <<<"$all"); do
     jq -e --argjson id "$1" --arg h "$l-held" --arg p "$PREFIX" '.runners[] | select(.id == $id)
       | any(.labels[]; .name == $h) and all(.labels[]; .name | startswith($p) | not)' <<<"$all" >/dev/null 2>&1 || continue
     gh_api POST "/actions/runners/$1/labels" "{\"labels\":[\"$l\"]}" >/dev/null 2>&1 || true
