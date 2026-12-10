@@ -433,6 +433,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     node: {
       createRun: (input) => isCloudBaseUrl(input.baseUrl) ? cloudNode.createRun(input) : nodeClient.createRun(input),
       readRun: remoteNodeRoad.readRun,
+      blockCloudAccount: (account, why, untilMs) => cloudNode.blockAccountForWeek(account, why, untilMs),
       fetchBundle: (input) => isCloudBaseUrl(input.baseUrl) ? cloudNode.fetchBundle(input) : nodeClient.fetchBundle(input),
       // The cloud's only attachments are the Mac bridge's own files (screenshots taken here).
       fetchMedia: (input) => isCloudBaseUrl(input.baseUrl) ? cloudNode.fetchMedia(input) : nodeClient.fetchMedia(input),
