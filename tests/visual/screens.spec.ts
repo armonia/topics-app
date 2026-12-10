@@ -106,7 +106,7 @@ test("chat", async ({ page }) => {
 test("settings", async ({ page }) => {
   await page.goto(E2E_BASE);
   await expect(page.getByText(TOPICS[1]).first()).toBeVisible();
-  await page.keyboard.press("Control+,");
+  await page.getByTestId("sidebar-topics-menu").click();
   await expect(page.getByTestId("sidebar-topics-menu-panel")).toBeVisible();
   await settle(page);
   await shoot(page, "settings");
