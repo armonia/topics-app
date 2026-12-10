@@ -12,6 +12,7 @@ guardiano fa sì che quel nodo esista quando serve e non costi quando non serve.
   node-pool stato       posti, server, spesa del mese del pool
   node-pool spegni      cancella subito ogni server del pool
   node-pool permanent-ci    installa o riallinea i runner della CI sul nodo permanente (deploy/permanent-node/ci-runners.sh)
+  node-pool permanent-overflow-label  SOLO l'etichetta permanent-overflow via API ai runner 1..N vivi: nessun riavvio
   node-pool uplink      only the uplink half of giro: on a secondary, tunnel to the primary up and paired as a node
   node-pool handover-check  exit 0 only once a real handover named this host primary (ExecStartPre, see below)
   node-pool --selftest  le decisioni pure, senza rete
@@ -1056,13 +1057,15 @@ OVERFLOW_LABEL = "permanent-overflow"
 
 def overflow_targets(runners, n):
     """Ids dei runner governati 1..n del nodo permanente senza OVERFLOW_LABEL (scripts/light-placement.sh).
-    Mai node-0 (esente dal governatore, prepara main) né i light; salta chi ha il marker -held: è
-    prenotato da un run e ci-permanent-reserve.sh gli ridà l'etichetta al rilascio."""
+    Mai node-0 (esente dal governatore, prepara main) né i light; salta chi ha il marker -held o
+    un'etichetta pn-*: è prenotato da un run (anche prima del deploy, senza marker) e
+    ci-permanent-reserve.sh gli ridà l'etichetta al rilascio."""
     want = {f"topics-permanent-node-{i}" for i in range(1, n + 1)}
     out = []
     for r in runners:
         names = {l.get("name") for l in r.get("labels", [])}
-        if r.get("name") in want and not names & {OVERFLOW_LABEL, OVERFLOW_LABEL + "-held"}:
+        booked = any(str(x).startswith("pn-") for x in names)
+        if r.get("name") in want and not booked and not names & {OVERFLOW_LABEL, OVERFLOW_LABEL + "-held"}:
             out.append(r["id"])
     return sorted(out)
 
@@ -1070,7 +1073,9 @@ def overflow_targets(runners, n):
 def add_overflow_label():
     """I runner registrati prima del 10/12 non hanno OVERFLOW_LABEL: config.sh la mette solo alla
     registrazione. L'API delle etichette la aggiunge al runner vivo senza riavviarlo né toccarne il job
-    (GitHub gli manda il refresh delle etichette); un runner in pausa la vede al risveglio."""
+    (GitHub gli manda il refresh delle etichette); un runner in pausa la vede al risveglio.
+    È `node-pool permanent-overflow-label`, da usare sui runner vivi: permanent-ci rilancia
+    ci-runners.sh, che riavvia il governatore e i runner senza Worker (anche quelli in pausa)."""
     r = subprocess.run(["gh", "api", f"repos/{CI_REPO}/actions/runners?per_page=100"],
                        capture_output=True, text=True, timeout=60)
     try:
@@ -1706,6 +1711,6 @@ def spegni():
 
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "stato"
-    sys.exit({"giro": giro, "hook": hook, "snapshot": snapshot, "stato": stato, "spegni": spegni, "permanent-ci": permanent_ci,
+    sys.exit({"giro": giro, "hook": hook, "snapshot": snapshot, "stato": stato, "spegni": spegni, "permanent-ci": permanent_ci, "permanent-overflow-label": add_overflow_label,
               "uplink": lambda: uplink_giro(local_role()), "handover-check": handover_check, "rotate-model": rotate_model,
               "--selftest": selftest}.get(cmd, stato)() or 0)

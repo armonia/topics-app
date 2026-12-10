@@ -111,7 +111,11 @@ ok "hosted has room -> GitHub" "$(place "$tmp/ovf3.json")" ""
 
 # The runner list is read ONCE per decision, whatever the path (REST quota of RUNNER_ADMIN_TOKEN).
 reads() { rm -f "$1.reads"; place "$1" >/dev/null 2>&1; wc -l < "$1.reads" | tr -d ' '; }
-ok "one runner read: overflow path" "$(reads "$tmp/ovf.json")" "1"
+# The overflow path asks online_with twice (POOL, then OVERFLOW_POOL idle): a cache filled inside
+# $(online_with ...) dies with the subshell and costs a second read. Decision and reads together,
+# so the check fails both without the overflow path and with a cache lost in $(...).
+dreads() { rm -f "$1.reads"; local d; d=$(place "$1" 2>/dev/null); echo "$d/$(wc -l < "$1.reads" | tr -d ' ')"; }
+ok "one runner read: overflow path" "$(dreads "$tmp/ovf.json")" "permanent-overflow/1"
 ok "one runner read: release PR" "$(PR=2768 reads "$tmp/rel2.json")" "1"
 
 exit "$fail"

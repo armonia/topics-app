@@ -343,8 +343,12 @@ class LosslessRealign(unittest.TestCase):
             {"id": 14, "name": "topics-permanent-node-4", "labels": lab("permanent")},
             {"id": 15, "name": "topics-permanent-node-light-1", "labels": lab("permanent-light")},
             {"id": 16, "name": "topics-permanent-node-5", "labels": lab("permanent")},
+            {"id": 17, "name": "topics-permanent-node-1", "labels": lab("permanent", "pn-801-1")},
         ]
+        # 17: booked before the deploy (pn-*, no -held marker): the release gives it back.
         self.assertEqual(np.overflow_targets(runners, 4), [11, 14])
+        with open(os.path.join(HERE, "node-pool")) as f:
+            self.assertIn('"permanent-overflow-label": add_overflow_label', f.read(), "label-only command, no ci-runners.sh restart")
         with open(os.path.join(HERE, "..", "permanent-node", "ci-runners.sh")) as f:
             body = f.read()
         self.assertIn("0) l=permanent-prep,permanent-release ;;", body, "node-0 registers without the overflow label")
