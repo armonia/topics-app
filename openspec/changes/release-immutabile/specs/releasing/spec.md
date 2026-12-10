@@ -21,3 +21,24 @@ Il server di produzione SHALL girare dalla cartella a cui punta `~/.topics/relea
 #### Scenario: un test non eredita la radice di stato
 - **GIVEN** un processo di test figlio del server di produzione, con `TOPICS_STATE_ROOT` nell'ambiente
 - **THEN** la sua radice di stato SHALL ignorarla
+
+#### Scenario: riavvio rinviato dagli agenti al lavoro
+- **GIVEN** il server che rinvia `restart-when-idle` oltre la finestra di avvio (180 s) perché ci sono turni vivi
+- **WHEN** gira `release.sh switch <sha>`
+- **THEN** l'uscita SHALL essere 0 con `pending <sha>`, `current` SHALL restare su `<sha>` e nulla SHALL tornare indietro
+
+#### Scenario: release che non si avvia
+- **GIVEN** il server lanciato da `start-prod.sh` su una release che non risponde a healthz col suo commit entro la finestra di avvio
+- **THEN** `scripts/release-boot-check.sh` SHALL rimettere `current` sulla release precedente, scriverlo nel log e fermare il server, che riparte sulla precedente
+
+#### Scenario: pulizia dopo il rilascio
+- **WHEN** `switch` o `deploy` riescono
+- **THEN** `prune` SHALL tenere `current`, `previous`, ogni release da cui gira un processo vivo e al massimo altre 2
+
+#### Scenario: ritorno al checkout
+- **WHEN** gira `release.sh leave`
+- **THEN** `public/` del checkout SHALL essere aggiornato al bundle della release in corso (o ricostruito dal checkout se il commit è diverso) prima del riavvio
+
+#### Scenario: supervisore fuori dal checkout
+- **GIVEN** la modalità release accesa
+- **THEN** `start-prod.sh` SHALL rieseguirsi dalla release `current`, e watcher e controllo d'avvio SHALL girare dagli script di quella release
