@@ -28,8 +28,8 @@ gh_api() {
 EOS
 export HERE=$here
 place() { STATE="$1" PR_NUMBER="${PR:-}" bash -c "source '$tmp/fake.sh'; main"; }
-queue() {  # <json file> <queued light> <queued hosted>: add fake queued jobs
-  jq --argjson a "$2" --argjson b "$3" '.jobs = ([range($a)] | map({status: "queued", labels: ["permanent-light"]})) + ([range($b)] | map({status: "queued", labels: ["ubuntu-24.04"]}))' "$1" > "$1.q" && mv "$1.q" "$1"
+queue() {  # <json file> <queued light> <queued hosted> [queued release]: add fake queued jobs
+  jq --argjson a "$2" --argjson b "$3" --argjson c "${4:-0}" '.jobs = ([range($a)] | map({status: "queued", labels: ["permanent-light"]})) + ([range($b)] | map({status: "queued", labels: ["ubuntu-24.04"]})) + ([range($c)] | map({status: "queued", labels: ["permanent-release"]}))' "$1" > "$1.q" && mv "$1.q" "$1"
 }
 
 seed() {  # <"status:busy:label" ...>
@@ -78,11 +78,30 @@ ok "hosted queue longer -> label" "$(place "$tmp/hlong.json")" "permanent-light"
 seed "online:true:permanent-light online:false:permanent-release" "$tmp/rel.json"; queue "$tmp/rel.json" 89 34
 jq '.prlabels = [{name: "rilascio"}]' "$tmp/rel.json" > "$tmp/rel2.json"
 ok "release PR -> release runner" "$(PR=2768 place "$tmp/rel2.json")" "permanent-release"
-ok "PR without the label -> queues decide" "$(PR=2768 place "$tmp/rel.json")" ""
+# Without the label the queues decide: light longer, hosted full (34 queued), and the
+# release runner is online and idle, so the node's free place beats both queues.
+ok "PR without the label -> free node runner" "$(PR=2768 place "$tmp/rel.json")" "permanent-release"
 
 # Release runner offline: the release falls back to the normal rule.
 seed "online:true:permanent-light offline:false:permanent-release" "$tmp/reloff.json"
 jq '.prlabels = [{name: "rilascio"}]' "$tmp/reloff.json" > "$tmp/reloff2.json"
 ok "release runner offline -> normal rule" "$(PR=2768 place "$tmp/reloff2.json")" "permanent-light"
+
+# OVERFLOW (10/12 10:16: 62 hosted jobs queued on the full 20-job cap while node-0 and
+# node-1 sat online and idle): when the hosted queue wins over the light one but is not
+# empty (the cap is full), an idle node runner (permanent-release, carried by every node
+# runner) takes the job. Only places the governor left awake count, so #2896's client
+# priority holds: a paused runner is offline here.
+seed "online:true:permanent-light online:true:permanent-light online:false:permanent-release" "$tmp/ovf.json"; queue "$tmp/ovf.json" 30 62
+ok "hosted full, node runner idle -> node" "$(place "$tmp/ovf.json")" "permanent-release"
+# As many jobs already queued on the release label as idle runners: no free place left.
+seed "online:true:permanent-light online:true:permanent-light online:false:permanent-release" "$tmp/ovf1.json"; queue "$tmp/ovf1.json" 30 62 1
+ok "node place already claimed -> GitHub" "$(place "$tmp/ovf1.json")" ""
+# Busy or paused (offline) node runners are not free places.
+seed "online:true:permanent-light online:true:permanent-light online:true:permanent-release offline:false:permanent-release" "$tmp/ovf2.json"; queue "$tmp/ovf2.json" 30 62
+ok "node runners busy or paused -> GitHub" "$(place "$tmp/ovf2.json")" ""
+# Hosted not full (nothing queued there): GitHub starts it at once, the node stays free.
+seed "online:true:permanent-light online:true:permanent-light online:false:permanent-release" "$tmp/ovf3.json"; queue "$tmp/ovf3.json" 30 0
+ok "hosted has room -> GitHub" "$(place "$tmp/ovf3.json")" ""
 
 exit "$fail"

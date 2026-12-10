@@ -33,6 +33,18 @@
 # that runner is idle most of the time (one ~1.4 min job per run) so a release's
 # light jobs skip both queues. PR_NUMBER comes from the workflow.
 #
+# Overflow to the node (10/12/2026, 10:16): 62 hosted jobs of this repo queued on the full
+# 20-job cap, the light pool had 6 queued on 2 runners, and node-0/node-1 sat online and IDLE
+# for 30+ minutes. The comparison above only knows two queues, so it sent everything to the
+# hosted one. Now, when the answer would be GitHub and its queue is not empty (the cap is
+# full: hosted jobs queue only then), a job goes to RELEASE_POOL if it has more idle online
+# runners than jobs already queued on it. Every node runner carries that label; the
+# governor (deploy/permanent-node/ci-governor.py) pauses the ones it does not want working,
+# and a paused Listener is offline here, so only places it left free are taken and the
+# clients' priority (#2896) holds. A booked e2e runner drops the label (hold_release in
+# scripts/ci-permanent-reserve.sh), so it never takes these jobs. No extra REST call: the
+# runner list is read once and the third count comes from the jobs already read.
+#
 # Needs GH_TOKEN and GITHUB_REPOSITORY. LIGHT_POOL overrides the pool label (tests only).
 set -uo pipefail
 
@@ -48,9 +60,15 @@ gh_api() {  # <method> <path>: the GitHub REST API, overridden by the test
     "https://api.github.com/repos/$GITHUB_REPOSITORY$p"
 }
 
-online_with() {  # <label>: online runners carrying it
-  gh_api GET "/actions/runners?per_page=100" 2>/dev/null | jq --arg l "$1" '
-    [.runners[] | select(.status == "online" and any(.labels[]; .name == $l))] | length' 2>/dev/null
+RUNNERS=
+runners_json() {  # the runner list, read once per decision
+  [ -n "$RUNNERS" ] || RUNNERS=$(gh_api GET "/actions/runners?per_page=100" 2>/dev/null)
+  printf '%s' "$RUNNERS"
+}
+
+online_with() {  # <label> [idle]: online runners carrying it (only the free ones with "idle")
+  runners_json | jq --arg l "$1" --arg idle "${2:-}" '
+    [.runners[] | select(.status == "online" and any(.labels[]; .name == $l) and ($idle == "" or (.busy | not)))] | length' 2>/dev/null
 }
 
 is_release() {  # true when PR_NUMBER carries RELEASE_LABEL
@@ -58,7 +76,7 @@ is_release() {  # true when PR_NUMBER carries RELEASE_LABEL
   gh_api GET "/issues/$PR_NUMBER/labels" 2>/dev/null | jq -e --arg l "$RELEASE_LABEL" 'any(.[]?; .name == $l)' >/dev/null 2>&1
 }
 
-queued_counts() {  # prints "<queued on POOL> <queued hosted>" over the active runs of the repo
+queued_counts() {  # prints "<queued on POOL> <queued hosted> <queued on RELEASE_POOL>" over the active runs of the repo
   local ids id
   ids=$( { gh_api GET "/actions/runs?status=queued&per_page=$MAX_RUNS"; gh_api GET "/actions/runs?status=in_progress&per_page=$MAX_RUNS"; } 2>/dev/null |
     jq -r '.workflow_runs[]?.id' 2>/dev/null | sort -u | head -n "$MAX_RUNS")
@@ -68,21 +86,27 @@ queued_counts() {  # prints "<queued on POOL> <queued hosted>" over the active r
   export -f gh_api; export GH_TOKEN GITHUB_REPOSITORY d
   printf '%s\n' $ids | xargs -P 10 -I{} bash -c 'gh_api GET "/actions/runs/{}/jobs?per_page=100" > "$d/{}.json" 2>/dev/null || rm -f "$d/{}.json"'
   cat "$d"/*.json 2>/dev/null |
-    jq -s --arg l "$POOL" '[.[].jobs[]? | select(.status == "queued")] |
-      "\([.[] | select(any(.labels[]; . == $l))] | length) \([.[] | select(any(.labels[]; test("^(ubuntu|windows|macos)-")))] | length)"' -r 2>/dev/null
+    jq -s --arg l "$POOL" --arg r "$RELEASE_POOL" '[.[].jobs[]? | select(.status == "queued")] |
+      "\([.[] | select(any(.labels[]; . == $l))] | length) \([.[] | select(any(.labels[]; test("^(ubuntu|windows|macos)-")))] | length) \([.[] | select(any(.labels[]; . == $r))] | length)"' -r 2>/dev/null
   rm -rf "$d"
 }
 
 main() {  # the real entrypoint: scripts/light-placement.test.sh sources this file and calls it, gh_api overridden
-  local n ql qh
+  local n ql qh qr
   if is_release && [ "$(online_with "$RELEASE_POOL")" -gt 0 ] 2>/dev/null; then echo "$RELEASE_POOL"; return; fi
   n=$(online_with "$POOL")
   [[ $n =~ ^[0-9]+$ ]] || n=0
   [ "$n" -gt 0 ] || { echo ""; return; }
-  read -r ql qh <<<"$(queued_counts)"
+  read -r ql qh qr <<<"$(queued_counts)"
   [[ $ql =~ ^[0-9]+$ && $qh =~ ^[0-9]+$ ]] || { echo "$POOL"; return; }  # API trouble: the old rule
   # ql/n <= qh/HOSTED_SLOTS, in integers
-  if [ $((ql * HOSTED_SLOTS)) -le $((qh * n)) ]; then echo "$POOL"; else echo ""; fi
+  if [ $((ql * HOSTED_SLOTS)) -le $((qh * n)) ]; then echo "$POOL"; return; fi
+  echo "light=$ql/$n hosted=$qh release-queued=${qr:-?}" >&2
+  if [ "$qh" -gt 0 ] && [[ ${qr:-} =~ ^[0-9]+$ ]] && [ "$(online_with "$RELEASE_POOL" idle)" -gt "$qr" ] 2>/dev/null; then
+    echo "$RELEASE_POOL"
+  else
+    echo ""
+  fi
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
