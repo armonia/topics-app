@@ -78,10 +78,10 @@ export function resolveStateDir(fallback: string, env: NodeJS.ProcessEnv = proce
  * mkdir, no probe. What a caller that remembers the resolved folder keys it
  * on, so a change of either variable resolves it again and nothing else does.
  */
-export function stateDirTarget(fallback: string, env: NodeJS.ProcessEnv = process.env): string {
+export function stateDirTarget(fallback: string, env: NodeJS.ProcessEnv = process.env, main?: string): string {
   // A test process never takes the release root: it is inherited by every child of the live
   // server (an agent's `bun test`), and the live-state gate below only knows the repo root.
-  return env.TOPICS_DATA_DIR || env.DATA_DIR || (isTestProcess(env) ? undefined : env.TOPICS_STATE_ROOT) || fallback;
+  return env.TOPICS_DATA_DIR || env.DATA_DIR || (isTestProcess(env, main) ? undefined : env.TOPICS_STATE_ROOT) || fallback;
 }
 
 /** The live DB file name: the one a backup or a replica (Litestream) watches. */
