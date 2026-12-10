@@ -11,6 +11,8 @@ import { iniziali, useProfileIdentity } from './useProfileIdentity';
 import { useHubLive } from '@/state/hubLive';
 import { profileDoor } from './hotQuota';
 import { SEGNALE_ATTESA } from './chromeSignals';
+import { TopicsLoadDot } from './TopicsLoadDot';
+import { useInboxBadge } from './Inbox';
 
 /**
  * LE CINQUE PORTE, IN FONDO ALLO SCHERMO — cerca · aggiungi · board · in attesa · profilo.
@@ -169,9 +171,12 @@ export interface MobileChromeBarProps {
   waitingCount: number;
   /** The ⌘J step, taken by the sidebar. */
   onNextWaiting: () => void;
+  /** The machine-load dot's alarm (WS down, data notice). The dot rides on the
+   *  Profile door since the home lost its top row. */
+  loadAlarm: boolean;
 }
 
-export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard, onOpenProfile, mobile, waitingCount, onNextWaiting }: MobileChromeBarProps) {
+export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard, onOpenProfile, mobile, waitingCount, onNextWaiting, loadAlarm }: MobileChromeBarProps) {
   const tr = useT();
   // `keyboardVisible` and the safe-area insets stay DEVICE questions, not width
   // ones: `useMobile` still answers those. The width does not: it comes in.
@@ -261,7 +266,10 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
     return () => radice.style.setProperty(MOBILE_CHROME_H_VAR, '0px');
   }, [attivo, forme]);
 
-  if (!attivo) return null;
+  // Keyboard open: the row steps aside, the load dot does not. It is the one
+  // reader of the load sample and the `connection-status` handle, so it stays
+  // mounted (hidden) until the row comes back.
+  if (!attivo) return isMobile ? <span className="hidden"><TopicsLoadDot alarm={loadAlarm} /></span> : null;
 
   // Prima della prima misura non si inventa una curva: raggio standard e
   // nessuna alzata, cioè la fila dritta di uno schermo squadrato.
@@ -358,7 +366,7 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
           guardando da che bordo dista meno — e per questo aggiungere una porta
           non ha richiesto di toccare l'arco. */}
       <div ref={(n) => { slotRefs.current[4] = n; }} className="flex flex-1 min-w-0" style={{ marginBottom: forma(4).alzata }}>
-        <PortaProfilo onClick={onOpenProfile} forma={forma(4)} />
+        <PortaProfilo onClick={onOpenProfile} forma={forma(4)} loadAlarm={loadAlarm} />
       </div>
     </div>
   );
@@ -373,13 +381,17 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
  * affatto (`return null` arriva DOPO gli hook). Montato solo qui, la domanda si
  * fa solo dove la risposta si vede.
  */
-function PortaProfilo({ onClick, forma }: { onClick: () => void; forma: FormaScatola }) {
+function PortaProfilo({ onClick, forma, loadAlarm }: { onClick: () => void; forma: FormaScatola; loadAlarm: boolean }) {
   const tr = useT();
   const { nome, avatarUrl } = useProfileIdentity();
   const sigla = nome ? iniziali(nome) : '';
   // THE HOTTEST QUOTA, as on the desktop card: only from 80%, and only the
   // figure, since the slot is a fifth of the phone (hub-smistamento).
   const door = profileDoor(nome, useHubLive().pace?.data, tr);
+  // The bell moved into the Profile pane with the home's top row, so its count
+  // rides on this door, like an iOS tab bar badge: the same reading and the
+  // same NotificationBadge as InboxBell, never a second count.
+  const inbox = useInboxBadge();
 
   return (
     <BottoneFila
@@ -388,8 +400,13 @@ function PortaProfilo({ onClick, forma }: { onClick: () => void; forma: FormaSca
       testId="mobile-chrome-profile"
       forma={forma}
       titolo={door.title}
+      accessibleName={inbox.badge.count > 0 ? `${inbox.label} · ${door.title}` : undefined}
     >
       <span className="flex min-w-0 items-center gap-1">
+        {/* The face and the load dot share one box: the dot is a badge on its
+            corner, out of flow, so the glyph stays centred in the door
+            (MOBILE-GEOM-02) whatever the dot shows. */}
+        <span className="relative flex flex-shrink-0">
         {avatarUrl ? (
           <img src={avatarUrl} alt="" className={`${BAR_FACE_CLASS} flex-shrink-0 rounded-full object-cover`} />
         ) : sigla ? (
@@ -403,6 +420,22 @@ function PortaProfilo({ onClick, forma }: { onClick: () => void; forma: FormaSca
         ) : (
           <CircleUser {...BAR_GLYPH} aria-hidden="true" />
         )}
+        {/* THE MACHINE'S COLOUR, moved here with the Topics menu when the
+            home lost its top row: the door that leads to them carries it.
+            Always mounted on the phone, so it stays the one reader of the
+            load sample and the `connection-status` handle. */}
+        {/* Bottom corner: the top one belongs to the notification count. */}
+        <span className="absolute -bottom-1 -right-1 flex">
+          <TopicsLoadDot alarm={loadAlarm} />
+        </span>
+        <NotificationBadge
+          count={inbox.badge.count}
+          variant={inbox.variant}
+          className="absolute -top-1.5 left-3"
+          ariaLabel={inbox.label}
+          testId="mobile-chrome-profile-count"
+        />
+        </span>
         {door.chip && (
           <span data-testid="mobile-chrome-hot-quota" className={`flex h-5 flex-shrink-0 items-center rounded-xs bg-amber-500/15 px-1 text-mini font-semibold tabular-nums ${SEGNALE_ATTESA}`}>
             {door.chip}
