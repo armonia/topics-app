@@ -3,7 +3,7 @@ import type { TerminalSessionType } from "../../shared/terminal-session-types";
 import { encodeExitReason, ROSTER_RECONCILED_HEADER, TERMINAL_INPUT_DROPPED, TERMINAL_WS_CLOSE_DORMANT, TERMINAL_WS_CLOSE_REPLAY_UNANSWERED } from "../../shared/terminal-messages";
 import { getDatabase } from "../db";
 import { warnThrottled } from "../lib/warn-throttled";
-import { shouldCompressFrame } from "../lib/ws-compression";
+import { shouldCompressFrame, socketMayCompress } from "../lib/ws-compression";
 import { createIdempotencyCache } from "../lib/idempotency-cache";
 import { agentAuthOk } from "../lib/agent-auth";
 import { clientProjectPathRefused } from "../lib/client-project-path";
@@ -1240,7 +1240,7 @@ export function handleTerminalWebSocket(ws: any, sessionId: string) {
       // it is a screen of repeated escape sequences, and it goes out once per
       // focus of a terminal tab.
       if (buffered.byteLength > 0) {
-        ws.send(buffered, shouldCompressFrame({ type: null, bytes: buffered.byteLength, remote: ws.data.remote === true }));
+        ws.send(buffered, shouldCompressFrame({ type: null, bytes: buffered.byteLength, remote: socketMayCompress(ws.data) }));
       }
       // Always send the marker, even on empty backlog — the client uses
       // it as the gate to start broadcasting `terminal:activity` pulses.
