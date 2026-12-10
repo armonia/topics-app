@@ -130,8 +130,8 @@ describe("an inherited green is not a tested green", () => {
   );
 
   it("the superseded run cancels itself, so its conclusion is never success", () => {
-    const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
-    const step = yml.slice(yml.indexOf("- name: Cancel this superseded run"), yml.indexOf("- name: Decide which heavy jobs"));
+    const workflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+    const step = workflow.slice(workflow.indexOf("- name: Cancel this superseded run"), workflow.indexOf("- name: Decide which heavy jobs"));
     expect(step).toContain("steps.supersede.outputs.superseded == 'true'");
     expect(step).toContain('gh run cancel "$GITHUB_RUN_ID"');
     expect(step).toContain("exit 1"); // a cancel that did not land is red, never green
