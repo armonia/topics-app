@@ -255,18 +255,27 @@ pub fn of_card_or_mother(db: &Db, channel: &str, chat: &str, card: &str) -> Opti
     None
 }
 
-/// Records the mother of a card: the card whose chat (topic) created it (`createdByTopicId`). Best effort, one read of the board.
+/// The mother of a card: the card owned by the chat that opened it (`openerTopicId`, the field the board API exposes).
+pub fn mother_of(tasks: &[serde_json::Value], card: &str) -> Option<(String, String)> {
+    let me = tasks.iter().find(|t| t["id"].as_str().is_some_and(|id| id == card || id.starts_with(card)))?;
+    let opener = me["openerTopicId"].as_str().filter(|c| !c.is_empty())?;
+    let mother = tasks.iter().find(|t| t["assignedTopicId"].as_str() == Some(opener) && t["id"] != me["id"])?;
+    Some((me["id"].as_str()?.to_string(), mother["id"].as_str()?.to_string()))
+}
+
+/// Records the mother of a card. Best effort, one read of the board.
 pub fn note_mother(db: &Db, base: &str, token: &str, card: &str) -> Result<(), String> {
     let agent = crate::engine::http(10);
     let bearer = format!("Bearer {token}");
     let mut r = agent.get(&format!("{base}/api/all-boards/tasks")).header("x-agent-token", token).header("authorization", &bearer).call().map_err(|e| format!("Topics non risponde: {e}"))?;
     let v: serde_json::Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
     let tasks = v["tasks"].as_array().ok_or("elenco card illeggibile")?;
-    let me = tasks.iter().find(|t| t["id"].as_str().is_some_and(|id| id == card || id.starts_with(card))).ok_or(format!("card {card} non trovata"))?;
-    let Some(creator) = me["createdByTopicId"].as_str().filter(|c| !c.is_empty()) else { return Ok(()) };
-    let own = |t: &serde_json::Value| ["assignedTopicId", "topicId"].iter().any(|k| t[k].as_str() == Some(creator));
-    let (Some(mother), Some(id)) = (tasks.iter().find(|t| own(t) && t["id"] != me["id"]).and_then(|t| t["id"].as_str()), me["id"].as_str()) else { return Ok(()) };
-    let _ = db.lock().unwrap().execute("INSERT OR REPLACE INTO card_parents (card, parent) VALUES (?1, ?2)", (id, mother));
+    if tasks.iter().all(|t| t["id"].as_str().is_none_or(|id| id != card && !id.starts_with(card))) {
+        return Err(format!("card {card} non trovata"));
+    }
+    if let Some((id, mother)) = mother_of(tasks, card) {
+        let _ = db.lock().unwrap().execute("INSERT OR REPLACE INTO card_parents (card, parent) VALUES (?1, ?2)", (id, mother));
+    }
     Ok(())
 }
 

@@ -412,6 +412,21 @@ async fn a_daughter_card_writes_in_the_thread_of_its_mother() {
     assert_eq!(s.iter().map(|(_, th, _)| th.as_deref()).collect::<Vec<_>>(), vec![Some("t1"), Some("t1")], "{s:?}");
 }
 
+/// The board API names the creating chat `openerTopicId` (there is no `createdByTopicId`): the mother is read from
+/// that real shape. @covers CHTHREAD-02
+#[test]
+fn the_mother_is_read_from_the_opener_field_of_the_board_json() {
+    let board: serde_json::Value = serde_json::from_str(
+        r#"{"tasks":[{"id":"5025b82c-1","assignedTopicId":"topic-m","openerTopicId":"topic-x","status":"in_progress"},
+                    {"id":"b9326243-2","assignedTopicId":"topic-d","openerTopicId":"topic-m","openerName":"Pagina standard"},
+                    {"id":"c0ffee00-3","assignedTopicId":"topic-e"}]}"#,
+    )
+    .unwrap();
+    let tasks = board["tasks"].as_array().unwrap();
+    assert_eq!(jarvis_channels::threads::mother_of(tasks, "b9326243"), Some(("b9326243-2".into(), "5025b82c-1".into())));
+    assert_eq!(jarvis_channels::threads::mother_of(tasks, "c0ffee00"), None);
+}
+
 /// 09/12, #manutenzioni: a job launched from a thread closed as a duplicate kept writing there. Closing as a duplicate
 /// moves the job to the kept thread, and stops one that does what a job of the kept thread already does.
 /// @covers CHTHREAD-03
