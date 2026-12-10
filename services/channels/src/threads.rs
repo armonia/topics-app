@@ -249,7 +249,7 @@ pub fn of_card_or_mother(db: &Db, channel: &str, chat: &str, card: &str) -> Opti
         if let Some(t) = of_card(db, channel, chat, &current) {
             return Some(t);
         }
-        let mother: String = db.lock().unwrap().query_row("SELECT parent FROM card_parents WHERE card = ?1 OR ?1 LIKE card || '%'", [&current], |r| r.get(0)).ok()?;
+        let mother: String = db.lock().unwrap().query_row("SELECT parent FROM card_parents WHERE card = ?1 OR card LIKE ?1 || '%' OR ?1 LIKE card || '%'", [&current], |r| r.get(0)).ok()?;
         current = mother;
     }
     None
