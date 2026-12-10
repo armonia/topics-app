@@ -253,6 +253,8 @@ export interface LifecycleHooksOptions {
   file: string | (() => string);
   spawn?: HookSpawn;
   log?: (message: string) => void;
+  /** One line per executed hook (proof that it fired). Default: console.info. */
+  trace?: (message: string) => void;
 }
 
 /**
@@ -359,6 +361,7 @@ export function runHookCommand(
 export function createLifecycleHooks(opts: LifecycleHooksOptions): LifecycleHookRunner {
   const log = opts.log ?? ((m: string) => console.warn(m));
   const spawn = opts.spawn ?? nodeSpawn;
+  const trace = opts.trace ?? ((m: string) => console.info(m));
   // "One warning", not one per event: the same broken file would otherwise
   // write the same line on every tool call. The set empties when the file
   // reads clean again, so a fixed-then-broken file warns again.
@@ -394,7 +397,10 @@ export function createLifecycleHooks(opts: LifecycleHooksOptions): LifecycleHook
       let updatedInput: Record<string, unknown> | undefined;
       const contexts: string[] = [];
       for (const h of hooks) {
+        const startedAt = Date.now();
         const outcome = await runHookCommand(h, current, { spawn, log });
+        // One line per executed hook: without it nothing proves a hook fired.
+        trace(`[lifecycle-hooks] ran ${h.event} \`${h.cmd}\`${payload.tool_name ? ` tool=${payload.tool_name}` : ""} ok=${outcome.ok} context=${outcome.additionalContext ? "yes" : "no"} ${Date.now() - startedAt}ms`);
         // A refusal stops the chain, and so does the first `turn-end` that
         // asks to continue: two continuations for one turn would be two turns.
         if (!outcome.ok || outcome.continueWith) return outcome;
