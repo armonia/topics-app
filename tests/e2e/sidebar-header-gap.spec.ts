@@ -68,15 +68,19 @@ interface Misura {
 async function misura(page: Page): Promise<Misura> {
   return page.evaluate(() => {
     const nav = document.querySelector('[aria-label="Topics sidebar"]')!;
-    const header = nav.querySelector(".app-drag-region")!;
-    const rh = header.getBoundingClientRect();
+    // On the phone the home has no top row (MOBILE-CHROME-07): the step is
+    // measured from the top of the column (the safe area is 0 here).
+    const header = nav.querySelector(".app-drag-region");
+    const rh = (header ?? nav).getBoundingClientRect();
     // Il fondo dell'INCHIOSTRO: il bottone dell'header che arriva più in basso.
     // Sono il titolo e i due comandi, e devono stare tutti sulla stessa riga.
-    const inchiostroHeader = Math.max(
-      ...Array.from(header.querySelectorAll("button"))
-        .filter((b) => b.getBoundingClientRect().height > 0)
-        .map((b) => b.getBoundingClientRect().bottom),
-    );
+    const inchiostroHeader = header
+      ? Math.max(
+          ...Array.from(header.querySelectorAll("button"))
+            .filter((b) => b.getBoundingClientRect().height > 0)
+            .map((b) => b.getBoundingClientRect().bottom),
+        )
+      : rh.top;
     const colonna = nav.querySelector(".sidebar-column")!;
     // Il primo elemento che DIPINGE qualcosa: le zone di spaziatura sono div
     // vuoti alti 0-6px e non contano — è proprio la loro somma il difetto.

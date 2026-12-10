@@ -3993,6 +3993,15 @@ html.native-frost:not(.dark) .chrome-glass {
  * Due effetti, UNA condizione: se un giorno la regola cade, cadono insieme, e
  * non si arriva mai allo stato misto (margine senza varco = prima riga
  * coperta). Lo blocca `chrome-bar-overlay.spec.ts`. */
+/* Registered as a length so its computed value is resolved pixels: since the
+ * phone's gutter is a `calc()` (bar + fade, MOBILE-CHROME-15), an unregistered
+ * property would hand `usePaneRoom` the calc text, which parses to 0 and lets a
+ * question panel grow under the pane's bar. */
+@property --chat-gutter {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
 .chat-under-chrome { --chat-gutter: 0px; }
 .chat-under-chrome:first-child {
   margin-top: calc(-1 * var(--chrome-bar-h, 0px));
