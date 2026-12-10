@@ -24,7 +24,7 @@ import { seedMessage } from "../e2e/helpers/seed-messages";
 import { E2E_BASE } from "../e2e/helpers/test-server";
 import { hermetic } from "../e2e/fixtures/hermetic";
 import { openHomePanel, openUserMenuLevel } from "../e2e/helpers/user-menu";
-import { IPHONE, expectSoundLayout, forceScreenShape } from "./invariants";
+import { IPHONE, SQUARE, expectSoundLayout, forceScreenShape, type ScreenShape } from "./invariants";
 
 hermetic(test);
 
@@ -72,23 +72,23 @@ test.beforeEach(async ({ page, request }) => {
 
 const isPhone = () => test.info().project.name === "visual-phone";
 
-async function settle(page: Page) {
+async function settle(page: Page, shape: ScreenShape = IPHONE) {
   if (isPhone()) {
     // `coarse:` gates the finger-sized rules on (any-pointer: coarse): without
     // it this would photograph a desktop squeezed into a phone.
     expect(await page.evaluate(() => matchMedia("(any-pointer: coarse)").matches), "a finger").toBe(true);
-    await forceScreenShape(page, IPHONE);
+    await forceScreenShape(page, shape);
   }
   // No settle wait of our own: toHaveScreenshot waits for two identical frames.
   await page.evaluate(() => document.fonts.ready);
 }
 
-async function shoot(page: Page, view: string) {
+async function shoot(page: Page, view: string, shape: ScreenShape = IPHONE) {
   // A screen still loading is not the screen: no skeleton, no «Carico…» (the
   // profile baseline was once a skeleton, and its next run was red for it).
   await expect(page.locator('[data-testid*="skeleton"]')).toHaveCount(0);
   await expect(page.getByText(/^Carico\b/)).toHaveCount(0);
-  await expectSoundLayout(page, view, { touch: isPhone(), shape: isPhone() ? IPHONE : undefined });
+  await expectSoundLayout(page, view, { touch: isPhone(), shape: isPhone() ? shape : undefined });
   // The live memory reading of the machine is the one number no fixture fixes.
   // What no fixture fixes: the machine's live memory and CPU, the connection dot that
   // follows the socket, this install's random id.
@@ -110,6 +110,19 @@ test("home", async ({ page }) => {
   await expect(page.getByText(TOPICS[0]).first()).toBeVisible();
   await settle(page);
   await shoot(page, "home");
+});
+
+/**
+ * The same home on a square screen with no notch: the sidebar's first row sits
+ * right under a title row that starts at 0, and the bottom bar is a straight
+ * row with square corners (MOBILE-CHROME-03), same code as the round iPhone.
+ */
+test("MOBILE-CHROME-03 home on a square screen", async ({ page }) => {
+  test.skip(!isPhone(), "the screen shape is the phone's");
+  await page.goto(E2E_BASE);
+  await expect(page.getByText(TOPICS[0]).first()).toBeVisible();
+  await settle(page, SQUARE);
+  await shoot(page, "home-square", SQUARE);
 });
 
 test("chat", async ({ page }) => {
