@@ -306,6 +306,17 @@ jobs:
         if: ${{ github.event_name == 'pull_request' }}
         run: git fetch --no-tags --unshallow origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" "${{ github.sha }}" +main:refs/remotes/origin/main
 
+      # THE QUARANTINE (scripts/ci-quarantine.ts): the state lives on the `ci-state` branch, so a
+      # flake does not cost main a commit. Missing branch = empty state = the strict gate. HEAD^1 is
+      # the base on both events (a PR checks out its merge commit, whose first parent is the base).
+      - name: Read the CI quarantine
+        run: |
+          git fetch --no-tags --depth=2 origin "${{ github.sha }}" || true
+          git fetch --no-tags --depth=1 origin ci-state && git show FETCH_HEAD:quarantine.json > "$RUNNER_TEMP/quarantine.json" || echo '{"entries":[]}' > "$RUNNER_TEMP/quarantine.json"
+          echo "TOPICS_QUARANTINE_FILE=$RUNNER_TEMP/quarantine.json" >> "$GITHUB_ENV"
+          echo "TOPICS_QUARANTINE_EVENTS_OUT=$GITHUB_WORKSPACE/quarantine-events/unit-${{ matrix.shard }}.json" >> "$GITHUB_ENV"
+          echo "TOPICS_QUARANTINE_BASE=HEAD^1" >> "$GITHUB_ENV"
+
       # `bun test:unit` is this same command: the slot wrapper (disabled under
       # CI, but it still caps the run at 60 min) around the runner.
       # ON A PULL REQUEST ONLY THE TESTS THE DIFF REACHES (scripts/test-touched.ts: the
@@ -344,6 +355,62 @@ jobs:
           retention-days: 1
           # A re-run of a failed job uploads the same name again: without this, 409 and red.
           overwrite: true
+
+      - name: Upload what the quarantine saw
+        if: ${{ always() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: quarantine-events-unit-${{ matrix.shard }}
+          path: quarantine-events/
+          if-no-files-found: ignore
+          retention-days: 1
+          overwrite: true
+
+  # THE QUARANTINE STATE, written once per run from what the shards and the gates saw. Its own
+  # job with the only write permission of this workflow, and never a red one: a lost update is a
+  # flake that enters on its next red, not a reason to stop a PR.
+  quarantine-update:
+    needs: [unit-shard, gates]
+    if: ${{ always() && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: quarantine-events-*
+          merge-multiple: true
+          path: quarantine-events
+      - name: Apply the events to the ci-state branch
+        env:
+          MAIN: ${{ github.event_name == 'push' && '--main' || '' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -n "$(ls quarantine-events 2>/dev/null)" ] || { echo "nothing seen"; exit 0; }
+          git config user.name "topics-ci"; git config user.email "ci@topics.invalid"
+          for attempt in 1 2 3 4 5; do
+            rm -rf "$RUNNER_TEMP/state"
+            if git fetch --no-tags --depth=1 origin ci-state; then
+              git worktree add -f "$RUNNER_TEMP/state" FETCH_HEAD
+            else
+              git worktree add -f --orphan -b ci-state "$RUNNER_TEMP/state"
+            fi
+            bun run scripts/ci-quarantine.ts update --state "$RUNNER_TEMP/state/quarantine.json" --events quarantine-events --sha "${{ github.sha }}" --run "$RUN_URL" $MAIN
+            git -C "$RUNNER_TEMP/state" add quarantine.json
+            git -C "$RUNNER_TEMP/state" diff --cached --quiet && exit 0
+            git -C "$RUNNER_TEMP/state" commit -qm "quarantine: run ${{ github.run_id }}"
+            git -C "$RUNNER_TEMP/state" push origin HEAD:refs/heads/ci-state && exit 0
+            git worktree remove -f "$RUNNER_TEMP/state"; git branch -D ci-state 2>/dev/null || true
+            sleep $((attempt * 3))
+          done
+          exit 1
 
   # The one `unit` check: green only if every shard is. `check`, `living-doc`
   # and the merge gate read this name, so splitting the work changed none of them.
@@ -828,7 +895,25 @@ jobs:
       # fila che tocca la rete: senza registro non stampa verde, esce 2.
       - name: Il checkout è pubblicabile (segreti in chiaro, avvisi sulle dipendenze)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: bun run check:security --only=secrets,dependencies
+        # A NEW advisory on a dependency the diff does not touch is not this change's red: it goes
+        # into the quarantine with a card (scripts/ci-quarantine.ts `gate`). Secrets are always the diff's.
+        run: |
+          git fetch --no-tags --depth=2 origin "${{ github.sha }}" || true
+          bun run check:security --only=secrets
+          bun run scripts/ci-quarantine.ts gate security-dependencies --base 'HEAD^1' --reached '(^|/)(package\.json|bun\.lockb?|scripts/security-baseline\.json)$' -- bun run check:security --only=dependencies
+        env:
+          TOPICS_QUARANTINE_EVENTS_OUT: ${{ github.workspace }}/quarantine-events/gate-security.json
+
+      - name: Upload what the quarantine saw (gates)
+        if: ${{ always() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: quarantine-events-gates
+          path: quarantine-events/
+          if-no-files-found: ignore
+          retention-days: 1
+          overwrite: true
 
       # `check:deadcode` dice «zero export morti». Non dice su quanti file
       # l'ha guardato, e la differenza non era teorica: su `client/src/lib/api.ts`
@@ -930,8 +1015,11 @@ jobs:
           # A self-hosted light node with no baseline of its own is compared against
           # GitHub-hosted numbers and runs about twice as slow: a red there describes
           # the hardware, so it is annotated instead of failing the run.
-          if [ "$rc" -eq 1 ] && [ "$RUNNER_ENVIRONMENT" = "self-hosted" ] && [ ! -f scripts/route-latency-baseline.ci-light.json ]; then
-            echo "::warning title=Latenze oltre il tetto su un nodo light senza baseline::Baseline del nodo non ancora registrata (artifact route-latency-baseline-ci-light): il rosso non e' attribuibile al codice."
+          # Thresholds bind only on the reference runner (GitHub-hosted, the `.ci.json` baseline). A
+          # self-hosted light node shares its cores with other jobs: 5.75 vs 5.55 ms there on 10/12
+          # stopped every PR for noise. There a red is annotated, never failed.
+          if [ "$rc" -eq 1 ] && [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then
+            echo "::warning title=Latenze oltre il tetto su un runner non di riferimento::Il tetto vincola solo sul runner GitHub-hosted. Rimisura li' o a macchina ferma prima di crederci."
             exit 0
           fi
           if [ "$rc" -eq 2 ]; then
