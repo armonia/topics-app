@@ -5138,3 +5138,6 @@ details[open] > :not(summary) {
     max-width: none;
   }
 }
+
+/* MUTATION (barra visual-baselines): 8px of margin nobody asked for. */
+.sidebar-column { margin-top: 8px; }
