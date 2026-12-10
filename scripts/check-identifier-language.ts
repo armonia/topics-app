@@ -86,6 +86,8 @@ const ROOTS = ["client/src", "server", "shared", "scripts", "tests"];
  * itself.
  */
 export const PROJECT_WORDS = new Set([
+  // offload: the command and folder that run work sent from one machine to another (card 97876446).
+  "offload",
   // fseventsd: the macOS file-events daemon whose recorder alarm trims the agent seats (card c20661ce).
   "fseventsd",
   // nfd: Unicode Normalization Form D, the decomposed form a file name takes on macOS (`server/lib/primary-switch-files-citations.test.ts`).
