@@ -189,3 +189,23 @@ describe("PUSH_CLOSED_RECORD (project-inner closes)", () => {
     expect(state.closedStack.length).toBe(CLOSED_STACK_MAX);
   });
 });
+
+describe("one closed record per pane", () => {
+  test("closing the same tab twice keeps only the newest record", () => {
+    const state = blankState();
+    for (let i = 0; i < 2; i++) {
+      paneReducer(state, { type: "OPEN_PANE", payload: { ...chatPane("chat:a"), groupId: "group:default" } });
+      paneReducer(state, { type: "CLOSE_PANE", payload: { id: "chat:a", groupId: "group:default", groupIndex: 0 } });
+    }
+    paneReducer(state, { type: "PUSH_CLOSED_RECORD", payload: { record: record("chat:a") } });
+    expect(state.closedStack.filter((r) => r.id === "chat:a")).toHaveLength(1);
+  });
+
+  test("CLEAR_CLOSED_RECORD removes every record of the pane, so «Archivia» clears the row", () => {
+    const state = blankState();
+    // Persisted stacks written before the dedupe can already hold duplicates.
+    state.closedStack.push(record("browser:x"), record("chat:b"), record("browser:x"));
+    paneReducer(state, { type: "CLEAR_CLOSED_RECORD", payload: { id: "browser:x" } });
+    expect(state.closedStack.map((r) => r.id)).toEqual(["chat:b"]);
+  });
+});
