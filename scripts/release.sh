@@ -169,7 +169,8 @@ smoke() { # smoke <dir> <bun>
   pkill -TERM -P "$pid" 2>/dev/null; kill -TERM "$pid" 2>/dev/null
   for _ in $(seq 1 20); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
   pkill -KILL -P "$pid" 2>/dev/null; kill -KILL "$pid" 2>/dev/null
-  rm -rf "$tmp"
+  # The dying server may still write its home for a moment: retry instead of leaving it.
+  for _ in 1 2 3 4 5; do rm -rf "$tmp" 2>/dev/null && break; sleep 1; done
   [ "$ok" = 1 ]
 }
 
