@@ -179,6 +179,25 @@ run 'gh_api POST /actions/runners/1/labels "{\"labels\":[\"pn-830-1\"]}"; gh_api
 run 'hold_release "$(runners)" 1' >/dev/null
 ok "a booked runner holding the release label is lifted on a fresh read" "$(rel)" ""
 
+# 10/12: restore_release could not read the runners (REST quota) after unbook dropped the
+# booking, so the marker stayed with no booking and nobody looked again. The next sweep heals it.
+seed "1:online:false:permanent 2:online:false:permanent 3:online:false:permanent"
+run 'for i in 1 2; do gh_api POST /actions/runners/$i/labels "{\"labels\":[\"permanent-release-held\"]}"; done
+  gh_api POST /actions/runners/2/labels "{\"labels\":[\"pn-850-1\"]}"
+  gh_api POST /actions/runners/3/labels "{\"labels\":[\"permanent-release\"]}"' >/dev/null
+jq '.runners += [{id: 9, name: "topics-permanent-node-0", status: "online", busy: true, labels: [{name: "permanent-prep"}, {name: "permanent-release"}]},
+  {id: 10, name: "topics-permanent-node-light-1", status: "online", busy: true, labels: [{name: "permanent-light"}]}]' "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE"
+before0=$(jq -c '.runners[] | select(.id == 9 or .id == 10)' "$STATE")
+run 'drop_stale "$(runners)"' 2>/dev/null
+ok "an orphan marker (no booking) gives the release label back" "$(rel)" "1,3,9"
+ok "...and the orphan marker is gone, the booked runner keeps its own" "$(jq -r '[.runners[] | select(any(.labels[]; .name == "permanent-release-held")) | .id] | join(",")' "$STATE")" "2"
+ok "...node-0 and light untouched" "$(jq -c '.runners[] | select(.id == 9 or .id == 10)' "$STATE")" "$before0"
+# A failed restore POST must not drop the marker too (the label would be lost with no trace).
+seed "1:online:false:permanent"
+run 'gh_api POST /actions/runners/1/labels "{\"labels\":[\"permanent-release-held\"]}"' >/dev/null
+run 'gh_api() { [ "$1" = POST ] && return 22; command -v jq >/dev/null; case "$1 $2" in "GET /actions/runners?"*) jq "{runners}" "$STATE";; "DELETE "*) id=${2#/actions/runners/}; id=${id%%/*}; l=${2##*/}; jq --argjson id "$id" --arg l "$l" "(.runners[] | select(.id == \$id) | .labels) |= map(select(.name != \$l))" "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE";; esac; }; restore_release 1'
+ok "a failed restore keeps the marker" "$(booked permanent-release-held)" 1
+
 seed "$FOUR"
 ok "zero wanted books nothing" "$(run reserve permanent 0 pn-300-1)" 0
 ok "garbage count books nothing" "$(run reserve permanent abc pn-300-1)" 0
