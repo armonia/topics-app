@@ -16,7 +16,7 @@
  * Keyboard: ⇧⌘I opens it (see the panel for the rest). Touch: a bottom sheet
  * under 768px (the `Menu` primitive).
  */
-import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { LoadingState, RetryBoundary } from '../../ui/primitives/States';
 import { Bell } from 'lucide-react';
 import type { WSMessage } from '../../types';
@@ -24,7 +24,7 @@ import { Menu } from '../Shared/Menu';
 import { NotificationBadge } from '../Shared/NotificationBadge';
 import { useT } from '../../hooks/useT';
 import { useTabNotifications } from '../../hooks/useTabNotifications';
-import { OPEN_INBOX_EVENT, type OpenInboxDetail } from '../../lib/inboxEvents';
+import { CLOSE_INBOX_EVENT, OPEN_INBOX_EVENT, type OpenInboxDetail } from '../../lib/inboxEvents';
 import { TAB_BUTTON, TAB_BUTTON_SQUARE, tabButton } from '../../lib/selectionStyles';
 import { retryingChunk } from '../../lib/chunkReloadGuard';
 import { NO_DRAG_REGION } from '../../lib/shell/dragRegion';
@@ -63,19 +63,32 @@ export function Inbox({
   onWSMessage,
   isMobile = false,
   className = '',
+  trigger = true,
 }: {
   onWSMessage: (handler: (msg: WSMessage) => void) => () => void;
   isMobile?: boolean;
   className?: string;
+  /** False on the phone's home: the bell lives in the Profile pane there
+   *  (`ProfileHomeTools`), and this stays mounted only to answer
+   *  `OPEN_INBOX_EVENT` with its sheet, which needs no anchor. */
+  trigger?: boolean;
 }) {
   const tr = useT();
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const { model, badge, decideCount, label } = useInboxBadge();
+  const { model } = useInboxBadge();
   // The tab an opener asked for (History for a hub's `#journal`): a new object per request, so two
   // equal requests in a row both land. Dropped on close, so a later click opens on «now» again.
   const [tabRequest, setTabRequest] = useState<{ tab: 'now' | 'history' } | null>(null);
   const close = () => { setOpen(false); setTabRequest(null); };
+  // Publish the sheet's state for a bell mounted elsewhere (the phone's
+  // Profile head), so its `aria-expanded` and fill tell the truth.
+  useEffect(() => { setInboxOpen(open); }, [open]);
+  useEffect(() => {
+    const onClose = () => { setOpen(false); setTabRequest(null); };
+    window.addEventListener(CLOSE_INBOX_EVENT, onClose);
+    return () => window.removeEventListener(CLOSE_INBOX_EVENT, onClose);
+  }, []);
   // A rejected `lazy()` stays rejected: a retry needs a fresh one.
   const [InboxPanel, setInboxPanel] = useState(() => lazy(loadPanel));
 
@@ -91,14 +104,81 @@ export function Inbox({
     return () => window.removeEventListener(OPEN_INBOX_EVENT, onOpen);
   }, []);
 
-  const preload = () => { void loadPanel(); };
-
   return (
     <>
-      <button
+      {trigger && (
+        <InboxBell
+          triggerRef={triggerRef}
+          open={open}
+          onClick={() => (open ? close() : setOpen(true))}
+          isMobile={isMobile}
+          className={className}
+        />
+      )}
+      <Menu
+        open={open}
+        anchorRef={triggerRef}
+        onClose={close}
+        role="dialog"
+        ariaLabel={tr('inbox.title')}
+        minWidth={PANEL_W}
+        maxWidth={PANEL_W}
+        unmanagedFocus
+        testId="inbox-panel"
+        className="flex flex-col overflow-hidden"
+      >
+        {/* The panel is a chunk of its own. While it travels the sheet said
+            nothing (an empty busy box, seconds on a slow phone line), and a
+            chunk that never arrived left it blank for good: now it says it is
+            loading, and a failure says so with a retry. */}
+        <RetryBoundary title={tr('inbox.loadError')} retryLabel={tr('common.retry')} onRetry={() => setInboxPanel(() => lazy(loadPanel))}>
+          <Suspense fallback={<LoadingState title={tr('inbox.loading')} />}>
+            <InboxPanel model={model} onWSMessage={onWSMessage} onClose={close} tabRequest={tabRequest} />
+          </Suspense>
+        </RetryBoundary>
+      </Menu>
+    </>
+  );
+}
+
+/** The sheet's open state, for a bell mounted away from the sheet. */
+let inboxOpen = false;
+const openListeners = new Set<() => void>();
+function setInboxOpen(next: boolean) {
+  if (next === inboxOpen) return;
+  inboxOpen = next;
+  openListeners.forEach((l) => l());
+}
+// eslint-disable-next-line react-refresh/only-export-components -- the bell and the sheet share this state
+export function useInboxOpen(): boolean {
+  return useSyncExternalStore((l) => { openListeners.add(l); return () => openListeners.delete(l); }, () => inboxOpen);
+}
+/** Toggle the sheet from a bell that does not own it (`ProfileHomeTools`). */
+// eslint-disable-next-line react-refresh/only-export-components -- same reason
+export function toggleInbox(): void {
+  window.dispatchEvent(new CustomEvent(inboxOpen ? CLOSE_INBOX_EVENT : OPEN_INBOX_EVENT));
+}
+
+/**
+ * THE bell, one definition: the column's header mounts it next to its sheet,
+ * the phone's Profile head mounts it alone (the sheet stays with the home).
+ * Same name, badge, tone, waiting flag and preload in both places.
+ */
+export function InboxBell({ open, onClick, isMobile = false, className = '', triggerRef }: {
+  open: boolean;
+  onClick: () => void;
+  isMobile?: boolean;
+  className?: string;
+  triggerRef?: RefObject<HTMLButtonElement | null>;
+}) {
+  const tr = useT();
+  const { badge, decideCount, label } = useInboxBadge();
+  const preload = () => { void loadPanel(); };
+  return (
+    <button
         ref={triggerRef}
         type="button"
-        onClick={() => (open ? close() : setOpen(true))}
+        onClick={onClick}
         onPointerEnter={preload}
         onFocus={preload}
         // A tab button like its neighbours on the row (Search, «+» and the
@@ -129,29 +209,6 @@ export function Inbox({
           ariaLabel={label}
           testId="inbox-count"
         />
-      </button>
-      <Menu
-        open={open}
-        anchorRef={triggerRef}
-        onClose={close}
-        role="dialog"
-        ariaLabel={tr('inbox.title')}
-        minWidth={PANEL_W}
-        maxWidth={PANEL_W}
-        unmanagedFocus
-        testId="inbox-panel"
-        className="flex flex-col overflow-hidden"
-      >
-        {/* The panel is a chunk of its own. While it travels the sheet said
-            nothing (an empty busy box, seconds on a slow phone line), and a
-            chunk that never arrived left it blank for good: now it says it is
-            loading, and a failure says so with a retry. */}
-        <RetryBoundary title={tr('inbox.loadError')} retryLabel={tr('common.retry')} onRetry={() => setInboxPanel(() => lazy(loadPanel))}>
-          <Suspense fallback={<LoadingState title={tr('inbox.loading')} />}>
-            <InboxPanel model={model} onWSMessage={onWSMessage} onClose={close} tabRequest={tabRequest} />
-          </Suspense>
-        </RetryBoundary>
-      </Menu>
-    </>
+    </button>
   );
 }

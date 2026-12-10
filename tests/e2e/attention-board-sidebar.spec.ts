@@ -13,6 +13,7 @@
  * chat's panel; the card is put in review and decided through the board's
  * routes; the chats finish real turns on the chat route (a fake CLI answers).
  */
+import { openPhoneHomeTools } from "./helpers/phone-home-tools";
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { hermetic } from "./fixtures/hermetic";
@@ -100,7 +101,7 @@ test.describe("a wait in the middle of a turn, a card in review, a chat read els
           await p.emulateMedia({ colorScheme: scheme });
           await p.screenshot({ path: test.info().outputPath(`needs-you-phone-list-${scheme}.png`) });
         }
-        await p.getByTestId("inbox-button").tap();
+        await (await openPhoneHomeTools(p)).getByTestId("inbox-button").tap();
         await expect(p.getByTestId("inbox-panel").getByTestId("inbox-waiting")).toBeVisible();
         for (const scheme of ["light", "dark"] as const) {
           await p.emulateMedia({ colorScheme: scheme });
