@@ -314,8 +314,8 @@ describe("server-reload-gate.sh — albero vero", () => {
 });
 
 describe("server-reload-gate.sh — il checkout di produzione e' su main", () => {
-  // 09/12 22:15: il watcher ha riavviato la produzione su topics/mercurial-orbit,
-  // un ramo di card checkoutato dentro il checkout live.
+  // 09/12 22:15: the watcher restarted production on topics/mercurial-orbit,
+  // a card branch checked out inside the live checkout.
   const git = (cwd: string, ...args: string[]) =>
     Bun.spawnSync(["git", "-C", cwd, "-c", "user.email=t@t", "-c", "user.name=t", "-c", "core.hooksPath=/dev/null", ...args], { env: gitEnv({}) });
   const home = () => { const h = mkdtempSync(join(tmpdir(), "gate-home-")); daPulire.push(h); return h; };
@@ -346,8 +346,8 @@ describe("server-reload-gate.sh — il checkout di produzione e' su main", () =>
     expect(out).not.toContain("niente riavvio");
   });
 
-  // Strade che post-checkout non vede: main spostato a mano, staging estraneo,
-  // e un ramo sbagliato lasciato li' con modifiche non committate.
+  // Paths post-checkout cannot see: main moved by hand, foreign staging,
+  // and a wrong branch left there with uncommitted changes.
   function liveWithOrigin(): string {
     const dir = repoOn("main");
     git(dir, "update-ref", "refs/remotes/origin/main", "HEAD");

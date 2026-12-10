@@ -211,8 +211,8 @@ describe("`yolo`: chi lo sceglie sa cosa sta dicendo", () => {
 });
 
 describe("il checkout di produzione non cambia ramo", () => {
-  // 09/12: turni nativi hanno fatto `git checkout topics/<card>` nel checkout da cui gira
-  // il server; il rilascio di #2818 è abortito e il server ha girato su codice non unito.
+  // 09/12: native turns ran `git checkout topics/<card>` in the checkout the server runs
+  // from; the #2818 release aborted and the server ran on unmerged code.
   const git = (cwd: string, ...args: string[]) => spawnSync("git", ["-C", cwd, ...args], { encoding: "utf-8", env: gitEnv({}) });
   const root = realpathSync(mkdtempSync(join(tmpdir(), "live-checkout-")));
   git(root, "init", "-q", "-b", "main");
