@@ -1,0 +1,32 @@
+## Purpose
+
+How the channels service shows work to people: the name a running job carries
+in its notices, and how a long message is cut into chunks. Both failed on a
+real job: notices said "the launched job" while the sub-agent already had a
+clear name, and a long result lost its decision list when it was split.
+
+### Requirement: CHANNELS-01 — A job takes the real name of its sub-agent, even if it arrives late
+
+A running job SHALL be labelled with the name of its sub-agent. A label that
+carries no information (the generic "launched job" wording, an empty string,
+or a stray marker such as `12)`) SHALL be replaced as soon as a live-work
+entry with a real name appears, on any later tick, not only at registration.
+A label that is already meaningful SHALL NOT be overwritten.
+
+#### Scenario: the name arrives after the job was registered
+- **GIVEN** a job registered with a generic label
+- **WHEN** the next tick sees a live-work entry carrying a real name
+- **THEN** the job label becomes that name and later notices use it
+
+### Requirement: CHANNELS-02 — A long message is split without losing a line or leaving a fence open
+
+A message over the channel limit SHALL be cut outside code blocks when a
+boundary exists there, SHALL keep every line (concatenating the chunks gives
+back all the original lines), and SHALL close a code fence at the end of a
+chunk and reopen it at the start of the next when a cut inside the block is
+unavoidable, so no chunk has an unbalanced fence.
+
+#### Scenario: long message with a code block and a numbered list
+- **GIVEN** a message over 2000 characters with a fenced block and a list
+- **WHEN** it is split for sending
+- **THEN** no list line is missing and every chunk has balanced fences

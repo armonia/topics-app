@@ -602,3 +602,18 @@ Con `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` indice e richiamo SHALL essere assenti.
 - **GIVEN** `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, un `MEMORY.md` per la cartella del turno e un `memrecall` che risponderebbe sempre
 - **THEN** il contesto nativo non contiene l'indice
 - **AND** il richiamo per il prompt è assente
+
+### Requirement: CTX-DOCS-01 — La ricerca nei documenti di memoria sta dentro Topics
+
+Topics SHALL offrire una ricerca ordinata per pertinenza (BM25) sulle schede di
+tutti gli store di memoria, raggiungibile da `GET /api/memory-stores/docs-search`,
+senza processi esterni. L'indice SHALL essere incrementale: a ogni richiesta si
+rileggono solo i file cambiati (data o dimensione) e si scartano quelli spariti.
+
+#### Scenario: ricerca ordinata
+- **GIVEN** due schede, una che nomina il termine cercato e una no
+- **THEN** la prima SHALL essere in testa ai risultati
+
+#### Scenario: aggiornamento incrementale
+- **GIVEN** un indice già costruito e una scheda modificata
+- **THEN** solo quella scheda SHALL essere riletta
