@@ -36,7 +36,12 @@ let ids: string[] = [];
 let chatId = "";
 
 test.beforeAll(async ({ request }) => {
-  for (const name of TOPICS) ids.push((await createTopic(request, name)).id);
+  for (const name of TOPICS) {
+    ids.push((await createTopic(request, name)).id);
+    // The list sorts by creation time: two topics born in the same millisecond
+    // swapped places between runs (measured 10/12, home and chat red on order alone).
+    await new Promise((r) => setTimeout(r, 20));
+  }
   chatId = ids[0];
   const res = await request.get(`${E2E_BASE}/api/topics`);
   const { topics } = (await res.json()) as { topics: Record<string, { id: string; sessionKey: string }> };
