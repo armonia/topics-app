@@ -40,23 +40,30 @@ for (const [width, height] of [[402, 874], [375, 812]] as const) {
       await expect(row).toBeVisible();
       await expect(row.getByTestId("session-effort-badge")).toBeVisible();
 
+      // Shot first, so a red run still shows the row.
+      await page.screenshot({ path: test.info().outputPath(`composer-row-${width}.png`) });
       const m = await row.evaluate((el) => {
         const vw = document.documentElement.clientWidth;
         const kids = [...el.children].map((c) => {
           const r = c.getBoundingClientRect();
           return { id: (c as HTMLElement).dataset.testid ?? c.tagName, left: r.left, right: r.right, w: r.width, h: r.height };
         });
-        return { vw, scrolls: el.scrollWidth > el.clientWidth + 0.5, kids };
+        return { vw, gap: getComputedStyle(el).columnGap, scrolls: el.scrollWidth > el.clientWidth + 0.5, page: document.documentElement.scrollWidth > vw, kids };
       });
 
       expect(m.scrolls, "row must not scroll sideways").toBe(false);
+      expect(m.page, "page must not scroll sideways").toBe(false);
+      expect(m.gap, "touch gap between chips").toBe("6px");
+      const visible = m.kids.filter((k) => k.w > 0);
+      for (let i = 1; i < visible.length; i++) {
+        expect(visible[i].left, `${visible[i].id} overlaps ${visible[i - 1].id}`).toBeGreaterThanOrEqual(visible[i - 1].right - 0.5);
+      }
       for (const k of m.kids) {
         expect(k.left, `${k.id} left edge`).toBeGreaterThanOrEqual(0);
         expect(k.right, `${k.id} right edge`).toBeLessThanOrEqual(m.vw);
         expect(k.w, `${k.id} width`).toBeGreaterThanOrEqual(44);
         expect(k.h, `${k.id} height`).toBeGreaterThanOrEqual(44);
       }
-      await page.screenshot({ path: test.info().outputPath(`composer-row-${width}.png`) });
     });
   });
 }
