@@ -1855,7 +1855,41 @@ impl TurnQueue {
 
 #[cfg(test)]
 mod weak_label_tests {
-    use super::is_weak_label;
+    use super::{is_weak_label, observe, Job, Meta, GENERIC_LABEL};
+    use crate::launch::Probe;
+    use serde_json::{json, Value};
+
+    struct LateName;
+    impl Probe for LateName {
+        fn topic_for(&self, _conv: &str) -> Option<String> {
+            None
+        }
+        fn scripts(&self) -> Result<Value, String> {
+            Ok(json!([]))
+        }
+        fn live_work(&self, _topic: &str) -> Result<Value, String> {
+            Ok(json!({ "rows": [{ "kind": "agent", "id": "sub-1", "name": "Editorial changes for the forum", "state": "running", "startedAt": 1_000 }] }))
+        }
+    }
+
+    fn agent_job(label: &str) -> Job {
+        Job {
+            id: 7, turn_id: 1, key: "k".into(), channel: "discord".into(), chat: "c".into(), thread: None, chat_type: "group".into(),
+            topic_id: "t1".into(), kind: "agent".into(), reference: "sub-1".into(), label: label.into(), eta_min: None, meta: Meta::default(),
+            wakes: true, started: 1_000, state: "running".into(), exit_code: None, notified: 0, ended: None, registered: None, pid: None,
+            root: 7, attempt: 1, wake_msg: None,
+        }
+    }
+
+    #[test]
+    fn observe_renames_a_job_registered_without_a_name_once_the_subagent_has_one() {
+        let o = observe(&LateName, &[agent_job(GENERIC_LABEL)]);
+        assert_eq!(o.labels.get(&7).map(String::as_str), Some("Editorial changes for the forum"));
+        let o = observe(&LateName, &[agent_job("12)")]);
+        assert_eq!(o.labels.get(&7).map(String::as_str), Some("Editorial changes for the forum"));
+        let o = observe(&LateName, &[agent_job("Already named")]);
+        assert!(o.labels.is_empty());
+    }
 
     #[test]
     fn generic_and_letterless_labels_are_replaced_by_a_real_name() {
