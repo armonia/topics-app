@@ -165,7 +165,13 @@ test.describe("Un predicato solo per «quante colonne»", () => {
         // is not an alarm.
         const band = page.getByTestId("mobile-transport-band");
         await expect(band).toBeVisible({ timeout: 30_000 });
-        await expect(band).toContainText(/Offline|Reconnecting…|Connecting…/, { timeout: 30_000 });
+        // Since 7a47d414 the band names the phase in words that follow the
+        // locale; the phase itself is stated in data-phase.
+        await expect(band.locator("[data-phase]").first()).toHaveAttribute(
+          "data-phase",
+          /^(offline|reconnecting|connecting)$/,
+          { timeout: 30_000 },
+        );
       } finally {
         await context.setOffline(false);
       }
