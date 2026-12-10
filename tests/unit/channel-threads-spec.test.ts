@@ -1,0 +1,21 @@
+/**
+ * Links the channel-threads requirements to the Rust tests that exercise them
+ * (cargo runs those in the `channels` CI job; the coverage gate only reads TS).
+ * @covers CHTHREAD-01, CHTHREAD-02, CHTHREAD-03
+ */
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+
+const rust = readFileSync(new URL("../../services/channels/tests/thread_discorso.rs", import.meta.url), "utf8");
+
+test("each channel-threads requirement has its Rust test", () => {
+  for (const name of [
+    "follow_ups_in_the_main_channel_continue_the_existing_thread_with_a_pointer",
+    "each_question_in_the_main_channel_gets_its_own_thread_on_it_and_tags_the_owner",
+    "a_job_progress_line_follows_the_thread_of_its_turn",
+    "a_daughter_card_writes_in_the_thread_of_its_mother",
+    "closing_a_duplicate_moves_its_jobs_and_stops_the_twin_ones",
+  ]) {
+    expect(rust).toContain(`fn ${name}(`);
+  }
+});
