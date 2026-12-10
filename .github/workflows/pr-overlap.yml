@@ -3,7 +3,9 @@ name: PR overlap
 # Finds the other open PRs touching the same files, OpenSpec capability or
 # requirement id and says it on the PR right away (sticky comment + label
 # `sovrapposizione`). Red only when two open PRs add the same requirement id.
-# Hosted runner, no checkout of node_modules: about 20 s end to end.
+# Runs on the permanent-light pool, not ubuntu-latest: on 10/12 the hosted cap
+# (20 jobs, 43 queued) kept this job waiting over 4 minutes, and the point is to
+# speak within a minute. Not a required check: if the pool is down it only waits.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -19,7 +21,7 @@ permissions:
 
 jobs:
   overlap:
-    runs-on: ubuntu-latest
+    runs-on: permanent-light
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@v4
