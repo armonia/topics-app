@@ -58,3 +58,27 @@ export function setCloudCapacityReader(fn: (() => Omit<CloudCapacityInput, "slot
 export function readCloudCapacity(slots: number | null): CloudCapacity | null {
   try { return reader ? cloudCapacity({ ...reader(), slots }) : null; } catch { return null; }
 }
+
+/**
+ * Why the cloud row is off, for the tray and the log. Enabled at boot is not enough: the
+ * environment probe can refuse every beat (expired dedicated logins, 10/12/2026), and then the
+ * row sat offline with no reason anywhere. Dedicated folders also switch the account rotation
+ * off, so the reason says it when switcher accounts exist that the rotation would have used.
+ */
+export function cloudOffReason(i: {
+  enabled: boolean;
+  switchedOff: boolean;
+  configDirs: number;
+  env: { ok: boolean; reason: string } | null;
+  switcherAccounts: number;
+}): string | null {
+  if (!i.enabled) {
+    if (i.switchedOff) return "switched off by setting";
+    return i.configDirs > 0 ? "no dedicated login can open cloud sessions" : "no cloud login on this machine";
+  }
+  if (!i.env || i.env.ok) return null;
+  const hint = i.configDirs > 0 && i.switcherAccounts > 0
+    ? ` (TOPICS_CLAUDE_CLOUD_CONFIG_DIRS is set: the rotation over ${i.switcherAccounts} switcher accounts is off)`
+    : "";
+  return `${i.env.reason || "no active cloud environment"}${hint}`;
+}

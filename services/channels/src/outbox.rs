@@ -53,6 +53,37 @@ fn is_system_error(text: &str) -> bool {
     t.starts_with("❌ Non riesco a rispondere") || t.to_lowercase().contains("riprova tra qualche") || t.to_lowercase().contains("riprova fra qualche")
 }
 
+/// Origins of the lines the service writes on its own: the resume promises (`ripresa:`), the saturated-limit follow
+/// (`segue:`), the quota notices (`quota:`) and «Topics non risponde» (`topics_muto:`).
+const NOTICE_ORIGINS: [&str; 4] = ["ripresa:", "segue:", "quota:", "topics_muto:"];
+/// The closing lines of a failed turn the service writes in place of the answer (turn.rs): origin `turno:` like an answer.
+const FAILURE_LINES: [&str; 3] = ["❌ Il lavoro ci sta mettendo troppo", "❌ Il filtro del modello ha rifiutato", "❌ Non sono riuscito a rispondere"];
+
+/// A line the service wrote on its own (a resume promise, a quota or outage notice, the closing «❌ Non riesco a rispondere»),
+/// not an answer of the agent: it goes to `chat_log` as «Sistema», so the owner beat and the stalled-conversation measure
+/// do not take it for an answer. 08/12, a client thread: the owner's message was followed only by «⏳ Riprendo da solo»
+/// lines, the last line of the chat was ours and the beat never started (12 such silences in 7 days, 2346 minutes).
+pub fn is_service_notice(origin: &str, text: &str) -> bool {
+    if NOTICE_ORIGINS.iter().any(|p| origin.starts_with(p)) {
+        return true;
+    }
+    // a late line in a group goes out tagging the owner («<@id> ❌ Non riesco…»): the tags in front are not the text
+    let mut t = text.trim_start();
+    while let Some(rest) = t.strip_prefix("<@").and_then(|r| r.split_once('>')).map(|(_, r)| r.trim_start()) {
+        t = rest;
+    }
+    origin.starts_with("turno:")
+        && ((t.starts_with('❌') && is_system_error(t))
+            || FAILURE_LINES.iter().any(|l| t.starts_with(l))
+            || t == crate::turn::stopped_text()
+            || crate::engine::service_failure(t))
+}
+
+/// Who said a line we sent, for `chat_log`: «Sistema» for a notice of the service, «Jarvis» for the rest.
+fn said_by(origin: &str, text: &str) -> &'static str {
+    if is_service_notice(origin, text) { "Sistema" } else { "Jarvis" }
+}
+
 /// Il limite di un messaggio per canale: oltre, Telegram rifiuta (4096) e Discord spezza (2000).
 fn limit_for(channel: &str) -> usize {
     match channel.split(':').next().unwrap_or(channel) {
@@ -62,20 +93,68 @@ fn limit_for(channel: &str) -> usize {
     }
 }
 
-/// Un testo lungo in pezzi, tagliati su un a capo o uno spazio: ogni pezzo è una riga della coda,
-/// così un ritentativo non rimanda i pezzi già arrivati.
+/// A long text in pieces, cut on line breaks (or spaces, or hard when a line is longer than the limit). Every piece is a
+/// row of the queue, so a retry does not resend the pieces already delivered. No line is dropped, and a code fence open at
+/// a cut is closed at the end of the piece and reopened (same info string) at the start of the next one.
 pub fn split_text(text: &str, max: usize) -> Vec<String> {
-    let mut out = vec![];
-    let mut rest = text;
-    while rest.chars().count() > max {
-        let limit = rest.char_indices().nth(max).map_or(rest.len(), |(i, _)| i);
-        let window = &rest[..limit];
-        let cut = [window.rfind('\n'), window.rfind(' ')].into_iter().flatten().find(|&c| c >= limit / 2).unwrap_or(limit);
-        out.push(rest[..cut].to_string());
-        rest = rest[cut..].trim_start();
+    const CLOSE: &str = "\n```";
+    let len = |s: &str| s.chars().count();
+    if len(text) <= max {
+        return if text.is_empty() { vec![] } else { vec![text.to_string()] };
     }
-    if !rest.is_empty() {
-        out.push(rest.to_string());
+    let mut out: Vec<String> = vec![];
+    let mut cur = String::new();
+    // the info string of the fence open at the end of `cur`, if any
+    let mut open: Option<String> = None;
+    let mut flush = |cur: &mut String, open: &Option<String>, out: &mut Vec<String>| {
+        if open.is_some() {
+            cur.push_str(CLOSE);
+        }
+        out.push(std::mem::take(cur));
+    };
+    for line in text.split('\n') {
+        let mut line = line.to_string();
+        loop {
+            let reserve = if open.is_some() { CLOSE.len() } else { 0 };
+            let sep = usize::from(!cur.is_empty());
+            if len(&cur) + sep + len(&line) + reserve <= max {
+                break;
+            }
+            let reopen = open.as_ref().map(|i| format!("```{i}"));
+            let head = reopen.as_deref().map_or(0, |r| len(r) + 1);
+            // a line that fits in a fresh piece: flush what we have and retry
+            if !cur.is_empty() && cur != reopen.clone().unwrap_or_default() && head + len(&line) + reserve <= max {
+                flush(&mut cur, &open, &mut out);
+                cur = reopen.unwrap_or_default();
+                continue;
+            }
+            // too long even alone: take as much as fits, preferring a space
+            if !cur.is_empty() && cur != reopen.clone().unwrap_or_default() {
+                flush(&mut cur, &open, &mut out);
+                cur = reopen.clone().unwrap_or_default();
+            }
+            let sep = usize::from(!cur.is_empty());
+            let room = max.saturating_sub(len(&cur) + sep + reserve).max(1);
+            let limit = line.char_indices().nth(room).map_or(line.len(), |(i, _)| i);
+            let cut = line[..limit].rfind(' ').filter(|&c| c > 0).unwrap_or(limit);
+            if sep == 1 {
+                cur.push('\n');
+            }
+            cur.push_str(&line[..cut]);
+            line = line[cut..].trim_start().to_string();
+            flush(&mut cur, &open, &mut out);
+            cur = open.as_ref().map(|i| format!("```{i}")).unwrap_or_default();
+        }
+        if !cur.is_empty() {
+            cur.push('\n');
+        }
+        cur.push_str(&line);
+        if let Some(info) = line.trim_start().strip_prefix("```") {
+            open = if open.is_some() { None } else { Some(info.trim().to_string()) };
+        }
+    }
+    if !cur.is_empty() && cur != open.as_ref().map(|i| format!("```{i}")).unwrap_or_default() {
+        out.push(cur);
     }
     out
 }
@@ -368,7 +447,7 @@ impl Outbox {
         if !m.text.trim().is_empty() {
             let now = (self.now)();
             crate::promises::record_sent(&self.db, m.channel, m.chat, m.thread, m.text, m.origin, now, now);
-            crate::store::chat_said(&self.db, m.channel, m.chat, m.thread, "Jarvis", m.text);
+            crate::store::chat_said(&self.db, m.channel, m.chat, m.thread, said_by(m.origin, m.text), m.text);
         }
         let c = self.db.lock().unwrap();
         let done = c.execute("UPDATE outbox SET status = 'sent' WHERE origin = ?1 AND channel = ?2 AND chat = ?3 AND status = 'streaming'", (m.origin, m.channel, m.chat)).unwrap();
@@ -933,7 +1012,7 @@ impl Outbox {
             crate::promises::record_sent(&self.db, &r.channel, &r.chat, r.thread.as_deref(), &r.text, &r.origin, r.created, (self.now)());
             // e cosa ha visto la chat: il turno dopo, in un'altra sessione, sa cosa abbiamo già detto (store::chat_said)
             let said = if r.text.trim().is_empty() && r.media.is_some() { "[file]" } else { r.text.as_str() };
-            crate::store::chat_said(&self.db, &r.channel, &r.chat, r.thread.as_deref(), "Jarvis", said);
+            crate::store::chat_said(&self.db, &r.channel, &r.chat, r.thread.as_deref(), said_by(&r.origin, &r.text), said);
             self.exec("UPDATE outbox SET status = 'sent', text = '', sent_at = ?1, remote_id = ?2 WHERE id = ?3", ((self.now)(), &res.remote_id, r.id));
             return true;
         }
@@ -988,5 +1067,36 @@ impl Outbox {
         let c = self.db.lock().unwrap();
         let mut q = c.prepare("SELECT status, COUNT(*) FROM outbox GROUP BY status").unwrap();
         q.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().filter_map(Result::ok).collect()
+    }
+}
+
+#[cfg(test)]
+mod split_tests {
+    use super::split_text;
+
+    #[test]
+    fn long_message_with_fence_and_list_loses_no_line_and_leaves_no_open_fence() {
+        let mail: String = (0..40).map(|i| format!("> mail line number {i} with some quoted words in it")).collect::<Vec<_>>().join("\n");
+        let list = "Da decidere\n1. First choice to make\n2. Cover letter wording";
+        let text = format!("Intro line\n```text\n{mail}\n```\n{list}\nTail");
+        let parts = split_text(&text, 300);
+        assert!(parts.len() > 1);
+        for p in &parts {
+            assert!(p.chars().count() <= 300, "piece too long");
+            assert_eq!(p.matches("```").count() % 2, 0, "fence left open in: {p}");
+        }
+        let joined = parts.join("\n");
+        for line in text.lines().filter(|l| !l.starts_with("```")) {
+            assert!(joined.contains(line), "lost line: {line}");
+        }
+        assert!(parts.last().unwrap().contains("1. First choice"));
+    }
+
+    #[test]
+    fn short_text_is_one_piece_and_long_line_is_cut() {
+        assert_eq!(split_text("hi", 10), vec!["hi"]);
+        let parts = split_text(&"word ".repeat(100), 50);
+        assert!(parts.iter().all(|p| p.chars().count() <= 50));
+        assert_eq!(parts.join(" ").split_whitespace().count(), 100);
     }
 }

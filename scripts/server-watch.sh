@@ -418,7 +418,7 @@ while read -r _; do
           # schermo «No response received»). Un albero a metà non merita di
           # sostituire un server che sta lavorando: se non compila si salta il
           # giro e il prossimo salvataggio riproverà. ~30ms.
-          if ! GATE_OUT=$(exec 9>&-; "$APP_DIR/scripts/server-reload-gate.sh" "$APP_DIR" 2>&1); then
+          if ! GATE_OUT=$(exec 9>&-; TOPICS_PRODUCTION_CHECK=1 "$APP_DIR/scripts/server-reload-gate.sh" "$APP_DIR" 2>&1); then
             echo "[start-prod] reload SALTATO — l'albero non compila, il server vecchio resta su:"
             echo "$GATE_OUT" 9>&- | sed 's/^/[start-prod]   /' 9>&-
             sleep 2 9>&-

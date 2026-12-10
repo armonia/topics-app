@@ -173,6 +173,11 @@ Commands:
   daemon status          Show daemon pid + uptime
   daemon start           Spawn the server detached (foreground stays free)
   daemon stop            Graceful shutdown via /__daemon/shutdown
+  vision <image> [q]     Describe or ask about an image (Moondream; --long, --point <obj>)
+  vis <command> ...      Visual toolbox: ocr, diff, frames, side-by-side, crop, qr (see vis --help)
+  video-check <video>    Check a video for off-beat cuts, repeated clips, changing faces
+  ui-audit [--opts json] Print the DOM layout-audit snippet to run in a page
+  psj [-a] [-n] [-x]     Process list with readable names and LAN-exposed ports
   kill                   Alias for "daemon stop" (SIGTERM fallback)
 
 Env:
@@ -364,6 +369,33 @@ async function main() {
       return cmdDaemon("stop");
     case "tools":
       return cmdTools(rest);
+    case "vision": {
+      const { runVision } = await import("./vision");
+      const r = await runVision(rest);
+      (r.code === 0 ? console.log : console.error)(r.out);
+      process.exit(r.code);
+    }
+    case "vis":
+    case "video-check":
+    case "ui-audit":
+    case "psj": {
+      let r: { code: number; out: string };
+      if (cmd === "vis") {
+        const { runVis } = await import("./vis");
+        r = await runVis(rest);
+      } else if (cmd === "video-check") {
+        const { runVideoCheck } = await import("./video-check");
+        r = runVideoCheck(rest);
+      } else if (cmd === "ui-audit") {
+        const { runUiAudit } = await import("./ui-audit");
+        r = runUiAudit(rest);
+      } else {
+        const { runPsj } = await import("./psj");
+        r = await runPsj(rest);
+      }
+      (r.code === 0 ? console.log : console.error)(r.out);
+      process.exit(r.code);
+    }
     default:
       console.error(`unknown command: ${cmd}`);
       console.error(usage());

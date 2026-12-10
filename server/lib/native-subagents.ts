@@ -27,7 +27,7 @@ import { getDatabase } from "../db";
 import type { StoredMessage, Topic } from "../types";
 import type { SubAgentOutcome } from "./subagent-result";
 import { cancelled, type TurnEndInfo } from "../providers/stop-reason";
-import { claimTurnReport, getSubagent, getSubagentBySessionKey, insertSubagent, isSubagentEngaged, lastReportedTurnStatus, lastUnreportedTurn, moveSubagentToEngine, recordTurnStarted, runningSubagents, setSubagentState, subagentRuntimeReason, turnWasReported, type SubagentRow } from "./subagent-store";
+import { claimTurnReport, endedNativeChildren, getSubagent, getSubagentBySessionKey, insertSubagent, isSubagentEngaged, lastReportedTurnStatus, lastUnreportedTurn, moveSubagentToEngine, recordTurnStarted, runningSubagents, setSubagentState, subagentRuntimeReason, SUBAGENT_RESUME_WINDOW_MS, turnWasReported, type SubagentRow } from "./subagent-store";
 import { migratedChildPromptFor } from "./subagent-migration";
 import { childPhase, cliChildPhaseNow, noteChildSeeded, reportNativeChildTurn, setChildPhase, subagentWakeOwed } from "./subagent-runtime";
 import { onTurnEnd, onTurnStart, type TurnStartMeta } from "../providers/turn-end-registry";
@@ -764,6 +764,67 @@ function closeTurn(id: string, completed: boolean): void {
     });
   }
 }
+
+/**
+ * The chats of children that are over and that nobody will come back to
+ * (SUBAGENT-32). `closeTurn` archives only a child whose turn completed and
+ * that no person engaged with: a failed, stopped or lost child stays to be
+ * read, and before this nothing ever took it out. On 10/12 the sidebar held
+ * 122 such chats, 82 of them as loose top-level rows because their parent had
+ * been archived. A child leaves once its parent's chat is archived, or once it
+ * is past the 24-hour window in which `send_to_agent` could still resume it.
+ * Runs at boot and every hour, so a restart loses nothing. Returns how many
+ * chats it archived.
+ */
+export function archiveEndedChildChats(now = Date.now()): number {
+  const d = deps;
+  if (!d) return 0;
+  let archived = 0;
+  for (const row of endedNativeChildren(getDatabase())) {
+    const sessionKey = row.sessionKey!;
+    // Someone is writing in it (a person on an ended child does not set it
+    // `running`), a turn of ours is open or queued, or a turn started and never
+    // reported: after a restart that last one is the only trace of a turn the
+    // boot's resume may still send, within the 24-hour window (past it a
+    // stopped child's never-reported turn would pin the chat for good).
+    // Any of them, and the chat stays.
+    if (driving.has(row.id) || adopting.has(row.id) || openTurn.has(row.id) || reportChains.has(row.id)) continue;
+    if (d.isBusy(sessionKey) || unreportedTurnWithin(row.id, now)) continue;
+    const topic = d.getTopicBySessionKey(sessionKey);
+    if (!topic || topic.archived) continue;
+    const endedAt = row.endedAt ? Date.parse(row.endedAt) : NaN;
+    const pastWindow = Number.isFinite(endedAt) && now - endedAt > SUBAGENT_RESUME_WINDOW_MS;
+    const parentArchived = d.getTopicBySessionKey(row.parentSessionKey)?.archived === true;
+    if (!pastWindow && !parentArchived) continue;
+    try {
+      if (d.archive) d.archive(topic);
+      else d.saveTopic({ ...topic, archived: true, updatedAt: new Date(now).toISOString() }, false);
+      archived += 1;
+    } catch (err) {
+      // One refused archive (a busy database) is tried again on the next sweep.
+      d.log?.(`archive of ended child ${row.id}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  if (archived) d.log?.(`archived ${archived} chat(s) of ended sub-agents`);
+  return archived;
+}
+
+/** A turn the child's chat opened, never reported, started within the resume window. */
+function unreportedTurnWithin(id: string, now: number): boolean {
+  const db = getDatabase();
+  const turn = lastUnreportedTurn(db, id);
+  if (!turn) return false;
+  try {
+    const r = db.query("SELECT started_at FROM subagent_started_turns WHERE subagent_id = ? AND turn_id = ?").get(id, turn) as { started_at: string } | null;
+    const at = r ? Date.parse(r.started_at) : NaN;
+    return !Number.isFinite(at) || now - at <= SUBAGENT_RESUME_WINDOW_MS;
+  } catch {
+    return true; // unknown is not a reason to archive
+  }
+}
+
+/** How often the ended children's chats are swept (`archiveEndedChildChats`). */
+export const ENDED_CHILD_SWEEP_MS = 60 * 60_000;
 
 /**
  * Work that will wake this chat: a child of it not seen finished, a result of
