@@ -94,9 +94,48 @@ restore_release() {  # <runner id>: give the held labels back once no booking is
   for l in $HELD_LABELS; do
     jq -e --argjson id "$1" --arg h "$l-held" --arg p "$PREFIX" '.runners[] | select(.id == $id)
       | any(.labels[]; .name == $h) and all(.labels[]; .name | startswith($p) | not)' <<<"$all" >/dev/null 2>&1 || continue
-    gh_api POST "/actions/runners/$1/labels" "{\"labels\":[\"$l\"]}" >/dev/null 2>&1 || true
-    gh_api DELETE "/actions/runners/$1/labels/$l-held" >/dev/null 2>&1 || true
+    # The marker goes only once the label is back: a failed POST must not lose both.
+    gh_api POST "/actions/runners/$1/labels" "{\"labels\":[\"$l\"]}" >/dev/null 2>&1 &&
+      gh_api DELETE "/actions/runners/$1/labels/$l-held" >/dev/null 2>&1
   done
+  return 0
+}
+
+# Orphan markers: <label>-held on a runner with no pn- booking left. restore_release gives
+# up when its own read of the runners fails (`all=$(runners) || return 0`), and by then
+# unbook has already dropped the booking, so nobody ever looked again: on 10/12 runners
+# 1-4 stayed out of the release lane for good while the REST quota was low. Every sweep
+# (drop_stale) heals them.
+# The snapshot only says WHERE to look: it can be seconds old, and a run that booked the
+# runner since then finds no label to lift (only the marker), so writing from the snapshot
+# would leave a booked runner in the release lane with no marker, for good. So, per orphan:
+# read that runner again and write only if it still has the marker and no booking; give the
+# label back, drop the marker, then read once more. A booking that landed before that read
+# is caught here (hold it again); one that lands after it sees the label on its own
+# post-SETTLE read and holds it itself. If that read fails, go back to marker-only: the next
+# sweep retries. Cost: 0 calls with no orphans, 1 GET per marker found, 2 more to fix it.
+heal_orphans() {  # <runners json>
+  local id l one
+  jq -r --arg p "$PREFIX" '.runners[] | select(.name | startswith("topics-permanent-node-"))
+    | select(all(.labels[]; .name | startswith($p) | not))
+    | .id as $id | .labels[].name | select(endswith("-held")) | "\($id) \(.)"' <<<"$1" |
+    while read -r id l; do
+      l=${l%-held}
+      case " $HELD_LABELS " in *" $l "*) ;; *) continue ;; esac
+      one=$(gh_api GET "/actions/runners/$id" 2>/dev/null) || continue
+      jq -e --arg h "$l-held" --arg p "$PREFIX" 'any(.labels[]; .name == $h)
+        and all(.labels[]; .name | startswith($p) | not)' <<<"$one" >/dev/null 2>&1 || continue
+      # The marker goes only once the label is back: a failed POST must not lose both.
+      gh_api POST "/actions/runners/$id/labels" "{\"labels\":[\"$l\"]}" >/dev/null 2>&1 || continue
+      gh_api DELETE "/actions/runners/$id/labels/$l-held" >/dev/null 2>&1 || continue
+      if one=$(gh_api GET "/actions/runners/$id" 2>/dev/null) &&
+          jq -e --arg p "$PREFIX" 'all(.labels[]; .name | startswith($p) | not)' <<<"$one" >/dev/null 2>&1; then
+        echo "::warning::runner $id: orphan marker $l-held (no booking), $l given back" >&2
+      else  # booked meanwhile, or unknown: marker first, then the label off again
+        gh_api POST "/actions/runners/$id/labels" "{\"labels\":[\"$l-held\"]}" >/dev/null 2>&1 &&
+          gh_api DELETE "/actions/runners/$id/labels/$l" >/dev/null 2>&1
+      fi
+    done
   return 0
 }
 
@@ -115,6 +154,7 @@ unbook() {  # <runner id> <label> [runners json]: every path that drops a pn- la
 
 drop_stale() {  # bookings of runs that are over
   local all=$1 id lab run
+  heal_orphans "$all"
   jq -r --arg p "$PREFIX" '.runners[] | .id as $id | .labels[].name | select(startswith($p)) | "\($id) \(.)"' <<<"$all" |
     while read -r id lab; do
       run=${lab#"$PREFIX"}; run=${run%%-*}
