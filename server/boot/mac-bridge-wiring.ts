@@ -17,10 +17,14 @@ import {
   issueCardToken,
   type AuditLine,
   type BridgeConfig,
+  REPO_READ_DIRS,
 } from "../services/mac-bridge";
+import { connectRelay, createRelayReader, relaySwitches } from "../services/mac-bridge-relay";
 
 export interface MacBridgeWiring {
   cloud: CloudBridge;
+  /** The general switch of option B: closes the relay channel and refuses every later read. */
+  stopRelay: () => void;
   covers: (task: { text?: string | null; description?: string | null }, roots: readonly string[]) => boolean;
 }
 
@@ -31,6 +35,10 @@ export function createMacBridgeWiring(opts: {
   cfg?: BridgeConfig;
   now?: () => number;
   shoot?: Parameters<typeof createBridgeActions>[0]["shoot"];
+  /** The card's board status: a relay key dies as soon as it is not in_progress. */
+  cardStatus?: (taskId: string) => string | null;
+  /** One line in the card's thread (the relay's reads and refusals). */
+  threadNote?: (taskId: string, content: string) => void;
 }): MacBridgeWiring | undefined {
   const cfg = opts.cfg ?? bridgeConfig({ env: opts.env });
   if (!cfg.enabled) return undefined;
@@ -50,9 +58,27 @@ export function createMacBridgeWiring(opts: {
   });
   const rootsOf = (taskId: string) => {
     const r = opts.repoPathOfTask(taskId);
-    return r ? [r] : [];
+    return r ? REPO_READ_DIRS.map((d) => join(r, d)) : [];
   };
+  // OPTION B, live reads through the relay: off unless its own switches are on too.
+  const sw = relaySwitches(opts.env ?? process.env);
+  const relayBase = sw.on ? sw.url!.replace(/^ws/, "http").replace(/\/mac\/?$/, "") : null;
+  const reader = sw.on ? createRelayReader({
+    cfg,
+    now,
+    rootsOf,
+    cardInProgress: (id) => live.has(id) && (opts.cardStatus?.(id) ?? null) === "in_progress",
+    audit: (a) => opts.threadNote?.(a.cardId, auditNote(a)),
+  }) : null;
+  const relay = reader ? connectRelay({ url: sw.url!, secret: sw.secret!, reader, log: (m) => console.info(`[mac-bridge] ${m}`) }) : null;
+  const relaySection = (taskId: string) => reader && relayBase ? [
+    "## Mac bridge, live reads",
+    `While you work you can read an allowlisted file of the Mac (read only) through MCP at ${relayBase}/mcp, tool \`read_file\`:`,
+    `curl -s ${relayBase}/mcp -H 'authorization: Bearer ${reader.issueKey(taskId)}' -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_file","arguments":{"path":"~/bin/example"}}}'`,
+    "The key works for this card only, at most 2 hours, and stops when the card leaves in progress.",
+  ].join("\n") : "";
   return {
+    stopRelay: () => relay?.stop(),
     covers: (task, roots) => bridgeCovers(cfg, task, roots),
     cloud: {
       launch(body: CreateRunBody) {
@@ -60,11 +86,11 @@ export function createMacBridgeWiring(opts: {
         const notes: string[] = [];
         const pack = buildPack(cfg, { id: body.originTaskId, text: body.text, description: body.description }, (a) => notes.push(auditNote(a)), rootsOf(body.originTaskId));
         const token = issueCardToken(cfg, body.originTaskId, now());
-        return { section: [pack, bridgeInstructions(token)].filter(Boolean).join("\n\n"), notes };
+        return { section: [pack, bridgeInstructions(token), relaySection(body.originTaskId)].filter(Boolean).join("\n\n"), notes };
       },
       act: (taskId, req) => actions.handle(taskId, req),
       ownsMedia: (p) => actions.ownsMedia(p),
-      end: (taskId) => { live.delete(taskId); },
+      end: (taskId) => { live.delete(taskId); reader?.endRun(taskId); },
     },
   };
 }

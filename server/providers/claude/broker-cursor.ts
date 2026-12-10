@@ -35,6 +35,8 @@ export interface BrokerCursor {
   reattachLive?: boolean;
   /** The tail being fetched by `closeAfterTail`, until the turn is closed. */
   exitTail?: Promise<void>;
+  /** The rewind in flight (`rewind`), settled once its replay is folded. */
+  rewinding?: Promise<void>;
 }
 
 /**
@@ -96,6 +98,19 @@ function folded(c: BrokerCursor, chunk: Buffer, offset: number): { chunk: Buffer
   return { chunk, offset };
 }
 
+/**
+ * Asks for the rewind from `from` and names it until its replay is folded, so
+ * an exit that lands meanwhile closes the turn after it (`closeAfterTail`).
+ */
+export function rewind<T>(c: BrokerCursor, from: number, attach: (from: number) => Promise<T>): Promise<T> {
+  c.rewindFrom = from;
+  const p = attach(from);
+  const settled = p.then(() => {}, () => {});
+  c.rewinding = settled;
+  void settled.then(() => { if (c.rewinding === settled) c.rewinding = undefined; });
+  return p;
+}
+
 /** The rewind will not land (its attach failed, or the re-adoption did): what it dropped is owed (`admitFrame`). */
 export function abandonRewind(c: BrokerCursor): void {
   if (c.rewindFrom === undefined) return;
@@ -135,6 +150,16 @@ export function closeAfterTail(
   fetch: (from: number) => Promise<{ missing?: boolean }>,
   close: (wasAlive: boolean) => void,
 ): void {
+  // A rewind in flight drops every frame below its start (`admitFrame`), the
+  // tail's included, and its replay may still be arriving: closing when the
+  // tail's ack came cut the row in the middle of the rewind (4497 numbers out
+  // of 10600, CI 09/12, when the exit beat the scan's late ack). The rewind
+  // folds first, then the gap is measured from where it left the cursor; one
+  // that starts while the tail is on its way is waited for below.
+  if (c.rewinding) {
+    c.exitTail = c.rewinding.then(() => { c.exitTail = undefined; closeAfterTail(c, endOffset, fetch, close); });
+    return;
+  }
   const gap = typeof endOffset === "number" ? endOffset - c.consumedOffset : 0;
   if (gap <= 0) { close(c.alive); return; }
   const skip = !c.alive ? "its process was already given up"
@@ -155,6 +180,9 @@ export function closeAfterTail(
       (res) => { if (res.missing) console.warn(`[claude-code] ${c.sessionKey}: its tail is lost, the daemon dropped its store (the child was killed)`); },
       (err) => console.warn(`[claude-code] ${c.sessionKey}: could not fetch its tail (${err instanceof Error ? err.message : String(err)}), closing without it`),
     )
+    // A rewind sent while the tail was on its way dropped the tail's frames and folds them itself:
+    // the close waits for it too, or it lands in the middle of its replay (`exit-first` in CI).
+    .then(() => c.rewinding)
     .then(() => { c.exitTail = undefined; close(wasAlive); })
     .catch((err) => console.error(`[claude-code] closing ${c.sessionKey} after its tail threw:`, err));
 }
