@@ -397,6 +397,10 @@ function PortaProfilo({ onClick, forma, loadAlarm }: { onClick: () => void; form
       titolo={door.title}
     >
       <span className="flex min-w-0 items-center gap-1">
+        {/* The face and the load dot share one box: the dot is a badge on its
+            corner, out of flow, so the glyph stays centred in the door
+            (MOBILE-GEOM-02) whatever the dot shows. */}
+        <span className="relative flex flex-shrink-0">
         {avatarUrl ? (
           <img src={avatarUrl} alt="" className={`${BAR_FACE_CLASS} flex-shrink-0 rounded-full object-cover`} />
         ) : sigla ? (
@@ -414,7 +418,10 @@ function PortaProfilo({ onClick, forma, loadAlarm }: { onClick: () => void; form
             home lost its top row: the door that leads to them carries it.
             Always mounted on the phone, so it stays the one reader of the
             load sample and the `connection-status` handle. */}
-        <TopicsLoadDot alarm={loadAlarm} />
+        <span className="absolute -right-1 -top-1 flex">
+          <TopicsLoadDot alarm={loadAlarm} />
+        </span>
+        </span>
         {door.chip && (
           <span data-testid="mobile-chrome-hot-quota" className={`flex h-5 flex-shrink-0 items-center rounded-xs bg-amber-500/15 px-1 text-mini font-semibold tabular-nums ${SEGNALE_ATTESA}`}>
             {door.chip}

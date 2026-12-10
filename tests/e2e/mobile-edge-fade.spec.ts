@@ -35,7 +35,7 @@ test.afterAll(async ({ request }) => {
 });
 
 test("MOBILE-CHROME-15 — titolo su due righe e sfumatura sotto il chrome", async ({ page }) => {
-  await page.goto(`${E2E_BASE}topic/${topicId}`);
+  await page.goto(`${E2E_BASE}/topic/${topicId}`);
   const title = page.locator('[data-testid="mobile-pane-title-text"]');
   await expect(title).toHaveText(LONG_NAME);
 
@@ -77,7 +77,7 @@ test("MOBILE-CHROME-15 — sul desktop la tab-titolo va a capo senza crescere", 
   const ctx = await browser.newContext({ baseURL: E2E_BASE, viewport: { width: 1440, height: 900 } });
   try {
     const page = await ctx.newPage();
-    await page.goto(`${E2E_BASE}topic/${topicId}`);
+    await page.goto(`${E2E_BASE}/topic/${topicId}`);
     await expect(page.getByTestId("cell-title-tab")).toBeVisible({ timeout: 15_000 });
     const m = await page.getByTestId("cell-title-tab").evaluate((root) => {
       const label = [...root.querySelectorAll<HTMLElement>("*")].find((e) => getComputedStyle(e).webkitLineClamp === "2");
