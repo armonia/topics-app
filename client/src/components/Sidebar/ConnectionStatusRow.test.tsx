@@ -23,7 +23,7 @@ describe('ConnectionStatusRow', () => {
 
   test('every phase has its own words and data-phase', () => {
     const now = Date.now();
-    connectionProgress.attempting(now);
+    connectionProgress.attempting(now - 2_000);
     expect(html()).toContain('data-phase="connecting"');
 
     connectionProgress.opened(now);
