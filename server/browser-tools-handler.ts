@@ -23,7 +23,7 @@ import type {
 } from "./browser-tools";
 import { pointObject, describeImage } from "./integrations/moondream-client";
 import { playwrightOps, type BrowserOps } from "./browser-ops-adapter";
-import { listChromeCookieHosts } from "./integrations/chrome-cookies";
+import { ALL_BROWSERS, listChromeCookieHosts, scanBrowsersForDomains } from "./integrations/chrome-cookies";
 import { toServableUrl, isMediaRef, getLocalFileServing, mediaRefOfOwnOrigin } from "./browser-local-file-url";
 import {
   serialize,
@@ -794,6 +794,10 @@ export async function handleBrowserImportChrome(
   const browser = typeof args?.browser === "string" ? args.browser : undefined;
 
   if (dryRun) {
+    if (browser === ALL_BROWSERS) {
+      const scan = await scanBrowsersForDomains({ domains, profile: typeof args?.profile === "string" ? args.profile : undefined });
+      return { dryRun: true as const, browser: ALL_BROWSERS, candidates: scan, best: scan[0] ?? null };
+    }
     return listChromeCookieHosts({ domains, profile, browser });
   }
   if (!domains.length) {

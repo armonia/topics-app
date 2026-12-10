@@ -23,7 +23,7 @@ import { promisify } from "node:util";
 import { pbkdf2Sync, createDecipheriv, createHash } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { copyFileSync, rmSync, existsSync, mkdtempSync } from "node:fs";
+import { copyFileSync, rmSync, existsSync, mkdtempSync, readdirSync } from "node:fs";
 
 const pExecFile = promisify(execFile);
 
@@ -61,6 +61,11 @@ export const COOKIE_BROWSERS = {
   dia: { label: "Dia", root: "Library/Application Support/Dia/User Data", keychain: "Dia Safe Storage" },
   arc: { label: "Arc", root: "Library/Application Support/Arc/User Data", keychain: "Arc Safe Storage" },
   chromium: { label: "Chromium", root: "Library/Application Support/Chromium", keychain: "Chromium Safe Storage" },
+  helium: { label: "Helium", root: "Library/Application Support/net.imput.helium", keychain: "Helium Safe Storage" },
+  brave: { label: "Brave", root: "Library/Application Support/BraveSoftware/Brave-Browser", keychain: "Brave Safe Storage" },
+  edge: { label: "Microsoft Edge", root: "Library/Application Support/Microsoft Edge", keychain: "Microsoft Edge Safe Storage" },
+  vivaldi: { label: "Vivaldi", root: "Library/Application Support/Vivaldi", keychain: "Vivaldi Safe Storage" },
+  opera: { label: "Opera", root: "Library/Application Support/com.operasoftware.Opera", keychain: "Opera Safe Storage" },
 } as const;
 
 export type CookieBrowser = keyof typeof COOKIE_BROWSERS;
@@ -69,8 +74,11 @@ export function isCookieBrowser(v: unknown): v is CookieBrowser {
   return typeof v === "string" && Object.prototype.hasOwnProperty.call(COOKIE_BROWSERS, v);
 }
 
-function cookiesDbPath(profile: string, browser: CookieBrowser): string {
-  return join(homedir(), COOKIE_BROWSERS[browser].root, profile, "Cookies");
+function cookiesDbPath(profile: string, browser: CookieBrowser, home: string = homedir()): string {
+  const dir = join(home, COOKIE_BROWSERS[browser].root, profile);
+  // Newer Chromium builds keep the store under Network/.
+  const network = join(dir, "Network", "Cookies");
+  return existsSync(network) ? network : join(dir, "Cookies");
 }
 
 // Snapshot into a fresh 0700 temp dir (mkdtemp creates it owner-only) — the copy
@@ -155,8 +163,8 @@ function sanitizeInputs(domains: string[], profile: string, browser?: string) {
   return { cleanDomains, cleanProfile, cleanBrowser };
 }
 
-async function readRows(domains: string[], profile: string, browser: CookieBrowser): Promise<Row[]> {
-  const src = cookiesDbPath(profile, browser);
+async function readRows(domains: string[], profile: string, browser: CookieBrowser, home?: string): Promise<Row[]> {
+  const src = cookiesDbPath(profile, browser, home);
   if (!existsSync(src)) throw new Error(`no ${COOKIE_BROWSERS[browser].label} Cookies DB for profile '${profile}' at ${src}`);
   const read = async (): Promise<Row[]> => {
     const { dst, dir } = snapshotDb(src);
@@ -210,4 +218,54 @@ export async function decryptChromeCookies({ domains = [], profile = "Default", 
     cookies.push(c);
   }
   return { browser: cleanBrowser, profile: cleanProfile, domains: cleanDomains, cookies, decrypted: cookies.length, decryptFailed, skippedEmpty, appBoundEncrypted };
+}
+
+export interface BrowserCookieScan {
+  browser: CookieBrowser;
+  label: string;
+  profile: string;
+  /** Live (unexpired) HttpOnly cookies: the ones a session actually rides on. */
+  authCookies: number;
+  totalCookies: number;
+}
+
+function listProfiles(browser: CookieBrowser, home: string): string[] {
+  try {
+    return readdirSync(join(home, COOKIE_BROWSERS[browser].root)).filter((n) => n === "Default" || /^Profile \d+$/.test(n));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Dry-run over every installed Chromium-family browser (and each of its
+ * profiles) for the given domains. No Keychain prompt, no values read. Sorted
+ * best first: most live authentication cookies wins. Browsers that are not
+ * installed or whose store cannot be read are skipped.
+ */
+export async function scanBrowsersForDomains(
+  { domains, profile, home = homedir() }: { domains: string[]; profile?: string; home?: string },
+): Promise<BrowserCookieScan[]> {
+  const { cleanDomains } = sanitizeInputs(domains, "Default");
+  if (!cleanDomains.length) return [];
+  const nowUnix = Date.now() / 1000;
+  const found: BrowserCookieScan[] = [];
+  for (const browser of Object.keys(COOKIE_BROWSERS) as CookieBrowser[]) {
+    const profiles = profile ? [sanitizeInputs([], profile).cleanProfile] : listProfiles(browser, home);
+    for (const p of profiles) {
+      let rows: Row[];
+      try { rows = await readRows(cleanDomains, p, browser, home); } catch { continue; }
+      if (!rows.length) continue;
+      const authCookies = rows.filter((r) => r.is_httponly && (!Number(r.expires_utc) || toUnixSeconds(r.expires_utc) > nowUnix)).length;
+      found.push({ browser, label: COOKIE_BROWSERS[browser].label, profile: p, authCookies, totalCookies: rows.length });
+    }
+  }
+  return found.sort((a, b) => b.authCookies - a.authCookies || b.totalCookies - a.totalCookies);
+}
+
+/** The `browser: "all"` selector of import_chrome: scan everything, pick the best store. */
+export const ALL_BROWSERS = "all";
+
+export async function pickBestBrowser(domains: string[], profile?: string): Promise<BrowserCookieScan | null> {
+  return (await scanBrowsersForDomains({ domains, profile }))[0] ?? null;
 }
