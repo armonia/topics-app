@@ -19,6 +19,7 @@ gh_api() {
   (
     case "$m $p" in
       "GET /actions/runners?"*) jq '{runners}' "$STATE" ;;
+      "GET /actions/runners/"*) jq --argjson id "${p##*/}" '.runners[] | select(.id == $id)' "$STATE" ;;
       "GET /actions/runs/"*/jobs*) jq --arg r "$(basename "$(dirname "${p%%\?*}")")" '{jobs: (.jobs[$r] // [])}' "$STATE" ;;
       "GET /actions/runs/"*) jq --arg r "${p##*/}" '{status: (.runs[$r] // "in_progress")}' "$STATE" ;;
       "POST /actions/runs/"*/cancel)
@@ -197,6 +198,23 @@ seed "1:online:false:permanent"
 run 'gh_api POST /actions/runners/1/labels "{\"labels\":[\"permanent-release-held\"]}"' >/dev/null
 run 'gh_api() { [ "$1" = POST ] && return 22; command -v jq >/dev/null; case "$1 $2" in "GET /actions/runners?"*) jq "{runners}" "$STATE";; "DELETE "*) id=${2#/actions/runners/}; id=${id%%/*}; l=${2##*/}; jq --argjson id "$id" --arg l "$l" "(.runners[] | select(.id == \$id) | .labels) |= map(select(.name != \$l))" "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE";; esac; }; restore_release 1'
 ok "a failed restore keeps the marker" "$(booked permanent-release-held)" 1
+
+# The sweep's snapshot is old: run B booked runner 1 after it was read. Healing from the
+# snapshot would put the release label on a booked runner and drop its marker, for good.
+seed "1:online:false:permanent"
+run 'gh_api POST /actions/runners/1/labels "{\"labels\":[\"permanent-release-held\"]}"' >/dev/null
+run 'snap=$(runners); gh_api POST /actions/runners/1/labels "{\"labels\":[\"pn-860-1\"]}" >/dev/null; heal_orphans "$snap"' 2>/dev/null
+ok "a booking after the sweep's snapshot keeps the runner out of the release lane" "$(rel)/$(booked permanent-release-held)" "/1"
+# Run B books in the very instant the label goes back: the read after the write holds it again.
+seed "1:online:false:permanent"
+run 'gh_api POST /actions/runners/1/labels "{\"labels\":[\"permanent-release-held\"]}"' >/dev/null
+INJECT=pn-870-1 run 'heal_orphans "$(runners)"' 2>/dev/null
+ok "a booking that lands with the heal write is held again" "$(rel)/$(booked permanent-release-held)/$(booked pn-870-1)" "/1/1"
+# A failed heal POST keeps the marker, so the next sweep retries.
+seed "1:online:false:permanent"
+run 'gh_api POST /actions/runners/1/labels "{\"labels\":[\"permanent-release-held\"]}"' >/dev/null
+run 'eval "real_$(declare -f gh_api)"; gh_api() { [ "$1" = POST ] && return 22; real_gh_api "$@"; }; heal_orphans "$(runners)"' 2>/dev/null
+ok "a failed heal POST keeps the marker" "$(rel)/$(booked permanent-release-held)" "/1"
 
 seed "$FOUR"
 ok "zero wanted books nothing" "$(run reserve permanent 0 pn-300-1)" 0
