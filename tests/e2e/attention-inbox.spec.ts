@@ -16,7 +16,7 @@
  * px the panel is a bottom sheet that scrolls. Screenshots in light and dark,
  * desktop and phone, go to the test's output (`inbox-*.png`).
  */
-import { openPhoneHomeTools } from "./helpers/phone-home-tools";
+import { openPhoneHomeTools, inboxBell } from "./helpers/phone-home-tools";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
@@ -72,7 +72,7 @@ async function buildScene(request: APIRequestContext, page: Page, stamp: number)
   await stubBannersAndWindow(page);
   const frames = recordAttentionFrames(page);
   await goToApp(page);
-  await expect(page.getByTestId("inbox-button")).toBeVisible({ timeout: 15_000 });
+  await expect(await inboxBell(page)).toBeVisible({ timeout: 15_000 });
 
   for (const [i, t] of finished.entries()) await finishTurn(request, t, FINISHED[i]!);
   await askQuestion(request, question, "Ship 2.3 to production tonight?");
