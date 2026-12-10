@@ -142,6 +142,11 @@ function objectEnd(text: string, from: number): number {
   return -1;
 }
 
+/** Markup the voice would read aloud: an HTML comment such as "no spoken answer needed" came out of the brain and was said (bench 10/12). */
+function stripMarkup(t: string): string {
+  return t.replace(/<!--[\s\S]*?-->/g, "").trim();
+}
+
 /** The JSON of the reply, even inside a ```json fence or with text around. Without JSON, the text is what gets said. */
 export function parse(text: string): Thought {
   const a = text.indexOf("{");
@@ -152,7 +157,7 @@ export function parse(text: string): Thought {
         const v = JSON.parse(text.slice(a, b)) as Record<string, unknown>;
         if (v && typeof v === "object" && !Array.isArray(v)) {
           return {
-            say: typeof v.di === "string" ? v.di.trim() : "",
+            say: typeof v.di === "string" ? stripMarkup(v.di) : "",
             task: typeof v.affida === "string" ? v.affida.trim() : "",
             close: v.chiudi === true,
           };
@@ -162,7 +167,7 @@ export function parse(text: string): Thought {
       }
     }
   }
-  return { say: text.trim(), task: "", close: false };
+  return { say: stripMarkup(text), task: "", close: false };
 }
 
 /** The door to a Topics provider: `AIProvider.complete`, bound to the configured provider. */
