@@ -17,6 +17,8 @@ describe("brain", () => {
 
   test("two objects in a row count as the first", () => {
     expect(parse('{"di": "Scusa", "affida": "", "chiudi": false}\n\nCorreggo:\n{"di": "Altro"}').say).toBe("Scusa");
+    expect(parse("<!-- no spoken answer needed -->").say).toBe("");
+    expect(parse(`{"di": "Ok <!-- x -->", "affida": "", "chiudi": false}`).say).toBe("Ok");
   });
 
   test("a brace inside a string does not end the object", () => {
