@@ -48,7 +48,7 @@ export function alarms(state: State, now: Date): string[] {
   if (state.entries.length > MAX_ENTRIES) out.push(`${state.entries.length} file in quarantena (tetto ${MAX_ENTRIES}): la CI sta nascondendo troppi rossi`);
   for (const e of state.entries) {
     const days = Math.floor((now.getTime() - Date.parse(e.since)) / 86_400_000);
-    if (days > MAX_AGE_DAYS) out.push(`${e.id} è in quarantena da ${days} giorni (tetto ${MAX_AGE_DAYS}): va riparato o tolto`);
+    if (days > MAX_AGE_DAYS) out.push(`${e.id} è in quarantena da ${days} giorni (tetto ${MAX_AGE_DAYS}): va riparato o tolto`); // allow-italian: alarm text of a board card, read by the owner, not app UI
   }
   return out;
 }
