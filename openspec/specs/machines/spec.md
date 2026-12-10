@@ -258,3 +258,13 @@ MISURA: `bun test tests/unit/maintainer-offload.test.ts` green.
 #### Scenario: a fault lasts then recovers
 - **GIVEN** a finding that persists two rounds
 - **THEN** one card SHALL open on the second round, be refreshed after 6 hours and be resolved when the finding disappears
+
+### Requirement: MACHINE-32 - A node removes orphaned offload rounds, as its machines row declares
+
+Each node SHALL, every 30 minutes, remove the job folders (`<repo>_<hash>`) directly under the `offload_root` of its own machines row that no live process names in its command line and that nothing changed in for `offload_orphan_after_min` minutes. With no root or no minutes declared the cleanup SHALL be off; folders that are not rounds are never touched. `PATCH /api/machines/:id` with `offloadRoot` and `offloadOrphanAfterMin` (at least 10) declares it, `offloadRoot: null` turns it off.
+
+MISURA: `bun test server/lib/offload-orphans.test.ts` green.
+
+#### Scenario: an idle round with no process is removed
+- **GIVEN** a round older than the declared minutes and no process naming its path
+- **THEN** the sweep SHALL remove it and leave young rounds, rounds in use and helper folders
