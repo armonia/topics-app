@@ -57,7 +57,7 @@ import {
   readCommandOutcome,
   readSyntheticText,
 } from "./claude/events";
-import { abandonRewind, admitFrame, closeAfterTail } from "./claude/broker-cursor";
+import { abandonRewind, admitFrame, closeAfterTail, rewind } from "./claude/broker-cursor";
 import { isWokenTurnLine, bufferWoken, drainWoken, unattendedLineFate, type WakeObserver } from "./claude/woken-turn";
 import { resolveWakeSource } from "./claude/wake-source";
 import { attentionBackgroundOf, type AttentionBackground, backgroundWorkKey, closedWork, type ClosedWork, describeBackgroundWork, hasArmedCron, hasLiveTasks, hasTaskWork, isWakeQueued, newBackgroundWork, noteBackgroundLine, wakeQueuedUntil, type BackgroundWorkDetail } from "./claude/background-work";
@@ -2516,7 +2516,7 @@ export class ClaudeCodeProvider implements AIProvider {
         const replayed = new Promise<void>((r) => { release = () => r(); });
         if (own) this.queues.set(sessionKey, (this.queues.get(sessionKey) ?? Promise.resolve()).then(() => replayed));
         try {
-          if (own) { pp.replaySilent = true; pp.rewindFrom = own.from; dateReplay(pp, await client.attachWhole(sessionKey, own.from)); }
+          if (own) { pp.replaySilent = true; dateReplay(pp, await rewind(pp, own.from, (from) => client.attachWhole(sessionKey, from))); }
           if (pp.streamHandler === handler && pp.replayLastResult) this.handleStreamEvent(pp, pp.replayLastResult); // the replay did not reach it
         } finally { pp.replaySilent = false; abandonRewind(pp); release(); }
         return "completed";
@@ -2551,8 +2551,7 @@ export class ClaudeCodeProvider implements AIProvider {
     turnDone.catch(() => {});
 
     // A rewind below the scan's cursor, named and whole: the scan's live frames meanwhile are the replay's (`admitFrame`), and its ack, behind the same backlog, may come past the cap.
-    pp.rewindFrom = own?.from ?? pp.replayAfterLastResultOffset ?? 0;
-    const res = await client.attachWhole(sessionKey, pp.rewindFrom);
+    const res = await rewind(pp, own?.from ?? pp.replayAfterLastResultOffset ?? 0, (from) => client.attachWhole(sessionKey, from));
     pp.replaySilent = false; pp.rewindFrom = undefined;
     dateReplay(pp, res);
 
