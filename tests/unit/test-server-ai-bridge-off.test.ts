@@ -74,11 +74,11 @@ describe("start-test-server with TOPICS_AI_BRIDGE=0", () => {
     });
     try {
       const sweepsDone = await new Promise<boolean>((done) => {
-        let buf = "";
+        let output = "";
         const onData = (chunk: Buffer) => {
-          buf += chunk.toString();
-          if (buf.includes(SWEEPS_DONE)) done(true);
-          else if (buf.length > 64_000) buf = buf.slice(-1_000);
+          output += chunk.toString();
+          if (output.includes(SWEEPS_DONE)) done(true);
+          else if (output.length > 64_000) output = output.slice(-1_000);
         };
         proc.stdout!.on("data", onData);
         proc.stderr!.on("data", onData);
