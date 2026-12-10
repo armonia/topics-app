@@ -75,7 +75,7 @@ struct Last {
 }
 
 /// The last line of every chat group with a line in the window, twin channels merged («discord» and «discord:visione»).
-/// «Sistema» lines (a thread opened) are neither a message nor an answer.
+/// «Sistema» lines (a thread opened, a notice of the service: `outbox::is_service_notice`) are neither a message nor an answer.
 fn last_lines(db: &crate::store::Db, now: i64) -> Vec<Last> {
     let c = db.lock().unwrap();
     let Ok(mut q) = c.prepare(
@@ -132,13 +132,15 @@ fn answered_in_thread(db: &crate::store::Db, l: &Last) -> bool {
         .is_ok()
 }
 
-/// Something is still moving in the chat group: a turn pending or a registered job running.
+/// Something is still moving in the chat group: a turn pending or held for a resume, or a registered job running.
 fn busy(db: &crate::store::Db, l: &Last) -> bool {
     let thread = l.thread.clone().unwrap_or_default();
     let c = db.lock().unwrap();
     let w = "(channel = ?1 OR channel LIKE ?1 || ':%') AND chat = ?2 AND COALESCE(thread, '') = ?3";
     let found = |table_filter: &str| c.query_row(&format!("SELECT 1 FROM {table_filter} AND {w} LIMIT 1"), rusqlite::params![l.base, l.chat, thread], |_| Ok(())).is_ok();
-    found("turns WHERE status = 'pending'") || found("bg_jobs WHERE state = 'running'")
+    // a held turn has a resume scheduled (a passing failure, the Topics follow, the quota): its notice is not an answer, but
+    // the answer is still coming; once the resumes are over the turn closes and the beat may start
+    found("turns WHERE status IN ('pending', 'held')") || found("bg_jobs WHERE state = 'running'")
 }
 
 impl TurnQueue {
@@ -157,7 +159,7 @@ impl TurnQueue {
                 continue;
             }
             let Some((turn_id, key, channel, chat_type, status, meta)) = turn_of(&self.db, &l) else { continue };
-            if status == "pending" || busy(&self.db, &l) || crate::turn::noted(&self.db, "proprietario_battito", turn_id) {
+            if status == "pending" || status == "held" || busy(&self.db, &l) || crate::turn::noted(&self.db, "proprietario_battito", turn_id) {
                 continue;
             }
             let named_us = crate::tags::mentions_our_bot(&self.ours_of(&l.base), &l.text);
