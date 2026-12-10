@@ -84,6 +84,10 @@ async function settle(page: Page) {
 }
 
 async function shoot(page: Page, view: string) {
+  // A screen still loading is not the screen: no skeleton, no «Carico…» (the
+  // profile baseline was once a skeleton, and its next run was red for it).
+  await expect(page.locator('[data-testid*="skeleton"]')).toHaveCount(0);
+  await expect(page.getByText(/^Carico\b/)).toHaveCount(0);
   await expectSoundLayout(page, view, { touch: isPhone(), shape: isPhone() ? IPHONE : undefined });
   // The live memory reading of the machine is the one number no fixture fixes.
   // What no fixture fixes: the machine's live memory, the connection dot that
@@ -161,8 +165,6 @@ for (const [view, door] of PHONE_DOORS) {
     await page.goto(E2E_BASE);
     await settle(page);
     await page.getByTestId(door).tap();
-    // A screen that loads its list shows a placeholder first: photograph the list.
-    await expect(page.getByText(/^Carico\b/)).toHaveCount(0);
     await settle(page);
     await shoot(page, view);
   });
