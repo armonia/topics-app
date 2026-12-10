@@ -1267,3 +1267,7 @@ export function sidebarRowCard(
   if (open) return `${base} text-app-text ${SIDEBAR_HOVER}`;
   return `${base} text-app-text-secondary ${SIDEBAR_HOVER} hover:text-app-text`;
 }
+
+/** The phone bottom bar's one step: between its buttons, from the glass edge,
+ *  and around the notice cards that float right above it. */
+export const MOBILE_BAR_STEP = 6;
