@@ -80,9 +80,9 @@ for (const width of WIDTHS) {
         for (const form of FORMS) {
           await page.goto(E2E_BASE);
           await forceScreenShape(page, shape);
-          const opened = form === "plan" || form === "nodes" ? await openUserMenuLevel(page, form) : await openHomePanel(page, form);
-          // «Provider e chiavi» hands back its levels: the sheet is the panel around them.
-          const sheet = form === "providers" ? page.getByTestId("home-panel-providers") : opened;
+          // As screens.spec.ts: the locator the helper hands back is the sheet
+          // (`home-panel-providers` by testid matches more than one box).
+          const sheet = form === "plan" || form === "nodes" ? await openUserMenuLevel(page, form) : await openHomePanel(page, form);
           await expect(form === "providers" ? page.getByTestId("providers-level") : sheet.getByTestId(`${FORM_ID[form]}-form`)).toBeVisible();
           // The sheet slides up and sizes itself to its content: measure it
           // once its top edge reads the same twice, 250 ms apart.
