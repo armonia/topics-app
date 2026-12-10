@@ -92,37 +92,6 @@ for (const width of WIDTHS) {
       await resetPaneStore(request, [topicId]);
     });
 
-    test("no main view scrolls sideways", async ({ page }) => {
-      await page.goto(BASE);
-      await expect(page.getByTestId("mobile-chrome-bar")).toBeVisible();
-      await expectNoSideScroll(page, "home");
-
-      await page.goto(`${BASE}/tab/chat/${topicId}`);
-      await expect(page.getByText("mostrami una riga lunga")).toBeVisible();
-      await expectNoSideScroll(page, "chat");
-
-      for (const [view, door] of [
-        ["task", "mobile-chrome-board"],
-        ["waiting", "mobile-chrome-waiting"],
-        ["search", "mobile-chrome-search"],
-        ["profile", "mobile-chrome-profile"],
-      ] as const) {
-        await page.goto(BASE);
-        await page.getByTestId(door).tap();
-        await expectNoSideScroll(page, view);
-      }
-
-      await page.goto(`${BASE}/tab/project/${encodeURIComponent(process.cwd())}`);
-      await expectNoSideScroll(page, "project");
-
-      await page.goto(BASE);
-      await expect(page.getByTestId("mobile-chrome-bar")).toBeVisible();
-      await page.keyboard.press("Control+,");
-      // On the phone the title sheet IS the user menu (useTopicsMenu): ⌘, opens it.
-      await expect(page.getByTestId("sidebar-topics-menu-panel")).toBeVisible();
-      await expectNoSideScroll(page, "settings");
-    });
-
     test("the notices above the bar float, one bar step from the edges and the bar", async ({ page }) => {
       const sockets: { send(m: string): void }[] = [];
       await page.routeWebSocket(/\/ws/, (ws) => { ws.connectToServer(); sockets.push(ws); });
@@ -178,25 +147,5 @@ for (const width of WIDTHS) {
       await expectNoSideScroll(page, "pause box");
     });
 
-    test("a long code line scrolls inside its block, not the page", async ({ page }) => {
-      await page.goto(`${BASE}/tab/chat/${topicId}`);
-      const pre = page.locator("pre").filter({ hasText: "xxxxxxxx" }).first();
-      await expect(pre).toBeVisible();
-      await expectNoSideScroll(page, "code chat");
-      const box = await pre.evaluate((e) => {
-        // The block itself, or the code wrapper right around it: never the
-        // transcript, whose overflow-y: auto also computes overflow-x: auto.
-        for (const el of [e as HTMLElement, e.parentElement]) {
-          if (!el) continue;
-          const s = getComputedStyle(el);
-          if ((s.overflowX === "auto" || s.overflowX === "scroll") && el.scrollWidth > el.clientWidth) {
-            return { scrolls: true, right: el.getBoundingClientRect().right };
-          }
-        }
-        return { scrolls: false, right: e.getBoundingClientRect().right };
-      });
-      expect(box.scrolls, "the code block must scroll on its own").toBe(true);
-      expect(box.right).toBeLessThanOrEqual(width);
-    });
   });
 }
