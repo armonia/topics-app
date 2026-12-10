@@ -1,3 +1,8 @@
+/**
+ * The CI quarantine: the rules (enter, release, alarm) and the CLI on a real git tree.
+ *
+ * @covers QG-CI-QUARANTINE-01
+ */
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
