@@ -207,9 +207,9 @@ describe("release-boot-check.sh: the health check on the real restart", () => {
     s.link("current", b);
     const server = spawn("sleep", ["60"]);
     kids.push(server);
-    const pidfile = join(s.root, "server.pid");
-    writeFileSync(pidfile, String(server.pid));
-    const r = check(s, b, { SERVER_PIDFILE: pidfile });
+    const pidFile = join(s.root, "server.pid");
+    writeFileSync(pidFile, String(server.pid));
+    const r = check(s, b, { SERVER_PIDFILE: pidFile });
     expect(r.status).toBe(2);
     expect(s.target("current")).toBe(s.head);
     expect(readFileSync(join(s.root, "release.log"), "utf-8")).toContain("ROLLBACK AL RIAVVIO");
