@@ -1,3 +1,6 @@
+/**
+ * @covers CLITRANS-01
+ */
 import { describe, expect, test } from "bun:test";
 import { runUiAudit } from "./ui-audit";
 

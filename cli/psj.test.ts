@@ -1,3 +1,6 @@
+/**
+ * @covers CLITRANS-01
+ */
 import { describe, expect, test } from "bun:test";
 import { nameFor, parseListen, parsePs, runPsj } from "./psj";
 
