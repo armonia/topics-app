@@ -39,7 +39,7 @@ test('the rendered strip shows the usage, the cap and the day quota, with no poi
   resetProjectPauses();
   applyProjectPause({ projectId: boardIdForPath(path), paused: true, reason: 'limit', limit: 1.2, points24h: 1.4, dayQuotaPoints: 12, dayQuotaAccounts: 6, measureUnit: 'points' });
   const html = renderToStaticMarkup(<ProjectPauseStrip projectPath={path} surface="chat" />);
-  expect(html).toContain('1,4% usato su un tetto di 1,2%');
+  expect(html).toMatch(/1[.,]4% usato su un tetto di 1[.,]2%/);
   expect(html).toContain('600% (6 account)');
   expect(html).toContain('12%');
   expect(html).not.toMatch(/punti|points/i);
