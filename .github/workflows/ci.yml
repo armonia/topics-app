@@ -1156,6 +1156,13 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/ci-permanent-reserve.test.sh
 
+      # The re-run of a run whose only red is a job GitHub never gave a runner to
+      # (ci-rerun-starved.yml). The failure it guards: a real red re-run until luck
+      # turns it green, or a human cancel undone. No network, under 1 s.
+      - name: Rilancio delle run rimaste senza runner (ci-rerun-starved)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/ci-rerun-starved.test.sh
+
       # Where the light Linux jobs run. The failure it guards: a job sent to our
       # label while the permanent-light pool is off, which would queue on GitHub
       # forever (no self-hosted runner there ever claims it).
@@ -1480,16 +1487,24 @@ jobs:
     # `vars` are read when the run is created, not when a job starts.
     # PULL REQUESTS NEVER BOOK THE SHARED NODE (card 8b459c5b): the 9 shards of a PR
     # queued 7-23 min behind the shards of every other run on the same 7 runners,
-    # for 1-4 min of work each once ci-impact cuts the specs. They go to GitHub-hosted
-    # runners, which are free on a public repository and run in parallel. Only a push
-    # to main, which runs the whole suite, books the node.
-    if: ${{ needs.changes.outputs.e2e != 'false' && github.event_name == 'push' && ((vars.PERMANENT_NODE_CI || '1') != '0' || vars.PC_CI == '1') }}
+    # for 1-4 min of work each once ci-impact cuts the specs. Only a push to main, which
+    # runs the whole suite, books the node.
+    #
+    # A PULL REQUEST TAKES ATTILIO'S PC WHEN IT IS FREE (PC_CI=1, decided 10/12: the CI
+    # uses only the Hetzner node and the PC, no paid capacity). The PC's runners are
+    # created for this run alone (label pc-<run>-<attempt>), so a PR never queues behind
+    # another run there, which was the problem with the shared node. Measured on 10/12
+    # (openspec/changes/ci-elastic-capacity): a PR's prepare-e2e and e2e shards waited
+    # p50 14 min each for a GitHub slot, and the PC ran zero jobs all day because only
+    # pushes asked for it. Same fork guard as light-placement: a fork never gets here.
+    if: ${{ needs.changes.outputs.e2e != 'false' && ((github.event_name == 'push' && ((vars.PERMANENT_NODE_CI || '1') != '0' || vars.PC_CI == '1')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.PC_CI == '1')) }}
     uses: ./.github/workflows/hcloud-runner.yml
     with:
       mode: create
       # The same list as the matrix of `e2e`: the map has one entry per job.
       shards: ${{ github.event_name == 'pull_request' && '[0, 1, 2, 3, 4, 5, 6, 7, 8]' || '[1, 2, 3, 4, 5, 6, 7, 8]' }}
       pc_slots: 4
+      book_node: ${{ github.event_name == 'push' }}
     secrets:
       RUNNER_ADMIN_TOKEN: ${{ secrets.RUNNER_ADMIN_TOKEN }}
 
