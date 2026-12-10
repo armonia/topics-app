@@ -400,7 +400,7 @@ function PortaProfilo({ onClick, forma, loadAlarm }: { onClick: () => void; form
       testId="mobile-chrome-profile"
       forma={forma}
       titolo={door.title}
-      accessibleName={inbox.badge.count > 0 ? `${door.title} · ${inbox.label}` : undefined}
+      accessibleName={inbox.badge.count > 0 ? `${inbox.label} · ${door.title}` : undefined}
     >
       <span className="flex min-w-0 items-center gap-1">
         {/* The face and the load dot share one box: the dot is a badge on its
