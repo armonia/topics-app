@@ -32,8 +32,14 @@ const RUN_COMMAND_WHAT =
 // Muse, 07/10: `freeagent … > /tmp/x.log 2>&1` and its row said «Waiting for
 // output...» for 58 minutes. The log now follows a file named on the line,
 // but an agent that knows the output is captured has no reason to redirect.
+// 10/12: a sub-agent left a client demo on wake=false and it died twice, under a
+// second after its turns ended (closeTurn -> stopOrphanServers, b25b56c93e),
+// while this text told it that wake=false was the way to keep a server up.
+export const SUBAGENT_SERVER_NOTE =
+  "If you are a sub-agent, your wake=false commands are stopped (SIGTERM to the whole process group) as soon as your turn ends with nothing else pending: a server that must stay up after you deliver is started by the parent chat or outside Topics (launchd), not here.";
 const RUN_COMMAND_REST =
   "Its stdout and stderr are already captured in that log, so do not redirect them to a file to read later; a file named literally on the command line (`> /tmp/x.log 2>&1`, `| tee f > /dev/null`) is followed into the log too, one built from a variable is not. Pass wake=false for things that are not meant to end, such as a dev server. "
+  + SUBAGENT_SERVER_NOTE + " "
   + BIND_LOOPBACK_NOTE
   + " A command that is not a service is stopped by the time cap (10 minutes by default; a command holding a listening TCP port at the deadline is a service and keeps running): shorten it (run parts in parallel, offload, cut slow tests) or, if it waits for a time or an event, schedule it with the schedule tools instead of waiting here."
   + " Returns a processId for read_process_output / wait_for_process / stop_process. For a script declared in the project's manifest, run_script is the same thing by name.";
