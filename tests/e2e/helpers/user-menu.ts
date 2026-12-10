@@ -59,7 +59,7 @@ export async function openUserMenuLevel(page: Page, level: UserMenuLevelName): P
  * by the pane only once the pane is there.
  */
 async function requestProfilePage(page: Page, pagina: string, landed: Locator): Promise<void> {
-  await expect(page.locator('[aria-label="Topics sidebar"]').first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible').first()).toBeVisible({ timeout: 20_000 });
   await expect(async () => {
     await page.evaluate((p) => {
       window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "profile" } }));
@@ -74,7 +74,7 @@ async function requestProfilePage(page: Page, pagina: string, landed: Locator): 
  *  reason as above. */
 export async function requestUserMenuLevel(page: Page, level: UserMenuLevelName): Promise<Locator> {
   const panel = page.getByTestId(`${LEVEL_ROW[level]}-menu`);
-  await expect(page.locator('[aria-label="Topics sidebar"]').first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible').first()).toBeVisible({ timeout: 20_000 });
   await expect(async () => {
     await page.evaluate((l) => {
       window.dispatchEvent(new CustomEvent("topics:open-user-menu", { detail: { level: l } }));
@@ -120,7 +120,8 @@ export type HomePanelName = "providers" | "tools" | "calendar" | "worktrees";
  */
 export async function openHomePanel(page: Page, home: HomePanelName): Promise<Locator> {
   const panel = home === "providers" ? page.getByTestId("ai-providers-settings") : page.getByTestId(`home-panel-${home}`);
-  await expect(page.locator('[aria-label="Topics sidebar"]').first()).toBeVisible({ timeout: 20_000 });
+  // The column, or on a phone the bottom row: the Profile pane covers the drawer.
+  await expect(page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible').first()).toBeVisible({ timeout: 20_000 });
   await expect(async () => {
     if (await panel.isVisible()) return;
     await page.evaluate((h) => {
