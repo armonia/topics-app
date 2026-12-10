@@ -71,7 +71,11 @@ RELEASE_LABEL=permanent-release
 RELEASE_HELD=permanent-release-held
 
 hold_release() {  # <runners json> <runner id>: marker first, so a crash never loses the label
-  jq -e --argjson id "$2" --arg l "$RELEASE_LABEL" '.runners[] | select(.id == $id) | any(.labels[]; .name == $l)' <<<"$1" >/dev/null 2>&1 || return 0
+  # Only a runner that carries both the release label and a booking: callers pass a
+  # snapshot read after their own booking, so a concurrent restore_release that put the
+  # label back in between is caught by the next read (see reserve and push_prep).
+  jq -e --argjson id "$2" --arg l "$RELEASE_LABEL" --arg p "$PREFIX" '.runners[] | select(.id == $id)
+    | any(.labels[]; .name == $l) and any(.labels[]; .name | startswith($p))' <<<"$1" >/dev/null 2>&1 || return 0
   gh_api POST "/actions/runners/$2/labels" "{\"labels\":[\"$RELEASE_HELD\"]}" >/dev/null 2>&1 || true
   gh_api DELETE "/actions/runners/$2/labels/$RELEASE_LABEL" >/dev/null 2>&1 || true
 }
@@ -146,9 +150,13 @@ restart_run() {  # <run id>
 # the runner a ForceTokenRefreshMessage, so it reloads its labels and is offered the job.
 # Waits up to PUSH_WAIT_S; succeeds when the prep job is no longer queued.
 push_prep() {  # <run id> <runner id> <prep label>
-  local waited=0
-  unbook "$2" "$3"
+  local waited=0 all
+  # Direct DELETE/POST, not unbook: unbook would see no booking left and put the runner
+  # back in the release lane while it is still booked for the prep.
+  gh_api DELETE "/actions/runners/$2/labels/$3" >/dev/null 2>&1 || true
   gh_api POST "/actions/runners/$2/labels" "{\"labels\":[\"$3\"]}" >/dev/null 2>&1 || true
+  # A concurrent restore_release could still slip in between the two calls.
+  all=$(runners) && hold_release "$all" "$2"
   echo "::warning::prep of run $1 queued over ${PREP_PUSH_S}s on runner $2: label rewritten to refresh its session" >&2
   while [ "$waited" -lt "$PUSH_WAIT_S" ]; do
     sleep "$PUSH_POLL_S"; waited=$((waited + PUSH_POLL_S))
@@ -207,8 +215,10 @@ reserve() {
   [ -n "$ids" ] || { echo 0; return 0; }
   for id in $ids; do
     gh_api POST "/actions/runners/$id/labels" "{\"labels\":[\"$mine\"]}" >/dev/null 2>&1 || true
-    hold_release "$all" "$id"
   done
+  # Fresh read after booking: a restore_release racing an older snapshot could have put
+  # the release label back on a runner we just booked.
+  all=$(runners) && for id in $ids; do hold_release "$all" "$id"; done
   sleep "$SETTLE_S"
   all=$(runners) || { for id in $ids; do unbook "$id" "$mine"; done; echo 0; return 0; }
   for id in $ids; do

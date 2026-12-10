@@ -157,6 +157,19 @@ run 'hold_release "$(runners)" 1' >/dev/null
 ok "...(runner 1 booked by run 810, out of the lane)" "$(rel)" "2"
 run reserve nopool 1 pn-811-1 >/dev/null
 ok "a stale booking swept by the next reserve also gives the label back" "$(rel)" "1,2"
+# Run 820: its prep, the runner's only booking, sits queued and gets pushed. Rewriting the
+# label must not hand the still-booked runner back to the release lane.
+JOBS="{\"820\":[{\"status\":\"queued\",\"created_at\":\"$old\",\"labels\":[\"pn-820-1-prep\"]}]}" seed "1:online:false:permanent-prep 2:online:false:permanent"
+run 'gh_api POST /actions/runners/1/labels "{\"labels\":[\"permanent-release-held\"]}"; gh_api POST /actions/runners/1/labels "{\"labels\":[\"pn-820-1-prep\"]}"' >/dev/null
+PUSH_WORKS=1 run reserve permanent 1 pn-821-1 >/dev/null 2>&1
+ok "a pushed prep keeps its runner out of the release lane" "$(booked pn-820-1-prep)/$(rel)" "1/"
+ok "...marker kept" "$(booked permanent-release-held)" 1
+# A restore_release from an old snapshot put the label back on a booked runner: the
+# booking path's fresh read lifts it again.
+seed "1:online:false:permanent"
+run 'gh_api POST /actions/runners/1/labels "{\"labels\":[\"pn-830-1\"]}"; gh_api POST /actions/runners/1/labels "{\"labels\":[\"permanent-release\"]}"' >/dev/null
+run 'hold_release "$(runners)" 1' >/dev/null
+ok "a booked runner holding the release label is lifted on a fresh read" "$(rel)" ""
 
 seed "$FOUR"
 ok "zero wanted books nothing" "$(run reserve permanent 0 pn-300-1)" 0
