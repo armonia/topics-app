@@ -548,9 +548,13 @@ test.describe("Sidebar col dito — audit misurato", () => {
     });
 
     // Real pan driven by the browser's touch pipeline, not a synthetic scroll event.
+    // The finger starts moving at once, like a real swipe: the first moves go out
+    // before sampling so CDP round-trips cannot stretch the still phase past 150 ms.
     await touch("touchStart");
+    await touch("touchMove", y - 12);
+    await touch("touchMove", y - 24);
     const panning = watch();
-    for (let i = 1; i <= 10; i++) { await touch("touchMove", y - i * 12); await page.waitForTimeout(16); }
+    for (let i = 3; i <= 12; i++) { await touch("touchMove", y - i * 12); await page.waitForTimeout(16); }
     const swiped = await panning;
     await touch("touchEnd");
     expect(swiped.seen, "a pan from a row must not raise the press feedback").toBe(false);
