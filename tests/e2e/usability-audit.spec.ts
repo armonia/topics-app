@@ -55,6 +55,7 @@
  * The browser group also measures the tab's sheet opened by the right click
  * and its Tab level (TABSHEET-01), on both viewports.
  */
+import { openPhoneHomeTools } from "./helpers/phone-home-tools";
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
 import { execFileSync } from "child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "fs";
@@ -502,7 +503,9 @@ function groups(vp: Viewport) {
       }
     }
     await recorder.step("inbox popover", async () => {
-      await page.getByTestId("inbox-button").first().click();
+      // The phone's bell sits at the head of the Profile pane (MOBILE-CHROME-07).
+      const bell = isPhone(vp) ? (await openPhoneHomeTools(page)).getByTestId("inbox-button") : page.getByTestId("inbox-button").first();
+      await bell.click();
       const row = page.getByTestId("inbox-row").or(page.getByTestId("inbox-empty")).first();
       await expect(row).toBeVisible({ timeout: 10_000 });
       await recorder.measure("inbox popover", await markScope(page, '[data-testid="inbox-row"], [data-testid="inbox-empty"]', "inbox"));
