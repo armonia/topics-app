@@ -526,7 +526,8 @@ impl Outbox {
             return Outcome::Refused(why);
         }
         // un discorso nuovo in un canale di un server apre un thread suo (threads.rs): tutte le parti nello stesso
-        let opened = self.thread_for(&m, &text);
+        let mut rerouted = None;
+        let opened = self.thread_for(&m, &text, &mut rerouted);
         let thread = opened.as_deref().or(m.thread);
         // dopo il thread: la menzione non entra nel suo titolo
         let text = if m.channel.starts_with("discord") && !m.chat.starts_with("user:") { crate::tags::tag_named(&self.db, m.channel, m.chat, &text) } else { text };
@@ -535,7 +536,7 @@ impl Outbox {
         let first_on_anchor = thread.filter(|t| crate::threads::anchor(t).is_some()).is_some_and(|t| {
             !self.db.lock().unwrap().query_row("SELECT EXISTS (SELECT 1 FROM outbox WHERE thread = ?1)", [t], |r| r.get::<_, bool>(0)).unwrap_or(true)
         });
-        let text = match self.ping_for(&m, &text, now, first_on_anchor) {
+        let text = match self.ping_for(&m, &text, now, first_on_anchor || rerouted.is_some()) {
             Some(p) => format!("{p} {text}"),
             None => text,
         };
@@ -574,6 +575,13 @@ impl Outbox {
         }
         if let Some(u) = m.chat.strip_prefix("user:") {
             crate::store::invite(&self.db, m.channel, u);
+        }
+        // the one-line pointer in the main channel, once per turn: the thread does not show there on its own (card 5e7af567)
+        if let (Some(title), Some(thread), Some(turn)) = (rerouted, opened.as_deref(), m.origin.split(':').nth(1)) {
+            let link = crate::threads::link_of(&self.db, thread).map(|l| format!(" {l}")).unwrap_or_default();
+            let line = format!("↪️ Ti rispondo nel thread «{title}»{link}");
+            let key = format!("rimando:{turn}:{thread}");
+            self.enqueue_with(Message { channel: m.channel, chat: m.chat, thread: None, text: &line, origin: &format!("rimando:{turn}"), media: None }, Some(&key), held);
         }
         if !held {
             self.wake.notify_one();
@@ -629,17 +637,34 @@ impl Outbox {
     /// 34 thread aperti da `send-to`, molti sullo stesso lavoro): lo stesso job, la stessa conversazione o lo stesso
     /// mittente da fuori dei turni nelle ultime due ore, la stessa card (threads.rs). Un file senza didascalia segue
     /// l'ultimo messaggio della chat e non apre mai niente.
-    fn thread_for(&self, m: &Message, text: &str) -> Option<String> {
+    fn thread_for(&self, m: &Message, text: &str, rerouted: &mut Option<String>) -> Option<String> {
         let now = (self.now)();
         // `send-to --card`: la card ha già un thread in questa chat, e ci si resta
         if let Some(card) = m.thread.filter(|t| crate::threads::is_marker(Some(t))).and_then(crate::threads::parse).and_then(|p| p.1) {
-            return crate::threads::of_card(&self.db, m.channel, m.chat, &card);
+            return crate::threads::of_card_or_mother(&self.db, m.channel, m.chat, &card);
         }
         if !crate::threads::opens_thread(&self.db, m.channel, m.chat, m.thread) {
             return None;
         }
         let kind = m.origin.split(':').next().unwrap_or("");
         let turn = m.origin.split(':').nth(1).and_then(|t| t.parse::<i64>().ok());
+        // progress lines of a background job follow the thread of its work, never the main channel (09/12): the job's own
+        // thread, or the one its turn answers in
+        if kind == "bg" {
+            let id = m.origin.split(':').nth(1).and_then(|t| t.parse::<i64>().ok())?;
+            return self
+                .db
+                .lock()
+                .unwrap()
+                .query_row(
+                    "SELECT coalesce(nullif(j.thread, ''), t.thread) FROM bg_jobs j LEFT JOIN turns t ON t.id = j.turn_id WHERE j.id = ?1 AND j.chat = ?2",
+                    (id, m.chat),
+                    |r| r.get::<_, Option<String>>(0),
+                )
+                .ok()
+                .flatten()
+                .filter(|t| !t.is_empty());
+        }
         let initiative = match kind {
             "cron" | "cron-guasto" => true,
             // gli avvisi dei lavori (bg) seguono già il thread del turno che li ha lanciati
@@ -653,12 +678,25 @@ impl Outbox {
                         .unwrap()
                         .query_row("SELECT chat, chat_type, thread, json_extract(meta, '$.msg_id') FROM turns WHERE id = ?1", [t], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
                         .ok();
+                    let who: (String, String) = self
+                        .db
+                        .lock()
+                        .unwrap()
+                        .query_row("SELECT coalesce(json_extract(meta, '$.sender_id'), ''), text FROM turns WHERE id = ?1", [t], |r| Ok((r.get(0)?, r.get(1)?)))
+                        .unwrap_or_default();
                     match row {
                         // il turno ha già un thread in questa chat (aperto o da aprire): ci si resta
                         Some((chat, _, Some(th), _)) if chat == m.chat && !th.is_empty() => return Some(th),
                         // someone wrote in the main channel: the reply opens a thread on THEIR message, never an older
                         // thread of the same conversation (card 5e7af567), so it shows right under what they asked
                         Some((chat, _, _, Some(msg))) if chat == m.chat && !msg.is_empty() && !headline(text).is_empty() => {
+                            // a follow-up of a discourse that already has an open thread goes there, with a pointer left
+                            // in the channel (09/12: five follow-ups opened four threads)
+                            if let Some((thread, title)) = crate::threads::continuing(&self.db, m.channel, m.chat, &who.0, &who.1, now) {
+                                self.exec("UPDATE turns SET thread = ?2 WHERE id = ?1 AND (thread IS NULL OR thread = '')", (t, &thread));
+                                *rerouted = Some(title);
+                                return Some(thread);
+                            }
                             let thread = crate::threads::marker_on(&headline(text), &msg);
                             self.exec("UPDATE turns SET thread = ?2 WHERE id = ?1 AND (thread IS NULL OR thread = '')", (t, &thread));
                             return Some(thread);

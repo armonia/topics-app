@@ -404,7 +404,7 @@ fn close_rule(t: &Turn, exe: &str) -> String {
         return String::new();
     }
     let how = match t.thread.filter(|th| !th.is_empty()) {
-        Some(th) if !t.meta.walled => format!(" Se chi ha chiesto dice che va bene o di chiudere, chiudilo tu: `{exe} thread chiudi {th}`, poi una riga «Chiuso.»."),
+        Some(th) if !t.meta.walled => format!(" Se chi ha chiesto dice che va bene o di chiudere, chiudilo tu: `{exe} thread chiudi {th}`, poi una riga «Chiuso.». Se lo chiudi perché è un doppione di un altro thread dello stesso discorso, usa sempre `{exe} thread chiudi {th} --doppione-di <thread tenuto>`: così i lavori legati passano al thread tenuto e un gemello già fatto o in corso lì viene fermato."),
         _ => String::new(),
     };
     format!(
@@ -3146,6 +3146,15 @@ mod sender_label_tests {
         let block = super::chat_recent(&dir, &t, true).unwrap();
         assert!(block.contains("Jarvis: Ho già controllato il gateway") && block.contains("NO_REPLY"), "{block}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A Discord thread turn tells the agent to close duplicates with `--doppione-di`, so their jobs move to the kept thread.
+    #[test]
+    fn the_close_rule_of_a_thread_names_the_duplicate_flag() {
+        let m = Meta::default();
+        let t = super::Turn { id: 1, key: "k", channel: "discord", chat: "c", thread: Some("77"), chat_type: "group", text: "x", meta: &m };
+        let rule = super::close_rule(&t, "jc");
+        assert!(rule.contains("jc thread chiudi 77 --doppione-di"), "{rule}");
     }
 
     // 27/11: ogni turno rimandava le stesse 15 righe, che la chat si teneva tutte (28% del testo dei thread Discord).
