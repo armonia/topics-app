@@ -65,7 +65,7 @@ import { TEST_RUN_ENV, newTestRunId, reportAndEndStrays, strayAiBridges } from "
 import { gitIsolationEnv } from "../tests/setup/git-isolation";
 import { PRIVATE_SCRATCH_ENV } from "../tests/setup/test-tmp-dirs.ts";
 import { parseState } from "../shared/ci-quarantine.ts";
-import { QUARANTINE_BASE_ENV, QUARANTINE_EVENTS_ENV, QUARANTINE_FILE_ENV, judgeReds, quarantinedIds, type RedFile, type Event } from "./ci-quarantine-rules.ts";
+import { MAX_ATTEMPTS, QUARANTINE_BASE_ENV, QUARANTINE_EVENTS_ENV, QUARANTINE_FILE_ENV, QUARANTINE_MAIN_ENV, judgeReds, watchedIds, type RedFile, type Event } from "./ci-quarantine-rules.ts";
 
 /**
  * How many shards to run on THIS machine, with the serial suite's timeout.
@@ -397,22 +397,25 @@ async function runFile(file: string, scratch: string, outBase: string, env: Reco
 /**
  * THE QUARANTINE (scripts/ci-quarantine.ts): which red files do not decide the verdict.
  *
- * Every red file runs once more, alone, on the same tree. Green the second time = flaky; red on a
- * file the diff does not reach (`TOPICS_QUARANTINE_BASE`) = not this change's. Both enter the
- * quarantine and stop blocking; a file already in it never blocks. The reds stay in the JUnit and
- * in the log, and what was seen goes to `TOPICS_QUARANTINE_EVENTS_OUT` for the state update.
+ * Every red file runs again, alone, on the same tree, up to MAX_ATTEMPTS runs in all. A quarantined
+ * file green on any attempt is spared and reported; red on all of them, it blocks (a deterministic
+ * break). Any other red blocks; only on main (`TOPICS_QUARANTINE_MAIN`) does a green retry prove it
+ * flaky and enter it. What was seen goes to `TOPICS_QUARANTINE_EVENTS_OUT` for the state update.
  * Returns the files whose red is spared.
  */
 async function applyQuarantine(results: FileResult[], rerun: (file: string, n: number) => Promise<FileResult>): Promise<Set<string>> {
   let stateText: string | null = null;
   try { stateText = readFileSync(process.env[QUARANTINE_FILE_ENV]!, "utf8"); } catch { /* no state yet: nothing is quarantined */ }
   const state = parseState(stateText);
-  const known = quarantinedIds(state);
+  const watched = watchedIds(state);
+  const onMain = process.env[QUARANTINE_MAIN_ENV] === "1";
   const redResults = results.filter((r) => r.code !== 0);
   const reds: RedFile[] = [];
-  for (const [n, r] of redResults.entries()) {
-    const again = await rerun(r.file, n);
-    reds.push({ file: r.file, output: r.output, rerunPassed: again.code === 0 });
+  let n = 0;
+  for (const r of redResults) {
+    let passed = false;
+    for (let attempt = 2; attempt <= MAX_ATTEMPTS && !passed; attempt++) passed = (await rerun(r.file, n++)).code === 0;
+    reds.push({ file: r.file, output: r.output, passed });
   }
   let reached: ((file: string) => boolean) | null = null;
   let touched = new Set<string>();
@@ -428,8 +431,8 @@ async function applyQuarantine(results: FileResult[], rerun: (file: string, n: n
       console.error(`quarantena: non so cosa raggiunge il diff da ${base} (${String(err)}): conta solo il rerun`);
     }
   }
-  const { blocking, events } = judgeReds(reds, state, reached, touched);
-  const passEvents: Event[] = results.filter((r) => r.code === 0 && known.has(r.file)).map((r) => ({ id: r.file, kind: "pass" }));
+  const { blocking, events } = judgeReds(reds, state, reached, touched, onMain);
+  const passEvents: Event[] = results.filter((r) => r.code === 0 && watched.has(r.file)).map((r) => ({ id: r.file, kind: "pass" }));
   const out = process.env[QUARANTINE_EVENTS_ENV];
   if (out) {
     mkdirSync(resolve(out, ".."), { recursive: true });
@@ -439,7 +442,7 @@ async function applyQuarantine(results: FileResult[], rerun: (file: string, n: n
   const spared = new Set(redResults.map((r) => r.file).filter((f) => !block.has(f)));
   for (const f of spared) {
     const ev = events.find((e) => e.id === f);
-    const why = ev?.kind === "quarantine" ? (ev.cause === "flaky" ? "rosso e poi verde sullo stesso albero" : "il diff non lo raggiunge") : "già in quarantena";
+    const why = ev?.kind === "quarantine" ? "rosso e poi verde sullo stesso commit di main: entra in quarantena" : `già in quarantena, verde a uno dei ${MAX_ATTEMPTS} tentativi`;
     console.error(`::warning title=In quarantena, non blocca::${f}: ${why}. Gira ancora e resta nel referto; la card è sul board.`);
   }
   return spared;

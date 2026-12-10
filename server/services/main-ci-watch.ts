@@ -185,9 +185,10 @@ export function quarantineCards(projectId: string, stateText: string | null, now
     key: `ci-quarantine:${projectId}:${e.id}:${e.since}`,
     title: `Riparare il rosso messo in quarantena: ${e.id.split("/").pop()} (entro il ${deadlineOf(e.since)})`,
     description: [
-      `\`${e.id}\` è in quarantena dal ${e.since.slice(0, 10)}: ${e.cause === "flaky" ? "rosso e poi verde sullo stesso commit (instabile)" : "rosso su un diff che non lo raggiunge (causa esterna: runner, ambiente, dipendenza)"}.`,
-      "Gira ancora a ogni CI e resta nel referto, ma non ferma più le PR. Esce da sola dopo " +
-        `${RELEASE_AFTER_GREENS} run verdi di fila su main; oltre il ${deadlineOf(e.since)} scatta l'allarme del tetto.`,
+      `\`${e.id}\` è in quarantena dal ${e.since.slice(0, 10)}: ${e.cause === "flaky" ? "rosso e poi verde sullo stesso commit di main (instabile)" : "rosso, verde e di nuovo rosso su commit di main che non lo toccano (intermittente)"}.`,
+      `Proprietario: ${e.owner ?? "nessuno in CODEOWNERS, da assegnare"}.`,
+      "Sulle PR gira con fino a 3 tentativi: rosso 3 volte su 3 blocca. Esce da sola dopo " +
+        `${RELEASE_AFTER_GREENS} run verdi di fila su main (anche quella giornaliera); oltre il ${deadlineOf(e.since)} la CI di main diventa rossa.`,
       e.run ? `Run: ${e.run} (commit \`${e.sha.slice(0, 10)}\`)` : "",
       "Log del rosso:",
       "```",
