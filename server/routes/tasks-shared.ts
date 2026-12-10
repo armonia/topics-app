@@ -16,6 +16,7 @@ export const ERROR_STATUS: Record<string, number> = {
   invalid_transition: 400,
   agent_cannot_complete: 409,
   open_subtasks: 409,
+  done_branch_not_on_main: 409,
   blocks_live_dependent: 409,
   review_needs_summary: 409,
   review_unanswered_feedback: 409,
