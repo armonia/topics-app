@@ -1,0 +1,114 @@
+// Every vdm account the cloud may launch on, in priority order (higher = preferred).
+// A new session goes to the highest-priority account that has quota (5-hour and 7-day windows
+// under the threshold), is linked to GitHub and did not just refuse. A refusal or an exhausted
+// window moves to the next one; there is no cap of seats.
+
+import { readFileSync, readdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+export const SWITCHER_ACCOUNTS_DIR = () => join(homedir(), ".claude/account-switcher/accounts");
+
+/** The sessions API needs both scopes (an inference-only token gets 403). */
+const SESSION_SCOPES = ["user:profile", "user:sessions:claude_code"];
+
+export interface SwitcherAccount { name: string; label: string | null; priority: number }
+
+/** vdm accounts whose login can open cloud sessions, priority first (missing priority = 0), then name. */
+export function listSwitcherCloudAccounts(dir: string = SWITCHER_ACCOUNTS_DIR()): SwitcherAccount[] {
+  let names: string[] = [];
+  try { names = readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)); } catch { return []; }
+  const read = (f: string) => { try { return readFileSync(join(dir, f), "utf8").trim(); } catch { return null; } };
+  const out: SwitcherAccount[] = [];
+  for (const name of names) {
+    let scopes: string[] = [];
+    try { const j = JSON.parse(read(`${name}.json`) ?? "{}"); scopes = j.claudeAiOauth?.scopes ?? j.scopes ?? []; } catch { continue; }
+    if (!SESSION_SCOPES.every((s) => scopes.includes(s))) continue;
+    const p = Number(read(`${name}.priority`));
+    out.push({ name, label: read(`${name}.label`), priority: Number.isFinite(p) ? p : 0 });
+  }
+  return out.sort((a, b) => b.priority - a.priority || a.name.localeCompare(b.name));
+}
+
+/** Utilization of the two windows, 0..100; null = unreadable (never excludes the account). */
+export interface AccountQuota { fiveHour: number | null; sevenDay: number | null; resetsAtMs?: number | null }
+
+/** At or above this utilization a window counts as spent. */
+export const ACCOUNT_QUOTA_THRESHOLD = 95;
+
+export type CloudAccountBlock = "quota" | "github" | "refused";
+
+export interface CloudAccountRow {
+  account: string;
+  label: string | null;
+  priority: number;
+  liveSessions: number;
+  fiveHour: number | null;
+  sevenDay: number | null;
+  /** `ok`, or why it is skipped now. */
+  state: "ok" | CloudAccountBlock;
+  reason: string | null;
+  until: number | null;
+}
+
+/** How long an account stays skipped after a refusal with no published end. */
+export const ACCOUNT_BLOCK_MS: Readonly<Record<CloudAccountBlock, number>> = { quota: 30 * 60_000, github: 6 * 3_600_000, refused: 30 * 60_000 };
+
+export interface CloudAccountRotation {
+  /** Accounts a new session may try, best first. */
+  order(): string[];
+  /** The account refused or ran out: skip it until `untilMs` (default by kind). */
+  block(account: string, kind: CloudAccountBlock, why: string, untilMs?: number | null): void;
+  /** One line per account for the cloud row. */
+  rows(liveOf: (account: string) => number): CloudAccountRow[];
+}
+
+export function createCloudAccountRotation(deps: {
+  accounts: () => SwitcherAccount[];
+  /** Last known quota of an account (cached reader); null = unknown. */
+  quotaOf?: (account: string) => AccountQuota | null;
+  now?: () => number;
+}): CloudAccountRotation {
+  const now = deps.now ?? Date.now;
+  const blocks = new Map<string, { kind: CloudAccountBlock; why: string; until: number }>();
+  const activeBlock = (a: string) => {
+    const b = blocks.get(a);
+    if (b && b.until <= now()) { blocks.delete(a); return null; }
+    return b ?? null;
+  };
+  const spent = (q: AccountQuota | null | undefined) =>
+    !!q && ((q.fiveHour ?? 0) >= ACCOUNT_QUOTA_THRESHOLD || (q.sevenDay ?? 0) >= ACCOUNT_QUOTA_THRESHOLD);
+  const stateOf = (a: string): { state: CloudAccountRow["state"]; reason: string | null; until: number | null } => {
+    const b = activeBlock(a);
+    if (b) return { state: b.kind, reason: b.why, until: b.until };
+    const q = deps.quotaOf?.(a);
+    if (spent(q)) return { state: "quota", reason: `quota at ${Math.max(q!.fiveHour ?? 0, q!.sevenDay ?? 0)}%`, until: q!.resetsAtMs ?? null };
+    return { state: "ok", reason: null, until: null };
+  };
+  return {
+    order: () => deps.accounts().filter((a) => stateOf(a.name).state === "ok").map((a) => a.name),
+    block(account, kind, why, untilMs) {
+      blocks.set(account, { kind, why: why.slice(0, 160), until: untilMs && untilMs > now() ? untilMs : now() + ACCOUNT_BLOCK_MS[kind] });
+    },
+    rows: (liveOf) => deps.accounts().map((a) => {
+      const q = deps.quotaOf?.(a.name) ?? null;
+      return { account: a.name, label: a.label, priority: a.priority, liveSessions: liveOf(a.name), fiveHour: q?.fiveHour ?? null, sevenDay: q?.sevenDay ?? null, ...stateOf(a.name) };
+    }),
+  };
+}
+
+/** A synchronous quota reader over an async source: answers the last value, refreshes in the background every `ttlMs`. */
+export function cachedQuotaReader(read: (account: string) => Promise<AccountQuota | null>, opts: { ttlMs?: number; now?: () => number } = {}): (account: string) => AccountQuota | null {
+  const ttl = opts.ttlMs ?? 60_000;
+  const now = opts.now ?? Date.now;
+  const cache = new Map<string, { at: number; q: AccountQuota | null; asking: boolean }>();
+  return (account) => {
+    const hit = cache.get(account) ?? { at: -Infinity, q: null, asking: false };
+    if (!hit.asking && now() - hit.at >= ttl) {
+      hit.asking = true;
+      cache.set(account, hit);
+      void read(account).then((q) => { hit.q = q; }, () => {}).finally(() => { hit.at = now(); hit.asking = false; });
+    }
+    return hit.q;
+  };
+}
