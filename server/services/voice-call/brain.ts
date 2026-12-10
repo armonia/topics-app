@@ -91,7 +91,7 @@ export function system(p: VoicePersona, now: string): string {
     "a meno che te lo chieda; una decisione da prendere solo se il risultato la chiede.\n" +
     // card 36062c2d: the bench heard "già pagata" on a result that said only the due date, and wrong rules of e-invoicing
     "Di un risultato dì SOLO ciò che c'è scritto: mai aggiungere stati (pagato, in corso, risolto), importi, date, cause o chi fa cosa che il risultato " +
-    "non dice. Su ciò che non c'è scritto rispondi «questo non lo so» e, se serve, affidalo. Mai dire che nessuno ci sta lavorando o che una cosa " +
+    `non dice. Su ciò che non c'è scritto: se gli strumenti di ${assistant} possono saperlo, affidalo come al solito; altrimenti dì che non lo sai. Mai dire che nessuno ci sta lavorando o che una cosa ` +
     "non è stata fatta se non lo sai dai lavori affidati in questa telefonata.\n" +
     "Norme, leggi, scadenze fiscali e regole di legge: dì solo ciò che sai con certezza e senza dettagli (obblighi, termini, nomi di adempimenti); " +
     "se non sei sicuro dillo («questo va verificato») invece di tirare a indovinare.\n" +
