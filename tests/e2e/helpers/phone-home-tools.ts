@@ -5,10 +5,18 @@ import { expect, type Locator, type Page } from "@playwright/test";
  * bell sit at the head of the Profile pane. Opens it through the Profile door
  * and returns that head, so a phone test reaches `sidebar-topics-menu` and
  * `inbox-button` the way a person does.
+ *
+ * A finger where the context has one, a click where it does not: several
+ * phone-width specs run in projects without `hasTouch`, and `tap()` throws
+ * there. Idempotent: with the head already on screen it is not toggled.
  */
 export async function openPhoneHomeTools(page: Page): Promise<Locator> {
-  await page.getByTestId("mobile-chrome-profile").tap();
   const tools = page.getByTestId("profile-home-tools");
+  if (await tools.isVisible()) return tools;
+  const door = page.getByTestId("mobile-chrome-profile");
+  const touch = await page.evaluate(() => navigator.maxTouchPoints > 0);
+  if (touch) await door.tap();
+  else await door.click();
   await expect(tools).toBeVisible({ timeout: 15_000 });
   return tools;
 }

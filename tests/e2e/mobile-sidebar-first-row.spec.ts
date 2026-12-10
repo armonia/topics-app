@@ -37,19 +37,17 @@ test.use({ storageState: SIDE_TABS, viewport: { width: 375, height: 812 }, hasTo
 const NOTCHES = [0, 47];
 const SHOTS = process.env.MOBILE_FIRST_ROW_SHOTS;
 
-/** The sidebar header and first row of the list, in viewport pixels. */
+/** The column, whether a top row is mounted, and the first row of the list, in viewport pixels. */
 async function measure(page: Page) {
   return page.evaluate(() => {
     const column = document.querySelector('[aria-label="Topics sidebar"]')!;
-    const header = column.querySelector<HTMLElement>(".sidebar-header")!;
     const scroller = column.querySelector<HTMLElement>(".sidebar-column")!;
     const shown = (el: Element) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-    const hr = header.getBoundingClientRect();
     const rows = Array.from(scroller.querySelectorAll<HTMLElement>('[role="treeitem"]')).filter(shown);
     const first = rows.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0];
     return {
-      headerTop: hr.top,
-      headerBottom: hr.bottom,
+      columnTop: column.getBoundingClientRect().top,
+      topRows: column.querySelectorAll(".sidebar-header").length,
       firstTop: first ? first.getBoundingClientRect().top : null,
       firstName: first?.textContent?.trim().slice(0, 40) ?? null,
       scrollTop: scroller.scrollTop,
@@ -82,7 +80,7 @@ test.describe("the phone column at rest", () => {
   });
 
   for (const notch of NOTCHES) {
-    test(`notch ${notch}px: the first row starts one step under the title row`, async ({ page, request }) => {
+    test(`notch ${notch}px: the first row starts one step under the safe area`, async ({ page, request }) => {
       test.info().annotations.push({ type: "spec", description: "MOBILE-CHROME-07" });
       await resetPaneStore(request, []);
       await seedProjectPane(request, projectPath);
@@ -107,13 +105,13 @@ test.describe("the phone column at rest", () => {
       }
 
       expect(m.scrollTop, "the list is at rest").toBe(0);
-      expect(Math.round(m.headerBottom - m.headerTop), "the phone home has no top row").toBe(0);
+      expect(m.topRows, "the phone home has no top row").toBe(0);
+      expect(Math.round(m.columnTop), "the column starts at the top of the glass").toBe(0);
       expect(m.firstTop, "a first row in the list").not.toBeNull();
       expect(
-        m.firstTop!,
-        `«${m.firstName}» starts at ${m.firstTop}, after the safe area and column gap`,
-      ).toBeGreaterThanOrEqual(m.headerBottom);
-      expect(Math.round(m.firstTop! - notch), "the first row follows the safe area and one column gap").toBe(notch + COLUMN_GAP);
+        Math.round(m.firstTop! - m.columnTop),
+        `«${m.firstName}» starts at ${m.firstTop}: the safe area (${notch}) and one column gap`,
+      ).toBe(notch + COLUMN_GAP);
     });
   }
 });
