@@ -210,6 +210,9 @@ export const KNOWN_BLIND: Array<{ file: string; reason: string }> = [
   // scripts/merge-unit-junit.ts` to fold the shards' reports into one, and
   // `scripts/merge-unit-junit.test.ts` imports what it tests.
   { file: "scripts/merge-unit-junit.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
+  // Same shape: .github/workflows/pr-overlap.yml runs `bun run scripts/pr-overlap.ts`;
+  // the logic and its tests live in scripts/pr-overlap-lib.ts, which knip still sees.
+  { file: "scripts/pr-overlap.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
 ];
 
 // ─── i candidati ─────────────────────────────────────────────────────────────
