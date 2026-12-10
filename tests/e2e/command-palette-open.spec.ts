@@ -210,11 +210,13 @@ test.describe("Command Palette, opening and typing", () => {
       await goToApp(page);
       await commandPalettePage.search(prefix);
       await expect(commandPalettePage.overlay.getByRole("option", { name: new RegExp(`${prefix}-00`) })).toBeAttached();
-      const selected = commandPalettePage.overlay.locator('[role="option"][aria-selected="true"]');
-      await expect(selected).toHaveAttribute("data-cmd-idx", "0");
-      const chosen = (await selected.textContent()) ?? "";
+      // A phone marks no row as selected (MOBILE-CHROME-13): the row a tap or ↵
+      // would reach first is the one at index 0, so that is the anchor read.
+      const first = commandPalettePage.overlay.locator('[role="option"][data-cmd-idx="0"]');
+      await expect(first).toBeAttached();
+      const chosen = (await first.textContent()) ?? "";
       // The phone's list is one scroller holding both columns.
-      const list = selected.locator("xpath=ancestor::*[contains(@class,'overflow-y-auto')][1]");
+      const list = first.locator("xpath=ancestor::*[contains(@class,'overflow-y-auto')][1]");
       const bottom = await list.evaluate((el) => { el.scrollTop = el.scrollHeight; return el.scrollTop; });
       expect(bottom, "the results are long enough to scroll").toBeGreaterThan(200);
       // What moved the list, if it moves: the scrolls and the list's DOM changes, in order.
@@ -236,8 +238,7 @@ test.describe("Command Palette, opening and typing", () => {
       const renamed = `${prefix}-05-renamed`;
       await patchTopic(request, ids[5], { name: renamed });
       await expect(commandPalettePage.overlay.getByRole("option", { name: new RegExp(renamed) })).toBeAttached();
-      await expect(selected).toHaveAttribute("data-cmd-idx", "0");
-      expect(await selected.textContent(), "↵ still opens the chat that was selected").toBe(chosen);
+      expect(await first.textContent(), "row 0 still holds the same chat").toBe(chosen);
       const after = await list.evaluate((el) => new Promise<number>((res) => requestAnimationFrame(() => res(el.scrollTop))));
       const trail = await page.evaluate(() => ((window as unknown as { __palTrail?: string[] }).__palTrail ?? []).join(" "));
       expect(after, `the list stays where the finger left it (${bottom} -> ${after}) [${trail}]`).toBeGreaterThanOrEqual(bottom - 2);
