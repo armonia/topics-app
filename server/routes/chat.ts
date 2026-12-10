@@ -15,6 +15,7 @@
  * helper + the open-pane route. Behaviour is a verbatim move — only the route
  * dispatch wrapper changed.
  */
+import type { ChannelRecall } from "../lib/channel-recall";
 import type { ChatTurnScope } from "./chat-turn-scope";
 import { prepareTurnMessages, takeTurnCheckpoint } from "./chat-prepare";
 import { assembleTurnContext } from "./chat-context";
@@ -136,6 +137,8 @@ export interface ChatDeps {
    * them back if it never gets there.
    */
   answerRelay?: Pick<AnswerRelay, "claim" | "takeOwed" | "heard" | "notCarried">;
+  /** Where a channel message came from, so the turn's answer goes back there. */
+  channelRecall?: Pick<ChannelRecall, "register">;
 }
 
 /**
@@ -600,6 +603,11 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
     void attempt();
   }
 
+  function lastUserText(messages: Array<{ role?: unknown; content?: unknown }>): string {
+    const last = messages[messages.length - 1];
+    return last?.role === "user" && typeof last.content === "string" ? last.content : "";
+  }
+
   async function routeChat(req: Request, _url: URL, pathname: string, method: string): Promise<Response | null> {
     // The goal loop resends through this very route: see `goalLoop`.
     goalLoop.useRoute(chatRouter);
@@ -643,6 +651,11 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       }
       const sessionKey = body.sessionKey;
       turn.sessionKey = sessionKey;
+      // A message from a trusted sender names the place it came from (CHAT-RECALL-01).
+      const place = body.recall as { platform?: unknown; channel?: unknown; thread?: unknown } | undefined;
+      if (place && typeof sessionKey === "string" && typeof place.platform === "string" && typeof place.channel === "string" && (senderTrusted || isInternalRequest(req))) {
+        deps.channelRecall?.register(sessionKey, { platform: place.platform, channel: place.channel, thread: typeof place.thread === "string" ? place.thread : null });
+      }
       /**
        * IS THIS TURN THE BOOT RESUMING ITSELF, and for the how-manieth time?
        *
@@ -997,6 +1010,16 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
               idempotencyKey, idempotencySlot, dispatched, dispatchedFor, liveMessageId: live?.messageId, sentByAgent,
             });
             if (steered) return steered;
+          }
+          // DELIVER WHEN IDLE (CHAT-QUEUE-09): held for the turn's end instead of the 409.
+          const idleText = body.deliverWhenIdle === true ? lastUserText(messages) : "";
+          if (idleText.trim() && !idleText.trim().startsWith("/")) {
+            const item: SteerItem = {
+              id: `idle-${crypto.randomUUID()}`, text: idleText,
+              meta: { key: idempotencyKey, dispatched, dispatchedFor, author: authorFor(req) ?? null, into: null, replay: replayFieldsOf(body, sentByAgent) },
+            };
+            replayReturnedSteer(sessionKey, item);
+            return json({ queued: true, steerId: item.id, code: "queued_until_idle" }, 202);
           }
           console.log(`[HTTP] POST /api/chat 409 — turno già in volo su ${sessionKey} (messageId ${live?.messageId ?? "-"}, ledger ${ctx.turnLedger?.sourcesOf(sessionKey).join("+") || "-"})`);
           return json(
