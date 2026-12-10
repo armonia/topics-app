@@ -528,6 +528,18 @@ export function createMachinesRouter(ctx: AppContext, opts: { revocations?: Dele
             emit("machine:updated", declared);
             return json(declared);
           }
+          if (body.offloadRoot !== undefined && body.name === undefined) {
+            const root = body.offloadRoot;
+            const afterMin = body.offloadOrphanAfterMin ?? null;
+            if (root !== null && (typeof root !== "string" || !root.trim())) return errorResponse(400, "offloadRoot must be a folder path or null");
+            if (root !== null && (!Number.isInteger(afterMin) || afterMin < 10)) {
+              return errorResponse(400, "offloadOrphanAfterMin must be an integer of at least 10 when offloadRoot is set");
+            }
+            const declared = machineStore.setOffloadCleanup(params.id, root === null ? null : root.trim(), root === null ? null : afterMin);
+            if (!declared) return errorResponse(404, "Machine not found");
+            emit("machine:updated", declared);
+            return json(declared);
+          }
           const name = stripCtrl(body.name);
           if (!name) return errorResponse(400, "name required");
           if (name.length > NAME_MAX) return errorResponse(400, `name too long (max ${NAME_MAX})`);
