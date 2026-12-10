@@ -142,6 +142,22 @@ ok "a quarantine of 5 minutes holds" "$(jq -r '.runners[1].labels | map(.name) |
 ok "...the next prep booking takes the rejoined runner" "$(run reserve permanent-prep 1 pn-761-1-prep 2>/dev/null)" 1
 ok "...it is runner 1" "$(booked pn-761-1-prep)" 1
 
+# Runners 1-2 also serve the release lane. Booked, they must lose `permanent-release`
+# (a release job would take the runner before the shard arrives) and get it back on release.
+seed "1:online:false:permanent 2:online:false:permanent 3:online:false:permanent"
+run 'for i in 1 2; do gh_api POST /actions/runners/$i/labels "{\"labels\":[\"permanent-release\"]}"; done' >/dev/null
+rel() { jq -r '[.runners[] | select(any(.labels[]; .name == "permanent-release")) | .id] | join(",")' "$STATE"; }
+ok "a booked runner leaves the release lane" "$(run reserve permanent 2 pn-800-1)/$(rel)" "2/"
+run release pn-800-1
+ok "...and rejoins it on release, only the runners that had it" "$(rel)" "1,2"
+ok "...no marker left" "$(jq '[.runners[].labels[].name | select(. == "permanent-release-held")] | length' "$STATE")" 0
+run 'gh_api POST /actions/runners/1/labels "{\"labels\":[\"pn-810-1\"]}"' >/dev/null
+seed_runs=$(jq '.runs["810"] = "completed"' "$STATE"); echo "$seed_runs" > "$STATE"
+run 'hold_release "$(runners)" 1' >/dev/null
+ok "...(runner 1 booked by run 810, out of the lane)" "$(rel)" "2"
+run reserve nopool 1 pn-811-1 >/dev/null
+ok "a stale booking swept by the next reserve also gives the label back" "$(rel)" "1,2"
+
 seed "$FOUR"
 ok "zero wanted books nothing" "$(run reserve permanent 0 pn-300-1)" 0
 ok "garbage count books nothing" "$(run reserve permanent abc pn-300-1)" 0
