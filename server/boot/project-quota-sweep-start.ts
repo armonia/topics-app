@@ -25,7 +25,7 @@ export function startProjectQuotaSweep(ctx: AppContext, baseUrl: string): void {
   };
   const broadcast = (projectId: string, points24h: number | null): void => {
     const info = projectPauseInfo(ctx.db, projectId, points24h);
-    ctx.broadcastToAll({ type: "project:quota", projectId, paused: info.paused, reason: info.reason, limit: info.limit, points24h: info.points24h, dayQuotaPoints: info.dayQuotaPoints, measureUnit: info.measureUnit });
+    ctx.broadcastToAll({ type: "project:quota", projectId, paused: info.paused, reason: info.reason, limit: info.limit, points24h: info.points24h, dayQuotaPoints: info.dayQuotaPoints, dayQuotaAccounts: info.dayQuotaAccounts, measureUnit: info.measureUnit });
   };
 
   const topChatsOf = (projectId: string) => {

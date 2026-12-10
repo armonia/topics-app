@@ -97,15 +97,15 @@ export interface AlertTextInput {
 /** "chat «title» (model) 4.2": the two heaviest, joined, empty when there are none. */
 export function topChatsSummary(entries: TopChatEntry[] | undefined): string {
   return (entries ?? []).slice(0, 2).map((e) => {
-    const points = e.points24h !== null ? e.points24h.toFixed(1) : "?";
+    const points = e.points24h !== null ? `${e.points24h.toFixed(1)}%` : "?";
     return `${e.surface === "card" ? "card" : "chat"} «${e.title}» (${e.model || "default"}) ${points}`; // allow-italian: outbound message text, product default language
   }).join(", ");
 }
 
-/** A measure written with its unit: "6.5 punti", or money for a currency unit (stored in cents). */
+/** A measure written with its unit: "6.5%" (1 point = 1% of one account's week), or money for a currency unit (stored in cents). */
 export function measureText(n: number | null, unit: "points" | "currency" = "points"): string {
   if (n === null) return "?";
-  return unit === "currency" ? (n / 100).toFixed(2) : `${n.toFixed(1)} punti`; // allow-italian: outbound message text, product default language
+  return unit === "currency" ? (n / 100).toFixed(2) : `${n.toFixed(1)}%`;
 }
 
 /** The one line the owner's channel gets, once per pause. */

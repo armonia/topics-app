@@ -97,6 +97,16 @@ function unreadable(reason: string, now: number): null {
   return null;
 }
 
+/** How many accounts today's quota is made of: the ones read in the last 24 hours with a known reset. `null` when none. */
+export function readDayQuotaAccounts(nowMs: number = Date.now(), file: string = usageHistoryFile()): number | null {
+  try {
+    const samples = readHistory(file);
+    if (!samples) return null;
+    const n = accountsFromHistory(samples, nowMs).filter((a) => accountDayPoints(a, nowMs) !== null).length;
+    return n === 0 ? null : n;
+  } catch { return null; }
+}
+
 /** Today's quota from the history file; `null` when there is none or nothing in it can be used. Never throws. */
 export function readDayQuotaPoints(nowMs: number = Date.now(), file: string = usageHistoryFile()): number | null {
   try {

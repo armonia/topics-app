@@ -34,8 +34,7 @@ export function ProjectPauseStrip({ projectPath, surface }: { projectPath?: stri
   const usedShare = pause.limit ? Math.round(((pause.points24h ?? 0) / pause.limit) * 100) : 0;
   const fmt = (n: number | null) => (n === null ? '?' : (Math.round(n * 10) / 10).toLocaleString());
   const inPoints = pause.measureUnit === 'points';
-  const quotaShare = pause.dayQuotaPoints && pause.limit ? Math.round((pause.limit / pause.dayQuotaPoints) * 100) : null;
-  const detailKey = inPoints && pause.points24h !== null && pause.limit !== null && pause.dayQuotaPoints !== null && quotaShare !== null
+  const detailKey = inPoints && pause.points24h !== null && pause.limit !== null && pause.dayQuotaPoints !== null && pause.dayQuotaAccounts !== null
     ? 'projectPause.detail.limitPoints'
     : 'projectPause.detail.limit';
   const held = pause.reason === 'hold-until-tomorrow';
@@ -57,7 +56,7 @@ export function ProjectPauseStrip({ projectPath, surface }: { projectPath?: stri
             {tr(held ? 'projectPause.title.hold' : 'projectPause.title.limit')}
           </div>
           <div className="text-mini text-app-text-secondary">
-            {failed ? tr('projectPause.failed') : tr(held ? 'projectPause.detail.hold' : detailKey, { used: usedShare, spent: fmt(pause.points24h), limit: fmt(pause.limit), quota: fmt(pause.dayQuotaPoints), share: quotaShare ?? 0 })}
+            {failed ? tr('projectPause.failed') : tr(held ? 'projectPause.detail.hold' : detailKey, { used: usedShare, spent: fmt(pause.points24h), limit: fmt(pause.limit), quota: fmt(pause.dayQuotaPoints), week: (pause.dayQuotaAccounts ?? 0) * 100, accounts: pause.dayQuotaAccounts ?? 0 })}
           </div>
           <div data-testid="project-pause-when" className="text-mini text-app-text-secondary">
             {tr(held ? 'projectPause.when.hold' : 'projectPause.when.limit')}
@@ -79,7 +78,7 @@ export function ProjectPauseStrip({ projectPath, surface }: { projectPath?: stri
           <span className="basis-full text-mini text-app-text-secondary">{tr('projectPause.extend.pick')}</span>
           {EXTEND_CHOICES.map((pct) => (
             <Button key={pct} variant="outline" className={`${tap} tabular-nums`} testId={`project-pause-extend-${pct}`} onClick={busy === null && (() => { void answer('extend', pct); })}>
-              {pause.dayQuotaPoints ? tr('projectPause.extend.choice', { pct, points: fmt((pause.dayQuotaPoints * pct) / 100) }) : `${pct}%`}
+              {pause.dayQuotaPoints ? tr('projectPause.extend.choice', { points: fmt((pause.dayQuotaPoints * pct) / 100) }) : `${pct}%`}
             </Button>
           ))}
         </div>

@@ -85,9 +85,9 @@ describe("pauseAlertText", () => {
   });
   test("shows the day's quota the limit is a share of", () => {
     const text = pauseAlertText({ projectName: "p", points24h: 1.4, limit: 1.2, dayQuotaPoints: 12, link: "http://x/p" });
-    expect(text).toContain("1.4 punti");
-    expect(text).toContain("1.2 punti");
-    expect(text).toContain("quota di oggi: 12.0 punti");
+    expect(text).toContain("1.4%");
+    expect(text).toContain("1.2%");
+    expect(text).toContain("quota di oggi: 12.0%");
   });
 });
 

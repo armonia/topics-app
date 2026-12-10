@@ -53,7 +53,7 @@ import { unpinProjectFromUiState } from "./topics-ui-state";
 /** `project:quota` to everyone (no path or name in the payload, same shape rule as `project:deleted`). */
 export function broadcastQuotaState(ctx: AppContext, projectId: string, points24h: number | null): void {
   const info = projectPauseInfo(ctx.db, projectId, points24h);
-  ctx.broadcastToAll({ type: "project:quota", projectId, paused: info.paused, reason: info.reason, limit: info.limit, points24h: info.points24h, dayQuotaPoints: info.dayQuotaPoints, measureUnit: info.measureUnit });
+  ctx.broadcastToAll({ type: "project:quota", projectId, paused: info.paused, reason: info.reason, limit: info.limit, points24h: info.points24h, dayQuotaPoints: info.dayQuotaPoints, dayQuotaAccounts: info.dayQuotaAccounts, measureUnit: info.measureUnit });
 }
 
 /** The limit of a project as the menu shows it: the number in its unit, and what that is in measure units. */
@@ -413,7 +413,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
       const params = matchRoute(pathname, "/api/projects/:id/quota/pause");
       if (params && method === "GET") {
         const info = projectPauseInfo(db, params.id, shownPoints24h(db, params.id));
-        return json({ projectId: params.id, paused: info.paused, reason: info.reason, limit: info.limit, points24h: info.points24h, dayQuotaPoints: info.dayQuotaPoints, measureUnit: info.measureUnit });
+        return json({ projectId: params.id, paused: info.paused, reason: info.reason, limit: info.limit, points24h: info.points24h, dayQuotaPoints: info.dayQuotaPoints, dayQuotaAccounts: info.dayQuotaAccounts, measureUnit: info.measureUnit });
       }
     }
 
