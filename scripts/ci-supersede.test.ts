@@ -9,7 +9,7 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { decide } from "./release-gate.ts";
 import { previousPushIsGreen } from "./ci-changes.ts";
-import { inheritTargets, isSkipCi, main, measuredTip, runVerdict, supersededBy, type Commit, type Fetcher } from "./ci-supersede.ts";
+import { inheritTargets, isSkipCi, main, measuredTip, runVerdict, supersededBy, VERDICT_CONTEXT, type Commit, type Fetcher } from "./ci-supersede.ts";
 
 const sha = (n: number) => String(n).padStart(40, "0");
 /** First-parent chain, tip first: commit n has parent n-1. */
@@ -106,7 +106,10 @@ const env = (fn: () => Promise<unknown>) => async () => {
     if (keep.out !== undefined) process.env.GITHUB_OUTPUT = keep.out;
   }
 };
-const fullGreen = { changes: { result: "success", outputs: { tauri: "true", process_groups: "true" } }, check: { result: "success" }, "prepare-e2e": { result: "success" }, e2e: { result: "success" }, "process-groups": { result: "success" }, tauri: { result: "success" } };
+const BLOCKING = ["changes", "unit-shard", "unit", "process-groups", "gates", "gates-2", "growth", "check", "hcloud", "prepare-e2e", "e2e", "tauri"];
+const fullGreen: Record<string, { result: string; outputs?: Record<string, string> }> = Object.fromEntries(BLOCKING.map((j) => [j, { result: "success" }]));
+/** A proven tree: changes skips everything it already saw green (ci.yml, the `proven != 'true'` jobs). */
+const proven = { ...fullGreen, changes: { result: "success", outputs: { proven: "true", e2e: "false", tauri: "false", process_groups: "false" } }, ...Object.fromEntries(["unit-shard", "unit", "gates", "gates-2", "check", "hcloud", "prepare-e2e", "e2e", "process-groups", "tauri"].map((j) => [j, { result: "skipped" }])) };
 
 describe("an inherited green is not a tested green", () => {
   it(
@@ -142,17 +145,29 @@ describe("an inherited green is not a tested green", () => {
   });
 });
 
-describe("a skip is green only when changes turned the job off", () => {
-  it("tauri and process-groups skipped on purpose: green", () => {
-    const off = { ...fullGreen, changes: { result: "success", outputs: { tauri: "false", process_groups: "false" } }, tauri: { result: "skipped" }, "process-groups": { result: "skipped" } };
-    expect(runVerdict(off)).toBe("success");
+describe("the verdict covers every blocking job of ci.yml", () => {
+  type Job = { needs?: string | string[]; "continue-on-error"?: unknown };
+  const doc = (Bun as unknown as { YAML: { parse(text: string): { jobs: Record<string, Job> } } }).YAML.parse(readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8"));
+
+  it("inherit-verdict needs every blocking job (a new one added to ci.yml must go there too)", () => {
+    const blocking = Object.entries(doc.jobs).filter(([name, j]) => name !== "inherit-verdict" && !j["continue-on-error"]).map(([name]) => name);
+    const needs = [doc.jobs["inherit-verdict"]!.needs ?? []].flat();
+    expect(blocking.filter((j) => !needs.includes(j))).toEqual([]);
+    expect(blocking.sort()).toEqual([...BLOCKING].sort());
   });
 
-  it("a job skipped because a need upstream failed or was cancelled: red", () => {
-    expect(runVerdict({ ...fullGreen, tauri: { result: "skipped" } })).toBe("failure");
-    expect(runVerdict({ ...fullGreen, e2e: { result: "skipped" } })).toBe("failure");
-    expect(runVerdict({ ...fullGreen, check: { result: "skipped" } })).toBe("failure");
-    expect(runVerdict({ ...fullGreen, "prepare-e2e": { result: "cancelled" } })).toBe("failure");
+  it("growth red on the tip: the commits below inherit failure", () => {
+    expect(runVerdict({ ...fullGreen, growth: { result: "failure" } })).toBe("failure");
+  });
+
+  it("a proven tip (check and the rest skipped on purpose) is green", () => {
+    expect(runVerdict(proven)).toBe("success");
+  });
+
+  it("a job skipped on purpose by changes is green, a cancelled one never", () => {
+    expect(runVerdict({ ...fullGreen, tauri: { result: "skipped" }, "process-groups": { result: "skipped" } })).toBe("success");
+    expect(runVerdict({ ...fullGreen, "prepare-e2e": { result: "cancelled" }, e2e: { result: "skipped" } })).toBe("failure");
+    expect(runVerdict({ ...fullGreen, changes: { result: "failure" } })).toBe("failure");
     expect(runVerdict({})).toBe("failure");
   });
 });
@@ -175,6 +190,7 @@ describe("a commit marked after its tip already judged does not stay pending", (
       gh.runs.set(sha(3), { id: 3, status: "in_progress", conclusion: null, event: "push", head_branch: "main" });
       gh.jobs.set(3, [{ name: "inherited verdict", status: "in_progress" }]);
       const sleep = async () => {
+        await main(["inherit", "--sha", sha(3), "--needs", JSON.stringify(fullGreen), "--url", "u"], gh.fetcher, quiet);
         gh.runs.set(sha(3), { id: 3, status: "completed", conclusion: "success", event: "push", head_branch: "main" });
       };
       await main(["check", "--sha", sha(2), "--url", "u"], gh.fetcher, sleep);
@@ -202,9 +218,38 @@ describe("a commit marked after its tip already judged does not stay pending", (
       const gh = fakeGithub(commits.slice(1)); // main as 2 saw it: tip 4
       gh.statuses.set(sha(4), [{ context: "ci/superseded", state: "pending", description: `superseded by ${sha(5)}: its run carries this verdict` }]);
       gh.runs.set(sha(5), { id: 5, status: "completed", conclusion: "success", event: "push", head_branch: "main" });
+      gh.statuses.set(sha(5), [{ context: VERDICT_CONTEXT, state: "success", description: "" }]);
       await main(["check", "--sha", sha(2), "--url", "u"], gh.fetcher, quiet);
       expect(gh.status(sha(2))?.state).toBe("success");
       expect(gh.status(sha(2))?.description).toContain(sha(5).slice(0, 9));
+    }),
+  );
+
+  it(
+    "one verdict per tip: a late mark gets what the inherit job gave its siblings, even when the run conclusion says otherwise",
+    env(async () => {
+      for (const [needs, conclusion, want] of [
+        [proven, "success", "success"], // proven tip: green for both paths
+        [{ ...fullGreen, growth: { result: "failure" } }, "success", "failure"], // a red job the run conclusion did not show
+      ] as const) {
+        const gh = fakeGithub(chain(4));
+        await main(["check", "--sha", sha(3), "--url", "u"], gh.fetcher, quiet); // marked in time
+        await main(["inherit", "--sha", sha(4), "--needs", JSON.stringify(needs), "--url", "u"], gh.fetcher, quiet);
+        gh.runs.set(sha(4), { id: 4, status: "completed", conclusion, event: "push", head_branch: "main" });
+        await main(["check", "--sha", sha(2), "--url", "u"], gh.fetcher, quiet); // marked late
+        expect(gh.status(sha(3))?.state).toBe(want);
+        expect(gh.status(sha(2))?.state).toBe(want);
+      }
+    }),
+  );
+
+  it(
+    "a cancelled tip run is never green: the late mark stays pending",
+    env(async () => {
+      const gh = fakeGithub(chain(3));
+      gh.runs.set(sha(3), { id: 3, status: "completed", conclusion: "cancelled", event: "push", head_branch: "main" });
+      await main(["check", "--sha", sha(2), "--url", "u"], gh.fetcher, quiet);
+      expect(gh.status(sha(2))?.state).toBe("pending");
     }),
   );
 });
