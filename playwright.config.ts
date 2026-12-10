@@ -227,6 +227,29 @@ export function traceKeepsAttachments(nodeVersion: string): boolean {
   return Number(nodeVersion.split(".")[0]) < 26;
 }
 
+/**
+ * Pixels, fixed: no animations, no caret, CSS-pixel scale, and 1% of the
+ * pixels may differ (anti-aliasing) before a screen is called changed. 8px of
+ * margin moves a whole row of a 402px phone, far beyond that.
+ */
+const VISUAL_SCREENSHOT = { maxDiffPixelRatio: 0.01, animations: "disabled", caret: "hide", scale: "css" } as const;
+const VISUAL_PROJECTS = [
+  {
+    name: "visual-phone",
+    testDir: "./tests/visual",
+    snapshotPathTemplate: "{testDir}/__screenshots__/{projectName}/{arg}{ext}",
+    expect: { toHaveScreenshot: VISUAL_SCREENSHOT },
+    use: { browserName: "chromium" as const, hasTouch: true, isMobile: true, viewport: { width: 402, height: 874 }, deviceScaleFactor: 1 },
+  },
+  {
+    name: "visual-desktop",
+    testDir: "./tests/visual",
+    snapshotPathTemplate: "{testDir}/__screenshots__/{projectName}/{arg}{ext}",
+    expect: { toHaveScreenshot: VISUAL_SCREENSHOT },
+    use: { browserName: "chromium" as const, viewport: { width: 1280, height: 800 } },
+  },
+];
+
 export default defineConfig({
   globalSetup: "./tests/e2e/global-setup.ts",
   testDir: "./tests/e2e",
@@ -429,6 +452,10 @@ export default defineConfig({
   // `E2E_PORT` c'e' solo quando a lanciare e' lo sharder, quindi una corsa singola non cambia.
   outputDir: process.env.E2E_PORT ? `test-results/artifacts-${process.env.E2E_PORT}` : "test-results/artifacts",
   projects: [
+    // Screenshot baselines (tests/visual): defined only inside the pinned
+    // Playwright image of visual.yml, so no e2e shard on another machine ever
+    // compares pixels drawn by a different font stack.
+    ...(process.env.E2E_VISUAL === "1" ? VISUAL_PROJECTS : []),
     {
       name: "chromium",
       use: { browserName: "chromium", launchOptions: CHROMIUM_LAUNCH },

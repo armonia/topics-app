@@ -1,0 +1,152 @@
+# THE SCREENS, AS PICTURES (tests/visual).
+#
+# Why a workflow of its own: a baseline png is only comparable with pixels drawn
+# by the same font stack and the same Chromium. Here both are pinned by the
+# Playwright image (its tag follows @playwright/test in bun.lock), so a baseline
+# made here is valid on every PR and on no other machine (the e2e shards never
+# see tests/visual: the two projects exist only with E2E_VISUAL=1).
+#
+#   compare      on every PR that touches the client: invariants + screenshots.
+#                Red uploads expected/actual/diff and `publish` puts them in a
+#                PR comment, inline, for the eye.
+#   update       label `aggiorna-screenshot` on the PR, or
+#                `bun run test:visual:update` (workflow_dispatch update=true):
+#                the same run rewrites the baselines and `publish` commits them
+#                on the branch, then re-runs the comparison on the new commit.
+#
+# The PR code runs only in `screens`, with a read-only token. `publish` runs no
+# code of the change: it moves png files and talks to the API.
+name: visual
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+    paths:
+      - "client/**"
+      - "tests/visual/**"
+      - "playwright.config.ts"
+      - ".github/workflows/visual.yml"
+  workflow_dispatch:
+    inputs:
+      update:
+        description: "Rewrite the baselines and commit them on the branch"
+        type: boolean
+        default: false
+
+concurrency:
+  group: visual-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+env:
+  UPDATE: ${{ (github.event_name == 'workflow_dispatch' && inputs.update) || contains(github.event.pull_request.labels.*.name, 'aggiorna-screenshot') }}
+
+jobs:
+  screens:
+    # A label other than ours changes nothing on screen: skip, do not re-run.
+    if: ${{ github.event.action != 'labeled' || github.event.label.name == 'aggiorna-screenshot' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container:
+      image: mcr.microsoft.com/playwright:v1.59.1-noble
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - name: Install deps
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          (apt-get update -qq && apt-get install -y -qq build-essential python3 > /dev/null) && npm rebuild node-pty
+          bun run scripts/fix-node-pty-exec-bit.ts
+          cd client && bun install --frozen-lockfile
+      - name: Image and lockfile agree on Playwright
+        run: |
+          want=$(node -p 'require("@playwright/test/package.json").version')
+          test "$want" = 1.59.1 || { echo "::error::bun.lock has Playwright $want, the image 1.59.1: bump both"; exit 1; }
+      - name: Build client
+        run: bun run build:client
+      - name: Screens
+        env:
+          HOME: /root
+        run: |
+          start=$(date +%s)
+          if [ "$UPDATE" = true ]; then flag=--update-snapshots=all; else flag=; fi
+          set +e
+          bun run test:visual $flag --reporter=list
+          code=$?
+          echo "::notice title=visual::$(( $(date +%s) - start ))s, exit $code"
+          exit $code
+      - name: Keep the diff for the PR
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-diff
+          path: test-results/artifacts/**/*.png
+          retention-days: 14
+      - name: Keep the new baselines
+        if: ${{ success() && env.UPDATE == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-baselines
+          path: tests/visual/__screenshots__/
+          retention-days: 3
+
+  publish:
+    needs: screens
+    if: ${{ always() && needs.screens.result != 'skipped' && needs.screens.result != 'cancelled' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: ${{ github.head_ref || github.ref_name }}
+    steps:
+      - name: Commit the new baselines
+        if: ${{ needs.screens.result == 'success' && env.UPDATE == 'true' }}
+        run: |
+          git clone -q --depth 1 --branch "$BRANCH" "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" repo
+          rm -rf repo/tests/visual/__screenshots__
+          mkdir -p repo/tests/visual/__screenshots__
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n visual-baselines -D repo/tests/visual/__screenshots__
+          cd repo
+          git add -A tests/visual/__screenshots__
+          if git diff --cached --quiet; then echo "baselines already current"; else
+            git -c user.name="visual-bot" -c user.email="visual-bot@users.noreply.github.com" commit -qm "Baseline degli schermi rigenerate (aggiorna-screenshot)"
+            for i in 1 2 3; do git push -q origin "HEAD:$BRANCH" && break; sleep $((i * 5)); done
+          fi
+          pr=$(gh pr list -R "$GITHUB_REPOSITORY" --head "$BRANCH" --json number -q '.[0].number')
+          if [ -n "$pr" ]; then gh pr edit "$pr" -R "$GITHUB_REPOSITORY" --remove-label aggiorna-screenshot || true; fi
+          # A push made with this token starts no workflow: compare again on the new commit.
+          gh workflow run visual.yml -R "$GITHUB_REPOSITORY" --ref "$BRANCH"
+      - name: Put the diff in the PR
+        if: ${{ needs.screens.result == 'failure' }}
+        run: |
+          pr=$(gh pr list -R "$GITHUB_REPOSITORY" --head "$BRANCH" --json number -q '.[0].number')
+          [ -n "$pr" ] || { echo "no PR for $BRANCH"; exit 0; }
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n visual-diff -D diff || { echo "no diff png (red before any comparison)"; exit 0; }
+          dir="pr-$pr/${GITHUB_SHA::8}"
+          git clone -q --depth 1 --branch visual-diffs "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" store 2>/dev/null || {
+            git init -q store && git -C store checkout -q --orphan visual-diffs
+            git -C store remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          }
+          body="<!-- visual-diff -->"$'\n'"### Schermi cambiati"$'\n\n'"Se il cambio è voluto: label \`aggiorna-screenshot\` (o \`bun run test:visual:update\`). Se non lo è, il rosso è giusto."$'\n'
+          while IFS= read -r d; do
+            base=$(basename "$d" -diff.png); src=$(dirname "$d"); proj=$(echo "$src" | grep -o 'visual-\(phone\|desktop\)' | head -1)
+            mkdir -p "store/$dir/$proj"
+            for kind in expected actual diff; do cp "$src/$base-$kind.png" "store/$dir/$proj/$base-$kind.png" 2>/dev/null || true; done
+            url="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/visual-diffs/$dir/$proj/$base"
+            body+=$'\n'"**$proj / $base**"$'\n\n'"| prima | dopo | diff |"$'\n'"|---|---|---|"$'\n'"| <img src=\"$url-expected.png\" width=\"260\"> | <img src=\"$url-actual.png\" width=\"260\"> | <img src=\"$url-diff.png\" width=\"260\"> |"$'\n'
+          done < <(find diff -name '*-diff.png' | sort)
+          cd store
+          git add -A
+          git -c user.name="visual-bot" -c user.email="visual-bot@users.noreply.github.com" commit -qm "diff $dir"
+          for i in 1 2 3; do git pull -q --rebase origin visual-diffs 2>/dev/null; git push -q origin HEAD:visual-diffs && break; sleep $((i * 5)); done
+          cd ..
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$pr/comments" --paginate -q '.[] | select(.body | startswith("<!-- visual-diff -->")) | .id' | tail -1)
+          if [ -n "$id" ]; then gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" > /dev/null
+          else gh pr comment "$pr" -R "$GITHUB_REPOSITORY" --body "$body"; fi
