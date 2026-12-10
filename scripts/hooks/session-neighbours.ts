@@ -23,7 +23,7 @@ import { spawnSync } from "node:child_process";
 
 const TAIL_BYTES = 131_072;
 
-export interface NeighbourConfig {
+export interface PeerConfig {
   projectsDir: string;
   windowMin: number;
   maxShown: number;
@@ -46,10 +46,10 @@ function tailEntries(path: string): Array<Record<string, any>> {
   try {
     const size = fstatSync(fd).size;
     const start = Math.max(0, size - TAIL_BYTES);
-    const buf = Buffer.alloc(size - start);
-    readSync(fd, buf, 0, buf.length, start);
+    const chunk = Buffer.alloc(size - start);
+    readSync(fd, chunk, 0, chunk.length, start);
     const out: Array<Record<string, any>> = [];
-    for (const line of buf.toString("utf8").split("\n").reverse()) {
+    for (const line of chunk.toString("utf8").split("\n").reverse()) {
       try { out.push(JSON.parse(line)); } catch { /* partial or foreign line */ }
     }
     return out;
@@ -67,7 +67,7 @@ function promptOf(entry: Record<string, any>): string | undefined {
   return text.split(/\s+/).filter(Boolean).join(" ").slice(0, 90);
 }
 
-function describe(path: string, sid: string, cfg: NeighbourConfig): Info {
+function describe(path: string, sid: string, cfg: PeerConfig): Info {
   const info: Info = { promptKind: "last request" };
   for (const e of tailEntries(path)) {
     info.entrypoint ??= e.entrypoint || undefined;
@@ -83,7 +83,7 @@ function describe(path: string, sid: string, cfg: NeighbourConfig): Info {
       if (info.prompt) { info.promptKind = "first request"; break; }
     }
   }
-  for (const dir of safeReaddir(cfg.projectsDir)) {
+  for (const dir of listDir(cfg.projectsDir)) {
     const t = join(cfg.projectsDir, dir, sid, "custom-title.json");
     if (!existsSync(t)) continue;
     try { info.title = JSON.parse(readFileSync(t, "utf8")).customTitle; break; } catch { continue; }
@@ -91,7 +91,7 @@ function describe(path: string, sid: string, cfg: NeighbourConfig): Info {
   return info;
 }
 
-function safeReaddir(dir: string): string[] {
+function listDir(dir: string): string[] {
   try { return readdirSync(dir); } catch { return []; }
 }
 
@@ -115,13 +115,13 @@ function where(cwd: string | undefined, home: string): string {
 }
 
 /** The note for a session, or undefined when nobody else works in its repo. */
-export function neighboursNote(hook: { session_id?: string; cwd?: string }, cfg: NeighbourConfig): string | undefined {
+export function peerNote(hook: { session_id?: string; cwd?: string }, cfg: PeerConfig): string | undefined {
   const me = hook.session_id ?? "";
   const myRepo = repoOf(hook.cwd || process.cwd());
   // A session that changes folder leaves one transcript per folder: keep the newest.
   const newest = new Map<string, { path: string; mtime: number }>();
-  for (const dir of safeReaddir(cfg.projectsDir)) {
-    for (const f of safeReaddir(join(cfg.projectsDir, dir))) {
+  for (const dir of listDir(cfg.projectsDir)) {
+    for (const f of listDir(join(cfg.projectsDir, dir))) {
       if (!f.endsWith(".jsonl")) continue;
       const path = join(cfg.projectsDir, dir, f);
       const sid = basename(f, ".jsonl");
@@ -146,7 +146,7 @@ export function neighboursNote(hook: { session_id?: string; cwd?: string }, cfg:
     + "\nBefore touching their files or their branch, message them once to split the scope.";
 }
 
-export function configFromEnv(env: NodeJS.ProcessEnv, now = Date.now()): NeighbourConfig {
+export function configFromEnv(env: NodeJS.ProcessEnv, now = Date.now()): PeerConfig {
   const home = homedir();
   return {
     projectsDir: env.NEIGHBOURS_PROJECTS_DIR || join(home, ".claude", "projects"),
@@ -163,7 +163,7 @@ if (import.meta.main) {
   try {
     let hook: { session_id?: string; cwd?: string } = {};
     try { hook = JSON.parse(readFileSync(0, "utf8")); } catch { /* no payload */ }
-    const note = neighboursNote(hook, configFromEnv(process.env));
+    const note = peerNote(hook, configFromEnv(process.env));
     if (note) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: note } }));
   } catch { /* silent */ }
 }
