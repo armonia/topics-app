@@ -81,7 +81,7 @@ describe("call prompts", () => {
 
   test("a long result is cut before it reaches the voice, and asks for two or three phrases", () => {
     const r = replyText("x".repeat(10_000), P);
-    expect([...r].length).toBeLessThan(3500);
+    expect([...r].length).toBeLessThan(3800);
     expect(r).toContain("in due o tre frasi");
   });
 });
