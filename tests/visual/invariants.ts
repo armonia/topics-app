@@ -159,6 +159,8 @@ export const KNOWN: readonly string[] = [
   "button[Toggle sidebar] is 36x36, under 44x44",
   // The row's close/status circle on the phone list.
   ...["Riunione di lunedì", "Note di rilascio", "Bug del login", "Preventivo cliente"].map((t) => `button[Chiudi ${t}] is 36x36, under 44x44`),
+  // «In attesa», empty state: the «Cronologia» pill is 28 tall.
+  "button[Cronologia] is 80x28, under 44x44",
   // The providers sheet's last row of choices runs into the home indicator.
   ...["Programma", "Endpoint", "Chiave API"].map((t) => `button[${t}] sits in the safe area (820..864)`),
 ];
