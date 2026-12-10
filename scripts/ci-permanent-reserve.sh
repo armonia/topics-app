@@ -63,7 +63,33 @@ bookings_of() {  # <runners json> <runner id>: the pn- labels on that runner
   jq -r --argjson id "$2" --arg p "$PREFIX" '.runners[] | select(.id == $id) | .labels[].name | select(startswith($p))' <<<"$1"
 }
 
-unbook() { gh_api DELETE "/actions/runners/$1/labels/$2" >/dev/null 2>&1 || true; }
+# A booked runner must not take release-lane jobs (ci.yml, light-placement.sh target
+# `permanent-release`): one could start between the booking and the shard's arrival and
+# the shard would wait behind it. So booking lifts `permanent-release` and leaves the
+# marker RELEASE_HELD, and the last booking to go puts it back, only on runners that had it.
+RELEASE_LABEL=permanent-release
+RELEASE_HELD=permanent-release-held
+
+hold_release() {  # <runners json> <runner id>: marker first, so a crash never loses the label
+  jq -e --argjson id "$2" --arg l "$RELEASE_LABEL" '.runners[] | select(.id == $id) | any(.labels[]; .name == $l)' <<<"$1" >/dev/null 2>&1 || return 0
+  gh_api POST "/actions/runners/$2/labels" "{\"labels\":[\"$RELEASE_HELD\"]}" >/dev/null 2>&1 || true
+  gh_api DELETE "/actions/runners/$2/labels/$RELEASE_LABEL" >/dev/null 2>&1 || true
+}
+
+restore_release() {  # <runner id>: give `permanent-release` back once no booking is left
+  local all
+  all=$(runners) || return 0
+  jq -e --argjson id "$1" --arg h "$RELEASE_HELD" --arg p "$PREFIX" '.runners[] | select(.id == $id)
+    | any(.labels[]; .name == $h) and all(.labels[]; .name | startswith($p) | not)' <<<"$all" >/dev/null 2>&1 || return 0
+  gh_api POST "/actions/runners/$1/labels" "{\"labels\":[\"$RELEASE_LABEL\"]}" >/dev/null 2>&1 || true
+  gh_api DELETE "/actions/runners/$1/labels/$RELEASE_HELD" >/dev/null 2>&1 || true
+}
+
+unbook() {  # every path that drops a pn- label (release, stale sweep, quarantine) comes here
+  gh_api DELETE "/actions/runners/$1/labels/$2" >/dev/null 2>&1 || true
+  [[ $2 == "$PREFIX"* ]] && restore_release "$1"
+  return 0
+}
 
 drop_stale() {  # bookings of runs that are over
   local all=$1 id lab run
@@ -181,6 +207,7 @@ reserve() {
   [ -n "$ids" ] || { echo 0; return 0; }
   for id in $ids; do
     gh_api POST "/actions/runners/$id/labels" "{\"labels\":[\"$mine\"]}" >/dev/null 2>&1 || true
+    hold_release "$all" "$id"
   done
   sleep "$SETTLE_S"
   all=$(runners) || { for id in $ids; do unbook "$id" "$mine"; done; echo 0; return 0; }
