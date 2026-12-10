@@ -51,7 +51,7 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
   /** For a button that opens and closes a part of the page below it: whether that part is open. */
   expanded?: boolean;
   className?: string;
-  /** The `data-testid` of the native button, for the e2e that drive it. */
+  /** `data-testid` of the button, for the product surfaces the e2e suite reads. */
   testId?: string;
   children: ReactNode;
 }) {
@@ -70,8 +70,8 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
       disabled={disabled && !explained}
       aria-disabled={explained || undefined}
       aria-expanded={expanded}
-      data-tip={title}
       data-testid={testId}
+      data-tip={title}
       className={clsx(
         'inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
         SIZE[size],

@@ -2590,23 +2590,6 @@ html.native-frost.dark .edge-lit::before {
 :root { --composer-gap: 0.5rem; }
 @media (max-width: 767px) { :root { --composer-gap: 0.5rem; } }
 
-/* IL VETRO DELLA BANDA DEGLI AVVISI («Utilizzo Claude», connessione, non inviati).
-   La banda sta sopra la fila dei tasti e le liste le scorrono SOTTO: il fondo e'
-   la tinta del chrome al 72% piu' un blur, con corpo bastante a leggere il testo
-   sopra qualunque cosa passi dietro, e non il pieno che fermava ogni schermata al
-   suo bordo. `@apply backdrop-blur-*` e non un `backdrop-filter` scritto a mano:
-   Lightning CSS collassa la coppia grezza sul solo `-webkit-` (vedi `.glass-surface`).
-
-   Il 72% lasciava leggere il testo di sotto attraverso la banda (misurato a occhio
-   sullo scatto del 01/10): su un telefono sotto scorre testo, non una vibrancy, e il
-   blur sfoca i contorni ma non abbassa il contrasto. Sale all'86%, lo stesso velo
-   della barra in alto di allora: una tinta sola per le fasce che chiudono lo schermo. */
-.transport-band-glass {
-  background-color: color-mix(in srgb, var(--chrome-bg) 86%, transparent);
-  @apply backdrop-blur-md;
-}
-
-
 /* IL POSTO DEI TASTI, DENTRO LO SCROLLER. Una pane che si spende da sola la
    banda della fila in basso (`--mobile-band-own-h`, App) la mette come ULTIMA
    scatola della lista: l'ultimo elemento sta sopra i tasti a riposo e il resto
