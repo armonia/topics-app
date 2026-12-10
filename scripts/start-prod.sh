@@ -77,6 +77,11 @@ echo "[start-prod] descrittori disponibili: $(ulimit -n)"
 # TOPICS_AI_BRIDGE=1 to run the detached AI broker) by dropping `export FOO=bar`
 # lines in ~/.topics-server-env. The file never exists on a downloaded/other
 # install, so released builds stay clean — this line is a harmless no-op there.
+# The base environment is saved first: the relaunch loop below restores it
+# before every re-read, so a variable removed from the file does not outlive its line.
+# shellcheck source=lib/server-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/server-env.sh"
+server_env_snapshot
 [ -f "$HOME/.topics-server-env" ] && source "$HOME/.topics-server-env"
 
 # Optional: proxy for Claude Code sessions opened OUTSIDE Topics (the Claude
@@ -330,8 +335,8 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
   # quindi il server ricaricato dal watcher continuava a girare con l'ambiente
   # di ore prima e quelle variabili non esistevano per lui. Chi scrive nel file
   # si aspetta che un ricarico basti: gli serviva invece un riavvio di launchd.
-  # Una variabile TOLTA dal file resta comunque in questo ambiente fino al
-  # prossimo avvio dello script: il source aggiunge, non azzera.
+  # Una variabile TOLTA dal file non resta: server_env_restore riporta
+  # l'ambiente a quello salvato prima del primo source.
   # BUN OPTIONS ONLY WHILE THE FILE ASKS FOR THEM (2026-12-04). A
   # `BUN_OPTIONS=--cpu-prof` written there for a profiling session and then
   # removed stayed in this shell (see above) and every relaunch after it ran
@@ -341,6 +346,7 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
   # inherits BUN_OPTIONS: it gets TOPICS_SERVER_BUN_OPTIONS, cleared here before
   # each source, which therefore lives exactly as long as its line in the file.
   unset TOPICS_SERVER_BUN_OPTIONS
+  server_env_restore
   if [ -f "$HOME/.topics-server-env" ]; then
     # shellcheck source=/dev/null
     source "$HOME/.topics-server-env" || echo "[start-prod] ~/.topics-server-env non si legge: tengo l'ambiente di prima"
