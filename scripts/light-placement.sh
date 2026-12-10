@@ -73,12 +73,21 @@ queued_counts() {  # prints "<queued on POOL> <queued hosted>" over the active r
   rm -rf "$d"
 }
 
+idle_with() {  # <label>: online runners carrying it that are not busy
+  gh_api GET "/actions/runners?per_page=100" 2>/dev/null | jq --arg l "$1" '
+    [.runners[] | select(.status == "online" and (.busy | not) and any(.labels[]; .name == $l))] | length' 2>/dev/null
+}
+
 main() {  # the real entrypoint: scripts/light-placement.test.sh sources this file and calls it, gh_api overridden
   local n ql qh
   if is_release && [ "$(online_with "$RELEASE_POOL")" -gt 0 ] 2>/dev/null; then echo "$RELEASE_POOL"; return; fi
   n=$(online_with "$POOL")
   [[ $n =~ ^[0-9]+$ ]] || n=0
   [ "$n" -gt 0 ] || { echo ""; return; }
+  # 10/12: queued_counts costs up to 2 + MAX_RUNS REST calls per CI run on the shared quota of
+  # RUNNER_ADMIN_TOKEN. An idle online light runner means the light queue is empty in practice
+  # (it takes the next job at once), so the comparison would pick the pool anyway: skip it.
+  [ "$(idle_with "$POOL")" -gt 0 ] 2>/dev/null && { echo "$POOL"; return; }
   read -r ql qh <<<"$(queued_counts)"
   [[ $ql =~ ^[0-9]+$ && $qh =~ ^[0-9]+$ ]] || { echo "$POOL"; return; }  # API trouble: the old rule
   # ql/n <= qh/HOSTED_SLOTS, in integers
