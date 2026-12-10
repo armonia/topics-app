@@ -1,3 +1,8 @@
+/**
+ * Worktree roots: a topic whose cwd is a linked worktree resolves to the registered project.
+ *
+ * @covers TOPIC-02
+ */
 import { describe, test, expect } from "bun:test";
 import { execFileSync } from "child_process";
 import { mkdtempSync, realpathSync, rmSync } from "fs";
