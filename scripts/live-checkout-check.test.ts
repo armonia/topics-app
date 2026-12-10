@@ -50,7 +50,11 @@ function live(): string {
 function check(dir: string, env: Record<string, string> = {}) {
   const home = join(base, `home-${n++}`);
   mkdirSync(home);
-  const r = Bun.spawnSync(["bash", CHECK, dir], { env: { ...process.env, HOME: home, TOPICS_PORT: "9", TOPICS_ALARM_BANNER: "0", ...env } });
+  // An agent started by the production server inherits TOPICS_PRODUCTION_CHECK=1:
+  // these tests decide it themselves, case by case.
+  const inherited: Record<string, string | undefined> = { ...process.env };
+  delete inherited.TOPICS_PRODUCTION_CHECK;
+  const r = Bun.spawnSync(["bash", CHECK, dir], { env: { ...inherited, HOME: home, TOPICS_PORT: "9", TOPICS_ALARM_BANNER: "0", ...env } });
   let log = "";
   try { log = readFileSync(join(home, ".topics", "logs", "live-checkout-refused.log"), "utf8"); } catch { /* no alarm */ }
   return { code: r.exitCode, out: r.stdout.toString(), log };
