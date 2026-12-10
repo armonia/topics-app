@@ -135,7 +135,7 @@ export function ConnectionStatusRow({ padLeft, padRight, row = 'py-1', card = 'b
             determinate fill only in the resync: the one phase whose total is known. */}
         <div className={`flex h-1 gap-1 ${view?.phase === 'resync' ? '' : 'invisible'}`} aria-hidden="true" data-testid={view?.phase === 'resync' ? 'ws-resync-bar' : undefined}>
           {Array.from({ length: RESYNC_STEPS }, (_, i) => (
-            <span key={i} className={`h-1 flex-1 rounded-xs transition-colors duration-300 ${i < filled ? PALLINO_ATTESA : 'bg-app-border'}`} />
+            <span key={i} className={`h-1 flex-1 rounded-xs transition-colors duration-base ${i < filled ? PALLINO_ATTESA : 'bg-app-border'}`} />
           ))}
         </div>
         <span data-testid="ws-connection-detail" title={detail} className="block truncate text-mini leading-snug text-app-text-secondary tabular-nums">
