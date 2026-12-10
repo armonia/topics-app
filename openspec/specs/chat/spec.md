@@ -6759,6 +6759,20 @@ current effort next to the model, with provider Automatic too.
 - **AND** the band from the card bottom to the input area bottom SHALL be at most 44px
 - **AND** the effort badge SHALL be visible in the bar without opening a menu
 
+### Requirement: COMPOSER-BAR-02 — The controls bar fits the phone
+
+On a phone the controls bar SHALL keep every control inside the viewport
+without scrolling sideways: the model chip is the only elastic one and
+truncates its label. Every control SHALL keep a touch target of at least 44px.
+
+#### Scenario: nothing cut at 402 and 375 wide
+
+- **GIVEN** an open chat topic on a 402x874 or 375x812 touch viewport
+- **WHEN** the controls bar is measured
+- **THEN** the bar SHALL NOT scroll horizontally
+- **AND** every child SHALL lie within the viewport
+- **AND** every child SHALL be at least 44px wide and high
+
 ### Requirement: CHAT-LIVE-TEXT-01 — Live text and tool commands arrive as written, with no added delay
 
 The Claude CLI provider SHALL forward each `text_delta` partial to the chat the moment it arrives, and the complete-block snapshot that follows SHALL add only the part not already streamed. A still-streaming tool command SHALL be surfaced at most every 50 ms while its `partial_json` arrives. The client SHALL NOT add a timed reveal on top of what arrives.
