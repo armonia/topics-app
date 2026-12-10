@@ -397,6 +397,7 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     const step = /^steps\.(\w+)\.outputs\.(\w+)$/.exec(path);
     if (step) return ctx.steps?.[step[1]!]?.[step[2]!] ?? "";
     if (path === "github.event_name") return ctx.event;
+    if (path === "github.ref") return ctx.event === "push" ? "refs/heads/main" : "refs/pull/1/merge";
     // The Hetzner server of the e2e shards (hcloud jobs): a same-repo event, no server.
     if (path === "github.repository" || path === "github.event.pull_request.head.repo.full_name") return "armonia/topics-app";
     if (path === "needs.hcloud.result") return ctx.answer.e2e === "false" ? "skipped" : "success";
@@ -541,8 +542,8 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
   });
 
   /** The answer the `changes` job hands on, computed from its own output expressions. */
-  const changesOutputs = (scope: Answer, proven: string): Answer => {
-    const ctx: Ctx = { answer: scope, event: "push", steps: { scope: { ...scope }, proof: { proven } } };
+  const changesOutputs = (scope: Answer, proven: string, superseded = ""): Answer => {
+    const ctx: Ctx = { answer: scope, event: "push", steps: { scope: { ...scope }, proof: { proven }, supersede: { superseded } } };
     return Object.fromEntries(Object.entries(jobs.changes!.outputs!).map(([k, v]) => [k, String(evaluate(v, ctx))])) as Answer;
   };
 
@@ -551,8 +552,11 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     expect(scope.e2e).toBe("true");
     const judged = changesOutputs(scope, "true");
     expect([judged.e2e, judged.tauri, judged.process_groups, judged.proven]).toEqual(["false", "false", "false", "true"]);
+    // a superseded push (scripts/ci-supersede.ts) skips exactly what a judged tree skips
+    const superseded = changesOutputs(scope, "", "true");
+    expect([superseded.e2e, superseded.tauri, superseded.process_groups, superseded.proven]).toEqual(["false", "false", "false", "true"]);
     for (const proven of ["", "false"]) {
-      const open = changesOutputs(scope, proven);
+      const open = changesOutputs(scope, proven, "false");
       expect([open.e2e, open.tauri, open.process_groups]).toEqual([scope.e2e, scope.tauri, scope.process_groups]);
     }
   });
