@@ -64,6 +64,7 @@ import { TIME_SLACK_ENV, timeSlack, timeSlackNote } from "../shared/test-time-sl
 import { TEST_RUN_ENV, newTestRunId, reportAndEndStrays, strayAiBridges } from "./stray-ai-bridges.ts";
 import { gitIsolationEnv } from "../tests/setup/git-isolation";
 import { PRIVATE_SCRATCH_ENV } from "../tests/setup/test-tmp-dirs.ts";
+import { QUARANTINE_BASE_ENV, QUARANTINE_EVENTS_ENV, QUARANTINE_FILE_ENV, judgeReds, parseState, quarantinedIds, type Event, type RedFile } from "../shared/ci-quarantine.ts";
 
 /**
  * How many shards to run on THIS machine, with the serial suite's timeout.
@@ -393,6 +394,57 @@ async function runFile(file: string, scratch: string, outBase: string, env: Reco
 }
 
 /**
+ * THE QUARANTINE (scripts/ci-quarantine.ts): which red files do not decide the verdict.
+ *
+ * Every red file runs once more, alone, on the same tree. Green the second time = flaky; red on a
+ * file the diff does not reach (`TOPICS_QUARANTINE_BASE`) = not this change's. Both enter the
+ * quarantine and stop blocking; a file already in it never blocks. The reds stay in the JUnit and
+ * in the log, and what was seen goes to `TOPICS_QUARANTINE_EVENTS_OUT` for the state update.
+ * Returns the files whose red is forgiven.
+ */
+async function applyQuarantine(results: FileResult[], rerun: (file: string, n: number) => Promise<FileResult>): Promise<Set<string>> {
+  let stateText: string | null = null;
+  try { stateText = readFileSync(process.env[QUARANTINE_FILE_ENV]!, "utf8"); } catch { /* no state yet: nothing is quarantined */ }
+  const state = parseState(stateText);
+  const known = quarantinedIds(state);
+  const redResults = results.filter((r) => r.code !== 0);
+  const reds: RedFile[] = [];
+  for (const [n, r] of redResults.entries()) {
+    const again = await rerun(r.file, n);
+    reds.push({ file: r.file, output: r.output, rerunPassed: again.code === 0 });
+  }
+  let reached: ((file: string) => boolean) | null = null;
+  let touched = new Set<string>();
+  const base = process.env[QUARANTINE_BASE_ENV];
+  if (base && reds.length) {
+    try {
+      // Dynamic: test-touched.ts imports this file.
+      const { selectForBase } = await import("./test-touched.ts");
+      const sel = selectForBase(base);
+      touched = new Set(sel.changed);
+      if (sel.kind === "tests") { const set = new Set(sel.tests); reached = (f) => set.has(f); }
+    } catch (err) {
+      console.error(`quarantena: non so cosa raggiunge il diff da ${base} (${String(err)}): conta solo il rerun`);
+    }
+  }
+  const { blocking, events } = judgeReds(reds, state, reached, touched);
+  const passEvents: Event[] = results.filter((r) => r.code === 0 && known.has(r.file)).map((r) => ({ id: r.file, kind: "pass" }));
+  const out = process.env[QUARANTINE_EVENTS_ENV];
+  if (out) {
+    mkdirSync(resolve(out, ".."), { recursive: true });
+    writeFileSync(out, JSON.stringify([...events, ...passEvents]));
+  }
+  const block = new Set(blocking);
+  const forgiven = new Set(redResults.map((r) => r.file).filter((f) => !block.has(f)));
+  for (const f of forgiven) {
+    const ev = events.find((e) => e.id === f);
+    const why = ev?.kind === "quarantine" ? (ev.cause === "flaky" ? "rosso e poi verde sullo stesso albero" : "il diff non lo raggiunge") : "già in quarantena";
+    console.error(`::warning title=In quarantena, non blocca::${f}: ${why}. Gira ancora e resta nel referto; la card è sul board.`);
+  }
+  return forgiven;
+}
+
+/**
  * Where the merged JUnit report goes, when somebody asks for one.
  *
  * WHY. The living-doc on specflow.armonia.io gives a requirement an outcome only when a report
@@ -620,6 +672,10 @@ if (import.meta.main) {
     await pool(serial, 1, runOne);
   }
   const totalWallS = (Date.now() - started) / 1000;
+  // Before the run root goes: the quarantine reruns the red files in it.
+  const forgiven = process.env[QUARANTINE_FILE_ENV]
+    ? await applyQuarantine(results, (file, n) => runFile(file, join(runRoot, `rerun-${n}`), join(runRoot, "out", `rerun-${n}`), env, timeoutMs, null))
+    : new Set<string>();
   rmSync(runRoot, { recursive: true, force: true });
   if (junitOut) {
     mkdirSync(resolve(junitOut, ".."), { recursive: true });
@@ -646,7 +702,7 @@ if (import.meta.main) {
   // Reprint the output of the red files: the bar must see WHICH tests failed.
   // The first MAX_REPRINT in full; the names of all of them below.
   const MAX_REPRINT = 20;
-  const reds = results.filter((r) => r.code !== 0).sort((a, b) => a.file.localeCompare(b.file));
+  const reds = results.filter((r) => r.code !== 0 && !forgiven.has(r.file)).sort((a, b) => a.file.localeCompare(b.file));
   for (const r of reds.slice(0, MAX_REPRINT)) {
     console.error(`\n───── ${r.file} FALLITO (exit ${r.code}, ${r.wallS.toFixed(1)}s) ─────`);
     console.error(r.output.trimEnd());
@@ -680,7 +736,7 @@ if (import.meta.main) {
   await reportAndEndStrays(strays);
   const overrun = budgetOverrun(totalWallS, scaledBudget(wallBudgetOf(argv), slack), results);
   if (overrun) console.error(`TIME BUDGET EXCEEDED: ${overrun}`);
-  const verdict = aggregateVerdict([...results.map((r) => r.code), escaped.length > 0 ? 1 : 0, strays.length > 0 ? 1 : 0, overrun ? 1 : 0]);
+  const verdict = aggregateVerdict([...results.map((r) => (forgiven.has(r.file) ? 0 : r.code)), escaped.length > 0 ? 1 : 0, strays.length > 0 ? 1 : 0, overrun ? 1 : 0]);
   console.log(`  ${verdict === 0 ? "PASS" : "FAIL"}  ${files.length} file (${parallel.length} par / ${serial.length} ser) in ${N} shard  wall ${totalWallS.toFixed(1)}s` + (verdict === 0 ? "" : `  (exit ${verdict})`));
 
   // Rewrite the measured durations only on request (merged over the old ones: a
