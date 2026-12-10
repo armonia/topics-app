@@ -12,7 +12,7 @@
  *
  * USAGE (needs `gh` logged in)
  *   bun run scripts/ci-queue-report.ts [--hours 24] [--json]
- *   --bar  exit 1 when job wait p50 > 1 min, job wait p90 > 3 min or PR verdict p50 > 15 min
+ *   --bar  exit 1 when job wait p50 > 2 min, job wait p90 > 10 min or PR verdict p50 > 25 min
  */
 
 const REPO = "armonia/topics-app";
@@ -78,12 +78,16 @@ export function report(runs: Run[], jobs: Job[], hours: number): Report {
   };
 }
 
-/** The bar every CI speed change is measured against (openspec/changes/ci-elastic-capacity). */
+/**
+ * The bar every CI speed change is measured against (openspec/changes/ci-elastic-capacity). Sized for the
+ * capacity Attilio chose on 10/12 (GitHub's free slots, the Hetzner node and his PC, nothing paid): a queue
+ * that drains between bursts, not one that is always empty.
+ */
 export function barFailures(r: Report): string[] {
   const out: string[] = [];
-  if (!(r.waitP50 <= 1)) out.push(`job wait p50 ${r.waitP50} min > 1`);
-  if (!(r.waitP90 <= 3)) out.push(`job wait p90 ${r.waitP90} min > 3`);
-  if (r.prVerdictP50 === null || !(r.prVerdictP50 <= 15)) out.push(`PR verdict p50 ${r.prVerdictP50} min > 15`);
+  if (!(r.waitP50 <= 2)) out.push(`job wait p50 ${r.waitP50} min > 2`);
+  if (!(r.waitP90 <= 10)) out.push(`job wait p90 ${r.waitP90} min > 10`);
+  if (r.prVerdictP50 === null || !(r.prVerdictP50 <= 25)) out.push(`PR verdict p50 ${r.prVerdictP50} min > 25`);
   return out;
 }
 
