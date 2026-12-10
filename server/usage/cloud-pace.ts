@@ -56,7 +56,17 @@ function seriesRate(samples: QuotaHistorySample[], key: string, nowMs: number): 
   return (last.v - first.v) / hours;
 }
 
-export function cloudPace(samples: QuotaHistorySample[], nowMs: number): CloudPace {
+/**
+ * The accounts the cloud will try, first choice first (the rotation's order). The gate reads the pace of the
+ * account a new session really lands on, not the one with the most quota left. Unset or empty: most quota left.
+ */
+let accountOrder: () => string[] = () => [];
+export function setCloudPaceAccountOrder(order: () => string[]): void {
+  accountOrder = order;
+  cached = null;
+}
+
+export function cloudPace(samples: QuotaHistorySample[], nowMs: number, order: string[] = []): CloudPace {
   const weeks = accountsFromHistory(samples, nowMs);
   const readings = latestReadings(samples).filter((r) => r.provider === "claude" && r.week);
   const rows: AccountPace[] = readings.map((r, i) => {
@@ -75,7 +85,9 @@ export function cloudPace(samples: QuotaHistorySample[], nowMs: number): CloudPa
       over: hours !== null && rate > allowed + PACE_SLACK,
     };
   });
-  const lead = rows.filter((r) => r.usedPct < 100).sort((a, b) => a.usedPct - b.usedPct)[0] ?? null;
+  const open = rows.filter((r) => r.usedPct < 100);
+  const lead = order.map((name) => open.find((r) => r.account === name)).find(Boolean)
+    ?? [...open].sort((a, b) => a.usedPct - b.usedPct)[0] ?? null;
   return { accounts: rows, lead, over: lead?.over ?? false };
 }
 
@@ -95,7 +107,7 @@ export function paceWaitReason(p: CloudPace): string {
 export function readCloudPace(nowMs: number = Date.now(), file: string = usageHistoryFile()): CloudPace | null {
   try {
     const samples = readHistory(file);
-    return samples ? cloudPace(samples, nowMs) : null;
+    return samples ? cloudPace(samples, nowMs, accountOrder()) : null;
   } catch { return null; }
 }
 
