@@ -55,7 +55,7 @@ beforeAll(async () => {
   while [ $i -le ${N} ]; do printf '{"type":"assistant","pad":"%s","message":{"content":[{"type":"text","text":"%d,"}]}}\\n' "$PAD2" $i; i=$((i+1)); done
   printf '%s\\n' '${RESULT}'
   exit 0`,
-  }[CASE];
+  }[CASE === "exit-first" ? "exit" : CASE];
   if (!rest) throw new Error(`unknown LATE_SCAN_CASE ${CASE}`);
   writeFileSync(cli, `#!/bin/sh
 trap 'exit 0' INT
@@ -130,13 +130,24 @@ describe(`a re-adoption past the ack cap (${CASE})`, () => {
     registerProvider({ type: "claude-code", defaultWorkspace: tempDir } as never);
     const client: any = getAiBridgeClient();
     await client.ensureConnected();
-    if (CASE === "exit") {
+    if (CASE === "exit" || CASE === "exit-first") {
       // The CLI finishes and exits while the scan's backlog still drains: its last lines and its exit sit on
       // the socket behind the scan's ack, ahead of the rewind's replay (as a 90 s drain would in production).
+      // `exit-first`: the exit also reaches us before the rewind goes out (CI 09/12, the exit beat the scan's
+      // late ack on a loaded runner), and the tail settles only once the rewind is on its way, as when its ack
+      // waits behind the backlog: the rewind is held until the exit frame is in, the tail until the rewind left.
       const whole = client.attachWhole.bind(client);
       let calls = 0;
-      client.attachWhole = (id: string, from: number, attempts?: number) => {
+      let rewindSent = () => {};
+      const rewinding = new Promise<void>((r) => { rewindSent = r; });
+      const exited = new Promise<void>((resolve) => {
+        const handle = client.handleFrame.bind(client);
+        client.handleFrame = (m: { type?: string; id?: string }) => { handle(m); if (m.type === "exit" && m.id === sk) resolve(); };
+      });
+      client.attachWhole = async (id: string, from: number, attempts?: number) => {
         if (++calls === 1) setTimeout(() => writeFileSync(join(tempDir, "exit"), ""), 50);
+        else if (CASE === "exit-first" && attempts === 1) { const r = await whole(id, from, attempts); await rewinding; return r; }
+        else if (CASE === "exit-first") { await exited; const r = whole(id, from, attempts); rewindSent(); return r; }
         return whole(id, from, attempts);
       };
     }
