@@ -390,9 +390,13 @@ jobs:
           path: quarantine-events
       - name: Apply the events to the ci-state branch
         env:
+          # Read so the job waits for a reason: what the shards and the gates ended with goes in the log.
+          UNIT_RESULT: ${{ needs.unit-shard.result }}
+          GATES_RESULT: ${{ needs.gates.result }}
           MAIN: ${{ github.event_name == 'push' && '--main' || '' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          echo "unit-shard: $UNIT_RESULT, gates: $GATES_RESULT"
           [ -n "$(ls quarantine-events 2>/dev/null)" ] || { echo "nothing seen"; exit 0; }
           git config user.name "topics-ci"; git config user.email "ci@topics.invalid"
           for attempt in 1 2 3 4 5; do
@@ -905,7 +909,7 @@ jobs:
           TOPICS_QUARANTINE_EVENTS_OUT: ${{ github.workspace }}/quarantine-events/gate-security.json
 
       - name: Upload what the quarantine saw (gates)
-        if: ${{ always() }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
