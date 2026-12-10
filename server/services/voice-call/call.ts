@@ -20,7 +20,7 @@ import { joinSamples } from "./audio/pcm";
 import { clampSpeed, echoOf, heardWrong } from "./audio/natural";
 import { asksToLeave, namesAssistant, repeatedQuestion } from "./prompts";
 import { CallAudio } from "./call-audio";
-import { CLOCK_MS, FOLLOW_UP, onlyGreeting, onlyListening, MUSIC_HOLD, PROGRESS_EVERY, PROGRESS_FROM, ms, type CallOutcome, type WhisperResult } from "./call-rules";
+import { CLOCK_MS, FOLLOW_UP, ackFits, onlyGreeting, onlyListening, MUSIC_HOLD, PROGRESS_EVERY, PROGRESS_FROM, ms, spokenText, type CallOutcome, type WhisperResult } from "./call-rules";
 
 export * from "./call-rules";
 
@@ -157,6 +157,7 @@ export class Call extends CallAudio {
         this.heard = "";
         this.prevSaid = this.said;
         this.said = "";
+        this.rawSaid = "";
         this.anchored = false;
         return;
       }
@@ -182,7 +183,8 @@ export class Call extends CallAudio {
         return;
       }
       case "said": {
-        this.said += e.text;
+        this.rawSaid += e.text;
+        this.said = spokenText(this.rawSaid);
         if (!this.textTurn) this.anchor();
         this.tryHint();
         return;
@@ -426,12 +428,18 @@ export class Call extends CallAudio {
         this.replySince = this.replies.length === 0 ? null : this.deps.now();
         this.deps.log("risultato_nel_pensiero", { n: known });
       }
+      // the quick voice has just said "Ok, I open the mail": the brain's own "I take a look" on top of it is the same
+      // acknowledgement twice (25 of 93 sentences in the bench of 09/12). Its words stay in the dialog, they are not spoken.
+      const doubled =
+        this.ackSaid?.round === round && t.say !== "" && (echoOf(this.ackSaid.line, t.say) || (t.task !== "" && t.say.split(/\s+/).filter(Boolean).length <= 6));
+      if (doubled) this.deps.log("risposta_doppia_evitata", { voce_veloce: this.ackSaid?.line, di: t.say });
+      const say = doubled ? "" : t.say;
       const answer = (): void => {
-        if (t.say) this.answerDue = this.deps.now();
+        if (say) this.answerDue = this.deps.now();
         this.toolResponse(
           id,
           name,
-          t.say ? `${this.persona.assistant} risponde: «${t.say}». Dillo adesso così, con naturalezza, senza aggiungere altro.` : `${this.persona.assistant} non ha niente da aggiungere: non dire niente.`,
+          say ? `${this.persona.assistant} risponde: «${say}». Dillo adesso così, con naturalezza, senza aggiungere altro.` : `${this.persona.assistant} non ha niente da aggiungere: non dire niente.`,
         );
       };
       // the close is decided now; the tool answer waits for the handoff, as the Rust one did synchronously
@@ -525,7 +533,8 @@ export class Call extends CallAudio {
   protected onQuick(round: number, line: string | null, took: number): void {
     if (this.ended) return;
     this.deps.log("voce_veloce", { ms: ms(took), frase: line });
-    if (line) this.ackLine = { round, line };
+    if (line && this.asking?.round === round && ackFits(line, this.asking.phrase)) this.ackLine = { round, line };
+    else if (line) this.deps.log("voce_veloce_scartata", { frase: line });
   }
 
   protected onProgressLine(line: string | null): void {
