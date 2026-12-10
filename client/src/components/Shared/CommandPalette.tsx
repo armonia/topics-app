@@ -6,6 +6,8 @@ import { openUserMenu } from '../../lib/openUserMenu';
 import { openSystemPlace } from '../System/systemNav';
 import { openProcessesLog } from '../../state/processesLog';
 import { EmptyState } from './EmptyState';
+import { TextField } from '../../ui/primitives/Field';
+import { DANGER_TEXT } from '../../lib/popoverStyles';
 import { ClaudeIcon } from './ClaudeIcon';
 import { CodexIcon } from './CodexIcon';
 import { ProjectFavicon } from './ProjectFavicon';
@@ -679,7 +681,8 @@ export function CommandPalette({
         key={item.id}
         item={item}
         idx={idx}
-        selected={idx === selectedIndex}
+        // Under a finger there is no keyboard cursor: a tinted first row read as already chosen.
+        selected={!isMobile && idx === selectedIndex}
         onHover={setSelectedIndex}
         compact={opts?.compact}
         highlightTerm={opts?.highlight ? query : undefined}
@@ -732,20 +735,24 @@ export function CommandPalette({
           ) : (
             <Search size={16} className="text-app-text-secondary flex-shrink-0" />
           )}
-          <input
-            ref={inputRef}
-            type="text"
+          {/* The design system's search field, the same as every other
+              search of the app; on a phone the finger size (44 tall, body-size
+              text so iOS does not zoom on focus). On the desktop the header is
+              the box, so the field is bare, and plain text: WebKit's native
+              clear cross would sit next to the ESC hint. */}
+          <TextField
+            inputRef={inputRef}
+            type={isMobile ? 'search' : 'text'}
+            bare={!isMobile}
+            icon={isMobile ? Search : undefined}
+            size={isMobile ? 'lg' : 'md'}
             value={query}
-            onChange={e => setQuery(e.target.value)}
+            onChange={setQuery}
             onKeyDown={handleKeyDown}
+            ariaLabel={t('palette.search')}
+            testId="command-palette-input"
             placeholder={scope === 'projects' ? t('palette.searchProjects') : scope === 'history' ? t('palette.searchHistory') : projectPath ? t('palette.searchWithFiles') : t('palette.search')}
-            /* Il campo misurava 24px di altezza: e' il bersaglio piu' importante
-               della superficie e stava sotto misura come tutti gli altri. Su
-               mobile anche `text-title`, perche' sotto i 16 iOS ingrandisce la
-               pagina al primo tocco e la pagina di ricerca parte storta. */
-            className={`flex-1 bg-transparent text-app-text placeholder-app-placeholder outline-none ${
-              isMobile ? 'h-11 text-title' : 'text-body-lg'
-            }`}
+            className="flex-1"
           />
           {/* Il suggerimento del tasto vale per chi ha un tasto. Su un telefono
               e' inchiostro che dice come uscire da una porta che non c'e'. */}
@@ -765,10 +772,7 @@ export function CommandPalette({
                time. The same row as the normal palette, so the two surfaces
                cannot tell the same story in two different ways. */
             <div ref={listRef} className="flex-1 min-w-0 overflow-y-auto py-1" role="listbox" aria-label="Cronologia" data-testid="palette-history">
-              <div className="px-3 py-1.5 text-mini font-semibold text-app-text-muted uppercase tracking-wider flex items-center gap-1.5">
-                {t('palette.history')}
-                {historyItems.length > 0 && <span data-testid="palette-history-count" className="text-app-text-tertiary font-normal">{historyItems.length}</span>}
-              </div>
+              <SectionHeader label={t('palette.history')} count={historyItems.length} countTestId="palette-history-count" />
               {historyItems.length > 0 ? (
                 historyItems.map(item => renderRow(item, { highlight: !!query.trim() }))
               ) : historySourceCount === 0 ? (
@@ -801,10 +805,7 @@ export function CommandPalette({
           ) : scope === 'projects' ? (
             /* ⌘F — projects scope: one full-width list, find/jump to a project. */
             <div ref={listRef} className="flex-1 min-w-0 overflow-y-auto py-1" role="listbox" aria-label="Projects">
-              <div className="px-3 py-1.5 text-mini font-semibold text-app-text-muted uppercase tracking-wider flex items-center gap-1.5">
-                Projects
-                {filteredProjects.length > 0 && <span className="text-app-text-tertiary font-normal">{filteredProjects.length}</span>}
-              </div>
+              <SectionHeader label={'Projects'} count={filteredProjects.length} />
               {filteredProjects.length > 0 ? (
                 filteredProjects.map(item => renderRow(item, { highlight: !!query.trim() }))
               ) : (
@@ -818,10 +819,7 @@ export function CommandPalette({
                   il contenitore: `flex-1` le spartirebbe a meta' lo schermo,
                   lasciando un vuoto sotto la lista corta. */}
               <section className={`min-w-0 py-1 ${isMobile ? 'flex-none border-b border-app-border' : 'flex-1 overflow-y-auto border-r border-app-border'}`}>
-                <div className="px-3 py-1.5 text-mini font-semibold text-app-text-muted uppercase tracking-wider flex items-center gap-1.5">
-                  {t('palette.recentProjects')}
-                  {filteredProjects.length > 0 && <span className="text-app-text-tertiary font-normal">{filteredProjects.length}</span>}
-                </div>
+                <SectionHeader label={t('palette.recentProjects')} count={filteredProjects.length} />
                 {filteredProjects.length > 0 ? (
                   filteredProjects.map(item => renderRow(item, { compact: !isMobile }))
                 ) : (
@@ -832,14 +830,9 @@ export function CommandPalette({
                   vuota e' la colonna delle cose che si FANNO, mentre a sinistra
                   ci sono quelle che si ritrovano. */}
               <section className={`min-w-0 py-1 ${isMobile ? 'flex-none' : 'flex-1 overflow-y-auto'}`}>
-                <div className="px-3 py-1.5 text-mini font-semibold text-app-text-muted uppercase tracking-wider flex items-center gap-1.5">
-                  {t('palette.create')}
-                </div>
+                <SectionHeader label={t('palette.create')} />
                 {filteredCreate.map(item => renderRow(item, { compact: !isMobile }))}
-                <div className="px-3 pt-2 pb-1.5 text-mini font-semibold text-app-text-muted uppercase tracking-wider flex items-center gap-1.5 border-t border-app-border mt-1">
-                  {t('palette.history')}
-                  {historyItems.length > 0 && <span className="text-app-text-tertiary font-normal">{historyItems.length}</span>}
-                </div>
+                <SectionHeader label={t('palette.history')} count={historyItems.length} divided />
                 {historyItems.length > 0 ? (
                   historyItems.map(item => renderRow(item, { compact: !isMobile }))
                 ) : (
@@ -855,10 +848,7 @@ export function CommandPalette({
                   esiste: due colonne da 150px troncano ogni riga a nulla, quindi
                   le due sezioni si impilano e scorre il contenitore. */}
               <section className={`min-w-0 py-1 ${isMobile ? 'flex-none border-b border-app-border' : 'overflow-y-auto border-r border-app-border'}`}>
-                <div className="px-3 py-1.5 text-mini font-semibold text-app-text-muted uppercase tracking-wider flex items-center gap-1.5">
-                  {t('palette.projects')}
-                  {filteredProjects.length > 0 && <span className="text-app-text-tertiary font-normal">{filteredProjects.length}</span>}
-                </div>
+                <SectionHeader label={t('palette.projects')} count={filteredProjects.length} />
                 {filteredProjects.length > 0 ? (
                   filteredProjects.map(item => renderRow(item, { highlight: !!query.trim() }))
                 ) : (
@@ -871,7 +861,7 @@ export function CommandPalette({
                     are still valid. Saying "no results" here would blame the
                     query for a failure of the server. */}
                 {searchFailed && (
-                  <div data-testid="palette-search-error" className="px-3 py-4 text-center text-red-400 text-compact leading-4">
+                  <div data-testid="palette-search-error" className={`px-3 py-4 text-center text-compact leading-4 ${DANGER_TEXT}`}>
                     {t('palette.searchFailed')}
                   </div>
                 )}
@@ -964,10 +954,12 @@ export function CommandPalette({
 
 // ─── Subcomponents ──────────────────────────────────────────────────────────
 
-function SectionHeader({ label, rightSlot }: { label: string; rightSlot?: React.ReactNode }) {
+/** The one heading of every section of the palette: same inset as its rows, an optional count. */
+function SectionHeader({ label, rightSlot, count, countTestId, divided }: { label: string; rightSlot?: React.ReactNode; count?: number; countTestId?: string; divided?: boolean }) {
   return (
-    <div className="px-4 py-1.5 text-mini font-semibold text-app-text-muted uppercase tracking-wider flex items-center gap-2">
+    <div className={`px-3 py-1.5 text-mini font-semibold text-app-text-muted uppercase tracking-wider flex items-center gap-1.5 ${divided ? 'mt-1 border-t border-app-border pt-2' : ''}`}>
       {label}
+      {!!count && <span data-testid={countTestId} className="text-app-text-tertiary font-normal">{count}</span>}
       {rightSlot}
     </div>
   );
@@ -1001,7 +993,7 @@ function PaletteRow({ item, idx, selected, onHover, compact, highlightTerm }: Pa
       // silently moved ↵ onto another row. WebKit waits for a real move.
       onMouseMove={selected ? undefined : () => onHover(idx)}
       title={item.titleOverride || item.description}
-      className={`w-full ${compact ? 'px-3' : 'px-4'} ${rowHeight} flex items-center gap-2.5 text-left transition-colors ${
+      className={`w-full px-3 ${rowHeight} flex items-center gap-2.5 text-left transition-colors ${
         selected
           ? 'bg-primary/10 text-primary dark:text-primary-dark'
           : 'text-app-text hover:bg-app-hover'
