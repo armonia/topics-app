@@ -703,6 +703,19 @@ describe("call loop", () => {
     expect(w.main.texts().at(-1)).toContain("Riferiscilo ora a voce in due o tre frasi");
   });
 
+  test("a result after a long silent job does not come with an \"are you still there?\" on top", async () => {
+    const w = new World();
+    await w.greet();
+    w.main.emit({ type: "toolCall", id: "t1", name: "affida_a_jarvis", args: { compito: "le ultime mail" } });
+    await w.flush();
+    await w.advance(45_000);
+    w.call.reply("Hai tre mail nuove: una di Dario sul preventivo.");
+    await w.advance(2000);
+    expect(w.has("risultato_a_gemini")).toBe(true);
+    expect(w.has("ci_sei")).toBe(false);
+    // minutes of call simulated tick by tick: slow on a loaded machine
+  }, 30_000);
+
   test("a handoff the channel refuses is said, not counted as running", async () => {
     const w = new World({ handoff: async () => Promise.reject(new Error("handoff_err: canale non avviato")) });
     await w.greet();
