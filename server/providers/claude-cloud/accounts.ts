@@ -36,7 +36,7 @@ export interface AccountQuota { fiveHour: number | null; sevenDay: number | null
 /** At or above this utilization a window counts as spent. */
 export const ACCOUNT_QUOTA_THRESHOLD = 95;
 
-export type AccountBlock = "quota" | "github" | "refused";
+export type CloudAccountBlock = "quota" | "github" | "refused";
 
 export interface CloudAccountRow {
   account: string;
@@ -46,19 +46,19 @@ export interface CloudAccountRow {
   fiveHour: number | null;
   sevenDay: number | null;
   /** `ok`, or why it is skipped now. */
-  state: "ok" | AccountBlock;
+  state: "ok" | CloudAccountBlock;
   reason: string | null;
   until: number | null;
 }
 
 /** How long an account stays skipped after a refusal with no published end. */
-export const ACCOUNT_BLOCK_MS: Readonly<Record<AccountBlock, number>> = { quota: 30 * 60_000, github: 6 * 3_600_000, refused: 30 * 60_000 };
+export const ACCOUNT_BLOCK_MS: Readonly<Record<CloudAccountBlock, number>> = { quota: 30 * 60_000, github: 6 * 3_600_000, refused: 30 * 60_000 };
 
 export interface CloudAccountRotation {
   /** Accounts a new session may try, best first. */
   order(): string[];
   /** The account refused or ran out: skip it until `untilMs` (default by kind). */
-  block(account: string, kind: AccountBlock, why: string, untilMs?: number | null): void;
+  block(account: string, kind: CloudAccountBlock, why: string, untilMs?: number | null): void;
   /** One line per account for the cloud row. */
   rows(liveOf: (account: string) => number): CloudAccountRow[];
 }
@@ -70,7 +70,7 @@ export function createCloudAccountRotation(deps: {
   now?: () => number;
 }): CloudAccountRotation {
   const now = deps.now ?? Date.now;
-  const blocks = new Map<string, { kind: AccountBlock; why: string; until: number }>();
+  const blocks = new Map<string, { kind: CloudAccountBlock; why: string; until: number }>();
   const activeBlock = (a: string) => {
     const b = blocks.get(a);
     if (b && b.until <= now()) { blocks.delete(a); return null; }
