@@ -1,0 +1,38 @@
+{
+  "label": "sovrapposizione",
+  "statusContext": "pr-overlap/req-id",
+  "texts": {
+    "none": "Nessuna altra PR aperta tocca la stessa area o lo stesso id di requisito.",
+    "header": "**Sovrapposizione con {n} PR aperte.** Chi atterra per secondo dovrà rifare rebase e CI: meglio in fila o sulla stessa PR.",
+    "blocking": "**stesso id di requisito {ids} (bloccante)**",
+    "areas": "aree {areas}",
+    "statusOk": "nessun id di requisito doppio fra le PR aperte",
+    "statusClash": "id di requisito già aggiunto da #{prs}"
+  },
+  "noise": [
+    "^(.*/)?package\\.json$",
+    "^bun\\.lockb?$",
+    "^package-lock\\.json$",
+    "^CHANGELOG\\.md$",
+    "^changelog/",
+    "^tests/e2e/helpers/",
+    "^tests/e2e/fixtures/",
+    "^tests/helpers/",
+    "^tests/integration/helpers/",
+    "^client/src/test/"
+  ],
+  "areas": [
+    {
+      "match": "^client/src/components/([^/]+)/",
+      "area": "client/src/components/$1"
+    },
+    {
+      "match": "^client/src/ui/([^/]+)/",
+      "area": "client/src/ui/$1"
+    },
+    {
+      "match": "^openspec/(?:changes/(?:archive/)?[^/]+/)?specs/([^/]+)/",
+      "area": "capability $1"
+    }
+  ]
+}
