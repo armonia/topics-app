@@ -2389,9 +2389,11 @@ jobs:
   # (not superseded) writes, and only on commits whose pending mark names this
   # SHA or one it carries. continue-on-error: a status that could not be written
   # leaves those commits pending (visible), never turns this run red.
+  # `needs` lists EVERY blocking job (all but the continue-on-error ones):
+  # scripts/ci-supersede.test.ts fails when a new blocking job is missing here.
   inherit-verdict:
     name: inherited verdict
-    needs: [changes, check, prepare-e2e, e2e, process-groups, tauri]
+    needs: [changes, unit-shard, unit, process-groups, gates, gates-2, growth, check, hcloud, prepare-e2e, e2e, tauri]
     if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.result == 'success' && needs.changes.outputs.superseded != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -2415,7 +2417,7 @@ jobs:
       - name: Write this run's verdict on the commits it superseded
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          # Every need with its result and the `changes` outputs: a skip counts as green only
-          # for a job `changes` turned off on purpose (runVerdict in ci-supersede.ts).
+          # Every blocking job with its result: red when one failed or was cancelled
+          # (runVerdict in ci-supersede.ts, also written on this SHA as ci/tip-verdict).
           NEEDS: ${{ toJSON(needs) }}
         run: bun run scripts/ci-supersede.ts inherit --sha "$GITHUB_SHA" --needs "$NEEDS" --url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

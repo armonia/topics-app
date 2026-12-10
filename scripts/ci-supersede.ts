@@ -101,24 +101,22 @@ export type State = "success" | "failure";
 type Need = { result?: string; outputs?: Record<string, string> };
 
 /**
- * Jobs a full run may skip on purpose, with the `changes` output that says so.
- * Any other skip (a need upstream failed or was cancelled) is a failure.
+ * The verdict of a full run from the `needs` of its inherit job: green only when no need
+ * failed or was cancelled. A skip is green: the inherit job needs EVERY blocking job of
+ * ci.yml (the test "inherit-verdict needs every blocking job" fails otherwise), so a job
+ * skipped because a need upstream went red carries that red in its upstream, and every
+ * other skip is one ci.yml chose (a proven tree, a scope `changes` turned off, a
+ * pull-request-only job). The ONE verdict: the inherit job writes it on the tip too
+ * (VERDICT_CONTEXT), and a late mark reads it from there (tipVerdict), never recomputes it.
  */
-const SKIPPABLE: Record<string, string> = { "process-groups": "process_groups", tauri: "tauri" };
-
-/** The verdict of a full run from the `needs` of its inherit job. */
 export function runVerdict(needs: Record<string, Need>): State {
-  const entries = Object.entries(needs);
-  if (!entries.length) return "failure";
-  const outputs = needs.changes?.outputs ?? {};
-  for (const [job, need] of entries) {
-    if (need.result === "success") continue;
-    const output = SKIPPABLE[job];
-    if (need.result === "skipped" && output && outputs[output] === "false") continue;
-    return "failure";
-  }
-  return "success";
+  const entries = Object.values(needs);
+  if (!entries.length || needs.changes?.result !== "success") return "failure";
+  return entries.every((n) => n.result === "success" || n.result === "skipped") ? "success" : "failure";
 }
+
+/** The status the inherit job of a full run writes on its own SHA: runVerdict, for late marks. */
+export const VERDICT_CONTEXT = "ci/tip-verdict";
 
 /** The `ci/superseded` description for a verdict a commit inherits from `tip`. */
 export function inheritedDescription(state: State, tip: string): string {
@@ -193,17 +191,28 @@ export async function tipVerdict(repo: string, tip: string, token: string, fetch
     if (own?.state === "success" || own?.state === "failure") return { state: own.state };
   }
   for (let i = 0; i <= polls; i++) {
+    const verdict = await ownVerdict(repo, tip, token, fetcher);
+    if (verdict) return { state: verdict };
     const run = await pushRun(repo, tip, token, fetcher);
     if (!run) return null;
     if (run.status === "completed") {
-      if (run.conclusion === "success") return { state: "success" };
-      if (run.conclusion === "cancelled") return null; // superseded (its status says it) or stopped by hand
-      return { state: "failure" };
+      // No verdict written: the inherit job could not run (changes red) or could not write.
+      // A failed run is red. Anything else (cancelled, success without a verdict) stays
+      // pending and visible: a cancelled run is never green.
+      return run.conclusion === "failure" ? { state: "failure" } : null;
     }
     if (!(await inheritStarted(repo, run, token, fetcher))) return null;
     if (i < polls) await sleep(20_000);
   }
   return null;
+}
+
+/** The runVerdict the inherit job of `tip` wrote on it, or null. */
+async function ownVerdict(repo: string, tip: string, token: string, fetcher: Fetcher): Promise<State | null> {
+  const res = await fetcher(`${API}/repos/${repo}/commits/${tip}/statuses?per_page=100`, { headers: headers(token) });
+  if (!res.ok) return null;
+  const v = ((await res.json()) as { context: string; state: string }[]).find((s) => s.context === VERDICT_CONTEXT);
+  return v?.state === "success" || v?.state === "failure" ? v.state : null;
 }
 
 /**
@@ -226,11 +235,11 @@ export async function settleLate(repo: string, sha: string, tip: string, token: 
   return null;
 }
 
-async function setStatus(repo: string, sha: string, token: string, fetcher: Fetcher, state: string, description: string, url: string): Promise<boolean> {
+async function setStatus(repo: string, sha: string, token: string, fetcher: Fetcher, state: string, description: string, url: string, context = CONTEXT): Promise<boolean> {
   const res = await fetcher(`${API}/repos/${repo}/statuses/${sha}`, {
     method: "POST",
     headers: headers(token),
-    body: JSON.stringify({ state, context: CONTEXT, description: description.slice(0, 140), target_url: url || undefined }),
+    body: JSON.stringify({ state, context, description: description.slice(0, 140), target_url: url || undefined }),
   });
   return res.ok;
 }
@@ -278,6 +287,8 @@ export async function main(argv: string[], fetcher: Fetcher = fetch as unknown a
       needs = {};
     }
     const state = runVerdict(needs);
+    // On the tip itself first: a commit marked late reads this, the same verdict its siblings got.
+    await setStatus(repo, sha, token, fetcher, state, `verdict of this full run, inherited by the commits it superseded`, url, VERDICT_CONTEXT).catch(() => false);
     if (!chain) {
       console.log("::warning title=Inherited verdict::main is unreadable: the superseded commits below keep a pending ci/superseded");
       return 0;
