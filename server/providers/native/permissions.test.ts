@@ -13,6 +13,11 @@
   * @covers RT-07
  */
 import { describe, expect, test } from "bun:test";
+import { gitEnv } from "../../../tests/setup/bun-test-preload";
+import { mkdtempSync, realpathSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { decide, levelFor, DEFAULT_AUTONOMY, turnTempDir, pathsCreatedBy } from "./permissions";
 
 describe("il livello di autonomia", () => {
@@ -202,5 +207,42 @@ describe("`yolo`: chi lo sceglie sa cosa sta dicendo", () => {
     expect(decide("bash", { command: "rm -rf build" }, "yolo").allow).toBe(true);
     expect(decide("bash", { command: "git reset --hard" }, "yolo").allow).toBe(true);
     expect(decide("write_file", {}, "yolo").allow).toBe(true);
+  });
+});
+
+describe("il checkout di produzione non cambia ramo", () => {
+  // 09/12: native turns ran `git checkout topics/<card>` in the checkout the server runs
+  // from; the #2818 release aborted and the server ran on unmerged code.
+  const git = (cwd: string, ...args: string[]) => spawnSync("git", ["-C", cwd, ...args], { encoding: "utf-8", env: gitEnv({}) });
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "live-checkout-")));
+  git(root, "init", "-q", "-b", "main");
+  git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base");
+  git(root, "branch", "topics/card");
+  const wt = join(root, "..", `${root.split("/").pop()}-wt`);
+  git(root, "worktree", "add", "-q", wt, "-b", "topics/own");
+
+  for (const level of ["auto-apply", "yolo"] as const) {
+    test(`${level}: checkout di un ramo nel checkout di produzione → rifiutato`, () => {
+      const v = decide("bash", { command: "git checkout topics/card" }, level, { cwd: root, productionRoot: root });
+      expect(v.allow).toBe(false);
+      if (!v.allow) expect(v.reason).toContain(root);
+    });
+  }
+
+  test("`cd` verso la produzione e `git switch -c` da un'altra cartella → rifiutato", () => {
+    const v = decide("bash", { command: `cd ${root} && git switch -c topics/x` }, "yolo", { cwd: wt, productionRoot: root });
+    expect(v.allow).toBe(false);
+  });
+
+  test("nel proprio worktree il ramo si cambia, e in produzione si ripristinano i file", () => {
+    expect(decide("bash", { command: "git checkout topics/card" }, "yolo", { cwd: wt, productionRoot: root }).allow).toBe(true);
+    expect(decide("bash", { command: "git checkout -- README.md" }, "yolo", { cwd: root, productionRoot: root }).allow).toBe(true);
+    expect(decide("bash", { command: "git status" }, "yolo", { cwd: root, productionRoot: root }).allow).toBe(true);
+  });
+
+  test("un altro repo (checkout principale non di produzione) resta libero", () => {
+    const other = realpathSync(mkdtempSync(join(tmpdir(), "other-repo-")));
+    git(other, "init", "-q", "-b", "main");
+    expect(decide("bash", { command: "git checkout -b x" }, "yolo", { cwd: other, productionRoot: root }).allow).toBe(true);
   });
 });
