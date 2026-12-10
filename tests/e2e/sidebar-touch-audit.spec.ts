@@ -781,6 +781,7 @@ test.describe("Sidebar col dito — audit misurato", () => {
     const sat = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--sat")) || 0);
     expect(Math.abs(scrollerInset - (sat + COLUMN_GAP)), "the first row follows the safe area and one column step").toBeLessThanOrEqual(1);
 
+
     // No numbers, no version, no user card: they are in the menu. (The
     // container `sidebar-status-bar` no longer exists: what gets named is the
     // content, which does exist on the desktop and could come back where it
@@ -815,6 +816,16 @@ test.describe("Sidebar col dito — audit misurato", () => {
     expect(piu.x).toBeLessThan(board.x);
     expect(board.x).toBeLessThan(attesa.x);
     expect(attesa.x).toBeLessThan(profilo.x);
+
+    // The title and the bell moved to the Profile head: still finger targets.
+    await page.getByTestId("mobile-chrome-profile").tap();
+    const tools = page.getByTestId("profile-home-tools");
+    await expect(tools).toBeVisible();
+    for (const id of ["sidebar-topics-menu", "inbox-button"]) {
+      const r = (await tools.getByTestId(id).boundingBox())!;
+      expect(Math.round(r.height), `${id} is ${r.height}px tall: under the finger threshold`).toBeGreaterThanOrEqual(44);
+      expect(Math.round(r.width), `${id} is ${r.width}px wide: under the finger threshold`).toBeGreaterThanOrEqual(44);
+    }
   });
 
   /**
