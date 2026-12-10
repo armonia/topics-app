@@ -2702,7 +2702,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
   // `onTogglePin`, quindi senza quello il tasto destro non apriva NIENTE mentre
   // il «...» su touch mostrava lo stesso il «Close»: due porte con due
   // disponibilità diverse per lo stesso menu.
-  const hasMenu = !!onTogglePin || !!onCloseTerminal || (!!onOpenAsProject && !projectName);
+  const hasMenu = !!onTogglePin || !!onCloseTerminal || !!onArchiveClosed || (!!onOpenAsProject && !projectName);
   // v3 sidebar↔topbar sync: also check `close-tab:terminal:<id>` so that
   // closing the terminal pane via the topbar X shows the countdown in
   // the sidebar terminal row too.
@@ -2896,6 +2896,18 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
               >
                 <X size={14} className="text-app-text-tertiary" />
                 {tr('common.close')}
+              </button>
+            )}
+            {/* A closed row is archived by its circle, but under the right
+                click it only had «Fissa»: it looked impossible to close. */}
+            {onArchiveClosed && (
+              <button
+                role="menuitem"
+                onClick={() => { onArchiveClosed(); setCtxMenu(null); }}
+                className={POPOVER_ITEM}
+              >
+                <Archive size={14} className="text-app-text-tertiary" />
+                {tr('sidebar.archiveRow')}
               </button>
             )}
           </ContextMenuPortal>
@@ -3177,7 +3189,7 @@ function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, on
   // Desktop right-click menu — parity with the chat/terminal rows (which had one
   // while browser rows did not). Cursor-positioned, portaled via ContextMenuPortal.
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
-  const hasMenu = !!onTogglePin || !!onCloseBrowser;
+  const hasMenu = !!onTogglePin || !!onCloseBrowser || !!onArchiveClosed;
   // La riga più scoperta di tutte: qui dentro `isTouch` non esisteva proprio,
   // quindi da iPhone un browser aperto non si chiudeva più dalla sidebar (lo
   // slot della X è rivelato dall'hover, e su touch l'hover non c'è) e le sue due
@@ -3298,6 +3310,16 @@ function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, on
             >
               <X size={14} className="text-app-text-tertiary" />
               {tr('sidebar.closeBrowser')}
+            </button>
+          )}
+          {onArchiveClosed && (
+            <button
+              role="menuitem"
+              onClick={() => { onArchiveClosed(); setCtxMenu(null); }}
+              className={POPOVER_ITEM}
+            >
+              <Archive size={14} className="text-app-text-tertiary" />
+              {tr('sidebar.archiveRow')}
             </button>
           )}
         </ContextMenuPortal>
