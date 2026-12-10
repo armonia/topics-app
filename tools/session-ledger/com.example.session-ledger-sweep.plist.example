@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.example.session-ledger-sweep</string>
+  <!-- Replace the placeholders before loading:
+       __PYTHON__       absolute path of python3 (for example the output of `command -v python3`)
+       __LEDGER_PATH__  absolute path of tools/session-ledger/ledger.py
+       __HOME__         your home directory
+       Install: copy to ~/Library/LaunchAgents/<Label>.plist, then
+       mkdir -p __HOME__/.topics/session-ledger first (launchd does not create the log folder), then
+       launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/<Label>.plist -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>__PYTHON__</string>
+    <string>__LEDGER_PATH__</string>
+    <string>sweep</string>
+    <string>--days</string>
+    <string>3</string>
+  </array>
+  <!-- Every 30 minutes: a session dead on a quota limit or an API error becomes a resume card
+       on the board of its repo (or on the inbox board). About 3 s of scanning, no LLM. -->
+  <key>StartInterval</key>
+  <integer>1800</integer>
+  <key>RunAtLoad</key>
+  <false/>
+  <key>Nice</key>
+  <integer>5</integer>
+  <key>LowPriorityIO</key>
+  <true/>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin</string>
+    <key>HOME</key>
+    <string>__HOME__</string>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>__HOME__/.topics/session-ledger/sweep.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/.topics/session-ledger/sweep.err.log</string>
+</dict>
+</plist>
