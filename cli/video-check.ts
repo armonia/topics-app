@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import videoCheckSource from "./assets/video-check.py" with { type: "text" };
+import videoCheckSource from "./assets/video-check.py.txt" with { type: "text" };
 
 export const VIDEO_CHECK_USAGE = `usage: topics video-check VIDEO [--audio TRACK] [--beat-tol-ms 80] [--json]
        topics video-check --selftest

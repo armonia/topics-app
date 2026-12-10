@@ -1,4 +1,4 @@
-import uiAuditSource from "./assets/ui-audit.js" with { type: "text" };
+import uiAuditSource from "./assets/ui-audit.js.txt" with { type: "text" };
 
 export const UI_AUDIT_USAGE = `usage: topics ui-audit [--opts '{"scope":"body","tol":4,"minTap":44}']
 Prints a self-contained JavaScript snippet that measures the layout of the page it runs in
