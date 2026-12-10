@@ -27,7 +27,7 @@
  * E due cose che su iPhone contano più del resto:
  *
  *  · FEEDBACK VISIVO. `haptic()` è un no-op su iOS (niente Vibration API), quindi
- *    500ms di attesa sarebbero ciechi: `pressed` sale appena il timer parte e i
+ *    500ms di attesa sarebbero ciechi: `pressed` sale dopo LONG_PRESS_FEEDBACK_DELAY_MS di dito fermo e i
  *    chiamanti lo rendono visibile (`data-pressing`, vedi index.css).
  *  · IL TOCCO NON RISALE. A gesto avvenuto il `touchend` viene fermato: la
  *    sidebar mobile chiude su uno swipe di -60px agganciato al CONTENITORE
@@ -46,6 +46,14 @@ import { haptic } from './useMobile';
 export const LONG_PRESS_MS = 500;
 /** Quanto può scivolare il dito senza annullare il gesto. */
 export const LONG_PRESS_SLOP_PX = 10;
+/**
+ * How long a touch must stay put before the press feedback (`data-pressing`,
+ * scale .94) shows. Arming it on touchstart shrank every row a scroll started
+ * on: the finger lands, the row contracts, and only after 10px of travel does
+ * it spring back, so on iPhone the text blocks "narrowed for a moment" on each
+ * swipe. iOS itself delays its highlight the same way to tell a tap from a pan.
+ */
+export const LONG_PRESS_FEEDBACK_DELAY_MS = 150;
 
 export interface LongPressOptions {
   /** Off = nessun handler attivo (desktop: lì c'è il tasto destro). Default true. */
@@ -135,7 +143,11 @@ export function useLongPress(
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const originRef = useRef<{ x: number; y: number } | null>(null);
   const firedRef = useRef(false);
+  const feedbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [pressed, setPressed] = useState(false);
+  // Any scroll while armed is a pan, not a press: iOS may stop sending
+  // touchmove to the row once native scrolling takes the gesture.
+  const onScrollRef = useRef<() => void>(() => {});
 
   // Il callback vive in un ref: così i quattro handler restano stabili anche
   // quando il chiamante ricrea la closure a ogni render (il caso normale, visto
@@ -148,9 +160,16 @@ export function useLongPress(
       clearTimeout(timerRef.current);
       timerRef.current = null;
     }
+    if (feedbackRef.current) {
+      clearTimeout(feedbackRef.current);
+      feedbackRef.current = null;
+    }
+    window.removeEventListener('scroll', onScrollRef.current, true);
     originRef.current = null;
     setPressed(false);
   }, []);
+
+  useEffect(() => { onScrollRef.current = clear; }, [clear]);
 
   // Un timer armato non deve sopravvivere alla riga che lo ha armato: una tab
   // che si chiude mentre la tieni premuta aprirebbe il menu di un pane morto.
@@ -167,9 +186,14 @@ export function useLongPress(
     const y = touch.clientY;
     firedRef.current = false;
     originRef.current = { x, y };
-    setPressed(true);
+    window.addEventListener('scroll', onScrollRef.current, { capture: true, passive: true });
+    feedbackRef.current = setTimeout(() => {
+      feedbackRef.current = null;
+      setPressed(true);
+    }, Math.min(LONG_PRESS_FEEDBACK_DELAY_MS, ms));
     timerRef.current = setTimeout(() => {
       timerRef.current = null;
+      window.removeEventListener('scroll', onScrollRef.current, true);
       firedRef.current = true;
       setPressed(false);
       haptic('medium');
