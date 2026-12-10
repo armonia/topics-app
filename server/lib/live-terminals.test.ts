@@ -7,6 +7,7 @@ import {
   defaultRunner,
   parseForeground,
   parseLsofCwd,
+  parseTtysInUse,
   parseTerminalTabs,
   parseTmuxPanes,
   SendRefusedError,
@@ -53,6 +54,14 @@ describe("parseForeground", () => {
 
   it("una shell senza niente sopra è la shell", () => {
     expect(parseForeground(" 102 s007  102 -zsh").get("/dev/ttys007")?.command).toBe("zsh");
+  });
+});
+
+describe("parseTtysInUse", () => {
+  it("ogni tty con almeno un processo, anche senza capo in primo piano; ?? non è un tty", () => {
+    expect([...parseTtysInUse("  101 s004   300 login\n  400 ??     400 launchd\n  50 s012  50 -zsh\nspazzatura")]).toEqual([
+      "/dev/ttys004", "/dev/ttys012",
+    ]);
   });
 });
 
@@ -137,7 +146,11 @@ describe("createLiveTerminals", () => {
       new Error('Command failed: osascript -e tell application "Terminal"'),
       { killed: true, signal: "SIGTERM", code: null },
     );
-    const answers: Record<string, string | Error> = { osascript: "/dev/ttys004\tjcode 1\n/dev/ttys006\tjcode 2\n" };
+    const answers: Record<string, string | Error> = {
+      osascript: "/dev/ttys004\tjcode 1\n/dev/ttys006\tjcode 2\n",
+      // Both tabs keep their shell for the whole outage.
+      ps: "  40 s004  40 -zsh\n  60 s006  60 -zsh",
+    };
     const { run, calls } = fakeRunner(answers);
     let t = 1_000;
     const svc = createLiveTerminals({
@@ -173,6 +186,34 @@ describe("createLiveTerminals", () => {
     t += 61_000;
     expect(await ids()).toEqual(["terminal:ttys004"]);
     expect(svc.terminalAppRead().state).toBe("fresh");
+  });
+
+  it("Terminal.app vecchio: una tab chiusa durante il guasto sparisce subito, una ancora viva resta", async () => {
+    const kill = Object.assign(new Error("Command failed: osascript"), { killed: true, signal: "SIGTERM", code: null });
+    const answers: Record<string, string | Error> = {
+      osascript: "/dev/ttys004\tviva\n/dev/ttys006\tchiusa\n",
+      ps: "  40 s004  40 -zsh\n  60 s006  60 -zsh",
+    };
+    const { run } = fakeRunner(answers);
+    let t = 1_000;
+    const svc = createLiveTerminals({
+      topics: () => [], topicsScreen: async () => null, topicsSend: () => true,
+      run, now: () => t, ttlMs: 0, sources: { tmux: false, terminal: true }, log: () => {},
+    });
+    const ids = async () => (await svc.list({ force: true })).map((r) => r.id);
+    expect(await ids()).toEqual(["terminal:ttys004", "terminal:ttys006"]);
+
+    // osascript times out, and meanwhile the ttys006 tab is closed: its shell is gone from ps.
+    answers.osascript = kill;
+    answers.ps = "  40 s004  40 -zsh\n  900 ??  900 launchd";
+    t += 5_000;
+    expect(await ids()).toEqual(["terminal:ttys004"]);
+    expect(svc.terminalAppRead().state).toBe("stale");
+
+    // Without a ps reading nothing can be checked: the stale rows stay as they are.
+    answers.ps = new Error("ps failed");
+    t += 5_000;
+    expect(await ids()).toEqual(["terminal:ttys004", "terminal:ttys006"]);
   });
 
   it("Terminal.app che non si è mai letto: zero righe e stato «unread», non un elenco vuoto spacciato per vero", async () => {

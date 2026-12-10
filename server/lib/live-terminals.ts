@@ -178,6 +178,20 @@ export function parseForeground(psOut: string): Map<string, ForegroundProc> {
   return byTty;
 }
 
+/**
+ * Every tty that still has at least one process, from the same `ps` output.
+ * A closed Terminal.app tab takes its login and shell with it, so its tty
+ * drops out of here even when no foreground leader was ever listed.
+ */
+export function parseTtysInUse(psOut: string): Set<string> {
+  const ttys = new Set<string>();
+  for (const line of psOut.split("\n")) {
+    const m = line.trim().match(/^\d+\s+(\S+)\s/);
+    if (m && m[1] !== "??") ttys.add(`/dev/tty${m[1]}`);
+  }
+  return ttys;
+}
+
 /** `lsof -Fpn` → pid → cwd. */
 export function parseLsofCwd(out: string): Map<number, string> {
   const res = new Map<number, string>();
@@ -373,14 +387,21 @@ export function createLiveTerminals(deps: LiveTerminalsDeps): LiveTerminalsServi
     return terminalRows(tabs);
   }
 
-  /** Foreground program and folder, for sources that do not report them. */
-  async function enrich(rows: LiveTerminal[]): Promise<void> {
+  /**
+   * Foreground program and folder, for sources that do not report them.
+   * Returns the ttys that still have a process (`null` when `ps` was not read),
+   * so stale rows can be checked against the same reading.
+   */
+  async function enrich(rows: LiveTerminal[]): Promise<Set<string> | null> {
     const ttys = rows.filter((r) => r.tty);
-    if (!ttys.length) return;
+    if (!ttys.length) return null;
     let fg: Map<string, ForegroundProc>;
+    let inUse: Set<string>;
     try {
-      fg = parseForeground(await run("ps", ["-A", "-o", "pid=,tt=,tpgid=,comm="]));
-    } catch { return; }
+      const psOut = await run("ps", ["-A", "-o", "pid=,tt=,tpgid=,comm="]);
+      fg = parseForeground(psOut);
+      inUse = parseTtysInUse(psOut);
+    } catch { return null; }
     const pids: number[] = [];
     for (const r of ttys) {
       const p = fg.get(r.tty!);
@@ -390,7 +411,7 @@ export function createLiveTerminals(deps: LiveTerminalsDeps): LiveTerminalsServi
       r.command = p.command;
       if (!r.cwd) pids.push(p.pid);
     }
-    if (!pids.length) return;
+    if (!pids.length) return inUse;
     try {
       const cwds = parseLsofCwd(await run(LSOF, ["-a", "-d", "cwd", "-Fpn", "-p", pids.join(",")]));
       for (const r of ttys) {
@@ -398,15 +419,22 @@ export function createLiveTerminals(deps: LiveTerminalsDeps): LiveTerminalsServi
         if (p && !r.cwd) r.cwd = cwds.get(p.pid) ?? null;
       }
     } catch { /* without a folder the row is still useful */ }
+    return inUse;
   }
 
   async function scan(): Promise<LiveTerminal[]> {
     const [tmux, terminal] = await Promise.all([scanTmux(), scanTerminal()]);
-    const external = [...tmux, ...terminal];
+    let external = [...tmux, ...terminal];
     // A Topics PTY has a tty too: when tmux runs inside, the tmux pane
     // and the Topics session are two doors onto the same thing, and both
     // should show. Terminal tabs can never be Topics ones.
-    await enrich(external);
+    const ttysInUse = await enrich(external);
+    // Stale Terminal.app rows are a memory, not a reading: a tab closed during
+    // the outage has no process left on its tty and goes now, not after 5 minutes.
+    // Without a `ps` reading nothing can be checked, and the rows stay.
+    if (terminalRead.state === "stale" && ttysInUse) {
+      external = external.filter((r) => r.source !== "terminal" || (r.tty !== null && ttysInUse.has(r.tty)));
+    }
     let topics: LiveTerminal[] = [];
     try { topics = deps.topics(); } catch (err) { log("roster Topics illeggibile", err); }
     return [...topics, ...external];
