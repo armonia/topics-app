@@ -10,7 +10,7 @@
  * existed: the command runs, the result is not an error, and the second
  * request the model receives is byte-identical to the one an allowing hook
  * produces.
- * @covers HOOKS-02
+ * @covers HOOKS-02, HOOKS-06
  */
 import { describe, expect, test, beforeAll, afterAll, beforeEach } from "bun:test";
 import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "fs";
@@ -174,5 +174,22 @@ describe("the pre-tool hook in the native loop", () => {
     await turn(control, { run: async () => ({ ok: true }) });
     expect(existsSync(join(ws, MARKER))).toBe(true);
     expect(control.bodies[1]).toBe(reg.bodies[1]);
+  });
+
+  test("post-tool and session-start context reaches the model, and neither can veto (HOOKS-06)", async () => {
+    const reg = fresh();
+    const hooks: LifecycleHookRunner = {
+      declares: (event) => event === "session-start",
+      run: async (event) =>
+        event === "post-tool" ? { ok: true, additionalContext: "note-after-tool" }
+        : event === "session-start" ? { ok: true, additionalContext: "note-at-start" }
+        : { ok: true },
+    };
+    scriptFetch([bashRound(), lastRound], reg);
+    await turn(reg, hooks);
+
+    expect(existsSync(join(ws, MARKER))).toBe(true);
+    expect(reg.bodies[0]).toContain("note-at-start");
+    expect(reg.bodies[1]).toContain("note-after-tool");
   });
 });

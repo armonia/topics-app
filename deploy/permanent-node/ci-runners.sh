@@ -238,9 +238,11 @@ for i in 0 $(seq 1 "$N") $(seq 1 "$N_LIGHT" | sed 's/^/l/'); do
     chown -R "$u:ci" "/srv/runner-$i"
     case "$i" in
       # permanent-release: the light jobs of a release PR (scripts/light-placement.sh, 09/12).
+      # Every heavy runner carries it, not only 0: on 10/12 five release PRs queued ~45 min
+      # behind node-0 alone while runners 1-4 sat idle (unit, gates and check run one at a time).
       0) l=permanent-prep,permanent-release ;;
       l*) l=permanent-light ;;
-      *) l=permanent ;;
+      *) l=permanent,permanent-release ;;
     esac
     # The token goes through the environment (ACTIONS_RUNNER_INPUT_TOKEN), not argv:
     # /proc/<pid>/environ is readable only by that user, a command line by everybody.

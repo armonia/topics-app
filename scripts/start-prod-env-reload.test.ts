@@ -33,7 +33,7 @@ const lineOf = (needle: string, from = 0): number => {
 describe("start-prod.sh rilegge ~/.topics-server-env a ogni avvio del server", () => {
   it("il source sta dentro il loop di supervisione, prima dello spawn", () => {
     const loop = lineOf('while [ "$SHUTTING_DOWN" != 1 ]');
-    const spawn = lineOf('"$BUN" run "$APP_DIR/server.ts"', loop);
+    const spawn = lineOf('"$BUN" run "$RUN_DIR/server.ts"', loop);
     const sourced = SCRIPT.findIndex((l, n) => n > loop && n < spawn && l.includes('source "$HOME/.topics-server-env"'));
     expect(sourced, "il file di configurazione non viene riletto prima di far ripartire il server").toBeGreaterThan(loop);
     expect(sourced).toBeLessThan(spawn);
@@ -41,7 +41,7 @@ describe("start-prod.sh rilegge ~/.topics-server-env a ogni avvio del server", (
 
   it("un file illeggibile non ferma il riavvio: si tiene l'ambiente di prima", () => {
     const loop = lineOf('while [ "$SHUTTING_DOWN" != 1 ]');
-    const spawn = lineOf('"$BUN" run "$APP_DIR/server.ts"', loop);
+    const spawn = lineOf('"$BUN" run "$RUN_DIR/server.ts"', loop);
     const sourced = SCRIPT.findIndex((l, n) => n > loop && n < spawn && l.includes('source "$HOME/.topics-server-env"'));
     expect(SCRIPT[sourced]).toContain("||");
   });
