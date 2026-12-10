@@ -94,6 +94,13 @@ const pongSchema = z.object({
   type: z.literal('pong'),
 });
 
+// Sent to every socket as the graceful shutdown begins (a deploy or a
+// restart): the client can then say «the server is restarting» for the outage
+// that follows, instead of a generic «reconnecting».
+const serverRestartingSchema = z.object({
+  type: z.literal('server:restarting'),
+});
+
 // ---- Dashboard ---------------------------------------------------------------
 
 const dashboardUpdatedSchema = z.object({
@@ -1499,6 +1506,7 @@ const OUTBOUND_SCHEMAS = {
   // Connection lifecycle
   'connected': connectedSchema,
   'pong': pongSchema,
+  'server:restarting': serverRestartingSchema,
   // Notification
   'dashboard:updated': dashboardUpdatedSchema,
   // Turn ledger
@@ -1692,6 +1700,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'open-project': 'global',
   'pane:focus-suggest': 'global',
   'pong': 'global',
+  'server:restarting': 'global',
   'presence:windows': 'global',
   'project:archived': 'project',
   'project:deleted': 'project',
