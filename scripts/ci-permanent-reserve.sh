@@ -224,6 +224,9 @@ reserve() {
   for id in $ids; do
     if [ "$(bookings_of "$all" "$id" | xargs)" = "$mine" ]; then
       kept=$((kept + 1))
+      # Second read after SETTLE_S: a restore_release that read before our booking and
+      # wrote after the first read (or a DELETE that failed) is caught here.
+      hold_release "$all" "$id"
     else
       unbook "$id" "$mine"
     fi
