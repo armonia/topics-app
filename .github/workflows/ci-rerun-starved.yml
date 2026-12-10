@@ -18,18 +18,22 @@ permissions:
   actions: write
   checks: read
 
-# Every CI completion lands here, and a burst of superseded runs on one branch would
-# take a hosted slot each (the Free plan's cap is 20, see ci-release-runners.yml).
-# Only the latest run of a branch can be re-run anyway (the script checks it), so a
-# newer request on the same branch replaces the older one.
+# Every CI completion lands here, and a burst of superseded runs on one pull request
+# branch would take a hosted slot each (the Free plan's cap is 20, see
+# ci-release-runners.yml). Only the latest run of a branch is re-run anyway (the script
+# checks it), so on a pull request branch a newer request replaces the older one. On a
+# push (main) runs never cancel each other, so neither do these: one group per run.
 concurrency:
-  group: ci-rerun-starved-${{ github.event.workflow_run.head_branch }}
+  group: ci-rerun-starved-${{ github.event.workflow_run.event == 'push' && github.event.workflow_run.id || github.event.workflow_run.head_branch }}
   cancel-in-progress: true
 
 jobs:
   rerun:
     # Cheap filter from the event: only reds, only runs of this repository (a fork's
-    # run is never re-run with this token), and at most two automatic re-runs.
+    # run is never re-run with this token), and a cap on the attempts. In practice the
+    # cap is one re-run: a re-run started with github.token most likely fires no new
+    # workflow_run (GitHub's rule for events caused by that token). One is enough:
+    # 16 starved of 245 means about 0.4 % for two in a row.
     if: >-
       github.event.workflow_run.conclusion != 'success' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&

@@ -30,8 +30,9 @@ main() {
   if [ "$conclusion" = "success" ]; then echo "run $run_id green: nothing to do"; return 0; fi
   if [ "$attempt" -ge "$max_attempt" ]; then echo "run $run_id at attempt $attempt: no more re-runs"; return 0; fi
 
-  # A newer run on the same branch already judges the code. Re-running the old one would
-  # also cancel the new one (same concurrency group, cancel-in-progress on pull requests).
+  # A newer run on the same branch already judges the code. On a pull request re-running
+  # the old one would also cancel the new one (same concurrency group, cancel-in-progress);
+  # on main the newer commit contains this one, and main judges only its tip.
   latest=$(gh_api "actions/workflows/ci.yml/runs?branch=$branch&event=$event&per_page=1" | jq -r '.workflow_runs[0].id')
   if [ "$latest" != "$run_id" ]; then echo "run $run_id superseded by $latest: no re-run"; return 0; fi
 
