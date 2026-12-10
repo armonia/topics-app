@@ -1801,6 +1801,38 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
     }
   }
 
+  /** Minutes a closed delivery may sit in progress before the sweep concludes it (a landing in memory never takes this long). */
+  const STRANDED_DELIVERY_GRACE_MS = 5 * 60_000;
+  /** Checks still running get a longer wait: they usually finish, and a hung one must not hold the card forever. */
+  const STRANDED_RUNNING_CHECKS_GRACE_MS = 30 * 60_000;
+  function strandedLongEnough(task: Task): boolean {
+    const grace = task.checksState === "running" ? STRANDED_RUNNING_CHECKS_GRACE_MS : STRANDED_DELIVERY_GRACE_MS;
+    const raw = task.updatedAt ?? "";
+    const at = Date.parse(raw.includes("T") ? raw : `${raw.replace(" ", "T")}Z`);
+    return Number.isNaN(at) || Date.now() - at >= grace;
+  }
+
+  /** Ends a node delivery that was recorded but never concluded: red checks back to the agent, otherwise review. */
+  function concludeStranded(task: Task): void {
+    const taskId = task.id;
+    const bounced = svc.get(taskId)?.comments.filter((c) => c.author === "system" && c.content.startsWith(NODE_PRE_REVIEW_RED_NOTE)).length ?? 0;
+    try {
+      if (task.checksState === "fail" && bounced < MAX_AUTO_BOUNCES) {
+        releaseAndEmit({ taskId, requeue: true, rollbackAttempt: true });
+        svc.addComment({ taskId, author: "system", content: `${NODE_PRE_REVIEW_RED_NOTE} (${bounced + 1} di ${MAX_AUTO_BOUNCES}).\n\nI check della consegna sono rossi: guarda il loro esito sulla card, sistema nel tuo ramo e riconsegna.` });
+        return;
+      }
+      const delivered = svc.deliverToReviewBySystem({
+        taskId,
+        reason: "La consegna del nodo era rimasta in lavorazione senza essere conclusa: la porto in review.",
+        quietReason: true,
+        deliveredTip: task.deliveryCommit ?? null,
+      });
+      emit(delivered);
+      fireNodeDeliverHook(delivered, task.machineId!, task.deliveryCommit, []);
+    } catch (err) { log(`nodo: consegna ferma di ${taskId} non conclusa`, err); }
+  }
+
   /**
    * A card that names a NODE is never RESUMED here (the recovery in `reconcile`
    * ends in `resume`, which opens a local topic and a local turn: for a remote
@@ -1849,6 +1881,11 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
       // by the landing, cut while it was being measured before review: the run exists and finished,
       // so it is not a launch cut short. Requeueing would redo the whole run: go on to review as an
       // unmeasured delivery, the same way a measure past its ceiling does.
+      // A delivery the node closed (chip `delivered`) that nobody concluded and that this card's tip
+      // does not tell from the previous round's (or carries none): the branch above cannot see it, and
+      // nothing else ever moved it, so it sat in progress with no run for days. A red check goes back to
+      // the agent with the reason on the thread, anything else reaches review.
+      if (task.dispatchState === "delivered" && strandedLongEnough(task)) { concludeStranded(task); return true; }
       if (task.deliveryCommit && task.deliveryCommit !== (task.priorCommit ?? null)) {
         try {
           emit(svc.deliverToReviewBySystem({
