@@ -314,3 +314,115 @@ async fn each_question_in_the_main_channel_gets_its_own_thread_on_it_and_tags_th
     assert_eq!(s.iter().map(|(_, th, _)| th.clone()).collect::<Vec<_>>(), vec![Some("t1".to_string()), Some("t2".to_string())], "{s:?}");
     assert!(s.iter().all(|(_, _, text)| text.starts_with("<@921>")), "the thread does not notify: the owner is tagged {s:?}");
 }
+
+/// 09/12, a busy channel: five short messages in the main channel on one discourse opened four extra threads. The work of the
+/// discourse has a thread (and a job still running in it): every follow-up is answered there, tagged, with one pointer line
+/// in the channel, and no thread is opened.
+#[tokio::test]
+async fn follow_ups_in_the_main_channel_continue_the_existing_thread_with_a_pointer() {
+    let (db, d, ob, now) = setup_at(1_000_000);
+    let owner_turn = |msg: &str, text: &str| {
+        let c = db.lock().unwrap();
+        let meta = format!(r#"{{"owner":true,"sender_id":"921","msg_id":"{msg}"}}"#);
+        c.execute("INSERT INTO turns (key, channel, chat, chat_type, text, status, created, meta) VALUES ('discord:100:', 'discord', '100', 'group', ?1, 'pending', 1000000, ?2)", (text, meta)).unwrap();
+        c.last_insert_rowid()
+    };
+    let t0 = owner_turn("500", "Prepara l'ultima slide AboutPharma e la mail");
+    ob.enqueue(msg("100", None, "Slide AboutPharma: ci lavoro", &format!("turno:{t0}")));
+    ob.tick().await;
+    assert_eq!(d.opened.lock().unwrap().len(), 1);
+    db.lock()
+        .unwrap()
+        .execute(
+            "INSERT INTO bg_jobs (turn_id, key, channel, chat, thread, chat_type, kind, ref, label, meta, started) VALUES (?1, 'k', 'discord', '100', 't1', 'group', 'agent', 'a1', 'slide', '{\"sender_id\":\"921\"}', 1000000)",
+            [t0],
+        )
+        .unwrap();
+    for (i, said) in ["Aggiorni?", "Hai fatto due thread forse o tutto ok?", "ma dovresti aver già inviato mail, forse hai thread inutili", "attento è già partita", "ma io la vedo già partita e vedo 5 thread qua"].iter().enumerate() {
+        now.fetch_add(60_000, Ordering::SeqCst);
+        let t = owner_turn(&format!("60{i}"), said);
+        ob.enqueue(msg("100", None, &format!("Risposta {i}: sì, è partita"), &format!("turno:{t}")));
+        ob.tick().await;
+    }
+    assert_eq!(d.opened.lock().unwrap().len(), 1, "no new thread: {:?}", d.opened.lock().unwrap());
+    let s = d.sent.lock().unwrap();
+    let in_thread: Vec<_> = s.iter().filter(|(_, th, _)| th.as_deref() == Some("t1")).collect();
+    assert_eq!(in_thread.len(), 6, "{s:?}");
+    assert!(in_thread.iter().skip(1).all(|(_, _, text)| text.starts_with("<@921>")), "{s:?}");
+    let pointers: Vec<_> = s.iter().filter(|(_, th, text)| th.is_none() && text.starts_with("↪️")).collect();
+    assert_eq!(pointers.len(), 5, "{s:?}");
+    assert!(pointers.iter().all(|(_, _, text)| text.contains("Slide AboutPharma")), "{s:?}");
+}
+
+/// Without a job, a short message written soon after the last answer still continues it; a long unrelated question is a new discourse.
+#[tokio::test]
+async fn a_short_follow_up_continues_but_a_new_question_opens_its_own_thread() {
+    let (db, d, ob, now) = setup_at(1_000_000);
+    let owner_turn = |msg: &str, text: &str| {
+        let c = db.lock().unwrap();
+        let meta = format!(r#"{{"owner":true,"sender_id":"921","msg_id":"{msg}"}}"#);
+        c.execute("INSERT INTO turns (key, channel, chat, chat_type, text, status, created, meta) VALUES ('discord:100:', 'discord', '100', 'group', ?1, 'pending', 1000000, ?2)", (text, meta)).unwrap();
+        c.last_insert_rowid()
+    };
+    let t1 = owner_turn("501", "Prepara la fattura di dicembre");
+    ob.enqueue(msg("100", None, "Fattura di dicembre pronta", &format!("turno:{t1}")));
+    ob.tick().await;
+    now.fetch_add(60_000, Ordering::SeqCst);
+    let t2 = owner_turn("502", "Aggiorni?");
+    ob.enqueue(msg("100", None, "Quasi finita", &format!("turno:{t2}")));
+    ob.tick().await;
+    assert_eq!(d.opened.lock().unwrap().len(), 1);
+    now.fetch_add(60_000, Ordering::SeqCst);
+    let t3 = owner_turn("503", "Altra cosa: puoi controllare i backup del server di produzione stanotte e dirmi se sono completi?");
+    ob.enqueue(msg("100", None, "Backup: controllo", &format!("turno:{t3}")));
+    ob.tick().await;
+    assert_eq!(d.opened.lock().unwrap().len(), 2, "the new question opens its own thread");
+}
+
+/// A progress line of a job registered without a thread follows the thread its turn answers in, not the main channel.
+#[tokio::test]
+async fn a_job_progress_line_follows_the_thread_of_its_turn() {
+    let (db, d, ob) = setup();
+    let t = turn(&db, "100", "group", Some("t9"));
+    db.lock()
+        .unwrap()
+        .execute("INSERT INTO bg_jobs (id, turn_id, key, channel, chat, chat_type, kind, ref, label, meta, started) VALUES (7, ?1, 'k', 'discord', '100', 'group', 'agent', 'a1', 'slide', '{}', 0)", [t])
+        .unwrap();
+    ob.enqueue(msg("100", None, "⏳ slide: partito, ti scrivo a 15 minuti", "bg:7:start"));
+    ob.tick().await;
+    assert_eq!(d.sent.lock().unwrap()[0].1.as_deref(), Some("t9"));
+}
+
+/// 09/12: a card born from the chat of another card (its mother) has no thread of its own: it writes in the mother's thread.
+#[tokio::test]
+async fn a_daughter_card_writes_in_the_thread_of_its_mother() {
+    let (db, d, ob) = setup();
+    ob.enqueue(msg("100", Some(&jarvis_channels::threads::marker("Pagina standard", Some("5025b82c"))), "Pagina standard: parto", "manda:"));
+    ob.tick().await;
+    assert_eq!(d.opened.lock().unwrap().len(), 1);
+    db.lock().unwrap().execute("INSERT INTO card_parents (card, parent) VALUES ('b9326243', '5025b82c')", []).unwrap();
+    ob.enqueue(msg("100", Some(&jarvis_channels::threads::marker("Forme Schede", Some("b9326243"))), "Forme Schede: parto", "manda:"));
+    ob.tick().await;
+    assert_eq!(d.opened.lock().unwrap().len(), 1, "no new thread: {:?}", d.opened.lock().unwrap());
+    let s = d.sent.lock().unwrap();
+    assert_eq!(s.iter().map(|(_, th, _)| th.as_deref()).collect::<Vec<_>>(), vec![Some("t1"), Some("t1")], "{s:?}");
+}
+
+/// 09/12, #manutenzioni: a job launched from a thread closed as a duplicate kept writing there. Closing as a duplicate
+/// moves the job to the kept thread, and stops one that does what a job of the kept thread already does.
+#[test]
+fn closing_a_duplicate_moves_its_jobs_and_stops_the_twin_ones() {
+    let db = store::open(":memory:").unwrap();
+    let ins = "INSERT INTO bg_jobs (turn_id, key, channel, chat, thread, chat_type, topic_id, kind, ref, label, meta, started, state) VALUES (1, 'k', 'discord', 'c', ?1, 'group', 'T', 'command', ?2, ?3, '{}', 1, ?4)";
+    {
+        let c = db.lock().unwrap();
+        c.execute(ins, ("dup", "a", "move the prefix", "running")).unwrap();
+        c.execute(ins, ("dup", "b", "twin work", "running")).unwrap();
+        c.execute(ins, ("kept", "c", "twin work", "done")).unwrap();
+    }
+    assert_eq!(jarvis_channels::threads::merge_duplicate(&db, "dup", "kept"), (1, 1));
+    let c = db.lock().unwrap();
+    let row = |r: &str| c.query_row("SELECT thread, state FROM bg_jobs WHERE ref = ?1", [r], |x| Ok((x.get::<_, String>(0)?, x.get::<_, String>(1)?))).unwrap();
+    assert_eq!(row("a"), ("kept".into(), "running".into()));
+    assert_eq!(row("b"), ("kept".into(), "cancelled".into()));
+}
