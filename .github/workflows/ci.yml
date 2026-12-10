@@ -399,6 +399,8 @@ jobs:
           # Read so the job waits for a reason: what the shards and the gates ended with goes in the log.
           UNIT_RESULT: ${{ needs.unit-shard.result }}
           GATES_RESULT: ${{ needs.gates.result }}
+          QUARANTINE_GIT_NAME: ${{ github.actor }}
+          QUARANTINE_GIT_EMAIL: ${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com
         run: |
           echo "unit-shard: $UNIT_RESULT, gates: $GATES_RESULT"
           scripts/ci-quarantine-commit.sh quarantine-events "${{ github.sha }}" "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
