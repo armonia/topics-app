@@ -3,6 +3,7 @@
 #
 #   ci-permanent-reserve.sh reserve <pool label> <how many> <run label>   prints how many it got
 #   ci-permanent-reserve.sh release <run label>
+#   ci-permanent-reserve.sh release-run <run id> <attempt>   pn-<run>-<attempt>, its -prep and the PC's idle pc-<run>-*
 #
 # The runners there are persistent and shared by every run. A run takes a runner by
 # adding its own label to it (`pn-<run>-<attempt>`), and its shards target that label
@@ -138,8 +139,15 @@ heal_orphans() {  # <runners json>
   return 0
 }
 
-unbook() {  # every path that drops a pn- label (release, stale sweep, quarantine) comes here
+unbook() {  # <runner id> <label> [runners json]: every path that drops a pn- label comes here
   gh_api DELETE "/actions/runners/$1/labels/$2" >/dev/null 2>&1 || true
+  # With a snapshot, a runner without the RELEASE_HELD marker has nothing to restore: skip the
+  # extra read of the runners (one per label otherwise, on the shared quota). A marker added
+  # after the snapshot belongs to a newer booking, whose own release restores it.
+  if [ -n "${3:-}" ] && ! jq -e --argjson id "$1" --arg h "$RELEASE_HELD" \
+      '.runners[] | select(.id == $id) | any(.labels[]; .name == $h)' <<<"$3" >/dev/null 2>&1; then
+    return 0
+  fi
   [[ $2 == "$PREFIX"* ]] && restore_release "$1"
   return 0
 }
@@ -165,7 +173,7 @@ drop_stale() {  # bookings of runs that are over
         echo "::warning::runner $id removed from the $PREP_POOL pool for ${QUARANTINE_S}s: prep of run $run queued over ${PREP_STUCK_S}s on it; run $run cancelled and rerun" >&2
         restart_run "$run"
       elif [ "$(gh_api GET "/actions/runs/$run" | jq -r '.status // empty' 2>/dev/null)" = completed ] || run_done_with "$run" "$lab"; then
-        unbook "$id" "$lab"
+        unbook "$id" "$lab" "$all"
       fi
     done
 }
@@ -291,10 +299,36 @@ release() {
     while read -r id; do unbook "$id" "$mine"; done
 }
 
+# Everything a finished run held, from ONE read of the runners (10/12: it was three GETs per run,
+# ~80-160 calls/h on the shared quota): its permanent-node bookings, its prep booking, and the
+# PC's runners named pc-<run>-* that took no shard (removed), plus what finished runs evicted from
+# the release queue left behind (#2927). An API hiccup is left to the sweeper.
+release_run() {  # <run id> <attempt>
+  local lab="$PREFIX$1-$2" all id l
+  all=$(runners) || { echo "::warning::runners not read: the sweeper releases run $1" >&2; return 0; }
+  jq -r --arg a "$lab" --arg b "$lab-prep" '.runners[] | .id as $id | .labels[].name | select(. == $a or . == $b) | "\($id) \(.)"' <<<"$all" |
+    while read -r id l; do unbook "$id" "$l" "$all"; done
+  # Bookings of runs whose own release was evicted by the concurrency queue (#2927), from the
+  # same read, without this run's labels just dropped.
+  drop_stale "$(jq --arg a "$lab" --arg b "$lab-prep" '.runners[].labels |= map(select(.name != $a and .name != $b))' <<<"$all")"
+  # The PC's idle runners of this run and of any other finished run (#2927): one GET per other run.
+  local run st
+  jq -r '.runners[] | select((.name | test("^pc-[0-9]+-")) and (.busy | not)) | "\(.name | split("-")[1]) \(.id)"' <<<"$all" | sort -n |
+    while read -r run id; do
+      if [ "$run" = "$1" ]; then st=completed
+      elif [ "$run" != "${seen:-}" ]; then st=$(gh_api GET "/actions/runs/$run" 2>/dev/null | jq -r '.status // empty' 2>/dev/null); fi
+      seen=$run
+      [ "$st" = completed ] || continue
+      gh_api DELETE "/actions/runners/$id" >/dev/null 2>&1 && echo "removed runner $id"
+    done
+  return 0
+}
+
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   case "${1:-}" in
     reserve) reserve "${2:?pool}" "${3:?how many}" "${4:?run label}" ;;
     release) release "${2:?run label}" ;;
+    release-run) release_run "${2:?run id}" "${3:?attempt}" ;;
     *) echo "uso: $0 reserve <pool> <n> <run label> | release <run label>" >&2; exit 2 ;;
   esac
 fi
