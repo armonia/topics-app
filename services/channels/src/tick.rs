@@ -322,7 +322,7 @@ pub fn observe(probe: &dyn Probe, jobs: &[Job]) -> Observed {
                     None => Seen::Gone,
                     Some(l) => {
                         // il 13/11 un agente nato senza nome è uscito come «il lavoro lanciato» in tutti i ⏳ di due ore
-                        if j.label == GENERIC_LABEL && l.label != GENERIC_LABEL {
+                        if is_weak_label(&j.label) && !is_weak_label(&l.label) {
                             o.labels.insert(j.id, l.label.clone());
                         }
                         l.end.clone().map_or(Seen::Running, Seen::Done)
@@ -333,6 +333,11 @@ pub fn observe(probe: &dyn Probe, jobs: &[Job]) -> Observed {
         }
     }
     o
+}
+
+/// A label that says nothing about the work: the generic one, or one with no letter in it (a list marker like «12)»).
+pub(crate) fn is_weak_label(label: &str) -> bool {
+    label == GENERIC_LABEL || !label.chars().any(char::is_alphabetic)
 }
 
 /// A che punto è l'assenza di un comando o di un agente dall'elenco di Topics.
@@ -1845,5 +1850,51 @@ impl TurnQueue {
             format!("❌ Un lavoro che avevi chiesto è {what}.")
         };
         self.outbox.enqueue(Message { channel: &channel, chat: &chat, thread: thread.as_deref(), text: &text, origin: &format!("bg:{}:guasto", j.id), media: None });
+    }
+}
+
+#[cfg(test)]
+mod weak_label_tests {
+    use super::{is_weak_label, observe, Job, Meta, GENERIC_LABEL};
+    use crate::launch::Probe;
+    use serde_json::{json, Value};
+
+    struct LateName;
+    impl Probe for LateName {
+        fn topic_for(&self, _conv: &str) -> Option<String> {
+            None
+        }
+        fn scripts(&self) -> Result<Value, String> {
+            Ok(json!([]))
+        }
+        fn live_work(&self, _topic: &str) -> Result<Value, String> {
+            Ok(json!({ "rows": [{ "kind": "agent", "id": "sub-1", "name": "Editorial changes for the forum", "state": "running", "startedAt": 1_000 }] }))
+        }
+    }
+
+    fn agent_job(label: &str) -> Job {
+        Job {
+            id: 7, turn_id: 1, key: "k".into(), channel: "discord".into(), chat: "c".into(), thread: None, chat_type: "group".into(),
+            topic_id: "t1".into(), kind: "agent".into(), reference: "sub-1".into(), label: label.into(), eta_min: None, meta: Meta::default(),
+            wakes: true, started: 1_000, state: "running".into(), exit_code: None, notified: 0, ended: None, registered: None, pid: None,
+            root: 7, attempt: 1, wake_msg: None,
+        }
+    }
+
+    #[test]
+    fn observe_renames_a_job_registered_without_a_name_once_the_subagent_has_one() {
+        let o = observe(&LateName, &[agent_job(GENERIC_LABEL)]);
+        assert_eq!(o.labels.get(&7).map(String::as_str), Some("Editorial changes for the forum"));
+        let o = observe(&LateName, &[agent_job("12)")]);
+        assert_eq!(o.labels.get(&7).map(String::as_str), Some("Editorial changes for the forum"));
+        let o = observe(&LateName, &[agent_job("Already named")]);
+        assert!(o.labels.is_empty());
+    }
+
+    #[test]
+    fn generic_and_letterless_labels_are_replaced_by_a_real_name() {
+        assert!(is_weak_label("il lavoro lanciato"));
+        assert!(is_weak_label("12)"));
+        assert!(!is_weak_label("Editorial changes for the forum"));
     }
 }
