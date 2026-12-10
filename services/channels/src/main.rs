@@ -133,7 +133,8 @@ async fn main() {
         // il sorvegliante di un giro staccato (turno nel muro, cron a comando): sopravvive ai riavvii del servizio
         Some("detach-run") if args.len() == 2 => std::process::exit(jarvis_channels::detach_run::supervise(Path::new(&args[1]))),
         // La chiusura esplicita spegne il pallino e archivia il thread in una sola richiesta.
-        Some("thread") if args.len() == 3 && args[1] == "chiudi" => {
+        Some("thread") if args.len() >= 3 && args[1] == "chiudi" => {
+            let kept = args.iter().position(|a| a == "--doppione-di").and_then(|i| args.get(i + 1)).cloned();
             let home = home();
             let cfg = load_config(&home);
             let Some((account, discord)) = cfg.channels.discord.iter().find(|(_, d)| d.status_dots.enabled) else {
@@ -143,7 +144,13 @@ async fn main() {
             let mut dots = discord.status_dots.clone();
             dots.accounts = cfg.channels.discord.len();
             match jarvis_channels::status_dots::close(&db(&home), &dots, &secret(&discord.token), account, &home, &args[2]) {
-                Ok(()) => println!("thread chiuso: {}", args[2]),
+                Ok(()) => {
+                    println!("thread chiuso: {}", args[2]);
+                    if let Some(kept) = kept {
+                        let (moved, stopped) = jarvis_channels::threads::merge_duplicate(&db(&home), &args[2], &kept);
+                        println!("lavori spostati su {kept}: {moved}, fermati perché doppi: {stopped}");
+                    }
+                }
                 Err(e) => { eprintln!("thread non chiuso: {e}"); std::process::exit(1); }
             }
         }
@@ -503,6 +510,10 @@ fn send_to(home: &Path, channel: &str, chat: &str, rest: &[String]) {
         [flag, t, words @ ..] if flag == "--thread" => (Some(t.as_str()), words),
         words => (None, words),
     };
+    // a card born from the chat of another card writes in the thread of its mother: learn the kinship before queueing
+    if let (Some(c), None) = (card.as_deref(), thread) {
+        let _ = jarvis_channels::threads::note_mother(&db(home), &jarvis_channels::engine::topics_base(home), &jarvis_channels::launch::topics_token(), c);
+    }
     let marker = (thread.is_none() && (title.is_some() || card.is_some())).then(|| jarvis_channels::threads::marker(title.as_deref().unwrap_or(""), card.as_deref()));
     let thread = marker.as_deref().or(thread);
     // con un file la didascalia va negli argomenti: stdin non si aspetta
