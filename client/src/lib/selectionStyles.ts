@@ -909,10 +909,9 @@ export const ROW_CHEVRON_SLOT = `${ROW_CHEVRON_SLOT_BARE} ${ROW_LEAD_TIGHTEN}`;
  *
  * 28px sopra i 768px: quanto una tab della barra (`h-7`) e quanto la riga alta
  * 34 può contenere senza che l'`overflow-hidden` della card lo tagli. 36px
- * sotto, dentro la riga da 44 — non i 44 pieni delle linee guida iOS, ma
- * `tap-expand-y` porta l'AREA a 44 in altezza senza rubare larghezza ai vicini
- * (vedi index.css). Il glifo dentro resta piccolo: cresce il bersaglio, non il
- * disegno.
+ * sotto senza dito; col dito, sotto i 768px, i 44 pieni delle linee guida iOS
+ * (10/12: il box misurato, non solo l'area di `tap-expand-y`, è il bersaglio). Il glifo dentro resta piccolo: cresce il bersaglio, non
+ * il disegno.
  *
  * VALE ANCHE NELLA BARRA DELLE TAB, e le due misure sono le stesse della tab
  * perché ora seguono lo STESSO breakpoint. C'è stato un giro in cui il comando
@@ -928,7 +927,7 @@ export const ROW_CHEVRON_SLOT = `${ROW_CHEVRON_SLOT_BARE} ${ROW_LEAD_TIGHTEN}`;
  * quante colonne → larghezza»). `isTouch` resta dove serve davvero: long-press,
  * drag nativo, comandi che l'hover nasconderebbe.
  */
-export const ROW_ACTION_BOX = 'w-9 h-9 md:w-7 md:h-7';
+export const ROW_ACTION_BOX = 'w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11';
 
 /**
  * QUANTO IL COMANDO STA LONTANO DAL BORDO DELLA RIGA — ed è {@link ROW_INSET},
