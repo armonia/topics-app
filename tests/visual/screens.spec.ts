@@ -90,10 +90,10 @@ async function shoot(page: Page, view: string) {
   await expect(page.getByText(/^Carico\b/)).toHaveCount(0);
   await expectSoundLayout(page, view, { touch: isPhone(), shape: isPhone() ? IPHONE : undefined });
   // The live memory reading of the machine is the one number no fixture fixes.
-  // What no fixture fixes: the machine's live memory, the connection dot that
+  // What no fixture fixes: the machine's live memory and CPU, the connection dot that
   // follows the socket, this install's random id.
   await expect(page).toHaveScreenshot(`${view}.png`, {
-    mask: [page.getByText(/\d+ MB/), page.getByTestId("connection-status"), page.getByText(/^[0-9a-f]{16,}$/)],
+    mask: [page.getByText(/\d+ MB/), page.getByText(/^\d+%$/), page.getByTestId("connection-status"), page.getByText(/^[0-9a-f]{16,}$/)],
   });
 }
 
