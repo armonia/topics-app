@@ -4,64 +4,143 @@
 export const REQ_HEADING = /^### Requirement:\s*([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-\d+)\b/;
 export const COMMENT_MARKER = "<!-- pr-overlap -->";
 
-export type PrFile = { filename: string; patch?: string };
-export type PrInfo = { number: number; title: string; files: PrFile[] };
-export type Overlap = { number: number; title: string; files: string[]; capabilities: string[]; reqIds: string[] };
+export type OverlapConfig = {
+  label: string;
+  statusContext: string;
+  texts: Record<"none" | "header" | "blocking" | "areas" | "statusOk" | "statusClash", string>;
+  noise: RegExp[];
+  areas: { match: RegExp; area: string }[];
+};
 
-/** Requirement ids a PR introduces: `### Requirement: ID` lines added by its diff. */
-export function addedReqIds(files: PrFile[]): string[] {
-  const ids = new Set<string>();
+/** Repo config (.github/pr-overlap.json): every repo-specific word lives there, not here. */
+export function parseConfig(raw: string): OverlapConfig {
+  const j = JSON.parse(raw);
+  for (const k of ["label", "statusContext", "texts", "noise", "areas"]) if (j[k] == null) throw new Error(`pr-overlap config: manca ${k}`);
+  return {
+    label: j.label,
+    statusContext: j.statusContext,
+    texts: j.texts,
+    noise: j.noise.map((r: string) => new RegExp(r)),
+    areas: j.areas.map((a: { match: string; area: string }) => ({ match: new RegExp(a.match), area: a.area })),
+  };
+}
+
+/** The area a path belongs to: the component/screen folder or capability from the config, else the file itself. Null for noise. */
+export function areaOf(path: string, cfg: OverlapConfig): string | null {
+  if (cfg.noise.some((r) => r.test(path))) return null;
+  for (const a of cfg.areas) {
+    const m = a.match.exec(path);
+    if (m) return a.area.replace(/\$(\d)/g, (_, i) => m[Number(i)] ?? "");
+  }
+  return path;
+}
+
+export type PrFile = { path: string; previousPath?: string | null };
+/** Areas of a PR; a rename counts on both sides, or moving a file away from someone hides the clash. */
+export function prAreas(files: PrFile[], cfg: OverlapConfig): string[] {
+  const out = new Set<string>();
   for (const f of files) {
-    if (!f.filename.startsWith("openspec/") || !f.patch) continue;
-    for (const line of f.patch.split("\n")) {
-      if (!line.startsWith("+") || line.startsWith("+++")) continue;
-      const m = REQ_HEADING.exec(line.slice(1));
-      if (m) ids.add(m[1]);
+    for (const p of [f.path, f.previousPath]) {
+      const a = p ? areaOf(p, cfg) : null;
+      if (a) out.add(a);
     }
+  }
+  return [...out].sort();
+}
+
+export const isSpecPath = (p: string) => /^openspec\/.*\/spec\.md$/.test(p);
+
+/**
+ * Requirement ids a PR introduces, from whole file texts (head vs base), not from
+ * the diff: GitHub omits `patch` on large diffs and the id would slip through.
+ * Change deltas count only their ADDED section, so two changes MODIFYing one id are fine.
+ */
+export function addedReqIds(specs: { path: string; head: string | null; base: string | null }[]): string[] {
+  const ids = new Set<string>();
+  for (const s of specs) {
+    if (!s.head) continue;
+    const pick = (t: string | null) => (t ? headingIds(s.path.includes("/changes/") ? addedSection(t) : t) : []);
+    const before = new Set(pick(s.base));
+    for (const id of pick(s.head)) if (!before.has(id)) ids.add(id);
   }
   return [...ids].sort();
 }
 
-/** OpenSpec capabilities a PR touches, from specs/<cap>/ paths (main or change deltas). */
-export function capabilities(files: PrFile[]): string[] {
-  const caps = new Set<string>();
-  for (const f of files) {
-    const m = /^openspec\/(?:changes\/(?:archive\/)?[^/]+\/)?specs\/([^/]+)\//.exec(f.filename);
-    if (m) caps.add(m[1]);
+export type PrInfo = { number: number; title: string; isDraft: boolean; areas: string[]; reqIds: string[] };
+export type Overlap = { number: number; title: string; areas: string[]; reqIds: string[] };
+
+/** Overlaps of every open PR with every other. Drafts take no part: they are not asking to land. */
+export function findAllOverlaps(prs: PrInfo[]): Map<number, Overlap[]> {
+  const live = prs.filter((p) => !p.isDraft);
+  const out = new Map<number, Overlap[]>(prs.map((p) => [p.number, []]));
+  for (const me of live) {
+    const mine = new Set(me.areas);
+    const myIds = new Set(me.reqIds);
+    for (const o of live) {
+      if (o.number === me.number) continue;
+      const areas = o.areas.filter((a) => mine.has(a));
+      const reqIds = o.reqIds.filter((id) => myIds.has(id));
+      if (areas.length || reqIds.length) out.get(me.number)!.push({ number: o.number, title: o.title, areas, reqIds });
+    }
   }
-  return [...caps].sort();
+  return out;
 }
 
-// Files every PR may touch without stepping on anyone: lockfiles and the changelog
-// are regenerated, so flagging them would drown the real signal.
-const NOISE = [/^bun\.lockb?$/, /^package-lock\.json$/, /^CHANGELOG\.md$/, /^changelog\//];
+const fill = (t: string, v: Record<string, string | number>) => t.replace(/\{(\w+)\}/g, (_, k) => String(v[k] ?? ""));
 
-export function findOverlaps(me: PrInfo, others: PrInfo[]): Overlap[] {
-  const myFiles = new Set(me.files.map((f) => f.filename).filter((n) => !NOISE.some((r) => r.test(n))));
-  const myCaps = new Set(capabilities(me.files));
-  const myIds = new Set(addedReqIds(me.files));
-  const out: Overlap[] = [];
-  for (const o of others) {
-    if (o.number === me.number) continue;
-    const files = o.files.map((f) => f.filename).filter((n) => myFiles.has(n)).sort();
-    const caps = capabilities(o.files).filter((c) => myCaps.has(c));
-    const reqIds = addedReqIds(o.files).filter((id) => myIds.has(id));
-    if (files.length || caps.length || reqIds.length) out.push({ number: o.number, title: o.title, files, capabilities: caps, reqIds });
-  }
-  return out.sort((a, b) => a.number - b.number);
-}
-
-export function renderComment(overlaps: Overlap[]): string {
-  if (overlaps.length === 0) return `${COMMENT_MARKER}\nNessuna altra PR aperta tocca gli stessi file, capability o id di requisito.`;
-  const lines = [COMMENT_MARKER, `**Sovrapposizione con ${overlaps.length} PR aperte.** Chi atterra per secondo dovrà rifare rebase e CI: meglio in fila o sulla stessa PR.`, ""];
+export function renderComment(overlaps: Overlap[], cfg: OverlapConfig): string {
+  if (overlaps.length === 0) return `${COMMENT_MARKER}\n${cfg.texts.none}`;
+  const lines = [COMMENT_MARKER, fill(cfg.texts.header, { n: overlaps.length }), ""];
   for (const o of overlaps) {
     const parts: string[] = [];
-    if (o.reqIds.length) parts.push(`**stesso id di requisito ${o.reqIds.join(", ")} (bloccante)**`);
-    if (o.capabilities.length) parts.push(`capability ${o.capabilities.join(", ")}`);
-    if (o.files.length) parts.push(`file ${o.files.slice(0, 8).map((f) => `\`${f}\``).join(", ")}${o.files.length > 8 ? ` e altri ${o.files.length - 8}` : ""}`);
+    if (o.reqIds.length) parts.push(fill(cfg.texts.blocking, { ids: o.reqIds.join(", ") }));
+    if (o.areas.length) {
+      const shown = o.areas.slice(0, 8).map((a) => `\`${a}\``).join(", ") + (o.areas.length > 8 ? ` +${o.areas.length - 8}` : "");
+      parts.push(fill(cfg.texts.areas, { areas: shown }));
+    }
     lines.push(`- #${o.number} ${o.title}: ${parts.join(" · ")}`);
   }
   return lines.join("\n");
+}
+
+/** What GitHub currently shows for a PR, as read in the same query. */
+export type PrState = {
+  number: number;
+  headOid: string;
+  labels: string[];
+  sticky: { id: number; body: string } | null;
+  status: string | null;
+};
+export type Action =
+  | { kind: "addLabel" | "removeLabel"; pr: number }
+  | { kind: "postComment"; pr: number; body: string }
+  | { kind: "editComment"; pr: number; id: number; body: string }
+  | { kind: "setStatus"; pr: number; sha: string; state: "success" | "failure"; description: string };
+
+/**
+ * Bring every open PR in line with the recomputed overlaps, not only the one that
+ * triggered the run: when A merges or drops a file, B must lose its label too.
+ * Only differences are written, so a quiet run costs no API calls.
+ */
+export function plan(states: PrState[], overlaps: Map<number, Overlap[]>, me: number, cfg: OverlapConfig): Action[] {
+  const acts: Action[] = [];
+  for (const s of states) {
+    const ov = overlaps.get(s.number) ?? [];
+    const has = s.labels.includes(cfg.label);
+    if (ov.length && !has) acts.push({ kind: "addLabel", pr: s.number });
+    if (!ov.length && has) acts.push({ kind: "removeLabel", pr: s.number });
+    const body = renderComment(ov, cfg);
+    if (s.sticky && s.sticky.body.trim() !== body.trim()) acts.push({ kind: "editComment", pr: s.number, id: s.sticky.id, body });
+    else if (!s.sticky && ov.length) acts.push({ kind: "postComment", pr: s.number, body });
+    const clash = ov.filter((o) => o.reqIds.length);
+    const state = clash.length ? "failure" : "success";
+    // Status on both sides of a clash; elsewhere only fix what is already shown, plus the triggering PR.
+    if (s.status?.toLowerCase() !== state && (clash.length || s.status || s.number === me)) {
+      const description = clash.length ? fill(cfg.texts.statusClash, { prs: clash.map((o) => o.number).join(", #") }) : cfg.texts.statusOk;
+      acts.push({ kind: "setStatus", pr: s.number, sha: s.headOid, state, description });
+    }
+  }
+  return acts;
 }
 
 type SpecDoc = { path: string; text: string };
