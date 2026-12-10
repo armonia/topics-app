@@ -21,6 +21,10 @@
     "^tests/integration/helpers/",
     "^client/src/test/"
   ],
+  "registries": [
+    { "match": "^\\.github/workflows/ci\\.yml$", "block": "^  ([A-Za-z0-9_-]+):\\s*$" },
+    { "match": "^scripts/check-deadcode-blindspots\\.ts$" }
+  ],
   "areas": [
     {
       "match": "^client/src/components/([^/]+)/",
