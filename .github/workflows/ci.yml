@@ -418,7 +418,11 @@ jobs:
         with:
           bun-version-file: .bun-version
       - name: The quarantine is within its cap
+        env:
+          # Read so the job waits for a reason: the cap is judged on the state the update just wrote.
+          UPDATE_RESULT: ${{ needs.quarantine-update.result }}
         run: |
+          echo "quarantine-update: $UPDATE_RESULT"
           git fetch --no-tags --depth=1 origin ci-state && git show FETCH_HEAD:quarantine.json > q.json || echo '{"entries":[]}' > q.json
           bun run scripts/ci-quarantine.ts alarms --state q.json
 
