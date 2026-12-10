@@ -53,7 +53,7 @@ export async function run(d: Deps): Promise<{ exitCode: number; actions: Action[
     if (!res.ok && res.status !== 404 && res.status !== 422) throw new Error(`${init.method ?? "GET"} ${path}: ${res.status} ${await res.text()}`);
     return res.status === 204 || res.status === 404 ? null : res.json();
   };
-  const gql = async (query: string, variables: Record<string, unknown>) => {
+  const graphql = async (query: string, variables: Record<string, unknown>) => {
     const j = await api("/graphql", { method: "POST", body: JSON.stringify({ query, variables }) });
     if (j?.errors?.length) throw new Error(`graphql: ${JSON.stringify(j.errors)}`);
     return j.data;
