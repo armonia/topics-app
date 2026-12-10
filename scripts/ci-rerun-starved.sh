@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Re-runs a CI run whose ONLY red is a job GitHub never gave a runner to.
+# Measured 10/12 on 245 macOS jobs: 16 were cancelled by GitHub itself after ~43 min in
+# the queue ("The job was not acquired by Runner of type hosted even after multiple
+# attempts", macOS arm64 capacity), with no step run. That is no verdict on the code,
+# yet it turned the pull request red and someone had to press re-run by hand.
+#
+# Usage: ci-rerun-starved.sh <run id>    (needs GITHUB_REPOSITORY and a token for gh)
+# Exit 0 also when it decides not to re-run: it prints why.
+set -euo pipefail
+
+repo=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY missing}
+max_attempt=${MAX_ATTEMPT:-3}
+starved_text='was not acquired by Runner'
+
+# One seam for the test: a fake gh_api replaces this function.
+gh_api() { gh api "repos/$repo/$1"; }
+
+# Jobs that block the verdict: anything that ended neither green nor skipped.
+red_jobs() { jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")]'; }
+
+main() {
+  local run_id=$1 run attempt branch event conclusion latest jobs red ids id msg
+  run=$(gh_api "actions/runs/$run_id")
+  conclusion=$(jq -r '.conclusion' <<<"$run")
+  attempt=$(jq -r '.run_attempt' <<<"$run")
+  branch=$(jq -r '.head_branch' <<<"$run")
+  event=$(jq -r '.event' <<<"$run")
+
+  if [ "$conclusion" = "success" ]; then echo "run $run_id green: nothing to do"; return 0; fi
+  if [ "$attempt" -ge "$max_attempt" ]; then echo "run $run_id at attempt $attempt: no more re-runs"; return 0; fi
+
+  # A newer run on the same branch already judges the code. Re-running the old one would
+  # also cancel the new one (same concurrency group, cancel-in-progress on pull requests).
+  latest=$(gh_api "actions/workflows/ci.yml/runs?branch=$branch&event=$event&per_page=1" | jq -r '.workflow_runs[0].id')
+  if [ "$latest" != "$run_id" ]; then echo "run $run_id superseded by $latest: no re-run"; return 0; fi
+
+  jobs=$(gh_api "actions/runs/$run_id/attempts/$attempt/jobs?per_page=100")
+  red=$(red_jobs <<<"$jobs")
+  if [ "$(jq length <<<"$red")" = 0 ]; then echo "run $run_id: no red job"; return 0; fi
+  # Only GitHub's own annotation tells starvation apart: a human cancel ("The run was
+  # canceled by @...") has the same shape (no runner, no step) and must stay cancelled.
+  # Failures first, so a real red stops at the first call.
+  ids=$(jq -r 'sort_by(.conclusion == "cancelled") | .[].id' <<<"$red")
+  for id in $ids; do
+    msg=$(gh_api "check-runs/$id/annotations" | jq -r '[.[].message] | join(" ")')
+    case "$msg" in
+      *"$starved_text"*) ;;
+      *) echo "run $run_id: job $id is a real red or a human cancel: no re-run"; return 0 ;;
+    esac
+  done
+
+  echo "run $run_id: $(jq -r '[.[].name] | join(", ")' <<<"$red") never got a runner: re-running"
+  gh_api_rerun "$run_id"
+}
+
+gh_api_rerun() { gh api -X POST "repos/$repo/actions/runs/$1/rerun-failed-jobs" >/dev/null; }
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then main "$@"; fi
