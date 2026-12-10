@@ -216,7 +216,8 @@ describe("pushFiles and previousPushIsGreen", () => {
 
   it("is green only for a completed push run of main that concluded success", async () => {
     const run = (over: Record<string, unknown>) => ({ event: "push", head_branch: "main", conclusion: "success", ...over });
-    const asks = (runs: unknown[], ok = true) => previousPushIsGreen("o/r", "abc", "t", fakeApi([{ match: "head_sha=abc", ok, body: { workflow_runs: runs } }]).fetcher);
+    const asks = (runs: unknown[], ok = true, statuses: unknown[] = []) =>
+      previousPushIsGreen("o/r", "abc", "t", fakeApi([{ match: "head_sha=abc", ok, body: { workflow_runs: runs } }, { match: "/commits/abc/statuses", body: statuses }]).fetcher);
     expect(await asks([run({})])).toBe(true);
     expect(await asks([run({ conclusion: "failure" }), run({})])).toBe(true);
     expect(await asks([run({ conclusion: "failure" })])).toBe(false);
@@ -227,6 +228,9 @@ describe("pushFiles and previousPushIsGreen", () => {
     expect(await asks([run({ head_branch: "topics/x" })])).toBe(false);
     expect(await asks([])).toBe(false);
     expect(await asks([run({})], false)).toBe(false);
+    // a superseded run is green but judged nothing (scripts/ci-supersede.ts)
+    expect(await asks([run({})], true, [{ context: "ci/superseded", state: "success" }])).toBe(false);
+    expect(await asks([run({})], true, [{ context: "other", state: "success" }])).toBe(true);
   });
 });
 
@@ -244,6 +248,7 @@ describe("judgeEvent: the answer for a real event, and every way it can fail", (
     const payload = { before: "bbb", after: "aaa" };
     const green = fakeApi([
       { match: "head_sha=bbb", body: { workflow_runs: [{ event: "push", head_branch: "main", conclusion: "success" }] } },
+      { match: "/commits/bbb/statuses", body: [] },
       { match: "/compare/bbb...aaa", body: { status: "ahead", files: [{ filename: "docs/a.md" }] } },
     ]);
     expect((await judgeEvent({ ...base, event: "push", payload }, green.fetcher)).run.e2e).toBe(false);
