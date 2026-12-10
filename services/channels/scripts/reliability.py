@@ -430,7 +430,7 @@ def delivery_last_day(db_path, now):
             "SELECT id FROM outbox WHERE channel = 'whatsapp' AND status = 'sent' AND remote_id IS NOT NULL AND delivered_at IS NULL"
             " AND origin NOT LIKE 'chiamata%' AND origin NOT LIKE 'revoca%' AND sent_at BETWEEN ? AND ?", day, hour)),
         ("eventi Discord arrivati più volte nelle ultime 24 h", q("SELECT DISTINCT detail FROM log WHERE what = 'doppione' AND t > ?", day)),
-        # 02/12: prima «senza risposta» si contava per turno; una conversazione ferma sull'ultimo messaggio di Attilio,
+        # 02/12: prima «senza risposta» si contava per turno; una conversazione ferma sull'ultimo messaggio del proprietario,
         # una promessa senza seguito o un lavoro annunciato e perso non accendevano il rosso
         ("senza_risposta", unanswered_owner_turns(db, now)),
         ("promessa_senza_seguito", promises_without_follow_up(db, now)),
