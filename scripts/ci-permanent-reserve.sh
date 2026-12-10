@@ -72,7 +72,11 @@ bookings_of() {  # <runners json> <runner id>: the pn- labels on that runner
 # on runners that had it.
 RELEASE_LABEL=permanent-release
 RELEASE_HELD=permanent-release-held
-HELD_LABELS=${HELD_LABELS:-"$RELEASE_LABEL permanent-overflow"}  # each one gets the marker <label>-held
+# Only the overflow pool is lifted. The release lane is never lifted: its own placement job runs on
+# `permanent-release` (ci.yml) with no fallback, so a lane with every runner held strands every
+# release PR (10/12: 2 h 37). A release job that slips onto a booked runner costs the shard the
+# few minutes of a light job; an empty lane costs everything.
+HELD_LABELS=${HELD_LABELS:-"permanent-overflow"}  # each one gets the marker <label>-held
 
 hold_release() {  # <runners json> <runner id>: marker first, so a crash never loses the label
   # Only a runner that carries both the label and a booking: callers pass a
@@ -91,7 +95,9 @@ hold_release() {  # <runners json> <runner id>: marker first, so a crash never l
 restore_release() {  # <runner id>: give the held labels back once no booking is left
   local all l
   all=$(runners) || return 0
-  for l in $HELD_LABELS; do
+  # Every marker on the runner, not only today's HELD_LABELS: a label no longer lifted
+  # (permanent-release, 10/12) still gets back what an older version took.
+  for l in $(jq -r --argjson id "$1" '.runners[] | select(.id == $id) | .labels[].name | select(endswith("-held")) | sub("-held$"; "")' <<<"$all"); do
     jq -e --argjson id "$1" --arg h "$l-held" --arg p "$PREFIX" '.runners[] | select(.id == $id)
       | any(.labels[]; .name == $h) and all(.labels[]; .name | startswith($p) | not)' <<<"$all" >/dev/null 2>&1 || continue
     # The marker goes only once the label is back: a failed POST must not lose both.
@@ -121,7 +127,8 @@ heal_orphans() {  # <runners json>
     | .id as $id | .labels[].name | select(endswith("-held")) | "\($id) \(.)"' <<<"$1" |
     while read -r id l; do
       l=${l%-held}
-      case " $HELD_LABELS " in *" $l "*) ;; *) continue ;; esac
+      # Any marker, not only today's HELD_LABELS: permanent-release is no longer lifted (10/12),
+      # but markers an older version left must still give it back.
       one=$(gh_api GET "/actions/runners/$id" 2>/dev/null) || continue
       jq -e --arg h "$l-held" --arg p "$PREFIX" 'any(.labels[]; .name == $h)
         and all(.labels[]; .name | startswith($p) | not)' <<<"$one" >/dev/null 2>&1 || continue
@@ -297,6 +304,8 @@ release() {
   all=$(runners) || return 0
   jq -r --arg l "$mine" '.runners[] | select(any(.labels[]; .name == $l)) | .id' <<<"$all" |
     while read -r id; do unbook "$id" "$mine"; done
+  all=$(runners) && heal_orphans "$all"
+  return 0
 }
 
 # Everything a finished run held, from ONE read of the runners (10/12: it was three GETs per run,

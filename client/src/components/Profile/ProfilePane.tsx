@@ -3,6 +3,7 @@ import { dimenticaPaginaProfilo, EVENTO_PAGINA_PROFILO, requestedProfile, type P
 import { PersonProfile } from './PersonProfile';
 import { SelfProfile, type ProfilePanel } from './SelfProfile';
 import { OrganizationPage } from '../Settings/IdentityPages';
+import { ProfileHomeTools } from './ProfileHomeTools';
 
 /**
  * The "Profile" pane: ONE page about a person, and nothing else.
@@ -88,6 +89,7 @@ export function ProfilePane() {
           render it twice in the same app: two `identity-block` in the DOM, and
           every measurement that looks for one becomes ambiguous. */}
       <div className="scroll-under-chrome min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 md:px-5">
+        <ProfileHomeTools />
         {page === 'organization' ? (
           <OrganizationPage />
         ) : personId !== null ? (
