@@ -1653,3 +1653,11 @@ aggiornare quella già aperta, mai una seconda.
 - **GIVEN** due letture orarie sopra la soglia
 - **WHEN** la seconda trova la card aperta dalla prima
 - **THEN** la aggiorna e non ne apre un'altra
+
+### Requirement: MEMGROW-05 - Il numero di memoria dell'app intera e' uno solo in README e bench/README
+
+README.md e bench/README.md riportano lo stesso intervallo di memoria per l'app caricata (22 progetti, circa 1000 topic), quello misurato dal metodo in bench. Un test unit confronta i due file.
+
+#### Scenario: i due file divergono
+- **WHEN** uno dei due file cambia intervallo e l'altro no
+- **THEN** il test di concordanza fallisce
