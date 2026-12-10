@@ -67,6 +67,10 @@ export interface WSData {
    * classified pays nothing.
    */
   remote?: boolean;
+  /** The peer is WebKit, which fails compressed fragmented messages: its frames go out raw (`ws-compression.ts`). */
+  webkitDeflate?: boolean;
+  /** When the socket was upgraded: the close line reports how long it lived. */
+  openedAt?: number;
   focusedTopicId: string | null;
   /** P6: topics this connection currently has open; streaming deltas are routed
    *  only to clients that include the streaming topic. `undefined` until the
