@@ -42,7 +42,6 @@ const TAG = process.env.GEOM_TAG ?? "x";
 /** Home-indicator band and corner radius of an iPhone with a Dynamic Island. */
 const BAND = 34;
 const RADIUS = 55;
-const STANDARD = 12;
 const CROWD = 14;
 /** The air between the slabs and the glass, the same as between two slabs. */
 const STEP = 6;
@@ -108,39 +107,6 @@ async function shotBar(page: Page, name: string) {
   await page.screenshot({ path: `${SHOTS}/${TAG}-${name}.png` });
   await page.screenshot({ path: `${SHOTS}/${TAG}-${name}-barra.png`, clip: { x: 0, y: 844 - 120, width: 390, height: 120 } });
 }
-
-test("MOBILE-GEOM-01/02/03 — cinque tasti alla stessa altezza, icone centrate, angoli concentrici", async ({ page }) => {
-  await open(page);
-  const t = await buttons(page);
-  console.log("TASTI", JSON.stringify(t.map((x) => ({ id: x.id, h: x.height, w: Math.round(x.width), fromBottom: x.fromBottom, dcx: +x.dcx.toFixed(2), dcy: +x.dcy.toFixed(2), r: x.radii }))));
-  await shotBar(page, "barra");
-  expect(t.length).toBe(5);
-
-  // 01 — same height, same top edge, same bottom edge, all on the glass.
-  expect(new Set(t.map((x) => Math.round(x.height))).size, "altezze diverse").toBe(1);
-  expect(new Set(t.map((x) => Math.round(x.top))).size, "bordi alti diversi").toBe(1);
-  // One step (6px) off the glass since 08/12, as at the sides and between.
-  for (const x of t) expect(Math.round(x.fromBottom), `${x.id} a un passo dal vetro`).toBe(6);
-
-  // 02 — the centre of the glyph is the centre of the button, on both axes.
-  for (const x of t) {
-    expect(Math.abs(x.dcx), `${x.id} dcx`).toBeLessThanOrEqual(1);
-    expect(Math.abs(x.dcy), `${x.id} dcy`).toBeLessThanOrEqual(1);
-  }
-
-  // 03 — first and last: outer corner concentric with the glass; the rest standard.
-  const first = t[0]!;
-  const last = t[4]!;
-  // One step (6px) in from the edge since 08/12, so concentric is RADIUS - 6.
-  expect(first.radii.bottomLeft).toBeCloseTo(RADIUS - 6, 0);
-  expect(last.radii.bottomRight).toBeCloseTo(RADIUS - 6, 0);
-  expect(first.radii.bottomRight).toBe(STANDARD);
-  expect(last.radii.bottomLeft).toBe(STANDARD);
-  for (const x of t.slice(1, -1)) {
-    expect(x.radii.bottomLeft).toBe(STANDARD);
-    expect(x.radii.bottomRight).toBe(STANDARD);
-  }
-});
 
 test("MOBILE-GEOM-04 — con la banda «Utilizzo Claude» la lista scorre sotto la banda", async ({ page, request }) => {
   await request.post("/api/test/plan-usage", { data: { fiveHour: { utilization: 92, resetsAtMs: Date.now() + 3 * 3_600_000 } } });

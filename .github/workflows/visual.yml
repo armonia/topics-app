@@ -34,7 +34,8 @@ on:
         default: false
 
 concurrency:
-  group: visual-${{ github.head_ref || github.ref }}
+  # Another label (`rilascio`, ...) gets a group of its own: it must not cancel a real run.
+  group: visual-${{ github.head_ref || github.ref }}-${{ github.event.action == 'labeled' && github.event.label.name != 'aggiorna-screenshot' && github.run_id || 'screens' }}
   cancel-in-progress: true
 
 env:
