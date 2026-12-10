@@ -52,7 +52,7 @@ BIN="$HOME_C/jarvis-channels"
 # folder because job ids belong to one installation. JC_MIGRATE_OVERRIDES wins when set. `pack` creates the machine's
 # copy from docs/cron-host-overrides.json of the jarvis checkout when it is missing.
 [ -n "${JC_MIGRATE_OVERRIDES:-}" ] || [ ! -f "$HOME_C/cron-host-overrides.json" ] || JC_MIGRATE_OVERRIDES="$HOME_C/cron-host-overrides.json"
-# the jarvis checkout this script belongs to (tools/jarvis-channels/tools/cutover.sh): docs/ of the manifest
+# the jarvis checkout holding docs/ of the manifest: two folders above this repo (JC_MANIFEST overrides)
 JARVIS_ROOT=$(cd "$REPO/../.." 2>/dev/null && pwd || true)
 MANIFEST=${JC_MANIFEST:-$JARVIS_ROOT/docs/principale-manifest.txt}
 MANI_PY=${JC_MANIFEST_PY:-$REPO/scripts/principale-manifest.py}
