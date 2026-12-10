@@ -167,11 +167,11 @@ function parseLines(file: string, sinceMs = 0): Line[] {
   };
   const fd = openSync(file, "r");
   try {
-    const buf = Buffer.alloc(1 << 20);
+    const chunkBuffer = Buffer.alloc(1 << 20);
     const decoder = new StringDecoder("utf8");
     let rest = "";
-    for (let n = readSync(fd, buf, 0, buf.length, null); n > 0; n = readSync(fd, buf, 0, buf.length, null)) {
-      const parts = (rest + decoder.write(buf.subarray(0, n))).split("\n");
+    for (let n = readSync(fd, chunkBuffer, 0, chunkBuffer.length, null); n > 0; n = readSync(fd, chunkBuffer, 0, chunkBuffer.length, null)) {
+      const parts = (rest + decoder.write(chunkBuffer.subarray(0, n))).split("\n");
       rest = parts.pop() ?? "";
       for (const raw of parts) take(raw);
     }
