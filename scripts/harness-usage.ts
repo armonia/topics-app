@@ -17,9 +17,14 @@
  *     error, output nobody acted on, a block the agent repeated unchanged);
  *   - never fired: declared in a settings file, zero events in the window.
  *
- * Instruction files cannot be blocked: every line gets its own verdict, with the
- * proof being the hook blocks that quoted it (stopped) or the sessions that loaded
- * it (noise). A line no block quotes is a measurement gap, not proof of uselessness.
+ * Instruction files cannot be blocked: every line gets its own verdict. A line a
+ * hook block quoted is stopped, with the blocks as proof; a line no block quotes is
+ * unmeasurable (a measurement gap, never "noise" by default); a file no session
+ * loaded is never fired.
+ *
+ * Scope: the transcript format is the Claude Code JSONL one (assistant tool_use,
+ * user tool_result, `attachment` and `system` events). Any other harness needs its
+ * own reader; `--projects` only changes where the Claude Code folders are.
  *
  * Cuts are a proposal. `apply` only touches what has a recorded `cut` decision
  * and refuses everything else.
@@ -30,6 +35,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 export type Verdict = "stopped" | "noise" | "never_fired";
+export type RuleVerdict = "stopped" | "unmeasurable" | "never_fired";
 
 export interface Evidence {
   at: string;
@@ -50,8 +56,8 @@ export interface HookReport {
 export interface RuleReport {
   /** the instruction line itself */
   line: string;
-  /** stopped: a hook block quoted it; noise: loaded but no block quoted it; never_fired: the file never loaded. */
-  verdict: Verdict;
+  /** stopped: a hook block quoted it; unmeasurable: loaded but no block quotes it, so nothing proves it useful or useless; never_fired: the file never loaded. */
+  verdict: RuleVerdict;
   /** how many hook blocks quoted it (stopped) or how many sessions loaded it (otherwise) */
   count: number;
   /** two examples: the quoting blocks for stopped, the loading sessions otherwise */
@@ -173,6 +179,15 @@ function toolResults(line: Line): Array<{ id: string; text: string }> {
     }));
 }
 
+/** A Stop hook that blocked the stop reaches the agent as a user line: `Stop hook feedback:\n[<command>]: <message>`. */
+function stopFeedback(line: Line): { command: string; message: string } | null {
+  if (line.type !== "user") return null;
+  const content = (line.message as { content?: unknown } | undefined)?.content;
+  const text = typeof content === "string" ? content : Array.isArray(content) ? content.map((c) => (typeof c?.text === "string" ? c.text : "")).join("\n") : "";
+  const m = /^\s*Stop hook feedback:\s*\[([\s\S]*?)\]: ([\s\S]*)$/.exec(text);
+  return m ? { command: m[1], message: m[2] } : null;
+}
+
 export function buildReport(opts: {
   projectsDir: string;
   settingsFiles?: string[];
@@ -248,6 +263,19 @@ export function buildReport(opts: {
         else tally(id, event).fired += 1;
       }
 
+      if (attachment?.type === "hook_blocking_error") {
+        const be = (attachment.blockingError ?? {}) as { blockingError?: string; command?: string };
+        const id = String(be.command ?? attachment.command ?? attachment.hookName ?? "");
+        const event = String(attachment.hookEvent ?? "").split(":")[0];
+        const message = String(be.blockingError ?? attachment.stderr ?? "");
+        blockTexts.push(message);
+        // a Stop block is explicit by construction; a tool block counts unless the agent retried the identical call
+        const blockedUse = lines.slice(Math.max(0, i - 6), i).flatMap(toolUses).pop();
+        const next = lines.slice(i + 1, i + 15).flatMap(toolUses)[0];
+        const repeated = event !== "Stop" && Boolean(blockedUse && next && next.name === blockedUse.name && next.input === blockedUse.input);
+        mark(id, event, repeated ? "noise" : "stopped", { at, session, detail: message.slice(0, 200) });
+      }
+
       if (attachment?.type === "hook_additional_context") {
         const id = lines
           .slice(Math.max(0, i - 3), i + 1)
@@ -283,6 +311,12 @@ export function buildReport(opts: {
           if (acted) mark(info.command, "Stop", "stopped", ev);
           else mark(info.command, "Stop", "noise", ev);
         }
+      }
+
+      const feedback = stopFeedback(l);
+      if (feedback) {
+        blockTexts.push(feedback.message);
+        mark(feedback.command, "Stop", "stopped", { at, session, detail: feedback.message.slice(0, 200) });
       }
 
       for (const res of toolResults(l)) {
@@ -324,12 +358,13 @@ export function buildReport(opts: {
       .map((line) => line.trim())
       .filter((line) => line && !line.startsWith("#") && !line.startsWith("<!--"))
       .map((line) => {
-        const tokens = [...line.matchAll(/`([^`]{4,})`/g)].map((m) => m[1]);
+        // a quoted token must be specific: a short word like `date` would match any block text
+        const tokens = [...line.matchAll(/`([^`]{6,})`/g)].map((m) => m[1]);
         const quoting = blockTexts.filter((b) => tokens.some((tok) => b.includes(tok)));
         if (quoting.length > 0) {
-          return { line: line.slice(0, 160), verdict: "stopped" as Verdict, count: quoting.length, examples: quoting.slice(0, 2).map((b) => b.slice(0, 160)) };
+          return { line: line.slice(0, 160), verdict: "stopped" as RuleVerdict, count: quoting.length, examples: quoting.slice(0, 2).map((b) => b.slice(0, 160)) };
         }
-        const verdict: Verdict = loaded.length === 0 ? "never_fired" : "noise";
+        const verdict: RuleVerdict = loaded.length === 0 ? "never_fired" : "unmeasurable";
         return { line: line.slice(0, 160), verdict, count: loaded.length, examples: loaded.slice(0, 2).map((id) => `loaded in session ${id}, no hook block quotes it`) };
       });
     return { path, chars: instructionChars.get(path) ?? 0, sessionsLoaded: sessions.size, rules };
@@ -390,13 +425,18 @@ export function applyCuts(settingsFiles: string[], decisionsFile: string): strin
 }
 
 export function renderMarkdown(report: UsageReport): string {
-  const label: Record<Verdict, string> = { stopped: "ha fermato", noise: "rumore", never_fired: "mai scattato" }; // allow-italian: the verdict words of the report
+  const label: Record<Verdict | RuleVerdict, string> = { stopped: "ha fermato", noise: "rumore", never_fired: "mai scattato", unmeasurable: "non misurabile" }; // allow-italian: the verdict words of the report
   const rows = report.hooks.map(
     (h) => `| \`${h.id.slice(0, 80).replace(/\|/g, "/")}\` | ${h.event} | ${h.fired} | ${h.stopped} | ${h.noise} | ${label[h.verdict]} |`,
   );
   const proposals = report.hooks
     .filter((h) => h.verdict !== "stopped")
     .map((h) => `- \`${h.id.slice(0, 100)}\`: ${h.fired} firings\n${h.examples.map((e) => `  - ${e.at} ${e.session}: ${e.detail}`).join("\n") || "  - (no events)"}`);
+  const ruleProposals = report.instructions.flatMap((r) =>
+    r.rules
+      .filter((x) => x.verdict !== "stopped")
+      .map((x) => `- \`${r.path.replace(/\|/g, "/")}\` "${x.line.slice(0, 100)}": ${label[x.verdict]}, ${x.count} sessions\n${x.examples.map((e) => `  - ${e}`).join("\n") || "  - (no events)"}`),
+  );
   const cell = (t: string) => t.replace(/\|/g, "/");
   const instruction = report.instructions.flatMap((r) =>
     r.rules.map((x) => `| ${cell(r.path)} | ${cell(x.line)} | ${x.count} | ${label[x.verdict]} | ${cell(x.examples.join(" ; "))} |`),
@@ -416,6 +456,9 @@ export function renderMarkdown(report: UsageReport): string {
     "",
     "## Proposed cuts (hooks that never stopped harm)",
     ...proposals,
+    "",
+    "## Instruction lines no hook block quotes (review by hand: not measurable from transcripts)",
+    ...ruleProposals,
   ].join("\n");
 }
 

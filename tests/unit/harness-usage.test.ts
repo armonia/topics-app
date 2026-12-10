@@ -158,19 +158,44 @@ describe("harness usage report", () => {
     try {
       mkdirSync(join(dir, "p"));
       const file = join(dir, "CLAUDE.md");
-      writeFileSync(file, "- never run `pkill -f` blindly\n- be kind\n");
+      writeFileSync(file, "- never run `pkill -f` blindly\n- be kind\n- Name: Bot, timezone from `date`\n");
       const ts = "2026-12-01T10:00:00Z";
       const lines = [
         { type: "attachment", timestamp: ts, attachment: { type: "instructions", files: [{ path: file, content: "x" }] } },
-        { type: "user", timestamp: ts, message: { content: [{ type: "tool_result", tool_use_id: "a", content: "PreToolUse:Bash hook error: [/h/g.sh]: Refused: pkill -f is banned" }] } },
+        { type: "user", timestamp: ts, message: { content: [{ type: "tool_result", tool_use_id: "a", content: "PreToolUse:Bash hook error: [/h/g.sh]: Refused: pkill -f is banned, update the date" }] } },
       ];
       writeFileSync(join(dir, "p", "s.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n"));
       const [instr] = buildReport({ projectsDir: dir, now: NOW }).instructions;
-      const [quoted, kind] = instr.rules;
+      const [quoted, kind, identity] = instr.rules;
       expect(quoted.verdict).toBe("stopped");
       expect(quoted.examples[0]).toContain("pkill -f");
-      expect(kind.verdict).toBe("noise");
+      expect(kind.verdict).toBe("unmeasurable");
       expect(kind.examples).toHaveLength(1);
+      // a short quoted word like `date` must not match unrelated block text
+      expect(identity.verdict).toBe("unmeasurable");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("blocks in the transcript formats of Stop hooks (hook_blocking_error, Stop hook feedback) count as stopped", () => {
+    const dir = mkdtempSync(join(tmpdir(), "harness-usage-blocking-"));
+    try {
+      mkdirSync(join(dir, "p"));
+      const ts = "2026-12-01T10:00:00Z";
+      const lines = [
+        { type: "attachment", timestamp: ts, attachment: { type: "hook_blocking_error", hookEvent: "Stop", hookName: "Stop", blockingError: { blockingError: "tests not run", command: "/h/gate.sh" } } },
+        { type: "user", timestamp: ts, message: { role: "user", content: "Stop hook feedback:\n[/h/review.sh]: open question left" } },
+        { type: "user", timestamp: ts, message: { role: "user", content: [{ type: "text", text: "Stop hook feedback:\n[/h/review.sh]: still open" }] } },
+        { type: "attachment", timestamp: ts, attachment: { type: "hook_success", hookEvent: "Stop", command: "/h/notify.sh", exitCode: 0, stdout: "sent" } },
+      ];
+      writeFileSync(join(dir, "p", "s.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n"));
+      const by = Object.fromEntries(buildReport({ projectsDir: dir, now: NOW }).hooks.map((h) => [h.id, h]));
+      expect(by["gate.sh"].verdict).toBe("stopped");
+      expect(by["gate.sh"].examples[0].detail).toContain("tests not run");
+      expect(by["review.sh"].stopped).toBe(2);
+      expect(by["review.sh"].verdict).toBe("stopped");
+      expect(by["notify.sh"].verdict).toBe("noise");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
