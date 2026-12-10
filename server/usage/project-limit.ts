@@ -17,7 +17,7 @@
  * This only STORES and reads the number. Nothing here pauses anything.
  */
 import type { Database } from "bun:sqlite";
-import { readDayQuotaPoints } from "./day-quota";
+import { readDayQuotaAccounts, readDayQuotaPoints } from "./day-quota";
 
 export type LimitUnit = "pct" | "points" | "currency";
 export const LIMIT_UNITS: readonly LimitUnit[] = ["pct", "points", "currency"];
@@ -30,6 +30,8 @@ export const FALLBACK_LIMIT_DEFAULTS: LimitDefaults = { value: 10, unit: "pct" }
 export interface LimitContext {
   /** Today's quota in points; `null` = unknown (a limit in `pct` then reads as no limit: fail open). */
   dayQuotaPoints: number | null;
+  /** How many Claude accounts that quota is made of (each worth 100% of a week); `null` = unknown. */
+  dayQuotaAccounts?: number | null;
   defaults: LimitDefaults;
 }
 
@@ -75,7 +77,7 @@ export function unitOfRow(rowUnit: string | null | undefined, _ctx?: LimitContex
 // ── The context: day quota and defaults, read at most once in a while ────────
 
 const CONTEXT_TTL_MS = 30_000;
-let cached: { at: number; dayQuotaPoints: number | null } | null = null;
+let cached: { at: number; dayQuotaPoints: number | null; dayQuotaAccounts: number | null } | null = null;
 
 /** @internal Test seam: forgets the cached day quota. */
 export function resetLimitContextForTests(): void { cached = null; }
@@ -90,8 +92,8 @@ function readDefaults(db: Database): LimitDefaults {
 
 /** The day quota (cached half a minute: it moves with five-minute samples) and the defaults. */
 export function limitContext(db: Database, nowMs: number = Date.now()): LimitContext {
-  if (!cached || nowMs - cached.at > CONTEXT_TTL_MS || nowMs < cached.at) cached = { at: nowMs, dayQuotaPoints: readDayQuotaPoints(nowMs) };
-  return { dayQuotaPoints: cached.dayQuotaPoints, defaults: readDefaults(db) };
+  if (!cached || nowMs - cached.at > CONTEXT_TTL_MS || nowMs < cached.at) cached = { at: nowMs, dayQuotaPoints: readDayQuotaPoints(nowMs), dayQuotaAccounts: readDayQuotaAccounts(nowMs) };
+  return { dayQuotaPoints: cached.dayQuotaPoints, dayQuotaAccounts: cached.dayQuotaAccounts, defaults: readDefaults(db) };
 }
 
 interface LimitRowShape { project_id?: string; limit_24h_pct: number | null; limit_none: number; limit_unit: string | null }
