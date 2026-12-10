@@ -31,6 +31,7 @@ import { describe, it, expect } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { CLOUD_HOLD_KEY } from "../lib/cloud-weekly-limit";
+import { createCloudAccountRotation } from "../providers/claude-cloud/accounts";
 import { clearProviderHold, providerHold, resetProviderHoldStore } from "../lib/provider-hold";
 import { OVERFLOW_MAX_PER_ROUND, OVERFLOW_SLOTS, cloudRunsModel, overflowEligible, pickOverflowMachine, type OverflowChoice, type OverflowMachine } from "./dispatch-overflow";
 import { CloudSetupError } from "../providers/claude-cloud/api";
@@ -1377,6 +1378,32 @@ describe("limite settimanale del Cloud", () => {
       freeMachine(h, PC);
       await settleTwoRounds(h);
       expect(h.task(CARD).machineId).toBe(PC);
+    } finally { clean(); }
+  });
+
+  it("il limite di UN account lo blocca nella rotazione: nessun fermo globale, la card riparte sul Cloud", async () => {
+    clean();
+    try {
+      const rotation = createCloudAccountRotation({ accounts: () => [{ name: "first", label: null, priority: 2 }, { name: "second", label: null, priority: 1 }] });
+      const limitHit = { current: false };
+      const h = harness({
+        realCredit: true,
+        blockCloudAccount: (account, why, untilMs) => { rotation.block(account, "quota", why, untilMs); return rotation.order().length > 0; },
+        runReport: () => (limitHit.current ? { status: "review", dispatchError: resetsIn(3), account: "first" } : {}),
+      });
+      fillMachine(h, PC, OVERFLOW_SLOTS.node);
+      h.seed(CARD);
+      await settleTwoRounds(h);
+      expect(h.task(CARD).machineId).toBe(CLOUD);
+
+      limitHit.current = true;
+      await h.poll();
+      limitHit.current = false;
+      expect(rotation.order()).toEqual(["second"]);
+      expect(providerHold(Date.now(), CLOUD_HOLD_KEY)).toBeNull();
+      await settleTwoRounds(h);
+      expect(h.task(CARD).machineId).toBe(CLOUD);
+      expect(h.created.length).toBeGreaterThanOrEqual(2);
     } finally { clean(); }
   });
 

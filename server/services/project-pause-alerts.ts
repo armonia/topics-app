@@ -88,6 +88,8 @@ export interface AlertTextInput {
   /** What `points24h` and `limit` are measured in: points, or cents for a currency unit. */
   unit?: "points" | "currency";
   link: string;
+  /** The day's quota in points the limit is a share of; shown next to the limit when known. */
+  dayQuotaPoints?: number | null;
   /** The two heaviest chats or cards, with their model. */
   topChats?: TopChatEntry[];
 }
@@ -95,20 +97,21 @@ export interface AlertTextInput {
 /** "chat «title» (model) 4.2": the two heaviest, joined, empty when there are none. */
 export function topChatsSummary(entries: TopChatEntry[] | undefined): string {
   return (entries ?? []).slice(0, 2).map((e) => {
-    const points = e.points24h !== null ? e.points24h.toFixed(1) : "?";
+    const points = e.points24h !== null ? `${e.points24h.toFixed(1)}%` : "?";
     return `${e.surface === "card" ? "card" : "chat"} «${e.title}» (${e.model || "default"}) ${points}`; // allow-italian: outbound message text, product default language
   }).join(", ");
 }
 
-/** A measure written with its unit: "6.5 punti", or money for a currency unit (stored in cents). */
+/** A measure written with its unit: "6.5%" (1 point = 1% of one account's week), or money for a currency unit (stored in cents). */
 export function measureText(n: number | null, unit: "points" | "currency" = "points"): string {
   if (n === null) return "?";
-  return unit === "currency" ? (n / 100).toFixed(2) : `${n.toFixed(1)} punti`; // allow-italian: outbound message text, product default language
+  return unit === "currency" ? (n / 100).toFixed(2) : `${n.toFixed(1)}%`;
 }
 
 /** The one line the owner's channel gets, once per pause. */
 export function pauseAlertText(i: AlertTextInput): string {
   const heavy = topChatsSummary(i.topChats);
+  const quota = i.dayQuotaPoints != null && (i.unit ?? "points") === "points" ? ` (quota di oggi: ${measureText(i.dayQuotaPoints)})` : ""; // allow-italian: outbound message text, product default language
   const weigh = heavy ? ` Pesano di più: ${heavy}.` : ""; // allow-italian: outbound message text, product default language
-  return `${i.projectName}: in pausa, ${measureText(i.points24h, i.unit)} sul limite di ${measureText(i.limit, i.unit)} nelle 24 ore.${weigh} Continua, Allunga o Pausa fino a domani: ${i.link}`; // allow-italian: outbound message text, product default language
+  return `${i.projectName}: in pausa, ${measureText(i.points24h, i.unit)} sul limite di ${measureText(i.limit, i.unit)}${quota} nelle 24 ore.${weigh} Continua, Allunga o Pausa fino a domani: ${i.link}`; // allow-italian: outbound message text, product default language
 }

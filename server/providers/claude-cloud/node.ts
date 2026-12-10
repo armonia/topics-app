@@ -507,7 +507,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
   const note = (id: string, content: string): NodeRunComment =>
     ({ id, author: "system", kind: "service", createdAt: new Date().toISOString(), content });
 
-  return {
+  const client = {
     /** Sessions this server started that are not finished: what the tray counts as live. */
     liveCount(): number { return [...runs.values()].filter((r) => !r.done && !r.finished && !r.refused).length; },
     /** Live sessions per launching account (the cloud row's per-account line). */
@@ -641,6 +641,19 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
     },
 
     async readRun(input: { runId: string }): Promise<NodeRunReport> {
+      const account = runs.get(input.runId)?.account ?? loadPersisted()[input.runId]?.account;
+      const report = await client.readRunInner(input);
+      return account ? { ...report, account } : report;
+    },
+
+    /** The weekly limit of ONE account: skip it in the rotation; true while another account can still launch. */
+    blockAccountForWeek(account: string, why: string, untilMs: number): boolean {
+      if (!deps.rotation) return false;
+      deps.rotation.block(account, "quota", why, untilMs);
+      return deps.rotation.order().length > 0;
+    },
+
+    async readRunInner(input: { runId: string }): Promise<NodeRunReport> {
       const run = runs.get(input.runId);
       if (!run) return { status: "in_progress", dispatchState: "working", dispatchError: null, comments: [], ...EMPTY };
       const first = !run.reported;
@@ -764,5 +777,6 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       await stop(input.runId);
     },
   };
+  return client;
 }
 
