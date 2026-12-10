@@ -118,6 +118,22 @@ describe('animateEl', () => {
       resetReducedMotionCache();
     }
   });
+
+  test('with the page hidden nothing is started (no animation can pile up unfinished)', () => {
+    resetReducedMotionCache();
+    let calls = 0;
+    const globals = globalThis as { document?: unknown };
+    const before = globals.document;
+    globals.document = { visibilityState: 'hidden' };
+    try {
+      const el = { animate: () => { calls += 1; return {}; } } as unknown as Element;
+      expect(animateEl(el, [{ opacity: 0 }, { opacity: 1 }], { duration: MOTION.fast })).toBeNull();
+      expect(calls).toBe(0);
+    } finally {
+      if (before === undefined) delete globals.document;
+      else globals.document = before;
+    }
+  });
 });
 
 describe('releaseWhenDone through animateEl', () => {
