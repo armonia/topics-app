@@ -380,10 +380,19 @@ async function main() {
     case "ui-audit":
     case "psj": {
       let r: { code: number; out: string };
-      if (cmd === "vis") r = await (await import("./vis")).runVis(rest);
-      else if (cmd === "video-check") r = (await import("./video-check")).runVideoCheck(rest);
-      else if (cmd === "ui-audit") r = (await import("./ui-audit")).runUiAudit(rest);
-      else r = await (await import("./psj")).runPsj(rest);
+      if (cmd === "vis") {
+        const { runVis } = await import("./vis");
+        r = await runVis(rest);
+      } else if (cmd === "video-check") {
+        const { runVideoCheck } = await import("./video-check");
+        r = runVideoCheck(rest);
+      } else if (cmd === "ui-audit") {
+        const { runUiAudit } = await import("./ui-audit");
+        r = runUiAudit(rest);
+      } else {
+        const { runPsj } = await import("./psj");
+        r = await runPsj(rest);
+      }
       (r.code === 0 ? console.log : console.error)(r.out);
       process.exit(r.code);
     }
