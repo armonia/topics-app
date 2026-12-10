@@ -244,16 +244,16 @@ export function SidebarHeader({
                   }}
                 />
               )}
-                // THE WORD GOES WHOLE OR NOT AT ALL (25/11, the owner: "let's
-                // hide the word altogether when it does not fit"). The box is
-                // one line tall and wraps: a zero-width first item holds the
-                // line, so a word that does not fit beside it drops to the
-                // second line, which the box clips. No width is written down,
-                // so no font or platform can make it wrong. The keyboard hints
-                // still go first, and below the width the word needs the box
-                // goes too (`.sidebar-wordmark` in index.css): a box left
-                // holding a wrapped-away word would be a blank between the
-                // lights and the column's toggle.
+                {/* THE WORD GOES WHOLE OR NOT AT ALL (25/11, the owner: "let's
+                    hide the word altogether when it does not fit"). The box is
+                    one line tall and wraps: a zero-width first item holds the
+                    line, so a word that does not fit beside it drops to the
+                    second line, which the box clips. No width is written down,
+                    so no font or platform can make it wrong. The keyboard hints
+                    still go first, and below the width the word needs the box
+                    goes too (`.sidebar-wordmark` in index.css): a box left
+                    holding a wrapped-away word would be a blank between the
+                    lights and the column's toggle. */}
                 <span className={`sidebar-wordmark ${WORD_STEP} flex h-7 flex-wrap overflow-hidden before:h-7 before:w-0 before:content-['']`}>
                   <span
                     data-testid="sidebar-topics-title"

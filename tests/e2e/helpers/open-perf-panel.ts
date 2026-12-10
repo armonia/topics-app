@@ -28,14 +28,17 @@ export async function openProfileMenu(page: Page): Promise<void> {
   const phone = width < LAYOUT_MOBILE_WIDTH;
   // On the phone the trigger left the column with its top row (MOBILE-CHROME-07):
   // it sits at the head of the Profile pane, which covers the drawer.
-  if (!phone) await expect(page.locator('[aria-label="Topics sidebar"]').first()).toBeVisible({ timeout: 20_000 });
   if ((await rows.count()) > 0) return;
   const trigger = phone
     ? (await openPhoneHomeTools(page)).getByTestId("sidebar-topics-menu")
     : page.getByTestId("identity-me-profile");
   // Widened from a phone that opened a pane (the Profile one, for the menu),
-  // the column comes back collapsed: open it the way a person does.
-  if (!phone && !(await trigger.isVisible())) await page.keyboard.press("ControlOrMeta+b");
+  // the column comes back collapsed: open it the way a person does. Only after
+  // the app had its time to mount: pressing on a column still loading closes it.
+  if (!phone) {
+    const up = await trigger.waitFor({ state: "visible", timeout: 20_000 }).then(() => true, () => false);
+    if (!up) await page.keyboard.press("ControlOrMeta+b");
+  }
   await expect(trigger).toBeVisible({ timeout: 15_000 });
   await trigger.click();
   await expect(rows).toBeVisible({ timeout: 15_000 });
