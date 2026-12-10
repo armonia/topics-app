@@ -49,6 +49,22 @@ static NO_RETRY: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
         ),
     ]
 });
+// «API error 402», «API 429», «API Error: 400»: the model API answered with a 4xx, the account or the request, not the moment
+static API_4XX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bAPI(?: error)?:? ?4\d\d\b").unwrap());
+
+/// The line to say for a refusal that does not pass by waiting (billing, sign-in, context too large), if the text is one.
+pub fn refusal_line(why: &str) -> Option<&'static str> {
+    NO_RETRY.iter().find(|(r, _)| r.is_match(why)).map(|(_, m)| *m)
+}
+
+/// The provider refused the request itself: any 4xx of the model API, or one of the refusals of `NO_RETRY`. Retrying the
+/// same engine gets the same answer, so it is never a passing failure (08/12: «API error 402 … Billing verification failed»
+/// was retried three times with «Riprendo da solo» in a client thread). The one classifier for the turn retries
+/// (`engine::passing_failure`) and for the outgoing translation (`decide`).
+pub fn refused_by_provider(why: &str) -> bool {
+    API_4XX.is_match(why) || refusal_line(why).is_some()
+}
+
 static ENGLISH_ERROR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(⚠️|LLM (request|streaming))").unwrap());
 static ENGLISH_HINT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\b(try again|Please|couldn't|could not|failed|error|unable)\b").unwrap());
@@ -101,7 +117,7 @@ pub fn decide(raw: &str) -> Verdict {
     // error…») è un esito dell'agente, non un guasto del servizio: tradotto in «Non riesco a rispondere» si perdeva (08/11,
     // verifica del sesto giro). Gli errori del provider sono in inglese e non hanno parole italiane
     if ENGLISH_ERROR.is_match(t) && ENGLISH_HINT.is_match(t) && count(&words(&HYPHENATED.replace_all(t, " ")), IT) < 2 {
-        let msg = NO_RETRY.iter().find(|(r, _)| r.is_match(t)).map_or("❌ Non riesco a rispondere ora: riprova tra qualche minuto.", |(_, m)| m);
+        let msg = refusal_line(t).unwrap_or("❌ Non riesco a rispondere ora: riprova tra qualche minuto.");
         return Verdict::Change(msg.to_string());
     }
     match OPENING.captures(t) {
@@ -115,6 +131,19 @@ pub fn decide(raw: &str) -> Verdict {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_billing_402_is_a_refusal_and_says_so() {
+        let why = "Topics: turno chiuso come error: Muse run failed: API error 402 [request_id=x]: Billing verification failed. Billing Issue. (billing_error)";
+        assert!(refused_by_provider(why));
+        assert_eq!(refusal_line(why), Some("❌ Non riesco a rispondere: il servizio AI segnala credito finito."));
+        for w in ["Topics: ⚠️ API 401: token has been revoked", "API Error: 400 {}", "api error 413: too large"] {
+            assert!(refused_by_provider(w), "{w}");
+        }
+        for w in ["Topics: ⚠️ API 529: overloaded", "Topics: HTTP 404 {}", "codice 1", "Switchboard did not answer in 600 s"] {
+            assert!(!refused_by_provider(w), "{w}");
+        }
+    }
 
     #[test]
     fn hyphenated_english_words_do_not_count_as_italian() {

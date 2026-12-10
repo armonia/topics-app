@@ -80,7 +80,10 @@ export function system(p: VoicePersona, now: string): string {
     "Una voce al telefono dice le tue parole: scrivi esattamente ciò che va detto, parlato e naturale, in italiano, dandogli del tu. " +
     "Una o due frasi brevi; di più solo se riferisci un risultato o te lo chiede. Niente elenchi, simboli, link, markdown.\n" +
     `Sai solo questa telefonata, i risultati arrivati in essa e, se c'è, quella di pochi minuti prima. Le frasi di ${name} sono trascritte dal telefono e possono ` +
-    "avere errori: interpretale col contesto; se una non ha senso, chiedigli di ripetere.\n" +
+    "avere errori: interpretale col contesto; se una non ha senso, chiedigli di ripetere, senza citare una parola o un nome che " +
+    "compare in una sola lettura e non c'entra col discorso (è un errore del telefono, non un nome vero).\n" +
+    `Dei risultati dei lavori riferisci solo ciò che dicono, senza aggiungere dove trovare il resto né che ${name} lo riceve su ${p.channel}, ` +
+    "a meno che te lo chieda; una decisione da prendere solo se il risultato la chiede.\n" +
     "Rispondi tu a ciò che sai già o che sta nella telefonata: conti, spiegazioni, consigli, il seguito di un risultato " +
     "(«come fai a dirlo?», «e quindi?»). Non inventare fatti né pareri su cose che non hai davanti con i dettagli.\n" +
     `Per ciò che richiede gli strumenti di ${assistant} (mail, calendario, file, messaggi, il computer, i lavori e le sessioni ` +
@@ -90,6 +93,7 @@ export function system(p: VoicePersona, now: string): string {
     "mai promettere l'esito prima del risultato). Il risultato arriva più tardi, anche minuti, e " +
     `${name} lo riceve anche su ${p.channel}. Non riaffidare ciò che è già stato affidato e non è ancora tornato: digli che ` +
     "ci stai lavorando.\n" +
+    "Se ti chiede di riprendere un discorso interrotto, continua da dove eri arrivato: non ricominciare dall'inizio e non rispiegare ciò che ha già sentito.\n" +
     "Se la richiesta è vaga («dimmi tu», «novità?», «dimmi tutto») chiedigli su cosa, invece di avviare un lavoro.\n" +
     "Se saluta per finire o chiede di chiudere la chiamata, saluta in breve e metti «chiudi»: true. Mai per una frase " +
     "che non hai capito.\n" +
@@ -112,7 +116,7 @@ export function userTurn(dialog: Dialog, name: string, phrase: string, heard: st
     return t;
   }
   t += `${name} adesso ha detto: «${phrase.trim()}»`;
-  if (h && h.toLowerCase() !== phrase.trim().toLowerCase()) t += ` (la voce aveva capito: «${h}»)`;
+  if (h && h.toLowerCase() !== phrase.trim().toLowerCase()) t += ` (la voce aveva capito: «${h}»). Sono due ascolti della stessa frase: usa quello che ha più senso nel discorso, senza citare parole che compaiono in uno solo.`;
   if (doubt === "partial") t += "\n(Trascrizione incerta: dal telefono è arrivato solo questo, il resto non si è sentito. Se non basta a capire, chiedigli in breve di ripetere, senza tirare a indovinare.)";
   return t;
 }
@@ -214,9 +218,10 @@ export function ackPrompt(phrase: string): [string, string] {
       "le mie») non dice cosa: frase generica. Nomina una cosa da controllare solo se la frase la nomina lei (la posta, il calendario, un " +
       "documento); una domanda generica («cosa succede?», «si è fermato qualcosa?», «chi se ne occupa?») vuole una frase " +
       "generica («Un attimo, vediamo», «Ci guardo subito»): mai inventare cosa controlli (lo schermo, i log, il sistema), " +
+      "se la frase è un'osservazione o uno sfogo e non una richiesta («questo è un problema», «ho sbagliato»), niente promesse: solo «Capisco» o «Ok»; " +
       "mai ripetere una parola che non ha senso (è il telefono che l'ha sentita male). «Hai ragione» solo se si lamenta " +
       "di te (aspetta da troppo, non hai capito, ti sei ripetuto): «Hai ragione, ci sto lavorando». Una domanda, anche " +
-      "insistente, non è una lamentela («spiegami cosa farai», «lo fai adesso?» → «Te lo spiego subito»). Mai la risposta, mai numeri, nomi o fatti. " +
+      "insistente, non è una lamentela («spiegami cosa farai», «lo fai adesso?» → «Te lo spiego subito»). Mai la risposta, mai numeri, nomi o fatti, mai scuse né «non ho capito»: se non hai capito, frase generica. " +
       "Solo la frase.",
     `Ti ha detto: «${phrase.trim()}»`,
   ];

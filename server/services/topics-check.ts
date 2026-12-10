@@ -68,7 +68,12 @@ export interface Thresholds {
 /** Where the cures open an investigation card, and how many a day. Off while `boardId` is empty. */
 export interface InvestigationSettings { boardId: string | null; perDay: number }
 
-export interface TopicsCheckSettings { thresholds: Thresholds; checks: CheckSpec[]; investigation: InvestigationSettings }
+/**
+ * `deadManUrl`: the dead man's switch. Every finished round GETs this URL, so a watcher outside this machine
+ * (any heartbeat service) raises the alarm when the pings stop: the one failure the round cannot report itself.
+ * Empty (the default) = off.
+ */
+export interface TopicsCheckSettings { thresholds: Thresholds; checks: CheckSpec[]; investigation: InvestigationSettings; deadManUrl: string }
 
 export const DEFAULT_THRESHOLDS: Thresholds = {
   todoStuckHours: 1, progressStuckHours: 2, cardMoves: 4, cardMovesWindowMin: 60,
@@ -77,7 +82,7 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
 
 /** Reads the JSON setting; anything unreadable or out of range falls back to the default. */
 export function parseSettings(raw: string | null | undefined): TopicsCheckSettings {
-  let o: { thresholds?: Record<string, unknown>; checks?: unknown; investigation?: { boardId?: unknown; perDay?: unknown } } = {};
+  let o: { thresholds?: Record<string, unknown>; checks?: unknown; investigation?: { boardId?: unknown; perDay?: unknown }; deadManUrl?: unknown } = {};
   try { o = raw ? (JSON.parse(raw) as typeof o) ?? {} : {}; } catch { /* defaults */ }
   const thresholds = { ...DEFAULT_THRESHOLDS };
   for (const k of Object.keys(thresholds) as (keyof Thresholds)[]) {
@@ -94,8 +99,13 @@ export function parseSettings(raw: string | null | undefined): TopicsCheckSettin
     boardId: typeof o.investigation?.boardId === "string" && o.investigation.boardId ? o.investigation.boardId : null,
     perDay: typeof perDay === "number" && Number.isInteger(perDay) && perDay >= 0 ? perDay : 3,
   };
-  return { thresholds, checks, investigation };
+  const url = typeof o.deadManUrl === "string" ? o.deadManUrl.trim() : "";
+  return { thresholds, checks, investigation, deadManUrl: /^https?:\/\//i.test(url) ? url : "" };
 }
+
+const PING_TIMEOUT_MS = 10_000;
+/** The default ping: one bounded GET; the caller swallows a failure, a dead switch must never stop the round. */
+const pingUrl = async (url: string): Promise<void> => { await fetch(url, { signal: AbortSignal.timeout(PING_TIMEOUT_MS) }); };
 
 export type StuckCause =
   | "person" | "chain-parked" | "hung-node" | "offline" | "seats" | "memory" | "stay-local" | "plan" | "spend" | "resources"
@@ -500,7 +510,7 @@ export interface TopicsCheckRound {
 /** The oldest sample `voices` can use: its widest window, with one interval of slack. */
 const oldestUsed = (now: number, s: TopicsCheckSettings) => now - s.thresholds.seatsWindowHours * HOUR_MS - SAMPLE_INTERVAL_MS;
 
-export function createTopicsCheck(opts: { db: Database; now?: () => number; settings?: () => TopicsCheckSettings; run?: Runner; cure?: (sample: Sample, s: TopicsCheckSettings) => CureReport[] | void }): TopicsCheckRound {
+export function createTopicsCheck(opts: { db: Database; now?: () => number; settings?: () => TopicsCheckSettings; run?: Runner; cure?: (sample: Sample, s: TopicsCheckSettings) => CureReport[] | void; ping?: (url: string) => Promise<void> }): TopicsCheckRound {
   const { db } = opts;
   const now = opts.now ?? Date.now;
   const settings = opts.settings ?? (() => parseSettings(getAppSettings().topicsCheck));
@@ -515,6 +525,7 @@ export function createTopicsCheck(opts: { db: Database; now?: () => number; sett
       const reports = opts.cure?.(sample, s);
       if (reports?.length) db.query("UPDATE topics_check_samples SET sample_json = ? WHERE at = ?").run(JSON.stringify({ ...sample, cures: reports }), at);
     } catch (e) { console.warn("[topics-check] cures failed:", e instanceof Error ? e.message : e); }
+    if (s.deadManUrl) await (opts.ping ?? pingUrl)(s.deadManUrl).catch((e) => console.warn("[topics-check] dead man's switch ping failed:", e instanceof Error ? e.message : e));
     return voices(readSamples(db, oldestUsed(at, s)), s);
   };
   return {
