@@ -3,6 +3,7 @@
 #
 #   ci-permanent-reserve.sh reserve <pool label> <how many> <run label>   prints how many it got
 #   ci-permanent-reserve.sh release <run label>
+#   ci-permanent-reserve.sh release-run <run id> <attempt>   pn-<run>-<attempt>, its -prep and the PC's idle pc-<run>-*
 #
 # The runners there are persistent and shared by every run. A run takes a runner by
 # adding its own label to it (`pn-<run>-<attempt>`), and its shards target that label
@@ -71,7 +72,11 @@ bookings_of() {  # <runners json> <runner id>: the pn- labels on that runner
 # on runners that had it.
 RELEASE_LABEL=permanent-release
 RELEASE_HELD=permanent-release-held
-HELD_LABELS=${HELD_LABELS:-"$RELEASE_LABEL permanent-overflow"}  # each one gets the marker <label>-held
+# Only the overflow pool is lifted. The release lane is never lifted: its own placement job runs on
+# `permanent-release` (ci.yml) with no fallback, so a lane with every runner held strands every
+# release PR (10/12: 2 h 37). A release job that slips onto a booked runner costs the shard the
+# few minutes of a light job; an empty lane costs everything.
+HELD_LABELS=${HELD_LABELS:-"permanent-overflow"}  # each one gets the marker <label>-held
 
 hold_release() {  # <runners json> <runner id>: marker first, so a crash never loses the label
   # Only a runner that carries both the label and a booking: callers pass a
@@ -90,23 +95,73 @@ hold_release() {  # <runners json> <runner id>: marker first, so a crash never l
 restore_release() {  # <runner id>: give the held labels back once no booking is left
   local all l
   all=$(runners) || return 0
-  for l in $HELD_LABELS; do
+  # Every marker on the runner, not only today's HELD_LABELS: a label no longer lifted
+  # (permanent-release, 10/12) still gets back what an older version took.
+  for l in $(jq -r --argjson id "$1" '.runners[] | select(.id == $id) | .labels[].name | select(endswith("-held")) | sub("-held$"; "")' <<<"$all"); do
     jq -e --argjson id "$1" --arg h "$l-held" --arg p "$PREFIX" '.runners[] | select(.id == $id)
       | any(.labels[]; .name == $h) and all(.labels[]; .name | startswith($p) | not)' <<<"$all" >/dev/null 2>&1 || continue
-    gh_api POST "/actions/runners/$1/labels" "{\"labels\":[\"$l\"]}" >/dev/null 2>&1 || true
-    gh_api DELETE "/actions/runners/$1/labels/$l-held" >/dev/null 2>&1 || true
+    # The marker goes only once the label is back: a failed POST must not lose both.
+    gh_api POST "/actions/runners/$1/labels" "{\"labels\":[\"$l\"]}" >/dev/null 2>&1 &&
+      gh_api DELETE "/actions/runners/$1/labels/$l-held" >/dev/null 2>&1
   done
   return 0
 }
 
-unbook() {  # every path that drops a pn- label (release, stale sweep, quarantine) comes here
+# Orphan markers: <label>-held on a runner with no pn- booking left. restore_release gives
+# up when its own read of the runners fails (`all=$(runners) || return 0`), and by then
+# unbook has already dropped the booking, so nobody ever looked again: on 10/12 runners
+# 1-4 stayed out of the release lane for good while the REST quota was low. Every sweep
+# (drop_stale) heals them.
+# The snapshot only says WHERE to look: it can be seconds old, and a run that booked the
+# runner since then finds no label to lift (only the marker), so writing from the snapshot
+# would leave a booked runner in the release lane with no marker, for good. So, per orphan:
+# read that runner again and write only if it still has the marker and no booking; give the
+# label back, drop the marker, then read once more. A booking that landed before that read
+# is caught here (hold it again); one that lands after it sees the label on its own
+# post-SETTLE read and holds it itself. If that read fails, go back to marker-only: the next
+# sweep retries. Cost: 0 calls with no orphans, 1 GET per marker found, 2 more to fix it.
+heal_orphans() {  # <runners json>
+  local id l one
+  jq -r --arg p "$PREFIX" '.runners[] | select(.name | startswith("topics-permanent-node-"))
+    | select(all(.labels[]; .name | startswith($p) | not))
+    | .id as $id | .labels[].name | select(endswith("-held")) | "\($id) \(.)"' <<<"$1" |
+    while read -r id l; do
+      l=${l%-held}
+      # Any marker, not only today's HELD_LABELS: permanent-release is no longer lifted (10/12),
+      # but markers an older version left must still give it back.
+      one=$(gh_api GET "/actions/runners/$id" 2>/dev/null) || continue
+      jq -e --arg h "$l-held" --arg p "$PREFIX" 'any(.labels[]; .name == $h)
+        and all(.labels[]; .name | startswith($p) | not)' <<<"$one" >/dev/null 2>&1 || continue
+      # The marker goes only once the label is back: a failed POST must not lose both.
+      gh_api POST "/actions/runners/$id/labels" "{\"labels\":[\"$l\"]}" >/dev/null 2>&1 || continue
+      gh_api DELETE "/actions/runners/$id/labels/$l-held" >/dev/null 2>&1 || continue
+      if one=$(gh_api GET "/actions/runners/$id" 2>/dev/null) &&
+          jq -e --arg p "$PREFIX" 'all(.labels[]; .name | startswith($p) | not)' <<<"$one" >/dev/null 2>&1; then
+        echo "::warning::runner $id: orphan marker $l-held (no booking), $l given back" >&2
+      else  # booked meanwhile, or unknown: marker first, then the label off again
+        gh_api POST "/actions/runners/$id/labels" "{\"labels\":[\"$l-held\"]}" >/dev/null 2>&1 &&
+          gh_api DELETE "/actions/runners/$id/labels/$l" >/dev/null 2>&1
+      fi
+    done
+  return 0
+}
+
+unbook() {  # <runner id> <label> [runners json]: every path that drops a pn- label comes here
   gh_api DELETE "/actions/runners/$1/labels/$2" >/dev/null 2>&1 || true
+  # With a snapshot, a runner without the RELEASE_HELD marker has nothing to restore: skip the
+  # extra read of the runners (one per label otherwise, on the shared quota). A marker added
+  # after the snapshot belongs to a newer booking, whose own release restores it.
+  if [ -n "${3:-}" ] && ! jq -e --argjson id "$1" --arg h "$RELEASE_HELD" \
+      '.runners[] | select(.id == $id) | any(.labels[]; .name == $h)' <<<"$3" >/dev/null 2>&1; then
+    return 0
+  fi
   [[ $2 == "$PREFIX"* ]] && restore_release "$1"
   return 0
 }
 
 drop_stale() {  # bookings of runs that are over
   local all=$1 id lab run
+  heal_orphans "$all"
   jq -r --arg p "$PREFIX" '.runners[] | .id as $id | .labels[].name | select(startswith($p)) | "\($id) \(.)"' <<<"$all" |
     while read -r id lab; do
       run=${lab#"$PREFIX"}; run=${run%%-*}
@@ -125,7 +180,7 @@ drop_stale() {  # bookings of runs that are over
         echo "::warning::runner $id removed from the $PREP_POOL pool for ${QUARANTINE_S}s: prep of run $run queued over ${PREP_STUCK_S}s on it; run $run cancelled and rerun" >&2
         restart_run "$run"
       elif [ "$(gh_api GET "/actions/runs/$run" | jq -r '.status // empty' 2>/dev/null)" = completed ] || run_done_with "$run" "$lab"; then
-        unbook "$id" "$lab"
+        unbook "$id" "$lab" "$all"
       fi
     done
 }
@@ -249,12 +304,40 @@ release() {
   all=$(runners) || return 0
   jq -r --arg l "$mine" '.runners[] | select(any(.labels[]; .name == $l)) | .id' <<<"$all" |
     while read -r id; do unbook "$id" "$mine"; done
+  all=$(runners) && heal_orphans "$all"
+  return 0
+}
+
+# Everything a finished run held, from ONE read of the runners (10/12: it was three GETs per run,
+# ~80-160 calls/h on the shared quota): its permanent-node bookings, its prep booking, and the
+# PC's runners named pc-<run>-* that took no shard (removed), plus what finished runs evicted from
+# the release queue left behind (#2927). An API hiccup is left to the sweeper.
+release_run() {  # <run id> <attempt>
+  local lab="$PREFIX$1-$2" all id l
+  all=$(runners) || { echo "::warning::runners not read: the sweeper releases run $1" >&2; return 0; }
+  jq -r --arg a "$lab" --arg b "$lab-prep" '.runners[] | .id as $id | .labels[].name | select(. == $a or . == $b) | "\($id) \(.)"' <<<"$all" |
+    while read -r id l; do unbook "$id" "$l" "$all"; done
+  # Bookings of runs whose own release was evicted by the concurrency queue (#2927), from the
+  # same read, without this run's labels just dropped.
+  drop_stale "$(jq --arg a "$lab" --arg b "$lab-prep" '.runners[].labels |= map(select(.name != $a and .name != $b))' <<<"$all")"
+  # The PC's idle runners of this run and of any other finished run (#2927): one GET per other run.
+  local run st
+  jq -r '.runners[] | select((.name | test("^pc-[0-9]+-")) and (.busy | not)) | "\(.name | split("-")[1]) \(.id)"' <<<"$all" | sort -n |
+    while read -r run id; do
+      if [ "$run" = "$1" ]; then st=completed
+      elif [ "$run" != "${seen:-}" ]; then st=$(gh_api GET "/actions/runs/$run" 2>/dev/null | jq -r '.status // empty' 2>/dev/null); fi
+      seen=$run
+      [ "$st" = completed ] || continue
+      gh_api DELETE "/actions/runners/$id" >/dev/null 2>&1 && echo "removed runner $id"
+    done
+  return 0
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   case "${1:-}" in
     reserve) reserve "${2:?pool}" "${3:?how many}" "${4:?run label}" ;;
     release) release "${2:?run label}" ;;
+    release-run) release_run "${2:?run id}" "${3:?attempt}" ;;
     *) echo "uso: $0 reserve <pool> <n> <run label> | release <run label>" >&2; exit 2 ;;
   esac
 fi

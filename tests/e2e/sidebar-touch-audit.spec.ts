@@ -512,6 +512,93 @@ test.describe("Sidebar col dito — audit misurato", () => {
   });
 
   /**
+   * A SWIPE THAT STARTS ON A ROW DOES NOT SHRINK IT.
+   *
+   * The press feedback (`[data-pressing]`, scale .94) used to go up on
+   * touchstart, so every scroll begun on a row contracted it until the finger
+   * had travelled 10px: on iPhone "the text blocks narrow for a moment" on each
+   * swipe (Chromium touch scroll measured the row going 374 -> 351.6px wide).
+   * Now it waits for a still finger, and a scroll while armed cancels it. The
+   * held half proves the feedback did not disappear altogether.
+   */
+  test("SIDEBAR-TOUCH-08: scrolling from a row does not shrink it, holding still does", async ({ page }) => {
+    test.info().annotations.push({ type: "spec", description: "SIDETOUCH-01" });
+    await page.setViewportSize({ width: 402, height: 874 });
+    await openSidebarOnPhone(page);
+    const row = page.locator(`[role="treeitem"][aria-label="${topicName}"]`).first();
+    await expect(row).toBeVisible({ timeout: 10_000 });
+    const box = (await row.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", py = y) =>
+      cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: py }] });
+
+    // Samples the row for 300 ms: was the press feedback ever up, and did the width move?
+    const watch = () => row.evaluate(async (el) => {
+      const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
+      const widths = new Set<number>();
+      let seen = false;
+      for (let i = 0; i < 15; i++) {
+        await sleep(20);
+        widths.add(Math.round(el.getBoundingClientRect().width * 10) / 10);
+        seen ||= !!el.closest("[data-pressing]") || !!el.querySelector("[data-pressing]");
+      }
+      return { seen, widths: [...widths] };
+    });
+
+    // Real pan driven by the browser's touch pipeline, not a synthetic scroll event.
+    // The finger starts moving at once, like a real swipe: the first moves go out
+    // before sampling so CDP round-trips cannot stretch the still phase past 150 ms.
+    await touch("touchStart");
+    await touch("touchMove", y - 12);
+    await touch("touchMove", y - 24);
+    const panning = watch();
+    for (let i = 3; i <= 12; i++) { await touch("touchMove", y - i * 12); }
+    const swiped = await panning;
+    await touch("touchEnd");
+    expect(swiped.seen, "a pan from a row must not raise the press feedback").toBe(false);
+    expect(swiped.widths, "the row width stays constant while panning").toHaveLength(1);
+
+    // A still finger gets the feedback, even while an unrelated container scrolls
+    // (chat autoscroll while streaming, a board refreshing).
+    await row.evaluate((el) => {
+      const other = document.createElement("div");
+      other.id = "lp-other-scroller";
+      other.style.cssText = "position:fixed;left:0;top:0;width:10px;height:10px;overflow:auto";
+      other.innerHTML = '<div style="height:1000px"></div>';
+      document.body.appendChild(other);
+      void el;
+    });
+    await touch("touchStart");
+    const holding = watch();
+    await page.evaluate(async () => {
+      const other = document.getElementById("lp-other-scroller")!;
+      for (let i = 1; i <= 5; i++) { other.scrollTop = i * 20; await new Promise((r) => setTimeout(r, 30)); }
+    });
+    const held = await holding;
+    await touch("touchEnd");
+    expect(held.seen, "a scroll elsewhere must not cancel a still press").toBe(true);
+
+    // The scroll of the row's own container does cancel it.
+    await touch("touchStart");
+    const own = await row.evaluate(async (el) => {
+      const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
+      let scroller: HTMLElement | null = el.parentElement;
+      while (scroller && scroller.scrollHeight <= scroller.clientHeight) scroller = scroller.parentElement;
+      await sleep(30);
+      // Fired on the real ancestor so the hook sees the row's container as target,
+      // even when the list is too short to actually move.
+      (scroller ?? document.documentElement).dispatchEvent(new Event("scroll"));
+      let seen = false;
+      for (let i = 0; i < 15; i++) { await sleep(20); seen ||= !!el.closest("[data-pressing]") || !!el.querySelector("[data-pressing]"); }
+      return seen;
+    });
+    await touch("touchEnd");
+    expect(own, "a scroll of the row's container cancels the press").toBe(false);
+  });
+
+  /**
    * IL «…» NON C'È PIÙ, E IL GESTO NON HA PERSO NIENTE.
    *
    * Questo test diceva l'OPPOSTO fino a ieri («il bottone resta perché un gesto

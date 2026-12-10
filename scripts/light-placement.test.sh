@@ -17,6 +17,7 @@ cat > "$tmp/fake.sh" <<'EOS'
 source "$HERE/light-placement.sh"
 gh_api() {
   local m=$1 p=$2
+  [ -n "${CALLS:-}" ] && echo "$m $p" >> "$CALLS"
   case "$m $p" in
     "GET /actions/runners?"*) echo x >> "$STATE.reads"; jq '{runners}' "$STATE" ;;
     "GET /issues/"*"/labels") jq '.prlabels // []' "$STATE" ;;
@@ -70,6 +71,11 @@ ok "wrong label -> GitHub" "$(place "$tmp/wrong-label.json")" ""
 seed "online:true:permanent-light online:true:permanent-light" "$tmp/long.json"; queue "$tmp/long.json" 89 34
 ok "light queue longer -> GitHub" "$(place "$tmp/long.json")" ""
 
+# A free light runner: the pool, without reading the queues (they cost up to 2 + MAX_RUNS calls per CI run).
+seed "online:false:permanent-light online:true:permanent-light" "$tmp/idle.json"; queue "$tmp/idle.json" 89 34
+ok "free runner -> label" "$(CALLS=$tmp/calls place "$tmp/idle.json")" "permanent-light"
+ok "free runner -> no queue read" "$(grep -c 'actions/runs' "$tmp/calls")" 0
+
 # Hosted queue longer per slot: our label.
 seed "online:true:permanent-light online:true:permanent-light" "$tmp/hlong.json"; queue "$tmp/hlong.json" 3 60
 ok "hosted queue longer -> label" "$(place "$tmp/hlong.json")" "permanent-light"
@@ -86,6 +92,12 @@ ok "PR without the label -> queues decide" "$(PR=2768 place "$tmp/rel.json")" ""
 seed "online:true:permanent-light offline:false:permanent-release" "$tmp/reloff.json"
 jq '.prlabels = [{name: "rilascio"}]' "$tmp/reloff.json" > "$tmp/reloff2.json"
 ok "release runner offline -> normal rule" "$(PR=2768 place "$tmp/reloff2.json")" "permanent-light"
+
+# Release runners online but all busy (10/12 15:45, #2819: node at the governor cap, 60+ min queued): the normal rule,
+# here the hosted queue is empty so GitHub.
+seed "online:true:permanent-light online:true:permanent-release online:true:permanent-prep,permanent-release" "$tmp/relbusy.json"; queue "$tmp/relbusy.json" 30 0
+jq '.prlabels = [{name: "rilascio"}]' "$tmp/relbusy.json" > "$tmp/relbusy2.json"
+ok "release runners busy, node full -> hosted" "$(PR=2819 place "$tmp/relbusy2.json")" ""
 
 # OVERFLOW (10/12 10:16: 62 hosted jobs queued on the full 20-job cap while node-0 and
 # node-1 sat online and idle): when the hosted queue wins over the light one but is not
