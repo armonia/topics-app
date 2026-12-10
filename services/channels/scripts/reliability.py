@@ -265,8 +265,8 @@ def analyse(args):
             elif ev:
                 res = (max(ev), False)
             elif nxt:
-                nev = evidence(nxt["id"])
-                res = ((min(nev) if nev else None), False)
+                n_ev = evidence(nxt["id"])
+                res = ((min(n_ev) if n_ev else None), False)
             else:
                 res = (None, False)
         end_cache[tid] = res
@@ -482,8 +482,8 @@ def unanswered_owner_turns(db, now):
             last[(row[1], row[2])] = row
         bot = last_bot_send(db)
         out = []
-        for conv, (tid, chat, thread, created, text) in last.items():
-            if not (now - 86_400_000 <= created <= now - 3_600_000) or bot.get(conv, -1) >= created:
+        for conversation, (tid, chat, thread, created, text) in last.items():
+            if not (now - 86_400_000 <= created <= now - 3_600_000) or bot.get(conversation, -1) >= created:
                 continue
             if not (text or "").strip():
                 hit = safe(lambda: db.execute(
