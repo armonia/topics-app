@@ -64,7 +64,8 @@ import { TIME_SLACK_ENV, timeSlack, timeSlackNote } from "../shared/test-time-sl
 import { TEST_RUN_ENV, newTestRunId, reportAndEndStrays, strayAiBridges } from "./stray-ai-bridges.ts";
 import { gitIsolationEnv } from "../tests/setup/git-isolation";
 import { PRIVATE_SCRATCH_ENV } from "../tests/setup/test-tmp-dirs.ts";
-import { QUARANTINE_BASE_ENV, QUARANTINE_EVENTS_ENV, QUARANTINE_FILE_ENV, judgeReds, parseState, quarantinedIds, type Event, type RedFile } from "../shared/ci-quarantine.ts";
+import { parseState, type Event } from "../shared/ci-quarantine.ts";
+import { QUARANTINE_BASE_ENV, QUARANTINE_EVENTS_ENV, QUARANTINE_FILE_ENV, judgeReds, quarantinedIds, type RedFile } from "./ci-quarantine-rules.ts";
 
 /**
  * How many shards to run on THIS machine, with the serial suite's timeout.

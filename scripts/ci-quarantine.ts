@@ -28,7 +28,8 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { alarms, applyEvents, parseState, QUARANTINE_EVENTS_ENV, trimLog, type Event } from "../shared/ci-quarantine.ts";
+import { alarms, parseState, type Event } from "../shared/ci-quarantine.ts";
+import { applyEvents, QUARANTINE_EVENTS_ENV, trimLog } from "./ci-quarantine-rules.ts";
 
 function readEvents(dir: string): Event[] {
   if (!existsSync(dir)) return [];
