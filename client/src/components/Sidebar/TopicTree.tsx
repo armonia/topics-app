@@ -2658,6 +2658,16 @@ export function TopicTree({
 
 // ── Terminal sidebar item ──────────────────────────────────────────────────────
 
+/** One entry of a row's right-click menu: glyph + label on POPOVER_ITEM. */
+function RowMenuItem({ icon: Icon, label, onClick }: { icon: LucideIcon; label: string; onClick: () => void }) {
+  return (
+    <button type="button" role="menuitem" onClick={onClick} className={POPOVER_ITEM}>
+      <Icon size={14} className="text-app-text-tertiary" />
+      {label}
+    </button>
+  );
+}
+
 interface TerminalSidebarItemProps {
   session: TerminalSessionInfo;
   /** Currently-viewed terminal → blue accent (mirrors chat rows). */
@@ -2869,46 +2879,22 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
             minWidth={200}
           >
             {onTogglePin && (
-              <button
-                role="menuitem"
+              <RowMenuItem
+                icon={pinned ? PinOff : Pin}
+                label={pinned ? 'Rimuovi dai Fissati' : 'Fissa'}
                 onClick={() => { onTogglePin(); setCtxMenu(null); }}
-                className={POPOVER_ITEM}
-              >
-                {pinned ? <PinOff size={14} className="text-app-text-tertiary" /> : <Pin size={14} className="text-app-text-tertiary" />}
-                {pinned ? 'Rimuovi dai Fissati' : 'Fissa'}
-              </button>
+              />
             )}
             {onOpenAsProject && !projectName && (
-              <button
-                role="menuitem"
-                onClick={() => { onOpenAsProject(s.cwd); setCtxMenu(null); }}
-                className={POPOVER_ITEM}
-              >
-                <FolderOpen size={14} className="text-app-text-tertiary" />
-                {tr('sidebar.terminal.openAsProject')}
-              </button>
+              <RowMenuItem icon={FolderOpen} label={tr('sidebar.terminal.openAsProject')} onClick={() => { onOpenAsProject(s.cwd); setCtxMenu(null); }} />
             )}
             {onCloseTerminal && (
-              <button
-                role="menuitem"
-                onClick={() => { onCloseTerminal(s.id); setCtxMenu(null); }}
-                className={POPOVER_ITEM}
-              >
-                <X size={14} className="text-app-text-tertiary" />
-                {tr('common.close')}
-              </button>
+              <RowMenuItem icon={X} label={tr('common.close')} onClick={() => { onCloseTerminal(s.id); setCtxMenu(null); }} />
             )}
             {/* A closed row is archived by its circle, but under the right
                 click it only had «Fissa»: it looked impossible to close. */}
             {onArchiveClosed && (
-              <button
-                role="menuitem"
-                onClick={() => { onArchiveClosed(); setCtxMenu(null); }}
-                className={POPOVER_ITEM}
-              >
-                <Archive size={14} className="text-app-text-tertiary" />
-                {tr('sidebar.archiveRow')}
-              </button>
+              <RowMenuItem icon={Archive} label={tr('sidebar.archiveRow')} onClick={() => { onArchiveClosed(); setCtxMenu(null); }} />
             )}
           </ContextMenuPortal>
       )}
@@ -3293,34 +3279,17 @@ function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, on
           minWidth={200}
         >
           {onTogglePin && (
-            <button
-              role="menuitem"
+            <RowMenuItem
+              icon={pinned ? PinOff : Pin}
+              label={pinned ? 'Rimuovi dai Fissati' : 'Fissa'}
               onClick={() => { onTogglePin(); setCtxMenu(null); }}
-              className={POPOVER_ITEM}
-            >
-              {pinned ? <PinOff size={14} className="text-app-text-tertiary" /> : <Pin size={14} className="text-app-text-tertiary" />}
-              {pinned ? 'Rimuovi dai Fissati' : 'Fissa'}
-            </button>
+            />
           )}
           {onCloseBrowser && (
-            <button
-              role="menuitem"
-              onClick={() => { onCloseBrowser(bc.id); setCtxMenu(null); }}
-              className={POPOVER_ITEM}
-            >
-              <X size={14} className="text-app-text-tertiary" />
-              {tr('sidebar.closeBrowser')}
-            </button>
+            <RowMenuItem icon={X} label={tr('sidebar.closeBrowser')} onClick={() => { onCloseBrowser(bc.id); setCtxMenu(null); }} />
           )}
           {onArchiveClosed && (
-            <button
-              role="menuitem"
-              onClick={() => { onArchiveClosed(); setCtxMenu(null); }}
-              className={POPOVER_ITEM}
-            >
-              <Archive size={14} className="text-app-text-tertiary" />
-              {tr('sidebar.archiveRow')}
-            </button>
+            <RowMenuItem icon={Archive} label={tr('sidebar.archiveRow')} onClick={() => { onArchiveClosed(); setCtxMenu(null); }} />
           )}
         </ContextMenuPortal>
       )}
