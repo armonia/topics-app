@@ -6287,6 +6287,15 @@ When an agent delivers to review with a question, a cheap model SHALL classify i
 - **WHEN** each is classified
 - **THEN** the technical ones go back to the agent and the others stay with the person, and a classifier that always answers "person" fails the test
 
+### Requirement: KANBAN-CTX-CEILING-01 - A card agent over the context ceiling is compacted before its next turn
+
+When the context of an agent bound to a live board card exceeds the ceiling (`TOPICS_CONTEXT_CEILING_TOKENS`, default 300000, `0` = off), the session SHALL be compacted before the next turn. When compaction is not possible or fails, the turn SHALL carry a note asking the agent to hand long reads to a sub-agent.
+
+#### Scenario: session over the ceiling
+- **GIVEN** a card session whose context is above the ceiling
+- **WHEN** the next turn is about to start
+- **THEN** the session is compacted first and the context left is under half of what it was
+
 ### Requirement: KANBAN-140 - A confirmed land releases to production through the settings' checkout, with no outside script
 
 After a land is confirmed on main, and only when the `productionCheckout` setting names a folder, the server SHALL fast-forward that checkout to the landed commit, rebuild the client from a clean worktree of that commit, and, when server code changed since the commit the process booted on, wait for a window without turns (capped, 45 minutes) and restart. The bundle of a restart release SHALL be published by the new process at boot, only when it booted on the landed commit. A failed build or a checkout that cannot fast-forward SHALL stop the chain before any restart. An empty setting SHALL disable the release.
@@ -6307,3 +6316,12 @@ A root card opened by the reminder sync (`source` `task-sync`) or from a chat SH
 
 > Born from the reviewer's feedback that Zeno cards showed up on the personal board (card 74545db0).
 > Tests: `server/routes/tasks-board-by-title.test.ts`. No video: the surface is a server rule with no screen of its own.
+
+### Requirement: KANBAN-REVIEW-THREAD-01 - A review Discord thread opens only for a person's question, mentions the owner and reuses the live thread of the same work
+
+When a card enters review with a question, the review Discord thread SHALL open only for the person classes (visual, money, public, people, irreversible, decision), never for technical or system questions. The message SHALL mention the owner configured for the bridge and carry the question in plain words, the recommended answer and the card link, not the agent's raw text. Before opening a thread the server SHALL look for one of the card itself, then for a live one (last 72 hours) of another card of the same project, and write there. The card SHALL be linked to the topic of that thread, not to the channel's topic.
+
+#### Scenario: who gets a thread and where it writes
+- **GIVEN** a technical question, a people question, a card that already has a thread and a card whose project has a live thread
+- **WHEN** each card enters review
+- **THEN** the technical one posts nothing, the people one posts a message with the owner mention and no log or commit lines, the other two post into the existing thread and open none, and the card's channel topic is the thread's topic
