@@ -457,6 +457,31 @@ export async function executeNativeBrowserOp(
         try { entries = JSON.parse(raw || '[]'); } catch { entries = []; }
         return { result: entries };
       }
+      case 'browser_network': {
+        // Reads the in-page log installed by the native pane's init script
+        // (fetch/XHR wrappers). Same filters and result shape as the server tool.
+        const limit = typeof a.limit === 'number' && a.limit > 0 ? Math.floor(a.limit) : 50;
+        const raw = await invoke<string>('browser_eval_js', {
+          id,
+          js: 'JSON.stringify(window.__topicsNetwork||[])',
+        });
+        let all: NativeNetworkEntry[] = [];
+        try { all = JSON.parse(raw || '[]'); } catch { all = []; }
+        const types = Array.isArray(a.types) && a.types.length
+          ? new Set((a.types as unknown[]).map((t) => String(t).toLowerCase()))
+          : null;
+        const needle = typeof a.url_contains === 'string' ? a.url_contains.toLowerCase() : '';
+        const onlyFailures = a.only_failures === true;
+        const isFail = (e: NativeNetworkEntry) => e.failure != null || (e.status != null && e.status >= 400);
+        const entries = all
+          .filter((e) => !onlyFailures || isFail(e))
+          .filter((e) => (types ? types.has(e.resourceType) : true))
+          .filter((e) => !needle || e.url.toLowerCase().includes(needle))
+          .slice(-limit);
+        return {
+          result: { entries, shown: entries.length, recorded: all.length, failures: all.filter(isFail).length },
+        };
+      }
       case 'browser_save_state': {
         // EXPORT leg only: cookies from the pane's real cookie store (already
         // storageState-shaped — the Rust command speaks StorageCookie) + the
@@ -648,6 +673,17 @@ export async function executeNativeBrowserOp(
   } catch (e) {
     return { error: `native op '${tool}' failed: ${e instanceof Error ? e.message : String(e)}` };
   }
+}
+
+interface NativeNetworkEntry {
+  startedAt: number;
+  method: string;
+  url: string;
+  resourceType: string;
+  status?: number;
+  durationMs?: number;
+  failure?: string;
+  body?: string;
 }
 
 /**
