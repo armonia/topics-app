@@ -18,11 +18,15 @@ export interface ProjectPause {
   reason: PauseReason | null;
   limit: number | null;
   points24h: number | null;
+  /** The day's quota in points a percentage limit is a share of. */
+  dayQuotaPoints: number | null;
+  /** How many Claude accounts that quota is made of (each worth 100% of a week). */
+  dayQuotaAccounts: number | null;
   /** The unit `limit` and `points24h` are in: quota points, or cents for a limit in money. */
   measureUnit: 'points' | 'currency';
 }
 
-const IDLE: ProjectPause = { paused: false, reason: null, limit: null, points24h: null, measureUnit: 'points' };
+const IDLE: ProjectPause = { paused: false, reason: null, limit: null, points24h: null, dayQuotaPoints: null, dayQuotaAccounts: null, measureUnit: 'points' };
 
 let pauses: ReadonlyMap<string, ProjectPause> = new Map();
 const listeners = new Set<() => void>();
@@ -42,6 +46,8 @@ function parse(raw: unknown): (ProjectPause & { projectId: string }) | null {
     reason: f.paused ? reason : null,
     limit: typeof f.limit === 'number' ? f.limit : null,
     points24h: typeof f.points24h === 'number' ? f.points24h : null,
+    dayQuotaPoints: typeof f.dayQuotaPoints === 'number' ? f.dayQuotaPoints : null,
+    dayQuotaAccounts: typeof f.dayQuotaAccounts === 'number' ? f.dayQuotaAccounts : null,
     measureUnit: f.measureUnit === 'currency' ? 'currency' : 'points',
   };
 }
@@ -52,7 +58,7 @@ export function applyProjectPause(raw: unknown): boolean {
   if (!p) return false;
   const { projectId, ...state } = p;
   const prev = pauses.get(projectId) ?? IDLE;
-  if (prev.paused === state.paused && prev.reason === state.reason && prev.limit === state.limit && prev.points24h === state.points24h && prev.measureUnit === state.measureUnit) return true;
+  if (prev.paused === state.paused && prev.reason === state.reason && prev.limit === state.limit && prev.points24h === state.points24h && prev.dayQuotaPoints === state.dayQuotaPoints && prev.dayQuotaAccounts === state.dayQuotaAccounts && prev.measureUnit === state.measureUnit) return true;
   const next = new Map(pauses);
   next.set(projectId, state);
   pauses = next;
@@ -94,7 +100,8 @@ function subscribe(cb: () => void): () => void {
 
 /** The pause of one project (`''` = no project: never paused). */
 export function useProjectPause(projectId: string): ProjectPause {
-  const pause = useSyncExternalStore(subscribe, () => (projectId ? getProjectPause(projectId) : IDLE));
+  const read = () => (projectId ? getProjectPause(projectId) : IDLE);
+  const pause = useSyncExternalStore(subscribe, read, read);
   useEffect(() => {
     if (!projectId) return;
     arm();
