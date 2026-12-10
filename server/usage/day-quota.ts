@@ -14,7 +14,8 @@
  * The inputs come from the quota history the sampler writes (`history.jsonl`):
  * the latest 7-day % per account and, when the writer knew it, the reset
  * instant. A history without reset instants (another writer) is read for the
- * last genuine drop of the series: a week after it is the next reset.
+ * last genuine drop of the series.
+ * An account whose last 7-day reading is older than 24 hours is left out (a stale one would inflate every limit): a week after it is the next reset.
  */
 import { QUOTA_RESET_MIN_DROP, readHistory, usageHistoryFile, type QuotaHistorySample } from "./person-usage";
 import { latestReadings } from "./quota-readings";
@@ -23,6 +24,8 @@ import { latestReadings } from "./quota-readings";
 export const OWNER_RESERVE_PCT = 10;
 const DAY_MS = 86_400_000;
 const WEEK_MS = 7 * DAY_MS;
+/** A 7-day reading older than this is a ghost account: it no longer says what can be spent today. */
+export const MAX_READING_AGE_MS = DAY_MS;
 
 export interface AccountWeek {
   /** The 7-day quota used so far, 0..100. */
@@ -73,7 +76,7 @@ function resetFromLastDrop(samples: QuotaHistorySample[], key: string, nowMs: nu
 /** The accounts of the quota history, with their weeks. Empty when there is no history. */
 export function accountsFromHistory(samples: QuotaHistorySample[], nowMs: number): AccountWeek[] {
   return latestReadings(samples)
-    .filter((r) => r.provider === "claude" && r.week)
+    .filter((r) => r.provider === "claude" && r.week && nowMs - r.week.t * 1000 <= MAX_READING_AGE_MS)
     .map((r) => ({
       usedPct: r.week!.pct,
       resetsAtMs: r.week!.resetsAtMs && r.week!.resetsAtMs > nowMs ? r.week!.resetsAtMs : resetFromLastDrop(samples, `claude|${r.account}|7d`, nowMs),
@@ -92,6 +95,16 @@ function unreadable(reason: string, now: number): null {
     console.warn(`[day-quota] day quota unreadable, percentage limits do not brake: ${reason}`);
   }
   return null;
+}
+
+/** How many accounts today's quota is made of: the ones read in the last 24 hours with a known reset. `null` when none. */
+export function readDayQuotaAccounts(nowMs: number = Date.now(), file: string = usageHistoryFile()): number | null {
+  try {
+    const samples = readHistory(file);
+    if (!samples) return null;
+    const n = accountsFromHistory(samples, nowMs).filter((a) => accountDayPoints(a, nowMs) !== null).length;
+    return n === 0 ? null : n;
+  } catch { return null; }
 }
 
 /** Today's quota from the history file; `null` when there is none or nothing in it can be used. Never throws. */
