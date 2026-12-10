@@ -83,7 +83,9 @@ test("MOBILE-CHROME-07 — la home del telefono non ha riga in alto", async ({ p
 });
 
 test("MOBILE-CHROME-15 — sul desktop la tab-titolo va a capo senza crescere", async ({ browser }) => {
-  const ctx = await browser.newContext({ baseURL: E2E_BASE, viewport: { width: 1440, height: 900 } });
+  // The title tab (`cell-title-tab`) is the cell's head only with the tabs at the side.
+  const storageState = { cookies: [], origins: [{ origin: E2E_BASE, localStorage: [{ name: "app-settings", value: JSON.stringify({ tabsPosition: "side" }) }] }] };
+  const ctx = await browser.newContext({ baseURL: E2E_BASE, viewport: { width: 1440, height: 900 }, storageState });
   try {
     const page = await ctx.newPage();
     await page.goto(`${E2E_BASE}/topic/${topicId}`);
