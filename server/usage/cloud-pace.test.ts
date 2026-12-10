@@ -32,6 +32,17 @@ describe("cloudPace", () => {
     expect(cloudPace(series("a", 10, 11, NOW + 24 * HOUR), NOW).over).toBe(false);
   });
 
+  test("the pace is read for the account the rotation tries first, not the one with most quota", () => {
+    const samples = [...series("fast", 40, 60, NOW + 24 * HOUR), ...series("idle", 0, 0, NOW + 24 * HOUR)].map((x, i, all) => {
+      // merge the two series sample by sample so both accounts appear in every reading
+      return i < 4 ? { ...x, s: { ...x.s, ...all[i + 4].s }, r: { ...x.r, ...all[i + 4].r } } : null;
+    }).filter((x): x is QuotaHistorySample => x !== null);
+    expect(cloudPace(samples, NOW).lead?.account).toBe("idle");
+    const p = cloudPace(samples, NOW, ["fast", "idle"]);
+    expect(p.lead?.account).toBe("fast");
+    expect(p.over).toBe(true);
+  });
+
   test("no history: nothing is over", () => {
     const p = cloudPace([], NOW);
     expect(p.lead).toBeNull();
