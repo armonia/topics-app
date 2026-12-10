@@ -29,7 +29,7 @@
 import { execFile } from "node:child_process";
 import { basename } from "node:path";
 
-import type { LiveTerminal, LiveTerminalSource } from "../../shared/live-terminals";
+import type { LiveTerminal, LiveTerminalSource, TerminalAppRead } from "../../shared/live-terminals";
 import { createChangeLogger } from "./log-on-change";
 import { LSOF } from "./system-bins";
 
@@ -214,6 +214,8 @@ export interface LiveTerminalsService {
    * and throws SendRefusedError when the terminal is there but cannot take that input.
    */
   send(id: string, text: string, opts?: { enter?: boolean }): Promise<boolean>;
+  /** How the Terminal.app rows of the last list were obtained: fresh, reused, or not read at all. */
+  terminalAppRead(): TerminalAppRead;
 }
 
 /**
@@ -222,8 +224,17 @@ export interface LiveTerminalsService {
  */
 export class SendRefusedError extends Error {}
 
-const TERMINAL_LIST_TIMEOUT_MS = 1500;
+// 4 s, not 1.5: on a loaded Mac a healthy osascript took longer than 1.5 s and
+// was killed, flapping "killed / reachable again" in the log. The wait is paid
+// only by a list that actually runs osascript (one call per scan, list cached
+// 2 s, then the 60 s pause after a failure), runs off the event loop, and the
+// stale rows below cover the miss, so a longer wait costs little.
+const TERMINAL_LIST_TIMEOUT_MS = 4000;
 const TERMINAL_PAUSE_MS = 60_000;
+// A failed or paused read reuses the last good tab list up to this age: one
+// slow osascript emptied the list for a minute and readers took the open tabs
+// for closed (12/10, 20:18). Past it the old list says nothing true any more.
+const TERMINAL_STALE_MAX_MS = 5 * 60_000;
 
 /**
  * One-line reason of a failed command: the first non-empty stderr line when
@@ -288,6 +299,10 @@ export function createLiveTerminals(deps: LiveTerminalsDeps): LiveTerminalsServi
   // same failure after a recovery is news again.
   const logTerminalFailure = createChangeLogger((line) => log(line), now);
   let terminalFailing = false;
+  // Last successful Terminal.app read, kept raw: rows are rebuilt on every
+  // scan because enrich() mutates them in place.
+  let lastTabs: { tabs: Array<{ tty: string; title: string }>; at: number } | null = null;
+  let terminalRead: TerminalAppRead = { state: terminalOn ? "unread" : "off", readAt: null };
 
   async function scanTmux(): Promise<LiveTerminal[]> {
     if (!tmuxOn) return [];
@@ -300,11 +315,37 @@ export function createLiveTerminals(deps: LiveTerminalsDeps): LiveTerminalsServi
     }
   }
 
+  function terminalRows(tabs: Array<{ tty: string; title: string }>): LiveTerminal[] {
+    return tabs.map((t) => ({
+      id: `terminal:${basename(t.tty)}`,
+      source: "terminal" as const,
+      title: t.title,
+      command: null,
+      cwd: null,
+      tty: t.tty,
+      busy: null,
+    }));
+  }
+
+  /** The last good tab list when young enough, else nothing; records which one it was. */
+  function lastGoodTerminalRows(): LiveTerminal[] {
+    const readAt = lastTabs ? new Date(lastTabs.at).toISOString() : null;
+    if (lastTabs && now() - lastTabs.at <= TERMINAL_STALE_MAX_MS) {
+      terminalRead = { state: "stale", readAt };
+      return terminalRows(lastTabs.tabs);
+    }
+    terminalRead = { state: "unread", readAt };
+    return [];
+  }
+
   async function scanTerminal(): Promise<LiveTerminal[]> {
-    if (!terminalOn || now() < terminalPausedUntil) return [];
+    if (!terminalOn) return [];
+    if (now() < terminalPausedUntil) return lastGoodTerminalRows();
     let tabs: Array<{ tty: string; title: string }>;
     try {
       tabs = parseTerminalTabs(await run("osascript", ["-e", TERMINAL_LIST_SCRIPT], { timeoutMs: TERMINAL_LIST_TIMEOUT_MS }));
+      lastTabs = { tabs, at: now() };
+      terminalRead = { state: "fresh", readAt: new Date(lastTabs.at).toISOString() };
       // Back to reachable: announce the recovery once.
       if (terminalFailing) {
         terminalFailing = false;
@@ -327,17 +368,9 @@ export function createLiveTerminals(deps: LiveTerminalsDeps): LiveTerminalsServi
           : "osascript fallito";
       const facts = terminalFailureFacts(err);
       logTerminalFailure("terminal", `Terminal.app: ${what}${reason ? ": " + reason : ""}${facts ? " " + facts : ""}`);
-      return [];
+      return lastGoodTerminalRows();
     }
-    return tabs.map((t) => ({
-      id: `terminal:${basename(t.tty)}`,
-      source: "terminal" as const,
-      title: t.title,
-      command: null,
-      cwd: null,
-      tty: t.tty,
-      busy: null,
-    }));
+    return terminalRows(tabs);
   }
 
   /** Foreground program and folder, for sources that do not report them. */
@@ -453,7 +486,7 @@ export function createLiveTerminals(deps: LiveTerminalsDeps): LiveTerminalsServi
     }
   }
 
-  return { list, screen, send };
+  return { list, screen, send, terminalAppRead: () => terminalRead };
 }
 
 function trimTrailingBlank(text: string): string {

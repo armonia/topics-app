@@ -130,6 +130,66 @@ describe("createLiveTerminals", () => {
     expect(asked()).toBe(2);
   });
 
+  it("Terminal.app in timeout dopo una lettura buona: resta l'elenco di prima, non uno vuoto, per 5 minuti al massimo", async () => {
+    // 12/10, 20:18: one osascript killed on a loaded Mac emptied the list for a
+    // minute, and readers took four live tabs for closed.
+    const kill = Object.assign(
+      new Error('Command failed: osascript -e tell application "Terminal"'),
+      { killed: true, signal: "SIGTERM", code: null },
+    );
+    const answers: Record<string, string | Error> = { osascript: "/dev/ttys004\tjcode 1\n/dev/ttys006\tjcode 2\n" };
+    const { run, calls } = fakeRunner(answers);
+    let t = 1_000;
+    const svc = createLiveTerminals({
+      topics: () => [], topicsScreen: async () => null, topicsSend: () => true,
+      run, now: () => t, ttlMs: 0, sources: { tmux: false, terminal: true }, log: () => {},
+    });
+    const ids = async () => (await svc.list({ force: true })).map((r) => r.id);
+    const asked = () => calls.filter(([f]) => f === "osascript").length;
+    const good = ["terminal:ttys004", "terminal:ttys006"];
+
+    expect(await ids()).toEqual(good);
+    expect(svc.terminalAppRead()).toEqual({ state: "fresh", readAt: new Date(1_000).toISOString() });
+
+    // The read times out: the previous list, flagged stale with the time of the good read.
+    answers.osascript = kill;
+    t += 10_000;
+    expect(await ids()).toEqual(good);
+    expect(asked()).toBe(2);
+    expect(svc.terminalAppRead()).toEqual({ state: "stale", readAt: new Date(1_000).toISOString() });
+
+    // During the pause osascript is not asked, and the list is still the previous one.
+    t += 30_000;
+    expect(await ids()).toEqual(good);
+    expect(asked()).toBe(2);
+
+    // Still failing past five minutes from the good read: the old list no longer counts.
+    t = 1_000 + 5 * 60_000 + 1;
+    expect(await ids()).toEqual([]);
+    expect(svc.terminalAppRead().state).toBe("unread");
+
+    // Back to reachable: fresh again, with today's tabs.
+    answers.osascript = "/dev/ttys004\tjcode 1\n";
+    t += 61_000;
+    expect(await ids()).toEqual(["terminal:ttys004"]);
+    expect(svc.terminalAppRead().state).toBe("fresh");
+  });
+
+  it("Terminal.app che non si è mai letto: zero righe e stato «unread», non un elenco vuoto spacciato per vero", async () => {
+    const svc = createLiveTerminals({
+      topics: () => [], topicsScreen: async () => null, topicsSend: () => true,
+      run: fakeRunner({ osascript: new Error("boom") }).run, ttlMs: 0,
+      sources: { tmux: false, terminal: true }, log: () => {},
+    });
+    expect(await svc.list({ force: true })).toEqual([]);
+    expect(svc.terminalAppRead()).toEqual({ state: "unread", readAt: null });
+    const off = createLiveTerminals({
+      topics: () => [], topicsScreen: async () => null, topicsSend: () => true,
+      run: fakeRunner({}).run, sources: { tmux: false, terminal: false },
+    });
+    expect(off.terminalAppRead().state).toBe("off");
+  });
+
   it("Terminal.app in timeout: una riga sola per stato, senza l'oggetto errore; il rientro si annuncia una volta", async () => {
     // The shape osascript really rejects with when the kill arrives: a multi-line message, no stderr.
     const killed = Object.assign(
@@ -155,7 +215,7 @@ describe("createLiveTerminals", () => {
     expect(logs.length).toBe(1);
     expect(logs[0].msg).not.toContain("\n");
     expect(logs[0].err).toBeUndefined();
-    expect(logs[0].msg).toMatch(/ucciso dopo 1500 ms/);
+    expect(logs[0].msg).toMatch(/ucciso dopo 4000 ms/);
     expect(logs[0].msg).toMatch(/Automazione/);
     // Terminal.app answers again: one line saying so, nothing more.
     answers.osascript = "";
@@ -169,7 +229,7 @@ describe("createLiveTerminals", () => {
     answers.osascript = killed;
     await svc.list({ force: true });
     expect(logs.length).toBe(3);
-    expect(logs[2].msg).toMatch(/ucciso dopo 1500 ms/);
+    expect(logs[2].msg).toMatch(/ucciso dopo 4000 ms/);
   });
 
   it("Terminal.app: se la causa cambia senza un successo in mezzo, la riga si riscrive; la stessa causa resta muta", async () => {

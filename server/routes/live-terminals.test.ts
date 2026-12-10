@@ -62,3 +62,22 @@ test("Terminal.app: il terminale sparito resta 404", async () => {
   expect(r.status).toBe(404);
   expect(r.body.error).toBe("terminal not found");
 });
+
+test("GET: la risposta dice come è stato letto Terminal.app, così zero righe non si scambia per «nessun terminale»", async () => {
+  const run: Runner = async (file) => {
+    if (file === "osascript") throw Object.assign(new Error("Command failed: osascript"), { killed: true });
+    return "";
+  };
+  const svc = createLiveTerminals({
+    topics: () => [], topicsScreen: async () => null, topicsSend: () => true,
+    run, sources: { tmux: false, terminal: true }, log: () => {},
+  });
+  const route = createLiveTerminalsRouter(ctx, svc);
+  const url = new URL("https://127.0.0.1/api/live-terminals");
+  const res = await route(new Request(url), url, url.pathname, "GET");
+  if (!res) throw new Error("la rotta non ha risposto");
+  const body = await res.json();
+  expect(res.status).toBe(200);
+  expect(body.terminals).toEqual([]);
+  expect(body.terminalApp).toEqual({ state: "unread", readAt: null });
+});
