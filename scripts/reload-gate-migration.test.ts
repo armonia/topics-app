@@ -291,7 +291,8 @@ describe("server-reload-gate.sh — cancello migration SQL", () => {
 
     expect(out).not.toContain("001-first.sql");
     expect(code).toBe(0);
-  });
+    // 1500 migrations through the bash gate: ~10 s on a free Mac, past 30 s on a busy CI runner.
+  }, 90_000);
 });
 
 // The fake-server tests above never build the REAL server graph, so a bundle that
