@@ -39,7 +39,7 @@ import { NODE_BRANCH_GRACE_POLLS, NODE_DEAD_POLLS, NODE_MEDIA_RETRY_POLLS, NODE_
 import { createNodeBranchPlanter } from "./node-branch-plant";
 import { createDeliveryCapture, type DeliveryCapture, type DeliveryRef } from "./task-delivery-capture";
 import type { TaskFile } from "../../shared/task-labels";
-import { NodeError, type NodeRunReport } from "./node-client";
+import { NODE_RUN_BODY_LIMIT_BYTES, NodeError, type NodeRunReport } from "./node-client";
 
 import { wakeBreaker, nodeBlocked } from "./wake-breaker";
 import { RED_BOUNCE_NOTE, SCHEDULED_BOUNCE_NOTE, REVIEWER_ANSWER_NOTE } from "./red-bounce";
@@ -119,16 +119,34 @@ describe("la card parte sul nodo, non qui", () => {
     expect(h.topics).toEqual([]);
   });
 
-  it("413 dal nodo: la card si parcheggia col motivo, non resta in coda come node_unreachable", async () => {
+  it("413 dal nodo: la card torna in coda senza macchina fissa, con una riga nel thread, non in backlog", async () => {
     const h = harness({ createRun: () => Promise.reject(Object.assign(new Error("create run answered 413 (request body 999 bytes)"), { reason: "payload_too_large" })) });
     h.seed();
 
     await dispatch(h);
 
     const t = h.task();
+    expect(t.status).toBe("todo");
+    expect(t.machineId ?? null).toBeNull();
     expect(t.dispatchError).not.toBe("node_unreachable");
-    expect(t.dispatchDeferredUntil).toBeNull();
-    expect(t.dispatchError ?? "").toContain("troppo grande");
+    expect(t.dispatchDeferredUntil ?? null).toBeNull();
+    const notes = h.svc.get(TASK)?.comments.map((c) => c.content).join("\n") ?? "";
+    expect(notes).toContain("troppo grande");
+  });
+
+  it("payload sopra il limite del nodo: scartato prima dell'invio, la card torna in coda senza macchina fissa", async () => {
+    let sent = 0;
+    const h = harness({ createRun: () => { sent++; return Promise.resolve({ runId: "r1" }); } });
+    h.seed(TASK, "x".repeat(NODE_RUN_BODY_LIMIT_BYTES + 1024));
+
+    await dispatch(h);
+
+    expect(sent).toBe(0);
+    const t = h.task();
+    expect(t.status).toBe("todo");
+    expect(t.machineId ?? null).toBeNull();
+    const notes = h.svc.get(TASK)?.comments.map((c) => c.content).join("\n") ?? "";
+    expect(notes).toContain("troppo grande");
   });
 
   it("400 dal nodo (modello fuori catalogo): la card si parcheggia col motivo del nodo, non resta in coda come node_unreachable", async () => {

@@ -24,6 +24,14 @@ ACK = {
     "va", "bene", "benissimo", "ottimo", "ottima", "top", "fantastico", "chiaro", "capito", "ricevuto", "d'accordo", "daccordo",
     "esatto", "giusto", "yes", "thanks", "thx", "cool", "great", "nice", "good", "a", "dopo", "domani", "ciao", "buonanotte", "notte", "e",
 }
+# Twin of `outbox::is_service_notice` for the lines written before 12/2026, when service notices were still logged as
+# who='Jarvis': a line of ours that opens with one of these is an automatic notice, not an answer.
+NOTICE_PREFIXES = (
+    "⏳ Mi sono fermato", "⏳ «", "⏳ Il limite dell'API è saturo", "❌ Non riesco a rispondere", "❌ Non sono riuscito a rispondere",
+    "❌ Il lavoro ci sta mettendo troppo", "❌ Il filtro del modello ha rifiutato", "⏹️ Mi sono fermato a metà", "⚠️ Topics non risponde",
+)
+# SQL condition true for every line that is NOT an old-style notice of ours (the prefixes are literals, quotes doubled).
+NOTICE_SQL = "(who <> 'Jarvis' OR (" + " AND ".join(f"substr(text, 1, {len(p)}) <> '{p.replace(chr(39), chr(39) * 2)}'" for p in NOTICE_PREFIXES) + "))"
 MENTION = re.compile(r"<@!?(\d+)>")
 
 
@@ -52,7 +60,7 @@ since = at_ms - int(hours * 3_600_000)
 con = sqlite3.connect("file:" + DB + "?mode=ro", uri=True)
 rows = con.execute(
     """WITH l AS (SELECT CASE WHEN instr(channel, ':') > 0 THEN substr(channel, 1, instr(channel, ':') - 1) ELSE channel END AS base,
-              chat, thread, t, who, text, rowid AS rid FROM chat_log WHERE who <> 'Sistema' AND t > ? AND t <= ?),
+              chat, thread, t, who, text, rowid AS rid FROM chat_log WHERE who <> 'Sistema' AND """ + NOTICE_SQL + """ AND t > ? AND t <= ?),
        r AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY base, chat, COALESCE(thread, '') ORDER BY t DESC, rid DESC) AS n FROM l)
        SELECT chat, thread, t, text FROM r WHERE n = 1 AND base = 'discord' AND who LIKE '%proprietario' AND t < ? ORDER BY t""",
     (since, at_ms, at_ms - STALE_MS),
@@ -63,7 +71,7 @@ def answered_in_thread(chat, t):
     """Same exclusion as owner_beat.rs: a later line of ours in a thread of the chat answers a main-channel message."""
     return con.execute(
         """SELECT 1 FROM chat_log WHERE (channel = 'discord' OR channel LIKE 'discord:%') AND chat = ? AND COALESCE(thread, '') <> ''
-           AND t >= ? AND t <= ? AND who <> 'Sistema' AND who NOT LIKE '%proprietario' LIMIT 1""",
+           AND t >= ? AND t <= ? AND who <> 'Sistema' AND who NOT LIKE '%proprietario' AND """ + NOTICE_SQL + """ LIMIT 1""",
         (chat, t, at_ms),
     ).fetchone() is not None
 
