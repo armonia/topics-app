@@ -2608,7 +2608,11 @@ topic. La finestra SHALL stare in uno di questi stati:
   trascinando il bordo sinistro;
 - **nascosto**: chiusa, con le schede conservate e un comando in alto a destra
   dell'area della topic per riaprirla (non nella barra: una topic autonoma non
-  ne ha una).
+  ne ha una). Le pagine conservate SHALL tacere: audio e video in riproduzione
+  SHALL andare in pausa alla chiusura, perché una vista nativa nascosta continua
+  a suonare e dopo la X non resta un comando per fermarla. Una scheda solo in
+  secondo piano (cambio di scheda o di topic) SHALL invece continuare a suonare,
+  come una scheda di un browser.
 
 La barra della finestra SHALL elencare le schede della topic, con la scheda attiva
 che mostra la pagina viva; le schede aperte da altre superfici del progetto SHALL
@@ -2708,6 +2712,14 @@ la finestra saliva di altrettanto oltre la chat, e in orizzontale usciva dallo s
 - **WHEN** l'utente minimizza la finestra, e poi la riapre
 - **THEN** in tutti e due gli stati la scheda attiva è in vista
 
+
+#### Scenario: chiusa con la X, la finestra smette di suonare
+- **GIVEN** una finestra con una scheda che riproduce un .mp3
+- **WHEN** l'utente chiude la finestra con la X
+- **THEN** la pagina riceve la pausa di audio e video, e la scheda resta conservata
+- **AND** una pausa di pagina pesante ripresa dopo NON SHALL far ripartire quel suono
+- **WHEN** invece l'utente passa a un'altra scheda o a un'altra topic
+- **THEN** la pagina continua a suonare
 
 #### Scenario: un ricarico nasconde le pagine native che tiene
 - **GIVEN** una finestra desktop con pane browser native aperte
