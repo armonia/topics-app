@@ -47,7 +47,6 @@ import { PID, LOCAL, CLOUD, PC, CARD, BLOCKED, harness, fillMachine, freeMachine
 
 describe("overflow: la card prende un posto libero altrove appena ce n'è uno", () => {
   it("Mac sotto il pavimento, Cloud online e con un posto libero: la card parte lì SUBITO, senza nessuna attesa", async () => {
-    // PC offline: with a free node the node goes first (MACHINE-33), this case is the cloud's own.
     const h = harness({ pcOnline: false });
     h.seed(CARD);
 
