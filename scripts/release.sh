@@ -327,7 +327,7 @@ cmd_adopt() {
 # the release that was running when the checkout is on that commit (new chunks added, the old
 # ones kept for open windows, index.html last), else a build from the checkout.
 refresh_checkout_public() {
-  local cur head f bun
+  local cur head f bun node
   cur=$(link_target current); head=$(git -C "$REPO" rev-parse HEAD 2>/dev/null)
   if [ -n "$cur" ] && [ "$cur" = "$head" ] && [ -f "$RELEASES/$cur/public/index.html" ]; then
     /bin/bash "$(dirname "$0")/release-mirror-public.sh" "$RELEASES/$cur/public" "$STATE/public" || return 1
@@ -335,6 +335,8 @@ refresh_checkout_public() {
     return 0
   fi
   bun=$("$REPO/scripts/pinned-bun.sh" 2>/dev/null || command -v bun)
+  node=$("$REPO/scripts/pinned-node.sh" 2>&1) || { say "BUILD ROTTA: $node"; return 1; }
+  export PATH="$(dirname "$node"):$PATH"
   say "public/ del checkout ricostruito da ${head:0:10} (la release ${cur:0:10} e' un altro commit)"
   ( cd "$REPO/client" && "$bun" install --frozen-lockfile && "$bun" run build ) >>"$LOG" 2>&1
 }

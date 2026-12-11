@@ -14,15 +14,15 @@ range="$(sed -n 's/^ *"node": *"\(.*\)".*/\1/p' "$app_dir/package.json" | head -
 
 # fits <version>: true if it matches one alternative of the range (">=A.B [<C]" joined by ||).
 fits() {
-  local maj min alt lo hi lmaj lmin
-  maj="${1%%.*}"; min="${1#*.}"; min="${min%%.*}"
+  local major minor alt lo hi min_major min_minor
+  major="${1%%.*}"; minor="${1#*.}"; minor="${minor%%.*}"
   while IFS= read -r alt; do
     lo="$(echo "$alt" | sed -n 's/.*>=\([0-9.]*\).*/\1/p')"
     hi="$(echo "$alt" | sed -n 's/.*<\([0-9]*\).*/\1/p')"
     [ -n "$lo" ] || continue
-    lmaj="${lo%%.*}"; lmin="${lo#*.}"; [ "$lmin" = "$lo" ] && lmin=0
-    if [ "$maj" -gt "$lmaj" ] || { [ "$maj" -eq "$lmaj" ] && [ "$min" -ge "$lmin" ]; }; then
-      if [ -z "$hi" ] || [ "$maj" -lt "$hi" ]; then return 0; fi
+    min_major="${lo%%.*}"; min_minor="${lo#*.}"; [ "$min_minor" = "$lo" ] && min_minor=0
+    if [ "$major" -gt "$min_major" ] || { [ "$major" -eq "$min_major" ] && [ "$minor" -ge "$min_minor" ]; }; then
+      if [ -z "$hi" ] || [ "$major" -lt "$hi" ]; then return 0; fi
     fi
   done < <(echo "$range" | sed 's/||/\n/g')
   return 1
