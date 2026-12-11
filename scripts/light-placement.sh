@@ -47,12 +47,16 @@
 #
 # Paused counts as free (11/12/2026, 02:40): the governor pauses every idle Listener it does
 # not need awake, and a paused Listener is OFFLINE in this list. Counting only online idle
-# runners was a deadlock: 197 jobs queued (164 hosted) for 1.5 hours while runners 1..4 sat
-# paused with 3 of the governor's 5 places free, because the governor wakes a paused runner
+# runners was a deadlock: at 01:26 nodes 1, 2 and 4 carried permanent-overflow, paused and not
+# busy, with the governor at 2-3 jobs of 5, while the hosted queue was full (197 jobs queued,
+# 164 hosted, by 02:40). The governor wakes a paused runner
 # only for a job queued on ITS labels (QueueWatch) and this script never queued one there. So
 # a governed runner that is not busy is a place whatever its status. The pool check above
 # (a light runner online) proves the node and its governor are up; the governor still decides
 # when the job starts, clients first (#2896: a client job queued first gets the next place).
+# A runner that is offline because it is really dead also counts. The damage is bounded: the
+# label is shared, so any live runner 1..N takes the job, and only if ALL of them are dead while
+# the light runners on the same machine are alive would a job wait.
 # No extra REST call: the runner list is read once and the third count comes from the jobs
 # already read.
 #
