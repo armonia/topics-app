@@ -2,9 +2,11 @@
   {
     "component": "client/src/components/Layout/PanelGrid.tsx",
     "widths": {
-      "402": "../../../tests/visual/__screenshots__/visual-phone/chat.png",
-      "1440": "../../../tests/visual/__screenshots__/visual-desktop/chat.png"
+      "375": "review-375.png",
+      "768": "review-768.png",
+      "1440": "review-1440.png",
+      "3440": "review-3440.png"
     },
-    "reference": "../../../tests/visual/__screenshots__/visual-phone/home.png"
+    "reference": "../../../tests/visual/__screenshots__/visual-desktop/chat.png"
   }
 ]
