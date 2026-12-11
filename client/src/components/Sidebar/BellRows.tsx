@@ -65,7 +65,7 @@ const SECONDARY = `${BUTTON} border-black/15 dark:border-white/20 bg-app-surface
 // eslint-disable-next-line react-refresh/only-export-components -- the rows of this file and the bell share the button sizes
 export function useBellButton(): { primary: string; secondary: string } {
   const { isMobile } = useMobile();
-  const size = isMobile ? 'h-11 px-3.5 rounded-md text-prose' : 'h-6 px-2 rounded-sm text-compact';
+  const size = isMobile ? 'h-11 min-w-11 justify-center px-3.5 rounded-md text-prose' : 'h-6 px-2 rounded-sm text-compact';
   return { primary: `${PRIMARY} ${size}`, secondary: `${SECONDARY} ${size}` };
 }
 
