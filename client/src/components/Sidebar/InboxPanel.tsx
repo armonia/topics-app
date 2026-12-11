@@ -203,7 +203,7 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
   };
 
   return (
-    <div className="flex flex-col min-h-0" style={{ maxHeight: 'min(880px, calc(100dvh - max(52px, env(safe-area-inset-top, 0px) + 16px)))' }} onKeyDown={onKeyDown}>
+    <div className="flex flex-col min-h-0" style={{ maxHeight: 'min(880px, calc(100dvh - max(52px, var(--sat) + 16px)))' }} onKeyDown={onKeyDown}>
       <div className="flex items-center gap-2 px-3 pt-2.5 pb-2 flex-shrink-0">
         <span className={`${isTouch ? 'text-body-lg' : 'text-compact'} font-semibold text-app-text`}>{tr('inbox.title')}</span>
         <div role="tablist" aria-label={tr('inbox.title')} className="ml-auto flex items-center gap-0.5 rounded-md bg-black/[0.05] dark:bg-white/[0.06] p-0.5">
