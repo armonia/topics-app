@@ -18,3 +18,4 @@ export function createBeat(round: () => Promise<unknown>, label: string, everyMs
     stop(): void { if (timer) clearInterval(timer); timer = null; },
   };
 }
+// probe: narrow verdict measurement, do not merge
