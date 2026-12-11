@@ -339,6 +339,8 @@ function LongPressRow({
 export interface TopicTreeProps {
   topics: Record<string, Topic>;
   workspaceProjects?: string[];
+  /** Linked worktree path -> registered project, from the topics boot payload. */
+  worktreeRoots?: Record<string, string>;
   searchQuery: string;
   expandedNodes: Set<string>;
   onToggleNode?: (id: string) => void;
@@ -486,6 +488,7 @@ const EMPTY_ORDER: readonly string[] = [];
 export function TopicTree({
   topics,
   workspaceProjects = [],
+  worktreeRoots,
   searchQuery,
   expandedNodes: _expandedNodes,
   onToggleNode: _onToggleNode,
@@ -690,6 +693,7 @@ export function TopicTree({
   const allItems = useFoldMergedProjects(useMemo(() => buildSidebarItems({
     topics,
     workspaceProjects,
+    worktreeRoots,
     terminalSessions,
     browserContexts,
     showArchived,
@@ -703,7 +707,7 @@ export function TopicTree({
     sessionLastActivityById,
     closedRecords,
     closedProjectChatIds: closedProjectChats,
-  }), [topics, workspaceProjects, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, attention, pinnedIds, detachedTopicIds, paneTitleById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, projectPanesRev]));
+  }), [topics, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, attention, pinnedIds, detachedTopicIds, paneTitleById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, projectPanesRev]));
 
   // Union of every open pane id — top-level panes AND panes open inside any
   // project window. The sidebar used to check only the top-level `openPanels`,
@@ -3204,7 +3208,15 @@ function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, on
       {...{ [ROW_EXIT_ATTR]: `browser:${bc.id}` }}
       {...press.handlers}
       data-pressing={press.pressed || undefined}
-      onClick={() => { if (press.consumeClick()) return; onOpenBrowser?.(bc.id); }}
+      // Its right-click menu is a portal INSIDE this div, and React bubbles a
+      // portal's click to its React parent: «Archivia» on a closed row also
+      // reached here and reopened the tab it had just archived (10/12). Only a
+      // click that happened inside the row's own DOM opens it.
+      onClick={(e) => {
+        if (!e.currentTarget.contains(e.target as Node)) return;
+        if (press.consumeClick()) return;
+        onOpenBrowser?.(bc.id);
+      }}
       onContextMenu={hasMenu ? (e) => { e.preventDefault(); setCtxMenu({ x: e.clientX, y: e.clientY }); } : undefined}
     >
       {pendingClose && <PendingActionProgressOverlay status={pendingClose} />}
