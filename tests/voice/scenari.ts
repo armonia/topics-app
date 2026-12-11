@@ -18,7 +18,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { addedWords, contradiction, repeatedChunk, thoughtLeak } from "./checks";
+import { addedWords, contradiction, repeatedChunk, thoughtLeak, unfoundedOwnership, wrongAmounts } from "./checks";
 
 type Json = Record<string, any>;
 type Ev = { t: number; event: string; data: Json };
@@ -461,7 +461,8 @@ async function playScenario(sc: Json, round: number): Promise<Json> {
     if (said.trim() === "" && !quickSaid && !closes && p.lavora === undefined && p.non_aspetta !== true) failed.push("non ha risposto");
     // the words said: no thought, no English, no piece twice in a row, nothing added to the result, no quick voice against the answer
     failed.push(...thoughtLeak(said), ...repeatedChunk(said), ...contradiction([...ev.filter((e) => e.event === "voce_veloce_detta").map((e) => String(e.data.frase ?? "")), said]));
-    if (reported.trim() !== "") failed.push(...addedWords(said, `${reported} ${heard}`));
+    if (reported.trim() !== "") failed.push(...addedWords(said, `${reported} ${heard}`), ...wrongAmounts(said, `${reported} ${heard}`));
+    failed.push(...unfoundedOwnership(said, `${reported} ${heard}`));
     closed = closes;
     played.push({
       passo: p,

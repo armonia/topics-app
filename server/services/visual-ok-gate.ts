@@ -9,7 +9,8 @@
  * ("ok a vista"). The ok is any person's word in the thread after the card
  * entered review. Nothing in the request itself counts as the ok: the interface
  * mark is a header any API client can send, so only the thread is trusted.
- * `TOPICS_SIGHT_OK_APPROVERS` (comma separated authors) narrows who may give
+ * A plain yes written on the card ("ok", "va bene") is that word and lands the card
+ * in the same gesture (see `isSightOkYes`). `TOPICS_SIGHT_OK_APPROVERS` (comma separated authors) narrows who may give
  * it; empty means any person.
  */
 import { isPersonSpeech } from "../../shared/board";
@@ -23,6 +24,31 @@ export interface VisualOkComment {
 
 const SIGHT_OK_RE = /\bok a vista\b/i;
 const UI_PATH_RE = /^client\/src\//;
+
+/**
+ * The plain yes a person writes under a delivery ("ok", "k", "va bene", "approva").
+ * On a card waiting for the sight-ok that word IS the ok: the comments route lands the
+ * card instead of sending it back to the agent, which would move `review_at` past the
+ * very comment that was meant to count (card afc2db15). Anything longer than the yes
+ * itself is feedback and keeps the old reject-and-resume.
+ */
+const YES_WORD = "(?:ok(?:ay)?|k|va bene|approva(?:ta|to)?|approvo|s[i\u00ec]|lgtm|perfetto|ottimo|ok a vista)"; // allow-italian: the yes words a person types
+const SIGHT_OK_YES_RE = new RegExp(`^${YES_WORD}(?:[\\s,.!]+${YES_WORD})*[\\s.!]*$`, "i");
+
+export function isSightOkYes(text: string | null | undefined): boolean {
+  const t = (text ?? "").trim();
+  return t.length > 0 && t.length <= 40 && SIGHT_OK_YES_RE.test(t);
+}
+
+/**
+ * A request carrying an agent's credential (the daemon token, the old gateway token,
+ * any bearer). The interface never sends one: a person's surface authenticates with
+ * the device cookie or with the loopback shell. A comment such a request writes is an
+ * agent's, whatever the route defaults to, so it can never be the sight-ok.
+ */
+export function carriesAgentCredential(headers: Headers): boolean {
+  return !!(headers.get("authorization")?.trim() || headers.get("x-daemon-token")?.trim() || headers.get("x-gateway-token")?.trim());
+}
 
 /** True when the card is one a person must look at before it lands. */
 export function needsSightOk(brief: string, files: readonly string[] | null): boolean {

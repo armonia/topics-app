@@ -348,9 +348,19 @@ fondo, dove il pollice arriva.
 
 Tenendo premuto SHALL sollevarsi una tessera, e trascinandola SHALL riordinarsi.
 
+Il segno della pressione (la riga che si ritira) NON SHALL comparire quando il
+dito parte per scorrere: compare solo dopo un attimo di dito fermo, e uno scroll
+mentre il gesto è armato lo annulla. Altrimenti ogni swipe iniziato su una riga
+la stringe per un attimo.
+
 #### Scenario: la pressione prolungata su una riga
 - **GIVEN** il contesto tattile
 - **THEN** SHALL aprirsi il menu completo
+
+#### Scenario: lo scroll non stringe le righe
+- **GIVEN** il contesto tattile e un dito appena posato su una riga
+- **WHEN** la colonna scorre
+- **THEN** la riga NON SHALL ritirarsi e la sua larghezza SHALL restare uguale
 
 #### Scenario: i bersagli allargati
 - **GIVEN** righe adiacenti

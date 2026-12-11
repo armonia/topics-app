@@ -450,7 +450,9 @@ export class Call extends CallAudio {
         this.toolResponse(
           id,
           name,
-          say ? `${this.persona.assistant} risponde: «${say}». Dillo adesso così, con naturalezza, senza aggiungere altro.` : `${this.persona.assistant} non ha niente da aggiungere: non dire niente.`,
+          say
+            ? `${this.persona.assistant} risponde: «${say}». Dillo adesso così, con naturalezza, senza aggiungere altro.` +
+              (this.ackSaid?.round === round ? ` Hai appena detto «${this.ackSaid.line}» per prendere tempo: prosegui da lì, senza ripeterlo né ricominciare.` : "") : `${this.persona.assistant} non ha niente da aggiungere: non dire niente.`,
         );
       };
       // the close is decided now; the tool answer waits for the handoff, as the Rust one did synchronously
