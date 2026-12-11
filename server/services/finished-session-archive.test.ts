@@ -48,6 +48,8 @@ describe("saysFinished, the verifiers' cases (card 5bf179ea)", () => {
   test("a question anywhere in the message vetoes it (topic ca8f98b1, anonymised)", () => {
     no("Ho chiuso l'obiettivo: il difetto è corretto e provato.\n\n**Ti chiedo una conferma:** l'utente parlava anche del mouse. Ho inteso che fosse la chiusura col bottone: giusto?\n\nCommit e push restano a chi mi ha lanciato. Puoi chiuderla.");
   });
+  test("a question mark inside a bare URL does not veto", () => { yes("Pubblicato: https://ex.com/p?a=b\n\nPuoi chiuderla."); });
+  test("a question mark inside a markdown link does not veto", () => { yes("Pubblicato: [la pagina](https://ex.com/p?a=b).\n\nPuoi chiuderla."); });
   test("a question mark inside code does not veto", () => { yes("Ho tolto `DELETE /api/queue?id=x` dalla coda.\n\nPuoi chiuderla."); });
   test("a choice still open vetoes it", () => {
     no("Puoi chiuderla.\n\n**Da decidere**\n1. Tenere le emoji.");
