@@ -206,7 +206,7 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
   // Tabs and settings: in the phone's door sheet header, or in the desktop card's head.
   const headerActions = (
     <>
-        <div role="tablist" aria-label={tr('inbox.title')} className="ml-auto flex items-center gap-0.5 rounded-md bg-app-inset p-0.5">
+        <div role="tablist" aria-label={tr('inbox.title')} className={`ml-auto flex items-center gap-0.5 rounded-md bg-app-inset ${isTouch ? '' : 'p-0.5'}`}>
           {(['now', 'history'] as const).map((t) => (
             <button
               key={t}
