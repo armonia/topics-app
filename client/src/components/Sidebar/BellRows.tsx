@@ -15,7 +15,7 @@
 import { useState, type ComponentType, type ReactNode } from 'react';
 import {
   ArrowLeftRight, ArrowUpCircle, Bot, Check, ChevronRight, CircleDashed, CircleX, Clock, Clock3, Cpu, CreditCard, Eye, Gauge, History, KeyRound, Layers, Megaphone,
-  MessageCircle, MonitorOff, PieChart, RotateCw, Scale, ServerCrash, Settings2, SkipForward, User, UserCog, Workflow, Wrench, type LucideIcon,
+  ChevronsDown, ChevronsUp, Copy, ExternalLink, MessageCircle, MonitorOff, PieChart, RotateCw, Scale, ServerCrash, Settings2, SkipForward, User, UserCog, Workflow, Wrench, type LucideIcon,
 } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { addCatalogue } from '../../lib/i18n';
@@ -33,6 +33,11 @@ import { openTaskInApp } from '../../lib/openTaskLink';
 import { WARNING_TEXT, DANGER_TEXT, SUCCESS_TEXT } from '../../lib/popoverStyles';
 import { useSharedNow } from '../../state/useSharedNow';
 import { Spinner } from '../Shared/Spinner';
+import { useObjectMenu, useCopyWithToast, type ObjectMenuEntry, type ObjectMenuOptions } from '../Shared/ObjectMenu';
+import { openExternalOnce } from '../../lib/openExternal';
+
+/** A row's own verbs for its right-click menu, beside the ones `RowShell` derives (open, unfold, copy). */
+type RowVerbs = ObjectMenuOptions['items'];
 
 /** The «open» action of a bell row: one button for automation, place and task rows. */
 function OpenButton({ onOpen, target, label, className }: { onOpen: () => void; target: string; label: string; className: string }) {
@@ -107,7 +112,7 @@ function RunningGlyph({ size = 15, className = '' }: { size?: number; className?
   return <Spinner size={size - 4} box={size} tone="current" activity="tool" className={className} />;
 }
 
-export function RowShell({ icon: Icon, tint, first, title, second, at, clock, actions, aside, onOpen, attrs, full, iconLabel }: {
+export function RowShell({ icon: Icon, tint, first, title, second, at, clock, actions, aside, onOpen, attrs, full, iconLabel, verbs }: {
   icon: RowIcon;
   tint: string;
   first: boolean;
@@ -130,10 +135,27 @@ export function RowShell({ icon: Icon, tint, first, title, second, at, clock, ac
   full?: string;
   /** The word the icon stands for (failed, running), for the hover and screen readers. */
   iconLabel?: string;
+  /** The verbs of the row's buttons, repeated in its right-click menu. */
+  verbs?: RowVerbs;
 }) {
+  const tr = useT();
   const { isMobile } = useMobile();
+  const copy = useCopyWithToast();
   const [unfolded, setUnfolded] = useState(false);
   const canUnfold = !!full && !onOpen;
+  const copyable = full ?? (typeof title === 'string' ? title : '');
+  const rowMenu = useObjectMenu({
+    label: copyable || tr('objectMenu.open'),
+    testId: 'bell-row-menu',
+    items: [
+      onOpen && { id: 'open', label: tr('objectMenu.open'), icon: ExternalLink, run: onOpen },
+      canUnfold && (unfolded
+        ? { id: 'collapse', label: tr('objectMenu.collapse'), icon: ChevronsUp, run: () => setUnfolded(false) }
+        : { id: 'expand', label: tr('objectMenu.expand'), icon: ChevronsDown, run: () => setUnfolded(true) }),
+      ...(verbs ?? []),
+      copyable && { id: 'copy-text', label: tr('objectMenu.copyText'), icon: Copy, run: () => copy(copyable), separated: true },
+    ],
+  });
   const wrapped = isMobile || unfolded;
   const body = (
     <>
@@ -157,7 +179,9 @@ export function RowShell({ icon: Icon, tint, first, title, second, at, clock, ac
       className={`flex gap-x-2.5 hover:bg-app-hover focus-within:bg-app-hover transition-colors ${isMobile ? 'flex-wrap items-start pl-3.5 pr-3 py-2' : 'items-center pl-3 pr-2.5 py-1 min-h-10'}`}
       data-unfolded={unfolded ? 'true' : undefined}
       {...attrs}
+      {...rowMenu.target}
     >
+      {rowMenu.menu}
       {onOpen
         ? <button type="button" data-inbox-row="" data-subject={attrs['data-subject']} tabIndex={first ? 0 : -1} onClick={onOpen} className={text}>{body}</button>
         : canUnfold
@@ -220,6 +244,14 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
     else setFailure(reason);
   };
   const error = failure && <span className={`truncate ${DANGER_TEXT}`} data-testid="bell-row-error">{failure}</span>;
+  // The menu's copies of the row's buttons: same handlers, same labels.
+  const openVerb = (go: () => void): ObjectMenuEntry => ({ id: 'open', label: tr('bell.open'), icon: ExternalLink, run: () => { onNavigate?.(); go(); } });
+  const utilityVerb = (type: 'processes' | 'accounts'): ObjectMenuEntry => ({
+    id: `open-${type}`,
+    label: tr(type === 'processes' ? 'bell.openProcesses' : 'bell.openAccounts'),
+    icon: ExternalLink,
+    run: () => { onNavigate?.(); window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type } })); },
+  });
 
   switch (entry.source) {
     case 'waiting': {
@@ -235,6 +267,12 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
           // How long it has waited, also next to a deadline: the hub showed both.
           at={item.since}
           full={joined([item.title, item.why, item.from && tr('bell.from', { who: item.from })])}
+          verbs={[
+            item.automationKey ? openVerb(() => openAutomation(item.automationKey!))
+              : item.place ? openVerb(() => openHubPlace(item.place!))
+                : item.link && { id: 'open', label: tr('bell.open'), icon: ExternalLink, run: () => openExternalOnce(item.link!) },
+            { id: 'done', label: tr('bell.done'), icon: Check, disabled: busy, run: () => run(() => closeWaiting(item.id)) },
+          ]}
           second={error || (
             <>
               {item.due !== null && (
@@ -286,6 +324,10 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
           title={r.title}
           at={r.since}
           full={r.title}
+          verbs={[
+            r.taskId ? openVerb(() => openTaskInApp({ taskId: r.taskId! }))
+              : !!r.link && /^https?:\/\//.test(r.link) && { id: 'open', label: tr('bell.open'), icon: ExternalLink, run: () => openExternalOnce(r.link!) },
+          ]}
           second={(
             <>
               {r.due !== null && (
@@ -318,6 +360,7 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
           title={a.title}
           at={a.since}
           full={joined([a.title, a.reason])}
+          verbs={[openVerb(() => openAutomation(a.key))]}
           second={(
             <>
               <span className={`flex-shrink-0 px-1.25 rounded-xs font-semibold text-mini leading-4 bg-amber-500/15 ${WARNING_TEXT}`}>{tr(a.gate ? 'bell.kind.gate' : 'bell.kind.automation')}</span>
@@ -349,6 +392,7 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
           title={job.title}
           at={job.at}
           full={joined([job.title, job.reason ?? tr('bell.failed')])}
+          verbs={[!done && { id: 'fix', label: tr('bell.fix'), icon: Wrench, disabled: busy, run: () => run(() => fix(job.key)) }]}
           second={error || <span className="truncate">{job.reason ?? tr('bell.failed')}</span>}
           actions={done
             ? <span className="text-compact text-app-text-secondary" data-testid="bell-fix-queued">{tr('bell.fixQueued')}</span>
@@ -365,7 +409,7 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
       // The service is read where the machine is: Processi lists it with its state and port.
       return (
         <RowShell attrs={attrs} icon={ServerCrash} tint={DANGER_TEXT} first={first} title={entry.service.name} at={null}
-          full={joined([entry.service.name, entry.service.problem ?? tr('bell.service.stopped')])}
+          full={joined([entry.service.name, entry.service.problem ?? tr('bell.service.stopped')])} verbs={[utilityVerb('processes')]}
           second={<span className="truncate">{entry.service.problem ?? tr('bell.service.stopped')}</span>}
           actions={<OpenUtility type="processes" label={tr('bell.openProcesses')} testId="bell-open-processes" className={button.secondary} onNavigate={onNavigate} />} />
       );
@@ -375,7 +419,7 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
       const hint = m.why ?? tr(m.machine === 'mac' ? 'bell.machine.macHint' : `bell.machine.pc.${m.state}Hint`);
       return (
         <RowShell attrs={{ ...attrs, 'data-machine': m.machine, 'data-tone': m.tone }} icon={m.machine === 'mac' ? Cpu : MonitorOff} tint={m.tone === 'bad' ? DANGER_TEXT : WARNING_TEXT}
-          first={first} title={title} at={null} full={joined([title, hint])}
+          first={first} title={title} at={null} full={joined([title, hint])} verbs={[utilityVerb('processes')]}
           second={<span className="truncate" data-testid="bell-machine-hint">{hint}</span>}
           actions={<OpenUtility type="processes" label={tr('bell.openProcesses')} testId="bell-open-processes" className={button.secondary} onNavigate={onNavigate} />} />
       );
@@ -386,7 +430,7 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
       const hint = o.sub ?? tr('bell.outlook.hint');
       return (
         <RowShell attrs={{ ...attrs, 'data-provider': o.provider, 'data-tone': o.tone }} icon={Clock} tint={o.tone === 'bad' ? DANGER_TEXT : WARNING_TEXT}
-          first={first} title={title} at={null} full={joined([title, hint])}
+          first={first} title={title} at={null} full={joined([title, hint])} verbs={[utilityVerb('accounts')]}
           second={<span className="truncate" data-testid="bell-outlook-sub">{hint}</span>}
           actions={<OpenUtility type="accounts" label={tr('bell.openAccounts')} testId="bell-open-accounts" className={button.secondary} onNavigate={onNavigate} />} />
       );
@@ -437,6 +481,10 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
       return (
         <RowShell attrs={{ ...attrs, 'data-type': e.type }} icon={icon} tint={e.kind === 'switched' ? 'text-app-text-tertiary' : e.kind === 'token' || e.account === null ? DANGER_TEXT : WARNING_TEXT}
           first={first} title={title} at={e.at} full={joined([title, note, times])}
+          verbs={[
+            profile && !done && { id: 'renew', label: tr('bell.renew'), icon: RotateCw, disabled: busy, run: () => run(() => renew(profile)) },
+            onShowAccounts && { id: 'account-history', label: tr('bell.account.history'), icon: History, run: onShowAccounts },
+          ]}
           second={error || (
             <>
               {note && <span className="truncate font-medium text-app-text-secondary" data-testid="bell-account-note">{note}</span>}
@@ -515,6 +563,7 @@ export function DiaryRow({ entry, onNavigate }: { entry: DiaryEntry; onNavigate?
       at={entry.at}
       full={joined([entry.title, entry.what, entry.who, word])}
       second={<span className="truncate">{second}</span>}
+      verbs={[open && { id: 'open', label: open.label, icon: ExternalLink, run: () => { onNavigate?.(); open.go(); } }]}
       actions={open && (
         <button
           type="button"

@@ -77,7 +77,7 @@ export interface ObjectMenuTarget {
 }
 
 export interface ObjectMenu {
-  /** `<div {...menu.target}>`: the right-click, the long press, the echo click. */
+  /** `<div {...menu.target}>` (inside a `.map`, use `WithObjectMenu`): the right-click, the long press, the echo click. */
   target: ObjectMenuTarget;
   /** Render it INSIDE the object's element (it portals to `<body>`). */
   menu: ReactNode;
@@ -152,15 +152,6 @@ export function useObjectMenu({ items, label, testId = 'object-menu', enabled = 
   return { target, menu, open: !!at, close };
 }
 
-/**
- * The same, for an object drawn inside a `.map` (where a hook cannot be
- * called): `<WithObjectMenu {...opts}>{(menuTarget) => <li {...menuTarget}>…</li>}</WithObjectMenu>`.
- * The parameter is named `menuTarget` at the call sites: that is what the rail reads.
- */
-export function WithObjectMenu({ children, ...options }: ObjectMenuOptions & { children: (menuTarget: ObjectMenuTarget) => ReactNode }) {
-  const { target, menu } = useObjectMenu(options);
-  return <>{children(target)}{menu}</>;
-}
 
 /**
  * «Copy …» from an object menu: the menu closes on the click, so the feedback

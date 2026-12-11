@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { TREE_ROW_CARD } from '@/lib/selectionStyles';
-import { Link2, Play, Square } from 'lucide-react';
+import { Copy, ExternalLink, FileText, Link2, Play, Square, Terminal } from 'lucide-react';
 import { scriptsApi } from '../../lib/api';
 import { useDetectedScripts } from '../../hooks/useDetectedScripts';
 import type { DetectedScript } from '../../types';
@@ -11,6 +11,33 @@ import { commandOutcome, commandRows } from '../../lib/commandOutcome';
 import { useT } from '../../hooks/useT';
 import { Spinner } from '../Shared/Spinner';
 import { openLink, isExternalLinkGesture } from '../../lib/openLink';
+import { useObjectMenu, useCopyWithToast, type ObjectMenuEntry } from '../Shared/ObjectMenu';
+import { WithObjectMenu } from '../Shared/WithObjectMenu';
+
+type Tr = ReturnType<typeof useT>;
+
+/**
+ * The verbs of a process row (command, auto-detected server, background
+ * shell): the same ones its click and its Stop button already offer, plus
+ * copying what it runs. One builder so the three kinds of row agree.
+ */
+function processMenuItems(tr: Tr, copy: (text: string) => Promise<void>, sp: ScriptProcessInfo, opts: {
+  canOpen: boolean;
+  onOpen?: () => void;
+  /** Absent: the row has nothing to stop (ended, or already stopping). */
+  onStop?: () => void;
+  stopDisabledTitle?: string;
+}): Array<ObjectMenuEntry | false> {
+  return [
+    !!opts.onOpen && { id: 'open', label: tr('objectMenu.open'), icon: FileText, run: opts.onOpen, disabled: !opts.canOpen },
+    !!opts.onStop && {
+      id: 'stop', label: tr('objectMenu.stop'), icon: Square, run: opts.onStop, danger: true,
+      disabled: !!opts.stopDisabledTitle, title: opts.stopDisabledTitle,
+    },
+    { id: 'copy-command', label: tr('objectMenu.copyCommand'), icon: Terminal, run: () => copy(sp.command), separated: true },
+    { id: 'copy-name', label: tr('objectMenu.copyName'), icon: Copy, run: () => copy(sp.scriptName) },
+  ];
+}
 
 interface ScriptRunnerProps {
   projectPath: string;
@@ -63,9 +90,10 @@ function CommandRow({ sp, stopping, onOpen, onStop }: {
   sp: ScriptProcessInfo;
   stopping: boolean;
   onOpen?: (processId: string, scriptName: string) => void;
-  onStop: (processId: string, e: React.MouseEvent) => void;
+  onStop: (processId: string) => void;
 }) {
   const tr = useT();
+  const copy = useCopyWithToast();
   const outcome = commandOutcome(sp);
   const running = outcome.kind === 'running' || outcome.kind === 'closing' || outcome.kind === 'not-stopped';
   const isRetiring = outcome.kind === 'closing';
@@ -75,8 +103,19 @@ function CommandRow({ sp, stopping, onOpen, onStop }: {
     : outcome.kind === 'unknown' ? tr('processes.outcome.unknown')
     : outcome.kind === 'closing' ? tr('processes.outcome.closing')
     : outcome.kind === 'not-stopped' ? tr('processes.outcome.notStopped') : '';
+  const canStop = running && !stopping && !isRetiring;
+  const rowMenu = useObjectMenu({
+    label: sp.scriptName,
+    testId: 'command-process-menu',
+    items: processMenuItems(tr, copy, sp, {
+      canOpen: !stopping && !isRetiring,
+      onOpen: onOpen && (() => onOpen(sp.processId, sp.scriptName)),
+      onStop: canStop ? () => onStop(sp.processId) : undefined,
+    }),
+  });
   return (
     <div
+      {...rowMenu.target}
       data-testid="command-process-row"
       data-process-id={sp.processId}
       data-outcome={outcome.kind === 'exit' ? `exit:${outcome.code}` : outcome.kind}
@@ -110,15 +149,16 @@ function CommandRow({ sp, stopping, onOpen, onStop }: {
           {label}
         </span>
       )}
-      {running && !stopping && !isRetiring && (
+      {canStop && (
         <button
-          onClick={(e) => onStop(sp.processId, e)}
+          onClick={(e) => { e.stopPropagation(); onStop(sp.processId); }}
           className="p-0.5 rounded hover:bg-red-500/20 text-app-text-faint hover:text-red-500 transition-colors opacity-40 group-hover:opacity-100"
           title={tr('processes.stop')}
         >
           <Square size={10} />
         </button>
       )}
+      {rowMenu.menu}
     </div>
   );
 }
@@ -182,8 +222,8 @@ export function ScriptRunner({ projectPath, onRunScript, onOpenProcessLog }: Scr
     }
   }, [projectPath, onRunScript, refreshScripts]);
 
-  const handleStopScript = useCallback(async (processId: string, e: React.MouseEvent) => {
-    e.stopPropagation();
+  // Takes no event: the row's menu stops a process too, and has none to stop.
+  const stopProcess = useCallback(async (processId: string) => {
     addKey(setStoppingScripts, processId);
     try {
       await scriptsApi.stop(processId);
@@ -206,6 +246,14 @@ export function ScriptRunner({ projectPath, onRunScript, onOpenProcessLog }: Scr
       if (mountedRef.current) removeKey(setStoppingScripts, processId);
     }
   }, [refreshScripts]);
+
+  const handleStopScript = useCallback((processId: string, e: React.MouseEvent) => {
+    // The row underneath opens the log on click.
+    e.stopPropagation();
+    void stopProcess(processId);
+  }, [stopProcess]);
+
+  const copy = useCopyWithToast();
 
   const scriptEntries = scripts;
   // Il manifest si mostra accanto al nome solo se ce n'e piu d'uno: con un
@@ -282,9 +330,24 @@ export function ScriptRunner({ projectPath, onRunScript, onOpenProcessLog }: Scr
         const isStopping = running ? stoppingScripts.has(running.processId) || isRetiring : isRetiring;
         const ports = running?.ports ?? [];
 
+        // The row's verbs: those of its click (run / open the output), its
+        // Stop button and its failed-run chip, plus copying what it runs.
+        const scriptItems: Array<ObjectMenuEntry | false | undefined> = [
+          running
+            ? !!onOpenProcessLog && { id: 'open', label: tr('objectMenu.open'), icon: FileText, run: () => onOpenProcessLog(running.processId, name), disabled: isStopping }
+            : { id: 'run', label: tr('objectMenu.run'), icon: Play, run: () => handleRunScript(id, name), disabled: isStopping || isStarting },
+          running && !isStopping && { id: 'stop', label: tr('objectMenu.stop'), icon: Square, danger: true, run: () => stopProcess(running.processId) },
+          failed && !isStopping && !!onOpenProcessLog && { id: 'open-failed-log', label: tr('processes.openFailedLog'), icon: ExternalLink, run: () => onOpenProcessLog(failed.processId, name) },
+          { id: 'copy-command', label: tr('objectMenu.copyCommand'), icon: Terminal, run: () => copy(script.argv.join(' ') || cmd), separated: true },
+          { id: 'copy-name', label: tr('objectMenu.copyName'), icon: Copy, run: () => copy(name) },
+        ];
+
         return (
           <div key={id}>
+            <WithObjectMenu label={name} testId="script-row-menu" items={scriptItems}>
+            {(menuTarget) => (
             <div
+              {...menuTarget}
               // L'aggancio e l'ID, non il testo: la riga mostra il nome PIU il
               // manifest, e `getByText` legge il testo concatenato — cercare
               // «test» esatto non trova «testCargo.toml».
@@ -369,6 +432,8 @@ export function ScriptRunner({ projectPath, onRunScript, onOpenProcessLog }: Scr
                 <span className="text-mini text-app-text-faint truncate max-w-25 hidden group-hover:block">{cmd}</span>
               )}
             </div>
+            )}
+            </WithObjectMenu>
           </div>
         );
       })}
@@ -382,7 +447,18 @@ export function ScriptRunner({ projectPath, onRunScript, onOpenProcessLog }: Scr
           const ports = sp.ports ?? [];
           return (
             <div key={sp.processId}>
+              <WithObjectMenu
+                label={sp.scriptName}
+                testId="detected-process-menu"
+                items={processMenuItems(tr, copy, sp, {
+                  canOpen: !isStopping,
+                  onOpen: onOpenProcessLog && (() => onOpenProcessLog(sp.processId, sp.scriptName)),
+                  onStop: isStopping ? undefined : () => stopProcess(sp.processId),
+                })}
+              >
+              {(menuTarget) => (
               <div
+                {...menuTarget}
                 className={`flex items-center gap-1.5 ${TREE_ROW_CARD} px-2 py-1 group cursor-pointer ${isStopping ? 'opacity-60' : ''}`}
                 onClick={() => { if (!isStopping) onOpenProcessLog?.(sp.processId, sp.scriptName); }}
                 title={sp.command}
@@ -431,6 +507,8 @@ export function ScriptRunner({ projectPath, onRunScript, onOpenProcessLog }: Scr
                   </button>
                 )}
               </div>
+              )}
+              </WithObjectMenu>
             </div>
           );
         })}
@@ -445,7 +523,7 @@ export function ScriptRunner({ projectPath, onRunScript, onOpenProcessLog }: Scr
           sp={sp}
           stopping={stoppingScripts.has(sp.processId)}
           onOpen={onOpenProcessLog}
-          onStop={handleStopScript}
+          onStop={stopProcess}
         />
       ))}
 
@@ -454,7 +532,20 @@ export function ScriptRunner({ projectPath, onRunScript, onOpenProcessLog }: Scr
         const ports = sp.ports ?? [];
         return (
           <div key={sp.processId}>
+            <WithObjectMenu
+              label={sp.scriptName}
+              testId="shell-process-menu"
+              items={processMenuItems(tr, copy, sp, {
+                canOpen: !isStopping,
+                onOpen: onOpenProcessLog && (() => onOpenProcessLog(sp.processId, sp.scriptName)),
+                // Without a pid there is nothing to stop: same as the button.
+                onStop: isStopping ? undefined : () => { if (sp.pid) void stopProcess(sp.processId); },
+                stopDisabledTitle: sp.pid ? undefined : tr('scripts.noPid'),
+              })}
+            >
+            {(menuTarget) => (
             <div
+              {...menuTarget}
               data-testid="shell-process-row"
               data-shell-id={sp.shellId}
               className={`flex items-center gap-1.5 ${TREE_ROW_CARD} px-2 py-1 group cursor-pointer ${isStopping ? 'opacity-60' : ''}`}
@@ -511,6 +602,8 @@ export function ScriptRunner({ projectPath, onRunScript, onOpenProcessLog }: Scr
                 </button>
               )}
             </div>
+            )}
+            </WithObjectMenu>
           </div>
         );
       })}

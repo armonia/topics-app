@@ -26,7 +26,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { ChildWorkMeter } from '../Board/ChildWorkMeter';
 import {
-  Bot, CalendarClock, Check, ChevronDown, CircleAlert, CircleCheck, CircleX, ClipboardCheck, CloudOff, Eye, Gauge, GitPullRequest, Hand,
+  Bot, CalendarClock, Check, Copy, ExternalLink, Link, ShieldCheck, ShieldX, ChevronDown, CircleAlert, CircleCheck, CircleX, ClipboardCheck, CloudOff, Eye, Gauge, GitPullRequest, Hand,
   MessageCircleQuestion, MessageSquare, PauseCircle, Settings, ShieldAlert, SquareCheck, TerminalSquare,
   type LucideIcon,
 } from 'lucide-react';
@@ -57,6 +57,8 @@ import { History } from './BellHistory';
 import { MailWaitsList } from '../MailWaits/MailWaitsList';
 import { EmptyState } from '../../ui/primitives/EmptyState';
 import { Button } from '../../ui/primitives/Button';
+import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
+import { WithObjectMenu } from '../Shared/WithObjectMenu';
 
 const REASON_ICON: Record<string, LucideIcon> = {
   question: MessageCircleQuestion,
@@ -445,6 +447,10 @@ function DecideRow({ item, first, onOpen }: { item: InboxItem; first: boolean; o
       onOpen={() => onOpen(item)}
       title={title}
       at={item.since}
+      verbs={[
+        !!permission && { id: 'allow', label: tr('bell.action.allow'), icon: ShieldCheck, disabled: busy, run: () => decide('allow') },
+        !!permission && { id: 'deny', label: tr('bell.action.deny'), icon: ShieldX, disabled: busy, run: () => decide('deny') },
+      ]}
       second={failure ? <span className={`truncate ${DANGER_TEXT}`} data-testid="bell-row-error">{failure}</span> : (
         <>
           {item.project && <span className="flex-shrink-0 font-medium text-app-text-body">{item.project}</span>}
@@ -504,9 +510,22 @@ function FinishedRow({ item, first, onOpen, onMarkSeen }: { item: InboxItem; fir
     },
     onPointerCancel: () => { start.current = null; setDx(0); },
   };
+  const copy = useCopyWithToast();
+  const rowMenu = useObjectMenu({
+    label: item.title,
+    testId: 'inbox-row-menu',
+    items: [
+      { id: 'open', label: tr('objectMenu.open'), icon: ExternalLink, run: () => onOpen(item) },
+      { id: 'mark-read', label: tr('objectMenu.markRead'), icon: Check, run: () => onMarkSeen(item) },
+      !!item.url && { id: 'copy-link', label: tr('objectMenu.copyLink'), icon: Link, run: () => copy(new URL(item.url!, window.location.origin).href), separated: true },
+      { id: 'copy-name', label: tr('objectMenu.copyName'), icon: Copy, run: () => copy(item.title), separated: !item.url },
+    ],
+  });
 
+  // The menu's touch handlers sit on the <li>, the swipe's pointer handlers on the inner row: both live.
   return (
-    <li className="group/inbox relative" data-testid="inbox-row" data-subject={item.subject} data-tier={item.tier}>
+    <li className="group/inbox relative" data-testid="inbox-row" data-subject={item.subject} data-tier={item.tier} {...rowMenu.target}>
+      {rowMenu.menu}
       {dx < 0 && (
         <div className="absolute inset-y-0 right-0 flex items-center pr-4 text-white bg-primary" style={{ width: Math.min(-dx, 160) }} aria-hidden="true">
           <Check size={14} className="ml-auto" />
@@ -568,6 +587,13 @@ function QuietLine({ working, outside, hubDown, downSince, onClose }: {
   const now = useSharedNow();
   const { isTouch } = useMobile();
   const [open, setOpen] = useState(false);
+  const copy = useCopyWithToast();
+  const openOutside = () => { onClose(); openUserMenu('agents'); };
+  const outsideMenu = useObjectMenu({
+    label: tr('inbox.quiet.outside', { n: outside }),
+    testId: 'inbox-quiet-outside-menu',
+    items: [{ id: 'open', label: tr('inbox.quiet.outsideOpen'), icon: ExternalLink, run: openOutside }],
+  });
   const total = working.length + outside;
   if (total === 0 && !hubDown) return null;
   const busy = total > 0;
@@ -580,7 +606,17 @@ function QuietLine({ working, outside, hubDown, downSince, onClose }: {
           {working.map((q) => {
             const Icon = KIND_ICON[q.kind];
             return (
-              <li key={q.subject}>
+              <WithObjectMenu
+                key={q.subject}
+                label={q.title}
+                testId="inbox-quiet-row-menu"
+                items={[
+                  { id: 'open', label: tr('objectMenu.open'), icon: ExternalLink, run: () => openSubject(q) },
+                  { id: 'copy-name', label: tr('objectMenu.copyName'), icon: Copy, run: () => copy(q.title), separated: true },
+                ]}
+              >
+              {(menuTarget) => (
+              <li {...menuTarget}>
                 <button
                   type="button"
                   data-inbox-row=""
@@ -599,15 +635,18 @@ function QuietLine({ working, outside, hubDown, downSince, onClose }: {
                   </span>
                 </button>
               </li>
+              )}
+              </WithObjectMenu>
             );
           })}
           {outside > 0 && (
-            <li>
+            <li {...outsideMenu.target}>
+              {outsideMenu.menu}
               <button
                 type="button"
                 data-inbox-row=""
                 tabIndex={-1}
-                onClick={() => { onClose(); openUserMenu('agents'); }}
+                onClick={openOutside}
                 className={`w-full flex items-center gap-2 pl-5 pr-3 ${isTouch ? 'min-h-11' : 'min-h-8'} text-left hover:bg-app-hover focus-visible:bg-app-hover outline-none transition-colors`}
                 data-testid="inbox-quiet-outside"
                 data-count={outside}

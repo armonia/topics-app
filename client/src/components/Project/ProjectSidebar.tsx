@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback, lazy, Suspense, type ReactNod
 import { useExitGhost } from '../../lib/exitGhost';
 import { useT } from '../../hooks/useT';
 import { createPortal } from 'react-dom';
-import { ChevronRight, FolderTree, GitBranch, CirclePlay, RefreshCw, PanelLeftOpen, PanelLeftClose, FilePlus, FolderPlus, ChevronsDownUp } from 'lucide-react';
+import { ChevronRight, FolderTree, GitBranch, CirclePlay, RefreshCw, PanelLeftOpen, PanelLeftClose } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 import { RAISED_CONTROL, RESTING_SURFACE, ROW_PX, TAB_BUTTON, TAB_BUTTON_SQUARE, TAB_GAP_CLASS, TAB_LABEL, TAB_RESTING_SURFACE, sectionCard, sectionIsland } from '../../lib/selectionStyles';
@@ -21,6 +21,7 @@ import { GitSectionSkeleton } from './GitSectionSkeleton';
 import { KeptSection } from './KeptSection';
 import { loadGitChanges } from '../../state/pane/panePreload';
 import { Spinner } from '../Shared/Spinner';
+import { filesHeaderCommands, useFilesHeaderMenu, useGitSectionMenu } from './projectSidebarMenus';
 
 // Git is heavy (diff rendering) — keep lazy, and `lazyWarm` so that a window
 // that DOES open on the git section (or one that already warmed the chunk for
@@ -373,6 +374,7 @@ function GitSectionRow({
   /** The Suspense variant: the panel is on its way, so the refresh glyph spins. */
   loading?: boolean;
 }) {
+  const sectionMenu = useGitSectionMenu(expanded, onToggle, git?.branch);
   return (
     // The anchors `GitChanges` puts on the same two boxes, because from the
     // outside this IS the git section: a test opens it by clicking the `Git`
@@ -380,6 +382,7 @@ function GitSectionRow({
     // has been mounted yet.
     <div data-testid="git-changes" className={`flex flex-col ${loading && expanded ? 'h-full min-h-0' : ''}`}>
       <div
+        {...sectionMenu.target}
         onClick={onToggle}
         // The panel's chunk is asked for as soon as the pointer is on the row:
         // by the click it is usually there, and the section opens with its rows
@@ -419,6 +422,7 @@ function GitSectionRow({
             {loading ? <Spinner size="xs" tone="current" /> : <RefreshCw size={10} />}
           </span>
         </div>
+        {sectionMenu.menu}
       </div>
       {loading && expanded && <GitSectionSkeleton fileCount={git?.fileCount ?? 0} />}
     </div>
@@ -433,10 +437,9 @@ function FilesHeaderActions({ explorerRef, reveal }: { explorerRef: RefObject<Fi
   const btn = 'p-0.5 coarse:w-11 coarse:h-11 inline-flex items-center justify-center rounded hover:bg-black/10 dark:hover:bg-white/10 text-app-text-tertiary';
   return (
     <div className={`ml-auto flex items-center gap-0.5 coarse:gap-0 ${reveal}`} onClick={e => e.stopPropagation()}>
-      <button onClick={() => explorerRef.current?.newFile()} className={btn} title={tr('project.sidebar.newFile')}><FilePlus size={12} /></button>
-      <button onClick={() => explorerRef.current?.newFolder()} className={btn} title={tr('project.sidebar.newFolder')}><FolderPlus size={12} /></button>
-      <button onClick={() => explorerRef.current?.collapseAll()} className={btn} title={tr('project.sidebar.collapseAll')}><ChevronsDownUp size={12} /></button>
-      <button onClick={() => explorerRef.current?.refresh()} className={btn} title={tr('project.sidebar.refresh')}><RefreshCw size={12} /></button>
+      {filesHeaderCommands(explorerRef).map(({ id, key, icon: Icon, run }) => (
+        <button key={id} onClick={run} className={btn} title={tr(key)}><Icon size={12} /></button>
+      ))}
     </div>
   );
 }
@@ -458,8 +461,10 @@ function FilesSectionHeader({ open, onToggle, explorerRef, reveal, headerRef }: 
   headerRef?: Ref<HTMLDivElement>;
 }) {
   const tr = useT();
+  const filesMenu = useFilesHeaderMenu(open, onToggle, explorerRef);
   return (
     <div
+      {...filesMenu.target}
       ref={headerRef}
       onClick={onToggle}
       data-testid="project-sidebar-files"
@@ -485,6 +490,7 @@ function FilesSectionHeader({ open, onToggle, explorerRef, reveal, headerRef }: 
       <span>{tr('project.sidebar.files')}</span>
       <ChevronRight size={12} className={`transition-transform duration-fast text-app-text-tertiary flex-shrink-0 ${open ? 'rotate-90' : ''}`} />
       {open && <FilesHeaderActions explorerRef={explorerRef} reveal={reveal} />}
+      {filesMenu.menu}
     </div>
   );
 }

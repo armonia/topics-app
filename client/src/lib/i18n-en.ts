@@ -3959,6 +3959,8 @@ const EN = {
   'worktrees.machines.foreign': 'outside the root: {n}',
   'worktrees.machines.oldNode': 'older node: it does not report its worktrees',
   'worktrees.machines.notReported': 'no report yet',
+  'git.pullN': 'Pull {n} commits',
+  'git.pushN': 'Push {n} commits',
   'objectMenu.open': 'Open',
   'objectMenu.openInBoard': 'Open in board',
   'objectMenu.openTask': 'Open task',

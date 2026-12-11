@@ -281,7 +281,7 @@ describe('right-click surfaces (CTXMENU-01)', () => {
  *    no shape can tell from the button that only does one thing.
  * It has its menu when the element itself carries `onContextMenu=` or spreads
  * the shared object menu (`{...xxxMenu.target}` / `{...menuTarget}`,
- * `components/Shared/ObjectMenu`). Anything else is either given a menu or
+ * `components/Shared/ObjectMenu`, `WithObjectMenu`). Anything else is either given a menu or
  * named in NOT_AN_OBJECT with the reason a right-click on it has nothing to say.
  */
 
@@ -436,6 +436,8 @@ describe('every object answers the right-click (CTXMENU-02)', () => {
       { file: 'components/Planted/Shared.tsx', text: `export const R = () => <div role="button" {...cardMenu.target} onClick={open}>x{cardMenu.menu}</div>;` },
       { file: 'components/Planted/Prop.tsx', text: `export const R = () => <WithObjectMenu items={i} label="x">{(menuTarget) => <li {...menuTarget} role="option" onClick={pick}>x</li>}</WithObjectMenu>;` },
       { file: 'components/Planted/Picker.tsx', text: `export const P = () => <button role="option" onClick={pick}>x</button>;` },
+      // A seek bar looks pressable and is a control, not a thing.
+      { file: 'components/Planted/Seek.tsx', text: `export const S = () => <div role="slider" onClick={seek} className="cursor-pointer" />;` },
       // A plain button is not an object unless its file is listed.
       { file: 'components/Planted/Plain.tsx', text: `export const B = () => <button onClick={save}>Save</button>;` },
     ];

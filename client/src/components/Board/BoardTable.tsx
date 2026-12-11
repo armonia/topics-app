@@ -13,7 +13,8 @@ import { formatProjectFamilyLabel, projectFamilyLabel } from '../../../../shared
 import { useT } from '../../hooks/useT';
 import { STATUS_LABEL, boardApi, type BoardTask } from '../../lib/board';
 import { buildTaskLink } from '../../lib/openTaskLink';
-import { useCopyWithToast, WithObjectMenu } from '../Shared/ObjectMenu';
+import { useCopyWithToast } from '../Shared/ObjectMenu';
+import { WithObjectMenu } from '../Shared/WithObjectMenu';
 import { StatusIcon } from './atoms';
 import { taskWaitsOnPerson } from './boardLanes';
 import { COLUMNS_ROW_LIST } from './boardGeometry';

@@ -4304,6 +4304,8 @@ const IT: Dict = {
   'worktrees.machines.foreign': 'fuori radice: {n}',
   'worktrees.machines.oldNode': 'nodo vecchio: non riferisce i suoi worktree',
   'worktrees.machines.notReported': 'nessun riepilogo ancora',
+  'git.pullN': 'Scarica {n} commit',
+  'git.pushN': 'Invia {n} commit',
   'objectMenu.open': 'Apri',
   'objectMenu.openInBoard': 'Apri nella board',
   'objectMenu.openTask': 'Apri task',
