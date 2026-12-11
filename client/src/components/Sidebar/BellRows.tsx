@@ -31,6 +31,7 @@ import { openHubPlace } from '../../lib/hubPlaces';
 import { openAutomation } from '../../state/automationTarget';
 import { openTaskInApp } from '../../lib/openTaskLink';
 import { WARNING_TEXT, DANGER_TEXT, SUCCESS_TEXT } from '../../lib/popoverStyles';
+import { STATUS_CHIP, STATUS_DOT } from '../../lib/statusVisual';
 import { useSharedNow } from '../../state/useSharedNow';
 import { Spinner } from '../Shared/Spinner';
 
@@ -64,7 +65,7 @@ const SECONDARY = `${BUTTON} border-black/15 dark:border-white/20 bg-app-surface
 // eslint-disable-next-line react-refresh/only-export-components -- the rows of this file and the bell share the button sizes
 export function useBellButton(): { primary: string; secondary: string } {
   const { isMobile } = useMobile();
-  const size = isMobile ? 'h-9 px-3 rounded-md text-prose tap-expand' : 'h-6 px-2 rounded-sm text-compact';
+  const size = isMobile ? 'h-11 px-3.5 rounded-md text-prose' : 'h-6 px-2 rounded-sm text-compact';
   return { primary: `${PRIMARY} ${size}`, secondary: `${SECONDARY} ${size}` };
 }
 
@@ -239,11 +240,11 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
             <>
               {item.due !== null && (
                 <span className={`flex items-center gap-1 flex-shrink-0 font-medium ${WARNING_TEXT}`} data-testid="bell-due">
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden="true" />
+                  <span className={`w-1.5 h-1.5 rounded-full ${STATUS_DOT.wait}`} aria-hidden="true" />
                   {dueLabel(item.due, now, tr)}
                 </span>
               )}
-              <span className={`flex-shrink-0 px-1.25 rounded-xs font-semibold text-mini leading-4 bg-amber-500/15 ${WARNING_TEXT}`}>{tr(`bell.kind.${item.kind}`)}</span>
+              <span className={`flex-shrink-0 px-1.25 rounded-xs font-semibold text-mini leading-4 ${STATUS_CHIP.wait}`}>{tr(`bell.kind.${item.kind}`)}</span>
               {item.from && <span className="flex-shrink-0 text-app-text-muted" data-testid="bell-from">{tr('bell.from', { who: item.from })}</span>}
               {item.why && <span className="truncate" data-testid="bell-why">{item.why}</span>}
             </>
@@ -290,11 +291,11 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
             <>
               {r.due !== null && (
                 <span className={`flex items-center gap-1 flex-shrink-0 font-medium ${WARNING_TEXT}`} data-testid="bell-due">
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden="true" />
+                  <span className={`w-1.5 h-1.5 rounded-full ${STATUS_DOT.wait}`} aria-hidden="true" />
                   {dueLabel(r.due, now, tr)}
                 </span>
               )}
-              <span className={`flex-shrink-0 px-1.25 rounded-xs font-semibold text-mini leading-4 bg-amber-500/15 ${WARNING_TEXT}`} data-testid="bell-reason">{tr(`bell.reason.${r.reason}`)}</span>
+              <span className={`flex-shrink-0 px-1.25 rounded-xs font-semibold text-mini leading-4 ${STATUS_CHIP.wait}`} data-testid="bell-reason">{tr(`bell.reason.${r.reason}`)}</span>
             </>
           )}
           actions={r.taskId ? (
@@ -320,7 +321,7 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
           full={joined([a.title, a.reason])}
           second={(
             <>
-              <span className={`flex-shrink-0 px-1.25 rounded-xs font-semibold text-mini leading-4 bg-amber-500/15 ${WARNING_TEXT}`}>{tr(a.gate ? 'bell.kind.gate' : 'bell.kind.automation')}</span>
+              <span className={`flex-shrink-0 px-1.25 rounded-xs font-semibold text-mini leading-4 ${STATUS_CHIP.wait}`}>{tr(a.gate ? 'bell.kind.gate' : 'bell.kind.automation')}</span>
               {a.reason && <span className="truncate" data-testid="bell-why">{a.reason}</span>}
             </>
           )}
@@ -408,7 +409,7 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
             <span className="flex flex-col items-end gap-0.75 w-16" data-testid="bell-quota" data-pct={pct}>
               <span className={`text-compact font-semibold tabular-nums ${WARNING_TEXT}`}>{pct}%</span>
               <span className="w-full h-1 rounded-full bg-app-border overflow-hidden" aria-hidden="true">
-                <span className="block h-full bg-amber-500" style={{ width: `${Math.min(100, pct)}%` }} />
+                <span className={`block h-full ${STATUS_DOT.wait}`} style={{ width: `${Math.min(100, pct)}%` }} />
               </span>
             </span>
           )}
