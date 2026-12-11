@@ -61,7 +61,7 @@ function stampMs(stamp: string): number {
  * `.db.zst`. Up to 4 a day and no expiry: 23 files and 9.9 GB on 2026-12-01.
  * The name needs a hex hash: a copy named by hand (`...-pre-<words>.db.zst`)
  * is never a candidate, nor are the daily `topics-YYYY-MM-DD.db.zst` snapshots,
- * which have their own rule (14 daily + 8 Mondays, `scripts/db-snapshot.ts`).
+ * which have their own rule (7 daily + 4 Mondays, `scripts/db-snapshot.ts`).
  */
 const RESTART_COPY = /^topics-(\d{4})-(\d{2})-(\d{2})-(\d{4})-pre-[0-9a-f]{7,40}\.db(?:\.zst|-wal|-shm)?$/;
 
