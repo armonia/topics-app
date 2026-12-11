@@ -19,7 +19,7 @@ describe("archived chat's browser tab", () => {
 
   it("archiving drops browser:<id> from pane-store-v2 and tombstones it", () => {
     const pid = `browser:${ARCHIVED}`;
-    const v: { panes: Record<string, unknown>; groups: { g: { paneIds: string[] } }; tombstones?: Record<string, number> } = { panes: { [pid]: browserPane(ARCHIVED) }, groups: { g: { id: "g", paneIds: [pid] } }, closedStack: [] };
+    const v: { panes: Record<string, unknown>; groups: { g: { id: string; paneIds: string[] } }; tombstones?: Record<string, number> } = { panes: { [pid]: browserPane(ARCHIVED) }, groups: { g: { id: "g", paneIds: [pid] } }, closedStack: [] };
     expect(removeTopicFromUiStateValue(v, ARCHIVED)).toBe(true);
     expect(v.panes[pid]).toBeUndefined();
     expect(v.groups.g.paneIds).toEqual([]);
