@@ -64,6 +64,8 @@ import { TIME_SLACK_ENV, timeSlack, timeSlackNote } from "../shared/test-time-sl
 import { TEST_RUN_ENV, newTestRunId, reportAndEndStrays, strayAiBridges } from "./stray-ai-bridges.ts";
 import { gitIsolationEnv } from "../tests/setup/git-isolation";
 import { PRIVATE_SCRATCH_ENV } from "../tests/setup/test-tmp-dirs.ts";
+import { parseState } from "../shared/ci-quarantine.ts";
+import { MAX_ATTEMPTS, QUARANTINE_BASE_ENV, QUARANTINE_EVENTS_ENV, QUARANTINE_FILE_ENV, QUARANTINE_MAIN_ENV, judgeReds, watchedIds, type RedFile, type Event } from "./ci-quarantine-rules.ts";
 
 /**
  * How many shards to run on THIS machine, with the serial suite's timeout.
@@ -324,6 +326,9 @@ export function redTestNames(output: string): string[] {
 export function fileEnv(base: NodeJS.ProcessEnv): Record<string, string | undefined> {
   const env: Record<string, string | undefined> = gitIsolationEnv({ ...base });
   for (const key of ["DATA_DIR", "TOPICS_DATA_DIR", "TOPICS_HOME"]) delete env[key];
+  // The quarantine belongs to this run, not to a runner a test starts: without this a probe that
+  // spawns the runner would retry its own reds and write this shard's events.
+  for (const key of [QUARANTINE_FILE_ENV, QUARANTINE_EVENTS_ENV, QUARANTINE_BASE_ENV, QUARANTINE_MAIN_ENV]) delete env[key];
   return env;
 }
 
@@ -390,6 +395,60 @@ async function runFile(file: string, scratch: string, outBase: string, env: Reco
     try { junit = readFileSync(junitPath, "utf8"); } catch { junit = null; }
   }
   return { file, code, wallS, cpuS, output: `${err}${out}`, junit };
+}
+
+/**
+ * THE QUARANTINE (scripts/ci-quarantine.ts): which red files do not decide the verdict.
+ *
+ * Every red file runs again, alone, on the same tree, up to MAX_ATTEMPTS runs in all. A quarantined
+ * file green on any attempt is spared and reported; red on all of them, it blocks (a deterministic
+ * break). Any other red blocks; only on main (`TOPICS_QUARANTINE_MAIN`) does a green retry prove it
+ * flaky and enter it. What was seen goes to `TOPICS_QUARANTINE_EVENTS_OUT` for the state update.
+ * Returns the files whose red is spared.
+ */
+async function applyQuarantine(results: FileResult[], rerun: (file: string, n: number) => Promise<FileResult>): Promise<Set<string>> {
+  let stateText: string | null = null;
+  try { stateText = readFileSync(process.env[QUARANTINE_FILE_ENV]!, "utf8"); } catch { /* no state yet: nothing is quarantined */ }
+  const state = parseState(stateText);
+  const watched = watchedIds(state);
+  const onMain = process.env[QUARANTINE_MAIN_ENV] === "1";
+  const redResults = results.filter((r) => r.code !== 0);
+  const reds: RedFile[] = [];
+  let n = 0;
+  for (const r of redResults) {
+    let passed = false;
+    for (let attempt = 2; attempt <= MAX_ATTEMPTS && !passed; attempt++) passed = (await rerun(r.file, n++)).code === 0;
+    reds.push({ file: r.file, output: r.output, passed });
+  }
+  let reached: ((file: string) => boolean) | null = null;
+  let touched = new Set<string>();
+  const base = process.env[QUARANTINE_BASE_ENV];
+  if (base && reds.length) {
+    try {
+      // Dynamic: test-touched.ts imports this file.
+      const { selectForBase } = await import("./test-touched.ts");
+      const selection = selectForBase(base);
+      touched = new Set(selection.changed);
+      if (selection.kind === "tests") { const set = new Set(selection.tests); reached = (f) => set.has(f); }
+    } catch (err) {
+      console.error(`quarantena: non so cosa raggiunge il diff da ${base} (${String(err)}): conta solo il rerun`);
+    }
+  }
+  const { blocking, events } = judgeReds(reds, state, reached, touched, onMain);
+  const passEvents: Event[] = results.filter((r) => r.code === 0 && watched.has(r.file)).map((r) => ({ id: r.file, kind: "pass" }));
+  const out = process.env[QUARANTINE_EVENTS_ENV];
+  if (out) {
+    mkdirSync(resolve(out, ".."), { recursive: true });
+    writeFileSync(out, JSON.stringify([...events, ...passEvents]));
+  }
+  const block = new Set(blocking);
+  const spared = new Set(redResults.map((r) => r.file).filter((f) => !block.has(f)));
+  for (const f of spared) {
+    const ev = events.find((e) => e.id === f);
+    const why = ev?.kind === "quarantine" ? "rosso e poi verde sullo stesso commit di main: entra in quarantena" : `già in quarantena, verde a uno dei ${MAX_ATTEMPTS} tentativi`;
+    console.error(`::warning title=In quarantena, non blocca::${f}: ${why}. Gira ancora e resta nel referto; la card è sul board.`);
+  }
+  return spared;
 }
 
 /**
@@ -620,6 +679,10 @@ if (import.meta.main) {
     await pool(serial, 1, runOne);
   }
   const totalWallS = (Date.now() - started) / 1000;
+  // Before the run root goes: the quarantine reruns the red files in it.
+  const spared = process.env[QUARANTINE_FILE_ENV]
+    ? await applyQuarantine(results, (file, n) => runFile(file, join(runRoot, `rerun-${n}`), join(runRoot, "out", `rerun-${n}`), env, timeoutMs, null))
+    : new Set<string>();
   rmSync(runRoot, { recursive: true, force: true });
   if (junitOut) {
     mkdirSync(resolve(junitOut, ".."), { recursive: true });
@@ -646,7 +709,7 @@ if (import.meta.main) {
   // Reprint the output of the red files: the bar must see WHICH tests failed.
   // The first MAX_REPRINT in full; the names of all of them below.
   const MAX_REPRINT = 20;
-  const reds = results.filter((r) => r.code !== 0).sort((a, b) => a.file.localeCompare(b.file));
+  const reds = results.filter((r) => r.code !== 0 && !spared.has(r.file)).sort((a, b) => a.file.localeCompare(b.file));
   for (const r of reds.slice(0, MAX_REPRINT)) {
     console.error(`\n───── ${r.file} FALLITO (exit ${r.code}, ${r.wallS.toFixed(1)}s) ─────`);
     console.error(r.output.trimEnd());
@@ -680,7 +743,7 @@ if (import.meta.main) {
   await reportAndEndStrays(strays);
   const overrun = budgetOverrun(totalWallS, scaledBudget(wallBudgetOf(argv), slack), results);
   if (overrun) console.error(`TIME BUDGET EXCEEDED: ${overrun}`);
-  const verdict = aggregateVerdict([...results.map((r) => r.code), escaped.length > 0 ? 1 : 0, strays.length > 0 ? 1 : 0, overrun ? 1 : 0]);
+  const verdict = aggregateVerdict([...results.map((r) => (spared.has(r.file) ? 0 : r.code)), escaped.length > 0 ? 1 : 0, strays.length > 0 ? 1 : 0, overrun ? 1 : 0]);
   console.log(`  ${verdict === 0 ? "PASS" : "FAIL"}  ${files.length} file (${parallel.length} par / ${serial.length} ser) in ${N} shard  wall ${totalWallS.toFixed(1)}s` + (verdict === 0 ? "" : `  (exit ${verdict})`));
 
   // Rewrite the measured durations only on request (merged over the old ones: a
