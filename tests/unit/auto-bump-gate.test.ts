@@ -228,7 +228,7 @@ describe("auto-bump.yml: the workflow asks the script, and asks it again", () =>
     // An `exit 1` on the losing side of a race paints a run red on a day when
     // nothing broke, and a red that is not a fault teaches people to ignore
     // reds. The brake is the missing `sha` output, not the colour.
-    expect(WF).toMatch(/if ! bash scripts\/bot-push-main\.sh; then[\s\S]*?exit 0\n\s+fi/);
+    expect(WF).toMatch(/\[ "\$rc" -eq 2 \]; then[\s\S]*?exit 0\n\s+fi/);
   });
 
   it("the release job stays hung on bump, so the gate covers it too", () => {
