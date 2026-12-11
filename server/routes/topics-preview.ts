@@ -88,7 +88,7 @@ export function topicPreviewText(raw: string): string {
 }
 
 type TopicPreviewsBody = Record<string, { text: string; role: "user" | "assistant"; at: number }>;
-type PreviewCacheEntry = { until: number; mx: number; n: number; body: TopicPreviewsBody };
+type PreviewCacheEntry = { until: number; stamp: string; body: TopicPreviewsBody };
 
 /** The boot photograph of every chat's last message, with its own cache. */
 export function createTopicPreviews(db: import("bun:sqlite").Database): { topicPreviewsPayload: (archived: boolean) => TopicPreviewsBody } {
@@ -172,13 +172,13 @@ export function createTopicPreviews(db: import("bun:sqlite").Database): { topicP
    * fotografia di BOOT, e ogni finestra aperta la chiede all'avvio e a ogni
    * ricarico, tutte insieme dopo un reload del server.
    *
-   * Il validatore è `max(rowid) + count(*)` su `messages`: 0,31 ms misurati sul
-   * DB vero, contro i 7,7-12 ms della query piena. Coglie ogni messaggio NUOVO
-   * (rowid cresce) e ogni cancellazione (count cala) — cioè le due cose che
-   * spostano davvero l'ultimo messaggio di una chat, «Svuota chat» compresa. Non
-   * coglie una MODIFICA in place dell'ultimo messaggio, ed è per questo che
-   * sopra c'è anche un TTL: lì la finestra di staleness è al massimo di
-   * {@link PREVIEW_CACHE_TTL_MS}.
+   * THE VALIDATOR is `total_changes()` + `PRAGMA data_version`. The former
+   * counts every row this connection inserted, updated or deleted; the latter
+   * moves when ANOTHER connection commits. Together they change on every write,
+   * in-place edits included. The old `max(rowid) + count(*)` did not: `messages`
+   * has no AUTOINCREMENT, so deleting a chat and filling another within the TTL
+   * reused the same rowids, both numbers came back equal and the new chat never
+   * got its preview (card 1bafe9da). The TTL stays as a cap on staleness.
    *
    * ONE SLOT PER VARIANT. The live previews and the archived ones are two
    * different bodies from the same validator, so they get one entry each: a
@@ -187,12 +187,17 @@ export function createTopicPreviews(db: import("bun:sqlite").Database): { topicP
    */
   const previewCache = new Map<string, PreviewCacheEntry>();
 
+  function writeStamp(): string {
+    const own = db.prepare("SELECT total_changes() AS c").get() as { c: number };
+    const other = db.prepare("PRAGMA data_version").get() as { data_version: number };
+    return `${own.c}:${other.data_version}`;
+  }
+
   function topicPreviewsPayload(archived: boolean): TopicPreviewsBody {
-    const stamp = db.prepare("SELECT max(rowid) AS mx, count(*) AS n FROM messages").get() as { mx: number | null; n: number };
-    const mx = stamp.mx ?? 0;
+    const stamp = writeStamp();
     const slot = archived ? "archived" : "live";
     const cached = previewCache.get(slot);
-    if (cached && cached.until > Date.now() && cached.mx === mx && cached.n === stamp.n) {
+    if (cached && cached.until > Date.now() && cached.stamp === stamp) {
       return cached.body;
     }
     const previews: TopicPreviewsBody = {};
@@ -223,7 +228,7 @@ export function createTopicPreviews(db: import("bun:sqlite").Database): { topicP
         at: Date.parse(at) || 0,
       };
     }
-    previewCache.set(slot, { until: Date.now() + PREVIEW_CACHE_TTL_MS, mx, n: stamp.n, body: previews });
+    previewCache.set(slot, { until: Date.now() + PREVIEW_CACHE_TTL_MS, stamp, body: previews });
     return previews;
   }
 
