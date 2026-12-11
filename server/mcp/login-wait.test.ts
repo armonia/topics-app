@@ -67,3 +67,78 @@ describe("callRequestLogin", () => {
     expect(calls[1]).toContain('"detached":true');
   });
 });
+
+describe("callRequestLogin session scan", () => {
+  async function fakeHome(withCookies: boolean): Promise<string> {
+    const { mkdtempSync, mkdirSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { execFileSync } = await import("node:child_process");
+    const home = mkdtempSync(join(tmpdir(), "topics-fakehome-"));
+    if (withCookies) {
+      const dir = join(home, "Library/Application Support/net.imput.helium/Default");
+      mkdirSync(dir, { recursive: true });
+      const sql = "CREATE TABLE cookies (host_key TEXT, name TEXT, path TEXT, encrypted_value BLOB, expires_utc INTEGER, is_secure INTEGER, is_httponly INTEGER, samesite INTEGER);"
+        + "INSERT INTO cookies VALUES ('.x.test','sid','/',x'763130aa',0,1,1,-1);";
+      execFileSync("sqlite3", [join(dir, "Cookies"), sql]);
+    }
+    return home;
+  }
+
+  function bridge(calls: string[]) {
+    let landed = false;
+    return (async (url: string, init?: RequestInit) => {
+      calls.push(`${url.split("/browser/")[1]} ${init?.body ?? ""}`);
+      if (url.endsWith("/open-pane")) {
+        const requested = JSON.parse(String(init?.body)).url as string;
+        // After the import the site redirects the login page to the app.
+        const out = landed && requested.endsWith("/login") ? "https://x.test/app" : requested;
+        return Response.json({ url: out, title: "", contextId: "ctx1" });
+      }
+      if (url.endsWith("/import-chrome")) { landed = true; return Response.json({ ok: true, imported: 1 }); }
+      if (url.endsWith("/status")) return Response.json({ url: "https://x.test/app" });
+      return Response.json({ ok: true });
+    }) as unknown as typeof fetch;
+  }
+
+  it("answers logged_in citing Helium and never opens the login tab", async () => {
+    const { callRequestLogin } = await import("./browser-pane-tools");
+    const { scanBrowsersForDomains } = await import("../integrations/chrome-cookies");
+    const home = await fakeHome(true);
+    const calls: string[] = [];
+    const out = await callRequestLogin(
+      { baseUrl: "http://127.0.0.1:1", sessionKey: "s" } as never,
+      { url: "https://x.test/login" },
+      bridge(calls),
+      async () => {},
+      (domains) => scanBrowsersForDomains({ domains, home }),
+    );
+    expect(out).toContain("logged_in");
+    expect(out).toContain("Helium");
+    expect(calls.some((c) => c.startsWith("import-chrome") && c.includes('"browser":"helium"'))).toBe(true);
+    expect(calls.some((c) => c.startsWith("focus-pane"))).toBe(false);
+    // The login page is only ever navigated to after the session is in the pane.
+    const importAt = calls.findIndex((c) => c.startsWith("import-chrome"));
+    const loginAt = calls.findIndex((c) => c.startsWith("open-pane") && c.includes("/login"));
+    expect(loginAt).toBeGreaterThan(importAt);
+  });
+
+  it("opens the login tab as usual when no browser has a session", async () => {
+    const { callRequestLogin } = await import("./browser-pane-tools");
+    const { scanBrowsersForDomains } = await import("../integrations/chrome-cookies");
+    const home = await fakeHome(false);
+    const calls: string[] = [];
+    const out = await callRequestLogin(
+      { baseUrl: "http://127.0.0.1:1", sessionKey: "s" } as never,
+      { url: "https://x.test/login", detached: true },
+      bridge(calls),
+      async () => {},
+      (domains) => scanBrowsersForDomains({ domains, home }),
+    );
+    expect(out).toContain("logged_in");
+    expect(out).not.toContain("imported");
+    expect(calls.some((c) => c.startsWith("import-chrome"))).toBe(false);
+    expect(calls[0]).toContain('"url":"https://x.test/login"');
+    expect(calls.some((c) => c.startsWith("focus-pane") && c.includes('"loginRequest":true'))).toBe(true);
+  });
+});

@@ -22,7 +22,7 @@ Un turno vero senza toccare il servizio: `jarvis-channels test-turn <chiave> dm 
 ## Mettere in servizio
 
 ```sh
-tools/publish.sh [commit]                                 # in servizio un commit (default main), compilato in una copia pulita; --version dice quale
+tools/publish.sh [commit]                                 # in servizio un commit (default origin/main, scaricata prima), compilato in una copia pulita; --version dice quale
                                                           # poi lancia cutover.sh install: copia datata di quello in servizio, binario nuovo, riavvio
 tools/cutover.sh indietro "$HOME/Library/Application Support/jarvis-channels/jarvis-channels.prima-voce"
                                                           # un binario di prima: aspetta che tutto finisca, poi il cambio
