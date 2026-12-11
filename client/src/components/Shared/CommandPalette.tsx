@@ -929,7 +929,7 @@ export function CommandPalette({
       aria-label="Command palette"
     >
       {!isMobile && <div className={MODAL_BACKDROP} />}
-      {isMobile && <div className="fixed inset-0 bg-black/40 modal-backdrop-enter" onClick={onClose} aria-hidden="true" />}
+      {isMobile && <div className="fixed inset-0 bg-scrim modal-backdrop-enter" onClick={onClose} aria-hidden="true" />}
       {isMobile ? (
         // The phone: the bottom doors' one sheet (`DoorSheet`), the same frame
         // as Waiting and New. It used to be a full-screen page of its own.
