@@ -6317,6 +6317,49 @@ A root card opened by the reminder sync (`source` `task-sync`) or from a chat SH
 > Born from the reviewer's feedback that Zeno cards showed up on the personal board (card 74545db0).
 > Tests: `server/routes/tasks-board-by-title.test.ts`. No video: the surface is a server rule with no screen of its own.
 
+### Requirement: KANBAN-141 - A delivery with commits only on another local branch is refused
+
+When a card in a branch worktree moves to review, the server SHALL refuse the move if the worktree visited another local branch that holds commits neither the delivered branch nor origin's default branch has, naming each branch and its commit count. The board publishes and lands only the card's own branch, so such work would never leave the machine.
+
+#### Scenario: the fix sits on a branch the agent made up
+- **GIVEN** a card whose worktree switched to a local branch and committed there
+- **WHEN** the agent sets the card to review
+- **THEN** the server SHALL answer 409 `review_commits_off_branch` listing that branch
+
+### Requirement: KANBAN-142 - The board publishes the card's branch before review
+
+When a card in a branch worktree moves to review, the server SHALL push the card's own branch to origin under the card's own name (never forced) unless it has no commit beyond the default branch or the project has no origin. When the push cannot be done, the server SHALL refuse the move with the reason, so a delivery never reaches review with commits that exist only on this machine, and the recorded delivery branch is always the name origin has.
+
+#### Scenario: the branch exists only locally
+- **GIVEN** a card whose branch has commits and is not on origin
+- **WHEN** the agent sets the card to review
+- **THEN** the server SHALL push it to origin under that name and accept the move
+
+#### Scenario: origin refuses the push
+- **GIVEN** a card whose branch cannot be pushed
+- **WHEN** the agent sets the card to review
+- **THEN** the server SHALL answer 409 `review_branch_unpublished` with the reason
+
+#### Scenario: the push never answers
+- **GIVEN** a push that fails with an error or outlives the step ceiling
+- **WHEN** the agent sets the card to review
+- **THEN** the server SHALL answer 409 `review_branch_unpublished` and the card SHALL stay in progress
+
+#### Scenario: a node delivers
+- **GIVEN** a delivery planted from a node whose branch cannot be published
+- **WHEN** the board would move it to review
+- **THEN** the card SHALL be parked with the reason and SHALL NOT enter review
+
+#### Scenario: the pull request
+- **GIVEN** a published branch on a GitHub origin
+- **WHEN** the card goes to review
+- **THEN** the server SHALL find or open the pull request and write its link on the card
+
+#### Scenario: a project published another way
+- **GIVEN** a project whose publish mode is `publish-script` or `none`
+- **WHEN** the card goes to review
+- **THEN** the board SHALL NOT push the branch; `publish-script` only checks the commits are on the local main
+
 ### Requirement: KANBAN-REVIEW-THREAD-01 - A review Discord thread opens only for a person's question, mentions the owner and reuses the live thread of the same work
 
 When a card enters review with a question, the review Discord thread SHALL open only for the person classes (visual, money, public, people, irreversible, decision), never for technical or system questions. The message SHALL mention the owner configured for the bridge and carry the question in plain words, the recommended answer and the card link, not the agent's raw text. Before opening a thread the server SHALL look for one of the card itself, then for a live one (last 72 hours) of another card of the same project, and write there. The card SHALL be linked to the topic of that thread, not to the channel's topic.
