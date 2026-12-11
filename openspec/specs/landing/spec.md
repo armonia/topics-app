@@ -770,3 +770,15 @@ comportamento SHALL restare quello di LAND-14 e LAND-21.
 - **WHEN** il land riparte
 - **THEN** lo stato SHALL leggersi da GitHub (ultima PR del ramo, qualunque stato), non dalla memoria del processo
 - **AND** una PR MERGED che contiene il commit della card SHALL dare la card unita senza aprire una PR nuova; una PR ancora in coda SHALL dare attesa; una PR aperta uscita dalla coda o chiusa senza unione SHALL dare un land fallito
+
+#### Scenario: riavvio del server con GitHub irraggiungibile
+- **GIVEN** l'ultima risposta letta sulla merge queue di un repo (on/off e quando) è scritta sotto la cartella di stato del server
+- **WHEN** il server riparte e la domanda a GitHub fallisce
+- **THEN** la risposta scritta SHALL valere come ultima nota: con «off» il land SHALL seguire il percorso senza coda, con «on» SHALL mettere in coda
+- **AND** senza nessuna risposta mai scritta SHALL valere lo scenario «stato della coda sconosciuto»
+
+#### Scenario: PR unita con testa diversa e commit non ancora in locale
+- **GIVEN** la PR del ramo è MERGED ma la sua testa non è il commit della card
+- **WHEN** il land decide se la card è unita
+- **THEN** SHALL prima scaricare da origin main e la testa della PR; se il fetch fallisce la card SHALL restare in attesa e il land SHALL riprovare, senza dirla unita né aprire una PR nuova
+- **AND** se il commit della card è nella testa o nel commit di unione la card SHALL risultare unita; se ha commit nuovi oltre la PR unita NON SHALL risultare unita e quei commit SHALL andare su una PR nuova
