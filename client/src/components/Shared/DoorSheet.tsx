@@ -1,6 +1,6 @@
 import type { ReactNode, Ref, KeyboardEventHandler, MouseEventHandler, CSSProperties } from 'react';
 import { X } from 'lucide-react';
-import { DOOR_SHEET_INSET, DOOR_SHEET_TOP, DOOR_SHEET_TOP_RADIUS as TOP_RADIUS, useDoorSheetRadius } from '../../lib/doorSheet';
+import { doorSheetBox, useDoorSheetRadius } from '../../lib/doorSheet';
 import { Z_POPOVER } from '../../lib/popoverStyles';
 import { SheetGrabber } from './SheetGrabber';
 
@@ -39,16 +39,7 @@ export interface DoorSheetProps {
 
 export function DoorSheet({ panelRef, role = 'dialog', ariaLabel, ariaModal, testId, onKeyDown, onContextMenu, onClick, dataAttrs, children }: DoorSheetProps) {
   const radius = useDoorSheetRadius();
-  const style: CSSProperties = {
-    zIndex: Z_POPOVER,
-    top: DOOR_SHEET_TOP,
-    bottom: DOOR_SHEET_INSET,
-    left: `max(var(--sal, 0px), ${DOOR_SHEET_INSET}px)`,
-    right: `max(var(--sar, 0px), ${DOOR_SHEET_INSET}px)`,
-    borderRadius: `${TOP_RADIUS}px ${TOP_RADIUS}px ${radius}px ${radius}px`,
-    // The last row clears the home indicator: the band minus the inset already taken.
-    paddingBottom: `max(calc(var(--sab, 0px) - ${DOOR_SHEET_INSET}px), 0px)`,
-  };
+  const style: CSSProperties = { zIndex: Z_POPOVER, ...doorSheetBox(radius) };
   return (
     <div
       ref={panelRef}
