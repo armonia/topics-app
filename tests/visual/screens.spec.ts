@@ -1,0 +1,224 @@
+/**
+ * THE KEY SCREENS, AS PICTURES.
+ *
+ * Each state is opened with fixed data and a frozen clock, checked against the
+ * invariants that hold on every screen (./invariants.ts), then compared with
+ * its baseline png. A deliberate change (an icon that moves) is closed by
+ * regenerating the baselines, `bun run test:visual:update` or the PR label
+ * named in .github/workflows/visual.yml, without touching this file. An
+ * accidental one (8px of margin nobody asked for) is red, with the diff
+ * attached to the PR.
+ *
+ * Runs ONLY in the pinned Playwright image (.github/workflows/visual.yml):
+ * pixels from another machine are another font stack, and a baseline made on
+ * a Mac would be red everywhere else.
+ *
+ * @covers LAYOUT-02
+ * @covers MOBILE-CHROME-07
+ * @covers MOBILE-CHROME-13
+ * @covers SETMOB-01
+ */
+import { test, expect, type Page } from "@playwright/test";
+import { createTopic, deleteTopic, resetPaneStore } from "../e2e/helpers/api-fixtures";
+import { seedMessage } from "../e2e/helpers/seed-messages";
+import { E2E_BASE } from "../e2e/helpers/test-server";
+import { hermetic } from "../e2e/fixtures/hermetic";
+import { openHomePanel, openUserMenuLevel } from "../e2e/helpers/user-menu";
+import { IPHONE, SQUARE, expectSoundLayout, expectVisibleFocus, forceScreenShape, type ScreenShape } from "./invariants";
+
+hermetic(test);
+
+/** The day every relative date on screen is computed from. */
+const NOW = new Date("2026-12-01T09:00:00+01:00");
+/**
+ * ONE topic. With four, rows tied on activity came out in a different order
+ * on every run (measured 10/12 over five runs, whatever the spacing): a
+ * picture of an order nobody fixes is a coin toss, not a baseline.
+ */
+const TOPICS = ["Preventivo cliente"];
+
+let ids: string[] = [];
+let chatId = "";
+
+test.beforeAll(async ({ request }) => {
+  for (const name of TOPICS) {
+    ids.push((await createTopic(request, name)).id);
+  }
+  chatId = ids[0];
+  const res = await request.get(`${E2E_BASE}/api/topics`);
+  const { topics } = (await res.json()) as { topics: Record<string, { id: string; sessionKey: string }> };
+  const keyOf = (id: string) => Object.values(topics).find((t) => t.id === id)!.sessionKey;
+  const sessionKey = keyOf(chatId);
+  // Fixed timestamps: the day divider otherwise shows the day of the run.
+  await seedMessage(request, { sessionKey, role: "user", content: "Prepara il preventivo per il cliente di Milano", timestamp: "2026-12-01T08:50:00.000Z", sortOrder: 1 });
+  await seedMessage(request, {
+    sessionKey,
+    role: "assistant",
+    timestamp: "2026-12-01T08:51:00.000Z",
+    sortOrder: 2,
+    // A URL with no place to break and a code line wider than the phone: the
+    // two ways a message used to widen the page (MOBILE-CHROME-13).
+    content: `Fatto, il link: https://example.com/${"segment-".repeat(40)}end\n\n- analisi, 2 giorni\n- sviluppo, 8 giorni\n\n\`\`\`ts\nconst wide = "${"x".repeat(400)}";\n\`\`\``,
+  });
+});
+
+test.afterAll(async ({ request }) => {
+  await resetPaneStore(request, []);
+  for (const id of ids) await deleteTopic(request, id);
+  ids = [];
+});
+
+test.beforeEach(async ({ page, request }) => {
+  await resetPaneStore(request, ids);
+  await page.clock.setFixedTime(NOW);
+});
+
+const isPhone = () => test.info().project.name === "visual-phone";
+
+async function settle(page: Page, shape: ScreenShape = IPHONE) {
+  if (isPhone()) {
+    // `coarse:` gates the finger-sized rules on (any-pointer: coarse): without
+    // it this would photograph a desktop squeezed into a phone.
+    expect(await page.evaluate(() => matchMedia("(any-pointer: coarse)").matches), "a finger").toBe(true);
+    await forceScreenShape(page, shape);
+  }
+  // No settle wait of our own: toHaveScreenshot waits for two identical frames.
+  await page.evaluate(() => document.fonts.ready);
+}
+
+async function shoot(page: Page, view: string, shape: ScreenShape = IPHONE) {
+  // A screen still loading is not the screen: no skeleton, no «Carico…» (the
+  // profile baseline was once a skeleton, and its next run was red for it).
+  await expect(page.locator('[data-testid*="skeleton"]')).toHaveCount(0);
+  await expect(page.getByText(/^Carico\b/)).toHaveCount(0);
+  // Where the chat pane is on screen (the desktop home restores it), its rows,
+  // not its skeleton: a skeleton mounted after the check above became a baseline.
+  if (await page.getByTestId("chat-input-area").first().isVisible()) {
+    await expect(page.getByText("Prepara il preventivo").first()).toBeVisible();
+  }
+
+  // The caret is hidden but the focus ring is not: whether the composer holds focus
+  // depends on timing, so the picture has no focus and the ring is asserted apart,
+  // AFTER the picture: focusing a field can open its popover (the board's filters).
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  // The phone and the desktop share view names: the KNOWN key carries the project.
+  await expectSoundLayout(page, isPhone() ? view : `desktop ${view}`, { touch: isPhone(), shape: isPhone() ? shape : undefined });
+  // The live memory reading of the machine is the one number no fixture fixes.
+  // What no fixture fixes: the machine's live memory, CPU and load gauge, the connection dot that
+  // follows the socket, this install's random id.
+  await expect(page).toHaveScreenshot(`${view}.png`, {
+    maxDiffPixels: TOLERANCE[isPhone() ? view : `desktop ${view}`] ?? 0,
+    // The row's preview line comes from GET /api/topics/previews, whose cache is
+    // validated on max(rowid)+count of messages: a topic deleted and another seeded
+    // within 5 s reuse the same rowids and the boot photograph stays stale, so some
+    // runs never get the line (240 px). An app bug, card 1bafe9da; until it is cured
+    // only that line is masked, full or empty: title and time stay compared.
+    mask: [page.getByTestId("topic-preview"), page.locator('[role="treeitem"] span[aria-hidden="true"].block.h-3'), page.getByTestId("system-load-gauge"), page.getByText(/\d+ MB/), page.getByText(/^\d+%$/), page.getByTestId("connection-status"), page.getByText(/^[0-9a-f]{16,}$/)],
+  });
+  await expectVisibleFocus(page, isPhone() ? view : `desktop ${view}`);
+}
+
+/**
+ * Pixels a picture may differ by, per file. Zero unless a file has shown a
+ * measured, harmless flutter; each entry says what flutters and how much.
+ */
+const TOLERANCE: Record<string, number> = {
+  // The presence badge on the Profile door: 3 px measured, inside its 17x17 box.
+  "home-square": 10,
+};
+
+/** The phone opens its screens from the bottom bar; the desktop from the address. */
+const PHONE_DOORS = [
+  ["board", "mobile-chrome-board"],
+  ["waiting", "mobile-chrome-waiting"],
+  ["search", "mobile-chrome-search"],
+  ["profile", "mobile-chrome-profile"],
+] as const;
+
+test("home", async ({ page }) => {
+  await page.goto(E2E_BASE);
+  await expect(page.getByText(TOPICS[0]).first()).toBeVisible();
+  await settle(page);
+  await shoot(page, "home");
+});
+
+/**
+ * The same home on a square screen with no notch: the sidebar's first row sits
+ * right under a title row that starts at 0, and the bottom bar is a straight
+ * row with square corners (MOBILE-CHROME-03), same code as the round iPhone.
+ */
+test("MOBILE-CHROME-03 home on a square screen", async ({ page }) => {
+  test.skip(!isPhone(), "the screen shape is the phone's");
+  await page.goto(E2E_BASE);
+  await expect(page.getByText(TOPICS[0]).first()).toBeVisible();
+  await settle(page, SQUARE);
+  await shoot(page, "home-square", SQUARE);
+});
+
+test("chat", async ({ page }) => {
+  await page.goto(`${E2E_BASE}/tab/chat/${chatId}`);
+  // On the phone the address may land on the list with the chat behind it (the
+  // baseline once was the home): open it the way a finger does, from its row.
+  if (isPhone() && !(await page.getByTestId("chat-input-area").first().isVisible())) {
+    await page.getByText(TOPICS[0]).first().tap();
+  }
+  await expect(page.getByTestId("chat-input-area").first()).toBeVisible();
+  await expect(page.getByText("Prepara il preventivo")).toBeVisible();
+  await settle(page);
+  await shoot(page, "chat");
+});
+
+test("settings", async ({ page }) => {
+  test.skip(!isPhone(), "the Topics menu is the phone's door to the settings");
+  await page.goto(E2E_BASE);
+  await expect(page.getByText(TOPICS[0]).first()).toBeVisible();
+  await page.getByTestId("mobile-chrome-profile").click();
+  await page.getByTestId("profile-home-tools").getByTestId("sidebar-topics-menu").click();
+  await expect(page.getByTestId("sidebar-topics-menu-panel")).toBeVisible();
+  await settle(page);
+  await shoot(page, "settings");
+});
+
+/** Every settings form; on the phone each one is a sheet (SETMOB-01). */
+const FORMS = ["plan", "nodes", "providers", "tools", "calendar"] as const;
+const FORM_ID = { plan: "topics-menu-plan", nodes: "devices-machines", providers: "", tools: "home-panel-tools", calendar: "home-panel-calendar" };
+
+for (const form of FORMS) {
+  test(`phone settings ${form}`, async ({ page }) => {
+    test.info().annotations.push({ type: "spec", description: "SETMOB-01" });
+    test.skip(!isPhone(), "the sheets are the phone's form");
+    await page.goto(E2E_BASE);
+    await settle(page);
+    const sheet = form === "plan" || form === "nodes" ? await openUserMenuLevel(page, form) : await openHomePanel(page, form);
+    // Each form is a chunk of its own: photograph the form, not its placeholder.
+    await expect(form === "providers" ? page.getByTestId("providers-level") : sheet.getByTestId(`${FORM_ID[form]}-form`)).toBeVisible();
+    // The two menu levels fill their form after a fetch: wait for its field.
+    if (form === "plan" || form === "nodes") await expect(sheet.getByRole("textbox").first()).toBeVisible();
+    // The sheet sizes itself to its content as it lands: wait until its top
+    // edge reads the same twice, 250 ms apart (the body never settles: the
+    // sidebar keeps ticking, so the generic settle helper times out here).
+    // Six equal reads in a row (1.5 s): the providers sheet lands in two steps
+    // (root, then its level with a back arrow), each still for a moment.
+    let last = NaN;
+    let still = 0;
+    await expect.poll(async () => {
+      const top = await sheet.evaluate((e) => Math.round(e.getBoundingClientRect().top));
+      still = top === last ? still + 1 : 0;
+      last = top;
+      return still >= 6;
+    }, { intervals: [250], timeout: 15_000 }).toBe(true);
+    await settle(page);
+    await shoot(page, `settings-${form}`);
+  });
+}
+
+for (const [view, door] of PHONE_DOORS) {
+  test(`phone ${view}`, async ({ page }) => {
+    test.skip(!isPhone(), "the bottom bar exists only on the phone");
+    await page.goto(E2E_BASE);
+    await settle(page);
+    await page.getByTestId(door).tap();
+    await settle(page);
+    await shoot(page, view);
+  });
+}
