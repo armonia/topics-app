@@ -44,6 +44,10 @@ on:
         description: (create) quanti runner del PC aspettare al massimo (0 = il PC non si chiede)
         type: number
         default: 0
+      book_node:
+        description: (create) prenotare anche i runner del nodo permanente (false sulle PR, che usano solo il PC)
+        type: boolean
+        default: true
     outputs:
       label:
         value: ${{ jobs.create.outputs.label }}
@@ -98,7 +102,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RUNNER_ADMIN_TOKEN }}
           PC_WANT: ${{ (vars.PC_CI == '1' && inputs.shards != '') && inputs.pc_slots || 0 }}
-          PERMANENT: ${{ (vars.PERMANENT_NODE_CI || '1') != '0' && inputs.shards != '' }}
+          PERMANENT: ${{ (vars.PERMANENT_NODE_CI || '1') != '0' && inputs.shards != '' && inputs.book_node }}
           SHARDS: ${{ inputs.shards }}
         run: |
           set -uo pipefail
