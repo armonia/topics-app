@@ -24,6 +24,8 @@ import { rowCommandSequence } from '@/lib/rowCommandOrder';
 import { rowCommand } from '@/lib/closedRows';
 import { sidebarRowCard, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_CHEVRON, ROW_CHEVRON_SLOT, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, TAB_LABEL_TYPE, SIDEBAR_INDENT_STEP, ON_FILL_TEXT, ON_FILL_TEXT_SOFT } from '@/lib/selectionStyles';
 import { RowSplitMap } from './RowSplitMap';
+import { ClosedRowArchive } from './TabStateRing';
+import { useShiftHeld } from '@/hooks/useShiftHeld';
 import { useMobile } from '@/hooks/useMobile';
 import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
 import { useTouchDrag } from '@/hooks/useTouchDrag';
@@ -254,6 +256,10 @@ export const TopicItem = memo(function TopicItem({
   }, [topic.id, archived, onArchive]);
   // Open tab → close, closed row → archive, archived → restore.
   const ringCommand = rowCommand({ open: !!onCloseTab, archived });
+  // A closed row has no command at rest: its archive is the right-click menu,
+  // or the archive glyph while Shift is held (see TabStateRing).
+  const shiftHeld = useShiftHeld();
+  const closedAtRest = ringCommand === 'archive' && !pendingArchiveStatus && !shiftHeld;
 
   // Native HTML5 drag SOURCE for the sidebar row (restores the drag that a
   // dnd-kit migration + DndContext removal left dead — see PanelGrid's sidebar
@@ -593,12 +599,12 @@ export const TopicItem = memo(function TopicItem({
 
           `data-pending` tiene acceso il comando mentre il conto scorre: un'azione
           ancora annullabile deve restare annullabile anche se sposti il mouse. */}
-      {(onArchive || onCloseTab || (isStreaming && onStopStreaming)) && !topic.isGlobalOrchestrator && (
+      {(((onArchive || onCloseTab) && !closedAtRest) || (isStreaming && onStopStreaming)) && !topic.isGlobalOrchestrator && (
         <span
           className={`${ROW_ACTIONS} ${isStreaming && onStopStreaming && (onArchive || onCloseTab) ? 'h-9 md:h-7 w-auto' : ROW_ACTION_BOX}`}
           data-pending={pendingArchiveStatus ? 'true' : undefined}
         >
-          {rowCommandSequence(isStreaming && !!onStopStreaming, !!(onArchive || onCloseTab)).map((command) => command === 'stop' ? (
+          {rowCommandSequence(isStreaming && !!onStopStreaming, !!(onArchive || onCloseTab) && !closedAtRest).map((command) => command === 'stop' ? (
             <button
               key="stop"
               onClick={(e) => { e.stopPropagation(); onStopStreaming!(); }}
@@ -611,6 +617,8 @@ export const TopicItem = memo(function TopicItem({
                   show on hover: the affordance moved, the sign did not. */}
               <span className="bg-app-text rounded-[2px]" style={{ width: 8, height: 8 }} />
             </button>
+          ) : ringCommand === 'archive' && !pendingArchiveStatus ? (
+            <ClosedRowArchive key="close" label={`${tr('sidebar.archiveRow')} ${topic.name}`} onArchive={toggleArchive} testId="topic-row-archive" />
           ) : (
           // Open tab → the circle closes it; closed row → archives it; archived
           // → restores it. It used to archive an OPEN chat and leave its tab
