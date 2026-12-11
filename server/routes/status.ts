@@ -396,7 +396,7 @@ export function createStatusRouter(ctx: AppContext): RouteHandler {
           activeCount: activeTopicsCount,
           totalCount: totalTopicsCount,
         },
-        // Scheduled jobs live in the Automations panel (`/api/cron`):
+        // Scheduled jobs live in the Automations panel (`/api/scheduled-jobs`):
         // here they stay zero for the response shape.
         cronJobs: { enabled: 0, disabled: 0, total: 0 } satisfies CronJobsStatus,
         sessions: { total: 0, byType: {} } satisfies SessionsStatus,

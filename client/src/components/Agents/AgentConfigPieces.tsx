@@ -9,17 +9,14 @@
  * row. A row opens into its fields where it stands («Row editor»): a chat's
  * own instructions and who may write, a job's schedule.
  */
-import { Fragment, useState } from 'react';
-import { Bot, CalendarClock, Pencil, Sparkles } from 'lucide-react';
+import { useState } from 'react';
+import { Bot, CalendarClock, Sparkles } from 'lucide-react';
 import { useT } from '../../hooks/useT';
-import { Select } from '../Shared/Select';
-import { fallbackTimeZone, isLocalZone, LOCAL_TIME_ZONE } from '../../../../shared/schedule';
 import { modelName } from './displayNames';
 
 import type { Registry } from '../../state/agentRegistry';
 type Agent = Registry['agents'][number];
 type Chat = Agent['chats'][number];
-type Job = Agent['jobs'][number];
 export type Post = (kind: string, body: object) => Promise<boolean>;
 
 export const FIELD = 'w-full rounded border border-app-border-light bg-surface px-2 py-1 text-mini text-app-text';
@@ -46,40 +43,6 @@ export function ChatEditor({ c, post, close }: { c: Chat; post: Post; close: () 
         <button type="button" onClick={close} className={BTN}>{tr('agentConfig.undo')}</button>
         <button type="button" data-testid="agent-chat-save" onClick={() => void save()} className={SAVE}>{tr('agentConfig.save')}</button>
       </div>
-    </div>
-  );
-}
-
-export function JobEditor({ j, post, close }: { j: Job; post: Post; close: () => void }) {
-  const tr = useT();
-  const s = j.rawSchedule;
-  const [kind, setKind] = useState<'cron' | 'every' | 'at'>(s?.kind === 'every' ? 'every' : s?.kind === 'at' ? 'at' : 'cron');
-  const [expr, setExpr] = useState(s?.expr ?? '0 9 * * *');
-  const [minutes, setMinutes] = useState(String(s?.minutes ?? 30));
-  const [at, setAt] = useState(s?.at ?? '');
-  // A new cron follows the user ("local"); one that already names a zone keeps it.
-  const zone = s?.tz ?? LOCAL_TIME_ZONE;
-  const save = async () => {
-    const schedule = kind === 'cron' ? { kind, expr: expr.trim(), tz: zone } : kind === 'every' ? { kind, minutes: Number(minutes) } : { kind, at };
-    if (await post('job', { id: j.id, schedule })) close();
-  };
-  return (
-    <div data-testid="agent-job-editor" className="flex flex-wrap items-center gap-2 rounded border border-app-border-light p-2">
-      <Select<'cron' | 'every' | 'at'>
-        value={kind}
-        onChange={setKind}
-        ariaLabel={tr('agentConfig.editWhen')}
-        options={[{ value: 'cron', label: tr('agentConfig.when.cron') }, { value: 'every', label: tr('agentConfig.when.every') }, { value: 'at', label: tr('agentConfig.when.at') }]}
-      />
-      {kind === 'cron' && <input data-testid="agent-job-cron" value={expr} onChange={(e) => setExpr(e.target.value)} className={`w-40 font-mono ${FIELD}`} />}
-      {kind === 'cron' && <span data-testid="agent-job-zone" className="text-mini text-app-text-muted">{isLocalZone(zone) ? tr('board.scheduled.zoneLocal', { zone: fallbackTimeZone() }) : zone}</span>}
-      {kind === 'every' && <input type="number" min={1} value={minutes} onChange={(e) => setMinutes(e.target.value)} className={`w-20 ${FIELD}`} />}
-      {kind === 'every' && <span className="text-mini text-app-text-muted">{tr('agentConfig.when.minutes')}</span>}
-      {kind === 'at' && <input value={at} onChange={(e) => setAt(e.target.value)} placeholder="2026-11-12T09:00" className={`w-48 ${FIELD}`} />}
-      <span className="ml-auto flex gap-2">
-        <button type="button" onClick={close} className={BTN}>{tr('agentConfig.undo')}</button>
-        <button type="button" data-testid="agent-job-save" onClick={() => void save()} className={SAVE}>{tr('agentConfig.save')}</button>
-      </span>
     </div>
   );
 }
@@ -136,28 +99,27 @@ export function AgentModelSection({ agent }: { agent: Agent }) {
   );
 }
 
-/** Configure › Lavori a orario: the agent's scheduled jobs, each opening its own schedule editor. */
-export function AgentJobsSection({ agent, post }: { agent: Agent; post: Post }) {
+/**
+ * Configure › Lavori a orario: the agent's scheduled jobs, read only. A job is
+ * created, paused and moved in Automations (`/api/scheduled-jobs`), the one
+ * place that schedules work.
+ */
+export function AgentJobsSection({ agent }: { agent: Agent }) {
   const tr = useT();
-  const [editing, setEditing] = useState<string | null>(null);
   return (
     <Section icon={CalendarClock} title={tr('agentConfig.jobs')} aside={tr('agentConfig.jobsAside', { on: agent.jobs.filter((j) => !j.paused).length, n: agent.jobs.length })}>
       <ul className="max-h-80 overflow-y-auto">
         {agent.jobs.map((j) => (
-          <Fragment key={j.id}>
-            <li data-testid="agent-job" className="flex items-center gap-3 rounded px-1 py-1 hover:bg-app-hover">
-              <span className="min-w-0 flex-1">
-                <span className={`block truncate text-prose ${j.paused ? 'text-app-text-muted' : 'text-app-text'}`}>{j.name}</span>
-                <span className="block truncate text-mini text-app-text-muted">{j.schedule}{j.kind === 'agent' ? ` · ${tr('agentConfig.agentJob')}` : ''}{j.model ? ` · ${modelName(j.model)}` : ''}</span>
-              </span>
-              <Switch on={!j.paused} label={tr('agentConfig.jobOn')} testId="agent-job-on" onChange={(v) => void post('job', { id: j.id, paused: !v })} />
-              <button type="button" data-testid="agent-job-edit" aria-label={tr('agentConfig.editWhen')} title={tr('agentConfig.editWhen')} onClick={() => setEditing(editing === j.id ? null : j.id)} className="rounded p-1 text-app-text-muted hover:bg-app-hover hover:text-app-text"><Pencil size={12} aria-hidden="true" /></button>
-            </li>
-            {editing === j.id && <li className="px-1 pb-2"><JobEditor j={j} post={post} close={() => setEditing(null)} /></li>}
-          </Fragment>
+          <li key={j.id} data-testid="agent-job" className="flex items-center gap-3 rounded px-1 py-1">
+            <span className="min-w-0 flex-1">
+              <span className={`block truncate text-prose ${j.paused ? 'text-app-text-muted' : 'text-app-text'}`}>{j.name}</span>
+              <span className="block truncate text-mini text-app-text-muted">{j.schedule}{j.kind === 'agent' ? ` · ${tr('agentConfig.agentJob')}` : ''}{j.model ? ` · ${modelName(j.model)}` : ''}</span>
+            </span>
+          </li>
         ))}
         {agent.jobs.length === 0 && <li className="text-mini text-app-text-muted">{tr('agentConfig.noJobs')}</li>}
       </ul>
+      <p data-testid="agent-jobs-managed" className="mt-2 text-mini text-app-text-muted">{tr('agentConfig.jobsManaged')}</p>
     </Section>
   );
 }
