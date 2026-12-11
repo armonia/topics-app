@@ -4,6 +4,8 @@
  * exists: thousands of chat letters and rows made ~6500 live CSSAnimation objects.
  * `backwards` holds the first frame during the delay and releases at the end;
  * every keyframe below ends on the element's natural style, so nothing changes.
+ *
+ * @covers MOTION-03
  */
 import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'fs';
