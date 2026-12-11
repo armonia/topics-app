@@ -270,11 +270,20 @@ test("MOBILE-CHROME-10: Cerca nel design system e dentro la safe area", async ({
   await expect(sheet).toHaveAttribute("data-door-sheet", "");
   const m = await sheet.evaluate((panel) => {
     const input = panel.querySelector("input")!;
-    // Every node on screen must end above the indicator.
+    // Every node as SEEN must end above the indicator: a row scrolled past the
+    // body's edge is clipped by its scroller, so it counts only up to that edge.
+    const seenBottom = (el: Element): number => {
+      let bottom = el.getBoundingClientRect().bottom;
+      for (let a = el.parentElement; a && a !== panel.parentElement; a = a.parentElement) {
+        const o = getComputedStyle(a);
+        if (o.overflowY !== "visible" || o.overflowX !== "visible") bottom = Math.min(bottom, a.getBoundingClientRect().bottom - parseFloat(o.paddingBottom) - parseFloat(o.borderBottomWidth));
+      }
+      return bottom;
+    };
     let worst = 0;
     for (const el of Array.from(panel.querySelectorAll("*"))) {
       const r = (el as HTMLElement).getBoundingClientRect();
-      if (r.bottom > 0 && r.top < window.innerHeight && r.height > 0) worst = Math.max(worst, r.bottom);
+      if (r.height > 0 && r.top < seenBottom(el)) worst = Math.max(worst, seenBottom(el));
     }
     // The DS sheet surface, read from the same class that declares it: no other grey.
     const probe = document.createElement("div");
