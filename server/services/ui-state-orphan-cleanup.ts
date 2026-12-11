@@ -242,20 +242,21 @@ export function purgeArchivedBrowserPanes(db: Database): CleanupReport {
   const isArchived = db.query(`SELECT 1 AS x FROM topics WHERE id = ? AND archived = 1`);
   const plans: Array<{ key: string; nextValue: string; removed: number }> = [];
   for (const row of rows) {
-    let parsed: any;
+    let parsed: { nonChatPanes?: unknown };
     try {
       parsed = JSON.parse(row.value);
     } catch {
       continue;
     }
     if (!parsed || !Array.isArray(parsed.nonChatPanes)) continue;
-    const kept = parsed.nonChatPanes.filter((p: any) => {
-      const id = p && typeof p === "object" ? String(p.id ?? "") : "";
+    const panes: unknown[] = parsed.nonChatPanes;
+    const kept = panes.filter((p) => {
+      const id = p && typeof p === "object" ? String((p as { id?: unknown }).id ?? "") : "";
       if (!id.startsWith("browser:")) return true;
       const topicId = id.slice("browser:".length);
       return !(UUID_RE.test(topicId) && isArchived.get(topicId));
     });
-    const removed = parsed.nonChatPanes.length - kept.length;
+    const removed = panes.length - kept.length;
     if (removed > 0) {
       parsed.nonChatPanes = kept;
       plans.push({ key: row.key, nextValue: JSON.stringify(parsed), removed });
