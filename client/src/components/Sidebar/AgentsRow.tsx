@@ -27,6 +27,7 @@ export function AgentsRow({ open }: { open: boolean }) {
       aria-selected={open}
       data-testid="sidebar-agents"
       title={status ? `${tr('agents.rowTitle')} · ${status}` : tr('agents.rowTitle')}
+      aria-label={tr('agents.open')}
       onClick={() => window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'agents' } }))}
       className={`${NAV_TILE} ${sidebarRowCard({ focused: open, inline: true })}`}
     >

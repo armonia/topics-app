@@ -7,8 +7,8 @@ import { MODAL_OVERLAY, MODAL_PANEL } from '../../lib/modalStyles';
 import { useExitGhost } from '../../lib/exitGhost';
 import { useModalDialog } from '../../hooks/useModalDialog';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
-import { STATUS_DOT, STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
-import { ChevronRight, Archive, ArchiveRestore, TerminalSquare, Globe, FolderOpen, MoreHorizontal, Plus, X, CheckCheck, Pin, PinOff, LayoutGrid, Activity, BookOpen, Cpu, BarChart3, Workflow, Kanban, UserRound, BellOff, BellRing, type LucideIcon, Share2, Gauge, KanbanSquare } from 'lucide-react';
+import { STATUS_ICON } from '../../lib/statusVisual';
+import { ChevronRight, Archive, ArchiveRestore, TerminalSquare, Globe, FolderOpen, MoreHorizontal, Plus, X, CheckCheck, Pin, PinOff, LayoutGrid, Activity, BookOpen, Cpu, BarChart3, Workflow, Kanban, UserRound, BellOff, BellRing, type LucideIcon, Share2, Gauge } from 'lucide-react';
 import {
   usePendingActionStatus,
   useTerminalPendingStatus,
@@ -34,9 +34,7 @@ import { CodexIcon } from '@/components/Shared/CodexIcon';
 import { ProjectGlyphSlot } from './ProjectGlyphSlot';
 import { useBoardTasks } from '@/lib/boardTasksStore';
 import { subscribeProjectPanes } from '@/state/pane/adapters/projectLayoutSync';
-import { openTaskInApp } from '@/lib/openTaskLink';
-import { openCardsOf, taskCardPhase } from '@/lib/taskCardState';
-import { ProjectStreamingSpinner, TerminalStreamingSpinner, BrowserStreamingSpinner, TaskActionLoader } from '@/components/Layout/StreamingIndicator';
+import { ProjectStreamingSpinner, TerminalStreamingSpinner, BrowserStreamingSpinner } from '@/components/Layout/StreamingIndicator';
 import { ProjectRowSplitMap, RowSplitMap } from './RowSplitMap';
 import { useTerminalAttentionFill, attentionFillFor, useSessionLastActivity } from '@/state/signals';
 import { attentionOf, needsSeen, sendAttentionSeen, useAttentionRows } from '@/state/attention';
@@ -64,7 +62,6 @@ import { DropdownPortal } from '@/components/Shared/DropdownPortal';
 import { useMobile } from '@/hooks/useMobile';
 import type { PinnedDropTarget, PinnedSnapshot, SidebarViewMode } from '@/hooks/useSidebarState';
 import { useToast } from '@/components/Shared/Toast';
-import type { BoardTask, TaskStatus } from '@/lib/board';
 import { SubagentsToggle, type SubagentsToggleState } from './SubagentsToggle';
 
 /** The accordion handler of a row with nothing to open: one stable function. */
@@ -2082,6 +2079,8 @@ export function TopicTree({
             type="button"
             onClick={() => { if (boardPress.consumeClick()) return; onOpenBoard(); }}
             data-testid="sidebar-board-generale"
+            aria-label={BOARD_LABEL}
+            title={BOARD_LABEL}
             // `role="treeitem"`, like every other row in the column (TopicItem,
             // PinnedTile). Without it this was the only direct child of the
             // `role="tree"` lacking one, and axe-core flagged it twice as
@@ -2157,6 +2156,8 @@ export function TopicTree({
             <BoardGlyph size={ROW_GLYPH} className="text-app-text-secondary" />
             <span className={NAV_TILE_LABEL} data-row-name="board">{BOARD_LABEL}</span>
             <BoardBrakeTag />
+            {/* Its cell in the split, like every row that stands for a pane. */}
+            <span className="absolute right-1 top-1 flex"><RowSplitMap paneId={BOARD_ID} /></span>
           </button>
   ) : null;
 

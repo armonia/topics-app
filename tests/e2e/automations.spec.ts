@@ -136,7 +136,7 @@ test.describe("automations", () => {
     await openMainChat(page, scene!);
 
     const sidebarRow = page.getByTestId("sidebar-automations");
-    await expect(page.getByTestId("sidebar-automations-tail")).toHaveText("4 da sistemare", { timeout: 20_000 });
+    await expect(page.getByTestId("sidebar-automations-tail")).toHaveAttribute("title", "4 da sistemare", { timeout: 20_000 });
     const board = page.getByTestId("sidebar-board-generale");
     if (await board.count()) expect((await sidebarRow.boundingBox())!.y).toBeLessThan((await board.boundingBox())!.y);
 
