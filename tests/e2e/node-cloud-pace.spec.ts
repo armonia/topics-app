@@ -30,9 +30,9 @@ test("the cloud row shows each account's pace and explains the amber one", async
   await expect(list).toBeVisible({ timeout: 15_000 });
   await expect(list).toContainText("acct-a");
   await expect(list).toContainText("27%");
-  await expect(list).toContainText("spending 11 points an hour");
+  await expect(list).toContainText("ne spende 11 punti all'ora");
   await expect(list).not.toContainText("pt/h");
-  await expect(list).toContainText("acct-b: spent");
-  await expect(panel.getByTestId("node-cloud-pace-note-cloud-1")).toContainText("urgent and client cards still go");
+  await expect(list).toContainText("acct-b: esaurito");
+  await expect(panel.getByTestId("node-cloud-pace-note-cloud-1")).toContainText("quelle urgenti e dei clienti passano");
   await page.screenshot({ path: "test-results/node-cloud-pace.png" });
 });
