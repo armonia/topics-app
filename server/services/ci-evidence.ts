@@ -701,7 +701,10 @@ export function githubPort(): GithubPort {
         ? ["gh", "pr", "merge", String(pr), "--repo", repo, "--auto"]
         : ["gh", "pr", "merge", String(pr), "--repo", repo, "--merge", "--auto", "--subject", subject, "--body", ""],
       cwd, () => "enabled" as const),
-    mergeQueue: async (cwd, repo) => (await import("./merge-queue")).mergeQueueOn(cwd, repo),
+    mergeQueue: async (cwd, repo) => {
+      const { mergeQueueOn } = await import("./merge-queue");
+      return mergeQueueOn(cwd, repo);
+    },
     queueState: (cwd, repo, pr) => {
       const [owner, name] = repo.split("/");
       return call(["gh", "api", "graphql",
