@@ -310,7 +310,7 @@ function App() {
 
   // Live count of active (non-done) tasks across all projects, gates the
   // "General board" sidebar row and shows its badge.
-  const { activeCount: boardTaskCount, byStatus: boardByStatus } = useGlobalBoard(onWSMessage);
+  const { activeCount: boardTaskCount } = useGlobalBoard(onWSMessage);
   // Every worktree of the workspace, kept live over WS: the sidebar names a
   // bound topic's chip and a project's worktree sections from it.
   const { worktrees } = useWorktrees({ onMessage: onWSMessage });
@@ -868,7 +868,6 @@ function App() {
             onSnapshotPinned={sidebar.snapshotPinned}
             onRestorePinned={sidebar.restorePinned}
             boardTaskCount={boardTaskCount}
-            boardByStatus={boardByStatus}
             boardOpen={openPanels.includes('__board__')}
             automationsOpen={openPanels.includes('__automations__')}
             agentsOpen={openPanels.includes('__agents__')}

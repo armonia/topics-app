@@ -1,7 +1,7 @@
 /**
  * AN OPEN PROJECT IN THE SIDEBAR IS ONE CARD, measured in the live DOM.
  *
- * Card 0b363072 (owner, 06/12): the project tabs in the sidebar wrap their
+ * Card 0b363072 (owner, 06/12 and 11/12): the project tabs in the sidebar wrap their
  * child cards the way the panels of the project sidebar do (`sectionIsland`,
  * the same component), the accordion arrow sits to the RIGHT of the title, and
  * a «Project Kanban» row opens the board filtered on the project.
@@ -35,6 +35,9 @@ const OPEN = "sito-armonia";
 const CLOSED = "crm-clienti";
 const OPEN_CHATS = ["Rifinire la landing", "Form contatti", "Prezzi in pagina", "Foto del team"];
 const CLOSED_CHATS = ["Import dei contatti", "Report mensile", "Errori di login"];
+/** Open, with chats but no task on the board: it must show no Board sub-tab. */
+const NO_TASKS = "note-interne";
+const NO_TASKS_CHATS = ["Verbale riunione", "Idee per il blog", "Lista fornitori"];
 
 const VIEWPORTS = [
   { name: "phone-402", width: 402, height: 874, touch: true, sat: 62, sab: 34 },
@@ -62,7 +65,7 @@ async function readIsland(page: Page, name: string): Promise<IslandRead> {
     let children = 0;
     if (island) {
       const box = island.getBoundingClientRect();
-      for (const row of Array.from(island.querySelectorAll<HTMLElement>('[role="treeitem"], [data-testid^="project-kanban-"]'))) {
+      for (const row of Array.from(island.querySelectorAll<HTMLElement>('[role="treeitem"], [data-testid^="project-board-"]'))) {
         const r = row.getBoundingClientRect();
         if (r.width === 0 || r.height === 0) continue;
         children++;
@@ -92,7 +95,7 @@ test.describe("sidebar: an open project is one card", () => {
   test.beforeAll(async ({ request }) => {
     // Real-looking names: the shot goes in front of a person. Uniqueness lives in the folder above.
     const root = canonicalTmpDir("e2e-sidebar-island");
-    for (const [name, chats] of [[OPEN, OPEN_CHATS], [CLOSED, CLOSED_CHATS]] as const) {
+    for (const [name, chats] of [[OPEN, OPEN_CHATS], [CLOSED, CLOSED_CHATS], [NO_TASKS, NO_TASKS_CHATS]] as const) {
       const dir = join(root, name);
       mkdirSync(dir, { recursive: true });
       execFileSync("git", ["init", "-q"], { cwd: dir });
@@ -121,6 +124,7 @@ test.describe("sidebar: an open project is one card", () => {
 
   for (const vp of VIEWPORTS) {
     test(`${vp.name}: children stay inside the card, arrow right of the title`, async ({ browser, request }) => {
+      test.info().annotations.push({ type: "spec", description: "LAYOUT-43" });
       const context = await browser.newContext({
         storageState: SIDE_TABS,
         viewport: { width: vp.width, height: vp.height },
@@ -133,6 +137,8 @@ test.describe("sidebar: an open project is one card", () => {
       await seedProjectPane(request, paths[CLOSED]!);
       await seedProjectInnerChats(request, paths[OPEN]!, ids[OPEN]!);
       await seedProjectInnerChats(request, paths[CLOSED]!, ids[CLOSED]!);
+      await seedProjectPane(request, paths[NO_TASKS]!);
+      await seedProjectInnerChats(request, paths[NO_TASKS]!, ids[NO_TASKS]!);
       await page.goto(`${E2E_BASE}/?windowChrome=mac`);
       if (vp.touch) {
         await page.evaluate(({ sat, sab }) => {
@@ -166,13 +172,30 @@ test.describe("sidebar: an open project is one card", () => {
       if (vp.touch) {
         // Under a finger every accordion in the tree is a 44x44 target (the glyph stays 14).
         const small = await page.evaluate(() =>
-          Array.from(document.querySelectorAll<HTMLElement>('[aria-label="Topics sidebar"] [data-testid^="project-chevron-"], [aria-label="Topics sidebar"] [data-testid="topic-cards-nest"] > button'))
+          Array.from(document.querySelectorAll<HTMLElement>('[aria-label="Topics sidebar"] [data-testid^="project-chevron-"]'))
             .map((el) => ({ el, r: el.getBoundingClientRect() }))
             .filter(({ r }) => r.width > 0 && (r.width < 43.5 || r.height < 43.5))
             .map(({ el, r }) => `${el.getAttribute("aria-label") ?? el.textContent?.trim()} ${r.width.toFixed(0)}x${r.height.toFixed(0)}`),
         );
         expect(small, "touch targets under 44x44").toEqual([]);
       }
+      // The project's Board sub-tab: on the project with tasks, never on the one without.
+      await expect(page.getByTestId(`project-board-${OPEN}`)).toBeVisible();
+      await expect(projectRow(page, NO_TASKS)).toBeVisible();
+      expect(await page.getByTestId(`project-board-${NO_TASKS}`).count(), "Board sub-tab on a project with no tasks").toBe(0);
+
+      // Automazioni, Agenti and Board: one row, same y, every tile at least 44x44.
+      const nav = await page.evaluate(() =>
+        Array.from(document.querySelectorAll<HTMLElement>('[data-testid="sidebar-nav-row"] > [role="treeitem"]')).map((el) => {
+          const r = el.getBoundingClientRect();
+          return { id: el.dataset.testid ?? "", top: Math.round(r.top), w: r.width, h: r.height };
+        }),
+      );
+      test.info().annotations.push({ type: "nav", description: JSON.stringify(nav) });
+      expect(nav.length, "nav tiles drawn").toBeGreaterThanOrEqual(2);
+      expect(new Set(nav.map((n) => n.top)).size, `nav tiles on one line: ${JSON.stringify(nav)}`).toBe(1);
+      for (const n of nav) expect(Math.min(n.w, n.h), `${n.id} is ${n.w.toFixed(0)}x${n.h.toFixed(0)}`).toBeGreaterThanOrEqual(43.5);
+
       const closed = await readIsland(page, CLOSED);
       expect(closed.island, "a closed project is a plain row, not a card").toBe(false);
       await context.close();
