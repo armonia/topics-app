@@ -300,6 +300,9 @@ pub fn closed_in_answer(answer: &str) -> Vec<i64> {
 
 /// Chiude le promesse che l'agente ha nominato, solo fra quelle aperte nella conversazione del battito: un id sbagliato non
 /// chiude la promessa di un'altra chat. Quante ne ha chiuse.
+/// A promise with a time still ahead is not closed here: a round answering another promise listed it as closed while
+/// reporting "not finished yet" (11/12, promise due 10:30 closed at 09:10), and its own deadline round never came.
+/// At the deadline its own round asks again, so a result already given costs one extra round, not a silence.
 pub fn close_named(db: &Db, chat: &Open, ids: &[i64], answer: &str, now: i64) -> usize {
     let why = format!("chiusa dal battito: {}", answer.trim().chars().take(300).collect::<String>());
     let mut n = 0;
@@ -308,7 +311,8 @@ pub fn close_named(db: &Db, chat: &Open, ids: &[i64], answer: &str, now: i64) ->
             .lock()
             .unwrap()
             .execute(
-                "UPDATE promises SET closed = ?1, closed_text = ?2 WHERE id = ?3 AND channel = ?4 AND chat = ?5 AND thread IS ?6 AND closed IS NULL",
+                "UPDATE promises SET closed = ?1, closed_text = ?2 WHERE id = ?3 AND channel = ?4 AND chat = ?5 AND thread IS ?6 AND closed IS NULL \
+                 AND (due_at IS NULL OR due_at <= ?1)",
                 rusqlite::params![now, why, id, chat.channel, chat.chat, chat.thread],
             )
             .unwrap_or(0);
