@@ -120,7 +120,7 @@ test.describe("sidebar: an open project is one card", () => {
     made.push((await createTopic(request, "Punto del mattino", { projectPath: agentDir, provider: "claude-code" })).id);
     const board = boardIdForPath(paths[OPEN]!);
     // STATUSLINE-02: one card in progress, two queued and one closed. Only the
-    // open work is counted on the Board tile: «in corso: 1», nothing else.
+    // open work is counted on the Board tile: one in-progress count, nothing else.
     for (const [text, status] of [["Sistemare il footer", "in_progress"], ["Testi della home", "todo"], ["SEO delle pagine", "todo"], ["Logo nuovo", "done"]] as const) {
       const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text, status } });
       if (res.ok()) tasks.push([board, ((await res.json()) as { id: string }).id]);
