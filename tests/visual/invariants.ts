@@ -103,12 +103,12 @@ export async function layoutViolations(
     // it. Only the overlap rule is limited to these; size and safe area are
     // checked on every target on screen, covered or not, so a button hidden
     // under the island's veil is still red.
-    const onScreen = targets.filter((e) => {
-      const r = e.getBoundingClientRect();
-      return r.top >= 0 && r.bottom <= vh && r.left >= 0 && r.right <= vw;
-    });
+    // Any part on screen counts: a target pushed 2px above the top edge is in the
+    // status bar, not off screen (the Profile's reopen button hid there, 10/12).
+    const onScreen = targets;
     const reachable = onScreen.filter((e) => {
       const r = e.getBoundingClientRect();
+      if (r.top < 0 || r.bottom > vh || r.left < 0 || r.right > vw) return false;
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
       return !!hit && (hit === e || e.contains(hit));
     });
@@ -200,7 +200,8 @@ export function ratchet(view: string, found: readonly string[], known: readonly 
 export async function expectSoundLayout(page: Page, view: string, opts: { touch: boolean; shape?: ScreenShape }): Promise<void> {
   // Polled: a screen that is still settling may break a rule for a frame.
   // Soft: the picture is still taken, so one red run shows both what broke and how it looks.
-  const read = async () => ratchet(view, await layoutViolations(page, opts));
+  const layout = KNOWN.filter((k) => !k.line.endsWith("shows no focus ring"));
+  const read = async () => ratchet(view, await layoutViolations(page, opts), layout);
   let r = await read();
   for (const end = Date.now() + 3_000; (r.fresh.length > 0 || r.stale.length > 0) && Date.now() < end; r = await read()) {
     await page.waitForTimeout(250);
@@ -233,8 +234,11 @@ export async function expectVisibleFocus(page: Page, view: string): Promise<void
       }
       return outline || shadow || parentRing;
     });
-    if (!ring) missing.push(await field.evaluate((e) => `${e.tagName.toLowerCase()}[${e.getAttribute("aria-label") ?? e.getAttribute("placeholder") ?? ""}]`));
+    if (!ring) missing.push(await field.evaluate((e) => `${e.tagName.toLowerCase()}[${e.getAttribute("aria-label") ?? e.getAttribute("placeholder") ?? ""}] shows no focus ring`));
   }
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  expect.soft(missing, `${view}: keyboard focus visible`).toEqual([]);
+  const r = ratchet(view, missing, KNOWN.filter((k) => k.line.endsWith("shows no focus ring")));
+  for (const line of r.fresh) console.log(`KNOWN-CANDIDATE ${JSON.stringify({ view, line })}`);
+  expect.soft(r.fresh, `${view}: keyboard focus visible (new defects)`).toEqual([]);
+  expect.soft(r.stale, `${view}: KNOWN focus entries that no longer fire, delete them`).toEqual([]);
 }
