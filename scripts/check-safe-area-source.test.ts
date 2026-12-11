@@ -1,3 +1,7 @@
+/**
+ * The safe-area gate seen red: a direct env() read outside index.css is flagged.
+ * @covers GATE-01
+ */
 import { describe, expect, test } from "bun:test";
 import { SOURCE_FILE, scanText } from "./check-safe-area-source";
 
