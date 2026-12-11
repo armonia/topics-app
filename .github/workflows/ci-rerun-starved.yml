@@ -1,4 +1,4 @@
-name: Re-run CI jobs that never got a runner
+name: Re-run jobs that never got a runner
 
 # GitHub cancels a hosted job it cannot place after ~43 minutes in the queue ("The job
 # was not acquired by Runner of type hosted even after multiple attempts"). Measured
@@ -11,7 +11,9 @@ name: Re-run CI jobs that never got a runner
 
 on:
   workflow_run:
-    workflows: [CI]
+    # Every pull request workflow with a macOS job. Sidecar smoke was left out at first
+    # and its smoke (macos-latest) stayed red from starvation on #2936, #2986, #2988.
+    workflows: [CI, Sidecar smoke]
     types: [completed]
 
 permissions:
@@ -21,10 +23,11 @@ permissions:
 # Every CI completion lands here, and a burst of superseded runs on one pull request
 # branch would take a hosted slot each (the Free plan's cap is 20, see
 # ci-release-runners.yml). Only the latest run of a branch is re-run anyway (the script
-# checks it), so on a pull request branch a newer request replaces the older one. On a
+# checks it), so on a pull request branch a newer request replaces the older one, per
+# workflow: a CI completion must not cancel the check of a Sidecar smoke one. On a
 # push (main) runs never cancel each other, so neither do these: one group per run.
 concurrency:
-  group: ci-rerun-starved-${{ github.event.workflow_run.event == 'push' && github.event.workflow_run.id || github.event.workflow_run.head_branch }}
+  group: ci-rerun-starved-${{ github.event.workflow_run.workflow_id }}-${{ github.event.workflow_run.event == 'push' && github.event.workflow_run.id || github.event.workflow_run.head_branch }}
   cancel-in-progress: true
 
 jobs:
