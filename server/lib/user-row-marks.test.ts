@@ -97,6 +97,8 @@ describe("a resend of any row the machine wrote keeps its marks (cross-review of
   test("a command's wake and a goal's continuation, resent as bare text, are still the machine's", () => {
     const wake = [{ kind: "process-exit" as const, processId: "p-1", exitCode: 1, label: "bun run build" }];
     expect(userRowMarks({ repeats: wake })).toEqual(wake);
+    // The copy is the machine's words, not the wake itself: a person's Retry opens its turn (SUBAGENT-33).
+    expect(userRowMarks({ repeats: [{ ...wake[0]!, wake: true }] })).toEqual(wake);
     expect(userRowMarks({ repeats: [{ kind: "goal-nudge", attempt: 2 }] })).toEqual([{ kind: "goal-nudge", attempt: 2 }]);
   });
 
@@ -149,7 +151,7 @@ describe("a sub-agent's results wake the chat in a marked row (SUBAGENT-12)", ()
   const card = { agentId: "c1", name: "scout", turn: 1, status: "completed", partial: false, text: "Report: 3 files" };
 
   test("the well-formed cards ride on the row, so nobody reads them as the person's words", () => {
-    expect(userRowMarks({ subagentResults: [card] })).toEqual([{ kind: "subagent-result", results: [card] }] as never);
+    expect(userRowMarks({ subagentResults: [card] })).toEqual([{ kind: "subagent-result", results: [card], wake: true }] as never);
   });
 
   test("a malformed entry is dropped, and none at all marks nothing", () => {
