@@ -227,6 +227,35 @@ export function traceKeepsAttachments(nodeVersion: string): boolean {
   return Number(nodeVersion.split(".")[0]) < 26;
 }
 
+/**
+ * Pixels, fixed: no animations, no caret, CSS-pixel scale. One image, one
+ * Chromium, so the drawing is deterministic and the tolerance is zero pixels.
+ * A ratio let changes through (0.1% is ~350 px on the phone, 1% let 8px of
+ * margin pass): a file that really flutters gets its own count in
+ * tests/visual/screens.spec.ts (TOLERANCE), with the reason.
+ */
+const VISUAL_SCREENSHOT = { maxDiffPixels: 0, animations: "disabled", caret: "hide", scale: "css" } as const;
+const VISUAL_PROJECTS = [
+  {
+    name: "visual-phone",
+    testDir: "./tests/visual",
+    // A picture is either the baseline or not: a retry only doubles the wait.
+    retries: 0,
+    snapshotPathTemplate: "{testDir}/__screenshots__/{projectName}/{arg}{ext}",
+    expect: { toHaveScreenshot: VISUAL_SCREENSHOT },
+    use: { browserName: "chromium" as const, hasTouch: true, isMobile: true, viewport: { width: 402, height: 874 }, deviceScaleFactor: 1 },
+  },
+  {
+    name: "visual-desktop",
+    testDir: "./tests/visual",
+    // A picture is either the baseline or not: a retry only doubles the wait.
+    retries: 0,
+    snapshotPathTemplate: "{testDir}/__screenshots__/{projectName}/{arg}{ext}",
+    expect: { toHaveScreenshot: VISUAL_SCREENSHOT },
+    use: { browserName: "chromium" as const, viewport: { width: 1280, height: 800 } },
+  },
+];
+
 export default defineConfig({
   globalSetup: "./tests/e2e/global-setup.ts",
   testDir: "./tests/e2e",
@@ -429,6 +458,10 @@ export default defineConfig({
   // `E2E_PORT` c'e' solo quando a lanciare e' lo sharder, quindi una corsa singola non cambia.
   outputDir: process.env.E2E_PORT ? `test-results/artifacts-${process.env.E2E_PORT}` : "test-results/artifacts",
   projects: [
+    // Screenshot baselines (tests/visual): defined only inside the pinned
+    // Playwright image of visual.yml, so no e2e shard on another machine ever
+    // compares pixels drawn by a different font stack.
+    ...(process.env.E2E_VISUAL === "1" ? VISUAL_PROJECTS : []),
     {
       name: "chromium",
       use: { browserName: "chromium", launchOptions: CHROMIUM_LAUNCH },
@@ -450,12 +483,12 @@ export default defineConfig({
         "**/browser-mobile-keyboard.spec.ts",
         "**/browser-dom-tap-once.spec.ts",
         "**/mobile-chrome-bar.spec.ts",
+        "**/door-sheets.spec.ts",
         "**/mobile-no-horizontal-scroll.spec.ts",
         "**/mobile-composer-row-fit.spec.ts",
         "**/mobile-no-tab-strip.spec.ts",
         "**/chat-stream-phone-still.spec.ts",
         "**/mobile-list-under-chrome.spec.ts",
-        "**/mobile-sidebar-first-row.spec.ts",
         "**/mobile-screens-under-chrome.spec.ts",
         "**/mobile-bottom-bar-geometry.spec.ts",
         "**/board-mobile-phone.spec.ts",
@@ -562,7 +595,7 @@ export default defineConfig({
       // Due spec, stesso telefono: la prima misura la CHROME (cosa c'è in alto e
       // in basso), la seconda il BORDO (chi si prende il trascinamento che parte
       // dal margine dello schermo, il cassetto o la cronologia).
-      testMatch: ["**/mobile-chrome-bar.spec.ts", "**/mobile-no-horizontal-scroll.spec.ts", "**/mobile-edge-swipe-no-history.spec.ts", "**/mobile-no-tab-strip.spec.ts", "**/shown-in-message.spec.ts", "**/chat-stream-phone-still.spec.ts", "**/mobile-composer-row-fit.spec.ts"],
+      testMatch: ["**/mobile-chrome-bar.spec.ts", "**/door-sheets.spec.ts", "**/mobile-no-horizontal-scroll.spec.ts", "**/mobile-edge-swipe-no-history.spec.ts", "**/mobile-no-tab-strip.spec.ts", "**/shown-in-message.spec.ts", "**/chat-stream-phone-still.spec.ts", "**/mobile-composer-row-fit.spec.ts"],
       use: {
         browserName: "chromium",
         // GPU on the PC under pw-remote, nothing elsewhere: tests/e2e/helpers/remote-gpu.ts
@@ -694,7 +727,6 @@ export default defineConfig({
         "**/inp-shell.spec.ts",
         // The phone list under the header and the button row: WebKit is what ships.
         "**/mobile-list-under-chrome.spec.ts",
-        "**/mobile-sidebar-first-row.spec.ts",
         "**/mobile-screens-under-chrome.spec.ts",
         "**/mobile-bottom-bar-geometry.spec.ts",
         // The board on a phone: the bar that does not scroll, the 44px search,

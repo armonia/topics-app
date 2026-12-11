@@ -2763,6 +2763,7 @@ const EN = {
   // ── Command palette.
   'palette.searchProjects': 'Search projects…',
   'palette.searchWithFiles': 'Search files, topics, messages…',
+  'palette.sheetTitle': 'Search',
   'palette.search': 'Search topics, messages…',
   'palette.recentProjects': 'Recent projects',
   'palette.projects': 'Projects',
