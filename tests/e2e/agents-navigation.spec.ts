@@ -153,8 +153,9 @@ test("panoramica degli agenti (AGENTS-01)", async ({ page }, info) => {
   // at 375 px the cards are one column, with no horizontal scroll
   await page.setViewportSize({ width: 375, height: 800 });
   await expect(page.getByTestId("agent-overview-cards")).toBeVisible();
-  const box = await page.getByTestId("agent-overview-cards").boundingBox();
-  expect(box!.width).toBeLessThanOrEqual(375);
+  // Polled: the switch to the phone layout remounts the pane, and a box read
+  // in that frame is null.
+  await expect.poll(async () => (await page.getByTestId("agent-overview-cards").boundingBox())?.width ?? Infinity).toBeLessThanOrEqual(375);
   const overflowX = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflowX).toBeLessThanOrEqual(1);
   await page.screenshot({ path: info.outputPath("agenti-panoramica-375.png") });
