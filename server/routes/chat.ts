@@ -15,6 +15,7 @@
  * helper + the open-pane route. Behaviour is a verbatim move — only the route
  * dispatch wrapper changed.
  */
+import type { ChannelRecall } from "../lib/channel-recall";
 import type { ChatTurnScope } from "./chat-turn-scope";
 import { prepareTurnMessages, takeTurnCheckpoint } from "./chat-prepare";
 import { assembleTurnContext } from "./chat-context";
@@ -79,7 +80,7 @@ import {
 import type { LifecycleHookRunner } from "../services/lifecycle-hooks";
 import { subagentWakeState } from "../lib/subagent-runtime";
 import {
-  noteSteerFailed, noteSteerMessage, offerSteer, setSteerSink, steerState, type SteerItem, type SteerMeta,
+  lastUserText, noteSteerFailed, noteSteerMessage, offerSteer, setSteerSink, steerState, type SteerItem, type SteerMeta,
 } from "../lib/turn-steer";
 import { onTurnEnded } from "../lib/turn-ended";
 import { authorForSender, parseSender, senderAllowed } from "../lib/person-identities";
@@ -136,6 +137,7 @@ export interface ChatDeps {
    * them back if it never gets there.
    */
   answerRelay?: Pick<AnswerRelay, "claim" | "takeOwed" | "heard" | "notCarried">;
+  channelRecall?: Pick<ChannelRecall, "register">;
 }
 
 /**
@@ -370,6 +372,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
    * carried here instead.
    */
   const replayAuthors = new WeakMap<Request, SteerMeta["author"]>();
+  const trustedRecallReplays = new WeakSet<Request>();
   /** The author a trusted caller declared with `sender` (a channel message), resolved once per request. */
   const senderAuthors = new WeakMap<Request, SteerMeta["author"]>();
   const authorFor = (req: Request) => replayAuthors.has(req)
@@ -381,7 +384,8 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
   /** Every steered row carries a key: the sender's, or the steer's own id, so writing it twice (a journal replayed after a restart) stores it once. */
   const steerKey = (item: SteerItem) => item.meta.key ?? item.id;
   /** What a steered message's own turn needs from its first request, if the running turn never reads it: who sent it and how to run it. */
-  const replayFieldsOf = (body: Record<string, unknown>, sentByAgent: boolean): Record<string, unknown> => ({
+  const replayFieldsOf = (body: Record<string, unknown>, sentByAgent: boolean, recallTrusted = false): Record<string, unknown> => ({
+    ...(recallTrusted && body.recall && typeof body.recall === "object" ? { recall: body.recall, recallTrusted: true } : {}),
     ...(sentByAgent ? { fromAgent: true } : {}),
     ...(typeof body.model === "string" && body.model.trim() ? { model: body.model } : {}),
     ...(typeof body.provider === "string" && body.provider.trim() ? { provider: body.provider } : {}),
@@ -571,6 +575,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
         const url = new URL("http://localhost/api/chat");
         const req = new Request(url, { method: "POST", headers: { "content-type": "application/json" }, body: payload });
         replayAuthors.set(req, item.meta.author);
+        if (item.meta.replay?.recallTrusted === true) trustedRecallReplays.add(req);
         const resp = await chatRouter(req, url, "/api/chat", "POST");
         if (resp?.ok) {
           finish();
@@ -643,6 +648,13 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       }
       const sessionKey = body.sessionKey;
       turn.sessionKey = sessionKey;
+      // A trusted sender names where the message came from (CHAT-RECALL-01); registered only once it reaches a turn, never while held.
+      const place = body.recall as { platform?: unknown; channel?: unknown; thread?: unknown } | undefined;
+      const registerRecall = (): void => {
+        if (!place || typeof sessionKey !== "string" || typeof place.platform !== "string" || typeof place.channel !== "string") return;
+        if (!(senderTrusted || isInternalRequest(req) || trustedRecallReplays.has(req))) return;
+        deps.channelRecall?.register(sessionKey, { platform: place.platform, channel: place.channel, thread: typeof place.thread === "string" ? place.thread : null });
+      };
       /**
        * IS THIS TURN THE BOOT RESUMING ITSELF, and for the how-manieth time?
        *
@@ -996,7 +1008,17 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
             const steered = steerIntoRunningTurn(req, body, sessionKey, {
               idempotencyKey, idempotencySlot, dispatched, dispatchedFor, liveMessageId: live?.messageId, sentByAgent,
             });
-            if (steered) return steered;
+            if (steered) { registerRecall(); return steered; }
+          }
+          // DELIVER WHEN IDLE (CHAT-QUEUE-09): held for the turn's end instead of the 409.
+          const idleText = body.deliverWhenIdle === true ? lastUserText(messages) : "";
+          if (idleText.trim() && !idleText.trim().startsWith("/")) {
+            const item: SteerItem = {
+              id: `idle-${crypto.randomUUID()}`, text: idleText,
+              meta: { key: idempotencyKey, dispatched, dispatchedFor, author: authorFor(req) ?? null, into: null, replay: replayFieldsOf(body, sentByAgent, senderTrusted || isInternalRequest(req)) },
+            };
+            replayReturnedSteer(sessionKey, item);
+            return json({ queued: true, steerId: item.id, code: "queued_until_idle" }, 202);
           }
           console.log(`[HTTP] POST /api/chat 409 — turno già in volo su ${sessionKey} (messageId ${live?.messageId ?? "-"}, ledger ${ctx.turnLedger?.sourcesOf(sessionKey).join("+") || "-"})`);
           return json(
@@ -1009,6 +1031,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
         }
       }
 
+      registerRecall();
       const lastUserMsg = messages[messages.length - 1];
       turn.lastUserMsg = lastUserMsg;
       /**
