@@ -1,12 +1,24 @@
 [
   {
     "component": "client/src/components/Chat/ProviderModelPicker.tsx",
-    "widths": { "375": "composer-row-375.png", "768": "composer-row-402.png", "1440": "composer-row-402.png", "3440": "composer-row-402.png" },
-    "reference": "Before/after side by side at 402 (iPhone 16 Pro), WebKit touch: before-after-402.png, left panel is main (the row scrolls, XHIGH at the right edge), right is this branch. Only the touch layout changes (coarse: gap 6px, the model chip truncates instead of the row scrolling); desktop keeps its classes."
+    "widths": {
+      "375": "composer-row-375.png",
+      "402": "composer-row-402.png",
+      "420": "composer-row-420-desktop.png",
+      "1440": "composer-row-1440.png",
+      "3440": "composer-row-1440.png"
+    },
+    "reference": "Before/after at 402x874, chromium touch, safe area 62/34, same topics and state (effort XHIGH, chip \u00abAutomatico \u00b7 Claude Code\u00bb): before-after-402.png, panels left to right are main empty, branch empty, main with content, branch with content. On main XHIGH is clipped; on the branch the model chip truncates and the full name is in the menu it opens on tap. The empty chat (title, hint, suggestions) is unchanged. Desktop: 1440 and a 420 non-touch window are pixel-identical to main in the composer row (only classes under coarse: change)."
   },
   {
     "component": "client/src/components/Chat/ChatInput.tsx",
-    "widths": { "375": "composer-row-375.png", "768": "composer-row-402.png", "1440": "composer-row-402.png", "3440": "composer-row-402.png" },
-    "reference": "Before/after side by side at 402 (iPhone 16 Pro), WebKit touch: before-after-402.png, left panel is main (the row scrolls, XHIGH at the right edge), right is this branch. Only the touch layout changes (coarse: gap 6px, the model chip truncates instead of the row scrolling); desktop keeps its classes."
+    "widths": {
+      "375": "composer-row-375.png",
+      "402": "composer-row-402.png",
+      "420": "composer-row-420-desktop.png",
+      "1440": "composer-row-1440.png",
+      "3440": "composer-row-1440.png"
+    },
+    "reference": "Before/after at 402x874, chromium touch, safe area 62/34, same topics and state (effort XHIGH, chip \u00abAutomatico \u00b7 Claude Code\u00bb): before-after-402.png, panels left to right are main empty, branch empty, main with content, branch with content. On main XHIGH is clipped; on the branch the model chip truncates and the full name is in the menu it opens on tap. The empty chat (title, hint, suggestions) is unchanged. Desktop: 1440 and a 420 non-touch window are pixel-identical to main in the composer row (only classes under coarse: change)."
   }
 ]
