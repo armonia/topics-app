@@ -3,22 +3,22 @@
  */
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_OFFLOAD_GUARD_CONFIG, decideOffload, parseOffloadGuardConfig, type OffloadGuardConfig } from "./offload-guard";
-import { shellExecText } from "./shell-exec-text";
+import { stripExecuted } from "../../scripts/offload-strip";
 
 const config: OffloadGuardConfig = { ...DEFAULT_OFFLOAD_GUARD_CONFIG, offloadCommand: "offload", localOnlyRepos: ["mac-only"] };
 const ctx = { loadPerCore: 0.5 };
 const run = (command: string, extra: Partial<Parameters<typeof decideOffload>[0]> = {}, c = config, x: Parameters<typeof decideOffload>[2] = ctx) =>
   decideOffload({ command, ...extra }, c, x);
 
-describe("shellExecText", () => {
+describe("stripExecuted", () => {
   test("drops quoted strings, comments and quoted heredoc bodies", () => {
-    expect(shellExecText(`echo "run pytest later" # vitest`)).not.toMatch(/pytest|vitest/);
-    expect(shellExecText("cat <<'EOF'\nnpm test\nEOF\n")).not.toContain("npm test");
+    expect(stripExecuted(`echo "run pytest later" # vitest`)).not.toMatch(/pytest|vitest/);
+    expect(stripExecuted("cat <<'EOF'\nnpm test\nEOF\n")).not.toContain("npm test");
   });
   test("keeps what the shell runs", () => {
-    expect(shellExecText(`timeout 5 bash -c "npm test"`)).toContain("npm test");
-    expect(shellExecText(`echo "$(vitest run)"`)).toContain("vitest run");
-    expect(shellExecText("bash <<EOF\npytest\nEOF\n")).toContain("pytest");
+    expect(stripExecuted(`timeout 5 bash -c "npm test"`)).toContain("npm test");
+    expect(stripExecuted(`echo "$(vitest run)"`)).toContain("vitest run");
+    expect(stripExecuted("bash <<EOF\npytest\nEOF\n")).toContain("pytest");
   });
 });
 

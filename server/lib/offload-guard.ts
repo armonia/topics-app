@@ -2,7 +2,7 @@
  * Generic offload guard: decides whether a bash command of an agent may run on
  * this machine or has to be sent elsewhere (a faster box, a node).
  *
- * It is a pure decision over the text the shell executes (`shell-exec-text`),
+ * It is a pure decision over the text the shell executes (`scripts/offload-strip.ts`),
  * driven by configuration. The command that routes work (`offloadCommand`) is
  * what varies between users: with it empty the guard is OFF and everything
  * passes, so nobody gets a guard they did not set up.
@@ -19,7 +19,7 @@
  * levels, because suites mostly run inside a wrapper.
  */
 import { basename } from "node:path";
-import { shellExecText } from "./shell-exec-text";
+import { stripExecuted } from "../../scripts/offload-strip";
 
 export interface OffloadGuardConfig {
   /** Command that routes work elsewhere, e.g. `offload`. Empty = guard off. */
@@ -100,7 +100,7 @@ function scriptRefs(text: string): string[] {
 }
 
 function safeExecText(text: string): string {
-  try { return shellExecText(text); } catch { return text; }
+  try { return stripExecuted(text); } catch { return text; }
 }
 
 function longComputeReason(input: OffloadGuardInput, scripted: string): string | undefined {
