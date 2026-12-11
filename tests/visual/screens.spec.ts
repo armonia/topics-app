@@ -95,10 +95,11 @@ async function shoot(page: Page, view: string, shape: ScreenShape = IPHONE) {
   // not its skeleton: a skeleton mounted after the check above became a baseline.
   if (await page.getByTestId("chat-input-area").first().isVisible()) {
     await expect(page.getByText("Prepara il preventivo").first()).toBeVisible();
-    // The open chat's row in the sidebar is READ before the picture: opening the chat
-    // clears its attention, and the picture used to catch the row half way (240 px).
-    await expect(page.locator("[data-attention]").filter({ hasText: TOPICS[0] })).toHaveCount(0);
   }
+  // The topic's row carries its last message as a preview, fetched apart: the
+  // picture waits for it (without, a run caught the row with or without it, 240 px).
+  const row = page.locator('[role="treeitem"]').filter({ hasText: TOPICS[0] }).first();
+  if (await row.isVisible()) await expect(row).toContainText("Fatto, il link");
   // The caret is hidden but the focus ring is not: whether the composer holds focus
   // depends on timing, so the picture has no focus and the ring is asserted apart,
   // AFTER the picture: focusing a field can open its popover (the board's filters).
@@ -194,13 +195,16 @@ for (const form of FORMS) {
     // The sheet sizes itself to its content as it lands: wait until its top
     // edge reads the same twice, 250 ms apart (the body never settles: the
     // sidebar keeps ticking, so the generic settle helper times out here).
+    // Six equal reads in a row (1.5 s): the providers sheet lands in two steps
+    // (root, then its level with a back arrow), each still for a moment.
     let last = NaN;
+    let still = 0;
     await expect.poll(async () => {
       const top = await sheet.evaluate((e) => Math.round(e.getBoundingClientRect().top));
-      const same = top === last;
+      still = top === last ? still + 1 : 0;
       last = top;
-      return same;
-    }, { intervals: [250] }).toBe(true);
+      return still >= 6;
+    }, { intervals: [250], timeout: 15_000 }).toBe(true);
     await settle(page);
     await shoot(page, `settings-${form}`);
   });
