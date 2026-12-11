@@ -172,6 +172,36 @@ describe("release.sh: the restart waits for the agents", () => {
     expect(s.target("previous")).toBe(s.head);
   });
 
+  it("a pending switch hands the release's bundle to the checkout's public/ once the server runs it", async () => {
+    const s = sandbox();
+    const b = s.second();
+    s.fakeReady(s.head);
+    s.fakeReady(b);
+    s.link("current", s.head);
+    const rel = join(s.releases, b, "public");
+    mkdirSync(join(rel, "assets"), { recursive: true });
+    writeFileSync(join(rel, "index.html"), "NEW");
+    writeFileSync(join(rel, "assets", "new.js"), "n");
+    mkdirSync(join(s.repo, "public"), { recursive: true });
+    writeFileSync(join(s.repo, "public", "index.html"), "OLD");
+    s.env.TOPICS_RELEASE_URL = await fakeServer(s.root, { pid: 111, commit: s.head });
+    s.env.RELEASE_NO_RESTART = "0";
+    s.env.RELEASE_BOOT_S = "2";
+    s.env.RELEASE_MIRROR_WAIT_S = "30";
+    expect(s.run("switch", b).stdout).toContain(`pending ${b}`);
+    // Still the old server: the window must not get a bundle the server does not announce.
+    expect(readFileSync(join(s.repo, "public", "index.html"), "utf-8")).toBe("OLD");
+    // The agents stop, the server comes back on the new release.
+    writeFileSync(join(s.root, "server-state.json"), JSON.stringify({ pid: 222, commit: b }));
+    let html = "OLD";
+    for (let i = 0; i < 40 && html !== "NEW"; i++) {
+      await Bun.sleep(250);
+      html = readFileSync(join(s.repo, "public", "index.html"), "utf-8");
+    }
+    expect(html).toBe("NEW");
+    expect(existsSync(join(s.repo, "public", "assets", "new.js"))).toBe(true);
+  });
+
   it("exit 9 only when the server came back on another release (the boot check rolled back)", async () => {
     const s = sandbox();
     const b = s.second();
