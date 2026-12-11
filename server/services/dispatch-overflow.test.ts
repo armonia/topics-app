@@ -2,7 +2,7 @@
  * @covers KANBAN-132
  */
 import { describe, expect, it } from "bun:test";
-import { diskUnderFloorNote, effectiveSlots, overflowMachinesFrom, RAM_NOT_REPORTED, type OverflowMachineRow } from "./dispatch-overflow";
+import { effectiveSlots, overflowMachinesFrom, type OverflowMachineRow } from "./dispatch-overflow";
 
 const isCloud = (url: string) => url.startsWith("claude-cloud:");
 const from = (row: Partial<OverflowMachineRow>) =>
@@ -30,7 +30,7 @@ describe("a small node does not promise seats it does not have", () => {
   it("no RAM figure: the declared slots apply and the line says so", () => {
     const node = from({});
     expect(node.freeMemoryMb).toBeUndefined();
-    expect(node.ramNote).toBe(RAM_NOT_REPORTED);
+    expect(node.ramUnreported).toBe(true);
     expect(effectiveSlots(node)).toBe(6);
   });
 
@@ -56,10 +56,9 @@ describe("a node with a nearly full disk takes no new card", () => {
   });
 
   it("the closed node says why on its line, so the 0 seats are never silent", () => {
-    expect(from({ freeDiskGb: 5 }).diskNote).toBe(diskUnderFloorNote(5));
-    expect(diskUnderFloorNote(5)).toBe("disco: 5 GB liberi, sotto il pavimento di 12"); // allow-italian: the text a person reads
-    expect(from({ freeDiskGb: 200 }).diskNote).toBeUndefined();
-    expect(from({}).diskNote).toBeUndefined();
+    expect(from({ freeDiskGb: 5 }).diskUnderFloor).toEqual({ freeGb: 5, floorGb: 12 });
+    expect(from({ freeDiskGb: 200 }).diskUnderFloor).toBeUndefined();
+    expect(from({}).diskUnderFloor).toBeUndefined();
   });
 
   it("enough free disk, or no figure, leaves the seats alone", () => {
