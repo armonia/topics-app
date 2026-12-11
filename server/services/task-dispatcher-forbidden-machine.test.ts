@@ -67,7 +67,8 @@ describe("machineForbidden", () => {
     const cloud: OverflowMachine = { id: "c", name: "c", kind: "cloud", online: true };
     const node: OverflowMachine = { id: "x", name: "x", kind: "node", online: true, slots: 2 };
     const opts = { cloudCredit: true, githubOrigin: true, model: null, load: () => 0 };
-    expect(pickOverflowMachine([cloud, node], opts)?.id).toBe("c");
+    expect(pickOverflowMachine([cloud, node], opts)?.id).toBe("x");
+    expect(pickOverflowMachine([cloud, node], { ...opts, wakeBlocked: (id) => id === "x" })?.id).toBe("c");
     expect(pickOverflowMachine([cloud, node], { ...opts, wakeBlocked: (id) => id === "c" })?.id).toBe("x");
     expect(pickOverflowMachine([cloud], { ...opts, wakeBlocked: () => true })).toBeNull();
     expect(pickReassignTarget([cloud, node, ...machines()], FORBIDDEN, { ...opts, wakeBlocked: (id) => id === "c" })?.id).toBe("x");

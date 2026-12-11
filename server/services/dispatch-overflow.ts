@@ -179,11 +179,11 @@ export function cloudRunsModel(selection: string | null | undefined): boolean {
 }
 
 /**
- * The machine a held card goes to, or `null` when there is none. Cloud first
- * when it can take this card (credit, a GitHub origin, a Claude model: it needs
- * nobody and nothing to wake), then the first online node in the order given
- * (the store lists the freshest heartbeat first), then the first sleeping node
- * that can be woken. A machine at its slots is skipped.
+ * The machine a held card goes to, or `null` when there is none. The first
+ * online node in the order given first (the store lists the freshest heartbeat
+ * first), then the cloud when it can take this card (credit, a GitHub origin,
+ * a Claude model). A sleeping node is never chosen here (`pickNodeToWake`).
+ * A machine at its slots is skipped.
  */
 export function pickOverflowMachine(
   machines: readonly OverflowMachine[],
@@ -197,12 +197,15 @@ export function pickOverflowMachine(
   // and the remote lane takes an overflowed card off a blocked machine at once on
   // the word of this filter: chosen anyway, the card came back every tick (21/11).
   const online = machines.filter((m) => m.online && room(m) && !opts.wakeBlocked?.(m.id) && !machineLacksModel(m, opts.model));
+  // Nodes first: fixed cost and many seats, while the cloud spends plan quota on 8 seats
+  // (11/12: node at 0-2/50 while the cloud sat at 5-6/8). The cloud takes what no node can:
+  // a card the caller already narrowed to the cloud, or every node full, offline or blocked.
+  const node = online.find((m) => m.kind === "node");
+  if (node) return node;
   if (opts.cloudCredit && opts.githubOrigin && cloudRunsModel(opts.model)) {
-    const cloud = online.find((m) => m.kind === "cloud");
-    if (cloud) return cloud;
+    return online.find((m) => m.kind === "cloud") ?? null;
   }
-  return online.find((m) => m.kind === "node")
-    ?? null;
+  return null;
 }
 
 /**
