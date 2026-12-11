@@ -46,6 +46,8 @@
  * (it ships a SHA whose CI is green). So a push skips something only when the
  * previous commit of main has a green push run of its own: by induction every
  * green tree was judged in full, up to changes that were inert for each job.
+ * A superseded run (scripts/ci-supersede.ts) is green but judged nothing: it is
+ * refused as a base, and the run on top of it is a full one.
  * The induction needs `before` to be an ancestor of `after`: a force push is
  * judged in full, and so is any compare that GitHub does not call "ahead" (a
  * three-dot compare of diverged commits lists the files from the merge base, not
@@ -278,7 +280,14 @@ export async function previousPushIsGreen(repo: string, sha: string, token: stri
   const res = await fetcher(`https://api.github.com/repos/${repo}/actions/workflows/ci.yml/runs?head_sha=${sha}&event=push&per_page=20`, { headers: headers(token) });
   if (!res.ok) return false;
   const body = (await res.json()) as { workflow_runs?: RunEntry[] };
-  return (body.workflow_runs ?? []).some((r) => r.event === "push" && r.head_branch === "main" && r.conclusion === "success");
+  const green = (body.workflow_runs ?? []).some((r) => r.event === "push" && r.head_branch === "main" && r.conclusion === "success");
+  if (!green) return false;
+  // A SUPERSEDED run cancels itself (scripts/ci-supersede.ts), so it is not green here; the
+  // status check stays for a cancel that failed after the mark: such a run judged nothing.
+  const marks = await fetcher(`https://api.github.com/repos/${repo}/commits/${sha}/statuses?per_page=100`, { headers: headers(token) });
+  if (!marks.ok) return false;
+  const statuses = (await marks.json()) as { context?: string }[];
+  return !statuses.some((s) => s.context === "ci/superseded");
 }
 
 /** `name=value` lines for the outputs of the job. */

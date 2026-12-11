@@ -80,6 +80,8 @@ describe("ci.yml: a job waits only for the jobs whose result it reads", () => {
         // A wait for the macOS runner pool, not a result: both legs queued for it together
         // and the loser timed out at 0 steps (9d4ac01e); tauri runs whatever process-groups did.
         if (job === "tauri" && need === "process-groups") continue;
+        // `toJSON(needs)` reads every need at once (inherit-verdict folds them into one verdict).
+        if (jobBody(job).includes("toJSON(needs)")) continue;
         if (!jobBody(job).includes(`needs.${need}.`)) idle.push(`${job} needs ${need} and never reads it`);
       }
     }
