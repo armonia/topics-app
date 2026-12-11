@@ -15,7 +15,8 @@
  *
  * FALSIFICATION (seen red): drop the silencing effect in `useTauriBrowser.ts`
  * and the first case fails on the missing pause; drop its release branch and
- * the reopening case fails on the missing release. The guard itself (a track
+ * the reopening case fails on the missing release; drop `loading`/`url` from
+ * its deps and the navigation case fails on the missing re-send. The guard itself (a track
  * that starts after the close) is asserted in `lib/shell/paneMedia.test.ts`.
  *
  * @covers CHAT-BROWSER-04
@@ -176,6 +177,27 @@ describe('useTauriBrowser: una superficie chiusa non suona', () => {
     await settle();
     expect(guardReleases()).toHaveLength(1);
     expect(mediaPauses()).toEqual([]);
+    harness.unmount();
+  });
+
+  test('a page navigated while the window is closed gets the guard again', async () => {
+    let props = { isVisible: true, silenced: false };
+    let handle: ReturnType<typeof useTauriBrowser> | null = null;
+    function Probe(): null {
+      handle = useTauriBrowser('ctx-audio', 'http://127.0.0.1:3333/api/media?path=song.mp3', props.isVisible, undefined, props.isVisible, props.silenced);
+      return null;
+    }
+    const harness = mount(createElement(Probe));
+    await settle();
+    props = { isVisible: false, silenced: true };
+    harness.rerender();
+    await settle();
+    invocations = [];
+    // An agent sends the parked page to the next track: a new document, with no guard in it.
+    await handle!.navigate('http://127.0.0.1:3333/api/media?path=next.mp3');
+    await settle();
+    const stops = mediaPauses().filter((p) => String(p.args.js).includes("addEventListener('play'"));
+    expect(stops.length).toBeGreaterThanOrEqual(1);
     harness.unmount();
   });
 });
