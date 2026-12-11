@@ -39,6 +39,7 @@ import {
   getViewTombstones,
   viewTombstoneKey,
   getBrowserContextFromPaneId,
+  isArchivedChatBrowserPane,
   getTerminalSessionFromPaneId,
   isProjectSingletonPaneType,
 } from '../../../state/pane/adapters';
@@ -208,6 +209,9 @@ export function useProjectChatSync(
     // project → genuinely remove.
     const remove: string[] = [];
     for (const p of curPanes) {
+      // The archived chat's own browser tab goes with it, so a window that kept
+      // it in its saved layout does not show it again (TOPIC-PURGE-01).
+      if (p.type === 'browser' && isArchivedChatBrowserPane(p.id, topics)) { remove.push(p.id); continue; }
       if (p.type !== 'chat') continue;
       if (!p.topicId) { remove.push(p.id); continue; }
       if (!topics[p.topicId]) continue; // still loading → keep
@@ -436,7 +440,7 @@ export function useProjectChatSync(
         const isTombstoned = (p: Pane): boolean => {
           if (p.type === 'browser') {
             const ctx = getBrowserContextFromPaneId(p.id);
-            return !!ctx && browserTombstones.has(ctx);
+            return (!!ctx && browserTombstones.has(ctx)) || isArchivedChatBrowserPane(p.id, topics);
           }
           if (p.type === 'terminal') {
             const sid = getTerminalSessionFromPaneId(p.id);
