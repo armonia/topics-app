@@ -93,7 +93,12 @@ async function shoot(page: Page, view: string, shape: ScreenShape = IPHONE) {
   await expect(page.getByText(/^Carico\b/)).toHaveCount(0);
   // Where the chat pane is on screen (the desktop home restores it), its rows,
   // not its skeleton: a skeleton mounted after the check above became a baseline.
-  if (await page.getByTestId("chat-input-area").first().isVisible()) await expect(page.getByText("Prepara il preventivo").first()).toBeVisible();
+  if (await page.getByTestId("chat-input-area").first().isVisible()) {
+    await expect(page.getByText("Prepara il preventivo").first()).toBeVisible();
+    // The open chat's row in the sidebar is READ before the picture: opening the chat
+    // clears its attention, and the picture used to catch the row half way (240 px).
+    await expect(page.locator("[data-attention]").filter({ hasText: TOPICS[0] })).toHaveCount(0);
+  }
   // The caret is hidden but the focus ring is not: whether the composer holds focus
   // depends on timing, so the picture has no focus and the ring is asserted apart,
   // AFTER the picture: focusing a field can open its popover (the board's filters).
@@ -115,9 +120,6 @@ async function shoot(page: Page, view: string, shape: ScreenShape = IPHONE) {
  * measured, harmless flutter; each entry says what flutters and how much.
  */
 const TOLERANCE: Record<string, number> = {
-  // The sidebar row of the open chat turns from unread to read while the picture
-  // is taken (its preview line changes ink): 240 px measured, inside that line.
-  "desktop chat": 260,
   // The presence badge on the Profile door: 3 px measured, inside its 17x17 box.
   "home-square": 10,
 };
