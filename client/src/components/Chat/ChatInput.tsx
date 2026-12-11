@@ -1498,7 +1498,7 @@ export function ChatInput({
         // covers the home indicator and the pane reserves its height, so adding
         // the 34 again left that much dead space between the composer and the
         // bar. Only the part of the band the bar does not cover still counts.
-        style={{ maxWidth: '100%', marginBottom: 'max(var(--composer-gap), calc(env(safe-area-inset-bottom, 0px) - var(--mobile-chrome-h, 0px)))' }}
+        style={{ maxWidth: '100%', marginBottom: 'max(var(--composer-gap), calc(var(--sab) - var(--mobile-chrome-h, 0px)))' }}
       >
         {isRecording ? (
           <div className={`${COMPOSER_CARD} flex gap-2 items-center p-3`}>
@@ -1803,7 +1803,8 @@ export function ChatInput({
                 (misurato da `chat-layout-audit`, sotto il minimo WCAG 2.2 di
                 24px), con l'icona da 16px in un box storto. */}
             {!isGlobalOrchestrator && (
-              <div className="flex items-center gap-0.5 min-w-0 px-0.5 pt-0.5 overflow-x-auto scrollbar-hide" data-testid="composer-controls">
+              <div className="flex items-center gap-0.5 coarse:gap-1.5 min-w-0 px-0.5 pt-0.5 overflow-x-auto scrollbar-hide coarse:overflow-x-visible" data-testid="composer-controls">
+              {/* Desktop keeps the sideways scroll in a narrow pane; on touch the row never scrolls, the model chip shrinks instead. */}
               {/* I PERMESSI PER PRIMI: è l'unica leva di questa riga che
                   decide se l'agente può toccare i tuoi file, ed è quindi la
                   cosa da guardare prima di premere invio — non l'ultima
@@ -2066,7 +2067,7 @@ export function ChatInput({
         <>
           <div
             ref={contextScrimRef}
-            className="fixed inset-0 bg-black/40 modal-backdrop-enter"
+            className="fixed inset-0 bg-scrim modal-backdrop-enter"
             style={{ zIndex: Z_POPOVER_SCRIM }}
             onClick={() => setShowContextPopover(false)}
           />

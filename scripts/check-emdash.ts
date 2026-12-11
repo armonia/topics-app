@@ -27,6 +27,7 @@
  */
 import { readFileSync, existsSync, statSync, readdirSync } from "fs";
 import { resolve, relative, join } from "path";
+import { regexLiteralEnd } from "./regex-literal";
 
 const ROOT = resolve(import.meta.dir, "..");
 
@@ -203,24 +204,8 @@ function stripComments(src: string): string {
 
     if (c === "/" && REGEX_CAN_FOLLOW.has(prev)) {
       // Regex literal: copy it through verbatim, minding classes and escapes.
-      let j = i + 1;
-      let inClass = false;
-      let closed = false;
-      while (j < src.length && src[j] !== "\n") {
-        if (src[j] === "\\") {
-          j += 2;
-          continue;
-        }
-        if (src[j] === "[") inClass = true;
-        else if (src[j] === "]") inClass = false;
-        else if (src[j] === "/" && !inClass) {
-          j++;
-          closed = true;
-          break;
-        }
-        j++;
-      }
-      if (closed) {
+      const j = regexLiteralEnd(src, i);
+      if (j !== -1) {
         out.push(src.slice(i, j));
         i = j;
         prev = "/";

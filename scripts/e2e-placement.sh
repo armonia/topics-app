@@ -14,6 +14,13 @@
 # five runners would wait in the queue for a runner that never comes, and the run
 # would hang: the server is deleted only after the shards end.
 #
+# "bundle" is the label of the run's booked Hetzner runners, for the `client-bundle`
+# job: every shard waits for that job, and on GitHub it queued behind every other run
+# while those runners sat booked and idle (11/12: main run 48696908665 held nodes 1-4
+# for 2 h 20 with the shards never created). Only Hetzner: its runners are permanent and
+# take the shards after the bundle, while the PC's are ephemeral (one job, then gone)
+# and a runner spent on the bundle would leave a shard with none.
+#
 # Shard 0 (the touched specs, two minutes, pull requests only) goes last: the
 # self-hosted slots are worth more on the long shards.
 set -euo pipefail
@@ -38,4 +45,5 @@ jq -cn --argjson shards "$shards" \
       if $i < $pn then . + {("s\($order[$i])"): $pl}
       elif $i < $pn + $hn then . + {("s\($order[$i])"): $hl}
       else . end)
+  | if $hn > 0 then . + {bundle: $hl} else . end
   | if $prep != "" then . + {prep: $prep} else . end'

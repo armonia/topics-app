@@ -157,6 +157,14 @@ impl Rules {
         in_list(&self.owners, &m.channel, &m.user)
     }
 
+    /// The chat is the direct chat of an owner, read from the address alone: a WhatsApp number or `<n>@lid`, a Discord
+    /// `user:<id>`, a Telegram private chat (its id is the user's). A WhatsApp group (`@g.us`) never is. A Discord DM
+    /// channel has an id of its own: the address does not say whose it is (see `turn::owner_direct_chat`).
+    pub fn is_owner_chat(&self, channel: &str, chat: &str) -> bool {
+        let base = channel.split(':').next().unwrap_or(channel);
+        !chat.ends_with("@g.us") && in_list(&self.owners, base, chat.strip_prefix("user:").unwrap_or(chat))
+    }
+
     /// Decide se il messaggio diventa un turno. Err = il motivo, finisce nel registro.
     pub fn admit(&self, m: &Inbound) -> Result<Admitted, &'static str> {
         self.admit_invited(m, false)
@@ -438,5 +446,17 @@ mod tests {
         assert_eq!(r.admit(&m).unwrap().agent, "gtm");
         m.account = "default".into();
         assert_eq!(r.admit(&m).unwrap().agent, "main");
+    }
+
+    #[test]
+    fn an_owner_chat_is_read_from_the_address() {
+        let r = Rules { owners: vec!["whatsapp:+390000000001".into(), "whatsapp:1000000000001".into(), "discord:100000000000000001".into(), "telegram:100000001".into()], ..Default::default() };
+        assert!(r.is_owner_chat("whatsapp", "390000000001"), "the main chat of the jobs");
+        assert!(r.is_owner_chat("whatsapp", "1000000000001@lid"));
+        assert!(r.is_owner_chat("discord", "user:100000000000000001"));
+        assert!(r.is_owner_chat("telegram", "100000001"));
+        assert!(!r.is_owner_chat("whatsapp", "1000000000001@g.us"), "a group is never a direct chat");
+        assert!(!r.is_owner_chat("discord", "200000000000000001"), "a server channel");
+        assert!(!r.is_owner_chat("telegram", "390000000001"), "the number of another channel");
     }
 }

@@ -659,7 +659,11 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       // A dispatched agent works a worktree/topic of the SOURCE project; moving
       // the task under it would strand the binding. Finish or release it first.
       // `queued` is only a queue entry (no attempt exists yet): it does not block the move.
-      if (row.assigned_topic_id || (isAgentWorking(row.dispatch_state) && row.dispatch_state !== "queued")) {
+      // A card already in review or done keeps its chat bound (assigned_topic_id)
+      // after the agent is gone: that binding alone is not a live agent. The chat
+      // travels with the card below.
+      const settled = row.status === "review" || row.status === "done";
+      if ((row.assigned_topic_id && !settled) || (isAgentWorking(row.dispatch_state) && row.dispatch_state !== "queued")) {
         throw new TaskServiceError("invalid_transition", "task has a live agent. Let it reach review (or park it) before moving boards.");
       }
       const ts = now();
@@ -677,6 +681,21 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
          )
          UPDATE tasks SET project_id = ?, dispatch_state = NULL, dispatch_error = NULL, updated_at = ? WHERE id IN (SELECT id FROM subtree)`,
       ).run(taskId, target, ts);
+      // The chats bound to the moved cards follow them: the topic's project
+      // path is what files a chat under a project in the sidebar. Only the path
+      // changes, so the topic id (Discord thread, callbacks) stays intact.
+      const targetPath = (db.prepare("SELECT path FROM projects WHERE id = ?").get(target) as { path: string | null } | undefined)?.path;
+      if (targetPath) {
+        db.prepare(
+          `WITH RECURSIVE subtree(id) AS (
+             SELECT id FROM tasks WHERE id = ?
+             UNION ALL
+             SELECT t.id FROM tasks t JOIN subtree s ON t.parent_task_id = s.id
+           )
+           UPDATE topics SET project_path = ?
+            WHERE id IN (SELECT assigned_topic_id FROM tasks WHERE id IN (SELECT id FROM subtree) AND assigned_topic_id IS NOT NULL)`,
+        ).run(taskId, targetPath);
+      }
       // Re-append the root at the end of the target board; children keep their
       // relative order (kanban_order is just a per-board sort key).
       db.prepare("UPDATE tasks SET kanban_order = ? WHERE id = ?").run((maxRow?.m ?? 0) + 1, taskId);
