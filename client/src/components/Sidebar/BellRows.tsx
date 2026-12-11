@@ -54,7 +54,7 @@ const WAITING_ICON: Record<WaitingKind, LucideIcon> = { decisione: Scale, spesa:
 
 const BUTTON = 'inline-flex items-center gap-1.25 font-medium whitespace-nowrap border transition-colors disabled:opacity-60';
 const PRIMARY = `${BUTTON} bg-primary border-primary text-on-primary hover:bg-primary-hover`;
-const SECONDARY = `${BUTTON} border-app-border-input bg-app-surface text-app-text hover:bg-app-hover`;
+const SECONDARY = `${BUTTON} border-black/15 dark:border-white/20 bg-app-surface text-app-text hover:bg-app-hover`;
 
 /**
  * The two looks of a row's button, sized for the pointer: 24 with a mouse, 36
