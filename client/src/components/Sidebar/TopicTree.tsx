@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef, useMemo, lazy, Suspense, type HTMLAttributes } from 'react';
+import { createPortal } from 'react-dom';
 import { useT } from '../../hooks/useT';
 import { chatStopTarget, parentLabel, useConfirmSubagentStop, useConfirmTerminalStop } from '../../lib/subagentStopGuard';
 import { useTerminalSessions, useTopics } from '../../contexts/TopicsContext';
@@ -8,7 +9,7 @@ import { useExitGhost } from '../../lib/exitGhost';
 import { useModalDialog } from '../../hooks/useModalDialog';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
 import { STATUS_ICON } from '../../lib/statusVisual';
-import { ChevronRight, Archive, ArchiveRestore, TerminalSquare, Globe, FolderOpen, MoreHorizontal, Plus, X, CheckCheck, Pin, PinOff, LayoutGrid, Activity, BookOpen, Cpu, BarChart3, Workflow, Kanban, UserRound, BellOff, BellRing, type LucideIcon, Share2, Gauge } from 'lucide-react';
+import { ChevronRight, ArrowUpRight, Archive, ArchiveRestore, TerminalSquare, Globe, FolderOpen, MoreHorizontal, Plus, X, CheckCheck, Pin, PinOff, LayoutGrid, Activity, BookOpen, Cpu, BarChart3, Workflow, Kanban, UserRound, BellOff, BellRing, type LucideIcon, Share2, Gauge } from 'lucide-react';
 import {
   usePendingActionStatus,
   useTerminalPendingStatus,
@@ -52,10 +53,11 @@ import { useDetachedTopicMap } from '@/state/windowPresence';
 import { POPOVER_ITEM } from '@/lib/popoverStyles';
 import { loadSettings, saveSettings } from '@/lib/settings';
 import { ContextMenuPortal } from '@/components/Shared/ContextMenuPortal';
+import { RowMenuItem } from './RowMenuItem';
 import { tauriInvoke } from '@/lib/shell/tauri';
 import { isTauri } from '@/lib/shell';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
-import { sidebarRowCard, sectionIsland, NAV_ROW, NAV_TILE, NAV_TILE_LABEL, ROW_CHEVRON_SLOT_BARE, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CHEVRON, ROW_CHEVRON_SLOT, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_INDENT_STEP, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
+import { sidebarRowCard, sectionIsland, NAV_ROW, NAV_TILE_LABEL, ROW_CHEVRON_SLOT_BARE, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CHEVRON, ROW_CHEVRON_SLOT, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_INDENT_STEP, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
 import { startDragPreview } from '@/lib/dragPreview';
 import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
 import { SessionActivity, ProjectElapsed } from '@/components/Shared/SessionActivity';
@@ -71,6 +73,9 @@ const noToggle = () => {};
 import { BoardBrakeTag } from './BoardBrakeTag';
 import { AutomationsRow } from './AutomationsRow';
 import { AgentsRow } from './AgentsRow';
+import { DoorRow } from './DoorRow';
+import { Menu } from '@/ui/primitives/Menu';
+import type { MenuItemModel } from '@/ui/primitives/menu-model';
 import { useHubEverRead } from '@/state/hubLive';
 import { utilityPanelId } from '@/state/pane/adapters/utilityPanelId';
 import { getPaneConfig } from '@/state/pane/adapters/paneConfig';
@@ -552,7 +557,7 @@ export function TopicTree({
   // through here. The legacy `projectAddMenu` / `addBtnRef` state is
   // also gone — the canonical <PaneAddMenu> component owns its own
   // button ref and open/close state.
-  const [projectContextMenu, setProjectContextMenu] = useState<{ x: number; y: number; projectPath: string; projectName: string; allArchived: boolean; unseenSubjects: string[]; pinned: boolean; muted: boolean } | null>(null);
+  const [projectContextMenu, setProjectContextMenu] = useState<{ x: number; y: number; projectPath: string; projectName: string; allArchived: boolean; unseenSubjects: string[]; pinned: boolean; muted: boolean; closeTab?: () => void; forgetClosed?: () => void } | null>(null);
   // IL PROGETTO CHE SI STA CONDIVIDENDO. Da 20260816230500 un progetto e' una
   // risorsa condivisibile: condividerlo apre i suoi task senza scrivere una
   // riga per ciascuno. Il pannello e' lo STESSO di un task e di una chat -
@@ -573,14 +578,13 @@ export function TopicTree({
   /** Menu della tessera fissata di un terminale o di un browser: quei tipi non
    *  hanno un menu di riga proprio, e senza questo una volta fissati non si
    *  potrebbero più togliere dai Fissati da nessuna parte. */
+  /** The right-click menu of a utility page's row (Profile, Accounts…): open
+   *  or close its tab, archive it once closed. The circle of a closed row is
+   *  gone (10/12), so this menu is where a closed page is archived. */
+  const [tabMenu, setTabMenu] = useState<{ x: number; y: number; name: string; entries: { item: MenuItemModel; run: () => void }[] } | null>(null);
   const [pinOnlyMenu, setPinOnlyMenu] = useState<{ x: number; y: number; id: string; name: string; calendarTile?: HTMLElement | null } | null>(null);
   const expandedProjects = useMemo(() => new Set(expandedProjectsProp), [expandedProjectsProp]);
   const { isTouch, isMobile } = useMobile();
-  // La riga della board: una sola in tutta la sidebar, quindi il gesto può
-  // stare qui invece che dentro un componente suo. Il suo menu ha UNA voce —
-  // «Aggiungi/Rimuovi dai Fissati» — e col solo tasto destro da telefono la
-  // board, una volta fissata, non si sarebbe più potuta togliere.
-  const boardPress = useLongPress(openContextMenuAt, { enabled: isTouch });
   // The attention state, read once here so the (non-component)
   // renderProjectItem closure can derive a project's rollup synchronously: the
   // same rows the tab bar and every row read.
@@ -1004,6 +1008,19 @@ export function TopicTree({
         aria-selected={isFocused}
         data-testid={`sidebar-utility-${utilType}`}
         data-tab-state={isOpen ? 'open' : 'closed'}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          if (!e.currentTarget.contains(e.target as Node)) return;
+          const entries: { item: MenuItemModel; run: () => void }[] = [
+            isOpen && onCloseTab
+              ? { item: { id: 'close', label: tr('common.close'), icon: X }, run: () => onCloseTab(item.id) }
+              : { item: { id: 'open', label: tr('sidebar.openTab'), icon: ArrowUpRight }, run: open },
+          ];
+          if (!isOpen && item.closed && onForgetClosedTab) {
+            entries.push({ item: { id: 'archive', label: tr('sidebar.archiveRow'), icon: Archive }, run: () => onForgetClosedTab(item.id, item.name) });
+          }
+          setTabMenu({ x: e.clientX, y: e.clientY, name: item.name, entries });
+        }}
         {...{ [ROW_EXIT_ATTR]: item.id }}
         // La card di ogni altra riga, CHIAMATA invece che ricopiata. `gap-2` e
         // glifo nello slot condiviso: stessa colonna del nome della riga board,
@@ -1480,7 +1497,13 @@ export function TopicTree({
             e.preventDefault();
             const unseenSubjects = unseenChatSubjects(allChats.map(t => t.id));
             const muted = (loadSettings().mutedProjects ?? []).includes(pp);
-            setProjectContextMenu({ x: e.clientX, y: e.clientY, projectPath: pp, projectName: item.name, allArchived, unseenSubjects, pinned: !!item.pinned, muted });
+            setProjectContextMenu({
+              x: e.clientX, y: e.clientY, projectPath: pp, projectName: item.name, allArchived, unseenSubjects, pinned: !!item.pinned, muted,
+              // The row's own tab commands: with no circle on a closed row, the
+              // menu is where it is archived (10/12).
+              closeTab: isProjectOpen && onCloseTab ? () => onCloseTab(projectPaneId) : undefined,
+              forgetClosed: item.closed && onForgetClosedTab ? () => onForgetClosedTab(projectPaneId, item.name) : undefined,
+            });
           }}
         >
           <ProjectRowPendingOverlay projectPath={pp} paneId={projectPaneId} />
@@ -2084,81 +2107,35 @@ export function TopicTree({
   // `pinnedBlock`). La stessa cosa in due posti non è una scorciatoia, è un
   // doppione — la regola che vale già per le righe dentro le card dei gruppi.
   const boardRow = onOpenBoard && !pinnedIds.has(BOARD_ID) && showBoardRow ? (
-          <button
+          // A door row like Automations and Agents (DoorRow): the selected card
+          // only when the board is in front, the circle that closes its tab,
+          // and the menu of a tab with «Fissa» added. It is still dragged like
+          // every other row, carrying its pane's PANEL_ID: that is how it is
+          // pinned (dropped on the Pinned) and moved into a group.
+          <DoorRow
             key="board-row"
-            type="button"
-            onClick={() => { if (boardPress.consumeClick()) return; onOpenBoard(); }}
-            data-testid="sidebar-board-generale"
-            aria-label={BOARD_LABEL}
+            tile
+            ariaLabel={BOARD_LABEL}
             title={BOARD_LABEL}
-            // `role="treeitem"`, like every other row in the column (TopicItem,
-            // PinnedTile). Without it this was the only direct child of the
-            // `role="tree"` lacking one, and axe-core flagged it twice as
-            // critical: "aria-required-children" on the tree, because a tree must
-            // contain treeitems, and "aria-allowed-attr" here, because
-            // `aria-selected` on a role-less button means nothing.
-            //
-            // Not tool pedantry: to a screen reader a tree containing a plain
-            // button is not navigable with the tree's own keys, and this row's
-            // "open" state was not announced at all.
-            role="treeitem"
-            aria-selected={boardOpen}
-            {...boardPress.handlers}
-            data-pressing={boardPress.pressed || undefined}
-            // Trascinabile come ogni altra riga, e porta il PANEL_ID della sua
-            // pane: è così che la si fissa (lasciandola sui Fissati) e che la si
-            // porta in un gruppo, senza passare da un menu. Su touch no: il lift
-            // nativo di HTML5 contende il «tieni premuto».
-            draggable={!isTouch}
-            onDragStart={e => {
-              e.dataTransfer.setData(DND_TYPES.PANEL_ID, BOARD_ID);
-              rememberDraggedPane(BOARD_ID);
-              e.dataTransfer.effectAllowed = 'copyMove';
-              // Qui non c'era NESSUNA immagine di trascinamento, ed è il caso
-              // peggiore: senza `setDragImage` macOS ripiega sull'icona generica
-              // di documento, cioè trascinando la board si vedeva un file.
-              startDragPreview(e, { title: BOARD_LABEL });
+            paneId={BOARD_ID}
+            name={BOARD_LABEL}
+            testId="sidebar-board-generale"
+            focused={focusedTopicId === BOARD_ID}
+            open={boardOpen}
+            onOpen={onOpenBoard}
+            onClose={onCloseTab ? () => onCloseTab(BOARD_ID) : undefined}
+            menuExtra={onTogglePin ? [{ id: 'pin', label: tr('tab.menu.pin'), icon: Pin, run: () => onTogglePin(BOARD_ID), testId: 'pin-toggle-item' }] : []}
+            rowProps={{
+              draggable: !isTouch,
+              onDragStart: (e: React.DragEvent<HTMLDivElement>) => {
+                e.dataTransfer.setData(DND_TYPES.PANEL_ID, BOARD_ID);
+                rememberDraggedPane(BOARD_ID);
+                e.dataTransfer.effectAllowed = 'copyMove';
+                // Without `setDragImage` macOS falls back on the generic
+                // document icon: dragging the board showed a file.
+                startDragPreview(e, { title: BOARD_LABEL });
+              },
             }}
-            onContextMenu={e => {
-              e.preventDefault();
-              setPinOnlyMenu({ x: e.clientX, y: e.clientY, id: BOARD_ID, name: BOARD_LABEL });
-            }}
-            // La stessa card di ogni altra riga, e adesso CHIAMANDOLA: il
-            // commento diceva già «la stessa card», ma le classi erano una copia
-            // scritta a mano (`px-1.5` contro ROW_PX, `rounded-md` contro
-            // `rounded-lg`), quindi la copia e l'originale potevano divergere —
-            // e lo facevano.
-            //
-            // NIENTE `marginBottom: 0`, e la ragione per cui c'era è decaduta.
-            //
-            // Serviva quando la zona in testa al blocco dei fissati valeva un
-            // passo INTERO: sommandoci il margine della card venivano 7px dove
-            // il ritmo ne vuole 6, e azzerarlo era il rimedio. Ma quella zona
-            // intera era essa stessa il difetto: quando sopra il blocco non
-            // c'era la board ma il contenitore che scorre — che porta il suo
-            // mezzo passo — si sommavano a 9, ed è la «doppia spaziatura sotto
-            // la topbar» (Attilio, 09/08).
-            //
-            // Ora la regola è UNA e non ha eccezioni: ognuno porta metà passo su
-            // ogni lato, e la somma fa sempre COLUMN_GAP. Il blocco dei fissati
-            // ne porta metà (`TILE_GAP / 2` sulla zona in testa, PinnedTiles),
-            // questa card l'altra metà — 3 + 3 = 6, che è quello che
-            // `sidebar-pinned-tiles` TILE-14 misura.
-            // `gap-2` e non `gap-1.5`: è il passo che ogni altra riga con un
-            // glifo usa fra l'icona e il nome, e sei px contro otto erano una
-            // colonna del nome diversa da tutte le vicine.
-            //
-            // `leading-none` sul BOTTONE, non sui figli: «Board» è a 12px senza
-            // leading (scatola ~18) mentre pastiglie e conteggi stanno a 10, e
-            // `items-center` centra le SCATOLE — non le baseline, che restavano
-            // sfalsate di circa un pixel (i numeri cavalcavano sopra la parola).
-            // Ereditandolo, ogni pezzo della riga ha la scatola alta quanto il
-            // suo corpo e le baseline tornano in fila. Chi TRONCA se ne sfila
-            // (`leading-tight` sul nome di una pastiglia): `leading-none` e
-            // `overflow-hidden` insieme tranciano le code di g, p, q.
-            // flex-shrink-0: in a list taller than the column the scroller
-            // squeezed this row to zero height.
-            className={`${NAV_TILE} ${sidebarRowCard({ focused: boardOpen, inline: true })}`}
           >
             {/* A tile of the nav row (NAV_TILE): glyph over name. The per-status
                 summary and the project chips left with the row: each project's
@@ -2169,9 +2146,10 @@ export function TopicTree({
             </span>
             <span className={NAV_TILE_LABEL} data-row-name="board">{BOARD_LABEL}</span>
             <BoardBrakeTag />
-            {/* Its cell in the split, like every row that stands for a pane. */}
-            <span className="absolute right-1 top-1 flex"><RowSplitMap paneId={BOARD_ID} /></span>
-          </button>
+            {/* Its cell in the split, like every row that stands for a pane:
+                top left, the closing circle owns the top right. */}
+            <span className="absolute left-1 top-1 flex"><RowSplitMap paneId={BOARD_ID} /></span>
+          </DoorRow>
   ) : null;
 
   return (
@@ -2287,8 +2265,8 @@ export function TopicTree({
         {/* Automations sit above the Board, with how many need fixing (HUBBR-14). */}
         {/* Automazioni, Agenti and Board on ONE row of equal tiles (NAV_ROW); an empty one is not drawn. */}
         <div className={NAV_ROW} data-testid="sidebar-nav-row">
-          <AutomationsRow open={automationsOpen} />
-          <AgentsRow open={agentsOpen} />
+          <AutomationsRow open={automationsOpen} focused={focusedTopicId === '__automations__'} onClose={onCloseTab ? () => onCloseTab('__automations__') : undefined} />
+          <AgentsRow open={agentsOpen} focused={focusedTopicId === '__agents__'} onClose={onCloseTab ? () => onCloseTab('__agents__') : undefined} />
           {boardRow}
         </div>
 
@@ -2450,6 +2428,17 @@ export function TopicTree({
           decide lo stato attuale — la stessa voce fissa una riga e sfissa una
           tessera, e leggere «Rimuovi» su una cosa non fissata sarebbe una
           bugia. */}
+      {tabMenu && createPortal(
+        <Menu
+          items={tabMenu.entries.map((e) => e.item)}
+          x={tabMenu.x}
+          y={tabMenu.y}
+          ariaLabel={tabMenu.name}
+          onSelect={(id) => tabMenu.entries.find((e) => e.item.id === id)?.run()}
+          onClose={() => setTabMenu(null)}
+        />,
+        document.body,
+      )}
       {pinOnlyMenu && (
         <ContextMenuPortal
           open
@@ -2566,6 +2555,12 @@ export function TopicTree({
             onDone={() => setProjectContextMenu(null)}
           />
           <ProjectFamilyMenu projectPath={projectContextMenu.projectPath} onDone={() => setProjectContextMenu(null)} />
+          {projectContextMenu.closeTab && (
+            <RowMenuItem icon={X} label={tr('common.close')} onClick={() => { projectContextMenu.closeTab?.(); setProjectContextMenu(null); }} />
+          )}
+          {projectContextMenu.forgetClosed && (
+            <RowMenuItem icon={Archive} label={tr('sidebar.archiveRow')} onClick={() => { projectContextMenu.forgetClosed?.(); setProjectContextMenu(null); }} />
+          )}
           {onArchiveProject && (
             <button
               onClick={() => {
@@ -2629,16 +2624,6 @@ export function TopicTree({
 }
 
 // ── Terminal sidebar item ──────────────────────────────────────────────────────
-
-/** One entry of a row's right-click menu: glyph + label on POPOVER_ITEM. */
-function RowMenuItem({ icon: Icon, label, onClick }: { icon: LucideIcon; label: string; onClick: () => void }) {
-  return (
-    <button type="button" role="menuitem" onClick={onClick} className={POPOVER_ITEM}>
-      <Icon size={14} className="text-app-text-tertiary" />
-      {label}
-    </button>
-  );
-}
 
 interface TerminalSidebarItemProps {
   session: TerminalSessionInfo;

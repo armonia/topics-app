@@ -16,25 +16,28 @@ import { NotificationBadge } from '@/components/Shared/NotificationBadge';
 import { useHubEverRead, useHubLive } from '@/state/hubLive';
 import { useT } from '@/hooks/useT';
 import { toFixCount } from '@/lib/automations';
-import { sidebarRowCard, ROW_ACTION_BOX, ROW_GLYPH, NAV_TILE, NAV_TILE_LABEL } from '@/lib/selectionStyles';
+import { ROW_ACTION_BOX, ROW_GLYPH, NAV_TILE_LABEL } from '@/lib/selectionStyles';
+import { DoorRow } from './DoorRow';
 import { useInboxBadge } from './Inbox';
 
-export function AutomationsRow({ open }: { open: boolean }) {
+export function AutomationsRow({ open, focused = false, onClose }: { open: boolean; focused?: boolean; onClose?: () => void }) {
   const tr = useT();
   const present = useHubEverRead();
   const entry = useHubLive().automations;
   const n = present && entry?.data !== undefined ? toFixCount(entry.data) : null;
   const down = present && entry?.error !== undefined;
   return (
-    <button
-      type="button"
-      role="treeitem"
-      aria-selected={open}
-      data-testid="sidebar-automations"
+    <DoorRow
+      paneId="__automations__"
+      name={tr('automations.open')}
+      ariaLabel={tr('automations.open')}
+      testId="sidebar-automations"
       title={down ? tr('automations.hubDown') : tr('automations.open')}
-      aria-label={tr('automations.open')}
-      onClick={() => window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'automations' } }))}
-      className={`${NAV_TILE} ${sidebarRowCard({ focused: open, inline: true })}`}
+      focused={focused}
+      open={open}
+      tile
+      onOpen={() => window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'automations' } }))}
+      onClose={onClose}
     >
       <span className="relative flex">
         <Workflow size={ROW_GLYPH} className="text-app-text-secondary" aria-hidden="true" />
@@ -58,7 +61,7 @@ export function AutomationsRow({ open }: { open: boolean }) {
           {tr('automations.hubDown')}
         </span>
       )}
-    </button>
+    </DoorRow>
   );
 }
 

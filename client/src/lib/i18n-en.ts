@@ -2387,6 +2387,7 @@ const EN = {
   'sidebar.restoreProject': 'Restore project',
   'sidebar.closeTab': 'Close',
   'sidebar.archiveRow': 'Archive',
+  'sidebar.openTab': 'Open',
   'sidebar.undoPending': 'Undo',
   'sidebar.archiveProject': 'Archive project',
   'sidebar.terminal.openAsProject': 'Open as project',
