@@ -1,4 +1,6 @@
 /**
+ * @covers GATE-02
+ *
  * The bots push to main with the deploy key when the secret is there, and with
  * today's `origin` (GITHUB_TOKEN) when it is not, so this can land before the
  * merge queue ruleset is switched on.
@@ -29,7 +31,7 @@ exit "\${FAKE_GIT_EXIT:-0}"
 );
 chmodSync(join(bin, "git"), 0o755);
 
-function run(env: Record<string, string>) {
+function run(env: Record<string, string | undefined>) {
   const res = Bun.spawnSync(["bash", script], {
     env: { PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: tmp, GITHUB_REPOSITORY: "armonia/topics-app", ...env },
   });
