@@ -1,6 +1,11 @@
 /**
  * The gateway through its real entry point: the `/api/mcp/gateway` route of the
  * MCP router, with a real stdio child process and settings on disk.
+ *
+ * @covers GATEWAY-01
+ * @covers GATEWAY-02
+ * @covers GATEWAY-03
+ * @covers GATEWAY-04
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
