@@ -38,9 +38,11 @@ export function prepareTurnMessages(turn: ChatTurnScope): Response | undefined {
         sessionKey, "user", lastUserMsg.content,
         authorFor(req),
         userRowMarks({
-          goalNudge: body.goalNudge, hookNudge: body.hookNudge, dispatched, commentIds: dispatchedFor, processExit: body.processExit, subagentResults: body.subagentResults, subagentResultsShown: body.subagentResultsShown, cardOutcome: body.cardOutcome, scheduledJob: body.scheduledJob,
+          goalNudge: body.goalNudge, hookNudge: body.hookNudge, toolBudgetResume: body.toolBudgetResume, dispatched, commentIds: dispatchedFor, processExit: body.processExit, subagentResults: body.subagentResults, subagentResultsShown: body.subagentResultsShown, cardOutcome: body.cardOutcome, scheduledJob: body.scheduledJob,
           repeats: repeatedRowMarks(ctx.db, sessionKey, lastUserMsg.content),
-          resumed: resumeAttempt > 0,
+          // A resend that spent no attempt (a free probe while the API was down
+          // goes out as `ripresa: 0`) is still the machine's: `resendOf` says so.
+          resumed: resumeAttempt > 0 || typeof body.resendOf === "string",
         }),
         idempotencyKey ?? undefined,
       );
