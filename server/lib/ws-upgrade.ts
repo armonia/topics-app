@@ -2,6 +2,7 @@ import type { Server } from "bun";
 import type { WSData } from "../types";
 import { NATIVE_EXECUTOR_PARAM, NATIVE_HOST_PARAM } from "../../shared/browser-ws-messages";
 import { VOICE_BRIDGE_PATH } from "../services/voice-call/config";
+import { inflatesFragmentsBadly } from "./ws-compression";
 
 /** How much of a `?client=` we keep: enough for a uuid, not enough to be a payload. */
 const CLIENT_ID_MAX = 64;
@@ -51,7 +52,8 @@ export function upgradeWebSocket(
     return null;
   }
   const data: WSData = {
-    id: crypto.randomUUID(), focusedTopicId: null, lastPong: Date.now(), remote,
+    id: crypto.randomUUID(), focusedTopicId: null, lastPong: Date.now(), openedAt: Date.now(), remote,
+    webkitDeflate: inflatesFragmentsBadly(req.headers.get("user-agent")),
     deviceId: identity?.deviceId ?? null, principal: identity?.deviceId ? identity.principal : null, ...target,
   };
   if (server.upgrade(req, { data })) return undefined;

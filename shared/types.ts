@@ -1521,6 +1521,8 @@ export interface TopicsData {
    * parte della risposta, non del blob persistito.
    */
   workspaceProjects?: string[];
+  /** Linked worktree path -> its registered project (main checkout), for the topics' projectPaths. */
+  worktreeRoots?: Record<string, string>;
 }
 
 /** Per-topic unread state, as the `unread` table holds it (and `GET /api/unread` returns it). */
