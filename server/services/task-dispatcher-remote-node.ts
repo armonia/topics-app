@@ -1481,10 +1481,11 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       if (svc.get(taskId)?.task?.status === "done") return;
       // A delivery whose commits are not on origin never reaches review: a push that fails, throws or takes too
       // long parks the card with the reason, the same refusal a local delivery gets (`review_branch_unpublished`).
-      if (planted.planted && !l.dispatchError && host.publishDelivery) {
+      if (planted.planted && !l.dispatchError) {
+        const publish = host.publishDelivery;
         let timer: ReturnType<typeof setTimeout> | undefined;
         const refusal = await Promise.race([
-          host.publishDelivery(taskId),
+          publish ? publish(taskId) : Promise.resolve(`the publish check is not wired, the branch \`${branch}\` cannot be verified on origin`),
           new Promise<string>((resolve) => { timer = setTimeout(() => resolve(`publishing the branch \`${branch}\` took more than ${PUBLISH_CEILING_MS / 1000} s`), PUBLISH_CEILING_MS); }),
         ]).catch((err: unknown) => `publishing the branch \`${branch}\` failed: ${err instanceof Error ? err.message : String(err)}`)
           .finally(() => clearTimeout(timer));

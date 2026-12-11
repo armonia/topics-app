@@ -1920,6 +1920,13 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     expect(h.task().status).toBe("review");
   });
 
+  it("a node delivery with the publish check not wired never enters review", async () => {
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, undefined, { publishBeforeReview: undefined });
+    h.seed(); await dispatch(h); await poll(h);
+    expect(h.task().status).not.toBe("review");
+    expect(h.task().dispatchError ?? "").toContain("not wired");
+  });
+
   it.each([
     ["refused", async () => "the branch is not on origin and the board could not publish it", "could not publish"],
     ["throwing", async (): Promise<string | null> => { throw new Error("spawn failed"); }, "spawn failed"],
