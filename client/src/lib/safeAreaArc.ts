@@ -46,7 +46,7 @@
  *
  * ── E IL RAGGIO DA DOVE ARRIVA ──────────────────────────────────────────────
  * Il web NON espone il raggio dello schermo: non c'è media query né API. L'unico
- * segnale che il sistema dà è `env(safe-area-inset-bottom)` — la fascia
+ * segnale che il sistema dà è il margine sicuro in basso (`--sab`), la fascia
  * dell'home indicator — e su ogni dispositivo che ha gli angoli tondi quella
  * fascia c'è. Il rapporto qui sotto è tarato sui due estremi della famiglia
  * (iPhone con indicatore: fascia 34px, raggio reale fra 44 e 55; iPad: fascia
