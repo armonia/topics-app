@@ -269,3 +269,9 @@ export const ALL_BROWSERS = "all";
 export async function pickBestBrowser(domains: string[], profile?: string): Promise<BrowserCookieScan | null> {
   return (await scanBrowsersForDomains({ domains, profile }))[0] ?? null;
 }
+
+/** `browser: "all"` dry-run: every installed Chromium, best candidate first. */
+export async function scanAllBrowsersDryRun(domains: string[], profile?: string) {
+  const scan = await scanBrowsersForDomains({ domains, profile: typeof profile === "string" ? profile : undefined });
+  return { dryRun: true as const, browser: ALL_BROWSERS, candidates: scan, best: scan[0] ?? null };
+}
