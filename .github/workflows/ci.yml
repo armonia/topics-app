@@ -845,7 +845,14 @@ jobs:
           # jargon only warn. Unlike the ratchet above it also reads directory names and keeps no
           # baseline file. On the last 30 merged PRs it blocked 1 (an Italian change directory the
           # ratchet cannot see) and warned on 5. Needs `origin/main`, fetched a few steps earlier.
-          bun run check:names
+          # On push the base is the commit's first parent, not origin/main: by the time this
+          # step runs main may already hold a NEWER merge, and diffing an older tree against it
+          # reports the names that newer merge removed as "added" (bbff9377e, acd7ff8a4).
+          if [ "${{ github.event_name }}" = "push" ]; then
+            bun x -y @armonia-io/spec-flow@0.10.0 check-names --base HEAD^1
+          else
+            bun run check:names
+          fi
           # Su questo runner `/tmp` e' una cartella vera, quindi il difetto che
           # questo cancello ferma qui NON si vede girando la suite: e' statico
           # apposta. Uno spec che indirizza una board con `/tmp/...` letterale
