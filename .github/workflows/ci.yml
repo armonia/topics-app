@@ -824,7 +824,10 @@ jobs:
           # language, git env in tests): ONE list, in package.json, which the
           # delivery gate also runs before it opens the pull request.
           bun run gates:fast
-          git fetch --no-tags --depth=1 origin +main:refs/remotes/origin/main
+          # Depth 2, not 1: on a push origin/main IS HEAD, and a depth-1 fetch moves
+          # the shallow boundary onto HEAD, dropping HEAD^1 that check-names
+          # --base HEAD^1 needs below (main red on eb978fad7, run 48867280335).
+          git fetch --no-tags --depth=2 origin +main:refs/remotes/origin/main
           bun run check:backup-residue
           bun run check:route-shadowing
           # La scala tipografica e' UNA, e sta nel blocco `@theme` di
