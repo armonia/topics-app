@@ -76,20 +76,37 @@ export async function identifyBridgeProcess(
   try {
     const pids = (await run(LSOF, ["-t", socketPath], { timeoutMs: 3000 }))
       .split("\n").map((l) => Number(l.trim())).filter((n) => Number.isInteger(n) && n > 0 && n !== selfPid);
-    const pid = pids[0];
-    if (!pid) return null;
+    if (pids.length === 0) return null;
     const opt = { timeoutMs: 3000 };
-    const elapsedText = (await run("ps", ["-p", String(pid), "-o", "etime="], opt)).trim();
-    const executable = (await run("ps", ["-p", String(pid), "-o", "comm="], opt)).trim();
-    const command = (await run("ps", ["-p", String(pid), "-o", "command="], opt)).trim();
-    const elapsed = parseElapsed(elapsedText);
-    if (elapsed === null) return null;
     const now = opts.now ?? Date.now;
-    return {
-      pid,
-      implementation: bridgeImplementationFromProcess(executable, command),
-      startedAt: new Date(Math.floor((now() - elapsed) / 1000) * 1000).toISOString(),
-    };
+    // `lsof -t` lists every process it ties to the socket, and its order is the
+    // order of the pids, not of the roles. It can tie more than the bridge: a
+    // client of the socket, or a bridge left behind by an earlier run whose deleted
+    // socket file had the same inode (lsof matches files by inode, and tmpfs
+    // recycles them). Naming the wrong one made the status flip between runs.
+    // The bridge is the holder that runs as one AND was started on this very
+    // socket; failing that, any bridge; failing that, the first holder.
+    let sameSocket: BridgeProcessInfo | null = null;
+    let anyBridge: BridgeProcessInfo | null = null;
+    let first: BridgeProcessInfo | null = null;
+    for (const pid of pids) {
+      const elapsed = parseElapsed((await run("ps", ["-p", String(pid), "-o", "etime="], opt)).trim());
+      if (elapsed === null) continue;
+      const executable = (await run("ps", ["-p", String(pid), "-o", "comm="], opt)).trim();
+      const command = (await run("ps", ["-p", String(pid), "-o", "command="], opt)).trim();
+      const info: BridgeProcessInfo = {
+        pid,
+        implementation: bridgeImplementationFromProcess(executable, command),
+        startedAt: new Date(Math.floor((now() - elapsed) / 1000) * 1000).toISOString(),
+      };
+      if (info.implementation !== "unknown" && command.split(/\s+/).includes(socketPath)) {
+        sameSocket = info;
+        break;
+      }
+      if (info.implementation !== "unknown") anyBridge ??= info;
+      first ??= info;
+    }
+    return sameSocket ?? anyBridge ?? first;
   } catch {
     return null;
   }
