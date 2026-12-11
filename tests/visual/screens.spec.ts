@@ -49,10 +49,13 @@ test.beforeAll(async ({ request }) => {
   const { topics } = (await res.json()) as { topics: Record<string, { id: string; sessionKey: string }> };
   const keyOf = (id: string) => Object.values(topics).find((t) => t.id === id)!.sessionKey;
   const sessionKey = keyOf(chatId);
-  await seedMessage(request, { sessionKey, role: "user", content: "Prepara il preventivo per il cliente di Milano" });
+  // Fixed timestamps: the day divider otherwise shows the day of the run.
+  await seedMessage(request, { sessionKey, role: "user", content: "Prepara il preventivo per il cliente di Milano", timestamp: "2026-12-01T08:50:00.000Z", sortOrder: 1 });
   await seedMessage(request, {
     sessionKey,
     role: "assistant",
+    timestamp: "2026-12-01T08:51:00.000Z",
+    sortOrder: 2,
     // A URL with no place to break and a code line wider than the phone: the
     // two ways a message used to widen the page (MOBILE-CHROME-13).
     content: `Fatto, il link: https://example.com/${"segment-".repeat(40)}end\n\n- analisi, 2 giorni\n- sviluppo, 8 giorni\n\n\`\`\`ts\nconst wide = "${"x".repeat(400)}";\n\`\`\``,
@@ -88,6 +91,12 @@ async function shoot(page: Page, view: string, shape: ScreenShape = IPHONE) {
   // profile baseline was once a skeleton, and its next run was red for it).
   await expect(page.locator('[data-testid*="skeleton"]')).toHaveCount(0);
   await expect(page.getByText(/^Carico\b/)).toHaveCount(0);
+  // Where the chat pane is on screen (the desktop home restores it), its rows,
+  // not its skeleton: a skeleton mounted after the check above became a baseline.
+  if (await page.getByTestId("chat-input-area").first().isVisible()) await expect(page.getByText("Prepara il preventivo").first()).toBeVisible();
+  // The caret is hidden but the focus ring is not: whether the composer holds focus
+  // depends on timing, so no element keeps it in the picture.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await expectSoundLayout(page, view, { touch: isPhone(), shape: isPhone() ? shape : undefined });
   // The live memory reading of the machine is the one number no fixture fixes.
   // What no fixture fixes: the machine's live memory and CPU, the connection dot that
