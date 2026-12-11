@@ -551,41 +551,30 @@ ritira, e i vicini SHALL restare intatti.
 - **THEN** la finestra NON SHALL mostrarla e il server SHALL scartarla in scrittura, da `nonChatPanes` e da `panes`/`groups` dello snapshot
 - **AND** la tab del browser di una chat attiva SHALL essere salvata com'è
 
-### Requirement: STATUSLINE-02 — Quel che si disegna non sborda MAI dallo spazio misurato
+### Requirement: STATUSLINE-02 — I conteggi della tessera Board stanno dentro la tessera
 
-I riquadri dei progetti e i conteggi per colonna SHALL stare DENTRO lo spazio
-MISURATO della riga, a QUALUNQUE larghezza: l'invariante SHALL essere verificata
-su tutto l'intervallo, non su un caso.
+Dal 11/12 (LAYOUT-43) la Board è una tessera della riga di navigazione, non più una
+riga con riquadri dei progetti e riepilogo «più N»: di CHI sono i task lo dice il
+sotto-tab Board di ogni progetto. Restano i conteggi della tessera.
 
-Un conteggio SHALL contare il lavoro APERTO: ciò che è chiuso non si annuncia.
+I conteggi SHALL stare DENTRO la tessera a ogni larghezza misurata (402, 375, 768,
+1440), e la tessera dentro la sua riga.
 
-«Non ancora misurato» e «misurato ZERO» SHALL essere DUE cose: il primo TACE del
-tutto; il secondo SHALL ANNUNCIARSI — nessun riquadro, ma il riepilogo dice che ne
-mancano. Appiccicare l'ultima larghezza buona rimetterebbe il silenzio.
+Un conteggio SHALL contare il lavoro APERTO: le card in attesa di te e quelle in
+corso, al massimo due conteggi. Ciò che è chiuso o in coda (`done`, `todo`,
+`backlog`) NON SHALL annunciarsi.
 
-O la coppia icona-conteggio si vede INTERA, o il riquadro NON SHALL essere
-disegnato: un'icona senza il suo numero non si mostra. Il predicato di
-leggibilità SHALL essere UNO, non ricopiato.
+Ogni conteggio SHALL mostrare icona E numero insieme: un'icona senza il suo numero
+non si mostra.
 
-Il riepilogo «più N» SHALL prendersi il proprio posto PRIMA di contare quanti ne
-restano. La CODA SHALL arrotolarsi e la TESTA restare: si perde ciò che è
-lontano, mai ciò su cui si decide. Lo spazio minimo dei riquadri SHALL essere
-riservato PRIMA: sono i CONTEGGI a cedere — con più colonne aperte i conteggi si
-prendevano tutto e ai progetti restava meno di uno, cioè ZERO progetti senza
-nemmeno un riepilogo a dirlo. Un conteggio SOLO NON SHALL arrotolarsi mai.
+#### Scenario: la tessera conta solo il lavoro aperto
+- **GIVEN** una board con una card in corso, due in coda (`todo`) e una chiusa (`done`)
+- **THEN** la tessera Board SHALL mostrare solo il conteggio «in corso: 1», con la sua icona
+- **AND** NON SHALL mostrare conteggi per `todo` o `done`
 
-Senza riquadri da mostrare NON SHALL essere riservato nessuno spazio minimo.
-
-Un progetto che l'indice non conosce SHALL restare CONTATO, col nome ripulito e
-senza il percorso.
-
-#### Scenario: quattro colonne aperte su una riga stretta
-- **GIVEN** lo spazio misurato di una colonna stretta
-- **THEN** SHALL restare almeno un progetto, e il resto SHALL essere dichiarato
-
-#### Scenario: misurato zero
-- **GIVEN** una larghezza misurata pari a zero
-- **THEN** SHALL essere annunciato, non taciuto
+#### Scenario: i conteggi non sbordano
+- **GIVEN** la sidebar a 402, 375, 768 e 1440
+- **THEN** ogni conteggio SHALL stare dentro la tessera Board
 
 ### Requirement: STATUSLINE-03 — Il numero di versione dice quale CODICE è a schermo
 
