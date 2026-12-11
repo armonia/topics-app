@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Re-runs a CI run whose ONLY red is a job GitHub never gave a runner to.
+# Re-runs a run (CI, Sidecar smoke) whose ONLY red is a job GitHub never gave a runner to.
 # Measured 10/12 on 245 macOS jobs: 16 were cancelled by GitHub itself after ~43 min in
 # the queue ("The job was not acquired by Runner of type hosted even after multiple
 # attempts", macOS arm64 capacity), with no step run. That is no verdict on the code,
@@ -20,12 +20,13 @@ gh_api() { gh api "repos/$repo/$1"; }
 red_jobs() { jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")]'; }
 
 main() {
-  local run_id=$1 run attempt branch event conclusion latest jobs red ids id msg
+  local run_id=$1 run attempt branch event conclusion workflow latest jobs red ids id msg
   run=$(gh_api "actions/runs/$run_id")
   conclusion=$(jq -r '.conclusion' <<<"$run")
   attempt=$(jq -r '.run_attempt' <<<"$run")
   branch=$(jq -r '.head_branch' <<<"$run")
   event=$(jq -r '.event' <<<"$run")
+  workflow=$(jq -r '.workflow_id' <<<"$run")
 
   if [ "$conclusion" = "success" ]; then echo "run $run_id green: nothing to do"; return 0; fi
   if [ "$attempt" -ge "$max_attempt" ]; then echo "run $run_id at attempt $attempt: no more re-runs"; return 0; fi
@@ -33,7 +34,7 @@ main() {
   # A newer run on the same branch already judges the code. On a pull request re-running
   # the old one would also cancel the new one (same concurrency group, cancel-in-progress);
   # on main the newer commit contains this one, and main judges only its tip.
-  latest=$(gh_api "actions/workflows/ci.yml/runs?branch=$branch&event=$event&per_page=1" | jq -r '.workflow_runs[0].id')
+  latest=$(gh_api "actions/workflows/$workflow/runs?branch=$branch&event=$event&per_page=1" | jq -r '.workflow_runs[0].id')
   if [ "$latest" != "$run_id" ]; then echo "run $run_id superseded by $latest: no re-run"; return 0; fi
 
   jobs=$(gh_api "actions/runs/$run_id/attempts/$attempt/jobs?per_page=100")
