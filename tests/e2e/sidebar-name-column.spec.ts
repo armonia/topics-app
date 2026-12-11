@@ -120,8 +120,12 @@ test.describe("sidebar: the name column", () => {
 
     // Top level only: the indent step per depth is a WANTED difference, and it
     // is guarded elsewhere. The shallowest row left is the top level.
-    const top = Math.min(...names.map((n) => n.rowLeft));
-    const topNames = names.filter((n) => Math.abs(n.rowLeft - top) < 1);
+    // The nav row's tiles (LAYOUT-43) centre a label under a glyph: they are
+    // not rows of the name column, so they are not measured here.
+    const NAV_TILES = new Set(["automations", "agents", "board"]);
+    const rows = names.filter((n) => !NAV_TILES.has(n.kind));
+    const top = Math.min(...rows.map((n) => n.rowLeft));
+    const topNames = rows.filter((n) => Math.abs(n.rowLeft - top) < 1 || n.kind === "project");
 
     // REVERSED ON 29/08. allow-italian: «vedo ancora spazio prima delle label nelle tab della sidebar»
     // The one shared column was bought with an empty box
@@ -150,7 +154,14 @@ test.describe("sidebar: the name column", () => {
       bare.some((n) => n.kind === "project"),
       "the seeded project (no favicon) must draw no glyph box: " + topNames.map((n) => `${n.kind}:${n.text} glyph=${n.hasGlyph}`).join(" | "),
     ).toBe(true);
-    const bareStarts = [...new Set(bare.map((n) => n.left))];
+    // Since LAYOUT-43 a project's accordion trails its title, so a bare
+    // project name opens its card: never right of a bare chat name.
+    const bareProjects = bare.filter((n) => n.kind === "project");
+    const bareChats = bare.filter((n) => n.kind !== "project");
+    if (bareChats.length) {
+      for (const p of bareProjects) expect(p.left, `project ${p.text} starts right of the chats`).toBeLessThanOrEqual(Math.min(...bareChats.map((n) => n.left)));
+    }
+    const bareStarts = [...new Set((bareChats.length ? bareChats : bare).map((n) => n.left))];
     expect(
       bareStarts.length,
       `rows without a glyph start at ${bareStarts.length} different x: ${bareStarts.join(", ")}. Names: ` +
