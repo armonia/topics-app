@@ -223,12 +223,16 @@ su ogni altro comando, `memrecall` incluso.
 ### Requirement: PREVIEW-VIEW-01 — L'anteprima mostra la vista toccata dal diff
 
 La cattura dell'anteprima SHALL scegliere la vista da aprire dai file cambiati
-(barra laterale, tab, board, chat). Se nessun file indica una vista, NON SHALL
+(barra laterale, tab, board, chat, Automazioni). Se nessun file indica una vista, NON SHALL
 scrivere una foto generica: dichiara che non c'è una foto pertinente.
 
 #### Scenario: la card tocca la barra laterale
 - **WHEN** il diff contiene file sotto `client/src/components/Sidebar`
 - **THEN** la vista scelta è la barra laterale aperta
+
+#### Scenario: la card tocca la vista Automazioni
+- **WHEN** il diff contiene file sotto `client/src/components/Automations`
+- **THEN** l'anteprima apre la vista Automazioni (`/#automations`), senza topic d'esempio
 
 #### Scenario: il diff è solo server o documenti
 - **WHEN** nessun file indica una vista

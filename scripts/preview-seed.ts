@@ -67,6 +67,14 @@ export async function seedPreviewData(io: PreviewSeedIo, view: PreviewView | nul
     return null;
   }
 
+  // The Automations view needs no example topic: its hub bookmark opens it at
+  // boot (see client/src/lib/hubPlaces.ts), empty list included.
+  if (view === "automations") {
+    io.announce(AUTOMATIONS_PAGE);
+    log("▸ view automations: no example topic needed");
+    return null;
+  }
+
   // The topic is STANDALONE (no `projectPath`): the deep link opens it in a
   // detached window, and there a project-bound topic is never promoted to its
   // project pane, so it would be shown as a loose chat anyway.
@@ -94,6 +102,9 @@ export async function seedPreviewData(io: PreviewSeedIo, view: PreviewView | nul
   }
   return id;
 }
+
+/** The hub bookmark that opens the Automations view once the pane store hydrates. */
+const AUTOMATIONS_PAGE = "/#automations";
 
 const EXAMPLE_TASKS = ["Example task in progress", "Example task waiting for review", "Example task to do"];
 
