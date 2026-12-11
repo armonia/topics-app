@@ -32,6 +32,7 @@
  * @covers HUBBR-06
  * @covers HUBBR-07
  */
+import { openPhoneHomeTools } from "./helpers/phone-home-tools";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, request as playwrightRequest, test, type APIRequestContext, type Page } from "@playwright/test";
@@ -208,6 +209,8 @@ test.describe("the bell in groups", () => {
     try {
       await page.goto("/");
       await expect(page.getByTestId("mobile-chrome-bar")).toBeVisible({ timeout: 30_000 });
+      // The bell and its pill sit at the head of the Profile pane (MOBILE-CHROME-07).
+      await openPhoneHomeTools(page);
       // The hub's 9 rows, and (with the socket) the question, the permission, the review and the finished turn of Topics.
       await expect(page.getByTestId("inbox-count")).toHaveAttribute("data-notification-count", String(HUB_ROWS + (withTopics ? 4 : 0)), { timeout: 20_000 });
       await page.getByTestId("inbox-button").click();
