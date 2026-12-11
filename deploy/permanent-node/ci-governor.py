@@ -85,6 +85,10 @@ QUEUE_COLD_S = int(os.environ.get("CI_QUEUE_COLD_S", "600"))     # every other p
 QUEUE_HOT_DAYS = int(os.environ.get("CI_QUEUE_HOT_DAYS", "30"))
 QUEUE_STALE_S = int(os.environ.get("CI_QUEUE_STALE_S", "180"))   # an older view of the queue is not trusted: blind rules only
 QUEUE_META_S = int(os.environ.get("CI_QUEUE_META_S", "600"))     # repo list and runner labels
+# Runner labels re-read sooner when a queued job asks for a booking label (pn-<run>-<attempt>, scripts/ci-permanent-reserve.sh)
+# that no runner had at the last read: the booking is added seconds before its jobs queue, and with the labels 10 minutes
+# old the booked, paused runners were never matched (11/12, run 48696908665).
+QUEUE_LABELS_S = int(os.environ.get("CI_QUEUE_LABELS_S", "30"))
 QUEUE_GIVEUP_S = int(os.environ.get("CI_QUEUE_GIVEUP_S", "120"))  # an awake runner not given its job by then: the job is not for it
 QUEUE_IGNORE_S = int(os.environ.get("CI_QUEUE_IGNORE_S", "1800"))
 # 10/12: the queue watcher spends Attilio's REST quota (5000/h, shared with merges and verifiers). Measured: a cold round
@@ -299,6 +303,7 @@ class QueueWatch(threading.Thread):
         self.labels = {}                                 # runner name -> frozenset of lowercase labels
         self.extra_repos = set(extra_repos)              # repos of repo-scoped runners: always polled as hot
         self.meta_at = 0.0
+        self.labels_at = 0.0
         self.snapshot = None
         self.lock = threading.Lock()
         self.err_at = 0.0
@@ -364,6 +369,12 @@ class QueueWatch(threading.Thread):
                                "hot_until": max(old.get("hot_until", 0), pushed + QUEUE_HOT_DAYS * 86400)}
         for name in self.extra_repos:
             repos.setdefault(name, {"private": True, "next": 0, "hot_until": 0})["hot_until"] = float("inf")
+        with self.lock:
+            self.repos, self.meta_at = repos, now
+            self.found = {k: v for k, v in self.found.items() if k in repos}
+        self.refresh_labels(now)
+
+    def refresh_labels(self, now):
         labels = {}
         for path in [f"/orgs/{self.org}/actions/runners?per_page=100"] + [f"/repos/{r}/actions/runners?per_page=100" for r in sorted(self.extra_repos)]:
             for page in self.get(path):
@@ -372,8 +383,7 @@ class QueueWatch(threading.Thread):
                     # `self-hosted`, and GitHub never gives it a `[self-hosted, fisso-x]` job (one queued 3 h, 07/12)
                     labels[rn["name"]] = frozenset(x["name"].lower() for x in rn.get("labels", []))
         with self.lock:
-            self.repos, self.labels, self.meta_at = repos, labels, now
-            self.found = {k: v for k, v in self.found.items() if k in repos}
+            self.labels, self.labels_at = labels, now
 
     def poll_repo(self, name, info):
         """Jobs of this repo waiting for a runner: in queued runs and in runs already going (a matrix half started)."""
@@ -426,7 +436,16 @@ class QueueWatch(threading.Thread):
             self.snapshot = (now, [(n, lab, pv, jid) for c, n, jid, lab, pv in allj])
             # jobs of finished runs are never asked again: dropped after an hour unseen, so the file does not grow
             self.cache = {k: v for k, v in self.cache.items() if "/jobs?" not in k or now - self.seen_at.get(k, now) < 3600}
+        if now - self.labels_at >= QUEUE_LABELS_S and self.unknown_booking():
+            self.refresh_labels(now)
         self.save_cache()
+
+    def unknown_booking(self):
+        """A queued job asks for a pn- booking label that no runner had at the last read of the labels."""
+        with self.lock:
+            known = set().union(*self.labels.values()) if self.labels else set()
+            jobs = [lab for js in self.found.values() for _c, _id, lab, _pv in js]
+        return any(l.startswith("pn-") and l not in known for lab in jobs for l in lab)
 
     def view(self):
         with self.lock:
@@ -758,6 +777,29 @@ def selftest():
     # such job sat queued 3 h with the runner idle), so it is not woken for it
     acme = {"m": ("armonia/acme", fz({"fisso-acme"}))}
     assert match_queue([("armonia/acme", fz({"self-hosted", "fisso-acme"}), True, 5)], {"m": P(0, 1)}, acme) == ([], set())
+    # BOOKING LABEL (11/12): a job queued for pn-<run>-<n>, a label added after the last read of the runners, re-reads
+    # them within QUEUE_LABELS_S, not QUEUE_META_S: the booked runner is then matched and woken
+    pages.clear(); calls.clear()
+    rl = "/orgs/armonia/actions/runners?per_page=100"
+    pages.update({
+        "/orgs/armonia/repos?type=all&per_page=100": (200, "b1", [{"full_name": "armonia/topics-app", "private": False, "pushed_at": "2026-12-11T04:00:00Z"}], None),
+        rl: (200, "b2", {"runners": [{"name": "topics-permanent-node-1", "labels": [{"name": "permanent"}]}]}, None),
+        "/repos/armonia/topics-app/actions/runs?status=queued&per_page=100": (200, "b3", {"workflow_runs": []}, None),
+        "/repos/armonia/topics-app/actions/runs?status=in_progress&per_page=100": (200, "b4", {"workflow_runs": [{"id": 5, "updated_at": "a"}]}, None),
+        "/repos/armonia/topics-app/actions/runs/5/jobs?filter=latest&per_page=100": (200, "b5", {"jobs": [
+            {"status": "queued", "id": 8, "labels": ["pn-5-1"], "created_at": "2026-12-11T04:01:00Z"}]}, None)})
+    t = [calendar.timegm((2026, 12, 11, 4, 2, 0, 0, 0, 0))]
+    wb = QueueWatch("t", fetch=fake, clock=lambda: t[0])
+    wb.round()
+    assert wb.labels_at == t[0] and wb.unknown_booking(), "first round: labels read, pn-5-1 not among them"
+    pages[rl] = (200, "b6", {"runners": [{"name": "topics-permanent-node-1", "labels": [{"name": "permanent"}, {"name": "pn-5-1"}]}]}, None)
+    t[0] += QUEUE_LABELS_S
+    wb.round()
+    assert wb.view()[1]["topics-permanent-node-1"] == fz({"permanent", "pn-5-1"}), "booking label read within QUEUE_LABELS_S"
+    assert not wb.unknown_booking()
+    calls.clear(); t[0] += QUEUE_LABELS_S
+    wb.round()
+    assert rl not in [c[0] for c in calls], "every label known: the runners are not read again before QUEUE_META_S"
     # GIVE UP: an awake runner that GitHub does not give the job it seemed to fit: after giveup_s the job is ignored, so the
     # runner is neither covered nor woken again for it (07/12 21:09: wake and pause every 4 s)
     class FakeWatch:
