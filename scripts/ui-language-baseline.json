@@ -26,7 +26,7 @@
     "migrated alike, so the language selector does not govern it. The fix differs",
     "(translate vs add a key), so the debt is counted apart."
   ],
-  "updated": "2026-12-03",
+  "updated": "2026-12-11",
   "files": {
     "client/src/components/Browser/DownloadsMenu.tsx": 3,
     "client/src/components/Browser/RemoteBrowserPanel.tsx": 5,
@@ -116,7 +116,7 @@
   "untranslated": {
     "client/src/App.tsx": 2,
     "client/src/app/AppSidebar.tsx": 1,
-    "client/src/app/SidebarHeader.tsx": 2,
+    "client/src/app/SidebarHeader.tsx": 1,
     "client/src/components/Board/UnifiedDiff.tsx": 2,
     "client/src/components/Browser/BrowserKeyboardCapture.tsx": 1,
     "client/src/components/Browser/DownloadsMenu.tsx": 1,
