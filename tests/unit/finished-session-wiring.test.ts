@@ -27,11 +27,12 @@ test("routers-first runs sweepFinishedSessions with the settings phrases and ret
 });
 
 test("the sweep's isLive asks every source of live work", () => {
-  const at = code.indexOf("isLive: (sk, since) => sessionIsLive({");
+  const at = code.indexOf("isLive: (sk) => sessionIsLive({");
   expect(at).toBeGreaterThan(-1);
-  const call = code.slice(at, at + 600);
+  const call = code.slice(at, at + 700);
   expect(call).toMatch(/turnRunning:\s*\(k\)\s*=>\s*activeStreams\.has\(k\)/);
-  expect(call).toMatch(/cliBackground:\s*\(k\)\s*=>\s*sessionHasBackgroundWork\(k\)/);
-  expect(call).toMatch(/childAgentRunning:\s*\(k\)\s*=>\s*subagentWakeState\(k\)\s*===\s*"running"/);
-  expect(call).toMatch(/commandStarts:\s*\(k\)\s*=>\s*\[\.\.\.runningScripts\.values\(\)\]/);
+  expect(call).toMatch(/cliBackground:\s*\(k\)\s*=>\s*sessionBackgroundState\(k\)\s*!==\s*"none"/);
+  expect(call).toMatch(/childAgent:\s*\(k\)\s*=>\s*subagentWakeState\(k\)\s*!==\s*"none"/);
+  expect(call).toMatch(/commandRunning:\s*\(k\)\s*=>\s*\[\.\.\.runningScripts\.values\(\)\]\.some\(\(sp\)\s*=>\s*sp\.status === "running" && sp\.cmd\?\.sessionKey === k\)/);
+  expect(call).toMatch(/openTodos:\s*\(k\)\s*=>\s*hasOpenTodos\(ctx\.db, k\)/);
 });
