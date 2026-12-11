@@ -114,6 +114,9 @@ pub fn open(path: &str) -> rusqlite::Result<Db> {
     let _ = c.execute("ALTER TABLE promises ADD COLUMN watch_state TEXT", []);
     let _ = c.execute("ALTER TABLE promises ADD COLUMN watch_checked INTEGER NOT NULL DEFAULT 0", []);
     let _ = c.execute("ALTER TABLE promises ADD COLUMN watch_change TEXT", []);
+    // the time promised to the owner («entro le 15:40»), in ms; NULL = no time. `due_beaten`: the beat at that time already ran (chat_beat.rs)
+    let _ = c.execute("ALTER TABLE promises ADD COLUMN due_at INTEGER", []);
+    let _ = c.execute("ALTER TABLE promises ADD COLUMN due_beaten INTEGER NOT NULL DEFAULT 0", []);
     let _ = c.execute("ALTER TABLE bg_jobs ADD COLUMN last_step_at INTEGER", []);
     // l'ultima volta che si è letto il passo (anche senza riga): la cadenza lo rilegge ogni ora, ma un passo fermo si
     // ridice solo a intervalli che raddoppiano (`tick::due`), invece di 14 righe uguali al giorno
