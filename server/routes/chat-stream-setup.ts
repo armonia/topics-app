@@ -482,7 +482,7 @@ export function setupTurnStream(turn: ChatTurnScope): void {
   // A goal or hook nudge continues the turn before it: unattended when that
   // turn answered a wake, attended when it answered a person.
   const fromWake = isAutomaticWake(body)
-    || ((resumeAttempt > 0 || isReattach || isNudge(body)) && answersWakeRow(db, sessionKey, resendOf));
+    || ((resumeAttempt > 0 || resendOf !== undefined || isReattach || isNudge(body)) && answersWakeRow(db, sessionKey, resendOf));
   if (fromWake && !boardAgentTurn && !ownedByCard(db, sessionKey)) {
     const own = ownStream();
     if (own) own.unattended = true;

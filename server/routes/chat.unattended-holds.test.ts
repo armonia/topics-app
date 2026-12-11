@@ -207,13 +207,15 @@ async function harness(sessionKey: string, steps: Step[], providerName = "fake-s
   /** The exact body a mail wait sends when its mail arrives (`mail/waits/chat-wake.ts`). */
   const mailWake = () => chat({ cardOutcome: true, messages: [{ role: "user", content: "The mail you were waiting for arrived." }] });
   /** The body the boot resume sends for the chat's last user row (`lib/ripresa-boot.ts`): its words, an attempt, its id. */
-  const bootResume = () => {
+  const bootResume = (attempt = 1) => {
     const last = ctx.db.query(`SELECT id, content FROM messages WHERE session_key = ? AND role = 'user' ORDER BY rowid DESC LIMIT 1`)
       .get(sessionKey) as { id: string; content: string };
-    return chat({ ripresa: 1, resendOf: last.id, messages: [{ role: "user", content: last.content }] });
+    return chat({ ripresa: attempt, resendOf: last.id, messages: [{ role: "user", content: last.content }] });
   };
   /** The body the one resume after our tool budget sends (`services/goal-continuation.ts`, mark `ripresa`). */
-  const budgetResume = () => chat({ ripresa: 1, messages: [{ role: "user", content: TOOL_BUDGET_RESUME_TEXT }] });
+  const budgetResume = () => chat({ ripresa: 1, toolBudgetResume: 1, messages: [{ role: "user", content: TOOL_BUDGET_RESUME_TEXT }] });
+  /** A person's Retry of the budget resume's row: its words, without the resume's fields. */
+  const retryBudgetResume = () => chat({ messages: [{ role: "user", content: TOOL_BUDGET_RESUME_TEXT }] });
   const agentMessage = () => chat({ fromAgent: true, messages: [{ role: "user", content: "ping from another agent" }] });
   const settled = () => until(() => !ctx.isStreaming(sessionKey));
   const panels = () => sent.filter((m) => m.type === "stream:tool_user_input_required" || m.type === "stream:tool_permission_required");
@@ -232,7 +234,7 @@ async function harness(sessionKey: string, steps: Step[], providerName = "fake-s
     }), url, url.pathname, "POST") as Promise<Response>;
   };
 
-  return { ctx, legs, results, panels, wake, person, goalNudge, retryNudge, cardOutcome, mailWake, bootResume, budgetResume, agentMessage, settled, finish };
+  return { ctx, legs, results, panels, wake, person, goalNudge, retryNudge, retryBudgetResume, cardOutcome, mailWake, bootResume, budgetResume, agentMessage, settled, finish };
 }
 
 /** A woken turn whose one tool waits for a person: refused, no panel, turn over, session free. */
@@ -489,6 +491,47 @@ describe("8. the boot resumes a nudge that continued a woken turn", () => {
       expect((await h.bootResume()).status).toBe(200);
       await until(() => h.legs.length > 0);
       await expectHeld(h);
+    } finally {
+      await h.finish();
+    }
+  });
+});
+
+describe("9. a person's Retry of the budget resume after a woken turn", () => {
+  test("the next nudge continues the person's turn: its question stays on screen", async () => {
+    const sk = "topic:holds-retry-of-budget-resume";
+    const h = await harness(sk, ["end", "end", "end", "ask"], undefined, 10);
+    try {
+      expect((await h.wake()).status).toBe(200);
+      await h.settled();
+      expect((await h.budgetResume()).status).toBe(200);
+      await h.settled();
+      expect((await h.retryBudgetResume()).status).toBe(200);
+      await h.settled();
+      expect((await h.goalNudge()).status).toBe(200);
+      await until(() => h.legs.length > 0);
+      await expectHeld(h);
+    } finally {
+      await h.finish();
+    }
+  });
+});
+
+describe("10. a boot resend that spends no attempt (ripresa: 0, the API was still down)", () => {
+  // `nextResend` (lib/ripresa-boot.ts) counts a free probe without raising
+  // `attempts`, and a continuation cut by a restart starts its chain at 0: the
+  // resend then goes out as `ripresa: 0` with its `resendOf`.
+  test("the resend of a nudge that continued a woken turn still refuses its question", async () => {
+    const sk = "topic:holds-free-probe-of-nudge";
+    const h = await harness(sk, ["end", "end", "ask"]);
+    try {
+      expect((await h.wake()).status).toBe(200);
+      await h.settled();
+      expect((await h.goalNudge()).status).toBe(200);
+      await h.settled();
+      expect((await h.bootResume(0)).status).toBe(200);
+      await until(() => h.legs.length > 0);
+      await expectRefused(h);
     } finally {
       await h.finish();
     }

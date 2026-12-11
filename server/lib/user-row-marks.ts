@@ -24,7 +24,6 @@
  */
 
 import { NOT_STEERED_ROW } from "./steered-row";
-import { TOOL_BUDGET_RESUME_TEXT } from "../services/goal-loop";
 import type { ContentBlock } from "../types";
 import type { SubagentResultCard } from "../../shared/types";
 import { decodeCol } from "../../shared/message-blob";
@@ -35,6 +34,8 @@ export interface UserRowOrigin {
   goalNudge?: unknown;
   /** The consecutive continuation number, when a `turn-end` hook asked for this turn (`services/hook-continuation.ts`). */
   hookNudge?: unknown;
+  /** Set when this row is the one resume after our tool budget (`services/goal-continuation.ts`). */
+  toolBudgetResume?: unknown;
   /** True when the board drives this turn (`runHeadlessTurn`). */
   dispatched?: boolean;
   /** The card comments this envelope delivers, when it is a resume. */
@@ -105,6 +106,9 @@ export function userRowMarks(origin: UserRowOrigin): ContentBlock[] | undefined 
   if (typeof origin.hookNudge === "number" && origin.hookNudge > 0) {
     blocks.push({ kind: "hook-nudge", attempt: Math.floor(origin.hookNudge) });
   }
+  if (typeof origin.toolBudgetResume === "number" && origin.toolBudgetResume > 0) {
+    blocks.push({ kind: "tool-budget-resume" });
+  }
   if (origin.dispatched === true) {
     // Ids only on a row that IS an envelope, and only when there are any: a
     // list of comments on a row nobody dispatched would be an anchor pointing
@@ -147,7 +151,7 @@ export function userRowMarks(origin: UserRowOrigin): ContentBlock[] | undefined 
       // turn unattended (SUBAGENT-33).
       // A person's Retry of a nudge is the person's turn, not a continuation:
       // `byPerson` keeps `answersWakeRow` from walking past it (SUBAGENT-34).
-      if ((mark.kind === "goal-nudge" || mark.kind === "hook-nudge") && origin.resumed !== true) {
+      if ((mark.kind === "goal-nudge" || mark.kind === "hook-nudge" || mark.kind === "tool-budget-resume") && origin.resumed !== true) {
         blocks.push({ ...mark, byPerson: true });
         continue;
       }
@@ -163,6 +167,9 @@ export function userRowMarks(origin: UserRowOrigin): ContentBlock[] | undefined 
  * one marked row, never a guess from the text: recognising an envelope by its
  * words is the migration's alone.
  */
+/** The marks a bare resend copies: the machine's rows, and the budget resume that continues a turn. */
+const COPIED_KINDS: readonly unknown[] = [...MACHINE_ROW_KINDS, "tool-budget-resume"];
+
 export function repeatedRowMarks(
   db: { query(sql: string): { get(...args: string[]): unknown; all?(...args: string[]): unknown[] } },
   sessionKey: string,
@@ -175,7 +182,7 @@ export function repeatedRowMarks(
     ).get(sessionKey, content) as { same: number | null; blocks: unknown; ord: number } | null;
     if (row?.same !== 1) return undefined;
     const blocks = JSON.parse(decodeCol(row.blocks) ?? "null") as ContentBlock[] | null;
-    let marks = Array.isArray(blocks) ? blocks.filter((b) => (MACHINE_ROW_KINDS as readonly unknown[]).includes(b?.kind)) : [];
+    let marks = Array.isArray(blocks) ? blocks.filter((b) => COPIED_KINDS.includes(b?.kind)) : [];
     // A HOOK'S WORDS TRAVEL ONLY TO A RESEND OF A ROW NOBODY ANSWERED: the
     // Retry of a hook turn that failed, the boot resuming one that was cut.
     // After an answer, the same words («continua») are the person typing
@@ -219,14 +226,15 @@ function answeredAfter(
 }
 
 /**
- * A goal or hook nudge row (`userRowMarks`), or the one resume after our tool
- * budget (`TOOL_BUDGET_RESUME_TEXT`, bound as ?3): rows that continue the turn
- * before them. A person's Retry of a nudge (`byPerson`) is not one: it opens a
- * turn of its own. Marks the encoder never compresses, so a `LIKE` reads them.
- * `t` is the table alias prefix ("" or "r.").
+ * A goal or hook nudge row, or the one resume after our tool budget
+ * (`userRowMarks`): rows that continue the turn before them, told by their
+ * mark and never by their words. A person's Retry of one (`byPerson`) is not:
+ * it opens a turn of its own. Marks the encoder never compresses, so a `LIKE`
+ * reads them. `t` is the table alias prefix ("" or "r.").
  */
-const continuesRow = (t: string) => `((typeof(${t}blocks) = 'text' AND (${t}blocks LIKE '%"kind":"goal-nudge"%' OR ${t}blocks LIKE '%"kind":"hook-nudge"%')
-  AND ${t}blocks NOT LIKE '%"byPerson":true%') OR ${t}content IS ?3)`;
+const continuesRow = (t: string) => `(typeof(${t}blocks) = 'text' AND (${t}blocks LIKE '%"kind":"goal-nudge"%'
+  OR ${t}blocks LIKE '%"kind":"hook-nudge"%' OR ${t}blocks LIKE '%"kind":"tool-budget-resume"%')
+  AND ${t}blocks NOT LIKE '%"byPerson":true%')`;
 
 /** The marks that say a row IS an automatic wake (never written on a copy). */
 const WAKE_KINDS: readonly unknown[] = ["process-exit", "subagent-result", "dispatched-envelope"];
@@ -264,7 +272,7 @@ export function answersWakeRow(
     const opener = (before: number | null) => (db.query(
       `SELECT id FROM messages WHERE session_key = ?1 AND role = 'user' AND ${NOT_STEERED_ROW} AND NOT ${continuesRow("")}
         AND (?2 IS NULL OR sort_order < ?2) ORDER BY sort_order DESC, rowid DESC LIMIT 1`,
-    ).get(sessionKey, before, TOOL_BUDGET_RESUME_TEXT) as { id: string } | null)?.id;
+    ).get(sessionKey, before) as { id: string } | null)?.id;
     const named = messageId
       ? (db.query(`SELECT id FROM messages WHERE id = ?2 AND session_key = ?1 AND role = 'user'`).get(sessionKey, messageId) as { id: string } | null)?.id
       : undefined;
@@ -284,7 +292,7 @@ export function answersWakeRow(
                 WHERE c.session_key = ?1 AND up.hop < 8
             ) SELECT id FROM up ORDER BY hop DESC LIMIT 1
           )`,
-      ).get(sessionKey, id, TOOL_BUDGET_RESUME_TEXT) as { blocks: unknown; ord: number; continues: number; attended: number } | null;
+      ).get(sessionKey, id) as { blocks: unknown; ord: number; continues: number; attended: number } | null;
       if (!row) return false;
       if (row.continues) { id = opener(row.ord); continue; }
       if (row.attended) return false;
