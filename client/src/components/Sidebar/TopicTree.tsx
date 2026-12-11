@@ -55,7 +55,7 @@ import { ContextMenuPortal } from '@/components/Shared/ContextMenuPortal';
 import { tauriInvoke } from '@/lib/shell/tauri';
 import { isTauri } from '@/lib/shell';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
-import { sidebarRowCard, sectionIsland, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CHEVRON, ROW_CHEVRON_SLOT, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_INDENT_STEP, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
+import { sidebarRowCard, sectionIsland, ROW_CHEVRON_SLOT_BARE, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CHEVRON, ROW_CHEVRON_SLOT, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_INDENT_STEP, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
 import { startDragPreview } from '@/lib/dragPreview';
 import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
 import { SessionActivity, ProjectElapsed } from '@/components/Shared/SessionActivity';
@@ -1287,7 +1287,7 @@ export function TopicTree({
           type="button"
           onClick={() => toggleSubagents(key)}
           aria-expanded={open}
-          className="flex items-center h-6 text-mini text-app-text-secondary hover:text-app-text transition-colors"
+          className="flex items-center h-6 pointer-coarse:h-11 text-mini text-app-text-secondary hover:text-app-text transition-colors"
           style={{ marginLeft: ROW_INSET + depth * SIDEBAR_INDENT_STEP, gap: COLUMN_GAP }}
         >
           <ChevronRight size={ROW_CHEVRON} className={`transition-transform duration-fast ${open ? 'rotate-90' : ''}`} />
@@ -1305,7 +1305,7 @@ export function TopicTree({
             data-phase={taskCardPhase(c)}
             onClick={() => openTaskInApp({ taskId: c.id })}
             title={c.text}
-            className="flex w-full min-w-0 items-center h-6 text-mini text-app-text-secondary hover:text-app-text transition-colors"
+            className="flex w-full min-w-0 items-center h-6 pointer-coarse:h-11 text-mini text-app-text-secondary hover:text-app-text transition-colors"
             style={{ paddingLeft: ROW_INSET + (depth + 1) * SIDEBAR_INDENT_STEP, gap: COLUMN_GAP }}
           >
             {taskCardPhase(c) === 'working'
@@ -1473,15 +1473,16 @@ export function TopicTree({
     const kanbanOpenCards = openCardsByBoardProject.get(boardIdForPath(pp)) ?? 0;
     const hasKanban = kanbanOpenCards > 0 || (projectOpenPanes[pp] ?? []).some((id) => id.startsWith('kanban:'));
     // Open, the project and its tabs are ONE card, like the panels of the
-    // project sidebar (`sectionIsland`). The rows inside keep their own inset
-    // for the family, so the island hands its own margin back to them.
+    // project sidebar (`sectionIsland`). The rows inside keep their own 6px
+    // inset (ROW_INSET), and 3px of padding plus a row's 3px margin make the
+    // same 6px at the top and bottom edge: one gap all round the children.
     const islandOpen = isExpanded && (children.length > 0 || hasKanban);
 
     return (
       <div
         key={item.id}
         {...{ [ROW_EXIT_ATTR]: projectPaneId }}
-        className={islandOpen ? `${sectionIsland(true)} [&_[class*='mx-1.5']]:mx-0` : undefined}
+        className={islandOpen ? `${sectionIsland(true)} flex flex-col py-[3px]` : undefined}
         data-project-island={islandOpen ? '' : undefined}
       >
         {/* Project header: not a treeitem, so it says it is a row that
@@ -1588,7 +1589,11 @@ export function TopicTree({
                 if (!isExpanded) toggleProject(item.id);
               }
             }}
-            className={`flex items-center ${ROW_GAP} h-full flex-1 min-w-0 text-left ${TAB_LABEL} transition-colors ${
+            // Hugs its title (no `flex-1`), so the accordion arrow follows the
+            // name instead of landing under the row actions that pass over the
+            // trailing rail on hover. The filler after the arrow keeps the rest
+            // of the row clickable as the name.
+            className={`flex items-center ${ROW_GAP} h-full min-w-0 text-left ${TAB_LABEL} transition-colors ${
               // Il colore di base lo porta `TAB_LABEL` (pieno). Resta una sola
               // deroga: il testo su un fill di attenzione.
               //
@@ -1632,21 +1637,25 @@ export function TopicTree({
                 same name column as one with an icon was that space. See
                 `ProjectGlyphSlot` and `rowLeadGlyph.ts`. */}
             <ProjectGlyphSlot path={pp} />
-            <span className="truncate flex-1" data-row-name="project">{item.name}</span>
+            <span className="truncate" data-row-name="project">{item.name}</span>
           </button>
           <button
             onClick={(e) => { e.stopPropagation(); toggleProject(item.id); }}
-            // To the right of the title, as in the project sidebar's panels. The SHARED accordion slot (ROW_CHEVRON_SLOT): box = glyph, so the
-            // chevron ink starts at the row inset and lands in the same column
-            // as every other accordion in the sidebar. It used to be a 20px box
-            // around a 14px glyph, which pushed this chevron 3px right of the
-            // others and put dead space before it.
-            className={`${ROW_CHEVRON_SLOT} tap-expand-y h-full text-app-text-secondary hover:text-app-text transition-colors`}
+            // To the right of the title, as in the project sidebar's panels.
+            // Under a finger the box is 44 wide (the glyph stays 14): it trails
+            // the title, so the extra width takes nothing from a neighbour.
+            className={`${ROW_CHEVRON_SLOT_BARE} pointer-coarse:w-11 tap-expand-y h-full text-app-text-secondary hover:text-app-text transition-colors`}
+            data-testid={`project-chevron-${item.name}`}
             aria-label={isExpanded ? `Collapse ${item.name}` : `Expand ${item.name}`}
             aria-expanded={isExpanded}
           >
             <ChevronRight size={ROW_CHEVRON} className={`transition-transform duration-fast ${isExpanded ? 'rotate-90' : ''}`} />
           </button>
+          <span
+            aria-hidden
+            className="flex-1 self-stretch min-w-0"
+            onClick={(e) => e.currentTarget.parentElement?.querySelector<HTMLElement>('[data-testid^="project-toggle-"]')?.click()}
+          />
           {/* Window-position mini-map: where THIS project's window sits in the
               tiled top-level split (PanelGrid publishes it keyed by project
               path). Only present when more than one window is open — a single
@@ -1763,7 +1772,7 @@ export function TopicTree({
             data-testid={`project-kanban-${item.name}`}
             data-sidebar-flip=""
             onClick={() => onAddProjectPane(pp, 'kanban')}
-            className={`flex w-full items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} text-left ${TAB_LABEL} ${sidebarRowCard({})}`}
+            className={`flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} text-left ${TAB_LABEL} ${sidebarRowCard({})}`}
             style={{ paddingLeft: SIDEBAR_INDENT_STEP + 8 }}
           >
             <Kanban size={14} className="flex-shrink-0 text-app-text-secondary" aria-hidden />
