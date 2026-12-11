@@ -9,7 +9,7 @@ export type OverlapConfig = {
   /** Label for weak overlaps only (same area, different files): never together with `label`. */
   weakLabel: string;
   statusContext: string;
-  texts: Record<"none" | "header" | "weakHeader" | "blocking" | "areas" | "weak" | "statusOk" | "statusClash", string>;
+  texts: Record<"none" | "header" | "weakHeader" | "strongTag" | "weakTag" | "blocking" | "areas" | "weak" | "statusOk" | "statusClash", string>;
   noise: RegExp[];
   areas: { match: RegExp; area: string }[];
   /** Files where every PR adds its own row (lists, workflow jobs): they overlap only where the edits touch. */
@@ -216,12 +216,13 @@ export function renderComment(overlaps: Overlap[], cfg: OverlapConfig): string {
   const header = overlaps.some(isStrong) ? cfg.texts.header : cfg.texts.weakHeader;
   const lines = [COMMENT_MARKER, fill(header, { n: overlaps.length }), ""];
   const list = (xs: string[]) => xs.slice(0, 8).map((a) => `\`${a}\``).join(", ") + (xs.length > 8 ? ` +${xs.length - 8}` : "");
-  for (const o of overlaps) {
+  // Strong first, each line tagged, so the two kinds never read as one list.
+  for (const o of [...overlaps].sort((a, b) => Number(isStrong(b)) - Number(isStrong(a)))) {
     const parts: string[] = [];
     if (o.reqIds.length) parts.push(fill(cfg.texts.blocking, { ids: o.reqIds.join(", ") }));
     if (o.areas.length) parts.push(fill(cfg.texts.areas, { areas: list(o.areas) }));
     if (o.weakAreas.length) parts.push(fill(cfg.texts.weak, { areas: list(o.weakAreas) }));
-    lines.push(`- #${o.number} ${o.title}: ${parts.join(" · ")}`);
+    lines.push(`- **${isStrong(o) ? cfg.texts.strongTag : cfg.texts.weakTag}** #${o.number} ${o.title}: ${parts.join(" · ")}`);
   }
   return lines.join("\n");
 }
