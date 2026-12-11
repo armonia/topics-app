@@ -2,7 +2,7 @@
  * @covers WIRE-03
  */
 import { describe, expect, test } from "bun:test";
-import { shouldCompressFrame, MIN_COMPRESS_BYTES } from "./ws-compression";
+import { shouldCompressFrame, MIN_COMPRESS_BYTES, inflatesFragmentsBadly, socketMayCompress } from "./ws-compression";
 
 /** The frame that pays for the whole thing: 86.2 KB of `ui-state:init`. */
 const base = {
@@ -57,5 +57,28 @@ describe("shouldCompressFrame", () => {
 
   test("the threshold is the one shared with the HTTP side, one MTU", () => {
     expect(MIN_COMPRESS_BYTES).toBe(1400);
+  });
+});
+
+describe("WebKit peers get raw frames (bugs.webkit.org 327086)", () => {
+  const IOS_HOME_SCREEN_APP = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148";
+  const IOS_CHROME = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0 Mobile/15E148 Safari/604.1";
+  const MAC_SAFARI = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15";
+  const MAC_CHROME = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+  const FIREFOX = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0";
+
+  test("every iOS browser and desktop Safari are WebKit", () => {
+    for (const ua of [IOS_HOME_SCREEN_APP, IOS_CHROME, MAC_SAFARI]) expect(inflatesFragmentsBadly(ua)).toBe(true);
+  });
+
+  test("Chromium, Gecko and a missing header keep compression", () => {
+    for (const ua of [MAC_CHROME, FIREFOX, null, ""]) expect(inflatesFragmentsBadly(ua)).toBe(false);
+  });
+
+  test("a remote WebKit socket sends raw, a remote Chromium one compresses, loopback never does", () => {
+    expect(socketMayCompress({ remote: true, webkitDeflate: true })).toBe(false);
+    expect(socketMayCompress({ remote: true, webkitDeflate: false })).toBe(true);
+    expect(socketMayCompress({ remote: false, webkitDeflate: false })).toBe(false);
+    expect(socketMayCompress({})).toBe(false);
   });
 });

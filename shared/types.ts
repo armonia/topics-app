@@ -1415,6 +1415,9 @@ export interface Topic {
 }
 
 /** First-class Project entity (Phase A · migration 016). */
+/** `github`: the board pushes the branch and opens the PR. `publish-script`: the project's own script publishes from local main. `none`: nothing to publish. */
+export type PublishMode = 'github' | 'publish-script' | 'none';
+
 export interface Project {
   id: string;
   name: string;
@@ -1435,6 +1438,8 @@ export interface Project {
   parentId?: string | null;
   /** On a child: `accorpa` shares the parent's board and sidebar entry, `separa` keeps its own. */
   mergeMode?: 'accorpa' | 'separa';
+  /** How the delivered branch is published; absent = `github`. */
+  publishMode?: PublishMode;
   createdAt: string;
   updatedAt: string;
 }
@@ -1521,6 +1526,8 @@ export interface TopicsData {
    * parte della risposta, non del blob persistito.
    */
   workspaceProjects?: string[];
+  /** Linked worktree path -> its registered project (main checkout), for the topics' projectPaths. */
+  worktreeRoots?: Record<string, string>;
 }
 
 /** Per-topic unread state, as the `unread` table holds it (and `GET /api/unread` returns it). */

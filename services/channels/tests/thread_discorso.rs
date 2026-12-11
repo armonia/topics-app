@@ -468,3 +468,28 @@ fn closing_a_duplicate_moves_its_jobs_and_stops_the_twin_ones() {
     assert_eq!(row("a"), ("kept".into(), "running".into()));
     assert_eq!(row("b"), ("kept".into(), "cancelled".into()));
 }
+
+/// A job started before its turn had a thread follows the thread the turn gets later (card 6cf9a7e9).
+#[tokio::test]
+async fn a_job_started_before_the_turn_had_a_thread_follows_the_thread_the_turn_gets_later() {
+    let (db, _d, ob, _now) = setup_at(1_000_000);
+    let t = turn(&db, "200", "group", None);
+    db.lock()
+        .unwrap()
+        .execute(
+            "INSERT INTO bg_jobs (turn_id, key, channel, chat, thread, chat_type, kind, ref, label, meta, started) VALUES (?1, 'k', 'discord', '200', NULL, 'group', 'command', 'p', 'build', '{}', 0)",
+            [t],
+        )
+        .unwrap();
+    ob.enqueue(msg("200", None, "Avvio la build notturna", &format!("manda:{t}")));
+    ob.tick().await;
+    let (turn_thread, job_thread): (Option<String>, Option<String>) = {
+        let c = db.lock().unwrap();
+        (
+            c.query_row("SELECT thread FROM turns WHERE id = ?1", [t], |r| r.get(0)).unwrap(),
+            c.query_row("SELECT thread FROM bg_jobs WHERE turn_id = ?1", [t], |r| r.get(0)).unwrap(),
+        )
+    };
+    assert!(turn_thread.is_some());
+    assert_eq!(job_thread, turn_thread, "the outcome of the job goes where the work already is");
+}
