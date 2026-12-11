@@ -1818,6 +1818,12 @@
   "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
  },
  {
+  "view": "settings-calendar",
+  "line": "input[https://calendar.google.com/calendar/ical/.../basic.ics] shows no focus ring",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
   "view": "settings-nodes",
   "line": "button[Toggle sidebar] sits in the safe area (60..104)",
   "count": 1,
@@ -1832,6 +1838,12 @@
  {
   "view": "settings-plan",
   "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-plan",
+  "line": "input[Gettone di licenza] shows no focus ring",
   "count": 1,
   "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
  },
