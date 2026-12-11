@@ -450,7 +450,7 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
   # does not answer healthz on its own commit within the boot window goes back to the
   # previous one (scripts/release-boot-check.sh: one check per release, logged).
   if [ -n "$RUN_RELEASE" ] && [ -f "$CODE_DIR/scripts/release-boot-check.sh" ]; then
-    (exec 9>&-; SERVER_PIDFILE="$SERVER_PIDFILE" /bin/bash "$CODE_DIR/scripts/release-boot-check.sh" "$(basename "$RUN_RELEASE")") &
+    (exec 9>&-; SERVER_PIDFILE="$SERVER_PIDFILE" TOPICS_STATE_ROOT="$APP_DIR" /bin/bash "$CODE_DIR/scripts/release-boot-check.sh" "$(basename "$RUN_RELEASE")") &
   fi
   wait "$SERVER_PID"; code=$?
   # Re-check in case the SIGTERM raced in after `wait` returned but before the
