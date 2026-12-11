@@ -529,7 +529,14 @@ export interface GithubPort {
    * `merge task <id>: <title>` convention several callers parse off main
    * (task-diff-range.ts, landing-audit.ts) instead of GitHub's own default.
    */
-  enableAutoMerge(cwd: string, repo: string, pr: number, subject: string): Promise<Got<"enabled">>;
+  enableAutoMerge(cwd: string, repo: string, pr: number, subject: string, opts?: { queue?: boolean }): Promise<Got<"enabled">>;
+  /**
+   * Whether `main` of the repo sits behind GitHub's merge queue (cached, merge-queue.ts).
+   * Optional so the fakes of older tests keep compiling: absent means "no queue".
+   */
+  mergeQueue?(cwd: string, repo: string): Promise<boolean>;
+  /** The queue's view of one pull request: open, closed or merged, and whether it is armed (auto-merge on) or already in the queue. */
+  queueState?(cwd: string, repo: string, pr: number): Promise<Got<QueuedPullRequest>>;
   /** Turns GitHub's auto-merge back off, so a land that gave up is not merged later behind its back. */
   disableAutoMerge(cwd: string, repo: string, pr: number): Promise<Got<"disabled">>;
   /** What the pull request looks like right now: still a draft, merged, and the merge commit GitHub produced. */
@@ -555,6 +562,7 @@ export type PullRequestState = {
   /** Every concluded check passed and at least one did: no checks at all is not green (#2579). Skipped/neutral jobs do not count. */
   checksGreen?: boolean;
 };
+export type QueuedPullRequest = { state: "OPEN" | "CLOSED" | "MERGED"; mergeCommit: string | null; headRefOid: string | null; armed: boolean };
 export type OpenPullRequest = PullRequestRef & { headRefName: string; title: string };
 
 type Spawned = { code: number; out: string; err: string };
@@ -686,8 +694,25 @@ export function githubPort(): GithubPort {
     closePullRequest: (cwd, repo, pr, comment) => call(
       ["gh", "pr", "close", String(pr), "--repo", repo, "--comment", comment], cwd, () => "closed" as const),
     markReady: (cwd, repo, pr) => call(["gh", "pr", "ready", String(pr), "--repo", repo], cwd, () => "ready" as const),
-    enableAutoMerge: (cwd, repo, pr, subject) => call(
-      ["gh", "pr", "merge", String(pr), "--repo", repo, "--merge", "--auto", "--subject", subject, "--body", ""], cwd, () => "enabled" as const),
+    // Behind a merge queue the method and the message are the queue's (a squash per the ruleset): passing
+    // --merge or --subject would contradict it, so `--auto` alone puts the pull request in line.
+    enableAutoMerge: (cwd, repo, pr, subject, opts) => call(
+      opts?.queue
+        ? ["gh", "pr", "merge", String(pr), "--repo", repo, "--auto"]
+        : ["gh", "pr", "merge", String(pr), "--repo", repo, "--merge", "--auto", "--subject", subject, "--body", ""],
+      cwd, () => "enabled" as const),
+    mergeQueue: async (cwd, repo) => (await import("./merge-queue")).mergeQueueOn(cwd, repo),
+    queueState: (cwd, repo, pr) => {
+      const [owner, name] = repo.split("/");
+      return call(["gh", "api", "graphql",
+        "-f", "query=query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){state headRefOid mergeCommit{oid} autoMergeRequest{enabledAt} mergeQueueEntry{state}}}}",
+        "-f", `o=${owner}`, "-f", `n=${name}`, "-F", `p=${pr}`], cwd, (o) => {
+        const p = (JSON.parse(o) as { data?: { repository?: { pullRequest?: { state: string; headRefOid?: string; mergeCommit?: { oid: string } | null; autoMergeRequest?: unknown; mergeQueueEntry?: unknown } | null } } }).data?.repository?.pullRequest;
+        if (!p) throw new Error("no pull request in the answer");
+        const state = p.state === "MERGED" || p.state === "CLOSED" ? p.state : "OPEN";
+        return { state, mergeCommit: p.mergeCommit?.oid ?? null, headRefOid: p.headRefOid ?? null, armed: Boolean(p.autoMergeRequest || p.mergeQueueEntry) };
+      });
+    },
     disableAutoMerge: (cwd, repo, pr) => call(
       ["gh", "pr", "merge", String(pr), "--repo", repo, "--disable-auto"], cwd, () => "disabled" as const),
     pullRequestState: (cwd, repo, pr) => call(

@@ -729,3 +729,32 @@ inclusa, NON SHALL essere rilanciata.
 #### Scenario: le esenzioni restano esenti
 - **GIVEN** una card `superseded`, una card `main-ci-red:`, una board in modo `before`, o una board senza righe CI
 - **THEN** NON SHALL applicarsi questa trattenuta
+
+### Requirement: LAND-23 — Con la merge queue il land passa da PR e coda
+
+Quando `main` del repo di origin è dietro la merge queue di GitHub (GraphQL
+`mergeQueue(branch:"main")` non nullo, risposta tenuta in cache qualche minuto),
+il land NON SHALL spingere `main` né fondere in locale: SHALL pubblicare il
+commit da landare sul ramo della card, aprire o riusare la sua PR verso main e
+metterla in coda con `gh pr merge --auto` senza metodo né messaggio. La card
+SHALL restare in consegna finché la PR è MERGED, poi SHALL seguire il percorso
+di sempre (main locale in fast-forward sul commit della coda, Done, rilascio).
+Una PR uscita dalla coda senza unione o chiusa SHALL tornare sulla card come un
+land fallito. La spazzata dei main non pubblicati NON SHALL tentare il push e
+NON SHALL segnalare un main locale indietro rispetto a origin. Senza coda il
+comportamento SHALL restare quello di LAND-14 e LAND-21.
+
+#### Scenario: coda attiva, il land mette in coda
+- **GIVEN** un repo con la merge queue su main e una card pronta al land
+- **WHEN** il land parte
+- **THEN** SHALL mettere in coda la PR senza `--merge` e la card SHALL restare in attesa, senza push di main
+
+#### Scenario: coda attiva, PR scartata o chiusa
+- **GIVEN** una PR messa in coda dal land
+- **WHEN** la coda la scarta per un gruppo rosso o qualcuno la chiude
+- **THEN** il land SHALL risultare fallito col motivo, senza ricadere sul merge locale
+
+#### Scenario: coda attiva, main locale indietro
+- **GIVEN** la merge queue su main e main locale indietro rispetto a origin
+- **WHEN** passa la spazzata dei main non pubblicati
+- **THEN** NON SHALL esserci push né segnalazione di guasto
