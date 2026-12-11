@@ -8,7 +8,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { landViaPullRequest, resetEnqueued } from "./land-via-pull-request";
+import { landViaPullRequest } from "./land-via-pull-request";
 import { githubPort, type GithubPort, type QueuedPullRequest } from "./ci-evidence";
 import { mergeQueueOn, resetMergeQueueCache } from "./merge-queue";
 import { pushMainToOrigin, sweepUnpushedMains } from "./main-on-origin";
@@ -19,17 +19,20 @@ const input = { cwd: "/tmp/wt", branch: "topics/card", mergeMessage: "merge task
 
 type Calls = Array<[string, ...unknown[]]>;
 
-function queuePort(calls: Calls, over: Partial<GithubPort> = {}, queued: () => QueuedPullRequest = () => ({ state: "OPEN", mergeCommit: null, headRefOid: H, armed: false })): GithubPort {
+const OPEN: QueuedPullRequest = { number: 7, state: "OPEN", mergeCommit: null, headRefOid: H, armed: false, dequeued: false };
+
+function queuePort(calls: Calls, over: Partial<GithubPort> = {}, queued: () => QueuedPullRequest | null = () => OPEN): GithubPort {
   const no = async () => { throw new Error("not used"); };
   return {
-    ownCommits: no, branch: no, inReflog: no, contains: no, closePullRequest: no, deleteRemoteBranch: no,
+    ownCommits: no, branch: no, inReflog: no, closePullRequest: no, deleteRemoteBranch: no,
     runs: no, jobs: no, mergeState: no, rerun: no, openPullRequests: no, branchRuns: no, cancelRun: no,
+    contains: async () => ({ ok: true, value: false }),
     repo: async () => ({ ok: true, value: "o/r" }),
-    mergeQueue: async () => true,
+    mergeQueue: async () => "on",
     queueState: async () => ({ ok: true, value: queued() }),
     remoteHead: async () => ({ ok: true, value: null }),
     push: async (_c, sha, branch, lease) => { calls.push(["push", sha, branch, lease]); return { ok: true, value: "pushed" }; },
-    openPullRequest: async () => ({ ok: true, value: { number: 7, url: "u", headRefOid: H, baseRefOid: "b".repeat(40) } }),
+    openPullRequest: async () => { throw new Error("the queue path reads queueState, not the open list"); },
     draftPullRequest: async () => { calls.push(["draft"]); return { ok: true, value: { number: 8, url: "u8" } }; },
     markReady: async () => { calls.push(["ready"]); return { ok: true, value: "ready" }; },
     enableAutoMerge: async (_c, _r, pr, _s, opts) => { calls.push(["auto", pr, opts]); return { ok: true, value: "enabled" }; },
@@ -40,8 +43,9 @@ function queuePort(calls: Calls, over: Partial<GithubPort> = {}, queued: () => Q
 }
 
 const ffNever = async () => { throw new Error("main must not move while queued"); };
+const M = "m".repeat(40);
 
-afterEach(() => { resetEnqueued(); resetMergeQueueCache(); });
+afterEach(() => { resetMergeQueueCache(); });
 
 describe("land con la merge queue", () => {
   test("coda attiva: la PR va in coda senza metodo, niente attesa, niente fallback locale", async () => {
@@ -54,69 +58,119 @@ describe("land con la merge queue", () => {
 
   test("coda attiva, testa diversa: pubblica il commit sul ramo (con lease) e mette in coda", async () => {
     const calls: Calls = [];
-    const port = queuePort(calls, { openPullRequest: async () => ({ ok: true, value: { number: 7, url: "u", headRefOid: "o".repeat(40) } }) });
-    const got = await landViaPullRequest(input, port, { fastForwardMain: ffNever });
+    const got = await landViaPullRequest(input, queuePort(calls, {}, () => ({ ...OPEN, headRefOid: "o".repeat(40) })), { fastForwardMain: ffNever });
     expect(got).toEqual({ status: "queued", pr: 7 });
     expect(calls[0]).toEqual(["push", H, "topics/card", "o".repeat(40)]);
   });
 
   test("coda attiva, nessuna PR: la apre e la mette in coda", async () => {
     const calls: Calls = [];
-    const port = queuePort(calls, { openPullRequest: async () => ({ ok: true, value: null }) });
-    const got = await landViaPullRequest(input, port, { fastForwardMain: ffNever });
+    const got = await landViaPullRequest(input, queuePort(calls, {}, () => null), { fastForwardMain: ffNever });
     expect(got).toEqual({ status: "queued", pr: 8 });
     expect(calls.map((c) => c[0])).toEqual(["push", "draft", "ready", "auto"]);
   });
 
-  test("PR scartata dalla coda (gruppo rosso): il secondo passaggio è un land fallito, non un nuovo accodamento", async () => {
+  test("PR scartata dalla coda (gruppo rosso): land fallito, non un nuovo accodamento", async () => {
     const calls: Calls = [];
-    const port = queuePort(calls);
-    expect((await landViaPullRequest(input, port, { fastForwardMain: ffNever })).status).toBe("queued");
-    const again = await landViaPullRequest(input, port, { fastForwardMain: ffNever });
+    const again = await landViaPullRequest(input, queuePort(calls, {}, () => ({ ...OPEN, dequeued: true })), { fastForwardMain: ffNever });
     expect(again).toEqual({ status: "failed", reason: expect.stringContaining("uscita dalla merge queue"), noLocalMerge: true });
-    expect(calls.filter((c) => c[0] === "auto").length).toBe(1);
+    expect(calls).toEqual([]);
   });
 
   test("PR chiusa mentre era in coda: land fallito", async () => {
     const calls: Calls = [];
-    let open = true;
-    const port = queuePort(calls, {
-      openPullRequest: async () => ({ ok: true, value: open ? { number: 7, url: "u", headRefOid: H } : null }),
-    }, () => ({ state: open ? "OPEN" : "CLOSED", mergeCommit: null, headRefOid: H, armed: false }));
-    await landViaPullRequest(input, port, { fastForwardMain: ffNever });
-    open = false;
-    const got = await landViaPullRequest(input, port, { fastForwardMain: ffNever });
+    const got = await landViaPullRequest(input, queuePort(calls, {}, () => ({ ...OPEN, state: "CLOSED" })), { fastForwardMain: ffNever });
     expect(got).toEqual({ status: "failed", reason: expect.stringContaining("chiusa senza unione"), noLocalMerge: true });
+    expect(calls).toEqual([]);
   });
 
-  test("ancora in coda: resta in attesa; unita dalla coda: main locale in fast-forward sul suo commit", async () => {
+  test("ancora in coda: resta in attesa senza riaccodare", async () => {
     const calls: Calls = [];
-    let phase: "queued" | "merged" = "queued";
-    const port = queuePort(calls, {
-      openPullRequest: async () => ({ ok: true, value: phase === "queued" ? { number: 7, url: "u", headRefOid: H } : null }),
-    }, () => (phase === "queued" ? { state: "OPEN", mergeCommit: null, headRefOid: H, armed: true } : { state: "MERGED", mergeCommit: "m".repeat(40), headRefOid: H, armed: false }));
-    const forwarded: string[] = [];
-    const ff = async (_c: string, commit: string) => { forwarded.push(commit); return { ok: true as const }; };
-    expect(await landViaPullRequest(input, port, { fastForwardMain: ff })).toEqual({ status: "queued", pr: 7 });
-    expect(calls.filter((c) => c[0] === "auto").length).toBe(0); // already armed: not enqueued twice
-    // First pass by this server enqueues; simulate it so the merged PR is recognized once it left the open list.
-    resetEnqueued();
-    const fresh = queuePort(calls, { openPullRequest: async () => ({ ok: true, value: phase === "queued" ? { number: 7, url: "u", headRefOid: H } : null }) },
-      () => (phase === "queued" ? { state: "OPEN", mergeCommit: null, headRefOid: H, armed: false } : { state: "MERGED", mergeCommit: "m".repeat(40), headRefOid: H, armed: false }));
-    await landViaPullRequest(input, fresh, { fastForwardMain: ff });
-    phase = "merged";
-    expect(await landViaPullRequest(input, fresh, { fastForwardMain: ff })).toEqual({ status: "merged", commit: "m".repeat(40) });
-    expect(forwarded).toEqual(["m".repeat(40)]);
+    expect(await landViaPullRequest(input, queuePort(calls, {}, () => ({ ...OPEN, armed: true })), { fastForwardMain: ffNever })).toEqual({ status: "queued", pr: 7 });
+    expect(calls).toEqual([]);
   });
 
   test("coda spenta: percorso di oggi, unione automatica col metodo merge", async () => {
     const calls: Calls = [];
     const port = queuePort(calls, {
-      mergeQueue: async () => false,
+      mergeQueue: async () => "off",
+      openPullRequest: async () => ({ ok: true, value: { number: 7, url: "u", headRefOid: H, baseRefOid: "b".repeat(40) } }),
       pullRequestState: async () => ({ ok: true, value: { isDraft: false, merged: false, mergeCommit: null, checksGreen: true } }),
     });
     const got = await landViaPullRequest(input, port, { mainIsBehindOrigin: async () => ({ ok: true, behind: false, originMain: "x" }) });
     expect(got).toEqual({ status: "main-ahead" });
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("stato della coda sconosciuto (GitHub non risponde)", () => {
+  test("(a) nessun valore noto: niente merge locale, niente push, card in attesa col motivo", async () => {
+    resetMergeQueueCache();
+    const calls: Calls = [];
+    const port = queuePort(calls, { mergeQueue: (cwd, repo) => mergeQueueOn(cwd, repo, async () => null) });
+    const got = await landViaPullRequest(input, port, { fastForwardMain: ffNever, mainIsBehindOrigin: async () => { throw new Error("old path taken"); } });
+    // Mutation (error = off): the old path runs and mainIsBehindOrigin throws.
+    expect(got).toEqual({ status: "queue-unknown", reason: expect.stringContaining("sconosciuto") });
+    expect(calls).toEqual([]);
+  });
+
+  test("(b) errore dopo un «on», anche oltre la cache: si va in coda", async () => {
+    let t = 0; let answer: boolean | null = true;
+    const calls: Calls = [];
+    const port = queuePort(calls, { mergeQueue: (cwd, repo) => mergeQueueOn(cwd, repo, async () => answer, () => t) });
+    expect((await landViaPullRequest(input, port, { fastForwardMain: ffNever })).status).toBe("queued");
+    answer = null; t += 60 * 60_000; calls.length = 0;
+    const got = await landViaPullRequest(input, port, { fastForwardMain: ffNever, mainIsBehindOrigin: async () => { throw new Error("old path taken"); } });
+    expect(got).toEqual({ status: "queued", pr: 7 });
+    expect(calls.map((c) => c[0])).toEqual(["ready", "auto"]);
+  });
+
+  test("sweep: con stato sconosciuto nessun push di main", async () => {
+    const r = await pushMainToOrigin("/tmp/none", async (_c, args) => {
+      if (args[0] === "push") throw new Error("pushed");
+      return { code: args[0] === "remote" || args[0] === "fetch" ? 0 : 1, stdout: "1\n", stderr: "" };
+    }, "main", async () => "unknown");
+    expect(r).toEqual({ ok: false, reason: expect.stringContaining("sconosciuto") });
+  });
+});
+
+describe("riavvio del server: lo stato si legge da GitHub", () => {
+  test("(c) PR già MERGED: card unita, nessuna PR nuova, nessun push", async () => {
+    const calls: Calls = [];
+    const forwarded: string[] = [];
+    const ff = async (_c: string, commit: string) => { forwarded.push(commit); return { ok: true as const }; };
+    const got = await landViaPullRequest(input, queuePort(calls, {}, () => ({ ...OPEN, state: "MERGED", mergeCommit: M })), { fastForwardMain: ff });
+    // Mutation (no GitHub read, open list only): the branch is pushed again and a new draft opened.
+    expect(got).toEqual({ status: "merged", commit: M });
+    expect(forwarded).toEqual([M]);
+    expect(calls).toEqual([]);
+  });
+
+  test("(c2) PR MERGED con testa diversa che contiene il commit: unita, nessuna PR nuova", async () => {
+    const calls: Calls = [];
+    const port = queuePort(calls, { contains: async () => ({ ok: true, value: true }) }, () => ({ ...OPEN, state: "MERGED", mergeCommit: M, headRefOid: "z".repeat(40) }));
+    expect(await landViaPullRequest(input, port, { fastForwardMain: async () => ({ ok: true }) })).toEqual({ status: "merged", commit: M });
+    expect(calls).toEqual([]);
+  });
+
+  test("(d) PR OPEN uscita dalla coda: land fallito", async () => {
+    const calls: Calls = [];
+    const got = await landViaPullRequest(input, queuePort(calls, {}, () => ({ ...OPEN, dequeued: true })), { fastForwardMain: ffNever });
+    expect(got.status).toBe("failed");
+    expect(calls).toEqual([]);
+  });
+
+  test("(e) PR ancora in coda: attesa", async () => {
+    const calls: Calls = [];
+    const got = await landViaPullRequest(input, queuePort(calls, {}, () => ({ ...OPEN, armed: true, dequeued: true })), { fastForwardMain: ffNever });
+    expect(got).toEqual({ status: "queued", pr: 7 });
+    expect(calls).toEqual([]);
+  });
+
+  test("GitHub non risponde sulla PR: attesa, nessun push né PR nuova", async () => {
+    const calls: Calls = [];
+    const port = queuePort(calls, { queueState: async () => ({ ok: false, error: "HTTP 502" }) });
+    expect((await landViaPullRequest(input, port, { fastForwardMain: ffNever })).status).toBe("queue-unknown");
     expect(calls).toEqual([]);
   });
 });
@@ -152,17 +206,19 @@ describe("gh pr merge reale: con la coda niente --merge", () => {
 });
 
 describe("cache della domanda sulla coda", () => {
-  test("una risposta vale qualche minuto; una risposta illeggibile non si tiene", async () => {
+  test("una risposta vale qualche minuto; un errore non è mai «off»", async () => {
     let t = 0; let asked = 0; let answer: boolean | null = null;
     const q = async () => { asked++; return answer; };
-    expect(await mergeQueueOn("/", "o/r", q, () => t)).toBe(false);
+    expect(await mergeQueueOn("/", "o/r", q, () => t)).toBe("unknown");
     answer = true;
-    expect(await mergeQueueOn("/", "o/r", q, () => t)).toBe(true);
+    expect(await mergeQueueOn("/", "o/r", q, () => t)).toBe("on");
     answer = false; t += 60_000;
-    expect(await mergeQueueOn("/", "o/r", q, () => t)).toBe(true);
+    expect(await mergeQueueOn("/", "o/r", q, () => t)).toBe("on");
     t += 5 * 60_000;
-    expect(await mergeQueueOn("/", "o/r", q, () => t)).toBe(false);
-    expect(asked).toBe(3);
+    expect(await mergeQueueOn("/", "o/r", q, () => t)).toBe("off");
+    answer = null; t += 60 * 60_000;
+    expect(await mergeQueueOn("/", "o/r", q, () => t)).toBe("off");
+    expect(asked).toBe(4);
   });
 });
 
@@ -184,7 +240,7 @@ describe("main su origin con la coda", () => {
     writeFileSync(join(work, "a"), "1"); git(work, "add", "a"); git(work, "commit", "-qm", "one"); git(work, "push", "-q", "origin", "main");
     return { root, origin, work, other };
   }
-  const on = async () => true;
+  const on = async () => "on" as const;
 
   test("main locale indietro: nessun push, nessun guasto (anche dalla spazzata)", async () => {
     const { root, origin, work, other } = setup();

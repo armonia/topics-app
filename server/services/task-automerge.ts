@@ -1896,6 +1896,10 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
               // Merge queue on main: GitHub merges it after the queue's own CI; the next land finds it merged and fast-forwards.
               return { ok: false, reason: `PR #${viaPr.pr} in merge queue: la card atterra quando GitHub la unisce`, waiting: true };
             }
+            if (viaPr.status === "queue-unknown") {
+              // Not knowing whether main has a queue is never "no queue": no local merge, no push, retry later.
+              return { ok: false, reason: viaPr.reason, waiting: true };
+            }
             if (viaPr.status === "failed") {
               log(`[automerge] land-via-pull-request failed for ${taskId}: ${viaPr.reason}`);
               // Behind a merge queue a local merge could never reach origin: the failure goes back to the card.
