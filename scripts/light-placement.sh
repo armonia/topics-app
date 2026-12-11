@@ -33,12 +33,40 @@
 # that runner is idle most of the time (one ~1.4 min job per run) so a release's
 # light jobs skip both queues. PR_NUMBER comes from the workflow.
 #
+# Overflow to the node (10/12/2026, 10:16): 62 hosted jobs of this repo queued on the full
+# 20-job cap, the light pool had 6 queued on 2 runners, and node-0/node-1 sat online and IDLE
+# for 30+ minutes. The comparison above only knows two queues, so it sent everything to the
+# hosted one. Now, when the answer would be GitHub and its queue is not empty (the cap is
+# full: hosted jobs queue only then), a job goes to OVERFLOW_POOL if it has more idle online
+# runners than jobs already queued on it. OVERFLOW_POOL (`permanent-overflow`) is carried only
+# by the governed shard runners 1..N (deploy/permanent-node/ci-runners.sh), never by node-0:
+# node-0 is exempt from the governor (CI_EXEMPT), outside its MAX_JOBS cap, and prepares every
+# run of main, so a light job there would sit in front of a prep job and escape #2896's client
+# priority. A booked e2e runner drops the label (hold_release in scripts/ci-permanent-reserve.sh),
+# so it never takes these jobs.
+#
+# Paused counts as free (11/12/2026, 02:40): the governor pauses every idle Listener it does
+# not need awake, and a paused Listener is OFFLINE in this list. Counting only online idle
+# runners was a deadlock: at 01:26 nodes 1, 2 and 4 carried permanent-overflow, paused and not
+# busy, with the governor at 2-3 jobs of 5, while the hosted queue was full (197 jobs queued,
+# 164 hosted, by 02:40). The governor wakes a paused runner
+# only for a job queued on ITS labels (QueueWatch) and this script never queued one there. So
+# a governed runner that is not busy is a place whatever its status. The pool check above
+# (a light runner online) proves the node and its governor are up; the governor still decides
+# when the job starts, clients first (#2896: a client job queued first gets the next place).
+# A runner that is offline because it is really dead also counts. The damage is bounded: the
+# label is shared, so any live runner 1..N takes the job, and only if ALL of them are dead while
+# the light runners on the same machine are alive would a job wait.
+# No extra REST call: the runner list is read once and the third count comes from the jobs
+# already read.
+#
 # Needs GH_TOKEN and GITHUB_REPOSITORY. LIGHT_POOL overrides the pool label (tests only).
 set -uo pipefail
 
 POOL=${LIGHT_POOL:-permanent-light}
 RELEASE_POOL=${RELEASE_POOL:-permanent-release}
 RELEASE_LABEL=${RELEASE_LABEL:-rilascio}
+OVERFLOW_POOL=${OVERFLOW_POOL:-permanent-overflow}
 HOSTED_SLOTS=${HOSTED_SLOTS:-20}
 MAX_RUNS=${MAX_RUNS:-40}
 
@@ -48,9 +76,16 @@ gh_api() {  # <method> <path>: the GitHub REST API, overridden by the test
     "https://api.github.com/repos/$GITHUB_REPOSITORY$p"
 }
 
-online_with() {  # <label>: online runners carrying it
-  gh_api GET "/actions/runners?per_page=100" 2>/dev/null | jq --arg l "$1" '
-    [.runners[] | select(.status == "online" and any(.labels[]; .name == $l))] | length' 2>/dev/null
+RUNNERS=  # the runner list, read ONCE by main in the main shell: a cache filled inside $(...) would die with the subshell
+runners_json() { printf '%s' "$RUNNERS"; }
+
+not_busy_with() {  # <label>: registered runners carrying it with no job, online or paused (offline)
+  runners_json | jq --arg l "$1" '[.runners[] | select(any(.labels[]; .name == $l) and (.busy | not))] | length' 2>/dev/null
+}
+
+online_with() {  # <label> [idle]: online runners carrying it (only the free ones with "idle")
+  runners_json | jq --arg l "$1" --arg idle "${2:-}" '
+    [.runners[] | select(.status == "online" and any(.labels[]; .name == $l) and ($idle == "" or (.busy | not)))] | length' 2>/dev/null
 }
 
 is_release() {  # true when PR_NUMBER carries RELEASE_LABEL
@@ -58,7 +93,7 @@ is_release() {  # true when PR_NUMBER carries RELEASE_LABEL
   gh_api GET "/issues/$PR_NUMBER/labels" 2>/dev/null | jq -e --arg l "$RELEASE_LABEL" 'any(.[]?; .name == $l)' >/dev/null 2>&1
 }
 
-queued_counts() {  # prints "<queued on POOL> <queued hosted>" over the active runs of the repo
+queued_counts() {  # prints "<queued on POOL> <queued hosted> <queued on OVERFLOW_POOL>" over the active runs of the repo
   local ids id
   ids=$( { gh_api GET "/actions/runs?status=queued&per_page=$MAX_RUNS"; gh_api GET "/actions/runs?status=in_progress&per_page=$MAX_RUNS"; } 2>/dev/null |
     jq -r '.workflow_runs[]?.id' 2>/dev/null | sort -u | head -n "$MAX_RUNS")
@@ -68,21 +103,36 @@ queued_counts() {  # prints "<queued on POOL> <queued hosted>" over the active r
   export -f gh_api; export GH_TOKEN GITHUB_REPOSITORY d
   printf '%s\n' $ids | xargs -P 10 -I{} bash -c 'gh_api GET "/actions/runs/{}/jobs?per_page=100" > "$d/{}.json" 2>/dev/null || rm -f "$d/{}.json"'
   cat "$d"/*.json 2>/dev/null |
-    jq -s --arg l "$POOL" '[.[].jobs[]? | select(.status == "queued")] |
-      "\([.[] | select(any(.labels[]; . == $l))] | length) \([.[] | select(any(.labels[]; test("^(ubuntu|windows|macos)-")))] | length)"' -r 2>/dev/null
+    jq -s --arg l "$POOL" --arg r "$OVERFLOW_POOL" '[.[].jobs[]? | select(.status == "queued")] |
+      "\([.[] | select(any(.labels[]; . == $l))] | length) \([.[] | select(any(.labels[]; test("^(ubuntu|windows|macos)-")))] | length) \([.[] | select(any(.labels[]; . == $r))] | length)"' -r 2>/dev/null
   rm -rf "$d"
 }
 
 main() {  # the real entrypoint: scripts/light-placement.test.sh sources this file and calls it, gh_api overridden
-  local n ql qh
-  if is_release && [ "$(online_with "$RELEASE_POOL")" -gt 0 ] 2>/dev/null; then echo "$RELEASE_POOL"; return; fi
+  local n ql qh qr
+  RUNNERS=$(gh_api GET "/actions/runners?per_page=100" 2>/dev/null)
+  # A release goes to RELEASE_POOL only with a FREE runner there: a busy or governor-paused one is a queue of unknown
+  # length (10/12 15:45: #2819 gates/unit queued 60+ min on the full node while hosted had room), so it takes the
+  # normal rule below like any PR.
+  if is_release && [ "$(online_with "$RELEASE_POOL" idle)" -gt 0 ] 2>/dev/null; then echo "$RELEASE_POOL"; return; fi
   n=$(online_with "$POOL")
   [[ $n =~ ^[0-9]+$ ]] || n=0
   [ "$n" -gt 0 ] || { echo ""; return; }
-  read -r ql qh <<<"$(queued_counts)"
+  # 10/12: queued_counts costs up to 2 + MAX_RUNS REST calls per CI run on the shared quota of
+  # RUNNER_ADMIN_TOKEN. An idle online light runner means the light queue is empty in practice
+  # (it takes the next job at once), so the comparison would pick the pool anyway: skip it.
+  # Read from the runner list already in RUNNERS, so the list is still read once per decision.
+  [ "$(online_with "$POOL" idle)" -gt 0 ] 2>/dev/null && { echo "$POOL"; return; }
+  read -r ql qh qr <<<"$(queued_counts)"
   [[ $ql =~ ^[0-9]+$ && $qh =~ ^[0-9]+$ ]] || { echo "$POOL"; return; }  # API trouble: the old rule
   # ql/n <= qh/HOSTED_SLOTS, in integers
-  if [ $((ql * HOSTED_SLOTS)) -le $((qh * n)) ]; then echo "$POOL"; else echo ""; fi
+  if [ $((ql * HOSTED_SLOTS)) -le $((qh * n)) ]; then echo "$POOL"; return; fi
+  echo "light=$ql/$n hosted=$qh overflow-queued=${qr:-?}" >&2
+  if [ "$qh" -gt 0 ] && [[ ${qr:-} =~ ^[0-9]+$ ]] && [ "$(not_busy_with "$OVERFLOW_POOL")" -gt "$qr" ] 2>/dev/null; then
+    echo "$OVERFLOW_POOL"
+  else
+    echo ""
+  fi
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then

@@ -109,7 +109,10 @@ test.describe.serial("Terminali vivi", () => {
     try {
       await resetPaneStore(request, [chatId!]);
       await goToApp(page);
-      await page.getByTestId("sidebar-topics-menu").tap();
+      await page.getByTestId("mobile-chrome-profile").tap();
+      const tools = page.getByTestId("profile-home-tools");
+      await expect(tools).toBeVisible();
+      await tools.getByTestId("sidebar-topics-menu").tap();
       // On the phone the Topics items sit one floor down the sheet (A1).
       const floor = page.getByTestId("user-menu-topics-entry");
       if ((await floor.count()) > 0) await floor.tap();

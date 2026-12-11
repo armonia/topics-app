@@ -15,8 +15,53 @@
 # C'e' anche la ragione banale, che vale lo stesso: finche' non lo riavvii, la
 # modifica non ha effetto. Il 20/08 questo processo era vivo da un giorno
 # intero, quindi girava ancora la versione precedente di ogni riga qui sotto.
-APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# pwd -P: topics-host starts this through the ~/Projects/topics-app symlink, and
+# every path compared with what git reports (always resolved) must be resolved too.
+APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+# CODE_DIR: where this supervisor's own scripts come from. APP_DIR stays the checkout, which
+# holds the state (data/, .env, certs) and is the git source.
+#
+# RELEASE MODE (scripts/release.sh): launchd starts this file from the checkout, and the
+# checkout is exactly what agents touch (a branch moved, a half-written script). So the
+# supervisor re-runs itself from the ready release `current` points at, an immutable folder,
+# and every script it and the watcher call comes from there. Checked inline, not through
+# release-run-dir.sh, so not even that file is read from the checkout. The release keeps this
+# exact file alive until the next supervisor start (release.sh prune skips folders a live
+# process runs from).
+if [ -n "${TOPICS_SUPERVISOR_STATE_DIR:-}" ]; then
+  CODE_DIR="$APP_DIR"; APP_DIR="$TOPICS_SUPERVISOR_STATE_DIR"
+else
+  CODE_DIR="$APP_DIR"
+  _link="${TOPICS_RELEASES_DIR:-$HOME/.topics/releases}/current"
+  if [ "${TOPICS_RELEASES:-1}" != 0 ] && [ -L "$_link" ] && _rel=$(cd "$_link" 2>/dev/null && pwd -P) \
+     && [ -f "$_rel/.release-ok" ] && [ -f "$_rel/scripts/start-prod.sh" ]; then
+    echo "[start-prod] supervisore dalla release $(basename "$_rel" | cut -c1-10), stato in $APP_DIR"
+    TOPICS_SUPERVISOR_STATE_DIR="$APP_DIR" exec /bin/bash "$_rel/scripts/start-prod.sh" "$@"
+  fi
+fi
+export TOPICS_SUPERVISOR_STATE_DIR="$APP_DIR"
 cd "$APP_DIR"
+
+# The production checkout stays on main: its post-checkout puts HEAD back and
+# fails any branch move (scripts/git-hooks/live-checkout-post-checkout). Copied
+# at every start so a lost hook comes back; only into the main working tree.
+# It is also marked as production (topics.production), which is what
+# scripts/live-checkout-check.sh asks before judging a checkout.
+if [ "$(git rev-parse --path-format=absolute --git-dir 2>/dev/null)" = "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ]; then
+  if [ "$(git config --bool topics.production 2>/dev/null)" != true ] && ! git config topics.production true; then
+    # A contended config.lock: the launches below judge the checkout anyway
+    # (TOPICS_PRODUCTION_CHECK=1) and the check raises the missing-marker alarm.
+    echo "[start-prod] ATTENZIONE: non riesco a scrivere topics.production, il controllo giudica comunque"
+  fi
+fi
+# This process and the watcher it starts are the production callers: the check
+# judges the checkout even if the marker is gone (live-checkout-check.sh).
+export TOPICS_PRODUCTION_CHECK=1
+if [ "$(git rev-parse --path-format=absolute --git-dir 2>/dev/null)" = "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ] \
+   && ! cmp -s scripts/git-hooks/live-checkout-post-checkout .git/hooks/post-checkout; then
+  cp scripts/git-hooks/live-checkout-post-checkout .git/hooks/post-checkout && chmod +x .git/hooks/post-checkout \
+    && echo "[start-prod] installed the live checkout guard (.git/hooks/post-checkout)"
+fi
 
 # ─── PATH hardening (2026-06-07) ───────────────────────────────────────────
 # launchd hands this job a minimal PATH that does NOT include ~/.bun/bin, so the
@@ -38,7 +83,7 @@ export PATH="$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 # change reaches the server with the reload that brings the code, without
 # restarting this script. A checkout from before pinned-bun.sh existed falls
 # back to the global one.
-pinned_bun() { "$APP_DIR/scripts/pinned-bun.sh" || command -v bun || echo "$HOME/.bun/bin/bun"; }
+pinned_bun() { "$CODE_DIR/scripts/pinned-bun.sh" || command -v bun || echo "$HOME/.bun/bin/bun"; }
 BUN="$(pinned_bun)"
 
 # ─── Descrittori di file (2026-08-19) ──────────────────────────────────────
@@ -77,6 +122,11 @@ echo "[start-prod] descrittori disponibili: $(ulimit -n)"
 # TOPICS_AI_BRIDGE=1 to run the detached AI broker) by dropping `export FOO=bar`
 # lines in ~/.topics-server-env. The file never exists on a downloaded/other
 # install, so released builds stay clean — this line is a harmless no-op there.
+# The base environment is saved first: the relaunch loop below restores it
+# before every re-read, so a variable removed from the file does not outlive its line.
+# shellcheck source=lib/server-env.sh
+source "$CODE_DIR/scripts/lib/server-env.sh"
+server_env_snapshot
 [ -f "$HOME/.topics-server-env" ] && source "$HOME/.topics-server-env"
 
 # Optional: proxy for Claude Code sessions opened OUTSIDE Topics (the Claude
@@ -168,7 +218,7 @@ trap cleanup EXIT INT TERM
 # up during the 2026-06-07 incident. Killing fswatch alone is not enough; we must
 # kill the orphaned loop subshells too. The single-instance lock above means any
 # other start-prod.sh process (PPID 1, not us) is a straggler.
-for _p in $(pgrep -f 'topics-app/scripts/start-prod.sh' 2>/dev/null); do
+for _p in $(pgrep -f '(topics-app|[.]topics/releases/[^/]*)/scripts/start-prod.sh' 2>/dev/null); do
   [ "$_p" = "$$" ] && continue
   [ "$(ps -o ppid= -p "$_p" 2>/dev/null | tr -d ' ')" = "1" ] && kill -9 "$_p" 2>/dev/null
 done
@@ -214,7 +264,12 @@ stop_orphaned_watch_process "$WATCH_PIDFILE" "server-watch.sh"
 # the bundle is missing entirely (fresh checkout).
 if [ ! -f "$APP_DIR/public/index.html" ]; then
   echo "[start-prod] /public is empty — bootstrap client build"
-  (cd client && npx vite build 2>&1 | tail -3)
+  # A node that fits engines.node, not whatever launchd's PATH has first (see build-node.sh).
+  if build_node=$(bash "$CODE_DIR/scripts/build-node.sh" "$APP_DIR"); then
+    (export PATH="$(dirname "$build_node"):$PATH"; cd client && npx vite build 2>&1 | tail -3)
+  else
+    echo "[start-prod] $build_node"
+  fi
 fi
 
 # ─── auto_vacuum=INCREMENTAL, once, with the server stopped (2026-10-01) ────
@@ -225,7 +280,7 @@ fi
 # (already converted, file open in another process, free disk under 2x, a
 # previous failure marker). Its exit code is ignored: the server starts anyway.
 # A watcher reload does not come back through here, only a supervisor start.
-"$BUN" run "$APP_DIR/scripts/enable-incremental-vacuum.ts" \
+"$BUN" run "$CODE_DIR/scripts/enable-incremental-vacuum.ts" \
   || echo "[start-prod] incremental-vacuum conversion failed (exit $?): starting the server anyway"
 
 # ─── Client: STABLE bundle, no reload-on-source-change ─────────────────────
@@ -285,12 +340,15 @@ fi
 # HTTP non e' aperta, quindi non puo' rispondere a `restart-when-idle`.
 BIRTH_GRACE_S=25
 
+# RELEASE MODE (scripts/release.sh): the watcher stays, and skips every event while
+# release-run-dir.sh says the server runs a release (server-watch.sh asks per event), so the
+# switch and the way back need no restart of this supervisor.
 if [ "${TOPICS_SERVER_WATCH:-0}" = "1" ]; then
   # The watcher has a separate supervisor because the server can stay healthy
   # after either server-watch.sh or fswatch exits. The wrapper reports every
   # exit and restarts with bounded backoff while this process remains alive.
   # BUN: the reload gate of server-watch.sh builds the server with its own Bun.
-  BUN="$BUN" /bin/bash "$APP_DIR/scripts/server-watch-supervisor.sh" "$APP_DIR" "$SERVER_PIDFILE" "$$" &
+  BUN="$BUN" TOPICS_SERVER_WATCH_SCRIPT="$CODE_DIR/scripts/server-watch.sh" /bin/bash "$CODE_DIR/scripts/server-watch-supervisor.sh" "$APP_DIR" "$SERVER_PIDFILE" "$$" &
   WATCH_SUPERVISOR_PID=$!
 fi
 
@@ -330,8 +388,8 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
   # quindi il server ricaricato dal watcher continuava a girare con l'ambiente
   # di ore prima e quelle variabili non esistevano per lui. Chi scrive nel file
   # si aspetta che un ricarico basti: gli serviva invece un riavvio di launchd.
-  # Una variabile TOLTA dal file resta comunque in questo ambiente fino al
-  # prossimo avvio dello script: il source aggiunge, non azzera.
+  # Una variabile TOLTA dal file non resta: server_env_restore riporta
+  # l'ambiente a quello salvato prima del primo source.
   # BUN OPTIONS ONLY WHILE THE FILE ASKS FOR THEM (2026-12-04). A
   # `BUN_OPTIONS=--cpu-prof` written there for a profiling session and then
   # removed stayed in this shell (see above) and every relaunch after it ran
@@ -340,6 +398,10 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
   # ~150-500 MB a minute, 28 GB after 2.5 h, swap full. So the server never
   # inherits BUN_OPTIONS: it gets TOPICS_SERVER_BUN_OPTIONS, cleared here before
   # each source, which therefore lives exactly as long as its line in the file.
+  # Restore first, then unset: the snapshot may itself carry
+  # TOPICS_SERVER_BUN_OPTIONS (inherited from launchd), and restoring after
+  # the unset would bring it back.
+  server_env_restore
   unset TOPICS_SERVER_BUN_OPTIONS
   if [ -f "$HOME/.topics-server-env" ]; then
     # shellcheck source=/dev/null
@@ -348,15 +410,53 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
   # The Bun is asked again too, after the file: the checkout this launch runs
   # may pin another version, and a BUN written in the file does not win over it.
   BUN="$(pinned_bun)"
+  # Every launch (boot, crash relaunch, restart-when-idle) runs only code fit
+  # for production (live-checkout-check.sh: main, nothing foreign on it). When
+  # the live checkout fails it, Topics does NOT stay off: it runs the last good
+  # SHA from a detached tree with the live state (live-checkout-fallback.sh),
+  # and the check has raised the alarm. Only if that tree cannot be made does
+  # the live checkout run as is, which is the old behaviour.
+  RUN_DIR="$APP_DIR"
+  RUN_ENV=()
+  RUN_RELEASE=""
+  # Release mode first (scripts/release-run-dir.sh): an immutable folder, built and checked
+  # before `current` moved to it, with the state kept here in APP_DIR. The checkout is then
+  # only the git source, and what is dirty or on another branch in it does not matter.
+  # TOPICS_STATE_ROOT is not a data instance (server/lib/data-dir.ts): sockets and secrets
+  # stay those of the server that ran from the checkout, so the live bridges are re-adopted.
+  if _rel=$("$CODE_DIR/scripts/release-run-dir.sh"); then
+    RUN_DIR="$_rel"
+    RUN_RELEASE="$_rel"
+    RUN_ENV=(TOPICS_STATE_ROOT="$APP_DIR" TOPICS_PUBLIC_DIR="$RUN_DIR/public" TOPICS_LIVE_CHECKOUT="$APP_DIR"
+      TOPICS_ALLOW_WORKTREE_PROD=1 TOPICS_RELEASE_CMD="$RUN_DIR/scripts/release.sh")
+    echo "[start-prod] release $(basename "$RUN_DIR" | cut -c1-10) (state in $APP_DIR)"
+    BUN="$("$RUN_DIR/scripts/pinned-bun.sh" 2>/dev/null || echo "$BUN")"
+  elif ! _why=$("$CODE_DIR/scripts/live-checkout-check.sh" "$APP_DIR"); then
+    if _fb=$("$CODE_DIR/scripts/live-checkout-fallback.sh" "$APP_DIR"); then
+      RUN_DIR="$_fb"
+      echo "[start-prod] $_why: parto da $RUN_DIR ($(git -C "$RUN_DIR" rev-parse --short HEAD))"
+    else
+      echo "[start-prod] $_why, e il ripiego non si costruisce: parto dal checkout com'e'"
+    fi
+  fi
+  # The fallback tree runs with the live state, never a copy of its own.
+  [ "$RUN_DIR" != "$APP_DIR" ] && [ ${#RUN_ENV[@]} = 0 ] && RUN_ENV=(TOPICS_DATA_DIR="$APP_DIR" TOPICS_PUBLIC_DIR="$APP_DIR/public" TOPICS_LIVE_CHECKOUT="$APP_DIR")
   _boot_t="$(date +%s)"
   if [ -n "${TOPICS_SERVER_BUN_OPTIONS:-}" ]; then
     echo "[start-prod] server with BUN_OPTIONS='${TOPICS_SERVER_BUN_OPTIONS}' (from ~/.topics-server-env)"
-    env BUN_OPTIONS="$TOPICS_SERVER_BUN_OPTIONS" "$BUN" run "$APP_DIR/server.ts" &
+    env "${RUN_ENV[@]}" BUN_OPTIONS="$TOPICS_SERVER_BUN_OPTIONS" "$BUN" run "$RUN_DIR/server.ts" &
   else
-    env -u BUN_OPTIONS "$BUN" run "$APP_DIR/server.ts" &
+    env -u BUN_OPTIONS "${RUN_ENV[@]}" "$BUN" run "$RUN_DIR/server.ts" &
   fi
   SERVER_PID=$!
   echo "$SERVER_PID" > "$SERVER_PIDFILE"
+  # The health check of a release lives HERE, on the real restart (release.sh switch only
+  # moves `current` and asks for a restart, which may wait for the agents). A release that
+  # does not answer healthz on its own commit within the boot window goes back to the
+  # previous one (scripts/release-boot-check.sh: one check per release, logged).
+  if [ -n "$RUN_RELEASE" ] && [ -f "$CODE_DIR/scripts/release-boot-check.sh" ]; then
+    (exec 9>&-; SERVER_PIDFILE="$SERVER_PIDFILE" TOPICS_STATE_ROOT="$APP_DIR" /bin/bash "$CODE_DIR/scripts/release-boot-check.sh" "$(basename "$RUN_RELEASE")") &
+  fi
   wait "$SERVER_PID"; code=$?
   # Re-check in case the SIGTERM raced in after `wait` returned but before the
   # trap set the flag — never relaunch once we're tearing down.

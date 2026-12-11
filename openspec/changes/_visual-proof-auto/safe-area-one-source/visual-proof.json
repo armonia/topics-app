@@ -1,0 +1,52 @@
+[
+  {
+    "component": "client/src/components/Automations/AutomationsPane.tsx",
+    "widths": {
+      "375": "proof.png",
+      "768": "proof.png",
+      "1440": "proof.png",
+      "3440": "proof.png"
+    },
+    "reference": "Before/after at 402x874 with --sat 62/--sab 34 forced (proof.png: reference, before, after): surfaces now read --sat/--sab instead of env(), chat header moves from y=2 to y=64. On wider screens and on a real phone nothing changes: the variables default to env(safe-area-inset-*, 0px)."
+  },
+  {
+    "component": "client/src/ui/primitives/Dialog.tsx",
+    "widths": {
+      "375": "proof.png",
+      "768": "proof.png",
+      "1440": "proof.png",
+      "3440": "proof.png"
+    },
+    "reference": "Before/after at 402x874 with --sat 62/--sab 34 forced (proof.png: reference, before, after): surfaces now read --sat/--sab instead of env(), chat header moves from y=2 to y=64. On wider screens and on a real phone nothing changes: the variables default to env(safe-area-inset-*, 0px)."
+  },
+  {
+    "component": "client/src/ui/primitives/Toast.tsx",
+    "widths": {
+      "375": "proof.png",
+      "768": "proof.png",
+      "1440": "proof.png",
+      "3440": "proof.png"
+    },
+    "reference": "Before/after at 402x874 with --sat 62/--sab 34 forced (proof.png: reference, before, after): surfaces now read --sat/--sab instead of env(), chat header moves from y=2 to y=64. On wider screens and on a real phone nothing changes: the variables default to env(safe-area-inset-*, 0px)."
+  },
+  {
+    "component": "client/src/ui/shell/NotificationsPanel.tsx",
+    "widths": {
+      "375": "proof.png",
+      "768": "proof.png",
+      "1440": "proof.png",
+      "3440": "proof.png"
+    },
+    "reference": "Before/after at 402x874 with --sat 62/--sab 34 forced (proof.png: reference, before, after): surfaces now read --sat/--sab instead of env(), chat header moves from y=2 to y=64. On wider screens and on a real phone nothing changes: the variables default to env(safe-area-inset-*, 0px)."
+  },
+  {
+    "component": "client/src/ui/shell/PhoneShell.tsx",
+    "widths": {
+      "375": "proof.png",
+      "768": "proof.png",
+      "1440": "proof.png",
+      "3440": "proof.png"
+    },
+    "reference": "Before/after at 402x874 with --sat 62/--sab 34 forced (proof.png: reference, before, after): surfaces now read --sat/--sab instead of env(), chat header moves from y=2 to y=64. On wider screens and on a real phone nothing changes: the variables default to env(safe-area-inset-*, 0px)."
+  }
+]

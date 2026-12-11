@@ -1003,6 +1003,77 @@ A command an agent runs, through the native `bash` tool or `run_command`, SHALL 
 - **WHEN** the command reads `TOPICS_SESSION_KEY`
 - **THEN** it finds the chat's session key, and the work it hands back is a sub-agent of that chat on the engine
 
+### Requirement: SUBAGENT-32 — The chat of an ended sub-agent leaves the sidebar on its own
+
+A native child whose row is no longer `running` (`retired`, `stopped`, `lost`) SHALL have its chat archived, through the same door as every archive, as soon as its parent's chat is archived, or once it ended more than 24 hours ago (the resume window of SUBAGENT-14), whatever way its last turn ended and whether or not a person engaged with it. The sweep SHALL run once after the boot's adoption of the surviving children and then every hour, so a restart loses none. A `running` child SHALL never be archived by it, nor a chat with a turn open, being driven or reported, or someone writing in it, nor one whose last turn started within the 24 hours and was never reported (after a restart, the boot's resume may still send it). Archiving is reversible: `send_to_agent` within the window and the unarchive bring the chat back.
+
+#### Scenario: A failed child stays a day, then leaves
+- **GIVEN** a native child whose last turn failed, its parent's chat still open
+- **WHEN** the sweep runs 2 hours and then 30 hours after the child ended
+- **THEN** its chat is still in view the first time and archived the second
+
+#### Scenario: The parent's chat was archived
+- **GIVEN** an ended native child whose parent's chat is archived
+- **WHEN** the sweep runs
+- **THEN** the child's chat is archived, instead of showing as a loose top-level row
+
+#### Scenario: Someone is writing in an ended child
+- **GIVEN** a native child retired 30 hours ago whose chat has a turn running
+- **WHEN** the sweep runs
+- **THEN** its chat is left as it is
+
+#### Scenario: A running child under an archived parent
+- **GIVEN** a `running` native child whose parent's chat is archived
+- **WHEN** the sweep runs
+- **THEN** the child's chat is left as it is
+
+### Requirement: SUBAGENT-33 — A turn an automatic wake opened puts no question on screen
+
+A turn opened by a machine wake (the results of sub-agents, a command's end, a card's
+outcome) has nobody in front of it. A question it put on screen would sit in a chat
+nobody watches, the turn would stay open for hours and every `send_chat_message` from
+another agent would answer 409 `stream_in_flight` until someone aborted it by hand. So
+such a turn SHALL be marked `unattended` when it opens, and so SHALL its resume or
+re-adoption after a restart (read from the wake's fields when the resend keeps them,
+otherwise from the marks on the user row the turn answers). Only a mark written from the
+wake's own fields counts there (`wake: true` on its `process-exit` or `subagent-result`
+block): the copy a person's Retry or a resend carries is drawn as the machine's words but
+opens a person's turn, live or after a restart. A session that belongs to a
+board card SHALL NOT be marked: its question goes to the card's thread, where a person
+answers; when the card lookup fails the turn is not marked either. A person's message
+steered into the turn SHALL clear the mark, live and after a restart (a steered row after
+the wake's row); an agent's does not, and its steered row says so (`byAgent`). No panel
+SHALL be painted for
+its `ask_user_question` (the three runtimes share that one handler), and the `ask-user`
+leg SHALL answer `{cancelled: true}` with a reason telling the model to put the question
+and its options in its reply and end the turn: the answer then comes as a new message.
+A turn a person opened keeps the tool, and its question waits as before.
+
+#### Scenario: A sub-agent's result wakes a chat and the model asks a question
+- **GIVEN** an idle chat and a wake carrying a sub-agent result
+- **WHEN** the woken turn calls `ask_user_question`
+- **THEN** the leg answers `{cancelled: true}`, no panel is broadcast, the turn ends and the next agent message to the chat is accepted, not refused with 409
+
+#### Scenario: A card's session is woken
+- **GIVEN** a chat that is the session of a board card
+- **WHEN** a wake opens a turn there and it calls `ask_user_question`
+- **THEN** the question stays pending as on any card turn
+
+#### Scenario: A woken turn is resumed after a restart
+- **GIVEN** the user row of a wake (a `process-exit` or `subagent-result` mark) whose turn was cut
+- **WHEN** the boot resume resends it and the turn calls `ask_user_question`
+- **THEN** the leg answers `{cancelled: true}`
+
+#### Scenario: A person steers into a woken turn
+- **GIVEN** a turn a wake opened, still running
+- **WHEN** a person's message is steered in and taken, and the turn then asks
+- **THEN** the question stays pending and its panel is painted
+
+#### Scenario: A person's turn asks
+- **GIVEN** a turn opened by a person's message
+- **WHEN** it calls `ask_user_question`
+- **THEN** the question stays pending, and a message from another agent meanwhile gets 409
+
 ### Requirement: TITLES-CACHE-01 — A failed channel-titles fetch is retried by the next mount
 
 The channel titles are read once per window, but only a successful answer counts as the read. A non-ok response, or a body without `titles`, SHALL leave the cache empty so the next mount asks again; it SHALL NOT latch an empty object for the rest of the window.

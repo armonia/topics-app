@@ -47,6 +47,25 @@ export type NodeFailureReason =
   | "not_found"
   | "server_error";
 
+/**
+ * What a node's front door accepts for one request (256 MB), less a margin for the base64 and
+ * JSON framing. A body above this is refused with a 413 every time, so it is never sent.
+ */
+export const NODE_RUN_BODY_LIMIT_BYTES = 200 * 1024 * 1024;
+
+/**
+ * Throws `payload_too_large` BEFORE any byte leaves when the run body cannot fit the node. The
+ * carried bundle is counted by its length, not re-serialised: it is the part that weighs.
+ */
+export function assertRunBodyFits(body: object, limit: number = NODE_RUN_BODY_LIMIT_BYTES): void {
+  const { branchBundle, ...rest } = body as { branchBundle?: unknown };
+  const bundleBytes = typeof branchBundle === "string" ? branchBundle.length : 0;
+  const bytes = new TextEncoder().encode(JSON.stringify(rest)).length + bundleBytes;
+  if (bytes > limit) {
+    throw new NodeError("payload_too_large", `request body about ${bytes} bytes, over the ${limit} the node takes (not sent)`);
+  }
+}
+
 export class NodeError extends Error {
   readonly reason: NodeFailureReason;
   /** The HTTP status the node answered with, when it answered at all. */
@@ -201,6 +220,8 @@ export interface NodeRunReport {
    * would read «the node delivered no branch» over a session that failed.
    */
   reason?: string | null;
+  /** The Claude cloud only: the login that launched this session (a weekly limit belongs to it). */
+  account?: string | null;
   /**
    * The run's card was ARCHIVED on the node (its board DELETE archives the subtree and
    * leaves the status alone, so an archived run still reports `in_progress`). Without this
@@ -288,6 +309,8 @@ export interface NodeVersion {
   hostname: string | null;
   /** Free RAM in MB the node reports; `null` on a node built before it said so. */
   freeMemoryMb?: number | null;
+  /** Free disk in GB the node reports; `null` on a node built before it said so. */
+  freeDiskGb?: number | null;
 }
 
 export interface NodeWorktreeReport {
@@ -590,6 +613,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
       const wireBody = delegation
         ? { originTaskId: body.originTaskId, originUrl: body.originUrl, text: body.text, description: body.description }
         : body;
+      assertRunBodyFits(wireBody);
       const payload = JSON.stringify(wireBody);
       const out = await callJson<{ runId?: unknown }>(
         `${baseUrl}/api/nodes/${delegation ? "delegated-runs" : "runs"}`,
@@ -696,7 +720,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
     },
 
     async readVersion({ baseUrl, token }) {
-      const out = await callJson<{ version?: unknown; worktreeStandard?: unknown; hostname?: unknown; freeMemoryMb?: unknown }>(
+      const out = await callJson<{ version?: unknown; worktreeStandard?: unknown; hostname?: unknown; freeMemoryMb?: unknown; freeDiskGb?: unknown }>(
         `${baseUrl}/api/version`,
         { method: "GET", headers: headersFor(token) },
         "read version",
@@ -706,6 +730,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
         worktreeStandard: out.worktreeStandard === 1,
         hostname: cleanReportedName(out.hostname),
         freeMemoryMb: typeof out.freeMemoryMb === "number" && Number.isFinite(out.freeMemoryMb) && out.freeMemoryMb >= 0 ? out.freeMemoryMb : null,
+        freeDiskGb: typeof out.freeDiskGb === "number" && Number.isFinite(out.freeDiskGb) && out.freeDiskGb >= 0 ? out.freeDiskGb : null,
       };
     },
 

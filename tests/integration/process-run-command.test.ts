@@ -202,7 +202,7 @@ describe("the end of a command reaches the topic that launched it", () => {
     expect(wakes[0]!.role).toBe("user");
     expect(wakes[0]!.content).toContain("exit 3");
     expect(wakes[0]!.content).toContain("tick 2");
-    expect(JSON.parse(wakes[0]!.blocks!)).toEqual([{ kind: "process-exit", processId, exitCode: 3, label: "echo tick 1; echo tick 2; exit 3" }]);
+    expect(JSON.parse(wakes[0]!.blocks!)).toEqual([{ kind: "process-exit", processId, exitCode: 3, label: "echo tick 1; echo tick 2; exit 3", wake: true }]);
     // A turn of the agent started on that row.
     expect(bench.handlers.length).toBe(turnsBefore + 1);
     await finishTurn();
@@ -784,7 +784,11 @@ describe("the command outlives the server", () => {
   function lifeIn(dir: string, ...args: string[]): Record<string, any> {
     const out = Bun.spawnSync(["bun", LIFE, ...args], { env: { ...process.env, DATA_DIR: dir, TOPICS_DATA_DIR: dir }, stderr: "pipe" });
     const lines = out.stdout.toString().trim().split("\n");
-    return lines[lines.length - 1] ? JSON.parse(lines[lines.length - 1]!) : {};
+    const last = lines[lines.length - 1] ? JSON.parse(lines[lines.length - 1]!) : {};
+    // A start that answered without a processId (a refused launch) used to wait 25 s
+    // on `undefined.exit` and say nothing: it names itself here, with the child's stderr.
+    if (args[0] === "start" && !last.processId) throw new Error(`life start gave no processId (exit ${out.exitCode}): ${out.stdout.toString().slice(-1000)} ${out.stderr.toString().slice(-2000)}`);
+    return last;
   }
   const life = (...args: string[]) => lifeIn(state, ...args);
   const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };

@@ -757,6 +757,10 @@ async function main(): Promise<void> {
       TOPICS_AI_BRIDGE_SOCKET: `/tmp/topics-ai-bridge-route-latency-${port}.sock`,
       NO_TLS: "1",
       TOPICS_E2E: "1",
+      // The bench seeds 40 cards with no `blocks`/`source`/`kind`: since 2026-12-04
+      // the automation gate refuses them with 409 and the bench abstained in
+      // silence. Same switch as the e2e test server (tests/e2e/helpers/test-server.ts).
+      TOPICS_AUTOMATION_GATE: "off",
       TOPICS_E2E_GIT_STATUS_TTL_MS: "0",
     },
   });

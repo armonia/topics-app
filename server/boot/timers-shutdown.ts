@@ -19,7 +19,7 @@ import type { AfterRelay } from "./scope";
 import { late } from "./late";
 
 export function bootTimersShutdown(scope: AfterRelay) {
-  const { activeStreams, browserService, budgetGovernor, ctx, dispatchTimer, heartbeatTimer, landingAuditBoot, landingAuditTimer, openBrokerChatTurns, previewBrowser, relayLicenzaTimer, scheduleEngine, stopUiStateBackup, swapFreezer, taskDispatcher, webrtcBridge, whatIsStillWorking, worktreeGcBoot, worktreeGcTimer, wsHeartbeatTimer } = scope;
+  const { activeStreams, browserService, budgetGovernor, ctx, dispatchTimer, heartbeatTimer, macBridge, landingAuditBoot, landingAuditTimer, openBrokerChatTurns, previewBrowser, relayLicenzaTimer, scheduleEngine, stopUiStateBackup, swapFreezer, taskDispatcher, webrtcBridge, whatIsStillWorking, worktreeGcBoot, worktreeGcTimer, wsHeartbeatTimer } = scope;
   /**
    * IL GC DI RIPOSO — restituire al sistema la memoria dei picchi passati.
    *
@@ -143,9 +143,18 @@ export function bootTimersShutdown(scope: AfterRelay) {
       return;
     }
     shutdownInProgress = true;
+    // Before anything closes: every client learns the coming outage is a
+    // restart, not a network failure (CONNECTION-PROGRESS-01).
+    try {
+      ctx.broadcastToAll({ type: "server:restarting" });
+    } catch (err) {
+      // The shutdown goes on regardless: clients then read a plain outage.
+      console.warn("[Shutdown] restart notice not sent:", err);
+    }
     console.log(`\n[Shutdown] Received ${signal}, closing browser service...`);
     // First of all: no scheduled job starts once the shutdown has begun (R3).
     scheduleEngine.stop();
+    macBridge?.stopRelay(); // the Mac bridge's general switch: no read answers after this
     clearInterval(heartbeatTimer);
     clearInterval(wsHeartbeatTimer);
     clearTimeout(late.staleStreamTimer);

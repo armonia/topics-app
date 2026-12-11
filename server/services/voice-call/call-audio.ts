@@ -9,6 +9,7 @@ import { echoOf } from "./audio/natural";
 import { CallState } from "./call-state";
 import {
   ACK_AFTER,
+  QUICK_HOLD_MS,
   ACK_FROM,
   ANSWER_MISSING,
   ACTION_WAIT,
@@ -106,7 +107,8 @@ export abstract class CallAudio extends CallState {
       if (this.lateHeld) this.passLate(true);
     } else if (this.greeted && this.lateHeld && !speaking && !this.generating) this.passLate(false);
     const free = !speaking && !this.generating && !this.vad.isOpen() && this.replies.length === 0 && !this.leave && this.hangupAsked === null && this.mouthReady;
-    if (this.ackLine && this.mouth && free) {
+    // held until the brain has been silent for QUICK_HOLD_MS: a quicker answer speaks alone
+    if (this.ackLine && this.mouth && free && now - this.askedAt >= QUICK_HOLD_MS) {
       const { round: r, line: l } = this.ackLine;
       this.ackLine = null;
       if (this.asking?.round === r && this.ackedRound !== r) {
@@ -115,6 +117,7 @@ export abstract class CallAudio extends CallState {
         this.fillerArmed = false;
         this.fillerAt = now;
         this.endAt = null;
+        this.ackSaid = { round: r, line: l };
         this.deps.log("voce_veloce_detta", { dopo_ms: ms(now - this.askedAt), frase: l });
         this.mouth.send({ type: "text", text: l });
       }
@@ -269,6 +272,9 @@ export abstract class CallAudio extends CallState {
       this.textTurn = true;
       this.deps.log("risultato_a_gemini", { attesa_ms: this.replySince === null ? 0 : ms(now - this.replySince) });
       this.replySince = this.replies.length === 0 ? null : now;
+      // the result itself ends the silence: after a long job the same tick asked "are you still there?" on top of it (bench 10/12)
+      this.lastSound = now;
+      this.resultInFlight = t;
       this.send({ type: "text", text: replyText(t, this.persona) });
     }
     // with whisper, sound is presence only once whisper finds words in it: room

@@ -440,6 +440,17 @@ export const ROW_GAP = 'gap-2';
  */
 export const TAB_LABEL_TYPE = 'text-body-lg md:text-prose font-medium leading-5';
 export const TAB_LABEL = `${TAB_LABEL_TYPE} text-app-text`;
+/**
+ * A surface's name used as a title (the phone's header, the desktop cell's
+ * title tab): it wraps to a second line instead of truncating, then ellipsis.
+ * `leading-tight` is what makes two lines fit the 40px phone row and the 34px
+ * title tab without growing either.
+ */
+export const TITLE_WRAP = 'line-clamp-2 break-words whitespace-normal leading-tight';
+/** The phone header's title: `TAB_LABEL`'s type without its `leading-5`, so
+ *  the wrap's `leading-tight` is the only line height on the element and no
+ *  CSS order decides between two. */
+export const TITLE_LABEL = `text-body-lg md:text-prose font-medium text-app-text ${TITLE_WRAP}`;
 
 /**
  * The single horizontal inset (px) of a list of tabs/rows from its panel edge —
@@ -472,10 +483,9 @@ export const ROW_INSET = 6;
  * {@link COLUMN_GAP}: 0 with the tabs at the side (34 buttons in a 46 row,
  * already one step), half of it with the strip (34 in its 40 row).
  *
- * On a phone it is the safe area, the compact row
- * ({@link MOBILE_SIDEBAR_HEADER_H_COMPACT}, the row at rest) and one
- * {@link COLUMN_GAP}: at rest the first row sits one step under the title, as
- * under the desktop header, and only the rows that scroll pass behind it.
+ * On a phone it is the safe area and one {@link COLUMN_GAP}: the home has no
+ * top row (MOBILE-CHROME-07), so at rest the first row sits one step under the
+ * status bar and the rows that scroll fade under it.
  */
 export const SIDEBAR_SCROLL_TOP_PROPERTY = '--sidebar-scroll-top';
 /**
@@ -499,12 +509,6 @@ export const SIDEBAR_SCROLL_BOTTOM_PROPERTY = '--sidebar-scroll-bottom';
  */
 export const BAND_OWN_PROPERTY = '--mobile-band-own-h';
 /**
- * The phone's header row: 44, exactly its buttons, at rest and while the list
- * scrolls (one size since 08/12; it used to grow to 56 on scroll). The list
- * starts one {@link COLUMN_GAP} under it, so at rest nothing sits behind it.
- */
-export const MOBILE_SIDEBAR_HEADER_H_COMPACT = 44;
-/**
  * Where the word of a bottom-row button starts: under the glyph, which is CENTRED
  * in the button. Half a 22px glyph (11) plus 2 of air. The word is out of flow so
  * it never moves the glyph off the centre of the button (MOBILE-GEOM-02).
@@ -520,7 +524,7 @@ export const BAR_LABEL_TOP = 'calc(50% + 13px)';
  * ink was 15 wide against 20 for the others, so they read lighter and smaller.
  * The stroke is a step under lucide's default: at 22 the default 2 reads bolder
  * than the 13 word under it (iOS tab bars and Claude's app both pair a thin,
- * monochrome glyph with a small word). `mobile-bar-glyphs.spec.ts` measures it.
+ * monochrome glyph with a small word). the phone baselines in `tests/visual` show it.
  */
 export const BAR_GLYPH = { size: 22, strokeWidth: 1.75 } as const;
 /** The face (avatar or initials) is a filled disc: it matches the INK square of
@@ -909,10 +913,9 @@ export const ROW_CHEVRON_SLOT = `${ROW_CHEVRON_SLOT_BARE} ${ROW_LEAD_TIGHTEN}`;
  *
  * 28px sopra i 768px: quanto una tab della barra (`h-7`) e quanto la riga alta
  * 34 può contenere senza che l'`overflow-hidden` della card lo tagli. 36px
- * sotto, dentro la riga da 44 — non i 44 pieni delle linee guida iOS, ma
- * `tap-expand-y` porta l'AREA a 44 in altezza senza rubare larghezza ai vicini
- * (vedi index.css). Il glifo dentro resta piccolo: cresce il bersaglio, non il
- * disegno.
+ * sotto senza dito; col dito, sotto i 768px, i 44 pieni delle linee guida iOS
+ * (10/12: il box misurato, non solo l'area di `tap-expand-y`, è il bersaglio). Il glifo dentro resta piccolo: cresce il bersaglio, non
+ * il disegno.
  *
  * VALE ANCHE NELLA BARRA DELLE TAB, e le due misure sono le stesse della tab
  * perché ora seguono lo STESSO breakpoint. C'è stato un giro in cui il comando
@@ -928,7 +931,7 @@ export const ROW_CHEVRON_SLOT = `${ROW_CHEVRON_SLOT_BARE} ${ROW_LEAD_TIGHTEN}`;
  * quante colonne → larghezza»). `isTouch` resta dove serve davvero: long-press,
  * drag nativo, comandi che l'hover nasconderebbe.
  */
-export const ROW_ACTION_BOX = 'w-9 h-9 md:w-7 md:h-7';
+export const ROW_ACTION_BOX = 'w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11';
 
 /**
  * QUANTO IL COMANDO STA LONTANO DAL BORDO DELLA RIGA — ed è {@link ROW_INSET},
@@ -1142,6 +1145,9 @@ export const ROW_ACTIONS = 'row-actions';
  * Nessun `Archive`, nessun `ArchiveRestore` DENTRO UNA RIGA. I due glifi restano
  * legittimi nei MENU, dove un'icona accompagna un'etichetta scritta e non deve
  * portare da sola il peso di dire uno stato.
+ * One exception, as a COMMAND and not as a state (the owner, 10/12): a closed
+ * row has no circle, and while Shift is held it shows the `Archive` glyph that
+ * archives it.
  *
  * Questa costante è il terzo segnale, quello che vale per la riga intera: il
  * tono. Sta qui e non scritto a mano perché era scritto a mano in un posto solo

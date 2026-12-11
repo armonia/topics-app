@@ -17,6 +17,20 @@ afterAll(() => setCloudApiBase(null));
 
 const body = () => ({ originTaskId: `${crypto.randomUUID().replace(/-/g, "")}`, text: "t", description: "", model: "claude-code:sonnet", effort: "low", originUrl: "https://github.com/o/r", baseBranch: "main" });
 
+describe("cloud account rotation: unknown quota", () => {
+  const accounts = [{ name: "unknown", label: null, priority: 2 }, { name: "known", label: null, priority: 1 }];
+
+  test("an account with no quota answer yet is tried after one with a known quota under the threshold", () => {
+    const rotation = createCloudAccountRotation({ accounts: () => accounts, quotaOf: (a) => (a === "known" ? { fiveHour: 10, sevenDay: 40 } : null) });
+    expect(rotation.order()).toEqual(["known", "unknown"]);
+  });
+
+  test("the sampler's reading stands in while the reader has not answered, and a spent one is skipped", () => {
+    const rotation = createCloudAccountRotation({ accounts: () => accounts, quotaOf: () => null, readingOf: (a) => (a.name === "unknown" ? { fiveHour: null, sevenDay: 100 } : { fiveHour: null, sevenDay: 20 }) });
+    expect(rotation.order()).toEqual(["known"]);
+  });
+});
+
 describe("cloud account rotation", () => {
   test("three accounts: the first exhausted, sessions go to the second, and to the third once the second refuses", async () => {
     const accounts = [{ name: "high", label: null, priority: 3 }, { name: "mid", label: null, priority: 2 }, { name: "low", label: null, priority: 1 }];
@@ -48,7 +62,7 @@ describe("cloud account rotation", () => {
     expect(rows.map((r) => [r.account, r.state])).toEqual([["high", "quota"], ["mid", "quota"], ["low", "ok"]]);
   });
 
-  test("an account not linked to GitHub (400 repository access) is skipped", async () => {
+  test("an account that cannot reach the card's repository (400 repository access) is skipped for that card, not blocked", async () => {
     const rotation = createCloudAccountRotation({ accounts: () => [{ name: "a", label: null, priority: 2 }, { name: "b", label: null, priority: 1 }] });
     const f: FetchLike = async (url, init) => {
       const who = String((init?.headers as Record<string, string>).Authorization).replace("Bearer ", "");
@@ -58,9 +72,10 @@ describe("cloud account rotation", () => {
     };
     const api = new CloudApi(async (pin) => ({ accessToken: pin ?? "none", orgUuid: "o", accountId: pin ?? "none" }), f);
     const node = createCloudNodeClient({ api, repoPathOfTask: () => null, rotation, git: async () => ({ exitCode: 0, stdout: "", stderr: "" }) as never });
-    await node.createRun({ body: body() });
-    expect(rotation.order()).toEqual(["b"]);
-    expect(rotation.rows(() => 0)[0]!.state).toBe("github");
+    const run = await node.createRun({ body: body() });
+    expect(run.runId).toBe("s-b");
+    // The 400 is about this repository: account a keeps its seats for the others.
+    expect(rotation.order()).toEqual(["a", "b"]);
   });
 
   test("the default login answers 401, another account has an environment: the node is ready (07/12)", async () => {

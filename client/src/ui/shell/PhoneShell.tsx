@@ -42,7 +42,7 @@ export function PhoneShell({ title, leading, actions, nav, onNav, children, draw
   };
   return (
     <div className="relative flex h-full w-full flex-col overflow-clip bg-surface font-sans text-prose text-app-text antialiased">
-      <header className="box-content flex h-12 shrink-0 items-center gap-1 border-b border-app-border bg-app-chrome px-1.5 pt-[env(safe-area-inset-top)]">
+      <header className="box-content flex h-12 shrink-0 items-center gap-1 border-b border-app-border bg-app-chrome px-1.5 pt-[var(--sat)]">
         {leading && <div className="flex shrink-0 items-center">{leading}</div>}
         <h1 className={clsx('min-w-0 flex-1 truncate text-body-lg font-semibold text-app-text', !leading && 'pl-2.5')}>{title}</h1>
         {actions && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
@@ -51,7 +51,7 @@ export function PhoneShell({ title, leading, actions, nav, onNav, children, draw
       <main className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">{children}</main>
 
       {nav.length > 0 && (
-        <nav aria-label={navLabel} className="box-content flex h-14 shrink-0 border-t border-app-border bg-app-chrome pb-[env(safe-area-inset-bottom)]">
+        <nav aria-label={navLabel} className="box-content flex h-14 shrink-0 border-t border-app-border bg-app-chrome pb-[var(--sab)]">
           {nav.map((n) => {
             const Icon = n.icon;
             return (
@@ -86,7 +86,7 @@ export function PhoneShell({ title, leading, actions, nav, onNav, children, draw
             aria-label={drawerLabel}
             ref={focusSurface}
             tabIndex={-1}
-            className="drawer-enter absolute inset-y-0 left-0 flex w-[min(300px,86%)] flex-col overflow-hidden bg-app-chrome pt-[env(safe-area-inset-top)] shadow-2xl outline-none"
+            className="drawer-enter absolute inset-y-0 left-0 flex w-[min(300px,86%)] flex-col overflow-hidden bg-app-chrome pt-[var(--sat)] shadow-2xl outline-none"
           >
             {drawer}
           </div>

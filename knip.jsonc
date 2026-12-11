@@ -51,7 +51,10 @@
         "server/ai-bridge.mjs!", // spawned as a detached daemon
         "scripts/replay-automation-gate.ts!", // run by hand: bun run scripts/replay-automation-gate.ts <db-copy>
         "scripts/replay-scheduled-review.ts!", // run by hand: bun run scripts/replay-scheduled-review.ts <db-copy> --days 14 --sample 40
+        "scripts/offload-guard-hook.ts!", // run by the pre-tool hook entry: bun scripts/offload-guard-hook.ts (JSON on stdin)
         "scripts/mail-adapters/gmail-gws.ts!", // the reference mailbox adapter: a command the person writes in the mailbox setting
+        "scripts/hooks/session-neighbours.ts!", // reference session-start hook, enabled from hooks.json: bun run scripts/hooks/session-neighbours.ts
+        "scripts/hooks/delegate-guard.ts!", // reference post-tool hook, enabled from hooks.json: bun run scripts/hooks/delegate-guard.ts
         "server/pty-bridge.mjs!", // idem
         "server/lib/serial-queue-survivor.ts", // spawned as a child process by serial-queue.test.ts
         "cli/topics.ts!", // the `topics` CLI binary
@@ -249,6 +252,9 @@
         // imported except by its own bench.
         "scripts/test-junit.ts",
     "scripts/disk-report.ts",        // `bun run report:disk`
+    "scripts/test-placement-report.ts", // `bun scripts/test-placement-report.ts <runs.jsonl>`
+    "scripts/maintainer.ts", // `bun run maintainer <state.json> [findings.json]`: one round of the supervision loop (imports maintainer-core)
+    "scripts/offload-strip.ts", // `echo "cmd" | bun scripts/offload-strip.ts`
     "scripts/legacy-cleanup.ts",     // `bun scripts/legacy-cleanup.ts [--apply]`
     "scripts/cloud-probe.ts",        // `bun scripts/cloud-probe.ts [dir...]`, exit 0 when every cloud login can open sessions
     "scripts/cloud-slots.ts",        // `bun scripts/cloud-slots.ts <dir> <owner/repo>`: how many cloud sessions one account accepts at once

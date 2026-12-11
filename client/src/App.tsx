@@ -261,6 +261,7 @@ function App() {
   const {
     topics,
     workspaceProjects,
+    worktreeRoots,
     loading: topicsLoading,
     error: topicsError,
     loadTopics,
@@ -804,6 +805,8 @@ function App() {
         handleMobileBoardToggle={handleMobileBoardToggle}
         waitingCount={waitingCount}
         systemOpen={openPanels.includes('__system-page__')}
+        systemFocused={focusedPanelId === '__system-page__'}
+        onCloseSystem={() => handleClosePanelDeferred('__system-page__')}
       >
           {/* THE GROUPS are cards inside the tree (TopicTree): each one holds
               its own tabs and opens and closes by itself. There is no
@@ -820,6 +823,7 @@ function App() {
           <TopicTree
             topics={topics}
             workspaceProjects={workspaceProjects}
+            worktreeRoots={worktreeRoots}
             searchQuery=""
             expandedNodes={sidebar.expandedNodes}
             onToggleNode={sidebar.toggleNode}
@@ -948,7 +952,7 @@ function App() {
           style={{
             [CONTENT_CHROME_INSET_PROPERTY as string]: contentChromeInset,
             left: isMobile ? `calc(0.5rem + var(${CONTENT_CHROME_INSET_PROPERTY}, 0px))` : `calc(var(--row-inset) + var(${CONTENT_CHROME_INSET_PROPERTY}, 0px))`,
-            top: isMobile ? 'calc(0.5rem + env(safe-area-inset-top, 0px))' : ROW_INSET,
+            top: isMobile ? 'calc(0.5rem + var(--sat))' : ROW_INSET,
           }}
         >
           {/* The SAME button as the one on the tab strip, a strip tab's
@@ -977,7 +981,7 @@ function App() {
         data-column-toggle={!isMobile && !sidebarCollapsed ? 'header' : 'content'}
         style={{
           contain: 'layout style',
-          paddingTop: 'env(safe-area-inset-top, 0px)',
+          paddingTop: 'var(--sat)',
           // The room for the lights (`contentChromeInset`, above), consumed two
           // levels down by the chrome row that owns the sidebar toggle
           // (StandaloneChatGroup) as its own padding-left, on the slide's clock.
@@ -1086,9 +1090,12 @@ function App() {
             a row of its own and the panes give it the height, instead of a
             floating card over the composer's send and voice buttons (measured
             2026-09-29, 1280x800: the corner card covered both). The bottom pad
-            keeps it off the home indicator on a phone. */}
+            keeps it off the home indicator on a phone, and above the bottom row
+            of buttons (`--mobile-chrome-h`, zero off the phone): with a pane in
+            front on the phone the banner sat behind that row, its reload
+            button answering as the «+» door. */}
         <div data-update-slot-main className="flex flex-shrink-0 justify-end empty:hidden"
-          style={{ paddingInline: ROW_INSET, paddingTop: ROW_INSET, paddingBottom: `max(${ROW_INSET}px, env(safe-area-inset-bottom, 0px))` }} />
+          style={{ paddingInline: ROW_INSET, paddingTop: ROW_INSET, paddingBottom: `max(calc(var(--spacing) * 1.5 + var(--mobile-chrome-h, 0px)), var(--sab))` }} />
       </div>
 
       <TopicsMenuPortal
