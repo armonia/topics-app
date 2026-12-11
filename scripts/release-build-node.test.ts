@@ -34,6 +34,8 @@ function build(name: string, extraDirs: string) {
     timeout: 120_000,
     env: {
       HOME: home,
+      // Without it bun install drops its node-gyp shim in the real /tmp.
+      TMPDIR: tmpdir(),
       PATH: `${old}:${bunDir}:/usr/bin:/bin`,
       TOPICS_NODE_DIRS: extraDirs,
       TOPICS_RELEASE_REPO: repo,
