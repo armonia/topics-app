@@ -1002,7 +1002,11 @@
  * Solo la proprietà `color`: `bg-primary` resta #0066ff, perché lì il problema
  * è il bianco SOPRA e su un blu più scuro migliora, non peggiora. */
 html:not(.dark) [role="navigation"][aria-label="Topics sidebar"] .text-primary,
-html:not(.dark) [data-testid="project-sidebar"] .text-primary {
+html:not(.dark) [data-testid="project-sidebar"] .text-primary,
+/* The version banners float on the phone over whatever pane is open (the
+   Profile one, since it holds the bell): their grey veil darkens that ground
+   to #e0e1e2, where #0066ff is 3,69:1. Same ink as the column, wherever they sit. */
+html:not(.dark) [data-update-kind] .text-primary {
   color: var(--primary-ink-chrome);
 }
 
@@ -2590,40 +2594,6 @@ html.native-frost.dark .edge-lit::before {
 :root { --composer-gap: 0.5rem; }
 @media (max-width: 767px) { :root { --composer-gap: 0.5rem; } }
 
-/* IL VETRO DELLA BANDA DEGLI AVVISI («Utilizzo Claude», connessione, non inviati).
-   La banda sta sopra la fila dei tasti e le liste le scorrono SOTTO: il fondo e'
-   la tinta del chrome al 72% piu' un blur, con corpo bastante a leggere il testo
-   sopra qualunque cosa passi dietro, e non il pieno che fermava ogni schermata al
-   suo bordo. `@apply backdrop-blur-*` e non un `backdrop-filter` scritto a mano:
-   Lightning CSS collassa la coppia grezza sul solo `-webkit-` (vedi `.glass-surface`).
-
-   Il 72% lasciava leggere il testo di sotto attraverso la banda (misurato a occhio
-   sullo scatto del 01/10): su un telefono sotto scorre testo, non una vibrancy, e il
-   blur sfoca i contorni ma non abbassa il contrasto. Sale all'86%, lo stesso velo
-   della barra in alto (`.mobile-top-veil`, e `.pane-chrome-bar` sotto i 768px): una
-   tinta sola per le due fasce che chiudono lo schermo. */
-/* IL VELO DELLA BARRA IN ALTO SUL TELEFONO. Le liste e la chat le scorrono SOTTO
-   (PR #181) e senza fondo il titolo si sovrapponeva al testo delle righe. Tinta
-   piena del chrome (vedi sotto perche' non piu' l'86% + blur). `.mobile-top-veil`
-   e' per la riga «Topics» della colonna, che non e' una `.pane-chrome-bar`; la riga
-   delle pane la prende dalla media query piu' sotto, dopo la sua regola base.
-   Il velo e' il `::before` e non la riga: sale di `--sat` (la safe area) perche'
-   la lista scorre anche sotto la fascia di sicurezza e il velo deve coprirla fino al
-   bordo dello schermo, e un `backdrop-filter` sulla riga renderebbe nullo quello
-   del figlio (la riga diventa «backdrop root»). */
-/* OPAQUE since 08/12 (the safe area did not match the header colour): at
-   86% the rows scrolling underneath tinted the row, while the status bar band
-   above it is painted by the system from the page colour (`theme-color` =
-   `--chrome-bg`, and Safari 26 samples the page). A solid `--chrome-bg` is the
-   one colour both ends agree on, whatever passes underneath. */
-.mobile-top-veil::before {
-  content: '';
-  position: absolute;
-  inset: calc(-1 * var(--sat, 0px)) 0 0 0;
-  z-index: -1;
-  background-color: var(--chrome-bg);
-}
-
 /* IL POSTO DEI TASTI, DENTRO LO SCROLLER. Una pane che si spende da sola la
    banda della fila in basso (`--mobile-band-own-h`, App) la mette come ULTIMA
    scatola della lista: l'ultimo elemento sta sopra i tasti a riposo e il resto
@@ -3513,6 +3483,7 @@ html.native-frost.dark :is(.raised-control-overlay .raised-control:hover, .raise
  * natural (final) styles with zero cost. Nobody is watching the entrance
  * anyway. Add new one-shot entry classes HERE when you create them. */
 .anims-paused .message-appear,
+.anims-paused .connection-row-fade,
 .anims-paused .command-palette-enter,
 .anims-paused .context-pill,
 .anims-paused .animate-timeline-in,
@@ -3864,17 +3835,8 @@ html.native-frost:not(.dark) .chrome-glass {
   background-color: var(--chrome-overlay-bg);
 }
 
-/* SUL TELEFONO LA RIGA HA UN VELO (richiesta del 02/10). Sopra i 768px resta il
-   vetro senza fondo e senza blur che `chrome-bar-continuity.spec.ts` blinda: le tab
-   galleggiano sul transcript. Sul telefono le tab non ci sono (c'e' il nome della
-   superficie) e il titolo cadeva sulle parole che scorrono. Stessa tinta e stesso
-   blur della banda «Utilizzo Claude». `max-width: 767px` e' il complemento di `md:`. */
-@media (max-width: 767px) {
-  /* Opaque, like `.mobile-top-veil`: the same colour as the status bar band. */
-  .pane-chrome-bar {
-    background-color: var(--chrome-bg);
-  }
-}
+/* ON THE PHONE THE ROW HAS NO SLAB: the transcript under it is masked away
+   (`.edge-fade`, end of file), so the title reads on the ground. */
 
 /* THE THREE TAB FILLS, DERIVED FROM THE DESIGN SYSTEM'S OWN SURFACE.
  *
@@ -4032,6 +3994,15 @@ html.native-frost:not(.dark) .chrome-glass {
  * Due effetti, UNA condizione: se un giorno la regola cade, cadono insieme, e
  * non si arriva mai allo stato misto (margine senza varco = prima riga
  * coperta). Lo blocca `chrome-bar-overlay.spec.ts`. */
+/* Registered as a length so its computed value is resolved pixels: since the
+ * phone's gutter is a `calc()` (bar + fade, MOBILE-CHROME-15), an unregistered
+ * property would hand `usePaneRoom` the calc text, which parses to 0 and lets a
+ * question panel grow under the pane's bar. */
+@property --chat-gutter {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
 .chat-under-chrome { --chat-gutter: 0px; }
 .chat-under-chrome:first-child {
   margin-top: calc(-1 * var(--chrome-bar-h, 0px));
@@ -5136,5 +5107,94 @@ details[open] > :not(summary) {
     left: calc(env(safe-area-inset-left, 0px) + 12px);
     right: calc(env(safe-area-inset-right, 0px) + 12px);
     max-width: none;
+  }
+}
+
+/* The connection row (ConnectionStatusRow): a phase change re-mounts the icon
+ * and the title, which fade in over the old position instead of swapping. Only
+ * opacity: the box keeps its size in every phase, so nothing around it moves. */
+@keyframes connectionRowFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.connection-row-fade {
+  animation: connectionRowFade var(--motion-fast, 160ms) ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .connection-row-fade { animation: none; }
+}
+
+/* THE EDGE FADE (phone): what scrolls dissolves into the top and bottom chrome
+ * instead of being cut flat or showing half-legible under it.
+ *
+ * Reference: the Claude iOS app (Code and chat views) floats its header and
+ * composer as pills with no slab behind them, and the transcript fades under
+ * both through an eased gradient a few lines tall; claude.ai on mobile does
+ * the same with a gradient over the composer. Here it is a MASK on the
+ * scrollers (`.edge-fade`, and the three that scroll under chrome), not a scrim painted over it: one layer, no colour to keep in sync
+ * with the theme, and the content's own alpha goes to zero under the title, so
+ * the title is legible whatever passes below.
+ *
+ * Four positions, all from the scroller's top edge:
+ *   0 .. --edge-t0        hidden (under the header / safe area)
+ *   --edge-t0 .. t1       eased in
+ *   b1 .. b0              eased out
+ *   b0 .. 100%            hidden (under the bottom buttons)
+ * The curve is smoothstep sampled at quarters (0.16 / 0.5 / 0.84): a linear
+ * ramp reads as a hard band where it starts, an eased one does not.
+ *
+ * Static relative to the scroller box, so scrolling moves the content under
+ * an unchanged mask: the compositor reuses it, measured in the PR (fps). */
+@media (max-width: 767px) {
+  .edge-fade, .scroll-under-chrome, .chat-under-chrome, .sidebar-column {
+    --edge-fade: calc(var(--spacing) * 10);
+    --edge-t1: calc(var(--edge-t0) + var(--edge-fade));
+    --edge-b1: calc(var(--edge-b0) - var(--edge-fade));
+    --edge-tq1: calc(var(--edge-t0) + var(--edge-fade) * 0.25);
+    --edge-tq2: calc(var(--edge-t0) + var(--edge-fade) * 0.5);
+    --edge-tq3: calc(var(--edge-t0) + var(--edge-fade) * 0.75);
+    --edge-bq1: calc(var(--edge-b0) - var(--edge-fade) * 0.25);
+    --edge-bq2: calc(var(--edge-b0) - var(--edge-fade) * 0.5);
+    --edge-bq3: calc(var(--edge-b0) - var(--edge-fade) * 0.75);
+    --edge-mask: linear-gradient(to bottom,
+      transparent var(--edge-t0),
+      rgb(0 0 0 / 0.16) var(--edge-tq1), rgb(0 0 0 / 0.5) var(--edge-tq2), rgb(0 0 0 / 0.84) var(--edge-tq3),
+      #000 var(--edge-t1),
+      #000 var(--edge-b1),
+      rgb(0 0 0 / 0.84) var(--edge-bq3), rgb(0 0 0 / 0.5) var(--edge-bq2), rgb(0 0 0 / 0.16) var(--edge-bq1),
+      transparent var(--edge-b0));
+    -webkit-mask-image: var(--edge-mask);
+    mask-image: var(--edge-mask);
+  }
+  /* The defaults: a plain scroller fades into its own edges. */
+  .edge-fade, .scroll-under-chrome, .chat-under-chrome, .sidebar-column { --edge-t0: 0px; --edge-b0: 100%; }
+
+  /* The chat transcript rises under the pane's header (`.chat-under-chrome`):
+   * hidden under the header row, so the title has nothing behind it, and the
+   * gutter grows by the fade so the first message rests fully opaque. At the
+   * bottom it fades into the composer. */
+  .chat-under-chrome:first-child {
+    --edge-t0: var(--chrome-bar-h, 0px);
+    --chat-gutter: calc(var(--chrome-bar-h, 0px) + var(--edge-fade));
+  }
+
+  /* Lists that scroll under the bottom buttons (`--mobile-band-own-h`): they
+   * are gone by the middle of the buttons, so the gaps between the slabs show
+   * the ground, not half a row. */
+  .scroll-under-chrome,
+  .sidebar-column {
+    --edge-b0: calc(100% - var(--mobile-band-own-h, 0px) * 0.5);
+  }
+  /* The home list has no header any more: it starts under the status bar and
+   * is hidden there, as the system draws the clock over the page colour. */
+  .sidebar-column {
+    --edge-t0: calc(var(--sat, 0px) * 0.5);
+    --edge-fade: calc(var(--sat, 0px) * 0.5 + var(--spacing) * 2);
+  }
+
+  /* No slab under the pane's header any more: the fade above is what keeps
+   * the title legible, and the pills float on the ground like Claude's. */
+  .pane-chrome-bar {
+    background-color: transparent;
   }
 }
