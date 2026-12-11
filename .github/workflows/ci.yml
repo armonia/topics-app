@@ -145,6 +145,8 @@ jobs:
       e2e: ${{ (steps.queue.outputs.proven == 'true' || steps.proof.outputs.proven == 'true' || steps.supersede.outputs.superseded == 'true') && 'false' || steps.scope.outputs.e2e }}
       tauri: ${{ (steps.queue.outputs.proven == 'true' || steps.proof.outputs.proven == 'true' || steps.supersede.outputs.superseded == 'true') && 'false' || steps.scope.outputs.tauri }}
       tauri_systems: ${{ steps.scope.outputs.tauri_systems }}
+      # true when a file whose behaviour differs on macOS changed (ci-changes.ts `macos`).
+      macos: ${{ steps.scope.outputs.macos }}
       process_groups: ${{ (steps.queue.outputs.proven == 'true' || steps.proof.outputs.proven == 'true' || steps.supersede.outputs.superseded == 'true') && 'false' || steps.scope.outputs.process_groups }}
       # A superseded push (scripts/ci-supersede.ts) skips what a proven one skips: the
       # newer tip's full run judges this tree and writes the verdict on this commit.
@@ -318,6 +320,17 @@ jobs:
           node-version: 20
 
       # Same three install steps as `gates`, for the same reasons written there.
+      # SETUP CACHE (critical path): node_modules by the hash of the lockfiles, shared by every
+      # job and run. The installs below still run and only verify.
+      - name: Restore node_modules
+        continue-on-error: true
+        uses: actions/cache@v4
+        with:
+          path: |
+            node_modules
+            client/node_modules
+          key: node-modules-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'client/bun.lock', '.bun-version') }}
+
       - name: Install server deps (root)
         run: bun install --frozen-lockfile --ignore-scripts
 
@@ -551,7 +564,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # THE macOS LEG OF A PULL REQUEST RUNS ONLY WHEN ITS FILES CHANGE. Measured on 40 runs
+        # (11/12): this leg runs in 0-1 min when it gets a runner, but 5 times in 18 it was
+        # cancelled without one after 8-15 min (5 macOS slots in all). Merge group and push
+        # always run both legs: an empty `macos` answer (fail open) runs both too.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && needs.changes.outputs.macos == 'false' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
     # The ubuntu leg to a permanent-light runner when the pool is online; macos-latest
     # stays on GitHub (card e2e2c6c9: macOS and Windows are out of scope).
     runs-on: ${{ (matrix.os == 'ubuntu-latest' && needs.light-placement.outputs.label != '') && needs.light-placement.outputs.label || matrix.os }}
@@ -1881,6 +1898,18 @@ jobs:
         with:
           node-version: 20
 
+      # SETUP CACHE (critical path): node_modules by the hash of the lockfiles, shared by every
+      # job and run. The installs below still run and only verify.
+      - name: Restore node_modules
+        continue-on-error: true
+        if: ${{ needs.changes.outputs.e2e != 'false' }}
+        uses: actions/cache@v4
+        with:
+          path: |
+            node_modules
+            client/node_modules
+          key: node-modules-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'client/bun.lock', '.bun-version') }}
+
       - name: Install server deps (root)
         if: ${{ needs.changes.outputs.e2e != 'false' }}
         # node-pty's postinstall runs under Bun, whose bundled undici lacks
@@ -1974,6 +2003,21 @@ jobs:
         with:
           name: client-bundle
           path: public/
+
+      # The browsers by Playwright version (a hosted runner starts empty; ours keep them).
+      - name: Read the Playwright version
+        id: pw-version
+        if: ${{ needs.changes.outputs.e2e != 'false' && runner.environment == 'github-hosted' }}
+        continue-on-error: true
+        run: echo "v=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the Playwright browsers
+        if: ${{ needs.changes.outputs.e2e != 'false' && runner.environment == 'github-hosted' && steps.pw-version.outputs.v != '' }}
+        continue-on-error: true
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ms-playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.pw-version.outputs.v }}
 
       - name: Build client, and install Playwright browsers (Chromium + WebKit) meanwhile
         if: ${{ needs.changes.outputs.e2e != 'false' }}

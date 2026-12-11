@@ -158,8 +158,8 @@ describe("classify: what each kind of change reaches", () => {
   });
 
   it("renders the outputs the workflow reads, and the systems as JSON", () => {
-    expect(renderOutputs(classify(["server/x.ts"], OS_CLOSURE))).toEqual(["e2e=true", "tauri=true", "process_groups=true", 'tauri_systems=["ubuntu-latest"]']);
-    expect(renderOutputs(classify(["docs/x.md"], OS_CLOSURE))).toEqual(["e2e=false", "tauri=false", "process_groups=false", "tauri_systems=[]"]);
+    expect(renderOutputs(classify(["server/x.ts"], OS_CLOSURE))).toEqual(["e2e=true", "tauri=true", "process_groups=true", 'tauri_systems=["ubuntu-latest"]', "macos=false"]);
+    expect(renderOutputs(classify(["docs/x.md"], OS_CLOSURE))).toEqual(["e2e=false", "tauri=false", "process_groups=false", "tauri_systems=[]", "macos=false"]);
   });
 });
 
@@ -374,7 +374,7 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
   const E2E_FAMILY = new Set(["prepare-e2e", "e2e"]);
   const truthyResult = (v: unknown) => !(v === "" || v === 0 || v === false || v === null || v === undefined);
 
-  type Answer = { e2e: string; tauri: string; process_groups: string; tauri_systems: string; proven?: string };
+  type Answer = { e2e: string; tauri: string; process_groups: string; tauri_systems: string; macos?: string; proven?: string };
   const answerOf = (files: string[]): Answer => {
     const v = classify(files, OS_CLOSURE);
     return {
@@ -382,6 +382,7 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
       tauri: String(v.run.tauri),
       process_groups: String(v.run.processGroups),
       tauri_systems: JSON.stringify(v.tauriSystems),
+      macos: String(v.macos),
     };
   };
 
@@ -628,9 +629,11 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     expect(run.e2e!.map((l) => l.leg)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8"]);
   });
 
-  it("a server change: process-groups on both systems, tauri on Ubuntu only", () => {
+  it("a server change: process-groups on Ubuntu only on a PR (both on push), tauri on Ubuntu only", () => {
     const run = plan(answerOf(["server/routes/tasks.ts"]), "pull_request");
-    expect(run["process-groups"]!.length).toBe(2);
+    // A server file that is not macOS-sensitive: the macOS leg waits for the merge group.
+    expect(run["process-groups"]!.map((l) => l.leg)).toEqual(["ubuntu-latest"]);
+    expect(plan(answerOf(["server/routes/tasks.ts"]), "push")["process-groups"]!.length).toBe(2);
     expect(run.tauri!.map((l) => l.leg)).toEqual(["ubuntu-latest"]);
   });
 
