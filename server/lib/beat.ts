@@ -1,4 +1,5 @@
 /**
+// probe: narrow PR verdict measure for #3192 (do not merge)
  * A repeating background round that never overlaps itself: a tick that finds the previous round still running is
  * skipped, and a failed round is logged and does not stop the beat.
  */
