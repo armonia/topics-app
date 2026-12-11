@@ -99,11 +99,25 @@ describe("release-gate: only a green tip of main gets published", () => {
   });
 
   it("the bump commit does not bump itself: no loop", () => {
-    // Second net. The first is that the default GITHUB_TOKEN triggers no
-    // workflow, so the CI never runs on a bump commit and it would be refused
-    // above for having no run. One net on a cycle that publishes to users is
-    // not enough.
+    // Second net. The first is the skip-ci marker on the bump commit: pushed
+    // with the deploy key it would start the CI, with the marker it does not.
+    // One net on a cycle that publishes to users is not enough.
     expect(decide(input({ tipMessage: "chore(release): bump v2.2.191" })).publish).toBe(false);
+  });
+
+  it("a bump with the marker, its green parent measured: still no loop", () => {
+    // What the workflow hands over after a bump: the walk below [skip ci]
+    // lands on the code commit the CI judged green. Both nets must hold on
+    // their own: the prefix, and the version files that are not test-only.
+    const PARENT = "9a7e9a7e9a7e9a7e9a7e9a7e9a7e9a7e9a7e9a7e";
+    const bump = input({
+      tipMessage: "chore(release): bump v2.2.191 [skip ci]",
+      measuredSha: PARENT,
+      changedSinceMeasured: ["package.json", "src-tauri/tauri.conf.json"],
+      run: run({ head_sha: PARENT }),
+    });
+    expect(decide(bump).publish).toBe(false);
+    expect(decide({ ...bump, tipMessage: "durations on top of a bump [skip ci]" }).publish).toBe(false);
   });
 
   it("a branch that is not main does not publish", () => {
@@ -214,7 +228,7 @@ describe("auto-bump.yml: the workflow asks the script, and asks it again", () =>
     // An `exit 1` on the losing side of a race paints a run red on a day when
     // nothing broke, and a red that is not a fault teaches people to ignore
     // reds. The brake is the missing `sha` output, not the colour.
-    expect(WF).toMatch(/if ! git push origin "HEAD:main"; then[\s\S]*?exit 0\n\s+fi/);
+    expect(WF).toMatch(/if ! bash scripts\/bot-push-main\.sh; then[\s\S]*?exit 0\n\s+fi/);
   });
 
   it("the release job stays hung on bump, so the gate covers it too", () => {
