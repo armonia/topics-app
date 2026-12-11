@@ -16,10 +16,9 @@ import { NotificationBadge } from '@/components/Shared/NotificationBadge';
 import { useHubEverRead, useHubLive } from '@/state/hubLive';
 import { useT } from '@/hooks/useT';
 import { toFixCount } from '@/lib/automations';
-import { sidebarRowCard, ROW_ACTION_BOX, ROW_PX, ROW_H, ROW_INSET, ROW_GLYPH, ROW_GLYPH_SLOT, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
+import { sidebarRowCard, ROW_ACTION_BOX, ROW_GLYPH, NAV_TILE, NAV_TILE_LABEL } from '@/lib/selectionStyles';
 import { SEGNALE_ATTESA } from './chromeSignals';
 import { useInboxBadge } from './Inbox';
-import { FittingTail } from './FittingTail';
 
 export function AutomationsRow({ open }: { open: boolean }) {
   const tr = useT();
@@ -33,33 +32,14 @@ export function AutomationsRow({ open }: { open: boolean }) {
       role="treeitem"
       aria-selected={open}
       data-testid="sidebar-automations"
+      title={down ? tr('automations.hubDown') : n ? tr('automations.toFix', { n }) : tr('automations.open')}
       onClick={() => window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'automations' } }))}
-      className={`flex flex-shrink-0 items-center gap-2 leading-none ${ROW_PX} ${ROW_H} select-none ${sidebarRowCard({ focused: open })}`}
-      style={{ width: `calc(100% - ${ROW_INSET * 2}px)` }}
+      className={`${NAV_TILE} ${sidebarRowCard({ focused: open, inline: true })}`}
     >
-      <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="glyph">
-        <Workflow size={ROW_GLYPH} className="text-app-text-secondary" aria-hidden="true" />
+      <Workflow size={ROW_GLYPH} className="text-app-text-secondary" aria-hidden="true" />
+      <span className={`${NAV_TILE_LABEL} ${n ? SEGNALE_ATTESA : ''}`} data-row-name="automations">
+        {tr('automations.open')}{n ? ` ${n}` : ''}
       </span>
-      {/* The name never yields: it is what the row IS. The tail gives way
-          instead, sentence then bare number then nothing (FittingTail). */}
-      <span className={`flex-shrink-0 whitespace-nowrap text-left ${TAB_LABEL_TYPE}`} data-row-name="automations">{tr('automations.open')}</span>
-      {down ? (
-        <FittingTail
-          testId="sidebar-automations-tail"
-          className="text-mini text-app-text-muted"
-          label={tr('automations.hubDown')}
-          variants={[{ node: tr('automations.hubDown') }]}
-        />
-      ) : n !== null && n > 0 ? (
-        <FittingTail
-          testId="sidebar-automations-tail"
-          className={`text-mini tabular-nums ${SEGNALE_ATTESA}`}
-          label={tr('automations.toFix', { n })}
-          variants={[{ node: tr('automations.toFix', { n }) }, { node: String(n) }]}
-        />
-      ) : (
-        <span data-testid="sidebar-automations-tail" className="min-w-0 flex-1" />
-      )}
     </button>
   );
 }
