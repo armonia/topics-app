@@ -1110,7 +1110,9 @@ export type ContentBlock =
    * `attempt` is the consecutive continuation number for this goal (1 = the
    * first one), the same number the ceiling counts.
    */
-  | { kind: 'goal-nudge'; attempt: number }
+  /* `byPerson` marks a person's Retry of the nudge's words: drawn the same
+   * way, but the turn it opens is the person's, not a continuation (SUBAGENT-34). */
+  | { kind: 'goal-nudge'; attempt: number; byPerson?: true }
   /**
    * A user's `turn-end` hook asked for this turn (HOOKS-04).
    *
@@ -1125,7 +1127,13 @@ export type ContentBlock =
    * `attempt` is the consecutive hook continuation (1 = the first), the number
    * the ceiling of 3 counts.
    */
-  | { kind: 'hook-nudge'; attempt: number }
+  /* `byPerson` as on `goal-nudge`. */
+  | { kind: 'hook-nudge'; attempt: number; byPerson?: true }
+  /* The one resume after our tool budget cut a turn (`services/goal-continuation.ts`):
+   * it continues the turn before it, so it is told by this mark, never by its
+   * words. Not a machine row for the reader (no line of its own); `byPerson` as
+   * on `goal-nudge` (SUBAGENT-34). */
+  | { kind: 'tool-budget-resume'; byPerson?: true }
   /**
    * The auto-continuation stopped on its own, and says why.
    *
@@ -1193,7 +1201,9 @@ export type ContentBlock =
    * ids means the reader can draw those words once, as the comments they are,
    * instead of twice. Absent on a kickoff, which delivers nothing.
    */
-  | { kind: 'dispatched-envelope'; commentIds?: string[] }
+  /* `wake` is set on the row a card's outcome or a mail wait wrote: nobody is
+   * in front of that turn (SUBAGENT-33), never on a copy of it. */
+  | { kind: 'dispatched-envelope'; commentIds?: string[]; wake?: true }
   /**
    * THIS PERSON'S ROW WAS READ BY A TURN ALREADY RUNNING (steer, CHAT-QUEUE-08):
    * written when the turn of `into` took it, so it sits after that turn's row
