@@ -2930,9 +2930,10 @@ export function PanelGrid({
         <div
           className="column-toggle absolute z-10 flex items-center app-no-drag"
           data-testid="pane-zoom-sidebar-toggle"
+          // Under the status bar, never behind it: --sat is 0 where there is none (index.css).
           style={{
-            top: 0,
-            height: 'var(--pane-zoom-inset)',
+            top: 'var(--sat)',
+            minHeight: 'var(--pane-zoom-inset)',
             left: `calc(${ROW_INSET}px + var(${CONTENT_CHROME_INSET_PROPERTY}, 0px))`,
           }}
           {...NO_DRAG_REGION}
