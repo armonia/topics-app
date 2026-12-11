@@ -2760,7 +2760,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
             CHI gira dentro quel terminale. */}
         <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="glyph">
           {s.type === 'claude-code'
-            ? <ClaudeIcon size={ROW_GLYPH} className="text-[#D97757]" />
+            ? <ClaudeIcon size={ROW_GLYPH} className="text-brand-claude" />
             : s.type === 'codex'
               ? <CodexIcon size={ROW_GLYPH} />
               : <TerminalSquare size={ROW_GLYPH} className="text-app-text-tertiary" />}

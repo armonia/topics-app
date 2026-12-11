@@ -42,7 +42,7 @@ export function TopicsMenuPortal({
             scrim stands on its edge alone (measured elsewhere: 1.04:1 in light
             theme). */}
         {isMobile && (
-          <div ref={topicsScrimRef} className="fixed inset-0 bg-black/40 modal-backdrop-enter" style={{ zIndex: Z_POPOVER_SCRIM }} onClick={() => setShowTopicsMenu(false)} />
+          <div ref={topicsScrimRef} className="fixed inset-0 bg-scrim modal-backdrop-enter" style={{ zIndex: Z_POPOVER_SCRIM }} onClick={() => setShowTopicsMenu(false)} />
         )}
         <div
           ref={topicsDropdownRef}

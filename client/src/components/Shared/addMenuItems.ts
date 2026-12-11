@@ -44,18 +44,18 @@ const TERMINAL_AGENT_PRESENTATION: Record<
   // entrambe sessioni pty e devono leggersi come la stessa famiglia — la linea
   // che ora le separa dice «altra categoria», non «altra tecnologia».
   shell: { icon: 'terminal' },
-  'claude-code': { icon: 'claude', color: '#D97757' },
+  'claude-code': { icon: 'claude', color: 'var(--brand-claude)' },
   // Mono di proposito: il marchio OpenAI è monocromatico (vedi CodexIcon).
   codex: { icon: 'codex' },
   // opencode → Cerebras GLM-4.7. Teal della dashboard di ripiego; la Cpu
   // ammicca al silicio Cerebras.
-  opencode: { icon: 'cpu', color: '#0f8f80' },
+  opencode: { icon: 'cpu', color: 'var(--brand-opencode)' },
   // Kimi Code (Moonshot AI). No dedicated glyph like Claude/Codex yet, so a
   // generic icon (Bot) with a blue distinct from the other three agents.
-  'kimi-code': { icon: 'bot', color: '#4C6FFF' },
+  'kimi-code': { icon: 'bot', color: 'var(--brand-kimi)' },
   // Muse (Meta). Same generic Bot, violet: distinct from Kimi's blue, Claude's
   // orange and opencode's teal.
-  muse: { icon: 'bot', color: '#7C5CFF' },
+  muse: { icon: 'bot', color: 'var(--brand-muse)' },
 };
 
 /** Tre membri distinti e non `{kind:'claude'|'codex'}`: TypeScript non sa

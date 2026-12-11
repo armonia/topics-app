@@ -15,7 +15,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CornerDownLeft, SquareTerminal } from 'lucide-react';
 import { useT } from '../../hooks/useT';
-import { POPOVER_ITEM } from '../../lib/popoverStyles';
+import { DANGER_TEXT, POPOVER_ITEM } from '../../lib/popoverStyles';
+import { STATUS_DOT } from '../../lib/statusVisual';
 import {
   fetchLiveTerminals,
   fetchLiveTerminalScreen,
@@ -124,7 +125,7 @@ function RowText({ t }: { t: LiveTerminal }) {
   return (
     <span className="flex min-w-0 flex-1 items-center gap-2">
       <span
-        className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${t.busy ? 'bg-emerald-500' : 'bg-app-border'}`}
+        className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${t.busy ? STATUS_DOT.ok : 'bg-app-border'}`}
         aria-hidden="true"
       />
       <span className="min-w-0 flex-1 truncate">{liveTerminalLabel(t)}</span>
@@ -183,7 +184,7 @@ function TerminalPeek({ terminal }: { terminal: LiveTerminal }) {
     <div className="flex flex-col gap-2 p-2" data-testid="live-terminals-peek">
       <pre
         ref={preRef}
-        className="max-h-[50vh] min-h-30 overflow-auto whitespace-pre-wrap break-words rounded-md bg-black/80 p-2 font-mono text-mini leading-snug text-zinc-100"
+        className="max-h-[50vh] min-h-30 overflow-auto whitespace-pre-wrap break-words rounded-md bg-app-code-bg p-2 font-mono text-mini leading-snug text-app-code-text"
         data-testid="live-terminals-screen"
       >
         {gone ? tr('liveTerminals.gone') : screen ?? tr('liveTerminals.loading')}
@@ -213,7 +214,7 @@ function TerminalPeek({ terminal }: { terminal: LiveTerminal }) {
           <CornerDownLeft size={14} aria-hidden="true" />
         </button>
       </form>
-      {error && <div className="text-mini text-red-600 dark:text-red-400" role="alert">{error}</div>}
+      {error && <div className={`text-mini ${DANGER_TEXT}`} role="alert">{error}</div>}
     </div>
   );
 }
