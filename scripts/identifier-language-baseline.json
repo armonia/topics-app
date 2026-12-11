@@ -704,14 +704,6 @@
       "sotto",
       "testo"
     ],
-    "client/src/components/Shared/projectIconStore.ts": [
-      "presenti"
-    ],
-    "client/src/components/Sidebar/BoardStatusCounts.tsx": [
-      "conIcona",
-      "nascosti",
-      "senzaIcona"
-    ],
     "client/src/components/Sidebar/MobileChromeBar.tsx": [
       "ALTEZZA",
       "BottoneFila",
@@ -762,14 +754,6 @@
       "soloIlResto",
       "utilType",
       "versoIFissati"
-    ],
-    "client/src/components/Sidebar/boardProjectChips.test.ts": [
-      "RICCO",
-      "totale",
-      "uno"
-    ],
-    "client/src/components/Sidebar/boardProjectChips.ts": [
-      "contaLeggibile"
     ],
     "client/src/components/Sidebar/chromeSignals.ts": [
       "PALLINO_ATTESA",
