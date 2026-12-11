@@ -44,5 +44,5 @@ export async function mergeQueueOn(cwd: string, repo: string, query: QueueQuery 
   return on;
 }
 
-/** Tests only. */
+/** @internal Test seam: forget the cached answers. */
 export function resetMergeQueueCache(): void { cache.clear(); }
