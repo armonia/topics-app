@@ -2130,6 +2130,8 @@ const IT: Dict = {
   'board.gauge.nodeFree': '{name} {used}/{slots}',
   'board.gauge.nodeFull': '{name} occupato',
   'board.gauge.nodeOffline': '{name} offline',
+  'board.gauge.ramUnreported': 'RAM non riportata',
+  'board.gauge.diskUnderFloor': 'disco: {free} GB liberi, sotto il pavimento di {floor} GB',
   'board.gauge.memLine': 'memoria: Topics tiene {ours} GB, liberi per Topics {free} GB, un agent ne chiede {cost}',
   'board.gauge.ariaResources': '{running} agent al lavoro, Topics usa {pctIl} del Mac',
   'board.gauge.settings': 'Impostazioni',
