@@ -114,6 +114,7 @@ export const KNOWN_TOOLS = [
  * Tools a machine has only when its owner says so: being on the PATH proves nothing (every
  * Windows and Linux box has `ssh`, few hold the keys a card needs). The machine lists them in
  * `TOPICS_DECLARED_TOOLS` (comma separated); a name outside this list or not on the PATH is ignored.
+ * The Mac declares `ssh` by default: it is the owner's machine and holds his keys.
  */
 export const DECLARED_TOOLS = ["ssh"] as const;
 
@@ -163,11 +164,15 @@ export function localCapabilities(opts: {
   declared?: string;
 } = {}): MachineCapabilities {
   const which = opts.which ?? ((name: string) => Bun.which(name));
+  const platform = opts.platform ?? process.platform;
   return {
-    os: osOfPlatform(opts.platform ?? process.platform),
+    os: osOfPlatform(platform),
     tools: [
       ...KNOWN_TOOLS.filter((t) => { try { return !!which(t); } catch { return false; } }),
-      ...declaredTools("declared" in opts ? opts.declared : process.env.TOPICS_DECLARED_TOOLS, which),
+      ...declaredTools(
+        [("declared" in opts ? opts.declared : process.env.TOPICS_DECLARED_TOOLS) ?? "", platform === "darwin" ? "ssh" : ""].join(","),
+        which,
+      ),
     ],
     secrets: [...(opts.secretNames ?? [])].sort(),
   };

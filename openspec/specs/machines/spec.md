@@ -295,3 +295,8 @@ MISURA: `bun test server/services/dispatch-overflow.node-first.test.ts` green.
 #### Scenario: tool:ssh only on a machine that declares it
 - **GIVEN** a card requiring `tool:ssh` and a PC with `ssh` on its PATH but no `TOPICS_DECLARED_TOOLS=ssh`
 - **THEN** the PC SHALL NOT be a candidate: `ssh` is reported only when the machine declares it
+
+#### Scenario: tool:ssh starts on the Mac when no node declares it
+- **GIVEN** a card requiring `tool:ssh`, a free Mac with `ssh` on its PATH and no node declaring `ssh`
+- **THEN** the Mac SHALL count `ssh` as declared by default (it holds the owner's keys) and MAY start the card
+- **AND** a machine without `ssh` SHALL leave the card waiting with a readable reason naming the tool
