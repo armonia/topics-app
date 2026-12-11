@@ -3,7 +3,7 @@
  * @covers CALL-04
  */
 import { describe, expect, test } from "bun:test";
-import { addedWords, contradiction, repeatedChunk, thoughtLeak, ungroundedFacts } from "./checks";
+import { addedWords, contradiction, repeatedChunk, thoughtLeak, unfoundedOwnership, ungroundedFacts, wordsToNumber, wrongAmounts } from "./checks";
 
 describe("bench checks on the spoken words", () => {
   test("a thought tag or English is a leak", () => {
@@ -25,11 +25,28 @@ describe("bench checks on the spoken words", () => {
     expect(contradiction(["Bene, lo leggo subito.", "Scusa, non ho capito bene. Me lo ripeti?"])).not.toEqual([]);
     expect(contradiction(["Un attimo.", "Ho controllato: tutto a posto."])).toEqual([]);
   });
+  test("amounts said in words must be the result's", () => {
+    const result = "la fattura da 1.240 euro, scade il 30/11, 312 euro di addebito";
+    expect(wordsToNumber("milleduecentoquaranta")).toBe(1240);
+    expect(wordsToNumber("mille duecento quaranta")).toBe(1240);
+    expect(wordsToNumber("trecentododici")).toBe(312);
+    expect(wrongAmounts("La fattura è di millecentoquaranta euro", result)).not.toEqual([]);
+    expect(wrongAmounts("La fattura è di milleduecentoquaranta euro", result)).toEqual([]);
+    expect(wrongAmounts("La fattura è di 1.240 euro, la banca 312", result)).toEqual([]);
+    expect(wrongAmounts("sono diciottomila cinquecentosettantotto euro", "18.578 euro")).toEqual([]);
+    expect(wrongAmounts("sono diciottomila cinquecento euro", "18.578 euro")).not.toEqual([]);
+    expect(wrongAmounts("il disco è al settantuno per cento", result)).toEqual([]);
+    expect(wrongAmounts("Sono tre mail, una urgente", result)).toEqual([]);
+  });
+  test("who handles a job is not invented", () => {
+    expect(unfoundedOwnership("Sì, ci sto lavorando io.", "Due sottoagenti si sono interrotti")).not.toEqual([]);
+    expect(unfoundedOwnership("Sì, ci sto lavorando io.", "Il lavoro è in corso")).toEqual([]);
+    expect(unfoundedOwnership("Non so chi lo gestisce.", "Due sottoagenti si sono interrotti")).toEqual([]);
+  });
   test("amounts, payment states and who does what absent from the result", () => {
     const result = "Fattura da 1.240 euro. Ho già risposto al fornitore.";
     expect(ungroundedFacts("La fattura è di mille euro.", result)).not.toEqual([]);
     expect(ungroundedFacts("La fattura è già pagata.", result)).not.toEqual([]);
-    expect(ungroundedFacts("Ci sto già lavorando io.", result)).not.toEqual([]);
     expect(ungroundedFacts("La fattura è di milleduecentoquaranta euro e hai già risposto.", result)).toEqual([]);
   });
 });

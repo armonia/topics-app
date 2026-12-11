@@ -18,7 +18,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { addedWords, contradiction, repeatedChunk, thoughtLeak, ungroundedFacts } from "./checks";
+import { addedWords, contradiction, repeatedChunk, thoughtLeak, unfoundedOwnership, ungroundedFacts, wrongAmounts } from "./checks";
 
 type Json = Record<string, any>;
 type Ev = { t: number; event: string; data: Json };
@@ -41,6 +41,9 @@ const rounds = Number(arg("--giri") ?? 3);
 const parallel = Number(arg("--insieme") ?? 1);
 const only = arg("--solo");
 const threshold = Number(arg("--soglia") ?? 16);
+// the brain model of the server under test, recorded in every result so two runs can be compared (card 36062c2d)
+const brainModel = arg("--modello") ?? process.env.TOPICS_VOICE_BRAIN_MODEL ?? "";
+if (!brainModel) console.warn("warning: no brain model (--modello or TOPICS_VOICE_BRAIN_MODEL): the results will not say which one ran");
 const owner = process.env.TOPICS_VOICE_BENCH_NAME || "Ada";
 
 /** The "data" chunk of a WAV: afconvert puts others (FLLR) before it. */
@@ -458,7 +461,8 @@ async function playScenario(sc: Json, round: number): Promise<Json> {
     if (said.trim() === "" && !quickSaid && !closes && p.lavora === undefined && p.non_aspetta !== true) failed.push("non ha risposto");
     // the words said: no thought, no English, no piece twice in a row, nothing added to the result, no quick voice against the answer
     failed.push(...thoughtLeak(said), ...repeatedChunk(said), ...contradiction([...ev.filter((e) => e.event === "voce_veloce_detta").map((e) => String(e.data.frase ?? "")), said]));
-    if (reported.trim() !== "") failed.push(...addedWords(said, `${reported} ${heard}`), ...ungroundedFacts(said, `${reported} ${heard}`));
+    if (reported.trim() !== "") failed.push(...addedWords(said, `${reported} ${heard}`), ...wrongAmounts(said, `${reported} ${heard}`), ...ungroundedFacts(said, `${reported} ${heard}`));
+    failed.push(...unfoundedOwnership(said, `${reported} ${heard}`));
     closed = closes;
     played.push({
       passo: p,
@@ -480,7 +484,7 @@ async function playScenario(sc: Json, round: number): Promise<Json> {
     while (!r.outcome && !r.finished && now() < end) await sleep(50);
   }
   r.close();
-  return { id, descrizione: sc.descrizione, giro: round, usd: typeof r.outcome?.usd === "number" ? r.outcome.usd : null, passi: played };
+  return { id, descrizione: sc.descrizione, giro: round, modello_cervello: brainModel || null, usd: typeof r.outcome?.usd === "number" ? r.outcome.usd : null, passi: played };
 }
 
 const spec = JSON.parse(readFileSync(join(base, "scenari.json"), "utf8")) as { scenari: Json[] };

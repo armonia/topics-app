@@ -170,6 +170,8 @@ export abstract class CallState {
   protected spokeAt: number | null = null;
   protected answerDoneAt: number;
   // the results of handed-off jobs wait for a moment of silence: a text sent to Gemini while the assistant talks cuts it mid-phrase
+  /** A result handed to Gemini whose spoken turn has not completed: a session resumption in between loses it (card 36062c2d). */
+  protected resultInFlight: string | null = null;
   protected replies: string[] = [];
   /** every result of this call, amounts in words: what the grounding check holds the brain's phrase against */
   protected resultTexts: string[] = [];
