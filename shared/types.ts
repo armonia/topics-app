@@ -1110,7 +1110,9 @@ export type ContentBlock =
    * `attempt` is the consecutive continuation number for this goal (1 = the
    * first one), the same number the ceiling counts.
    */
-  | { kind: 'goal-nudge'; attempt: number }
+  /* `byPerson` marks a person's Retry of the nudge's words: drawn the same
+   * way, but the turn it opens is the person's, not a continuation (SUBAGENT-34). */
+  | { kind: 'goal-nudge'; attempt: number; byPerson?: true }
   /**
    * A user's `turn-end` hook asked for this turn (HOOKS-04).
    *
@@ -1125,7 +1127,13 @@ export type ContentBlock =
    * `attempt` is the consecutive hook continuation (1 = the first), the number
    * the ceiling of 3 counts.
    */
-  | { kind: 'hook-nudge'; attempt: number }
+  /* `byPerson` as on `goal-nudge`. */
+  | { kind: 'hook-nudge'; attempt: number; byPerson?: true }
+  /* The one resume after our tool budget cut a turn (`services/goal-continuation.ts`):
+   * it continues the turn before it, so it is told by this mark, never by its
+   * words. Not a machine row for the reader (no line of its own); `byPerson` as
+   * on `goal-nudge` (SUBAGENT-34). */
+  | { kind: 'tool-budget-resume'; byPerson?: true }
   /**
    * The auto-continuation stopped on its own, and says why.
    *
@@ -1193,24 +1201,31 @@ export type ContentBlock =
    * ids means the reader can draw those words once, as the comments they are,
    * instead of twice. Absent on a kickoff, which delivers nothing.
    */
-  | { kind: 'dispatched-envelope'; commentIds?: string[] }
+  /* `wake` is set on the row a card's outcome or a mail wait wrote: nobody is
+   * in front of that turn (SUBAGENT-33), never on a copy of it. */
+  | { kind: 'dispatched-envelope'; commentIds?: string[]; wake?: true }
   /**
    * THIS PERSON'S ROW WAS READ BY A TURN ALREADY RUNNING (steer, CHAT-QUEUE-08):
    * written when the turn of `into` took it, so it sits after that turn's row
    * though the model read it before the answer. The resume sweep does not take
    * it for an unanswered message, and the rebuilt history puts it back before
    * `into`. It draws nothing: the row is the person's bubble as any other.
+   * `byAgent`: an agent wrote it (`send_chat_message`), not a person; such a
+   * steer leaves a woken turn unattended across a restart (SUBAGENT-33).
    */
-  | { kind: 'steered'; into?: string }
+  | { kind: 'steered'; into?: string; byAgent?: true }
   /**
    * THIS ROW REPORTS THE END OF A COMMAND the topic launched with
    * `run_command`, not something a person typed (server/lib/process-exit-wake.ts).
    * It is a `user` row because it wakes the agent, and the block is what makes
    * the chat draw a service line instead of the person's bubble. `exitCode` is
    * null when the process ended without recording one; `label` is the
-   * command's short label, the one the Processes panel shows.
+   * command's short label, the one the Processes panel shows. `wake`: the
+   * row IS the wake (written from the wake's own fields), not a copy a Retry
+   * or a resend carried over; only such a row opens an unattended turn
+   * (SUBAGENT-33).
    */
-  | { kind: 'process-exit'; processId: string; exitCode: number | null; label: string }
+  | { kind: 'process-exit'; processId: string; exitCode: number | null; label: string; wake?: true }
   /**
    * THIS ROW CARRIES THE RESULTS OF `spawn_agent` CHILDREN, not words anybody
    * typed (server/services/subagent-wake.ts). A `user` row when it wakes the
@@ -1218,9 +1233,10 @@ export type ContentBlock =
    * way the chat draws one card per result (SUBAGENT-12, SUBAGENT-16).
    * `shown`: the cards are already a row of the chat, written while a provider
    * hold kept the parent's turn back; this row is the late wake and draws one
-   * line, not the cards again.
+   * line, not the cards again. `wake`: as on `process-exit`, the row is the
+   * wake itself, not a copy of it.
    */
-  | { kind: 'subagent-result'; results: SubagentResultCard[]; shown?: true }
+  | { kind: 'subagent-result'; results: SubagentResultCard[]; shown?: true; wake?: true }
   /**
    * THIS ROW IS ONE OCCURRENCE'S TURN OF A SCHEDULED JOB
    * (server/schedule/agent-action.ts), not something a person typed. A `user`
@@ -1502,6 +1518,8 @@ export interface Machine {
   models?: string[] | null;
   /** Free RAM the node last reported, in MB (heartbeat probe); absent = not reported, so declared slots apply. */
   freeMemoryMb?: number | null;
+  /** Free disk the node last reported, in GB (heartbeat probe); absent = not reported. Under the dispatch floor the node gets no cards. */
+  freeDiskGb?: number | null;
   /** What the node last reported it can do (MACHINE-20): OS, tools on its PATH, secret NAMES. Absent = not reported. */
   capabilities?: { os: 'macos' | 'linux' | 'windows' | null; tools: string[]; secrets: string[] };
   createdAt: string;

@@ -28,6 +28,7 @@
 import { readFileSync, existsSync, statSync, readdirSync } from "fs";
 import { regexLiteralEnd } from "./lib/regex-literal";
 import { resolve, relative, join } from "path";
+import { regexLiteralEnd } from "./regex-literal";
 
 const ROOT = resolve(import.meta.dir, "..");
 
