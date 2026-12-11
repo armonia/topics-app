@@ -19,6 +19,7 @@
  * picture belongs to the baseline.
  */
 import { expect, type Page } from "@playwright/test";
+import knownDefects from "./known.json";
 
 export interface ScreenShape {
   /** Safe-area bands forced on the document (`--sat`, `--sab`), in px. */
@@ -178,15 +179,15 @@ export async function layoutViolations(
  * and exact line (selector, measure), with the card that closes them. It is a
  * ratchet: a defect not listed is red, and a listed one that no longer fires is
  * red too until its line is deleted, so the list only goes down. Regenerate the
- * candidates with `bash scripts/visual-known.sh` (prints every unlisted line of
- * the last visual run as an entry).
+ * candidates with `bash scripts/visual-known.sh <card>` (prints every unlisted
+ * line of the last visual run as an entry). The entries live in ./known.json.
  */
 export interface KnownDefect {
   view: string;
   line: string;
   card: string;
 }
-export const KNOWN: readonly KnownDefect[] = [];
+export const KNOWN: readonly KnownDefect[] = knownDefects;
 
 /** The ratchet, apart so a unit test can drive it: what is new, what is stale. */
 export function ratchet(view: string, found: readonly string[], known: readonly KnownDefect[] = KNOWN): { fresh: string[]; stale: string[] } {
