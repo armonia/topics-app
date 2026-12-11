@@ -58,6 +58,22 @@ export function isAutomaticWake(body: Record<string, unknown>): boolean {
   return Array.isArray(body.subagentResults) && body.subagentResults.length > 0;
 }
 
+/**
+ * A person's words steered into a turn a wake opened: someone is there now, so
+ * the turn's questions go back on screen. An agent's words leave it unattended
+ * (SUBAGENT-33). `into` names the turn the words joined; without it, every
+ * unattended turn of the session.
+ */
+export function attendedBySteer(
+  top: { unattended?: true; messageId: string; shadowed?: unknown } | undefined,
+  meta: { into: string | null; replay?: Record<string, unknown> },
+): void {
+  if (meta.replay?.fromAgent === true) return;
+  for (let s = top; s; s = s.shadowed as typeof top) {
+    if (s.unattended && (!meta.into || s.messageId === meta.into)) delete s.unattended;
+  }
+}
+
 export function chatTurnOrigin(input: {
   internal: boolean;
   sentByAgent: boolean;

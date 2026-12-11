@@ -478,9 +478,9 @@ export function setupTurnStream(turn: ChatTurnScope): void {
   // not: its question goes to the card's thread, where a person answers it. A
   // person's message steered in later clears the mark (`taken`, chat.ts).
   const resendOf = typeof body.resendOf === "string" ? body.resendOf : undefined;
-  const woken = isAutomaticWake(body)
+  const fromWake = isAutomaticWake(body)
     || ((resumeAttempt > 0 || isReattach) && answersWakeRow(db, sessionKey, resendOf));
-  if (woken && !boardAgentTurn && !boardTaskForSession(db, sessionKey)) {
+  if (fromWake && !boardAgentTurn && !boardTaskForSession(db, sessionKey)) {
     const own = ownStream();
     if (own) own.unattended = true;
   }

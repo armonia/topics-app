@@ -43,7 +43,7 @@ import { autoreDaIdentita } from "../lib/message-author";
 import type { BrowserService } from "../browser-service";
 import { decodeCol } from "../../shared/message-blob";
 import { isInternalRequest } from "../lib/abort-cause";
-import { chatTurnOrigin, isMachineBody } from "../lib/chat-turn-origin";
+import { attendedBySteer, chatTurnOrigin, isMachineBody } from "../lib/chat-turn-origin";
 import { holdUntilResumed, projectIdOfTopic, turnGate } from "../services/turn-gate";
 import { agentAuthOk } from "../lib/agent-auth";
 import { getSubagentBySessionKey } from "../lib/subagent-store";
@@ -416,25 +416,18 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       }
       chatIdempotency.remember(`${sessionKey} ${key}`, stored.id);
       noteSteerMessage(sessionKey, item.id, stored.id);
-      // A person's words joined a turn a wake opened: someone is there now, so
-      // its questions go back on screen. An agent's do not (SUBAGENT-33).
-      if (item.meta.replay?.fromAgent !== true) {
-        for (let s = ctx.activeStreams.get(sessionKey); s; s = s.shadowed) {
-          if (s.unattended && (!item.meta.into || s.messageId === item.meta.into)) delete s.unattended;
-        }
-      }
-      const topicId = ctx.getTopicBySessionKey(sessionKey)?.id;
-      if (topicId) {
+      attendedBySteer(ctx.activeStreams.get(sessionKey), item.meta);
+      const topic = ctx.getTopicBySessionKey(sessionKey);
+      if (topic) {
         broadcastToAll({
-          type: "message:new", topicId, sessionKey, role: "user",
+          type: "message:new", topicId: topic.id, sessionKey, role: "user",
           messageId: stored.id, content: item.text, preview: item.text.slice(0, 100),
           ...(stored.blocks?.length ? { blocks: stored.blocks } : {}),
           // The sender's window matches its own bubble by this key, as for any message.
           ...(item.meta.key ? { clientMessageId: item.meta.key } : {}),
         });
+        bumpTopicActivity(topic);
       }
-      const topic = ctx.getTopicBySessionKey(sessionKey);
-      if (topic) bumpTopicActivity(topic);
     },
     returned(sessionKey, item) {
       pendingSteerBySlot.delete(`${sessionKey} ${steerKey(item)}`);
