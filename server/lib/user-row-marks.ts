@@ -34,6 +34,8 @@ export interface UserRowOrigin {
   goalNudge?: unknown;
   /** The consecutive continuation number, when a `turn-end` hook asked for this turn (`services/hook-continuation.ts`). */
   hookNudge?: unknown;
+  /** Set when this row is the one resume after our tool budget (`services/goal-continuation.ts`). */
+  toolBudgetResume?: unknown;
   /** True when the board drives this turn (`runHeadlessTurn`). */
   dispatched?: boolean;
   /** The card comments this envelope delivers, when it is a resume. */
@@ -48,6 +50,12 @@ export interface UserRowOrigin {
    * the person typing it, with an edit button (cross-review of tornata 2c).
    */
   repeats?: readonly ContentBlock[];
+  /**
+   * True when the boot or the resume sweep resends the row (a resume attempt),
+   * false or absent when a person does (Retry). A person's copy of a nudge is
+   * the person's turn: its nudge marks say `byPerson` (SUBAGENT-34).
+   */
+  resumed?: boolean;
   /** The command whose end this row reports (`lib/process-exit-wake.ts`). */
   processExit?: unknown;
   /** The outcome of a card this chat sent to work (`services/card-outcome-wake.ts`): the board's words, drawn as its envelope. */
@@ -74,7 +82,7 @@ function subagentCards(raw: unknown): SubagentResultCard[] {
 
 /** A copied mark loses the claim that its row is the wake itself. */
 function withoutWake(mark: ContentBlock): ContentBlock {
-  if ((mark.kind !== "process-exit" && mark.kind !== "subagent-result") || !("wake" in mark)) return mark;
+  if ((mark.kind !== "process-exit" && mark.kind !== "subagent-result" && mark.kind !== "dispatched-envelope") || !("wake" in mark)) return mark;
   const { wake: _wake, ...rest } = mark;
   return rest as ContentBlock;
 }
@@ -98,6 +106,9 @@ export function userRowMarks(origin: UserRowOrigin): ContentBlock[] | undefined 
   if (typeof origin.hookNudge === "number" && origin.hookNudge > 0) {
     blocks.push({ kind: "hook-nudge", attempt: Math.floor(origin.hookNudge) });
   }
+  if (typeof origin.toolBudgetResume === "number" && origin.toolBudgetResume > 0) {
+    blocks.push({ kind: "tool-budget-resume" });
+  }
   if (origin.dispatched === true) {
     // Ids only on a row that IS an envelope, and only when there are any: a
     // list of comments on a row nobody dispatched would be an anchor pointing
@@ -108,7 +119,9 @@ export function userRowMarks(origin: UserRowOrigin): ContentBlock[] | undefined 
       : [];
     blocks.push(ids.length ? { kind: "dispatched-envelope", commentIds: ids } : { kind: "dispatched-envelope" });
   } else if (origin.cardOutcome === true) {
-    blocks.push({ kind: "dispatched-envelope" });
+    // A card's outcome or a mail wait: the row IS the wake (SUBAGENT-33), so a
+    // nudge or a budget resume after it continues an unattended turn.
+    blocks.push({ kind: "dispatched-envelope", wake: true });
   }
   const exit = origin.processExit as { processId?: unknown; exitCode?: unknown; label?: unknown } | null | undefined;
   if (exit && typeof exit === "object" && typeof exit.processId === "string" && exit.processId) {
@@ -136,6 +149,12 @@ export function userRowMarks(origin: UserRowOrigin): ContentBlock[] | undefined 
       // the copy (a person's Retry, a resend, a steered row) is drawn as the
       // machine's words but opened by whoever sent it, so it never makes its
       // turn unattended (SUBAGENT-33).
+      // A person's Retry of a nudge is the person's turn, not a continuation:
+      // `byPerson` keeps `answersWakeRow` from walking past it (SUBAGENT-34).
+      if ((mark.kind === "goal-nudge" || mark.kind === "hook-nudge" || mark.kind === "tool-budget-resume") && origin.resumed !== true) {
+        blocks.push({ ...mark, byPerson: true });
+        continue;
+      }
       blocks.push(mark.kind === "dispatched-envelope" ? { kind: "dispatched-envelope" } : withoutWake(mark));
     }
   }
@@ -148,6 +167,9 @@ export function userRowMarks(origin: UserRowOrigin): ContentBlock[] | undefined 
  * one marked row, never a guess from the text: recognising an envelope by its
  * words is the migration's alone.
  */
+/** The marks a bare resend copies: the machine's rows, and the budget resume that continues a turn. */
+const COPIED_KINDS: readonly unknown[] = [...MACHINE_ROW_KINDS, "tool-budget-resume"];
+
 export function repeatedRowMarks(
   db: { query(sql: string): { get(...args: string[]): unknown; all?(...args: string[]): unknown[] } },
   sessionKey: string,
@@ -160,7 +182,7 @@ export function repeatedRowMarks(
     ).get(sessionKey, content) as { same: number | null; blocks: unknown; ord: number } | null;
     if (row?.same !== 1) return undefined;
     const blocks = JSON.parse(decodeCol(row.blocks) ?? "null") as ContentBlock[] | null;
-    let marks = Array.isArray(blocks) ? blocks.filter((b) => (MACHINE_ROW_KINDS as readonly unknown[]).includes(b?.kind)) : [];
+    let marks = Array.isArray(blocks) ? blocks.filter((b) => COPIED_KINDS.includes(b?.kind)) : [];
     // A HOOK'S WORDS TRAVEL ONLY TO A RESEND OF A ROW NOBODY ANSWERED: the
     // Retry of a hook turn that failed, the boot resuming one that was cut.
     // After an answer, the same words («continua») are the person typing
@@ -204,57 +226,80 @@ function answeredAfter(
 }
 
 /**
- * Did the user row a resumed or re-adopted turn answers come from an automatic
- * wake (a command's end, sub-agent results)? A boot resume and a re-adoption
- * after a restart resend only the words, never the wake's fields, so the row's
- * own marks are what is left to tell.
+ * A goal or hook nudge row, or the one resume after our tool budget
+ * (`userRowMarks`): rows that continue the turn before them, told by their
+ * mark and never by their words. A person's Retry of one (`byPerson`) is not:
+ * it opens a turn of its own. Marks the encoder never compresses, so a `LIKE`
+ * reads them. `t` is the table alias prefix ("" or "r.").
+ */
+const continuesRow = (t: string) => `(typeof(${t}blocks) = 'text' AND (${t}blocks LIKE '%"kind":"goal-nudge"%'
+  OR ${t}blocks LIKE '%"kind":"hook-nudge"%' OR ${t}blocks LIKE '%"kind":"tool-budget-resume"%')
+  AND ${t}blocks NOT LIKE '%"byPerson":true%')`;
+
+/** The marks that say a row IS an automatic wake (never written on a copy). */
+const WAKE_KINDS: readonly unknown[] = ["process-exit", "subagent-result", "dispatched-envelope"];
+
+/**
+ * Did the user row a resumed, re-adopted or continued turn answers come from
+ * an automatic wake (a command's end, sub-agent results, a card's outcome, a
+ * mail wait)? A boot resume and a re-adoption after a restart resend only the
+ * words, never the wake's fields, so the row's own marks are what is left to
+ * tell.
  *
- * The row is the one a resume names (`resendOf`) when it exists, otherwise the
- * chat's last user row that is not steered. It is a wake only when its block
- * says `wake: true` (written from the wake's fields, never on a copy: a
- * person's Retry of a wake's words is the person's turn) AND no person steered
- * words in after it: someone is there now (SUBAGENT-33). A steered row an agent
- * wrote (`byAgent`) does not count, as it does not live (`attendedBySteer`). A
- * card's outcome is not told apart here: its mark is the same envelope a real
- * dispatch writes.
+ * The walk starts at the row a resume names (`resendOf`) when it exists,
+ * otherwise at the chat's last user row that is neither steered nor a row that
+ * continues (`continuesRow`). From there it follows the resend chain in
+ * `resend_counts` (`last_copy_id` -> `message_id`, as in `resendChainOf`) back
+ * to the row first written, so a turn resumed at boot and re-adopted after a
+ * second restart is still the wake's. When that row only continues the turn
+ * before it (a nudge, the budget resume, also when a boot resume names it), the
+ * walk goes on to the last opening row before it, up to 8 steps: a nudge after
+ * a wake's turn is as unattended as that turn, one after a person's turn keeps
+ * its panel (SUBAGENT-34).
  *
- * A boot resume's copy (stripped of `wake`) stands for the row it copies: the
- * chain in `resend_counts` (`last_copy_id` -> `message_id`) leads back to it, as
- * in `resendChainOf`, so a turn resumed at boot and then re-adopted after a
- * second restart is still the wake's. The walk follows every hop (a copy that
- * answered opens a chain of its own, keyed by itself), up to 8.
- *
- * One statement on `idx_messages_session_order`: the named row by its key, the
- * last one by a backward walk of the session, the later steered rows by a range.
+ * The row found is a wake only when a block says `wake: true` (written from the
+ * wake's fields, never on a copy: a person's Retry of a wake's words is the
+ * person's turn) AND no person steered words in after it: someone is there now
+ * (SUBAGENT-33). A steered row an agent wrote (`byAgent`) does not count, as it
+ * does not live (`attendedBySteer`).
  */
 export function answersWakeRow(
-  db: { query(sql: string): { get(...args: Array<string | null>): unknown } },
+  db: { query(sql: string): { get(...args: Array<string | number | null>): unknown } },
   sessionKey: string,
   messageId?: string,
 ): boolean {
   try {
-    const row = db.query(
-      `SELECT r.blocks AS blocks, EXISTS (
-          SELECT 1 FROM messages s WHERE s.session_key = ?1 AND s.sort_order > r.sort_order AND s.role = 'user'
-            AND typeof(s.blocks) = 'text' AND s.blocks LIKE '%"kind":"steered"%' AND s.blocks NOT LIKE '%"byAgent":true%'
-        ) AS attended
-        FROM messages r WHERE r.session_key = ?1 AND r.id = (
-          WITH RECURSIVE up(id, hop) AS (
-            SELECT id, 0 FROM (SELECT id FROM (
-              SELECT 0 AS pick, id FROM messages WHERE id = ?2 AND session_key = ?1 AND role = 'user'
+    const opener = (before: number | null) => (db.query(
+      `SELECT id FROM messages WHERE session_key = ?1 AND role = 'user' AND ${NOT_STEERED_ROW} AND NOT ${continuesRow("")}
+        AND (?2 IS NULL OR sort_order < ?2) ORDER BY sort_order DESC, rowid DESC LIMIT 1`,
+    ).get(sessionKey, before) as { id: string } | null)?.id;
+    const named = messageId
+      ? (db.query(`SELECT id FROM messages WHERE id = ?2 AND session_key = ?1 AND role = 'user'`).get(sessionKey, messageId) as { id: string } | null)?.id
+      : undefined;
+    let id = named ?? opener(null);
+    for (let step = 0; id && step < 8; step++) {
+      const row = db.query(
+        `SELECT r.blocks AS blocks, r.sort_order AS ord, ${continuesRow("r.")} AS continues,
+          EXISTS (
+            SELECT 1 FROM messages s WHERE s.session_key = ?1 AND s.sort_order > r.sort_order AND s.role = 'user'
+              AND typeof(s.blocks) = 'text' AND s.blocks LIKE '%"kind":"steered"%' AND s.blocks NOT LIKE '%"byAgent":true%'
+          ) AS attended
+          FROM messages r WHERE r.session_key = ?1 AND r.id = (
+            WITH RECURSIVE up(id, hop) AS (
+              SELECT ?2, 0
               UNION ALL
-              SELECT * FROM (SELECT 1 AS pick, id FROM messages
-                WHERE session_key = ?1 AND role = 'user' AND ${NOT_STEERED_ROW} ORDER BY sort_order DESC, rowid DESC LIMIT 1)
-            ) ORDER BY pick LIMIT 1)
-            UNION ALL
-            SELECT c.message_id, up.hop + 1 FROM resend_counts c JOIN up ON c.last_copy_id = up.id
-              WHERE c.session_key = ?1 AND up.hop < 8
-          ) SELECT id FROM up ORDER BY hop DESC LIMIT 1
-        )`,
-    ).get(sessionKey, messageId ?? null) as { blocks: unknown; attended: number } | null;
-    if (!row || row.attended) return false;
-    const blocks = JSON.parse(decodeCol(row.blocks) ?? "null") as Array<{ kind?: unknown; wake?: unknown }> | null;
-    return Array.isArray(blocks) && blocks.some((b) => (b?.kind === "process-exit" || b?.kind === "subagent-result") && b.wake === true);
+              SELECT c.message_id, up.hop + 1 FROM resend_counts c JOIN up ON c.last_copy_id = up.id
+                WHERE c.session_key = ?1 AND up.hop < 8
+            ) SELECT id FROM up ORDER BY hop DESC LIMIT 1
+          )`,
+      ).get(sessionKey, id) as { blocks: unknown; ord: number; continues: number; attended: number } | null;
+      if (!row) return false;
+      if (row.continues) { id = opener(row.ord); continue; }
+      if (row.attended) return false;
+      const blocks = JSON.parse(decodeCol(row.blocks) ?? "null") as Array<{ kind?: unknown; wake?: unknown }> | null;
+      return Array.isArray(blocks) && blocks.some((b) => WAKE_KINDS.includes(b?.kind) && b.wake === true);
+    }
+    return false;
   } catch {
     return false;
   }
