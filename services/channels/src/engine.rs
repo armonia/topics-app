@@ -358,7 +358,7 @@ pub fn work_rules(t: &Turn, exe: &str) -> String {
          "- «Ricordami…», «avvisami alle…»: da qui non si programma niente; una riga `PER JARVIS:` con giorno, ora locale e testo del promemoria, e la chat lo riceve da lui.".to_string(),
          "")
     } else if is_cron(t) {
-        (format!("- Questo lavoro programmato si fa tutto in questo turno, fino al risultato o a un blocco preciso, anche se dura: nessuno aspetta una prima riga. Quindi niente presa in carico e niente `{exe} s` verso la destinazione del lavoro (dopo un `{exe} s` lì il testo finale non parte più, nemmeno `AUTOMATION_FAILED`), e niente lavori in background con risveglio (il giro si giudica solo dal testo finale): un comando lungo lo lanci e ne aspetti l'esito nel turno. Un sottoagente con spawn_agent solo se ne aspetti il risultato prima di chiudere."),
+        (format!("- Questo lavoro programmato si fa tutto in questo turno, fino al risultato o a un blocco preciso, anche se dura: nessuno aspetta una prima riga. Quindi niente presa in carico e niente `{exe} s` verso la destinazione del lavoro (dopo un `{exe} s` lì il testo finale non parte più, nemmeno `AUTOMATION_FAILED`; solo nella chat diretta del proprietario, se con `{exe} s` hai mandato soltanto file, il testo finale parte comunque, tranne `AUTOMATION_FAILED`), e niente lavori in background con risveglio (il giro si giudica solo dal testo finale): un comando lungo lo lanci e ne aspetti l'esito nel turno. Un sottoagente con spawn_agent solo se ne aspetti il risultato prima di chiudere."),
          String::new(),
          "o con un altro lavoro programmato",
          cron_add,
