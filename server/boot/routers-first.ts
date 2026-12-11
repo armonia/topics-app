@@ -47,7 +47,7 @@ import { createGoalsRouter } from "../routes/goals";
 import { createPlanRouter } from "../routes/plan";
 import { createContextPreviewRouter } from "../routes/context-preview";
 import { listOwnedScripts, commandWakeState, createProcessesRouter, stopCommandWakesOf, stopQuietCommandsOf } from "../routes/processes";
-import { ensureChatPreview, stopTopicProcessesAndPreview } from "./chat-preview";
+import { ensureChatPreview, stopTopicPreview, stopTopicProcessesAndPreview } from "./chat-preview";
 import { killProcessTree } from "../lib/process-tree";
 import { buildProjectCandidates, isSelectableProjectDir } from "../services/project-path-resolver";
 import { homedir } from "os";
@@ -466,7 +466,8 @@ export function bootRoutersFirst(scope: AfterTracker) {
           purgeTopicFromUiState(ctx.db, ctx.broadcastToAll, id, (c) => browserService.destroyContext(c)),
         parkClaudeSession: parkTopicSession,
         recordRetirement: (id, at) => recordRetirement(ctx.db, "topic", id, at, reason),
-        stopProcesses: stopTopicProcessesAndPreview,
+        // The automatic sweep stops only the preview: work the session left detached survives.
+        stopProcesses: reason === "finished-session" ? stopTopicPreview : stopTopicProcessesAndPreview,
       }, topicId);
       // Nessuna risposta HTTP da restituire qui: la purge fallita si logga, non
       // può fermare il ritiro (il task è finito comunque).

@@ -36,3 +36,10 @@ test("the sweep's isLive asks every source of live work", () => {
   expect(call).toMatch(/commandRunning:\s*\(k\)\s*=>\s*\[\.\.\.runningScripts\.values\(\)\]\.some\(\(sp\)\s*=>\s*sp\.status === "running" && sp\.cmd\?\.sessionKey === k\)/);
   expect(call).toMatch(/openTodos:\s*\(k\)\s*=>\s*hasOpenTodos\(ctx\.db, k\)/);
 });
+
+test("the finished-session archive stops only the preview, every other archive keeps the full stop", () => {
+  expect(code).toMatch(/stopProcesses:\s*reason === "finished-session" \? stopTopicPreview : stopTopicProcessesAndPreview/);
+  const preview = readFileSync(join(ROOT, "server/boot/chat-preview.ts"), "utf8");
+  const body = preview.slice(preview.indexOf("export function stopTopicPreview("));
+  expect(body.slice(0, body.indexOf("\n}"))).not.toMatch(/stopTopicCommandProcesses|stopTopicProcessesAndPreview|kill|process\./);
+});

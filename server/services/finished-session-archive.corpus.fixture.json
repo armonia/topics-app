@@ -45,7 +45,7 @@
  },
  {
   "text": "Sala partono da `x`. Consigliata: tenerlo. Alternativa: far aprire la Sala, ma sarebbe cambiare il comportamento che hai descritto.\n\nÈ chiaro? Puoi chiuderla.",
-  "done": true
+  "done": false
  },
  {
   "text": "per le tasse:** N € in «Dobbiamo», ti torna a dicembre, subito dopo le tasse.\n3. **«Chiuso io per ora»:** l'account X@ risulta chiuso dal 30/11.\n\nPuoi chiuderla.",
@@ -89,7 +89,7 @@
  },
  {
   "text": "si rifà il deploy. La piattaforma X non l'ho toccata.\n\n**Rollback:** su X Pages si torna al deploy `x`. Ho aggiornato `x`.\n\nÈ chiaro? Puoi chiuderla.\nMEDIA:<path>",
-  "done": true
+  "done": false
  },
  {
   "text": "insieme pacchetto base e moduli da mettere nella candidatura: mi dica lei un orario.\n\nCordiali saluti,\nX X\nX S.r.l.\n<mail>\n\nPuoi chiuderla.\n\n**Da decidere**\n1. Mandare la mail a tutti e due gli indirizzi (consigliato):",
@@ -97,7 +97,7 @@
  },
  {
   "text": "Consigliato di sì, in un punto a parte: è il pezzo che dice se la mail è arrivata. In alternativa lascio i due stati nascosti finché non servono.\n\nÈ chiaro? Puoi chiuderla.",
-  "done": true
+  "done": false
  },
  {
   "text": "dice il commento dello script, e `x` è attivo. L'ho visto solo dalla lista di launchd, quindi tra 4 ore controllo che il controllo parta davvero.\n\nPuoi chiuderla.",
@@ -125,7 +125,7 @@
  },
  {
   "text": "prima e dopo e il video in `x`. La fascia ora è più leggera di prima. Worktree e ramo rimossi.\n\nÈ chiaro? Puoi chiuderla.",
-  "done": true
+  "done": false
  },
  {
   "text": "Nessun post pubblicato. Ho aggiunto le 4 righe in `x` e un commento sulla card <sha>.\n\nPuoi chiuderla.",
@@ -213,7 +213,7 @@
  },
  {
   "text": "sua app sul Mac. Consigliata: lasciare così, il foglio ha già i suoi scatti del costruttore. Alternativa: lo faccio girare in un nodo a parte.\n\nÈ chiaro? Puoi chiuderla.",
-  "done": true
+  "done": false
  },
  {
   "text": "- **Ora stimata:** `x` non l'ha indicata.\n- **Cartella di lavoro:** ho usato `x`, perché il compito nomina quel repo.\n\nNon puoi chiuderla: aspetta che il Mac torni sotto soglia e che il job parta.",
@@ -269,7 +269,7 @@
  },
  {
   "text": "come prova, come hai deciso: tutti i giri uscivano INCERTO perché leggeva come trasformazione anche il prima. Il giudizio sui video resta a te.\n\nÈ chiaro? Puoi chiuderla.",
-  "done": true
+  "done": false
  },
  {
   "text": "- **Rimasti:**\n  - Gli assi del grafico sono piccoli a 390 px.\n  - La pagina D e il riquadro MgB₂ del filone A dicono che la CIF manca e non si rompono.\n\nPuoi chiuderla.",
