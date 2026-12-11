@@ -64,6 +64,8 @@ import { createAccountRouter } from "../routes/account";
 import { createPeopleRouter } from "../routes/people";
 import { tryGetProvider } from "../providers";
 import { sessionHasBackgroundWork } from "../providers/background-probes";
+import { runningScripts } from "../routes/processes-state";
+import { subagentWakeState } from "../lib/subagent-runtime";
 import { configureNativeSubagents } from "../lib/native-subagents";
 import { defaultLifecycleHooks } from "../services/lifecycle-hooks";
 import { topicSubject } from "../../shared/attention";
@@ -506,6 +508,9 @@ export function bootRoutersFirst(scope: AfterTracker) {
         db: ctx.db,
         phrases: () => resolveFinishedSessionPhrases(),
         archive: (id) => retirementConsequences.archiveTopic(id, "finished-session"),
+        // A turn running, a child agent or a CLI background task (neither dated: any holds), or a command started after the phrase.
+        isLive: (sk, since) => activeStreams.has(sk) || sessionHasBackgroundWork(sk) || subagentWakeState(sk) === "running"
+          || [...runningScripts.values()].some((sp) => sp.status === "running" && sp.cmd?.sessionKey === sk && !(Date.parse(sp.startedAt) < since)),
         log: (m) => console.warn(m),
       });
     } catch (err) { console.warn("[finished-session] sweep failed:", (err as Error)?.message || err); }
