@@ -153,7 +153,10 @@ describe("the land with the CI without a verdict", () => {
     await call(router, "PATCH", `/api/boards/pX/tasks/${id}`, { status: "done" });
     await settle();
     expect(thread(id)).not.toContain("CI senza verdetto");
-    expect(db.prepare("SELECT land_intent AS who FROM tasks WHERE id = ?").get(id)).toEqual({ who: null });
+    // The branch is not on main, so the PATCH no longer closes the card: it stays in review
+    // and the land is queued for the CI phase (`done_branch_not_on_main` otherwise).
+    expect(statusOf(id)).toBe("review");
+    expect(db.prepare("SELECT land_intent AS who FROM tasks WHERE id = ?").get(id)).toEqual({ who: "human" });
   });
 
   test("a `superseded` approval closes the card without merging, as before", async () => {
