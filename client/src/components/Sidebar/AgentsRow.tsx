@@ -11,30 +11,31 @@ import { useT } from '@/hooks/useT';
 import { useAgentGroups } from '@/state/agentGroups';
 import { agentTotals } from '@/lib/agentSessions';
 import { agentsWaitingText } from '@/lib/agentsWaitingText';
-import { sidebarRowCard, ROW_PX, ROW_H, ROW_INSET, ROW_GLYPH, ROW_GLYPH_SLOT, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
+import { ROW_GLYPH, ROW_GLYPH_SLOT, ROW_TRAIL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
+import { DoorRow } from './DoorRow';
 import { STATUS_DOT, STATUS_INK } from '@/lib/statusVisual';
 
-export function AgentsRow({ open }: { open: boolean }) {
+export function AgentsRow({ open, focused = false, onClose }: { open: boolean; focused?: boolean; onClose?: () => void }) {
   const tr = useT();
   const groups = useAgentGroups();
   if (groups.length === 0) return null;
   const { working, waiting } = agentTotals(groups);
   return (
-    <button
-      type="button"
-      role="treeitem"
-      aria-selected={open}
-      data-testid="sidebar-agents"
+    <DoorRow
+      paneId="__agents__"
+      name={tr('agents.open')}
+      testId="sidebar-agents"
       title={tr('agents.rowTitle')}
-      onClick={() => window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'agents' } }))}
-      className={`flex flex-shrink-0 items-center gap-2 leading-none ${ROW_PX} ${ROW_H} select-none ${sidebarRowCard({ focused: open })}`}
-      style={{ width: `calc(100% - ${ROW_INSET * 2}px)` }}
+      focused={focused}
+      open={open}
+      onOpen={() => window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'agents' } }))}
+      onClose={onClose}
     >
       <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="glyph">
         <Bot size={ROW_GLYPH} className="text-app-text-secondary" aria-hidden="true" />
       </span>
       <span className={`min-w-0 flex-1 truncate text-left ${TAB_LABEL_TYPE}`}>{tr('agents.open')}</span>
-      <span data-testid="sidebar-agents-tail" className="flex-shrink-0 text-mini tabular-nums">
+      <span data-testid="sidebar-agents-tail" className={`${ROW_TRAIL} flex-shrink-0 text-mini tabular-nums`}>
         {working > 0 ? <span className={STATUS_INK.working}>{tr('agents.working', { n: working })}</span> : null}
         {working > 0 && waiting > 0 ? <span className="text-app-text-muted"> · </span> : null}
         {waiting > 0 ? (
@@ -44,6 +45,6 @@ export function AgentsRow({ open }: { open: boolean }) {
           </span>
         ) : null}
       </span>
-    </button>
+    </DoorRow>
   );
 }
