@@ -15,6 +15,7 @@ import { procFootprintKB } from "../lib/fleet-usage";
 import { stopReviewChecks } from "../services/review-checks-brakes";
 import { chromiumSidecar } from "../browser-engine-registry";
 import { stopAllProviders } from "../providers";
+import { closeGateway } from "../mcp/gateway";
 import type { AfterRelay } from "./scope";
 import { late } from "./late";
 
@@ -190,6 +191,7 @@ export function bootTimersShutdown(scope: AfterRelay) {
     // continued. The rounds throw instead of recording the killed run as a red,
     // and a delivery waiting on one answers "still running" without moving.
     try { await stopReviewChecks(); } catch { /* best effort on the way out */ }
+    try { closeGateway(); } catch { /* best effort on the way out */ }
     // Prima di spegnere il dispatcher, non dopo: `shutdown()` svuota `inFlight`,
     // e quella mappa e' l'unica fotografia di chi stava lavorando in questo
     // istante. Senza questa riga lo stato «interrotto» non veniva deciso, veniva
