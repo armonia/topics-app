@@ -99,8 +99,8 @@ for (const [width, height] of [[402, 874], [375, 812]] as const) {
       await label.tap();
       const inMenu = page.getByText(fullName, { exact: true }).and(page.locator(':not([data-testid="provider-model-picker-label"])'));
       await expect(inMenu.first()).toBeVisible();
-      const untruncated = await inMenu.first().evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5);
-      expect(untruncated, "the menu shows the engine name in full").toBe(true);
+      const nameFits = await inMenu.first().evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5);
+      expect(nameFits, "the menu shows the engine name in full").toBe(true);
       await page.screenshot({ path: test.info().outputPath(`composer-menu-${width}.png`) });
     });
   });
