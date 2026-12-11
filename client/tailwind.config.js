@@ -26,6 +26,12 @@ export default {
         'app-panel': 'var(--bg-panel)',
         'app-input': 'var(--bg-input)',
         'app-inset': 'var(--bg-inset)',
+        scrim: 'var(--scrim)',
+        'on-primary': 'var(--on-primary)',
+        'search-hit': 'var(--search-hit)',
+        'app-border-strong': 'var(--border-strong)',
+        'app-fill-subtle': 'var(--fill-subtle)',
+        'brand-claude': 'var(--brand-claude)',
         // Grigio di sistema della bolla dei propri messaggi — vedi index.css.
         'app-user-bubble': 'var(--bg-user-bubble)',
         'app-text': 'var(--text)',

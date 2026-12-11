@@ -168,5 +168,5 @@ export async function expectExit(page: Page, label: string, kind: "popover" | "m
 
 /** A sheet crosses a third of the screen: `--motion-base`, still on the entrance curve. */
 export const SHEET_MAX_MS = 240;
-/** The phone's scrim, the one element carrying both `fixed` and `bg-black/40`. */
-export const SCRIM = 'div[class~="fixed"][class~="bg-black/40"]';
+/** The phone's scrim, the one element carrying both `fixed` and `bg-scrim`. */
+export const SCRIM = 'div[class~="fixed"][class~="bg-scrim"]';
