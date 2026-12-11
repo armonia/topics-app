@@ -1,1 +1,2198 @@
-[]
+[
+ {
+  "view": "board",
+  "line": "button[Automatico · segue la bo] is 44x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "board",
+  "line": "button[Priorità auto] is 40x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "board",
+  "line": "button[Progetto auto] is 88x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "board",
+  "line": "button[Todo] is 46x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "board",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "board",
+  "line": "button[](title: Allega file (o incolla/t) has no accessible name",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "board",
+  "line": "button[](title: Allega file (o incolla/t) is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "board",
+  "line": "div[Backlog0] border-bottom-left-radius: 8x16px from the corner, the step is 6px",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "board",
+  "line": "div[Backlog0] border-bottom-right-radius: 8x16px from the corner, the step is 6px",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat",
+  "line": "button[#] is 24x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat",
+  "line": "button[Appunta il messaggio] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat",
+  "line": "button[Cerca] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat",
+  "line": "button[Copia il messaggio] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat",
+  "line": "button[Copia] is 53x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat",
+  "line": "button[Dirama la conversazione in una nuova chat] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat",
+  "line": "button[Elimina il messaggio] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat",
+  "line": "button[Modifica il messaggio] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat",
+  "line": "button[Rigenera la risposta] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat",
+  "line": "button[Rispondi] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat",
+  "line": "button[Salva nella memoria] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat",
+  "line": "button[↩] is 24x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 375 round",
+  "line": "button[Butta giù delle idee] is 150x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 375 round",
+  "line": "button[Cerca] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 375 round",
+  "line": "button[Fai una ricerca] is 125x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 375 round",
+  "line": "button[Scrivi qualcosa] is 127x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 375 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 375 square",
+  "line": "button[Butta giù delle idee] is 150x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 375 square",
+  "line": "button[Cerca] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 375 square",
+  "line": "button[Fai una ricerca] is 125x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 375 square",
+  "line": "button[Scrivi qualcosa] is 127x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 375 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 390 round",
+  "line": "button[Butta giù delle idee] is 150x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 390 round",
+  "line": "button[Cerca] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 390 round",
+  "line": "button[Fai una ricerca] is 125x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 390 round",
+  "line": "button[Scrivi qualcosa] is 127x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 390 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 390 square",
+  "line": "button[Butta giù delle idee] is 150x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 390 square",
+  "line": "button[Cerca] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 390 square",
+  "line": "button[Fai una ricerca] is 125x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 390 square",
+  "line": "button[Scrivi qualcosa] is 127x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 390 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 402 round",
+  "line": "button[Butta giù delle idee] is 150x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 402 round",
+  "line": "button[Cerca] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 402 round",
+  "line": "button[Fai una ricerca] is 125x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 402 round",
+  "line": "button[Scrivi qualcosa] is 127x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 402 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 402 square",
+  "line": "button[Butta giù delle idee] is 150x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 402 square",
+  "line": "button[Cerca] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 402 square",
+  "line": "button[Fai una ricerca] is 125x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 402 square",
+  "line": "button[Scrivi qualcosa] is 127x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "chat 402 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home",
+  "line": "button[#] is 24x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home",
+  "line": "button[Appunta il messaggio] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home",
+  "line": "button[Cerca] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home",
+  "line": "button[Copia il messaggio] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home",
+  "line": "button[Copia] is 53x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home",
+  "line": "button[Dirama la conversazione in una nuova chat] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home",
+  "line": "button[Elimina il messaggio] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home",
+  "line": "button[Modifica il messaggio] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home",
+  "line": "button[Rigenera la risposta] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home",
+  "line": "button[Rispondi] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home",
+  "line": "button[Salva nella memoria] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home",
+  "line": "button[↩] is 24x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 375 round",
+  "line": "button[Butta giù delle idee] is 150x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 375 round",
+  "line": "button[Cerca] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 375 round",
+  "line": "button[Fai una ricerca] is 125x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 375 round",
+  "line": "button[Scrivi qualcosa] is 127x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 375 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 375 square",
+  "line": "button[Butta giù delle idee] is 150x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 375 square",
+  "line": "button[Cerca] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 375 square",
+  "line": "button[Fai una ricerca] is 125x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 375 square",
+  "line": "button[Scrivi qualcosa] is 127x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 375 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 390 round",
+  "line": "button[Butta giù delle idee] is 150x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 390 round",
+  "line": "button[Cerca] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 390 round",
+  "line": "button[Fai una ricerca] is 125x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 390 round",
+  "line": "button[Scrivi qualcosa] is 127x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 390 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 390 square",
+  "line": "button[Butta giù delle idee] is 150x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 390 square",
+  "line": "button[Cerca] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 390 square",
+  "line": "button[Fai una ricerca] is 125x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 390 square",
+  "line": "button[Scrivi qualcosa] is 127x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 390 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 402 round",
+  "line": "button[Butta giù delle idee] is 150x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 402 round",
+  "line": "button[Cerca] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 402 round",
+  "line": "button[Fai una ricerca] is 125x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 402 round",
+  "line": "button[Scrivi qualcosa] is 127x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 402 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 402 square",
+  "line": "button[Butta giù delle idee] is 150x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 402 square",
+  "line": "button[Cerca] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 402 square",
+  "line": "button[Fai una ricerca] is 125x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 402 square",
+  "line": "button[Scrivi qualcosa] is 127x32, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home 402 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home-square",
+  "line": "button[#] is 24x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home-square",
+  "line": "button[Appunta il messaggio] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home-square",
+  "line": "button[Cerca] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home-square",
+  "line": "button[Copia il messaggio] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home-square",
+  "line": "button[Copia] is 53x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home-square",
+  "line": "button[Dirama la conversazione in una nuova chat] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home-square",
+  "line": "button[Elimina il messaggio] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home-square",
+  "line": "button[Modifica il messaggio] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home-square",
+  "line": "button[Rigenera la risposta] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home-square",
+  "line": "button[Rispondi] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home-square",
+  "line": "button[Salva nella memoria] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home-square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "home-square",
+  "line": "button[↩] is 24x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 375 round",
+  "line": "button[Automatico · segue la bo] is 44x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 375 round",
+  "line": "button[Priorità auto] is 40x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 375 round",
+  "line": "button[Progetto auto] is 88x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 375 round",
+  "line": "button[Todo] is 46x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 375 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 375 round",
+  "line": "button[](title: Allega file (o incolla/t) has no accessible name",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 375 round",
+  "line": "button[](title: Allega file (o incolla/t) is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 375 round",
+  "line": "div[Backlog0] border-bottom-left-radius: 8x16px from the corner, the step is 6px",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 375 round",
+  "line": "div[Backlog0] border-bottom-right-radius: 8x16px from the corner, the step is 6px",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 375 square",
+  "line": "button[Automatico · segue la bo] is 44x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 375 square",
+  "line": "button[Priorità auto] is 40x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 375 square",
+  "line": "button[Progetto auto] is 88x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 375 square",
+  "line": "button[Todo] is 46x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 375 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 375 square",
+  "line": "button[](title: Allega file (o incolla/t) has no accessible name",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 375 square",
+  "line": "button[](title: Allega file (o incolla/t) is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 390 round",
+  "line": "button[Automatico · segue la bo] is 44x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 390 round",
+  "line": "button[Priorità auto] is 40x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 390 round",
+  "line": "button[Progetto auto] is 88x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 390 round",
+  "line": "button[Todo] is 46x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 390 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 390 round",
+  "line": "button[](title: Allega file (o incolla/t) has no accessible name",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 390 round",
+  "line": "button[](title: Allega file (o incolla/t) is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 390 round",
+  "line": "div[Backlog0] border-bottom-left-radius: 8x16px from the corner, the step is 6px",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 390 round",
+  "line": "div[Backlog0] border-bottom-right-radius: 8x16px from the corner, the step is 6px",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 390 square",
+  "line": "button[Automatico · segue la bo] is 44x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 390 square",
+  "line": "button[Priorità auto] is 40x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 390 square",
+  "line": "button[Progetto auto] is 88x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 390 square",
+  "line": "button[Todo] is 46x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 390 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 390 square",
+  "line": "button[](title: Allega file (o incolla/t) has no accessible name",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 390 square",
+  "line": "button[](title: Allega file (o incolla/t) is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 402 round",
+  "line": "button[Automatico · segue la bo] is 44x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 402 round",
+  "line": "button[Priorità auto] is 40x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 402 round",
+  "line": "button[Progetto auto] is 88x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 402 round",
+  "line": "button[Todo] is 46x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 402 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 402 round",
+  "line": "button[](title: Allega file (o incolla/t) has no accessible name",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 402 round",
+  "line": "button[](title: Allega file (o incolla/t) is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 402 round",
+  "line": "div[Backlog0] border-bottom-left-radius: 8x16px from the corner, the step is 6px",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 402 round",
+  "line": "div[Backlog0] border-bottom-right-radius: 8x16px from the corner, the step is 6px",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 402 square",
+  "line": "button[Automatico · segue la bo] is 44x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 402 square",
+  "line": "button[Priorità auto] is 40x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 402 square",
+  "line": "button[Progetto auto] is 88x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 402 square",
+  "line": "button[Todo] is 46x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 402 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 402 square",
+  "line": "button[](title: Allega file (o incolla/t) has no accessible name",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-board 402 square",
+  "line": "button[](title: Allega file (o incolla/t) is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-profile 375 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-profile 375 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-profile 390 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-profile 390 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-profile 402 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-profile 402 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 375 round",
+  "line": "button[Automatico · segue la bo] is 44x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 375 round",
+  "line": "button[Priorità auto] is 40x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 375 round",
+  "line": "button[Progetto auto] is 88x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 375 round",
+  "line": "button[Todo] is 46x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 375 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 375 round",
+  "line": "button[](title: Allega file (o incolla/t) has no accessible name",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 375 round",
+  "line": "button[](title: Allega file (o incolla/t) is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 375 round",
+  "line": "div[Backlog0] border-bottom-left-radius: 8x16px from the corner, the step is 6px",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 375 round",
+  "line": "div[Backlog0] border-bottom-right-radius: 8x16px from the corner, the step is 6px",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 375 square",
+  "line": "button[Automatico · segue la bo] is 44x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 375 square",
+  "line": "button[Priorità auto] is 40x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 375 square",
+  "line": "button[Progetto auto] is 88x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 375 square",
+  "line": "button[Todo] is 46x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 375 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 375 square",
+  "line": "button[](title: Allega file (o incolla/t) has no accessible name",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 375 square",
+  "line": "button[](title: Allega file (o incolla/t) is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 390 round",
+  "line": "button[Automatico · segue la bo] is 44x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 390 round",
+  "line": "button[Priorità auto] is 40x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 390 round",
+  "line": "button[Progetto auto] is 88x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 390 round",
+  "line": "button[Todo] is 46x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 390 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 390 round",
+  "line": "button[](title: Allega file (o incolla/t) has no accessible name",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 390 round",
+  "line": "button[](title: Allega file (o incolla/t) is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 390 round",
+  "line": "div[Backlog0] border-bottom-left-radius: 8x16px from the corner, the step is 6px",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 390 round",
+  "line": "div[Backlog0] border-bottom-right-radius: 8x16px from the corner, the step is 6px",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 390 square",
+  "line": "button[Automatico · segue la bo] is 44x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 390 square",
+  "line": "button[Priorità auto] is 40x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 390 square",
+  "line": "button[Progetto auto] is 88x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 390 square",
+  "line": "button[Todo] is 46x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 390 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 390 square",
+  "line": "button[](title: Allega file (o incolla/t) has no accessible name",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 390 square",
+  "line": "button[](title: Allega file (o incolla/t) is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 402 round",
+  "line": "button[Automatico · segue la bo] is 44x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 402 round",
+  "line": "button[Priorità auto] is 40x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 402 round",
+  "line": "button[Progetto auto] is 88x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 402 round",
+  "line": "button[Todo] is 46x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 402 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 402 round",
+  "line": "button[](title: Allega file (o incolla/t) has no accessible name",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 402 round",
+  "line": "button[](title: Allega file (o incolla/t) is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 402 round",
+  "line": "div[Backlog0] border-bottom-left-radius: 8x16px from the corner, the step is 6px",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 402 round",
+  "line": "div[Backlog0] border-bottom-right-radius: 8x16px from the corner, the step is 6px",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 402 square",
+  "line": "button[Automatico · segue la bo] is 44x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 402 square",
+  "line": "button[Priorità auto] is 40x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 402 square",
+  "line": "button[Progetto auto] is 88x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 402 square",
+  "line": "button[Todo] is 46x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 402 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 402 square",
+  "line": "button[](title: Allega file (o incolla/t) has no accessible name",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-search 402 square",
+  "line": "button[](title: Allega file (o incolla/t) is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 375 round",
+  "line": "button[Automatico · segue la bo] is 44x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 375 round",
+  "line": "button[Priorità auto] is 40x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 375 round",
+  "line": "button[Progetto auto] is 88x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 375 round",
+  "line": "button[Todo] is 46x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 375 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 375 round",
+  "line": "button[](title: Allega file (o incolla/t) has no accessible name",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 375 round",
+  "line": "button[](title: Allega file (o incolla/t) is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 375 round",
+  "line": "div[Backlog0] border-bottom-left-radius: 8x16px from the corner, the step is 6px",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 375 round",
+  "line": "div[Backlog0] border-bottom-right-radius: 8x16px from the corner, the step is 6px",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 375 square",
+  "line": "button[Automatico · segue la bo] is 44x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 375 square",
+  "line": "button[Priorità auto] is 40x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 375 square",
+  "line": "button[Progetto auto] is 88x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 375 square",
+  "line": "button[Todo] is 46x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 375 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 375 square",
+  "line": "button[](title: Allega file (o incolla/t) has no accessible name",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 375 square",
+  "line": "button[](title: Allega file (o incolla/t) is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 390 round",
+  "line": "button[Automatico · segue la bo] is 44x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 390 round",
+  "line": "button[Priorità auto] is 40x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 390 round",
+  "line": "button[Progetto auto] is 88x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 390 round",
+  "line": "button[Todo] is 46x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 390 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 390 round",
+  "line": "button[](title: Allega file (o incolla/t) has no accessible name",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 390 round",
+  "line": "button[](title: Allega file (o incolla/t) is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 390 round",
+  "line": "div[Backlog0] border-bottom-left-radius: 8x16px from the corner, the step is 6px",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 390 round",
+  "line": "div[Backlog0] border-bottom-right-radius: 8x16px from the corner, the step is 6px",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 390 square",
+  "line": "button[Automatico · segue la bo] is 44x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 390 square",
+  "line": "button[Priorità auto] is 40x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 390 square",
+  "line": "button[Progetto auto] is 88x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 390 square",
+  "line": "button[Todo] is 46x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 390 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 390 square",
+  "line": "button[](title: Allega file (o incolla/t) has no accessible name",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 390 square",
+  "line": "button[](title: Allega file (o incolla/t) is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 402 round",
+  "line": "button[Automatico · segue la bo] is 44x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 402 round",
+  "line": "button[Priorità auto] is 40x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 402 round",
+  "line": "button[Progetto auto] is 88x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 402 round",
+  "line": "button[Todo] is 46x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 402 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 402 round",
+  "line": "button[](title: Allega file (o incolla/t) has no accessible name",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 402 round",
+  "line": "button[](title: Allega file (o incolla/t) is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 402 round",
+  "line": "div[Backlog0] border-bottom-left-radius: 8x16px from the corner, the step is 6px",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 402 round",
+  "line": "div[Backlog0] border-bottom-right-radius: 8x16px from the corner, the step is 6px",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 402 square",
+  "line": "button[Automatico · segue la bo] is 44x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 402 square",
+  "line": "button[Priorità auto] is 40x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 402 square",
+  "line": "button[Progetto auto] is 88x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 402 square",
+  "line": "button[Todo] is 46x20, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 402 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 402 square",
+  "line": "button[](title: Allega file (o incolla/t) has no accessible name",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "mobile-chrome-waiting 402 square",
+  "line": "button[](title: Allega file (o incolla/t) is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "profile",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "search",
+  "line": "button[#] is 24x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "search",
+  "line": "button[Appunta il messaggio] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "search",
+  "line": "button[Cerca] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "search",
+  "line": "button[Copia il messaggio] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "search",
+  "line": "button[Copia] is 53x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "search",
+  "line": "button[Dirama la conversazione in una nuova chat] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "search",
+  "line": "button[Elimina il messaggio] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "search",
+  "line": "button[Modifica il messaggio] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "search",
+  "line": "button[Rigenera la risposta] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "search",
+  "line": "button[Rispondi] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "search",
+  "line": "button[Salva nella memoria] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "search",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "search",
+  "line": "button[↩] is 24x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings 375 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings 375 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings 390 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings 390 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings 402 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings 402 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings calendar 375 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings calendar 375 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings calendar 390 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings calendar 390 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings calendar 402 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings calendar 402 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings nodes 375 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings nodes 375 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings nodes 390 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings nodes 390 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings nodes 402 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings nodes 402 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings plan 375 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings plan 375 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings plan 390 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings plan 390 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings plan 402 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings plan 402 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings providers 375 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings providers 375 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings providers 390 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings providers 390 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings providers 402 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings providers 402 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings tools 375 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings tools 375 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings tools 390 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings tools 390 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings tools 402 round",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings tools 402 square",
+  "line": "button[Toggle sidebar] sits in the safe area (-2..42)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-calendar",
+  "line": "button[#] is 24x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-calendar",
+  "line": "button[Appunta il messaggio] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-calendar",
+  "line": "button[Cerca] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-calendar",
+  "line": "button[Copia il messaggio] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-calendar",
+  "line": "button[Copia] is 53x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-calendar",
+  "line": "button[Dirama la conversazione in una nuova chat] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-calendar",
+  "line": "button[Elimina il messaggio] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-calendar",
+  "line": "button[Modifica il messaggio] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-calendar",
+  "line": "button[Rigenera la risposta] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-calendar",
+  "line": "button[Rispondi] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-calendar",
+  "line": "button[Salva nella memoria] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-calendar",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-calendar",
+  "line": "button[↩] is 24x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-calendar",
+  "line": "input[https://calendar.google.com/calendar/ical/.../basic.ics] shows no focus ring",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-nodes",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-nodes",
+  "line": "input[https://nodo.local:3333] shows no focus ring",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-plan",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-plan",
+  "line": "input[Gettone di licenza] shows no focus ring",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-providers",
+  "line": "button[#] is 24x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-providers",
+  "line": "button[Appunta il messaggio] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-providers",
+  "line": "button[Cerca] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-providers",
+  "line": "button[Copia il messaggio] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-providers",
+  "line": "button[Copia] is 53x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-providers",
+  "line": "button[Dirama la conversazione in una nuova chat] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-providers",
+  "line": "button[Elimina il messaggio] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-providers",
+  "line": "button[Modifica il messaggio] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-providers",
+  "line": "button[Rigenera la risposta] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-providers",
+  "line": "button[Rispondi] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-providers",
+  "line": "button[Salva nella memoria] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-providers",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-providers",
+  "line": "button[↩] is 24x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-tools",
+  "line": "button[#] is 24x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-tools",
+  "line": "button[Appunta il messaggio] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-tools",
+  "line": "button[Cerca] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-tools",
+  "line": "button[Copia il messaggio] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-tools",
+  "line": "button[Copia] is 53x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-tools",
+  "line": "button[Dirama la conversazione in una nuova chat] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-tools",
+  "line": "button[Elimina il messaggio] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-tools",
+  "line": "button[Modifica il messaggio] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-tools",
+  "line": "button[Rigenera la risposta] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-tools",
+  "line": "button[Rispondi] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-tools",
+  "line": "button[Salva nella memoria] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-tools",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "settings-tools",
+  "line": "button[↩] is 24x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "waiting",
+  "line": "button[#] is 24x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "waiting",
+  "line": "button[Appunta il messaggio] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "waiting",
+  "line": "button[Cerca] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "waiting",
+  "line": "button[Copia il messaggio] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "waiting",
+  "line": "button[Copia] is 53x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "waiting",
+  "line": "button[Dirama la conversazione in una nuova chat] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "waiting",
+  "line": "button[Elimina il messaggio] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "waiting",
+  "line": "button[Modifica il messaggio] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "waiting",
+  "line": "button[Rigenera la risposta] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "waiting",
+  "line": "button[Rispondi] is 28x28, under 44x44",
+  "count": 2,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "waiting",
+  "line": "button[Salva nella memoria] is 28x28, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "waiting",
+  "line": "button[Toggle sidebar] sits in the safe area (60..104)",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ },
+ {
+  "view": "waiting",
+  "line": "button[↩] is 24x24, under 44x44",
+  "count": 1,
+  "card": "161ee06c-38ad-49d6-a27a-b6a577352e79"
+ }
+]
