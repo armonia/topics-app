@@ -120,6 +120,10 @@ if (isRed) process.exit(7);
   // CI runs this very file inside a shard job: its split must not reach the runner under test.
   delete env.TOPICS_UNIT_SHARD_INDEX;
   delete env.TOPICS_UNIT_SHARD_TOTAL;
+  // Same for the quarantine ci.yml sets on the shard job: under it a fake red would be forgiven.
+  delete env.TOPICS_QUARANTINE_FILE;
+  delete env.TOPICS_QUARANTINE_EVENTS_OUT;
+  delete env.TOPICS_QUARANTINE_BASE;
   if (options.shard !== undefined) {
     env.TOPICS_UNIT_SHARD_INDEX = String(options.shard.index);
     env.TOPICS_UNIT_SHARD_TOTAL = String(options.shard.total);
