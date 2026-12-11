@@ -81,20 +81,58 @@ export function createTasksIntake(core: TasksCore) {
    * the SAME board the task would be born on, or it would offer to link a
    * landing-feedback card to whatever sits on the wrong board.
    */
-  function resolveBoardId(projectId: string, text: unknown, description: unknown): string {
-    if (projectId !== AUTO_PROJECT_ID) return boardIdFromProjectRowId(projectId);
-    const haystack = `${typeof text === "string" ? text : ""}\n${typeof description === "string" ? description : ""}`.toLowerCase();
-    const hits = new Set<string>();
+  /** Boards of the known project directories, with the lowercase directory name that identifies each. */
+  function namedBoards(): Array<{ boardId: string; name: string }> {
     let dirs: string[] = [];
     try { dirs = opts?.listProjectDirs?.() ?? []; } catch { /* best-effort */ }
+    const boards: Array<{ boardId: string; name: string }> = [];
     for (const raw of dirs) {
       if (typeof raw !== "string" || !raw.startsWith("/")) continue;
       const path = raw.replace(/\/+$/, "");
       const name = basename(path).toLowerCase();
       if (name.length < 3) continue; // too generic to be a mention
-      const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      if (new RegExp(`(^|[^a-z0-9])${esc}($|[^a-z0-9])`).test(haystack)) hits.add(projectIdForPath(path));
+      boards.push({ boardId: projectIdForPath(path), name });
     }
+    return boards;
+  }
+
+  /**
+   * The board a card belongs to by what its TITLE says: «Zeno: standard page»
+   * belongs to the project whose directory starts with `zeno`, wherever the
+   * person or the sync that opened it was standing. Exactly one project, or
+   * null: a title that names nobody (or two) stays where it was opened.
+   * Used for cards born from a reminder sync and from a chat, which would
+   * otherwise inherit the board of whoever created them.
+   */
+  /** Boards whose project name appears as a whole word in the text. */
+  function boardsMentionedIn(haystack: string): Set<string> {
+    const hits = new Set<string>();
+    for (const { boardId, name } of namedBoards()) {
+      const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      if (new RegExp(`(^|[^a-z0-9])${esc}($|[^a-z0-9])`).test(haystack)) hits.add(boardId);
+    }
+    return hits;
+  }
+
+  function boardNamedInTitle(text: unknown): string | null {
+    const title = typeof text === "string" ? text.toLowerCase() : "";
+    const lead = title.split(":")[0]!.trim();
+    if (title.includes(":") && lead.length >= 4 && lead.length <= 30) {
+      const hits = new Set(namedBoards().filter((b) => b.name === lead || b.name.startsWith(lead)).map((b) => b.boardId));
+      if (hits.size === 1) return [...hits][0]!;
+    }
+    // No usable prefix: a title that mentions exactly one project by its whole
+    // name ("Connect Instagram @zenocms") belongs to that project too.
+    const words = boardsMentionedIn(title);
+    return words.size === 1 ? [...words][0]! : null;
+  }
+
+  function resolveBoardId(projectId: string, text: unknown, description: unknown, byTitle = false): string {
+    const titled = byTitle ? boardNamedInTitle(text) : null;
+    if (titled) return titled;
+    if (projectId !== AUTO_PROJECT_ID) return boardIdFromProjectRowId(projectId);
+    const haystack = `${typeof text === "string" ? text : ""}\n${typeof description === "string" ? description : ""}`.toLowerCase();
+    const hits = boardsMentionedIn(haystack);
     if (hits.size === 1) return [...hits][0];
     if (!opts?.workspaceDir) return UNASSIGNED_PROJECT_ID; // degraded host (no workspace)
     const dir = join(opts.workspaceDir, "generale");
