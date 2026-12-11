@@ -15,6 +15,8 @@
  *
  * FALSIFICATION (seen red): drop the silencing effect in `useTauriBrowser.ts`
  * and the first case fails on the missing pause.
+ *
+ * @covers CHAT-BROWSER-04
  */
 import { describe, test, expect, beforeEach, afterEach, beforeAll, afterAll, mock } from 'bun:test';
 import { createElement } from 'react';
