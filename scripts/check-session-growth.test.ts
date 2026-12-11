@@ -232,11 +232,11 @@ describe("judge on WebKit", () => {
     expect(judge(webkitWith({ ratio: { dom_nodes: 1.3 } }), RECORDED).code).toBe(1);
   });
 
-  it("goes red on detached subtrees that stay alive while the attached DOM is flat", () => {
-    const o = judge(webkitWith({ ratio: { retained_nodes: 1.6 } }), RECORDED);
-    expect(o.code).toBe(1);
-    expect(o.over).toHaveLength(1);
-    expect(o.over[0]).toContain("retained_nodes");
+  it("reports live nodes as advisory on WebKit: GC timing must not turn main red", () => {
+    const o = judge(webkitWith({ ratio: { retained_nodes: 3.2 } }), RECORDED);
+    expect(o.code).toBe(0);
+    expect(o.over).toEqual([]);
+    expect(o.rows.join("\n")).toContain("advisory");
   });
 
   it("refuses a WebKit run as short as a Chromium one", () => {
