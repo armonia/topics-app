@@ -43,10 +43,10 @@ name: Auto-bump
 # used to park the chain until the next merge. Now the next tick picks it up.
 # Neither trigger has a gate of its own: both run the same script.
 #
-# NO LOOP, for two independent reasons. The bump commit is pushed with the
-# default GITHUB_TOKEN, which by design triggers no workflow: the CI does not
-# run on the bump, so the tip of a bump has no run at all and the gate refuses
-# it. The `chore(release):` prefix check is the second net, because one net on a
+# NO LOOP, for two independent reasons. The bump commit carries [skip ci]
+# (pushed with the deploy key of scripts/bot-push-main.sh it would otherwise
+# start the CI, unlike the GITHUB_TOKEN): no run, so no workflow_run either,
+# and its own tip is refused by the gate. The `chore(release):` prefix check is the second net, because one net on a
 # cycle that publishes to users is not enough.
 #
 # Why the release runs HERE and not off a `tauri-v*` tag: the GITHUB_TOKEN
@@ -162,10 +162,14 @@ jobs:
         env:
           VERSION: ${{ steps.bump.outputs.version }}
           APPROVED_SHA: ${{ steps.gate.outputs.sha }}
+          MAIN_PUSH_DEPLOY_KEY: ${{ secrets.MAIN_PUSH_DEPLOY_KEY }}
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -am "chore(release): bump v${VERSION}"
+          # [skip ci]: pushed with the deploy key this commit WOULD start the CI
+          # (scripts/bot-push-main.sh). It changes only version files the CI of
+          # its parent already judged, and the gate refuses a bump tip anyway.
+          git commit -am "chore(release): bump v${VERSION} [skip ci]"
           # NOT `--force-with-lease`, and not a blind push either. The gate above
           # checked that the parent of this commit IS the tip of main, so the
           # push is fast-forward unless somebody landed in the seconds since. If
@@ -179,7 +183,12 @@ jobs:
           # not to look at reds. It exits ZERO without writing `sha`, and the
           # `release` job is guarded on that output: the brake stays, the colour
           # tells the truth. The next tick (10 minutes at most) tries again.
-          if ! git push origin "HEAD:main"; then
+          # Only exit 2 (a real non-fast-forward) is "main moved". A refused push
+          # (GH013, revoked key, missing secret) exits 1 with an ::error:: and
+          # stays red: green-with-no-release at every tick would hide it.
+          rc=0; bash scripts/bot-push-main.sh || rc=$?
+          [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ] || exit "$rc"
+          if [ "$rc" -eq 2 ]; then
             echo "::warning::main moved past ${APPROVED_SHA} during the bump: nothing shipped, the next tick will pick up the new tip once the CI has judged it."
             exit 0
           fi
