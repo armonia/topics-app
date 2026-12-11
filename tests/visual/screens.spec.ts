@@ -86,6 +86,30 @@ async function settle(page: Page, shape: ScreenShape = IPHONE) {
   await page.evaluate(() => document.fonts.ready);
 }
 
+/**
+ * The picture starts only when the page is still. toHaveScreenshot stops CSS
+ * animations, but not what moves through JS (a sheet pushed by a spring or rAF):
+ * Still = no running animation and every box in the same place for 2 frames.
+ */
+async function waitStill(page: Page) {
+  await page.waitForFunction(
+    () => {
+      const w = window as unknown as { __still?: { sig: string; frames: number } };
+      const running = document.getAnimations().some((a) => a.playState === "running" && a.effect?.getComputedTiming().iterations !== Infinity);
+      const sig = Array.from(document.querySelectorAll("body *"), (el) => {
+        const r = el.getBoundingClientRect();
+        return `${r.x | 0},${r.y | 0},${r.width | 0},${r.height | 0}`;
+      }).join(";");
+      const prev = w.__still;
+      w.__still = { sig, frames: !running && prev?.sig === sig ? prev.frames + 1 : 0 };
+      return w.__still.frames >= 2;
+    },
+    undefined,
+    { polling: "raf", timeout: 10_000 },
+  );
+  await page.evaluate(() => delete (window as unknown as { __still?: unknown }).__still);
+}
+
 async function shoot(page: Page, view: string, shape: ScreenShape = IPHONE) {
   // A screen still loading is not the screen: no skeleton, no «Carico…» (the
   // profile baseline was once a skeleton, and its next run was red for it).
@@ -101,6 +125,12 @@ async function shoot(page: Page, view: string, shape: ScreenShape = IPHONE) {
   // depends on timing, so the picture has no focus and the ring is asserted apart,
   // AFTER the picture: focusing a field can open its popover (the board's filters).
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  // The app is a fixed shell: the document never scrolls. Focusing a field in a
+  // sheet can scroll it anyway, and that offset outlives the blur: the fixed sheets
+  // stay, the page under them slides up under the notch (a settings-nodes baseline
+  // once had «Profilo» at y=0 instead of below the 62 px notch).
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await waitStill(page);
   // The phone and the desktop share view names: the KNOWN key carries the project.
   await expectSoundLayout(page, isPhone() ? view : `desktop ${view}`, { touch: isPhone(), shape: isPhone() ? shape : undefined });
   // The live memory reading of the machine is the one number no fixture fixes.
@@ -108,12 +138,7 @@ async function shoot(page: Page, view: string, shape: ScreenShape = IPHONE) {
   // follows the socket, this install's random id.
   await expect(page).toHaveScreenshot(`${view}.png`, {
     maxDiffPixels: TOLERANCE[isPhone() ? view : `desktop ${view}`] ?? 0,
-    // The row's preview line comes from GET /api/topics/previews, whose cache is
-    // validated on max(rowid)+count of messages: a topic deleted and another seeded
-    // within 5 s reuse the same rowids and the boot photograph stays stale, so some
-    // runs never get the line (240 px). An app bug, card 1bafe9da; until it is cured
-    // only that line is masked, full or empty: title and time stay compared.
-    mask: [page.getByTestId("topic-preview"), page.locator('[role="treeitem"] span[aria-hidden="true"].block.h-3'), page.getByTestId("system-load-gauge"), page.getByText(/\d+ MB/), page.getByText(/^\d+%$/), page.getByTestId("connection-status"), page.getByText(/^[0-9a-f]{16,}$/)],
+    mask: [page.locator('[role="treeitem"] span[aria-hidden="true"].block.h-3'), page.getByTestId("system-load-gauge"), page.getByText(/\d+ MB/), page.getByText(/^\d+%$/), page.getByTestId("connection-status"), page.getByText(/^[0-9a-f]{16,}$/)],
   });
   await expectVisibleFocus(page, isPhone() ? view : `desktop ${view}`);
 }
