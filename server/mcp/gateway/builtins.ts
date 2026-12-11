@@ -7,7 +7,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
-import type { GatewayBuiltin, GatewayCallResult, GatewayToolSpec } from "./gateway";
+import type { GatewayNativeTool, GatewayCallResult, GatewayToolSpec } from "./gateway";
 import { expandEnv } from "./config";
 
 const text = (t: string, isError = false): GatewayCallResult => ({ content: [{ type: "text", text: t }], ...(isError ? { isError } : {}) });
@@ -155,7 +155,7 @@ function runDistillate(d: Distillate, args: Record<string, unknown>): Promise<Ga
   });
 }
 
-export const gatewayBuiltins: GatewayBuiltin = {
+export const gatewayNativeTools: GatewayNativeTool = {
   list(settings) {
     const out: GatewayToolSpec[] = settings.skillsDir ? [...SKILL_TOOLS] : [];
     for (const d of scanDistilled(settings.distilledDir).values()) {

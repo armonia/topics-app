@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createMcpRouter } from "../../routes/mcp";
 import { McpGateway } from "./gateway";
-import { gatewayBuiltins } from "./builtins";
+import { gatewayNativeTools } from "./builtins";
 import { closeGateway } from "./index";
 import { readGatewaySettings, splitByPlatform, writeGatewaySettings } from "./config";
 
@@ -138,6 +138,6 @@ describe("skills and distilled workflows", () => {
     expect((await call(sid, "skills_file", { name: "demo", path: "ref/a.txt" })).result.content[0].text).toBe("attached");
     expect((await call(sid, "skills_file", { name: "demo", path: "../../x" })).result.isError).toBe(true);
     expect((await call(sid, "distilled__hello", { a: 1 })).result.content[0].text).toBe('{"a":1}');
-    expect(await gatewayBuiltins.call("nothing", {}, readGatewaySettings())).toBeNull();
+    expect(await gatewayNativeTools.call("nothing", {}, readGatewaySettings())).toBeNull();
   });
 });

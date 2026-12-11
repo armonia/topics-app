@@ -1,4 +1,4 @@
-import { gatewayBuiltins } from "./builtins";
+import { gatewayNativeTools } from "./builtins";
 import { McpGateway } from "./gateway";
 import { createGatewayHttp } from "./http";
 
@@ -7,7 +7,7 @@ let shared: { gateway: McpGateway; handle: (req: Request) => Promise<Response> }
 
 export function gatewayHttpHandler(req: Request): Promise<Response> {
   if (!shared) {
-    const gateway = new McpGateway({ builtins: [gatewayBuiltins] });
+    const gateway = new McpGateway({ builtins: [gatewayNativeTools] });
     shared = { gateway, handle: createGatewayHttp(gateway) };
   }
   return shared.handle(req);

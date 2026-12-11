@@ -27,7 +27,7 @@ export interface GatewayCallResult {
 }
 
 /** A native tool the gateway serves itself (skills, distilled workflows). */
-export interface GatewayBuiltin {
+export interface GatewayNativeTool {
   list(settings: GatewaySettings): GatewayToolSpec[];
   call(name: string, args: Record<string, unknown>, settings: GatewaySettings): Promise<GatewayCallResult | null>;
 }
@@ -45,7 +45,7 @@ export interface GatewayDeps {
   platform?: string;
   readSettings?: () => GatewaySettings;
   writeSettings?: (s: GatewaySettings) => void;
-  builtins?: GatewayBuiltin[];
+  builtins?: GatewayNativeTool[];
 }
 
 const text = (t: string, isError = false): GatewayCallResult => ({ content: [{ type: "text", text: t }], ...(isError ? { isError } : {}) });
