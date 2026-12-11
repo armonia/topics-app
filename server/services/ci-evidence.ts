@@ -536,10 +536,7 @@ export interface GithubPort {
    * Optional so the fakes of older tests keep compiling: absent means "no queue". "unknown" is never "off".
    */
   mergeQueue?(cwd: string, repo: string): Promise<QueueMode>;
-  /**
-   * GitHub's view of the branch's latest pull request, whatever its state (open, closed, merged), or null
-   * when it never had one. Read from GitHub on every land, so a restarted server sees what the queue did.
-   */
+  /** The branch's latest pull request on GitHub, any state, or null: read every land, so a restart sees what the queue did. */
   queueState?(cwd: string, repo: string, branch: string): Promise<Got<QueuedPullRequest | null>>;
   /** Turns GitHub's auto-merge back off, so a land that gave up is not merged later behind its back. */
   disableAutoMerge(cwd: string, repo: string, pr: number): Promise<Got<"disabled">>;
@@ -566,10 +563,7 @@ export type PullRequestState = {
   /** Every concluded check passed and at least one did: no checks at all is not green (#2579). Skipped/neutral jobs do not count. */
   checksGreen?: boolean;
 };
-/**
- * `armed`: auto-merge on or an entry in the queue. `dequeued`: the latest queue event after the last push of
- * the head is a removal from the queue (a red merge group, or taken off by hand).
- */
+/** `armed`: auto-merge on or in the queue. `dequeued`: the last queue event after the head's last push is a removal. */
 export type QueuedPullRequest = { number: number; state: "OPEN" | "CLOSED" | "MERGED"; mergeCommit: string | null; headRefOid: string | null; armed: boolean; dequeued: boolean };
 export type OpenPullRequest = PullRequestRef & { headRefName: string; title: string };
 
@@ -722,8 +716,7 @@ export function githubPort(): GithubPort {
         const parsed = JSON.parse(o) as { data?: { repository?: { pullRequests?: { nodes?: Node[] } } | null } };
         const nodes = parsed.data?.repository?.pullRequests?.nodes;
         if (!nodes) throw new Error("no pull requests in the answer");
-        const p = nodes[0];
-        if (!p) return null;
+        const p = nodes[0]; if (!p) return null;
         const state = p.state === "MERGED" || p.state === "CLOSED" ? p.state : "OPEN";
         const last = p.timelineItems?.nodes?.at(-1)?.__typename;
         return { number: p.number, state, mergeCommit: p.mergeCommit?.oid ?? null, headRefOid: p.headRefOid ?? null, armed: Boolean(p.autoMergeRequest || p.mergeQueueEntry), dequeued: last === "RemovedFromMergeQueueEvent" };
