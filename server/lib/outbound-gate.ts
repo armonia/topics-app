@@ -53,6 +53,8 @@ import type { UserInputSchema } from "../types";
 
 /** The word that sends. Anything else, including silence, does not. */
 export const CONFIRM_LABEL = "Conferma";
+/** Why a send on a turn nobody opened was refused, in words the model can act on. */
+export const UNATTENDED_REASON = "nobody opened this turn (an automatic wake), so nobody can confirm: nothing was sent. Put what you want to send in your reply and end the turn; the confirmation will come as a new message";
 /** The word that stops it. Present so refusing is one click, not a free text. */
 export const REFUSE_LABEL = "Annulla";
 
@@ -204,6 +206,12 @@ export interface OutboundGateDeps {
   lastToolRow: (sessionKey: string, toolName: string) => ToolRowColumns | null;
   /** Puts the panel on screen: persist the schema on row `rowId` and announce it. */
   paint: (args: { sessionKey: string; toolCallId: string; schema: UserInputSchema; rowId?: string }) => void;
+  /**
+   * True when the session's open turn has nobody in front of it (a machine
+   * wake, or a nudge after one: SUBAGENT-33). Such a turn is refused before
+   * anything is asked. Absent = always attended.
+   */
+  unattended?: (sessionKey: string) => boolean;
   /**
    * The clock the LEASE is measured on, injectable for one reason: the rule
    * "a hold expires" is a rule about time, and a test that fakes the lapse by
@@ -385,6 +393,14 @@ export async function confirmOutbound(
   // walked straight past it, joined the first one's rendez-vous and superseded
   // it. The hold does not care what the payload says. A request that does not
   // get it is refused HERE, having touched nothing at all.
+  // NOBODY IS IN FRONT OF THIS TURN (SUBAGENT-33): a machine wake opened it.
+  // The confirmation would sit on screen for up to four hours with the turn
+  // open, every other agent's message answered 409 `stream_in_flight`. It is a
+  // NO, never a yes: nothing leaves, and the model is told to ask in its reply.
+  // A card's session is never marked, so its thread keeps the question.
+  if (deps.unattended?.(request.sessionKey)) {
+    return { state: "refused", reason: UNATTENDED_REASON };
+  }
   const holdKey = holdKeyFor(deps, request.sessionKey);
   const hold = acquireHold(
     holdKey,
