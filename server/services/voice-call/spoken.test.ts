@@ -24,5 +24,7 @@ describe("ackFits", () => {
     expect(ackFits("Hai ragione, ci sto lavorando.", "eh no lo capirai")).toBe(false);
     expect(ackFits("Hai ragione, ci sto lavorando.", "mi hai fatto aspettare")).toBe(true);
     expect(ackFits("Un attimo, vediamo.", "che ne pensi")).toBe(true);
+    expect(ackFits("Ok, apro le mail.", "vedi le mail")).toBe(false);
+    expect(ackFits("Mh.", "che ne pensi")).toBe(true);
   });
 });

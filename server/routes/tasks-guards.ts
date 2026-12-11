@@ -557,6 +557,26 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
       if (!verdict.ok) return json({ error: verdict.reason, code: "review_hook_refused" }, 409);
     }
 
+    if (opts?.taskStrayBranches) {
+      try {
+        const strayOrLate = await withinDeadline(opts.taskStrayBranches(taskId), opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS);
+        if (strayOrLate !== "timeout" && strayOrLate) {
+          return json({ error: strayOrLate, code: "review_commits_off_branch" }, 409);
+        }
+      } catch { /* best-effort: a git hiccup must never block a delivery */ }
+    }
+
+    if (opts?.taskPublishBranch) {
+      // Fail closed: a push that times out or throws is a card that is NOT in review, with the reason on it.
+      const publishStep = opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS;
+      const unpublished = await withinDeadline(
+        opts.taskPublishBranch(taskId).catch((err: unknown) => `publishing the branch failed: ${err instanceof Error ? err.message : String(err)}`),
+        publishStep,
+      );
+      const refusal = unpublished === "timeout" ? `publishing the branch took more than ${publishStep / 1000} s: try again, THEN set status='review'` : unpublished;
+      if (refusal) return json({ error: refusal, code: "review_branch_unpublished" }, 409);
+    }
+
     if (opts?.taskWorktreeDirtProbe) {
       try {
         const probeOrLate = await withinDeadline(opts.taskWorktreeDirtProbe(taskId), opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS);
