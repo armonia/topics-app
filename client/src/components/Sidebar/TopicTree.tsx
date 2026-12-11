@@ -1486,7 +1486,8 @@ export function TopicTree({
       <div
         key={item.id}
         {...{ [ROW_EXIT_ATTR]: projectPaneId }}
-        className={islandOpen ? `${sectionIsland(true)} flex flex-col py-[3px]` : undefined}
+        className={islandOpen ? `${sectionIsland(true)} flex flex-col` : undefined}
+        style={islandOpen ? { paddingBlock: 3 } : undefined}
         data-project-island={islandOpen ? '' : undefined}
       >
         {/* Project header: not a treeitem, so it says it is a row that
