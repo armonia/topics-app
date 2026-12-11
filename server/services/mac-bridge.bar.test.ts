@@ -141,11 +141,11 @@ describe("(c) tokens", () => {
 });
 
 describe("(e) cloud first", () => {
-  it("Mac free, cloud free: an ordinary card starts on the cloud", async () => {
+  it("Mac free, node and cloud free: an ordinary card leaves the Mac for the node (MACHINE-33)", async () => {
     const h = harness({ floor: false });
     h.seed(CARD);
     await settleTwoRounds(h);
-    expect(h.task(CARD).machineId).toBe(CLOUD);
+    expect(h.task(CARD).machineId).toBe("pc-windows");
     expect(h.turns).toEqual([]);
   });
   it("the board default is cloud first", () => {
