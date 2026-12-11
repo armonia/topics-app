@@ -60,6 +60,16 @@ describe("a spent plan", () => {
   });
 });
 
+describe("spent dispatch attempts", () => {
+  test("open no investigation card and do not requeue: the dispatcher parked the card for a person", () => {
+    const h = setup(); h.card("a");
+    h.db.run("UPDATE tasks SET dispatch_attempts = 2 WHERE id = 'a'");
+    expect(h.cures.run(sample([stuck("a", "attempts")]), T, ON_BOARD)).toEqual([{ key: "attempts:a", outcome: "skipped" }]);
+    expect(h.opened()).toEqual([]);
+    expect(h.db.query("SELECT status, dispatch_attempts AS n FROM tasks WHERE id = 'a'").get()).toEqual({ status: "todo", n: 2 });
+  });
+});
+
 describe("a known cause is cured", () => {
   test("a todo step whose parent is in review is detached and becomes a card of its own", () => {
     const h = setup(); h.card("p", null, "review"); h.card("s");
@@ -265,7 +275,7 @@ describe("what the cures cannot clear opens one card", () => {
   test("the daily cap: the fourth problem opens no card and leaves no line on the card", () => {
     const h = setup();
     for (const id of ["1", "2", "3", "4"]) h.card(id);
-    const out = h.cures.run(sample([stuck("1", "resources"), stuck("2", "memory"), stuck("3", "stay-local"), stuck("4", "attempts")]), T, ON_BOARD);
+    const out = h.cures.run(sample([stuck("1", "resources"), stuck("2", "memory"), stuck("3", "stay-local"), stuck("4", "no-project")]), T, ON_BOARD);
     expect(out.map((o) => o.outcome)).toEqual(["investigated", "investigated", "investigated", "capped"]);
     expect(h.opened()).toHaveLength(3);
     expect(h.lines("4").join(" ")).not.toContain("Tetto di");
@@ -666,7 +676,7 @@ describe("the daily reading's card", () => {
     expect(h.emitted).toContain(r.cardId!);
     // Two more investigations fill the cap of 3; the daily card is the first of them.
     h.card("a"); h.card("b"); h.card("c");
-    h.cures.run(sample([stuck("a", "attempts"), stuck("b", "spend"), stuck("c", "no-project")]), T, ON_BOARD);
+    h.cures.run(sample([stuck("a", "chain-parked"), stuck("b", "spend"), stuck("c", "no-project")]), T, ON_BOARD);
     expect(h.opened().length).toBe(3);
   });
 

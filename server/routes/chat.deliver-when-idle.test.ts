@@ -164,4 +164,15 @@ describe("deliver when idle", () => {
     for (let i = 0; i < 100 && posted.length < 1; i++) await Bun.sleep(25);
     expect(posted).toEqual([["bridge", "send-to", "whatsapp", "W1", "Done."]]);
   }, 20_000);
+
+  test("a steer that finds no turn in flight runs as its own turn and registers no recall: its sender delivers the stream", async () => {
+    const sk = topic("steer-own-turn");
+    const resp = await post(sk, "domanda", { steer: true, deliverWhenIdle: true, clientMessageId: "k-own", recall: { platform: "whatsapp", channel: "W2" }, sender: SENDER });
+    expect(resp.status).toBe(200);
+    await endTurns();
+    await Bun.sleep(200);
+    expect(posted).toEqual([]);
+    const owed = (ctx.db as never as { query: (q: string) => { all: () => unknown[] } }).query("SELECT 1 FROM channel_recalls WHERE session_key = '" + sk + "'").all();
+    expect(owed).toHaveLength(0);
+  }, 20_000);
 });
