@@ -368,19 +368,8 @@ const NOT_AN_OBJECT: Record<string, string> = {
   'components/Features/FeaturesPane.tsx#tab': 'the view switch of the features pane',
   'components/Sidebar/AgentsJobsLevel.tsx#tab': 'the view switch of agents and jobs',
   'components/Sidebar/InboxPanel.tsx#tab': 'the view switch of the inbox',
-  // TABPOS-05 (feat/closed-row-archive-shift) moves these rows onto DoorRow,
-  // which carries the column's shared menu; drop the three entries when it lands.
-  'components/Sidebar/AgentsRow.tsx#treeitem': 'given its menu by DoorRow in TABPOS-05',
-  'components/Sidebar/AutomationsRow.tsx#treeitem': 'given its menu by DoorRow in TABPOS-05',
-  'components/Sidebar/SystemRow.tsx#treeitem': 'given its menu by DoorRow in TABPOS-05',
 };
 
-/** Listed entries that TABPOS-05 removes from main on its own: not checked for staleness. */
-const LANDS_ELSEWHERE = new Set([
-  'components/Sidebar/AgentsRow.tsx#treeitem',
-  'components/Sidebar/AutomationsRow.tsx#treeitem',
-  'components/Sidebar/SystemRow.tsx#treeitem',
-]);
 
 interface ObjectViolation { at: string; kind: ObjectKind }
 
@@ -412,7 +401,6 @@ describe('every object answers the right-click (CTXMENU-02)', () => {
   test('every exemption and every listed object file still means something', () => {
     const byFile = new Map(clientSources().map((s) => [s.file, stripCommentsKeepLines(s.text)]));
     for (const key of Object.keys(NOT_AN_OBJECT)) {
-      if (LANDS_ELSEWHERE.has(key) && !byFile.has(key.split('#')[0])) continue;
       const [file, kind] = key.split('#');
       const kinds = openingTags(byFile.get(file) ?? '').map(objectKind);
       // An exemption nobody needs is a hole for the next object.
