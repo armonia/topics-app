@@ -409,4 +409,10 @@ describe('nodeStatusLine RAM note', () => {
     expect(nodeStatusLine([{ name: 'PC', online: true, slots: 4, used: 1, ramNote: 'RAM non riportata' }], tr)).toBe('board.gauge.nodeFree:PC (RAM non riportata)'); // allow-italian: the text a person reads
     expect(nodeStatusLine([{ name: 'PC', online: true, slots: 4, used: 1 }], tr)).toBe('board.gauge.nodeFree:PC');
   });
+
+  test('a node closed by its disk says why, next to the RAM note when both apply', () => {
+    const tr = (k: string, v?: Record<string, string | number>) => `${k}:${v?.name}`;
+    expect(nodeStatusLine([{ name: 'PC', online: true, slots: 0, used: 0, diskNote: 'disco: 5 GB liberi, sotto il pavimento di 12' }], tr)).toBe('board.gauge.nodeFull:PC (disco: 5 GB liberi, sotto il pavimento di 12)'); // allow-italian: the text a person reads
+    expect(nodeStatusLine([{ name: 'PC', online: true, slots: 0, used: 0, ramNote: 'RAM non riportata', diskNote: 'disco: 5 GB liberi, sotto il pavimento di 12' }], tr)).toBe('board.gauge.nodeFull:PC (RAM non riportata, disco: 5 GB liberi, sotto il pavimento di 12)'); // allow-italian: the text a person reads
+  });
 });
