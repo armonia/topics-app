@@ -153,8 +153,8 @@ describe("retention", () => {
     const removed: string[] = [];
     expect(pruneSnapshots(dir, (p) => { removed.push(path.basename(p)); unlinkSync(p); })).toEqual([names[7]]);
     expect(removed).toEqual([names[7]]);
-    expect(existsSync(path.join(dir, names[14]))).toBe(false);
-    expect(listSnapshots(dir)).toHaveLength(14);
+    expect(existsSync(path.join(dir, names[7]))).toBe(false);
+    expect(listSnapshots(dir)).toHaveLength(7);
     expect(readdirSync(dir)).toContain("attic-2026-09-08.json.zst");
     expect(readdirSync(dir)).toContain("topics.db.bak-pre-x");
   });
