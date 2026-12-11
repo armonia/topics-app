@@ -174,21 +174,41 @@ export async function layoutViolations(
 }
 
 /**
- * Defects these rules find that belong to another open change: listed by their
- * exact line, each with the PR that closes it, so a NEW defect of the same
- * kind is still red. Fixing one means deleting its line. Empty is the goal.
+ * Defects these rules find that belong to an open card: one entry per screen
+ * and exact line (selector, measure), with the card that closes them. It is a
+ * ratchet: a defect not listed is red, and a listed one that no longer fires is
+ * red too until its line is deleted, so the list only goes down. Regenerate the
+ * candidates with `bash scripts/visual-known.sh` (prints every unlisted line of
+ * the last visual run as an entry).
  */
-export const KNOWN: readonly string[] = [];
+export interface KnownDefect {
+  view: string;
+  line: string;
+  card: string;
+}
+export const KNOWN: readonly KnownDefect[] = [];
+
+/** The ratchet, apart so a unit test can drive it: what is new, what is stale. */
+export function ratchet(view: string, found: readonly string[], known: readonly KnownDefect[] = KNOWN): { fresh: string[]; stale: string[] } {
+  const listed = known.filter((k) => k.view === view).map((k) => k.line);
+  return {
+    fresh: found.filter((v) => !listed.includes(v)),
+    stale: listed.filter((l) => !found.includes(l)),
+  };
+}
 
 export async function expectSoundLayout(page: Page, view: string, opts: { touch: boolean; shape?: ScreenShape }): Promise<void> {
   // Polled: a screen that is still settling may break a rule for a frame.
   // Soft: the picture is still taken, so one red run shows both what broke and how it looks.
-  const read = async () => (await layoutViolations(page, opts)).filter((v) => !KNOWN.includes(v));
-  let found = await read();
-  for (const end = Date.now() + 3_000; found.length > 0 && Date.now() < end; found = await read()) {
+  const read = async () => ratchet(view, await layoutViolations(page, opts));
+  let r = await read();
+  for (const end = Date.now() + 3_000; (r.fresh.length > 0 || r.stale.length > 0) && Date.now() < end; r = await read()) {
     await page.waitForTimeout(250);
   }
-  expect.soft(found, `${view}: layout invariants`).toEqual([]);
+  // One machine-readable line per new defect: scripts/visual-known.sh turns them into entries.
+  for (const line of r.fresh) console.log(`KNOWN-CANDIDATE ${JSON.stringify({ view, line })}`);
+  expect.soft(r.fresh, `${view}: layout invariants (new defects)`).toEqual([]);
+  expect.soft(r.stale, `${view}: KNOWN entries that no longer fire, delete them`).toEqual([]);
 }
 
 /**
