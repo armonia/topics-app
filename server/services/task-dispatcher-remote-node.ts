@@ -305,6 +305,8 @@ export interface RemoteNodeHost {
    * the agent must read, undefined = not measured (another measure of the card is running).
    */
   measureDeliveryRed?: (taskId: string) => Promise<string | null | undefined>;
+  /** The publish check of a planted node delivery; a string = the refusal, and the card does not enter review. */
+  publishDelivery?: (taskId: string) => Promise<string | null>;
   /** Wall-clock ceiling of that measure; a default of 90 minutes when unset. */
   measureCeilingMs?: number;
   /**
@@ -447,6 +449,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
   const proving = new Set<string>();
   /** Cards whose delivery is being measured before review: no run is open, but nobody else may take them. */
   const measuringBeforeReview = new Set<string>();
+  /** Longest a node delivery waits for its branch to be published before it is parked. */
+  const PUBLISH_CEILING_MS = 30_000;
 
   /**
    * Consecutive STARTS of a task answered with a cloud account error
@@ -1475,6 +1479,19 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     const { taskId, name, branch, planted } = l;
     const conclude = async (red: string | null): Promise<void> => {
       if (svc.get(taskId)?.task?.status === "done") return;
+      // A delivery whose commits are not on origin never reaches review: a push that fails, throws or takes too
+      // long parks the card with the reason, the same refusal a local delivery gets (`review_branch_unpublished`).
+      if (planted.planted && !l.dispatchError) {
+        const publish = host.publishDelivery;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const refusal = await Promise.race([
+          publish ? publish(taskId) : Promise.resolve(`the publish check is not wired, the branch \`${branch}\` cannot be verified on origin`),
+          new Promise<string>((resolve) => { timer = setTimeout(() => resolve(`publishing the branch \`${branch}\` took more than ${PUBLISH_CEILING_MS / 1000} s`), PUBLISH_CEILING_MS); }),
+        ]).catch((err: unknown) => `publishing the branch \`${branch}\` failed: ${err instanceof Error ? err.message : String(err)}`)
+          .finally(() => clearTimeout(timer));
+        const card = svc.get(taskId)?.task;
+        if (refusal && card) { parkNodeCard(card, `La consegna del nodo «${name}» non è in review: ${refusal}`); return; }
+      }
       const bounced = svc.get(taskId)?.comments.filter((c) => c.author === "system" && c.content.startsWith(NODE_PRE_REVIEW_RED_NOTE)).length ?? 0;
       if (red && bounced < MAX_AUTO_BOUNCES) {
         try {

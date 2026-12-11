@@ -219,6 +219,7 @@ export function harness(nodeOverrides: NodeFakeOptions = {}, depOverrides: Parti
     graceMs: 0,
     retryBackoffMs: 0,
     log: () => {},
+    publishBeforeReview: async () => null,
     ...depOverrides,
   };
   const dispatcher = createTaskDispatcher(deps);
