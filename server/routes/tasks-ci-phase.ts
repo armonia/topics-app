@@ -14,7 +14,7 @@ import { runGit } from "../lib/run-git";
 import { awaitCiEvidence, closeCiDraft, spawnCapped } from "../services/ci-evidence";
 import { createIntegrationQueue, type IntegrationMeasure } from "../services/integration-queue";
 import { measureIntegration } from "../services/integration-measure";
-import { describeMainRed, MAIN_RED_MODEL, mainRedKey, mainRedTitle, watchMainCi, type MainCiOutcome, type MainCiPort } from "../services/main-ci-watch";
+import { describeMainRed, MAIN_RED_MODEL, mainRedKey, mainRedTitle, quarantineCards, watchMainCi, type MainCiOutcome, type MainCiPort } from "../services/main-ci-watch";
 import { personPlace, scheduledReviewCmd } from "../services/auto-land";
 import { readWorkflowRules } from "../services/board-workflow";
 import { createStaleChecksNoter } from "../services/stale-checks-note";
@@ -730,6 +730,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
     } catch { return "off"; }
     const port = await deps.mainCiPort(projectId).catch(() => null);
     if (!port) return "off";
+    await openQuarantineCards(projectId, port).catch((err) => console.warn(`[ci-quarantine] ${projectId}:`, err));
     return watchMainCi({
       port,
       owned: (sha, p) => ownedByAfterCard(projectId, sha, p),
@@ -755,6 +756,20 @@ export function createCiPhase(deps: CiPhaseDeps) {
         return true;
       },
     });
+  }
+
+  /** One card per file the CI quarantined (and one for the cap), each opened once: the key is the entry. */
+  async function openQuarantineCards(projectId: string, port: MainCiPort): Promise<void> {
+    if (!port.quarantine) return;
+    for (const c of quarantineCards(projectId, await port.quarantine())) {
+      if (deps.db.query("SELECT 1 FROM tasks WHERE claude_task_id = ?").get(c.key)) continue;
+      const task = deps.svc.create({
+        projectId, text: c.title, status: "todo", createdBy: "cron:ci-quarantine", idempotencyKey: c.key, model: MAIN_RED_MODEL,
+        description: c.description, bar: c.bar,
+      });
+      deps.broadcast({ type: "task:updated", projectId, task });
+      console.warn(`[ci-quarantine] ${c.key}: aperta ${task.id.slice(0, 8)}`);
+    }
   }
 
   /** What the periodic sweep asks of the `after` rule: the lost queue back in, main's own CI looked at. Never throws. */
