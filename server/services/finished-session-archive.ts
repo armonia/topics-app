@@ -6,8 +6,9 @@
  * install's own (`finishedSessionPhrases`: unset = the defaults below, `off` = never): what a chat says to
  * announce the end is a convention of whoever writes the prompts, not of the
  * product. Only a plain closing statement counts (`FINISHED_PHRASE_RULES`), and
- * only when the chat is quiet: nothing after it, no turn running, no background
- * work started after it (`isLive`). A chat still working is skipped and tried
+ * only when the chat is quiet: nothing after it (any row, a user message, a
+ * command or child-agent notice, even undated, restarts the wait), no turn
+ * running, no background work or open todo (`isLive`). A chat still working is skipped and tried
  * again on the next pass.
  *
  * The decision is pure; the sweep reads the topics whose LAST message is an
@@ -15,6 +16,7 @@
  * through the injected `archive`, the same full archive the sidebar uses.
  */
 import type { Database } from "bun:sqlite";
+import { deriveToolDetail } from "../../shared/tool-detail";
 
 /** How long a finished chat must sit untouched before it is archived. */
 export const FINISHED_IDLE_MS = 30 * 60_000;
@@ -30,10 +32,12 @@ export const DEFAULT_FINISHED_PHRASES: readonly string[] = ["you can close this"
  * end of the line. Almost anything may stand before it ("All delivered: you can
  * close this."), but not one of `conditions` in the same sentence ("If the goal
  * is v2, you can close this."). A question, a quoted phrase, and a message that
- * also holds one of `vetoes` never count.
+ * also holds one of `vetoes` or `pendingChoice`, or a question mark after the phrase, never count.
  */
 export const FINISHED_PHRASE_RULES = {
   vetoes: ["non chiuderla", "non puoi chiuderla", "do not close", "don't close", "dont close", "can't close", "cannot close"], // allow-italian: the opposite phrases chats write
+  /** A chat still waiting for a choice of the user's is not done, whatever it says. */
+  pendingChoice: ["da decidere", "ok / ok ma", "ok/ok ma", "to decide"], // allow-italian: the choice block chats write
   conditions: ["se", "quando", "appena", "if", "when", "once", "unless"], // allow-italian: words that make the phrase a promise
   quotes: ["\"", "'", "«", "»", "“", "”", "‘", "’"],
   /** What may close the sentence right after the phrase; "\n" is the end of the line. */
@@ -59,9 +63,10 @@ export function normalizeMessage(text: string): string {
 
 /** True when `text` (the last assistant message) says the chat is done, by the rules above. */
 export function saysFinished(text: string, phrases: readonly string[]): boolean {
-  const { vetoes, conditions, quotes, enders, markup } = FINISHED_PHRASE_RULES;
+  const { vetoes, pendingChoice, conditions, quotes, enders, markup } = FINISHED_PHRASE_RULES;
   const low = normalizeMessage(text);
   if (vetoes.some((v) => low.includes(v))) return false;
+  if (pendingChoice.some((v) => low.includes(v))) return false;
   const flat = low.replace(/\n/g, " "); // same length: a phrase may wrap across a line
   for (const phrase of phrases) {
     for (let at = flat.indexOf(phrase); at >= 0; at = flat.indexOf(phrase, at + 1)) {
@@ -73,7 +78,9 @@ export function saysFinished(text: string, phrases: readonly string[]): boolean 
       if (conditions.some((c) => words.includes(c))) continue; // a promise, not an end
       let after = at + phrase.length;
       while (after < low.length && (markup as readonly string[]).includes(low[after]!)) after++;
-      if (after === low.length || (enders as readonly string[]).includes(low[after]!)) return true;
+      if (after !== low.length && !(enders as readonly string[]).includes(low[after]!)) continue;
+      if (low.includes("?", after)) continue; // a question after it: the chat still asks something
+      return true;
     }
   }
   return false;
@@ -112,7 +119,8 @@ export function lastAssistantMessages(db: Database): FinishedCandidate[] {
        FROM topics t JOIN messages m ON m.session_key = t.session_key
       WHERE t.archived = 0 AND m.role = 'assistant'
         AND NOT EXISTS (SELECT 1 FROM messages n WHERE n.session_key = m.session_key
-              AND (n.sort_order > m.sort_order OR (n.sort_order = m.sort_order AND n.timestamp > m.timestamp)))`,
+              AND (n.sort_order > m.sort_order OR (n.sort_order = m.sort_order AND n.rowid <> m.rowid
+                AND (n.timestamp IS NULL OR n.timestamp > m.timestamp OR (n.timestamp = m.timestamp AND n.rowid > m.rowid)))))`,
   ).all() as Array<{ topicId: string; sessionKey: string; lastText: string | null; lastAt: string | null }>;
   return rows.map((r) => ({ topicId: r.topicId, sessionKey: r.sessionKey, lastText: r.lastText ?? "", lastAt: r.lastAt ?? "" }));
 }
@@ -120,20 +128,39 @@ export function lastAssistantMessages(db: Database): FinishedCandidate[] {
 /** What the server knows of a session's live work, one probe per source. */
 export interface LiveProbes {
   turnRunning: (sessionKey: string) => boolean;
-  /** A CLI background task (Agent, Bash, Monitor). Not dated: any one holds the archive. */
+  /** A CLI background task (Agent, Bash, Monitor) not concluded, running or with a wake queued. */
   cliBackground: (sessionKey: string) => boolean;
-  /** A `spawn_agent` child still working. Not dated either. */
-  childAgentRunning: (sessionKey: string) => boolean;
-  /** Start times (ms) of the session's running `run_command` processes. */
-  commandStarts: (sessionKey: string) => number[];
+  /** A `spawn_agent` child not concluded, running or with a result still to deliver. */
+  childAgent: (sessionKey: string) => boolean;
+  /** Any `run_command` process of the session still on, whenever it started. */
+  commandRunning: (sessionKey: string) => boolean;
+  /** The session's latest todo list still has a pending or in-progress item. */
+  openTodos: (sessionKey: string) => boolean;
 }
 
 /** True while the session still works: see `FinishedArchiveDeps.isLive`. */
-export function sessionIsLive(probes: LiveProbes, sessionKey: string, sinceMs: number): boolean {
+export function sessionIsLive(probes: LiveProbes, sessionKey: string): boolean {
   return probes.turnRunning(sessionKey)
     || probes.cliBackground(sessionKey)
-    || probes.childAgentRunning(sessionKey)
-    || probes.commandStarts(sessionKey).some((t) => !(t < sinceMs)); // undated counts as new
+    || probes.childAgent(sessionKey)
+    || probes.commandRunning(sessionKey)
+    || probes.openTodos(sessionKey);
+}
+
+/** The session's latest whole todo list (TodoWrite) has an item not completed. */
+export function hasOpenTodos(db: Database, sessionKey: string): boolean {
+  const rows = db.query(
+    `SELECT tool_calls FROM messages WHERE session_key = ? AND tool_calls IS NOT NULL
+        AND (lower(tool_calls) LIKE '%"name":"todowrite"%' OR lower(tool_calls) LIKE '%"name":"todo_write"%')
+      ORDER BY sort_order DESC, rowid DESC LIMIT 1`,
+  ).all(sessionKey) as Array<{ tool_calls: string }>;
+  if (rows.length === 0) return false;
+  let calls: Array<{ name?: string; args?: Record<string, unknown> }> = [];
+  try { calls = JSON.parse(rows[0]!.tool_calls); } catch { return false; }
+  const todo = calls.filter((c) => /^todo_?write$/i.test(c.name ?? "")).at(-1);
+  if (!todo) return false;
+  const detail = deriveToolDetail(todo.name!, todo.args);
+  return detail.type === "todo" && detail.items.some((i) => i.status !== "completed");
 }
 
 export interface FinishedArchiveDeps {
@@ -141,11 +168,11 @@ export interface FinishedArchiveDeps {
   phrases: () => string[];
   archive: (topicId: string) => void;
   /**
-   * True while the session still works: a turn running, or background work
-   * (process, task, child agent) started at or after `sinceMs`, the time of the
-   * closing message. Such a chat is skipped, never stopped.
+   * True while the session still works: a turn running, any background work
+   * (process, task, child agent) not concluded, or open todos. Such a chat is
+   * skipped, never stopped, and tried again on the next pass.
    */
-  isLive: (sessionKey: string, sinceMs: number) => boolean;
+  isLive: (sessionKey: string) => boolean;
   now?: () => number;
   log?: (msg: string) => void;
 }
@@ -158,7 +185,7 @@ export function sweepFinishedSessions(deps: FinishedArchiveDeps): string[] {
   const candidates = lastAssistantMessages(deps.db);
   const picked = new Set(pickFinished(candidates, phrases, now));
   const ids = candidates
-    .filter((c) => picked.has(c.topicId) && !deps.isLive(c.sessionKey, Date.parse(c.lastAt)))
+    .filter((c) => picked.has(c.topicId) && !deps.isLive(c.sessionKey))
     .map((c) => c.topicId);
   const done: string[] = [];
   for (const id of ids) {
