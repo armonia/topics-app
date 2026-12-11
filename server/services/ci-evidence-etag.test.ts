@@ -1,3 +1,9 @@
+/**
+ * Conditional GitHub reads of the CI measure: an unchanged run answers 304 and
+ * costs no REST quota, a rate limit is never mistaken for the cached answer.
+ *
+ * @covers KANBAN-15
+ */
 import { describe, expect, test } from "bun:test";
 import { ETAG_CACHE_MAX, conditionalApi, slimBody, splitIncluded } from "./ci-evidence";
 
