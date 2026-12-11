@@ -112,7 +112,7 @@ async function shoot(page: Page, view: string, shape: ScreenShape = IPHONE) {
     maxDiffPixels: TOLERANCE[isPhone() ? view : `desktop ${view}`] ?? 0,
     mask: [page.getByTestId("system-load-gauge"), page.getByText(/\d+ MB/), page.getByText(/^\d+%$/), page.getByTestId("connection-status"), page.getByText(/^[0-9a-f]{16,}$/)],
   });
-  await expectVisibleFocus(page, view);
+  await expectVisibleFocus(page, isPhone() ? view : `desktop ${view}`);
 }
 
 /**
