@@ -2608,7 +2608,8 @@ topic. La finestra SHALL stare in uno di questi stati:
   trascinando il bordo sinistro;
 - **nascosto**: chiusa, con le schede conservate e un comando in alto a destra
   dell'area della topic per riaprirla (non nella barra: una topic autonoma non
-  ne ha una).
+  ne ha una); le pagine conservate SHALL tacere: audio e video
+  in pausa, e NON SHALL ripartire finché la finestra resta chiusa.
 
 La barra della finestra SHALL elencare le schede della topic, con la scheda attiva
 che mostra la pagina viva; le schede aperte da altre superfici del progetto SHALL
@@ -2715,6 +2716,14 @@ la finestra saliva di altrettanto oltre la chat, e in orizzontale usciva dallo s
 - **THEN** ogni vista nativa tenuta da una pane di questo documento SHALL essere nascosta alla `pagehide`, e NON chiusa
 - **AND** al rimontaggio la pane SHALL riusare la stessa vista, con la sua pagina, e riaccenderla
 - **AND** una vista in mezzo a un trasloco verso un'altra finestra NON SHALL essere toccata
+
+#### Scenario: chiusa con la X, la finestra tace
+- **GIVEN** una finestra con una scheda che suona un mp3
+- **WHEN** l'utente preme la X della finestra
+- **THEN** la pagina riceve la pausa di audio e video, resta viva e non riparte da sola
+- **WHEN** invece l'utente cambia scheda o topic, senza chiudere la finestra
+- **THEN** la pagina NON riceve la pausa: suona come una scheda in background
+
 ### Requirement: TOPIC-BROWSER-02 — La tab è l'unica chrome, e si apre in un foglio
 
 Una scheda browser SHALL avere una sola superficie di chrome: la sua tab. NON SHALL
