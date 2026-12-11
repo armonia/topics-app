@@ -31,6 +31,7 @@ import { createPermissionRouter } from "./permission";
 import { createOutboundRouter } from "./outbound";
 import { cancelAsk } from "../lib/ask-user-bridge";
 import { cancelPermissionsForSession } from "../lib/permission-bridge";
+import { recordResend, resendChainOf, type ResendChain } from "../lib/resend-count";
 import { subagentResultCard } from "../services/subagent-wake";
 import { goalNudgeText, TOOL_BUDGET_RESUME_TEXT } from "../services/goal-loop";
 import { callApprovalPrompt, callAskUserQuestion } from "../mcp/human-prompt-tools";
@@ -207,6 +208,21 @@ async function harness(sessionKey: string, steps: Step[], providerName = "fake-s
   /** The exact body a mail wait sends when its mail arrives (`mail/waits/chat-wake.ts`). */
   const mailWake = () => chat({ cardOutcome: true, messages: [{ role: "user", content: "The mail you were waiting for arrived." }] });
   /** The body the boot resume sends for the chat's last user row (`lib/ripresa-boot.ts`): its words, an attempt, its id. */
+  /**
+   * One free probe of the boot sweep (`lib/ripresa-boot.ts`, `nextResend` then
+   * the resend): the chain of the chat's last user row, one more free probe on
+   * it, the count written, then the resend with `ripresa: attempts` (0 here)
+   * and `resendOf` = the chain's key.
+   */
+  const sweepProbe = async (): Promise<{ resp: Response; chain: ResendChain }> => {
+    const last = ctx.db.query(`SELECT id, content FROM messages WHERE session_key = ? AND role = 'user' ORDER BY rowid DESC LIMIT 1`)
+      .get(sessionKey) as { id: string; content: string };
+    const before = resendChainOf(ctx.db, sessionKey, last.id) ?? { messageId: last.id, attempts: 0, freeProbes: 0 };
+    const chain = { ...before, freeProbes: before.freeProbes + 1 };
+    recordResend(ctx.db, sessionKey, chain);
+    const resp = await chat({ ripresa: chain.attempts, resendOf: chain.messageId, messages: [{ role: "user", content: last.content }] });
+    return { resp, chain };
+  };
   const bootResume = (attempt = 1) => {
     const last = ctx.db.query(`SELECT id, content FROM messages WHERE session_key = ? AND role = 'user' ORDER BY rowid DESC LIMIT 1`)
       .get(sessionKey) as { id: string; content: string };
@@ -234,7 +250,7 @@ async function harness(sessionKey: string, steps: Step[], providerName = "fake-s
     }), url, url.pathname, "POST") as Promise<Response>;
   };
 
-  return { ctx, legs, results, panels, wake, person, goalNudge, retryNudge, retryBudgetResume, cardOutcome, mailWake, bootResume, budgetResume, agentMessage, settled, finish };
+  return { ctx, legs, results, panels, wake, person, goalNudge, retryNudge, retryBudgetResume, sweepProbe, cardOutcome, mailWake, bootResume, budgetResume, agentMessage, settled, finish };
 }
 
 /** A woken turn whose one tool waits for a person: refused, no panel, turn over, session free. */
@@ -532,6 +548,32 @@ describe("10. a boot resend that spends no attempt (ripresa: 0, the API was stil
       expect((await h.bootResume(0)).status).toBe(200);
       await until(() => h.legs.length > 0);
       await expectRefused(h);
+    } finally {
+      await h.finish();
+    }
+  });
+});
+
+describe("11. two free probes in a row after a woken turn (ripresa: 0 twice)", () => {
+  // The first probe's copy must join the chain: the next probe then names the
+  // wake again (the walk reaches it) and the free probes add up on one key, so
+  // MAX_FREE_PROBES bounds them. Unlinked, the second probe named the copy,
+  // which carries no `wake`, and its question stayed pending.
+  test("the second probe still refuses its question, and the probes count on the wake's key", async () => {
+    const sk = "topic:holds-two-free-probes";
+    const h = await harness(sk, ["end", "end", "ask"]);
+    try {
+      expect((await h.wake()).status).toBe(200);
+      await h.settled();
+      const first = await h.sweepProbe();
+      expect(first.resp.status).toBe(200);
+      await h.settled();
+      const second = await h.sweepProbe();
+      expect(second.resp.status).toBe(200);
+      await until(() => h.legs.length > 0);
+      await expectRefused(h);
+      expect(second.chain.messageId).toBe(first.chain.messageId);
+      expect(second.chain.freeProbes).toBe(2);
     } finally {
       await h.finish();
     }

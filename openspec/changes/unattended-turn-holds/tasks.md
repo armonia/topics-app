@@ -8,3 +8,4 @@
 - [x] A boot resume naming a nudge walks back to the row that opened the turn
 - [x] The budget resume marks its row (`tool-budget-resume`); a person's Retry of it carries `byPerson`
 - [x] A resend with `resendOf` and `ripresa: 0` is still a resume
+- [x] A free probe's copy (`ripresa: 0` with `resendOf`) joins the resend chain
