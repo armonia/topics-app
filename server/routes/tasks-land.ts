@@ -22,6 +22,7 @@ import { createCiPhase, landedOnMain } from "./tasks-ci-phase";
 import { createStaleChecksNoter } from "../services/stale-checks-note";
 import { ownChangesBetween } from "./tasks-git";
 import { isServerRepo, requestCardProcessStop } from "./tasks-shared";
+import { startReleaseDeploy } from "../lib/release-deploy";
 import type { TasksCore, TasksLate } from "./tasks-scope";
 import { createReviewSweep, orderForSweep, sqliteRemeasureStore } from "./tasks-review-sweep";
 import { checksLanes } from "./tasks-checks-delivery";
@@ -1056,6 +1057,13 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
           svc.addComment({
             taskId, author: "system",
             content: `⚠️ Landato su main ma NON ancora attivo: il server di produzione gira dal checkout fermo su '${res.checkoutBranch}', non su main. Per attivarlo riporta quel checkout su main (git switch main) oppure fai girare il server da un checkout dedicato su main.`,
+          });
+        } else if (startReleaseDeploy(res.repoPath)) {
+          // Release mode (server/lib/release-deploy.ts): client and server go live
+          // together, from an immutable release of main, not from the checkout.
+          svc.addComment({
+            taskId, author: "system", kind: "service",
+            content: "Rilascio avviato: main diventa una release immutabile (build, cancello, smoke) e il server passa lì quando è pronta. Una build rotta lascia la release di adesso.",
           });
         } else {
           // THE REBUILD IS FOR THE APP THIS SERVER SERVES, not for every repo

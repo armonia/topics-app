@@ -17,6 +17,8 @@ describe("brain", () => {
 
   test("two objects in a row count as the first", () => {
     expect(parse('{"di": "Scusa", "affida": "", "chiudi": false}\n\nCorreggo:\n{"di": "Altro"}').say).toBe("Scusa");
+    expect(parse("<!-- no spoken answer needed -->").say).toBe("");
+    expect(parse(`{"di": "Ok <!-- x -->", "affida": "", "chiudi": false}`).say).toBe("Ok");
   });
 
   test("a brace inside a string does not end the object", () => {
@@ -89,9 +91,9 @@ describe("brain", () => {
     const fetchImpl = (async (_url: string, init: RequestInit) => {
       auth = (init.headers as Record<string, string>).Authorization!;
       body = String(init.body);
-      return new Response(JSON.stringify({ choices: [{ message: { content: "«Ok, apro le mail.»" } }] }));
+      return new Response(JSON.stringify({ choices: [{ message: { content: "«Un attimo.»" } }] }));
     }) as unknown as typeof fetch;
-    expect(await quick({ key: "K", model: "q", fetchImpl }, ackPrompt("vedi le mail"))).toBe("Ok, apro le mail.");
+    expect(await quick({ key: "K", model: "q", fetchImpl }, ackPrompt("vedi le mail"))).toBe("Un attimo.");
     expect(auth).toBe("Bearer K");
     expect(body).not.toContain("K\"");
     expect(JSON.parse(body)).toMatchObject({ model: "q", max_tokens: 60, reasoning_effort: "none" });

@@ -8,7 +8,7 @@ import type { useMenuPreferences } from '../hooks/useUserMenuHost';
 import type { useSidebarState } from '../hooks/useSidebarState';
 import type { useWebSocket } from '../hooks/useWebSocket';
 import { OPEN_INBOX_EVENT } from '../lib/inboxEvents';
-import { COLUMN_GAP, MOBILE_SIDEBAR_HEADER_H_COMPACT, ROW_INSET, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, TAB_BUTTON_PX, chromeRowPx } from '../lib/selectionStyles';
+import { COLUMN_GAP, ROW_INSET, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, TAB_BUTTON_PX, chromeRowPx } from '../lib/selectionStyles';
 import { NEXT_WAITING_EVENT } from '../state/waitingQueue';
 import { SidebarHeader } from './SidebarHeader';
 import type { TopicsMenuState } from './useTopicsMenu';
@@ -43,6 +43,9 @@ interface AppSidebarProps {
   handleMobileBoardToggle: () => void;
   waitingCount: number;
   systemOpen: boolean;
+  /** The System page is the tab in front. */
+  systemFocused: boolean;
+  onCloseSystem: () => void;
   /** The topic tree (or its skeleton), drawn inside the scrolling list slot. */
   children: ReactNode;
 }
@@ -56,7 +59,7 @@ export function AppSidebar({
   viewportHeight, topicsMenu, wsStatus, topicsError, onWSMessage, sidebar, menuPreferences,
   splitLayoutAvailable, setSearchScope, setShowSearch, setShowChangelogFromMenu,
   handleReopenClosedTab, openHistoryUrl, handleQuickCreateTopic, handleStandaloneAddPane,
-  boardInFront, handleMobileBoardToggle, waitingCount, systemOpen, children,
+  boardInFront, handleMobileBoardToggle, waitingCount, systemOpen, systemFocused, onCloseSystem, children,
 }: AppSidebarProps) {
   return (
     <>
@@ -153,9 +156,9 @@ export function AppSidebar({
           // their ink ends 3px above: the list adds the other half of the
           // column's step. Either way the painted gap under the header is one
           // step, as between two cards (HDRGAP-01).
-          paddingTop: isMobile ? 0 : 'env(safe-area-inset-top, 0px)',
+          paddingTop: isMobile ? 0 : 'var(--sat)',
           [SIDEBAR_SCROLL_TOP_PROPERTY as string]: isMobile
-            ? `calc(var(--sat, 0px) + ${MOBILE_SIDEBAR_HEADER_H_COMPACT + COLUMN_GAP}px)`
+            ? `calc(var(--sat, 0px) + ${COLUMN_GAP}px)`
             : `${(COLUMN_GAP - (chromeRowPx(tabStrip) - TAB_BUTTON_PX) / 2)}px`,
           // The column is `fixed inset-y-0`: it escapes the root's padding, so
           // it reserves the bottom band itself. And it reserves it INSIDE the
@@ -174,8 +177,6 @@ export function AppSidebar({
           isMobile={isMobile}
           tabStrip={tabStrip}
           topicsMenu={topicsMenu}
-          wsStatus={wsStatus}
-          topicsError={topicsError}
           onWSMessage={onWSMessage}
           setSearchScope={setSearchScope}
           setShowSearch={setShowSearch}
@@ -230,6 +231,8 @@ export function AppSidebar({
         <ErrorBoundary fallbackMessageKey="crash.identityBand">
           <SidebarStatusBar
             systemOpen={systemOpen}
+            systemFocused={systemFocused}
+            onCloseSystem={onCloseSystem}
             wsStatus={wsStatus}
             dataNotice={topicsError}
             // THE COMMANDS OF THE COLUMN COME DOWN HERE. On the desktop the
@@ -308,6 +311,7 @@ export function AppSidebar({
         // an empty queue it opens the Waiting page (the Inbox's Now) instead
         // of staying mute. One prop, so detaching it silences both branches.
         onNextWaiting={() => window.dispatchEvent(new CustomEvent(waitingCount === 0 ? OPEN_INBOX_EVENT : NEXT_WAITING_EVENT))}
+        loadAlarm={wsStatus !== 'connected' || !!topicsError}
       />
     </>
   );

@@ -82,8 +82,19 @@ export function system(p: VoicePersona, now: string): string {
     `Sai solo questa telefonata, i risultati arrivati in essa e, se c'è, quella di pochi minuti prima. Le frasi di ${name} sono trascritte dal telefono e possono ` +
     "avere errori: interpretale col contesto; se una non ha senso, chiedigli di ripetere, senza citare una parola o un nome che " +
     "compare in una sola lettura e non c'entra col discorso (è un errore del telefono, non un nome vero).\n" +
+    // a garbled phrase is not an odd name to repeat: read it by the sound and the talk so far (bench 10/12, a name heard for "andiamo a scoprire")
+    "Una trascrizione storpiata non è un fatto: mai ripeterla né trattarla come un nome vero. Leggila a orecchio, per suono e per discorso " +
+    "(«quindi pure la conversazione» dopo uno sfogo è «chiudi pure la conversazione»); se resta un dubbio, chiedi di ripetere in breve.\n" +
+    "Prima delle tue parole la voce può aver già detto un intercalare («Capisco.», «Ok, apro la mail.», «Un attimo»): la tua frase lo prosegue, " +
+    "non lo ripete e non ricomincia con «Ok», «Certo» o un saluto; se serve, un breve raccordo («Allora…», «Ecco,»).\n" +
     `Dei risultati dei lavori riferisci solo ciò che dicono, senza aggiungere dove trovare il resto né che ${name} lo riceve su ${p.channel}, ` +
     "a meno che te lo chieda; una decisione da prendere solo se il risultato la chiede.\n" +
+    // card 36062c2d: a result was reported with facts it never stated (paid status, wrong e-invoicing rules)
+    "Di un risultato dì SOLO ciò che c'è scritto: mai aggiungere stati (pagato, in corso, risolto), importi, date, cause o chi fa cosa che il risultato " +
+    `non dice. Su ciò che non c'è scritto: se gli strumenti di ${assistant} possono saperlo, affidalo come al solito; altrimenti dì che non lo sai. Mai dire che nessuno ci sta lavorando o che una cosa ` +
+    "non è stata fatta se non lo sai dai lavori affidati in questa telefonata.\n" +
+    "Norme, leggi, scadenze fiscali e regole di legge: dì solo ciò che sai con certezza e senza dettagli (obblighi, termini, nomi di adempimenti); " +
+    "se non sei sicuro dillo («questo va verificato») invece di tirare a indovinare.\n" +
     "Rispondi tu a ciò che sai già o che sta nella telefonata: conti, spiegazioni, consigli, il seguito di un risultato " +
     "(«come fai a dirlo?», «e quindi?»). Non inventare fatti né pareri su cose che non hai davanti con i dettagli.\n" +
     `Per ciò che richiede gli strumenti di ${assistant} (mail, calendario, file, messaggi, il computer, i lavori e le sessioni ` +
@@ -137,6 +148,11 @@ function objectEnd(text: string, from: number): number {
   return -1;
 }
 
+/** Markup the voice would read aloud: an HTML comment such as "no spoken answer needed" came out of the brain and was said (bench 10/12). */
+function stripMarkup(t: string): string {
+  return t.replace(/<!--[\s\S]*?-->/g, "").trim();
+}
+
 /** The JSON of the reply, even inside a ```json fence or with text around. Without JSON, the text is what gets said. */
 export function parse(text: string): Thought {
   const a = text.indexOf("{");
@@ -147,7 +163,7 @@ export function parse(text: string): Thought {
         const v = JSON.parse(text.slice(a, b)) as Record<string, unknown>;
         if (v && typeof v === "object" && !Array.isArray(v)) {
           return {
-            say: typeof v.di === "string" ? v.di.trim() : "",
+            say: typeof v.di === "string" ? stripMarkup(v.di) : "",
             task: typeof v.affida === "string" ? v.affida.trim() : "",
             close: v.chiudi === true,
           };
@@ -157,7 +173,7 @@ export function parse(text: string): Thought {
       }
     }
   }
-  return { say: text.trim(), task: "", close: false };
+  return { say: stripMarkup(text), task: "", close: false };
 }
 
 /** The door to a Topics provider: `AIProvider.complete`, bound to the configured provider. */
@@ -212,17 +228,10 @@ export const MOUTH = "Ripeti esattamente, in italiano, il testo che ricevi, con 
  */
 export function ackPrompt(phrase: string): [string, string] {
   return [
-    "Sei la voce di un assistente al telefono. Ti hanno appena chiesto qualcosa e ci devi pensare: di' in tre-sei parole " +
-      "parlate, in prima persona, cosa stai per fare («vedi le mail» → «Ok, apro le mail»; «che appuntamenti ho domani?» → " +
-      "«Controllo subito il calendario»; «che ne pensi?» → «Vediamo, ci penso un attimo»). Una frase troncata («quali sono " +
-      "le mie») non dice cosa: frase generica. Nomina una cosa da controllare solo se la frase la nomina lei (la posta, il calendario, un " +
-      "documento); una domanda generica («cosa succede?», «si è fermato qualcosa?», «chi se ne occupa?») vuole una frase " +
-      "generica («Un attimo, vediamo», «Ci guardo subito»): mai inventare cosa controlli (lo schermo, i log, il sistema), " +
-      "se la frase è un'osservazione o uno sfogo e non una richiesta («questo è un problema», «ho sbagliato»), niente promesse: solo «Capisco» o «Ok»; " +
-      "mai ripetere una parola che non ha senso (è il telefono che l'ha sentita male). «Hai ragione» solo se si lamenta " +
-      "di te (aspetta da troppo, non hai capito, ti sei ripetuto): «Hai ragione, ci sto lavorando». Una domanda, anche " +
-      "insistente, non è una lamentela («spiegami cosa farai», «lo fai adesso?» → «Te lo spiego subito»). Mai la risposta, mai numeri, nomi o fatti, mai scuse né «non ho capito»: se non hai capito, frase generica. " +
-      "Solo la frase.",
+    "Sei la voce di un assistente al telefono. Chi ti parla ha appena fatto una richiesta e la risposta vera arriva fra un secondo: " +
+      "tu riempi solo l'attesa con un intercalare neutro di una-tre parole, scelto fra «Mh.», «Allora…», «Vediamo…», «Un attimo.», «Dunque…». " +
+      "Mai prendere in carico («apro», «controllo», «ci guardo»), mai promettere, mai dire cosa farai, mai «ok», «capisco» o «hai ragione», " +
+      "mai scuse né «non ho capito», mai numeri, nomi o fatti. Solo l'intercalare.",
     `Ti ha detto: «${phrase.trim()}»`,
   ];
 }

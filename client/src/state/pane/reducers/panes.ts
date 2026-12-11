@@ -57,6 +57,18 @@ function retractStaleMarker(state: PaneState, id: string): void {
   }
 }
 
+/**
+ * Removes EVERY closed record of a pane, not just the first. The sidebar shows
+ * one closed row per pane id, so a second record of the same tab (closed,
+ * reopened, closed again) kept the row alive after «Archivia»: it looked like
+ * a tab that could not be closed (10/12, task browsers and media pages).
+ */
+function dropClosedRecords(state: PaneState, id: string): void {
+  for (let i = state.closedStack.length - 1; i >= 0; i--) {
+    if (state.closedStack[i].id === id) state.closedStack.splice(i, 1);
+  }
+}
+
 export function paneReducer(state: PaneState, action: PaneAction): void {
   switch (action.type) {
     case 'OPEN_PANE': {
@@ -284,6 +296,7 @@ export function paneReducer(state: PaneState, action: PaneAction): void {
         // dispatcher to increment a second time, burning one seq per close.
         seq: state.lastSeq + 1,
       };
+      dropClosedRecords(state, id);
       state.closedStack.push(record);
       while (state.closedStack.length > CLOSED_STACK_MAX) state.closedStack.shift(); // FIFO
       // Durable tombstone (survives the FIFO eviction above).
@@ -310,6 +323,7 @@ export function paneReducer(state: PaneState, action: PaneAction): void {
       // must not leak cross-device) and let the reducer own seq + bound.
       const { record } = action.payload;
       const { scrollOffset: _srcScroll, ...paneWithoutScroll } = record.pane;
+      dropClosedRecords(state, record.id);
       state.closedStack.push({
         ...record,
         pane: paneWithoutScroll,
@@ -792,8 +806,7 @@ export function paneReducer(state: PaneState, action: PaneAction): void {
       // the adapter (see useClosedTabs.removeClosedTab) so the reducer stays
       // pure — cleanupTimers is module-level state, not Immer state.
       const { id } = action.payload;
-      const idx = state.closedStack.findIndex((r) => r.id === id);
-      if (idx >= 0) state.closedStack.splice(idx, 1);
+      dropClosedRecords(state, id);
       // removeClosedTab fires on REOPEN (the record is consumed as the tab
       // comes back), so retract the durable tombstone too — else the reopened
       // pane would be stripped on the next union.

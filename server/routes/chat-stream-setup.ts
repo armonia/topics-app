@@ -18,6 +18,9 @@ import { isInternalRequest } from "../lib/abort-cause";
 import { createSseNudge, startSsePing } from "../lib/sse-ping";
 import { firstTimes, type ToolTimes, toolTimesOfRow } from "../lib/tool-call-times";
 import type { TurnEndInfo } from "../providers/stop-reason";
+import { isAutomaticWake, isNudge } from "../lib/chat-turn-origin";
+import { answersWakeRow } from "../lib/user-row-marks";
+import { boardTaskForSession } from "../services/agent-census";
 import type { ChatTurnScope } from "./chat-turn-scope";
 
 /** Sets up the per-turn state of a streamed turn: the row, the blocks, the usage counters and the SSE writers. */
@@ -468,6 +471,22 @@ export function setupTurnStream(turn: ChatTurnScope): void {
     return s;
   };
   turn.ownStream = ownStream;
+  // A turn the machine woke (sub-agent result, process exit, card outcome) has
+  // nobody in front of it: its questions are refused, not shown. A resume of
+  // such a turn counts too: a deferred wake keeps its fields, a boot resume and
+  // a re-adoption only the `wake` marks on the row they answer, unless a person
+  // steered words in after it (`answersWakeRow`). A card's session does not:
+  // its question goes to the card's thread, where a person answers it. A
+  // person's message steered in later clears the mark (`taken`, chat.ts).
+  const resendOf = typeof body.resendOf === "string" ? body.resendOf : undefined;
+  // A goal or hook nudge continues the turn before it: unattended when that
+  // turn answered a wake, attended when it answered a person.
+  const fromWake = isAutomaticWake(body)
+    || ((resumeAttempt > 0 || resendOf !== undefined || isReattach || isNudge(body)) && answersWakeRow(db, sessionKey, resendOf));
+  if (fromWake && !boardAgentTurn && !ownedByCard(db, sessionKey)) {
+    const own = ownStream();
+    if (own) own.unattended = true;
+  }
   // The times a tool was FIRST given win (CHAT-TOOL-12): the ones on
   // this turn's timeline, then the ones the adopted row already had.
   // A re-adoption starts from an empty timeline and replays every tool.
@@ -499,4 +518,18 @@ export function setupTurnStream(turn: ChatTurnScope): void {
   const writeTurnEnd = (info?: TurnEndInfo) => !info || info.end === "end_turn" ? Promise.resolve()
     : writeSSE(JSON.stringify({ turn: { end: info.end, ...(info.cause ? { cause: info.cause } : {}) } }));
   turn.writeTurnEnd = writeTurnEnd;
+}
+
+/**
+ * Does a board card own this session? A lookup that throws must not cost the
+ * turn (it would close with 502): it counts as a card's, so the turn keeps its
+ * question on screen, the safe side when nobody can tell (SUBAGENT-33).
+ */
+function ownedByCard(db: Parameters<typeof boardTaskForSession>[0], sessionKey: string): boolean {
+  try {
+    return boardTaskForSession(db, sessionKey) !== null;
+  } catch (err) {
+    console.warn(`[chat] ${sessionKey}: card lookup failed, the woken turn keeps its questions on screen: ${err instanceof Error ? err.message : String(err)}`);
+    return true;
+  }
 }

@@ -174,6 +174,16 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
             reason: "ask_user_question: a sub-agent cannot put a question on screen. Put the choices in your result, whoever spawned you will carry them to the person",
           });
         }
+        // The same for a turn a machine wake opened (a sub-agent's result, a
+        // command's end, a card's outcome): nobody is in front of it, so the
+        // question would stay on screen for hours and the open turn would
+        // answer 409 `stream_in_flight` to everyone else meanwhile.
+        if (ctx.isStreaming?.(sk)?.unattended) {
+          return json({
+            cancelled: true,
+            reason: "ask_user_question: nobody opened this turn (an automatic wake). Put the question and its options in your reply and end the turn; the answer will come as a new message",
+          });
+        }
         const body = (await readJSON(req)) as { questions?: unknown; legMs?: unknown } | null;
         if (!Array.isArray(body?.questions) || body.questions.length === 0) {
           return json({ error: "questions (non-empty array) is required" }, 400);
@@ -389,6 +399,19 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
         //    globale, nessuna altra chat toccata.
         if (sessionIsFree(getTopicBySessionKey(sk)?.autonomyLevel)) {
           return json({ decision: "allow" });
+        }
+
+        // 1-ter. A turn a machine wake opened (or a nudge after one) has nobody
+        //    in front of it (SUBAGENT-33): a panel would sit there for the whole
+        //    TTL, two hours, with the turn open and every other agent's message
+        //    answered 409 `stream_in_flight`. The CLI reads `cancelled` as a
+        //    deny and the model reads the reason. Rules and free mode above
+        //    still allow: they need nobody.
+        if (ctx.isStreaming?.(sk)?.unattended) {
+          return json({
+            cancelled: true,
+            reason: `permission for ${toolName}: nobody opened this turn (an automatic wake), so nobody can approve it. Say in your reply what you need and why, and end the turn; the go-ahead will come as a new message`,
+          });
         }
 
         const legMs = typeof body?.legMs === "number" && Number.isFinite(body.legMs)

@@ -238,9 +238,15 @@ for i in 0 $(seq 1 "$N") $(seq 1 "$N_LIGHT" | sed 's/^/l/'); do
     chown -R "$u:ci" "/srv/runner-$i"
     case "$i" in
       # permanent-release: the light jobs of a release PR (scripts/light-placement.sh, 09/12).
+      # Every heavy runner carries it, not only 0: on 10/12 five release PRs queued ~45 min
+      # behind node-0 alone while runners 1-4 sat idle (unit, gates and check run one at a time).
       0) l=permanent-prep,permanent-release ;;
       l*) l=permanent-light ;;
-      *) l=permanent ;;
+      # permanent-overflow: light jobs when the hosted cap is full (scripts/light-placement.sh,
+      # 10/12). Only 1..N: they are governed (in CI_MAX_JOBS, paused by ci-governor), node-0 is not.
+      # Runners registered before carry no such label: node-pool permanent-ci adds it through the
+      # REST API (OVERFLOW_LABEL there), no restart, no job touched.
+      *) l=permanent,permanent-release,permanent-overflow ;;
     esac
     # The token goes through the environment (ACTIONS_RUNNER_INPUT_TOKEN), not argv:
     # /proc/<pid>/environ is readable only by that user, a command line by everybody.

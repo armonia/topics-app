@@ -16,9 +16,11 @@ source "$HERE/ci-permanent-reserve.sh"
 gh_api() {
   local m=$1 p=$2 body=${3:-}
   until mkdir "$STATE.lock" 2>/dev/null; do sleep 0.05; done
+  echo "$m $p" >> "$STATE.calls"
   (
     case "$m $p" in
       "GET /actions/runners?"*) jq '{runners}' "$STATE" ;;
+      "GET /actions/runners/"*) jq --argjson id "${p##*/}" '.runners[] | select(.id == $id)' "$STATE" ;;
       "GET /actions/runs/"*/jobs*) jq --arg r "$(basename "$(dirname "${p%%\?*}")")" '{jobs: (.jobs[$r] // [])}' "$STATE" ;;
       "GET /actions/runs/"*) jq --arg r "${p##*/}" '{status: (.runs[$r] // "in_progress")}' "$STATE" ;;
       "POST /actions/runs/"*/cancel)
@@ -37,9 +39,11 @@ gh_api() {
         if [ -n "${INJECT:-}" ]; then
           jq --argjson id "$id" --arg l "$INJECT" '(.runners[] | select(.id == $id) | .labels) += [{name: $l}]' "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE"
         fi ;;
-      "DELETE /actions/runners/"*)
+      "DELETE /actions/runners/"*/labels/*)
         id=${p#/actions/runners/}; id=${id%%/*}; l=${p##*/}
         jq --argjson id "$id" --arg l "$l" '(.runners[] | select(.id == $id) | .labels) |= map(select(.name != $l))' "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE" ;;
+      "DELETE /actions/runners/"*)
+        jq --argjson id "${p##*/}" '.runners |= map(select(.id != $id))' "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE" ;;
     esac
   )
   rmdir "$STATE.lock"
@@ -142,6 +146,80 @@ ok "a quarantine of 5 minutes holds" "$(jq -r '.runners[1].labels | map(.name) |
 ok "...the next prep booking takes the rejoined runner" "$(run reserve permanent-prep 1 pn-761-1-prep 2>/dev/null)" 1
 ok "...it is runner 1" "$(booked pn-761-1-prep)" 1
 
+# The release lane is never lifted (10/12: with every runner held its own placement job had
+# nowhere to start and release PRs queued 2 h 37). A booked runner keeps it.
+seed "1:online:false:permanent 2:online:false:permanent 3:online:false:permanent"
+run 'for i in 1 2; do gh_api POST /actions/runners/$i/labels "{\"labels\":[\"permanent-release\"]}"; done' >/dev/null
+rel() { jq -r '[.runners[] | select(any(.labels[]; .name == "permanent-release")) | .id] | join(",")' "$STATE"; }
+ok "a booked runner stays in the release lane" "$(run reserve permanent 2 pn-800-1)/$(rel)" "2/1,2"
+run release pn-800-1
+ok "...and no marker is ever left" "$(jq '[.runners[].labels[].name | select(endswith("-held"))] | length' "$STATE")" 0
+# Same for `permanent-overflow` (light jobs sent to the node when the hosted cap is full).
+seed "1:online:false:permanent 2:online:false:permanent"
+run 'for i in 1 2; do gh_api POST /actions/runners/$i/labels "{\"labels\":[\"permanent-overflow\"]}"; done' >/dev/null
+ovf() { jq -r '[.runners[] | select(any(.labels[]; .name == "permanent-overflow")) | .id] | join(",")' "$STATE"; }
+ok "a booked runner leaves the overflow pool" "$(run reserve permanent 2 pn-801-1)/$(ovf)" "2/"
+run release pn-801-1
+ok "...and rejoins it on release" "$(ovf)" "1,2"
+ok "...no overflow marker left" "$(jq '[.runners[].labels[].name | select(. == "permanent-overflow-held")] | length' "$STATE")" 0
+# Run 820: its prep, the runner's only booking, sits queued and gets pushed. Rewriting the
+# label must not hand the still-booked runner back to the overflow pool.
+JOBS="{\"820\":[{\"status\":\"queued\",\"created_at\":\"$old\",\"labels\":[\"pn-820-1-prep\"]}]}" seed "1:online:false:permanent-prep 2:online:false:permanent"
+run 'gh_api POST /actions/runners/1/labels "{\"labels\":[\"permanent-overflow-held\"]}"; gh_api POST /actions/runners/1/labels "{\"labels\":[\"pn-820-1-prep\"]}"' >/dev/null
+PUSH_WORKS=1 run reserve permanent 1 pn-821-1 >/dev/null 2>&1
+ok "a pushed prep keeps its runner out of the overflow pool" "$(booked pn-820-1-prep)/$(ovf)" "1/"
+ok "...marker kept" "$(booked permanent-overflow-held)" 1
+# A restore from an old snapshot put the label back on a booked runner: the fresh read lifts it.
+seed "1:online:false:permanent"
+run 'gh_api POST /actions/runners/1/labels "{\"labels\":[\"pn-830-1\"]}"; gh_api POST /actions/runners/1/labels "{\"labels\":[\"permanent-overflow\"]}"' >/dev/null
+run 'hold_release "$(runners)" 1' >/dev/null
+ok "a booked runner holding the overflow label is lifted on a fresh read" "$(ovf)" ""
+# Markers left with no booking (the restore read a stale label list, or an older version
+# lifted permanent-release) heal on the next reserve and on the next release.
+seed "1:online:false:permanent-prep 2:online:false:permanent"
+run 'gh_api POST /actions/runners/2/labels "{\"labels\":[\"permanent-release-held\"]}"' >/dev/null
+run reserve nopool 1 pn-841-1 >/dev/null
+ok "an orphan release marker gets its label back on the next reserve" "$(rel)/$(booked permanent-release-held)" "2/0"
+run 'gh_api POST /actions/runners/2/labels "{\"labels\":[\"permanent-overflow-held\"]}"' >/dev/null
+run release pn-nothing-1
+ok "...and an orphan overflow marker on the next release" "$(ovf)/$(booked permanent-overflow-held)" "2/0"
+
+# 10/12: restore_release could not read the runners (REST quota) after unbook dropped the
+# booking, so the marker stayed with no booking and nobody looked again. The next sweep heals it.
+seed "1:online:false:permanent 2:online:false:permanent 3:online:false:permanent"
+run 'for i in 1 2; do gh_api POST /actions/runners/$i/labels "{\"labels\":[\"permanent-release-held\"]}"; done
+  gh_api POST /actions/runners/2/labels "{\"labels\":[\"pn-850-1\"]}"
+  gh_api POST /actions/runners/3/labels "{\"labels\":[\"permanent-release\"]}"' >/dev/null
+jq '.runners += [{id: 9, name: "topics-permanent-node-0", status: "online", busy: true, labels: [{name: "permanent-prep"}, {name: "permanent-release"}]},
+  {id: 10, name: "topics-permanent-node-light-1", status: "online", busy: true, labels: [{name: "permanent-light"}]}]' "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE"
+before0=$(jq -c '.runners[] | select(.id == 9 or .id == 10)' "$STATE")
+run 'drop_stale "$(runners)"' 2>/dev/null
+ok "an orphan marker (no booking) gives the release label back" "$(rel)" "1,3,9"
+ok "...and the orphan marker is gone, the booked runner keeps its own" "$(jq -r '[.runners[] | select(any(.labels[]; .name == "permanent-release-held")) | .id] | join(",")' "$STATE")" "2"
+ok "...node-0 and light untouched" "$(jq -c '.runners[] | select(.id == 9 or .id == 10)' "$STATE")" "$before0"
+# A failed restore POST must not drop the marker too (the label would be lost with no trace).
+seed "1:online:false:permanent"
+run 'gh_api POST /actions/runners/1/labels "{\"labels\":[\"permanent-release-held\"]}"' >/dev/null
+run 'gh_api() { [ "$1" = POST ] && return 22; command -v jq >/dev/null; case "$1 $2" in "GET /actions/runners?"*) jq "{runners}" "$STATE";; "DELETE "*) id=${2#/actions/runners/}; id=${id%%/*}; l=${2##*/}; jq --argjson id "$id" --arg l "$l" "(.runners[] | select(.id == \$id) | .labels) |= map(select(.name != \$l))" "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE";; esac; }; restore_release 1'
+ok "a failed restore keeps the marker" "$(booked permanent-release-held)" 1
+
+# The sweep's snapshot is old: run B booked runner 1 after it was read. Healing from the
+# snapshot would put the release label on a booked runner and drop its marker, for good.
+seed "1:online:false:permanent"
+run 'gh_api POST /actions/runners/1/labels "{\"labels\":[\"permanent-release-held\"]}"' >/dev/null
+run 'snap=$(runners); gh_api POST /actions/runners/1/labels "{\"labels\":[\"pn-860-1\"]}" >/dev/null; heal_orphans "$snap"' 2>/dev/null
+ok "a booking after the sweep's snapshot keeps the runner out of the release lane" "$(rel)/$(booked permanent-release-held)" "/1"
+# Run B books in the very instant the label goes back: the read after the write holds it again.
+seed "1:online:false:permanent"
+run 'gh_api POST /actions/runners/1/labels "{\"labels\":[\"permanent-release-held\"]}"' >/dev/null
+INJECT=pn-870-1 run 'heal_orphans "$(runners)"' 2>/dev/null
+ok "a booking that lands with the heal write is held again" "$(rel)/$(booked permanent-release-held)/$(booked pn-870-1)" "/1/1"
+# A failed heal POST keeps the marker, so the next sweep retries.
+seed "1:online:false:permanent"
+run 'gh_api POST /actions/runners/1/labels "{\"labels\":[\"permanent-release-held\"]}"' >/dev/null
+run 'eval "real_$(declare -f gh_api)"; gh_api() { [ "$1" = POST ] && return 22; real_gh_api "$@"; }; heal_orphans "$(runners)"' 2>/dev/null
+ok "a failed heal POST keeps the marker" "$(rel)/$(booked permanent-release-held)" "/1"
+
 seed "$FOUR"
 ok "zero wanted books nothing" "$(run reserve permanent 0 pn-300-1)" 0
 ok "garbage count books nothing" "$(run reserve permanent abc pn-300-1)" 0
@@ -149,6 +227,29 @@ ok "garbage count books nothing" "$(run reserve permanent abc pn-300-1)" 0
 seed "$FOUR"
 jq '.runners[0].name = "intruso-1"' "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE"
 ok "a runner not named topics-permanent-node-* is never booked" "$(run reserve permanent 4 pn-500-1)" 3
+
+# release-run: the run's bookings, its prep booking and the PC's idle runners, from one GET of the runners.
+seed "1:online:false:pn-200-1 2:online:false:pn-200-1-prep 3:online:false:pn-201-1"
+jq '.runners += [{id: 8, name: "pc-200-a", status: "online", busy: false, labels: []}, {id: 9, name: "pc-200-b", status: "online", busy: true, labels: []}]' "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE"
+rm -f "$STATE.calls"; run release_run 200 1 >/dev/null
+ok "release-run frees the run's bookings and its prep, not another run's" "$(booked pn-200-1)/$(booked pn-200-1-prep)/$(booked pn-201-1)" 0/0/1
+ok "release-run removes the PC's idle runner of the run, not the busy one" "$(jq -c '[.runners[].id | select(. >= 8)]' "$STATE")" "[9]"
+ok "release-run reads the runners once" "$(grep -c '^GET /actions/runners' "$STATE.calls")" 1
+
+# release-run also sweeps what releases evicted by the concurrency queue left (#2927):
+# bookings and idle PC runners of finished runs, with one GET per other run.
+seed "1:online:false:pn-200-1 2:online:false:pn-300-1 3:online:false:pn-301-1" '{"300":"completed"}'
+jq '.runners += [{id: 8, name: "pc-300-a", status: "online", busy: false, labels: []}, {id: 9, name: "pc-300-b", status: "online", busy: false, labels: []}, {id: 10, name: "pc-301-a", status: "online", busy: false, labels: []}]' "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE"
+rm -f "$STATE.calls"; run release_run 200 1 >/dev/null
+ok "release-run drops a finished run's booking, not a live one's" "$(booked pn-200-1)/$(booked pn-300-1)/$(booked pn-301-1)" 0/0/1
+ok "release-run removes idle PC runners of finished runs only" "$(jq -c '[.runners[].id | select(. >= 8)]' "$STATE")" "[10]"
+ok "release-run reads a finished run once per pass (bookings, PC)" "$(grep -c '^GET /actions/runs/300$' "$STATE.calls")" 2
+
+# A runner holding the release lane still gets it back after release-run.
+seed "1:online:false:pn-200-1"
+jq '.runners[0].labels += [{name: "permanent-release-held"}]' "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE"
+run release_run 200 1 >/dev/null
+ok "release-run gives permanent-release back to a held runner" "$(jq -c '[.runners[0].labels[].name]' "$STATE")" '["permanent-release"]'
 
 # Both runs added their label before either read: this one gives every runner up.
 seed "1:online:false:permanent 2:online:false:permanent"

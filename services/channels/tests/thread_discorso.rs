@@ -346,7 +346,9 @@ async fn follow_ups_in_the_main_channel_continue_the_existing_thread_with_a_poin
         ob.enqueue(msg("100", None, &format!("Risposta {i}: sì, è partita"), &format!("turno:{t}")));
         ob.tick().await;
     }
-    assert_eq!(d.opened.lock().unwrap().len(), 1, "no new thread: {:?}", d.opened.lock().unwrap());
+    // clone first: re-locking the same mutex inside the assert message deadlocks the test when it fails
+    let opened = d.opened.lock().unwrap().clone();
+    assert_eq!(opened.len(), 1, "no new thread: {opened:?}");
     let s = d.sent.lock().unwrap();
     let in_thread: Vec<_> = s.iter().filter(|(_, th, _)| th.as_deref() == Some("t1")).collect();
     assert_eq!(in_thread.len(), 6, "{s:?}");
@@ -407,7 +409,27 @@ async fn a_daughter_card_writes_in_the_thread_of_its_mother() {
     db.lock().unwrap().execute("INSERT INTO card_parents (card, parent) VALUES ('b9326243', '5025b82c')", []).unwrap();
     ob.enqueue(msg("100", Some(&jarvis_channels::threads::marker("Forme Schede", Some("b9326243"))), "Forme Schede: parto", "manda:"));
     ob.tick().await;
-    assert_eq!(d.opened.lock().unwrap().len(), 1, "no new thread: {:?}", d.opened.lock().unwrap());
+    // clone first: re-locking the same mutex inside the assert message deadlocks the test when it fails
+    let opened = d.opened.lock().unwrap().clone();
+    assert_eq!(opened.len(), 1, "no new thread: {opened:?}");
+    let s = d.sent.lock().unwrap();
+    assert_eq!(s.iter().map(|(_, th, _)| th.as_deref()).collect::<Vec<_>>(), vec![Some("t1"), Some("t1")], "{s:?}");
+}
+
+/// 10/12, live test in pm-jarvis: note_mother stores full ids while `--card` arrives abbreviated, and the lookup
+/// only matched a short stored id against a long one, so the daughter opened a thread of its own. @covers CHTHREAD-02
+#[tokio::test]
+async fn a_daughter_named_by_short_id_finds_a_mother_stored_by_full_id() {
+    let (db, d, ob) = setup();
+    ob.enqueue(msg("100", Some(&jarvis_channels::threads::marker("Pagina standard", Some("5025b82c"))), "Pagina standard: parto", "manda:"));
+    ob.tick().await;
+    assert_eq!(d.opened.lock().unwrap().len(), 1);
+    db.lock().unwrap().execute("INSERT INTO card_parents (card, parent) VALUES ('b9326243-b96d-4d10-ba26-1bc75f7de22d', '5025b82c-19fa-4682-93d2-7852298b4d41')", []).unwrap();
+    ob.enqueue(msg("100", Some(&jarvis_channels::threads::marker("Forme Schede", Some("b9326243"))), "Forme Schede: parto", "manda:"));
+    ob.tick().await;
+    // clone first: re-locking the same mutex inside the assert message deadlocks the test when it fails
+    let opened = d.opened.lock().unwrap().clone();
+    assert_eq!(opened.len(), 1, "no new thread: {opened:?}");
     let s = d.sent.lock().unwrap();
     assert_eq!(s.iter().map(|(_, th, _)| th.as_deref()).collect::<Vec<_>>(), vec![Some("t1"), Some("t1")], "{s:?}");
 }
@@ -445,4 +467,29 @@ fn closing_a_duplicate_moves_its_jobs_and_stops_the_twin_ones() {
     let row = |r: &str| c.query_row("SELECT thread, state FROM bg_jobs WHERE ref = ?1", [r], |x| Ok((x.get::<_, String>(0)?, x.get::<_, String>(1)?))).unwrap();
     assert_eq!(row("a"), ("kept".into(), "running".into()));
     assert_eq!(row("b"), ("kept".into(), "cancelled".into()));
+}
+
+/// A job started before its turn had a thread follows the thread the turn gets later (card 6cf9a7e9).
+#[tokio::test]
+async fn a_job_started_before_the_turn_had_a_thread_follows_the_thread_the_turn_gets_later() {
+    let (db, _d, ob, _now) = setup_at(1_000_000);
+    let t = turn(&db, "200", "group", None);
+    db.lock()
+        .unwrap()
+        .execute(
+            "INSERT INTO bg_jobs (turn_id, key, channel, chat, thread, chat_type, kind, ref, label, meta, started) VALUES (?1, 'k', 'discord', '200', NULL, 'group', 'command', 'p', 'build', '{}', 0)",
+            [t],
+        )
+        .unwrap();
+    ob.enqueue(msg("200", None, "Avvio la build notturna", &format!("manda:{t}")));
+    ob.tick().await;
+    let (turn_thread, job_thread): (Option<String>, Option<String>) = {
+        let c = db.lock().unwrap();
+        (
+            c.query_row("SELECT thread FROM turns WHERE id = ?1", [t], |r| r.get(0)).unwrap(),
+            c.query_row("SELECT thread FROM bg_jobs WHERE turn_id = ?1", [t], |r| r.get(0)).unwrap(),
+        )
+    };
+    assert!(turn_thread.is_some());
+    assert_eq!(job_thread, turn_thread, "the outcome of the job goes where the work already is");
 }

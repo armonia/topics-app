@@ -48,6 +48,10 @@ export interface MachineStore {
   rename(id: string, name: string): Machine | null;
   /** Declare how many cards the node runs at once (`null` = default). */
   setSlots(id: string, slots: number | null): Machine | null;
+  /** The orphaned-offload-round cleanup declared for a machine (`root` null = off). */
+  getOffloadCleanup(id: string): { root: string | null; afterMin: number | null };
+  /** Declare it: where the job folders live and the idle minutes after which one is an orphan. Both null = off. */
+  setOffloadCleanup(id: string, root: string | null, afterMin: number | null): Machine | null;
   /**
    * Insert-or-refresh a PAIRED node row, keyed by hostname like the local one.
    * `baseUrl` is where it answers; the device token never comes through here.
@@ -69,7 +73,7 @@ export interface MachineStore {
    * What a node said about itself on the last probe: its real version (written to the row) and the
    * coding models it can run (kept in memory, re-read every probe). `null` when the row is gone.
    */
-  recordReported(id: string, input: { version?: string | null; models?: string[] | null; freeMemoryMb?: number | null; capabilities?: MachineCapabilities | null }): Machine | null;
+  recordReported(id: string, input: { version?: string | null; models?: string[] | null; freeMemoryMb?: number | null; freeDiskGb?: number | null; capabilities?: MachineCapabilities | null }): Machine | null;
   /**
    * Say a node is offline NOW, whatever its last heartbeat: the cloud row has
    * no heartbeat of its own, and an account without an active cloud environment
@@ -133,6 +137,8 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
     rename: db.prepare(`UPDATE machines SET name = ?, updated_at = ? WHERE id = ?`),
     setHostname: db.prepare(`UPDATE machines SET hostname = ?, updated_at = ? WHERE id = ? AND hostname = ?`),
     setSlots: db.prepare(`UPDATE machines SET slots = ?, updated_at = ? WHERE id = ?`),
+    getOffload: db.prepare(`SELECT offload_root, offload_orphan_after_min FROM machines WHERE id = ?`),
+    setOffload: db.prepare(`UPDATE machines SET offload_root = ?, offload_orphan_after_min = ?, updated_at = ? WHERE id = ?`),
     insertNode: db.prepare(`
       INSERT INTO machines
         (id, name, hostname, arch, platform, daemon_version, status,
@@ -168,6 +174,14 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
   const reportedCapabilities = new Map<string, MachineCapabilities>();
   // Free RAM a node reported: volatile too. A probe that gets no figure clears it, so a stale
   // number never keeps a node's seats cut after it stopped reporting.
+  // Free disk a node reported (GB): volatile like the RAM figure, cleared by a probe that gets none.
+  const reportedFreeDisk = new Map<string, { gb: number; at: number }>();
+  const freshFreeDisk = (id: string): number | undefined => {
+    const r = reportedFreeDisk.get(id);
+    if (!r) return undefined;
+    if (Date.now() - r.at > 3 * 60_000) { reportedFreeDisk.delete(id); return undefined; }
+    return r.gb;
+  };
   const reportedFreeMemory = new Map<string, { mb: number; at: number }>();
   /** A RAM reading older than this is dropped: declared slots apply again. */
   const FREE_MEMORY_TTL_MS = 3 * 60_000;
@@ -217,6 +231,7 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
       ...(reportedModels.has(row.id) ? { models: reportedModels.get(row.id)! } : {}),
       ...(reportedCapabilities.has(row.id) ? { capabilities: reportedCapabilities.get(row.id)! } : {}),
       ...(freshFreeMemory(row.id) !== undefined ? { freeMemoryMb: freshFreeMemory(row.id)! } : {}),
+      ...(freshFreeDisk(row.id) !== undefined ? { freeDiskGb: freshFreeDisk(row.id)! } : {}),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -321,6 +336,8 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
       if (input.capabilities) reportedCapabilities.set(id, input.capabilities);
       if (input.freeMemoryMb != null) reportedFreeMemory.set(id, { mb: input.freeMemoryMb, at: Date.now() });
       else if (input.freeMemoryMb === null) reportedFreeMemory.delete(id);
+      if (input.freeDiskGb != null) reportedFreeDisk.set(id, { gb: input.freeDiskGb, at: Date.now() });
+      else if (input.freeDiskGb === null) reportedFreeDisk.delete(id);
       const row = stmts.getById.get(id);
       return row ? rowToMachine(row) : null;
     },
@@ -348,6 +365,15 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
     },
     setSlots(id, slots) {
       stmts.setSlots.run(slots, new Date().toISOString(), id);
+      const row = stmts.getById.get(id);
+      return row ? rowToMachine(row) : null;
+    },
+    getOffloadCleanup(id) {
+      const row = stmts.getOffload.get(id) as { offload_root: string | null; offload_orphan_after_min: number | null } | null;
+      return { root: row?.offload_root ?? null, afterMin: row?.offload_orphan_after_min ?? null };
+    },
+    setOffloadCleanup(id, root, afterMin) {
+      stmts.setOffload.run(root, afterMin, new Date().toISOString(), id);
       const row = stmts.getById.get(id);
       return row ? rowToMachine(row) : null;
     },

@@ -22,7 +22,11 @@ const HEAVY: RegExp[] = [
   /go\s+test/,
   new RegExp(String.raw`(^|[^\w-])(astro|vite|next|nuxt)\s+build${END}`),
   new RegExp(String.raw`(^|[^\w.-])(tsc|tsgo|eslint|knip|ffmpeg)${END}`),
-  /(^|[\s;&|(])bun\s+test(\s|$)/,
+  /(^|[\s;&|('"])bun\s+test(\s|$|['"])/,
+  // Launchers the card "one proof" matrix pins: a browser, a VM, a dev server.
+  /chromium\.launch|playwright\s+(install|codegen)|(^|[\s;&|(])(chromium|chrome|google-chrome)(-browser)?\s+--headless/,
+  /(^|[\s;&|('"])(colima|limactl|podman\s+machine)\s+start/,
+  /(^|[^\w-])next\s+dev(\s|[;&|)`'"]|$)/,
 ];
 
 /** A language server is not a check: `tsc --lsp` stays light. */

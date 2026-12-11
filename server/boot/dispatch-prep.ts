@@ -7,7 +7,8 @@ import { createLandingQueue } from "../services/landing-queue";
 import { join } from "path";
 import { branchAheadOfMain } from "../services/own-branch";
 import { resolveStateDir } from "../lib/data-dir";
-import { setCloudCapacityReader } from "../providers/claude-cloud/capacity";
+import { cloudOffReason, setCloudCapacityReader } from "../providers/claude-cloud/capacity";
+import { claudeReadingOf } from "../usage/quota-readings";
 import { cachedQuotaReader, createCloudAccountRotation, listSwitcherCloudAccounts } from "../providers/claude-cloud/accounts";
 import { cloudConfigDirs, cloudQuotaLeft, switcherAccountQuota } from "../providers/claude-cloud/creds";
 import { CLAUDE_CLOUD_RUNS, instanceEntryPath } from "../lib/instance-files";
@@ -449,7 +450,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   // Dedicated login folders, or TOPICS_CLAUDE_CLOUD_ROTATION=0, keep the single-login path
   // (TOPICS_CLAUDE_CLOUD_ACCOUNT then still names it); with no vdm account the order is empty and that path runs too.
   const cloudRotation = process.env.TOPICS_CLAUDE_CLOUD_ROTATION !== "0" && cloudConfigDirs().length === 0 && cloudApiIsReal()
-    ? createCloudAccountRotation({ accounts: () => listSwitcherCloudAccounts(), quotaOf: cachedQuotaReader(switcherAccountQuota) })
+    ? createCloudAccountRotation({ accounts: () => listSwitcherCloudAccounts(), quotaOf: cachedQuotaReader(switcherAccountQuota), readingOf: (a) => claudeReadingOf(a) })
     : undefined;
   // The Mac bridge, OFF unless TOPICS_MAC_BRIDGE=1: what a cloud card may take from this Mac.
   const macBridge = createMacBridgeWiring({
@@ -505,10 +506,13 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     quotaLeft: cloudQuotaLeft(),
     measuredSlots: cloudNode.slots.slots(),
     slotsReason: cloudNode.slots.snapshot().reason,
-    offReason: cloudEnabled ? null
-      : process.env.TOPICS_CLAUDE_CLOUD === "0" ? "switched off by setting"
-      : cloudConfigDirs().length > 0 ? "no dedicated login can open cloud sessions"
-      : "no cloud login on this machine",
+    offReason: cloudOffReason({
+      enabled: cloudEnabled,
+      switchedOff: process.env.TOPICS_CLAUDE_CLOUD === "0",
+      configDirs: cloudConfigDirs().length,
+      env: cloudNode.environmentReady(),
+      switcherAccounts: cloudConfigDirs().length > 0 ? listSwitcherCloudAccounts().length : 0,
+    }),
   }));
 
   if (cloudEnabled) {
