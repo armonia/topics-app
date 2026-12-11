@@ -1,6 +1,7 @@
 /**
  * Card abb64bc7: the whole-app memory range must read the same in both files.
  * @covers MEMGROW-05
+ * @covers MEMGROW-06
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -22,4 +23,10 @@ test("README and bench/README state the same loaded-app range", () => {
   const readme = loadedRange("README.md", /~1000 topics/);
   const bench = loadedRange("bench/README.md", /^\| Topics \|/);
   expect(readme).toBe(bench);
+});
+
+test("the nightly footprint bounds carry the same app range as the READMEs", () => {
+  const bounds = JSON.parse(readFileSync(join(root, "bench/footprint-bounds.json"), "utf8"));
+  const readme = loadedRange("README.md", /~1000 topics/);
+  expect(`${bounds.appFootprintMB.min}-${bounds.appFootprintMB.max}`).toBe(readme);
 });

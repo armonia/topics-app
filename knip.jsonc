@@ -252,6 +252,7 @@
         // imported except by its own bench.
         "scripts/test-junit.ts",
     "scripts/disk-report.ts",        // `bun run report:disk`
+    "scripts/bench/footprint-bounds.ts", // `bun run bench:footprint` (nightly on the fixed machine)
     "scripts/test-placement-report.ts", // `bun scripts/test-placement-report.ts <runs.jsonl>`
     "scripts/maintainer.ts", // `bun run maintainer <state.json> [findings.json]`: one round of the supervision loop (imports maintainer-core)
     "scripts/offload-strip.ts", // `echo "cmd" | bun scripts/offload-strip.ts`
