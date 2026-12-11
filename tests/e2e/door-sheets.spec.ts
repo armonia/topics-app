@@ -21,39 +21,62 @@ import { test, expect, type Page } from "@playwright/test";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
+import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
+import { seedScene, type Scene } from "./helpers/shot-scene";
+import { canonicalTmpRoot } from "./helpers/test-server";
 
 hermetic(test);
 
-/** iPhone 16 Pro and iPhone SE-class widths, with the 16 Pro's safe area. */
+/**
+ * Three phones, each with its own safe area and glass corner, declared the way
+ * the native shell declares them: the 16 Pro, the 375-wide X/11 Pro class, and
+ * a screen with no notch (SE: no safe area, square glass, so the sheet falls
+ * back to its top radius).
+ */
 const SIZES = [
-  { width: 402, height: 874 },
-  { width: 375, height: 812 },
+  { name: "402", width: 402, height: 874, sat: 62, sab: 34, displayRadius: 55 },
+  { name: "375", width: 375, height: 812, sat: 44, sab: 34, displayRadius: 39 },
+  { name: "375-no-notch", width: 375, height: 667, sat: 0, sab: 0, displayRadius: 0 },
 ] as const;
-const SAT = 62;
-const SAB = 34;
-/** A 16 Pro's glass corner, declared as a native shell would. */
-const DISPLAY_RADIUS = 55;
+type Size = (typeof SIZES)[number];
 const INSET = 6;
 const MIN_TARGET = 44;
 
 type Door = "search" | "waiting" | "new";
 const DOORS: Door[] = ["search", "waiting", "new"];
 
+/** Waiting must be measured FULL: an empty queue has no rows and no chips,
+ *  and a 32px chip would pass unseen. The fake hub fills it with items of
+ *  several kinds (waits, broken services, quotas, machines), the scene with chats. */
+const MIN_WAITING_ROWS = 5;
+
 let topicId: string | null = null;
+let hub: FakeHub | null = null;
+let scene: Scene | null = null;
+
+test.describe.configure({ mode: "serial", timeout: 120_000 });
 
 test.beforeAll(async ({ request }) => {
   const topic = await createTopic(request, "Piano della settimana");
   topicId = topic.id;
+  scene = await seedScene(request, `${canonicalTmpRoot()}/e2e-door-sheets-${Date.now().toString(36)}`);
   await resetPaneStore(request, [topic.id]);
+  hub = await startFakeHub();
+  await expect.poll(async () => {
+    const snap = (await (await request.get(`${E2E_BASE}/api/hub-live`)).json()) as Record<string, { data?: { items?: unknown[] } }>;
+    return snap.attesa?.data?.items?.length ?? 0;
+  }, { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
 });
 
 test.afterAll(async ({ request }) => {
+  await hub?.close();
   await resetPaneStore(request, []);
+  await scene?.cleanup(request);
   if (topicId) await deleteTopic(request, topicId);
 });
 
-async function openApp(page: Page, size: { width: number; height: number }): Promise<void> {
-  await page.setViewportSize(size);
+async function openApp(page: Page, size: Size): Promise<void> {
+  await page.setViewportSize({ width: size.width, height: size.height });
   await page.goto(E2E_BASE);
   await expect(page.locator('[data-testid="mobile-chrome-bar"]')).toBeVisible();
   await page.evaluate(({ sat, sab, r }) => {
@@ -62,7 +85,7 @@ async function openApp(page: Page, size: { width: number; height: number }): Pro
     root.setProperty("--sab", `${sab}px`);
     root.setProperty("--screen-corner-radius", `${r}`);
     window.dispatchEvent(new Event("resize"));
-  }, { sat: SAT, sab: SAB, r: DISPLAY_RADIUS });
+  }, { sat: size.sat, sab: size.sab, r: size.displayRadius });
   // Two frames: the resize listeners re-measure and commit.
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
@@ -77,6 +100,10 @@ async function openDoor(page: Page, door: Door): Promise<string> {
   }
   if (door === "waiting") {
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-inbox")));
+    const panel = page.locator('[data-testid="inbox-panel"]');
+    // Loaded, not the skeleton: rows and chips on screen.
+    await expect.poll(() => panel.locator('[data-testid="bell-row"]').count(), { timeout: 30_000 }).toBeGreaterThanOrEqual(MIN_WAITING_ROWS);
+    await expect(panel.locator('[data-testid="bell-chip"]').first()).toBeVisible();
     return '[data-testid="inbox-panel"]';
   }
   // The pencil: a tap opens a chat, the long press (contextmenu) the menu.
@@ -100,7 +127,7 @@ async function measure(page: Page, sel: string) {
     const grab = el.querySelector("[data-sheet-grabber]")?.getBoundingClientRect();
     const head = el.querySelector("[data-door-sheet-header]")?.getBoundingClientRect();
     const small: string[] = [];
-    for (const t of el.querySelectorAll<HTMLElement>('button, a[href], [role="tab"], input, [role="menuitem"]')) {
+    for (const t of el.querySelectorAll<HTMLElement>('button, a[href], [role="tab"], input, [role="menuitem"], [data-testid="bell-chip"]')) {
       const b = t.getBoundingClientRect();
       if (b.width === 0 || b.height === 0) continue;
       // Only what is on screen inside the sheet: a row scrolled away is not a target now.
@@ -117,12 +144,14 @@ async function measure(page: Page, sel: string) {
       grabber: grab ? { w: Math.round(grab.width), h: Math.round(grab.height), top: Math.round(grab.top - r.top) } : null,
       header: head ? { h: Math.round(head.height), top: Math.round(head.top - r.top) } : null,
       small,
+      rows: el.querySelectorAll('[data-testid="bell-row"]').length,
+      chips: el.querySelectorAll('[data-testid="bell-chip"]').length,
     };
   }, sel);
 }
 
 for (const size of SIZES) {
-  test(`DOOR-SHEET-01/02/03 at ${size.width}: one sheet for every door, targets ≥${MIN_TARGET}`, async ({ page }) => {
+  test(`DOOR-SHEET-01/02/03 at ${size.name}: one sheet for every door, targets ≥${MIN_TARGET}`, async ({ page }) => {
     await openApp(page, size);
     const shots = process.env.DOOR_SHOTS;
     const seen: Record<string, NonNullable<Awaited<ReturnType<typeof measure>>>> = {};
@@ -131,7 +160,11 @@ for (const size of SIZES) {
       await expect(page.locator(sel)).toBeVisible();
       // Measured at rest: the rise animation moves the box until it ends.
       await page.waitForFunction((q) => document.querySelector(q)?.getAnimations().length === 0, sel);
-      if (shots) await page.screenshot({ path: `${shots}/${door}-${size.width}.png` });
+      if (shots) {
+        // The proof shows the surface, not a stray focus ring or a toast.
+        await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); document.querySelectorAll<HTMLElement>("[data-sonner-toaster], [data-sonner-toast]").forEach((t) => { t.style.display = "none"; }); });
+        await page.screenshot({ path: `${shots}/${door}-${size.name}.png` });
+      }
       const m = await measure(page, sel);
       expect(m, `${door} sheet`).not.toBeNull();
       seen[door] = m!;
@@ -151,8 +184,13 @@ for (const size of SIZES) {
     expect(s.doorSheet).toBe(true);
     expect(s.x).toBe(INSET);
     expect(s.fromBottom).toBe(INSET);
-    expect(s.y).toBe(SAT + 12);
-    expect(s.radii[2]).toBe(DISPLAY_RADIUS - INSET);
+    expect(s.y).toBe(Math.max(48, size.sat + 12));
+    // Concentric with the glass; square glass falls back to the top radius.
+    expect(s.radii[2]).toBe(Math.max(12, size.displayRadius - INSET));
+    expect(s.radii[3]).toBe(s.radii[2]);
+    // The full queue was measured: its rows and chips are among the targets checked.
+    expect(seen.waiting.rows, "waiting rows measured").toBeGreaterThanOrEqual(MIN_WAITING_ROWS);
+    expect(seen.waiting.chips, "waiting chips measured").toBeGreaterThan(0);
     expect(s.header?.h).toBeGreaterThanOrEqual(MIN_TARGET);
     for (const door of DOORS) {
       expect(seen[door].small, `${door}: targets under ${MIN_TARGET}px`).toEqual([]);

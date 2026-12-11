@@ -185,7 +185,7 @@ export function PaneAddMenuItems({
                   aria-hidden="true"
                   className={`w-3 h-3 rounded border flex items-center justify-center ${
                     claudeSkipPermissions
-                      ? 'bg-primary border-primary text-white'
+                      ? 'bg-primary border-primary text-on-primary'
                       : 'border-app-border'
                   }`}
                 >
