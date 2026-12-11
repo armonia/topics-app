@@ -144,9 +144,9 @@ export function RowShell({ icon: Icon, tint, first, title, second, at, clock, ac
   const copy = useCopyWithToast();
   const [unfolded, setUnfolded] = useState(false);
   const canUnfold = !!full && !onOpen;
-  const copyable = full ?? (typeof title === 'string' ? title : '');
+  const copyText = full ?? (typeof title === 'string' ? title : '');
   const rowMenu = useObjectMenu({
-    label: copyable || tr('objectMenu.open'),
+    label: copyText || tr('objectMenu.open'),
     testId: 'bell-row-menu',
     items: [
       onOpen && { id: 'open', label: tr('objectMenu.open'), icon: ExternalLink, run: onOpen },
@@ -154,7 +154,7 @@ export function RowShell({ icon: Icon, tint, first, title, second, at, clock, ac
         ? { id: 'collapse', label: tr('objectMenu.collapse'), icon: ChevronsUp, run: () => setUnfolded(false) }
         : { id: 'expand', label: tr('objectMenu.expand'), icon: ChevronsDown, run: () => setUnfolded(true) }),
       ...(verbs ?? []),
-      copyable && { id: 'copy-text', label: tr('objectMenu.copyText'), icon: Copy, run: () => copy(copyable), separated: true },
+      copyText && { id: 'copy-text', label: tr('objectMenu.copyText'), icon: Copy, run: () => copy(copyText), separated: true },
     ],
   });
   const wrapped = isMobile || unfolded;
