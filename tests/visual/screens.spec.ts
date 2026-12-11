@@ -86,6 +86,31 @@ async function settle(page: Page, shape: ScreenShape = IPHONE) {
   await page.evaluate(() => document.fonts.ready);
 }
 
+/**
+ * The picture starts only when the page is still. toHaveScreenshot stops CSS
+ * animations, but not what moves through JS (a sheet pushed by a spring or rAF):
+ * a settings-nodes baseline once froze the Profile page 62 px down, mid slide.
+ * Still = no running animation and every box in the same place for 2 frames.
+ */
+async function waitStill(page: Page) {
+  await page.waitForFunction(
+    () => {
+      const w = window as unknown as { __still?: { sig: string; frames: number } };
+      const running = document.getAnimations().some((a) => a.playState === "running" && a.effect?.getComputedTiming().iterations !== Infinity);
+      const sig = Array.from(document.querySelectorAll("body *"), (el) => {
+        const r = el.getBoundingClientRect();
+        return `${r.x | 0},${r.y | 0},${r.width | 0},${r.height | 0}`;
+      }).join(";");
+      const prev = w.__still;
+      w.__still = { sig, frames: !running && prev?.sig === sig ? prev.frames + 1 : 0 };
+      return w.__still.frames >= 2;
+    },
+    undefined,
+    { polling: "raf", timeout: 10_000 },
+  );
+  await page.evaluate(() => delete (window as unknown as { __still?: unknown }).__still);
+}
+
 async function shoot(page: Page, view: string, shape: ScreenShape = IPHONE) {
   // A screen still loading is not the screen: no skeleton, no «Carico…» (the
   // profile baseline was once a skeleton, and its next run was red for it).
@@ -101,6 +126,7 @@ async function shoot(page: Page, view: string, shape: ScreenShape = IPHONE) {
   // depends on timing, so the picture has no focus and the ring is asserted apart,
   // AFTER the picture: focusing a field can open its popover (the board's filters).
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await waitStill(page);
   // The phone and the desktop share view names: the KNOWN key carries the project.
   await expectSoundLayout(page, isPhone() ? view : `desktop ${view}`, { touch: isPhone(), shape: isPhone() ? shape : undefined });
   // The live memory reading of the machine is the one number no fixture fixes.
