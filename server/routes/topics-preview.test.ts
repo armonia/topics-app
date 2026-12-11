@@ -91,3 +91,29 @@ describe("topicPreviewText — troncamento", () => {
     expect(topicPreviewText(once)).toBe(once);
   });
 });
+
+describe("createTopicPreviews — cache validator", () => {
+  test("a deleted chat whose rowids are reused by another chat within the TTL still yields the new preview", async () => {
+    const { Database } = await import("bun:sqlite");
+    const { createTopicPreviews } = await import("./topics-preview");
+    const db = new Database(":memory:");
+    db.run("CREATE TABLE topics (id TEXT, session_key TEXT, archived INTEGER DEFAULT 0)");
+    db.run("CREATE TABLE messages (session_key TEXT, role TEXT, content TEXT, timestamp TEXT, partial INTEGER, blocks TEXT, sort_order INTEGER)");
+    const add = (key: string, text: string, order: number) =>
+      db.run("INSERT INTO messages (session_key, role, content, timestamp, sort_order) VALUES (?, 'user', ?, '2026-12-11T10:00:00Z', ?)", [key, text, order]);
+    db.run("INSERT INTO topics (id, session_key) VALUES ('a', 'ka'), ('b', 'kb')");
+    add("ka", "first chat", 1);
+    const { topicPreviewsPayload } = createTopicPreviews(db);
+    expect(Object.keys(topicPreviewsPayload(false))).toEqual(["a"]);
+
+    // Delete chat A and fill chat B with the same number of rows: SQLite reuses the rowid.
+    db.run("DELETE FROM messages WHERE session_key = 'ka'");
+    db.run("DELETE FROM topics WHERE id = 'a'");
+    add("kb", "second chat", 1);
+    expect((db.prepare("SELECT max(rowid) AS mx, count(*) AS n FROM messages").get() as { mx: number; n: number })).toEqual({ mx: 1, n: 1 });
+
+    const after = topicPreviewsPayload(false);
+    expect(after.b?.text).toBe("second chat");
+    expect(after.a).toBeUndefined();
+  });
+});

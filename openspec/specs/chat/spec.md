@@ -6726,6 +6726,30 @@ per il clic. Nessun dato storico SHALL essere riscritto.
 - **WHEN** la chat si apre
 - **THEN** il segno mostra «Example Domain» e il dominio `example.com`
 
+### Requirement: CHAT-BROWSER-04 — Una finestra chiusa tace, anche se la sua pagina resta viva
+
+Chiudere la finestra del browser di una topic SHALL fermare l'audio e i video delle sue
+pagine, anche se la vista nativa resta parcheggiata (nascosta) per conservare storia e
+moduli. Una pagina solo nascosta da un cambio di scheda o di topic SHALL continuare a
+suonare, come fa un browser con una scheda in secondo piano.
+
+#### Scenario: un mp3 aperto da un agente, poi la X
+- **GIVEN** una finestra browser della topic che riproduce un `.mp3`
+- **WHEN** la persona chiude la finestra con la X
+- **THEN** la pagina riceve lo script che mette in pausa i suoi media
+
+#### Scenario: il brano dopo resta muto
+- **GIVEN** una finestra browser della topic chiusa con la X mentre suonava una playlist
+- **WHEN** nella pagina parcheggiata parte un altro `<audio>` o `<video>` (brano successivo, autoplay, pagina nuova aperta da un agente)
+- **THEN** quel media viene messo in pausa appena parte, finché la finestra resta chiusa
+- **AND** riaperta la finestra la guardia si toglie e la persona può rimettere play
+- **AND** restano fuori, dichiarati: i frame di un altro dominio e l'audio Web Audio (`AudioContext`)
+
+#### Scenario: un cambio di scheda non ferma la musica
+- **GIVEN** una scheda browser che riproduce audio
+- **WHEN** la persona passa a un'altra scheda o topic
+- **THEN** alla pagina non arriva nessuna pausa
+
 ### Requirement: CHAT-COMPACT-05 — La compattazione compra margine, non pochi giri
 
 Sul motore nativo una compattazione SHALL riportare la conversazione abbastanza
