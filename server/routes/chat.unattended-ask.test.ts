@@ -462,6 +462,29 @@ describe("a turn an automatic wake opened refuses to put a question on screen", 
     }
   });
 
+  test("a wake resumed at boot, then re-adopted after a second restart: still unattended", async () => {
+    const sk = "topic:unattended-ask-boot-then-reattach";
+    const h = await harness(sk, "ask-then-end");
+    try {
+      const wakeRow = h.ctx.appendLocalMessage(sk, "user", "The command finished.", undefined,
+        userRowMarks({ processExit: { processId: "p1", exitCode: 0, label: "build" } }));
+      // The boot resume's copy: the same words, its mark without `wake`, chained to the wake's row.
+      const copy = h.ctx.appendLocalMessage(sk, "user", "The command finished.", undefined,
+        userRowMarks({ processExit: { processId: "p1", exitCode: 0, label: "build" } })?.map((b) => ({ ...b, wake: undefined })) as never);
+      h.ctx.db.run(
+        "INSERT INTO resend_counts (message_id, session_key, attempts, last_copy_id, updated_at) VALUES (?, ?, 1, ?, ?)",
+        [wakeRow.id, sk, copy.id, new Date().toISOString()],
+      );
+      expect((await h.reattach()).status).toBe(200);
+      await until(() => h.legs.length > 0);
+      expect(h.legs[0]).toMatchObject({ cancelled: true });
+      expect(h.panels()).toEqual([]);
+      await h.settled();
+    } finally {
+      cancelAsk(sk);
+    }
+  });
+
   test("a boot resume reads the row it names, not the chat's last one", async () => {
     const sk = "topic:unattended-ask-resend-of";
     const h = await harness(sk, "ask-then-end");
