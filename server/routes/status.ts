@@ -79,7 +79,11 @@ export function _setPtyBridgeHealthSocketForTest(socketPath: string | null): voi
  */
 const BAKED_VERSION = (process.env.TOPICS_APP_VERSION || "").trim();
 
+/** Fixed number for screenshot tests (see client/vite.config.ts); unset in production. */
+const PINNED_VERSION = (process.env.TOPICS_PINNED_APP_VERSION || "").trim();
+
 function readAppVersion(): string {
+  if (PINNED_VERSION) return PINNED_VERSION;
   try {
     const mtimeMs = statSync(PKG_PATH).mtimeMs;
     if (_pkgCache && _pkgCache.mtimeMs === mtimeMs) return _pkgCache.version;
