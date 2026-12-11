@@ -933,7 +933,7 @@ export function CommandPalette({
       {isMobile ? (
         // The phone: the bottom doors' one sheet (`DoorSheet`), the same frame
         // as Waiting and New. It used to be a full-screen page of its own.
-        <DoorSheet panelRef={panelRef} ariaLabel="Command palette" testId="command-palette-sheet" onClick={e => e.stopPropagation()}>
+        <DoorSheet panelRef={panelRef} ariaLabel={t('palette.sheetTitle')} testId="command-palette-sheet" onClick={e => e.stopPropagation()}>
           {paletteBody}
         </DoorSheet>
       ) : (
