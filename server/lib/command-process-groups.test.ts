@@ -395,6 +395,8 @@ test("a missing TMPDIR parent falls back to /tmp instead of spinning mkdir", () 
     timeout: 5_000, killSignal: "SIGKILL",
   });
   const elapsed = Date.now() - started;
+  // The fallback shares the machine's /tmp snapshot on purpose; do not leave it behind.
+  rmSync(`/tmp/topics-ps-snapshot-${process.getuid?.() ?? 0}`, { force: true });
   expect(elapsed).toBeLessThan(2_000);
   expect(result.stdout.toString()).toContain("rc=1"); // no peers of this one-off shell's own group
   expect(existsSync(missingParent)).toBe(false); // never created: the fallback skips straight to /tmp
