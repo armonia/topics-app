@@ -11,7 +11,8 @@
  *  1. the CLI runtime asking through its MCP bridge (`callAskUserQuestion`);
  *  2. a goal nudge sent after the woken turn ended;
  *  3. a permission request (`callApprovalPrompt`, the CLI's `approval_prompt`);
- *  4. the confirmation before `send_mail` and a `google_call` write.
+ *  4. the confirmation before `send_mail` and a `google_call` write;
+ *  5. the one automatic resume after a turn our tool budget cut.
  *
  * Every refusal is checked against a person's turn, which keeps its panel and
  * its confirmation (the session answers 409 to other agents meanwhile).
@@ -31,7 +32,7 @@ import { createOutboundRouter } from "./outbound";
 import { cancelAsk } from "../lib/ask-user-bridge";
 import { cancelPermissionsForSession } from "../lib/permission-bridge";
 import { subagentResultCard } from "../services/subagent-wake";
-import { goalNudgeText } from "../services/goal-loop";
+import { goalNudgeText, TOOL_BUDGET_RESUME_TEXT } from "../services/goal-loop";
 import { callApprovalPrompt, callAskUserQuestion } from "../mcp/human-prompt-tools";
 import { callGoogleCall, callSendMail } from "../mcp/outbound-tools";
 import { registerProvider, removeProvider } from "../providers";
@@ -199,6 +200,8 @@ async function harness(sessionKey: string, steps: Step[], providerName = "fake-s
   const person = () => chat({ messages: [{ role: "user", content: "Please do it" }] });
   /** The body the goal loop resends after a turn that left the goal open (`services/goal-continuation.ts`). */
   const goalNudge = () => chat({ goalNudge: 1, messages: [{ role: "user", content: goalNudgeText("Ship the quote") }] });
+  /** The body the one resume after our tool budget sends (`services/goal-continuation.ts`, mark `ripresa`). */
+  const budgetResume = () => chat({ ripresa: 1, messages: [{ role: "user", content: TOOL_BUDGET_RESUME_TEXT }] });
   const agentMessage = () => chat({ fromAgent: true, messages: [{ role: "user", content: "ping from another agent" }] });
   const settled = () => until(() => !ctx.isStreaming(sessionKey));
   const panels = () => sent.filter((m) => m.type === "stream:tool_user_input_required" || m.type === "stream:tool_permission_required");
@@ -217,7 +220,7 @@ async function harness(sessionKey: string, steps: Step[], providerName = "fake-s
     }), url, url.pathname, "POST") as Promise<Response>;
   };
 
-  return { ctx, legs, results, panels, wake, person, goalNudge, agentMessage, settled, finish };
+  return { ctx, legs, results, panels, wake, person, goalNudge, budgetResume, agentMessage, settled, finish };
 }
 
 /** A woken turn whose one tool waits for a person: refused, no panel, turn over, session free. */
@@ -321,5 +324,59 @@ describe("4. the confirmation before a send on a woken turn", () => {
 
   test("a person's turn keeps the send confirmation", async () => {
     await expectHeldForPerson("topic:holds-mail-person", "mail");
+  });
+});
+
+describe("5. the resume after our tool budget cut a woken turn", () => {
+  /** Opens the first turn, lets it end, then sends the budget resume, whose turn asks. */
+  const resumeAsks = async (sk: string, open: "wake" | "person" | "nudge-after-wake") => {
+    const h = await harness(sk, open === "nudge-after-wake" ? ["end", "end", "ask"] : ["end", "ask"], undefined, open === "person" ? 10 : 1);
+    if (open === "person") expect((await h.person()).status).toBe(200);
+    else expect((await h.wake()).status).toBe(200);
+    await h.settled();
+    if (open === "nudge-after-wake") {
+      expect((await h.goalNudge()).status).toBe(200);
+      await h.settled();
+    }
+    expect((await h.budgetResume()).status).toBe(200);
+    await until(() => h.legs.length > 0);
+    return h;
+  };
+
+  test("the resume of a woken turn refuses its question and frees the session", async () => {
+    const sk = "topic:holds-budget-after-wake";
+    const h = await resumeAsks(sk, "wake");
+    try {
+      expect(h.legs[0]).toMatchObject({ cancelled: true });
+      expect(h.panels()).toEqual([]);
+      await h.settled();
+      expect((await h.agentMessage()).status).toBe(200);
+      await h.settled();
+    } finally {
+      await h.finish();
+    }
+  });
+
+  test("the resume of a nudge that continued a woken turn refuses too", async () => {
+    const sk = "topic:holds-budget-after-nudge";
+    const h = await resumeAsks(sk, "nudge-after-wake");
+    try {
+      expect(h.legs[0]).toMatchObject({ cancelled: true });
+      expect(h.panels()).toEqual([]);
+    } finally {
+      await h.finish();
+    }
+  });
+
+  test("the resume of a person's turn keeps the question on screen", async () => {
+    const sk = "topic:holds-budget-after-person";
+    const h = await resumeAsks(sk, "person");
+    try {
+      expect(h.legs[0]).toMatchObject({ pending: true });
+      expect(h.panels().length).toBeGreaterThan(0);
+      expect((await h.agentMessage()).status).toBe(409);
+    } finally {
+      await h.finish();
+    }
   });
 });
