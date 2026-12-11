@@ -32,14 +32,28 @@ export function AutomationsRow({ open }: { open: boolean }) {
       role="treeitem"
       aria-selected={open}
       data-testid="sidebar-automations"
-      title={down ? tr('automations.hubDown') : n ? tr('automations.toFix', { n }) : tr('automations.open')}
+      title={tr('automations.open')}
+      aria-label={tr('automations.open')}
       onClick={() => window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'automations' } }))}
       className={`${NAV_TILE} ${sidebarRowCard({ focused: open, inline: true })}`}
     >
-      <Workflow size={ROW_GLYPH} className="text-app-text-secondary" aria-hidden="true" />
-      <span className={`${NAV_TILE_LABEL} ${n ? SEGNALE_ATTESA : ''}`} data-row-name="automations">
-        {tr('automations.open')}{n ? ` ${n}` : ''}
+      <span className="relative flex">
+        <Workflow size={ROW_GLYPH} className="text-app-text-secondary" aria-hidden="true" />
+        {/* How many need fixing, on the glyph's corner so it survives the
+            icon-only tile of a narrow column. The sentence is the title and,
+            for a screen reader, the text. */}
+        {(down || (n !== null && n > 0)) && (
+          <span
+            data-testid="sidebar-automations-tail"
+            title={down ? tr('automations.hubDown') : tr('automations.toFix', { n: n! })}
+            className={`absolute -right-2 -top-1.5 text-mini tabular-nums leading-none ${down ? 'text-app-text-muted' : SEGNALE_ATTESA}`}
+          >
+            <span aria-hidden="true">{down ? '!' : n}</span>
+            <span className="sr-only">{down ? tr('automations.hubDown') : tr('automations.toFix', { n: n! })}</span>
+          </span>
+        )}
       </span>
+      <span className={NAV_TILE_LABEL} data-row-name="automations">{tr('automations.open')}</span>
     </button>
   );
 }

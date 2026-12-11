@@ -159,8 +159,9 @@ describe('statusVisual wiring', () => {
     expect(lines).toContain('tint: STATUS_INK.working');
     expect(lines).not.toMatch(GREEN);
 
-    const row = elementAround(read('Sidebar/AgentsRow.tsx'), "tr('agents.working', { n: working })");
-    expect(row).toContain('STATUS_INK.working');
+    // The Agents tile of the nav row says "at work" with the working dot on its glyph.
+    const row = read('Sidebar/AgentsRow.tsx');
+    expect(row).toContain('STATUS_DOT.working');
     expect(row).not.toMatch(GREEN);
 
     const tree = read('Sidebar/TopicTree.tsx');
