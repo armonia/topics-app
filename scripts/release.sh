@@ -79,7 +79,7 @@ remove_release() {
 }
 
 cmd_build() {
-  local sha d t0 bun out rel
+  local sha d t0 bun node out rel
   sha=$(resolve_sha "${1:?usage: release.sh build <rev>}") || die 2 "rev sconosciuta: $1"
   d="$RELEASES/$sha"
   if ready "$sha"; then say "${sha:0:10} gia' pronta"; echo "$sha"; return 0; fi
@@ -90,7 +90,11 @@ cmd_build() {
   fail() { say "BUILD ROTTA ${sha:0:10}: $* (current resta $(link_target current))"; remove_release "$sha"; exit 3; }
   git -C "$REPO" worktree add -q --detach "$d" "$sha" >/dev/null 2>&1 || fail "worktree non creata"
   bun=$("$d/scripts/pinned-bun.sh" 2>/dev/null || command -v bun)
-  export PATH="$(dirname "$bun"):$PATH"
+  # vite runs on the node it finds first in PATH: pick one that fits engines.node, never the
+  # caller's (launchd put a Node 18 first and broke bf2346420f mid-build).
+  node=$(BUN="$bun" bash "$d/scripts/build-node.sh" "$d") || fail "$node"
+  export PATH="$(dirname "$node"):$(dirname "$bun"):$PATH"
+  say "node $("$node" --version) da $node"
   say "build ${sha:0:10} in $d"
 
   # Dependencies: Bun's global cache makes a frozen install a few seconds of clonefile.
@@ -325,7 +329,7 @@ cmd_adopt() {
 # the release that was running when the checkout is on that commit (new chunks added, the old
 # ones kept for open windows, index.html last), else a build from the checkout.
 refresh_checkout_public() {
-  local cur head f bun
+  local cur head f bun node
   cur=$(link_target current); head=$(git -C "$REPO" rev-parse HEAD 2>/dev/null)
   if [ -n "$cur" ] && [ "$cur" = "$head" ] && [ -f "$RELEASES/$cur/public/index.html" ]; then
     /bin/bash "$(dirname "$0")/release-mirror-public.sh" "$RELEASES/$cur/public" "$STATE/public" || return 1
@@ -333,8 +337,9 @@ refresh_checkout_public() {
     return 0
   fi
   bun=$("$REPO/scripts/pinned-bun.sh" 2>/dev/null || command -v bun)
+  node=$(BUN="$bun" bash "$REPO/scripts/build-node.sh" "$REPO") || { say "$node"; return 1; }
   say "public/ del checkout ricostruito da ${head:0:10} (la release ${cur:0:10} e' un altro commit)"
-  ( cd "$REPO/client" && "$bun" install --frozen-lockfile && "$bun" run build ) >>"$LOG" 2>&1
+  ( export PATH="$(dirname "$node"):$(dirname "$bun"):$PATH"; cd "$REPO/client" && "$bun" install --frozen-lockfile && "$bun" run build ) >>"$LOG" 2>&1
 }
 
 cmd_leave() {
