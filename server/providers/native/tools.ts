@@ -28,6 +28,7 @@ import { killProcessTree } from "../../lib/process-tree";
 import { registerNativeCommand, type NativeCommandEntry } from "../../lib/native-command-registry";
 import { lowPriorityArgv } from "../../lib/low-priority";
 import { agentBaseEnv } from "../../lib/agent-env";
+import { guardedCommand } from "./signal-guard";
 import { readSlashCommandSource } from "../../lib/slash-command-source";
 import { htmlToMarkdown } from "../../lib/html-to-markdown";
 import { protectedDirExcludes } from "../../lib/protected-app-data";
@@ -787,7 +788,7 @@ export async function executeTool(
       case "bash": {
         const cwd = input.cwd ? safePath(ctx, String(input.cwd)) : resolve(ctx.workspace);
         const { out, code, annullato } = await runCommand(
-          "/bin/bash", ["-lc", String(input.command)],
+          "/bin/bash", ["-lc", guardedCommand(String(input.command), resolve(ctx.workspace))],
           cwd, resolveBashTimeoutMs(input.timeout, ctx.bashTimeoutMs ?? DEFAULT_BASH_TIMEOUT_MS), ctx.signal,
           { ...(ctx.sessionKey ? { sessionKey: ctx.sessionKey } : {}), command: String(input.command), killNote: BASH_TIMEOUT_HINT },
           ctx.onOutput,
