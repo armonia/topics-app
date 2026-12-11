@@ -17,7 +17,6 @@ import { useHubEverRead, useHubLive } from '@/state/hubLive';
 import { useT } from '@/hooks/useT';
 import { toFixCount } from '@/lib/automations';
 import { sidebarRowCard, ROW_ACTION_BOX, ROW_GLYPH, NAV_TILE, NAV_TILE_LABEL } from '@/lib/selectionStyles';
-import { SEGNALE_ATTESA } from './chromeSignals';
 import { useInboxBadge } from './Inbox';
 
 export function AutomationsRow({ open }: { open: boolean }) {
@@ -32,25 +31,24 @@ export function AutomationsRow({ open }: { open: boolean }) {
       role="treeitem"
       aria-selected={open}
       data-testid="sidebar-automations"
-      title={tr('automations.open')}
+      title={down ? tr('automations.hubDown') : tr('automations.open')}
       aria-label={tr('automations.open')}
       onClick={() => window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'automations' } }))}
       className={`${NAV_TILE} ${sidebarRowCard({ focused: open, inline: true })}`}
     >
       <span className="relative flex">
         <Workflow size={ROW_GLYPH} className="text-app-text-secondary" aria-hidden="true" />
-        {/* How many need fixing, on the glyph's corner so it survives the
-            icon-only tile of a narrow column. The sentence is the title and,
-            for a screen reader, the text. */}
-        {(down || (n !== null && n > 0)) && (
-          <span
-            data-testid="sidebar-automations-tail"
-            title={down ? tr('automations.hubDown') : tr('automations.toFix', { n: n! })}
-            className={`absolute -right-2 -top-1.5 text-mini tabular-nums leading-none ${down ? 'text-app-text-muted' : SEGNALE_ATTESA}`}
-          >
-            <span aria-hidden="true">{down ? '!' : n}</span>
-            <span className="sr-only">{down ? tr('automations.hubDown') : tr('automations.toFix', { n: n! })}</span>
-          </span>
+        {/* How many need fixing, on the glyph's corner with the DS badge (the
+            same placement as the phone bell's): it survives the icon-only tile
+            of a narrow column. The sentence is the title and the a11y name. */}
+        {n !== null && n > 0 && (
+          <NotificationBadge
+            count={n}
+            title={tr('automations.toFix', { n })}
+            ariaLabel={tr('automations.toFix', { n })}
+            className="absolute -top-1 -right-1"
+            testId="sidebar-automations-tail"
+          />
         )}
       </span>
       <span className={NAV_TILE_LABEL} data-row-name="automations">{tr('automations.open')}</span>

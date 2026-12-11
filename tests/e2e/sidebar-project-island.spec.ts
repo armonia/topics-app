@@ -4,7 +4,8 @@
  * Card 0b363072 (owner, 06/12 and 11/12): the project tabs in the sidebar wrap their
  * child cards the way the panels of the project sidebar do (`sectionIsland`,
  * the same component), the accordion arrow sits to the RIGHT of the title, and
- * a «Project Kanban» row opens the board filtered on the project.
+ * a «Board» sub-tab, only on a project with open tasks, opens the board
+ * filtered on it; Automazioni, Agenti and Board sit on one row of tiles.
  *
  * Two things are demanded of the real layout, at the phone, tablet and desktop
  * widths:
@@ -109,6 +110,11 @@ test.describe("sidebar: an open project is one card", () => {
         ids[name]!.push(id);
       }
     }
+    // An always-on agent's session, so the Agenti tile is drawn: an agent is a
+    // topic whose folder sits under `.topics/agents/<id>`.
+    const agentDir = join(root, ".topics", "agents", "jarvis");
+    mkdirSync(agentDir, { recursive: true });
+    made.push((await createTopic(request, "Punto del mattino", { projectPath: agentDir, provider: "claude-code" })).id);
     const board = boardIdForPath(paths[OPEN]!);
     for (const text of ["Sistemare il footer", "Testi della home", "SEO delle pagine"]) {
       const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text, status: "todo" } });
@@ -202,7 +208,7 @@ test.describe("sidebar: an open project is one card", () => {
         }),
       );
       test.info().annotations.push({ type: "nav", description: JSON.stringify(nav) });
-      expect(nav.length, "nav tiles drawn").toBeGreaterThanOrEqual(2);
+      expect(nav.map((n) => n.id).sort(), "all three nav tiles drawn").toEqual(["sidebar-agents", "sidebar-automations", "sidebar-board-generale"]);
       expect(new Set(nav.map((n) => n.top)).size, `nav tiles on one line: ${JSON.stringify(nav)}`).toBe(1);
       for (const n of nav) expect(Math.min(n.w, n.h), `${n.id} is ${n.w.toFixed(0)}x${n.h.toFixed(0)}`).toBeGreaterThanOrEqual(43.5);
       for (const n of nav) {
