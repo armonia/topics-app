@@ -1,10 +1,9 @@
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { WifiOff, DatabaseZap } from 'lucide-react';
-import { SparkLoader } from '../Layout/StreamingIndicator';
+import { ConnectionStatusRow } from './ConnectionStatusRow';
 import { IdentityBlock } from './IdentityBlock';
 import { SystemRow } from './SystemRow';
 import type { SidebarCommands } from './ProfileMenu';
-import { SEGNALE_ATTESA, SEGNALE_GUASTO } from './chromeSignals';
+import { SEGNALE_ATTESA } from './chromeSignals';
 import type { ConnectionStatus } from '@/types';
 import { MOBILE_BAR_STEP, RAISED_CONTROL, ROW_INSET } from '@/lib/selectionStyles';
 import { clearBootDegraded, degradedNotice, watchBootDegraded, type BootDegraded } from '@/lib/shell/bootDegraded';
@@ -167,27 +166,12 @@ export function TransportAlarms({ wsStatus, dataNotice, inset, hidden = false, f
         </div>
       )}
 
-      {/* WebSocket connection status, in the same bordered-pill shape as
-          `ProviderLimitNotice` below it: icon + compact label, not a bare dot
-          and a line of text. Offline = red, connecting/reconnecting = amber
-          with a spinning icon (there is real activity to show, unlike the old
-          pulsing dot which pulsed the same way whether retrying or stuck). */}
-      {wsStatus && wsStatus !== 'connected' && (
-        <div className={row} style={{ paddingLeft: padLeft, paddingRight: padRight }}>
-          <span
-            data-testid="ws-connection-status"
-            title={tr('statusBar.wsTitle')}
-            className={`flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5 ${card}`}
-          >
-            {wsStatus === 'offline'
-              ? <WifiOff size={15} aria-hidden="true" className={`shrink-0 ${SEGNALE_GUASTO}`} />
-              : <SparkLoader size={15} activity="sync" className={`shrink-0 ${SEGNALE_ATTESA}`} />}
-            <span className={`truncate text-compact font-medium ${wsStatus === 'offline' ? SEGNALE_GUASTO : SEGNALE_ATTESA}`}>
-              {wsStatus === 'connecting' ? 'Connecting…' : wsStatus === 'reconnecting' ? 'Reconnecting…' : 'Offline'}
-            </span>
-          </span>
-        </div>
-      )}
+      {/* The connection alarm, phase by phase (CONNECTION-PROGRESS-01): which
+          step is running, since when, and when the next attempt fires. Same
+          bordered-pill shape as `ProviderLimitNotice` below it. The «cached
+          data» notice is one of its phases, not a second pill: a drop used to
+          end on a different layout right under it, two rows for one outage. */}
+      <ConnectionStatusRow padLeft={padLeft} padRight={padRight} row={row} card={card} dataNotice={wsStatus === 'connected' ? dataNotice : null} />
 
       {wsStatus === 'connected' && (providerHold || planNotice) && (
         <div className={row} style={{ paddingLeft: padLeft, paddingRight: padRight }}>
@@ -200,29 +184,17 @@ export function TransportAlarms({ wsStatus, dataNotice, inset, hidden = false, f
         </div>
       )}
 
-      {/* Data-fetch notice (e.g. "Using cached data — server unreachable").
-          Shown only when the WS IS connected: otherwise the line above already
-          says it, and two amber rows for one outage read as two outages. */}
-      {wsStatus === 'connected' && dataNotice && (
-        <div className={row} style={{ paddingLeft: padLeft, paddingRight: padRight }}>
-          <span
-            data-testid="data-notice"
-            title={dataNotice}
-            className={`flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5 ${card}`}
-          >
-            <DatabaseZap size={15} aria-hidden="true" className={`shrink-0 ${SEGNALE_ATTESA}`} />
-            <span className={`truncate text-compact font-medium ${SEGNALE_ATTESA}`}>{dataNotice}</span>
-          </span>
-        </div>
-      )}
 
     </>
   );
 }
 
-export function SidebarStatusBar({ wsStatus, dataNotice, commands, systemOpen = false }: {
-  /** The System page is open in a tab: its row shows as selected. */
+export function SidebarStatusBar({ wsStatus, dataNotice, commands, systemOpen = false, systemFocused = false, onCloseSystem }: {
+  /** The System page is open in a tab: its row has the open fill and the circle. */
   systemOpen?: boolean;
+  /** The System page is the tab in front: its row shows as selected. */
+  systemFocused?: boolean;
+  onCloseSystem?: () => void;
   wsStatus?: ConnectionStatus;
   dataNotice?: string | null;
   /** The commands of the column, on their way to the user card's menu: on the
@@ -243,7 +215,7 @@ export function SidebarStatusBar({ wsStatus, dataNotice, commands, systemOpen = 
           block that already had `pb-1`, and the foot ended up 10px deep against
           6px at the sides — measured 2026-08-31. */}
       <div style={{ paddingBottom: 'var(--sab, 0px)' }}>
-        <SystemRow open={systemOpen} />
+        <SystemRow open={systemOpen} focused={systemFocused} onClose={onCloseSystem} />
         <IdentityBlock
           commands={commands}
           // The alarm the title dot used to carry. It rides on the card's dot

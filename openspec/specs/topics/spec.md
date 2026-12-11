@@ -794,6 +794,52 @@ schermo anche sotto i 768px SENZA aprire il cassetto; l'identita' no.
 - **THEN** la card dell'identita' e' in fondo alla colonna, non in alto
 - **AND** e' lei ad aprire il menu che tiene stato, comandi e persone
 
+### Requirement: CONNECTION-PROGRESS-01 — L'allarme di connessione dice la fase vera, da quanto e il prossimo tentativo
+
+L'allarme di connessione (SIDEBAR-STATUS-01, colonna su desktop e fascia sopra la
+barra in basso sul telefono) SHALL nominare la fase in corso: primo collegamento,
+connessione persa, server irraggiungibile (dopo 10 s senza socket), server che si
+riavvia (annunciato dal frame `server:restarting` prima di chiudere), accesso
+revocato (chiusura 4003: definitiva, nessun nuovo tentativo), riallineamento dopo
+la riapertura. Accanto SHALL dire da quanto il filo è caduto, il numero del
+tentativo e fra quanti secondi parte il prossimo, o che un tentativo è in corso, e
+SHALL offrire «Riprova ora», che riparte subito e azzera l'attesa.
+
+Lo stato della connessione SHALL avere UNA fonte: lo stato che il gancio della
+socket espone e quello che l'allarme mostra SHALL essere lo stesso, senza un
+secondo stato ritardato accanto. L'allarme SHALL comparire nel render successivo
+al distacco, senza periodo di grazia.
+
+Un progresso SHALL essere contato solo dove il totale è noto: il riallineamento
+ha tre passi (socket aperta, `welcome`, `ui-state:init`) e si legge «passo N di
+3» con una barra a tre segmenti; i tentativi non hanno un totale e NON SHALL
+avere una barra. Il riallineamento SHALL comparire solo dopo una perdita, NON
+all'avvio, e NON SHALL restare oltre 10 s dall'apertura. Se il server torna su
+una versione diversa, il riallineamento SHALL nominarla. Ogni perdita nuova SHALL
+contare il tempo da sé, non da una perdita precedente. Senza niente da dire
+l'allarme NON SHALL occupare altezza.
+Il primo collegamento all'avvio, finché il primo tentativo è in corso e non è
+fallito, SHALL restare muto per 1 s: un avvio sano non SHALL far comparire e
+sparire la riga (spostava il compositore a ogni ricarica); un primo tentativo
+fallito SHALL essere nominato subito. Non è una grazia sul distacco.
+
+#### Scenario: deploy
+- **GIVEN** il server che annuncia il riavvio e chiude
+- **THEN** l'allarme SHALL dire «Il server si sta riavviando» con tempo e prossimo tentativo
+- **AND** alla riapertura SHALL mostrare «passo N di 3» e la nuova versione
+
+#### Scenario: rete persa a lungo
+- **GIVEN** tentativi che falliscono ognuno in meno di 10 s
+- **THEN** dopo 10 s dal distacco l'allarme SHALL dire «Server irraggiungibile»
+
+#### Scenario: dispositivo revocato
+- **GIVEN** la socket chiusa con codice 4003
+- **THEN** l'allarme SHALL dire «Accesso revocato» e NON SHALL partire un nuovo tentativo
+
+#### Scenario: avvio sano
+- **GIVEN** un primo collegamento che riesce
+- **THEN** il riallineamento NON SHALL comparire
+
 ### Requirement: SIDEBAR-COLOR-01 — Il colore scelto per un topic e' uno swatch quadrato, mai un pallino
 
 Il colore che chi usa l'app sceglie per un topic SHALL essere disegnato come uno
@@ -957,3 +1003,12 @@ From the registry a chat row SHALL open in place on its own instructions and on 
 - **GIVEN** a chat with its instructions and a job at 8:00
 - **WHEN** the senders become «921, 502» and the job's cron «30 7 * * 1-5»
 - **THEN** `/api/agent-config/chat` SHALL receive the senders as a list with the instructions, and `/api/agent-config/job` the new cron
+
+### Requirement: TOPIC-DONE-01 - A chat that says it is done is archived
+
+When a chat ends with one of the phrases in `finishedSessionPhrases` (defaults built in), a topic whose last message is an assistant reply containing one of them (not negated) and untouched for 30 minutes SHALL be archived like any other archive. With the setting unset the built-in defaults SHALL apply, and with `off` nothing SHALL be archived by phrase.
+
+#### Scenario: Only the quiet finished chat is archived
+- **GIVEN** three open chats: one ended with the phrase 90 minutes ago, one where the user wrote after the phrase, one ended with it a minute ago
+- **WHEN** the sweep runs
+- **THEN** only the first SHALL be archived

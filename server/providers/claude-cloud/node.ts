@@ -389,7 +389,19 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
     now,
     everyMs: deps.slotsEveryMs,
     holdMs: deps.slotsHoldMs,
-    measure: async () => (probeRepo && cloudApiIsReal() ? measureCloudSlots(deps.api, probeRepo) : null),
+    measure: async () => {
+      if (!probeRepo || !cloudApiIsReal()) return null;
+      const repo = probeRepo;
+      const r = await measureCloudSlots(deps.api, repo);
+      // A probe repository the GitHub app cannot reach says nothing about the seats: it is that
+      // repository's answer, not the account's. Remember it, forget it as the probe, measure later.
+      if (r.accepted === 0 && r.refusalError instanceof CloudRepoAccessError) {
+        repoRefusals.set(refusalKey(r.refusalError.account ?? currentAccount, repo), now() + repoRefusalMs);
+        if (probeRepo === repo) probeRepo = null;
+        return null;
+      }
+      return r;
+    },
   });
   const refusalKey = (account: string | null, slug: string) => `${account ?? "?"}\n${slug}`;
 
@@ -495,7 +507,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
   const note = (id: string, content: string): NodeRunComment =>
     ({ id, author: "system", kind: "service", createdAt: new Date().toISOString(), content });
 
-  return {
+  const client = {
     /** Sessions this server started that are not finished: what the tray counts as live. */
     liveCount(): number { return [...runs.values()].filter((r) => !r.done && !r.finished && !r.refused).length; },
     /** Live sessions per launching account (the cloud row's per-account line). */
@@ -507,7 +519,10 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
     /** The seats the account takes at once: measured, lowered by a quota refusal. */
     slots: cloudSlots,
     /** A repository the account reaches, learned from the cards: the measurement opens its probe sessions on it. */
-    noteRepo(slug: string): void { probeRepo = slug; },
+    noteRepo(slug: string): void {
+      const until = repoRefusals.get(refusalKey(currentAccount, slug));
+      if (until === undefined || until <= now()) probeRepo = slug;
+    },
     /** Is this repository known to be refused by the account that would launch? (memory with expiry) */
     repoRefused(slug: string): boolean {
       const until = repoRefusals.get(refusalKey(currentAccount, slug));
@@ -575,11 +590,19 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
           } catch (err) {
             last = err;
             const why = err instanceof Error ? err.message : String(err);
-            if (err instanceof CloudRepoAccessError) deps.rotation!.block(account, "github", why);
-            else if (isQuotaRefusal(err)) deps.rotation!.block(account, "quota", why);
+            // A repository the GitHub app cannot reach is about THIS card, not the account:
+            // blocking the account would take its seats away from every other repository.
+            if (err instanceof CloudRepoAccessError) {
+              if (slug) repoRefusals.set(refusalKey(account, slug), now() + repoRefusalMs);
+            } else if (isQuotaRefusal(err)) deps.rotation!.block(account, "quota", why);
             else if (err instanceof CloudSetupError) deps.rotation!.block(account, "refused", why);
             else throw err; // a network error is not the account's answer
           }
+        }
+        if (last instanceof CloudRepoAccessError && slug) {
+          const words = repoRefusedMessage(slug, last.account);
+          announce(`repo:${last.account ?? "?"}:${slug}`, "Il cloud di Claude non raggiunge un repository", words);
+          throw Object.assign(new Error(words), { reason: last.reason });
         }
         if (isQuotaRefusal(last) || last instanceof CloudRepoAccessError || last instanceof CloudSetupError) {
           const why = last instanceof Error ? last.message : String(last);
@@ -618,6 +641,19 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
     },
 
     async readRun(input: { runId: string }): Promise<NodeRunReport> {
+      const account = runs.get(input.runId)?.account ?? loadPersisted()[input.runId]?.account;
+      const report = await client.readRunInner(input);
+      return account ? { ...report, account } : report;
+    },
+
+    /** The weekly limit of ONE account: skip it in the rotation; true while another account can still launch. */
+    blockAccountForWeek(account: string, why: string, untilMs: number): boolean {
+      if (!deps.rotation) return false;
+      deps.rotation.block(account, "quota", why, untilMs);
+      return deps.rotation.order().length > 0;
+    },
+
+    async readRunInner(input: { runId: string }): Promise<NodeRunReport> {
       const run = runs.get(input.runId);
       if (!run) return { status: "in_progress", dispatchState: "working", dispatchError: null, comments: [], ...EMPTY };
       const first = !run.reported;
@@ -741,5 +777,6 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       await stop(input.runId);
     },
   };
+  return client;
 }
 

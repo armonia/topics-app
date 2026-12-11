@@ -71,17 +71,63 @@ export const EASE = {
  * Torna `null` anche dove `Element.animate` non esiste (i test in node, un
  * browser vecchio): stessa conseguenza, nessun ramo in piu'.
  */
+/**
+ * True while nobody can see the page (minimised, occluded, other space).
+ * WebKit stops ticking the animation timeline there, so an animation started
+ * now never finishes and its playback events are never dispatched: measured on
+ * a live WebContent at 2.8 GB with 34k pending WebAnimation objects. The final
+ * state is already in the DOM, so skipping the animation loses nothing.
+ */
+export function pageIsHidden(): boolean {
+  return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
+
 export function animateEl(
   el: Element,
   keyframes: Keyframe[],
   opts: { duration: number; easing?: string; delay?: number; fill?: FillMode },
 ): Animation | null {
-  if (prefersReducedMotion()) return null;
+  if (prefersReducedMotion() || pageIsHidden()) return null;
   if (typeof (el as HTMLElement).animate !== 'function') return null;
-  return (el as HTMLElement).animate(keyframes, {
+  const fill = opts.fill ?? 'none';
+  const animation = (el as HTMLElement).animate(keyframes, {
     duration: opts.duration,
     easing: opts.easing ?? EASE.standard,
     delay: opts.delay ?? 0,
-    fill: opts.fill ?? 'none',
+    fill,
   });
+  releaseWhenDone(animation, fill);
+  return animation;
+}
+
+/**
+ * Let WebKit free an animation once it has nothing left to show.
+ *
+ * WHY. On WebKit (measured on 21623, macOS 26.2) an `element.animate()` stays
+ * alive for good while it is attached to the document timeline: finished,
+ * cancelled, its element removed, every JS reference dropped, a full GC, and
+ * the Animation, its KeyframeEffect and its target element are all still
+ * there (20,000 of 20,000 in a bare WKWebView). The main window of the app
+ * held 61k of them after seven hours (card cdf01588), plus whatever their
+ * listeners closed over. Only clearing the timeline lets it go: with
+ * `timeline = null` after the end, 1 of 20,000 was left.
+ *
+ * WHEN. An animation whose fill does not hold the last frame (`none`,
+ * `backwards`) has nothing to show once finished, so it is detached at the
+ * `finish` event. One that holds it (`forwards`, `both`) is detached when its
+ * owner cancels it, which is already how every such caller ends it; clearing
+ * the timeline earlier would drop the held frame.
+ */
+export function releaseWhenDone(animation: Animation, fill: FillMode): void {
+  // A stand-in without events (a test double, an old engine) has nothing to hook.
+  if (typeof animation.addEventListener !== 'function') return;
+  const detach = () => {
+    try {
+      animation.timeline = null;
+    } catch {
+      /* an engine without a writable timeline keeps its own behaviour */
+    }
+  };
+  if (fill === 'none' || fill === 'backwards' || fill === 'auto') animation.addEventListener('finish', detach, { once: true });
+  animation.addEventListener('cancel', detach, { once: true });
 }

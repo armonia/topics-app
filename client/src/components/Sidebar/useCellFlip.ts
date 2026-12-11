@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 
 import { prefersReducedMotion } from '../../lib/reducedMotion';
+import { pageIsHidden, releaseWhenDone } from '../../lib/motion';
 
 /**
  * Le celle si SPOSTANO invece di teletrasportarsi.
@@ -101,7 +102,7 @@ export function useCellFlip(root: RefObject<HTMLElement | null>): void {
     // questo effetto gira a OGNI render (non ha array di dipendenze, vedi sotto)
     // e ogni `matchMedia` costruisce un `MediaQueryList` che il documento poi si
     // tiene. Erano +741 in 104 minuti a schermo fermo.
-    const ridotto = prefersReducedMotion();
+    const ridotto = prefersReducedMotion() || pageIsHidden();
 
     // L'origine del sistema di riferimento: la griglia stessa. Vedi il blocco
     // in cima — misurare dal viewport fa passare uno scorrimento per un
@@ -130,7 +131,7 @@ export function useCellFlip(root: RefObject<HTMLElement | null>): void {
         // A tile that was just pinned fades in where it lands instead of
         // popping in; on the first pass every tile is already there.
         if (measured.current) {
-          cella.animate([{ opacity: 0 }, { opacity: 1 }], { duration: DURATA_MS, easing: CURVA });
+          releaseWhenDone(cella.animate([{ opacity: 0 }, { opacity: 1 }], { duration: DURATA_MS, easing: CURVA }), 'none');
         }
         continue;
       }
@@ -145,6 +146,7 @@ export function useCellFlip(root: RefObject<HTMLElement | null>): void {
         [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }],
         { duration: DURATA_MS, easing: CURVA },
       );
+      releaseWhenDone(anim, 'none');
       inVolo.current.set(chiave, anim);
       anim.finished
         .then(() => {

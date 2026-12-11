@@ -427,9 +427,12 @@ pub const GENERIC_LABEL: &str = "il lavoro lanciato";
 pub fn clean_label(raw: &str) -> String {
     // only a path loses its folders: in a title with spaces a slash is part of the words («slide 12/12)»)
     let trimmed = raw.trim();
-    let base = if trimmed.contains(char::is_whitespace) { trimmed } else { trimmed.rsplit('/').next().unwrap_or("") };
+    let spaced = trimmed.contains(char::is_whitespace);
+    let base = if spaced { trimmed } else { trimmed.rsplit('/').next().unwrap_or("") };
     let base = ["sh", "py", "js", "mjs", "ts", "rb"].iter().find_map(|e| base.strip_suffix(&format!(".{e}"))).unwrap_or(base);
-    let id_like = |t: &str| !t.chars().any(char::is_alphabetic) || t.chars().all(|c| c.is_ascii_digit()) || (t.len() >= 4 && t.chars().all(|c| c.is_ascii_hexdigit()) && t.chars().any(|c| c.is_ascii_digit()));
+    // in a title with spaces numbers are words («pagine 11/12», «report 2026»): only a file or slug name drops its number-only pieces;
+    // a hex id (digits and letters a-f, like «9f3a21») goes everywhere
+    let id_like = |t: &str| (!spaced && !t.chars().any(char::is_alphabetic)) || (t.len() >= 4 && t.chars().all(|c| c.is_ascii_hexdigit()) && t.chars().any(|c| c.is_ascii_digit()) && t.chars().any(|c| c.is_ascii_alphabetic()));
     let words: Vec<&str> = base.split(|c: char| c == '-' || c == '_' || c.is_whitespace()).filter(|t| !t.is_empty() && !id_like(t)).collect();
     let label = words.join(" ");
     // «proc-9f3a21» resta «proc»: una parola sola di quelle che Topics usa per i suoi id non dice cosa si sta facendo
