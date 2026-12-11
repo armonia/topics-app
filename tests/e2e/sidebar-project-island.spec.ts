@@ -119,8 +119,10 @@ test.describe("sidebar: an open project is one card", () => {
     mkdirSync(agentDir, { recursive: true });
     made.push((await createTopic(request, "Punto del mattino", { projectPath: agentDir, provider: "claude-code" })).id);
     const board = boardIdForPath(paths[OPEN]!);
-    for (const text of ["Sistemare il footer", "Testi della home", "SEO delle pagine"]) {
-      const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text, status: "todo" } });
+    // STATUSLINE-02: one card in progress, two queued and one closed. Only the
+    // open work is counted on the Board tile: «in corso: 1», nothing else.
+    for (const [text, status] of [["Sistemare il footer", "in_progress"], ["Testi della home", "todo"], ["SEO delle pagine", "todo"], ["Logo nuovo", "done"]] as const) {
+      const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text, status } });
       if (res.ok()) tasks.push([board, ((await res.json()) as { id: string }).id]);
     }
   });
@@ -221,6 +223,24 @@ test.describe("sidebar: an open project is one card", () => {
         expect(n.out, `${n.id} sticks out of the nav row`).toBeLessThanOrEqual(0.5);
         expect(n.cut, `${n.id} label is cut`).toBeLessThanOrEqual(0);
       }
+      // STATUSLINE-02: the tile counts open work only, icon and number together,
+      // and every count lies inside the tile.
+      const tile = page.getByTestId("sidebar-board-generale");
+      await expect(tile.getByTestId("board-count-in_progress")).toHaveText("1");
+      await expect(tile.locator('[data-testid="board-count-todo"], [data-testid="board-count-done"], [data-testid="board-count-backlog"]')).toHaveCount(0);
+      const counts = await tile.evaluate((el) => {
+        const t = el.getBoundingClientRect();
+        return Array.from(el.querySelectorAll<HTMLElement>('[data-testid^="board-count-"]')).map((c) => {
+          const r = c.getBoundingClientRect();
+          return { id: c.dataset.testid, icon: !!c.querySelector("svg"), n: c.textContent?.trim() ?? "", out: Math.max(t.left - r.left, r.right - t.right, t.top - r.top, r.bottom - t.bottom) };
+        });
+      });
+      expect(counts.length, `at most two counts: ${JSON.stringify(counts)}`).toBeLessThanOrEqual(2);
+      for (const c of counts) {
+        expect(c.icon && /^\d+$/.test(c.n), `${c.id} shows icon and number: ${JSON.stringify(c)}`).toBe(true);
+        expect(c.out, `${c.id} sticks out of the Board tile`).toBeLessThanOrEqual(0.5);
+      }
+
       // The old Kanban row and the cards under each chat are gone everywhere.
       await expect(page.getByText(/Kanban del progetto|Project Kanban/)).toHaveCount(0);
       await expect(page.getByTestId("topic-cards-nest")).toHaveCount(0);
