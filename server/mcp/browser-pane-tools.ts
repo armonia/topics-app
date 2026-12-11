@@ -2,7 +2,8 @@
 import { READ_ONLY_BROWSER_ENDPOINTS } from "../browser-tool-spec";
 import { bridgeAuthHeaders, httpJson, lostRequestError, loopbackInit, REQUEST_TIMEOUT_MS } from "./topics-http";
 import type { ParsedArgs } from "./topics-http";
-import { waitForLoginExit } from "./login-wait";
+import { hasLeftLogin, waitForLoginExit } from "./login-wait";
+import { scanBrowsersForDomains, type BrowserCookieScan } from "../integrations/chrome-cookies";
 
 export async function callOpenBrowserPane(
   args: ParsedArgs,
@@ -81,6 +82,54 @@ function defaultLoginTabName(url: string): string {
   }
 }
 
+/** Hostname plus its parent domain: auth cookies usually sit on the parent (".example.com"). */
+function loginDomains(url: string): string[] {
+  try {
+    const host = new URL(url).hostname;
+    const labels = host.split(".");
+    return [...new Set([host, labels.slice(-2).join(".")])].filter((d) => d.includes("."));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Seeds the login tab from the best browser store that holds a session for the
+ * site. Returns null when no browser has one (or anything failed: the caller then
+ * opens the login page as usual). `loggedIn` is true only when the page really
+ * left the login after the import.
+ */
+async function tryImportSession(
+  args: ParsedArgs,
+  url: string,
+  name: string,
+  scan: (domains: string[]) => Promise<BrowserCookieScan[]>,
+  fetchImpl: typeof fetch,
+): Promise<{ loggedIn: boolean; label: string; contextId: string; url: string } | null> {
+  try {
+    const domains = loginDomains(url);
+    if (!domains.length) return null;
+    const best = (await scan(domains))[0];
+    if (!best || best.authCookies < 1) return null;
+    // The import needs a pane to inject into: open the site's origin, not its login page.
+    const pane = await callOpenBrowserPane(args, { url: new URL(url).origin + "/", name }, fetchImpl);
+    if (!pane.contextId) return null;
+    const result = await httpJson<{ imported?: unknown }>(
+      args, "POST", `/api/sessions/${encodeURIComponent(args.sessionKey)}/browser/import-chrome`,
+      { domains, profile: best.profile, browser: best.browser }, fetchImpl,
+    );
+    if (!(typeof result?.imported === "number" && result.imported > 0)) {
+      // Nothing injected: the pane sits on the bare origin, so move it to the real login page.
+      const login = await callOpenBrowserPane(args, { url, name }, fetchImpl);
+      return { loggedIn: false, label: best.label, contextId: login.contextId ?? pane.contextId, url: login.url };
+    }
+    const landed = await callOpenBrowserPane(args, { url, name }, fetchImpl);
+    return { loggedIn: hasLeftLogin(url, landed.url), label: best.label, contextId: landed.contextId ?? pane.contextId, url: landed.url };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * request_login: open the login page in its own tab, raise it (detached window
  * when asked) and wait for the person to get past the wall. Credentials are
@@ -92,6 +141,7 @@ export async function callRequestLogin(
   toolArgs: RequestLoginArgs,
   fetchImpl: typeof fetch = fetch,
   sleep?: (ms: number) => Promise<void>,
+  scan: (domains: string[]) => Promise<BrowserCookieScan[]> = (domains) => scanBrowsersForDomains({ domains }),
 ): Promise<string> {
   const resume = toolArgs.resume && typeof toolArgs.resume === "object"
     ? (toolArgs.resume as { contextId?: unknown; startUrl?: unknown; deadline?: unknown })
@@ -105,7 +155,12 @@ export async function callRequestLogin(
     if (typeof toolArgs.url !== "string" || !toolArgs.url) throw new Error("request_login: 'url' (string) is required");
     const name = typeof toolArgs.name === "string" && toolArgs.name.trim() ? toolArgs.name.trim() : defaultLoginTabName(toolArgs.url);
     // A NEW tab, always: a fresh name per login keeps the agent's own work tabs untouched.
-    const opened = await callOpenBrowserPane(args, { url: toolArgs.url, name }, fetchImpl);
+    // Before bothering the person: look for a live session in any installed browser.
+    const imported = await tryImportSession(args, toolArgs.url, name, scan, fetchImpl);
+    if (imported?.loggedIn) return `logged_in: imported the existing ${imported.label} session, the page is now at ${imported.url} [contextId: ${imported.contextId}]`;
+    const opened = imported
+      ? { contextId: imported.contextId, url: imported.url }
+      : await callOpenBrowserPane(args, { url: toolArgs.url, name }, fetchImpl);
     if (!opened.contextId) throw new Error("request_login: the pane opened without a contextId, cannot track the login");
     contextId = opened.contextId;
     startUrl = opened.url;

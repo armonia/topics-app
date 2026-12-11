@@ -23,7 +23,7 @@ import type {
 } from "./browser-tools";
 import { pointObject, describeImage } from "./integrations/moondream-client";
 import { playwrightOps, type BrowserOps } from "./browser-ops-adapter";
-import { listChromeCookieHosts } from "./integrations/chrome-cookies";
+import { ALL_BROWSERS, listChromeCookieHosts, scanAllBrowsersDryRun } from "./integrations/chrome-cookies";
 import { toServableUrl, isMediaRef, getLocalFileServing, mediaRefOfOwnOrigin } from "./browser-local-file-url";
 import {
   serialize,
@@ -793,9 +793,7 @@ export async function handleBrowserImportChrome(
   const dryRun = !!args?.dry_run;
   const browser = typeof args?.browser === "string" ? args.browser : undefined;
 
-  if (dryRun) {
-    return listChromeCookieHosts({ domains, profile, browser });
-  }
+  if (dryRun) return browser === ALL_BROWSERS ? scanAllBrowsersDryRun(domains, args?.profile) : listChromeCookieHosts({ domains, profile, browser });
   if (!domains.length) {
     throw new Error(
       'browser_import_chrome: "domains" (non-empty array) is required, e.g. ["youtube.com"]. Use dry_run:true to list importable hosts first.'
