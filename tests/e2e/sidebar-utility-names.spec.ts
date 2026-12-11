@@ -118,7 +118,7 @@ test.describe("sidebar utility names", () => {
       // a screen reader as text, and the count stays inside the tile.
       const tail = page.getByTestId("sidebar-automations-tail");
       await expect(tail).toHaveAttribute("title", "4 da sistemare");
-      await expect(tail).toContainText("4 da sistemare");
+      await expect(tail).toHaveAttribute("aria-label", "4 da sistemare");
       const tailOut = await tail.evaluate((el) => {
         const row = el.closest('[data-testid="sidebar-automations"]')!.getBoundingClientRect();
         const r = el.getBoundingClientRect();

@@ -19,25 +19,30 @@ export function AgentsRow({ open }: { open: boolean }) {
   const groups = useAgentGroups();
   if (groups.length === 0) return null;
   const { working, waiting } = agentTotals(groups);
-  const status = [working > 0 ? tr('agents.working', { n: working }) : '', waiting > 0 ? agentsWaitingText(waiting, tr) : ''].filter(Boolean).join(' · ');
   return (
     <button
       type="button"
       role="treeitem"
       aria-selected={open}
-      data-testid="sidebar-agents"
-      title={status ? `${tr('agents.rowTitle')} · ${status}` : tr('agents.rowTitle')}
       aria-label={tr('agents.open')}
+      data-testid="sidebar-agents"
+      title={tr('agents.rowTitle')}
       onClick={() => window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'agents' } }))}
       className={`${NAV_TILE} ${sidebarRowCard({ focused: open, inline: true })}`}
     >
-      <span className="relative flex">
-        <Bot size={ROW_GLYPH} className="text-app-text-secondary" aria-hidden="true" />
-        {(working > 0 || waiting > 0) && (
-          <span className={`absolute -right-1 -top-0.5 h-1.5 w-1.5 rounded-full ${waiting > 0 ? STATUS_DOT.wait : STATUS_DOT.working}`} aria-hidden="true" />
-        )}
+      <Bot size={ROW_GLYPH} className="text-app-text-secondary" aria-hidden="true" />
+      <span className={NAV_TILE_LABEL} data-row-name="agents">{tr('agents.open')}</span>
+      {/* The state in words, as the row said it on main: under the name in a tile. */}
+      <span data-testid="sidebar-agents-tail" className="hidden @[210px]:block max-w-full truncate text-mini tabular-nums">
+        {working > 0 ? <span className={STATUS_INK.working}>{tr('agents.working', { n: working })}</span> : null}
+        {working > 0 && waiting > 0 ? <span className="text-app-text-muted"> · </span> : null}
+        {waiting > 0 ? (
+          <span className={`inline-flex items-center gap-1 ${STATUS_INK.wait}`}>
+            <span className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT.wait}`} aria-hidden="true" />
+            {agentsWaitingText(waiting, tr)}
+          </span>
+        ) : null}
       </span>
-      <span className={`${NAV_TILE_LABEL} ${waiting > 0 ? STATUS_INK.wait : ''}`}>{tr('agents.open')}</span>
     </button>
   );
 }

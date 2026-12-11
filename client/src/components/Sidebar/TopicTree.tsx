@@ -1418,7 +1418,8 @@ export function TopicTree({
       <div
         key={item.id}
         {...{ [ROW_EXIT_ATTR]: projectPaneId }}
-        className={islandOpen ? `${sectionIsland(true)} flex flex-col py-[3px]` : undefined}
+        className={islandOpen ? `${sectionIsland(true)} flex flex-col` : undefined}
+        style={islandOpen ? { paddingBlock: COLUMN_GAP / 2 } : undefined}
         data-project-island={islandOpen ? '' : undefined}
       >
         {/* Project header: not a treeitem, so it says it is a row that
@@ -1708,10 +1709,14 @@ export function TopicTree({
             data-testid={`project-board-${item.name}`}
             data-sidebar-flip=""
             onClick={() => onAddProjectPane(pp, 'kanban')}
+            // A child row of the project, so the child rows' arithmetic and card
+            // (ROW_INSET + one SIDEBAR_INDENT_STEP, as TopicItem): no own numbers.
             className={`flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} text-left ${TAB_LABEL} ${sidebarRowCard({})}`}
-            style={{ paddingLeft: SIDEBAR_INDENT_STEP + 8 }}
+            style={{ marginLeft: ROW_INSET + SIDEBAR_INDENT_STEP }}
           >
-            <Kanban size={14} className="flex-shrink-0 text-app-text-secondary" aria-hidden />
+            <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="glyph">
+              <Kanban size={ROW_GLYPH} className="text-app-text-secondary" aria-hidden />
+            </span>
             <span className="truncate flex-1">{BOARD_LABEL}</span>
             {kanbanOpenCards > 0 && <span className="text-mini tabular-nums text-app-text-tertiary">{kanbanOpenCards}</span>}
           </button>
