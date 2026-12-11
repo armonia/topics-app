@@ -2,7 +2,7 @@
  * @covers MACHINE-33
  * Overflow order: a free node before the cloud; the cloud only for cloud-only cards or when no node has room.
  */
-import { localCapabilities } from "./machine-capabilities";
+import { capabilityWaitReason, localCapabilities, missingCapabilities } from "./machine-capabilities";
 import { describe, expect, it } from "bun:test";
 import { machineFitsRequires, needsMacBridge, pickOverflowMachine, type OverflowChoice, type OverflowMachine } from "./dispatch-overflow";
 
@@ -67,5 +67,18 @@ describe("tool:ssh only where the machine declares it", () => {
     const fits = [pcCaps, declared].filter((m) => machineFitsRequires(m, ["tool:ssh"]));
     expect(fits.map((m) => m.id)).toEqual(["zz-hetzner"]);
     expect([pcCaps].filter((m) => machineFitsRequires(m, ["tool:ssh"]))).toEqual([]);
+  });
+
+  it("card tool:ssh, free Mac, no node declares: the Mac may start it", () => {
+    const mac = localCapabilities({ platform: "darwin", which, declared: undefined });
+    expect(missingCapabilities(mac, ["tool:ssh"])).toEqual([]);
+    expect([pc, hetzner].filter((m) => machineFitsRequires(m, ["tool:ssh"]))).toEqual([]);
+  });
+
+  it("a Mac without ssh on the PATH still waits, with a readable reason", () => {
+    const mac = localCapabilities({ platform: "darwin", which: (n) => (n === "ssh" ? null : `/usr/bin/${n}`), declared: undefined });
+    const missing = missingCapabilities(mac, ["tool:ssh"]);
+    expect(missing).toEqual(["tool:ssh"]);
+    expect(capabilityWaitReason(missing, null)).toContain("ssh");
   });
 });
