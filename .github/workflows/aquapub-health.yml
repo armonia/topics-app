@@ -1,0 +1,108 @@
+name: Console AquaPub raggiungibile
+
+# Il 10/12 app.aquapub.net era spenta da settimane (container rimossi, sito tolto
+# da nginx intorno al 9/11) e se n'è accorto un utente che non riusciva ad
+# aprirla. Questo controllo gira FUORI dal server: ogni 10 minuti chiede
+# /api/health e, se non risponde, apre una issue `aquapub-down` (chi segue il
+# repository riceve la notifica) e il run resta rosso. Alla prima risposta
+# buona la issue si chiude da sola.
+#
+# Vive qui perché il progetto AquaPub non ha ancora un repository raggiungibile:
+# quando nascerà, il workflow e scripts/aquapub-health-probe.sh si spostano là
+# così come sono.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: aquapub-health
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: scripts/aquapub-health-probe.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: curl -sf https://app.aquapub.net/api/health
+        id: probe
+        run: |
+          set +e
+          scripts/aquapub-health-probe.sh > probe.log 2>&1
+          code=$?
+          cat probe.log
+          {
+            echo "log<<FINE"
+            cat probe.log
+            echo "FINE"
+          } >> "$GITHUB_OUTPUT"
+          echo "up=$([ "$code" -eq 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Apri, aggiorna o chiudi la issue
+        uses: actions/github-script@v7
+        env:
+          UP: ${{ steps.probe.outputs.up }}
+          PROBE_LOG: ${{ steps.probe.outputs.log }}
+        with:
+          script: |
+            const label = "aquapub-down";
+            const up = process.env.UP === "true";
+            const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const log = "```\n" + (process.env.PROBE_LOG || "").trim() + "\n```";
+            const { data: open } = await github.rest.issues.listForRepo({
+              ...context.repo, state: "open", labels: label,
+            });
+            if (up) {
+              for (const issue of open) {
+                await github.rest.issues.createComment({
+                  ...context.repo, issue_number: issue.number,
+                  body: `La console risponde di nuovo ([run](${run})).\n\n${log}`,
+                });
+                await github.rest.issues.update({ ...context.repo, issue_number: issue.number, state: "closed" });
+              }
+              return;
+            }
+            // One issue per outage, one comment per hour at most: an alert that
+            // repeats every ten minutes gets muted, and then it is silent again.
+            if (open.length) {
+              const { data: comments } = await github.rest.issues.listComments({
+                ...context.repo, issue_number: open[0].number, per_page: 100,
+              });
+              const last = comments.length ? comments[comments.length - 1].created_at : open[0].created_at;
+              if (Date.now() - Date.parse(last) >= 60 * 60 * 1000) {
+                await github.rest.issues.createComment({
+                  ...context.repo, issue_number: open[0].number,
+                  body: `Ancora giù ([run](${run})).\n\n${log}`,
+                });
+              }
+              return;
+            }
+            await github.rest.issues.create({
+              ...context.repo,
+              title: "Console AquaPub non risponde (app.aquapub.net/api/health)",
+              labels: [label],
+              body: [
+                `\`curl -sf https://app.aquapub.net/api/health\` fallisce dal controllo esterno ([run](${run})).`,
+                "",
+                log,
+                "",
+                "Da guardare sul server: `docker ps -a`, `ls /etc/nginx/sites-enabled`, `journalctl -u docker -u nginx --since -1h`.",
+                "Per capire chi ha spento qualcosa: `scripts/aquapub-shutdown-forensics.sh`.",
+                "",
+                "_Issue aperta e chiusa automaticamente dal workflow `aquapub-health`._",
+              ].join("\n"),
+            });
+
+      - name: Il rosso resta rosso
+        if: steps.probe.outputs.up != 'true'
+        run: exit 1
