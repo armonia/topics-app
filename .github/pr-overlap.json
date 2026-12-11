@@ -1,9 +1,12 @@
 {
   "label": "sovrapposizione",
+  "weakLabel": "overlap-weak",
   "statusContext": "pr-overlap/req-id",
   "texts": {
     "none": "Nessuna altra PR aperta tocca la stessa area o lo stesso id di requisito.",
     "header": "**Sovrapposizione con {n} PR aperte.** Chi atterra per secondo dovrà rifare rebase e CI: meglio in fila o sulla stessa PR.",
+    "weakHeader": "**Stessa area di {n} PR aperte, file diversi.** Nessuna coda obbligata: guarda se vi pestate i piedi.",
+    "weak": "stessa area, file diversi: guarda se vi pestate i piedi ({areas})",
     "blocking": "**stesso id di requisito {ids} (bloccante)**",
     "areas": "aree {areas}",
     "statusOk": "nessun id di requisito doppio fra le PR aperte",
@@ -23,7 +26,9 @@
   ],
   "registries": [
     { "match": "^\\.github/workflows/ci\\.yml$", "block": "^  ([A-Za-z0-9_-]+):\\s*$" },
-    { "match": "^scripts/check-deadcode-blindspots\\.ts$" }
+    { "match": "^scripts/check-deadcode-blindspots\\.ts$" },
+    { "match": "^tests/" },
+    { "match": "\\.(spec|test)\\.[cm]?[jt]sx?$" }
   ],
   "areas": [
     {
