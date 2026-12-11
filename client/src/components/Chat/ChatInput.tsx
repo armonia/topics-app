@@ -1803,7 +1803,8 @@ export function ChatInput({
                 (misurato da `chat-layout-audit`, sotto il minimo WCAG 2.2 di
                 24px), con l'icona da 16px in un box storto. */}
             {!isGlobalOrchestrator && (
-              <div className="flex items-center gap-0.5 min-w-0 px-0.5 pt-0.5 overflow-x-auto scrollbar-hide" data-testid="composer-controls">
+              <div className="flex items-center gap-0.5 coarse:gap-1.5 min-w-0 px-0.5 pt-0.5 overflow-x-auto scrollbar-hide coarse:overflow-x-visible" data-testid="composer-controls">
+              {/* Desktop keeps the sideways scroll in a narrow pane; on touch the row never scrolls, the model chip shrinks instead. */}
               {/* I PERMESSI PER PRIMI: è l'unica leva di questa riga che
                   decide se l'agente può toccare i tuoi file, ed è quindi la
                   cosa da guardare prima di premere invio — non l'ultima
