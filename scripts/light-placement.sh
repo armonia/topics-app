@@ -67,6 +67,15 @@
 # OVERFLOW_POOL: it waits on GitHub or on the light pool like before the overflow. EVENT_NAME is
 # github.event_name; empty (tests, old callers) keeps the overflow.
 #
+# The node at its governor cap goes hosted (11/12/2026, 16:43): push run 48827887210 sent 10 light
+# jobs to OVERFLOW_POOL (`light=6/2 hosted=25 overflow-queued=0`) while the ci-governor ran its 5
+# jobs for the WHOLE server (every repo, load1 17-20): they started one by one after 12-33 min, the
+# next run on ubuntu-24.04 started in 20-60 s. The governor pauses every runner above its cap and a
+# paused runner is OFFLINE here, so the places it really has free are the ONLINE idle overflow
+# runners (no network to the node). When those are not more than the jobs already queued there and
+# fewer than HOSTED_CAP hosted jobs (org cap, 40) are running, the run goes to GitHub. With hosted
+# at the cap, or the running count unreadable (fail open), the paused-counts-as-free rule above holds.
+#
 # Needs GH_TOKEN and GITHUB_REPOSITORY. LIGHT_POOL overrides the pool label (tests only).
 set -uo pipefail
 
@@ -75,6 +84,7 @@ RELEASE_POOL=${RELEASE_POOL:-permanent-release}
 RELEASE_LABEL=${RELEASE_LABEL:-rilascio}
 OVERFLOW_POOL=${OVERFLOW_POOL:-permanent-overflow}
 HOSTED_SLOTS=${HOSTED_SLOTS:-20}
+HOSTED_CAP=${HOSTED_CAP:-40}
 MAX_RUNS=${MAX_RUNS:-40}
 
 gh_api() {  # <method> <path>: the GitHub REST API, overridden by the test
@@ -100,7 +110,7 @@ is_release() {  # true when PR_NUMBER carries RELEASE_LABEL
   gh_api GET "/issues/$PR_NUMBER/labels" 2>/dev/null | jq -e --arg l "$RELEASE_LABEL" 'any(.[]?; .name == $l)' >/dev/null 2>&1
 }
 
-queued_counts() {  # prints "<queued on POOL> <queued hosted> <queued on OVERFLOW_POOL>" over the active runs of the repo
+queued_counts() {  # prints "<queued on POOL> <queued hosted> <queued on OVERFLOW_POOL> <running hosted>" over the active runs of the repo
   local ids id
   ids=$( { gh_api GET "/actions/runs?status=queued&per_page=$MAX_RUNS"; gh_api GET "/actions/runs?status=in_progress&per_page=$MAX_RUNS"; } 2>/dev/null |
     jq -r '.workflow_runs[]?.id' 2>/dev/null | sort -u | head -n "$MAX_RUNS")
@@ -110,13 +120,14 @@ queued_counts() {  # prints "<queued on POOL> <queued hosted> <queued on OVERFLO
   export -f gh_api; export GH_TOKEN GITHUB_REPOSITORY d
   printf '%s\n' $ids | xargs -P 10 -I{} bash -c 'gh_api GET "/actions/runs/{}/jobs?per_page=100" > "$d/{}.json" 2>/dev/null || rm -f "$d/{}.json"'
   cat "$d"/*.json 2>/dev/null |
-    jq -s --arg l "$POOL" --arg r "$OVERFLOW_POOL" '[.[].jobs[]? | select(.status == "queued")] |
-      "\([.[] | select(any(.labels[]; . == $l))] | length) \([.[] | select(any(.labels[]; test("^(ubuntu|windows|macos)-")))] | length) \([.[] | select(any(.labels[]; . == $r))] | length)"' -r 2>/dev/null
+    jq -s --arg l "$POOL" --arg r "$OVERFLOW_POOL" 'def hosted: any(.labels[]; test("^(ubuntu|windows|macos)-"));
+      [.[].jobs[]?] as $all | [$all[] | select(.status == "queued")] |
+      "\([.[] | select(any(.labels[]; . == $l))] | length) \([.[] | select(hosted)] | length) \([.[] | select(any(.labels[]; . == $r))] | length) \([$all[] | select(.status == "in_progress" and hosted)] | length)"' -r 2>/dev/null
   rm -rf "$d"
 }
 
 main() {  # the real entrypoint: scripts/light-placement.test.sh sources this file and calls it, gh_api overridden
-  local n ql qh qr
+  local n ql qh qr hr
   RUNNERS=$(gh_api GET "/actions/runners?per_page=100" 2>/dev/null)
   # A release goes to RELEASE_POOL only with a FREE runner there: a busy or governor-paused one is a queue of unknown
   # length (10/12 15:45: #2819 gates/unit queued 60+ min on the full node while hosted had room), so it takes the
@@ -130,11 +141,14 @@ main() {  # the real entrypoint: scripts/light-placement.test.sh sources this fi
   # (it takes the next job at once), so the comparison would pick the pool anyway: skip it.
   # Read from the runner list already in RUNNERS, so the list is still read once per decision.
   [ "$(online_with "$POOL" idle)" -gt 0 ] 2>/dev/null && { echo "$POOL"; return; }
-  read -r ql qh qr <<<"$(queued_counts)"
+  read -r ql qh qr hr <<<"$(queued_counts)"
   [[ $ql =~ ^[0-9]+$ && $qh =~ ^[0-9]+$ ]] || { echo "$POOL"; return; }  # API trouble: the old rule
   # ql/n <= qh/HOSTED_SLOTS, in integers
   if [ $((ql * HOSTED_SLOTS)) -le $((qh * n)) ]; then echo "$POOL"; return; fi
-  echo "light=$ql/$n hosted=$qh overflow-queued=${qr:-?}" >&2
+  echo "light=$ql/$n hosted=$qh overflow-queued=${qr:-?} hosted-running=${hr:-?}" >&2
+  # The governor's real free places: online idle overflow runners (see the header). Hosted has room: go there.
+  if [[ ${hr:-} =~ ^[0-9]+$ && ${qr:-} =~ ^[0-9]+$ ]] && [ "$hr" -lt "$HOSTED_CAP" ] &&
+    [ "$(online_with "$OVERFLOW_POOL" idle)" -le "$qr" ] 2>/dev/null; then echo ""; return; fi
   if [ "${EVENT_NAME:-}" != "pull_request" ] && [ "$qh" -gt 0 ] && [[ ${qr:-} =~ ^[0-9]+$ ]] && [ "$(not_busy_with "$OVERFLOW_POOL")" -gt "$qr" ] 2>/dev/null; then
     echo "$OVERFLOW_POOL"
   else

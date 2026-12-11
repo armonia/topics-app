@@ -29,8 +29,8 @@ gh_api() {
 EOS
 export HERE=$here
 place() { STATE="$1" PR_NUMBER="${PR:-}" EVENT_NAME="${EVENT:-}" bash -c "source '$tmp/fake.sh'; main"; }
-queue() {  # <json file> <queued light> <queued hosted> [queued release]: add fake queued jobs
-  jq --argjson a "$2" --argjson b "$3" --argjson c "${4:-0}" '.jobs = ([range($a)] | map({status: "queued", labels: ["permanent-light"]})) + ([range($b)] | map({status: "queued", labels: ["ubuntu-24.04"]})) + ([range($c)] | map({status: "queued", labels: ["permanent-overflow"]}))' "$1" > "$1.q" && mv "$1.q" "$1"
+queue() {  # <json file> <queued light> <queued hosted> [queued overflow] [running hosted]: add fake jobs
+  jq --argjson a "$2" --argjson b "$3" --argjson c "${4:-0}" --argjson d "${5:-0}" '.jobs = ([range($a)] | map({status: "queued", labels: ["permanent-light"]})) + ([range($b)] | map({status: "queued", labels: ["ubuntu-24.04"]})) + ([range($c)] | map({status: "queued", labels: ["permanent-overflow"]})) + ([range($d)] | map({status: "in_progress", labels: ["ubuntu-24.04"]}))' "$1" > "$1.q" && mv "$1.q" "$1"
 }
 
 seed() {  # <"status:busy:label[,label...]" ...>
@@ -118,7 +118,7 @@ ok "governed place already claimed -> GitHub" "$(place "$tmp/ovf1.json")" ""
 seed "online:true:permanent-light online:true:permanent-light online:true:permanent,permanent-overflow $P0" "$tmp/ovf2.json"; queue "$tmp/ovf2.json" 30 62
 ok "governed runners busy -> GitHub" "$(place "$tmp/ovf2.json")" ""
 # Paused (offline) and idle IS a free place (11/12 01:26: nodes 1, 2, 4 paused and free, the hosted queue full): the governor wakes a paused runner only for a job queued on its own label.
-seed "online:true:permanent-light online:true:permanent-light offline:false:permanent,permanent-overflow $P0" "$tmp/ovf4.json"; queue "$tmp/ovf4.json" 30 62
+seed "online:true:permanent-light online:true:permanent-light offline:false:permanent,permanent-overflow $P0" "$tmp/ovf4.json"; queue "$tmp/ovf4.json" 30 62 0 40
 ok "governed runner paused, hosted full -> overflow" "$(place "$tmp/ovf4.json")" "permanent-overflow"
 # The node down (no light runner online, governed ones offline too): GitHub, never a label nobody claims.
 seed "offline:false:permanent-light offline:false:permanent,permanent-overflow" "$tmp/ovf5.json"; queue "$tmp/ovf5.json" 30 62
@@ -134,6 +134,25 @@ ok "push, hosted full, governed runner idle -> overflow" "$(EVENT=push place "$t
 ok "merge group, hosted full, governed runner idle -> overflow" "$(EVENT=merge_group place "$tmp/ovf.json")" "permanent-overflow"
 # ci.yml must hand the event over, or every PR silently counts as a push.
 ok "ci.yml passes EVENT_NAME to the placement" "$(grep -c 'EVENT_NAME: \${{ github.event_name }}' "$here/../.github/workflows/ci.yml")" "1"
+
+# NODE AT THE GOVERNOR CAP (11/12 16:43, push run 48827887210: 10 light jobs on permanent-overflow waited 12-33 min
+# behind the governor's 5 server-wide jobs while GitHub had 15 of 40 places free). Paused/busy governed runners and
+# 25 hosted running: GitHub. A paused runner is what the governor does above its cap.
+seed "online:true:permanent-light online:true:permanent-light offline:false:permanent,permanent-overflow online:true:permanent,permanent-overflow $P0" "$tmp/cap.json"
+queue "$tmp/cap.json" 6 25 0 25
+ok "node at governor cap, 15 hosted places -> GitHub" "$(EVENT=push place "$tmp/cap.json")" ""
+# The node has a place (an online idle governed runner): the node, as #3186 wants for push and merge group.
+seed "online:true:permanent-light online:true:permanent-light $G" "$tmp/capok.json"; queue "$tmp/capok.json" 6 25 0 25
+ok "node with a free place -> overflow" "$(EVENT=push place "$tmp/capok.json")" "permanent-overflow"
+# GitHub at its 40 cap: the node even if full (the 01:26 deadlock rule: the governor wakes it).
+cp "$tmp/cap.json" "$tmp/cap40.json"; queue "$tmp/cap40.json" 6 25 0 40
+ok "node at cap, hosted at 40 -> overflow" "$(EVENT=merge_group place "$tmp/cap40.json")" "permanent-overflow"
+# Running count unreadable: today's rule (fail open), the paused runner still counts.
+cat > "$tmp/fake-broken.sh" <<'EOS'
+source "$TMPD/fake.sh"
+queued_counts() { echo "6 25 0 garbage"; }
+EOS
+ok "running count unreadable -> today's rule" "$(STATE="$tmp/cap.json" TMPD=$tmp EVENT_NAME=push bash -c "source '$tmp/fake-broken.sh'; main" 2>/dev/null)" "permanent-overflow"
 
 # The runner list is read ONCE per decision, whatever the path (REST quota of RUNNER_ADMIN_TOKEN).
 reads() { rm -f "$1.reads"; place "$1" >/dev/null 2>&1; wc -l < "$1.reads" | tr -d ' '; }
