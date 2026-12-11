@@ -56,6 +56,7 @@ export function normalizeMessage(text: string): string {
   return text.toLowerCase()
     .replace(/```[\s\S]*?(```|$)/g, "\n")
     .replace(/`[^`\n]*`/g, " ")
+    .replace(/\bhttps?:\/\/\S+/g, " ") // a URL, bare or inside a markdown link: its "?" is a query, not a question
     .replace(/[ \t]+/g, " ")
     .replace(/ ?\n\s*/g, "\n")
     .trim();
