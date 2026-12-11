@@ -198,7 +198,8 @@ test.describe("MRA — responsiveness mobile misurata", () => {
       // Sotto i 768px la variante a PAGINA deve essere quella attiva. Senza
       // questa riga l'audit misurerebbe la scheda desktop e direbbe che va
       // bene, misurando la cosa sbagliata.
-      await expect(palette).toHaveAttribute("data-page", "true");
+      // Since 09/12 the phone variant is the bottom doors' sheet (`DoorSheet`), no longer a page.
+      await expect(page.getByTestId("command-palette-sheet")).toHaveAttribute("data-door-sheet", "");
 
       expectNoHardDefects(vuota);
       expectCleanAsToday(vuota);
