@@ -178,12 +178,27 @@ export function cloudRunsModel(selection: string | null | undefined): boolean {
   return !model || model === "auto" || model === "opus" || model === "sonnet" || model === "haiku" || model.startsWith("claude-");
 }
 
+/** Linux nodes first: the server box has the toolchain; a Windows PC sleeps and lacks tools. */
+const NODE_OS_RANK: Readonly<Record<string, number>> = { linux: 0, macos: 1, windows: 2 };
+
 /**
- * The machine a held card goes to, or `null` when there is none. The first
- * online node in the order given first (the store lists the freshest heartbeat
- * first), then the cloud when it can take this card (credit, a GitHub origin,
- * a Claude model). A sleeping node is never chosen here (`pickNodeToWake`).
- * A machine at its slots is skipped.
+ * The order nodes are tried in, stable whatever heartbeat arrived last (11/12: the PC,
+ * listed first 3 times in 5, took half the cards with the Linux node free): Linux before
+ * any other OS, then the most free seats, then the id.
+ */
+export function nodePreference(load: (machineId: string) => number) {
+  const free = (m: OverflowMachine) => effectiveSlots(m, load(m.id)) - load(m.id);
+  const rank = (m: OverflowMachine) => NODE_OS_RANK[m.capabilities?.os ?? ""] ?? 3;
+  return (a: OverflowMachine, b: OverflowMachine) =>
+    rank(a) - rank(b) || free(b) - free(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+
+/**
+ * The machine a held card goes to, or `null` when there is none. An online
+ * node first, in `nodePreference` order (never the store's heartbeat order),
+ * then the cloud when it can take this card (credit, a GitHub origin, a Claude
+ * model). A sleeping node is never chosen here (`pickNodeToWake`). A machine
+ * at its slots is skipped.
  */
 export function pickOverflowMachine(
   machines: readonly OverflowMachine[],
@@ -200,7 +215,7 @@ export function pickOverflowMachine(
   // Nodes first: fixed cost and many seats, while the cloud spends plan quota on 8 seats
   // (11/12: node at 0-2/50 while the cloud sat at 5-6/8). The cloud takes what no node can:
   // a card the caller already narrowed to the cloud, or every node full, offline or blocked.
-  const node = online.find((m) => m.kind === "node");
+  const node = online.filter((m) => m.kind === "node").sort(nodePreference(opts.load))[0];
   if (node) return node;
   if (opts.cloudCredit && opts.githubOrigin && cloudRunsModel(opts.model)) {
     return online.find((m) => m.kind === "cloud") ?? null;
