@@ -18,7 +18,7 @@ ran_then_cancelled='{"id":15,"name":"e2e (0)","conclusion":"cancelled","runner_n
 case_() {
   local name=$1 want=$2 d="$tmp/$1"
   mkdir -p "$d"
-  echo "{\"conclusion\":\"$3\",\"run_attempt\":$4,\"head_branch\":\"b\",\"event\":\"pull_request\"}" > "$d/run.json"
+  echo "{\"conclusion\":\"$3\",\"run_attempt\":$4,\"head_branch\":\"b\",\"event\":\"pull_request\",\"workflow_id\":7}" > "$d/run.json"
   echo "{\"workflow_runs\":[{\"id\":$5}]}" > "$d/latest.json"
   echo "{\"jobs\":$6}" > "$d/jobs.json"
   echo '[{"message":"The job was not acquired by Runner of type hosted even after multiple attempts"}]' > "$d/ann-11.json"
@@ -30,7 +30,9 @@ case_() {
       case "$1" in
         actions/runs/*/attempts/*) cat "$D/jobs.json" ;;
         actions/runs/*) cat "$D/run.json" ;;
-        actions/workflows/*) cat "$D/latest.json" ;;
+        actions/workflows/7/runs*) cat "$D/latest.json" ;;
+        # The latest run must be read from the run'"'"'s own workflow (CI or Sidecar smoke).
+        actions/workflows/*) echo "{\"workflow_runs\":[{\"id\":999}]}" ;;
         check-runs/*/annotations) id=${1#check-runs/}; cat "$D/ann-${id%%/*}.json" ;;
       esac
     }
