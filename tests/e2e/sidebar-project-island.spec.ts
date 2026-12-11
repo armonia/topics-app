@@ -121,6 +121,7 @@ test.describe("sidebar: an open project is one card", () => {
 
   for (const vp of VIEWPORTS) {
     test(`${vp.name}: children stay inside the card, arrow right of the title`, async ({ browser, request }) => {
+      test.info().annotations.push({ type: "spec", description: "SIDEISLE-01" });
       const context = await browser.newContext({
         storageState: SIDE_TABS,
         viewport: { width: vp.width, height: vp.height },
@@ -147,7 +148,6 @@ test.describe("sidebar: an open project is one card", () => {
       const collapse = page.locator(`[aria-label="Topics sidebar"] button[aria-label="Collapse ${CLOSED}"]`);
       if (await collapse.count()) await collapse.first().click();
       await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
-      await page.waitForTimeout(1500);
 
       if (SHOTS) {
         mkdirSync(SHOTS, { recursive: true });
