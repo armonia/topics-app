@@ -56,7 +56,10 @@ export type LandViaPrResult =
   | { status: "waiting-ci"; pr: number }
   /** The pull request's CI concluded and is not green (a red, a cancel, or no checks at all): nothing merges, not even locally. */
   | { status: "ci-not-green"; pr: number }
-  | { status: "failed"; reason: string };
+  /** Merge queue on: the pull request is in GitHub's queue (or armed to enter it at green). The card waits; a later land finds it merged. */
+  | { status: "queued"; pr: number }
+  /** `noLocalMerge`: the merge queue guards main, so a local merge could never be published: the caller must stop, not fall back. */
+  | { status: "failed"; reason: string; noLocalMerge?: true };
 
 export type FastForwardMain = (cwd: string, commit: string) => Promise<{ ok: true } | { ok: false; reason: string }>;
 
@@ -136,6 +139,13 @@ export async function landViaPullRequest(
   const repoGot = await port.repo(input.cwd);
   if (!repoGot.ok) return { status: "no-pr" };
   const repo = repoGot.value;
+
+  // Behind a merge queue main cannot be pushed and GitHub chooses base and method:
+  // none of the checks below (head, base, local main ahead) apply, and there is no local fallback.
+  if (port.mergeQueue && await port.mergeQueue(input.cwd, repo)) {
+    const queued = await landThroughQueue(input, port, repo, fastForwardMain);
+    return queued.status === "failed" ? { ...queued, noLocalMerge: true } : queued;
+  }
 
   const open = await port.openPullRequest(input.cwd, repo, input.branch);
   if (!open.ok && GH_UNAVAILABLE.test(open.error)) return { status: "no-pr" };
@@ -225,4 +235,95 @@ async function fastForwardAndReport(cwd: string, commit: string, fastForwardMain
   const ff = await fastForwardMain(cwd, commit);
   if (!ff.ok) return { status: "failed", reason: ff.reason };
   return { status: "merged", commit };
+}
+
+/**
+ * What this server put in the queue, per branch: the pull request and the head
+ * it enqueued. A pull request found again with that same head, open and no
+ * longer armed, was thrown out of the queue (a red merge group): that is a
+ * failed land, not a reason to enqueue it again. In memory only: after a
+ * restart one more enqueue happens, and a second red is reported.
+ */
+const enqueued = new Map<string, { pr: number; head: string }>();
+
+/** Tests only. */
+export function resetEnqueued(): void { enqueued.clear(); }
+
+/**
+ * The land with GitHub's merge queue on `main`: publish the exact commit on the
+ * card's branch, open (or reuse) its pull request, put it in the queue, and
+ * report `queued`. Main is never pushed from here. Once GitHub merged it, a
+ * later call fast-forwards local main onto the queue's commit and reports `merged`.
+ */
+export async function landThroughQueue(
+  input: { cwd: string; branch: string; mergeMessage: string; expectedHead: string },
+  port: GithubPort,
+  repo: string,
+  fastForwardMain: FastForwardMain,
+): Promise<LandViaPrResult> {
+  const key = `${repo}#${input.branch}`;
+  const mine = enqueued.get(key);
+
+  const open = await port.openPullRequest(input.cwd, repo, input.branch);
+  if (!open.ok) return { status: "failed", reason: `cannot look up the pull request of ${input.branch}: ${open.error}` };
+
+  if (!open.value && mine && port.queueState) {
+    // No open pull request but one we enqueued: merged by the queue, or closed by someone.
+    const q = await port.queueState(input.cwd, repo, mine.pr);
+    if (!q.ok) return { status: "failed", reason: `cannot read pull request #${mine.pr}: ${q.error}` };
+    if (q.value.state === "MERGED") {
+      enqueued.delete(key);
+      if (!q.value.mergeCommit) return { status: "failed", reason: `pull request #${mine.pr} is merged but GitHub reports no merge commit` };
+      return fastForwardAndReport(input.cwd, q.value.mergeCommit, fastForwardMain);
+    }
+    enqueued.delete(key);
+    return { status: "failed", reason: `la PR #${mine.pr} è stata chiusa senza unione mentre era in coda: niente land` };
+  }
+
+  // Publish exactly the commit the land means (a realign, a pinned sha) before GitHub sees the branch.
+  const remote = open.value?.headRefOid ?? null;
+  if (remote !== input.expectedHead) {
+    const lease = remote ?? (await port.remoteHead(input.cwd, input.branch).then((r) => (r.ok ? r.value : null)));
+    const pushed = await port.push(input.cwd, input.expectedHead, input.branch, lease ?? undefined);
+    if (!pushed.ok) return { status: "failed", reason: `cannot publish ${input.branch} for the merge queue: ${pushed.error}` };
+    if (pushed.value === "non-fast-forward") return { status: "failed", reason: `${input.branch} on origin moved under the land: not published, not enqueued` };
+  }
+  let pr = open.value?.number;
+  if (!pr) {
+    const made = await port.draftPullRequest(input.cwd, repo, input.branch, input.mergeMessage, "Land del board Topics attraverso la merge queue.");
+    if (!made.ok) return { status: "failed", reason: `cannot open the pull request of ${input.branch}: ${made.error}` };
+    pr = made.value.number;
+  }
+
+  const state = await port.pullRequestState(input.cwd, repo, pr);
+  if (!state.ok) return { status: "failed", reason: `cannot read pull request #${pr}: ${state.error}` };
+  if (state.value.merged) {
+    enqueued.delete(key);
+    if (!state.value.mergeCommit) return { status: "failed", reason: `pull request #${pr} is merged but GitHub reports no merge commit` };
+    return fastForwardAndReport(input.cwd, state.value.mergeCommit, fastForwardMain);
+  }
+
+  let armed = false;
+  if (port.queueState) {
+    const q = await port.queueState(input.cwd, repo, pr);
+    if (q.ok) armed = q.value.armed;
+  }
+  if (armed) return { status: "queued", pr };
+  if (mine && mine.pr === pr && mine.head === input.expectedHead) {
+    // Same head we enqueued, open and disarmed: the queue threw it out (red merge group) or someone took it off.
+    enqueued.delete(key);
+    return { status: "failed", reason: `la PR #${pr} è uscita dalla merge queue senza essere unita (gruppo rosso o tolta a mano): niente land` };
+  }
+  // The same rule as without a queue: never arm a pull request whose own CI concluded red.
+  if (!state.value.checksPending && state.value.checksGreen === false && remote === input.expectedHead) {
+    return { status: "ci-not-green", pr };
+  }
+  if (state.value.isDraft) {
+    const ready = await port.markReady(input.cwd, repo, pr);
+    if (!ready.ok) return { status: "failed", reason: `cannot take pull request #${pr} out of draft: ${ready.error}` };
+  }
+  const auto = await port.enableAutoMerge(input.cwd, repo, pr, input.mergeMessage, { queue: true });
+  if (!auto.ok) return { status: "failed", reason: `cannot put pull request #${pr} in the merge queue: ${auto.error}` };
+  enqueued.set(key, { pr, head: input.expectedHead });
+  return { status: "queued", pr };
 }
