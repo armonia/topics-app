@@ -229,11 +229,12 @@ export function traceKeepsAttachments(nodeVersion: string): boolean {
 
 /**
  * Pixels, fixed: no animations, no caret, CSS-pixel scale. One image, one
- * Chromium, so the drawing is deterministic and the tolerance is tiny: 0.1%
- * (~350 px on the phone). 1% let 8px of margin under four rows pass (measured
- * 10/12: the sparse home changes fewer pixels than that).
+ * Chromium, so the drawing is deterministic and the tolerance is zero pixels.
+ * A ratio let changes through (0.1% is ~350 px on the phone, 1% let 8px of
+ * margin pass): a file that really flutters gets its own count in
+ * tests/visual/screens.spec.ts (TOLERANCE), with the reason.
  */
-const VISUAL_SCREENSHOT = { maxDiffPixelRatio: 0.001, animations: "disabled", caret: "hide", scale: "css" } as const;
+const VISUAL_SCREENSHOT = { maxDiffPixels: 0, animations: "disabled", caret: "hide", scale: "css" } as const;
 const VISUAL_PROJECTS = [
   {
     name: "visual-phone",
