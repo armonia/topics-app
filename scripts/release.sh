@@ -79,7 +79,7 @@ remove_release() {
 }
 
 cmd_build() {
-  local sha d t0 bun out rel
+  local sha d t0 bun node out rel
   sha=$(resolve_sha "${1:?usage: release.sh build <rev>}") || die 2 "rev sconosciuta: $1"
   d="$RELEASES/$sha"
   if ready "$sha"; then say "${sha:0:10} gia' pronta"; echo "$sha"; return 0; fi
@@ -90,7 +90,11 @@ cmd_build() {
   fail() { say "BUILD ROTTA ${sha:0:10}: $* (current resta $(link_target current))"; remove_release "$sha"; exit 3; }
   git -C "$REPO" worktree add -q --detach "$d" "$sha" >/dev/null 2>&1 || fail "worktree non creata"
   bun=$("$d/scripts/pinned-bun.sh" 2>/dev/null || command -v bun)
-  export PATH="$(dirname "$bun"):$PATH"
+  # vite runs on the node it finds first in PATH: pick one that fits engines.node, never the
+  # caller's (launchd put a Node 18 first and broke bf2346420f mid-build).
+  node=$(BUN="$bun" bash "$d/scripts/build-node.sh" "$d") || fail "$node"
+  export PATH="$(dirname "$node"):$(dirname "$bun"):$PATH"
+  say "node $("$node" --version) da $node"
   say "build ${sha:0:10} in $d"
 
   # Dependencies: Bun's global cache makes a frozen install a few seconds of clonefile.
@@ -211,6 +215,27 @@ restart_on() { # restart_on <sha>
   return 1
 }
 
+# The desktop shell serves the window from the checkout's public/, not from the release
+# (release-mirror-public.sh says why): it gets the release's bundle once the server runs it.
+# Here as well as in the boot check because the boot check runs from the SUPERVISOR's
+# release, which only changes when the supervisor restarts: a switch must not wait for that.
+# Waits for the server on <sha> up to RELEASE_MIRROR_WAIT_S (45 min, longer than the 25 of a
+# restart-when-idle), and gives up when `current` moves on: that release mirrors its own.
+mirror_when_live() { # mirror_when_live <sha>
+  local sha=$1 t0=$SECONDS
+  while [ $((SECONDS - t0)) -lt "${RELEASE_MIRROR_WAIT_S:-2700}" ]; do
+    [ "$(link_target current)" = "$sha" ] || return 0
+    if [ "$(hz commit)" = "$sha" ]; then
+      /bin/bash "$(dirname "$0")/release-mirror-public.sh" "$RELEASES/$sha/public" "$STATE/public" \
+        && say "public/ del checkout dal bundle di ${sha:0:10}" \
+        || say "ATTENZIONE: public/ del checkout non aggiornato da ${sha:0:10}: le finestre restano sul bundle di prima"
+      return 0
+    fi
+    sleep 5
+  done
+  say "ATTENZIONE: dopo ${RELEASE_MIRROR_WAIT_S:-2700}s il server non gira ${sha:0:10}: public/ del checkout non aggiornato"
+}
+
 cmd_switch() {
   local sha cur
   sha=$(resolve_sha "${1:?usage: release.sh switch <sha>}") || die 2 "rev sconosciuta: $1"
@@ -224,6 +249,7 @@ cmd_switch() {
   [ "${RELEASE_NO_RESTART:-0}" = 1 ] && return 0
   if restart_on "$sha"; then
     echo "$sha" >"$RELEASES/.healthy.tmp" && mv -f "$RELEASES/.healthy.tmp" "$RELEASES/.healthy"
+    mirror_when_live "$sha"
     echo "live $sha"; return 0
   fi
   # No server on <sha> yet. A new process on another commit means the boot check already put
@@ -236,6 +262,8 @@ cmd_switch() {
     die 9 "il server $np e' ripartito su ${nc:0:10}, non su ${sha:0:10}: il controllo al riavvio l'ha rimesso sulla release di prima (guarda $LOG)"
   fi
   say "IN ATTESA DI RIAVVIO: current su ${sha:0:10}, il server ${np:-?} gira ancora ${nc:0:10} e riparte su ${sha:0:10} appena gli agenti sono fermi (controllo di salute al riavvio)"
+  # Detached: the deploy that called the switch does not wait for the agents, the copy does.
+  ( mirror_when_live "$sha" </dev/null >/dev/null 2>&1 & )
   echo "pending $sha"
 }
 
@@ -301,7 +329,7 @@ cmd_adopt() {
 # the release that was running when the checkout is on that commit (new chunks added, the old
 # ones kept for open windows, index.html last), else a build from the checkout.
 refresh_checkout_public() {
-  local cur head f bun
+  local cur head f bun node
   cur=$(link_target current); head=$(git -C "$REPO" rev-parse HEAD 2>/dev/null)
   if [ -n "$cur" ] && [ "$cur" = "$head" ] && [ -f "$RELEASES/$cur/public/index.html" ]; then
     /bin/bash "$(dirname "$0")/release-mirror-public.sh" "$RELEASES/$cur/public" "$STATE/public" || return 1
@@ -309,8 +337,9 @@ refresh_checkout_public() {
     return 0
   fi
   bun=$("$REPO/scripts/pinned-bun.sh" 2>/dev/null || command -v bun)
+  node=$(BUN="$bun" bash "$REPO/scripts/build-node.sh" "$REPO") || { say "$node"; return 1; }
   say "public/ del checkout ricostruito da ${head:0:10} (la release ${cur:0:10} e' un altro commit)"
-  ( cd "$REPO/client" && "$bun" install --frozen-lockfile && "$bun" run build ) >>"$LOG" 2>&1
+  ( export PATH="$(dirname "$node"):$(dirname "$bun"):$PATH"; cd "$REPO/client" && "$bun" install --frozen-lockfile && "$bun" run build ) >>"$LOG" 2>&1
 }
 
 cmd_leave() {

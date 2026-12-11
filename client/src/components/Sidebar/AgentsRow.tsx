@@ -11,25 +11,27 @@ import { useT } from '@/hooks/useT';
 import { useAgentGroups } from '@/state/agentGroups';
 import { agentTotals } from '@/lib/agentSessions';
 import { agentsWaitingText } from '@/lib/agentsWaitingText';
-import { sidebarRowCard, ROW_GLYPH, NAV_TILE, NAV_TILE_LABEL } from '@/lib/selectionStyles';
+import { ROW_GLYPH, NAV_TILE_LABEL } from '@/lib/selectionStyles';
+import { DoorRow } from './DoorRow';
 import { STATUS_DOT, STATUS_INK } from '@/lib/statusVisual';
 
-export function AgentsRow({ open }: { open: boolean }) {
+export function AgentsRow({ open, focused = false, onClose }: { open: boolean; focused?: boolean; onClose?: () => void }) {
   const tr = useT();
   const groups = useAgentGroups();
   if (groups.length === 0) return null;
   const { working, waiting } = agentTotals(groups);
   const status = [working > 0 ? tr('agents.working', { n: working }) : '', waiting > 0 ? agentsWaitingText(waiting, tr) : ''].filter(Boolean).join(' · ');
   return (
-    <button
-      type="button"
-      role="treeitem"
-      aria-selected={open}
-      data-testid="sidebar-agents"
+    <DoorRow
+      paneId="__agents__"
+      name={tr('agents.open')}
+      testId="sidebar-agents"
       title={status ? `${tr('agents.rowTitle')} · ${status}` : tr('agents.rowTitle')}
-      aria-label={tr('agents.open')}
-      onClick={() => window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'agents' } }))}
-      className={`${NAV_TILE} ${sidebarRowCard({ focused: open, inline: true })}`}
+      focused={focused}
+      open={open}
+      onOpen={() => window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'agents' } }))}
+      onClose={onClose}
+      tile
     >
       <span className="relative flex">
         <Bot size={ROW_GLYPH} className="text-app-text-secondary" aria-hidden="true" />
@@ -38,6 +40,6 @@ export function AgentsRow({ open }: { open: boolean }) {
         )}
       </span>
       <span className={`${NAV_TILE_LABEL} ${waiting > 0 ? STATUS_INK.wait : ''}`}>{tr('agents.open')}</span>
-    </button>
+    </DoorRow>
   );
 }

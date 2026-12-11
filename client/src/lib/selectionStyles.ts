@@ -1146,6 +1146,9 @@ export const ROW_ACTIONS = 'row-actions';
  * Nessun `Archive`, nessun `ArchiveRestore` DENTRO UNA RIGA. I due glifi restano
  * legittimi nei MENU, dove un'icona accompagna un'etichetta scritta e non deve
  * portare da sola il peso di dire uno stato.
+ * One exception, as a COMMAND and not as a state (the owner, 10/12): a closed
+ * row has no circle, and while Shift is held it shows the `Archive` glyph that
+ * archives it.
  *
  * Questa costante è il terzo segnale, quello che vale per la riga intera: il
  * tono. Sta qui e non scritto a mano perché era scritto a mano in un posto solo

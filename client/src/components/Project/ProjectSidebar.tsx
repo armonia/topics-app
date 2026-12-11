@@ -1171,7 +1171,7 @@ export function ProjectSidebar({
           // dell'app resta continuo — il contenuto sale, la superficie no. È lo
           // stesso rimedio del composer (ChatInput) e della barra di stato
           // della sidebar principale.
-          style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+          style={{ paddingBottom: 'var(--sab)' }}
         >
           {/* Header */}
           {/* LA STESSA CARD DELLA BARRA CHIUSA. Era un `<span>` a 12px semibold

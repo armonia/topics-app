@@ -16,7 +16,7 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CI_CONFIG_PATH, spawnCapped, githubPort } from "./ci-evidence";
+import { CI_CONFIG_PATH, conditionalApi, githubPort, spawnCapped } from "./ci-evidence";
 import { runGit } from "../lib/run-git";
 import { alarms, MAX_AGE_DAYS, parseState, RELEASE_AFTER_GREENS } from "../../shared/ci-quarantine";
 
@@ -220,7 +220,7 @@ export function realMainCiPort(repoPath: string): MainCiPort {
     return repoName;
   };
   const api = async (path: string): Promise<unknown | null> => {
-    const r = await spawnCapped(["gh", "api", path], repoPath);
+    const r = await conditionalApi(path, repoPath); // 304s are free on the shared REST quota
     if (r.code !== 0) return null;
     try { return JSON.parse(r.out); } catch { return null; }
   };

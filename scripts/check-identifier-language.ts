@@ -86,6 +86,8 @@ const ROOTS = ["client/src", "server", "shared", "scripts", "tests"];
  * itself.
  */
 export const PROJECT_WORDS = new Set([
+  // etag: the HTTP entity tag header, cached for conditional GitHub reads (`server/services/ci-evidence.ts`).
+  "etag",
   // firefox: the browser engine, named where the WebSocket compression differs per engine (`server/lib/ws-compression.test.ts`).
   "firefox",
   // offload: the command and folder that run work sent from one machine to another (card 97876446).

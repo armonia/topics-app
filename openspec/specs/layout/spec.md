@@ -4451,8 +4451,12 @@ bottone che riapre la colonna.
 
 Chiudere una tab di primo livello (chat, progetto, terminale, browser, pagina di
 utilità) SHALL lasciarne la riga nella colonna senza sfondo, con UN gesto solo.
-Un clic sulla riga chiusa SHALL riaprire la tab al suo posto; il cerchio della
-riga chiusa SHALL archiviarla, e la riga SHALL uscire dalla colonna. Con
+Un clic sulla riga chiusa SHALL riaprire la tab al suo posto. La riga chiusa
+NON SHALL mostrare il cerchio (il cerchio dice «chiudi», e lei è chiusa): SHALL
+archiviarsi dal suo menu col tasto destro, o dal glifo d'archivio che compare
+sotto il puntatore solo mentre Shift è premuto, e la riga SHALL uscire dalla
+colonna. Senza Shift la riga chiusa NON SHALL avere comandi in coda, e i suoi
+segnali quieti (l'ora) NON SHALL sbiadire sotto il puntatore. Con
 «Chiudere una tab la archivia» acceso dal menu Vista, chiudere SHALL archiviare
 come prima. Una chat chiusa DENTRO una finestra di progetto SHALL restare sotto
 il suo progetto come riga chiusa, non archiviata. Una chat chiusa il cui record
@@ -4468,7 +4472,7 @@ sfondo dice «aperta», e nessuno stato della riga chiusa lo prende in prestito.
 #### Scenario: una chat di progetto chiusa resta sotto il progetto
 - **GIVEN** una chat aperta dentro la finestra del suo progetto, con le opzioni di default
 - **WHEN** l'utente preme il cerchio della sua riga
-- **THEN** la riga resta sotto il progetto con il cerchio che archivia, e la chat non è archiviata
+- **THEN** la riga resta sotto il progetto, chiusa, con Shift mostra il glifo d'archivio, e la chat non è archiviata
 
 #### Scenario: dentro una fissata, solo le tab aperte hanno lo sfondo
 - **GIVEN** un progetto fissato con due chat aperte, la sua fascia aperta
@@ -4482,8 +4486,15 @@ sfondo dice «aperta», e nessuno stato della riga chiusa lo prende in prestito.
 - **THEN** la riga resta con `data-tab-state="closed"`, la tab non è più aperta e la chat non è archiviata
 - **WHEN** clicca la riga
 - **THEN** la riga torna `open`
-- **WHEN** la chiude di nuovo e preme il cerchio della riga chiusa
+- **WHEN** la chiude di nuovo e passa sulla riga chiusa
+- **THEN** la riga non ha comandi
+- **WHEN** tiene premuto Shift e preme il glifo d'archivio
 - **THEN** la riga esce dalla colonna e la chat è archiviata
+
+#### Scenario: archiviare dal tasto destro
+- **GIVEN** una chat chiusa, ancora in colonna, e una pagina di utilità chiusa
+- **WHEN** l'utente apre il menu col tasto destro di ciascuna e sceglie «Archivia»
+- **THEN** la riga esce dalla colonna
 
 #### Scenario: la riga chiusa sotto il puntatore
 - **GIVEN** due chat aperte, la seconda chiusa dal cerchio
@@ -4519,6 +4530,25 @@ in cima: si accende dove sta.
 - **THEN** la colonna mostra C, A, B
 - **WHEN** ricarica la pagina
 - **THEN** la colonna mostra ancora C, A, B
+
+### Requirement: TABPOS-05 — Automazioni, Agenti, Board e Sistema sono tab come le altre
+
+Le righe-porta di Automazioni, Agenti, Board e Sistema restano nella colonna
+anche a tab chiusa. SHALL avere la card selezionata solo quando la loro tab è
+quella in primo piano, lo sfondo d'aperta quando è aperta altrove, il cerchio
+che chiude la tab, e un menu col tasto destro (o tenendo premuto col dito) con
+«Apri» o «Chiudi», più «Fissa» per la Board. Un clic su una voce del menu NON
+SHALL arrivare alla riga. Le pagine di utilità (Profilo, Account e quote…)
+SHALL avere lo stesso menu, con «Archivia» quando sono chiuse.
+
+#### Scenario: la riga Automazioni
+- **GIVEN** una chat aperta e Automazioni chiusa
+- **WHEN** l'utente sceglie «Apri» dal tasto destro della riga Automazioni
+- **THEN** la riga è aperta e selezionata
+- **WHEN** clicca la chat
+- **THEN** la riga Automazioni è aperta ma non selezionata
+- **WHEN** preme il cerchio della riga
+- **THEN** la tab si chiude, la riga resta, e il suo menu offre «Apri»
 
 ### Requirement: SPLIT-01 — Un trascinamento divide da qualunque sorgente
 

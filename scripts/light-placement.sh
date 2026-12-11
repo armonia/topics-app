@@ -42,9 +42,21 @@
 # by the governed shard runners 1..N (deploy/permanent-node/ci-runners.sh), never by node-0:
 # node-0 is exempt from the governor (CI_EXEMPT), outside its MAX_JOBS cap, and prepares every
 # run of main, so a light job there would sit in front of a prep job and escape #2896's client
-# priority. On 1..N the governor pauses the ones it does not want working, and a paused
-# Listener is offline here, so only places it left free are taken. A booked e2e runner drops
-# the label (hold_release in scripts/ci-permanent-reserve.sh), so it never takes these jobs.
+# priority. A booked e2e runner drops the label (hold_release in scripts/ci-permanent-reserve.sh),
+# so it never takes these jobs.
+#
+# Paused counts as free (11/12/2026, 02:40): the governor pauses every idle Listener it does
+# not need awake, and a paused Listener is OFFLINE in this list. Counting only online idle
+# runners was a deadlock: at 01:26 nodes 1, 2 and 4 carried permanent-overflow, paused and not
+# busy, with the governor at 2-3 jobs of 5, while the hosted queue was full (197 jobs queued,
+# 164 hosted, by 02:40). The governor wakes a paused runner
+# only for a job queued on ITS labels (QueueWatch) and this script never queued one there. So
+# a governed runner that is not busy is a place whatever its status. The pool check above
+# (a light runner online) proves the node and its governor are up; the governor still decides
+# when the job starts, clients first (#2896: a client job queued first gets the next place).
+# A runner that is offline because it is really dead also counts. The damage is bounded: the
+# label is shared, so any live runner 1..N takes the job, and only if ALL of them are dead while
+# the light runners on the same machine are alive would a job wait.
 # No extra REST call: the runner list is read once and the third count comes from the jobs
 # already read.
 #
@@ -66,6 +78,10 @@ gh_api() {  # <method> <path>: the GitHub REST API, overridden by the test
 
 RUNNERS=  # the runner list, read ONCE by main in the main shell: a cache filled inside $(...) would die with the subshell
 runners_json() { printf '%s' "$RUNNERS"; }
+
+not_busy_with() {  # <label>: registered runners carrying it with no job, online or paused (offline)
+  runners_json | jq --arg l "$1" '[.runners[] | select(any(.labels[]; .name == $l) and (.busy | not))] | length' 2>/dev/null
+}
 
 online_with() {  # <label> [idle]: online runners carrying it (only the free ones with "idle")
   runners_json | jq --arg l "$1" --arg idle "${2:-}" '
@@ -112,7 +128,7 @@ main() {  # the real entrypoint: scripts/light-placement.test.sh sources this fi
   # ql/n <= qh/HOSTED_SLOTS, in integers
   if [ $((ql * HOSTED_SLOTS)) -le $((qh * n)) ]; then echo "$POOL"; return; fi
   echo "light=$ql/$n hosted=$qh overflow-queued=${qr:-?}" >&2
-  if [ "$qh" -gt 0 ] && [[ ${qr:-} =~ ^[0-9]+$ ]] && [ "$(online_with "$OVERFLOW_POOL" idle)" -gt "$qr" ] 2>/dev/null; then
+  if [ "$qh" -gt 0 ] && [[ ${qr:-} =~ ^[0-9]+$ ]] && [ "$(not_busy_with "$OVERFLOW_POOL")" -gt "$qr" ] 2>/dev/null; then
     echo "$OVERFLOW_POOL"
   else
     echo ""
