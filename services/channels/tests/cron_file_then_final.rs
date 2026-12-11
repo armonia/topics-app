@@ -1,6 +1,8 @@
-// A cron turn sends a file with `jc s --file` while it works, then ends with its final text. In the owner's private
+// A cron turn sends a file with `jc s --file` while it works, then ends with its final text. In the owner's direct
 // chat the final text is the message and must reach the queue next to the file: on 11/12 at 13:00 the «Regia» cron
 // (turn 999154) sent the image and its text was logged as `testo_finale_privato`, never delivered.
+// Anywhere else (a client's Discord channel that only ever saw cron turns) the final text after a send stays the
+// report for the owner and never reaches the channel.
 // The turns go through the real queue (TurnQueue) with a fake `sh -c` engine that calls the real binary (`s --file`)
 // on the same channels.sqlite: the production path, not a function called by hand.
 use jarvis_channels::outbox::Outbox;
@@ -44,12 +46,27 @@ impl Harness {
         // the final text goes through the environment: its apostrophe would break the sh quoting
         unsafe { std::env::set_var("FINAL_TEXT", FINAL) };
         let cfg = TurnConfig { cmd: vec!["/bin/sh".into(), "-c".into(), script], max_seconds: 20 };
-        Harness { queue: TurnQueue::new(db.clone(), outbox, cfg, Rules::default()), db, dir, image }
+        // owners shaped like the live config (fake ids)
+        let rules = Rules { owners: vec!["whatsapp:+390000000001".into(), "whatsapp:1000000000001".into(), "discord:100000000000000001".into(), "telegram:100000001".into()], ..Default::default() };
+        Harness { queue: TurnQueue::new(db.clone(), outbox, cfg, rules), db, dir, image }
     }
 
-    fn cron(&self, chat: &str) {
+    fn cron(&self, channel: &str, chat: &str) {
         let meta = Meta { agent: "main".into(), owner: true, ..Default::default() };
-        self.queue.submit(Submit { key: "cron:regia".into(), channel: "f", chat, thread: None, chat_type: "cron", text: "guarda le sessioni", meta });
+        self.queue.submit(Submit { key: "cron:regia".into(), channel, chat, thread: None, chat_type: "cron", text: "guarda le sessioni", meta });
+    }
+
+    /// Runs one cron turn to `channel`/`chat`: the file is always queued; returns whether the final text is too.
+    async fn run(&self, channel: &str, chat: &str) -> bool {
+        self.cron(channel, chat);
+        self.queue.idle().await;
+        let turn = self.turn();
+        let rows = self.outbox();
+        let image = self.image.display().to_string();
+        let file = rows.iter().any(|(o, _, m)| *o == format!("invio:{turn}") && m.as_deref() == Some(image.as_str()));
+        let final_text = rows.iter().any(|(o, t, _)| *o == format!("turno:{turn}") && t == FINAL);
+        assert!(file, "the file sent during the turn is queued: {rows:?}");
+        final_text
     }
 
     /// What ended up in the outbound queue: (origin, text, media).
@@ -69,28 +86,28 @@ impl Harness {
 }
 
 #[tokio::test]
-async fn a_cron_to_the_owner_private_chat_delivers_both_the_file_and_its_final_text() {
-    let h = Harness::new("private");
-    h.cron("1");
-    h.queue.idle().await;
-    let turn = h.turn();
-    let rows = h.outbox();
-    let image = h.image.display().to_string();
-    assert!(rows.iter().any(|(o, _, m)| *o == format!("invio:{turn}") && m.as_deref() == Some(image.as_str())), "the file sent during the turn is queued: {rows:?}");
-    assert!(rows.iter().any(|(o, t, _)| *o == format!("turno:{turn}") && t == FINAL), "the final text of the cron turn is queued too: {rows:?}");
+async fn a_cron_to_the_owner_direct_chat_delivers_both_the_file_and_its_final_text() {
+    let h = Harness::new("regia");
+    // Regia reports to the owner's WhatsApp by its lid
+    let final_text = h.run("whatsapp", "1000000000001@lid").await;
+    assert!(final_text, "the final text of the cron turn is queued too: {:?}", h.outbox());
     h.done();
 }
 
 #[tokio::test]
-async fn a_cron_to_a_group_keeps_its_final_report_private_after_a_send() {
-    let h = Harness::new("group");
-    // someone already wrote in this chat as a group: a send there makes the final text the report for the owner
-    h.db.lock().unwrap().execute("INSERT INTO turns (key, channel, chat, chat_type, text, status, created) VALUES ('f:g:', 'f', 'g', 'group', 'ciao', 'done', 0)", []).unwrap();
-    h.cron("g");
-    h.queue.idle().await;
-    let turn = h.turn();
-    let rows = h.outbox();
-    assert!(rows.iter().any(|(o, _, _)| *o == format!("invio:{turn}")), "the file is queued: {rows:?}");
-    assert!(!rows.iter().any(|(o, _, _)| *o == format!("turno:{turn}")), "in a group the final report stays private: {rows:?}");
+async fn a_cron_to_the_main_chat_by_number_delivers_its_final_text() {
+    let h = Harness::new("main");
+    // `principale` resolves to the first owner's WhatsApp number, without the +
+    let final_text = h.run("whatsapp", "390000000001").await;
+    assert!(final_text, "the final text of the cron turn is queued too: {:?}", h.outbox());
+    h.done();
+}
+
+#[tokio::test]
+async fn a_cron_to_a_channel_with_only_cron_turns_keeps_its_final_report_private_after_a_send() {
+    let h = Harness::new("client-channel");
+    // a client's Discord channel: no group turn ever, so it does not look like a group
+    let final_text = h.run("discord", "200000000000000001").await;
+    assert!(!final_text, "the report after a send never reaches a channel that is not the owner's: {:?}", h.outbox());
     h.done();
 }

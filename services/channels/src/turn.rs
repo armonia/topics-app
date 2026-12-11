@@ -748,6 +748,32 @@ fn private_terms_reminder() -> &'static str {
     crate::texts::rule("private-terms-reminder", PRIVATE_TERMS_REMINDER)
 }
 
+/// The chat is the owner's direct chat: by its address (`Rules::is_owner_chat`), or a Discord DM channel where the owner
+/// already wrote as `dm` (its id is the channel's, not the owner's).
+fn owner_direct_chat(db: &Db, rules: &Rules, channel: &str, chat: &str) -> bool {
+    rules.is_owner_chat(channel, chat)
+        || db.lock().unwrap()
+            .query_row(
+                "SELECT 1 FROM turns WHERE channel = ?1 AND chat = ?2 AND chat_type = 'dm' AND COALESCE(json_extract(meta, '$.owner'), 0) = 1 LIMIT 1",
+                [channel, chat],
+                |_| Ok(()),
+            )
+            .is_ok()
+}
+
+#[cfg(test)]
+mod owner_direct_chat_tests {
+    #[test]
+    fn a_discord_dm_channel_counts_once_the_owner_wrote_there() {
+        let db = crate::store::open(":memory:").unwrap();
+        let rules = crate::rules::Rules { owners: vec!["discord:100000000000000001".into()], ..Default::default() };
+        assert!(!super::owner_direct_chat(&db, &rules, "discord", "200000000000000002"), "an unknown channel");
+        db.lock().unwrap().execute("INSERT INTO turns (key, channel, chat, chat_type, text, status, created, meta) VALUES ('k', 'discord', '200000000000000002', 'dm', 'ciao', 'done', 0, '{\"owner\":true}'), ('k', 'discord', '555', 'dm', 'ciao', 'done', 0, '{\"owner\":false}')", []).unwrap();
+        assert!(super::owner_direct_chat(&db, &rules, "discord", "200000000000000002"));
+        assert!(!super::owner_direct_chat(&db, &rules, "discord", "555"), "the DM of someone else");
+    }
+}
+
 /// Il turno ha già scritto in questa chat con `invia`.
 fn sent_by_turn(db: &Db, id: i64, channel: &str, chat: &str) -> bool {
     db.lock().unwrap()
@@ -2617,11 +2643,12 @@ impl TurnQueue {
             Vec::new()
         };
         let owner_dm = r.meta.owner && r.chat_type == "dm" && !r.meta.walled && !r.meta.internal;
-        // A cron turn that reports to a private chat speaks to the owner like his own DM: its final text IS the message,
+        // A cron turn that reports to the owner's direct chat speaks to him like his own DM: its final text IS the message,
         // and a file sent with `jc s` during the turn is not "the answer already given". With chat_type "cron" it was
         // read as a group report and dropped (11/12, Regia 13:00: turn 999154 sent the image, the text never left).
-        // Crons that report to a group keep the old rule: there the final text after a send is the report for the owner.
-        let private_cron = r.chat_type == "cron" && !crate::promises::is_group(&self.db, &r.channel, &r.chat);
+        // Only the owner's direct chat: a server channel that has only ever seen cron turns is not a group for
+        // `promises::is_group`, yet the report after a send must not reach it (a client's channel, 11/12 review).
+        let private_cron = r.chat_type == "cron" && owner_direct_chat(&self.db, &self.rules, &r.channel, &r.chat);
         // Un messaggio del proprietario entrato in questo turno (steer «preso») aspetta la sua risposta, e il testo finale è
         // quella risposta: trattato da resoconto perché il turno aveva già preannunciato con `invia`, spariva (17/11-01/12:
         // 5 messaggi uniti su 69, turni 995494, 995495, 995749, 996281, 996283). Come nella chat privata, resta privato
