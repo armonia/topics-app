@@ -4,6 +4,9 @@
   "description": "Desktop workspace for coding agents: editor, diff viewer, terminal, browser and a task board, one topic at a time. Agents run inside Topics, not one process each: 200 sessions answering at once fit in 162 MB.",
   "author": "Armonia",
   "license": "MIT",
+  "engines": {
+    "node": ">=20.19 <21 || >=22.12"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/armonia/topics-app"

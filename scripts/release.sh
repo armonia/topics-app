@@ -79,7 +79,7 @@ remove_release() {
 }
 
 cmd_build() {
-  local sha d t0 bun out rel
+  local sha d t0 bun node out rel
   sha=$(resolve_sha "${1:?usage: release.sh build <rev>}") || die 2 "rev sconosciuta: $1"
   d="$RELEASES/$sha"
   if ready "$sha"; then say "${sha:0:10} gia' pronta"; echo "$sha"; return 0; fi
@@ -90,7 +90,9 @@ cmd_build() {
   fail() { say "BUILD ROTTA ${sha:0:10}: $* (current resta $(link_target current))"; remove_release "$sha"; exit 3; }
   git -C "$REPO" worktree add -q --detach "$d" "$sha" >/dev/null 2>&1 || fail "worktree non creata"
   bun=$("$d/scripts/pinned-bun.sh" 2>/dev/null || command -v bun)
-  export PATH="$(dirname "$bun"):$PATH"
+  # Node that Vite accepts (engines.node), ahead of whatever a login shell finds first.
+  node=$("$d/scripts/pinned-node.sh" 2>&1) || fail "$node"
+  export PATH="$(dirname "$node"):$(dirname "$bun"):$PATH"
   say "build ${sha:0:10} in $d"
 
   # Dependencies: Bun's global cache makes a frozen install a few seconds of clonefile.
