@@ -27,6 +27,7 @@ import {
   takeNativeViewMove,
   hideNativeViewsOnPageExit,
 } from './nativeBrowserViews';
+import { STOP_MEDIA_JS } from './paneMedia';
 
 describe('nativeBrowserViews: a move is a handoff with a safety timeout', () => {
   beforeEach(() => { jest.useFakeTimers(); });
@@ -67,7 +68,7 @@ describe('nativeBrowserViews: a move is a handoff with a safety timeout', () => 
     beginNativeViewMove('m4');
     deferCloseToMove('m4', () => { closed++; });
     await closeNativeView('m4', (cmd) => { sent.push(cmd); return Promise.resolve(); });
-    expect(sent).toEqual(['browser_close']);
+    expect(sent).toEqual(['browser_eval_js', 'browser_close']);
     expect(isNativeViewOpened('m4')).toBe(false);
     expect(takeNativeViewMove('m4')).toBe(false);
     jest.advanceTimersByTime(NATIVE_VIEW_MOVE_TIMEOUT_MS);
@@ -96,7 +97,7 @@ describe('nativeBrowserViews: a page another window is about to take', () => {
 
   test('a release close names its window, a real close does not', async () => {
     const args: Array<Record<string, unknown> | undefined> = [];
-    const invoke = (_cmd: string, a?: Record<string, unknown>) => { args.push(a); return Promise.resolve(); };
+    const invoke = (cmd: string, a?: Record<string, unknown>) => { if (cmd === 'browser_close') args.push(a); return Promise.resolve(); };
     await closeNativeView('w2', invoke, 'main');
     await closeNativeView('w3', invoke);
     expect(args).toEqual([{ id: 'w2', hostWindow: 'main' }, { id: 'w3' }]);
@@ -114,7 +115,7 @@ describe('nativeBrowserViews: a close wins over an open it overtakes', () => {
     await closeNativeView('o1', invoke);
     expect(settleNativeViewOpen(open, invoke)).toBe(false);
     expect(isNativeViewOpened('o1'), 'the record took back a view the close had taken out').toBe(false);
-    expect(sent, 'the view the late open produced was left alive').toEqual(['browser_close o1', 'browser_close o1']);
+    expect(sent, 'the view the late open produced was left alive').toEqual(['browser_eval_js o1', 'browser_close o1', 'browser_eval_js o1', 'browser_close o1']);
   });
 
   test('an open with no close in between is recorded, and nothing is closed', () => {
@@ -142,7 +143,7 @@ describe('nativeBrowserViews: a close wins over an open it overtakes', () => {
     dropNativeViewOpen(beginNativeViewOpen('o4'));
     sent = [];
     expect(settleNativeViewOpen(lost, invoke)).toBe(false);
-    expect(sent, 'a failed open shielded a view nobody owns').toEqual(['browser_close o4']);
+    expect(sent, 'a failed open shielded a view nobody owns').toEqual(['browser_eval_js o4', 'browser_close o4']);
   });
 
   test('B answers first: the lost open A closes nothing, B keeps the label', async () => {
@@ -225,5 +226,58 @@ describe('nativeBrowserViews: a reload hides the views it keeps', () => {
     expect(hook).toContain('installHideOnPageExit(() => browserViewRefs.keys(), tauriInvoke);');
     const views = readFileSync(join(import.meta.dir, 'nativeBrowserViews.ts'), 'utf8');
     expect(views).toContain("window.addEventListener('pagehide', () => hideNativeViewsOnPageExit(heldIds(), invoke));");
+  });
+});
+
+describe('nativeBrowserViews: a closed tab is silent', () => {
+  /** Every command sent, with the script when it is one. */
+  let sent: Array<{ cmd: string; id: unknown; js?: unknown; hostWindow?: unknown }> = [];
+  const invoke = (cmd: string, a?: Record<string, unknown>) => {
+    sent.push({ cmd, id: a?.id, ...(a?.js !== undefined ? { js: a.js } : {}), ...(a?.hostWindow !== undefined ? { hostWindow: a.hostWindow } : {}) });
+    return Promise.resolve();
+  };
+  beforeEach(() => { sent = []; });
+
+  test('a real close pauses the page BEFORE destroying it', async () => {
+    settleNativeViewOpen(beginNativeViewOpen('s1'), invoke);
+    await closeNativeView('s1', invoke);
+    expect(sent).toEqual([
+      { cmd: 'browser_eval_js', id: 's1', js: STOP_MEDIA_JS },
+      { cmd: 'browser_close', id: 's1' },
+    ]);
+  });
+
+  test('the release of a view this window holds pauses it too', async () => {
+    settleNativeViewOpen(beginNativeViewOpen('s2'), invoke);
+    await closeNativeView('s2', invoke, 'main');
+    expect(sent.map((c) => c.cmd)).toEqual(['browser_eval_js', 'browser_close']);
+  });
+
+  test('a view let go of to another window is NOT paused: that window may be playing it', async () => {
+    jest.useFakeTimers();
+    try {
+      settleNativeViewOpen(beginNativeViewOpen('s3'), invoke);
+      beginNativeViewMovesToAnotherWindow();
+      let parked: (() => void) | null = null;
+      deferCloseToMove('s3', () => { parked = () => void closeNativeView('s3', invoke, 'main'); });
+      jest.advanceTimersByTime(NATIVE_VIEW_MOVE_TIMEOUT_MS);
+      expect(parked).not.toBeNull();
+      sent = [];
+      (parked as unknown as () => void)();
+      expect(sent).toEqual([{ cmd: 'browser_close', id: 's3', hostWindow: 'main' }]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('a shell that throws on the pause still gets the close', async () => {
+    const cmds: string[] = [];
+    const throwing = (cmd: string) => {
+      cmds.push(cmd);
+      if (cmd === 'browser_eval_js') throw new Error('no shell');
+      return Promise.resolve();
+    };
+    await closeNativeView('s4', throwing);
+    expect(cmds).toEqual(['browser_eval_js', 'browser_close']);
   });
 });

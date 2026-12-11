@@ -6730,8 +6730,12 @@ per il clic. Nessun dato storico SHALL essere riscritto.
 
 Chiudere la finestra del browser di una topic SHALL fermare l'audio e i video delle sue
 pagine, anche se la vista nativa resta parcheggiata (nascosta) per conservare storia e
-moduli. Una pagina solo nascosta da un cambio di scheda o di topic SHALL continuare a
-suonare, come fa un browser con una scheda in secondo piano.
+moduli. Chiudere UNA scheda del browser (la X della scheda nella finestra della topic, o
+una pane browser del layout) SHALL fermare l'audio e i video di quella pagina PRIMA che
+la sua vista nativa venga distrutta: la distruzione arriva dopo una grazia, è asincrona e
+può fallire, e nel frattempo la pagina non deve più suonare. Una pagina solo nascosta da
+un cambio di scheda o di topic SHALL continuare a suonare, come fa un browser con una
+scheda in secondo piano.
 
 #### Scenario: un mp3 aperto da un agente, poi la X
 - **GIVEN** una finestra browser della topic che riproduce un `.mp3`
@@ -6749,6 +6753,15 @@ suonare, come fa un browser con una scheda in secondo piano.
 - **GIVEN** una scheda browser che riproduce audio
 - **WHEN** la persona passa a un'altra scheda o topic
 - **THEN** alla pagina non arriva nessuna pausa
+
+#### Scenario: la X di una scheda che suona la zittisce
+- **GIVEN** una finestra browser della topic con due schede, e nella prima un audio vero partito col play della persona
+- **WHEN** la persona passa alla seconda scheda
+- **THEN** la prima continua a suonare
+- **WHEN** la persona torna sulla prima e ne preme la X
+- **THEN** nessun media di nessuna pagina suona più, anche se la vista chiusa sopravvivesse alla chiusura
+- **AND** un media che parte dopo nella pagina chiusa viene messo in pausa appena parte
+- **AND** la seconda scheda resta aperta e intatta
 
 ### Requirement: CHAT-COMPACT-05 — La compattazione compra margine, non pochi giri
 
