@@ -1036,6 +1036,9 @@ pub fn progress_text(tools: &[String]) -> String {
     format!("⏳ Al lavoro…\n{}", last.join("\n"))
 }
 
+/// What a message taken into the turn in flight hears right away (`joined_note`).
+pub const JOINED_NOTE: &str = "📥 Letto: lo aggiungo al lavoro in corso e ti rispondo appena finisco.";
+
 /// Il «sono qui» per un messaggio del proprietario che arriva mentre il turno di prima lavora: dopo un minuto di lavoro
 /// (prima basta il 👀), e non più di uno ogni 10 minuti per chat. Non richiama il modello: costa una riga.
 pub fn wait_note(busy: Duration, since_last: Option<Duration>) -> Option<String> {
@@ -1636,6 +1639,9 @@ impl TurnQueue {
                     let n = me.db.lock().unwrap().execute("UPDATE turns SET status = 'unito', error = ?1 WHERE id = ?2 AND status = 'pending'", (format!("{STEER_PREFIX}{sid}"), r.id)).unwrap_or(0);
                     // già partito da solo (il turno di prima ha finito nel frattempo): Topics lo riconosce dalla chiave
                     note(&me.db, if n > 0 { "messaggio_nel_turno" } else { "messaggio_nel_turno_tardi" }, &format!("turno:{} {sid}", r.id));
+                    if n > 0 && r.meta.owner {
+                        me.joined_note(&r);
+                    }
                 }
                 // its answer exists only in Topics: behind the turn in the lane it waited for that turn's end, which a
                 // Topics restart can delay to the turn ceiling (11/12, two hours), and a merge with the queued messages
@@ -1654,6 +1660,19 @@ impl TurnQueue {
                 me.spawn_counted(async move { runner.run_with(r, true).await });
             }
         });
+    }
+
+    /// A message taken into the turn in flight is answered there, at the end of that turn, which can be half an hour
+    /// away: the sender hears now that it was read (card 07a3d848, 11/12: four messages in 26 minutes, no word back).
+    /// Skipped when the wait note for this very message already went out.
+    fn joined_note(&self, r: &TurnRow) {
+        // the wait note goes out on arrival, a steer answers within seconds: one this recent was this message's
+        let waited = self.busy.lock().unwrap().get(&r.key).and_then(|(_, last)| *last).is_some_and(|l| l.elapsed() < Duration::from_secs(10));
+        if waited {
+            return;
+        }
+        note(&self.db, "unito_detto", &format!("turno:{}", r.id));
+        self.outbox.enqueue(Message { channel: &r.channel, chat: &r.chat, thread: r.thread.as_deref(), text: JOINED_NOTE, origin: "attesa", media: None });
     }
 
     /// The lane waits for the answer to this row's steer, if one is out: joined, the row is «unito»; a turn of its own,
