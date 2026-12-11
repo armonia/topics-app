@@ -49,8 +49,10 @@ while [ $((SECONDS - t0)) -lt "$BOOT_S" ]; do
     # The desktop shell serves the window from the checkout's public/, not from the release:
     # it gets this release's bundle now that the server runs it, or every window stays on the
     # old bundle while the server announces the new one (release-mirror-public.sh).
-    if [ -n "${TOPICS_STATE_ROOT:-}" ]; then
-      /bin/bash "$(dirname "$0")/release-mirror-public.sh" "$RELEASES/$sha/public" "$TOPICS_STATE_ROOT/public" \
+    # The state root: passed by start-prod.sh, or the one every supervisor exports.
+    state="${TOPICS_STATE_ROOT:-${TOPICS_SUPERVISOR_STATE_DIR:-}}"
+    if [ -n "$state" ]; then
+      /bin/bash "$(dirname "$0")/release-mirror-public.sh" "$RELEASES/$sha/public" "$state/public" \
         && say "public/ del checkout dal bundle di ${sha:0:10}" \
         || say "ATTENZIONE: public/ del checkout non aggiornato da ${sha:0:10}: le finestre restano sul bundle di prima"
     fi
