@@ -4,6 +4,7 @@
 import { describe, test, expect } from "bun:test";
 import type { Pane } from "../../../types";
 import {
+  isArchivedChatBrowserPane,
   createPaneId,
   createDraftPaneId,
   createGroupId,
@@ -372,5 +373,16 @@ describe("getPaneConfig — safe lookup with chat fallback", () => {
 
   test("a configured type returns its own entry, not the fallback", () => {
     expect(getPaneConfig("terminal").label).toBe("Terminal");
+  });
+});
+
+describe("isArchivedChatBrowserPane", () => {
+  /** @covers TOPIC-PURGE-01 */
+  test("true only for the browser tab of a known archived chat", () => {
+    const topics = { a: { archived: true }, l: { archived: false } };
+    expect(isArchivedChatBrowserPane("browser:a", topics)).toBe(true);
+    expect(isArchivedChatBrowserPane("browser:l", topics)).toBe(false);
+    expect(isArchivedChatBrowserPane("browser:unknown", topics)).toBe(false);
+    expect(isArchivedChatBrowserPane("a", topics)).toBe(false);
   });
 });
