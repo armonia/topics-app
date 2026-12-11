@@ -20,7 +20,7 @@
  *    `onContextMenu`, `handleTopicContextMenu`) and whose body does;
  *  - an `addEventListener('contextmenu', ...)` in a file that does.
  *
- * @covers CTXMENU-01 @covers TABSHEET-01
+ * @covers CTXMENU-01 @covers TABSHEET-01 @covers CTXMENU-02
  */
 import { describe, expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -258,5 +258,197 @@ describe('right-click surfaces (CTXMENU-01)', () => {
       const code = byFile.get(file) ?? '';
       expect({ file, takes: takesTheRightClick(code), sheet: TAB_SHEET.test(code) }).toEqual({ file, takes: true, sheet: true });
     }
+  });
+});
+
+
+/*
+ * THE SECOND RAIL (CTXMENU-02): every OBJECT answers the right-click.
+ *
+ * 10/12, the owner: «the right button should always be handled well across
+ * the whole app». The rail above stops a hand-rolled menu; it says nothing
+ * about the ~40 surfaces where a right-click on a notification, a task card in
+ * a chat, a device or a job opened the system menu (Back, Reload, Inspect)
+ * over a thing that had its own verbs one click away.
+ *
+ * What is an object, read on the source, per ELEMENT (not per file: a file
+ * that already had one menu hid the rows next to it):
+ *  - an element with `role="treeitem"`, `role="tab"` or `role="option"`;
+ *  - a CLICKABLE CARD: a `div`/`li`/`article`/`tr`/`section` with an
+ *    `onClick` that says it is pressable (`role="button"` or `cursor-pointer`);
+ *  - the elements of OBJECT_FILES below, the objects a scout found that are
+ *    drawn as a plain `<button>` (a notification, a session, a task card), which
+ *    no shape can tell from the button that only does one thing.
+ * It has its menu when the element itself carries `onContextMenu=` or spreads
+ * the shared object menu (`{...xxxMenu.target}` / `{...menuTarget}`,
+ * `components/Shared/ObjectMenu`, `WithObjectMenu`). Anything else is either given a menu or
+ * named in NOT_AN_OBJECT with the reason a right-click on it has nothing to say.
+ */
+
+/** Line-preserving comment strip, so a violation names the real line. */
+function stripCommentsKeepLines(source: string): string {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
+    .replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1')
+    .replace(/\{\s*\}/g, (m) => m.replace(/[^\n]/g, ' '));
+}
+
+interface OpeningTag { name: string; text: string; line: number }
+
+/** The JSX opening tags of `code`, each up to its own `>` (braces balanced, `=>` skipped). */
+function openingTags(code: string): OpeningTag[] {
+  const out: OpeningTag[] = [];
+  for (const m of code.matchAll(/<([a-zA-Z][\w.]*)\b/g)) {
+    let depth = 0;
+    let i = m.index! + m[0].length;
+    for (; i < code.length; i++) {
+      const c = code[i];
+      if (c === '{') depth++;
+      else if (c === '}') depth--;
+      else if (c === '>' && depth === 0 && code[i - 1] !== '=') break;
+    }
+    out.push({ name: m[1], text: code.slice(m.index!, i + 1), line: code.slice(0, m.index!).split('\n').length });
+  }
+  return out;
+}
+
+type ObjectKind = 'treeitem' | 'tab' | 'option' | 'card' | 'object';
+
+function objectKind(tag: OpeningTag): ObjectKind | null {
+  const role = /\brole=["'](treeitem|tab|option)["']/.exec(tag.text)?.[1] as ObjectKind | undefined;
+  if (role) return role;
+  const pressable = /\bonClick=/.test(tag.text) && (/\brole=["']button["']/.test(tag.text) || /\bcursor-pointer\b/.test(tag.text));
+  // A control that only looks pressable (a seek bar, a scrollbar) is not a thing.
+  if (/\brole=["'](slider|scrollbar|separator)["']/.test(tag.text)) return null;
+  return /^(div|li|article|tr|section)$/.test(tag.name) && pressable ? 'card' : null;
+}
+
+const HAS_MENU = /\bonContextMenu=|\{\s*\.\.\.(?:\w*[Mm]enu\w*\.target|menuTarget)\s*\}/;
+
+/**
+ * Objects drawn as a plain button (or a row of buttons): the file must give
+ * at least one element a menu. The scout's list (card 7f4cb1af), by file.
+ */
+const OBJECT_FILES: Record<string, string> = {
+  'components/Sidebar/TopSessionsSection.tsx': 'a heavy session: open, write, copy its id',
+  'components/Sidebar/InboxPanel.tsx': 'a notification: open, mark read',
+  'components/Sidebar/BellRows.tsx': 'a bell row: open, mark read',
+  'components/Sidebar/BellHistory.tsx': 'a past notification: open, copy',
+  'components/Sidebar/TopicsMenuItems.tsx': 'a topic in the topics menu: open, copy link',
+  'components/Sidebar/DevicesLevel.tsx': 'a device: open, copy its name',
+  'components/Sidebar/MachineSecurityMark.tsx': 'a machine row (this computer, a node): its checks, its name',
+  'components/Sidebar/AgentsJobsLevel.tsx': 'an agent or a job: open, copy',
+  'components/Automations/AutomationsPane.tsx': 'an automation: open, run',
+  'components/Features/FeaturesPane.tsx': 'a feature: open, copy',
+  'components/Chat/TaskCardStrip.tsx': 'the task of a chat: open task, copy link',
+  'components/Chat/SubAgentResultCard.tsx': 'a sub-agent result: open, copy',
+  'components/Settings/OrgProjectsSection.tsx': 'a project of the organization',
+  'components/Context/ContextSourceRow.tsx': 'a context source',
+};
+
+/**
+ * Elements that LOOK like objects to the shapes above and are not, keyed by
+ * `file#kind`. Each says why a right-click on it has nothing to add.
+ */
+const NOT_AN_OBJECT: Record<string, string> = {
+  // Choices inside a picker that is open: the picker IS the menu, and a choice has one verb, «pick».
+  'components/Shared/Select.tsx#option': 'a choice in an open select',
+  'components/Shared/CommandPalette.tsx#option': 'a result in the command palette: the palette is itself a list of verbs',
+  'components/Board/ProjectPicker.tsx#option': 'a choice in the project picker',
+  'components/Board/TaskMetadata.tsx#option': 'a choice in a metadata picker (owner, model, priority)',
+  'components/Board/TaskHeader.tsx#option': 'a choice in a header picker',
+  'components/Board/FloatingTaskComposer.tsx#option': 'a choice in the composer\'s picker',
+  'components/Board/FilterTokenField.tsx#option': 'a suggestion while typing a filter',
+  'components/Chat/ChatInput.tsx#option': 'a suggestion while typing a message',
+  'components/Chat/FileMentionMenu.tsx#option': 'a file suggestion while typing @',
+  'components/Chat/ResumePicker.tsx#option': 'a choice in the resume picker',
+  // View switches: a tab of a segmented control is a filter on the pane, not a thing.
+  'components/Agents/AgentDetail.tsx#tab': 'the view switch of the agent detail',
+  'components/Automations/AutomationsPane.tsx#tab': 'the view switch of the automations pane',
+  'components/Features/FeaturesPane.tsx#tab': 'the view switch of the features pane',
+  'components/Sidebar/AgentsJobsLevel.tsx#tab': 'the view switch of agents and jobs',
+  'components/Sidebar/InboxPanel.tsx#tab': 'the view switch of the inbox',
+  // TABPOS-05 (feat/closed-row-archive-shift) moves these rows onto DoorRow,
+  // which carries the column's shared menu; drop the three entries when it lands.
+  'components/Sidebar/AgentsRow.tsx#treeitem': 'given its menu by DoorRow in TABPOS-05',
+  'components/Sidebar/AutomationsRow.tsx#treeitem': 'given its menu by DoorRow in TABPOS-05',
+  'components/Sidebar/SystemRow.tsx#treeitem': 'given its menu by DoorRow in TABPOS-05',
+};
+
+/** Listed entries that TABPOS-05 removes from main on its own: not checked for staleness. */
+const LANDS_ELSEWHERE = new Set([
+  'components/Sidebar/AgentsRow.tsx#treeitem',
+  'components/Sidebar/AutomationsRow.tsx#treeitem',
+  'components/Sidebar/SystemRow.tsx#treeitem',
+]);
+
+interface ObjectViolation { at: string; kind: ObjectKind }
+
+/** The rule on a set of sources. Pure, so the planted case proves it bites. */
+function objectsWithoutMenu(
+  files: Array<{ file: string; text: string }>,
+  objectFiles: Record<string, string> = OBJECT_FILES,
+  notAnObject: Record<string, string> = NOT_AN_OBJECT,
+): ObjectViolation[] {
+  const out: ObjectViolation[] = [];
+  for (const { file, text } of files) {
+    if (!file.endsWith('.tsx')) continue;
+    const tags = openingTags(stripCommentsKeepLines(text));
+    for (const tag of tags) {
+      const kind = objectKind(tag);
+      if (!kind || HAS_MENU.test(tag.text) || `${file}#${kind}` in notAnObject) continue;
+      out.push({ at: `${file}:${tag.line}`, kind });
+    }
+    if (file in objectFiles && !tags.some((t) => HAS_MENU.test(t.text))) out.push({ at: file, kind: 'object' });
+  }
+  return out;
+}
+
+describe('every object answers the right-click (CTXMENU-02)', () => {
+  test('no object of the app is left with the system menu', () => {
+    expect(objectsWithoutMenu(clientSources())).toEqual([]);
+  });
+
+  test('every exemption and every listed object file still means something', () => {
+    const byFile = new Map(clientSources().map((s) => [s.file, stripCommentsKeepLines(s.text)]));
+    for (const key of Object.keys(NOT_AN_OBJECT)) {
+      if (LANDS_ELSEWHERE.has(key) && !byFile.has(key.split('#')[0])) continue;
+      const [file, kind] = key.split('#');
+      const kinds = openingTags(byFile.get(file) ?? '').map(objectKind);
+      // An exemption nobody needs is a hole for the next object.
+      expect({ key, matches: kinds.includes(kind as ObjectKind) }).toEqual({ key, matches: true });
+    }
+    for (const file of Object.keys(OBJECT_FILES)) {
+      expect({ file, exists: byFile.has(file) }).toEqual({ file, exists: true });
+    }
+  });
+
+  test('the rule bites: a row, a tab, a card and a listed button without a menu are named', () => {
+    const planted = [
+      { file: 'components/Planted/Row.tsx', text: `export const R = () => <div role="treeitem" onClick={open}>x</div>;` },
+      { file: 'components/Planted/Tab.tsx', text: `export const T = () => <button role="tab" onClick={go}>x</button>;` },
+      { file: 'components/Planted/Card.tsx', text: `export const C = () => (\n  <div role="button" onClick={(e) => { e.stopPropagation(); open(); }} className="rounded">x</div>);` },
+      { file: 'components/Planted/Li.tsx', text: `export const L = () => <li onClick={() => open(i)} className="cursor-pointer">x</li>;` },
+      { file: 'components/Planted/Listed.tsx', text: `export const B = () => <button onClick={open}>a session</button>;` },
+      // A comment naming the menu does not give one.
+      { file: 'components/Planted/Commented.tsx', text: `// {...rowMenu.target}\nexport const R = () => <div role="option" onClick={pick}>x</div>;` },
+      // These are fine: their own handler, the shared object menu, the render-prop form, an exemption.
+      { file: 'components/Planted/Own.tsx', text: `export const R = () => <div role="treeitem" onContextMenu={openMenu} onClick={open}>x</div>;` },
+      { file: 'components/Planted/Shared.tsx', text: `export const R = () => <div role="button" {...cardMenu.target} onClick={open}>x{cardMenu.menu}</div>;` },
+      { file: 'components/Planted/Prop.tsx', text: `export const R = () => <WithObjectMenu items={i} label="x">{(menuTarget) => <li {...menuTarget} role="option" onClick={pick}>x</li>}</WithObjectMenu>;` },
+      { file: 'components/Planted/Picker.tsx', text: `export const P = () => <button role="option" onClick={pick}>x</button>;` },
+      // A seek bar looks pressable and is a control, not a thing.
+      { file: 'components/Planted/Seek.tsx', text: `export const S = () => <div role="slider" onClick={seek} className="cursor-pointer" />;` },
+      // A plain button is not an object unless its file is listed.
+      { file: 'components/Planted/Plain.tsx', text: `export const B = () => <button onClick={save}>Save</button>;` },
+    ];
+    expect(objectsWithoutMenu(planted, { 'components/Planted/Listed.tsx': 'a session' }, { 'components/Planted/Picker.tsx#option': 'a choice' })).toEqual([
+      { at: 'components/Planted/Row.tsx:1', kind: 'treeitem' },
+      { at: 'components/Planted/Tab.tsx:1', kind: 'tab' },
+      { at: 'components/Planted/Card.tsx:2', kind: 'card' },
+      { at: 'components/Planted/Li.tsx:1', kind: 'card' },
+      { at: 'components/Planted/Listed.tsx', kind: 'object' },
+      { at: 'components/Planted/Commented.tsx:2', kind: 'option' },
+    ]);
   });
 });

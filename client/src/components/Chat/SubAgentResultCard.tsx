@@ -9,7 +9,8 @@
  * it is drawn as cards, never as the person's bubble.
  */
 import type { ComponentType } from 'react';
-import { Ban, Bot, CircleCheck, CircleStop, CircleX, MailX, SquareTerminal, Unplug } from 'lucide-react';
+import { Ban, Bot, CircleCheck, CircleStop, CircleX, Copy, Hash, MailX, SquareTerminal, Unplug } from 'lucide-react';
+import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { StatusIcon } from '../Board/atoms';
 import { useT } from '../../hooks/useT';
 import { STATUS_ICON as TONE_ICON, STATUS_INK } from '../../lib/statusVisual';
@@ -49,8 +50,23 @@ export function SubAgentResultView({ card }: { card: SubagentResultCard }) {
   const { icon: Icon, tone } = STATUS_ICON[card.status] ?? STATUS_ICON.failed;
   const reason = reasonText(tr, card.reason);
   const text = card.text.trim();
+  const terminals = useTerminalSessions();
+  const live = terminals.some((s) => s.id === card.agentId);
+  const copy = useCopyWithToast();
+  // «Open» only while the child's terminal exists (the same gate as the
+  // spawn card's button); the words it reported are what one wants to copy.
+  const resultMenu = useObjectMenu({
+    label: card.name,
+    testId: 'subagent-result-card-menu',
+    items: [
+      live && { id: 'open', label: tr('objectMenu.openSession'), icon: SquareTerminal, run: () => openPane(card.agentId, card.name) },
+      !!text && { id: 'copy-text', label: tr('objectMenu.copyText'), icon: Copy, run: () => copy(text) },
+      { id: 'copy-id', label: tr('objectMenu.copyId'), icon: Hash, run: () => copy(card.agentId), separated: live || !!text },
+    ],
+  });
   return (
     <div
+      {...resultMenu.target}
       data-testid="subagent-result-card"
       data-agent-id={card.agentId}
       data-status={card.status}
@@ -75,6 +91,7 @@ export function SubAgentResultView({ card }: { card: SubagentResultCard }) {
           </div>
         )}
       {card.branch && <div className="font-mono text-app-text-muted">{card.branch}</div>}
+      {resultMenu.menu}
     </div>
   );
 }
@@ -132,8 +149,19 @@ export function SpawnAgentCard({ detail, sessionKey, isRunning, isError, error }
   const name = detail.name ?? result?.name ?? detail.description ?? tr('chat.subagent.title');
   const rowSummary = buildToolDisplayLabel(detail).summary;
   const openLabel = tr('chat.subagent.open');
+  const copy = useCopyWithToast();
+  // The child itself: open its terminal (the icon button's verb) and copy its
+  // id. A right-click on the nested result card opens that card's own menu.
+  const agentMenu = useObjectMenu({
+    label: name,
+    testId: 'spawn-agent-card-menu',
+    items: [
+      live && { id: 'open', label: openLabel, icon: SquareTerminal, run: () => openPane(live.id, name) },
+      !!detail.agentId && { id: 'copy-id', label: tr('objectMenu.copyId'), icon: Hash, run: () => copy(detail.agentId!) },
+    ],
+  });
   return (
-    <div className="space-y-1.5" data-testid="spawn-agent-card" data-state={state} data-agent-id={detail.agentId}>
+    <div {...agentMenu.target} className="space-y-1.5" data-testid="spawn-agent-card" data-state={state} data-agent-id={detail.agentId}>
       <div className="flex min-w-0 items-center gap-1.5 text-mini">
         <Icon size={12} className={`flex-shrink-0 ${className}`} />
         {/* The row above already says who it is: the name comes again only when
@@ -161,6 +189,7 @@ export function SpawnAgentCard({ detail, sessionKey, isRunning, isError, error }
         <pre data-testid="spawn-agent-refusal" className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded bg-red-500/5 px-2 py-1.5 text-mini text-red-500">{refusal}</pre>
       )}
       {result && <SubAgentResultView card={result} />}
+      {agentMenu.menu}
     </div>
   );
 }
