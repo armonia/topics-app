@@ -875,6 +875,7 @@ describe("scheda di consegna (anteprima disegnata dal server)", () => {
     s.addComment({ taskId: t.id, author: "claude", content: "fatto" });
     s.update({ taskId: t.id, actor: "agent", by: "claude", patch: { status: "review", summary: "riassunto della consegna" } });
     s.recordDelivery({ taskId: t.id, branch: "topics/closed", commit: "abc123", stat: null });
+    db.prepare("UPDATE tasks SET landing_state = 'landed' WHERE id = ?").run(t.id);
     s.update({ taskId: t.id, actor: "human", by: "u", patch: { status: "done" } });
     const before = scritte.length;
 
