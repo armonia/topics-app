@@ -89,15 +89,17 @@ test.describe("Object menus (CTXMENU-02)", () => {
     const row = page.getByTestId("sidebar-utility-dashboard");
     await expect(row).toBeVisible();
 
-    const menu = await openObjectMenu(page, row, "sidebar-utility-menu");
-    // Esc closes it and nothing else happens to the row.
+    // The column's own row menu (TABPOS-05): an open tab offers Close first.
+    const menu = page.getByRole("menu");
+    await row.click({ button: "right" });
+    await expect(menu).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
     await expect(page.getByTestId("dashboard-pane")).toBeVisible();
 
-    await openObjectMenu(page, row, "sidebar-utility-menu");
-    await page.getByTestId("sidebar-utility-menu-close").click();
-    await expect(page.getByTestId("sidebar-utility-menu")).toHaveCount(0);
+    await row.click({ button: "right" });
+    await menu.getByRole("menuitem").first().click();
+    await expect(menu).toHaveCount(0);
     await expect(page.getByTestId("dashboard-pane")).toHaveCount(0);
   });
 

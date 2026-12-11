@@ -9,9 +9,7 @@ import { useExitGhost } from '../../lib/exitGhost';
 import { useModalDialog } from '../../hooks/useModalDialog';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
 import { STATUS_DOT, STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
-import { ChevronRight, ArrowUpRight, Archive, ArchiveRestore, TerminalSquare, Globe, FolderOpen, MoreHorizontal, Plus, X, CheckCheck, Pin, PinOff, LayoutGrid, Activity, BookOpen, Cpu, BarChart3, Workflow, Kanban, UserRound, BellOff, BellRing, type LucideIcon, Share2, Gauge, KanbanSquare, Copy, ExternalLink } from 'lucide-react';
-import { useCopyWithToast } from '@/components/Shared/ObjectMenu';
-import { WithObjectMenu } from '@/components/Shared/WithObjectMenu';
+import { ChevronRight, ArrowUpRight, Archive, ArchiveRestore, TerminalSquare, Globe, FolderOpen, MoreHorizontal, Plus, X, CheckCheck, Pin, PinOff, LayoutGrid, Activity, BookOpen, Cpu, BarChart3, Workflow, Kanban, UserRound, BellOff, BellRing, type LucideIcon, Share2, Gauge, KanbanSquare } from 'lucide-react';
 import {
   usePendingActionStatus,
   useTerminalPendingStatus,
@@ -556,7 +554,6 @@ export function TopicTree({
 }: TopicTreeProps) {
   const tr = useT();
   const toast = useToast();
-  const copyObjectText = useCopyWithToast();
   const hubPresent = useHubEverRead();
   // Claude "yolo" toggle state lives inside <PaneAddMenu> now (via
   // useClaudeSkipPermissions in PaneAddMenuItems). No longer threaded
@@ -1010,21 +1007,12 @@ export function TopicTree({
       if (reopenClosed(item)) return;
       window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: utilType } }));
     };
-    const closeTab = isOpen && onCloseTab ? () => onCloseTab(item.id) : undefined;
-    const forgetClosed = !isOpen && item.closed && onForgetClosedTab ? () => onForgetClosedTab(item.id, item.name) : undefined;
     return (
-      // The right-click repeats the row's own verbs: open, and the circle's close/archive.
-      <WithObjectMenu key={item.id} label={item.name} testId="sidebar-utility-menu" items={[
-        { id: 'open', label: tr('objectMenu.open'), icon: ExternalLink, run: open },
-        closeTab && { id: 'close', label: tr('objectMenu.close'), icon: X, run: closeTab },
-        forgetClosed && { id: 'archive', label: tr('sidebar.archiveRow'), icon: Archive, run: forgetClosed },
-        { id: 'copy-name', label: tr('objectMenu.copyName'), icon: Copy, run: () => copyObjectText(item.name), separated: true },
-      ]}>{(menuTarget) => (
       // A card with the name as its button and the circle beside it, like every
       // other row: a single <button> could not hold a command of its own, and
       // a closed page needs one to be archived.
       <div
-        {...menuTarget}
+        key={item.id}
         role="treeitem"
         aria-selected={isFocused}
         data-testid={`sidebar-utility-${utilType}`}
@@ -1072,12 +1060,11 @@ export function TopicTree({
             className={`${ROW_ACTIONS} ${ROW_ACTION_BOX}`}
             paneId={item.id}
             name={item.name}
-            onCloseTab={closeTab}
+            onCloseTab={isOpen && onCloseTab ? () => onCloseTab(item.id) : undefined}
             onForgetClosed={!isOpen && onForgetClosedTab ? () => onForgetClosedTab(item.id, item.name) : undefined}
           />
         )}
       </div>
-      )}</WithObjectMenu>
     );
   };
 
