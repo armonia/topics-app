@@ -18,8 +18,8 @@ const spawned: ChildProcess[] = [];
 // A duration no other process on the machine uses, so a pattern matches only ours.
 const MARK = String(3_000_000 + Math.floor(Math.random() * 900_000));
 
-function fakeProcess(cwd: string): number {
-  const c = spawn("sleep", [MARK], { cwd, stdio: "ignore" });
+function fakeProcess(cwd: string, mark = MARK): number {
+  const c = spawn("sleep", [mark], { cwd, stdio: "ignore" });
   spawned.push(c);
   return c.pid!;
 }
@@ -67,5 +67,30 @@ describe("signal guard of the native bash", () => {
     expect(r.isError).toBeFalsy();
     await Bun.sleep(200);
     expect(alive(pid)).toBe(false);
+  });
+
+  test("command kill, builtin kill and unset -f kill cannot skip the guard", async () => {
+    const pid = fakeProcess(elsewhere);
+    for (const cmd of [`command kill ${pid}`, `builtin kill ${pid}`, `unset -f kill; kill ${pid}`, `bash -c 'builtin kill ${pid}'`]) {
+      expect((await bash(cmd)).isError).toBe(true);
+    }
+    await Bun.sleep(100);
+    expect(alive(pid)).toBe(true);
+  });
+
+  test("pkill -f on five of the agent's processes in the workspace passes", async () => {
+    // Its own mark: the foreign sleeps of the tests above must not match.
+    const own = String(Number(MARK) + 1);
+    const pids = Array.from({ length: 5 }, () => fakeProcess(workspace, own));
+    const r = await bash(`pkill -f "sleep ${own}"`);
+    expect(r.isError).toBeFalsy();
+    await Bun.sleep(200);
+    expect(pids.some(alive)).toBe(false);
+  });
+
+  test("a job spec still works", async () => {
+    const r = await bash(`sleep 300 & kill %1; wait; echo done`);
+    expect(r.isError).toBeFalsy();
+    expect(r.content).toContain("done");
   });
 });
