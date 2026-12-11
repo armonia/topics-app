@@ -295,7 +295,7 @@
   "min_clone_lines": 20,
   "duplicated_lines": 290,
   "clone_groups": 11,
-  "max_over_files": 157,
+  "max_over_files": 158,
   "files": {
     "client/src/App.tsx": 1140,
 
@@ -633,6 +633,8 @@
 
     "server/routes/topics.ts": 1380,
 
+    "server/services/app-settings.ts": 805,
+
     "server/services/ci-evidence.test.ts": 821,
 
     "server/services/ci-evidence.ts": 1215,
@@ -779,6 +781,10 @@
   },
 
   "exceptions": {
+    "server/services/app-settings.ts": {
+      "why": "805 lines: one more setting (finishedSessionPhrases, card 5a64817b) on a file already at the 800 limit; the column map moves out when it is next split.",
+      "expires": "2026-12-31"
+    },
     "server/routes/tasks-guards.ts": {
       "why": "813 lines: the land/approve gate rereads the PR checks now (card 8a2fe7e4); the reread block moves out when this file is next split.",
       "expires": "2026-12-31"
