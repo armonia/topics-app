@@ -59,6 +59,16 @@ export function isAutomaticWake(body: Record<string, unknown>): boolean {
 }
 
 /**
+ * True when the body is a nudge the machine sends after a turn ended (the goal
+ * loop, a `turn-end` hook). A nudge continues the turn before it, so it is
+ * unattended exactly when that turn was (`answersWakeRow`, SUBAGENT-33).
+ */
+export function isNudge(body: Record<string, unknown>): boolean {
+  const positive = (v: unknown) => typeof v === "number" && v > 0;
+  return positive(body.goalNudge) || positive(body.hookNudge);
+}
+
+/**
  * A person's words steered into a turn a wake opened: someone is there now, so
  * the turn's questions go back on screen. An agent's words leave it unattended
  * (SUBAGENT-33). `into` names the turn the words joined; without it, every
