@@ -897,9 +897,14 @@ pub fn is_vanished(why: &str) -> bool {
 /// When the turn in flight of each Topics chat was last aborted with `stop`, by chat id.
 static ABORTED: std::sync::LazyLock<std::sync::Mutex<HashMap<String, Instant>>> = std::sync::LazyLock::new(Default::default);
 
-/// The chat was aborted after `since`: an answer gone now was dropped by that abort, not by a restart.
+/// How long after a `stop` an answer gone from Topics counts as dropped by it: Topics drops an empty answer at once,
+/// and the run sees the 404 within 3-6 s. Later, a 404 is a recycle (the stall judge) with a new answer to wait for.
+const ABORT_DROP_WINDOW: Duration = Duration::from_secs(15);
+
+/// The chat was aborted after `since`, moments ago: an answer gone now was dropped by that abort, not by a restart.
+/// 11/12, review: held for the whole run, it closed as stopped a lane turn Topics recycled minutes after the stop.
 fn aborted_since(topic: &str, since: Instant) -> bool {
-    ABORTED.lock().unwrap().get(topic).is_some_and(|at| *at >= since)
+    ABORTED.lock().unwrap().get(topic).is_some_and(|at| *at >= since && at.elapsed() < ABORT_DROP_WINDOW)
 }
 
 /// Le chat di Topics con una risposta in volo adesso (`/api/topics/streaming`), per id. None se Topics non risponde.
