@@ -1061,8 +1061,10 @@ impl Drop for Begun<'_> {
 }
 
 /// Topics closed the run as stopped (an abort): what a «stop» marked on a chat with a turn of its own about must see.
+/// Also an answer Topics dropped because the abort came before it wrote anything (`engine::is_vanished`): 11/12, review,
+/// «aspetta» a few seconds into a turn of its own, read as a passing failure and run again.
 fn closed_stopped(res: &Result<(i32, String), &str>) -> bool {
-    matches!(res, Ok((code, out)) if *code != 0 && crate::engine::is_stopped(out))
+    matches!(res, Ok((code, out)) if *code != 0 && (crate::engine::is_stopped(out) || crate::engine::is_vanished(out)))
 }
 
 /// A row running on Topics as a turn of its own (`Steered::OwnTurn`).
@@ -1678,6 +1680,21 @@ impl TurnQueue {
     /// Another turn is in flight on Topics for this chat besides the one settling (`own`: a turn of its own).
     fn steered_elsewhere(&self, key: &str, own: bool) -> bool {
         self.own_turn_on(key) || (own && self.running.lock().unwrap().contains(key))
+    }
+
+    /// Relays a question waiting for a click to the chat, once: false if it is already there. A lane turn waiting behind
+    /// a turn of its own (409 `stream_in_flight`) follows that turn's answer too, and both relayed the same question
+    /// (11/12, review: «Mando la mail a Mario?» twice). Only the turn that relayed it drops it (`drop_confirm`).
+    fn relay_confirm(&self, r: &TurnRow, thread: Option<&str>, w: &crate::engine::Waiting) -> bool {
+        {
+            let mut confirms = self.confirms.lock().unwrap();
+            if confirms.get(&r.key).is_some_and(|x| x.tool_call_id == w.tool_call_id) {
+                return false;
+            }
+            confirms.insert(r.key.clone(), w.clone());
+        }
+        self.outbox.enqueue(Message { channel: &r.channel, chat: &r.chat, thread, text: &confirm_text(w), origin: &format!("conferma:{}", r.id), media: None });
+        true
     }
 
     /// Drops the question waiting for a click only if it is this run's: a turn of its own and the lane turn of the same
@@ -2403,9 +2420,9 @@ impl TurnQueue {
                 let Ok(Some(l)) = tokio::task::spawn_blocking(move || crate::engine::live(&home, &key, row)).await else { continue };
                 if own {
                     if let Some(w) = l.waiting.as_ref().filter(|w| asked.as_deref() != Some(w.tool_call_id.as_str())) {
-                        self.wait_confirm(&r.key, w.clone());
-                        self.outbox.enqueue(Message { channel: &r.channel, chat: &r.chat, thread: thread.as_deref(), text: &confirm_text(w), origin: &format!("conferma:{}", r.id), media: None });
-                        asked = Some(w.tool_call_id.clone());
+                        if self.relay_confirm(&r, thread.as_deref(), w) {
+                            asked = Some(w.tool_call_id.clone());
+                        }
                     } else if l.waiting.is_none() {
                         if let Some(id) = asked.take() {
                             self.drop_confirm(&r.key, &id);
@@ -2417,9 +2434,9 @@ impl TurnQueue {
                 match &l.waiting {
                     // la conferma compariva solo in Topics: dal telefono il turno restava fermo (03/11, 20 minuti)
                     Some(w) if asked.as_deref() != Some(w.tool_call_id.as_str()) => {
-                        self.wait_confirm(&r.key, w.clone());
-                        self.outbox.enqueue(Message { channel: &r.channel, chat: &r.chat, thread: thread.as_deref(), text: &confirm_text(w), origin: &format!("conferma:{}", r.id), media: None });
-                        asked = Some(w.tool_call_id.clone());
+                        if self.relay_confirm(&r, thread.as_deref(), w) {
+                            asked = Some(w.tool_call_id.clone());
+                        }
                     }
                     None => {
                         if let Some(id) = asked.take() {

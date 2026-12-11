@@ -885,6 +885,23 @@ pub fn is_stopped(why: &str) -> bool {
     why.contains("turno chiuso come stopped")
 }
 
+/// How `wait_done` says the answer is gone with nothing in its place; `is_vanished` recognises it.
+const VANISHED: &str = "la risposta del turno è sparita";
+
+/// The answer of the turn is gone from Topics and nothing replaced it: after a restart, or dropped because an abort
+/// came before it wrote anything (topics-abort.ts `discardIfEmptyTurn`).
+pub fn is_vanished(why: &str) -> bool {
+    why.contains(VANISHED)
+}
+
+/// When the turn in flight of each Topics chat was last aborted with `stop`, by chat id.
+static ABORTED: std::sync::LazyLock<std::sync::Mutex<HashMap<String, Instant>>> = std::sync::LazyLock::new(Default::default);
+
+/// The chat was aborted after `since`: an answer gone now was dropped by that abort, not by a restart.
+fn aborted_since(topic: &str, since: Instant) -> bool {
+    ABORTED.lock().unwrap().get(topic).is_some_and(|at| *at >= since)
+}
+
 /// Le chat di Topics con una risposta in volo adesso (`/api/topics/streaming`), per id. None se Topics non risponde.
 pub fn streaming_topics(home: &Path) -> Option<std::collections::HashSet<String>> {
     let (code, v) = call(&http(5), "GET", &format!("{}/api/topics/streaming", topics_base(home)), None).ok()?;
@@ -1787,7 +1804,11 @@ pub fn stop(home: &Path, key: &str) -> bool {
     let Some(cfg) = std::fs::read_to_string(home.join("engine.json")).ok().and_then(|s| serde_json::from_str::<EngineCfg>(&s).ok()) else { return false };
     let state: HashMap<String, Chat> = read_json(&home.join("topics.json"));
     let Some(c) = state.get(key) else { return false };
-    matches!(call(&http(10), "POST", &format!("{}/api/chat/abort", cfg.topics), Some(&json!({"sessionKey": c.session_key}))), Ok((code, _)) if code < 300)
+    let stopped = matches!(call(&http(10), "POST", &format!("{}/api/chat/abort", cfg.topics), Some(&json!({"sessionKey": c.session_key}))), Ok((code, _)) if code < 300);
+    if stopped {
+        ABORTED.lock().unwrap().insert(c.id.clone(), Instant::now());
+    }
+    stopped
 }
 
 /// Risponde alla domanda in attesa come il clic in Topics.
@@ -1957,9 +1978,11 @@ fn wait_done(cfg: &EngineCfg, c: &Chat, msg: &str, start: Instant) -> Result<Str
                 live_end(&c.id);
                 return finish_msg(&m);
             }
-            if gone_since.get_or_insert_with(Instant::now).elapsed() >= restart_grace() {
+            // dropped by a stop of this turn (empty when aborted): no restart brings it back, waiting the grace kept a
+            // stopped turn open for ten minutes
+            if aborted_since(&c.id, start) || gone_since.get_or_insert_with(Instant::now).elapsed() >= restart_grace() {
                 live_end(&c.id);
-                return Err(format!("Topics: la risposta del turno è sparita (messaggio {msg}) e nessun'altra l'ha sostituita"));
+                return Err(format!("Topics: {VANISHED} (messaggio {msg}) e nessun'altra l'ha sostituita"));
             }
         } else {
             gone_since = None;
