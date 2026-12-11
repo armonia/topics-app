@@ -216,7 +216,8 @@ describe("pushFiles and previousPushIsGreen", () => {
 
   it("is green only for a completed push run of main that concluded success", async () => {
     const run = (over: Record<string, unknown>) => ({ event: "push", head_branch: "main", conclusion: "success", ...over });
-    const asks = (runs: unknown[], ok = true) => previousPushIsGreen("o/r", "abc", "t", fakeApi([{ match: "head_sha=abc", ok, body: { workflow_runs: runs } }]).fetcher);
+    const asks = (runs: unknown[], ok = true, statuses: unknown[] = []) =>
+      previousPushIsGreen("o/r", "abc", "t", fakeApi([{ match: "head_sha=abc", ok, body: { workflow_runs: runs } }, { match: "/commits/abc/statuses", body: statuses }]).fetcher);
     expect(await asks([run({})])).toBe(true);
     expect(await asks([run({ conclusion: "failure" }), run({})])).toBe(true);
     expect(await asks([run({ conclusion: "failure" })])).toBe(false);
@@ -227,6 +228,9 @@ describe("pushFiles and previousPushIsGreen", () => {
     expect(await asks([run({ head_branch: "topics/x" })])).toBe(false);
     expect(await asks([])).toBe(false);
     expect(await asks([run({})], false)).toBe(false);
+    // a superseded run is green but judged nothing (scripts/ci-supersede.ts)
+    expect(await asks([run({})], true, [{ context: "ci/superseded", state: "success" }])).toBe(false);
+    expect(await asks([run({})], true, [{ context: "other", state: "success" }])).toBe(true);
   });
 });
 
@@ -244,6 +248,7 @@ describe("judgeEvent: the answer for a real event, and every way it can fail", (
     const payload = { before: "bbb", after: "aaa" };
     const green = fakeApi([
       { match: "head_sha=bbb", body: { workflow_runs: [{ event: "push", head_branch: "main", conclusion: "success" }] } },
+      { match: "/commits/bbb/statuses", body: [] },
       { match: "/compare/bbb...aaa", body: { status: "ahead", files: [{ filename: "docs/a.md" }] } },
     ]);
     expect((await judgeEvent({ ...base, event: "push", payload }, green.fetcher)).run.e2e).toBe(false);
@@ -392,6 +397,7 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     const step = /^steps\.(\w+)\.outputs\.(\w+)$/.exec(path);
     if (step) return ctx.steps?.[step[1]!]?.[step[2]!] ?? "";
     if (path === "github.event_name") return ctx.event;
+    if (path === "github.ref") return ctx.event === "push" ? "refs/heads/main" : "refs/pull/1/merge";
     // The Hetzner server of the e2e shards (hcloud jobs): a same-repo event, no server.
     if (path === "github.repository" || path === "github.event.pull_request.head.repo.full_name") return "armonia/topics-app";
     if (path === "needs.hcloud.result") return ctx.answer.e2e === "false" ? "skipped" : "success";
@@ -537,8 +543,8 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
   });
 
   /** The answer the `changes` job hands on, computed from its own output expressions. */
-  const changesOutputs = (scope: Answer, proven: string): Answer => {
-    const ctx: Ctx = { answer: scope, event: "push", steps: { scope: { ...scope }, proof: { proven } } };
+  const changesOutputs = (scope: Answer, proven: string, superseded = ""): Answer => {
+    const ctx: Ctx = { answer: scope, event: "push", steps: { scope: { ...scope }, proof: { proven }, supersede: { superseded } } };
     return Object.fromEntries(Object.entries(jobs.changes!.outputs!).map(([k, v]) => [k, String(evaluate(v, ctx))])) as Answer;
   };
 
@@ -547,8 +553,11 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     expect(scope.e2e).toBe("true");
     const judged = changesOutputs(scope, "true");
     expect([judged.e2e, judged.tauri, judged.process_groups, judged.proven]).toEqual(["false", "false", "false", "true"]);
+    // a superseded push (scripts/ci-supersede.ts) skips exactly what a judged tree skips
+    const superseded = changesOutputs(scope, "", "true");
+    expect([superseded.e2e, superseded.tauri, superseded.process_groups, superseded.proven]).toEqual(["false", "false", "false", "true"]);
     for (const proven of ["", "false"]) {
-      const open = changesOutputs(scope, proven);
+      const open = changesOutputs(scope, proven, "false");
       expect([open.e2e, open.tauri, open.process_groups]).toEqual([scope.e2e, scope.tauri, scope.process_groups]);
     }
   });
@@ -583,7 +592,7 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
   it("a push to main whose tree a pull request run already judged: no suite, no heavy step", () => {
     const judged = changesOutputs(answerOf(["server/index.ts"]), "true");
     const run = plan(judged, "push");
-    expect(Object.keys(run).sort()).toEqual(["changes", "e2e", "growth", "light-placement", "prepare-e2e", "quarantine-cap", "quarantine-update"]);
+    expect(Object.keys(run).sort()).toEqual(["changes", "e2e", "growth", "inherit-verdict", "light-placement", "prepare-e2e", "quarantine-cap", "quarantine-update"]);
     expect(run.e2e).toEqual([{ leg: "0", steps: [EXEMPT] }]);
   });
 
