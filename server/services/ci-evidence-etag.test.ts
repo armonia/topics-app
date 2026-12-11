@@ -90,18 +90,34 @@ describe("conditionalApi", () => {
 });
 
 describe("slimBody", () => {
-  test("keeps the fields readers use and drops nested objects", () => {
-    const body = JSON.stringify({
-      total_count: 1,
-      workflow_runs: [{ id: 5, status: "completed", conclusion: "success", path: ".github/workflows/ci.yml", html_url: "u",
-        run_attempt: 2, pull_requests: [{ number: 1 }], repository: { big: "x".repeat(1000) }, head_commit: { message: "m" } }],
-      jobs: [{ id: 9, name: "unit", conclusion: "failure", steps: [{ name: "t", status: "completed", conclusion: "failure", number: 3, started_at: "s" }], runner_name: "r" }],
-    });
+  // Every flat field GithubRun, GithubJob and main-ci-watch read.
+  const run = { id: 5, head_sha: "abc", event: "pull_request", path: ".github/workflows/ci.yml", status: "completed",
+    conclusion: "success", html_url: "u", run_attempt: 2 };
+  const job = { id: 9, name: "unit", status: "completed", conclusion: "failure", html_url: "j",
+    steps: [{ name: "t", status: "completed", conclusion: "failure" }] };
+  const body = JSON.stringify({
+    total_count: 1,
+    workflow_runs: [{ ...run, repository: { big: "x".repeat(1000) }, head_repository: { big: "y" }, head_commit: { message: "m" } }],
+    jobs: [{ ...job, steps: [{ ...job.steps[0], number: 3, started_at: "s" }] }],
+  });
+
+  test("keeps every field the readers use and drops nested objects", () => {
     const slim = JSON.parse(slimBody(body));
     expect(slim.total_count).toBe(1);
-    expect(slim.workflow_runs[0]).toEqual({ id: 5, status: "completed", conclusion: "success", path: ".github/workflows/ci.yml", html_url: "u", run_attempt: 2, pull_requests: [{ number: 1 }] });
-    expect(slim.jobs[0]).toEqual({ id: 9, name: "unit", conclusion: "failure", steps: [{ name: "t", status: "completed", conclusion: "failure" }], runner_name: "r" });
+    expect(slim.workflow_runs[0]).toEqual(run);
+    expect(slim.jobs[0]).toEqual(job);
   });
+
+  test("the cache holds the slim copy, not the raw body", async () => {
+    const p = freshPath("slim");
+    const gh = fakeGh([ok('"s1"', body), notModified('"s1"')]);
+    await conditionalApi(p, "/", gh.run);
+    const cached = JSON.parse((await conditionalApi(p, "/", gh.run)).out);
+    expect(cached.workflow_runs[0]).toEqual(run);
+    expect(cached.workflow_runs[0].repository).toBeUndefined();
+    expect(cached.jobs[0].steps[0].started_at).toBeUndefined();
+  });
+
   test("a body that is not JSON passes through", () => {
     expect(slimBody("not json")).toBe("not json");
   });
