@@ -36,6 +36,8 @@ import { useBoardTasks } from '@/lib/boardTasksStore';
 import { subscribeProjectPanes } from '@/state/pane/adapters/projectLayoutSync';
 import { ProjectStreamingSpinner, TerminalStreamingSpinner, BrowserStreamingSpinner } from '@/components/Layout/StreamingIndicator';
 import { ProjectRowSplitMap, RowSplitMap } from './RowSplitMap';
+import { BoardTileCounts } from './BoardTileCounts';
+import type { BoardTask, TaskStatus } from '@/lib/board';
 import { useTerminalAttentionFill, attentionFillFor, useSessionLastActivity } from '@/state/signals';
 import { attentionOf, needsSeen, sendAttentionSeen, useAttentionRows } from '@/state/attention';
 import { isAccordionOpen, readOpenedAccordions, summarizeSubagents, toggledAccordions, writeOpenedAccordions } from '@/lib/subagentAccordion';
@@ -401,6 +403,8 @@ export interface TopicTreeProps {
   /** Active (non-done) task count across all projects. When > 0, a
    *  "Board generale" row is shown above the Fissati block. */
   boardTaskCount?: number;
+  /** The live tasks by status: the counts on the Board tile of the nav row. */
+  boardByStatus?: Record<TaskStatus, BoardTask[]>;
   /** True while the Board generale tab is open — makes the row tab-aware (it is
    *  the ONLY sidebar row for the board, so it must show selection like a tab). */
   boardOpen?: boolean;
@@ -522,6 +526,7 @@ export function TopicTree({
   onSnapshotPinned,
   onRestorePinned,
   boardTaskCount = 0,
+  boardByStatus,
   boardOpen = false,
   automationsOpen = false,
   agentsOpen = false,
@@ -2153,7 +2158,10 @@ export function TopicTree({
             {/* A tile of the nav row (NAV_TILE): glyph over name. The per-status
                 summary and the project chips left with the row: each project's
                 own Board sub-tab now says whose tasks they are. */}
-            <BoardGlyph size={ROW_GLYPH} className="text-app-text-secondary" />
+            <span className="flex items-center gap-1">
+              <BoardGlyph size={ROW_GLYPH} className="text-app-text-secondary" />
+              <BoardTileCounts byStatus={boardByStatus} />
+            </span>
             <span className={NAV_TILE_LABEL} data-row-name="board">{BOARD_LABEL}</span>
             <BoardBrakeTag />
             {/* Its cell in the split, like every row that stands for a pane. */}
