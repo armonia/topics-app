@@ -58,18 +58,6 @@ export function prFiles(files: PrFile[], cfg: OverlapConfig): AreaFile[] {
   }
   return [...out].sort(([x], [y]) => x.localeCompare(y)).map(([path, area]) => ({ path, area }));
 }
-/** Areas of a PR; a rename counts on both sides, or moving a file away from someone hides the clash. */
-export function prAreas(files: PrFile[], cfg: OverlapConfig): string[] {
-  const out = new Set<string>();
-  for (const f of files) {
-    for (const p of [f.path, f.previousPath]) {
-      const a = p ? areaOf(p, cfg) : null;
-      if (a) out.add(a);
-    }
-  }
-  return [...out].sort();
-}
-
 export const isSpecPath = (p: string) => /^openspec\/.*\/spec\.md$/.test(p);
 
 /**
