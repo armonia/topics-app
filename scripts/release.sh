@@ -304,14 +304,7 @@ refresh_checkout_public() {
   local cur head f bun
   cur=$(link_target current); head=$(git -C "$REPO" rev-parse HEAD 2>/dev/null)
   if [ -n "$cur" ] && [ "$cur" = "$head" ] && [ -f "$RELEASES/$cur/public/index.html" ]; then
-    mkdir -p "$STATE/public"
-    cp -Rn "$RELEASES/$cur/public/." "$STATE/public/" 2>/dev/null
-    for f in "$RELEASES/$cur/public"/*; do
-      [ -f "$f" ] && [ "$(basename "$f")" != index.html ] && cp -f "$f" "$STATE/public/"
-    done
-    cp -f "$RELEASES/$cur/public/index.html" "$STATE/public/index.html.tmp" && mv -f "$STATE/public/index.html.tmp" "$STATE/public/index.html" \
-      || return 1
-    chmod -R u+w "$STATE/public" 2>/dev/null
+    /bin/bash "$(dirname "$0")/release-mirror-public.sh" "$RELEASES/$cur/public" "$STATE/public" || return 1
     say "public/ del checkout dal bundle di ${cur:0:10}"
     return 0
   fi
