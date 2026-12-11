@@ -8,7 +8,7 @@
       "1440": "composer-row-1440.png",
       "3440": "composer-row-1440.png"
     },
-    "reference": "Before/after at 402x874, chromium touch, safe area 62/34, same topics and state (effort XHIGH, chip \u00abAutomatico \u00b7 Claude Code\u00bb): before-after-402.png, panels left to right are main empty, branch empty, main with content, branch with content. On main XHIGH is clipped; on the branch the model chip truncates and the full name is in the menu it opens on tap. The empty chat (title, hint, suggestions) is unchanged. Desktop: 1440 and a 420 non-touch window are pixel-identical to main in the composer row (only classes under coarse: change)."
+    "reference": "Before/after at 402x874, chromium touch, safe area 62/34, same topics and state (effort XHIGH, chip \u00abAutomatico \u00b7 Claude Code\u00bb): before-after-402.png, panels left to right are main empty, branch empty, main with content, branch with content. On main XHIGH is clipped; on the branch the model chip truncates and the full name is in the menu it opens on tap. The empty chat (title, hint, suggestions) is unchanged. Desktop: 1440 and a 420 non-touch window are pixel-identical to main in the composer row (only classes under coarse: change). The effort pill now grows with its label (42px floor, no fixed width, px-1.5): XHIGH stays inside its background at 402 and at 1440, see before-after-1440.png (main left, branch right)."
   },
   {
     "component": "client/src/components/Chat/ChatInput.tsx",
@@ -19,6 +19,28 @@
       "1440": "composer-row-1440.png",
       "3440": "composer-row-1440.png"
     },
-    "reference": "Before/after at 402x874, chromium touch, safe area 62/34, same topics and state (effort XHIGH, chip \u00abAutomatico \u00b7 Claude Code\u00bb): before-after-402.png, panels left to right are main empty, branch empty, main with content, branch with content. On main XHIGH is clipped; on the branch the model chip truncates and the full name is in the menu it opens on tap. The empty chat (title, hint, suggestions) is unchanged. Desktop: 1440 and a 420 non-touch window are pixel-identical to main in the composer row (only classes under coarse: change)."
+    "reference": "Before/after at 402x874, chromium touch, safe area 62/34, same topics and state (effort XHIGH, chip \u00abAutomatico \u00b7 Claude Code\u00bb): before-after-402.png, panels left to right are main empty, branch empty, main with content, branch with content. On main XHIGH is clipped; on the branch the model chip truncates and the full name is in the menu it opens on tap. The empty chat (title, hint, suggestions) is unchanged. Desktop: 1440 and a 420 non-touch window are pixel-identical to main in the composer row (only classes under coarse: change). The effort pill now grows with its label (42px floor, no fixed width, px-1.5): XHIGH stays inside its background at 402 and at 1440, see before-after-1440.png (main left, branch right)."
+  },
+  {
+    "component": "client/src/components/Chat/EffortBadge.tsx",
+    "widths": {
+      "375": "composer-row-375.png",
+      "402": "composer-row-402.png",
+      "420": "composer-row-420-desktop.png",
+      "1440": "composer-row-1440.png",
+      "3440": "composer-row-1440.png"
+    },
+    "reference": "Before/after at 402x874, chromium touch, safe area 62/34, same topics and state (effort XHIGH, chip \u00abAutomatico \u00b7 Claude Code\u00bb): before-after-402.png, panels left to right are main empty, branch empty, main with content, branch with content. On main XHIGH is clipped; on the branch the model chip truncates and the full name is in the menu it opens on tap. The empty chat (title, hint, suggestions) is unchanged. Desktop: 1440 and a 420 non-touch window are pixel-identical to main in the composer row (only classes under coarse: change). The effort pill now grows with its label (42px floor, no fixed width, px-1.5): XHIGH stays inside its background at 402 and at 1440, see before-after-1440.png (main left, branch right)."
+  },
+  {
+    "component": "client/src/components/Chat/SessionConfigPopover.tsx",
+    "widths": {
+      "375": "composer-row-375.png",
+      "402": "composer-row-402.png",
+      "420": "composer-row-420-desktop.png",
+      "1440": "composer-row-1440.png",
+      "3440": "composer-row-1440.png"
+    },
+    "reference": "Before/after at 402x874, chromium touch, safe area 62/34, same topics and state (effort XHIGH, chip \u00abAutomatico \u00b7 Claude Code\u00bb): before-after-402.png, panels left to right are main empty, branch empty, main with content, branch with content. On main XHIGH is clipped; on the branch the model chip truncates and the full name is in the menu it opens on tap. The empty chat (title, hint, suggestions) is unchanged. Desktop: 1440 and a 420 non-touch window are pixel-identical to main in the composer row (only classes under coarse: change). The effort pill now grows with its label (42px floor, no fixed width, px-1.5): XHIGH stays inside its background at 402 and at 1440, see before-after-1440.png (main left, branch right)."
   }
 ]
