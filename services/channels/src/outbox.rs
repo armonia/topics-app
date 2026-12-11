@@ -1021,7 +1021,7 @@ impl Outbox {
             // e cosa ha visto la chat: il turno dopo, in un'altra sessione, sa cosa abbiamo già detto (store::chat_said)
             let said = if r.text.trim().is_empty() && r.media.is_some() { "[file]" } else { r.text.as_str() };
             crate::store::chat_said(&self.db, &r.channel, &r.chat, r.thread.as_deref(), said_by(&r.origin, &r.text), said);
-            self.exec("UPDATE outbox SET status = 'sent', text = '', sent_at = ?1, remote_id = ?2 WHERE id = ?3", ((self.now)(), &res.remote_id, r.id));
+            self.exec("UPDATE outbox SET status = 'sent', digest = ?4, text = '', sent_at = ?1, remote_id = ?2 WHERE id = ?3", ((self.now)(), &res.remote_id, r.id, text_digest(&r.text)));
             return true;
         }
         let now = (self.now)();
@@ -1107,4 +1107,15 @@ mod split_tests {
         assert!(parts.iter().all(|p| p.chars().count() <= 50));
         assert_eq!(parts.join(" ").split_whitespace().count(), 100);
     }
+}
+
+/// Whitespace-insensitive fingerprint (FNV-1a, stable across restarts) of a message text, kept after the text itself is
+/// emptied so the duplicate check on a turn's final answer still sees what was delivered. None for an empty text.
+pub fn text_digest(text: &str) -> Option<String> {
+    let norm = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if norm.is_empty() {
+        return None;
+    }
+    let h = norm.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
+    Some(format!("{h:016x}"))
 }
