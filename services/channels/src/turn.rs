@@ -2617,11 +2617,16 @@ impl TurnQueue {
             Vec::new()
         };
         let owner_dm = r.meta.owner && r.chat_type == "dm" && !r.meta.walled && !r.meta.internal;
+        // A cron turn that reports to a private chat speaks to the owner like his own DM: its final text IS the message,
+        // and a file sent with `jc s` during the turn is not "the answer already given". With chat_type "cron" it was
+        // read as a group report and dropped (11/12, Regia 13:00: turn 999154 sent the image, the text never left).
+        // Crons that report to a group keep the old rule: there the final text after a send is the report for the owner.
+        let private_cron = r.chat_type == "cron" && !crate::promises::is_group(&self.db, &r.channel, &r.chat);
         // Un messaggio del proprietario entrato in questo turno (steer «preso») aspetta la sua risposta, e il testo finale è
         // quella risposta: trattato da resoconto perché il turno aveva già preannunciato con `invia`, spariva (17/11-01/12:
         // 5 messaggi uniti su 69, turni 995494, 995495, 995749, 996281, 996283). Come nella chat privata, resta privato
         // solo se lo stesso contenuto è già partito.
-        let sent_here = final_is_report(owner_dm || took_owner_steer(&self.db, &r), &sent_texts, &text);
+        let sent_here = final_is_report(owner_dm || private_cron || took_owner_steer(&self.db, &r), &sent_texts, &text);
         // il tetto di spesa si dice sempre, come un guasto: nei gruppi a invio esplicito l'ospite resterebbe senza risposta
         let mut deliver = delivers_final(&text, &r.channel, r.meta.explicit_send_only, failed || text == crate::engine::budget_stop(), sent_here);
         // un compito affidato a voce: se la telefonata è ancora aperta Gemini lo riferisce, e la risposta resta anche in chat
