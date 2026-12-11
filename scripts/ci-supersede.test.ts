@@ -149,8 +149,17 @@ describe("the verdict covers every blocking job of ci.yml", () => {
   type Job = { needs?: string | string[]; "continue-on-error"?: unknown };
   const doc = (Bun as unknown as { YAML: { parse(text: string): { jobs: Record<string, Job> } } }).YAML.parse(readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8"));
 
+  /** Non-blocking only with a literal `continue-on-error: true`: an expression (`${{ matrix.optional }}`) may fail a leg, so it blocks. */
+  const isBlocking = (j: Job) => j["continue-on-error"] !== true;
+
+  it("a job whose continue-on-error is an expression counts as blocking", () => {
+    expect(isBlocking({ "continue-on-error": "${{ matrix.optional }}" })).toBe(true);
+    expect(isBlocking({})).toBe(true);
+    expect(isBlocking({ "continue-on-error": true })).toBe(false);
+  });
+
   it("inherit-verdict needs every blocking job (a new one added to ci.yml must go there too)", () => {
-    const blocking = Object.entries(doc.jobs).filter(([name, j]) => name !== "inherit-verdict" && !j["continue-on-error"]).map(([name]) => name);
+    const blocking = Object.entries(doc.jobs).filter(([name, j]) => name !== "inherit-verdict" && isBlocking(j)).map(([name]) => name);
     const needs = [doc.jobs["inherit-verdict"]!.needs ?? []].flat();
     expect(blocking.filter((j) => !needs.includes(j))).toEqual([]);
     expect(blocking.sort()).toEqual([...BLOCKING].sort());
@@ -168,6 +177,8 @@ describe("the verdict covers every blocking job of ci.yml", () => {
     expect(runVerdict({ ...fullGreen, tauri: { result: "skipped" }, "process-groups": { result: "skipped" } })).toBe("success");
     expect(runVerdict({ ...fullGreen, "prepare-e2e": { result: "cancelled" }, e2e: { result: "skipped" } })).toBe("failure");
     expect(runVerdict({ ...fullGreen, changes: { result: "failure" } })).toBe("failure");
+    // changes skipped or cancelled with everything else skipped/green: nothing was judged, red.
+    expect(runVerdict({ ...fullGreen, changes: { result: "skipped" } })).toBe("failure");
     expect(runVerdict({})).toBe("failure");
   });
 });
