@@ -5,6 +5,8 @@
  * mistaken for a heavy suite. Not a shell parser: a state tokenizer. Run as a filter:
  * `echo "cmd" | bun scripts/offload-strip.ts`.
  */
+import { substitutions } from "../server/lib/shell-exec-text";
+
 const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh"]);
 const MAX_DEPTH = 6;
 const SEP = /[;&|(){}\n`]/;
@@ -28,39 +30,6 @@ function execContext(tail: string): boolean {
 
 function shellFed(tail: string): boolean {
   return lastSegmentWords(tail).some((w) => SHELLS.has(base(w)));
-}
-
-function substitutions(text: string): string[] {
-  const found: string[] = [];
-  let i = 0;
-  while (i < text.length) {
-    if (text.startsWith("$((", i)) {
-      i += 3;
-      continue;
-    }
-    if (text.startsWith("$(", i)) {
-      let depth = 1;
-      let j = i + 2;
-      while (j < text.length && depth) {
-        if (text[j] === "(") depth++;
-        else if (text[j] === ")") depth--;
-        j++;
-      }
-      found.push(text.slice(i + 2, depth === 0 ? j - 1 : j));
-      i = j;
-      continue;
-    }
-    if (text[i] === "`") {
-      const j = text.indexOf("`", i + 1);
-      if (j < 0) break;
-      found.push(text.slice(i + 1, j));
-      i = j + 1;
-      continue;
-    }
-    if (text[i] === "\\") i++;
-    i++;
-  }
-  return found;
 }
 
 interface Pending {
