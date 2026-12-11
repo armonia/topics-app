@@ -1553,7 +1553,10 @@ export function TopicTree({
             // name instead of landing under the row actions that pass over the
             // trailing rail on hover. The filler after the arrow keeps the rest
             // of the row clickable as the name.
-            className={`flex items-center ${ROW_GAP} h-full min-w-0 text-left ${TAB_LABEL} transition-colors ${
+            // With a pointer the hover rail («+» and the circle, two action
+            // boxes of up to 36) floats over the row's right end: a long name
+            // stops short of it, so the arrow after the title stays clickable.
+            className={`flex items-center ${ROW_GAP} h-full min-w-0 [@media(hover:hover)]:max-w-[calc(100%-5.25rem)] text-left ${TAB_LABEL} transition-colors ${
               // Il colore di base lo porta `TAB_LABEL` (pieno). Resta una sola
               // deroga: il testo su un fill di attenzione.
               //

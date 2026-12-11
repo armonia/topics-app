@@ -7,6 +7,9 @@
  * a «Board» sub-tab, only on a project with open tasks, opens the board
  * filtered on it; Automazioni, Agenti and Board sit on one row of tiles.
  *
+ * @covers STATUSLINE-02
+ * The Board tile's counts stay inside the tile at every width measured (the project chips it once fitted are gone with the old row).
+ *
  * Two things are demanded of the real layout, at the phone, tablet and desktop
  * widths:
  *   1. every child row of the open project lies INSIDE the project's card;
