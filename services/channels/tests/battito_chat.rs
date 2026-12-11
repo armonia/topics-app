@@ -500,3 +500,67 @@ async fn a_watched_wait_costs_no_model_turn_until_its_state_changes() {
     assert!(calls[0].contains("merged") && calls[0].contains("è cambiato"), "{}", calls[0]);
     h.done();
 }
+
+/// 10/12 at that wall time in the device zone, where the promised times are read.
+fn dec10(h: u32, m: u32) -> i64 {
+    chrono::Local.with_ymd_and_hms(2026, 12, 10, h, m, 0).unwrap().timestamp_millis()
+}
+
+/// A job progress line (`bg:`) sent in that chat at `at`.
+fn tick_line(h: &H, at: i64) {
+    h.db.lock().unwrap().execute("INSERT INTO outbox (channel, chat, thread, text, origin, status, created, sent_at, next_at, attempts) VALUES ('whatsapp', '1', NULL, '', 'bg:9:45', 'sent', ?1, ?1, 0, 1)", [at]).unwrap();
+}
+
+// 10/12: «te la porto qui entro le 15:40» and 15:40 passed in silence; a job progress line a minute before kept the chat
+// «talking». The round owed at the promised time goes 2 minutes after it, not before, and says which time was promised.
+#[tokio::test]
+async fn a_promise_with_a_time_beats_two_minutes_after_it_even_after_a_progress_line() {
+    let h = H::new("orario");
+    h.turn_at("1", "done", &owner(), dec10(14, 55));
+    promises::record_sent(&h.db, "whatsapp", "1", None, "Ho rifatto il modello: te la porto qui entro le 15:40.", "invio:1", dec10(15, 0), dec10(15, 0));
+    for (hh, mm) in [(15, 31), (15, 39), (15, 41)] {
+        h.tick(dec10(hh, mm)).await;
+        assert!(h.calls().is_empty(), "before 15:42 no round: {hh}:{mm}");
+    }
+    tick_line(&h, dec10(15, 41));
+    h.tick(dec10(15, 42)).await;
+    let calls = h.calls();
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert!(calls[0].contains("Avevi promesso per le 15:40, sono le 15:42"), "{}", calls[0]);
+    // the same deadline does not beat twice; the cadence restarts from 15:40
+    h.tick(dec10(15, 50)).await;
+    assert_eq!(h.calls().len(), 1);
+    h.tick(dec10(16, 11)).await;
+    assert_eq!(h.calls().len(), 2, "30 minutes after the promised time");
+    h.done();
+}
+
+// a job progress line is a template, not Jarvis talking: with no job open it does not hold the beat back
+#[tokio::test]
+async fn a_progress_line_with_no_open_job_does_not_hold_the_round_back() {
+    let h = H::new("riga-bg");
+    h.turn_at("1", "done", &owner(), day() - MIN);
+    h.promise("1", PROMISE, day());
+    tick_line(&h, day() + 20 * MIN);
+    h.tick(day() + 31 * MIN).await;
+    assert_eq!(h.calls().len(), 1, "{:?}", h.calls());
+    h.done();
+}
+
+// a round for another promise cannot close one whose promised time is still ahead: the deadline round must still come
+#[tokio::test]
+async fn a_closed_line_does_not_close_a_promise_whose_time_is_still_ahead() {
+    let h = H::with_engine("chiuse-orario", "printf 'Non ancora finito, un passo avanti.\\n**CHIUSE:** #1 #2'");
+    h.turn_at("1", "done", &owner(), dec10(7, 55));
+    let plain = h.promise("1", PROMISE, dec10(8, 0));
+    promises::record_sent(&h.db, "whatsapp", "1", None, "Il quarto giro è in corso: te lo porto qui entro le 10:30.", "invio:2", dec10(8, 10), dec10(8, 10));
+    h.tick(dec10(9, 10)).await;
+    assert_eq!(h.calls().len(), 1, "{:?}", h.calls());
+    assert!(h.closed(plain).is_some(), "the promise with no time is closed by the line");
+    assert_eq!(h.closed(2), None, "the 10:30 promise stays open until its time");
+    h.tick(dec10(10, 32)).await;
+    let calls = h.calls();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert!(calls[1].contains("Avevi promesso per le 10:30"), "{}", calls[1]);
+    h.done();
+}

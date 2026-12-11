@@ -1,0 +1,4 @@
+- [x] scripts/pr-overlap-lib.ts + test (file, capability, id; collisioni id)
+- [x] scripts/pr-overlap.ts + .github/workflows/pr-overlap.yml (commento, label, rosso su id doppio)
+- [x] check:req-ids
+- [x] regola di dispatch in master/orchestrator e swarm prompt
