@@ -125,7 +125,8 @@ export function createTaskDispatcher(deps: DispatcherDeps): TaskDispatcher {
         online: m.online,
         slots: effectiveSlots(m, ctx.overflow.machineLoad(m.id)),
         used: ctx.overflow.machineLoad(m.id),
-        ...(m.ramNote ? { ramNote: m.ramNote } : {}),
+        ...(m.ramUnreported ? { ramUnreported: true as const } : {}),
+        ...(m.diskUnderFloor ? { diskUnderFloor: m.diskUnderFloor } : {}),
       }));
     },
     busySessionKeys: () => [...inFlight.values()].map((slot) => slot.sessionKey).filter((key) => key !== ""),
