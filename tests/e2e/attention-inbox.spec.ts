@@ -195,10 +195,11 @@ test.describe("the inbox: opening marks nothing, the keyboard does the rest", ()
       await tools.getByTestId("inbox-button").tap();
       const sheet = panel(page);
       await expect(sheet).toBeVisible();
-      // A sheet: it rests on the bottom edge and spans the screen.
+      // A door sheet (DoorSheet): one bar step (6px) off the bottom and the sides,
+      // spanning the rest. The exact geometry is door-sheets.spec.ts's gate.
       const box = (await sheet.boundingBox())!;
-      expect(Math.round(box.y + box.height), "the panel does not rest on the bottom edge").toBeGreaterThanOrEqual(PHONE_H - 2);
-      expect(box.width, "the panel does not span the phone").toBeGreaterThanOrEqual(390 - 2);
+      expect(Math.round(PHONE_H - (box.y + box.height)), "the panel does not rest one step off the bottom edge").toBe(6);
+      expect(Math.round(box.width), "the panel does not span the phone").toBe(390 - 12);
       // Rows are a finger's size.
       const row = (await sheet.locator("[data-inbox-row]").first().boundingBox())!;
       expect(row.height).toBeGreaterThanOrEqual(44);

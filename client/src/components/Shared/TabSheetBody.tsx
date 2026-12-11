@@ -336,7 +336,7 @@ export function TabSheetBody({
   const seamLeft = pos ? Math.max(1, pos.tabLeft - pos.left + 1) : 0;
   return createPortal(
     <>
-      {isMobile && <div className="fixed inset-0 bg-black/40 modal-backdrop-enter" style={{ zIndex: Z_POPOVER_SCRIM }} onClick={onClose} />}
+      {isMobile && <div className="fixed inset-0 bg-scrim modal-backdrop-enter" style={{ zIndex: Z_POPOVER_SCRIM }} onClick={onClose} />}
       <div
         ref={panelRef}
         data-testid="tab-sheet"
