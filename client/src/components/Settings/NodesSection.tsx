@@ -269,6 +269,9 @@ function NodeSlots() {
                       })}
                     </li>
                   ))}
+                  {m.cloud!.pace!.some((a) => a.over) && (
+                    <li className="text-amber-400" data-testid={`node-cloud-pace-note-${m.id}`}>{t('settings.machines.pace.overNote')}</li>
+                  )}
                 </ul>
               )}
               <label className="flex flex-shrink-0 items-center gap-2">
