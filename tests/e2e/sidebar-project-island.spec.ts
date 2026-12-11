@@ -124,7 +124,7 @@ test.describe("sidebar: an open project is one card", () => {
 
   for (const vp of VIEWPORTS) {
     test(`${vp.name}: children stay inside the card, arrow right of the title`, async ({ browser, request }) => {
-      test.info().annotations.push({ type: "spec", description: "LAYOUT-43" });
+      test.info().annotations.push({ type: "spec", description: "LAYOUT-43 SIDEISLE-01" });
       const context = await browser.newContext({
         storageState: SIDE_TABS,
         viewport: { width: vp.width, height: vp.height },
