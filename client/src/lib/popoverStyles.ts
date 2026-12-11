@@ -159,6 +159,11 @@ export const ACTIVE_TEXT = 'text-blue-800 dark:text-primary';
 export const POPOVER_ITEM_DANGER =
   `w-full flex items-center gap-2 px-3 py-1.5 coarse:py-3 text-left text-compact coarse:text-body-lg ${DANGER_TEXT} hover:bg-red-600/10 transition-colors`;
 
+/** A search hit inside a result (`<mark>`): the primary tint, so the found
+ *  word reads as "this matched" on both themes without a colour off the
+ *  design system (it was a raw yellow ramp). */
+export const SEARCH_HIT = 'bg-primary/15 text-inherit';
+
 /** Hairline separator between menu groups. */
 export const POPOVER_DIVIDER = 'my-1 h-px bg-app-border';
 

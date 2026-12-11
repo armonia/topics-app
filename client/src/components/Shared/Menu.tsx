@@ -5,6 +5,7 @@ import { useDismissable } from '../../hooks/useDismissable';
 import { firstMenuItem, useMenuKeyboard } from '../../hooks/useMenuKeyboard';
 import { useSheetDrag } from '../../hooks/useSheetDrag';
 import { SheetGrabber } from './SheetGrabber';
+import { DoorSheet, DoorSheetBody, DoorSheetHeader } from './DoorSheet';
 // Import RELATIVI e non `@/lib/...`: l'alias lo risolve Vite, `bun test` no. Da
 // quando `Shared/Select` (che passa di qui) è usato dalle Impostazioni e dai
 // modali, questo file entra nel grafo che i test unitari importano davvero —
@@ -92,6 +93,15 @@ export interface MenuProps {
   /** The panel hosting this one as a level, when it is not a `Menu`: a press
    *  there does not close this panel (`useDismissable` `hostRefs`). */
   hostRefs?: Array<React.RefObject<HTMLElement | null>>;
+  /** Phone only: 'fit' hugs the content (default, every menu), 'door' is the
+   *  one sheet of the bottom bar's doors (`DoorSheet`): fixed height, inset,
+   *  concentric corners. */
+  sheet?: 'fit' | 'door';
+  /** Phone 'door' sheet: the header title. Without it the content brings
+   *  its own `DoorSheetHeader` (the Waiting panel, which has tabs in it). */
+  sheetTitle?: string;
+  /** Accessible name of the header's close button. */
+  closeLabel?: string;
 }
 
 export function Menu({
@@ -115,6 +125,9 @@ export function Menu({
   owner,
   initialFocus = 'panel',
   hostRefs,
+  sheet = 'fit',
+  sheetTitle,
+  closeLabel,
 }: MenuProps) {
   const { isMobile } = useMobile();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -228,6 +241,24 @@ export function Menu({
         // panel and over everything opened before it.
         <div ref={scrimRef} className="fixed inset-0 bg-black/40 modal-backdrop-enter" style={{ zIndex: Z_POPOVER }} onClick={onClose} />
       )}
+      {isMobile && sheet === 'door' ? (
+        <DoorSheet
+          panelRef={panelRef}
+          role={role}
+          ariaLabel={ariaLabel}
+          testId={testId}
+          onKeyDown={onKeyDown}
+          onContextMenu={keepSystemMenuOffPanel}
+          dataAttrs={{ 'data-popover': '', 'data-popover-owner': owner }}
+        >
+          {sheetTitle ? (
+            <>
+              <DoorSheetHeader title={sheetTitle} onClose={onClose} closeLabel={closeLabel} />
+              <DoorSheetBody className={`py-1 ${className}`}>{children}</DoorSheetBody>
+            </>
+          ) : children}
+        </DoorSheet>
+      ) : (
       <div
         ref={panelRef}
         role={role}
@@ -296,6 +327,7 @@ export function Menu({
         {isMobile && <SheetGrabber />}
         {children}
       </div>
+      )}
     </>,
     document.body,
   );
