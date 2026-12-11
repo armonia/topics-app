@@ -1498,7 +1498,7 @@ export function ChatInput({
         // covers the home indicator and the pane reserves its height, so adding
         // the 34 again left that much dead space between the composer and the
         // bar. Only the part of the band the bar does not cover still counts.
-        style={{ maxWidth: '100%', marginBottom: 'max(var(--composer-gap), calc(env(safe-area-inset-bottom, 0px) - var(--mobile-chrome-h, 0px)))' }}
+        style={{ maxWidth: '100%', marginBottom: 'max(var(--composer-gap), calc(var(--sab) - var(--mobile-chrome-h, 0px)))' }}
       >
         {isRecording ? (
           <div className={`${COMPOSER_CARD} flex gap-2 items-center p-3`}>

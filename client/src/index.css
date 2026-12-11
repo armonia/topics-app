@@ -646,18 +646,18 @@
 @media (display-mode: standalone) {
   /* Extra top padding for status bar on iOS */
   .pwa-safe-top {
-    padding-top: max(env(safe-area-inset-top, 0px), 20px);
+    padding-top: max(var(--sat), 20px);
   }
   
   /* Bottom padding for home indicator */
   .pwa-safe-bottom {
-    padding-bottom: env(safe-area-inset-bottom, 0px);
+    padding-bottom: var(--sab);
   }
   
   /* Full height accounting for safe areas */
   .pwa-full-height {
-    height: calc(100vh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
-    height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    height: calc(100vh - var(--sat) - var(--sab));
+    height: calc(100dvh - var(--sat) - var(--sab));
   }
 }
 
@@ -5103,9 +5103,9 @@ details[open] > :not(summary) {
  * toast sat under the bar (z 60) with its corners on the screen's curve. */
 @media (max-width: 767px) {
   .toast-outlet-fixed {
-    bottom: calc(max(var(--mobile-chrome-h, 0px), env(safe-area-inset-bottom, 0px)) + 8px);
-    left: calc(env(safe-area-inset-left, 0px) + 12px);
-    right: calc(env(safe-area-inset-right, 0px) + 12px);
+    bottom: calc(max(var(--mobile-chrome-h, 0px), var(--sab)) + 8px);
+    left: calc(var(--sal) + 12px);
+    right: calc(var(--sar) + 12px);
     max-width: none;
   }
 }

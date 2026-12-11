@@ -153,7 +153,7 @@ export function AppSidebar({
           // their ink ends 3px above: the list adds the other half of the
           // column's step. Either way the painted gap under the header is one
           // step, as between two cards (HDRGAP-01).
-          paddingTop: isMobile ? 0 : 'env(safe-area-inset-top, 0px)',
+          paddingTop: isMobile ? 0 : 'var(--sat)',
           [SIDEBAR_SCROLL_TOP_PROPERTY as string]: isMobile
             ? `calc(var(--sat, 0px) + ${COLUMN_GAP}px)`
             : `${(COLUMN_GAP - (chromeRowPx(tabStrip) - TAB_BUTTON_PX) / 2)}px`,
