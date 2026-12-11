@@ -46,6 +46,16 @@ while [ $((SECONDS - t0)) -lt "$BOOT_S" ]; do
   if [ "$(hz commit)" = "$sha" ]; then
     echo "$sha" >"$RELEASES/.healthy.tmp" && mv -f "$RELEASES/.healthy.tmp" "$RELEASES/.healthy"
     say "${sha:0:10} sana: healthz risponde in $((SECONDS - t0))s"
+    # The desktop shell serves the window from the checkout's public/, not from the release:
+    # it gets this release's bundle now that the server runs it, or every window stays on the
+    # old bundle while the server announces the new one (release-mirror-public.sh).
+    # The state root: passed by start-prod.sh, or the one every supervisor exports.
+    state="${TOPICS_STATE_ROOT:-${TOPICS_SUPERVISOR_STATE_DIR:-}}"
+    if [ -n "$state" ]; then
+      /bin/bash "$(dirname "$0")/release-mirror-public.sh" "$RELEASES/$sha/public" "$state/public" \
+        && say "public/ del checkout dal bundle di ${sha:0:10}" \
+        || say "ATTENZIONE: public/ del checkout non aggiornato da ${sha:0:10}: le finestre restano sul bundle di prima"
+    fi
     exit 0
   fi
   # Another switch moved `current` meanwhile: this release is not the one to judge any more.
