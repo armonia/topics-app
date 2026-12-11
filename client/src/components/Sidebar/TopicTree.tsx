@@ -339,6 +339,8 @@ function LongPressRow({
 export interface TopicTreeProps {
   topics: Record<string, Topic>;
   workspaceProjects?: string[];
+  /** Linked worktree path -> registered project, from the topics boot payload. */
+  worktreeRoots?: Record<string, string>;
   searchQuery: string;
   expandedNodes: Set<string>;
   onToggleNode?: (id: string) => void;
@@ -486,6 +488,7 @@ const EMPTY_ORDER: readonly string[] = [];
 export function TopicTree({
   topics,
   workspaceProjects = [],
+  worktreeRoots,
   searchQuery,
   expandedNodes: _expandedNodes,
   onToggleNode: _onToggleNode,
@@ -690,6 +693,7 @@ export function TopicTree({
   const allItems = useFoldMergedProjects(useMemo(() => buildSidebarItems({
     topics,
     workspaceProjects,
+    worktreeRoots,
     terminalSessions,
     browserContexts,
     showArchived,
@@ -703,7 +707,7 @@ export function TopicTree({
     sessionLastActivityById,
     closedRecords,
     closedProjectChatIds: closedProjectChats,
-  }), [topics, workspaceProjects, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, attention, pinnedIds, detachedTopicIds, paneTitleById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, projectPanesRev]));
+  }), [topics, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, attention, pinnedIds, detachedTopicIds, paneTitleById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, projectPanesRev]));
 
   // Union of every open pane id — top-level panes AND panes open inside any
   // project window. The sidebar used to check only the top-level `openPanels`,
