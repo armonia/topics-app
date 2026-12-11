@@ -226,6 +226,7 @@ export function createOutboundRouter(ctx: AppContext, options: OutboundRouterOpt
 
   const gateDeps: OutboundGateDeps = {
     db: ctx.db,
+    unattended: (sessionKey) => ctx.isStreaming?.(sessionKey)?.unattended === true,
     comment: addComment,
     deliver: (sessionKey, answers) => deliverAnswer(sessionKey, answers),
     lastToolRow: (sessionKey, toolName) => {

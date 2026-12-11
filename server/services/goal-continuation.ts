@@ -61,7 +61,8 @@ export type ContinuationMark = "goal-nudge" | "ripresa" | "hook-nudge";
 
 /** The body fields that mark the row, one per mark (`lib/user-row-marks.ts` reads them). */
 function continuationMarkFields(mark: ContinuationMark | undefined, attempt: number): Record<string, number> {
-  if (mark === "ripresa") return { ripresa: attempt };
+  // The budget resume also marks its row, so a later walk knows it continues a turn (SUBAGENT-34).
+  if (mark === "ripresa") return { ripresa: attempt, toolBudgetResume: attempt };
   if (mark === "hook-nudge") return { hookNudge: attempt };
   return { goalNudge: attempt };
 }
