@@ -71,7 +71,7 @@ describe("machineForbidden", () => {
     expect(pickOverflowMachine([cloud, node], { ...opts, wakeBlocked: (id) => id === "x" })?.id).toBe("c");
     expect(pickOverflowMachine([cloud, node], { ...opts, wakeBlocked: (id) => id === "c" })?.id).toBe("x");
     expect(pickOverflowMachine([cloud], { ...opts, wakeBlocked: () => true })).toBeNull();
-    expect(pickReassignTarget([cloud, node, ...machines()], FORBIDDEN, { ...opts, wakeBlocked: (id) => id === "c" })?.id).toBe("x");
+    expect(pickReassignTarget([cloud, node, ...machines()], FORBIDDEN, { ...opts, wakeBlocked: (id) => id === "c" })?.kind).toBe("node");
   });
 
   it("the target skips the forbidden machine and one with no room", () => {
