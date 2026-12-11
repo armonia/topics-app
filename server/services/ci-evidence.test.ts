@@ -78,6 +78,12 @@ describe("readE2eEvidence", () => {
     if (out.kind === "notMeasured") expect(out.reason).toContain("prepare-e2e");
   });
 
+  test("prepare-e2e skipped on a pull request (plan made in changes): the shards decide", () => {
+    expect(readE2eEvidence(SHA, [run()], [job("prepare-e2e", "skipped"), ...green]).kind).toBe("pass");
+    const allSkipped = [job("prepare-e2e", "skipped"), ...[1, 2].map((n) => job(`e2e (${n})`, "skipped"))];
+    expect(readE2eEvidence(SHA, [run()], allSkipped).kind).toBe("notMeasured");
+  });
+
   test("a finished run with no e2e job is not measured", () => {
     expect(readE2eEvidence(SHA, [run()], [job("check", "success")]).kind).toBe("notMeasured");
   });
