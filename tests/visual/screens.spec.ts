@@ -196,10 +196,6 @@ for (const [view, door] of PHONE_DOORS) {
     await settle(page);
     await page.getByTestId(door).tap();
     await settle(page);
-    if (view === "profile") {
-      // TEMP debug: what sits in the top-left corner, and why the rules skip it.
-      console.log("TOPLEFT " + JSON.stringify(await page.evaluate(() => Array.from(document.querySelectorAll("body *")).filter((e) => { const r = e.getBoundingClientRect(); return r.left < 50 && r.top < 42 && r.right > 6 && r.width > 20 && r.width < 60 && r.height > 20 && r.height < 60; }).map((e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return { tag: e.tagName, testid: e.getAttribute("data-testid"), role: e.getAttribute("role"), cls: (e.getAttribute("class") ?? "").slice(0, 80), r: [r.left, r.top, r.width, r.height].map(Math.round), vis: s.visibility, op: s.opacity, hidden: !!e.closest("[aria-hidden=true]"), inert: !!e.closest("[inert]"), pe: s.pointerEvents }; }))));
-    }
     await shoot(page, view);
   });
 }
