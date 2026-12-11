@@ -7,19 +7,27 @@
 import { describe, expect, test } from "bun:test";
 import { ratchet, type KnownDefect } from "./invariants";
 
-const known: KnownDefect[] = [{ view: "chat", line: "button[Copia] is 53x24, under 44x44", card: "c1" }];
+const ANON = "button[] is 28x28, under 44x44";
+const COPY = "button[Copia] is 53x24, under 44x44";
+const known: KnownDefect[] = [
+  { view: "chat", line: COPY, count: 1, card: "c1" },
+  { view: "chat", line: ANON, count: 1, card: "c1" },
+];
 
 describe("KNOWN ratchet", () => {
-  test("a listed defect that fires is neither new nor stale", () => {
-    expect(ratchet("chat", ["button[Copia] is 53x24, under 44x44"], known)).toEqual({ fresh: [], stale: [] });
+  test("listed defects that fire as often as listed are neither new nor stale", () => {
+    expect(ratchet("chat", [COPY, ANON], known)).toEqual({ fresh: [], stale: [] });
   });
   test("a defect not in the list is new", () => {
-    expect(ratchet("chat", ["button[Copia] is 53x24, under 44x44", "button[#] is 24x24, under 44x44"], known).fresh).toEqual(["button[#] is 24x24, under 44x44"]);
+    expect(ratchet("chat", [COPY, ANON, "button[#] is 24x24, under 44x44"], known).fresh).toEqual(["button[#] is 24x24, under 44x44"]);
+  });
+  test("a second identical defect on the same screen is new: the list counts", () => {
+    expect(ratchet("chat", [COPY, ANON, ANON], known).fresh).toEqual([ANON]);
   });
   test("a listed defect that no longer fires is stale, so the list only goes down", () => {
-    expect(ratchet("chat", [], known).stale).toEqual(["button[Copia] is 53x24, under 44x44"]);
+    expect(ratchet("chat", [ANON], known).stale).toEqual([COPY]);
   });
   test("an entry belongs to its screen only", () => {
-    expect(ratchet("board", ["button[Copia] is 53x24, under 44x44"], known)).toEqual({ fresh: ["button[Copia] is 53x24, under 44x44"], stale: [] });
+    expect(ratchet("board", [COPY], known)).toEqual({ fresh: [COPY], stale: [] });
   });
 });

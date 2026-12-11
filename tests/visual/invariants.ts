@@ -117,6 +117,11 @@ export async function layoutViolations(
     for (const e of onScreen) {
       const r = e.getBoundingClientRect();
 
+      // 0. Every target has an accessible name: an anonymous control is a defect of
+      // its own, and it is what keeps the lines below telling two controls apart.
+      const accessible = (e.getAttribute("aria-label") ?? "").trim() || (e.getAttribute("aria-labelledby") ?? "").trim() || (e.getAttribute("title") ?? "").trim() || (e.textContent ?? "").trim() || ((e as HTMLInputElement).placeholder ?? "").trim();
+      if (!accessible) out.push(`${name(e)} has no accessible name`);
+
       // 2. Finger-sized. Text links inside running prose are exempt (WCAG 2.5.8).
       const inProse = e.tagName === "A" && !!e.closest("p, li");
       if (touch && !inProse && (r.width < 44 - 0.5 || r.height < 44 - 0.5)) {
@@ -170,7 +175,8 @@ export async function layoutViolations(
         }
       }
     }
-    return [...new Set(out)];
+    // Every occurrence counts: two anonymous 28x28 buttons are two defects (the ratchet counts them).
+    return out;
   }, { ...opts, CORNER_STEP, CORNER_ZONE });
 }
 
@@ -185,17 +191,36 @@ export async function layoutViolations(
 export interface KnownDefect {
   view: string;
   line: string;
+  /** How many times the line fires on that screen: a second identical defect is new. */
+  count: number;
   card: string;
 }
 export const KNOWN: readonly KnownDefect[] = knownDefects;
 
-/** The ratchet, apart so a unit test can drive it: what is new, what is stale. */
+const tally = (lines: readonly string[]) => {
+  const m = new Map<string, number>();
+  for (const l of lines) m.set(l, (m.get(l) ?? 0) + 1);
+  return m;
+};
+
+/**
+ * The ratchet, apart so a unit test can drive it. It counts: a line that fires more
+ * times than listed is new (once per extra occurrence), fewer times is stale.
+ */
 export function ratchet(view: string, found: readonly string[], known: readonly KnownDefect[] = KNOWN): { fresh: string[]; stale: string[] } {
-  const listed = known.filter((k) => k.view === view).map((k) => k.line);
-  return {
-    fresh: found.filter((v) => !listed.includes(v)),
-    stale: listed.filter((l) => !found.includes(l)),
-  };
+  const listed = new Map<string, number>();
+  for (const k of known) if (k.view === view) listed.set(k.line, (listed.get(k.line) ?? 0) + k.count);
+  const seen = tally(found);
+  const fresh: string[] = [];
+  const stale: string[] = [];
+  for (const [line, n] of seen) for (let i = listed.get(line) ?? 0; i < n; i++) fresh.push(line);
+  for (const [line, n] of listed) for (let i = seen.get(line) ?? 0; i < n; i++) stale.push(line);
+  return { fresh, stale };
+}
+
+/** One machine-readable line per screen and line, with its count: scripts/visual-known.sh reads them. */
+function logCandidates(view: string, found: readonly string[]): void {
+  for (const [line, count] of tally(found)) console.log(`KNOWN-CANDIDATE ${JSON.stringify({ view, line, count })}`);
 }
 
 export async function expectSoundLayout(page: Page, view: string, opts: { touch: boolean; shape?: ScreenShape }): Promise<void> {
@@ -214,8 +239,7 @@ export async function expectSoundLayout(page: Page, view: string, opts: { touch:
     r = next;
     if (r.fresh.length === 0 && r.stale.length === 0) break;
   }
-  // One machine-readable line per new defect: scripts/visual-known.sh turns them into entries.
-  for (const line of r.fresh) console.log(`KNOWN-CANDIDATE ${JSON.stringify({ view, line })}`);
+  if (r.fresh.length > 0 || r.stale.length > 0) logCandidates(view, await layoutViolations(page, opts));
   expect.soft(r.fresh, `${view}: layout invariants (new defects)`).toEqual([]);
   expect.soft(r.stale, `${view}: KNOWN entries that no longer fire, delete them`).toEqual([]);
 }
@@ -246,7 +270,7 @@ export async function expectVisibleFocus(page: Page, view: string): Promise<void
   }
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   const r = ratchet(view, missing, KNOWN.filter((k) => k.line.endsWith("shows no focus ring")));
-  for (const line of r.fresh) console.log(`KNOWN-CANDIDATE ${JSON.stringify({ view, line })}`);
+  if (r.fresh.length > 0 || r.stale.length > 0) logCandidates(view, missing);
   expect.soft(r.fresh, `${view}: keyboard focus visible (new defects)`).toEqual([]);
   expect.soft(r.stale, `${view}: KNOWN focus entries that no longer fire, delete them`).toEqual([]);
 }
