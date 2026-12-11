@@ -2,7 +2,7 @@
  * @covers KANBAN-132
  */
 import { describe, expect, it } from "bun:test";
-import { effectiveSlots, overflowMachinesFrom, RAM_NOT_REPORTED, type OverflowMachineRow } from "./dispatch-overflow";
+import { diskUnderFloorNote, effectiveSlots, overflowMachinesFrom, RAM_NOT_REPORTED, type OverflowMachineRow } from "./dispatch-overflow";
 
 const isCloud = (url: string) => url.startsWith("claude-cloud:");
 const from = (row: Partial<OverflowMachineRow>) =>
@@ -53,6 +53,13 @@ describe("a node with a nearly full disk takes no new card", () => {
     const node = from({ freeDiskGb: 5, freeMemoryMb: 64 * 1024 });
     expect(node.freeDiskGb).toBe(5);
     expect(effectiveSlots(node)).toBe(0);
+  });
+
+  it("the closed node says why on its line, so the 0 seats are never silent", () => {
+    expect(from({ freeDiskGb: 5 }).diskNote).toBe(diskUnderFloorNote(5));
+    expect(diskUnderFloorNote(5)).toBe("disco: 5 GB liberi, sotto il pavimento di 12"); // allow-italian: the text a person reads
+    expect(from({ freeDiskGb: 200 }).diskNote).toBeUndefined();
+    expect(from({}).diskNote).toBeUndefined();
   });
 
   it("enough free disk, or no figure, leaves the seats alone", () => {

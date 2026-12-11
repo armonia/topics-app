@@ -127,6 +127,13 @@ describe("nodeStatus carries the RAM note", () => {
     expect(node.slots).toBe(4);
     expect(node.ramNote).toBe("RAM non riportata"); // allow-italian: the text a person reads
   });
+
+  it("a node closed by its disk carries the disk note to the capacity line", () => {
+    const h = setup(machines({ [ALLOWED]: { online: true, slots: 4, freeDiskGb: 5, diskNote: "disco: 5 GB liberi, sotto il pavimento di 12" } })); // allow-italian: the text a person reads
+    const node = h.dispatcher.nodeStatus().find((n) => n.id === ALLOWED)!;
+    expect(node.slots).toBe(0);
+    expect(node.diskNote).toBe("disco: 5 GB liberi, sotto il pavimento di 12"); // allow-italian: the text a person reads
+  });
 });
 
 describe("dispatcher: card pinned to a machine that went mute", () => {

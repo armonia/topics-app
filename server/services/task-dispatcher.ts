@@ -126,6 +126,7 @@ export function createTaskDispatcher(deps: DispatcherDeps): TaskDispatcher {
         slots: effectiveSlots(m, ctx.overflow.machineLoad(m.id)),
         used: ctx.overflow.machineLoad(m.id),
         ...(m.ramNote ? { ramNote: m.ramNote } : {}),
+        ...(m.diskNote ? { diskNote: m.diskNote } : {}),
       }));
     },
     busySessionKeys: () => [...inFlight.values()].map((slot) => slot.sessionKey).filter((key) => key !== ""),
