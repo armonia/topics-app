@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { useMobile } from '../hooks/useMobile';
 import { raggioSchermo } from './safeAreaArc';
 import { MOBILE_BAR_STEP } from './selectionStyles';
@@ -20,4 +21,16 @@ export function useDoorSheetRadius(): number {
   const screenSize = typeof window === 'undefined' ? undefined : { width: window.screen.width, height: window.screen.height };
   const display = raggioSchermo(safeAreaInsets.bottom, declared, screenSize);
   return Math.max(DOOR_SHEET_TOP_RADIUS, display - DOOR_SHEET_INSET);
+}
+
+/** The sheet's box: inset from the glass, concentric bottom corners, last row clear of the home indicator. */
+export function doorSheetBox(bottomRadius: number): CSSProperties {
+  return {
+    top: DOOR_SHEET_TOP,
+    bottom: DOOR_SHEET_INSET,
+    left: `max(var(--sal, 0px), ${DOOR_SHEET_INSET}px)`,
+    right: `max(var(--sar, 0px), ${DOOR_SHEET_INSET}px)`,
+    borderRadius: `${DOOR_SHEET_TOP_RADIUS}px ${DOOR_SHEET_TOP_RADIUS}px ${bottomRadius}px ${bottomRadius}px`,
+    paddingBottom: `max(calc(var(--sab, 0px) - ${DOOR_SHEET_INSET}px), 0px)`,
+  };
 }
