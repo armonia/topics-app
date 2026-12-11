@@ -202,7 +202,7 @@ describe("the end of a command reaches the topic that launched it", () => {
     expect(wakes[0]!.role).toBe("user");
     expect(wakes[0]!.content).toContain("exit 3");
     expect(wakes[0]!.content).toContain("tick 2");
-    expect(JSON.parse(wakes[0]!.blocks!)).toEqual([{ kind: "process-exit", processId, exitCode: 3, label: "echo tick 1; echo tick 2; exit 3" }]);
+    expect(JSON.parse(wakes[0]!.blocks!)).toEqual([{ kind: "process-exit", processId, exitCode: 3, label: "echo tick 1; echo tick 2; exit 3", wake: true }]);
     // A turn of the agent started on that row.
     expect(bench.handlers.length).toBe(turnsBefore + 1);
     await finishTurn();
