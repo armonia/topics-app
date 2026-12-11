@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { deadManSwitch, emptyState, type Action, type Finding, processFindings } from "../../scripts/maintainer-core";
-import { stripExecuted } from "../../scripts/offload-strip";
+import { shellExecText } from "../../server/lib/shell-exec-text";
 
 /** @covers MACHINE-31 */
 describe("maintainer core", () => {
@@ -46,16 +46,16 @@ describe("maintainer core", () => {
 
 describe("offload strip", () => {
   test("drops quoted text, comments and heredoc bodies", () => {
-    expect(stripExecuted('echo "run pytest later"')).not.toContain("pytest");
-    expect(stripExecuted("grep 'tsc' f")).not.toContain("tsc");
-    expect(stripExecuted("cat <<EOF\npytest here\nEOF\n")).not.toContain("pytest");
-    expect(stripExecuted("ls # pytest")).not.toContain("pytest");
+    expect(shellExecText('echo "run pytest later"')).not.toContain("pytest");
+    expect(shellExecText("grep 'tsc' f")).not.toContain("tsc");
+    expect(shellExecText("cat <<EOF\npytest here\nEOF\n")).not.toContain("pytest");
+    expect(shellExecText("ls # pytest")).not.toContain("pytest");
   });
   test("keeps what the shell executes", () => {
-    expect(stripExecuted('bash -c "pytest -x"')).toContain("pytest");
-    expect(stripExecuted('timeout 5 bash -lc "tsc"')).toContain("tsc");
-    expect(stripExecuted('echo "$(pytest)"')).toContain("pytest");
-    expect(stripExecuted("bash <<EOF\npytest\nEOF\n")).toContain("pytest");
-    expect(stripExecuted("echo `tsc`")).toContain("tsc");
+    expect(shellExecText('bash -c "pytest -x"')).toContain("pytest");
+    expect(shellExecText('timeout 5 bash -lc "tsc"')).toContain("tsc");
+    expect(shellExecText('echo "$(pytest)"')).toContain("pytest");
+    expect(shellExecText("bash <<EOF\npytest\nEOF\n")).toContain("pytest");
+    expect(shellExecText("echo `tsc`")).toContain("tsc");
   });
 });
