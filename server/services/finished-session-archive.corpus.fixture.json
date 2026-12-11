@@ -1,7 +1,7 @@
 [
  {
   "text": "due errori 500 del DB locale, indietro di una colonna. Sulla produzione non ci sono. La UAT completa (0,5 $) non l'ho lanciata: la UAT non vede mai l'invito.\n\nPuoi chiuderla. È chiaro?",
-  "done": true
+  "done": false
  },
  {
   "text": "(permesso negato, ma senza chiavi OAuth un collegamento non può esistere); link DPA e basi di trasferimento, fuori perimetro. Non ho creato file temporanei, puoi chiuderla.",
@@ -9,7 +9,7 @@
  },
  {
   "text": "scoperta (9 candidati, consigliato: evita <path> modelli a pagamento che occuperebbero il banco per mesi). Alternativa: toglierlo.\n\nok / ok ma 1 no? Sessione: puoi chiuderla.",
-  "done": true
+  "done": false
  },
  {
   "text": "altre foto «pagina» stanno fra 0.631 e 0.694 (0.788 a 375). Non so se dipende dalla manopola a 0 o da un avvio lento. Non l'ho rifatto, come da istruzione.\n\nPuoi chiuderla.",
@@ -21,7 +21,7 @@
  },
  {
   "text": "titolo. Consigliato fermarsi qui, perché il titolo resta leggibile. L'alternativa è un titolo ancora più piccolo e device a +35%.\n\nok / ok ma 1 no\n\nÈ chiaro? Puoi chiuderla.",
-  "done": true
+  "done": false
  },
  {
   "text": "· [Inkling 2 Mini](<url>\n\nEra una domanda e ho risposto con una ricerca: puoi chiuderla.",
@@ -33,7 +33,7 @@
  },
  {
   "text": "resta fermo in cima alla colonna anche dove le carte sono finite.\n\nRestano 3 difetti minori che hai accettato. Il sito vero non è toccato e l'agente è fermo.\n\nPuoi chiuderla. È chiaro?",
-  "done": true
+  "done": false
  },
  {
   "text": "di cache di build in `x`, perché le regole mi bloccano la cancellazione definitiva. Il DB di prova sul Mac l'ho tolto.\n\nPuoi chiuderla.",
@@ -57,7 +57,7 @@
  },
  {
   "text": "minuti sul PC). Le modifiche toccano solo i comandi con `x`, che quella barra non usa.\n\n**Spesa del mese:** 0,55 € su 20 €, nessun server acceso.\n\nPuoi chiuderla. È chiaro?\n\n**Da decidere**\n1. Chiedi a X di alzare il tetto dei core con",
-  "done": true
+  "done": false
  },
  {
   "text": "coda dietro una misura di velocità sul PC: il primo si è chiuso al limite dei 10 minuti, il secondo l'ho fermato io. Non hanno dato né un verde né un rosso.\n\nPuoi chiuderla.",
@@ -69,7 +69,7 @@
  },
  {
   "text": "pronti. Non pubblicato.\n- Sulle orme del post del candidato ma diverso: stesso schema (storia, segnali, domanda finale), con meno emoji e senza «diffondete».\n\nPuoi chiuderla.\n\n**Da decidere**\n1. Tenere le tre emoji (🚨 📸 💬) per restare vicino al post vir",
-  "done": true
+  "done": false
  },
  {
   "text": "cominciava dalla busta verde. Se tu hai visto la striscia tagliata a «…inanza», è possibile che fosse ancora la copia del giro 10, quella col difetto.\n\nPuoi chiuderla.",
@@ -77,7 +77,7 @@
  },
  {
   "text": "è lasciare le sei risposte fisse.\n3. Voce con licenza (Azure o X): è una spesa, la propongo solo se il museo accetta.\n\nOk / ok ma 2 no? Sessione: puoi chiuderla.",
-  "done": true
+  "done": false
  },
  {
   "text": "375-affiancato.png. Nel 375-affiancato le etichette «reference / prima / dopo» le mette lo strumento: sono i miei tre scatti (chiuso, cassetto, componente).\n\nPuoi chiuderla.",
@@ -93,7 +93,7 @@
  },
  {
   "text": "insieme pacchetto base e moduli da mettere nella candidatura: mi dica lei un orario.\n\nCordiali saluti,\nX X\nX S.r.l.\n<mail>\n\nPuoi chiuderla.\n\n**Da decidere**\n1. Mandare la mail a tutti e due gli indirizzi (consigliato):",
-  "done": true
+  "done": false
  },
  {
   "text": "Consigliato di sì, in un punto a parte: è il pezzo che dice se la mail è arrivata. In alternativa lascio i due stati nascosti finché non servono.\n\nÈ chiaro? Puoi chiuderla.",
@@ -113,7 +113,7 @@
  },
  {
   "text": "migliora quasi nulla e il tetto `x` lo frena comunque. L'alternativa è alzare `x`, ma allora cambia anche la mano di serie.\n\nok / ok ma 2 no? Puoi chiuderla.",
-  "done": true
+  "done": false
  },
  {
   "text": "le coppie sparite.\n- **Setup:** per eseguire i test ho collegato temporaneamente il `x` di un altro worktree. L'ho tolto prima del commit.\n\nPuoi chiuderla solo dopo aver rimisurato le due pagine reali.",
@@ -133,7 +133,7 @@
  },
  {
   "text": "chiesto:**\n- riepilogo illustrato di 4-6 pagine: fatto, 5 pagine con i sei punti richiesti;\n- nessun messaggio inviato a nessuno, nessun altro file toccato.\n\nPuoi chiuderla.\n\n**Da decidere**\n1. Mandarlo a X così com'è, con i punti «da verificare",
-  "done": true
+  "done": false
  },
  {
   "text": "Opus. Il freno non era attivo in quel momento, e quel caso lo copre solo il test Rust dell'hub.\n\nIl rilevamento del gusto non si può spegnere, per scelta.\n\nPuoi chiuderla.",
@@ -145,11 +145,11 @@
  },
  {
   "text": "registro e §0-§2/§13-§15, quindi §5-§12 sono coperte per vincoli e numeri, non riga per riga. Altri 4 dubbi sono in fondo al file sotto «Da decidere».\n\nPuoi chiuderla.",
-  "done": true
+  "done": false
  },
  {
   "text": "nel primo schermo a 375 e a 768 px. Il giro 6, già finito, è peggiorato a 9 difetti, quindi il notaio resta nascosto.\n\nNon c'è più nessun mio processo acceso: puoi chiuderla.\n\n**Da decidere**\n1. Rifare notaio e X quando l'altra sessione avrà fi",
-  "done": true
+  "done": false
  },
  {
   "text": "`x`, con tre ritagli affiancati: `x`, `x` e `x`. I file temporanei in `x` sono cancellati.\n\nPuoi chiuderla.",
@@ -173,7 +173,7 @@
  },
  {
   "text": "7/10.** I punti 1, 3, 4, 5, 6 e 7 reggono; il 10 ha il conteggio sbagliato; il 2 e il 9 hanno buchi fuori dal sito pubblico e su mobile; l'8 è a metà.\n\nPuoi chiuderla. È chiaro?",
-  "done": true
+  "done": false
  },
  {
   "text": "contesto.** Trascrizioni, upload e `x` sono file, e Litestream non li copia. Per quelli porterei a una volta all'ora il backup cifrato che hai già.\n\nPuoi chiuderla.",
@@ -181,7 +181,7 @@
  },
  {
   "text": "di ogni tappa.\n\n**Da decidere:**\n1. Aggiorno o tolgo `x`? Consiglio di toglierla: è superata dalle foto della v14.\n\nok / ok ma 1 no\n\npuoi chiuderla",
-  "done": true
+  "done": false
  },
  {
   "text": "**Da decidere**\n1. Landa su main (consigliata): l'immagine affiancata mostra un menu uguale al vecchio?\n2. Se no, dimmi cosa cambiare e riparto.\n\nÈ chiaro? Puoi chiuderla dopo il tuo ok sull'immagine; la cattura dal vivo resta da fare con l'app rilan",
@@ -197,7 +197,7 @@
  },
  {
   "text": "e comprare tra i rivenditori a 199,99–200 €.** Se vuoi risparmiare, aspetta il Black Friday su X o X invece di rischiare.\n\nok / ok ma 2 no\n\nPuoi chiuderla.",
-  "done": true
+  "done": false
  },
  {
   "text": "f:c5078e) li ho chiusi tutti con «yes» nel riepilogo. Il loro testo non compariva nel thread, quindi ho risposto in base a ciò che la card chiedeva.\n\nPuoi chiuderla.",
@@ -205,7 +205,7 @@
  },
  {
   "text": "legge il sorgente e verifica che ogni codice abbia la chiave in it e en. È una scansione per regex: un codice costruito in modo dinamico le sfuggirebbe.\n\nPuoi chiuderla.\n\n**Da decidere**\n1. Il typecheck resta rosso finché l'altra sessione non siste",
-  "done": true
+  "done": false
  },
  {
   "text": "- `x`, `x`, `x`, `x`\n- le stesse col filtro: `x`\n\nPuoi chiuderla.",
@@ -221,7 +221,7 @@
  },
  {
   "text": "Esito: due esecuzioni, exit 0.\n```\nnode x.mjs --seme 8  # exit 1\n```\n\nPuoi chiuderla.\n\n**Da decidere**\n\n1. Via ibrida (consigliata)",
-  "done": true
+  "done": false
  },
  {
   "text": "La mappa degli indici 106 l'ho verificata a vista su una sola foto. Le sovrapposizioni tornano, ma non ho fatto una seconda verifica.\n\nSe l'obiettivo è v783, puoi chiuderla.",
@@ -237,7 +237,7 @@
  },
  {
   "text": "uguale a quella sopra e sotto. L'alternativa è l'anello circolare con scheda più piccola, ma l'aria sarebbe uguale solo in media.\n\nok / ok ma 1 no\n\nÈ chiaro? Puoi chiuderla.",
-  "done": true
+  "done": false
  },
  {
   "text": "Lo stack crm5 è spento e la cartella sul nodo non c'è più.\n\nRiga `x` aggiunta a da-giudicare; resoconto nella sezione «Intervento 5 · giro 2».\n\nPuoi chiuderla.",
@@ -253,7 +253,7 @@
  },
  {
   "text": "guadagno: 5 clienti confrontati e il controllo con l'originale fatto nello stesso momento. Media sull'ora di fine, che dipende dalla rete e dalle copie scp.\n\nPuoi chiuderla. È chiaro?\n\n**Da decidere**\n1. Consigliata: riavviare il runner tra due clienti",
-  "done": true
+  "done": false
  },
  {
   "text": "6 non si vede, perché la foto è sfocata.\n- Le fasce della 1, della 4 e della 9 sono stimate: dove il codice non dà una larghezza le ho prese dall'immagine.\n\nPuoi chiuderla.",
