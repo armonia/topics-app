@@ -44,6 +44,14 @@
  * HOW IT IS CALLED (ci.yml):
  *   bun run scripts/ci-supersede.ts check   --sha S   prints superseded=true|false (and the tip)
  *   bun run scripts/ci-supersede.ts inherit --sha S --needs '<toJSON(needs)>' --url U
+ *   bun run scripts/ci-supersede.ts queue-proof --sha S   prints proven=true|false
+ *
+ * THE QUEUE ALREADY JUDGED THIS SHA. With the merge queue main moves to the very
+ * commit a merge_group run tested (gh-readonly-queue/main/pr-N-<sha> becomes main,
+ * same SHA). `queue-proof` answers proven=true only when a merge_group run of ci.yml
+ * on exactly that SHA has its `verdict` job green, in some attempt, and no attempt
+ * with `verdict` red. The run conclusion is not enough: the job is the required check.
+ * Any doubt or API failure answers false, and main runs the full suite.
  */
 import { appendFileSync } from "node:fs";
 
@@ -172,6 +180,26 @@ async function inheritStarted(repo: string, run: RunInfo, token: string, fetcher
   return !!job && job.status !== "queued" && job.status !== "waiting" && job.status !== "pending";
 }
 
+type Job = { name?: string; conclusion?: string | null };
+
+/** True only when a merge_group run of ci.yml on exactly `sha` has a green `verdict` job and none red. */
+export async function queueProof(repo: string, sha: string, token: string, fetcher: Fetcher): Promise<boolean> {
+  if (!/^[0-9a-f]{40}$/.test(sha)) return false;
+  const res = await fetcher(`${API}/repos/${repo}/actions/workflows/ci.yml/runs?head_sha=${sha}&event=merge_group&per_page=20`, { headers: headers(token) });
+  if (!res.ok) return false;
+  const runs = (((await res.json()) as { workflow_runs?: (RunInfo & { head_sha?: string })[] }).workflow_runs ?? []).filter((r) => r.event === "merge_group" && r.head_sha === sha);
+  let green = false;
+  for (const run of runs) {
+    // filter=all: every attempt, so a red attempt re-run green still counts as doubt.
+    const jr = await fetcher(`${API}/repos/${repo}/actions/runs/${run.id}/jobs?filter=all&per_page=100`, { headers: headers(token) });
+    if (!jr.ok) return false;
+    const verdicts = (((await jr.json()) as { jobs?: Job[] }).jobs ?? []).filter((j) => j.name === "verdict");
+    if (verdicts.some((j) => j.conclusion === "failure")) return false;
+    if (verdicts.some((j) => j.conclusion === "success")) green = true;
+  }
+  return green;
+}
+
 export type Settle = { state: State } | { next: string } | null;
 
 /**
@@ -269,6 +297,12 @@ export async function main(argv: string[], fetcher: Fetcher = fetch as unknown a
     console.log(line);
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${line}\n`);
   };
+  if (argv[0] === "queue-proof") {
+    const ok = repo && token && sha ? await queueProof(repo, sha, token, fetcher).catch(() => false) : false;
+    out(`proven=${ok}`);
+    return 0;
+  }
+
   const chain = repo && token && sha ? await mainChain(repo, token, fetcher).catch(() => null) : null;
 
   if (argv[0] === "check") {
@@ -324,7 +358,7 @@ export async function main(argv: string[], fetcher: Fetcher = fetch as unknown a
     console.log(`inherited ${state} on ${targets.length} superseded commit(s): ${targets.join(" ")}`);
     return 0;
   }
-  console.error("usage: ci-supersede.ts check|inherit|verdict --sha S [--needs JSON] [--url U]");
+  console.error("usage: ci-supersede.ts check|inherit|verdict|queue-proof --sha S [--needs JSON] [--url U]");
   return 2;
 }
 
