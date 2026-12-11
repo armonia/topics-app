@@ -6172,6 +6172,26 @@ quelle forme colpiscono processi altrui. La forma con le opzioni prima
 - **WHEN** `decide("bash", …)` lo valuta
 - **THEN** è ammesso
 
+### Requirement: CHAT-NTOOL-09 — Il `bash` nativo non manda segnali a processi che non sono dell'agente
+
+Il `bash` nativo SHALL controllare i bersagli di `kill` (builtin e `/bin/kill`,
+anche via `xargs` o `$(...)`), `pkill` e `killall` nel momento in cui il
+segnale parte, quando i pid sono noti. Un bersaglio SHALL essere ammesso solo
+se discende dalla shell del comando o se la sua cwd sta nel workspace (al più
+3 pid così, regola spenta se il workspace è `/` o HOME). Con anche un solo
+bersaglio estraneo il comando SHALL fallire senza mandare alcun segnale, con un
+messaggio che dice come fare (pid preciso, `lsof` con `-a` fra ogni filtro).
+
+#### Scenario: la lista dell'incidente dell'11/12
+- **GIVEN** otto processi estranei e il comando `P=$(…); kill $P` coi loro pid
+- **WHEN** il `bash` nativo lo esegue
+- **THEN** fallisce con `topics signal guard: refused` e gli otto processi sono vivi
+
+#### Scenario: il figlio dell'agente
+- **GIVEN** `sleep 300 & kill $!`
+- **WHEN** il `bash` nativo lo esegue
+- **THEN** il figlio termina e il comando riesce
+
 ### Requirement: CHAT-TOOL-08 — La riga di un comando in corso mostra le sue ultime 8 righe
 
 Una riga `shell` con stato `pending` o `running`, il cui `detail` tipizzato non
