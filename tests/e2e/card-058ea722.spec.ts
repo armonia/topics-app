@@ -23,7 +23,7 @@ import { createTopic, deleteTopic, deleteTask, openBaselineChats, resetPaneStore
 import { hermetic } from "./fixtures/hermetic";
 import { projectRow } from "./helpers/project-row";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
-import { SIDEBAR_LABEL_GUTTER_BARE_MAX, SIDEBAR_LABEL_GUTTER_MAX } from "../../client/src/lib/selectionStyles";
+import { SIDEBAR_LABEL_GUTTER_BARE_MAX } from "../../client/src/lib/selectionStyles";
 
 hermetic(test);
 
@@ -271,18 +271,15 @@ test.describe("card 058ea722: spacing, pinned names, attachments, ghost card", (
       // Any chat of the hermetic baseline: a chat draws no glyph, so it is
       // the row a glyph-less project must line up with.
       const darkroom = names.find((n) => n.kind === "chat" && !n.hasGlyph);
-      const board = names.find((n) => n.kind === "board");
       expect(finance, "the project without a favicon is in the tree: " + JSON.stringify(names)).toBeTruthy();
       expect(darkroom, "the standalone chat is in the tree: " + JSON.stringify(names)).toBeTruthy();
-      expect(board, "the board row is in the tree: " + JSON.stringify(names)).toBeTruthy();
       expect(finance!.hasGlyph, "a project without a favicon draws no glyph box").toBe(false);
       expect(finance!.gutter, `its name starts right after the accordion: ${JSON.stringify(finance)}`).toBeLessThanOrEqual(SIDEBAR_LABEL_GUTTER_BARE_MAX);
       // Since LAYOUT-43 the project's accordion trails its title, so the name
       // opens the row: never later than a chat's, which keeps its own column.
       expect(finance!.gutter, "and never after a chat without a glyph").toBeLessThanOrEqual(darkroom!.gutter);
-      expect(board!.hasGlyph).toBe(true);
-      expect(board!.gutter, "a row with a glyph starts one box later").toBeGreaterThan(finance!.gutter);
-      expect(board!.gutter).toBeLessThanOrEqual(SIDEBAR_LABEL_GUTTER_MAX);
+      // The Board is no longer a row of this column but a tile of the nav row
+      // (LAYOUT-43): its glyph sits over its name, so it has no gutter here.
 
       await page.locator('[aria-label="Topics sidebar"]').screenshot({ path: `${SHOTS}/sidebar-${width}.png` });
     }

@@ -1280,11 +1280,11 @@ export function sidebarRowCard(
  * each tile is the phone bottom bar's shape, glyph over label, so the label
  * fits a third of a 256px column without being cut. `@container`: below 210px
  * of row a tile has 52px, too few for «Automazioni» whole, so the labels step
- * aside and the tiles go icon-only, named by `aria-label` and title (LAYOUT-01).
- */
+ * aside and the tiles go icon-only, named by `aria-label` and title (LAYOUT-01). */
 export const NAV_ROW = '@container flex flex-shrink-0 gap-1.5 mx-1.5 my-[3px]';
 export const NAV_TILE = 'flex flex-1 min-w-0 flex-col items-center justify-center gap-0.5 min-h-11 px-1 leading-none select-none';
 export const NAV_TILE_LABEL = `hidden @[210px]:block whitespace-nowrap ${TAB_LABEL_TYPE}`;
+export const NAV_TILE_DETAIL = 'hidden @[210px]:block max-w-full truncate';
 
 /** The phone bottom bar's one step: between its buttons, from the glass edge,
  *  and around the notice cards that float right above it. */
