@@ -45,6 +45,10 @@ describe("saysFinished, the verifiers' cases (card 5bf179ea)", () => {
   test("a quoted phrase does not count", () => { no("Scrivo sempre: «puoi chiuderla.»"); });
   test("a question does not count", () => { no("Tutto fatto. Puoi chiuderla?"); });
   test("a question after the phrase vetoes it", () => { no("Fatto, puoi chiuderla. È chiaro?"); });
+  test("a question anywhere in the message vetoes it (topic ca8f98b1, anonymised)", () => {
+    no("Ho chiuso l'obiettivo: il difetto è corretto e provato.\n\n**Ti chiedo una conferma:** l'utente parlava anche del mouse. Ho inteso che fosse la chiusura col bottone: giusto?\n\nCommit e push restano a chi mi ha lanciato. Puoi chiuderla.");
+  });
+  test("a question mark inside code does not veto", () => { yes("Ho tolto `DELETE /api/queue?id=x` dalla coda.\n\nPuoi chiuderla."); });
   test("a choice still open vetoes it", () => {
     no("Puoi chiuderla.\n\n**Da decidere**\n1. Tenere le emoji.");
     no("Consiglio la 1.\n\nok / ok ma 2 no\n\nPuoi chiuderla.");

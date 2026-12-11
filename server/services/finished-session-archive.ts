@@ -32,7 +32,7 @@ export const DEFAULT_FINISHED_PHRASES: readonly string[] = ["you can close this"
  * end of the line. Almost anything may stand before it ("All delivered: you can
  * close this."), but not one of `conditions` in the same sentence ("If the goal
  * is v2, you can close this."). A question, a quoted phrase, and a message that
- * also holds one of `vetoes` or `pendingChoice`, or a question mark after the phrase, never count.
+ * also holds one of `vetoes` or `pendingChoice`, or a question mark anywhere outside code, never count.
  */
 export const FINISHED_PHRASE_RULES = {
   vetoes: ["non chiuderla", "non puoi chiuderla", "do not close", "don't close", "dont close", "can't close", "cannot close"], // allow-italian: the opposite phrases chats write
@@ -67,6 +67,7 @@ export function saysFinished(text: string, phrases: readonly string[]): boolean 
   const low = normalizeMessage(text);
   if (vetoes.some((v) => low.includes(v))) return false;
   if (pendingChoice.some((v) => low.includes(v))) return false;
+  if (low.includes("?")) return false; // a question anywhere: the chat still asks something
   const flat = low.replace(/\n/g, " "); // same length: a phrase may wrap across a line
   for (const phrase of phrases) {
     for (let at = flat.indexOf(phrase); at >= 0; at = flat.indexOf(phrase, at + 1)) {
@@ -79,7 +80,6 @@ export function saysFinished(text: string, phrases: readonly string[]): boolean 
       let after = at + phrase.length;
       while (after < low.length && (markup as readonly string[]).includes(low[after]!)) after++;
       if (after !== low.length && !(enders as readonly string[]).includes(low[after]!)) continue;
-      if (low.includes("?", after)) continue; // a question after it: the chat still asks something
       return true;
     }
   }
