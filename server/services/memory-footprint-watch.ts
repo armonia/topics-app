@@ -33,7 +33,7 @@ import { parseSettings } from "./topics-check";
 import type { Task, TaskService } from "./tasks";
 
 export const MEMORY_WATCH_EVERY_MS = 60 * 60_000;
-/** README states 440-745 MB for a loaded install; twice the top of that range is a leak worth a card. */
+/** README states 440-745 MB for a loaded install; twice the top of that range, held for three hourly readings in a row, is a leak worth a card. */
 export const DEFAULT_MEMORY_WATCH_MB = 1536;
 export const MEMORY_WATCH_FINGERPRINT = "memory-footprint:topics";
 const MEMORY_WATCH_CREATOR = "cron:memory-footprint";
@@ -131,7 +131,12 @@ export interface MemoryWatchDeps {
   boardId: () => string | null;
   thresholdMB: () => number;
   emit?: (task: Task) => void;
+  /** Consecutive over-threshold readings seen so far; owned by the caller so it survives rounds. */
+  streak?: { over: number };
 }
+
+/** Readings in a row above the threshold before a card opens: one hourly spike (a page opening, a GC lag) is not a leak. */
+export const MEMORY_WATCH_SUSTAINED_ROUNDS = 3;
 
 export type MemoryWatchOutcome = "skipped" | "below" | "off" | "created" | "updated";
 
@@ -145,7 +150,11 @@ export async function runMemoryWatch(deps: MemoryWatchDeps): Promise<{ outcome: 
   if (!sample) return { outcome: "skipped", sample };
   const threshold = deps.thresholdMB();
   deps.append(`${JSON.stringify({ ...sample, thresholdMB: threshold })}\n`);
-  if (sample.totalMB <= threshold) return { outcome: "below", sample };
+  if (sample.totalMB <= threshold) {
+    if (deps.streak) deps.streak.over = 0;
+    return { outcome: "below", sample };
+  }
+  if (deps.streak && ++deps.streak.over < MEMORY_WATCH_SUSTAINED_ROUNDS) return { outcome: "below", sample };
   const boardId = deps.boardId();
   if (!boardId) return { outcome: "off", sample };
   const note = describe(sample, threshold);
@@ -173,6 +182,7 @@ export function startMemoryWatch(svc: MemoryWatchDeps["svc"], emit?: (task: Task
     boardId: () => parseSettings(getAppSettings().topicsCheck).investigation.boardId,
     thresholdMB: () => memoryWatchThresholdMB(),
     emit,
+    streak: { over: 0 },
   };
   const tick = () => void runMemoryWatch(deps).catch((e) => console.warn("[memory-watch] round failed:", e instanceof Error ? e.message : e));
   setTimeout(() => {
