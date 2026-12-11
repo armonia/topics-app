@@ -43,7 +43,7 @@ import { autoreDaIdentita } from "../lib/message-author";
 import type { BrowserService } from "../browser-service";
 import { decodeCol } from "../../shared/message-blob";
 import { isInternalRequest } from "../lib/abort-cause";
-import { chatTurnOrigin, isMachineBody } from "../lib/chat-turn-origin";
+import { attendedBySteer, chatTurnOrigin, isMachineBody, steeredMark } from "../lib/chat-turn-origin";
 import { holdUntilResumed, projectIdOfTopic, turnGate } from "../services/turn-gate";
 import { agentAuthOk } from "../lib/agent-auth";
 import { getSubagentBySessionKey } from "../lib/subagent-store";
@@ -405,7 +405,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
           }) ?? []),
           // Read by the turn of `into`, though written after its row: the
           // resume sweep and the rebuilt history read this mark (CHAT-QUEUE-08).
-          { kind: "steered" as const, ...(item.meta.into ? { into: item.meta.into } : {}) },
+          steeredMark(item.meta),
         ];
         stored = appendLocalMessage(sessionKey, "user", item.text, item.meta.author ?? undefined, marks, key);
       } catch (err) {
@@ -416,18 +416,18 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       }
       chatIdempotency.remember(`${sessionKey} ${key}`, stored.id);
       noteSteerMessage(sessionKey, item.id, stored.id);
-      const topicId = ctx.getTopicBySessionKey(sessionKey)?.id;
-      if (topicId) {
+      attendedBySteer(ctx.activeStreams.get(sessionKey), item.meta);
+      const topic = ctx.getTopicBySessionKey(sessionKey);
+      if (topic) {
         broadcastToAll({
-          type: "message:new", topicId, sessionKey, role: "user",
+          type: "message:new", topicId: topic.id, sessionKey, role: "user",
           messageId: stored.id, content: item.text, preview: item.text.slice(0, 100),
           ...(stored.blocks?.length ? { blocks: stored.blocks } : {}),
           // The sender's window matches its own bubble by this key, as for any message.
           ...(item.meta.key ? { clientMessageId: item.meta.key } : {}),
         });
+        bumpTopicActivity(topic);
       }
-      const topic = ctx.getTopicBySessionKey(sessionKey);
-      if (topic) bumpTopicActivity(topic);
     },
     returned(sessionKey, item) {
       pendingSteerBySlot.delete(`${sessionKey} ${steerKey(item)}`);
@@ -1031,7 +1031,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
         }
       }
 
-      registerRecall();
+      if (body.steer !== true) registerRecall(); // a steer that found no turn runs as its own: its sender reads this stream, a recall would post it twice
       const lastUserMsg = messages[messages.length - 1];
       turn.lastUserMsg = lastUserMsg;
       /**

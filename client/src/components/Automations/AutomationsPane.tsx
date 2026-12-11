@@ -293,7 +293,7 @@ function AutomationsView() {
       )}
       {detail && !side && (
         <div className="absolute inset-0 z-20 flex flex-col justify-end bg-black/40" data-testid="automation-sheet" onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
-          <div className="max-h-[85%] overflow-auto rounded-t-xl border-t border-app-border bg-surface pb-[env(safe-area-inset-bottom)]">
+          <div className="max-h-[85%] overflow-auto rounded-t-xl border-t border-app-border bg-surface pb-[var(--sab)]">
             <div className="mx-auto mb-1 mt-2 h-1 w-9 rounded-full bg-app-border" aria-hidden="true" />
             {detail}
           </div>
