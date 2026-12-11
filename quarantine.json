@@ -7,7 +7,7 @@
       "sha": "932779c7fdd02723d7aab4bd1a9002af05075eec",
       "run": "https://github.com/armonia/topics-app/actions/runs/48829273970",
       "log": "\n::group::tests/integration/daemon-idle-get.test.ts:\n42 | let token = \"\";\n43 | let pid = 0;\n44 | \n45 | /** The server writes its state (with the token) under `$TOPICS_HOME`, which `spawnRealServer` places here. */\n46 | function readDaemonState(): { pid: number; token: string } {\n47 |   return JSON.parse(fs.readFileSync(join(ROOT, \"topics-home\", \"daemon-state.json\"), \"utf-8\"));\n                            ^\nENOENT: no such file or directory, open '/tmp/topics-test/daemon-idle-get-L6ibcZ/topics-home/daemon-state.json'\n    path: \"/tmp/topics-test/daemon-idle-get-L6ibcZ/topics-home/daemon-state.json\",\n syscall: \"open\",\n   errno: -2,\n    code: \"ENOENT\"\n\n      at readDaemonState (/home/runner/work/topics-app/topics-app/tests/integration/daemon-idle-get.test.ts:47:24)\n      at <anonymous> (/home/runner/work/topics-app/topics-app/tests/integration/daemon-idle-get.test.ts:58:21)\n\n::error file=tests/integration/daemon-idle-get.test.ts,line=47,col=24,title=error: ENOENT%3A no such file or directory%2C open '/tmp/topics-test/daemon-idle-get-L6ibcZ/topics-home/daemon-state.json'::%0A      at readDaemonState (/home/runner/work/topics-app/topics-app/tests/integration/daemon-idle-get.test.ts:47:24)%0A      at <anonymous> (/home/runner/work/topics-app/topics-app/tests/integration/daemon-idle-get.test.ts:58:21)\n(fail) (unnamed) [850.03ms]\n\n::endgroup::\n\n 0 pass\n 1 fail\nRan 1 test across 1 file. [1073.00ms]\nbun test v1.4.2 (744846f84)\n",
-      "greens": 2,
+      "greens": 3,
       "owner": "Attilio Cianci <zorahrel@gmail.com>"
     }
   ],
