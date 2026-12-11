@@ -71,6 +71,7 @@ import { ChecksInterruptedError } from "./checks-gate";
 import { cardTag, reusablePullRequest, supersedePreviousDelivery } from "./ci-supersede";
 import { CI_PUSH_TIMEOUT_MS, type CiStep, pushRejectedAsNonFastForward, reportStepFault } from "./ci-evidence-fault";
 import { reviewChecksStopping } from "./review-checks-brakes";
+import type { QueueMode } from "./merge-queue";
 
 /** No verdict this long after the push is NOT MEASURED (42 min measured in a 10-PR burst). */
 export const CI_E2E_DEADLINE_MS = 60 * 60_000;
@@ -532,11 +533,14 @@ export interface GithubPort {
   enableAutoMerge(cwd: string, repo: string, pr: number, subject: string, opts?: { queue?: boolean }): Promise<Got<"enabled">>;
   /**
    * Whether `main` of the repo sits behind GitHub's merge queue (cached, merge-queue.ts).
-   * Optional so the fakes of older tests keep compiling: absent means "no queue".
+   * Optional so the fakes of older tests keep compiling: absent means "no queue". "unknown" is never "off".
    */
-  mergeQueue?(cwd: string, repo: string): Promise<boolean>;
-  /** The queue's view of one pull request: open, closed or merged, and whether it is armed (auto-merge on) or already in the queue. */
-  queueState?(cwd: string, repo: string, pr: number): Promise<Got<QueuedPullRequest>>;
+  mergeQueue?(cwd: string, repo: string): Promise<QueueMode>;
+  /**
+   * GitHub's view of the branch's latest pull request, whatever its state (open, closed, merged), or null
+   * when it never had one. Read from GitHub on every land, so a restarted server sees what the queue did.
+   */
+  queueState?(cwd: string, repo: string, branch: string): Promise<Got<QueuedPullRequest | null>>;
   /** Turns GitHub's auto-merge back off, so a land that gave up is not merged later behind its back. */
   disableAutoMerge(cwd: string, repo: string, pr: number): Promise<Got<"disabled">>;
   /** What the pull request looks like right now: still a draft, merged, and the merge commit GitHub produced. */
@@ -562,7 +566,11 @@ export type PullRequestState = {
   /** Every concluded check passed and at least one did: no checks at all is not green (#2579). Skipped/neutral jobs do not count. */
   checksGreen?: boolean;
 };
-export type QueuedPullRequest = { state: "OPEN" | "CLOSED" | "MERGED"; mergeCommit: string | null; headRefOid: string | null; armed: boolean };
+/**
+ * `armed`: auto-merge on or an entry in the queue. `dequeued`: the latest queue event after the last push of
+ * the head is a removal from the queue (a red merge group, or taken off by hand).
+ */
+export type QueuedPullRequest = { number: number; state: "OPEN" | "CLOSED" | "MERGED"; mergeCommit: string | null; headRefOid: string | null; armed: boolean; dequeued: boolean };
 export type OpenPullRequest = PullRequestRef & { headRefName: string; title: string };
 
 type Spawned = { code: number; out: string; err: string };
@@ -705,15 +713,20 @@ export function githubPort(): GithubPort {
       const { mergeQueueOn } = await import("./merge-queue");
       return mergeQueueOn(cwd, repo);
     },
-    queueState: (cwd, repo, pr) => {
+    queueState: (cwd, repo, branch) => {
       const [owner, name] = repo.split("/");
       return call(["gh", "api", "graphql",
-        "-f", "query=query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){state headRefOid mergeCommit{oid} autoMergeRequest{enabledAt} mergeQueueEntry{state}}}}",
-        "-f", `o=${owner}`, "-f", `n=${name}`, "-F", `p=${pr}`], cwd, (o) => {
-        const p = (JSON.parse(o) as { data?: { repository?: { pullRequest?: { state: string; headRefOid?: string; mergeCommit?: { oid: string } | null; autoMergeRequest?: unknown; mergeQueueEntry?: unknown } | null } } }).data?.repository?.pullRequest;
-        if (!p) throw new Error("no pull request in the answer");
+        "-f", "query=query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){pullRequests(headRefName:$b,first:1,orderBy:{field:CREATED_AT,direction:DESC}){nodes{number state headRefOid mergeCommit{oid} autoMergeRequest{enabledAt} mergeQueueEntry{state} timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT,HEAD_REF_FORCE_PUSHED_EVENT,PULL_REQUEST_COMMIT]){nodes{__typename}}}}}}",
+        "-f", `o=${owner}`, "-f", `n=${name}`, "-f", `b=${branch}`], cwd, (o) => {
+        type Node = { number: number; state: string; headRefOid?: string; mergeCommit?: { oid: string } | null; autoMergeRequest?: unknown; mergeQueueEntry?: unknown; timelineItems?: { nodes?: Array<{ __typename?: string }> } };
+        const parsed = JSON.parse(o) as { data?: { repository?: { pullRequests?: { nodes?: Node[] } } | null } };
+        const nodes = parsed.data?.repository?.pullRequests?.nodes;
+        if (!nodes) throw new Error("no pull requests in the answer");
+        const p = nodes[0];
+        if (!p) return null;
         const state = p.state === "MERGED" || p.state === "CLOSED" ? p.state : "OPEN";
-        return { state, mergeCommit: p.mergeCommit?.oid ?? null, headRefOid: p.headRefOid ?? null, armed: Boolean(p.autoMergeRequest || p.mergeQueueEntry) };
+        const last = p.timelineItems?.nodes?.at(-1)?.__typename;
+        return { number: p.number, state, mergeCommit: p.mergeCommit?.oid ?? null, headRefOid: p.headRefOid ?? null, armed: Boolean(p.autoMergeRequest || p.mergeQueueEntry), dequeued: last === "RemovedFromMergeQueueEvent" };
       });
     },
     disableAutoMerge: (cwd, repo, pr) => call(

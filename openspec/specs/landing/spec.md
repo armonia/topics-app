@@ -758,3 +758,15 @@ comportamento SHALL restare quello di LAND-14 e LAND-21.
 - **GIVEN** la merge queue su main e main locale indietro rispetto a origin
 - **WHEN** passa la spazzata dei main non pubblicati
 - **THEN** NON SHALL esserci push né segnalazione di guasto
+
+#### Scenario: stato della coda sconosciuto
+- **GIVEN** la domanda a GitHub sulla merge queue di main fallisce (rete, 502, quota GraphQL)
+- **WHEN** il land o la spazzata dei main partono
+- **THEN** SHALL valere l'ultima risposta letta, anche oltre la cache, finché una domanda riuscita non dice altro
+- **AND** senza nessuna risposta mai letta NON SHALL esserci merge locale né push di main: la card SHALL restare in attesa col motivo e il land SHALL riprovare al giro successivo
+
+#### Scenario: riavvio del server con la PR in coda o già unita
+- **GIVEN** il server riparte mentre la PR della card è in coda, già unita, o scartata
+- **WHEN** il land riparte
+- **THEN** lo stato SHALL leggersi da GitHub (ultima PR del ramo, qualunque stato), non dalla memoria del processo
+- **AND** una PR MERGED che contiene il commit della card SHALL dare la card unita senza aprire una PR nuova; una PR ancora in coda SHALL dare attesa; una PR aperta uscita dalla coda o chiusa senza unione SHALL dare un land fallito
