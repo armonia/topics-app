@@ -3496,7 +3496,7 @@ puntatore, non l'assenza di un nome.
 - **AND** tutti e cinque i tasti SHALL portare la parola: la fila ha una porta che cambia faccia
   (Task/Tab) e un glifo solo non lo dice, come nelle tab bar di iOS che etichettano sempre
 - **AND** il tasto davanti SHALL tingere glifo e parola dello stesso accento, gli altri restano nel
-  colore del testo (`mobile-bar-glyphs.spec.ts`, MOBILE-GLYPH-01/02/03/04)
+  colore del testo (baseline `tests/visual/screens.spec.ts`)
 
 #### Scenario: la PWA va sotto l'home indicator, la barra di stato resta opaca
 - **GIVEN** la app aperta da iPhone in modalita' standalone
