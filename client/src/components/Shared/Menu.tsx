@@ -231,7 +231,7 @@ export function Menu({
           superfici di base collassano in una sola, il foglio dipinge il pixel
           del suo fondo e resterebbe in piedi sul solo bordo (misurato: 1,04:1 in
           chiaro; in scuro l'ombra è nero su quasi-nero e non aiuta). Il gemello
-          in `ChatInput` usa `bg-black/40` da sempre: qui mancava e basta. */}
+          in `ChatInput` usa lo stesso velo (`bg-scrim`) da sempre: qui mancava e basta. */}
       {isMobile && (
         // On the popover plane, not just under it: a level opened from a
         // sheet is a sheet over that sheet (SubmenuItem), and with the veil a
