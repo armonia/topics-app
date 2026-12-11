@@ -1,7 +1,8 @@
 /**
  * Routes — `/api/live-terminals`: every live terminal on the Mac, inside and outside Topics.
  *
- *   GET  /api/live-terminals                 → { terminals, generatedAt }
+ *   GET  /api/live-terminals                 → { terminals, generatedAt, terminalApp }
+ *                                            terminalApp = { state: fresh|stale|unread|off, readAt }
  *   GET  /api/live-terminals/:id/screen      → { id, text }
  *   POST /api/live-terminals/:id/send        { text, enter? = true } → { ok }
  *                                            404 terminal gone · 422 terminal that refuses that input
@@ -29,7 +30,7 @@ export function createLiveTerminalsRouter(ctx: AppContext, service: LiveTerminal
 
     if (method === "GET" && pathname === "/api/live-terminals") {
       const terminals = await service.list({ force: url.searchParams.get("fresh") === "1" });
-      return json({ terminals, generatedAt: new Date().toISOString() });
+      return json({ terminals, generatedAt: new Date().toISOString(), terminalApp: service.terminalAppRead() });
     }
 
     const m = pathname.match(/^\/api\/live-terminals\/([^/]+)\/(screen|send)$/);
