@@ -101,11 +101,11 @@ async function shoot(page: Page, view: string, shape: ScreenShape = IPHONE) {
   // The phone and the desktop share view names: the KNOWN key carries the project.
   await expectSoundLayout(page, isPhone() ? view : `desktop ${view}`, { touch: isPhone(), shape: isPhone() ? shape : undefined });
   // The live memory reading of the machine is the one number no fixture fixes.
-  // What no fixture fixes: the machine's live memory and CPU, the connection dot that
+  // What no fixture fixes: the machine's live memory, CPU and load gauge, the connection dot that
   // follows the socket, this install's random id.
   await expect(page).toHaveScreenshot(`${view}.png`, {
-    maxDiffPixels: TOLERANCE[view] ?? 0,
-    mask: [page.getByText(/\d+ MB/), page.getByText(/^\d+%$/), page.getByTestId("connection-status"), page.getByText(/^[0-9a-f]{16,}$/)],
+    maxDiffPixels: TOLERANCE[isPhone() ? view : `desktop ${view}`] ?? 0,
+    mask: [page.getByTestId("system-load-gauge"), page.getByText(/\d+ MB/), page.getByText(/^\d+%$/), page.getByTestId("connection-status"), page.getByText(/^[0-9a-f]{16,}$/)],
   });
   await expectVisibleFocus(page, view);
 }
@@ -115,9 +115,9 @@ async function shoot(page: Page, view: string, shape: ScreenShape = IPHONE) {
  * measured, harmless flutter; each entry says what flutters and how much.
  */
 const TOLERANCE: Record<string, number> = {
-  // The live load bar beside «Sistema» (CPU of the CI machine): 40 px measured
-  // between three regenerations, all inside its 10x6 box.
-  settings: 60,
+  // The sidebar row of the open chat turns from unread to read while the picture
+  // is taken (its preview line changes ink): 240 px measured, inside that line.
+  "desktop chat": 260,
   // The presence badge on the Profile door: 3 px measured, inside its 17x17 box.
   "home-square": 10,
 };
