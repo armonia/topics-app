@@ -300,7 +300,9 @@ jobs:
     timeout-minutes: 20
     # Only to skip a tree already judged (the `changes` job): ~15 s after the start.
     needs: [changes, light-placement]
-    if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' }}
+    # ON A PULL REQUEST this job is skipped: `gates` runs its pull-request share (one job
+    # instead of several queued ones). Merge group and push: unchanged.
+    if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' && github.event_name != 'pull_request' }}
     strategy:
       fail-fast: false
       matrix:
@@ -506,7 +508,9 @@ jobs:
   unit:
     timeout-minutes: 10
     needs: [changes, unit-shard]
-    if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' }}
+    # ON A PULL REQUEST this job is skipped: `gates` runs its pull-request share (one job
+    # instead of several queued ones). Merge group and push: unchanged.
+    if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' && github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
     steps:
       - name: Every shard green
@@ -621,6 +625,10 @@ jobs:
     needs: [changes, light-placement]
     if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' }}
     runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
+    outputs:
+      # On a pull request: the outcome of the unit tests this job ran (see "Unit + integration
+      # tests of the files this pull request touches" below); `check` reads it as the unit row.
+      unit: ${{ steps.pr-unit.outcome }}
     steps:
       - uses: actions/checkout@v5
 
@@ -633,6 +641,22 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 20
+
+      # The hash is computed by a step, not by the hash function of the expressions: in this job a step that reads files in
+      # its expressions must carry the measuring guard (ci-check-job-measures-everything.test.ts),
+      # and the preparation before `setup` must not. Same key as the other jobs.
+      - name: Hash the lockfiles
+        id: lockhash
+        run: echo "h=$(cat bun.lock client/bun.lock .bun-version | sha256sum | cut -c1-64)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore node_modules
+        continue-on-error: true
+        uses: actions/cache@v4
+        with:
+          path: |
+            node_modules
+            client/node_modules
+          key: node-modules-gates-${{ runner.os }}-${{ runner.arch }}-${{ steps.lockhash.outputs.h }}
 
       - name: Install server deps (root)
         # node-pty's postinstall runs under Bun, whose bundled undici lacks
@@ -690,6 +714,47 @@ jobs:
         uses: ./.github/actions/playwright-browsers
         with:
           browsers: chromium webkit
+
+      # ONE JOB ON A PULL REQUEST (card: verdict of a PR in minutes). On a PR `unit-shard`,
+      # `unit` and `gates-2` are skipped and their PR share runs here: the unit tests the diff
+      # reaches (scripts/test-touched.ts, the same step unit-shard ran) and the cheap guard
+      # tests of gates-2. The landing demo and the graphify guards run only in gates-2, on
+      # merge group and push. `check` waited for four queued jobs (p50 min 12); now for one.
+      # scripts/ci-pr-jobs.test.ts keeps all of it on merge_group.
+      - name: Install age (pull request unit)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name == 'pull_request' && runner.environment == 'github-hosted' }}
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -qq && sudo apt-get install -y -qq age && exit 0
+            sleep $((attempt * 10))
+          done
+          exit 1
+
+      - name: Unit + integration tests of the files this pull request touches
+        id: pr-unit
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name == 'pull_request' }}
+        run: |
+          git fetch --no-tags --unshallow origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" "${{ github.sha }}" +main:refs/remotes/origin/main 2>/dev/null \
+            || git fetch --no-tags origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" +main:refs/remotes/origin/main
+          git fetch --no-tags --depth=1 origin ci-state && git show FETCH_HEAD:quarantine.json > "$RUNNER_TEMP/quarantine.json" || echo '{"entries":[]}' > "$RUNNER_TEMP/quarantine.json"
+          export TOPICS_QUARANTINE_FILE="$RUNNER_TEMP/quarantine.json" TOPICS_QUARANTINE_BASE=HEAD^1 TOPICS_QUARANTINE_MAIN=
+          bun run scripts/test-touched.ts --base "origin/${{ github.base_ref }}" --budget=600
+        env:
+          TOPICS_UNIT_SHARD_INDEX: 0
+          TOPICS_UNIT_SHARD_TOTAL: 1
+
+      - name: CI script guards (pull request; gates-2 runs them on merge group and push)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name == 'pull_request' }}
+        run: |
+          bash scripts/e2e-stop-on-red.test.sh
+          bash scripts/e2e-placement.test.sh
+          python3 deploy/permanent-node/ci-governor.py --selftest
+          bash scripts/ci-permanent-reserve.test.sh
+          bash scripts/ci-rerun-starved.test.sh
+          bash scripts/light-placement.test.sh
+          sh scripts/claude-hooks/worktree-hook.test.sh
+          sh scripts/claude-hooks/post-hook.test.sh
+          sh scripts/topics-worktree.test.sh
 
       # All three projects in one step. Each `typecheck:*` script uses the
       # LOCALLY pinned TypeScript 7 (alias `typescript7` in client/) — `bunx tsc` could fetch
@@ -1257,7 +1322,9 @@ jobs:
     timeout-minutes: 25
     # Only to skip a tree already judged (the `changes` job): ~15 s after the start.
     needs: [changes, light-placement]
-    if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' }}
+    # ON A PULL REQUEST this job is skipped: `gates` runs its pull-request share (one job
+    # instead of several queued ones). Merge group and push: unchanged.
+    if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' && github.event_name != 'pull_request' }}
     runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v5
@@ -1476,7 +1543,10 @@ jobs:
       - name: Unit + integration tests
         env:
           UNIT_RESULT: ${{ needs.unit.result }}
+          # On a pull request `unit` is skipped and the unit tests run inside `gates`: their outcome.
+          PR_UNIT_RESULT: ${{ github.event_name == 'pull_request' && needs.unit.result == 'skipped' && (needs.gates.outputs.unit || 'skipped') || '' }}
         run: |
+          if [ -n "${PR_UNIT_RESULT:-}" ]; then UNIT_RESULT=$PR_UNIT_RESULT; fi
           echo "unit job of this run: $UNIT_RESULT"
           if [ "$UNIT_RESULT" != "success" ]; then
             echo "::error title=Unit + integration tests::the unit job of this run concluded '$UNIT_RESULT': the red tests are in the log of the red unit job"
@@ -1488,7 +1558,10 @@ jobs:
         env:
           GATES_RESULT: ${{ needs.gates.result }}
           GATES2_RESULT: ${{ needs.gates-2.result }}
+          # On a pull request gates-2 is skipped and its PR share runs inside `gates`.
+          PR_GATES2_SKIPPED: ${{ github.event_name == 'pull_request' && needs.gates-2.result == 'skipped' && '1' || '' }}
         run: |
+          if [ -n "${PR_GATES2_SKIPPED:-}" ]; then GATES2_RESULT=success; fi
           echo "gates jobs of this run: $GATES_RESULT / $GATES2_RESULT"
           if [ "$GATES2_RESULT" != "success" ]; then
             echo "::error title=Gates::the gates-2 job of this run concluded '$GATES2_RESULT': the red step is in its log"
