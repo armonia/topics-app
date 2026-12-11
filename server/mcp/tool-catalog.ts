@@ -87,7 +87,7 @@ export const TOOLS = [
   {
     name: "request_login",
     description:
-      "Use this INSTEAD of writing 'log in to X in the Topics browser' in a comment. When you hit a login wall (password, passkey, 2FA: things you never type), call it with the login URL: it opens that page in a NEW tab, brings it to the front, optionally in a detached window that catches the eye, and WAITS for the person to get past the login. Returns `logged_in` (carry on, the tab keeps the session), `waiting` (call again with the returned `resume` to keep waiting; one call waits about 4 minutes) or `needs_input` after 30 minutes (move the card to needs_input; the tab stays open). Never fill credentials and never import cookies without the Keychain consent.",
+      "Use this INSTEAD of writing 'log in to X in the Topics browser' in a comment. When you hit a login wall (password, passkey, 2FA: things you never type), call it with the login URL: it first looks for an existing session for that site in every installed Chromium browser and, if one is found, imports it into the pane and answers `logged_in` naming the browser (macOS Keychain consent applies, the person is not disturbed otherwise); only when none has it does it open that page in a NEW tab, bring it to the front, optionally in a detached window that catches the eye, and WAITS for the person to get past the login. Returns `logged_in` (carry on, the tab keeps the session), `waiting` (call again with the returned `resume` to keep waiting; one call waits about 4 minutes) or `needs_input` after 30 minutes (move the card to needs_input; the tab stays open). Never fill credentials.",
     inputSchema: {
       type: "object",
       properties: {
@@ -154,7 +154,7 @@ export const TOOLS = [
         domains: { type: "array", items: { type: "string" }, description: 'Hostnames to import cookies for, e.g. ["youtube.com","github.com"]. Required unless dry_run is true.' },
         dry_run: { type: "boolean", description: "If true, only list importable hosts + counts (no Keychain prompt, no values)." },
         profile: { type: "string", description: "Chrome profile directory name (default 'Default')." },
-        browser: { type: "string", enum: ["chrome", "dia", "arc", "chromium"], description: "Which Chromium-family browser to read cookies from (default 'chrome'). Use this when the user is signed in on a different browser — e.g. Dia." },
+        browser: { type: "string", enum: ["chrome", "dia", "arc", "chromium", "helium", "brave", "edge", "vivaldi", "opera", "all"], description: "Which Chromium-family browser to read cookies from (default 'chrome'). 'all' scans every installed one and uses the store with the most live auth cookies for the domains (with dry_run, lists the candidates)." },
       },
       required: [],
     },

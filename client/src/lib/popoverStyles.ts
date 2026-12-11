@@ -172,7 +172,7 @@ export const POPOVER_DIVIDER = 'my-1 h-px bg-app-border';
  * the grabber and the sheet's title were cut by the safe area. The sheet now
  * stops 12px below the inset, and keeps the 3rem where there is none.
  */
-export const MOBILE_SHEET_MAX_H = 'calc(100dvh - max(3rem, env(safe-area-inset-top, 0px) + 12px))';
+export const MOBILE_SHEET_MAX_H = 'calc(100dvh - max(3rem, var(--sat) + 12px))';
 
 /**
  * Mobile bottom-sheet variant (DropdownPortal's mobile path): pinned to the
