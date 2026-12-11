@@ -6,7 +6,8 @@
 import { describe, expect, test } from "bun:test";
 import { parseListResponse, type ListAdapter } from "./contract";
 import { createGmailList, type GwsCall } from "./gmail-adapter";
-import { message, scriptedAdapter } from "./inbox-test-support";
+import { createImapList } from "./imap-adapter";
+import { message, recordedImap, scriptedAdapter, type ImapSeed } from "./inbox-test-support";
 
 const T1 = "2026-11-28T09:00:00.000Z";
 const T2 = "2026-11-28T09:10:00.000Z";
@@ -43,12 +44,19 @@ function recordedGws(): GwsCall {
   };
 }
 
-function contractSuite(name: string, make: () => ListAdapter) {
+/**
+ * Cursor and provider id are opaque to the core: each adapter says which cursor means "after the newest" and "after
+ * everything", and which ids it gives the three seeded messages.
+ */
+interface SuiteShape { newest: string; afterAll: string; ids: string[] }
+const TIME_SHAPE: SuiteShape = { newest: String(Date.parse(T3)), afterAll: String(AFTER_ALL), ids: ["m1", "m2", "m3"] };
+
+function contractSuite(name: string, make: () => ListAdapter, shape: SuiteShape = TIME_SHAPE) {
   describe(`adapter contract: ${name}`, () => {
     test("a first list returns every message of the window, oldest first, in contract shape", async () => {
       const response = await make()({ cursor: null, sinceMs: BEFORE_ALL, limit: 100 });
       const checked = parseListResponse(JSON.stringify(response));
-      expect(checked.messages.map((item) => item.id)).toEqual(["m1", "m2", "m3"]);
+      expect(checked.messages.map((item) => item.id)).toEqual(shape.ids);
       expect(checked.messages.map((item) => item.from)).toEqual(["sender@example.test", "second@example.test", "third@example.test"]);
       expect(checked.messages[1]!.inReplyTo).toBe("<m1@example.test>");
       expect(checked.messages[0]!.authResults).toContain("dmarc=pass");
@@ -57,7 +65,7 @@ function contractSuite(name: string, make: () => ListAdapter) {
 
     test("the cursor it returns moves to the newest message", async () => {
       const response = await make()({ cursor: null, sinceMs: BEFORE_ALL, limit: 100 });
-      expect(Number(response.cursor)).toBe(Date.parse(T3));
+      expect(response.cursor).toBe(shape.newest);
     });
 
     test("listing again from that cursor brings nothing new", async () => {
@@ -72,26 +80,27 @@ function contractSuite(name: string, make: () => ListAdapter) {
     test("an empty window answers no messages and keeps the cursor", async () => {
       const response = await make()({ cursor: null, sinceMs: AFTER_ALL, limit: 100 });
       expect(response.messages).toEqual([]);
-      const kept = await make()({ cursor: String(AFTER_ALL), sinceMs: AFTER_ALL, limit: 100 });
-      expect(kept.cursor).toBe(String(AFTER_ALL));
+      const kept = await make()({ cursor: shape.afterAll, sinceMs: AFTER_ALL, limit: 100 });
+      expect(kept.messages).toEqual([]);
+      expect(kept.cursor).toBe(shape.afterAll);
     });
 
     test("a window larger than the limit comes in chunks, oldest first, the cursor moving at every call", async () => {
       const adapter = make();
       const ids: string[] = [];
-      const cursors: Array<string | null> = [];
+      const seen: Array<string | null> = [];
       let request = { cursor: null as string | null, sinceMs: BEFORE_ALL, limit: 1 };
       for (let call = 0; call < 10; call++) {
         const response = await adapter(request);
         expect(response.messages.length).toBeLessThanOrEqual(1);
         ids.push(...response.messages.map((item) => item.id));
-        cursors.push(response.cursor);
+        seen.push(response.cursor);
         if (!response.more) break;
         request = { ...request, cursor: response.cursor };
       }
-      expect(ids).toEqual(["m1", "m2", "m3"]);
-      expect(new Set(cursors).size).toBe(3);
-      expect(Number(cursors[cursors.length - 1])).toBe(Date.parse(T3));
+      expect(ids).toEqual(shape.ids);
+      expect(new Set(seen).size).toBe(3);
+      expect(seen[seen.length - 1]).toBe(shape.newest);
     });
 
     test("no field carries a body", async () => {
@@ -103,6 +112,20 @@ function contractSuite(name: string, make: () => ListAdapter) {
 
 contractSuite("scripted adapter", () => scriptedAdapter(SEED).adapter);
 contractSuite("Gmail reference adapter on recorded answers", () => createGmailList(recordedGws()));
+
+// The same three messages as an IMAP folder holds them (UIDs 41-43): the provider id is the Message-ID.
+const imapHeaders = (from: string, subject: string, id: string, at: string, extra: string[] = []) => [
+  `From: ${from}`, "To: Me <me@example.test>", `Subject: ${subject}`, `Message-ID: <${id}@example.test>`, `Date: ${new Date(at).toUTCString()}`,
+  "Authentication-Results: mx.example.test;\r\n\tdmarc=pass header.from=example.test", ...extra,
+];
+const IMAP_SEED: ImapSeed[] = [
+  { uid: 41, internalDate: T1, headers: imapHeaders("Sender <sender@example.test>", "First", "m1", T1) },
+  { uid: 42, internalDate: T2, headers: imapHeaders("second@example.test", "Second", "m2", T2, ["In-Reply-To: <m1@example.test>"]) },
+  { uid: 43, internalDate: T3, headers: imapHeaders("Third <THIRD@example.test>", "Third", "m3", T3) },
+];
+contractSuite("IMAP adapter on recorded answers", () => createImapList(recordedImap(IMAP_SEED).session), {
+  newest: "1611163929:43", afterAll: "1611163929:43", ids: ["<m1@example.test>", "<m2@example.test>", "<m3@example.test>"],
+});
 
 describe("Gmail reference adapter: what only it can do wrong", () => {
   test("more pages than it reads is an error, not a silent hole", async () => {
