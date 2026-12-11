@@ -54,7 +54,7 @@ export interface ObjectMenuEntry {
 
 export interface ObjectMenuOptions {
   /** The verbs, in order. `false`/`null` entries are dropped, so call sites can write `cond && {...}`. */
-  items: ReadonlyArray<ObjectMenuEntry | false | null | undefined>;
+  items: ReadonlyArray<ObjectMenuEntry | false | null | undefined | '' | 0>;
   /** The object's name: the menu's accessible name. */
   label: string;
   /** `data-testid` of the menu; items get `<testId>-<id>`. Default `object-menu`. */

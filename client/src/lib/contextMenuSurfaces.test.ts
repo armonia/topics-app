@@ -318,6 +318,8 @@ function objectKind(tag: OpeningTag): ObjectKind | null {
   const role = /\brole=["'](treeitem|tab|option)["']/.exec(tag.text)?.[1] as ObjectKind | undefined;
   if (role) return role;
   const pressable = /\bonClick=/.test(tag.text) && (/\brole=["']button["']/.test(tag.text) || /\bcursor-pointer\b/.test(tag.text));
+  // A control that only looks pressable (a seek bar, a scrollbar) is not a thing.
+  if (/\brole=["'](slider|scrollbar|separator)["']/.test(tag.text)) return null;
   return /^(div|li|article|tr|section)$/.test(tag.name) && pressable ? 'card' : null;
 }
 

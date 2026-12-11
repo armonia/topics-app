@@ -5,13 +5,15 @@
  * same grid template, so the cells line up across groups. A click on a row
  * opens the task drawer, like a card does.
  */
-import { ArrowDown, ArrowUp, GitBranch, GitPullRequest, MessageSquare, SquareKanban, type LucideIcon } from 'lucide-react';
+import { ArrowDown, ArrowUp, ClipboardList, Copy, GitBranch, GitPullRequest, Link as LinkIcon, MessageSquare, SquareKanban, type LucideIcon } from 'lucide-react';
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { WorkflowColumn } from '../../../../shared/workflow';
 import { columnOfTask } from '../../../../shared/workflow';
 import { formatProjectFamilyLabel, projectFamilyLabel } from '../../../../shared/project-family';
 import { useT } from '../../hooks/useT';
-import { STATUS_LABEL, type BoardTask } from '../../lib/board';
+import { STATUS_LABEL, boardApi, type BoardTask } from '../../lib/board';
+import { buildTaskLink } from '../../lib/openTaskLink';
+import { useCopyWithToast, WithObjectMenu } from '../Shared/ObjectMenu';
 import { StatusIcon } from './atoms';
 import { taskWaitsOnPerson } from './boardLanes';
 import { COLUMNS_ROW_LIST } from './boardGeometry';
@@ -19,6 +21,7 @@ import { DEFAULT_TABLE_SORT, nextTableSort, sortTableTasks, tableLayout, type Ta
 import type { GroupKey, GroupNode } from './boardGrouping';
 import { PRIORITY_DOT, PRIORITY_LABEL } from './constants';
 import { DraftCard } from './DraftCard';
+import { taskCopyText } from './format';
 import type { DraftPreview } from './draftPreview';
 import { GroupedBoard } from './GroupedBoard';
 import { OriginChipView } from './OriginChipView';
@@ -66,6 +69,17 @@ export function BoardTable({ tasks, columns, groups, levels, collapsed, onToggle
     [columns, personName, nameById],
   );
   const grouped = levels.length > 0;
+  const copy = useCopyWithToast();
+  // «Copy task» copies what the board card's menu copies (title + description).
+  // A list task carries only a preview of the description: read the whole one
+  // first, as the card does, rather than copy a cut text.
+  const copyTask = async (task: BoardTask): Promise<void> => {
+    let description = task.description;
+    if (description === null && task.descriptionPreview) {
+      try { description = (await boardApi.get(task.projectId, task.id)).task.description; } catch { /* copy the title alone */ }
+    }
+    await copy(taskCopyText({ text: task.text, description: description ?? null }));
+  };
   const sortedAll = useMemo(() => (grouped ? [] : sortTableTasks(tasks, sort, ctx)), [grouped, tasks, sort, ctx]);
 
   // `NarrowIcon`: a column that is one icon wide on a narrow pane says its name with that icon, the words come back once there is room.
@@ -96,9 +110,23 @@ export function BoardTable({ tasks, columns, groups, levels, collapsed, onToggle
     const projectName = formatProjectFamilyLabel(projectFamilyLabel(task.projectId, parentOf, (id) => nameById.get(id) ?? id));
     // A div, not a button: a button's children are presentational, so its cells would vanish for a screen reader, and `row` is no role a button may take.
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(task.id); } };
+    // The row mirrors the board card's menu with the verbs the table holds: open
+    // the card, copy it, copy its deep-link. «Open session» needs the pane's
+    // `onOpenTopic`, which the table is not given.
     return (
+      <WithObjectMenu
+        key={task.id}
+        label={task.text}
+        testId="board-table-row-menu"
+        items={[
+          { id: 'open', label: tr('board.task.openCard'), title: tr('board.task.openCardTitle'), icon: ClipboardList, run: () => onOpen(task.id) },
+          { id: 'copy-task', label: tr('board.card.copyTask'), icon: Copy, run: () => copyTask(task) },
+          { id: 'copy-link', label: tr('board.task.copyLink'), icon: LinkIcon, run: () => copy(buildTaskLink(task.id, task.text)) },
+        ]}
+      >{(menuTarget) => (
       <div
-        key={task.id} role="row" tabIndex={0} data-testid="board-table-row" data-task-id={task.id} data-status={task.status}
+        {...menuTarget}
+        role="row" tabIndex={0} data-testid="board-table-row" data-task-id={task.id} data-status={task.status}
         onClick={() => onOpen(task.id)} onKeyDown={onKey}
         className={`grid h-8 w-full cursor-pointer items-center text-left text-compact leading-4 text-app-text md:text-mini ${INTERACTIVE} ${layout.grid}`}
       >
@@ -131,6 +159,7 @@ export function BoardTable({ tasks, columns, groups, levels, collapsed, onToggle
           {prUrl && <span title={tr('board.table.pr')}><GitPullRequest className="h-3.5 w-3.5" aria-label={tr('board.table.pr')} /></span>}
         </span>
       </div>
+      )}</WithObjectMenu>
     );
   };
 
