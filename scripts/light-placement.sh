@@ -60,6 +60,13 @@
 # No extra REST call: the runner list is read once and the third count comes from the jobs
 # already read.
 #
+# Main never waits behind pull requests (11/12/2026, 20:29): the e2e shards of push run
+# 48867280335 queued on GitHub because the permanent node runners 1..N they book were busy with
+# PR light jobs sent here as overflow, while 14 PR runs filled the hosted queue. A push to main
+# and a merge group book those runners (`book_node` in ci.yml), so a pull request never goes to
+# OVERFLOW_POOL: it waits on GitHub or on the light pool like before the overflow. EVENT_NAME is
+# github.event_name; empty (tests, old callers) keeps the overflow.
+#
 # Needs GH_TOKEN and GITHUB_REPOSITORY. LIGHT_POOL overrides the pool label (tests only).
 set -uo pipefail
 
@@ -128,7 +135,7 @@ main() {  # the real entrypoint: scripts/light-placement.test.sh sources this fi
   # ql/n <= qh/HOSTED_SLOTS, in integers
   if [ $((ql * HOSTED_SLOTS)) -le $((qh * n)) ]; then echo "$POOL"; return; fi
   echo "light=$ql/$n hosted=$qh overflow-queued=${qr:-?}" >&2
-  if [ "$qh" -gt 0 ] && [[ ${qr:-} =~ ^[0-9]+$ ]] && [ "$(not_busy_with "$OVERFLOW_POOL")" -gt "$qr" ] 2>/dev/null; then
+  if [ "${EVENT_NAME:-}" != "pull_request" ] && [ "$qh" -gt 0 ] && [[ ${qr:-} =~ ^[0-9]+$ ]] && [ "$(not_busy_with "$OVERFLOW_POOL")" -gt "$qr" ] 2>/dev/null; then
     echo "$OVERFLOW_POOL"
   else
     echo ""
