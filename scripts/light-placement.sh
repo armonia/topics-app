@@ -73,7 +73,8 @@
 # next run on ubuntu-24.04 started in 20-60 s. The governor pauses every runner above its cap and a
 # paused runner is OFFLINE here, so the places it really has free are the ONLINE idle overflow
 # runners (no network to the node). When those are not more than the jobs already queued there and
-# fewer than HOSTED_CAP hosted jobs (org cap, 40) are running, the run goes to GitHub. With hosted
+# the org's hosted jobs, queued + running across its active repos (org_hosted_others), are fewer
+# than HOSTED_CAP (40), the run goes to GitHub. With hosted
 # at the cap, or the running count unreadable (fail open), the paused-counts-as-free rule above holds.
 #
 # Needs GH_TOKEN and GITHUB_REPOSITORY. LIGHT_POOL overrides the pool label (tests only).
@@ -85,13 +86,16 @@ RELEASE_LABEL=${RELEASE_LABEL:-rilascio}
 OVERFLOW_POOL=${OVERFLOW_POOL:-permanent-overflow}
 HOSTED_SLOTS=${HOSTED_SLOTS:-20}
 HOSTED_CAP=${HOSTED_CAP:-40}
+ORG_ACTIVE_H=${ORG_ACTIVE_H:-24}      # other org repos pushed within this many hours are the ones that can have active runs
+ORG_MAX_CALLS=${ORG_MAX_CALLS:-80}    # REST calls the org count may spend; more means incomplete, so fail open
 MAX_RUNS=${MAX_RUNS:-40}
 
-gh_api() {  # <method> <path>: the GitHub REST API, overridden by the test
+gh_root() {  # <method> <absolute path>: the GitHub REST API, overridden by the test
   local m=$1 p=$2
   curl -fsS -X "$m" -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-    "https://api.github.com/repos/$GITHUB_REPOSITORY$p"
+    "https://api.github.com$p"
 }
+gh_api() { gh_root "$1" "/repos/$GITHUB_REPOSITORY$2"; }  # <method> <path in this repo>
 
 RUNNERS=  # the runner list, read ONCE by main in the main shell: a cache filled inside $(...) would die with the subshell
 runners_json() { printf '%s' "$RUNNERS"; }
@@ -126,8 +130,30 @@ queued_counts() {  # prints "<queued on POOL> <queued hosted> <queued on OVERFLO
   rm -rf "$d"
 }
 
+org_hosted_others() {  # hosted jobs queued + in progress in the OTHER active repos of the org; prints nothing on any failure
+  # The 40 cap is the org's. Cost measured 11/12 22:40: 9 repos pushed in 24 h, so 1 + 2 per repo + 1 per active run.
+  local org=${GITHUB_REPOSITORY%%/*} me=${GITHUB_REPOSITORY#*/} since repos r ids id body n=0 calls=1 c
+  since=$(date -u -d "-${ORG_ACTIVE_H} hours" +%FT%TZ 2>/dev/null || date -u -v-"${ORG_ACTIVE_H}"H +%FT%TZ) || return 1
+  body=$(gh_root GET "/orgs/$org/repos?sort=pushed&per_page=100") || return 1
+  repos=$(jq -r --arg s "$since" --arg me "$me" '.[] | select(.pushed_at >= $s and .name != $me) | .name' <<<"$body") || return 1
+  for r in $repos; do
+    ids=$( { gh_root GET "/repos/$org/$r/actions/runs?status=queued&per_page=100" &&
+             gh_root GET "/repos/$org/$r/actions/runs?status=in_progress&per_page=100"; } | jq -r '.workflow_runs[].id') || return 1
+    calls=$((calls + 2))
+    for id in $(printf '%s\n' $ids | sort -u); do
+      calls=$((calls + 1)); [ "$calls" -le "$ORG_MAX_CALLS" ] || return 1
+      body=$(gh_root GET "/repos/$org/$r/actions/runs/$id/jobs?per_page=100") || return 1
+      c=$(jq -e '[.jobs[] | select((.status == "queued" or .status == "in_progress") and any(.labels[]; test("^(ubuntu|windows|macos)-")))] | length' <<<"$body") || return 1
+      n=$((n + c))
+    done
+  done
+  echo "$n $calls" >&2
+  echo "$n"
+}
+
 main() {  # the real entrypoint: scripts/light-placement.test.sh sources this file and calls it, gh_api overridden
-  local n ql qh qr hr
+  local n ql qh qr hr ho
+  EVENT_NAME=${EVENT_NAME:-}
   RUNNERS=$(gh_api GET "/actions/runners?per_page=100" 2>/dev/null)
   # A release goes to RELEASE_POOL only with a FREE runner there: a busy or governor-paused one is a queue of unknown
   # length (10/12 15:45: #2819 gates/unit queued 60+ min on the full node while hosted had room), so it takes the
@@ -146,10 +172,15 @@ main() {  # the real entrypoint: scripts/light-placement.test.sh sources this fi
   # ql/n <= qh/HOSTED_SLOTS, in integers
   if [ $((ql * HOSTED_SLOTS)) -le $((qh * n)) ]; then echo "$POOL"; return; fi
   echo "light=$ql/$n hosted=$qh overflow-queued=${qr:-?} hosted-running=${hr:-?}" >&2
-  # The governor's real free places: online idle overflow runners (see the header). Hosted has room: go there.
-  if [[ ${hr:-} =~ ^[0-9]+$ && ${qr:-} =~ ^[0-9]+$ ]] && [ "$hr" -lt "$HOSTED_CAP" ] &&
-    [ "$(online_with "$OVERFLOW_POOL" idle)" -le "$qr" ] 2>/dev/null; then echo ""; return; fi
-  if [ "${EVENT_NAME:-}" != "pull_request" ] && [ "$qh" -gt 0 ] && [[ ${qr:-} =~ ^[0-9]+$ ]] && [ "$(not_busy_with "$OVERFLOW_POOL")" -gt "$qr" ] 2>/dev/null; then
+  # The governor's real free places: online idle overflow runners (see the header). With none left, the org's hosted
+  # jobs (queued + running, every repo: the cap is the org's) below HOSTED_CAP send the run to GitHub. The org count
+  # is read only here, after the cheap checks; unreadable or incomplete keeps today's rule (fail open).
+  if [[ ${hr:-} =~ ^[0-9]+$ && ${qr:-} =~ ^[0-9]+$ ]] && [ "$EVENT_NAME" != "pull_request" ] &&
+    [ "$(online_with "$OVERFLOW_POOL" idle)" -le "$qr" ] 2>/dev/null; then
+    ho=$(org_hosted_others 2>/dev/null)
+    if [[ $ho =~ ^[0-9]+$ ]] && [ $((hr + qh + ho)) -lt "$HOSTED_CAP" ]; then echo ""; return; fi
+  fi
+  if [ "$EVENT_NAME" != "pull_request" ] && [ "$qh" -gt 0 ] && [[ ${qr:-} =~ ^[0-9]+$ ]] && [ "$(not_busy_with "$OVERFLOW_POOL")" -gt "$qr" ] 2>/dev/null; then
     echo "$OVERFLOW_POOL"
   else
     echo ""

@@ -26,9 +26,24 @@ gh_api() {
     "GET /actions/runs/1/jobs"*) jq '{jobs: (.jobs // [])}' "$STATE" ;;
   esac
 }
+# The rest of the org (.org in the state: {broken, repos: {name: [job status...]}}), one run per repo, all hosted jobs.
+gh_root() {
+  local m=$1 p=$2
+  case "$p" in /repos/"$GITHUB_REPOSITORY"/*) gh_api "$m" "${p#/repos/$GITHUB_REPOSITORY}"; return ;; esac
+  [ -n "${CALLS:-}" ] && echo "$m $p" >> "$CALLS"
+  jq -e '.org.broken | not' "$STATE" >/dev/null || return 22
+  case "$p" in
+    /orgs/*/repos*) jq --arg now "$(date -u +%FT%TZ)" '[(.org.repos // {}) | keys[] | {name: ., pushed_at: $now}] + [{name: "stale", pushed_at: "2020-01-01T00:00:00Z"}]' "$STATE" ;;
+    */actions/runs\?status=queued*) echo '{"workflow_runs":[{"id":7}]}' ;;
+    */actions/runs\?*) echo '{"workflow_runs":[{"id":7}]}' ;;
+    */actions/runs/7/jobs*) r=${p#/repos/*/}; r=${r%%/*}; jq --arg r "$r" '{jobs: (.org.repos[$r] | map({status: ., labels: ["ubuntu-latest"]}))}' "$STATE" ;;
+    *) return 22 ;;
+  esac
+}
+export GITHUB_REPOSITORY=armonia/topics-app
 EOS
 export HERE=$here
-place() { STATE="$1" PR_NUMBER="${PR:-}" EVENT_NAME="${EVENT:-}" bash -c "source '$tmp/fake.sh'; main"; }
+place() { ORG_MAX_CALLS="${ORG_MAX_CALLS:-80}" STATE="$1" PR_NUMBER="${PR:-}" EVENT_NAME="${EVENT:-}" bash -c "source '$tmp/fake.sh'; main"; }
 queue() {  # <json file> <queued light> <queued hosted> [queued overflow] [running hosted]: add fake jobs
   jq --argjson a "$2" --argjson b "$3" --argjson c "${4:-0}" --argjson d "${5:-0}" '.jobs = ([range($a)] | map({status: "queued", labels: ["permanent-light"]})) + ([range($b)] | map({status: "queued", labels: ["ubuntu-24.04"]})) + ([range($c)] | map({status: "queued", labels: ["permanent-overflow"]})) + ([range($d)] | map({status: "in_progress", labels: ["ubuntu-24.04"]}))' "$1" > "$1.q" && mv "$1.q" "$1"
 }
@@ -137,9 +152,9 @@ ok "ci.yml passes EVENT_NAME to the placement" "$(grep -c 'EVENT_NAME: \${{ gith
 
 # NODE AT THE GOVERNOR CAP (11/12 16:43, push run 48827887210: 10 light jobs on permanent-overflow waited 12-33 min
 # behind the governor's 5 server-wide jobs while GitHub had 15 of 40 places free). Paused/busy governed runners and
-# 25 hosted running: GitHub. A paused runner is what the governor does above its cap.
+# 25 hosted jobs (15 queued, 10 running): GitHub. A paused runner is what the governor does above its cap.
 seed "online:true:permanent-light online:true:permanent-light offline:false:permanent,permanent-overflow online:true:permanent,permanent-overflow $P0" "$tmp/cap.json"
-queue "$tmp/cap.json" 6 25 0 25
+queue "$tmp/cap.json" 6 15 0 10
 ok "node at governor cap, 15 hosted places -> GitHub" "$(EVENT=push place "$tmp/cap.json")" ""
 # The node has a place (an online idle governed runner): the node, as #3186 wants for push and merge group.
 seed "online:true:permanent-light online:true:permanent-light $G" "$tmp/capok.json"; queue "$tmp/capok.json" 6 25 0 25
@@ -153,6 +168,19 @@ source "$TMPD/fake.sh"
 queued_counts() { echo "6 25 0 garbage"; }
 EOS
 ok "running count unreadable -> today's rule" "$(STATE="$tmp/cap.json" TMPD=$tmp EVENT_NAME=push bash -c "source '$tmp/fake-broken.sh'; main" 2>/dev/null)" "permanent-overflow"
+
+# REAL SNAPSHOT of push run 48827887210 (11/12 16:43): light=6/2, hosted=25 queued, governor 5/5 (governed runners paused
+# or busy), other org repos with 3 hosted jobs: GitHub (28 of 40).
+jq '.org = {repos: {zenocms: ["in_progress", "in_progress", "queued"]}}' "$tmp/cap.json" > "$tmp/snap.json"; queue "$tmp/snap.json" 6 25
+ok "snapshot 16:43 -> GitHub" "$(EVENT=push place "$tmp/snap.json")" ""
+# Hosted near the cap ORG-wide: 38 running + 3 queued, split across repos: the node, main never queues on GitHub.
+jq '.org = {repos: {zenocms: ([range(30)] | map("in_progress")), quadra: []}}' "$tmp/cap.json" > "$tmp/near.json"; queue "$tmp/near.json" 6 3 0 8
+ok "org hosted 38 running + 3 queued -> node" "$(EVENT=push place "$tmp/near.json")" "permanent-overflow"
+# Org count unreadable (no org scope, API down): the node as today.
+jq '.org = {broken: true}' "$tmp/cap.json" > "$tmp/orgbad.json"; queue "$tmp/orgbad.json" 6 25
+ok "org count unreadable -> node (fail open)" "$(EVENT=push place "$tmp/orgbad.json")" "permanent-overflow"
+# Too many active runs to count within ORG_MAX_CALLS: incomplete, so the node as today.
+ok "org count incomplete -> node (fail open)" "$(ORG_MAX_CALLS=2 EVENT=push place "$tmp/snap.json")" "permanent-overflow"
 
 # The runner list is read ONCE per decision, whatever the path (REST quota of RUNNER_ADMIN_TOKEN).
 reads() { rm -f "$1.reads"; place "$1" >/dev/null 2>&1; wc -l < "$1.reads" | tr -d ' '; }
