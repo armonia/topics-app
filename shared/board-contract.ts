@@ -615,7 +615,7 @@ export interface DispatchCapacity {
    * "the Mac is full" apart from "the Mac is full AND there is nowhere else
    * to send a card". Absent = no dispatcher, or an older server.
    */
-  nodes?: { id: string; name: string; kind: "cloud" | "node"; online: boolean; slots: number; used: number }[];
+  nodes?: { id: string; name: string; kind: "cloud" | "node"; online: boolean; slots: number; used: number; ramUnreported?: true; diskUnderFloor?: { freeGb: number; floorGb: number } }[];
 }
 
 /**
