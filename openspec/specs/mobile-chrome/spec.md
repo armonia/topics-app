@@ -78,17 +78,17 @@ dei glifi (±1px).
 
 ### Requirement: MOBILE-CHROME-10 — Cerca sta nel design system e dentro la safe area
 
-Sotto i 768px la pagina di ricerca a schermo pieno SHALL avere il fondo
-dell'app (`--bg`, mai il grigio dei popover che prendeva da
-`.native-occlude`), dipinto da y=0 senza stacchi col notch, e il contenuto
-SHALL stare dentro la safe area: niente sopra `--sat`, niente sotto
-l'indicatore (`--sab`).
+Sotto i 768px Cerca SHALL aprirsi nel foglio unico delle porte della barra
+(`DoorSheet`, lo stesso di «In attesa» e «Nuova»), col campo di ricerca del
+design system sotto l'header, e il contenuto SHALL stare dentro la safe area:
+il foglio parte sotto `--sat`, l'ultima riga sta sopra l'indicatore (`--sab`).
 
-#### Scenario: fondo dell'app e contenuto nella safe area
+#### Scenario: foglio delle porte e contenuto nella safe area
 - **GIVEN** un viewport da telefono con `--sat` a 24px e `--sab` a 34px
 - **WHEN** si apre Cerca
-- **THEN** il fondo computato della pagina è il fondo computato dell'app
-- **AND** il campo sta sotto `--sat` e l'ultima riga sta sopra l'indicatore
+- **THEN** si apre il foglio delle porte (`data-door-sheet`), non una pagina a schermo pieno
+- **AND** il foglio e il campo stanno sotto `--sat` e l'ultima riga sta sopra l'indicatore
+- **AND** il foglio si chiude dal suo bottone di chiusura
 
 ### Requirement: MOBILE-CHROME-11 — «In attesa» risponde sempre, a coda vuota apre l'Inbox
 

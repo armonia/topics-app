@@ -265,43 +265,26 @@ test("MOBILE-CHROME-10: Cerca nel design system e dentro la safe area", async ({
   await expect(pal).toBeVisible();
   await waitForLayoutSettled(page, '[data-testid="command-palette"]');
 
-  const m = await page.evaluate(() => {
-    const root = document.querySelector("[data-testid=\"command-palette\"]") as HTMLElement;
-    const panel = root.children[0] as HTMLElement;
-    // The app background, read from the same variable that declares it.
-    const probe = document.createElement("div");
-    probe.style.background = "var(--bg)";
-    document.body.appendChild(probe);
-    const appBg = getComputedStyle(probe).backgroundColor;
-    probe.remove();
-    const input = root.querySelector("input")!;
-    // Every node crossing the screen must end above the indicator: the
-    // page keeps `--sab` of clearance at the bottom, not only `--sat` on top.
+  // The door sheet every bottom-bar door opens (DoorSheet), not a full-screen page.
+  const sheet = page.locator('[data-testid="command-palette-sheet"]');
+  await expect(sheet).toHaveAttribute("data-door-sheet", "");
+  const m = await sheet.evaluate((panel) => {
+    const input = panel.querySelector("input")!;
+    // Every node on screen must end above the indicator.
     let worst = 0;
     for (const el of Array.from(panel.querySelectorAll("*"))) {
       const r = (el as HTMLElement).getBoundingClientRect();
-      if (r.bottom > 0 && r.top < window.innerHeight) worst = Math.max(worst, r.bottom);
+      if (r.bottom > 0 && r.top < window.innerHeight && r.height > 0) worst = Math.max(worst, r.bottom);
     }
-    return {
-      panelTop: panel.getBoundingClientRect().top,
-      panelBg: getComputedStyle(panel).backgroundColor,
-      appBg,
-      paddingBottom: parseFloat(getComputedStyle(panel).paddingBottom),
-      inputTop: input.getBoundingClientRect().top,
-      worstBottom: worst,
-      vh: window.innerHeight,
-    };
+    return { panelTop: panel.getBoundingClientRect().top, inputTop: input.getBoundingClientRect().top, worstBottom: worst, vh: window.innerHeight };
   });
-  // The background is the app's, painted from y=0: no seam at the notch.
-  expect(m.panelBg).toBe(m.appBg);
-  expect(m.panelTop).toBeLessThanOrEqual(1);
-  // And the content stays inside the safe area, top and bottom.
+  // Inside the safe area, top and bottom.
+  expect(m.panelTop).toBeGreaterThanOrEqual(NOTCH);
   expect(m.inputTop).toBeGreaterThanOrEqual(NOTCH);
-  expect(m.paddingBottom).toBeGreaterThanOrEqual(BAND - 1);
   expect(m.worstBottom).toBeLessThanOrEqual(m.vh - BAND + 1);
 
-  // It is closed with the back button (the first on the page) and it is gone.
-  await pal.locator("button").first().tap();
+  // It is closed from the sheet's close button, and it is gone.
+  await sheet.getByTestId("door-sheet-close").tap();
   await expect(pal).toHaveCount(0);
 });
 
