@@ -46,10 +46,10 @@ describe("offload broker", () => {
   });
   test("dms posts a notification to Topics for a missing beat file and stays quiet for a fresh one", async () => {
     const got: any[] = [];
-    const srv = Bun.serve({ port: 0, async fetch(req) { got.push({ path: new URL(req.url).pathname, body: await req.json() }); return Response.json({ ok: true }); } });
+    const server = Bun.serve({ port: 0, async fetch(req) { got.push({ path: new URL(req.url).pathname, body: await req.json() }); return Response.json({ ok: true }); } });
     const dir = mkdtempSync(join(tmpdir(), "dms-"));
     const run = (file: string) =>
-      Bun.spawn(["bun", "scripts/offload-broker.ts", "dms", file, "--max-minutes", "5", "--topics-url", `http://127.0.0.1:${srv.port}`]).exited;
+      Bun.spawn(["bun", "scripts/offload-broker.ts", "dms", file, "--max-minutes", "5", "--topics-url", `http://127.0.0.1:${server.port}`]).exited;
     try {
       expect(await run(join(dir, "missing.beat"))).toBe(0);
       expect(got.length).toBe(1);
@@ -59,7 +59,7 @@ describe("offload broker", () => {
       expect(await run(join(dir, "fresh.beat"))).toBe(0);
       expect(got.length).toBe(1);
     } finally {
-      srv.stop(true);
+      server.stop(true);
       rmSync(dir, { recursive: true, force: true });
     }
   });
