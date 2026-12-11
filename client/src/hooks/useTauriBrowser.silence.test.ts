@@ -14,7 +14,9 @@
  * background tab playing music is what a browser does.
  *
  * FALSIFICATION (seen red): drop the silencing effect in `useTauriBrowser.ts`
- * and the first case fails on the missing pause.
+ * and the first case fails on the missing pause; drop its release branch and
+ * the reopening case fails on the missing release. The guard itself (a track
+ * that starts after the close) is asserted in `lib/shell/paneMedia.test.ts`.
  *
  * @covers CHAT-BROWSER-04
  */
@@ -115,6 +117,11 @@ function mediaPauses(): Invocation[] {
     && String(i.args.js ?? '').includes('.pause()'));
 }
 
+/** Scripts that lift the guard pausing media started after the close. */
+function guardReleases(): Invocation[] {
+  return invocations.filter((i) => i.cmd === 'browser_eval_js' && String(i.args.js ?? '').includes('removeEventListener'));
+}
+
 /** Mount the real hook on an audio file, then move it to `next` visibility/silence. */
 async function openThen(next: { isVisible: boolean; silenced: boolean }): Promise<() => void> {
   let props = { isVisible: true, silenced: false };
@@ -135,8 +142,9 @@ describe('useTauriBrowser: una superficie chiusa non suona', () => {
   test('a silenced pane pauses the media of its page', async () => {
     const unmount = await openThen({ isVisible: false, silenced: true });
     const pauses = mediaPauses();
-    expect(pauses).toHaveLength(1);
-    expect(pauses[0].args.id).toBe('ctx-audio');
+    // One per load edge of the page: at least the one sent at the close.
+    expect(pauses.length).toBeGreaterThanOrEqual(1);
+    expect(pauses.every((p) => p.args.id === 'ctx-audio')).toBe(true);
     // A later resume of a heavy-pane pause must not replay what the person stopped.
     expect(String(pauses[0].args.js)).toContain('__topicsPausedMedia=[]');
     unmount();
@@ -145,6 +153,29 @@ describe('useTauriBrowser: una superficie chiusa non suona', () => {
   test('a pane that is only hidden keeps playing, like a background tab', async () => {
     const unmount = await openThen({ isVisible: false, silenced: false });
     expect(mediaPauses()).toEqual([]);
+    expect(guardReleases()).toEqual([]);
     unmount();
+  });
+
+  test('reopening the window lifts the guard on later tracks, once', async () => {
+    let props = { isVisible: true, silenced: false };
+    function Probe(): null {
+      useTauriBrowser('ctx-audio', 'http://127.0.0.1:3333/api/media?path=song.mp3', props.isVisible, undefined, props.isVisible, props.silenced);
+      return null;
+    }
+    const harness = mount(createElement(Probe));
+    await settle();
+    props = { isVisible: false, silenced: true };
+    harness.rerender();
+    await settle();
+    invocations = [];
+    props = { isVisible: true, silenced: false };
+    harness.rerender();
+    await settle();
+    harness.rerender();
+    await settle();
+    expect(guardReleases()).toHaveLength(1);
+    expect(mediaPauses()).toEqual([]);
+    harness.unmount();
   });
 });

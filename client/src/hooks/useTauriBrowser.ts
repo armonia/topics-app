@@ -86,7 +86,7 @@ import { startVisibilityGatedPoll } from '../lib/shell/visibilityPoll';
 import { isTauriWindows } from '../lib/shell';
 import { createWantedEdge, panePollEnv } from '../lib/shell/windowFocus';
 import { useNativePanePause, type PauseState } from './useNativePanePause';
-import { STOP_MEDIA_JS } from '../lib/shell/paneMedia';
+import { RELEASE_MEDIA_JS, STOP_MEDIA_JS } from '../lib/shell/paneMedia';
 import { parseNavHistory } from './parseNavHistory';
 import { NO_FAULT, recordPaneOk, recordPaneError, recreatePane, STRUCTURAL_COMMANDS, type FaultState } from '../lib/shell/browserPaneFault';
 import { attemptNativeOpen, settleOpenedView } from '../lib/shell/nativeBrowserOpen';
@@ -865,10 +865,23 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
   // .mp3 in the topic window). Merely hidden panes (tab or topic switch) keep
   // playing on purpose, like a background tab. Declared before the visibility
   // effect so the pause is sent before the hide.
+  // The page keeps a guard that pauses media starting later (the next track,
+  // an autoplay), so a playlist cannot resume from a closed window. A new
+  // document (an agent navigating the parked page) has no guard: the script is
+  // sent again on every load edge, and installing it twice is a no-op.
+  // Reopening the window lifts the guard.
+  const silenceGuardRef = useRef(false);
   useEffect(() => {
-    if (!silenced || !ready) return;
+    if (!ready) return;
+    if (!silenced) {
+      if (!silenceGuardRef.current) return;
+      silenceGuardRef.current = false;
+      void tauriInvoke<string>('browser_eval_js', { id, js: RELEASE_MEDIA_JS }).catch(() => '');
+      return;
+    }
+    silenceGuardRef.current = true;
     void tauriInvoke<string>('browser_eval_js', { id, js: STOP_MEDIA_JS }).catch(() => '');
-  }, [id, ready, silenced]);
+  }, [id, ready, silenced, loading, url]);
 
   // ── Heavy pane: live only with the focus ─────────────────────────────────
   const pause = useNativePanePause({
