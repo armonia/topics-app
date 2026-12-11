@@ -99,6 +99,9 @@ fn fake_topics(outcome: fn(usize) -> &'static str, release: Arc<AtomicBool>) -> 
     (url, seen)
 }
 
+// both tests point JARVIS_CHANNELS_HOME (process-wide) at their own folder: one at a time
+static HOME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 fn harness(name: &str, outcome: fn(usize) -> &'static str, release: Arc<AtomicBool>) -> (Db, Arc<TurnQueue>, Arc<Mutex<Seen>>, std::path::PathBuf) {
     let (url, seen) = fake_topics(outcome, release);
     let dir = std::env::temp_dir().join(format!("jc-three-{}-{name}", std::process::id()));
@@ -113,8 +116,12 @@ fn harness(name: &str, outcome: fn(usize) -> &'static str, release: Arc<AtomicBo
 }
 
 fn owner(queue: &Arc<TurnQueue>, text: &str) {
+    owner_in(queue, text, "dm");
+}
+
+fn owner_in(queue: &Arc<TurnQueue>, text: &str, chat_type: &str) {
     let meta = Meta { agent: "main".into(), owner: true, sender_id: "7".into(), ..Default::default() };
-    queue.submit(Submit { key: "f:g:th".into(), channel: "f", chat: "g", thread: Some("th"), chat_type: "group", text, meta });
+    queue.submit(Submit { key: "f:g:th".into(), channel: "f", chat: "g", thread: Some("th"), chat_type, text, meta });
 }
 
 async fn wait_for(what: &str, cond: impl Fn() -> bool) {
@@ -140,6 +147,7 @@ fn outbox(db: &Db) -> Vec<String> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn three_messages_during_a_long_turn_each_hear_back_and_the_long_turn_still_delivers() {
+    let _home = HOME.lock().await;
     let release = Arc::new(AtomicBool::new(false));
     let (db, queue, seen, dir) = harness("joined", |_| "taken", Arc::clone(&release));
     owner(&queue, "rifai tutto il sito");
@@ -162,5 +170,23 @@ async fn three_messages_during_a_long_turn_each_hear_back_and_the_long_turn_stil
     assert!(out.iter().any(|x| x == "fatto"), "the long turn delivered its outcome: {out:?}");
     let t = turns(&db);
     assert!(t.iter().all(|(_, s, _)| s != "pending"), "no row left pending: {t:?}");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+// Card 07a3d848, review: a group holds other people (clients), so the «read» note stays in the owner's direct chat.
+#[tokio::test(flavor = "multi_thread")]
+async fn in_a_group_a_message_joined_into_the_long_turn_gets_no_read_note() {
+    let _home = HOME.lock().await;
+    let release = Arc::new(AtomicBool::new(false));
+    let (db, queue, seen, dir) = harness("group", |_| "taken", Arc::clone(&release));
+    owner_in(&queue, "rifai tutto il sito", "group");
+    wait_for("the long turn on Topics", || seen.lock().unwrap().normal.len() == 1).await;
+    owner_in(&queue, "?", "group");
+    wait_for("the message joins the long turn", || seen.lock().unwrap().steered.len() == 1).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(!outbox(&db).iter().any(|x| x.starts_with("\u{1f4e5}")), "no read note in a group: {:?}", outbox(&db));
+    release.store(true, Ordering::SeqCst);
+    queue.idle().await;
+    assert!(outbox(&db).iter().any(|x| x == "fatto"), "the long turn delivered its outcome: {:?}", outbox(&db));
     std::fs::remove_dir_all(&dir).ok();
 }

@@ -1688,7 +1688,8 @@ impl TurnQueue {
                     let n = me.db.lock().unwrap().execute("UPDATE turns SET status = 'unito', error = ?1 WHERE id = ?2 AND status = 'pending'", (format!("{STEER_PREFIX}{sid}"), r.id)).unwrap_or(0);
                     // già partito da solo (il turno di prima ha finito nel frattempo): Topics lo riconosce dalla chiave
                     note(&me.db, if n > 0 { "messaggio_nel_turno" } else { "messaggio_nel_turno_tardi" }, &format!("turno:{} {sid}", r.id));
-                    if n > 0 && r.meta.owner {
+                    // only in the owner's direct chat: a group holds other people, and its prompt rules out a bare «taken» note
+                    if n > 0 && r.meta.owner && r.chat_type == "dm" {
                         me.joined_note(&r);
                     }
                 }
