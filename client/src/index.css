@@ -2785,7 +2785,7 @@ html.native-frost.dark :is(.raised-control-overlay .raised-control:hover, .raise
  * `--motion-base` in, because it crosses most of the screen like the bottom
  * sheet does; out is `[data-exit-ghost="drawer"]` (lib/exitGhost). */
 .drawer-enter {
-  animation: slideInLeft var(--motion-base) var(--ease-standard) both;
+  animation: slideInLeft var(--motion-base) var(--ease-standard) backwards;
 }
 @keyframes slideInLeft {
   from {
@@ -3065,7 +3065,7 @@ html.native-frost.dark :is(.raised-control-overlay .raised-control:hover, .raise
   to { opacity: 0; scale: 0.97; }
 }
 .popover-enter {
-  animation: popoverIn var(--motion-instant) var(--ease-standard) both;
+  animation: popoverIn var(--motion-instant) var(--ease-standard) backwards;
 }
 
 /* A control that answers a click slides in the time a menu takes to open: the
@@ -3084,7 +3084,7 @@ html.native-frost.dark :is(.raised-control-overlay .raised-control:hover, .raise
   to { opacity: 0; }
 }
 .modal-backdrop-enter {
-  animation: modalBackdropIn var(--motion-fast) var(--ease-standard) both;
+  animation: modalBackdropIn var(--motion-fast) var(--ease-standard) backwards;
 }
 
 /* THE EXIT. A closed surface unmounts at once (React, focus and hit-testing
@@ -3217,7 +3217,7 @@ html.native-frost.dark :is(.raised-control-overlay .raised-control:hover, .raise
 /* A second `.message-appear` (messageAppear, 8px, 0.2s) used to sit 1,600
    lines above this one and lose the cascade to it: removed, this is the rule. */
 .message-appear {
-  animation: messageSlideIn var(--motion-fast) var(--ease-standard) both;
+  animation: messageSlideIn var(--motion-fast) var(--ease-standard) backwards;
 }
 /* Motion off for whoever asked for less of it: the message is there, it does
    not need to slide in (UI audit 2026-09-29, panes:F3: the entrance still ran
@@ -3237,7 +3237,7 @@ html.native-frost.dark :is(.raised-control-overlay .raised-control:hover, .raise
   to { opacity: 1; }
 }
 .stream-fade {
-  animation: streamFadeIn var(--motion-fast) ease-out both;
+  animation: streamFadeIn var(--motion-fast) ease-out backwards;
 }
 @media (prefers-reduced-motion: reduce) {
   .stream-fade {
@@ -3369,7 +3369,7 @@ html.native-frost.dark :is(.raised-control-overlay .raised-control:hover, .raise
   100% { opacity: 0; filter: blur(24px); transform: scale(0.97); }
 }
 
-.animate-timeline-in { animation: timeline-blur-in 120ms cubic-bezier(0, 0, 0.2, 1) both; }
+.animate-timeline-in { animation: timeline-blur-in 120ms cubic-bezier(0, 0, 0.2, 1) backwards; }
 .animate-timeline-out { animation: timeline-blur-out 80ms cubic-bezier(0.4, 0, 1, 1) both; }
 
 /* THE TIME THAT IS PASSING RIGHT NOW, told by MOTION and not by colour.
@@ -5020,7 +5020,7 @@ html.windows-acrylic .floating-splits [data-split-card] [data-split-card] {
   display: inline-block;
   /* `both`: prima del proprio ritardo la lettera è già invisibile, altrimenti
      tutte lampeggerebbero insieme al primo fotogramma e poi ripartirebbero. */
-  animation: morphCharIn var(--motion-base) var(--ease-standard) both;
+  animation: morphCharIn var(--motion-base) var(--ease-standard) backwards;
 }
 
 .morph-word { white-space: nowrap; }
@@ -5033,7 +5033,7 @@ html.windows-acrylic .floating-splits [data-split-card] [data-split-card] {
   to { opacity: 1; filter: blur(0); }
 }
 
-.morph-block { animation: morphBlockIn var(--motion-fast) var(--ease-standard) both; }
+.morph-block { animation: morphBlockIn var(--motion-fast) var(--ease-standard) backwards; }
 
 /* IL CONTENUTO CHE PRENDE IL POSTO DELLO SCHELETRO.
    Lo scheletro ha già le misure del contenuto vero (vedi `Shared/Skeleton`),
@@ -5046,14 +5046,14 @@ html.windows-acrylic .floating-splits [data-split-card] [data-split-card] {
   to { opacity: 1; }
 }
 
-.reveal-in { animation: revealIn var(--motion-fast) var(--ease-standard) both; }
+.reveal-in { animation: revealIn var(--motion-fast) var(--ease-standard) backwards; }
 
 /* A native fold (`<details>`) opens with the same fade as `.reveal-in`, on
  * what it reveals. Opacity only: a height animation would move everything
  * under the fold for 150ms, and none of these folds is measured mid-open.
  * Under `.anims-paused` it is switched off like the class it mirrors. */
 details[open] > :not(summary) {
-  animation: revealIn var(--motion-fast) var(--ease-standard) both;
+  animation: revealIn var(--motion-fast) var(--ease-standard) backwards;
 }
 .anims-paused details[open] > :not(summary) {
   animation: none !important;
@@ -5101,7 +5101,7 @@ details[open] > :not(summary) {
  * that was hidden here would stay hidden under `.anims-paused`, where this
  * entry is switched off (`animation: none`) rather than paused. */
 .first-run-rise {
-  animation: firstRunRise 520ms var(--ease-standard) both;
+  animation: firstRunRise 520ms var(--ease-standard) backwards;
   animation-delay: calc(var(--i, 0) * 110ms);
 }
 .first-run-glow {
