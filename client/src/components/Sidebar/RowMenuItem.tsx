@@ -7,9 +7,9 @@
 import type { LucideIcon } from 'lucide-react';
 import { POPOVER_ITEM } from '@/lib/popoverStyles';
 
-export function RowMenuItem({ icon: Icon, label, onClick }: { icon: LucideIcon; label: string; onClick: () => void }) {
+export function RowMenuItem({ icon: Icon, label, onClick, testId }: { icon: LucideIcon; label: string; onClick: () => void; testId?: string }) {
   return (
-    <button type="button" role="menuitem" onClick={onClick} className={POPOVER_ITEM}>
+    <button type="button" role="menuitem" onClick={onClick} className={POPOVER_ITEM} data-testid={testId}>
       <Icon size={14} className="text-app-text-tertiary" />
       {label}
     </button>

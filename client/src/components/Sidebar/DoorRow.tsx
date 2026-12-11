@@ -31,6 +31,7 @@ export interface DoorRowMenuExtra {
   label: string;
   icon: LucideIcon;
   run: () => void;
+  testId?: string;
 }
 
 export function DoorRow({ paneId, name, testId, title, focused, open, onOpen, onClose, menuExtra = [], rowProps, children }: {
@@ -96,7 +97,7 @@ export function DoorRow({ paneId, name, testId, title, focused, open, onOpen, on
             ? <RowMenuItem icon={X} label={tr('common.close')} onClick={() => { onClose(); closeMenu(); }} />
             : <RowMenuItem icon={ArrowUpRight} label={tr('sidebar.openTab')} onClick={() => { onOpen(); closeMenu(); }} />}
           {menuExtra.map((e) => (
-            <RowMenuItem key={e.id} icon={e.icon} label={e.label} onClick={() => { e.run(); closeMenu(); }} />
+            <RowMenuItem key={e.id} icon={e.icon} label={e.label} testId={e.testId} onClick={() => { e.run(); closeMenu(); }} />
           ))}
         </ContextMenuPortal>
       )}

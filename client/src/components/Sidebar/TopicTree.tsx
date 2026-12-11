@@ -2135,7 +2135,7 @@ export function TopicTree({
             open={boardOpen}
             onOpen={onOpenBoard}
             onClose={onCloseTab ? () => onCloseTab(BOARD_ID) : undefined}
-            menuExtra={onTogglePin ? [{ id: 'pin', label: tr('tab.menu.pin'), icon: Pin, run: () => onTogglePin(BOARD_ID) }] : []}
+            menuExtra={onTogglePin ? [{ id: 'pin', label: tr('tab.menu.pin'), icon: Pin, run: () => onTogglePin(BOARD_ID), testId: 'pin-toggle-item' }] : []}
             rowProps={{
               draggable: !isTouch,
               onDragStart: (e: React.DragEvent<HTMLDivElement>) => {
