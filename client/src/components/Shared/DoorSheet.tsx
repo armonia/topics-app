@@ -1,6 +1,6 @@
 import type { ReactNode, Ref, KeyboardEventHandler, MouseEventHandler, CSSProperties } from 'react';
 import { X } from 'lucide-react';
-import { doorSheetBox, useDoorSheetRadius } from '../../lib/doorSheet';
+import { atTopAttrs, doorSheetBox, useDoorSheetRadius } from '../../lib/doorSheet';
 import { Z_POPOVER } from '../../lib/popoverStyles';
 import { SheetGrabber } from './SheetGrabber';
 
@@ -99,7 +99,7 @@ export function DoorSheetBody({ children, className = '', bodyRef, role, ariaLab
   testId?: string;
 }) {
   return (
-    <div ref={bodyRef} role={role} aria-label={ariaLabel} data-testid={testId} className={`edge-fade min-h-0 flex-1 overflow-y-auto overscroll-contain ${className}`}>
+    <div ref={bodyRef} role={role} aria-label={ariaLabel} data-testid={testId} {...atTopAttrs} className={`edge-fade min-h-0 flex-1 overflow-y-auto overscroll-contain ${className}`}>
       {children}
     </div>
   );
