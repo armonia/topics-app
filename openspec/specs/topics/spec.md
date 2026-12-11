@@ -539,6 +539,12 @@ ritira, e i vicini SHALL restare intatti.
 - **GIVEN** una chiusura appena annullabile
 - **THEN** il registro NON SHALL essere cancellato
 
+#### Scenario: la tab del browser della chat archiviata non si riapre da sola
+- **GIVEN** una chat con la sua tab del browser interno salvata fra le superfici di un progetto (`browser:<id>` in `nonChatPanes`) o nello snapshot globale
+- **WHEN** la chat viene archiviata, oppure il server riparte con righe salvate prima di questa regola
+- **THEN** la tab SHALL sparire da ogni forma dello stato, così che la finestra del progetto, quando si monta (anche perché un agente vi apre una pagina), NON SHALL riaprirla
+- **AND** le tab del browser di chat NON archiviate SHALL restare intatte
+
 ### Requirement: STATUSLINE-02 — Quel che si disegna non sborda MAI dallo spazio misurato
 
 I riquadri dei progetti e i conteggi per colonna SHALL stare DENTRO lo spazio
