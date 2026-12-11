@@ -25,7 +25,7 @@ import {
   loadStateFromStores,
   type StorageState,
 } from "./browser-login-state";
-import { decryptChromeCookies, listChromeCookieHosts } from "./integrations/chrome-cookies";
+import { ALL_BROWSERS, decryptChromeCookies, listChromeCookieHosts, pickBestBrowser, scanBrowsersForDomains } from "./integrations/chrome-cookies";
 
 export interface NativeStateDeps {
   registry?: NativeDelegateRegistry;
@@ -123,9 +123,19 @@ export async function nativeStateOp(
   // the Chrome cookie store (never saved passwords); the Keychain prompt is the
   // gate. dry_run never touches the Keychain.
   const domains = Array.isArray(args?.domains) ? (args.domains as unknown[]).map(String) : [];
-  const profile = typeof args?.profile === "string" && args.profile ? args.profile : "Default";
+  let profile = typeof args?.profile === "string" && args.profile ? args.profile : "Default";
   // Which Chromium-family browser to read the store from (chrome when absent).
-  const browser = typeof args?.browser === "string" ? args.browser : undefined;
+  let browser = typeof args?.browser === "string" ? args.browser : undefined;
+  if (browser === ALL_BROWSERS) {
+    if (args?.dry_run) {
+      const scan = await scanBrowsersForDomains({ domains, profile: typeof args?.profile === "string" ? args.profile : undefined });
+      return { dryRun: true as const, browser: ALL_BROWSERS, candidates: scan, best: scan[0] ?? null };
+    }
+    const best = domains.length ? await pickBestBrowser(domains) : null;
+    if (!best) return { ok: true, imported: 0, note: "no browser has cookies for these domains" };
+    browser = best.browser;
+    profile = best.profile;
+  }
   if (args?.dry_run) {
     return (deps.listChromeHosts ?? listChromeCookieHosts)({ domains, profile, browser });
   }
