@@ -113,7 +113,13 @@ async function shoot(page: Page, view: string, shape: ScreenShape = IPHONE) {
  * Pixels a picture may differ by, per file. Zero unless a file has shown a
  * measured, harmless flutter; each entry says what flutters and how much.
  */
-const TOLERANCE: Record<string, number> = {};
+const TOLERANCE: Record<string, number> = {
+  // The live load bar beside «Sistema» (CPU of the CI machine): 40 px measured
+  // between three regenerations, all inside its 10x6 box.
+  settings: 60,
+  // The presence badge on the Profile door: 3 px measured, inside its 17x17 box.
+  "home-square": 10,
+};
 
 /** The phone opens its screens from the bottom bar; the desktop from the address. */
 const PHONE_DOORS = [
