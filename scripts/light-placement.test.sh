@@ -28,7 +28,7 @@ gh_api() {
 }
 EOS
 export HERE=$here
-place() { STATE="$1" PR_NUMBER="${PR:-}" bash -c "source '$tmp/fake.sh'; main"; }
+place() { STATE="$1" PR_NUMBER="${PR:-}" EVENT_NAME="${EVENT:-}" bash -c "source '$tmp/fake.sh'; main"; }
 queue() {  # <json file> <queued light> <queued hosted> [queued release]: add fake queued jobs
   jq --argjson a "$2" --argjson b "$3" --argjson c "${4:-0}" '.jobs = ([range($a)] | map({status: "queued", labels: ["permanent-light"]})) + ([range($b)] | map({status: "queued", labels: ["ubuntu-24.04"]})) + ([range($c)] | map({status: "queued", labels: ["permanent-overflow"]}))' "$1" > "$1.q" && mv "$1.q" "$1"
 }
@@ -126,6 +126,14 @@ ok "node down, governed runner offline -> GitHub" "$(place "$tmp/ovf5.json")" ""
 # Hosted not full (nothing queued there): GitHub starts it at once, the node stays free.
 seed "online:true:permanent-light online:true:permanent-light $G" "$tmp/ovf3.json"; queue "$tmp/ovf3.json" 30 0
 ok "hosted has room -> GitHub" "$(place "$tmp/ovf3.json")" ""
+# MAIN NEVER BEHIND A PR (11/12, push run 48867280335): the overflow runners are the ones a push
+# and a merge group book for their e2e shards, so a pull request never takes them, while a push
+# and a merge group still do.
+ok "pull request, hosted full, governed runner idle -> GitHub" "$(EVENT=pull_request place "$tmp/ovf.json")" ""
+ok "push, hosted full, governed runner idle -> overflow" "$(EVENT=push place "$tmp/ovf.json")" "permanent-overflow"
+ok "merge group, hosted full, governed runner idle -> overflow" "$(EVENT=merge_group place "$tmp/ovf.json")" "permanent-overflow"
+# ci.yml must hand the event over, or every PR silently counts as a push.
+ok "ci.yml passes EVENT_NAME to the placement" "$(grep -c 'EVENT_NAME: \${{ github.event_name }}' "$here/../.github/workflows/ci.yml")" "1"
 
 # The runner list is read ONCE per decision, whatever the path (REST quota of RUNNER_ADMIN_TOKEN).
 reads() { rm -f "$1.reads"; place "$1" >/dev/null 2>&1; wc -l < "$1.reads" | tr -d ' '; }
