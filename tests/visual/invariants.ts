@@ -48,13 +48,16 @@ export async function forceScreenShape(page: Page, shape: ScreenShape): Promise<
 
 /** The air between the glass and whatever hugs a screen corner (design system step). */
 const CORNER_STEP = 6;
+/** How close to both edges a rounded corner must be to belong to the screen corner:
+ *  four steps, so a margin of 14 is still judged (and red) while a card 40px up is not. */
+const CORNER_ZONE = 4 * CORNER_STEP;
 
 /** One line per broken rule, empty when the screen is sound. */
 export async function layoutViolations(
   page: Page,
   opts: { touch: boolean; shape?: ScreenShape },
 ): Promise<string[]> {
-  return page.evaluate(({ touch, shape, CORNER_STEP }) => {
+  return page.evaluate(({ touch, shape, CORNER_STEP, CORNER_ZONE }) => {
     const out: string[] = [];
     const vw = document.documentElement.clientWidth;
     const vh = window.innerHeight;
@@ -151,12 +154,12 @@ export async function layoutViolations(
         ];
         for (const [prop, dx, dy] of corners) {
           const radius = parseFloat(s.getPropertyValue(prop));
-          // A rounded box whose corner lies inside the glass curve hugs that corner,
-          // whatever its distance: it must stand one design-system step (6px) from
+          // A rounded box whose corner lies in the corner zone hugs that corner,
+          // whatever its distance inside it: it must stand one design-system step (6px) from
           // both edges and be concentric, screen radius minus 6. Any other margin is red.
           // Boxes under 24px are glyphs and dots inside a control, not the control.
           // A square screen has no glass curve to follow: a control's own rounding is free there.
-          if (!(radius > 0) || !(shape.radius > 0) || Math.min(r.width, r.height) < 24 || dx < 0 || dy < 0 || dx >= shape.radius || dy >= shape.radius) continue;
+          if (!(radius > 0) || !(shape.radius > 0) || Math.min(r.width, r.height) < 24 || dx < 0 || dy < 0 || dx >= CORNER_ZONE || dy >= CORNER_ZONE) continue;
           if (Math.abs(dx - CORNER_STEP) > 0.5 || Math.abs(dy - CORNER_STEP) > 0.5) {
             out.push(`${name(e)} ${prop}: ${Math.round(dx)}x${Math.round(dy)}px from the corner, the step is ${CORNER_STEP}px`);
             continue;
@@ -167,7 +170,7 @@ export async function layoutViolations(
       }
     }
     return [...new Set(out)];
-  }, { ...opts, CORNER_STEP });
+  }, { ...opts, CORNER_STEP, CORNER_ZONE });
 }
 
 /**
