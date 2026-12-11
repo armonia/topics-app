@@ -1,5 +1,31 @@
 [
   {
+    "version": "2.5.92",
+    "date": "2026-12-11",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "la ripresa dopo il budget dei tool eredita il marchio del turno tagliato",
+          "scope": "chat"
+        },
+        {
+          "text": "tre falle del marchio unattended trovate in revisione",
+          "scope": "chat"
+        },
+        {
+          "text": "la ripresa dopo il budget si riconosce dal marchio, non dalle parole",
+          "scope": "chat"
+        },
+        {
+          "text": "la copia di una sonda gratuita entra nella catena dei reinvii",
+          "scope": "chat"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.91",
     "date": "2026-12-11",
     "sections": {
@@ -58,6 +84,10 @@
           "scope": "ci-evidence"
         },
         {
+          "text": "identify the bridge by its own socket, not the first pid lsof lists",
+          "scope": "pty-bridge"
+        },
+        {
           "text": "un solo tokenizer della shell, offload-strip riusa quello del server (#3063)",
           "scope": "offload"
         },
@@ -76,6 +106,10 @@
         {
           "text": "niente snapshot ps in /tmp quando TMPDIR manca",
           "scope": "command-process"
+        },
+        {
+          "text": "un turno senza nessuno davanti non aspetta una persona in nessuna forma",
+          "scope": "chat"
         }
       ],
       "perf": []
