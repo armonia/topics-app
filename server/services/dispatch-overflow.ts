@@ -72,10 +72,10 @@ export interface OverflowMachine {
   freeMemoryMb?: number;
   /** Free disk the node last reported, in GB; absent = not reported, which never closes it. */
   freeDiskGb?: number;
-  /** A node only: says the machine's line carries no RAM figure, so its declared slots apply (never zero in silence). */
-  ramNote?: string;
-  /** A node only: says the disk is under the dispatch floor, the reason its seats are 0 (never zero in silence). */
-  diskNote?: string;
+  /** A node only: the machine reported no RAM figure, so its declared slots apply; the client words it (never zero in silence). */
+  ramUnreported?: true;
+  /** A node only: its disk is under the dispatch floor, the reason its seats are 0; the client words it (never zero in silence). */
+  diskUnderFloor?: DiskUnderFloor;
   /** Coding model ids the node reported it runs; absent = not reported, which never excludes it. */
   models?: readonly string[];
   /** MACHINE-20: what the machine has; a declared card goes only where nothing is missing. */
@@ -450,12 +450,18 @@ export interface OverflowMachineRow {
   lastHeartbeatAt?: string | null;
 }
 
-/** The note on a node's line when it reported no free RAM. */
-export const RAM_NOT_REPORTED = "RAM non riportata"; // allow-italian: the text a person reads
+/** Free and floor GB of a node closed by its disk: data only, the client turns it into words in the user's language. */
+export interface DiskUnderFloor { freeGb: number; floorGb: number }
 
-/** The note on a node's line when its free disk is under the floor that closes it to new cards. */
-export function diskUnderFloorNote(freeDiskGb: number): string {
-  return `disco: ${freeDiskGb} GB liberi, sotto il pavimento di ${DEFAULT_WORKTREE_DISK_FLOOR_GB}`; // allow-italian: the text a person reads
+/** The disk figures of a node under the floor that closes it to new cards; null when the disk is fine or not reported. */
+export function diskUnderFloor(freeDiskGb: number | null | undefined): DiskUnderFloor | null {
+  if (freeDiskGb == null || freeDiskGb >= DEFAULT_WORKTREE_DISK_FLOOR_GB) return null;
+  return { freeGb: freeDiskGb, floorGb: DEFAULT_WORKTREE_DISK_FLOOR_GB };
+}
+
+function withDiskUnderFloor(freeDiskGb: number | null | undefined): { diskUnderFloor?: DiskUnderFloor } {
+  const d = diskUnderFloor(freeDiskGb);
+  return d ? { diskUnderFloor: d } : {};
 }
 
 /** The cloud row's seats: the measured number, unless the row declares a drain. */
@@ -491,7 +497,7 @@ export function overflowMachinesFrom(input: {
     if (!m.baseUrl) continue;
     out.push(input.isCloud(m.baseUrl)
       ? { id: m.id, name: m.name, kind: "cloud", online: input.cloudEnabled && m.status === "online" && input.environmentOk !== false, ...(input.environmentOk === false ? { refused: true } : {}), ...cloudSeats(m.slots, input.cloudSlots), capabilities: CLOUD_CAPABILITIES }
-      : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramNote: RAM_NOT_REPORTED }), ...(m.freeDiskGb != null ? { freeDiskGb: m.freeDiskGb, ...(m.freeDiskGb < DEFAULT_WORKTREE_DISK_FLOOR_GB ? { diskNote: diskUnderFloorNote(m.freeDiskGb) } : {}) } : {}), capabilities: m.capabilities ?? { os: osOfPlatform(m.platform), tools: [], secrets: [] }, ...(m.lastHeartbeatAt && Number.isFinite(Date.parse(m.lastHeartbeatAt)) ? { lastHeartbeatMs: Date.parse(m.lastHeartbeatAt) } : {}) });
+      : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramUnreported: true as const }), ...(m.freeDiskGb != null ? { freeDiskGb: m.freeDiskGb } : {}), ...withDiskUnderFloor(m.freeDiskGb), capabilities: m.capabilities ?? { os: osOfPlatform(m.platform), tools: [], secrets: [] }, ...(m.lastHeartbeatAt && Number.isFinite(Date.parse(m.lastHeartbeatAt)) ? { lastHeartbeatMs: Date.parse(m.lastHeartbeatAt) } : {}) });
   }
   return out;
 }

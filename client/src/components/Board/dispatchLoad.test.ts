@@ -10,6 +10,8 @@
 import { describe, test, expect } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import enWords from '../../lib/i18n-en';
+import itWords from '../../lib/i18n-it';
 import { admissionVerdictText, dispatchLoadReading, nodeStatusLine, gateCoreNumbers, limitDerivation, loadAdvice, loadToneClass, loadWordKey, verdictSentence } from './dispatchLoad';
 import { t } from '../../lib/i18n';
 import type { GlobalDispatchCapState } from '../../state/globalDispatchCap';
@@ -403,16 +405,26 @@ describe('limitDerivation', () => {
   });
 });
 
-describe('nodeStatusLine RAM note', () => {
-  test('a node that reported no RAM says so on its line', () => {
-    const tr = (k: string, v?: Record<string, string | number>) => `${k}:${v?.name}`;
-    expect(nodeStatusLine([{ name: 'PC', online: true, slots: 4, used: 1, ramNote: 'RAM non riportata' }], tr)).toBe('board.gauge.nodeFree:PC (RAM non riportata)'); // allow-italian: the text a person reads
-    expect(nodeStatusLine([{ name: 'PC', online: true, slots: 4, used: 1 }], tr)).toBe('board.gauge.nodeFree:PC');
+describe('nodeStatusLine notes', () => {
+  // Echoes the key and its values, so the test sees which words the client picked and with what figures.
+  const tr = (k: string, v?: Record<string, string | number>) => (v ? `${k}${JSON.stringify(v)}` : k);
+
+  test('a node that reported no RAM says so on its line, in the client words', () => {
+    expect(nodeStatusLine([{ name: 'PC', online: true, slots: 4, used: 1, ramUnreported: true }], tr)).toBe('board.gauge.nodeFree{"name":"PC","used":1,"slots":4} (board.gauge.ramUnreported)');
+    expect(nodeStatusLine([{ name: 'PC', online: true, slots: 4, used: 1 }], tr)).toBe('board.gauge.nodeFree{"name":"PC","used":1,"slots":4}');
   });
 
-  test('a node closed by its disk says why, next to the RAM note when both apply', () => {
-    const tr = (k: string, v?: Record<string, string | number>) => `${k}:${v?.name}`;
-    expect(nodeStatusLine([{ name: 'PC', online: true, slots: 0, used: 0, diskNote: 'disco: 5 GB liberi, sotto il pavimento di 12' }], tr)).toBe('board.gauge.nodeFull:PC (disco: 5 GB liberi, sotto il pavimento di 12)'); // allow-italian: the text a person reads
-    expect(nodeStatusLine([{ name: 'PC', online: true, slots: 0, used: 0, ramNote: 'RAM non riportata', diskNote: 'disco: 5 GB liberi, sotto il pavimento di 12' }], tr)).toBe('board.gauge.nodeFull:PC (RAM non riportata, disco: 5 GB liberi, sotto il pavimento di 12)'); // allow-italian: the text a person reads
+  test('a node closed by its disk says why with its figures, next to the RAM note when both apply', () => {
+    const disk = { freeGb: 5, floorGb: 12 };
+    expect(nodeStatusLine([{ name: 'PC', online: true, slots: 0, used: 0, diskUnderFloor: disk }], tr)).toBe('board.gauge.nodeFull{"name":"PC"} (board.gauge.diskUnderFloor{"free":5,"floor":12})');
+    expect(nodeStatusLine([{ name: 'PC', online: true, slots: 0, used: 0, ramUnreported: true, diskUnderFloor: disk }], tr)).toBe('board.gauge.nodeFull{"name":"PC"} (board.gauge.ramUnreported, board.gauge.diskUnderFloor{"free":5,"floor":12})');
+  });
+
+  test('both notes exist in both languages, with the figures in the words', () => {
+    for (const dict of [enWords, itWords] as Record<string, string>[]) {
+      expect(dict['board.gauge.ramUnreported']).toBeTruthy();
+      expect(dict['board.gauge.diskUnderFloor']).toContain('{free}');
+      expect(dict['board.gauge.diskUnderFloor']).toContain('{floor}');
+    }
   });
 });
