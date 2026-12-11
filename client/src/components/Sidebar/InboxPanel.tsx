@@ -270,7 +270,7 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
                 <EmptyState
                   icon={CircleCheck}
                   title={tr(unread.length > 0 ? 'bell.emptyUnread' : answering ? 'bell.empty' : 'inbox.empty')}
-                  action={<span data-testid="inbox-empty-history"><Button variant="secondary" onClick={() => setTab('history')}>{tr('inbox.tab.history')}</Button></span>}
+                  action={<span data-testid="inbox-empty-history"><Button variant="secondary" className="coarse:h-11" onClick={() => setTab('history')}>{tr('inbox.tab.history')}</Button></span>}
                   className="py-8"
                 />
               </div>
