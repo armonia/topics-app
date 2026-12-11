@@ -201,4 +201,33 @@ test.describe("sidebar: an open project is one card", () => {
       await context.close();
     });
   }
+  // Card point 5: with tabs on top, the first tab sits as far from the bar's left
+  // edge as from its top edge (same inset on both sides of the corner).
+  for (const vp of VIEWPORTS.filter((v) => !v.touch)) {
+    test(`${vp.name}: top tab bar, left inset equals top inset`, async ({ browser, request }) => {
+      test.info().annotations.push({ type: "spec", description: "LAYOUT-43" });
+      const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
+      const page = await context.newPage();
+      await resetPaneStore(request, []);
+      await seedProjectPane(request, paths[OPEN]!);
+      await seedProjectInnerChats(request, paths[OPEN]!, ids[OPEN]!);
+      await page.goto(`${E2E_BASE}/?windowChrome=mac`);
+      const tab = page.locator('.pane-chrome-bar [role="tab"]').first();
+      await expect(tab).toBeVisible({ timeout: 20_000 });
+      await waitForLayoutSettled(page, ".pane-chrome-bar");
+      const g = await tab.evaluate((el) => {
+        const bar = el.closest<HTMLElement>(".pane-chrome-bar")!.getBoundingClientRect();
+        const r = el.getBoundingClientRect();
+        const chain: string[] = [];
+        for (let n: HTMLElement | null = el; n && !n.classList.contains("pane-chrome-bar"); n = n.parentElement) {
+          const cs = getComputedStyle(n);
+          chain.push(`${n.tagName}.${String(n.className).slice(0, 60)} L${(n.getBoundingClientRect().left - bar.left).toFixed(0)} pl${cs.paddingLeft} ml${cs.marginLeft}`);
+        }
+        return { left: r.left - bar.left, top: r.top - bar.top, chain };
+      });
+      test.info().annotations.push({ type: "inset", description: JSON.stringify(g) });
+      expect(Math.abs(g.left - g.top), `left ${g.left.toFixed(1)} vs top ${g.top.toFixed(1)}\n${g.chain.join("\n")}`).toBeLessThanOrEqual(1);
+      await context.close();
+    });
+  }
 });
