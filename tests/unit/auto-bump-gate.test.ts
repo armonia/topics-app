@@ -234,7 +234,7 @@ describe("ci.yml: on main no run waits behind another, so none is evicted", () =
     );
   });
 
-  it("cancelling in progress stays off on main, on everywhere else", () => {
-    expect(CI).toContain("cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}");
+  it("cancelling in progress stays off on main and in the merge queue, on everywhere else", () => {
+    expect(CI).toContain("cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'merge_group' }}");
   });
 });
