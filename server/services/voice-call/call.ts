@@ -49,6 +49,16 @@ export class Call extends CallAudio {
         return this.finish(`gemini: ${e.why}`, true);
       case "ready": {
         this.deps.log("gemini_pronto", { ripresa: e.resumed });
+        // a resumption right after a result was handed over: the turn that would have said it is gone, so it goes again
+        if (e.resumed && this.resultInFlight !== null) {
+          this.replies.unshift(this.resultInFlight);
+          this.replyAt.unshift(this.deps.now());
+          this.replySince = this.deps.now();
+          this.resultInFlight = null;
+          this.generating = false;
+          this.dropRest = false;
+          this.deps.log("risultato_riconsegnato", {});
+        }
         if (!this.opened && (this.answeredAt !== null || !this.speaksFirst)) {
           this.opened = true;
           this.textTurn = true;
@@ -140,6 +150,7 @@ export class Call extends CallAudio {
         this.dropRest = false;
         this.textTurn = false;
         this.out.turns += 1;
+        if (this.said.trim() !== "") this.resultInFlight = null;
         this.answerDue = null;
         if (this.heard.trim() || this.said.trim()) this.deps.log("turno", { sentito: this.heard.trim(), detto: this.said.trim() });
         if (this.heard.trim()) {

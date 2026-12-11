@@ -41,6 +41,9 @@ const rounds = Number(arg("--giri") ?? 3);
 const parallel = Number(arg("--insieme") ?? 1);
 const only = arg("--solo");
 const threshold = Number(arg("--soglia") ?? 16);
+// the brain model of the server under test, recorded in every result so two runs can be compared (card 36062c2d)
+const brainModel = arg("--modello") ?? process.env.TOPICS_VOICE_BRAIN_MODEL ?? "";
+if (!brainModel) console.warn("warning: no brain model (--modello or TOPICS_VOICE_BRAIN_MODEL): the results will not say which one ran");
 const owner = process.env.TOPICS_VOICE_BENCH_NAME || "Ada";
 
 /** The "data" chunk of a WAV: afconvert puts others (FLLR) before it. */
@@ -481,7 +484,7 @@ async function playScenario(sc: Json, round: number): Promise<Json> {
     while (!r.outcome && !r.finished && now() < end) await sleep(50);
   }
   r.close();
-  return { id, descrizione: sc.descrizione, giro: round, usd: typeof r.outcome?.usd === "number" ? r.outcome.usd : null, passi: played };
+  return { id, descrizione: sc.descrizione, giro: round, modello_cervello: brainModel || null, usd: typeof r.outcome?.usd === "number" ? r.outcome.usd : null, passi: played };
 }
 
 const spec = JSON.parse(readFileSync(join(base, "scenari.json"), "utf8")) as { scenari: Json[] };

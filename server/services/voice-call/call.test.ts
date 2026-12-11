@@ -118,6 +118,19 @@ describe("call loop", () => {
     expect(w.main.texts().at(-1)).toContain("quattro riunioni");
   });
 
+  test("a result handed over just before a session resumption is handed over again", async () => {
+    const w = new World();
+    await w.greet();
+    w.call.reply("Fatto: la fattura scade il 30 novembre.");
+    await w.advance(1200);
+    expect(w.main.texts().filter((t) => t.includes("fattura scade"))).toHaveLength(1);
+    // Gemini reconnects before saying it: the turn is gone
+    w.main.emit({ type: "ready", resumed: true });
+    await w.advance(1200);
+    expect(w.has("risultato_riconsegnato")).toBe(true);
+    expect(w.main.texts().filter((t) => t.includes("fattura scade"))).toHaveLength(2);
+  });
+
   test("a step ready while the caller talks is dropped, and is not said in the pause after", async () => {
     const w = new World({ brain: true, quick: true });
     await w.greet();
