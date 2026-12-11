@@ -21,8 +21,17 @@ const code = readFileSync(join(ROOT, "server/boot/routers-first.ts"), "utf8")
 test("routers-first runs sweepFinishedSessions with the settings phrases and retirementConsequences.archiveTopic", () => {
   const at = code.indexOf("sweepFinishedSessions({");
   expect(at).toBeGreaterThan(-1);
-  const call = code.slice(at, at + 700);
-  expect(call).toMatch(/isLive:\s*\(sk, since\)\s*=>\s*activeStreams\.has\(sk\)/);
+  const call = code.slice(at, at + 400);
   expect(call).toMatch(/phrases:\s*\(\)\s*=>\s*resolveFinishedSessionPhrases\(\)/);
   expect(call).toMatch(/retirementConsequences\.archiveTopic\(id,\s*"finished-session"\)/);
+});
+
+test("the sweep's isLive asks every source of live work", () => {
+  const at = code.indexOf("isLive: (sk, since) => sessionIsLive({");
+  expect(at).toBeGreaterThan(-1);
+  const call = code.slice(at, at + 600);
+  expect(call).toMatch(/turnRunning:\s*\(k\)\s*=>\s*activeStreams\.has\(k\)/);
+  expect(call).toMatch(/cliBackground:\s*\(k\)\s*=>\s*sessionHasBackgroundWork\(k\)/);
+  expect(call).toMatch(/childAgentRunning:\s*\(k\)\s*=>\s*subagentWakeState\(k\)\s*===\s*"running"/);
+  expect(call).toMatch(/commandStarts:\s*\(k\)\s*=>\s*\[\.\.\.runningScripts\.values\(\)\]/);
 });

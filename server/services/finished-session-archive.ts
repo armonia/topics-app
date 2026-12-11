@@ -23,18 +23,23 @@ export const FINISHED_IDLE_MS = 30 * 60_000;
 export const DEFAULT_FINISHED_PHRASES: readonly string[] = ["you can close this", "puoi chiuderla"]; // allow-italian: a phrase chats really end with
 
 /**
- * The rules that read a phrase, kept beside the phrases (card 5bf179ea, verifier).
- * A phrase counts only when it opens a sentence or a line, that sentence ends
- * with a period or the end of the line, it is not a question, not quoted, holds
- * none of `conditions` ("you can close it when CI is green" is a promise, not
- * an end), and the message holds none of `vetoes` anywhere.
+ * The rules that read a phrase, kept beside the phrases (card 5bf179ea, verifiers).
+ * Code (fenced blocks and inline spans) is dropped first, spaces collapse, and a
+ * phrase may wrap across a line. It counts only when it ENDS its sentence: right
+ * after it (past bold or italic marks) comes a period, an exclamation mark or the
+ * end of the line. Almost anything may stand before it ("All delivered: you can
+ * close this."), but not one of `conditions` in the same sentence ("If the goal
+ * is v2, you can close this."). A question, a quoted phrase, and a message that
+ * also holds one of `vetoes` never count.
  */
 export const FINISHED_PHRASE_RULES = {
-  conditions: ["quando", "dopo", "se", "appena", "finché", "when", "after", "if", "once", "until", "unless", "as soon as"], // allow-italian: words chats really write
-  vetoes: ["non chiuderla", "do not close", "don't close", "dont close"], // allow-italian: the opposite phrase chats write
-  quotes: ["\"", "'", "«", "»", "“", "”", "‘", "’", "`"],
-  /** Markup that may stand around a phrase without changing it: bold, bullets, quotes-blocks. */
-  markup: ["*", "_", "-", ">", "•", "#"],
+  vetoes: ["non chiuderla", "non puoi chiuderla", "do not close", "don't close", "dont close", "can't close", "cannot close"], // allow-italian: the opposite phrases chats write
+  conditions: ["se", "quando", "appena", "if", "when", "once", "unless"], // allow-italian: words that make the phrase a promise
+  quotes: ["\"", "'", "«", "»", "“", "”", "‘", "’"],
+  /** What may close the sentence right after the phrase; "\n" is the end of the line. */
+  enders: [".", "!", "\n"],
+  /** Inline markup that may wrap a phrase without changing it. */
+  markup: ["*", "_"],
 } as const;
 
 /** Splits the setting (one phrase per line or comma separated) into lowercase phrases. */
@@ -42,42 +47,33 @@ export function parsePhrases(raw: string | null | undefined): string[] {
   return (raw ?? "").split(/[\n,]/).map((p) => p.trim().toLowerCase()).filter(Boolean);
 }
 
-const SENTENCE_ENDS = [".", "!", "?", "\n"];
-
-function skipBack(text: string, at: number, chars: readonly string[]): number {
-  while (at > 0 && (text[at - 1] === " " || text[at - 1] === "\t" || chars.includes(text[at - 1]!))) at--;
-  return at;
-}
-
-function hasWord(sentence: string, word: string): boolean {
-  const padded = ` ${sentence.replace(/[^\p{L}\p{N}']+/gu, " ")} `;
-  return padded.includes(` ${word} `);
-}
-
-/** True when one occurrence of a phrase is a plain, unconditional statement that the chat is done. */
-function plainStatementAt(low: string, at: number, phrase: string): boolean {
-  const { conditions, quotes, markup } = FINISHED_PHRASE_RULES;
-  // Opens a sentence or a line: only markup, quotes and spaces between it and the previous end.
-  const head = skipBack(low, at, [...markup, ...quotes]);
-  if (head > 0 && !SENTENCE_ENDS.includes(low[head - 1]!)) return false;
-  // Not quoted: a quote right before it means it is cited, not said.
-  if (quotes.includes(low[skipBack(low, at, markup) - 1] as never)) return false;
-  // The rest of its sentence, up to the first end mark.
-  let end = at + phrase.length;
-  while (end < low.length && !SENTENCE_ENDS.includes(low[end]!)) end++;
-  const tail = low.slice(at + phrase.length, end);
-  if (low[end] === "?") return false; // a question
-  if (conditions.some((c) => hasWord(`${phrase} ${tail}`, c))) return false;
-  return true;
+/** Lowercase, no code, one space between words, one "\n" between lines. */
+export function normalizeMessage(text: string): string {
+  return text.toLowerCase()
+    .replace(/```[\s\S]*?(```|$)/g, "\n")
+    .replace(/`[^`\n]*`/g, " ")
+    .replace(/[ \t]+/g, " ")
+    .replace(/ ?\n\s*/g, "\n")
+    .trim();
 }
 
 /** True when `text` (the last assistant message) says the chat is done, by the rules above. */
 export function saysFinished(text: string, phrases: readonly string[]): boolean {
-  const low = text.toLowerCase();
-  if (FINISHED_PHRASE_RULES.vetoes.some((v) => low.includes(v))) return false;
+  const { vetoes, conditions, quotes, enders, markup } = FINISHED_PHRASE_RULES;
+  const low = normalizeMessage(text);
+  if (vetoes.some((v) => low.includes(v))) return false;
+  const flat = low.replace(/\n/g, " "); // same length: a phrase may wrap across a line
   for (const phrase of phrases) {
-    for (let at = low.indexOf(phrase); at >= 0; at = low.indexOf(phrase, at + phrase.length)) {
-      if (plainStatementAt(low, at, phrase)) return true;
+    for (let at = flat.indexOf(phrase); at >= 0; at = flat.indexOf(phrase, at + 1)) {
+      let before = at;
+      while (before > 0 && (markup as readonly string[]).includes(low[before - 1]!)) before--;
+      if ((quotes as readonly string[]).includes(low[before - 1]!)) continue; // quoted: cited, not said
+      const opening = Math.max(...[".", "!", "?", "\n"].map((e) => low.lastIndexOf(e, at - 1))) + 1;
+      const words = low.slice(opening, at).split(/[^\p{L}']+/u);
+      if (conditions.some((c) => words.includes(c))) continue; // a promise, not an end
+      let after = at + phrase.length;
+      while (after < low.length && (markup as readonly string[]).includes(low[after]!)) after++;
+      if (after === low.length || (enders as readonly string[]).includes(low[after]!)) return true;
     }
   }
   return false;
@@ -119,6 +115,25 @@ export function lastAssistantMessages(db: Database): FinishedCandidate[] {
               AND (n.sort_order > m.sort_order OR (n.sort_order = m.sort_order AND n.timestamp > m.timestamp)))`,
   ).all() as Array<{ topicId: string; sessionKey: string; lastText: string | null; lastAt: string | null }>;
   return rows.map((r) => ({ topicId: r.topicId, sessionKey: r.sessionKey, lastText: r.lastText ?? "", lastAt: r.lastAt ?? "" }));
+}
+
+/** What the server knows of a session's live work, one probe per source. */
+export interface LiveProbes {
+  turnRunning: (sessionKey: string) => boolean;
+  /** A CLI background task (Agent, Bash, Monitor). Not dated: any one holds the archive. */
+  cliBackground: (sessionKey: string) => boolean;
+  /** A `spawn_agent` child still working. Not dated either. */
+  childAgentRunning: (sessionKey: string) => boolean;
+  /** Start times (ms) of the session's running `run_command` processes. */
+  commandStarts: (sessionKey: string) => number[];
+}
+
+/** True while the session still works: see `FinishedArchiveDeps.isLive`. */
+export function sessionIsLive(probes: LiveProbes, sessionKey: string, sinceMs: number): boolean {
+  return probes.turnRunning(sessionKey)
+    || probes.cliBackground(sessionKey)
+    || probes.childAgentRunning(sessionKey)
+    || probes.commandStarts(sessionKey).some((t) => !(t < sinceMs)); // undated counts as new
 }
 
 export interface FinishedArchiveDeps {
