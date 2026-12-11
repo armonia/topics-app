@@ -387,6 +387,7 @@ describe("a turn-end hook that asks to carry on (HOOKS-04)", () => {
     await settle();
     const copies = h.userRows(sk).filter((u) => u.content === "run the retrospective");
     expect(copies.length).toBe(2);
-    expect(copies.map((u) => u.blocks)).toEqual([[{ kind: "hook-nudge", attempt: 1 }], [{ kind: "hook-nudge", attempt: 1 }]]);
+    // Still drawn as the hook's line; `byPerson` says the Retry opened the person's turn (SUBAGENT-34).
+    expect(copies.map((u) => u.blocks)).toEqual([[{ kind: "hook-nudge", attempt: 1 }], [{ kind: "hook-nudge", attempt: 1, byPerson: true }]]);
   });
 });
