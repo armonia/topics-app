@@ -16,26 +16,27 @@ import { NotificationBadge } from '@/components/Shared/NotificationBadge';
 import { useHubEverRead, useHubLive } from '@/state/hubLive';
 import { useT } from '@/hooks/useT';
 import { toFixCount } from '@/lib/automations';
-import { sidebarRowCard, ROW_ACTION_BOX, ROW_PX, ROW_H, ROW_INSET, ROW_GLYPH, ROW_GLYPH_SLOT, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
+import { ROW_ACTION_BOX, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_TRAIL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
+import { DoorRow } from './DoorRow';
 import { SEGNALE_ATTESA } from './chromeSignals';
 import { useInboxBadge } from './Inbox';
 import { FittingTail } from './FittingTail';
 
-export function AutomationsRow({ open }: { open: boolean }) {
+export function AutomationsRow({ open, focused = false, onClose }: { open: boolean; focused?: boolean; onClose?: () => void }) {
   const tr = useT();
   const present = useHubEverRead();
   const entry = useHubLive().automations;
   const n = present && entry?.data !== undefined ? toFixCount(entry.data) : null;
   const down = present && entry?.error !== undefined;
   return (
-    <button
-      type="button"
-      role="treeitem"
-      aria-selected={open}
-      data-testid="sidebar-automations"
-      onClick={() => window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'automations' } }))}
-      className={`flex flex-shrink-0 items-center gap-2 leading-none ${ROW_PX} ${ROW_H} select-none ${sidebarRowCard({ focused: open })}`}
-      style={{ width: `calc(100% - ${ROW_INSET * 2}px)` }}
+    <DoorRow
+      paneId="__automations__"
+      name={tr('automations.open')}
+      testId="sidebar-automations"
+      focused={focused}
+      open={open}
+      onOpen={() => window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'automations' } }))}
+      onClose={onClose}
     >
       <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="glyph">
         <Workflow size={ROW_GLYPH} className="text-app-text-secondary" aria-hidden="true" />
@@ -46,21 +47,21 @@ export function AutomationsRow({ open }: { open: boolean }) {
       {down ? (
         <FittingTail
           testId="sidebar-automations-tail"
-          className="text-mini text-app-text-muted"
+          className={`${ROW_TRAIL} text-mini text-app-text-muted`}
           label={tr('automations.hubDown')}
           variants={[{ node: tr('automations.hubDown') }]}
         />
       ) : n !== null && n > 0 ? (
         <FittingTail
           testId="sidebar-automations-tail"
-          className={`text-mini tabular-nums ${SEGNALE_ATTESA}`}
+          className={`${ROW_TRAIL} text-mini tabular-nums ${SEGNALE_ATTESA}`}
           label={tr('automations.toFix', { n })}
           variants={[{ node: tr('automations.toFix', { n }) }, { node: String(n) }]}
         />
       ) : (
         <span data-testid="sidebar-automations-tail" className="min-w-0 flex-1" />
       )}
-    </button>
+    </DoorRow>
   );
 }
 

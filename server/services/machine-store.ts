@@ -76,7 +76,7 @@ export interface MachineStore {
    * What a node said about itself on the last probe: its real version (written to the row) and the
    * coding models it can run (kept in memory, re-read every probe). `null` when the row is gone.
    */
-  recordReported(id: string, input: { version?: string | null; models?: string[] | null; freeMemoryMb?: number | null; capabilities?: MachineCapabilities | null }): Machine | null;
+  recordReported(id: string, input: { version?: string | null; models?: string[] | null; freeMemoryMb?: number | null; freeDiskGb?: number | null; capabilities?: MachineCapabilities | null }): Machine | null;
   /**
    * Say a node is offline NOW, whatever its last heartbeat: the cloud row has
    * no heartbeat of its own, and an account without an active cloud environment
@@ -179,6 +179,14 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
   const reportedCapabilities = new Map<string, MachineCapabilities>();
   // Free RAM a node reported: volatile too. A probe that gets no figure clears it, so a stale
   // number never keeps a node's seats cut after it stopped reporting.
+  // Free disk a node reported (GB): volatile like the RAM figure, cleared by a probe that gets none.
+  const reportedFreeDisk = new Map<string, { gb: number; at: number }>();
+  const freshFreeDisk = (id: string): number | undefined => {
+    const r = reportedFreeDisk.get(id);
+    if (!r) return undefined;
+    if (Date.now() - r.at > 3 * 60_000) { reportedFreeDisk.delete(id); return undefined; }
+    return r.gb;
+  };
   const reportedFreeMemory = new Map<string, { mb: number; at: number }>();
   /** A RAM reading older than this is dropped: declared slots apply again. */
   const FREE_MEMORY_TTL_MS = 3 * 60_000;
@@ -228,6 +236,7 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
       ...(reportedModels.has(row.id) ? { models: reportedModels.get(row.id)! } : {}),
       ...(reportedCapabilities.has(row.id) ? { capabilities: reportedCapabilities.get(row.id)! } : {}),
       ...(freshFreeMemory(row.id) !== undefined ? { freeMemoryMb: freshFreeMemory(row.id)! } : {}),
+      ...(freshFreeDisk(row.id) !== undefined ? { freeDiskGb: freshFreeDisk(row.id)! } : {}),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -332,6 +341,8 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
       if (input.capabilities) reportedCapabilities.set(id, input.capabilities);
       if (input.freeMemoryMb != null) reportedFreeMemory.set(id, { mb: input.freeMemoryMb, at: Date.now() });
       else if (input.freeMemoryMb === null) reportedFreeMemory.delete(id);
+      if (input.freeDiskGb != null) reportedFreeDisk.set(id, { gb: input.freeDiskGb, at: Date.now() });
+      else if (input.freeDiskGb === null) reportedFreeDisk.delete(id);
       const row = stmts.getById.get(id);
       return row ? rowToMachine(row) : null;
     },

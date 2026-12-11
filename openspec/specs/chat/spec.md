@@ -6172,6 +6172,38 @@ quelle forme colpiscono processi altrui. La forma con le opzioni prima
 - **WHEN** `decide("bash", …)` lo valuta
 - **THEN** è ammesso
 
+### Requirement: CHAT-NTOOL-09 — Il `bash` nativo non manda segnali a processi che non sono dell'agente
+
+Il `bash` nativo SHALL controllare i bersagli di `kill` (builtin e `/bin/kill`,
+anche via `xargs` o `$(...)`), `pkill` e `killall` nel momento in cui il
+segnale parte, quando i pid sono noti. Un bersaglio SHALL essere ammesso solo
+se discende dalla shell del comando (senza tetto) o se la sua cwd sta nel
+workspace (al più 20 pid così, regola spenta se il workspace è `/` o HOME).
+`command kill`, `builtin kill`, `unset -f kill` e `bash -c` figli SHALL passare
+dallo stesso controllo (builtin disabilitato, funzione readonly, BASH_ENV). Con anche un solo
+bersaglio estraneo il comando SHALL fallire senza mandare alcun segnale, con un
+messaggio che dice come fare (pid preciso, `lsof` con `-a` fra ogni filtro).
+
+#### Scenario: la lista dell'incidente dell'11/12
+- **GIVEN** otto processi estranei e il comando `P=$(…); kill $P` coi loro pid
+- **WHEN** il `bash` nativo lo esegue
+- **THEN** fallisce con `topics signal guard: refused` e gli otto processi sono vivi
+
+#### Scenario: le scappatoie della shell
+- **GIVEN** un processo estraneo e `command kill`, `builtin kill`, `unset -f kill; kill` o `bash -c 'builtin kill'` col suo pid
+- **WHEN** il `bash` nativo lo esegue
+- **THEN** fallisce e il processo è vivo
+
+#### Scenario: pkill sui processi propri nel workspace
+- **GIVEN** cinque processi con cwd nel workspace
+- **WHEN** il `bash` nativo esegue `pkill -f` che li prende tutti
+- **THEN** riesce e i cinque sono terminati
+
+#### Scenario: il figlio dell'agente
+- **GIVEN** `sleep 300 & kill $!`
+- **WHEN** il `bash` nativo lo esegue
+- **THEN** il figlio termina e il comando riesce
+
 ### Requirement: CHAT-TOOL-08 — La riga di un comando in corso mostra le sue ultime 8 righe
 
 Una riga `shell` con stato `pending` o `running`, il cui `detail` tipizzato non
@@ -6726,6 +6758,30 @@ per il clic. Nessun dato storico SHALL essere riscritto.
 - **WHEN** la chat si apre
 - **THEN** il segno mostra «Example Domain» e il dominio `example.com`
 
+### Requirement: CHAT-BROWSER-04 — Una finestra chiusa tace, anche se la sua pagina resta viva
+
+Chiudere la finestra del browser di una topic SHALL fermare l'audio e i video delle sue
+pagine, anche se la vista nativa resta parcheggiata (nascosta) per conservare storia e
+moduli. Una pagina solo nascosta da un cambio di scheda o di topic SHALL continuare a
+suonare, come fa un browser con una scheda in secondo piano.
+
+#### Scenario: un mp3 aperto da un agente, poi la X
+- **GIVEN** una finestra browser della topic che riproduce un `.mp3`
+- **WHEN** la persona chiude la finestra con la X
+- **THEN** la pagina riceve lo script che mette in pausa i suoi media
+
+#### Scenario: il brano dopo resta muto
+- **GIVEN** una finestra browser della topic chiusa con la X mentre suonava una playlist
+- **WHEN** nella pagina parcheggiata parte un altro `<audio>` o `<video>` (brano successivo, autoplay, pagina nuova aperta da un agente)
+- **THEN** quel media viene messo in pausa appena parte, finché la finestra resta chiusa
+- **AND** riaperta la finestra la guardia si toglie e la persona può rimettere play
+- **AND** restano fuori, dichiarati: i frame di un altro dominio e l'audio Web Audio (`AudioContext`)
+
+#### Scenario: un cambio di scheda non ferma la musica
+- **GIVEN** una scheda browser che riproduce audio
+- **WHEN** la persona passa a un'altra scheda o topic
+- **THEN** alla pagina non arriva nessuna pausa
+
 ### Requirement: CHAT-COMPACT-05 — La compattazione compra margine, non pochi giri
 
 Sul motore nativo una compattazione SHALL riportare la conversazione abbastanza
@@ -6758,6 +6814,20 @@ current effort next to the model, with provider Automatic too.
 - **THEN** the controls bar SHALL start at or below the card's bottom edge
 - **AND** the band from the card bottom to the input area bottom SHALL be at most 44px
 - **AND** the effort badge SHALL be visible in the bar without opening a menu
+
+### Requirement: COMPOSER-BAR-02 — The controls bar fits the phone
+
+On a phone the controls bar SHALL keep every control inside the viewport
+without scrolling sideways: the model chip is the only elastic one and
+truncates its label. Every control SHALL keep a touch target of at least 44px.
+
+#### Scenario: nothing cut at 402 and 375 wide
+
+- **GIVEN** an open chat topic on a 402x874 or 375x812 touch viewport
+- **WHEN** the controls bar is measured
+- **THEN** the bar SHALL NOT scroll horizontally
+- **AND** every child SHALL lie within the viewport
+- **AND** every child SHALL be at least 44px wide and high
 
 ### Requirement: CHAT-LIVE-TEXT-01 — Live text and tool commands arrive as written, with no added delay
 
