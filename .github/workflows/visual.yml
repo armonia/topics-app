@@ -130,9 +130,10 @@ jobs:
           gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n visual-diff -D diff || { echo "no diff png (red before any comparison)"; exit 0; }
           find diff -name '*-diff.png' | grep -q . || { echo "red before any pixel comparison: the test log says why"; exit 0; }
           dir="pr-$pr/${GITHUB_SHA::8}"
-          git clone -q --depth 1 --branch visual-diffs "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" store 2>/dev/null || {
+          gh auth setup-git
+          git clone -q --depth 1 --branch visual-diffs "https://github.com/${GITHUB_REPOSITORY}.git" store 2>/dev/null || {
             git init -q store && git -C store checkout -q --orphan visual-diffs
-            git -C store remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+            git -C store remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           }
           body="<!-- visual-diff -->"$'\n'"### Schermi cambiati"$'\n\n'"Se il cambio è voluto: label \`aggiorna-screenshot\` (o \`bun run test:visual:update\`). Se non lo è, il rosso è giusto."$'\n'
           while IFS= read -r d; do
