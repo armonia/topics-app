@@ -63,7 +63,8 @@ async function openApp(page: Page, size: { width: number; height: number }): Pro
     root.setProperty("--screen-corner-radius", `${r}`);
     window.dispatchEvent(new Event("resize"));
   }, { sat: SAT, sab: SAB, r: DISPLAY_RADIUS });
-  await page.waitForTimeout(150);
+  // Two frames: the resize listeners re-measure and commit.
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
 
 /** The sheet each door opens. Waiting is opened by its event: with a queue the
@@ -85,7 +86,8 @@ async function openDoor(page: Page, door: Door): Promise<string> {
 
 async function closeDoor(page: Page): Promise<void> {
   await page.keyboard.press("Escape");
-  await page.waitForTimeout(400);
+  // Gone, exit ghost included: the next door must not be measured over it.
+  await expect(page.locator("[data-door-sheet], [data-exit-ghost]")).toHaveCount(0);
 }
 
 async function measure(page: Page, sel: string) {
@@ -127,7 +129,8 @@ for (const size of SIZES) {
     for (const door of DOORS) {
       const sel = await openDoor(page, door);
       await expect(page.locator(sel)).toBeVisible();
-      await page.waitForTimeout(500);
+      // Measured at rest: the rise animation moves the box until it ends.
+      await page.waitForFunction((q) => document.querySelector(q)?.getAnimations().length === 0, sel);
       if (shots) await page.screenshot({ path: `${shots}/${door}-${size.width}.png` });
       const m = await measure(page, sel);
       expect(m, `${door} sheet`).not.toBeNull();
