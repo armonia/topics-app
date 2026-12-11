@@ -159,6 +159,92 @@ pub fn fake_topics(k: Knobs) -> (String, Arc<Mutex<Took>>) {
     (url, took)
 }
 
+/// A Topics where the first steer runs as a turn of its own (TB, answer `a2`) for `tb_ms`: its draft «bozza 2», with a
+/// question waiting for a click when `waiting`. The first message stays open until `release`; a plain turn posted while
+/// TB runs gets 409 `stream_in_flight` with TB's answer id (server/routes/chat.ts). Returns the url and the keys taken.
+pub fn fake_tb(release: Arc<AtomicBool>, tb_ms: u64, waiting: bool) -> (String, Arc<Mutex<Vec<String>>>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let keys: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let tb: Arc<Mutex<Option<Instant>>> = Arc::new(Mutex::new(None));
+    let sk = Arc::clone(&keys);
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let (keys, tb, release) = (Arc::clone(&sk), Arc::clone(&tb), Arc::clone(&release));
+            std::thread::spawn(move || {
+                let (first, head, body) = read_request(&mut stream);
+                let reply = |stream: &mut std::net::TcpStream, status: &str, body: String| {
+                    let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                };
+                let tb_live = || tb.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_millis(tb_ms));
+                if first.starts_with("POST /api/topics") {
+                    return reply(&mut stream, "200 OK", r#"{"id":"c1","sessionKey":"sk1"}"#.into());
+                }
+                if first.starts_with("POST /api/chat ") {
+                    let key = head.lines().find_map(|l| l.to_lowercase().strip_prefix("x-idempotency-key: ").map(str::to_string)).unwrap_or_default();
+                    let steer = serde_json::from_str::<Value>(&body).is_ok_and(|v| v["steer"] == true);
+                    let mut k = keys.lock().unwrap();
+                    if let Some(i) = k.iter().position(|x| *x == key) {
+                        drop(k);
+                        return reply(&mut stream, "409 Conflict", json!({"code": "duplicate_message", "messageId": format!("u{}", i + 1)}).to_string());
+                    }
+                    if !steer && tb_live() {
+                        drop(k);
+                        return reply(&mut stream, "409 Conflict", json!({"code": "stream_in_flight", "messageId": "a2"}).to_string());
+                    }
+                    k.push(key);
+                    let n = k.len();
+                    drop(k);
+                    if n == 2 {
+                        *tb.lock().unwrap() = Some(Instant::now());
+                    }
+                    let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {{\"turn\":{{\"messageId\":\"a{n}\"}}}}\n\n");
+                    let _ = stream.flush();
+                    if n == 1 {
+                        let t0 = Instant::now();
+                        while !release.load(Ordering::SeqCst) && t0.elapsed() < Duration::from_secs(50) {
+                            std::thread::sleep(Duration::from_millis(50));
+                        }
+                    }
+                    // TB: the steer dropped its stream, the turn goes on in Topics
+                    if n != 2 {
+                        let _ = write!(stream, "data: {}\n\ndata: [DONE]\n\n", json!({"choices": [{"delta": {"content": answer(n)}}]}));
+                    }
+                    return;
+                }
+                if first.starts_with("GET /api/topics/c1/messages?") {
+                    let n = keys.lock().unwrap().len();
+                    let rows: Vec<Value> = (1..=n).flat_map(|i| [json!({"id": format!("u{i}"), "role": "user"}), json!({"id": format!("a{i}"), "role": "assistant"})]).collect();
+                    return reply(&mut stream, "200 OK", json!({"messages": rows}).to_string());
+                }
+                if let Some(rest) = first.strip_prefix("GET /api/topics/c1/messages/a") {
+                    let n: usize = rest.split(' ').next().and_then(|s| s.parse().ok()).unwrap_or(0);
+                    let done = match n {
+                        1 => release.load(Ordering::SeqCst),
+                        2 => tb.lock().unwrap().is_some() && !tb_live(),
+                        _ => true,
+                    };
+                    let m = if done {
+                        json!({"id": format!("a{n}"), "role": "assistant", "partial": false, "endReason": "done", "content": answer(n)})
+                    } else if n == 2 {
+                        let mut blocks = vec![json!({"kind": "text", "text": "bozza 2"})];
+                        if waiting {
+                            blocks.push(json!({"kind": "tool", "toolCall": {"id": "tc-mail", "name": "gmail_send", "args": {"description": "manda la mail"}, "status": "waiting_for_input",
+                                "userInputSchema": {"questions": [{"question": "Mando la mail a Mario?", "options": [{"label": "Manda"}, {"label": "Annulla"}]}]}}}));
+                        }
+                        json!({"id": "a2", "role": "assistant", "partial": true, "blocks": blocks})
+                    } else {
+                        json!({"id": format!("a{n}"), "role": "assistant", "partial": true})
+                    };
+                    return reply(&mut stream, "200 OK", json!({"message": m}).to_string());
+                }
+                reply(&mut stream, "200 OK", "{}".into());
+            });
+        }
+    });
+    (url, keys)
+}
+
 /// A WhatsApp that edits and delivers: records every progress text it is asked to show.
 pub struct Edits(pub Arc<Mutex<Vec<String>>>);
 
@@ -208,6 +294,11 @@ pub struct Env {
 
 pub fn env(name: &str, k: Knobs) -> Env {
     let (url, took) = fake_topics(k);
+    env_at(name, &url, took)
+}
+
+/// The queue against the Topics at `url` (`took` stays empty when that Topics is not `fake_topics`).
+pub fn env_at(name: &str, url: &str, took: Arc<Mutex<Took>>) -> Env {
     let dir = std::env::temp_dir().join(format!("jc-steer-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

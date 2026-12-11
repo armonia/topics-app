@@ -1263,7 +1263,7 @@ async fn topics(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, carry: Option<String
     let follow_since = t.meta.follow_topics;
     let own_turn = t.meta.own_turn;
     tokio::task::spawn_blocking(move || {
-        let _live = LiveOff::enter(own_turn);
+        let _live = LiveSlot::enter(own_turn.then_some(id));
         let agent = http(30);
         let mut chat = state.get(&key).cloned();
         let mut rebuilt = false;
@@ -1563,7 +1563,7 @@ fn chat_turn(cfg: &EngineCfg, c: &Chat, text: &str, id: i64, seed: &str, sender:
             // un turno in volo nella stessa chat (qualcuno la usa da Topics, o il nostro di prima di un riavvio): si aspetta
             // che finisca, senza contare tentativi, e intanto lo si segue, così la sua conferma in attesa torna nella chat
             if let Some(m) = v["messageId"].as_str() {
-                live_set(&c.id, &c.session_key, m);
+                live_set_other(&c.id, &c.session_key, m);
             }
             continue;
         }
@@ -1676,41 +1676,52 @@ pub fn reply_text(m: &Value) -> String {
 }
 
 /// La risposta in volo per chat di Topics: id della chat → (sessionKey, id del messaggio). La legge chi mostra
-/// l'avanzamento e gira le conferme, mentre il turno aspetta in un altro thread.
-static LIVE: std::sync::LazyLock<std::sync::Mutex<HashMap<String, (String, String)>>> = std::sync::LazyLock::new(Default::default);
+/// l'avanzamento e gira le conferme, mentre il turno aspetta in un altro thread. A turn of its own (`Meta::own_turn`)
+/// has a slot of its own, `<chat id>#<row id>`: the chat's slot is the lane turn's. The third field: the message is
+/// another turn's (409 `stream_in_flight`), followed for its questions and tools, never shown as this turn's text.
+static LIVE: std::sync::LazyLock<std::sync::Mutex<HashMap<String, (String, String, bool)>>> = std::sync::LazyLock::new(Default::default);
 
 thread_local! {
-    // set while a turn of its own runs on this thread (`topics`): the chat's slot in LIVE is the lane turn's
-    static LIVE_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    // the row of the turn of its own running on this thread (`topics`), if it is one
+    static LIVE_ROW: std::cell::Cell<Option<i64>> = const { std::cell::Cell::new(None) };
 }
 
-/// Keeps a turn of its own (`Meta::own_turn`) out of LIVE while it runs on this thread. 11/12, review: it wrote its
-/// answer there, so the lane turn's progress showed the other message's draft, and its end dropped the lane turn's pointer.
-struct LiveOff;
+/// Points LIVE at the slot of a turn of its own while it runs on this thread. 11/12, review: in the chat's slot its
+/// answer became the lane turn's progress, and its end dropped the lane turn's pointer.
+struct LiveSlot;
 
-impl LiveOff {
-    fn enter(off: bool) -> Self {
-        LIVE_OFF.set(off);
-        LiveOff
+impl LiveSlot {
+    fn enter(row: Option<i64>) -> Self {
+        LIVE_ROW.set(row);
+        LiveSlot
     }
 }
 
-impl Drop for LiveOff {
+impl Drop for LiveSlot {
     fn drop(&mut self) {
-        LIVE_OFF.set(false);
+        LIVE_ROW.set(None);
+    }
+}
+
+fn live_slot(topic: &str, row: Option<i64>) -> String {
+    match row {
+        Some(id) => format!("{topic}#{id}"),
+        None => topic.to_string(),
     }
 }
 
 fn live_set(topic: &str, session_key: &str, msg: &str) {
-    if !LIVE_OFF.get() {
-        LIVE.lock().unwrap().insert(topic.into(), (session_key.into(), msg.into()));
-    }
+    LIVE.lock().unwrap().insert(live_slot(topic, LIVE_ROW.get()), (session_key.into(), msg.into(), false));
+}
+
+/// Like `live_set`, for the answer of another turn this one waits behind. 11/12, review: a lane turn waiting behind a
+/// turn of its own showed that turn's draft as its own progress.
+fn live_set_other(topic: &str, session_key: &str, msg: &str) {
+    LIVE.lock().unwrap().insert(live_slot(topic, LIVE_ROW.get()), (session_key.into(), msg.into(), true));
 }
 
 fn live_end(topic: &str) {
-    if !LIVE_OFF.get() {
-        LIVE.lock().unwrap().remove(topic);
-    }
+    LIVE.lock().unwrap().remove(&live_slot(topic, LIVE_ROW.get()));
 }
 
 /// Una domanda di Topics che aspetta un clic (la conferma di una mail o di una chiamata Google che scrive).
@@ -1754,14 +1765,21 @@ pub fn live_from(session_key: &str, m: &Value) -> Live {
     out
 }
 
-/// Lo stato della risposta in volo per il turno di questa chiave, se gira su Topics.
-pub fn live(home: &Path, key: &str) -> Option<Live> {
+/// Lo stato della risposta in volo per il turno di questa chiave, se gira su Topics; `row`: that of a turn of its own.
+/// The text of another turn's answer is left out: only its questions and tools are this turn's business.
+pub fn live(home: &Path, key: &str, row: Option<i64>) -> Option<Live> {
     let cfg: EngineCfg = serde_json::from_str(&std::fs::read_to_string(home.join("engine.json")).ok()?).ok()?;
     let state: HashMap<String, Chat> = read_json(&home.join("topics.json"));
     let c = state.get(key)?;
-    let (sk, msg) = LIVE.lock().unwrap().get(&c.id).cloned()?;
+    let (sk, msg, other) = LIVE.lock().unwrap().get(&live_slot(&c.id, row)).cloned()?;
     let (code, v) = call(&http(5), "GET", &format!("{}/api/topics/{}/messages/{msg}", cfg.topics, c.id), None).ok()?;
-    (code == 200).then(|| live_from(&sk, &v["message"]))
+    (code == 200).then(|| {
+        let mut l = live_from(&sk, &v["message"]);
+        if other {
+            l.text.clear();
+        }
+        l
+    })
 }
 
 /// Ferma su Topics il turno in volo di questa chiave, come il tasto Stop: il proprietario ha scritto «stop».

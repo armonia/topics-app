@@ -138,6 +138,12 @@ async fn a_message_steered_into_a_turn_of_its_own_gets_that_turns_answer_once() 
     // A ends while TB still runs and has not taken C yet
     tokio::time::sleep(Duration::from_secs(1)).await;
     release.store(true, Ordering::SeqCst);
+    // A's answer does not wait for the settling tries of a message that is still in the turn of its own
+    let t0 = Instant::now();
+    while texts(&db, "SELECT origin FROM outbox WHERE origin = 'turno:1'").is_empty() && t0.elapsed() < Duration::from_secs(40) {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let a_late = t0.elapsed();
     queue.idle().await;
     for _ in 0..30 {
         outbox.tick().await;
@@ -149,6 +155,7 @@ async fn a_message_steered_into_a_turn_of_its_own_gets_that_turns_answer_once() 
     let twice = said.iter().filter(|s| *s == "risposta 2 e 3").count();
     assert_eq!(twice, 1, "the answer of the turn C joined reached the chat {twice} times: said {said:?} turns {rows:?} outbox {out:?}");
     assert!(said.iter().any(|s| s == "risposta 1"), "A answered: {said:?}");
+    assert!(a_late < Duration::from_secs(8), "A's answer waited {a_late:?} for the settling of a message steered into the turn of its own");
     assert!(rows.iter().all(|r| !r.contains(" pending")), "no row left pending: {rows:?}");
     std::fs::remove_dir_all(&dir).ok();
 }
