@@ -152,6 +152,11 @@ const __buildSha = (() => {
 })();
 
 const __appVersion = (() => {
+  // Screenshot tests pin the number (.github/workflows/visual.yml): the real one
+  // rises on every release and would break every baseline that shows it.
+  // Release builds never set this variable.
+  const pinned = (process.env.TOPICS_PINNED_APP_VERSION ?? '').trim();
+  if (pinned) return pinned;
   try {
     return JSON.parse(
       fs.readFileSync(path.resolve(__dirname, '../package.json'), 'utf8'),
