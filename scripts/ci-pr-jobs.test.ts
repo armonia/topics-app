@@ -198,6 +198,15 @@ const step = (doc: Doc, job: string, name: string) => doc.jobs[job]?.steps?.find
 
 const FULL_SHARDS = [1, 2, 3, 4, 5, 6, 7, 8];
 
+/** The gates steps a pull request leaves to the merge queue (they need a build or a browser). */
+export const QUEUE_ONLY_GATES = [
+  "Verify dev overlay stripped from the production bundle",
+  "Bundle size budget",
+  "Route latency budget",
+  "Upload CI route-latency baseline",
+  "Click-to-ink budget",
+];
+
 /** What the merge queue must run whatever the diff: every guard, one line per violation. */
 export function mergeGroupGaps(text: string): string[] {
   const doc = parse(text);
@@ -219,6 +228,16 @@ export function mergeGroupGaps(text: string): string[] {
     // The whole tier: the plan of prepare-e2e reduces only on a pull request.
     const plan = step(doc, "prepare-e2e", "plan")?.run ?? "";
     if (!/if \[ "\$\{\{ github\.event_name \}\}" = "pull_request" \]; then[\s\S]*--only only\.json[\s\S]*?\n\s*fi/.test(plan)) gaps.push(`${event}: prepare-e2e plan may be reduced`);
+    // The steps a pull request leaves to the queue all run here, with the full lint.
+    const prepared = { ...c, steps: { setup: { outcome: "success" } } };
+    for (const name of QUEUE_ONLY_GATES) {
+      const st = step(doc, "gates", name);
+      if (!st || !truthy(evaluate(String(st.if ?? "true"), prepared))) gaps.push(`${event}: gates skips ${name}`);
+    }
+    const browsers = step(doc, "gates", "browsers");
+    if (!browsers || !truthy(evaluate(String(browsers.if ?? "true"), c))) gaps.push(`${event}: gates installs no browser`);
+    const lint = step(doc, "gates", "Lint client + relay worker + server (eslint)")?.run ?? "";
+    if (!/else\n\s*bun run lint\n/.test(lint)) gaps.push(`${event}: gates does not lint the whole tree`);
     // The landing demo and the graphify guards stay in gates-2, never gated to pull requests.
     for (const name of ["Landing demo boots clean", "Guardie del rebuild del grafo (graphify-regen)"]) {
       const st = step(doc, "gates-2", name);
@@ -255,6 +274,16 @@ export function pullRequestGaps(text: string): string[] {
   if (!runs(doc, "gates", c)) gaps.push("gates does not run on a PR");
   const prUnit = step(doc, "gates", "pr-unit");
   if (!prUnit?.run?.includes("scripts/test-touched.ts")) gaps.push("gates: no unit tests of the touched files");
+  // The fast gates: the queue-only steps and the browser install do not run on a PR.
+  const prepared = { ...c, steps: { setup: { outcome: "success" } } };
+  for (const name of QUEUE_ONLY_GATES) {
+    const st = step(doc, "gates", name);
+    if (st && truthy(evaluate(String(st.if ?? "true"), prepared))) gaps.push(`gates runs ${name} on a PR`);
+  }
+  const browsers = step(doc, "gates", "browsers");
+  if (browsers && truthy(evaluate(String(browsers.if ?? "true"), c))) gaps.push("gates installs the browsers on a PR");
+  if (!step(doc, "gates", "Lint client + relay worker + server (eslint)")?.run?.includes("scripts/lint.ts touched")) gaps.push("gates lints the whole tree on a PR");
+  if (!step(doc, "gates", "CI script guards (pull request; gates-2 runs them on merge group and push)")?.run?.includes("grep -qE '^(scripts|deploy|\\.github)/'")) gaps.push("gates runs the CI script guards on every PR");
   return gaps;
 }
 
@@ -343,6 +372,46 @@ describe("one quality job on a pull request", () => {
     const i = TEXT.indexOf("\n  gates-2:\n");
     const m = TEXT.slice(0, i) + TEXT.slice(i).replace("&& github.event_name != 'pull_request' }}", "}}");
     expect(pullRequestGaps(m)).toContain("gates-2 runs on a PR");
+  });
+});
+
+describe("fast gates on a pull request, everything in the queue", () => {
+  const ifOf = (name: string) => `      - name: ${name}\n        if: \${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name != 'pull_request' }}\n`;
+  for (const name of QUEUE_ONLY_GATES) {
+    it(`mutation: ${name} taken off merge_group, red`, () => {
+      const m = TEXT.replace(ifOf(name), ifOf(name).replace("!= 'pull_request'", "== 'pull_request'"));
+      expect(m).not.toBe(TEXT);
+      expect(mergeGroupGaps(m)).toContain(`merge_group: gates skips ${name}`);
+    });
+    it(`mutation: ${name} back on the PR, red`, () => {
+      const m = TEXT.replace(ifOf(name), ifOf(name).replace(" && github.event_name != 'pull_request'", ""));
+      expect(m).not.toBe(TEXT);
+      expect(pullRequestGaps(m)).toContain(`gates runs ${name} on a PR`);
+    });
+  }
+
+  it("mutation: the browser install skipped on merge_group, red", () => {
+    const m = TEXT.replace("        id: browsers\n        if: ${{ github.event_name != 'pull_request' }}", "        id: browsers\n        if: ${{ github.event_name == 'pull_request' }}");
+    expect(m).not.toBe(TEXT);
+    expect(mergeGroupGaps(m)).toContain("merge_group: gates installs no browser");
+  });
+
+  it("mutation: the touched-files lint used on merge_group too, red", () => {
+    const m = TEXT.replace(/          else\n            bun run lint\n/, "          else\n            bun run scripts/lint.ts touched origin/main\n");
+    expect(m).not.toBe(TEXT);
+    expect(mergeGroupGaps(m)).toContain("merge_group: gates does not lint the whole tree");
+  });
+
+  it("mutation: the CI script guards on every PR whatever the diff, red", () => {
+    const m = TEXT.replace(`grep -qE '^(scripts|deploy|\\.github)/'`, "false");
+    expect(m).not.toBe(TEXT);
+    expect(pullRequestGaps(m)).toContain("gates runs the CI script guards on every PR");
+  });
+
+  it("mutation: the whole lint back on the PR, red", () => {
+    const m = TEXT.replace('bun run scripts/lint.ts touched "origin/${{ github.base_ref }}"', "bun run lint");
+    expect(m).not.toBe(TEXT);
+    expect(pullRequestGaps(m)).toContain("gates lints the whole tree on a PR");
   });
 });
 

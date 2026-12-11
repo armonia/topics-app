@@ -1,9 +1,9 @@
 /** @covers GATE-09 */
-import { expect, test } from "bun:test";
+import { describe, expect, it, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { LINT_TARGET_PATHS, lintCachePath } from "./lint";
+import { LINT_TARGET_PATHS, lintCachePath, touchedLintPlan } from "./lint";
 
 test("lint cache is separate by checkout and target, and changes with dependencies", () => {
   const dir = mkdtempSync(join(tmpdir(), "lint-cache-test-"));
@@ -35,4 +35,19 @@ test("the root lint gate runs the server target over server/, shared/ and server
   expect(scripts.lint).toContain("bun run lint:server");
   expect(scripts["lint:server"]).toBe("bun run scripts/lint.ts server");
   expect(LINT_TARGET_PATHS.server).toEqual(["server", "shared", "server.ts"]);
+});
+
+describe("touchedLintPlan: what a pull request lints", () => {
+  it("routes each touched file to its target, client paths relative to client/", () => {
+    expect(touchedLintPlan(["client/src/a.tsx", "server/lib/beat.ts", "server.ts", "relay/x.ts", "shared/y.ts", "scripts/z.ts", "README.md"])).toEqual({
+      client: ["src/a.tsx"],
+      relay: ["relay/x.ts"],
+      server: ["server/lib/beat.ts", "server.ts", "shared/y.ts"],
+    });
+  });
+  it("a config, plugin or lockfile change lints everything", () => {
+    for (const f of ["client/eslint.config.js", "package.json", "client/package.json", "bun.lock", "client/bun.lock", ".bun-version"]) {
+      expect(touchedLintPlan(["server/lib/beat.ts", f])).toBe("wide");
+    }
+  });
 });
