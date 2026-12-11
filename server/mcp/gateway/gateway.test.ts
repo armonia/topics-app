@@ -109,7 +109,7 @@ describe("idle parking and platform filter", () => {
 
   test("a child restricted to another platform is left out and stays in the file", () => {
     const children = [{ name: "mac", platforms: ["darwin"] }, { name: "any" }];
-    expect(splitByPlatform(children, "linux")).toEqual({ active: [{ name: "any" }], excluded: [{ name: "mac" }] });
+    expect(splitByPlatform(children, "linux")).toEqual({ active: [{ name: "any" }], excluded: [{ name: "mac", platforms: ["darwin"] }] });
     expect(splitByPlatform(children, "darwin").active).toHaveLength(2);
   });
 });
@@ -129,7 +129,7 @@ describe("skills and distilled workflows", () => {
 
     const sid = await session();
     expect((await call(sid, "skills_list")).result.content[0].text).toContain("demo: Demo skill");
-    expect((await call(sid, "skills_read", { name: "demo" })).result.content[0].text).toContain("ref/a.txt");
+    expect((await call(sid, "skills_read", { name: "demo" })).result.content[0].text).toContain("a.txt (8 B)");
     expect((await call(sid, "skills_file", { name: "demo", path: "ref/a.txt" })).result.content[0].text).toBe("attached");
     expect((await call(sid, "skills_file", { name: "demo", path: "../../x" })).result.isError).toBe(true);
     expect((await call(sid, "distilled__hello", { a: 1 })).result.content[0].text).toBe('{"a":1}');
