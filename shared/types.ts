@@ -1200,17 +1200,22 @@ export type ContentBlock =
    * though the model read it before the answer. The resume sweep does not take
    * it for an unanswered message, and the rebuilt history puts it back before
    * `into`. It draws nothing: the row is the person's bubble as any other.
+   * `byAgent`: an agent wrote it (`send_chat_message`), not a person; such a
+   * steer leaves a woken turn unattended across a restart (SUBAGENT-33).
    */
-  | { kind: 'steered'; into?: string }
+  | { kind: 'steered'; into?: string; byAgent?: true }
   /**
    * THIS ROW REPORTS THE END OF A COMMAND the topic launched with
    * `run_command`, not something a person typed (server/lib/process-exit-wake.ts).
    * It is a `user` row because it wakes the agent, and the block is what makes
    * the chat draw a service line instead of the person's bubble. `exitCode` is
    * null when the process ended without recording one; `label` is the
-   * command's short label, the one the Processes panel shows.
+   * command's short label, the one the Processes panel shows. `wake`: the
+   * row IS the wake (written from the wake's own fields), not a copy a Retry
+   * or a resend carried over; only such a row opens an unattended turn
+   * (SUBAGENT-33).
    */
-  | { kind: 'process-exit'; processId: string; exitCode: number | null; label: string }
+  | { kind: 'process-exit'; processId: string; exitCode: number | null; label: string; wake?: true }
   /**
    * THIS ROW CARRIES THE RESULTS OF `spawn_agent` CHILDREN, not words anybody
    * typed (server/services/subagent-wake.ts). A `user` row when it wakes the
@@ -1218,9 +1223,10 @@ export type ContentBlock =
    * way the chat draws one card per result (SUBAGENT-12, SUBAGENT-16).
    * `shown`: the cards are already a row of the chat, written while a provider
    * hold kept the parent's turn back; this row is the late wake and draws one
-   * line, not the cards again.
+   * line, not the cards again. `wake`: as on `process-exit`, the row is the
+   * wake itself, not a copy of it.
    */
-  | { kind: 'subagent-result'; results: SubagentResultCard[]; shown?: true }
+  | { kind: 'subagent-result'; results: SubagentResultCard[]; shown?: true; wake?: true }
   /**
    * THIS ROW IS ONE OCCURRENCE'S TURN OF A SCHEDULED JOB
    * (server/schedule/agent-action.ts), not something a person typed. A `user`
@@ -1415,6 +1421,9 @@ export interface Topic {
 }
 
 /** First-class Project entity (Phase A · migration 016). */
+/** `github`: the board pushes the branch and opens the PR. `publish-script`: the project's own script publishes from local main. `none`: nothing to publish. */
+export type PublishMode = 'github' | 'publish-script' | 'none';
+
 export interface Project {
   id: string;
   name: string;
@@ -1435,6 +1444,8 @@ export interface Project {
   parentId?: string | null;
   /** On a child: `accorpa` shares the parent's board and sidebar entry, `separa` keeps its own. */
   mergeMode?: 'accorpa' | 'separa';
+  /** How the delivered branch is published; absent = `github`. */
+  publishMode?: PublishMode;
   createdAt: string;
   updatedAt: string;
 }
@@ -1497,6 +1508,8 @@ export interface Machine {
   models?: string[] | null;
   /** Free RAM the node last reported, in MB (heartbeat probe); absent = not reported, so declared slots apply. */
   freeMemoryMb?: number | null;
+  /** Free disk the node last reported, in GB (heartbeat probe); absent = not reported. Under the dispatch floor the node gets no cards. */
+  freeDiskGb?: number | null;
   /** What the node last reported it can do (MACHINE-20): OS, tools on its PATH, secret NAMES. Absent = not reported. */
   capabilities?: { os: 'macos' | 'linux' | 'windows' | null; tools: string[]; secrets: string[] };
   createdAt: string;
@@ -1521,6 +1534,8 @@ export interface TopicsData {
    * parte della risposta, non del blob persistito.
    */
   workspaceProjects?: string[];
+  /** Linked worktree path -> its registered project (main checkout), for the topics' projectPaths. */
+  worktreeRoots?: Record<string, string>;
 }
 
 /** Per-topic unread state, as the `unread` table holds it (and `GET /api/unread` returns it). */

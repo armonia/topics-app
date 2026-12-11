@@ -24,6 +24,7 @@
 import type { AppContext, RouteHandler } from "../types";
 import { SlugConflictError, ProjectInUseError, ParentRefusedError } from "../services/project-store";
 import { isMergeMode, type MergeMode } from "../../shared/project-family";
+import type { PublishMode } from "../../shared/types";
 import { unwatchGitDir } from "../git-watcher";
 import { unwatchProjectFiles } from "../file-watcher";
 import { existsSync, statSync, readFileSync, realpathSync } from "node:fs";
@@ -53,7 +54,7 @@ import { unpinProjectFromUiState } from "./topics-ui-state";
 /** `project:quota` to everyone (no path or name in the payload, same shape rule as `project:deleted`). */
 export function broadcastQuotaState(ctx: AppContext, projectId: string, points24h: number | null): void {
   const info = projectPauseInfo(ctx.db, projectId, points24h);
-  ctx.broadcastToAll({ type: "project:quota", projectId, paused: info.paused, reason: info.reason, limit: info.limit, points24h: info.points24h, measureUnit: info.measureUnit });
+  ctx.broadcastToAll({ type: "project:quota", projectId, paused: info.paused, reason: info.reason, limit: info.limit, points24h: info.points24h, dayQuotaPoints: info.dayQuotaPoints, dayQuotaAccounts: info.dayQuotaAccounts, measureUnit: info.measureUnit });
 }
 
 /** The limit of a project as the menu shows it: the number in its unit, and what that is in measure units. */
@@ -413,7 +414,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
       const params = matchRoute(pathname, "/api/projects/:id/quota/pause");
       if (params && method === "GET") {
         const info = projectPauseInfo(db, params.id, shownPoints24h(db, params.id));
-        return json({ projectId: params.id, paused: info.paused, reason: info.reason, limit: info.limit, points24h: info.points24h, measureUnit: info.measureUnit });
+        return json({ projectId: params.id, paused: info.paused, reason: info.reason, limit: info.limit, points24h: info.points24h, dayQuotaPoints: info.dayQuotaPoints, dayQuotaAccounts: info.dayQuotaAccounts, measureUnit: info.measureUnit });
       }
     }
 
@@ -552,7 +553,13 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
         if (method === "PATCH") {
           const body = await readJSON(req);
           if (!body) return errorResponse(400, "body required");
-          const patch: { name?: string; color?: string | null; icon?: string | null; incognito?: boolean; orgId?: string | null } = {};
+          const patch: { name?: string; color?: string | null; icon?: string | null; incognito?: boolean; orgId?: string | null; publishMode?: PublishMode } = {};
+          if (body.publishMode !== undefined) {
+            if (body.publishMode !== "github" && body.publishMode !== "publish-script" && body.publishMode !== "none") {
+              return errorResponse(400, "publishMode must be github, publish-script or none");
+            }
+            patch.publishMode = body.publishMode;
+          }
           // L'interruttore incognito. Booleano stretto: un `"true"` di stringa o
           // un `1` NON valgono, perché un cast permissivo su una leva di
           // visibilità trasforma ogni errore di battitura del client in una

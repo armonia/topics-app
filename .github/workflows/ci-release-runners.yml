@@ -32,7 +32,8 @@ jobs:
     # Only runs that can have booked anything. The `hcloud` job of ci.yml books the
     # permanent node and the PC only on a push (pull requests never do, card 8b459c5b),
     # so a pull request run has nothing to give back: decided from the event, no REST.
-    if: github.event.workflow_run.event == 'push'
+    # A merge group books like a push (the whole suite, ci.yml `hcloud`), so it releases like one.
+    if: github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'merge_group'
     # Hosted, not node-0: node-0 also serves main's prep, and node-1..4 are paused by the
     # governor, so a release there queues in front of main or never starts. One hosted
     # job at a time (concurrency above) costs 1 of the 20 slots at most.
@@ -52,21 +53,7 @@ jobs:
           GH_TOKEN: ${{ secrets.RUNNER_ADMIN_TOKEN }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
-        run: |
-          set -uo pipefail
-          source scripts/ci-permanent-reserve.sh
-          lab="pn-${RUN_ID}-${RUN_ATTEMPT}"
-          release "$lab"
-          release "$lab-prep"
-          echo "permanent node runners released ($lab)"
-          # Bookings of runs whose release was evicted by the concurrency queue.
-          all=$(runners) && drop_stale "$all"
-          # The PC's idle runners of this run and of any other finished run go too. An
-          # API hiccup is a warning, not a red job: the sweeper retries.
-          api="https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runners"
-          { curl -fsS -H "Authorization: Bearer $GH_TOKEN" "$api?per_page=100" \
-            | jq -r '.runners[] | select((.name | test("^pc-[0-9]+-")) and (.busy | not)) | "\(.id) \(.name | split("-")[1])"' \
-            | while read -r id run; do
-                [ "$run" = "$RUN_ID" ] || [ "$(gh_api GET "/actions/runs/$run" | jq -r '.status // empty')" = completed ] || continue
-                curl -fsS -X DELETE -H "Authorization: Bearer $GH_TOKEN" "$api/$id" && echo "removed runner $id"
-              done; } || echo "::warning::PC runners not removed: the sweeper does it"
+        # One read of the runners for the whole release (10/12: it was three, on the shared quota):
+        # this run's bookings, stale bookings of runs evicted by the concurrency queue, and the PC's
+        # idle runners of finished runs. An API hiccup is a warning inside the script: the sweeper retries.
+        run: bash scripts/ci-permanent-reserve.sh release-run "$RUN_ID" "$RUN_ATTEMPT"

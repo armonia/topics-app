@@ -4,7 +4,7 @@
  * @covers CARDPROCESS-01
  */
 import { afterAll, expect, spyOn, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -386,8 +386,10 @@ function groupHasPeersFunction(): string {
   return script.slice(0, end);
 }
 
-test("a missing TMPDIR parent falls back to /tmp instead of spinning mkdir", () => {
+test("a missing TMPDIR parent scans without files and never writes the shared snapshot to /tmp", () => {
   const missingParent = join(tmpdir(), `topics-missing-${crypto.randomUUID()}`);
+  const sharedTmpSnapshot = `/tmp/topics-ps-snapshot-${process.getuid?.() ?? 0}`;
+  const touchedAfter = (since: number) => existsSync(sharedTmpSnapshot) && statSync(sharedTmpSnapshot).mtimeMs >= since;
   const script = `${groupHasPeersFunction()}\n_topics_group_has_peers; echo "rc=$?"`;
   const started = Date.now();
   const result = Bun.spawnSync(["/bin/sh", "-c", script], {
@@ -397,7 +399,9 @@ test("a missing TMPDIR parent falls back to /tmp instead of spinning mkdir", () 
   const elapsed = Date.now() - started;
   expect(elapsed).toBeLessThan(2_000);
   expect(result.stdout.toString()).toContain("rc=1"); // no peers of this one-off shell's own group
-  expect(existsSync(missingParent)).toBe(false); // never created: the fallback skips straight to /tmp
+  expect(existsSync(missingParent)).toBe(false); // never created
+  // The CI orphan check flags anything left in /tmp: a run with TMPDIR set must not write there.
+  expect(touchedAfter(started - 1_000)).toBe(false);
 });
 
 test("a permanent mkdir failure gives up after a bounded number of tries", () => {

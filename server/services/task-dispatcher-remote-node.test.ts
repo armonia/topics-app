@@ -1664,7 +1664,7 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     // itself would measure on the branch, independent of this run's own commits.
     commitCount = own.commit ? 1 : 0,
     measureBeforeReview?: (taskId: string) => Promise<string | null | undefined>,
-    hostExtra: { measureBeforeReviewCeilingMs?: number } = {},
+    hostExtra: { measureBeforeReviewCeilingMs?: number; publishBeforeReview?: (taskId: string) => Promise<string | null> } = {},
     // While `hold.on` is set the cancel of the previous run never answers: a launch stays open with the old run id still on the card.
     hold: { on: boolean } = { on: false },
     prove?: (taskId: string, branch: string) => Promise<string | null>,
@@ -1857,6 +1857,59 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     expect(h.calls.filter((c) => c === "create")).toHaveLength(1);
   });
 
+  describe("a delivery the node closed that nobody concluded", () => {
+    function stranded(checks: string | null) {
+      const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] });
+      h.seed();
+      h.svc.updateBoardSettings(PID, { autoDispatch: false });
+      h.db.run(
+        "UPDATE tasks SET status = 'in_progress', dispatch_state = 'delivered', node_run_id = NULL, machine_id = ?, checks_state = ?, delivery_commit = NULL, updated_at = '2020-01-01 00:00:00' WHERE id = ?",
+        [MACHINE, checks, TASK],
+      );
+      return h;
+    }
+
+    it("without checks it reaches review", async () => {
+      const h = stranded(null);
+      await h.dispatcher.reconcile({ reason: "poll" });
+      await flush();
+      expect(h.task().status).toBe("review");
+    });
+
+    it("with red checks it goes back to the agent with the reason on the thread", async () => {
+      const h = stranded("fail");
+      await h.dispatcher.reconcile({ reason: "poll" });
+      await flush();
+      expect(h.task().status).not.toBe("review");
+      expect(h.task().status).toBe("todo");
+      expect(h.task().dispatchState).not.toBe("delivered");
+      expect(h.svc.get(TASK)!.comments.some((c) => c.author === "system" && c.content.includes("rossi"))).toBe(true);
+    });
+
+    it("at boot, with no interruption mark and no tip, a stranded delivery is concluded (review, or back to the agent on red)", async () => {
+      for (const [checks, expected] of [[null, "review"], ["fail", "todo"]] as const) {
+        const h = stranded(checks);
+        h.db.run("UPDATE tasks SET interrupted_at = NULL, delivery_commit = NULL, prior_commit = NULL WHERE id = ?", [TASK]);
+        await h.restart().reconcile({ reason: "boot" });
+        await flush();
+        expect(h.task().status).toBe(expected);
+        expect(h.task().dispatchState).not.toBe("delivered");
+      }
+    });
+
+    it("with checks still running it waits, then reaches review after the longer window", async () => {
+      const h = stranded("running");
+      h.db.run("UPDATE tasks SET updated_at = datetime('now', '-10 minutes') WHERE id = ?", [TASK]);
+      await h.dispatcher.reconcile({ reason: "poll" });
+      await flush();
+      expect(h.task().status).toBe("in_progress");
+      h.db.run("UPDATE tasks SET updated_at = datetime('now', '-40 minutes') WHERE id = ?", [TASK]);
+      await h.dispatcher.reconcile({ reason: "poll" });
+      await flush();
+      expect(h.task().status).toBe("review");
+    });
+  });
+
   it("a measure past the wall-clock ceiling is dropped and the card goes on to review", async () => {
     const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, () => new Promise(() => {}), { measureBeforeReviewCeilingMs: 5 });
     h.seed();
@@ -1865,6 +1918,23 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     await new Promise((r) => setTimeout(r, 30));
     await flush();
     expect(h.task().status).toBe("review");
+  });
+
+  it("a node delivery with the publish check not wired never enters review", async () => {
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, undefined, { publishBeforeReview: undefined });
+    h.seed(); await dispatch(h); await poll(h);
+    expect(h.task().status).not.toBe("review");
+    expect(h.task().dispatchError ?? "").toContain("not wired");
+  });
+
+  it.each([
+    ["refused", async () => "the branch is not on origin and the board could not publish it", "could not publish"],
+    ["throwing", async (): Promise<string | null> => { throw new Error("spawn failed"); }, "spawn failed"],
+  ])("a node delivery whose publish check is %s never enters review: parked with the reason", async (_n, publishBeforeReview, reason) => {
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, undefined, { publishBeforeReview });
+    h.seed(); await dispatch(h); await poll(h);
+    expect(h.task().status).not.toBe("review");
+    expect(h.task().dispatchError ?? "").toContain(reason);
   });
 
   it("un giro finito su un errore (quota a meta' commit) viene piantato per essere visto, ma la barra non gira e non atterra", async () => {

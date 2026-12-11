@@ -69,6 +69,8 @@ export interface DispatcherDeps {
   proveDelivery?: (taskId: string, branch: string) => Promise<string | null>;
   /** The same bar measured before the card enters review: the red the agent must read, or null. */
   measureBeforeReview?: (taskId: string) => Promise<string | null | undefined>;
+  /** Publishes the planted branch of a node delivery (push, pull request): a refusal text keeps the card out of review. */
+  publishBeforeReview?: (taskId: string) => Promise<string | null>;
   /** Wall-clock ceiling of that measure (default 90 minutes). */
   measureBeforeReviewCeilingMs?: number;
   /** Land one of a node's own attachments under this machine's own media. See `RemoteNodeHost.saveNodeMedia`. */
@@ -682,7 +684,7 @@ export interface TaskDispatcher {
    * client needs to tell "the Mac is full" apart from "the Mac is full AND
    * there is nowhere else to send a card" (`/api/system/dispatch-capacity`).
    */
-  nodeStatus(): { id: string; name: string; kind: "cloud" | "node"; online: boolean; slots: number; used: number; ramNote?: string }[];
+  nodeStatus(): { id: string; name: string; kind: "cloud" | "node"; online: boolean; slots: number; used: number; ramUnreported?: true; diskUnderFloor?: { freeGb: number; floorGb: number } }[];
   /**
    * The sessions those runs are bound to (setup slots, still without one, are
    * left out). A card turn streams through /api/chat, so the restart gate

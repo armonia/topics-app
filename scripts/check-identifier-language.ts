@@ -86,6 +86,12 @@ const ROOTS = ["client/src", "server", "shared", "scripts", "tests"];
  * itself.
  */
 export const PROJECT_WORDS = new Set([
+  // etag: the HTTP entity tag header, cached for conditional GitHub reads (`server/services/ci-evidence.ts`).
+  "etag",
+  // firefox: the browser engine, named where the WebSocket compression differs per engine (`server/lib/ws-compression.test.ts`).
+  "firefox",
+  // offload: the command and folder that run work sent from one machine to another (card 97876446).
+  "offload",
   // resync: the standard networking short form of "resynchronize", the catch-up phase after a reconnect (`client/src/lib/connectionProgress.ts`, CONNECTION-PROGRESS-01).
   "resync",
   // fseventsd: the macOS file-events daemon whose recorder alarm trims the agent seats (card c20661ce).

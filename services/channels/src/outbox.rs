@@ -778,6 +778,7 @@ impl Outbox {
                             }
                             let thread = crate::threads::marker_on(&headline(text), &msg);
                             self.exec("UPDATE turns SET thread = ?2 WHERE id = ?1 AND (thread IS NULL OR thread = '')", (t, &thread));
+                            self.adopt_jobs(t, &thread, m.chat);
                             return Some(thread);
                         }
                         // un altro canale, un giro dei cron, o la risposta nel canale principale: un thread suo
@@ -803,8 +804,15 @@ impl Outbox {
         // il turno nella stessa chat prende il thread: le sue risposte finali e i suoi lavori lo seguono
         if let Some(t) = turn {
             self.exec("UPDATE turns SET thread = ?2 WHERE id = ?1 AND chat = ?3 AND (thread IS NULL OR thread = '')", (t, &thread, m.chat));
+            self.adopt_jobs(t, &thread, m.chat);
         }
         Some(thread)
+    }
+
+    /// The background jobs a turn started before it had a thread follow the thread the turn gets afterwards: without
+    /// this their outcome had no thread to go to and opened a second one (card 6cf9a7e9, family b32bdaa4).
+    fn adopt_jobs(&self, turn: i64, thread: &str, chat: &str) {
+        self.exec("UPDATE bg_jobs SET thread = ?2 WHERE turn_id = ?1 AND chat = ?3 AND (thread IS NULL OR thread = '')", (turn, thread, chat));
     }
 
     /// Manda ciò che è dovuto.

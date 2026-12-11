@@ -6726,6 +6726,30 @@ per il clic. Nessun dato storico SHALL essere riscritto.
 - **WHEN** la chat si apre
 - **THEN** il segno mostra «Example Domain» e il dominio `example.com`
 
+### Requirement: CHAT-BROWSER-04 — Una finestra chiusa tace, anche se la sua pagina resta viva
+
+Chiudere la finestra del browser di una topic SHALL fermare l'audio e i video delle sue
+pagine, anche se la vista nativa resta parcheggiata (nascosta) per conservare storia e
+moduli. Una pagina solo nascosta da un cambio di scheda o di topic SHALL continuare a
+suonare, come fa un browser con una scheda in secondo piano.
+
+#### Scenario: un mp3 aperto da un agente, poi la X
+- **GIVEN** una finestra browser della topic che riproduce un `.mp3`
+- **WHEN** la persona chiude la finestra con la X
+- **THEN** la pagina riceve lo script che mette in pausa i suoi media
+
+#### Scenario: il brano dopo resta muto
+- **GIVEN** una finestra browser della topic chiusa con la X mentre suonava una playlist
+- **WHEN** nella pagina parcheggiata parte un altro `<audio>` o `<video>` (brano successivo, autoplay, pagina nuova aperta da un agente)
+- **THEN** quel media viene messo in pausa appena parte, finché la finestra resta chiusa
+- **AND** riaperta la finestra la guardia si toglie e la persona può rimettere play
+- **AND** restano fuori, dichiarati: i frame di un altro dominio e l'audio Web Audio (`AudioContext`)
+
+#### Scenario: un cambio di scheda non ferma la musica
+- **GIVEN** una scheda browser che riproduce audio
+- **WHEN** la persona passa a un'altra scheda o topic
+- **THEN** alla pagina non arriva nessuna pausa
+
 ### Requirement: CHAT-COMPACT-05 — La compattazione compra margine, non pochi giri
 
 Sul motore nativo una compattazione SHALL riportare la conversazione abbastanza
@@ -6758,6 +6782,20 @@ current effort next to the model, with provider Automatic too.
 - **THEN** the controls bar SHALL start at or below the card's bottom edge
 - **AND** the band from the card bottom to the input area bottom SHALL be at most 44px
 - **AND** the effort badge SHALL be visible in the bar without opening a menu
+
+### Requirement: COMPOSER-BAR-02 — The controls bar fits the phone
+
+On a phone the controls bar SHALL keep every control inside the viewport
+without scrolling sideways: the model chip is the only elastic one and
+truncates its label. Every control SHALL keep a touch target of at least 44px.
+
+#### Scenario: nothing cut at 402 and 375 wide
+
+- **GIVEN** an open chat topic on a 402x874 or 375x812 touch viewport
+- **WHEN** the controls bar is measured
+- **THEN** the bar SHALL NOT scroll horizontally
+- **AND** every child SHALL lie within the viewport
+- **AND** every child SHALL be at least 44px wide and high
 
 ### Requirement: CHAT-LIVE-TEXT-01 — Live text and tool commands arrive as written, with no added delay
 
@@ -7067,3 +7105,36 @@ Sul motore nativo la chat di un agente SHALL compattare, all'inizio di un turno 
 
 - **GIVEN** il messaggio di una persona che jarvis-channels manda a Topics come `dispatched`, con il suo `sender`
 - **THEN** il turno non è una continuazione e il tetto vale
+
+### Requirement: CHAT-QUEUE-09 — A sender that asks to deliver when idle waits for the turn's end
+
+Opt-in per request, for a sender that cannot retry (a channel bridge). A
+`POST /api/chat` with `deliverWhenIdle: true` on a session whose turn is
+running SHALL be answered 202 `queued_until_idle` instead of
+`stream_in_flight`. The message SHALL NOT interrupt the running turn and SHALL
+go as a turn of its own, with the same key, author and sender kind, once the
+session is free (CHAT-QUEUE-08's return path). The hold is in memory: a restart
+before the turn ends hands the message back to the sender's own retry.
+Without the flag CHAT-QUEUE-07 applies unchanged.
+
+#### Scenario: a message for a working session waits and is then sent
+
+- **GIVEN** a session with a turn running
+- **WHEN** a message arrives with `deliverWhenIdle: true`
+- **THEN** the answer is 202, the turn is not interrupted, and the message becomes a turn of its own when the first ends
+
+### Requirement: CHAT-RECALL-01 — A question born in a channel comes back to that channel
+
+A message that a trusted sender posts with `recall: { platform, channel, thread? }`
+SHALL register that place as owed an answer (table `channel_recalls`). When the
+turn of the chat ends, the last finished assistant message written after the
+question SHALL be posted to that place through the command in
+`TOPICS_RECALL_COMMAND` (empty by default: the feature is off), once. A post the
+bridge refuses, or a turn that wrote no answer yet, SHALL leave the place owed
+to the next turn end, and a restart SHALL NOT forget it.
+
+#### Scenario: the answer goes back to the thread it was asked in
+
+- **GIVEN** a question registered from a channel thread
+- **WHEN** the chat's turn ends with an answer
+- **THEN** the bridge command posts it to that channel and thread once, and the place is no longer owed

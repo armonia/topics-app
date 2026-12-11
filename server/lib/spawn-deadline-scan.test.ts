@@ -34,6 +34,7 @@ const LONG_LIVED: Array<{ file: string; snippet: string; why: string }> = [
   { file: "server/boot/external-limit-resume.ts", snippet: "spawn(resolveCliPath()", why: "a resume turn: killed by its own 60 minute timer" },
   { file: "server/providers/native/tools.ts", snippet: "spawn(argv[0]!", why: "an agent's command: the caller has its cap and its abort" },
   { file: "server/providers/native/mcp-client.ts", snippet: "spawn(this.command", why: "an MCP server: lives as long as the session" },
+  { file: "server/lib/release-deploy.ts", snippet: "spawn(argv[0], argv.slice(1)", why: "release.sh deploy, detached and unref'd: it restarts this very server, so it must outlive it" },
   { file: "server/ai-bridge.mjs", snippet: "spawn(cliPath", why: "the AI bridge: a long-lived child by design" },
   { file: "server/lib/ai-bridge-client.ts", snippet: "spawn(", why: "start of the ai-bridge daemon and the session `spawn` method, not a short process" },
   { file: "server/routes/terminal-bridge-socket.ts", snippet: "spawn(cmd, [...baseArgs", why: "start of the pty-bridge daemon" },
