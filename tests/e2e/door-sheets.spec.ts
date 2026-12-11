@@ -1,8 +1,8 @@
 /**
  * THE BOTTOM BAR'S DOORS OPEN ONE SHEET.
  *
- * Asked on 09/12 («uniformare bene tutte le UI … il cerca topics è un input e
- * una pagina con layout e input sbagliati, ma anche attesa»): Search was a
+ * Asked on 09/12 (make every UI consistent and few, starting from Search
+ * and Waiting): Search was a
  * full-screen page, Waiting a sheet hugging its content. Now Search, Waiting
  * and New open the same `DoorSheet`, and this spec is the gate:
  *
