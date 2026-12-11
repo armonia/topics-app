@@ -158,8 +158,8 @@ describe("a known cause is cured", () => {
 });
 
 describe("the cures touch only the cards they are made for", () => {
-  test("a card with a run still open keeps its machine: no reassignment, it goes to the investigation", () => {
-    const h = setup(); h.card("r", "m1", "in_progress", 1);
+  test("a card with a run still open on a person's pin keeps its machine: no reassignment, it goes to the investigation", () => {
+    const h = setup(); h.card("r", "m1", "in_progress", 1, false);
     expect(h.cures.run(sample([stuck("r", "offline")]), T, ON_BOARD)[0]!.outcome).toBe("investigated");
     expect(h.reassigned).toEqual([]);
   });
@@ -419,6 +419,18 @@ describe("the settings", () => {
 });
 
 describe("offline and seats: only queued cards, with the board's own settings", () => {
+  test("an in_progress card whose run sits on a silent machine is requeued and moved", () => {
+    const h = setup(); h.card("r", "m1", "in_progress", 1);
+    h.db.run("UPDATE tasks SET node_run_id = 'run1' WHERE id = 'r'");
+    expect(h.cures.run(sample([{ ...stuck("r", "offline"), status: "in_progress" }]), T, OFF)).toEqual([{ key: "offline:r", outcome: "cured" }]);
+    expect(h.db.query("SELECT status, node_run_open AS open, node_run_id AS run FROM tasks WHERE id = 'r'").get()).toEqual({ status: "todo", open: 0, run: null });
+    expect(h.reassigned).toEqual(["r"]);
+  });
+  test("a person's pin keeps its run: no requeue", () => {
+    const h = setup(); h.card("r", "m1", "in_progress", 1, false);
+    h.cures.run(sample([{ ...stuck("r", "offline"), status: "in_progress" }]), T, OFF);
+    expect(h.db.query("SELECT status, node_run_open AS open FROM tasks WHERE id = 'r'").get()).toEqual({ status: "in_progress", open: 1 });
+  });
   test("a todo card with a run still open is not reassigned", () => {
     const h = setup(); h.card("r", "m1", "todo", 1);
     h.cures.run(sample([stuck("r", "offline")]), T, OFF);
@@ -770,7 +782,7 @@ describe("silent node threshold", () => {
 
 describe("the investigation card goes through the automation gate", () => {
   test("it is born as a monitored automatic card with its cause as fingerprint", () => {
-    const h = setup(); h.card("r", "m1", "in_progress", 1);
+    const h = setup(); h.card("r", "m1", "in_progress", 1, false);
     h.cures.run(sample([stuck("r", "offline")]), T, ON_BOARD);
     const row = h.db.query("SELECT created_by, fingerprint FROM tasks WHERE claude_task_id LIKE 'topics-check:%'").get() as { created_by: string; fingerprint: string };
     expect(row.created_by).toBe("cron:topics-check");

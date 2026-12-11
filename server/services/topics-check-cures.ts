@@ -147,6 +147,21 @@ export function createCures(deps: CureDeps) {
   function cure(p: Problem, { task, runOpen, bound, personPin, stayLocal, waitingOnSomeoneElse }: CardState): boolean {
     switch (p.cause) {
       case "offline":
+        // A run open on a machine that went silent is lost with it: the node cannot report back. Close the run, put
+        // the card back in the queue and let the dispatcher's reassignment pick a machine that answers. A person's
+        // pin, a delegated or mirror card and a card a person holds are not this cure's to move.
+        if (runOpen && task.status === "in_progress") {
+          if (!task.machineId || bound || personPin || task.waitOnPerson || task.stage === "human_review" || (!!task.assignedTo && !AGENT_ASSIGNEE.test(task.assignedTo))) return false;
+          db.query("UPDATE tasks SET node_run_open = 0, node_run_id = NULL WHERE id = ?").run(task.id);
+          const requeued = svc.release({
+            taskId: task.id, requeue: true, by: UNKNOWN_CURE_AUTHOR, rollbackAttempt: true,
+            reason: "La macchina su cui girava non risponde più: chiudo la corsa e rimetto la card in coda su una che risponde.", // allow-italian: board comment
+          });
+          deps.emit(requeued);
+          deps.reassign(requeued);
+          return true;
+        }
+        return task.status === "todo" && !runOpen && !bound && !!task.machineId && deps.reassign(task);
       case "seats":
         // The dispatcher's reassignment is made for queued cards: a card with a run open keeps its machine, the run is on it.
         return task.status === "todo" && !runOpen && !bound && !!task.machineId && deps.reassign(task);
