@@ -1261,7 +1261,9 @@ async fn topics(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, carry: Option<String
     let (icon, color) = if conv == OWNER_CONV { ("MessageSquare", "#5865f2") } else { chat_look(t.key, t.channel) };
     let sender = sender_json(t);
     let follow_since = t.meta.follow_topics;
+    let own_turn = t.meta.own_turn;
     tokio::task::spawn_blocking(move || {
+        let _live = LiveOff::enter(own_turn);
         let agent = http(30);
         let mut chat = state.get(&key).cloned();
         let mut rebuilt = false;
@@ -1677,12 +1679,38 @@ pub fn reply_text(m: &Value) -> String {
 /// l'avanzamento e gira le conferme, mentre il turno aspetta in un altro thread.
 static LIVE: std::sync::LazyLock<std::sync::Mutex<HashMap<String, (String, String)>>> = std::sync::LazyLock::new(Default::default);
 
+thread_local! {
+    // set while a turn of its own runs on this thread (`topics`): the chat's slot in LIVE is the lane turn's
+    static LIVE_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Keeps a turn of its own (`Meta::own_turn`) out of LIVE while it runs on this thread. 11/12, review: it wrote its
+/// answer there, so the lane turn's progress showed the other message's draft, and its end dropped the lane turn's pointer.
+struct LiveOff;
+
+impl LiveOff {
+    fn enter(off: bool) -> Self {
+        LIVE_OFF.set(off);
+        LiveOff
+    }
+}
+
+impl Drop for LiveOff {
+    fn drop(&mut self) {
+        LIVE_OFF.set(false);
+    }
+}
+
 fn live_set(topic: &str, session_key: &str, msg: &str) {
-    LIVE.lock().unwrap().insert(topic.into(), (session_key.into(), msg.into()));
+    if !LIVE_OFF.get() {
+        LIVE.lock().unwrap().insert(topic.into(), (session_key.into(), msg.into()));
+    }
 }
 
 fn live_end(topic: &str) {
-    LIVE.lock().unwrap().remove(topic);
+    if !LIVE_OFF.get() {
+        LIVE.lock().unwrap().remove(topic);
+    }
 }
 
 /// Una domanda di Topics che aspetta un clic (la conferma di una mail o di una chiamata Google che scrive).
