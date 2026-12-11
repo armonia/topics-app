@@ -24,7 +24,7 @@ import type { RouteHandler } from "../../server/types";
 const RADICE = join(import.meta.dir, "..", "..");
 const MIGRAZIONI = [
   "016-projects.sql", "080-devices.sql", "082-task-shares.sql", "083-grants.sql",
-  "084-people-orgs.sql", "092-project-org-incognito.sql",
+  "084-people-orgs.sql", "092-project-org-incognito.sql", "20261210060000-project-publish-mode.sql",
 ];
 
 function dbVero(): Database {
