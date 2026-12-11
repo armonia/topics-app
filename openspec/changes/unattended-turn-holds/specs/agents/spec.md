@@ -57,3 +57,13 @@ thread keeps the question; a person's turn keeps its panels and confirmations.
 - **GIVEN** a woken turn and the goal nudge after it, cut by a restart
 - **WHEN** the boot resume names the nudge's row (`resendOf`) and its turn calls `ask_user_question`
 - **THEN** the walk goes past the nudge to the wake and the question is refused; after a person's turn it stays pending
+
+#### Scenario: A person retries the budget resume after a woken turn
+- **GIVEN** a woken turn, the budget resume after it (its row carries `tool-budget-resume`), and a person's Retry of that row (the same words, without the resume's fields)
+- **WHEN** the next goal nudge calls `ask_user_question`
+- **THEN** the question stays pending: the resume is told by its mark, never by its words, and the Retry's copy carries `byPerson`
+
+#### Scenario: A boot resend spends no attempt
+- **GIVEN** a woken turn and the goal nudge after it, resent at boot as a free probe (`ripresa: 0` with `resendOf`)
+- **WHEN** its turn calls `ask_user_question`
+- **THEN** the resend counts as the machine's (`resendOf`), the walk reaches the wake and the question is refused

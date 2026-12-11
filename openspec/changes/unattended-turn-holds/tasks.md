@@ -6,3 +6,5 @@
 - [x] A person's Retry of a nudge opens a turn of its own (`byPerson`)
 - [x] A card's outcome and a mail wait mark their row as a wake
 - [x] A boot resume naming a nudge walks back to the row that opened the turn
+- [x] The budget resume marks its row (`tool-budget-resume`); a person's Retry of it carries `byPerson`
+- [x] A resend with `resendOf` and `ripresa: 0` is still a resume
