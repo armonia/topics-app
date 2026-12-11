@@ -1892,8 +1892,18 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
               // Never a local merge in its place: that would put the red (or untested) tree on main (06/12, #2541).
               return { ok: false, reason: `la CI della PR #${viaPr.pr} non è verde (rossa, annullata o senza check): niente merge, né su GitHub né in locale` };
             }
+            if (viaPr.status === "queued") {
+              // Merge queue on main: GitHub merges it after the queue's own CI; the next land finds it merged and fast-forwards.
+              return { ok: false, reason: `PR #${viaPr.pr} in merge queue: la card atterra quando GitHub la unisce`, waiting: true };
+            }
+            if (viaPr.status === "queue-unknown") {
+              // Not knowing whether main has a queue is never "no queue": no local merge, no push, retry later.
+              return { ok: false, reason: viaPr.reason, waiting: true };
+            }
             if (viaPr.status === "failed") {
               log(`[automerge] land-via-pull-request failed for ${taskId}: ${viaPr.reason}`);
+              // Behind a merge queue a local merge could never reach origin: the failure goes back to the card.
+              if (viaPr.noLocalMerge) return { ok: false, reason: viaPr.reason };
               // Only a real conflict reported by GitHub stops the land; any other refusal (a repo setting, gh answering oddly) falls back to the local merge.
               if (GITHUB_CONFLICT.test(viaPr.reason)) return { ok: false, reason: viaPr.reason };
               realigned = `GitHub did not take the pull request (${viaPr.reason.slice(0, 200)}), so the land merged locally and main will rerun the CI`;
