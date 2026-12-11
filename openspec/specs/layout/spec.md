@@ -4642,6 +4642,7 @@ archive (shown archived, pinned) SHALL NOT play the exit.
 - **WHEN** the user archives the chat from its context menu
 - **THEN** a copy of the row SHALL fade and slide left where it was, the row below SHALL travel up, and the copy SHALL be gone once played
 
+<<<<<<< HEAD
 ### Requirement: SIDEISLE-01 — An open project in the sidebar is one card
 
 An open project in the sidebar (tabs at the side) SHALL wrap its child rows in a
@@ -4653,3 +4654,24 @@ SHALL open the board filtered on the project.
 #### Scenario: an open project at the phone width
 - **GIVEN** the tabs at the side and a project with several chats, open
 - **THEN** every child row SHALL lie inside the project's card and the arrow SHALL start to the right of the title
+=======
+### Requirement: LAYOUT-43 — Un progetto aperto è una card, e le tre voci di navigazione stanno su una riga
+
+Nella barra laterale un progetto aperto SHALL avvolgere le sue righe figlie in una
+card sola (lo stesso `sectionIsland` dei pannelli della sidebar di progetto), con
+6 px fra le figlie e i bordi della card. La freccia dell'accordion SHALL stare a
+destra del titolo, mai sotto le azioni che compaiono al passaggio del puntatore.
+Una sotto-tab «Board» SHALL comparire dentro la card solo se il progetto ha task
+aperti sulla board, e aprire la kanban filtrata su quel progetto. Automazioni,
+Agenti e Board SHALL stare su UNA riga di bersagli uguali, alti e larghi almeno
+44 px, 6 px fra l'uno e l'altro, senza andare a capo a 402 px; una voce vuota non
+si disegna. Al tocco la freccia del progetto SHALL essere un bersaglio di 44 px.
+
+#### Scenario: un progetto con quattro chat e tre task, uno senza task
+
+- **GIVEN** due progetti aperti, uno con quattro chat e tre task, uno senza task
+- **WHEN** la barra laterale si disegna a 402, 768 e 1440 px
+- **THEN** nessuna figlia esce dalla card del suo progetto, la freccia sta a destra
+  del titolo, la sotto-tab Board c'è solo nel primo, e le tre voci di
+  navigazione stanno alla stessa altezza, ognuna almeno 44x44
+>>>>>>> origin/task/sidebar-project-island

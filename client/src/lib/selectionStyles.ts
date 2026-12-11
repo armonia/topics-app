@@ -1192,8 +1192,10 @@ export const TREE_ROW_CARD = `mx-1.5 rounded-md transition-colors ${SIDEBAR_HOVE
  * caller keeps its own height / padding-left (depth indent) / content.
  */
 export function sidebarRowCard(
-  { focused, open, attention, tab }:
+  { focused, open, attention, tab, inline }:
   { focused?: boolean; open?: boolean; attention?: AttentionTier | null;
+    /** A card laid in a ROW of cards (the nav row): the row owns the inset and the gap, so no margin here. */
+    inline?: boolean;
     /**
      * A top-level row that stands for a TAB, and whether that tab is open.
      *
@@ -1228,7 +1230,7 @@ export function sidebarRowCard(
   // cards apart once page and chrome are one surface. Since 24/11 a ground
   // says "open": a closed tab has none on the phone too, and a Board row with
   // one read as an open tab beside closed ones. The pinned tiles keep theirs.
-  const base = 'mx-1.5 my-[3px] rounded-lg overflow-hidden transition-colors duration-instant relative';
+  const base = `${inline ? '' : 'mx-1.5 my-[3px] '}rounded-lg overflow-hidden transition-colors duration-instant relative`;
   // L'ATTENZIONE PRECEDE la selezione, e non è un cambio di priorità: è che
   // FOCUS WINS non si decide più qui.
   //
@@ -1267,6 +1269,20 @@ export function sidebarRowCard(
   if (open) return `${base} text-app-text ${SIDEBAR_HOVER}`;
   return `${base} text-app-text-secondary ${SIDEBAR_HOVER} hover:text-app-text`;
 }
+
+/**
+ * THE NAV ROW: Automazioni, Agenti and Board side by side on ONE line (card
+ * 0b363072, 11/12: "three equal targets, at least 44px, gap 6px, icon plus a
+ * short label, never wrapping at 402"). The row keeps a card's inset and step;
+ * each tile is the phone bottom bar's shape, glyph over label, so the label
+ * fits a third of a 256px column without being cut.
+ */
+// `@container`: below 210px of row (a 180px column) a tile has 52px, too few
+// for «Automazioni» whole, so the labels step aside and the tiles go icon-only,
+// named by their `aria-label` and title. A name is never cut (LAYOUT-01).
+export const NAV_ROW = '@container flex flex-shrink-0 gap-1.5 mx-1.5 my-[3px]';
+export const NAV_TILE = 'flex flex-1 min-w-0 flex-col items-center justify-center gap-0.5 min-h-11 px-1 leading-none select-none';
+export const NAV_TILE_LABEL = 'hidden @[210px]:block whitespace-nowrap text-mini';
 
 /** The phone bottom bar's one step: between its buttons, from the glass edge,
  *  and around the notice cards that float right above it. */

@@ -130,8 +130,8 @@ describe('statusVisual wiring', () => {
       expect(el, file).not.toMatch(ROSE);
     }
 
-    // The lit count of the Board row: the review slot counts "awaiting you".
-    const counts = read('Sidebar/BoardStatusCounts.tsx');
+    // The lit count of the Board tile: the review slot counts "awaiting you".
+    const counts = read('Sidebar/BoardTileCounts.tsx');
     const lit = counts.slice(counts.indexOf("status === 'review'\n"), counts.indexOf('<StatusIcon status={status} />'));
     expect(lit).toContain('<STATUS_ICON.wait');
     expect(lit).toContain('STATUS_INK.wait');
@@ -159,8 +159,9 @@ describe('statusVisual wiring', () => {
     expect(lines).toContain('tint: STATUS_INK.working');
     expect(lines).not.toMatch(GREEN);
 
-    const row = elementAround(read('Sidebar/AgentsRow.tsx'), "tr('agents.working', { n: working })");
-    expect(row).toContain('STATUS_INK.working');
+    // The Agents tile of the nav row says "at work" with the working dot on its glyph.
+    const row = read('Sidebar/AgentsRow.tsx');
+    expect(row).toContain('STATUS_DOT.working');
     expect(row).not.toMatch(GREEN);
 
     const tree = read('Sidebar/TopicTree.tsx');
