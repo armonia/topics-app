@@ -20,7 +20,7 @@ export function EffortBadge({
     <span
       data-testid={testId}
       data-effort-source={overridden ? 'override' : 'default'}
-      className={`text-center text-mini uppercase tracking-wide px-1 py-0.5 rounded font-semibold tabular-nums ${
+      className={`text-center text-mini uppercase tracking-wide px-1.5 py-0.5 rounded font-semibold tabular-nums ${
         overridden ? 'bg-primary/30 text-primary' : 'bg-app-hover/60 text-app-text-muted'
       } ${className}`}
     >
