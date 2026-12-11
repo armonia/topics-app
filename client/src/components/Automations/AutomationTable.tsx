@@ -8,7 +8,7 @@
  *
  * A row's steps open inside the row (the chevron, or «p» on the row).
  */
-import { ChevronRight, CircleX, Hand, ListTree, MessageSquare, Play, ThumbsDown, ThumbsUp, Trash2, BellOff } from 'lucide-react';
+import { ChevronRight, CircleX, Copy, Hand, ListTree, MessageSquare, PanelRight, Play, Power, PowerOff, ThumbsDown, ThumbsUp, Trash2, BellOff } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { Switch } from '../Shared/Switch';
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
@@ -16,6 +16,7 @@ import { dayStrip, type AutomationRow, type JobCommand, type StripCell } from '.
 import { usageTotal } from '../../lib/automationsHead';
 import { ICON_BUTTON, lastRunWords, modelBrands, nextRunWords, providerName, tokenWords, type Clock } from './automationsUi';
 import { BrandMark, FlowSteps, ProjectMark } from './AutomationMarks';
+import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 
 const GRID = 'grid grid-cols-[minmax(0,1fr)_96px_166px_62px_86px_44px_82px] items-center gap-x-2.5 px-3 @max-2xl:grid-cols-[minmax(0,1fr)_auto] @max-2xl:gap-y-1.5';
 
@@ -141,8 +142,26 @@ function TableRow({ row, now, clock, selected, gatewayDown, ran, brake, flowOpen
   const off = gatewayDown || row.enabled === null;
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
   const note = brake ?? row.warn;
+  const copy = useCopyWithToast();
+  // The row's commands, also on the phone where their column is hidden; delete
+  // goes through the pane's confirmation like the bin does.
+  const rowMenu = useObjectMenu({
+    label: row.title,
+    testId: 'automation-row-menu',
+    items: [
+      { id: 'details', label: tr('objectMenu.details'), icon: PanelRight, run: onSelect },
+      !!row.flow && { id: 'steps', label: tr(flowOpen ? 'auto.flow.hide' : 'auto.flow.show'), icon: ListTree, run: onFlow },
+      job && { id: 'run', label: tr('auto.cmd.run'), icon: Play, disabled: off, run: () => onCommand({ kind: 'run' }), separated: true },
+      job && (row.enabled === false
+        ? { id: 'enable', label: tr('objectMenu.enable'), icon: Power, disabled: off, run: () => onCommand({ kind: 'enable', on: true }) }
+        : { id: 'disable', label: tr('objectMenu.disable'), icon: PowerOff, disabled: off, run: () => onCommand({ kind: 'enable', on: false }) }),
+      { id: 'copy-name', label: tr('objectMenu.copyName'), icon: Copy, run: () => copy(row.title), separated: true },
+      job && { id: 'remove', label: tr('auto.cmd.remove'), icon: Trash2, danger: true, disabled: off, run: () => onCommand({ kind: 'remove' }), separated: true },
+    ],
+  });
   return (
     <div
+      {...rowMenu.target}
       role="button"
       tabIndex={0}
       aria-pressed={selected}
@@ -193,6 +212,7 @@ function TableRow({ row, now, clock, selected, gatewayDown, ran, brake, flowOpen
         )}
       </span>
       {flowOpen && <FlowSteps row={row} label={tr('auto.flow.label', { title: row.title })} />}
+      {rowMenu.menu}
     </div>
   );
 }

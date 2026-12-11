@@ -25,9 +25,11 @@
  * Loaded as its own chunk, only where the hub is part of the installation.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlarmClock, ChevronRight, CircleCheck, CloudOff, LayoutGrid, Search, TriangleAlert, Workflow, X } from 'lucide-react';
+import { AlarmClock, ChevronRight, CircleCheck, CloudOff, Copy, LayoutGrid, Search, TriangleAlert, Workflow, X } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { useConfirm } from '../../hooks/useConfirm';
+import { useCopyWithToast } from '../Shared/ObjectMenu';
+import { WithObjectMenu } from '../Shared/WithObjectMenu';
 import { addCatalogue } from '../../lib/i18n';
 import AUTOMATIONS_IT from '../../lib/i18n-automations-it';
 import AUTOMATIONS_EN from '../../lib/i18n-automations-en';
@@ -391,6 +393,7 @@ interface SystemsProps {
 
 function Systems({ rows, system, searching, now, clock, table, gatewayDown, expanded, opened, onExpand, onOpen }: SystemsProps) {
   const tr = useT();
+  const copy = useCopyWithToast();
   const open: AutomationSystem[] = [];
   const closed: AutomationSystem[] = [];
   for (const s of AUTOMATION_SYSTEMS) {
@@ -439,17 +442,30 @@ function Systems({ rows, system, searching, now, clock, table, gatewayDown, expa
               const lastAt = Math.max(0, ...list.map((r) => r.last.at ?? 0));
               const merged: AutomationRow = { ...list[0]!, day: list.flatMap((r) => r.day) };
               return (
-                <button key={s} type="button" onClick={() => onOpen(s)} data-testid="automations-area" data-system={s} className="flex h-9 items-center gap-2 rounded border border-app-border bg-surface px-3 text-left text-compact text-app-text hover:bg-app-hover @max-2xl:h-11">
-                  <I size={13} className="flex-none text-app-text-tertiary" aria-hidden="true" />
-                  <span className="flex-none">{tr(`auto.system.${s}`)}</span>
-                  <span className="min-w-0 truncate text-mini tabular-nums text-app-text-muted">
-                    {tr('auto.areas.count', { n: list.length })}{lastAt > 0 ? ` · ${tr('auto.areas.last', { time: clock.dayTime(lastAt) })}` : ''}
-                  </span>
-                  <span className="ml-auto flex flex-none items-center gap-2 text-app-text-muted">
-                    <DayStrip row={merged} now={now} className="w-24 @max-2xl:hidden" />
-                    <ChevronRight size={14} aria-hidden="true" />
-                  </span>
-                </button>
+                // A folded system of automations: its one verb is to unfold it.
+                <WithObjectMenu
+                  key={s}
+                  label={tr(`auto.system.${s}`)}
+                  testId="automations-area-menu"
+                  items={[
+                    { id: 'open', label: tr('objectMenu.open'), icon: ChevronRight, run: () => onOpen(s) },
+                    { id: 'copy-name', label: tr('objectMenu.copyName'), icon: Copy, run: () => copy(tr(`auto.system.${s}`)) },
+                  ]}
+                >
+                  {(menuTarget) => (
+                    <button {...menuTarget} type="button" onClick={() => onOpen(s)} data-testid="automations-area" data-system={s} className="flex h-9 items-center gap-2 rounded border border-app-border bg-surface px-3 text-left text-compact text-app-text hover:bg-app-hover @max-2xl:h-11">
+                      <I size={13} className="flex-none text-app-text-tertiary" aria-hidden="true" />
+                      <span className="flex-none">{tr(`auto.system.${s}`)}</span>
+                      <span className="min-w-0 truncate text-mini tabular-nums text-app-text-muted">
+                        {tr('auto.areas.count', { n: list.length })}{lastAt > 0 ? ` · ${tr('auto.areas.last', { time: clock.dayTime(lastAt) })}` : ''}
+                      </span>
+                      <span className="ml-auto flex flex-none items-center gap-2 text-app-text-muted">
+                        <DayStrip row={merged} now={now} className="w-24 @max-2xl:hidden" />
+                        <ChevronRight size={14} aria-hidden="true" />
+                      </span>
+                    </button>
+                  )}
+                </WithObjectMenu>
               );
             })}
           </div>
