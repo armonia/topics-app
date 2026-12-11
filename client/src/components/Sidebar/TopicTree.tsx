@@ -3204,7 +3204,15 @@ function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, on
       {...{ [ROW_EXIT_ATTR]: `browser:${bc.id}` }}
       {...press.handlers}
       data-pressing={press.pressed || undefined}
-      onClick={() => { if (press.consumeClick()) return; onOpenBrowser?.(bc.id); }}
+      // Its right-click menu is a portal INSIDE this div, and React bubbles a
+      // portal's click to its React parent: «Archivia» on a closed row also
+      // reached here and reopened the tab it had just archived (10/12). Only a
+      // click that happened inside the row's own DOM opens it.
+      onClick={(e) => {
+        if (!e.currentTarget.contains(e.target as Node)) return;
+        if (press.consumeClick()) return;
+        onOpenBrowser?.(bc.id);
+      }}
       onContextMenu={hasMenu ? (e) => { e.preventDefault(); setCtxMenu({ x: e.clientX, y: e.clientY }); } : undefined}
     >
       {pendingClose && <PendingActionProgressOverlay status={pendingClose} />}

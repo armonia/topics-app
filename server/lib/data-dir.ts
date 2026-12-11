@@ -41,9 +41,15 @@ import { topicsHome } from "../services/daemon-state";
  *      state around it too, and the alternative (state in the repo, DB in /tmp)
  *      is the defect above. The desktop launcher sets BOTH, with DATA_DIR at
  *      <TOPICS_DATA_DIR>/data, so the declared precedence keeps it identical.
- *   3. `fallback` (the historical location: the repo dir in dev / LaunchAgent),
+ *   3. process.env.TOPICS_STATE_ROOT — release mode (scripts/release.sh): the
+ *      code runs from a read-only release folder and the state stays where it
+ *      was. Unlike the two above it does NOT declare a data instance
+ *      (`envDataDir` ignores it): socket names and the secrets pin stay exactly
+ *      those of the server that ran from the checkout, so a switch re-adopts
+ *      the live ai-bridge and PTY bridge.
+ *   4. `fallback` (the historical location: the repo dir in dev / LaunchAgent),
  *      IF it is actually writable.
- *   4. ~/.topics/app-data — self-heal so even a standalone bundled server run
+ *   5. ~/.topics/app-data — self-heal so even a standalone bundled server run
  *      WITHOUT the launcher env on a read-only bundle still boots.
  */
 export function resolveStateDir(fallback: string, env: NodeJS.ProcessEnv = process.env): string {
@@ -72,8 +78,10 @@ export function resolveStateDir(fallback: string, env: NodeJS.ProcessEnv = proce
  * mkdir, no probe. What a caller that remembers the resolved folder keys it
  * on, so a change of either variable resolves it again and nothing else does.
  */
-export function stateDirTarget(fallback: string, env: NodeJS.ProcessEnv = process.env): string {
-  return env.TOPICS_DATA_DIR || env.DATA_DIR || fallback;
+export function stateDirTarget(fallback: string, env: NodeJS.ProcessEnv = process.env, main?: string): string {
+  // A test process never takes the release root: it is inherited by every child of the live
+  // server (an agent's `bun test`), and the live-state gate below only knows the repo root.
+  return env.TOPICS_DATA_DIR || env.DATA_DIR || (isTestProcess(env, main) ? undefined : env.TOPICS_STATE_ROOT) || fallback;
 }
 
 /** The live DB file name: the one a backup or a replica (Litestream) watches. */
