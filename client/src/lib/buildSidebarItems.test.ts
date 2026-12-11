@@ -1071,3 +1071,20 @@ describe("buildSidebarItems — a chat closed inside a project window", () => {
     expect(projectChildren(reopened).map((c) => [c.id, c.closed])).toEqual([["pc1", undefined]]);
   });
 });
+
+describe("buildSidebarItems worktree grouping", () => {
+  test("a topic whose projectPath is a sibling worktree lands under the registered project", () => {
+    const wt = "/work/app-flows";
+    const topic = { id: "t1", name: "chat", projectPath: wt, createdAt: 1, updatedAt: 1 } as unknown as Topic;
+    const items = buildSidebarItems({
+      topics: { t1: topic },
+      workspaceProjects: [PP],
+      openPanels: ["t1", projectPaneId],
+      showArchived: false,
+      worktreeRoots: { [wt]: PP },
+    });
+    const projects = items.filter((i) => i.type === "project");
+    expect(projects.map((p) => p.projectPath)).toEqual([PP]);
+    expect(JSON.stringify(items)).not.toContain(wt);
+  });
+});
