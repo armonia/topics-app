@@ -636,7 +636,7 @@ async function call<T>(argv: string[], cwd: string, parse: (out: string) => T): 
  * unchanged run costs nothing. Bounded so a long-lived server does not grow it.
  */
 const ETAG_CACHE = new Map<string, { etag: string; body: string }>();
-const ETAG_CACHE_MAX = 500;
+export const ETAG_CACHE_MAX = 500;
 
 /** Splits `gh api -i` output into status line, headers and body. */
 export function splitIncluded(out: string): { status: number; etag: string | null; body: string } {
@@ -649,20 +649,50 @@ export function splitIncluded(out: string): { status: number; etag: string | nul
   return { status, etag, body };
 }
 
+/**
+ * The cached copy keeps only what the readers look at. A runs page carries a
+ * `repository` and `head_repository` object per run (most of its ~100 KB) and a
+ * jobs page a full record per step: nested objects of each listed item are
+ * dropped and steps keep name, status and conclusion. Same answer for every
+ * reader (GithubRun, GithubJob, main-ci-watch), a fraction of the memory.
+ */
+export function slimBody(body: string): string {
+  let parsed: unknown;
+  try { parsed = JSON.parse(body); } catch { return body; }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return body;
+  const page = parsed as Record<string, unknown>;
+  for (const field of ["workflow_runs", "jobs"]) {
+    const list = page[field];
+    if (!Array.isArray(list)) continue;
+    page[field] = list.map((item) => {
+      if (!item || typeof item !== "object") return item;
+      const kept: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(item as Record<string, unknown>)) {
+        if (k === "steps" && Array.isArray(v)) {
+          kept.steps = v.map((st: Record<string, unknown>) => ({ name: st?.name, status: st?.status, conclusion: st?.conclusion }));
+        } else if (!v || typeof v !== "object" || Array.isArray(v)) kept[k] = v;
+      }
+      return kept;
+    });
+  }
+  return JSON.stringify(page);
+}
+
 /** `gh api <path>` with If-None-Match: a 304 returns the cached body for free. */
-export async function conditionalApi(path: string, cwd: string): Promise<Spawned> {
+export async function conditionalApi(path: string, cwd: string, run: typeof spawnCapped = spawnCapped): Promise<Spawned> {
   const cached = ETAG_CACHE.get(path);
   const argv = ["gh", "api", "-i", path, ...(cached ? ["-H", `If-None-Match: ${cached.etag}`] : [])];
-  const r = await spawnCapped(argv, cwd);
+  const r = await run(argv, cwd);
   const { status, etag, body } = splitIncluded(r.out);
   if (cached && status === 304) return { code: 0, out: cached.body, err: "" };
   if (r.code !== 0) return { ...r, out: body };
+  const slim = slimBody(body);
   if (etag) {
     ETAG_CACHE.delete(path);
-    ETAG_CACHE.set(path, { etag, body });
+    ETAG_CACHE.set(path, { etag, body: slim });
     if (ETAG_CACHE.size > ETAG_CACHE_MAX) ETAG_CACHE.delete(ETAG_CACHE.keys().next().value as string);
   }
-  return { code: 0, out: body, err: r.err };
+  return { code: 0, out: slim, err: r.err };
 }
 
 async function conditionalCall<T>(path: string, parse: (out: string) => T): Promise<Got<T>> {
