@@ -265,7 +265,7 @@ stop_orphaned_watch_process "$WATCH_PIDFILE" "server-watch.sh"
 if [ ! -f "$APP_DIR/public/index.html" ]; then
   echo "[start-prod] /public is empty — bootstrap client build"
   # A node that fits engines.node, not whatever launchd's PATH has first (see build-node.sh).
-  if build_node=$(bash "$APP_DIR/scripts/build-node.sh" "$APP_DIR"); then
+  if build_node=$(bash "$CODE_DIR/scripts/build-node.sh" "$APP_DIR"); then
     (export PATH="$(dirname "$build_node"):$PATH"; cd client && npx vite build 2>&1 | tail -3)
   else
     echo "[start-prod] $build_node"
