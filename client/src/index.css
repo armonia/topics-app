@@ -531,6 +531,22 @@
   --bg-panel: #1e1e1e;
   --bg-input: hsl(220 4.9% 98.1%);
   --bg-inset: hsl(220 4.9% 97.4%);
+  /* The veil under a phone sheet or modal, and the text that sits on --primary: same in both themes. */
+  --scrim: rgb(0 0 0 / 0.4);
+  --on-primary: #fff;
+  /* A search hit (<mark>) and a control's stronger outline; dark values under .dark. */
+  --search-hit: oklch(94.5% 0.129 101.54);
+  --border-strong: rgb(0 0 0 / 0.15);
+  /* The neutral fill of a control on any surface (a segmented track, a
+   * neutral chip): a veil, not a tint, so it darkens a light sheet and lights
+   * a dark one. `--bg-inset` is a SURFACE and on a glass sheet reads lighter
+   * than the sheet itself, which inverted the selected segment. */
+  --fill: rgb(0 0 0 / 0.05);
+  /* The agents' brand marks, one place for every menu, tab and row that paints them. */
+  --brand-claude: #d97757;
+  --brand-opencode: #0f8f80;
+  --brand-kimi: #4c6fff;
+  --brand-muse: #7c5cff;
   /* La bolla dei TUOI messaggi.
    * Grigio di sistema, non il blu del marchio: in questa app il blu è
    * l'accento delle AZIONI e del caricamento, e un messaggio non è un'azione.
@@ -698,6 +714,9 @@
   --bg-panel: hsl(222 4.9% 11.5%);
   --bg-input: hsl(220 4.5% 13%);
   --bg-inset: hsl(222 5.2% 10%);
+  --search-hit: oklch(47.6% 0.114 61.907);
+  --border-strong: rgb(255 255 255 / 0.2);
+  --fill: rgb(255 255 255 / 0.06);
   /* In dark il gradino va nell'altro verso: la bolla è più CHIARA della
    * pagina. Sopra `--bg-hover` (17%) così si distingue anche da una riga in
    * hover, e sulla stessa tinta fredda del resto del tema.

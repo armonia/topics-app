@@ -17,7 +17,7 @@ import type { AddMenuItem } from './addMenuItems';
 export function AddMenuIcon({ item, size }: { item: AddMenuItem; size: number }) {
   const icon = item.icon;
   if (icon.kind === 'claude') {
-    return <ClaudeIcon size={size} className="text-[#D97757] flex-shrink-0" />;
+    return <ClaudeIcon size={size} className="text-brand-claude flex-shrink-0" />;
   }
   if (icon.kind === 'codex') {
     return <CodexIcon size={size} className="flex-shrink-0" />;

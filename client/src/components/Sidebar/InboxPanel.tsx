@@ -25,6 +25,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { ChildWorkMeter } from '../Board/ChildWorkMeter';
+import { DoorSheetHeader } from '../Shared/DoorSheet';
 import {
   Bot, CalendarClock, Check, ChevronDown, CircleAlert, CircleCheck, CircleX, ClipboardCheck, CloudOff, Eye, Gauge, GitPullRequest, Hand,
   MessageCircleQuestion, MessageSquare, PauseCircle, Settings, ShieldAlert, SquareCheck, TerminalSquare,
@@ -116,7 +117,7 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
   tabRequest?: { tab: Tab } | null;
 }) {
   const tr = useT();
-  const { isTouch } = useMobile();
+  const { isTouch, isMobile } = useMobile();
   const [tab, setTab] = useState<Tab>(tabRequest?.tab ?? 'now');
   useEffect(() => { if (tabRequest) setTab(tabRequest.tab); }, [tabRequest]);
   const listRef = useRef<HTMLDivElement>(null);
@@ -202,11 +203,10 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
     }
   };
 
-  return (
-    <div className="flex flex-col min-h-0" style={{ maxHeight: 'min(880px, calc(100dvh - max(52px, var(--sat) + 16px)))' }} onKeyDown={onKeyDown}>
-      <div className="flex items-center gap-2 px-3 pt-2.5 pb-2 flex-shrink-0">
-        <span className={`${isTouch ? 'text-body-lg' : 'text-compact'} font-semibold text-app-text`}>{tr('inbox.title')}</span>
-        <div role="tablist" aria-label={tr('inbox.title')} className="ml-auto flex items-center gap-0.5 rounded-md bg-black/[0.05] dark:bg-white/[0.06] p-0.5">
+  // Tabs and settings: in the phone's door sheet header, or in the desktop card's head.
+  const headerActions = (
+    <>
+        <div role="tablist" aria-label={tr('inbox.title')} className={`ml-auto flex items-center gap-0.5 rounded-md bg-app-fill ${isTouch ? '' : 'p-0.5'}`}>
           {(['now', 'history'] as const).map((t) => (
             <button
               key={t}
@@ -235,13 +235,32 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
         >
           <Settings size={13} aria-hidden="true" />
         </button>
+    </>
+  );
+
+  return (
+    <div className={`flex flex-col min-h-0 ${isMobile ? 'flex-1' : ''}`} style={isMobile ? undefined : { maxHeight: 'min(880px, calc(100dvh - max(52px, var(--sat) + 16px)))' }} onKeyDown={onKeyDown}>
+      {isMobile ? (
+        // The phone: the header every door sheet wears (`DoorSheet`), tabs and settings as its actions.
+        <DoorSheetHeader title={tr('inbox.title')} onClose={onClose} closeLabel={tr('common.close')} actions={(
+          <>
+            {headerActions}
+          </>
+        )} />
+      ) : (
+      <>
+      <div className="flex items-center gap-2 px-3 pt-2.5 pb-2 flex-shrink-0">
+        <span className={`${isTouch ? 'text-body-lg' : 'text-compact'} font-semibold text-app-text`}>{tr('inbox.title')}</span>
+        {headerActions}
       </div>
       <div className="h-px bg-app-border flex-shrink-0" />
+      </>
+      )}
       {tab === 'now' && present && !answering && <HubDownBand />}
       {tab === 'now' && unread.length > 0 && <HubUnreadBand topics={unread} />}
       {tab === 'now' && groups.length > 1 && <GroupChips groups={groups} onPick={jumpTo} />}
 
-      <div ref={listRef} tabIndex={-1} role="tabpanel" className="overflow-y-auto overscroll-contain min-h-0 outline-none" data-testid={`inbox-panel-${tab}`}>
+      <div ref={listRef} tabIndex={-1} role="tabpanel" className={`overflow-y-auto overscroll-contain min-h-0 outline-none ${isMobile ? 'edge-fade flex-1' : ''}`} data-testid={`inbox-panel-${tab}`}>
         {tab === 'now' ? (
           <>
             {groups.length === 0 && (isTouch ? (
@@ -326,14 +345,17 @@ function GroupChips({ groups, onPick }: { groups: BellGroup[]; onPick: (key: Bel
   const tr = useT();
   const { isTouch } = useMobile();
   return (
-    <div className={`flex gap-1 overflow-x-auto flex-shrink-0 border-b border-app-border/60 ${isTouch ? 'px-2 py-1.5' : 'px-3 py-1.5'}`} style={{ scrollbarWidth: 'none' }} data-testid="bell-chips">
+    // With a finger the chips WRAP: at 44px each, a 375 phone cannot hold the
+    // row, and a scrolling strip cut the last chip at the sheet's edge (review
+    // of 11/12). With a mouse they are 24px and one row fits.
+    <div className={`flex gap-1 flex-shrink-0 border-b border-app-border/60 ${isTouch ? 'flex-wrap px-2 py-1.5' : 'overflow-x-auto px-3 py-1.5'}`} style={isTouch ? undefined : { scrollbarWidth: 'none' }} data-testid="bell-chips">
       {groups.map((g) => (
         <button
           key={g.key}
           type="button"
           tabIndex={-1}
           onClick={() => onPick(g.key)}
-          className={`flex items-center gap-1.25 whitespace-nowrap flex-shrink-0 ${isTouch ? 'h-8 px-1.5' : 'h-6 px-2'} rounded-xs text-compact font-medium transition-colors ${CHIP_TONE[g.key] ?? 'bg-black/[0.05] dark:bg-white/[0.06] text-app-text-secondary hover:text-app-text'}`}
+          className={`flex items-center gap-1.25 whitespace-nowrap flex-shrink-0 ${isTouch ? 'h-11 px-2.5' : 'h-6 px-2'} rounded-xs text-compact font-medium transition-colors ${CHIP_TONE[g.key] ?? 'bg-app-fill text-app-text-secondary hover:text-app-text'}`}
           data-testid="bell-chip"
           data-group={g.key}
           data-count={g.entries.length}
@@ -508,7 +530,7 @@ function FinishedRow({ item, first, onOpen, onMarkSeen }: { item: InboxItem; fir
   return (
     <li className="group/inbox relative" data-testid="inbox-row" data-subject={item.subject} data-tier={item.tier}>
       {dx < 0 && (
-        <div className="absolute inset-y-0 right-0 flex items-center pr-4 text-white bg-primary" style={{ width: Math.min(-dx, 160) }} aria-hidden="true">
+        <div className="absolute inset-y-0 right-0 flex items-center pr-4 text-on-primary bg-primary" style={{ width: Math.min(-dx, 160) }} aria-hidden="true">
           <Check size={14} className="ml-auto" />
         </div>
       )}

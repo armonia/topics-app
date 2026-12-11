@@ -185,7 +185,7 @@ export function PaneAddMenuItems({
                   aria-hidden="true"
                   className={`w-3 h-3 rounded border flex items-center justify-center ${
                     claudeSkipPermissions
-                      ? 'bg-[#D97757] border-[#D97757] text-white'
+                      ? 'bg-brand-claude border-brand-claude text-on-primary'
                       : 'border-app-border'
                   }`}
                 >
@@ -416,7 +416,7 @@ export function PaneAddMenu({
       : triggerVariant === 'tab'
       ? `${TAB_BUTTON} ${TAB_BUTTON_SQUARE} edge-lit ${RAISED_CONTROL} text-app-text`
       : triggerVariant === 'ghost'
-        ? `${isMobile ? 'w-11 h-11' : 'w-7 h-7'} flex items-center justify-center text-app-text hover:text-app-text hover:bg-black/5 dark:hover:bg-white/5 transition-colors flex-shrink-0`
+        ? `${isMobile ? 'w-11 h-11' : 'w-7 h-7'} flex items-center justify-center text-app-text hover:text-app-text hover:bg-app-fill transition-colors flex-shrink-0`
         : TRIGGER_CLASS_PILL;
   // Il glifo cresce col dito su OGNI variante, «pill» compresa: il box della
   // pill adesso è 36px sotto i 768px (ROW_ACTION_BOX), e un «+» da 14 al centro
@@ -494,6 +494,11 @@ export function PaneAddMenu({
         minWidth={150}
         testId="pane-add-menu"
         ariaLabel="New"
+        // From the bottom bar it is one of the doors: the same sheet as
+        // Search and Waiting (`DoorSheet`). Elsewhere it stays a menu.
+        sheet={triggerVariant === 'bar' ? 'door' : 'fit'}
+        sheetTitle={triggerVariant === 'bar' ? (triggerLabel ?? triggerTitle) : undefined}
+        closeLabel={t('common.close')}
       >
         <PaneAddMenuItems
           scope={scope}

@@ -36,7 +36,7 @@ export function ProjectMark({ project }: { project: AutomationRow['project'] }) 
 
 /** A brand's mark; the generic glyph of the step's kind when the brand has none here. */
 export function BrandMark({ brand, kind, size = 12 }: { brand: string | null; kind?: FlowNode['kind']; size?: number }) {
-  if (brand === 'claude') return <ClaudeIcon size={size} className="text-[#d97757]" />;
+  if (brand === 'claude') return <ClaudeIcon size={size} className="text-brand-claude" />;
   if (brand === 'codex') return <CodexIcon size={size} />;
   if (brand === 'muse') return <Sparkles size={size} className="text-violet-500 dark:text-violet-400" aria-hidden="true" />;
   if (brand === 'whatsapp' || brand === 'discord' || brand === 'telegram' || kind === 'deliver') return <MessageCircle size={size} aria-hidden="true" />;

@@ -1521,7 +1521,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
               </span>
             ) : isClaudeCodeTab ? (
               <span className="flex items-center justify-center w-3.5 h-3.5 flex-shrink-0">
-                <ClaudeIcon size={14} className="text-[#D97757]" />
+                <ClaudeIcon size={14} className="text-brand-claude" />
               </span>
             ) : isCodexTab ? (
               <span className="flex items-center justify-center w-3.5 h-3.5 flex-shrink-0">

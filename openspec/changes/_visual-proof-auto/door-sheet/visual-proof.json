@@ -1,0 +1,33 @@
+[
+  {
+    "component": "client/src/components/Shared/DoorSheet.tsx",
+    "widths": {
+      "375": "sheets-375.png",
+      "402": "sheets-402.png",
+      "768": "palette-1440.png",
+      "1440": "palette-1440.png",
+      "3440": "palette-1440.png"
+    },
+    "reference": "Real screenshots from tests/e2e/door-sheets.spec.ts (DOOR_SHOTS), each door side by side: left reference (main), right after. sheets-402.png and sheets-375.png hold all three doors: Cerca, In attesa, Nuova. DoorSheet is phone-only; from 768 up the desktop palette is unchanged except the search highlight, now a token with the same value (palette-1440.png)."
+  },
+  {
+    "component": "client/src/components/Shared/CommandPalette.tsx",
+    "widths": { "375": "sheets-375.png", "402": "sheets-402.png", "1440": "palette-1440.png" },
+    "reference": "Cerca: the scene's two projects under «Ultimi progetti»; on the phone an empty projects section is no longer drawn, so «Nessun progetto» cannot appear (DOOR-SHEET-05)."
+  },
+  {
+    "component": "client/src/components/Sidebar/InboxPanel.tsx",
+    "widths": { "375": "sheets-375.png", "402": "sheets-402.png" },
+    "reference": "In attesa: the 44px chips wrap inside the sheet at 375 instead of running out of its edge (DOOR-SHEET-04); segmented track and neutral chips on the new --fill token (same pixels as main's black/5 · white/6, the selected tab stands out again)."
+  },
+  {
+    "component": "client/src/components/Shared/PaneAddMenu.tsx",
+    "widths": { "375": "sheets-375.png", "402": "sheets-402.png" },
+    "reference": "Nuova: the agents' colours from tokens (--brand-claude, --brand-opencode, --brand-kimi, --brand-muse; same values), the «yolo» check back to the Claude orange via bg-brand-claude."
+  },
+  {
+    "component": "client/src/components/Sidebar/BellHistoryTools.tsx",
+    "widths": { "375": "sheets-375.png", "402": "sheets-402.png" },
+    "reference": "Token swap only: filter chips and search field border to border-app-border-strong (--border-strong, same values in light and dark)."
+  }
+]
