@@ -1386,27 +1386,45 @@ fn chat_key(id: i64, seed: &str) -> String {
     format!("channels-turn-{id}-{:x}", h.finish())
 }
 
-/// Un messaggio arrivato mentre il turno di prima lavora su Topics entra in quel turno al giro dopo, come un messaggio
-/// scritto in Topics durante il turno (`steer`, CHAT-QUEUE-08), invece di aspettare la fine: il 11/11 il secondo messaggio
-/// del proprietario in un thread ha aspettato minuti dietro il primo. Torna l'id dello steer; None quando Topics non lo prende
-/// (nessun turno nativo in volo, chat che non c'è, Topics che non risponde): il messaggio resta in coda come prima.
-pub fn steer(home: &Path, t: &Turn) -> Option<String> {
-    let cfg: EngineCfg = serde_json::from_str(&std::fs::read_to_string(home.join("engine.json")).ok()?).ok()?;
-    let state: HashMap<String, Chat> = read_json(&home.join("topics.json"));
-    steer_into(&cfg, state.get(conv_key(t.key, t.meta.owner, t.chat_type))?, t)
+/// What became of a message sent with `steer` to the turn in flight on Topics.
+#[derive(Debug, PartialEq)]
+pub enum Steered {
+    /// Topics holds it for the turn in flight: the id of the steer.
+    Joined(String),
+    /// Topics had no turn in flight on that chat and ran the message as an ordinary turn of its own: 200 and a stream,
+    /// not 202 (server/routes/chat.ts lets a steer with no turn in flight through to a normal turn). That turn goes on in
+    /// Topics and its answer is read back under the same key (`duplicate_message`). 11/12: taken for «not taken», four
+    /// answers of the owner's private chat were written in Topics and never sent.
+    OwnTurn,
+    /// Not taken (a turn that takes no messages, no chat, Topics not answering): the message stays queued.
+    Refused,
 }
 
-fn steer_into(cfg: &EngineCfg, c: &Chat, t: &Turn) -> Option<String> {
+/// A message that arrives while the turn before it works on Topics joins that turn at its next round, like a message
+/// written in Topics during the turn (`steer`, CHAT-QUEUE-08), instead of waiting for its end (11/11: the owner's second
+/// message in a thread waited minutes behind the first). The outcome is a `Steered`.
+pub fn steer(home: &Path, t: &Turn) -> Steered {
+    let Some(cfg) = std::fs::read_to_string(home.join("engine.json")).ok().and_then(|s| serde_json::from_str::<EngineCfg>(&s).ok()) else {
+        return Steered::Refused;
+    };
+    let state: HashMap<String, Chat> = read_json(&home.join("topics.json"));
+    state.get(conv_key(t.key, t.meta.owner, t.chat_type)).map_or(Steered::Refused, |c| steer_into(&cfg, c, t))
+}
+
+fn steer_into(cfg: &EngineCfg, c: &Chat, t: &Turn) -> Steered {
     // la stessa chiave che userebbe il turno vero (`topics`: un turno fresco ha per seme il testo arrivato)
     let key = chat_key(t.id, t.text);
     let text = turn_message(vec![turn_context(t)], t);
     let body = chat_body(&c.session_key, &text, &key, true, sender_json(t));
-    let mut r = http(15).post(&format!("{}/api/chat", cfg.topics)).header("x-idempotency-key", &key).send_json(&body).ok()?;
-    if r.status().as_u16() != 202 {
-        return None;
+    let Ok(mut r) = http(15).post(&format!("{}/api/chat", cfg.topics)).header("x-idempotency-key", &key).send_json(&body) else {
+        return Steered::Refused;
+    };
+    match r.status().as_u16() {
+        202 => r.body_mut().read_json::<Value>().ok().and_then(|v| v["steerId"].as_str().map(str::to_string)).map_or(Steered::Refused, Steered::Joined),
+        // the stream is dropped here, the turn runs on in Topics: the queue reads its answer back by key
+        200 => Steered::OwnTurn,
+        _ => Steered::Refused,
     }
-    let v = r.body_mut().read_json::<Value>().ok()?;
-    v["steerId"].as_str().map(str::to_string)
 }
 
 /// Chi ha scritto, per Topics: `sender` della POST /api/chat e dei record d'uso. Niente per cron e sistema (mittente vuoto).
@@ -3087,7 +3105,7 @@ pub(crate) mod tests {
         let meta = crate::turn::Meta { owner: true, sender_id: "7".into(), ..Default::default() };
         let t = Turn { id: 5, key: "whatsapp:7", channel: "whatsapp", chat: "7", thread: None, chat_type: "dm", text: "usa la porta 2222", meta: &meta };
 
-        assert_eq!(steer_into(&cfg, &c, &t).as_deref(), Some("steer-1"));
+        assert_eq!(steer_into(&cfg, &c, &t), Steered::Joined("steer-1".into()));
         let req = rx.recv_timeout(Duration::from_secs(5)).unwrap();
         let key = chat_key(5, "usa la porta 2222");
         assert!(req.to_ascii_lowercase().contains(&format!("x-idempotency-key: {key}")), "{req}");
@@ -3099,8 +3117,8 @@ pub(crate) mod tests {
 
         assert_eq!(steer_state_of(&cfg, &c, "steer-1").as_deref(), Some("taken"));
         assert_eq!(steer_state_of(&cfg, &c, "steer-x"), None);
-        // nessun turno nativo in volo: Topics risponde come prima, il messaggio resta in coda
-        assert_eq!(steer_into(&cfg, &c, &t), None);
+        // a turn in flight that takes no messages (409 stream_in_flight): the message stays queued
+        assert_eq!(steer_into(&cfg, &c, &t), Steered::Refused);
     }
 }
 
