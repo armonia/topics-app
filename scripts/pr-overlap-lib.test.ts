@@ -146,6 +146,26 @@ describe("test files", () => {
   });
 });
 
+describe("big shared config files are registries", () => {
+  // Real cases: playwright.config.ts 2948@227 vs 2997@451/561; i18n 3024@3039 vs 3026@243.
+  const body = Array.from({ length: 600 }, (_, i) => `  key${i}: "value ${i}",`);
+  const ins = (at: number) => `@@ -${at},2 +${at},3 @@\n ${body[at - 1]}\n+  added${at}: "x",\n ${body[at]}`;
+  const rew = (at: number) => `@@ -${at},1 +${at},1 @@\n-${body[at - 1]}\n+  key${at - 1}: "changed",`;
+  const e = (n: number, f: string, patch: string) => pr(n, [f], { edits: { [f]: registryEdit(patch, null, null) } });
+  for (const f of ["playwright.config.ts", "client/src/lib/i18n-it.ts", "client/src/lib/i18n-en.ts"]) {
+    test(`${f}: far hunks are silent, the same rewritten row is STRONG`, () => {
+      expect(registryOf(f, cfg)).not.toBeNull();
+      expect(ov(e(2948, f, ins(227)), e(2997, f, `${ins(451)}\n${rew(561)}`)).get(2948)).toEqual([]);
+      expect(ov(e(2997, f, rew(561)), e(3024, f, rew(561))).get(2997)![0].areas).toEqual([f]);
+    });
+  }
+  test("the comment tags strong and weak lines, strong first", () => {
+    const o = ov(pr(1, ["client/src/components/A/x.tsx", "z.ts"]), pr(2, ["client/src/components/A/y.tsx"]), pr(3, ["z.ts"]));
+    const body = renderComment(o.get(1)!, cfg).split("\n").filter((l) => l.startsWith("- "));
+    expect(body).toEqual([expect.stringContaining(`**${cfg.texts.strongTag}** #3`), expect.stringContaining(`**${cfg.texts.weakTag}** #2`)]);
+  });
+});
+
 type Node = { number: number; isDraft?: boolean; files: { path: string; changeType?: string }[]; labels?: string[] };
 /**
  * Fake GitHub: GraphQL pages of 25, blob reads from `blobs` (by `oid:path`), REST
