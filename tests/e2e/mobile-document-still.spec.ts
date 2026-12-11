@@ -9,6 +9,8 @@
  *
  * MOBILE-DOC-01  with the notch, the document is exactly as tall as the screen
  * MOBILE-DOC-02  focusing the field of a sheet leaves window.scrollY at 0
+ *
+ * @covers LAYOUT-02
  */
 import { test, expect, type Page } from "@playwright/test";
 import { E2E_BASE } from "./helpers/test-server";
