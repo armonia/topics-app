@@ -531,6 +531,9 @@
   --bg-panel: #1e1e1e;
   --bg-input: hsl(220 4.9% 98.1%);
   --bg-inset: hsl(220 4.9% 97.4%);
+  /* The veil under a phone sheet or modal, and the text that sits on --primary: same in both themes. */
+  --scrim: rgb(0 0 0 / 0.4);
+  --on-primary: #fff;
   /* La bolla dei TUOI messaggi.
    * Grigio di sistema, non il blu del marchio: in questa app il blu è
    * l'accento delle AZIONI e del caricamento, e un messaggio non è un'azione.

@@ -239,7 +239,7 @@ export function Menu({
         // parent's rows peeking over the child's top: it read as one broken
         // sheet. Drawn first in this portal, so it still sits under its own
         // panel and over everything opened before it.
-        <div ref={scrimRef} className="fixed inset-0 bg-black/40 modal-backdrop-enter" style={{ zIndex: Z_POPOVER }} onClick={onClose} />
+        <div ref={scrimRef} className="fixed inset-0 bg-scrim modal-backdrop-enter" style={{ zIndex: Z_POPOVER }} onClick={onClose} />
       )}
       {isMobile && sheet === 'door' ? (
         <DoorSheet
