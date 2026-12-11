@@ -16,15 +16,39 @@
 # one does not): every caller writes a skip-ci marker in its commit message, so
 # a bot commit starts no CI. The release gate refuses a bump tip anyway.
 #
-# Exit code: git's own, so callers keep their "main moved" handling.
+# Exit codes: 0 pushed. 2 a real non-fast-forward (main moved under us): the
+# caller gives up quietly and the next tick retries. 1 anything else (GH013 from
+# the ruleset, revoked key, missing secret, auth): that never heals by retrying,
+# so it is an `::error::` and a red job, not a silent "main moved".
 set -uo pipefail
 
+out="$(mktemp "${RUNNER_TEMP:-/tmp}/main-push-out.XXXXXX")"
+dir=""
+trap 'rm -rf "$out" ${dir:+"$dir"}' EXIT
+
+# Runs the push, echoes git's output, and maps the failure to the codes above.
+push() {
+  "$@" > "$out" 2>&1
+  local rc=$?
+  cat "$out"
+  [ "$rc" -eq 0 ] && return 0
+  if grep -qE 'GH013|[Pp]ermission denied|[Aa]uthentication failed|denied to|Could not read from remote|protected branch' "$out"; then
+    echo "::error::push to main refused by the ruleset or auth (MAIN_PUSH_DEPLOY_KEY secret missing, key revoked, or DeployKey not a bypass actor): nothing shipped, fix the key or the ruleset."
+    return 1
+  fi
+  if grep -qE 'non-fast-forward|\(fetch first\)' "$out"; then
+    return 2
+  fi
+  echo "::error::push to main failed for an unknown reason (output above): nothing shipped."
+  return 1
+}
+
 if [ -z "${MAIN_PUSH_DEPLOY_KEY:-}" ]; then
-  exec git push origin "HEAD:main"
+  push git push origin "HEAD:main"
+  exit $?
 fi
 
 dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/main-push.XXXXXX")"
-trap 'rm -rf "$dir"' EXIT
 umask 077
 printf '%s\n' "$MAIN_PUSH_DEPLOY_KEY" > "$dir/key"
 chmod 600 "$dir/key"
@@ -33,5 +57,6 @@ chmod 600 "$dir/key"
 host="github.com"
 echo "$host ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "$dir/known_hosts"
 
-GIT_SSH_COMMAND="ssh -F /dev/null -i $dir/key -o IdentitiesOnly=yes -o IdentityAgent=none -o UserKnownHostsFile=$dir/known_hosts -o StrictHostKeyChecking=yes" \
-  git push "git@$host:${GITHUB_REPOSITORY}.git" "HEAD:main"
+export GIT_SSH_COMMAND="ssh -F /dev/null -i $dir/key -o IdentitiesOnly=yes -o IdentityAgent=none -o UserKnownHostsFile=$dir/known_hosts -o StrictHostKeyChecking=yes"
+push git push "git@$host:${GITHUB_REPOSITORY}.git" "HEAD:main"
+exit $?

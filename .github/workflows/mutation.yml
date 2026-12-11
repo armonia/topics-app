@@ -74,7 +74,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git add spec-flow.mutation-baseline.json
           git commit -m "mutation: baseline follows the scores that rose tonight [skip ci]"
-          bash scripts/bot-push-main.sh || echo "::warning::main moved, the baseline rises on the next run"
+          rc=0; bash scripts/bot-push-main.sh || rc=$?
+          if [ "$rc" -eq 2 ]; then echo "::warning::main moved, the baseline rises on the next run"; elif [ "$rc" -ne 0 ]; then exit "$rc"; fi
 
       - name: Report
         if: always()

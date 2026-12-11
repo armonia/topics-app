@@ -183,7 +183,12 @@ jobs:
           # not to look at reds. It exits ZERO without writing `sha`, and the
           # `release` job is guarded on that output: the brake stays, the colour
           # tells the truth. The next tick (10 minutes at most) tries again.
-          if ! bash scripts/bot-push-main.sh; then
+          # Only exit 2 (a real non-fast-forward) is "main moved". A refused push
+          # (GH013, revoked key, missing secret) exits 1 with an ::error:: and
+          # stays red: green-with-no-release at every tick would hide it.
+          rc=0; bash scripts/bot-push-main.sh || rc=$?
+          [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ] || exit "$rc"
+          if [ "$rc" -eq 2 ]; then
             echo "::warning::main moved past ${APPROVED_SHA} during the bump: nothing shipped, the next tick will pick up the new tip once the CI has judged it."
             exit 0
           fi
