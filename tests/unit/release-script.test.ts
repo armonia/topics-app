@@ -233,6 +233,26 @@ describe("release-boot-check.sh: the health check on the real restart", () => {
     expect(s.target("current")).toBe(b);
     expect(readFileSync(join(s.releases, ".healthy"), "utf-8").trim()).toBe(b);
   });
+
+  it("a release that answers hands its bundle to the checkout's public/, the folder the desktop shell serves", async () => {
+    const s = sandbox();
+    const b = s.second();
+    s.fakeReady(b);
+    s.link("current", b);
+    const rel = join(s.releases, b, "public");
+    mkdirSync(join(rel, "assets"), { recursive: true });
+    writeFileSync(join(rel, "index.html"), "NEW");
+    writeFileSync(join(rel, "assets", "new.js"), "n");
+    mkdirSync(join(s.repo, "public", "assets"), { recursive: true });
+    writeFileSync(join(s.repo, "public", "index.html"), "OLD");
+    writeFileSync(join(s.repo, "public", "assets", "old.js"), "o");
+    s.env.TOPICS_RELEASE_URL = await fakeServer(s.root, { pid: 5, commit: b });
+    expect(check(s, b).status).toBe(0);
+    expect(readFileSync(join(s.repo, "public", "index.html"), "utf-8")).toBe("NEW");
+    expect(existsSync(join(s.repo, "public", "assets", "new.js"))).toBe(true);
+    // An open window may still load the chunks of the bundle it booted.
+    expect(existsSync(join(s.repo, "public", "assets", "old.js"))).toBe(true);
+  });
 });
 
 describe("release.sh prune after a deploy", () => {
@@ -297,6 +317,7 @@ describe("start-prod.sh in release mode", () => {
     expect(src).toContain('"$CODE_DIR/scripts/server-watch-supervisor.sh"');
     expect(src).toContain('TOPICS_SERVER_WATCH_SCRIPT="$CODE_DIR/scripts/server-watch.sh"');
     expect(src).toContain('"$CODE_DIR/scripts/release-boot-check.sh"');
+    expect(src).toContain('TOPICS_STATE_ROOT="$APP_DIR" /bin/bash "$CODE_DIR/scripts/release-boot-check.sh"');
     expect(src).not.toMatch(/"\$APP_DIR\/scripts\//);
   });
 });
