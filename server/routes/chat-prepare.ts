@@ -40,6 +40,7 @@ export function prepareTurnMessages(turn: ChatTurnScope): Response | undefined {
         userRowMarks({
           goalNudge: body.goalNudge, hookNudge: body.hookNudge, dispatched, commentIds: dispatchedFor, processExit: body.processExit, subagentResults: body.subagentResults, subagentResultsShown: body.subagentResultsShown, cardOutcome: body.cardOutcome, scheduledJob: body.scheduledJob,
           repeats: repeatedRowMarks(ctx.db, sessionKey, lastUserMsg.content),
+          resumed: resumeAttempt > 0,
         }),
         idempotencyKey ?? undefined,
       );
