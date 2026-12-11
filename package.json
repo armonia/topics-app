@@ -59,6 +59,7 @@
     "check:quality-bar": "bun run scripts/quality-bar.ts",
     "check:instance-strings": "bun test tests/unit/no-instance-strings.test.ts",
     "ci:latency": "bun run scripts/ci-latency.ts",
+    "check:req-ids": "bun run scripts/check-req-ids.ts",
     "check:emdash": "bun run scripts/check-emdash.ts",
     "check:backup-residue": "bun run scripts/check-backup-residue.ts",
     "check:repo-pulito": "bun run scripts/check-repo-pulito.ts",
