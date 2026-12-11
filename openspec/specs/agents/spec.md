@@ -1033,8 +1033,12 @@ A turn opened by a machine wake (the results of sub-agents, a command's end, a c
 outcome) has nobody in front of it. A question it put on screen would sit in a chat
 nobody watches, the turn would stay open for hours and every `send_chat_message` from
 another agent would answer 409 `stream_in_flight` until someone aborted it by hand. So
-such a turn SHALL be marked `unattended` when it opens (never a resume, and a person's
-message arriving later opens another turn that is not), no panel SHALL be painted for
+such a turn SHALL be marked `unattended` when it opens, and so SHALL its resume or
+re-adoption after a restart (read from the wake's fields when the resend keeps them,
+otherwise from the marks on the user row the turn answers). A session that belongs to a
+board card SHALL NOT be marked: its question goes to the card's thread, where a person
+answers. A person's message steered into the turn SHALL clear the mark (an agent's does
+not). No panel SHALL be painted for
 its `ask_user_question` (the three runtimes share that one handler), and the `ask-user`
 leg SHALL answer `{cancelled: true}` with a reason telling the model to put the question
 and its options in its reply and end the turn: the answer then comes as a new message.
@@ -1044,6 +1048,21 @@ A turn a person opened keeps the tool, and its question waits as before.
 - **GIVEN** an idle chat and a wake carrying a sub-agent result
 - **WHEN** the woken turn calls `ask_user_question`
 - **THEN** the leg answers `{cancelled: true}`, no panel is broadcast, the turn ends and the next agent message to the chat is accepted, not refused with 409
+
+#### Scenario: A card's session is woken
+- **GIVEN** a chat that is the session of a board card
+- **WHEN** a wake opens a turn there and it calls `ask_user_question`
+- **THEN** the question stays pending as on any card turn
+
+#### Scenario: A woken turn is resumed after a restart
+- **GIVEN** the user row of a wake (a `process-exit` or `subagent-result` mark) whose turn was cut
+- **WHEN** the boot resume resends it and the turn calls `ask_user_question`
+- **THEN** the leg answers `{cancelled: true}`
+
+#### Scenario: A person steers into a woken turn
+- **GIVEN** a turn a wake opened, still running
+- **WHEN** a person's message is steered in and taken, and the turn then asks
+- **THEN** the question stays pending and its panel is painted
 
 #### Scenario: A person's turn asks
 - **GIVEN** a turn opened by a person's message

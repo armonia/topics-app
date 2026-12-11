@@ -23,6 +23,7 @@ import { createChatRouter } from "./chat";
 import { createTopicsRouter } from "./topics";
 import { createPermissionRouter } from "./permission";
 import { cancelAsk } from "../lib/ask-user-bridge";
+import { openSteerTarget, resetTurnSteer, type SteerTarget } from "../lib/turn-steer";
 import { subagentResultCard } from "../services/subagent-wake";
 import { registerProvider, removeProvider } from "../providers";
 import type { AIProvider, StreamHandler } from "../providers/types";
@@ -41,8 +42,12 @@ const ASK_TOOL = "mcp__topics__ask_user_question";
 const QUESTION = "Which branch?";
 const SCHEMA = { kind: "questions" as const, questions: [{ question: QUESTION, header: "Branch", options: [{ label: "site" }, { label: "app" }] }] };
 
-/** What the provider's turn does: the first send follows `first`, every later one ends at once. */
-type Script = "ask-then-end" | "ask-then-hang" | "throw";
+/**
+ * What the provider's turn does: the first send follows the script, every later
+ * one ends at once. `wait` opens the session to steering and asks only when the
+ * test says so (`askNow`), as a native turn does at a later round.
+ */
+type Script = "ask-then-end" | "ask-then-hang" | "throw" | "wait";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (ready: () => boolean, budgetMs = slackMs(5_000)): Promise<void> => {
@@ -57,7 +62,7 @@ async function harness(sessionKey: string, script: Script) {
   (ctx as { broadcastToTopicSubscribers: (id: string, m: unknown) => void })
     .broadcastToTopicSubscribers = (_id, m) => { sent.push(m as never); };
   ctx.saveSingleTopic({
-    id: `t-${sessionKey}`, name: "wake", slug: "wake", parentId: null, links: [],
+    id: sessionKey.slice("topic:".length), name: "wake", slug: "wake", parentId: null, links: [],
     sessionKey, color: "#5865f2", icon: "MessageSquare",
     createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
     archived: false, provider: "openai",
@@ -92,6 +97,7 @@ async function harness(sessionKey: string, script: Script) {
   };
 
   let sends = 0;
+  let steerTarget: SteerTarget | null = null;
   const handlers: StreamHandler[] = [];
   const provider = {
     name: "fake-stream",
@@ -105,6 +111,7 @@ async function harness(sessionKey: string, script: Script) {
       handlers.push(handler);
       if (nth > 0) { queueMicrotask(() => handler.onDone({ content: [{ type: "text", text: "ok" }] } as never)); return Promise.resolve({ runId: `run-${nth}` }); }
       if (script === "throw") return Promise.reject(new Error("provider exploded"));
+      if (script === "wait") { steerTarget = openSteerTarget(sessionKey); return Promise.resolve({ runId: `run-${nth}` }); }
       void askLikeAProvider(handler, script === "ask-then-end");
       return Promise.resolve({ runId: `run-${nth}` });
     },
@@ -151,7 +158,30 @@ async function harness(sessionKey: string, script: Script) {
   const settled = () => until(() => !ctx.isStreaming(sessionKey));
   const panels = () => sent.filter((m) => m.type === "stream:tool_user_input_required");
 
-  return { ctx, sent, legs, handlers, wake, person, agentMessage, abort, settled, panels, sends: () => sends };
+  /** A person's message written while the turn runs, asking to join it (jarvis-channels' second message). */
+  const personSteer = () => chat({ steer: true, messages: [{ role: "user", content: "Attilio here: ask me which branch" }] });
+  const agentSteer = () => chat({ steer: true, fromAgent: true, messages: [{ role: "user", content: "another agent steering" }] });
+  /** The running turn reaches its next round: it takes what was steered in, then asks. */
+  const nextRoundAsks = async () => {
+    steerTarget?.take();
+    await askLikeAProvider(handlers[0]!, false);
+  };
+  /** The session is a board card's: a task names its topic. */
+  const ownedByCard = () => {
+    ctx.db.run("INSERT OR IGNORE INTO projects (id, name, path) VALUES ('p1', 'p', ?)", [testTmpDir("chat-unattended-ask-project")]);
+    ctx.db.run(
+    "INSERT INTO tasks (id, project_id, text, status, created_at, updated_at, assigned_topic_id) VALUES (?, 'p1', 'card', 'in_progress', ?, ?, ?)",
+    [`task-${sessionKey}`, new Date().toISOString(), new Date().toISOString(), sessionKey.slice("topic:".length)],
+    );
+  };
+  const finish = async () => {
+    cancelAsk(sessionKey);
+    steerTarget?.close();
+    await abort();
+    await settled();
+  };
+
+  return { ctx, sent, legs, handlers, wake, person, chat, agentMessage, personSteer, agentSteer, nextRoundAsks, ownedByCard, abort, settled, finish, panels, sends: () => sends };
 }
 
 describe("a turn an automatic wake opened refuses to put a question on screen", () => {
@@ -224,6 +254,96 @@ describe("a turn an automatic wake opened refuses to put a question on screen", 
       cancelAsk(sk);
       await h.abort();
       await h.settled();
+    }
+  });
+
+  test("a card's session is woken: its question stays pending, as on any card turn", async () => {
+    const sk = "topic:unattended-ask-card";
+    const h = await harness(sk, "ask-then-hang");
+    try {
+      h.ownedByCard();
+      expect((await h.wake()).status).toBe(200);
+      await until(() => h.legs.length > 0);
+      expect(h.legs[0]).toMatchObject({ pending: true });
+      expect(h.legs[0].cancelled).toBeUndefined();
+      expect(h.panels().length).toBe(1);
+    } finally {
+      await h.finish();
+    }
+  });
+
+  test("a deferred wake resent with its fields and a resume count: still unattended", async () => {
+    const sk = "topic:unattended-ask-deferred";
+    const h = await harness(sk, "ask-then-end");
+    try {
+      // The body `process-exit-wake.ts` sends for a wake owed since an outage.
+      expect((await h.chat({
+        messages: [{ role: "user", content: "The command finished." }],
+        processExit: { processId: "p1", exitCode: 0, label: "build" },
+        ripresa: 1,
+      })).status).toBe(200);
+      await until(() => h.legs.length > 0);
+      expect(h.legs[0]).toMatchObject({ cancelled: true });
+      expect(h.panels()).toEqual([]);
+      await h.settled();
+    } finally {
+      cancelAsk(sk);
+    }
+  });
+
+  test("a boot resume of a woken turn keeps it unattended: read from the marks on its row", async () => {
+    const sk = "topic:unattended-ask-boot";
+    const h = await harness(sk, "ask-then-end");
+    try {
+      // The wake's row, as the route wrote it before the restart cut its turn.
+      const row = h.ctx.appendLocalMessage(sk, "user", "The command finished.", undefined, [
+        { kind: "process-exit", processId: "p1", exitCode: 0, label: "build" },
+      ] as never);
+      // The body `ripresa-boot.ts` sends: only the words, the attempt and the row.
+      expect((await h.chat({
+        messages: [{ role: "user", content: "The command finished." }],
+        ripresa: 1,
+        resendOf: row.id,
+      })).status).toBe(200);
+      await until(() => h.legs.length > 0);
+      expect(h.legs[0]).toMatchObject({ cancelled: true });
+      expect(h.panels()).toEqual([]);
+      await h.settled();
+    } finally {
+      cancelAsk(sk);
+    }
+  });
+
+  test("a person's message steered into a woken turn puts its next question back on screen", async () => {
+    resetTurnSteer();
+    const sk = "topic:unattended-ask-steer";
+    const h = await harness(sk, "wait");
+    try {
+      expect((await h.wake()).status).toBe(200);
+      await until(() => h.handlers.length > 0);
+      expect(h.ctx.isStreaming(sk)?.unattended).toBe(true);
+      expect((await h.personSteer()).status).toBe(202);
+      await h.nextRoundAsks();
+      expect(h.legs[0]).toMatchObject({ pending: true });
+      expect(h.panels().length).toBe(1);
+    } finally {
+      await h.finish();
+    }
+  });
+
+  test("control: an agent's message steered into a woken turn leaves it unattended", async () => {
+    resetTurnSteer();
+    const sk = "topic:unattended-ask-agent-steer";
+    const h = await harness(sk, "wait");
+    try {
+      expect((await h.wake()).status).toBe(200);
+      await until(() => h.handlers.length > 0);
+      expect((await h.agentSteer()).status).toBe(202);
+      await h.nextRoundAsks();
+      expect(h.legs[0]).toMatchObject({ cancelled: true });
+      expect(h.panels()).toEqual([]);
+    } finally {
+      await h.finish();
     }
   });
 });

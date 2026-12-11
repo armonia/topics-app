@@ -416,6 +416,13 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       }
       chatIdempotency.remember(`${sessionKey} ${key}`, stored.id);
       noteSteerMessage(sessionKey, item.id, stored.id);
+      // A person's words joined a turn a wake opened: someone is there now, so
+      // its questions go back on screen. An agent's do not (SUBAGENT-33).
+      if (item.meta.replay?.fromAgent !== true) {
+        for (let s = ctx.activeStreams.get(sessionKey); s; s = s.shadowed) {
+          if (s.unattended && (!item.meta.into || s.messageId === item.meta.into)) delete s.unattended;
+        }
+      }
       const topicId = ctx.getTopicBySessionKey(sessionKey)?.id;
       if (topicId) {
         broadcastToAll({

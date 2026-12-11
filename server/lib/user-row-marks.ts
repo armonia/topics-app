@@ -190,3 +190,32 @@ function answeredAfter(
     return !errors.some((b) => typeof b.text === "string" && bare(b.text) === words);
   });
 }
+
+/**
+ * Did the user row a resumed or re-adopted turn answers come from an automatic
+ * wake (a command's end, sub-agent results)? A boot resume and a re-adoption
+ * after a restart resend only the words, never the wake's fields, so the row's
+ * own marks are what is left to tell. `messageId` is the row a resume names
+ * (`resendOf`); without it, or when it is gone, the chat's last user row, a
+ * steered one included: a person's words steered in after the wake make the
+ * turn theirs again. A card's outcome is not told apart here: its mark is the
+ * same envelope a real dispatch writes.
+ */
+export function answersWakeRow(
+  db: { query(sql: string): { get(...args: string[]): unknown } },
+  sessionKey: string,
+  messageId?: string,
+): boolean {
+  try {
+    const named = messageId
+      ? db.query("SELECT blocks FROM messages WHERE id = ?1 AND session_key = ?2 AND role = 'user'").get(messageId, sessionKey)
+      : null;
+    const row = (named ?? db.query(
+      "SELECT blocks FROM messages WHERE session_key = ?1 AND role = 'user' ORDER BY sort_order DESC, rowid DESC LIMIT 1",
+    ).get(sessionKey)) as { blocks: unknown } | null;
+    const blocks = JSON.parse(decodeCol(row?.blocks) ?? "null") as Array<{ kind?: unknown }> | null;
+    return Array.isArray(blocks) && blocks.some((b) => b?.kind === "process-exit" || b?.kind === "subagent-result");
+  } catch {
+    return false;
+  }
+}

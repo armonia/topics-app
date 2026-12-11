@@ -19,6 +19,8 @@ import { createSseNudge, startSsePing } from "../lib/sse-ping";
 import { firstTimes, type ToolTimes, toolTimesOfRow } from "../lib/tool-call-times";
 import type { TurnEndInfo } from "../providers/stop-reason";
 import { isAutomaticWake } from "../lib/chat-turn-origin";
+import { answersWakeRow } from "../lib/user-row-marks";
+import { boardTaskForSession } from "../services/agent-census";
 import type { ChatTurnScope } from "./chat-turn-scope";
 
 /** Sets up the per-turn state of a streamed turn: the row, the blocks, the usage counters and the SSE writers. */
@@ -470,10 +472,15 @@ export function setupTurnStream(turn: ChatTurnScope): void {
   };
   turn.ownStream = ownStream;
   // A turn the machine woke (sub-agent result, process exit, card outcome) has
-  // nobody in front of it: its questions are refused, not shown. A resume never
-  // counts, and neither does a person's message that comes in afterwards: that
-  // one opens another turn.
-  if (!resumeAttempt && isAutomaticWake(body)) {
+  // nobody in front of it: its questions are refused, not shown. A resume of
+  // such a turn counts too: a deferred wake keeps its fields, a boot resume and
+  // a re-adoption only the marks on the row they answer. A card's session does
+  // not: its question goes to the card's thread, where a person answers it. A
+  // person's message steered in later clears the mark (`taken`, chat.ts).
+  const resendOf = typeof body.resendOf === "string" ? body.resendOf : undefined;
+  const woken = isAutomaticWake(body)
+    || ((resumeAttempt > 0 || isReattach) && answersWakeRow(db, sessionKey, resendOf));
+  if (woken && !boardAgentTurn && !boardTaskForSession(db, sessionKey)) {
     const own = ownStream();
     if (own) own.unattended = true;
   }
