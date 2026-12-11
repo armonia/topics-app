@@ -53,6 +53,7 @@ import { useDetachedTopicMap } from '@/state/windowPresence';
 import { POPOVER_ITEM } from '@/lib/popoverStyles';
 import { loadSettings, saveSettings } from '@/lib/settings';
 import { ContextMenuPortal } from '@/components/Shared/ContextMenuPortal';
+import { RowMenuItem } from './RowMenuItem';
 import { tauriInvoke } from '@/lib/shell/tauri';
 import { isTauri } from '@/lib/shell';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
@@ -2130,7 +2131,7 @@ export function TopicTree({
             open={boardOpen}
             onOpen={onOpenBoard}
             onClose={onCloseTab ? () => onCloseTab(BOARD_ID) : undefined}
-            menuExtra={onTogglePin ? [{ item: { id: 'pin', label: tr('tab.menu.pin'), icon: Pin }, run: () => onTogglePin(BOARD_ID) }] : []}
+            menuExtra={onTogglePin ? [{ id: 'pin', label: tr('tab.menu.pin'), icon: Pin, run: () => onTogglePin(BOARD_ID) }] : []}
             rowProps={{
               draggable: !isTouch,
               onDragStart: (e: React.DragEvent<HTMLDivElement>) => {
@@ -2649,16 +2650,6 @@ export function TopicTree({
 }
 
 // ── Terminal sidebar item ──────────────────────────────────────────────────────
-
-/** One entry of a row's right-click menu: glyph + label on POPOVER_ITEM. */
-function RowMenuItem({ icon: Icon, label, onClick }: { icon: LucideIcon; label: string; onClick: () => void }) {
-  return (
-    <button type="button" role="menuitem" onClick={onClick} className={POPOVER_ITEM}>
-      <Icon size={14} className="text-app-text-tertiary" />
-      {label}
-    </button>
-  );
-}
 
 interface TerminalSidebarItemProps {
   session: TerminalSessionInfo;

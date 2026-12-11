@@ -10,25 +10,26 @@
  * menu that opens or closes it (plus whatever the row adds, e.g. pinning).
  *
  * The row is the clickable surface itself (role treeitem, Enter and Space
- * open), so the circle can live inside it. The menu goes to the body in a
- * portal (the column moves its rows with transforms, which would carry a
- * `fixed` menu with them), and a portal bubbles to its React parent: a click
+ * open), so the circle can live inside it. The menu is the column's shared
+ * cursor menu (ContextMenuPortal and RowMenuItem, like every other row), and
+ * a portal bubbles to its React parent: a click
  * or a right click that comes from the menu neither opens the tab nor opens
  * the menu again. Holding a finger on the row opens the same menu.
  */
 import { useState, type HTMLAttributes, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
-import { X, ArrowUpRight } from 'lucide-react';
+import { X, ArrowUpRight, type LucideIcon } from 'lucide-react';
 import { useT } from '@/hooks/useT';
 import { useMobile } from '@/hooks/useMobile';
 import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
-import { Menu } from '@/ui/primitives/Menu';
-import type { MenuItemModel } from '@/ui/primitives/menu-model';
+import { ContextMenuPortal } from '@/components/Shared/ContextMenuPortal';
 import { sidebarRowCard, ROW_CARD, ROW_ACTIONS, ROW_ACTION_BOX, ROW_PX, ROW_H, ROW_INSET } from '@/lib/selectionStyles';
 import { TabStateRail } from './TabStateRing';
+import { RowMenuItem } from './RowMenuItem';
 
 export interface DoorRowMenuExtra {
-  item: MenuItemModel;
+  id: string;
+  label: string;
+  icon: LucideIcon;
   run: () => void;
 }
 
@@ -54,17 +55,7 @@ export function DoorRow({ paneId, name, testId, title, focused, open, onOpen, on
   const { isTouch } = useMobile();
   const press = useLongPress(openContextMenuAt, { enabled: isTouch });
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const items: MenuItemModel[] = [
-    open && onClose
-      ? { id: 'close', label: tr('common.close'), icon: X }
-      : { id: 'open', label: tr('sidebar.openTab'), icon: ArrowUpRight },
-    ...menuExtra.map((e) => e.item),
-  ];
-  const select = (id: string) => {
-    if (id === 'close') onClose?.();
-    else if (id === 'open') onOpen();
-    else menuExtra.find((e) => e.item.id === id)?.run();
-  };
+  const closeMenu = () => setMenu(null);
   return (
     <div
       role="treeitem"
@@ -99,9 +90,15 @@ export function DoorRow({ paneId, name, testId, title, focused, open, onOpen, on
       {open && onClose && (
         <TabStateRail className={`${ROW_ACTIONS} ${ROW_ACTION_BOX}`} paneId={paneId} name={name} onCloseTab={onClose} />
       )}
-      {menu && createPortal(
-        <Menu items={items} x={menu.x} y={menu.y} ariaLabel={name} onSelect={select} onClose={() => setMenu(null)} />,
-        document.body,
+      {menu && (
+        <ContextMenuPortal open x={menu.x} y={menu.y} onClose={closeMenu} minWidth={200} ariaLabel={name}>
+          {open && onClose
+            ? <RowMenuItem icon={X} label={tr('common.close')} onClick={() => { onClose(); closeMenu(); }} />
+            : <RowMenuItem icon={ArrowUpRight} label={tr('sidebar.openTab')} onClick={() => { onOpen(); closeMenu(); }} />}
+          {menuExtra.map((e) => (
+            <RowMenuItem key={e.id} icon={e.icon} label={e.label} onClick={() => { e.run(); closeMenu(); }} />
+          ))}
+        </ContextMenuPortal>
       )}
     </div>
   );
