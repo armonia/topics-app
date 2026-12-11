@@ -4,7 +4,7 @@
 import { configureApiCredentialRoot, readApiProviderKey } from "../services/api-provider-credentials";
 import type { ServerWebSocket } from "bun";
 import type { WSData } from "../types";
-import { purgeOrphanTopicRefs } from "../services/ui-state-orphan-cleanup";
+import { purgeArchivedBrowserPanes, purgeOrphanTopicRefs } from "../services/ui-state-orphan-cleanup";
 import { repairCanonicalPaneState } from "../services/ui-state-canonical-repair";
 import { sweepArchivedTaskBrowserState } from "../services/task-tab-teardown";
 import { runStayLocalSweep } from "../services/stay-local-sweep";
@@ -189,6 +189,14 @@ export async function bootBrowser(scope: AfterCore) {
     // Non-fatal: log loudly but don't abort boot — the runtime guard in
     // PURGE_ORPHAN_PANE will still catch any orphan that slips through.
     console.error("[Startup] ui_state orphan cleanup failed:", err);
+  }
+  // An archived chat's browser tab left in a project's saved panes reopens
+  // when that project window mounts. Idempotent, no-op when clean.
+  try {
+    const report = purgeArchivedBrowserPanes(db);
+    if (report.rowsAffected > 0) console.log("[Startup] archived chats' browser tabs dropped:", report.perKey);
+  } catch (err) {
+    console.error("[Startup] archived browser tab cleanup failed:", err);
   }
 
 
