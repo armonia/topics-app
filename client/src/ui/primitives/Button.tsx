@@ -10,7 +10,7 @@ type Variant = 'primary' | 'confirm' | 'secondary' | 'ghost' | 'danger' | 'outli
  * one measures 3.58:1 with white text at 12px, under AA. Same family, legible.
  */
 const VARIANT: Record<Variant, string> = {
-  primary: 'bg-primary text-white hover:bg-primary-hover',
+  primary: 'bg-primary text-on-primary hover:bg-primary-hover',
   confirm: 'bg-emerald-700 text-white hover:bg-emerald-800',
   secondary: 'bg-black/[0.05] text-app-text hover:bg-black/[0.08] dark:bg-white/[0.08] dark:hover:bg-white/[0.12]',
   ghost: 'text-app-text-secondary hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08]',
