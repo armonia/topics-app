@@ -211,6 +211,27 @@ restart_on() { # restart_on <sha>
   return 1
 }
 
+# The desktop shell serves the window from the checkout's public/, not from the release
+# (release-mirror-public.sh says why): it gets the release's bundle once the server runs it.
+# Here as well as in the boot check because the boot check runs from the SUPERVISOR's
+# release, which only changes when the supervisor restarts: a switch must not wait for that.
+# Waits for the server on <sha> up to RELEASE_MIRROR_WAIT_S (45 min, longer than the 25 of a
+# restart-when-idle), and gives up when `current` moves on: that release mirrors its own.
+mirror_when_live() { # mirror_when_live <sha>
+  local sha=$1 t0=$SECONDS
+  while [ $((SECONDS - t0)) -lt "${RELEASE_MIRROR_WAIT_S:-2700}" ]; do
+    [ "$(link_target current)" = "$sha" ] || return 0
+    if [ "$(hz commit)" = "$sha" ]; then
+      /bin/bash "$(dirname "$0")/release-mirror-public.sh" "$RELEASES/$sha/public" "$STATE/public" \
+        && say "public/ del checkout dal bundle di ${sha:0:10}" \
+        || say "ATTENZIONE: public/ del checkout non aggiornato da ${sha:0:10}: le finestre restano sul bundle di prima"
+      return 0
+    fi
+    sleep 5
+  done
+  say "ATTENZIONE: dopo ${RELEASE_MIRROR_WAIT_S:-2700}s il server non gira ${sha:0:10}: public/ del checkout non aggiornato"
+}
+
 cmd_switch() {
   local sha cur
   sha=$(resolve_sha "${1:?usage: release.sh switch <sha>}") || die 2 "rev sconosciuta: $1"
@@ -224,6 +245,7 @@ cmd_switch() {
   [ "${RELEASE_NO_RESTART:-0}" = 1 ] && return 0
   if restart_on "$sha"; then
     echo "$sha" >"$RELEASES/.healthy.tmp" && mv -f "$RELEASES/.healthy.tmp" "$RELEASES/.healthy"
+    mirror_when_live "$sha"
     echo "live $sha"; return 0
   fi
   # No server on <sha> yet. A new process on another commit means the boot check already put
@@ -236,6 +258,8 @@ cmd_switch() {
     die 9 "il server $np e' ripartito su ${nc:0:10}, non su ${sha:0:10}: il controllo al riavvio l'ha rimesso sulla release di prima (guarda $LOG)"
   fi
   say "IN ATTESA DI RIAVVIO: current su ${sha:0:10}, il server ${np:-?} gira ancora ${nc:0:10} e riparte su ${sha:0:10} appena gli agenti sono fermi (controllo di salute al riavvio)"
+  # Detached: the deploy that called the switch does not wait for the agents, the copy does.
+  ( mirror_when_live "$sha" </dev/null >/dev/null 2>&1 & )
   echo "pending $sha"
 }
 
