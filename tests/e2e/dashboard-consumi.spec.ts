@@ -241,7 +241,11 @@ test.describe("consumi in the dashboard", () => {
     await acme.click();
     const detail = pane.getByTestId("hub-usage-project-detail");
     await expect(detail).toContainText(/9\.?231 rich\. · 257M token · ultima/);
-    await expect(detail).toContainText(/Tuo 0,1% · 75 rich\. · Topics 15,7% · 7\.?534 rich\./);
+    // The real split: hand-driven (jcode) on one line, everything automatic (subagents + Jarvis) on the other, no Jarvis entry.
+    await expect(detail.getByTestId("hub-usage-detail-personal")).toContainText(/Tuo \(sessioni a mano\) 0,1% · 75 rich\./);
+    await expect(detail.getByTestId("hub-usage-detail-topics")).toContainText(/Topics \(automatico, Jarvis incluso\) 15,7% · 7\.?534 rich\./);
+    await expect(detail).not.toContainText(/jarvis 0/i);
+    await expect(detail).not.toContainText("jcode");
     await pane.getByTestId("hub-usage-project-rest").click();
     await expect(pane.getByTestId("hub-usage-project-row")).toHaveCount(6);
 
