@@ -410,7 +410,7 @@ jobs:
         env:
           TOPICS_UNIT_SHARD_INDEX: ${{ matrix.shard }}
           TOPICS_UNIT_SHARD_TOTAL: 4
-          TOPICS_UNIT_JUNIT_OUT: ${{ github.event_name == 'push' && format('test-results/bun-junit-{0}.xml', matrix.shard) || '' }}
+          TOPICS_UNIT_JUNIT_OUT: ${{ github.event_name != 'pull_request' && format('test-results/bun-junit-{0}.xml', matrix.shard) || '' }}
 
       # Each shard's share; `unit` merges the four into the one report the
       # living-doc reads.
