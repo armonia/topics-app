@@ -52,6 +52,12 @@ export function AutomationsRow({ open }: { open: boolean }) {
         )}
       </span>
       <span className={NAV_TILE_LABEL} data-row-name="automations">{tr('automations.open')}</span>
+      {/* Hub down, said in words as on main: under the name, inside the tile. */}
+      {down && (
+        <span data-testid="sidebar-automations-down" className="max-w-full truncate text-mini text-app-text-muted">
+          {tr('automations.hubDown')}
+        </span>
+      )}
     </button>
   );
 }
