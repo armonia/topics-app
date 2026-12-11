@@ -24,3 +24,13 @@ export function stopTopicProcessesAndPreview(topicId: string): void {
   stopTopicCommandProcesses(topicId);
   void late.previewManager?.teardown(chatSourceId(topicId));
 }
+
+/**
+ * The finished-chat sweep's stop (card 5bf179ea): only the chat's preview, the
+ * one dev server Topics started and holds in its own registry. Never a command
+ * group, a cwd or a process tree: a detached job the session left running (a
+ * release under nohup) must outlive an automatic archive.
+ */
+export function stopTopicPreview(topicId: string, teardown = (id: string) => late.previewManager?.teardown(id)): void {
+  void teardown(chatSourceId(topicId));
+}
