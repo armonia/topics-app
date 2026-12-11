@@ -271,7 +271,7 @@ MISURA: `bun test server/lib/offload-orphans.test.ts` green.
 
 ### Requirement: MACHINE-33 - A card leaving the Mac takes a free node before the cloud
 
-`pickOverflowMachine` SHALL choose the first online node with free room and no open breaker before the cloud. The cloud SHALL be chosen only when no node can take the card (full, offline, blocked, or excluded by the caller's narrowing, e.g. a card that needs the Mac bridge) and the cloud can run it (credit, GitHub origin, Claude model). Who may go where SHALL NOT change.
+`pickOverflowMachine` SHALL choose an online node with free room and no open breaker before the cloud. The cloud SHALL be chosen only when no node can take the card (full, offline, blocked, or excluded by the caller's narrowing, e.g. a card that needs the Mac bridge) and the cloud can run it (credit, GitHub origin, Claude model). Who may go where SHALL NOT change.
 
 MISURA: `bun test server/services/dispatch-overflow.node-first.test.ts` green.
 
@@ -286,3 +286,12 @@ MISURA: `bun test server/services/dispatch-overflow.node-first.test.ts` green.
 #### Scenario: a cloud-only card
 - **GIVEN** a card asking for a visual proof and a free node
 - **THEN** the card SHALL go to the cloud
+
+#### Scenario: Linux node before the Windows PC
+- **GIVEN** the Linux node and the Windows PC both online with room, in either store order
+- **THEN** the card SHALL go to the Linux node (order: Linux first, then most free seats, then id; never the heartbeat order)
+- **AND** the PC SHALL take it only when the Linux node is full, offline or blocked
+
+#### Scenario: tool:ssh only on a machine that declares it
+- **GIVEN** a card requiring `tool:ssh` and a PC with `ssh` on its PATH but no `TOPICS_DECLARED_TOOLS=ssh`
+- **THEN** the PC SHALL NOT be a candidate: `ssh` is reported only when the machine declares it
