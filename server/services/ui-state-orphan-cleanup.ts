@@ -225,3 +225,56 @@ export function purgeOrphanTopicRefs(db: Database): CleanupReport {
     perKey: plans.map((p) => ({ key: p.key, removed: p.removed })),
   };
 }
+
+/**
+ * Boot-time backstop for the in-app browser tab of an ARCHIVED chat.
+ *
+ * Archiving purges `browser:<topicId>` from every record (`removeTopicFromUiStateValue`),
+ * but rows written before that purge learned the shape still hold it in a
+ * project's `nonChatPanes`, and the project window restores it whenever it
+ * mounts. This drops those panes once; a clean database writes nothing.
+ */
+export function purgeArchivedBrowserPanes(db: Database): CleanupReport {
+  const rows = db.query(`SELECT key, value FROM ui_state WHERE key LIKE 'topics-project-panes-%'`).all() as {
+    key: string;
+    value: string;
+  }[];
+  const isArchived = db.query(`SELECT 1 AS x FROM topics WHERE id = ? AND archived = 1`);
+  const plans: Array<{ key: string; nextValue: string; removed: number }> = [];
+  for (const row of rows) {
+    let parsed: any;
+    try {
+      parsed = JSON.parse(row.value);
+    } catch {
+      continue;
+    }
+    if (!parsed || !Array.isArray(parsed.nonChatPanes)) continue;
+    const kept = parsed.nonChatPanes.filter((p: any) => {
+      const id = p && typeof p === "object" ? String(p.id ?? "") : "";
+      if (!id.startsWith("browser:")) return true;
+      const topicId = id.slice("browser:".length);
+      return !(UUID_RE.test(topicId) && isArchived.get(topicId));
+    });
+    const removed = parsed.nonChatPanes.length - kept.length;
+    if (removed > 0) {
+      parsed.nonChatPanes = kept;
+      plans.push({ key: row.key, nextValue: JSON.stringify(parsed), removed });
+    }
+  }
+  if (plans.length === 0) return { rowsAffected: 0, refsRemoved: 0, perKey: [] };
+  const txn = db.transaction(() => {
+    const baseSeq = (db.query(`SELECT COALESCE(MAX(server_seq), 0) AS m FROM ui_state`).get() as { m: number }).m;
+    plans.forEach(({ key, nextValue }, i) => {
+      db.run(
+        `UPDATE ui_state SET value = ?, server_seq = ?, updated_at = datetime('now') WHERE key = ?`,
+        [nextValue, baseSeq + 1 + i, key],
+      );
+    });
+  });
+  txn.immediate();
+  return {
+    rowsAffected: plans.length,
+    refsRemoved: plans.reduce((s, p) => s + p.removed, 0),
+    perKey: plans.map((p) => ({ key: p.key, removed: p.removed })),
+  };
+}
