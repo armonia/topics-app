@@ -203,76 +203,55 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
     }
   };
 
+  // Tabs and settings: in the phone's door sheet header, or in the desktop card's head.
+  const headerActions = (
+    <>
+        <div role="tablist" aria-label={tr('inbox.title')} className="ml-auto flex items-center gap-0.5 rounded-md bg-app-inset p-0.5">
+          {(['now', 'history'] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              aria-selected={tab === t}
+              tabIndex={tab === t ? 0 : -1}
+              onClick={() => setTab(t)}
+              data-testid={`inbox-tab-${t}`}
+              className={`flex items-center gap-1.5 px-2.5 ${isTouch ? 'h-11 min-w-11' : 'h-6'} rounded text-mini font-medium transition-colors ${
+                tab === t ? 'bg-app-bg text-app-text shadow-sm' : 'text-app-text-secondary hover:text-app-text'
+              }`}
+            >
+              {tr(t === 'now' ? 'inbox.tab.now' : 'inbox.tab.history')}
+              {t === 'now' && nowCount > 0 && <span className="text-app-text-muted tabular-nums" data-testid="inbox-now-count">{nowCount}</span>}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={() => { onClose(); openUserMenu('notifications'); }}
+          className={`${isTouch ? 'w-11 h-11' : 'w-6 h-6'} flex items-center justify-center rounded hover:bg-app-hover text-app-text-tertiary hover:text-app-text transition-colors cursor-pointer`}
+          title={tr('notifications.settings')}
+          aria-label={tr('notifications.settings')}
+          data-testid="notification-settings-button"
+        >
+          <Settings size={13} aria-hidden="true" />
+        </button>
+    </>
+  );
+
   return (
     <div className={`flex flex-col min-h-0 ${isMobile ? 'flex-1' : ''}`} style={isMobile ? undefined : { maxHeight: 'min(880px, calc(100dvh - max(52px, env(safe-area-inset-top, 0px) + 16px)))' }} onKeyDown={onKeyDown}>
       {isMobile ? (
         // The phone: the header every door sheet wears (`DoorSheet`), tabs and settings as its actions.
         <DoorSheetHeader title={tr('inbox.title')} onClose={onClose} closeLabel={tr('common.close')} actions={(
           <>
-        <div role="tablist" aria-label={tr('inbox.title')} className="ml-auto flex items-center gap-0.5 rounded-md bg-app-inset p-0.5">
-          {(['now', 'history'] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              role="tab"
-              aria-selected={tab === t}
-              tabIndex={tab === t ? 0 : -1}
-              onClick={() => setTab(t)}
-              data-testid={`inbox-tab-${t}`}
-              className={`flex items-center gap-1.5 px-2.5 ${isTouch ? 'h-11 min-w-11' : 'h-6'} rounded text-mini font-medium transition-colors ${
-                tab === t ? 'bg-app-bg text-app-text shadow-sm' : 'text-app-text-secondary hover:text-app-text'
-              }`}
-            >
-              {tr(t === 'now' ? 'inbox.tab.now' : 'inbox.tab.history')}
-              {t === 'now' && nowCount > 0 && <span className="text-app-text-muted tabular-nums" data-testid="inbox-now-count">{nowCount}</span>}
-            </button>
-          ))}
-        </div>
-        <button
-          type="button"
-          onClick={() => { onClose(); openUserMenu('notifications'); }}
-          className={`${isTouch ? 'w-11 h-11' : 'w-6 h-6'} flex items-center justify-center rounded hover:bg-app-hover text-app-text-tertiary hover:text-app-text transition-colors cursor-pointer`}
-          title={tr('notifications.settings')}
-          aria-label={tr('notifications.settings')}
-          data-testid="notification-settings-button"
-        >
-          <Settings size={13} aria-hidden="true" />
-        </button>
+            {headerActions}
           </>
         )} />
       ) : (
       <>
       <div className="flex items-center gap-2 px-3 pt-2.5 pb-2 flex-shrink-0">
         <span className={`${isTouch ? 'text-body-lg' : 'text-compact'} font-semibold text-app-text`}>{tr('inbox.title')}</span>
-        <div role="tablist" aria-label={tr('inbox.title')} className="ml-auto flex items-center gap-0.5 rounded-md bg-app-inset p-0.5">
-          {(['now', 'history'] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              role="tab"
-              aria-selected={tab === t}
-              tabIndex={tab === t ? 0 : -1}
-              onClick={() => setTab(t)}
-              data-testid={`inbox-tab-${t}`}
-              className={`flex items-center gap-1.5 px-2.5 ${isTouch ? 'h-11 min-w-11' : 'h-6'} rounded text-mini font-medium transition-colors ${
-                tab === t ? 'bg-app-bg text-app-text shadow-sm' : 'text-app-text-secondary hover:text-app-text'
-              }`}
-            >
-              {tr(t === 'now' ? 'inbox.tab.now' : 'inbox.tab.history')}
-              {t === 'now' && nowCount > 0 && <span className="text-app-text-muted tabular-nums" data-testid="inbox-now-count">{nowCount}</span>}
-            </button>
-          ))}
-        </div>
-        <button
-          type="button"
-          onClick={() => { onClose(); openUserMenu('notifications'); }}
-          className={`${isTouch ? 'w-11 h-11' : 'w-6 h-6'} flex items-center justify-center rounded hover:bg-app-hover text-app-text-tertiary hover:text-app-text transition-colors cursor-pointer`}
-          title={tr('notifications.settings')}
-          aria-label={tr('notifications.settings')}
-          data-testid="notification-settings-button"
-        >
-          <Settings size={13} aria-hidden="true" />
-        </button>
+        {headerActions}
       </div>
       <div className="h-px bg-app-border flex-shrink-0" />
       </>
