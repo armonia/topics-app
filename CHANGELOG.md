@@ -2,6 +2,65 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.92 — 2026-12-11
+
+### Correzioni
+- **chat** · la ripresa dopo il budget dei tool eredita il marchio del turno tagliato
+- **chat** · tre falle del marchio unattended trovate in revisione
+- **chat** · la ripresa dopo il budget si riconosce dal marchio, non dalle parole
+- **chat** · la copia di una sonda gratuita entra nella catena dei reinvii
+
+### Sotto il cofano
+- Pillola dell'effort: commento senza sigle per il gate dei nomi
+- Coda di merge: stato sconosciuto non è mai «niente coda» e lo stato della PR si legge da GitHub
+- La build del client sceglie un node adatto a engines.node, non quello del PATH di chi la lancia
+- Maschera anteprima: riferimento alla card del bug di cache
+- KNOWN dei difetti di layout con i conteggi, raccolti dalla CI
+- Conta app-settings.ts nel tetto dei file lunghi dopo il merge di main
+- publish.sh senza argomenti pubblica la testa di origin/main, non il main locale (#3108)
+- Coda di merge: commenti più corti in ci-evidence per restare sotto il tetto di check-bloat
+- Baseline rifatte dalla CI dopo il merge di main
+- **chat** · il Retry di una persona di un sollecito porta byPerson
+- Test della build: @covers, env a git, build-node.sh da CODE_DIR
+- due campi senza anello di focus nelle impostazioni del telefono
+- Prove visive della riga composer rifatte sullo slot fisso, con main e PR affiancate a 1440 in LOW e XHIGH
+- Coda di merge: l'ultimo stato noto sopravvive al riavvio e una PR unita si verifica dopo il fetch
+- Il test della build passa TMPDIR: bun install non scrive nella /tmp vera
+- Prova visiva per BellHistoryTools: solo cambio di token, stesso pixel
+- il testo finale di un cron parte nella chat del proprietario dopo un jc s --file (solo file, mai AUTOMATION_FAILED) (#3112)
+- Maschera solo sulla riga d'anteprima; il title entra nella chiave dei difetti ma non vale come nome
+- **chat** · le sonde gratuite del test incontrano l'API giù, come nel boot vero
+- Baseline dalla CI con la maschera ristretta alla riga d'anteprima; KNOWN da ricontare con le chiavi nuove
+- i bot spingono su main con la chiave di deploy, pronti per la coda di merge
+- l'host del push dei bot in una variabile, il controllo delle stringhe d'istanza lo leggeva come un indirizzo
+- il gate di rilascio regge anche con il bump marcato e il padre verde misurato
+- KNOWN ricontato con il title nella chiave degli anonimi
+- publish.sh di un checkout indietro rilancia la versione di origin/main (#3117)
+- il push dei bot tracciato a GATE-22 e il tipo dell'env che il typecheck rifiutava
+- tipi e copertura dichiarata nel test del push dei bot
+- In attesa e Nuova come in main: --fill-subtle per chip e binario, --brand-claude per yolo, niente sfumatura sulla prima riga a riposo; lo scatto di Cerca aspetta i progetti
+- Tab del browser di una chat archiviata: non si riapre più da sola
+- Tab del browser archiviate: tipi espliciti al posto di any (tetto any-budget)
+- push rifiutato (GH013, chiave, auth) diventa rosso, solo il non-fast-forward resta «main moved»; il test verifica che il file della chiave sparisca
+- **visual** · la riga anteprima torna confrontata
+- una card che esce dal Mac prende prima il nodo, poi Cloud Claude
+- Baseline del telefono per Cerca e In attesa: i fogli uniformi cambiano solo queste due schermate
+- Test tab archiviate: tipo del gruppo completo
+- Baseline degli schermi rigenerate
+- Test tab archiviate: tipo con closedStack
+- nome inglese per il caso non-fast-forward
+- il turno pesante libera il posto Cloud solo col PC spento; file di test entro il tetto
+- Freno ai segnali nel bash del motore nativo: kill/pkill/killall solo sui processi dell'agente
+- Scatti visivi solo a pagina ferma: aspetta animazioni e posizioni stabili per 2 frame
+- Scatti visivi: documento sempre a scroll zero, il focus di un campo nel foglio lo spostava di 62 px
+- Hetzner (Linux) prima del PC in ordine fisso, ssh solo dove la macchina lo dichiara
+- Freno ai kill: chiuse command/builtin kill, unset -f e bash -c; tetto per cwd nel workspace a 20
+- la riassegnazione col cloud bloccato va a un nodo, quale lo decide l'ordine fisso
+- Tab del browser archiviate: il server le scarta in scrittura e la finestra non le riapre dal suo stato locale
+- Baseline del telefono per Cerca e In attesa sopra #3127, rigenerate in CI
+- il Mac conta ssh come dichiarato, le card tool:ssh non restano ferme
+- lo stesso messaggio non arriva più due volte nella chat diretta col proprietario (#3138)
+
 ## 2.5.91 — 2026-12-11
 
 ### Correzioni
@@ -18,11 +77,13 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - **ci** · inherited verdict covers every blocking job, proven tip is green, late marks read the tip's own verdict
 - **release** · la finestra dell'app segue il bundle della release, niente più «Build più recente pronta» fisso (#3029)
 - **ci-evidence** · conditional gh api GETs with ETag so unchanged CI polls cost no REST quota
+- **pty-bridge** · identify the bridge by its own socket, not the first pid lsof lists
 - **offload** · un solo tokenizer della shell, offload-strip riusa quello del server (#3063)
 - **release** · il bundle della finestra segue anche lo switch, non solo il controllo al riavvio (#3036)
 - **gate** · safe-area source exempts only the --sat/--sab/--sal/--sar definitions, and scans all of client/
 - **chat** · un turno aperto da un risveglio automatico non mette domande a schermo (#3084)
 - **command-process** · niente snapshot ps in /tmp quando TMPDIR manca
+- **chat** · un turno senza nessuno davanti non aspetta una persona in nessuna forma
 
 ### Sotto il cofano
 - topics/ruby-kelp (card 9dfee03d) (#2827)
@@ -32,6 +93,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - il banco di prova conosce useId, ErrorState non porta più un @knipignore inutile
 - il commento non conta più come misura cruda (body-size al posto di 16px)
 - Prova visiva per States.tsx: RetryBoundary mostra ErrorState con Riprova alle quattro larghezze
+- Card per progetto: una voce di task-sync o una card di chat va sulla board del progetto che il titolo nomina (card 74545db0)
 - Header della colonna: via anche l'import di isTauri rimasto senza uso
 - Thread Discord di review solo per domande di persona (card c04d8ee8) (#2834)
 - La CI misura il risultato combinato prima dell'atterraggio: default della fase CI = before (2676fe40) (#2814)
@@ -70,6 +132,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - topics/prosaic-obsidian (card aa2ead10) (#2836)
 - lo script di affidabilità vive nel servizio (#2865)
 - Main di nuovo verde: css-what 8.1.0 nella landing (GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff)
+- **security** · accetta in baseline i tre avvisi css-what della landing
 - Cancello dipendenze: accettati i tre avvisi css-what della landing (fix solo in css-what 8, css-select 6 e svgo chiedono ^7); usability audit: sul telefono la campanella si apre dal Profilo
 - Scatti 402x874 di home e chat fra le prove visive caricate dalla CI
 - la prep spinta resta fuori dalla corsia rilasci, e la prenotazione rilegge le label prima di sollevare permanent-release
@@ -103,6 +166,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - topics/urgent-torch (card c6a1138f) (#2883)
 - topics/ruby-shawl (card e8375126) (#2899)
 - allargato da un telefono, riapre la colonna dalla porta visibile prima della scorciatoia
+- Rilancia la CI: e2e rossi su command-palette e PTY, file non toccati dal diff
 - topics/playful-juniper (card 54f90560) (#2795)
 - Pubblicazione dal board: ramo non risolvibile e commit di consegna non su origin rifiutati, modo publish-script per i progetti pubblicati da script (card 0078b437)
 - Soglia bloat del test nodo aggiornata (card 0078b437)
@@ -116,15 +180,21 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - topics/passive-thrush (card 628d5b18) (#2915)
 - topics/stony-treehouse (card 27bda704) (#2925)
 - topics/crimson-olive (card 06559fa7) (#2907)
+- Board per titolo: anche un titolo senza prefisso che nomina un solo progetto va su quella board (card f7e78395)
 - PALETTE-19 e filtri cronologia sul telefono seguono MOBILE-CHROME-13 (#2928)
 - topics/haunted-jasper (card ace708bd) (#2914)
 - nei titoli con spazi i numeri restano parole (#2918)
+- Test readVersion: include freeDiskGb nel risultato atteso
+- la tabella projects entra nel DB di prova delle rotte (card f7e78395)
+- Schermi del telefono confrontati come immagini, con invarianti DOM generiche
 - Rilascio da versione immutabile: release.sh, current atomico, start-prod in modalità release
+- Le spec del telefono smettono di fissare la geometria a mano: la coprono baseline e invarianti
 - PR che si sovrappongono: avviso subito sulla PR e id di requisito che non collidono
 - main giudica solo la punta, i commit superati ereditano il verdetto
 - un rosso instabile o esterno va in quarantena con una card invece di fermare tutte le PR
 - PR overlap sul pool light: sugli hosted la coda superava i 4 minuti
 - niente più distacchi a raffica e una sola riga di connessione
+- unzip e compilatori nell'immagine prima di setup-bun
 - release.sh: cancello prima del client, cache del bundle per albero, adopt/leave; test e change openspec
 - **ci** · il valutatore di ci.yml conosce github.ref e il caso superato
 - posto rapido esente dal governor per placement e changes (spento finché QUICK_RUNNER=1)
@@ -132,13 +202,23 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - release.sh: log sotto ~/.topics, niente percorsi dell'istanza nel repo
 - PR overlap: test fuori dal preload del repo
 - PR overlap: tolta la mutazione di prova finita nel commit
+- niente cartella del repo nei dati, memoria mascherata, niente retry
 - figlia con id corto trova la madre (#2916)
 - topics/calm-coyote (card 97876446) (#2941)
 - e2e desktop dopo il telefono: la colonna si giudica a schermo (translateX la lascia «visibile» per Playwright) e si riapre dalla sua porta; LAYOUT-03 sul toggle dell'header
+- invarianti solo sui bersagli raggiungibili, soft per avere anche la foto
+- difetti già su main elencati per riga, angoli concentrici solo a ridosso dell'angolo
+- impostazioni solo sul telefono, commento solo se c'è un diff di pixel
+- Baseline degli schermi rigenerate (aggiorna-screenshot)
+- PROVA DA RIMUOVERE: 8px di margine non voluti
 - job leggeri su un runner libero del nodo quando gli ospitati sono pieni (#2931)
 - start-prod rilegge ~/.topics-server-env da un ambiente pulito a ogni lancio (#2937)
 - Consegne dal nodo ferme in lavorazione: il giro le conclude (review o di nuovo all'agente sul rosso)
 - la corsia dei rilasci non resta mai vuota (node-0 tiene sempre permanent-release, un marcatore senza prenotazione guarisce alla chiamata dopo)
+- Revert "PROVA DA RIMUOVERE: 8px di margine non voluti"
+- modulo caricato prima della foto, valori vivi mascherati, tolleranza 0,1%
+- livelli del menu fotografati col campo caricato; il commento col diff non muore sul primo pull
+- visual-baselines: tracce aggiornate
 - ci-governor: meno chiamate a GitHub (cache ETag persistente, job dei run in corso ogni 2 min) (#2905)
 - e2e tabella: a 375 la misura del titolo aspetta il layout invece di leggerlo una volta (#2962)
 - **mobile** · il pan del test parte subito come un dito vero
@@ -148,22 +228,31 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - la corsia dei rilasci non si toglie a nessun runner; ogni marcatore orfano, anche di versioni vecchie, restituisce la sua label
 - Test ai-bridge spento: un solo avvio del server, atteso sul segnale di fine sweep
 - le regole usate solo dalla CI escono da shared/, il codice morto in produzione torna a zero
+- i topic di prova nascono in millisecondi diversi, l'ordine della lista è fisso
 - Riga di connessione: firefox fra le parole del progetto, l'e2e misura la barra in basso e la fase dati in cache
 - Test delle PR sovrapposte: dichiara i requisiti che copre
+- Auto-archivio chat finite: frasi predefinite (off per spegnere), campi su righe separate, mappa della pulizia worktree; tolto il codice estraneo (maintainer, offload-strip, test-placement)
+- Mappa della pulizia worktree sui servizi Topics
 - Slot del banner: il passo come token (--spacing), niente px a mano in App (gate design system)
 - rilancio della CI di #2963 (la push precedente non ha creato nessuna run)
 - Indicazioni trasformate in specifiche SpecFlow testabili (#2938)
 - ripristina i marcatori permanent-release-held orfani (#2964)
 - il cervello riferisce solo ciò che dice il risultato, risultato riconsegnato dopo una ripresa, modello del cervello negli esiti
+- baseline rigenerate e spinte da chi lancia il comando (il commit del bot lasciava la PR senza CI); ordine e caricamento fissi
+- il bottone Cronologia sotto i 44px, già su main, elencato
 - Consegne dal nodo ferme: test del recupero al boot senza marcatori
 - Nome in inglese per il buffer dell'output del server
+- Baseline degli schermi rigenerate
 - anche il tipo Event esce da shared/, changedSince non è più esportato, i git dei test passano gitEnv
 - i rilasci non aspettano più un nodo pieno
 - Guardia PR sovrapposte: check:req-ids ha il suo motivo, pr-overlap.ts dichiarato come entry point
 - scripts/ci-quarantine.ts dichiarato come entry point del workflow
 - topics/vermilion-pecan (card 45c34b69) (#2972)
 - needs-you-bell (nuovo da main): a 375 la campanella e la pillola stanno in testa al Profilo
+- attività dei topic in secondi distinti, foglio fermo prima della foto
 - mobile-edge-fade: la chat davanti (cassetto chiuso) e il titolo a schermo, così lo scatto 402 mostra la chat e non la home
+- il foglio si aspetta fermo sul suo bordo, non sul body che non si ferma mai
+- un solo topic, l'ordine di quattro a pari attività non è fissabile
 - sul non scritto nel risultato si affida, non si risponde non lo so
 - **mobile** · niente sonno fisso nel pan, il ritmo lo dà il round-trip CDP
 - topics/youthful-galleon (card 79f77d93) (#2977)
@@ -172,9 +261,11 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - requisito QG-CI-QUARANTINE-01 con @covers, i test di ci.yml e dei shard conoscono il nuovo job e il suo ambiente
 - baseline follows the scores that rose tonight [skip ci]
 - topics/ethereal-obsidian (card c1183bdf) (#2981)
+- nessuna foto mentre lo schermo carica (scheletri e «Carico»)
 - Riga di connessione: icona su size-4 della scala, niente misure grezze
 - il testo dell'allarme è per la card, non per l'app (allow-italian)
 - Porta Profilo: conteggio notifiche come badge, ripristinati i test 44px e le guardie di MOBILE-CHROME-09
+- anche la CPU viva mascherata
 - le tab chiuse si archiviano davvero, anche dal tasto destro (#2991)
 - Badge porta Profilo: il test dichiara cosa copre
 - Porta Profilo: il conteggio apre il nome, la quota resta in coda
@@ -182,15 +273,21 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - il job di aggiornamento legge i needs, l'upload dei gates ha la guardia, nomi in inglese, il test del runner isolato dall'ambiente della CI
 - **e2e** · aggiorna durate shard dal nightly del 2026-12-10 [skip ci]
 - Ok a vista con un gesto: un sì di una persona sulla card UI in review la landa invece di rimandarla all'agente (#2984)
+- Le regole di layout tornano a 375 e 390 e sullo schermo squadrato, il blocco di codice scorre di nuovo sotto test, e i difetti noti sono corretti invece che tollerati
+- Su schermo squadrato i tasti tengono il loro raggio, e i fogli delle impostazioni si misurano quando si fermano
 - Baseline bloat: cancello di pubblicazione nel dispatcher nodi (card 175d67c2)
 - Reorder the migrations manifest after the merge
 - Rilascio immutabile: un riavvio rinviato non torna indietro, salute al riavvio vero, prune dopo ogni rilascio, leave aggiorna public/, supervisore dalla release
+- I fogli delle impostazioni si misurano dal localizzatore che apre il foglio
 - Riga di connessione: il commento sul bersaglio di tocco senza misure in px
 - PR overlap: una query GraphQL, aree per cartella, label ricalcolate su tutte le PR, id doppio rosso su entrambe
 - PR overlap: permesso statuses per lo status sulle due PR
 - Test di pinned-bun: lo script lo chiede dalla cartella del codice (CODE_DIR)
 - si entra solo su main con instabilità provata, sulle PR un rosso resta rosso, uscita a 5 verdi col giro giornaliero, tetto che fa rosso
 - il commit su ci-state firma con l'attore della run, non con un indirizzo scritto nel repo
+- Riga sotto il composer: sul telefono il chip del modello si accorcia, niente più XHIGH tagliato
+- Commento JSX fuori dall'espressione: il typecheck del client torna a passare
+- Spec chat: requisito COMPOSER-BAR-02, la riga dei controlli sta nel telefono
 - **ci** · English identifier in the supersede test
 - PR overlap: restringe il tipo dell'azione status
 - Test copertura spec: le asserzioni sulle regole guardano l'intestazione, non il percorso temporaneo
@@ -203,14 +300,24 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - le variabili della quarantena non passano ai file di test, così un test che lancia il runner non ritenta i propri rossi
 - Riga di connessione: ripristina la graffa di chiusura persa nel merge di index.css
 - «Archivia» su un browser chiuso non lo riapre piu' (#3002)
+- il menu Topics del telefono si apre dal Profilo, come nella home senza riga in alto
 - i lavori avviati prima del thread del turno ne seguono il thread, l'esito non ne apre un secondo (card 6cf9a7e9)
 - i job che GitHub non mette mai su un runner si rilanciano da soli (#3009)
 - Worktree-roots: git rev-parse con scadenza via runBounded
 - PR overlap: i file registro contano solo dove le modifiche si toccano
+- Riga del composer sul telefono: gap 6px al tocco, e2e controlla gap, sovrapposizioni e scroll della pagina
+- niente token dentro l'URL di visual.yml (gh auth setup-git) e tetto skip a 30: i cinque nuovi sono skip di progetto onesti (solo telefono)
+- Prova visiva della riga del composer a 375 e 402, prima e dopo affiancati
 - Consegna nodo: nessun fail-open se il controllo di pubblicazione non è collegato (card 175d67c2)
 - Safe area da una sola fonte: tutto legge --sat/--sab/--sal/--sar
+- commento in inglese (il nome della label sta nel workflow)
+- Le porte della barra in basso aprono un solo foglio
+- Etichette dei fogli in i18n e commenti in inglese
+- abbassa i debiti di lingua che il ramo ha ridotto
 - Guardia PR sovrapposte: file di test come registri, area condivisa con file diversi diventa segnalazione debole con label propria
 - Il test del cancello safe area dichiara cosa copre
+- Fix sintassi della stringa italiana delle frasi di chiusura (virgolette annidate)
+- MRA-01: la palette sul telefono è il foglio delle porte, non più una pagina
 - rilancio dei job affamati anche per Sidecar smoke
 - Browser della chat: chiudere la finestra ferma l'audio delle sue pagine
 - topics/urgent-songbird (card 4fdf186e) (#2943)
@@ -224,30 +331,94 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Offload-guard come hook generico in Topics: testo eseguito dalla shell, pesante/leggero, script annidati, tetto di carico, configurabile e spento di default (card e501b1bd) (#2988)
 - Prova visiva della safe area da una sola fonte
 - Unifica il parser dei letterali regex tra check-emdash e ui-language-scan (duplicazione sopra il tetto dopo main)
+- Un solo header per In attesa; la spec dei fogli aspetta eventi, non timer
 - Guardia PR sovrapposte: via prAreas, sostituita da prFiles
 - **ci** · continue-on-error is non-blocking only when literally true, changes skipped is red
 - Browser della chat: il test del silenzio dichiara il requisito che prova (CHAT-BROWSER-04)
+- Riga del composer: la cura vale solo al tocco, il desktop scorre come su main; e2e sullo stato vero del bug
 - i job leggeri vanno sui runner del nodo anche quando il governor li tiene in pausa
 - light-placement, rischio del runner morto e prova dello stallo nel commento
+- Archivio chat finite: conta solo una chiusura netta e non tocca chi lavora ancora
+- Design system: niente fallback in px su --sat/--sab (sempre definite in index.css); spec temporanea per la prova visiva
+- e2e riga composer: nome in inglese da dizionario per il gate dei nomi
+- Archivio chat finite: la frase conta se chiude la sua frase, misurata su 100 messaggi veri
+- Prova visiva di PanelGrid a 375/768/1440/3440, catturata in CI
 - Guardia PR sovrapposte: playwright.config e i18n come registri, commento con forti e deboli separate
 - **ci-evidence** · conditionalApi tests with a fake gh, cache keeps only the fields readers use
+- In attesa si misura con la coda piena su tre telefoni veri; scrim e testo su primary diventano token
+- Archivio chat finite: non archivia chi aspetta una scelta o ha ancora lavoro acceso
+- Il binario delle tab di In attesa non alza l'header oltre 44 sul telefono
+- Archivio chat finite: una domanda ovunque blocca, e lo sweep ferma solo l'anteprima
+- I bottoni delle righe di In attesa (Jarvis) sono almeno 44 anche in larghezza
+- Bottoni delle righe di In attesa: testo e bordo dai token
+- Archivio chat finite: il «?» di un URL non è una domanda
 - client-bundle sui runner del nodo già prenotati dalla run
+- Pillola dell'effort larga quanto il suo testo: XHIGH non esce più dallo sfondo, telefono e desktop; e2e lo controlla con un nome provider più lungo
 - anche prepare-e2e sui runner prenotati, governor rilegge subito le etichette pn-
+- Il bordo dei bottoni secondari di In attesa torna com'era: il token più vicino lo rendeva invisibile sul foglio
+- **offload** · offload-strip reuses substitutions() from shell-exec-text instead of a copy
 - ogni container docker sotto la CI sulla CPU
 - **ci-evidence** · declare what the ETag tests cover
+- Baseline degli schermi rigenerate dopo il merge di main
+- data fissa sui messaggi, la home desktop aspetta la chat vera (non lo scheletro), niente focus nella foto
+- tentativi esauriti non apre più una card d'indagine
 - Allinea il test dei Keychain a Helium e riduce la duplicazione nel baseline
+- Baseline rigenerate: chat con data fissa, home desktop con la chat vera, niente anello di focus
+- Test archivio chat finite: sessionKey nel candidato
+- DoorSheet è solo markup: l'uscita la suonano i suoi host; nomi in inglese nello spec
 - **names** · etag is the HTTP entity tag, a known word
 - Guardia PR sovrapposte: nomi inglesi negli helper dei test (insertAt, rewriteAt)
+- La geometria del foglio sta solo in lib/doorSheet; prova visiva di DoorSheet
+- dimensione e safe area anche sui bersagli coperti, angolo concentrico a qualunque distanza col passo di 6, soglia per file a zero pixel, invariante del focus da tastiera
 - **ci-evidence** · slimBody fixture carries every field readers use, cache must hold the slim copy
+- la regola concentrica giudica solo l'angolo vero (zona di quattro passi)
+- KNOWN è un cricchetto (nuovo = rosso, voce che non scatta più = rosso), con test e script che rigenera le voci; debug temporaneo sull'angolo del Profilo
+- conta ogni bersaglio con una parte sullo schermo (il tasto del Profilo stava 2px sopra il bordo), focus nel cricchetto, via il debug
+- Ogni velo del telefono usa il token bg-scrim; i test lo cercano per token
 - Browser della chat: prova visiva per TopicBrowserWindow, a schermo non cambia niente (si sente, non si vede)
+- KNOWN in known.json (430 voci, card 161ee06c), il focus si controlla dopo la foto
 - le promesse a orario si tengono all'orario, non si chiudono per lunghezza (#3071)
 - lo scarto del cervello non passa da un ordine a Gemini, risultati e lavori affidati restano nel dialogo
+- via le voci KNOWN che non scattano più (401), baseline col focus controllato dopo la foto
+- tolleranza per file misurata su settings (barra del carico) e home-square (pallino di presenza)
+- la chat sul telefono si apre davvero (la baseline era la home), lettura delle invarianti finché sta ferma
 - Righe chiuse senza cerchio, Automazioni/Agenti/Board/Sistema come schede (#3028)
+- KNOWN vuota per rileggere tutte le voci
 - un battito non chiude una promessa il cui orario è ancora davanti (#3094)
+- Lo spec di In attesa sul telefono segue il foglio unico: 6px dal fondo e dai lati
+- KNOWN riletta da zero (427 voci, 31 difetti, card 161ee06c), chat del telefono fotografata davvero
+- la chiave KNOWN separa telefono e desktop; tre baseline prese dalla run di confronto (la run di aggiornamento le scattava prima che si fermassero)
+- maschera sulla barra del carico, tolleranza per file sulla chat desktop (riga che passa da non letta a letta)
+- settings, settings-plan e settings-nodes con la barra del carico mascherata
+- Il test dell'accorpamento riparte dalla tabella projects che il DB di prova ora ha già
 - Browser della chat: dopo la X resta muto anche il brano che parte dopo (playlist, autoplay, pagina nuova)
 - Browser della chat: test che una pagina navigata a finestra chiusa riceve di nuovo la guardia
+- il test del cricchetto nomina il requisito; proposta allineata a zero pixel e known.json
+- MOBILE-CHROME-10: Cerca si apre nel foglio delle porte; spec e test seguono
+- coda di merge su main, suite piena sul merge_group e un solo check richiesto (verdict)
+- MOBILE-CHROME-10 resta forte: fondo della superficie DS e geometria del foglio, oltre alla safe area
 - Browser della chat: il test di navigazione cattura il hook come gli altri test (regola react-hooks/globals)
+- Land del board via merge queue: con la coda su main niente push, la PR va in coda
+- MOBILE-CHROME-10 misura ciò che si vede: una riga oltre il bordo dello scroller conta fino al bordo
+- tolgo la voce ridondante di e2e-failed-titles (il workflow la rende già entry)
+- il piano di una PR include verdict, e la coda non annulla le proprie run
+- la riga della chat aperta è letta prima della foto, via la tolleranza della chat desktop
+- cricchetto che conta le occorrenze, bersaglio senza nome accessibile è un difetto, focus separato fra telefono e desktop (KNOWN vuota per rileggerla)
+- Il nodo chiuso dal disco lo dice sulla sua riga: disco X GB liberi, sotto il pavimento di 12
+- Revert "knip: tolgo la voce ridondante di e2e-failed-titles (il workflow la rende già entry)"
+- Coda di merge: import dinamico destrutturato e seam di test @internal (knip)
+- Baseline bloat: app-settings supera 800 per la colonna delle frasi
+- la foto aspetta l'anteprima della riga (era lei a cambiare 240 px, non lo stato letto), sheet fermo per 1,5 s
+- Riga composer: prova visiva a 768 e commento senza misure in px per il gate design-system
+- Le note del nodo (RAM e disco) arrivano come dati e il client le scrive nella lingua dell'utente
+- maschera solo l'anteprima della riga (piena o vuota), al posto dell'attesa che a volte non arriva mai
+- Coda di merge: nome inglese nel test
 - un messaggio che Topics fa partire come turno suo riceve la sua risposta (#3057)
+- Anteprime chat: la cache si valida su ogni scrittura, non su max(rowid)+count
+- Pillola dell'effort: slot largo quanto la sigla più lunga, XHIGH resta dentro e cambiare effort non sposta la barra
+- main non rifà la suite sul commit già provato dalla coda, e il job verdict non si può ammorbidire
+- La palette del desktop torna gialla, ora dal token --search-hit; --border-strong per i tre bordi dei controlli di In attesa
+- PR overlap: checkout sparso senza cone mode
 
 ## 2.5.90 — 2026-12-09
 
@@ -258,7 +429,11 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 
 ### Sotto il cofano
 - i test di handoff tolgono le cartelle lasciate da giri uccisi
+- Auto-archivio chat finite: campo nelle impostazioni, test di collegamento, @covers unico
+- Collega maintainer-core con un runner e i tre script offload a comandi bun run
 - Scioglie il ciclo di import provider-hold -> quota-readings -> quota-sampler -> usage-window: l'account attivo della quota passa in un modulo foglia
+- Campo frasi: usa il TextArea del design system
+- Dichiara il ciclo di import della frenata quota arrivato da main
 - topics/weathered-leopard (card 97539916) (#2737)
 - topics/needful-village (card 5ac3de11) (#2731)
 - i progetti non aperti seguono il server anche su questo device
@@ -268,6 +443,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - topics/plush-strand (card e22dffa9) (#2708)
 - Chat sul telefono: il conto del turno in attesa non copre più l'obiettivo
 - Chat sul telefono: prova visiva del conto in attesa a 375/768/1440/3440
+- drop stale import-cycle exemption
 - la finestra finta dei test del canale di progetto vive in un helper solo
 - Le attese osservate da un comando non tengono un modello acceso: il giro parte solo al cambio di stato (#2704)
 - **e2e** · il compositore sulla fila si misura su una chat in primo piano
@@ -275,6 +451,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Test del mirror indipendente dall'ordine dei file nel processo bun
 - touched: i flag del comando offload vengono dalla configurazione (OFFLOAD_ARGS), non dal codice
 - Test del mirror senza nomi di macchina
+- Il disco libero dei nodi entra nella tabella machines: sotto il pavimento un nodo non riceve card
 - **e2e** · commenti in inglese
 - **e2e** · la chat del compositore ha un messaggio, vuota lo centra
 - Review gate: commits living only on another local branch are refused with the list (card 02ac2a53)
@@ -285,6 +462,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - le run usano il nodo permanente anche quando i suoi runner sono occupati o in pausa
 - Riconnessione solida: una sola macchina a stati, niente grazia, revoca definitiva, nuova perdita col suo orologio, Riprova ora che esce da offline, test sul cablaggio
 - touched: il default del comando offload riporta l'etichetta --cosa; OFFLOAD_ARGS documentato nel README
+- Spostamento board: una card in review o chiusa porta con sé la chat legata (card 207c5833)
 - Card su una macchina muta da più di 15 minuti: passa da sola a una macchina libera che la regge (#2758)
 - Lingua dei nomi: «resync» è inglese di rete, entra fra le parole di progetto
 - topics/supple-pillar (card 2a344f13) (#2702)
@@ -311,8 +489,16 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ## 2.5.89 — 2026-12-09
 
 ### Sotto il cofano
+- Riepilogo delle decisioni: testo numerato di ciò che aspetta il proprietario, inviato alle ore scelte, con risposte corte applicate alle card
+- Riepilogo decisioni: la rotta nasce in routers-second, dove il controllo delle rotte la trova
+- Sposta il report in scripts: era codice morto lato produzione
+- Rilancia la CI: il rosso F14 dipende dallo swap del runner
 - Test del check giornaliero: istanti costruiti nel fuso che il servizio legge, non in quello del processo
 - Test freno quota: id e nomi finti al posto di quelli reali
+- Porta in Topics il nucleo maintainer (card guasto, dead man's switch) e offload-strip, generici
+- README e bench/README: stesso intervallo di memoria, con test di concordanza (card abb64bc7)
+- spec MEMGROW-03 per il test di concordanza
+- Rinomina desc e delim: nomi inglesi richiesti dal cancello
 - Job footprint app con soglie di intervallo: rosso se una cifra esce dal README
 - Test footprint: dichiara @covers
 
@@ -344,10 +530,15 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - push-guard: marcatore allow-italian sul commento che cita il testo del guard
 - Test freno quota: chiavi valide
 - **e2e** · phone project window is chromeless since #2679, read its panes off data-project-panes
+- Rigenera il manifest delle migrazioni
 - Refuse human asks that request leave to restart Topics
 - Test the restart ask refusal words
 - Pre-review gates: zone check on before/after and feedback checklist
+- Rientra nel tetto di righe di app-settings
 - Feedback gate: tags only in kickoff, update tests that deliver with human comments
+- Report su dove girano i test lunghi, generico e senza macchine personali
+- Requisito MACHINE-09 per il report dei giri lunghi
+- Requisito MACHINE-30 (09 era preso)
 - Freno quota: soglia priorita' 3, il turno di una card non e' una chat cliente viva
 
 ## 2.5.87 — 2026-12-09
@@ -447,6 +638,8 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ## 2.5.76 — 2026-12-07
 
 ### Sotto il cofano
+- Requisito TOPIC-DONE-01 per l'archivio delle chat finite
+- Rientra nel tetto di righe di app-settings
 - Ponte Mac→cloud (senza esporre il Mac) e cloud prima di default (#2597)
 - le card che citano un repo compagno lo clonano come seconda source (#2604)
 
@@ -459,7 +652,9 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Riavvio senza perdite: corse e consegne dei nodi, avvio più corto, comandi che conoscono la chat (#2438)
 - Guardiano del loop del server e replica continua del DB dentro Topics (portati da Jarvis)
 - Test del guardiano e voce knip
+- Archivia da sole le chat che dicono di essere finite (frasi da impostazione)
 - Requisito LOOPLAG-02 e @covers del test del guardiano
+- Commento in inglese
 
 ## 2.5.74 — 2026-12-06
 
