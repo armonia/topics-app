@@ -1,9 +1,8 @@
 // A cron turn sends something with `jc s` while it works, then ends with its final text. In the owner's direct chat,
 // when everything sent was a file, the final text is the message and must reach the queue next to the file: on 11/12
 // at 13:00 the «Regia» cron (turn 999154) sent the image and its text was logged as `testo_finale_privato`, never
-// delivered. A text sent with `jc s` keeps the old report rule: once the queue delivers it, its row is emptied and the
-// duplicate check cannot see it, so the same text would arrive twice (turn 995691, 23/11). AUTOMATION_FAILED and
-// NO_REPLY never leave. Anywhere else (a client's Discord channel that only ever saw cron turns) the final text after a
+// delivered. A text sent with `jc s` keeps the old report rule: the cron already said its message, the final text is
+// its report. AUTOMATION_FAILED and NO_REPLY never leave. Anywhere else (a client's Discord channel that only ever saw cron turns) the final text after a
 // send stays the report for the owner and never reaches the channel.
 // The turns go through the real queue (TurnQueue) with a fake `sh -c` engine that calls the real binary (`s`) on the
 // same channels.sqlite, and the real Outbox delivers through a fake channel: the production path.
@@ -213,7 +212,7 @@ async fn a_cron_that_sent_a_file_and_says_no_reply_stays_silent() {
 }
 
 // The owner's direct chat (not a cron): `jc s "X"` is delivered and its queue row emptied, then the turn ends with the
-// same "X". The duplicate check must still recognise it (23/11, turn 995691): sent twice before.
+// same "X". The duplicate check must still recognise it through the fingerprint kept in the emptied row.
 #[tokio::test]
 async fn an_owner_dm_turn_does_not_repeat_a_delivered_text_as_its_final_text() {
     let h = Harness::new("dm-same-text", Sends::Text, SENT);

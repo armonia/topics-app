@@ -852,7 +852,7 @@ mod final_is_report_tests {
 
     #[test]
     fn owner_dm_final_equal_to_a_delivered_emptied_text_stays_private() {
-        // production: the queue empties the text on delivery, only the fingerprint is left (turn 995691)
+        // production: the queue empties the text on delivery, only the fingerprint is left
         let sent = vec![(String::new(), crate::outbox::text_digest("X  ciao"))];
         assert!(final_is_report(true, &sent, "X ciao"));
         assert!(!final_is_report(true, &sent, "Y"));
@@ -2681,8 +2681,8 @@ impl TurnQueue {
         // read as a group report and dropped (11/12, Regia 13:00: turn 999154 sent the image, the text never left).
         // Only the owner's direct chat: a server channel that has only ever seen cron turns is not a group for
         // `promises::is_group`, yet the report after a send must not reach it (a client's channel, 11/12 review).
-        // Only when every `jc s` of the turn there was a file: a text the queue delivered is emptied (outbox `text = ''`),
-        // so the duplicate check below cannot see it and the same text would arrive twice (turn 995691, 23/11). And never
+        // Only when every `jc s` of the turn there was a file: a cron that sent a text has already said its message, and
+        // its final text stays the report (cron_file_then_final.rs). And never
         // AUTOMATION_FAILED: it stays private, the owner hears of it from the failure alert (at most one a day).
         let private_cron = r.chat_type == "cron"
             && !text.trim_start().starts_with("AUTOMATION_FAILED")
