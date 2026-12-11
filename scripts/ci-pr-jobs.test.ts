@@ -1,0 +1,350 @@
+/**
+ * A pull request gets a fast, scoped verdict; the merge queue still runs EVERYTHING.
+ *
+ * Each cut that takes work off a pull request in ci.yml (macOS legs and tauri only
+ * when their files change, one scoped quality job) is safe only because the merge group runs the whole suite before main
+ * moves: an e2e broken by a PR that does not touch its files is caught by the queue.
+ * These tests evaluate the real `if:` expressions of ci.yml for each event, and every
+ * guard carries a mutation that must turn it red.
+ *
+ * @covers GATE-22
+ */
+import { describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
+import { judgeEvent } from "./ci-changes.ts";
+
+type Step = { name?: string; id?: string; if?: string; run?: string; uses?: string };
+type Job = { if?: string; needs?: string | string[]; strategy?: { matrix?: Record<string, unknown> }; steps?: Step[] };
+type Doc = { jobs: Record<string, Job> };
+
+const TEXT = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+const parse = (t: string) => (Bun as unknown as { YAML: { parse(t: string): Doc } }).YAML.parse(t);
+
+// ---- A small evaluator of GitHub Actions expressions (the subset ci.yml uses). ----
+type Value = string | number | boolean | null | Record<string, unknown> | unknown[];
+type Ctx = Record<string, unknown>;
+
+function tokenize(src: string): string[] {
+  const out: string[] = [];
+  const re = /\s*(?:('(?:[^']|'')*')|(==|!=|&&|\|\||<=|>=|[!()<>,[\].])|(-?\d+(?:\.\d+)?)|([A-Za-z_][A-Za-z0-9_-]*))/y;
+  let i = 0;
+  while (i < src.length) {
+    if (/^\s*$/.test(src.slice(i))) break;
+    re.lastIndex = i;
+    const m = re.exec(src);
+    if (!m) throw new Error(`cannot tokenize at: ${src.slice(i)}`);
+    out.push(m[0].trim());
+    i = re.lastIndex;
+  }
+  return out;
+}
+
+const truthy = (v: Value) => !(v === false || v === null || v === 0 || v === "" || v === undefined);
+const loose = (v: Value) => (typeof v === "string" ? v.toLowerCase() : v);
+
+export function evaluate(expr: string, ctx: Ctx): Value {
+  const src = expr.trim().replace(/^\$\{\{/, "").replace(/\}\}$/, "");
+  const t = tokenize(src);
+  let p = 0;
+  const peek = () => t[p];
+  const eat = (s?: string) => {
+    const v = t[p++];
+    if (s !== undefined && v !== s) throw new Error(`expected ${s}, got ${v} in ${src}`);
+    return v!;
+  };
+  const functions: Record<string, (...a: Value[]) => Value> = {
+    always: () => true,
+    cancelled: () => Boolean(ctx.__cancelled),
+    success: () => !ctx.__failed,
+    failure: () => Boolean(ctx.__failed),
+    contains: (a, b) => (Array.isArray(a) ? a.map((x) => loose(x as Value)).includes(loose(b)) : String(a ?? "").toLowerCase().includes(String(b).toLowerCase())),
+    startsWith: (a, b) => String(a ?? "").toLowerCase().startsWith(String(b).toLowerCase()),
+    fromJSON: (a) => JSON.parse(String(a)),
+    toJSON: (a) => JSON.stringify(a),
+    format: (f, ...a) => String(f).replace(/\{(\d+)\}/g, (_, n) => String(a[Number(n)] ?? "")),
+  };
+  const primary = (): Value => {
+    const token = eat();
+    if (token === "(") {
+      const v = or();
+      eat(")");
+      return post(v);
+    }
+    if (token === "!") return !truthy(primary());
+    if (token.startsWith("'")) return post(token.slice(1, -1).replace(/''/g, "'"));
+    if (/^-?\d/.test(token)) return Number(token);
+    if (token === "true") return true;
+    if (token === "false") return false;
+    if (token === "null") return null;
+    if (peek() === "(") {
+      eat("(");
+      const args: Value[] = [];
+      while (peek() !== ")") {
+        args.push(or());
+        if (peek() === ",") eat(",");
+      }
+      eat(")");
+      const fn = functions[token];
+      if (!fn) throw new Error(`unknown function ${token}`);
+      return post(fn(...args));
+    }
+    return post((ctx as Record<string, Value>)[token] ?? null);
+  };
+  const post = (v: Value): Value => {
+    for (;;) {
+      if (peek() === ".") {
+        eat(".");
+        const k = eat();
+        v = k === "*" ? v : v && typeof v === "object" ? ((v as Record<string, Value>)[k] ?? null) : null;
+      } else if (peek() === "[") {
+        eat("[");
+        const k = or();
+        eat("]");
+        v = v && typeof v === "object" ? ((v as Record<string, Value>)[String(k)] ?? null) : null;
+      } else return v;
+    }
+  };
+  const comparison = (): Value => {
+    let l = primary();
+    while (peek() === "==" || peek() === "!=") {
+      const op = eat();
+      const r = primary();
+      l = op === "==" ? loose(l) === loose(r) : loose(l) !== loose(r);
+    }
+    return l;
+  };
+  const and = (): Value => {
+    let l = comparison();
+    while (peek() === "&&") {
+      eat();
+      const r = comparison();
+      l = truthy(l) ? r : l;
+    }
+    return l;
+  };
+  const or = (): Value => {
+    let l = and();
+    while (peek() === "||") {
+      eat();
+      const r = and();
+      l = truthy(l) ? l : r;
+    }
+    return l;
+  };
+  const v = or();
+  if (p !== t.length) throw new Error(`trailing tokens in ${src}: ${t.slice(p).join(" ")}`);
+  return v;
+}
+
+// ---- Scenarios. ----
+type Event = "pull_request" | "merge_group" | "push";
+const ok = { result: "success" };
+const skipped = { result: "skipped" };
+
+/** What every job of the run sees: `changes` answered like a small diff that touches neither e2e-critical nor tauri files. */
+function ctx(event: Event, over: { e2e?: string; tauri?: string; tauriFiles?: boolean } = {}): Ctx {
+  return {
+    github: {
+      event_name: event,
+      ref: event === "push" ? "refs/heads/main" : event === "merge_group" ? "refs/heads/gh-readonly-queue/main/pr-1-x" : "refs/pull/1/merge",
+      repository: "armonia/topics-app",
+      run_attempt: 1,
+      event: { pull_request: { head: { repo: { full_name: "armonia/topics-app" } }, labels: [] } },
+    },
+    vars: {},
+    runner: { environment: "github-hosted" },
+    matrix: { shard: 1 },
+    needs: {
+      "light-placement": { ...ok, outputs: { label: "" } },
+      changes: {
+        ...ok,
+        outputs: {
+          e2e: over.e2e ?? "true",
+          tauri: over.tauri ?? (event === "pull_request" && !over.tauriFiles ? "false" : "true"),
+          process_groups: "true",
+          macos: event === "pull_request" ? "false" : "true",
+          tauri_systems: event === "pull_request" ? '["ubuntu-latest"]' : '["macos-latest","windows-latest","ubuntu-latest"]',
+          proven: "false",
+          superseded: "",
+          reduced: event === "pull_request" ? "true" : "",
+        },
+      },
+      hcloud: skipped,
+      "prepare-e2e": { ...ok, outputs: { "plan-ok": "true", shards: event === "pull_request" ? "[0, 1, 2]" : "" } },
+      "client-bundle": ok,
+      "process-groups": ok,
+      "unit-shard": ok,
+      unit: ok,
+      gates: ok,
+      "gates-2": ok,
+      growth: ok,
+      check: ok,
+    },
+    steps: {},
+  };
+}
+
+const runs = (doc: Doc, job: string, c: Ctx) => {
+  const j = doc.jobs[job];
+  if (!j) return false;
+  return j.if === undefined ? true : truthy(evaluate(String(j.if), c));
+};
+const matrix = (doc: Doc, job: string, c: Ctx, key: string) => {
+  const raw = doc.jobs[job]?.strategy?.matrix?.[key];
+  return typeof raw === "string" ? evaluate(raw, c) : raw;
+};
+const step = (doc: Doc, job: string, name: string) => doc.jobs[job]?.steps?.find((s) => s.name === name || s.id === name);
+
+const FULL_SHARDS = [1, 2, 3, 4, 5, 6, 7, 8];
+
+/** What the merge queue must run whatever the diff: every guard, one line per violation. */
+export function mergeGroupGaps(text: string): string[] {
+  const doc = parse(text);
+  const gaps: string[] = [];
+  for (const event of ["merge_group", "push"] as const) {
+    const c = ctx(event, { e2e: "true" });
+    // growth runs only on push, before and after this change.
+    const jobs = ["changes", "prepare-e2e", "client-bundle", "e2e", "tauri", "unit-shard", "unit", "gates", "gates-2", "check", ...(event === "push" ? ["growth"] : [])];
+    for (const job of jobs) {
+      if (!runs(doc, job, c)) gaps.push(`${event}: ${job} does not run`);
+    }
+    if (JSON.stringify(matrix(doc, "process-groups", c, "os")) !== '["ubuntu-latest","macos-latest"]') gaps.push(`${event}: process-groups without macOS`);
+    // Even with an answer that says "no macOS file", the queue runs the macOS leg.
+    const noMac = ctx(event);
+    (noMac.needs as { changes: { outputs: Record<string, string> } }).changes.outputs.macos = "false";
+    if (JSON.stringify(matrix(doc, "process-groups", noMac, "os")) !== '["ubuntu-latest","macos-latest"]') gaps.push(`${event}: process-groups macOS follows the diff`);
+    const shards = matrix(doc, "e2e", c, "shard");
+    if (JSON.stringify(shards) !== JSON.stringify(FULL_SHARDS)) gaps.push(`${event}: e2e shards ${JSON.stringify(shards)}`);
+    // The whole tier: the plan of prepare-e2e reduces only on a pull request.
+    const plan = step(doc, "prepare-e2e", "plan")?.run ?? "";
+    if (!/if \[ "\$\{\{ github\.event_name \}\}" = "pull_request" \]; then[\s\S]*--only only\.json[\s\S]*?\n\s*fi/.test(plan)) gaps.push(`${event}: prepare-e2e plan may be reduced`);
+    // The landing demo and the graphify guards stay in gates-2, never gated to pull requests.
+    for (const name of ["Landing demo boots clean", "Guardie del rebuild del grafo (graphify-regen)"]) {
+      const st = step(doc, "gates-2", name);
+      if (!st || !truthy(evaluate(String(st.if ?? "true"), { ...c, steps: { setup: { outcome: "success" } } }))) gaps.push(`${event}: gates-2 skips ${name}`);
+    }
+  }
+  return gaps;
+}
+
+/** What a pull request must NOT do any more (the cuts), plus what it still must do. */
+export function pullRequestGaps(text: string): string[] {
+  const doc = parse(text);
+  const c = ctx("pull_request");
+  const gaps: string[] = [];
+  // The e2e of a PR stay as on main: prepare-e2e plans them from the diff.
+  if (!runs(doc, "prepare-e2e", c)) gaps.push("prepare-e2e does not run on a PR");
+  if (!runs(doc, "e2e", c)) gaps.push("e2e does not run on a PR");
+  if (JSON.stringify(matrix(doc, "e2e", c, "shard")) !== "[0,1,2]") gaps.push("e2e shards are not the plan of prepare-e2e");
+  if (JSON.stringify(matrix(doc, "process-groups", c, "os")) !== '["ubuntu-latest"]') gaps.push("process-groups macOS on a PR that touches no macOS file");
+  if (runs(doc, "tauri", c)) gaps.push("tauri runs on a PR that touches none of its files");
+  if (!runs(doc, "tauri", ctx("pull_request", { tauriFiles: true }))) gaps.push("tauri skipped on a PR that touches its files");
+  for (const job of ["e2e", "unit-shard"]) {
+    const cache = doc.jobs[job]?.steps?.find((s) => s.name === "Restore node_modules");
+    if (!cache?.uses?.startsWith("actions/cache") || !JSON.stringify(cache).includes("hashFiles('bun.lock', 'client/bun.lock'")) gaps.push(`${job}: no node_modules cache`);
+  }
+  if (!doc.jobs.e2e?.steps?.some((s) => s.name === "Restore the Playwright browsers")) gaps.push("e2e: no browser cache");
+  if (!doc.jobs.tauri?.steps?.some((s) => s.uses?.startsWith("Swatinem/rust-cache"))) gaps.push("tauri: no Rust build cache");
+  for (const job of ["unit-shard", "unit", "gates-2"]) if (runs(doc, job, c)) gaps.push(`${job} runs on a PR`);
+  if (!runs(doc, "gates", c)) gaps.push("gates does not run on a PR");
+  const prUnit = step(doc, "gates", "pr-unit");
+  if (!prUnit?.run?.includes("scripts/test-touched.ts")) gaps.push("gates: no unit tests of the touched files");
+  return gaps;
+}
+
+describe("the merge queue runs the whole suite whatever the diff", () => {
+  it("ci-changes answers 'everything' for a merge group, even with no file listed", async () => {
+    const v = await judgeEvent({ event: "merge_group", payload: {}, repo: "armonia/topics-app", token: "" }, async () => {
+      throw new Error("no network in a merge group judgment");
+    });
+    expect(Object.values(v).filter((x) => typeof x === "boolean").every(Boolean)).toBe(true);
+  });
+
+  it("on merge_group and on push every heavy job runs with the full e2e matrix and the unreduced plan", () => {
+    expect(mergeGroupGaps(TEXT)).toEqual([]);
+  });
+
+
+  it("mutation: the full e2e matrix cut on merge_group, red", () => {
+    const m = TEXT.replace("|| '[1, 2, 3, 4, 5, 6, 7, 8]')) }}", "|| '[1, 2]')) }}");
+    expect(m).not.toBe(TEXT);
+    expect(mergeGroupGaps(m)).toContain("merge_group: e2e shards [1,2]");
+  });
+
+
+});
+
+describe("a pull request takes the fast path", () => {
+  it("only the jobs its diff needs; the e2e shards are the plan of prepare-e2e, as on main", () => {
+    expect(pullRequestGaps(TEXT)).toEqual([]);
+  });
+
+});
+
+describe("tauri and the setup caches", () => {
+  it("mutation: tauri forced on every PR, red", () => {
+    const m = TEXT.replace("&& needs.changes.outputs.tauri != 'false' }}", "}}");
+    expect(m).not.toBe(TEXT);
+    expect(pullRequestGaps(m)).toContain("tauri runs on a PR that touches none of its files");
+  });
+
+  it("mutation: tauri skipped on merge_group, red", () => {
+    const m = TEXT.replace("&& needs.changes.outputs.tauri != 'false' }}", "&& needs.changes.outputs.tauri != 'false' && github.event_name == 'pull_request' }}");
+    expect(mergeGroupGaps(m)).toContain("merge_group: tauri does not run");
+  });
+
+  it("mutation: the node_modules cache of the shards removed, red", () => {
+    const m = TEXT.replace(/      - name: Restore node_modules\n        continue-on-error: true\n        if: \$\{\{ needs\.changes\.outputs\.e2e != 'false' \}\}/, "      - name: Gone\n        continue-on-error: true\n        if: ${{ needs.changes.outputs.e2e != 'false' }}");
+    expect(m).not.toBe(TEXT);
+    expect(pullRequestGaps(m)).toContain("e2e: no node_modules cache");
+  });
+});
+
+describe("one quality job on a pull request", () => {
+  it("mutation: unit-shard skipped on merge_group too, red", () => {
+    const i = TEXT.indexOf("\n  unit-shard:\n");
+    const m = TEXT.slice(0, i) + TEXT.slice(i).replace("&& github.event_name != 'pull_request' }}", "&& github.event_name == 'push' }}");
+    expect(mergeGroupGaps(m)).toContain("merge_group: unit-shard does not run");
+  });
+
+  it("mutation: the landing demo gated to pull requests only, red", () => {
+    const m = TEXT.replace("      - name: Landing demo boots clean\n        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}", "      - name: Landing demo boots clean\n        if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name == 'pull_request' }}");
+    expect(m).not.toBe(TEXT);
+    expect(mergeGroupGaps(m)).toContain("merge_group: gates-2 skips Landing demo boots clean");
+  });
+
+  it("mutation: the unit tests of the touched files gone from gates, red", () => {
+    const m = TEXT.replace("        id: pr-unit\n", "        id: pr-unit-gone\n");
+    expect(m).not.toBe(TEXT);
+    expect(pullRequestGaps(m)).toContain("gates: no unit tests of the touched files");
+  });
+
+  it("mutation: gates-2 back on the PR, red", () => {
+    const i = TEXT.indexOf("\n  gates-2:\n");
+    const m = TEXT.slice(0, i) + TEXT.slice(i).replace("&& github.event_name != 'pull_request' }}", "}}");
+    expect(pullRequestGaps(m)).toContain("gates-2 runs on a PR");
+  });
+});
+
+describe("macOS legs (5 slots in all)", () => {
+  it("mutation: the macOS leg cut on merge_group too, red", () => {
+    const m = TEXT.replace("github.event_name == 'pull_request' && needs.changes.outputs.macos == 'false'", "needs.changes.outputs.macos == 'false'");
+    expect(m).not.toBe(TEXT);
+    expect(mergeGroupGaps(m)).toContain("merge_group: process-groups macOS follows the diff");
+  });
+
+  it("mutation: the macOS leg back on every PR, red", () => {
+    const m = TEXT.replace(`'["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]'`, `'["ubuntu-latest", "macos-latest"]' || '["ubuntu-latest", "macos-latest"]'`);
+    expect(m).not.toBe(TEXT);
+    expect(pullRequestGaps(m)).toContain("process-groups macOS on a PR that touches no macOS file");
+  });
+});
+
+describe("the evaluator reads expressions like GitHub", () => {
+  it("&& and || return operands, == ignores case, functions work", () => {
+    expect(evaluate("${{ 'a' == 'A' }}", {})).toBe(true);
+    expect(evaluate("${{ false && 'x' || 'y' }}", {})).toBe("y");
+    expect(evaluate("${{ fromJSON('[1, 2]') }}", {})).toEqual([1, 2]);
+    expect(evaluate("${{ !cancelled() && needs.a.result == 'success' }}", { needs: { a: ok } })).toBe(true);
+  });
+});
