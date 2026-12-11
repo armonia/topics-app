@@ -364,6 +364,13 @@ export interface ActiveStream {
    * and ACP chats lost their grace minute and a land cut them.
    */
   brokerKeeps?: boolean;
+  /**
+   * Opened by a machine wake (sub-agent result, process exit, card outcome), not
+   * by a person or an agent writing to the chat. Nobody watches such a turn, so
+   * a question put on screen would sit there for hours and keep the session
+   * "in flight" for everyone else. `ask_user_question` is refused on it.
+   */
+  unattended?: true;
   /** The entry of another row's turn this one took the slot from (see `startStream`): it comes back at this one's end. */
   shadowed?: ActiveStream;
   /**
