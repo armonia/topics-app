@@ -33,7 +33,7 @@ import { useT } from '../../hooks/useT';
 import { TabSlot, TabLabel, ProjectTabLead } from './TabSlot';
 import { SquareTabMark, TopicInitial, type SquareLoaderSource } from './SquareTabMark';
 import { useSpawnedBrowserMap } from '../../state/browserSpawner';
-import { TAB_AS_TITLE_SURFACE, TAB_SELECTED_SURFACE, TAB_SELECTED_SURFACE_SOFT, TAB_RESTING_SURFACE, ROW_PX, ROW_GAP, CARD_H, TAB_BUTTON_H, ROW_CARD, CHROME_ROW_ACTION_INSET, CHROME_ROW_ACTION_RESERVE, CHROME_ROW_ACTION_RESERVE_LEFT, TAB_GAP_CLASS, TIER_DONE_BG, TIER_ERROR_BG, TIER_INPUT_BG, attentionSurface, TAB_LABEL } from '../../lib/selectionStyles';
+import { TAB_AS_TITLE_SURFACE, TAB_SELECTED_SURFACE, TAB_SELECTED_SURFACE_SOFT, TAB_RESTING_SURFACE, ROW_PX, ROW_GAP, CARD_H, TAB_BUTTON_H, ROW_CARD, CHROME_ROW_ACTION_INSET, CHROME_ROW_ACTION_RESERVE, CHROME_ROW_ACTION_RESERVE_LEFT, TAB_GAP_CLASS, TIER_DONE_BG, TIER_ERROR_BG, TIER_INPUT_BG, attentionSurface, TAB_LABEL, TITLE_WRAP } from '../../lib/selectionStyles';
 import { ensurePaneUsageFresh, formatPaneUsageLine, formatProjectUsageLine, subscribePaneUsage, getPaneUsageVersion } from '@/lib/paneUsage';
 import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
 import {
@@ -1556,7 +1556,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
                 Usage and elapsed time ride in its tooltip (see TabLabel): the
                 container uses `aria-label` and not `title` on purpose. */}
             <TabLabel
-              className={`${isSquareInactive ? 'hidden' : `truncate ${titleAddress ? 'flex-initial' : 'flex-1'} ${compactInnerLayout ? 'min-w-6' : 'min-w-14'}`} ${pane.preview ? 'italic' : ''} ${
+              className={`${isSquareInactive ? 'hidden' : `${asTitle && !titleAddress ? TITLE_WRAP : 'truncate'} ${titleAddress ? 'flex-initial' : 'flex-1'} ${compactInnerLayout ? 'min-w-6' : 'min-w-14'}`} ${pane.preview ? 'italic' : ''} ${
                 pane.type === 'browser' && isFullyActive ? 'cursor-text' : ''
               }`}
               sheetDoor={pane.type === 'browser'}

@@ -129,7 +129,7 @@ describe("start-prod.sh", () => {
 
   it("asks pinned-bun.sh, not the PATH, from the top", () => {
     const fn = lineOf("pinned_bun() {");
-    expect(SCRIPT[fn]).toContain('"$APP_DIR/scripts/pinned-bun.sh"');
+    expect(SCRIPT[fn]).toContain('"$CODE_DIR/scripts/pinned-bun.sh"');
     expect(lineOf('BUN="$(pinned_bun)"')).toBeGreaterThan(fn);
     expect(SCRIPT.some((l) => /^BUN="\$\(command -v bun/.test(l))).toBe(false);
   });

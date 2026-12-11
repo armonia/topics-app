@@ -27,7 +27,7 @@
  * E due cose che su iPhone contano più del resto:
  *
  *  · FEEDBACK VISIVO. `haptic()` è un no-op su iOS (niente Vibration API), quindi
- *    500ms di attesa sarebbero ciechi: `pressed` sale appena il timer parte e i
+ *    500ms di attesa sarebbero ciechi: `pressed` sale dopo LONG_PRESS_FEEDBACK_DELAY_MS di dito fermo e i
  *    chiamanti lo rendono visibile (`data-pressing`, vedi index.css).
  *  · IL TOCCO NON RISALE. A gesto avvenuto il `touchend` viene fermato: la
  *    sidebar mobile chiude su uno swipe di -60px agganciato al CONTENITORE
@@ -46,6 +46,14 @@ import { haptic } from './useMobile';
 export const LONG_PRESS_MS = 500;
 /** Quanto può scivolare il dito senza annullare il gesto. */
 export const LONG_PRESS_SLOP_PX = 10;
+/**
+ * How long a touch must stay put before the press feedback (`data-pressing`,
+ * scale .94) shows. Arming it on touchstart shrank every row a scroll started
+ * on: the finger lands, the row contracts, and only after 10px of travel does
+ * it spring back, so on iPhone the text blocks "narrowed for a moment" on each
+ * swipe. iOS itself delays its highlight the same way to tell a tap from a pan.
+ */
+export const LONG_PRESS_FEEDBACK_DELAY_MS = 150;
 
 export interface LongPressOptions {
   /** Off = nessun handler attivo (desktop: lì c'è il tasto destro). Default true. */
@@ -128,6 +136,14 @@ function fromThisElement(e: React.TouchEvent): boolean {
   return (e.currentTarget as Node).contains(e.target as Node);
 }
 
+/**
+ * True when the scrolled node contains the pressed element, i.e. the scroll
+ * moves the row under the finger. `document` counts (page scroll).
+ */
+export function isScrollOfAncestor(target: EventTarget | null, element: Node | null): boolean {
+  return !!element && typeof Node !== 'undefined' && target instanceof Node && target.contains(element);
+}
+
 export function useLongPress(
   onLongPress: (target: LongPressTarget) => void,
   { enabled = true, ms = LONG_PRESS_MS, slopPx = LONG_PRESS_SLOP_PX }: LongPressOptions = {},
@@ -135,7 +151,14 @@ export function useLongPress(
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const originRef = useRef<{ x: number; y: number } | null>(null);
   const firedRef = useRef(false);
+  const feedbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [pressed, setPressed] = useState(false);
+  // A scroll of a container holding the row while armed is a pan, not a press:
+  // iOS may stop sending touchmove to the row once native scrolling takes the
+  // gesture. Scrolls elsewhere (chat autoscroll while streaming, a board
+  // refreshing) must not cancel it.
+  const onScrollRef = useRef<(e: Event) => void>(() => {});
+  const elementRef = useRef<HTMLElement | null>(null);
 
   // Il callback vive in un ref: così i quattro handler restano stabili anche
   // quando il chiamante ricrea la closure a ogni render (il caso normale, visto
@@ -148,9 +171,21 @@ export function useLongPress(
       clearTimeout(timerRef.current);
       timerRef.current = null;
     }
+    if (feedbackRef.current) {
+      clearTimeout(feedbackRef.current);
+      feedbackRef.current = null;
+    }
+    window.removeEventListener('scroll', onScrollRef.current, true);
     originRef.current = null;
+    elementRef.current = null;
     setPressed(false);
   }, []);
+
+  useEffect(() => {
+    onScrollRef.current = (e: Event) => {
+      if (isScrollOfAncestor(e.target, elementRef.current)) clear();
+    };
+  }, [clear]);
 
   // Un timer armato non deve sopravvivere alla riga che lo ha armato: una tab
   // che si chiude mentre la tieni premuta aprirebbe il menu di un pane morto.
@@ -158,6 +193,8 @@ export function useLongPress(
 
   const onTouchStart = useCallback((e: React.TouchEvent) => {
     if (!enabled || !fromThisElement(e)) return;
+    // A re-armed press must not leave the previous timers or listener behind.
+    clear();
     // Due dita = pinch/scroll, non una pressione.
     if (e.touches.length !== 1) { clear(); return; }
     const touch = e.touches[0];
@@ -167,9 +204,15 @@ export function useLongPress(
     const y = touch.clientY;
     firedRef.current = false;
     originRef.current = { x, y };
-    setPressed(true);
+    elementRef.current = element;
+    window.addEventListener('scroll', onScrollRef.current, { capture: true, passive: true });
+    feedbackRef.current = setTimeout(() => {
+      feedbackRef.current = null;
+      setPressed(true);
+    }, Math.min(LONG_PRESS_FEEDBACK_DELAY_MS, ms));
     timerRef.current = setTimeout(() => {
       timerRef.current = null;
+      window.removeEventListener('scroll', onScrollRef.current, true);
       firedRef.current = true;
       setPressed(false);
       haptic('medium');
