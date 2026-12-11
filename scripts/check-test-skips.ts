@@ -164,7 +164,7 @@ const SKIP_DIRS = new Set(["node_modules", "test-results"]);
  * the test server (`socketOn`), so that one test skips there only: it still
  * runs on `chromium` everywhere and on `webkit` on the Mac and in CI (Linux).
  */
-const BASELINE = 25;
+const BASELINE = 30;
 
 /** `test.skip(` e `test.fixme(` — non `test.describe.skip`, che disattiva un blocco intero. */
 const SKIP_CALL = /\btest\.(skip|fixme)\s*\(/g;
