@@ -74,6 +74,8 @@ export interface OverflowMachine {
   freeDiskGb?: number;
   /** A node only: says the machine's line carries no RAM figure, so its declared slots apply (never zero in silence). */
   ramNote?: string;
+  /** A node only: says the disk is under the dispatch floor, the reason its seats are 0 (never zero in silence). */
+  diskNote?: string;
   /** Coding model ids the node reported it runs; absent = not reported, which never excludes it. */
   models?: readonly string[];
   /** MACHINE-20: what the machine has; a declared card goes only where nothing is missing. */
@@ -451,6 +453,11 @@ export interface OverflowMachineRow {
 /** The note on a node's line when it reported no free RAM. */
 export const RAM_NOT_REPORTED = "RAM non riportata"; // allow-italian: the text a person reads
 
+/** The note on a node's line when its free disk is under the floor that closes it to new cards. */
+export function diskUnderFloorNote(freeDiskGb: number): string {
+  return `disco: ${freeDiskGb} GB liberi, sotto il pavimento di ${DEFAULT_WORKTREE_DISK_FLOOR_GB}`; // allow-italian: the text a person reads
+}
+
 /** The cloud row's seats: the measured number, unless the row declares a drain. */
 function cloudSeats(declared: number | null | undefined, measured: number | null | undefined): { slots?: number } {
   if (declared === 0) return { slots: 0 };
@@ -484,7 +491,7 @@ export function overflowMachinesFrom(input: {
     if (!m.baseUrl) continue;
     out.push(input.isCloud(m.baseUrl)
       ? { id: m.id, name: m.name, kind: "cloud", online: input.cloudEnabled && m.status === "online" && input.environmentOk !== false, ...(input.environmentOk === false ? { refused: true } : {}), ...cloudSeats(m.slots, input.cloudSlots), capabilities: CLOUD_CAPABILITIES }
-      : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramNote: RAM_NOT_REPORTED }), ...(m.freeDiskGb != null ? { freeDiskGb: m.freeDiskGb } : {}), capabilities: m.capabilities ?? { os: osOfPlatform(m.platform), tools: [], secrets: [] }, ...(m.lastHeartbeatAt && Number.isFinite(Date.parse(m.lastHeartbeatAt)) ? { lastHeartbeatMs: Date.parse(m.lastHeartbeatAt) } : {}) });
+      : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramNote: RAM_NOT_REPORTED }), ...(m.freeDiskGb != null ? { freeDiskGb: m.freeDiskGb, ...(m.freeDiskGb < DEFAULT_WORKTREE_DISK_FLOOR_GB ? { diskNote: diskUnderFloorNote(m.freeDiskGb) } : {}) } : {}), capabilities: m.capabilities ?? { os: osOfPlatform(m.platform), tools: [], secrets: [] }, ...(m.lastHeartbeatAt && Number.isFinite(Date.parse(m.lastHeartbeatAt)) ? { lastHeartbeatMs: Date.parse(m.lastHeartbeatAt) } : {}) });
   }
   return out;
 }
