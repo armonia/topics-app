@@ -107,7 +107,7 @@ export function capabilityWaitReason(missing: readonly string[], holder: string 
 /** The tools a machine reports: a closed list, so a report never carries the whole PATH. */
 export const KNOWN_TOOLS = [
   "git", "gh", "bun", "node", "npm", "cargo", "rustc", "python3", "docker", "chromium", "google-chrome",
-  "playwright", "launchctl", "security", "osascript", "xcodebuild", "systemctl", "age", "litestream", "ffmpeg",
+  "playwright", "launchctl", "security", "osascript", "xcodebuild", "systemctl", "age", "litestream", "ffmpeg", "ssh",
 ] as const;
 
 /** Secret NAMES present in this machine's store. Never a value: on macOS the attribute lookup has no `-w`. */
