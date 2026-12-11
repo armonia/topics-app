@@ -184,7 +184,7 @@ for (const device of [
         await page.keyboard.press('Escape');
         await expect(page.getByTestId('board-model-popover')).toBeHidden();
         if (device.hasTouch) {
-          const settingsScrim = page.locator('div.fixed.inset-0.bg-black\\/40:visible').last();
+          const settingsScrim = page.locator('div.fixed.inset-0.bg-scrim:visible').last();
           await settingsScrim.click({ position: { x: 8, y: 8 } });
         } else {
           await settingsButton.scrollIntoViewIfNeeded();
