@@ -2,11 +2,11 @@
   {
     "component": "client/src/components/Chat/ProviderModelPicker.tsx",
     "widths": { "375": "composer-row-375.png", "768": "composer-row-402.png", "1440": "composer-row-402.png", "3440": "composer-row-402.png" },
-    "reference": "Before/after side by side at 402 (iPhone 16 Pro): before-after-402.png. Only the touch layout changes (coarse: gap 6px, the model chip truncates instead of the row scrolling); desktop keeps its classes."
+    "reference": "Before/after side by side at 402 (iPhone 16 Pro), WebKit touch: before-after-402.png, left panel is main (the row scrolls, XHIGH at the right edge), right is this branch. Only the touch layout changes (coarse: gap 6px, the model chip truncates instead of the row scrolling); desktop keeps its classes."
   },
   {
     "component": "client/src/components/Chat/ChatInput.tsx",
     "widths": { "375": "composer-row-375.png", "768": "composer-row-402.png", "1440": "composer-row-402.png", "3440": "composer-row-402.png" },
-    "reference": "Before/after side by side at 402 (iPhone 16 Pro): before-after-402.png. Only the touch layout changes (coarse: gap 6px, the model chip truncates instead of the row scrolling); desktop keeps its classes."
+    "reference": "Before/after side by side at 402 (iPhone 16 Pro), WebKit touch: before-after-402.png, left panel is main (the row scrolls, XHIGH at the right edge), right is this branch. Only the touch layout changes (coarse: gap 6px, the model chip truncates instead of the row scrolling); desktop keeps its classes."
   }
 ]
