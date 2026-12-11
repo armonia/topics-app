@@ -69,7 +69,11 @@ export type FastForwardMain = (cwd: string, commit: string) => Promise<{ ok: tru
 /** True when local HEAD is already contained in origin/main (after a fetch), so a merge GitHub makes there fast forwards here. */
 export type MainIsBehindOrigin = (cwd: string) => Promise<{ ok: true; behind: boolean; originMain: string } | { ok: false; reason: string }>;
 
+/** Brings the merged pull request's commits into the checkout: `origin/main` and the PR's head ref. */
+export type FetchMerged = (cwd: string, pr: number) => Promise<{ ok: true } | { ok: false; reason: string }>;
+
 export type LandViaPrDeps = {
+  fetchMerged?: FetchMerged;
   mainIsBehindOrigin?: MainIsBehindOrigin;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -96,6 +100,11 @@ const realMainIsBehindOrigin: MainIsBehindOrigin = async (cwd) => {
     return { ok: true, behind: ancestor.code === 0, originMain: tip.stdout.trim() };
   }
   return { ok: false, reason: `git merge-base --is-ancestor exited ${ancestor.code}: ${ancestor.stderr.trim().slice(0, 300)}` };
+};
+
+const realFetchMerged: FetchMerged = async (cwd, pr) => {
+  const r = await runGit(cwd, ["fetch", "origin", "main", `refs/pull/${pr}/head`], { timeoutMs: GIT_TIMEOUT_MS });
+  return r.code === 0 ? { ok: true } : { ok: false, reason: `git fetch origin main pull/${pr}/head exited ${r.code}: ${r.stderr.trim().slice(0, 300)}` };
 };
 
 const realFirstParent = async (cwd: string, commit: string): Promise<string | null> => {
@@ -149,7 +158,7 @@ export async function landViaPullRequest(
   // Unknown is never off: the old path would merge locally and push a main the ruleset may refuse.
   if (mode === "unknown") return { status: "queue-unknown", reason: QUEUE_UNKNOWN_REASON };
   if (mode === "on") {
-    const queued = await landThroughQueue(input, port, repo, fastForwardMain);
+    const queued = await landThroughQueue(input, port, repo, fastForwardMain, deps.fetchMerged ?? realFetchMerged);
     return queued.status === "failed" ? { ...queued, noLocalMerge: true } : queued;
   }
 
@@ -259,6 +268,7 @@ export async function landThroughQueue(
   port: GithubPort,
   repo: string,
   fastForwardMain: FastForwardMain,
+  fetchMerged: FetchMerged = realFetchMerged,
 ): Promise<LandViaPrResult> {
   if (!port.queueState) return { status: "failed", reason: "cannot read the merge queue state of the pull request" };
   const got = await port.queueState(input.cwd, repo, input.branch);
@@ -268,10 +278,20 @@ export async function landThroughQueue(
 
   if (last?.state === "MERGED") {
     let contained = isCard;
-    if (!contained && last.mergeCommit) {
-      const c = await port.contains(input.cwd, input.expectedHead, last.mergeCommit);
-      if (!c.ok) return { status: "queue-unknown", reason: `non riesco a dire se la PR #${last.number} unita contiene ${input.expectedHead.slice(0, 9)}: il land riprova al giro successivo` };
-      contained = c.value;
+    if (!contained) {
+      // The queue's squash commit and the PR's head may never have reached this
+      // checkout: without them the ancestry check fails and the card waits forever.
+      const got = await fetchMerged(input.cwd, last.number);
+      if (!got.ok) return { status: "queue-unknown", reason: `PR #${last.number} unita ma il fetch da origin non riesce (${got.reason.slice(0, 160)}): il land riprova al giro successivo` };
+      // A squash commit does not have the card's commits as ancestors: the PR's head does.
+      for (const tip of [last.headRefOid, last.mergeCommit]) {
+        if (!tip || contained) continue;
+        const c = await port.contains(input.cwd, input.expectedHead, tip);
+        if (!c.ok) return { status: "queue-unknown", reason: `non riesco a dire se la PR #${last.number} unita contiene ${input.expectedHead.slice(0, 9)}: il land riprova al giro successivo` };
+        contained = c.value;
+      }
+      // Not contained: the card holds commits made after the merge. They fall
+      // through to a new pull request as new work, never reported as landed.
     }
     if (contained) {
       if (!last.mergeCommit) return { status: "failed", reason: `pull request #${last.number} is merged but GitHub reports no merge commit` };

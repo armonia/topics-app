@@ -3,14 +3,14 @@
  * Each test fails when the "queue on" branch is taken out (see the mutation notes).
  * @covers LAND-23
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { landViaPullRequest } from "./land-via-pull-request";
 import { githubPort, type GithubPort, type QueuedPullRequest } from "./ci-evidence";
-import { mergeQueueOn, resetMergeQueueCache } from "./merge-queue";
+import { mergeQueueOn, resetMergeQueueCache, setMergeQueueStore, type QueueStore } from "./merge-queue";
 import { pushMainToOrigin, sweepUnpushedMains } from "./main-on-origin";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 
@@ -45,7 +45,11 @@ function queuePort(calls: Calls, over: Partial<GithubPort> = {}, queued: () => Q
 const ffNever = async () => { throw new Error("main must not move while queued"); };
 const M = "m".repeat(40);
 
+let disk: Record<string, { on: boolean; at: number }> = {};
+const memoryStore: QueueStore = { load: () => ({ ...disk }), save: (all) => { disk = { ...all }; } };
+beforeEach(() => { disk = {}; setMergeQueueStore(memoryStore); });
 afterEach(() => { resetMergeQueueCache(); });
+const fetchOk = async () => ({ ok: true as const });
 
 describe("land con la merge queue", () => {
   test("coda attiva: la PR va in coda senza metodo, niente attesa, niente fallback locale", async () => {
@@ -149,7 +153,7 @@ describe("riavvio del server: lo stato si legge da GitHub", () => {
   test("(c2) PR MERGED con testa diversa che contiene il commit: unita, nessuna PR nuova", async () => {
     const calls: Calls = [];
     const port = queuePort(calls, { contains: async () => ({ ok: true, value: true }) }, () => ({ ...OPEN, state: "MERGED", mergeCommit: M, headRefOid: "z".repeat(40) }));
-    expect(await landViaPullRequest(input, port, { fastForwardMain: async () => ({ ok: true }) })).toEqual({ status: "merged", commit: M });
+    expect(await landViaPullRequest(input, port, { fastForwardMain: async () => ({ ok: true }), fetchMerged: fetchOk })).toEqual({ status: "merged", commit: M });
     expect(calls).toEqual([]);
   });
 
@@ -172,6 +176,71 @@ describe("riavvio del server: lo stato si legge da GitHub", () => {
     const port = queuePort(calls, { queueState: async () => ({ ok: false, error: "HTTP 502" }) });
     expect((await landViaPullRequest(input, port, { fastForwardMain: ffNever })).status).toBe("queue-unknown");
     expect(calls).toEqual([]);
+  });
+});
+
+describe("riavvio senza GitHub: vale l'ultimo valore scritto su disco", () => {
+  const down = (cwd: string, repo: string) => mergeQueueOn(cwd, repo, async () => null);
+
+  test("(a) «off» persistito e query in errore: percorso vecchio, nessuna attesa", async () => {
+    await mergeQueueOn("/", "o/r", async () => false);
+    expect(disk["o/r"]?.on).toBe(false);
+    resetMergeQueueCache();
+    const calls: Calls = [];
+    const port = queuePort(calls, {
+      mergeQueue: down,
+      openPullRequest: async () => ({ ok: true, value: { number: 7, url: "u", headRefOid: H, baseRefOid: "b".repeat(40) } }),
+      pullRequestState: async () => ({ ok: true, value: { isDraft: false, merged: false, mergeCommit: null, checksGreen: true } }),
+    });
+    // Mutation (persisted answer not read): queue-unknown.
+    expect(await landViaPullRequest(input, port, { mainIsBehindOrigin: async () => ({ ok: true, behind: false, originMain: "x" }) })).toEqual({ status: "main-ahead" });
+  });
+
+  test("(b) «on» persistito e query in errore: in coda", async () => {
+    await mergeQueueOn("/", "o/r", async () => true);
+    resetMergeQueueCache();
+    const calls: Calls = [];
+    const got = await landViaPullRequest(input, queuePort(calls, { mergeQueue: down }), { fastForwardMain: ffNever });
+    expect(got).toEqual({ status: "queued", pr: 7 });
+  });
+
+  test("il valore persistito non salta la domanda: una risposta nuova lo sostituisce", async () => {
+    disk = { "o/r": { on: true, at: 1 } };
+    resetMergeQueueCache();
+    expect(await mergeQueueOn("/", "o/r", async () => false, () => 5)).toBe("off");
+    expect(disk["o/r"]).toEqual({ on: false, at: 5 });
+  });
+});
+
+describe("PR MERGED con commit non ancora in locale", () => {
+  const Z = "z".repeat(40);
+  const merged = () => ({ ...OPEN, state: "MERGED" as const, mergeCommit: M, headRefOid: Z });
+
+  test("(c) fetch chiamato prima del controllo, poi unita", async () => {
+    let fetched = false;
+    const calls: Calls = [];
+    // contains answers only once the commits are local.
+    const port = queuePort(calls, { contains: async () => (fetched ? { ok: true, value: true } : { ok: false, error: "bad object" }) }, merged);
+    const got = await landViaPullRequest(input, port, { fastForwardMain: async () => ({ ok: true }), fetchMerged: async () => { fetched = true; return { ok: true }; } });
+    // Mutation (no fetch): contains fails and the card waits forever as queue-unknown.
+    expect(got).toEqual({ status: "merged", commit: M });
+    expect(calls).toEqual([]);
+  });
+
+  test("(d) fetch in errore: attesa, non unita, nessuna PR nuova", async () => {
+    const calls: Calls = [];
+    const port = queuePort(calls, { contains: async () => ({ ok: true, value: true }) }, merged);
+    const got = await landViaPullRequest(input, port, { fastForwardMain: ffNever, fetchMerged: async () => ({ ok: false, reason: "network" }) });
+    expect(got).toEqual({ status: "queue-unknown", reason: expect.stringContaining("fetch") });
+    expect(calls).toEqual([]);
+  });
+
+  test("(e) commit nuovi dopo il merge: non marcati uniti, vanno su una PR nuova", async () => {
+    const calls: Calls = [];
+    const port = queuePort(calls, { contains: async () => ({ ok: true, value: false }) }, merged);
+    const got = await landViaPullRequest(input, port, { fastForwardMain: ffNever, fetchMerged: fetchOk });
+    expect(got).toEqual({ status: "queued", pr: 8 });
+    expect(calls.map((c) => c[0])).toEqual(["push", "draft", "ready", "auto"]);
   });
 });
 
