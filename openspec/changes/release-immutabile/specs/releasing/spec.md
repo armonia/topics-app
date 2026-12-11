@@ -39,6 +39,11 @@ Il server di produzione SHALL girare dalla cartella a cui punta `~/.topics/relea
 - **WHEN** gira `release.sh leave`
 - **THEN** `public/` del checkout SHALL essere aggiornato al bundle della release in corso (o ricostruito dal checkout se il commit è diverso) prima del riavvio
 
+#### Scenario: la finestra del guscio sullo stesso bundle del server
+- **GIVEN** la modalità release accesa e l'app desktop che serve la finestra dal `public/` del checkout
+- **WHEN** una release risponde a healthz sul suo commit al riavvio vero
+- **THEN** `public/` del checkout SHALL ricevere il bundle di quella release (chunk nuovi aggiunti, quelli vecchi tenuti, `index.html` per ultimo), così un ricarico della finestra porta al bundle che il server annuncia e l'avviso «Build più recente pronta» non torna
+
 #### Scenario: supervisore fuori dal checkout
 - **GIVEN** la modalità release accesa
 - **THEN** `start-prod.sh` SHALL rieseguirsi dalla release `current`, e watcher e controllo d'avvio SHALL girare dagli script di quella release
