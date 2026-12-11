@@ -203,9 +203,12 @@ export function TransportAlarms({ wsStatus, dataNotice, inset, hidden = false, f
   );
 }
 
-export function SidebarStatusBar({ wsStatus, dataNotice, commands, systemOpen = false }: {
-  /** The System page is open in a tab: its row shows as selected. */
+export function SidebarStatusBar({ wsStatus, dataNotice, commands, systemOpen = false, systemFocused = false, onCloseSystem }: {
+  /** The System page is open in a tab: its row has the open fill and the circle. */
   systemOpen?: boolean;
+  /** The System page is the tab in front: its row shows as selected. */
+  systemFocused?: boolean;
+  onCloseSystem?: () => void;
   wsStatus?: ConnectionStatus;
   dataNotice?: string | null;
   /** The commands of the column, on their way to the user card's menu: on the
@@ -226,7 +229,7 @@ export function SidebarStatusBar({ wsStatus, dataNotice, commands, systemOpen = 
           block that already had `pb-1`, and the foot ended up 10px deep against
           6px at the sides — measured 2026-08-31. */}
       <div style={{ paddingBottom: 'var(--sab, 0px)' }}>
-        <SystemRow open={systemOpen} />
+        <SystemRow open={systemOpen} focused={systemFocused} onClose={onCloseSystem} />
         <IdentityBlock
           commands={commands}
           // The alarm the title dot used to carry. It rides on the card's dot

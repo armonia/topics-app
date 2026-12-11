@@ -804,6 +804,8 @@ function App() {
         handleMobileBoardToggle={handleMobileBoardToggle}
         waitingCount={waitingCount}
         systemOpen={openPanels.includes('__system-page__')}
+        systemFocused={focusedPanelId === '__system-page__'}
+        onCloseSystem={() => handleClosePanelDeferred('__system-page__')}
       >
           {/* THE GROUPS are cards inside the tree (TopicTree): each one holds
               its own tabs and opens and closes by itself. There is no

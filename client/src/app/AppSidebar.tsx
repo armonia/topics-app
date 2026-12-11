@@ -43,6 +43,9 @@ interface AppSidebarProps {
   handleMobileBoardToggle: () => void;
   waitingCount: number;
   systemOpen: boolean;
+  /** The System page is the tab in front. */
+  systemFocused: boolean;
+  onCloseSystem: () => void;
   /** The topic tree (or its skeleton), drawn inside the scrolling list slot. */
   children: ReactNode;
 }
@@ -56,7 +59,7 @@ export function AppSidebar({
   viewportHeight, topicsMenu, wsStatus, topicsError, onWSMessage, sidebar, menuPreferences,
   splitLayoutAvailable, setSearchScope, setShowSearch, setShowChangelogFromMenu,
   handleReopenClosedTab, openHistoryUrl, handleQuickCreateTopic, handleStandaloneAddPane,
-  boardInFront, handleMobileBoardToggle, waitingCount, systemOpen, children,
+  boardInFront, handleMobileBoardToggle, waitingCount, systemOpen, systemFocused, onCloseSystem, children,
 }: AppSidebarProps) {
   return (
     <>
@@ -228,6 +231,8 @@ export function AppSidebar({
         <ErrorBoundary fallbackMessageKey="crash.identityBand">
           <SidebarStatusBar
             systemOpen={systemOpen}
+            systemFocused={systemFocused}
+            onCloseSystem={onCloseSystem}
             wsStatus={wsStatus}
             dataNotice={topicsError}
             // THE COMMANDS OF THE COLUMN COME DOWN HERE. On the desktop the
